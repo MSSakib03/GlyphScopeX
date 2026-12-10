@@ -36,8 +36,10 @@ If you wish to modify the code or contribute:
 git clone https://github.com/MSSakib03/GlyphScopeX.git
 cd GlyphScopeX
 npm install
-npm run dev
-
+npm run dev            # web app at http://localhost:5173
+npm run electron:dev   # desktop window (run while `npm run dev` is running)
+npm run lint
+npm run electron:build # build the Windows installer / portable app
 ```
 
 ---
@@ -51,7 +53,7 @@ The heart of GlyphScopeX breaks down a font file into its constituent vectors.
 * **Visual Glyph Cards:** Every character is rendered as a separate, interactive card using SVG paths.
 * **Bulk Extraction:** Download the **entire font** or specific selections as a ZIP file containing individual SVG or PNG images.
 * 🔍 **Smart Search:** Advanced search functionality supports **single characters** (e.g., typing 'A'), **hex codes** (U+0041), or **glyph names** with customizable filters.
-* ⌨️ **Keyboard Navigation:** Navigate, select, and manage glyphs quickly using Arrow keys (`Left`/`Right` to move, `Space` to select).
+* ⌨️ **Keyboard Navigation:** Arrow keys move between glyphs (`Shift` + arrows extends the selection), `Space` toggles selection, `Ctrl+A` selects the current view, `Delete` removes, `Esc` deselects, `Ctrl+F` focuses search, `Ctrl+Z` / `Ctrl+Y` undo/redo. `Shift`/`Ctrl` + click for range/multi selection.
 
 ### 🎨 Visual Editor & Automation
 
@@ -74,7 +76,7 @@ Tools for font designers and typographers.
 Advanced features for Web and Game Development workflows.
 
 * ✨ **CSS Generator:** Generate web-ready `@font-face` CSS snippets with utility classes for your subsets instantly.
-* ✂️ **Font Subsetting:** Create optimized, lightweight font files (`.ttf`, `.otf`, `.woff`) containing *only* the glyphs you select.
+* ✂️ **Font Subsetting:** Create lightweight OpenType (`.otf`) and WOFF (`.woff`) font files containing *only* the glyphs you select. (Subsets are rebuilt with CFF outlines; OpenType layout features such as ligature rules and kerning are not carried over.)
 * 🖼️ **Advanced Sprite Sheet Export:** Export selected glyphs as a unified **Sprite Sheet** (Texture Atlas) in SVG or PNG formats, along with a **JSON** metadata file for easy mapping in game engines.
 
 ---
@@ -102,7 +104,7 @@ src/
 │   ├── Sidebar.jsx
 │   ├── TypeTester.jsx
 │   └── UIComponents.jsx
-├── ⚙️ utils/            # Logic (Export, Sprite, Subset, CSS Gen)
+├── ⚙️ utils/            # Shared logic (glyph rendering, clipping check, sprite, subset, WOFF, CSS gen)
 ├── 🚀 App.jsx           # Main application logic
 ├── 📄 blocks.js         # Unicode block definitions
 ├── 🏷️ unicodeNames.js   # Unicode name mapping
@@ -122,7 +124,7 @@ Feel free to [Open an Issue](https://github.com/MSSakib03/GlyphScopeX/issues) or
 
 ## 📜 License
 
-Distributed under the **GNU General Public License v3.0 (GPLv3)**. See `LICENSE` for more information.
+Distributed under the **GNU General Public License v3.0 (GPLv3)**. See [`LICENSE.md`](LICENSE.md) for more information.
 
 ---
 
