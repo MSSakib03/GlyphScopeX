@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
-import { Copy, Check, RotateCcw } from 'lucide-react';
+import { Copy, Check, RotateCcw, Maximize2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn, computeGlyphLayout, getGlyphPaint, getGlyphTransform, generateGlyphSVG, isLightColor } from '../utils/utils';
 
@@ -12,7 +12,7 @@ const SNAP_THRESHOLD = 2;
  */
 const GlyphCard = React.memo(function GlyphCard({
   g, comparisonG, settings, isSelected, isError, isFocused, showGuidelines,
-  onSelect, onUpdatePosition, onDragEnd,
+  onSelect, onUpdatePosition, onDragEnd, onInspect,
 }) {
   const [isDragging, setIsDragging] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -136,6 +136,11 @@ const GlyphCard = React.memo(function GlyphCard({
         <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 hover:text-violet-600 disabled:opacity-40" title="Copy SVG Code">
           {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
         </button>
+        {onInspect && (
+          <button type="button" onClick={(e) => { e.stopPropagation(); onInspect(g.index); }} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 hover:text-violet-600" title="Inspect glyph (double-click / Enter)">
+            <Maximize2 size={12} />
+          </button>
+        )}
         {hasManualOffset && (
           <button type="button" onClick={handleResetPosition} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 hover:text-red-500" title="Reset Position">
             <RotateCcw size={12} />
@@ -144,13 +149,14 @@ const GlyphCard = React.memo(function GlyphCard({
       </div>
 
       <div
-        className={cn("relative flex-1 min-h-[100px] p-2 flex items-center justify-center touch-none", isDragging ? "cursor-grabbing" : "cursor-grab")}
+        className={cn("relative flex-1 min-h-[72px] p-2 flex items-center justify-center touch-none", isDragging ? "cursor-grabbing" : "cursor-grab")}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e)}
         onPointerCancel={(e) => finishPointer(e, true)}
+        onDoubleClick={() => onInspect?.(g.index)}
       >
-        <div style={{ width: '100%', aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}`, maxHeight: '120px' }} className="relative flex items-center justify-center pointer-events-none">
+        <div style={{ width: '100%', aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}`, maxHeight: 'calc(var(--card-min, 136px) - 16px)' }} className="relative flex items-center justify-center pointer-events-none">
           <div className="absolute inset-0 rounded-md border border-gray-100 dark:border-gray-700 overflow-hidden" style={bgStyle} />
 
           <svg viewBox={`0 0 ${settings.canvasWidth} ${settings.canvasHeight}`} className="w-full h-full overflow-visible relative z-10">
@@ -175,7 +181,7 @@ const GlyphCard = React.memo(function GlyphCard({
         </div>
       </div>
       <div className="px-2 py-1.5 bg-gray-50/80 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-800 text-center pointer-events-none flex flex-col justify-center min-h-[40px]">
-        <div className="text-[10px] font-bold font-mono text-gray-600 dark:text-gray-300 leading-tight" title={g.hex}>{g.hex}</div>
+        <div className="text-[10px] font-bold font-mono text-gray-600 dark:text-gray-300 leading-tight truncate" title={g.hex}>{g.hex}{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="ml-1 font-sans font-normal text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
         <div className="text-[9px] text-gray-400 dark:text-gray-500 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
       </div>
     </div>

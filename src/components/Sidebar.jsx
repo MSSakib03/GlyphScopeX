@@ -1,13 +1,14 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   PanelLeftClose, PanelLeftOpen, Upload, FileType, X, Download, Layers,
   Baseline, Maximize, MoveHorizontal, MoveVertical, Palette,
   FileSignature, Grid, LayoutGrid, Eye, Trash2, CheckSquare, Square,
   Focus, ArrowUpDown, SplitSquareHorizontal, Ruler, Keyboard, FileArchive, ImageIcon,
-  FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles
+  FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText
 } from 'lucide-react';
 import {
-  cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords
+  cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
+  FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName
 } from '../utils/utils';
 import { Button, SliderControl, AppLogo, Section } from './UIComponents';
 
@@ -52,6 +53,29 @@ const ToolButton = ({ onClick, icon, label, title, tone }) => {
   );
 };
 
+/** Text input with clickable tokens that are inserted at the cursor. */
+const PatternInput = ({ value, onChange, placeholder }) => {
+  const ref = useRef(null);
+  const insert = (token) => {
+    const el = ref.current;
+    const start = el?.selectionStart ?? value.length;
+    const end = el?.selectionEnd ?? value.length;
+    const next = value.slice(0, start) + token + value.slice(end);
+    onChange(next);
+    requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(start + token.length, start + token.length); } });
+  };
+  return (
+    <div className="space-y-1.5">
+      <input ref={ref} type="text" value={value} onChange={(e) => onChange(e.target.value)} className={cn(inputCls, "font-mono")} placeholder={placeholder} spellCheck={false} />
+      <div className="flex flex-wrap gap-1">
+        {FILENAME_TOKENS.map(t => (
+          <button type="button" key={t.token} onClick={() => insert(t.token)} title={t.help} className="font-mono text-[10px] bg-gray-100 dark:bg-gray-800 hover:bg-violet-100 hover:text-violet-700 dark:hover:bg-violet-900/40 dark:hover:text-violet-300 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded transition-colors">{t.token}</button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 const FieldLabel = ({ children }) => <div className="text-[11px] font-medium text-gray-500 dark:text-gray-400">{children}</div>;
 
 const inputCls = "w-full px-2 py-1.5 text-xs bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-500/20";
@@ -68,6 +92,7 @@ const Sidebar = ({
   handleTypeTester, handleSubsetExport, handleSpriteExport, handleCSSExport,
   handleAutoCanvasResize,
   variationCoords, instanceName, onVariationChange, onExportInstance, onExportAllInstances, isProcessing,
+  zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, exportFontName, blockNameOf,
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
 
@@ -100,7 +125,7 @@ const Sidebar = ({
   }
 
   return (
-    <aside className="w-80 bg-white/90 dark:bg-gray-900/90 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 z-20 shadow-sm">
+    <aside className="w-80 max-w-[90vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm">
       <div className="h-16 flex items-center border-b border-gray-100 dark:border-gray-800 px-4 justify-between shrink-0">
         <AppLogo />
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(false)} title="Collapse sidebar"><PanelLeftClose size={20} /></Button>
@@ -243,15 +268,60 @@ const Sidebar = ({
               <ToolButton onClick={handleCSSExport} icon={FileCode} label="Get CSS" title="Get @font-face CSS snippet" tone="pink" />
               <ToolButton onClick={handleSpriteExport} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" tone="emerald" />
             </div>
-            <div className="space-y-2 pt-1">
-              <FieldLabel>Glyph download format</FieldLabel>
-              <Segmented value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'Both' }]} />
+          </Section>
+        )}
+
+        {/* ---------------- Download & file names ---------------- */}
+        {font && (
+          <Section id="download" title="Download & file names" icon={Download}>
+            <div className="space-y-2">
+              <FieldLabel>Format</FieldLabel>
+              <Segmented value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'SVG + PNG' }]} />
               {(exportFormat === 'png' || exportFormat === 'both') && (
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] text-gray-500">PNG scale</span>
-                  <div className="w-36"><Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 4].map(v => ({ value: v, label: `${v}x` }))} /></div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-gray-500 whitespace-nowrap">PNG scale</span>
+                  <div className="w-44"><Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} /></div>
                 </div>
               )}
+              {(exportFormat === 'png' || exportFormat === 'both') && (
+                <p className="text-[10px] text-gray-400">PNG size: {currentSettings.canvasWidth * pngScale} × {currentSettings.canvasHeight * pngScale} px</p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <FieldLabel>File name</FieldLabel>
+                <select
+                  value="" aria-label="File name presets"
+                  onChange={(e) => { const p = FILENAME_PRESETS[Number(e.target.value)]; if (p) { setFilenamePattern(p.unicode); setLigaturePattern(p.other); } }}
+                  className="text-[11px] bg-transparent text-violet-600 dark:text-violet-400 font-medium cursor-pointer focus:outline-none"
+                >
+                  <option value="" disabled>Presets…</option>
+                  {FILENAME_PRESETS.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
+                </select>
+              </div>
+              <PatternInput value={filenamePattern} onChange={setFilenamePattern} placeholder="U+{hex}" />
+              {filterMode === 'all' && (
+                <div className="space-y-1 pt-1">
+                  <FieldLabel>Glyphs without Unicode (ligatures, alternates)</FieldLabel>
+                  <PatternInput value={ligaturePattern} onChange={setLigaturePattern} placeholder="{glyph}" />
+                </div>
+              )}
+              {sampleGlyph && (
+                <div className="text-[10px] text-gray-500 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 font-mono break-all" title="Example file name">
+                  <FileText size={10} className="inline mr-1 -mt-0.5" />
+                  {buildGlyphFileName(filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph) })}.{exportFormat === 'png' ? 'png' : 'svg'}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <FieldLabel>ZIP layout</FieldLabel>
+              <Segmented size="xs" value={zipLayout} onChange={setZipLayout} options={[{ value: 'flat', label: 'One folder' }, { value: 'blocks', label: 'Folder per block', icon: FolderTree }]} />
+              <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer select-none pt-1">
+                <input type="checkbox" checked={includeManifest} onChange={(e) => setIncludeManifest(e.target.checked)} className="rounded text-violet-600 focus:ring-violet-500" />
+                Include manifest (CSV + JSON list of files)
+              </label>
             </div>
           </Section>
         )}
@@ -334,13 +404,6 @@ const Sidebar = ({
               </div>
             </div>
           </div>
-        </Section>
-
-        {/* ---------------- File names ---------------- */}
-        <Section id="filenames" title="File names" icon={FileSignature} defaultOpen={false}>
-          <div className="space-y-1"><FieldLabel>Unicode glyphs</FieldLabel><input type="text" value={filenamePattern} onChange={(e) => setFilenamePattern(e.target.value)} className={cn(inputCls, "font-mono")} placeholder="U+{hex}" /></div>
-          {filterMode === 'all' && (<div className="space-y-1"><FieldLabel>Ligatures / non-Unicode glyphs</FieldLabel><input type="text" value={ligaturePattern} onChange={(e) => setLigaturePattern(e.target.value)} className={cn(inputCls, "font-mono")} placeholder="{name}" /></div>)}
-          <div className="flex flex-wrap gap-1 text-[10px] text-gray-500">{['{fontName}', '{name}', '{hex}', '{index}'].map(t => (<span key={t} className="font-mono bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded">{t}</span>))}</div>
         </Section>
 
         {/* ---------------- Blocks ---------------- */}

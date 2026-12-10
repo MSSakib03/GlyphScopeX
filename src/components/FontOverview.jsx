@@ -1,0 +1,289 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { BarChart3, Globe2, Layers, Type, Copy, Check, ChevronRight, X } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { cn, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange } from '../utils/utils';
+
+/** Character sets used for the "language support" check. */
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const chars = (s) => Array.from(s).map(c => c.codePointAt(0));
+const LANGUAGE_SETS = [
+  { name: 'English', sample: 'Sphinx of black quartz', cps: [...range(0x41, 0x5A), ...range(0x61, 0x7A), ...range(0x30, 0x39)] },
+  { name: 'Western European', cps: chars('ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖØÙÚÛÜÝßàáâãäåæçèéêëìíîïñòóôõöøùúûüýÿŒœ€') },
+  { name: 'Central European', cps: chars('ĄąĆćČčĎďĘęĚěĹĺĽľŁłŃńŇňŐőŔŕŘřŚśŠšŤťŮůŰűŹźŻżŽž') },
+  { name: 'Turkish', cps: chars('ÇçĞğİıÖöŞşÜü') },
+  { name: 'Vietnamese', cps: chars('ĂăÂâĐđÊêÔôƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ') },
+  { name: 'Greek', sample: 'Ξεσκεπάζω τὴν ψυχοφθόρα', cps: [...range(0x391, 0x3A1), ...range(0x3A3, 0x3A9), ...range(0x3B1, 0x3C9)] },
+  { name: 'Cyrillic (Russian)', sample: 'Съешь же ещё этих', cps: [...range(0x410, 0x44F), 0x401, 0x451] },
+  { name: 'Bengali / Bangla', sample: 'আমার সোনার বাংলা', cps: [...range(0x985, 0x98C), 0x98F, 0x990, ...range(0x993, 0x9A8), ...range(0x9AA, 0x9B0), 0x9B2, ...range(0x9B6, 0x9B9), ...range(0x9BE, 0x9C4), 0x9C7, 0x9C8, 0x9CB, 0x9CC, 0x9CD, 0x981, 0x982, 0x983, 0x9DC, 0x9DD, 0x9DF, ...range(0x9E6, 0x9EF), 0x9CE] },
+  { name: 'Devanagari (Hindi)', sample: 'नमस्ते दुनिया', cps: [...range(0x905, 0x914), ...range(0x915, 0x939), ...range(0x93E, 0x94D), ...range(0x966, 0x96F)] },
+  { name: 'Arabic', sample: 'مرحبا بالعالم', cps: [...range(0x621, 0x63A), ...range(0x641, 0x64A), ...range(0x660, 0x669)] },
+  { name: 'Hebrew', sample: 'שלום עולם', cps: range(0x5D0, 0x5EA) },
+  { name: 'Thai', sample: 'สวัสดีชาวโลก', cps: [...range(0xE01, 0xE2E), ...range(0xE30, 0xE3A), ...range(0xE40, 0xE4E)] },
+  { name: 'Punctuation & symbols', cps: chars('‘’“”–—…•€£¥©®™°±×÷¶§†‡‰′″') },
+];
+
+/** Codes of the OpenType features in GSUB / GPOS, with readable names. */
+const FEATURE_NAMES = {
+  aalt: 'Access all alternates', abvf: 'Above-base forms', abvm: 'Above-base mark', abvs: 'Above-base substitutions', akhn: 'Akhand', blwf: 'Below-base forms', blwm: 'Below-base mark', blws: 'Below-base substitutions',
+  c2sc: 'Caps to small caps', calt: 'Contextual alternates', case: 'Case-sensitive forms', ccmp: 'Glyph composition', cjct: 'Conjunct forms', clig: 'Contextual ligatures', cpsp: 'Capital spacing',
+  curs: 'Cursive positioning', dlig: 'Discretionary ligatures', dnom: 'Denominators', frac: 'Fractions', fina: 'Final forms', half: 'Half forms', haln: 'Halant forms', init: 'Initial forms', isol: 'Isolated forms',
+  kern: 'Kerning', liga: 'Standard ligatures', lnum: 'Lining figures', locl: 'Localized forms', mark: 'Mark positioning', medi: 'Medial forms', mkmk: 'Mark-to-mark', nukt: 'Nukta forms', numr: 'Numerators',
+  onum: 'Oldstyle figures', ordn: 'Ordinals', pnum: 'Proportional figures', pref: 'Pre-base forms', pres: 'Pre-base substitutions', pstf: 'Post-base forms', psts: 'Post-base substitutions', rlig: 'Required ligatures',
+  rphf: 'Reph form', salt: 'Stylistic alternates', sinf: 'Scientific inferiors', smcp: 'Small capitals', ss01: 'Stylistic set 1', ss02: 'Stylistic set 2', ss03: 'Stylistic set 3', ss04: 'Stylistic set 4', ss05: 'Stylistic set 5',
+  subs: 'Subscript', sups: 'Superscript', swsh: 'Swash', tnum: 'Tabular figures', vatu: 'Vattu variants', zero: 'Slashed zero',
+};
+
+const featureTags = (table) => {
+  const list = table?.features || [];
+  return [...new Set(list.map(f => f.tag).filter(Boolean))].sort();
+};
+
+const formatBytes = (n) => (n ? (n > 1048576 ? `${(n / 1048576).toFixed(2)} MB` : `${Math.round(n / 1024)} KB`) : '—');
+
+const Stat = ({ label, value, sub }) => (
+  <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3">
+    <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">{label}</div>
+    <div className="text-2xl font-bold text-gray-900 dark:text-white mt-0.5 tabular-nums">{value}</div>
+    {sub && <div className="text-xs text-gray-500 mt-0.5 truncate">{sub}</div>}
+  </div>
+);
+
+const Bar = ({ pct, tone = 'violet' }) => (
+  <div className="h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
+    <div className={cn('h-full rounded-full', pct >= 99.95 ? 'bg-emerald-500' : tone === 'violet' ? 'bg-violet-500' : 'bg-amber-500')} style={{ width: `${Math.max(pct, pct > 0 ? 2 : 0)}%` }} />
+  </div>
+);
+
+const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
+  const font = fontEntry.fontObj;
+  const [showAllBlocks, setShowAllBlocks] = useState(false);
+  const [copiedMissing, setCopiedMissing] = useState(null);
+  const [faceFamily, setFaceFamily] = useState(null);
+
+  // Register the original file so the specimen is shaped by the browser (keeps GSUB/GPOS)
+  useEffect(() => {
+    let cancelled = false;
+    const family = `gsx-ov-${fontEntry.id}`;
+    const face = new FontFace(family, fontEntry.buffer.slice(0));
+    face.load().then(() => {
+      if (cancelled) return;
+      document.fonts.add(face);
+      setFaceFamily(family);
+    }).catch(() => { /* specimen falls back to outlines-free text */ });
+    return () => { cancelled = true; document.fonts.delete(face); };
+  }, [fontEntry]);
+
+  const data = useMemo(() => {
+    const cps = new Set();
+    let ligatureLike = 0;
+    for (let i = 0; i < font.glyphs.length; i++) {
+      const g = font.glyphs.get(i);
+      const list = g.unicodes?.length ? g.unicodes : (g.unicode !== undefined ? [g.unicode] : []);
+      if (list.length === 0 && i > 0) ligatureLike++;
+      list.forEach(c => cps.add(c));
+    }
+
+    const blocks = [];
+    if (unicodeBlocks) {
+      const counts = new Map();
+      const sorted = [...cps].sort((a, b) => a - b);
+      let bi = 0;
+      sorted.forEach(cp => {
+        while (bi < unicodeBlocks.length && unicodeBlocks[bi].end < cp) bi++;
+        const b = unicodeBlocks[bi];
+        if (b && cp >= b.start && cp <= b.end) counts.set(bi, (counts.get(bi) || 0) + 1);
+      });
+      counts.forEach((n, i) => {
+        const b = unicodeBlocks[i];
+        const size = b.end - b.start + 1;
+        blocks.push({ ...b, have: n, size, pct: (n / size) * 100 });
+      });
+      blocks.sort((a, b) => b.have - a.have);
+    }
+
+    const languages = LANGUAGE_SETS.map(set => {
+      const missing = set.cps.filter(c => !cps.has(c));
+      return { ...set, have: set.cps.length - missing.length, missing, pct: ((set.cps.length - missing.length) / set.cps.length) * 100 };
+    }).sort((a, b) => b.pct - a.pct);
+
+    const gsub = featureTags(font.tables.gsub);
+    const gpos = featureTags(font.tables.gpos);
+    const hasKern = gpos.includes('kern') || !!font.tables.kern;
+
+    const t = font.tables;
+    const fsType = t.os2?.fsType ?? 0;
+    const embedding = (fsType & 0x0002) ? 'Restricted' : (fsType & 0x0004) ? 'Preview & print' : (fsType & 0x0008) ? 'Editable' : 'Installable';
+
+    return {
+      mapped: cps.size,
+      ligatureLike,
+      blocks,
+      languages,
+      specimens: languages.filter(l => l.sample && l.pct >= 95).slice(0, 3).map(l => l.sample),
+      features: [...new Set([...gsub, ...gpos])].sort(),
+      gsub, gpos, hasKern,
+      embedding,
+      format: font.outlinesFormat === 'cff' ? 'OpenType (CFF outlines)' : 'TrueType outlines',
+    };
+  }, [font, unicodeBlocks]);
+
+  const names = [
+    ['Family', getFontName(font, 'preferredFamily') || getFontName(font, 'fontFamily')],
+    ['Style', getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily')],
+    ['Version', getFontName(font, 'version')],
+    ['Designer', getFontName(font, 'designer')],
+    ['Manufacturer', getFontName(font, 'manufacturer')],
+    ['License', getFontName(font, 'license')],
+    ['Copyright', getFontName(font, 'copyright')],
+  ].filter(([, v]) => v);
+
+  const axes = getVariationAxes(font);
+  const instances = isVariableFont(font) ? getNamedInstances(font) : [];
+  const blocks = showAllBlocks ? data.blocks : data.blocks.slice(0, 12);
+
+  const copyMissing = async (lang) => {
+    const text = lang.missing.map(c => String.fromCodePoint(c)).join(' ');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMissing(lang.name);
+      setTimeout(() => setCopiedMissing(null), 1500);
+      toast.success(`${lang.missing.length} missing characters copied.`);
+    } catch { toast.error('Could not access the clipboard.'); }
+  };
+
+  const m = font.tables.os2 || {};
+  const metrics = [
+    ['Units per em', font.unitsPerEm],
+    ['Ascender', font.ascender],
+    ['Descender', font.descender],
+    ['Cap height', m.sCapHeight ?? '—'],
+    ['x-height', m.sxHeight ?? '—'],
+    ['Line gap', font.tables.hhea?.lineGap ?? '—'],
+    ['Weight class', m.usWeightClass ?? '—'],
+    ['Width class', m.usWidthClass ?? '—'],
+    ['Italic angle', font.tables.post?.italicAngle ?? 0],
+    ['Embedding', data.embedding],
+  ];
+
+  return (
+    <div className="pb-32 max-w-6xl mx-auto space-y-6 animate-fade-in">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-xs font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-400 flex items-center gap-1.5"><BarChart3 size={14} /> Font overview</div>
+          <h2 className="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white mt-1 truncate">{fontEntry.name}</h2>
+          <p className="text-sm text-gray-500 mt-1 truncate">{fontEntry.fileName} · {formatBytes(fontEntry.fileSize)} · {data.format}</p>
+        </div>
+        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs (O)"><X size={18} /></button>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Stat label="Glyphs" value={font.glyphs.length.toLocaleString()} sub={`${data.ligatureLike.toLocaleString()} without Unicode (ligatures, alternates…)`} />
+        <Stat label="Characters" value={data.mapped.toLocaleString()} sub="Unicode code points mapped" />
+        <Stat label="Unicode blocks" value={data.blocks.length} sub={data.blocks[0] ? `Largest: ${data.blocks[0].name}` : '—'} />
+        <Stat label="OpenType features" value={data.features.length} sub={data.hasKern ? 'Kerning included' : 'No kerning'} />
+      </div>
+
+      {/* Specimen */}
+      <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 overflow-hidden">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5"><Type size={13} /> Specimen</div>
+        {faceFamily ? (
+          <div style={{ fontFamily: `"${faceFamily}", "Adobe NotDef"` }} className="text-gray-900 dark:text-white space-y-2">
+            <div className="text-6xl md:text-7xl leading-tight truncate">Aa Gg Rr 0123</div>
+            {(data.specimens.length ? data.specimens : ['Sphinx of black quartz']).map(t => <div key={t} className="text-3xl leading-snug truncate">{t}</div>)}
+          </div>
+        ) : <div className="h-28 rounded-xl bg-gray-100 dark:bg-gray-800 animate-pulse" />}
+      </div>
+
+      <div className="grid lg:grid-cols-2 gap-6">
+        {/* Language support */}
+        <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-4"><Globe2 size={16} className="text-violet-500" /> Language support</h3>
+          <ul className="space-y-3">
+            {data.languages.map(lang => (
+              <li key={lang.name} className="group">
+                <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                  <span className={cn('font-medium', lang.pct === 0 ? 'text-gray-400' : 'text-gray-700 dark:text-gray-300')}>{lang.name}</span>
+                  <span className="flex items-center gap-2 text-gray-500 tabular-nums">
+                    {lang.missing.length > 0 && lang.have > 0 && (
+                      <button type="button" onClick={() => copyMissing(lang)} className="opacity-0 group-hover:opacity-100 flex items-center gap-1 text-[10px] text-violet-600 dark:text-violet-400 hover:underline" title={`Missing: ${lang.missing.slice(0, 40).map(c => String.fromCodePoint(c)).join(' ')}`}>
+                        {copiedMissing === lang.name ? <Check size={11} /> : <Copy size={11} />} {lang.missing.length} missing
+                      </button>
+                    )}
+                    {lang.have}/{lang.cps.length}
+                  </span>
+                </div>
+                <Bar pct={lang.pct} tone={lang.pct < 100 ? 'amber' : 'violet'} />
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* Block coverage */}
+        <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-4"><Layers size={16} className="text-violet-500" /> Unicode block coverage</h3>
+          <ul className="space-y-1">
+            {blocks.map(b => (
+              <li key={b.name}>
+                <button type="button" onClick={() => onViewBlock(b.name)} className="w-full text-left rounded-lg px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800/70 group" title={`Open ${b.name}`}>
+                  <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                    <span className="font-medium text-gray-700 dark:text-gray-300 truncate">{b.name} <span className="font-mono text-[10px] text-gray-400 ml-1">{formatRange(b.start, b.end)}</span></span>
+                    <span className="flex items-center gap-1 text-gray-500 tabular-nums shrink-0">{b.have}/{b.size}<ChevronRight size={12} className="opacity-0 group-hover:opacity-100" /></span>
+                  </div>
+                  <Bar pct={b.pct} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          {data.blocks.length > 12 && (
+            <button type="button" onClick={() => setShowAllBlocks(v => !v)} className="mt-3 text-xs font-semibold text-violet-600 dark:text-violet-400 hover:underline">
+              {showAllBlocks ? 'Show fewer' : `Show all ${data.blocks.length} blocks`}
+            </button>
+          )}
+        </section>
+      </div>
+
+      <div className="grid lg:grid-cols-2 gap-6">
+        <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">OpenType features</h3>
+          {data.features.length === 0 ? <p className="text-xs text-gray-500">This font has no GSUB/GPOS features.</p> : (
+            <div className="flex flex-wrap gap-1.5">
+              {data.features.map(tag => (
+                <span key={tag} title={`${FEATURE_NAMES[tag] || 'Feature'}${data.gsub.includes(tag) ? ' · substitution' : ''}${data.gpos.includes(tag) ? ' · positioning' : ''}`} className="px-2 py-1 rounded-md text-[11px] font-mono bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 cursor-help">
+                  {tag}{FEATURE_NAMES[tag] && <span className="font-sans text-gray-400 ml-1">{FEATURE_NAMES[tag]}</span>}
+                </span>
+              ))}
+            </div>
+          )}
+          {axes.length > 0 && (
+            <>
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white mt-5 mb-2">Variation axes</h3>
+              <div className="space-y-1">
+                {axes.map(a => (
+                  <div key={a.tag} className="flex justify-between text-xs"><span className="font-mono text-violet-600 dark:text-violet-400">{a.tag}</span><span className="text-gray-500 tabular-nums">{a.minValue} – {a.maxValue} (default {a.defaultValue})</span></div>
+                ))}
+              </div>
+              <p className="text-xs text-gray-500 mt-2">{instances.length} named instance{instances.length === 1 ? '' : 's'}</p>
+            </>
+          )}
+        </section>
+
+        <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Metrics & names</h3>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs mb-4">
+            {metrics.map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-2"><dt className="text-gray-500">{k}</dt><dd className="font-mono text-gray-800 dark:text-gray-200">{String(v)}</dd></div>
+            ))}
+          </dl>
+          <dl className="space-y-1.5 text-xs border-t border-gray-100 dark:border-gray-800 pt-3">
+            {names.map(([k, v]) => (
+              <div key={k} className="flex gap-3"><dt className="w-24 shrink-0 text-gray-500">{k}</dt><dd className="flex-1 text-gray-800 dark:text-gray-200 break-words line-clamp-3" title={v}>{v}</dd></div>
+            ))}
+          </dl>
+        </section>
+      </div>
+      <p className="text-[11px] text-gray-400 text-center">Coverage counts code points in each block, including any unassigned ones. Language checks use a core alphabet, not every character a language may need.</p>
+    </div>
+  );
+};
+
+export default FontOverview;

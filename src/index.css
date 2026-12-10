@@ -58,10 +58,43 @@
   }
 }
 
+@layer components {
+  /* Glyph grid; --card-min is set on the scroll container (card size zoom) */
+  .glyph-grid {
+    display: grid;
+    gap: 0.875rem;
+    grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 136px), 1fr));
+  }
+}
+
 @layer utilities {
   .animate-pop {
     animation: pop-in 140ms ease-out;
   }
+  .animate-fade-in {
+    animation: fade-in 160ms ease-out;
+  }
+  .animate-slide-in {
+    animation: slide-in 180ms ease-out;
+  }
+  .animate-loading-bar {
+    animation: loading-bar 1.1s ease-in-out infinite;
+  }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slide-in {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes loading-bar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
 }
 
 @keyframes pop-in {

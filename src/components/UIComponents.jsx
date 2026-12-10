@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { cn } from '../utils/utils';
 import { AlertTriangle, X, ChevronDown } from 'lucide-react';
 
-export const Button = ({ children, onClick, variant = 'primary', className, disabled, size = 'md', title }) => {
+export const Button = ({ children, onClick, variant = 'primary', className, disabled, size = 'md', title, autoFocus }) => {
   const base = "font-medium transition-all flex items-center justify-center gap-1.5 rounded-lg active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap";
   const sizes = { xs: "px-2 py-1 text-[11px]", sm: "px-2.5 py-1.5 text-xs", md: "px-4 py-2 text-sm", icon: "p-2" };
   const variants = {
@@ -14,7 +14,7 @@ export const Button = ({ children, onClick, variant = 'primary', className, disa
     active: "bg-violet-600 text-white border-violet-600"
   };
   return (
-    <button type="button" onClick={onClick} disabled={disabled} title={title} aria-label={title} className={cn(base, sizes[size], variants[variant], className)}>
+    <button type="button" onClick={onClick} disabled={disabled} title={title} aria-label={title} autoFocus={autoFocus} className={cn(base, sizes[size], variants[variant], className)}>
       {children}
     </button>
   );
@@ -119,8 +119,8 @@ export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel,
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl max-w-sm w-full p-6 relative">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-950/50 backdrop-blur-sm animate-fade-in" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl max-w-sm w-full p-6 relative animate-pop">
         <button type="button" onClick={onCancel} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" aria-label="Close">
           <X size={20} />
         </button>
@@ -137,7 +137,7 @@ export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel,
 
           <div className="flex gap-3 w-full mt-4">
             <Button variant="secondary" onClick={onCancel} className="flex-1">Cancel</Button>
-            <Button variant={isDangerous ? "danger" : "primary"} onClick={onConfirm} className="flex-1">{confirmText}</Button>
+            <Button variant={isDangerous ? "danger" : "primary"} onClick={onConfirm} className="flex-1" autoFocus>{confirmText}</Button>
           </div>
         </div>
       </div>
@@ -145,19 +145,19 @@ export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel,
   );
 };
 
-export const ExportOptionsModal = ({ isOpen, title, onClose, onConfirm, confirmText = 'Export', confirmDisabled = false, children }) => {
+export const ExportOptionsModal = ({ isOpen, title, onClose, onConfirm, confirmText = 'Export', confirmDisabled = false, wide = false, children }) => {
   if (!isOpen) return null;
   return (
-    <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-2xl w-full max-w-md border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
-          <h3 className="font-bold text-lg text-gray-800 dark:text-gray-100">{title}</h3>
+    <div className="fixed inset-0 z-[100] bg-gray-950/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={cn("bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full border border-gray-200 dark:border-gray-800 overflow-hidden animate-pop", wide ? "max-w-2xl" : "max-w-md")}>
+        <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center">
+          <h3 className="font-bold text-lg text-gray-900 dark:text-gray-100">{title}</h3>
           <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" aria-label="Close"><X size={20} /></button>
         </div>
         <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
           {children}
         </div>
-        <div className="px-6 py-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 flex justify-end gap-3">
+        <div className="px-6 py-3.5 border-t border-gray-100 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-800/30 flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose}>{onConfirm ? 'Cancel' : 'Close'}</Button>
           {onConfirm && <Button variant="primary" onClick={onConfirm} disabled={confirmDisabled}>{confirmText}</Button>}
         </div>
@@ -167,8 +167,59 @@ export const ExportOptionsModal = ({ isOpen, title, onClose, onConfirm, confirmT
 };
 
 export const CheckboxOption = ({ checked, onChange, children, className }) => (
-  <label className={cn("flex items-center gap-3 p-3 rounded-lg border border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800", className)}>
+  <label className={cn("flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors", checked ? "border-violet-300 bg-violet-50/60 dark:border-violet-800 dark:bg-violet-950/30" : "border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800", className)}>
     <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="w-4 h-4 text-violet-600 rounded" />
     {children}
   </label>
+);
+
+const SHORTCUT_GROUPS = [
+  ['Navigation', [
+    [['←', '→', '↑', '↓'], 'Move between glyphs'],
+    [['Home', 'End'], 'First / last glyph on the page'],
+    [['Enter'], 'Inspect the focused glyph (also double-click)'],
+    [['Ctrl', 'F'], 'Search'],
+  ]],
+  ['Selection', [
+    [['Click'], 'Select a glyph'],
+    [['Ctrl', 'Click'], 'Add / remove a glyph'],
+    [['Shift', 'Click'], 'Select a range'],
+    [['Shift', '←→↑↓'], 'Extend the selection'],
+    [['Space'], 'Toggle the focused glyph'],
+    [['Ctrl', 'A'], 'Select the whole page'],
+    [['Delete'], 'Remove selected glyphs from the list'],
+    [['Esc'], 'Close panel / clear selection'],
+  ]],
+  ['View & editing', [
+    [['Ctrl', 'Z'], 'Undo'],
+    [['Ctrl', 'Y'], 'Redo'],
+    [['+', '−'], 'Larger / smaller cards'],
+    [['G'], 'Toggle font metric guides'],
+    [['T'], 'Open / close the Type Tester'],
+    [['O'], 'Open / close the font overview'],
+    [['B'], 'Show / hide the sidebar'],
+    [['?'], 'This list'],
+  ]],
+];
+
+export const ShortcutsModal = ({ isOpen, onClose }) => (
+  <ExportOptionsModal isOpen={isOpen} title="Keyboard shortcuts" onClose={onClose} wide>
+    <div className="grid sm:grid-cols-2 gap-x-8 gap-y-5">
+      {SHORTCUT_GROUPS.map(([group, items]) => (
+        <section key={group} className={group === 'Selection' ? 'sm:row-span-2' : ''}>
+          <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">{group}</h4>
+          <ul className="space-y-1.5">
+            {items.map(([keys, label]) => (
+              <li key={label} className="flex items-center justify-between gap-3 text-sm">
+                <span className="text-gray-600 dark:text-gray-300">{label}</span>
+                <span className="flex items-center gap-1 shrink-0">
+                  {keys.map(k => <kbd key={k} className="min-w-[1.6rem] text-center text-[11px] font-mono px-1.5 py-0.5 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-200 shadow-[0_1px_0_rgba(0,0,0,0.06)]">{k}</kbd>)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  </ExportOptionsModal>
 );

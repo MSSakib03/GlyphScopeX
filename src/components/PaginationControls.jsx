@@ -1,28 +1,38 @@
-import React from 'react';
-import { SkipBack, ChevronLeft, ChevronRight, SkipForward } from 'lucide-react';
+import React, { useState } from 'react';
+import { ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight } from 'lucide-react';
 import { Button } from './UIComponents';
 
 const PaginationControls = ({ currentPage, setCurrentPage, totalPages }) => {
-    if (totalPages <= 1) return null;
-    return (
-        <div className="flex items-center justify-center gap-2 py-4 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 sticky bottom-0 z-10 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)]">
-           <Button variant="ghost" size="icon" onClick={() => setCurrentPage(1)} disabled={currentPage === 1} title="First Page">
-               <SkipBack size={16} />
-           </Button>
-           <Button variant="secondary" size="sm" onClick={() => setCurrentPage(p => Math.max(1, p-1))} disabled={currentPage === 1}>
-               <ChevronLeft size={16} /> Prev
-           </Button>
-           <div className="px-4 text-sm font-mono text-gray-600 dark:text-gray-300">
-               Page <span className="font-bold text-violet-600">{currentPage}</span> of {totalPages}
-           </div>
-           <Button variant="secondary" size="sm" onClick={() => setCurrentPage(p => Math.min(totalPages, p+1))} disabled={currentPage === totalPages}>
-               <ChevronRight size={16} /> Next
-           </Button>
-           <Button variant="ghost" size="icon" onClick={() => setCurrentPage(totalPages)} disabled={currentPage === totalPages} title="Last Page">
-               <SkipForward size={16} />
-           </Button>
-        </div>
-    );
+  const [draft, setDraft] = useState(null);
+  if (totalPages <= 1) return null;
+
+  const go = (p) => setCurrentPage(Math.max(1, Math.min(totalPages, p)));
+  const commitDraft = () => {
+    if (draft !== null && draft !== '') go(Number(draft) || 1);
+    setDraft(null);
+  };
+
+  return (
+    <nav className="flex items-center justify-center gap-1.5 py-2.5 px-4 bg-white/90 dark:bg-gray-900/90 backdrop-blur border-t border-gray-200 dark:border-gray-800 shrink-0" aria-label="Pages">
+      <Button variant="ghost" size="icon" onClick={() => go(1)} disabled={currentPage === 1} title="First page"><ChevronsLeft size={16} /></Button>
+      <Button variant="secondary" size="sm" onClick={() => go(currentPage - 1)} disabled={currentPage === 1}><ChevronLeft size={15} /> Prev</Button>
+      <div className="flex items-center gap-1.5 px-2 text-sm text-gray-600 dark:text-gray-300">
+        Page
+        <input
+          type="number" min={1} max={totalPages}
+          value={draft ?? currentPage}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commitDraft}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          className="w-14 text-center font-mono font-semibold text-violet-600 dark:text-violet-300 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md py-0.5"
+          aria-label="Page number"
+        />
+        of <span className="font-mono">{totalPages}</span>
+      </div>
+      <Button variant="secondary" size="sm" onClick={() => go(currentPage + 1)} disabled={currentPage === totalPages}>Next <ChevronRight size={15} /></Button>
+      <Button variant="ghost" size="icon" onClick={() => go(totalPages)} disabled={currentPage === totalPages} title="Last page"><ChevronsRight size={16} /></Button>
+    </nav>
+  );
 };
 
 export default PaginationControls;
