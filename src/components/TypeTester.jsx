@@ -3,7 +3,7 @@ import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, Slider
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl } from './UIComponents';
-import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromFileName, sanitizeFileName, isHexColor } from '../utils/utils';
+import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromFileName, sanitizeFileName, isHexColor, pathToD } from '../utils/utils';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -19,12 +19,38 @@ const CHECKER_STYLE = {
 const registeredFaces = new Map();
 const familyFor = (f) => `gsx-tt-${f.id}`;
 
+const axisOf = (f, tag) => f.fontObj?.tables?.fvar?.axes?.find(a => a.tag === tag);
+
+/** Variable fonts: declare the weight / width ranges so the browser applies those axes. */
+const faceDescriptors = (f) => {
+  const d = {};
+  const wght = axisOf(f, 'wght');
+  const wdth = axisOf(f, 'wdth');
+  if (wght) d.weight = `${Math.max(1, wght.minValue)} ${Math.min(1000, wght.maxValue)}`;
+  if (wdth) d.stretch = `${wdth.minValue}% ${wdth.maxValue}%`;
+  return d;
+};
+
+const STRETCH_KEYWORDS = [[50, 'ultra-condensed'], [62.5, 'extra-condensed'], [75, 'condensed'], [87.5, 'semi-condensed'], [100, 'normal'], [112.5, 'semi-expanded'], [125, 'expanded'], [150, 'extra-expanded'], [200, 'ultra-expanded']];
+
+/** CSS `font` shorthand for a font at its selected instance (weight + nearest width keyword). */
+const cssFontFor = (f, coords, fontSize) => {
+  const parts = [];
+  if (coords && axisOf(f, 'wght') && coords.wght !== undefined) parts.push(Math.round(Math.max(1, Math.min(1000, coords.wght))));
+  if (coords && axisOf(f, 'wdth') && coords.wdth !== undefined) {
+    const nearest = STRETCH_KEYWORDS.reduce((best, k) => (Math.abs(k[0] - coords.wdth) < Math.abs(best[0] - coords.wdth) ? k : best));
+    if (nearest[1] !== 'normal') parts.push(nearest[1]);
+  }
+  parts.push(`${fontSize}px "${familyFor(f)}"`);
+  return parts.join(' ');
+};
+
 const ensureFontFace = async (f) => {
   if (registeredFaces.has(f.id)) return registeredFaces.get(f.id);
   const promise = (async () => {
     // Use the original file bytes so that OpenType features (GSUB/GPOS) are kept:
     // this is required for correct shaping of complex scripts such as Bengali.
-    const face = new FontFace(familyFor(f), f.buffer.slice(0));
+    const face = new FontFace(familyFor(f), f.buffer.slice(0), faceDescriptors(f));
     await face.load();
     document.fonts.add(face);
     return face;
@@ -39,9 +65,9 @@ const ensureFontFace = async (f) => {
 };
 
 let measureCtx = null;
-const measureText = (family, text, fontSize, padH, padV) => {
+const measureText = (cssFont, text, fontSize, padH, padV) => {
   if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
-  measureCtx.font = `${fontSize}px "${family}"`;
+  measureCtx.font = cssFont;
   const metrics = measureCtx.measureText(text);
   const ascent = metrics.fontBoundingBoxAscent || metrics.actualBoundingBoxAscent || fontSize;
   const descent = metrics.fontBoundingBoxDescent || metrics.actualBoundingBoxDescent || fontSize * 0.25;
@@ -51,13 +77,42 @@ const measureText = (family, text, fontSize, padH, padV) => {
   };
 };
 
+/**
+ * Outline a line of text. opentype.js shapes the text with GSUB, which throws for
+ * lookup types it does not implement yet; fall back to plain cmap + advance layout.
+ */
+const textToPath = (font, text, fontSize, x, baselineY, align, coords) => {
+  const opts = coords ? { variation: coords } : undefined;
+  const place = (advance) => (align === 'center' ? x - advance / 2 : align === 'right' ? x - advance : x);
+  try {
+    const advance = font.getAdvanceWidth(text, fontSize, opts);
+    return { d: pathToD(font.getPath(text, place(advance), baselineY, fontSize, opts)) };
+  } catch (e) {
+    console.warn('Shaped outline failed, using unshaped layout:', e?.message);
+    const scale = fontSize / font.unitsPerEm;
+    const glyphs = Array.from(text).map(ch => {
+      const g = font.charToGlyph(ch);
+      return coords && font.variation ? font.variation.getTransform(g, coords) : g;
+    });
+    const advance = glyphs.reduce((sum, g) => sum + (g.advanceWidth || 0) * scale, 0);
+    let cursor = place(advance);
+    const d = glyphs.map(g => {
+      const part = pathToD(g.getPath(cursor, baselineY, fontSize));
+      cursor += (g.advanceWidth || 0) * scale;
+      return part;
+    }).join('');
+    return { d };
+  }
+};
+
 const textAnchorFor = (align) => (align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start');
 
 /**
  * Note: the parent re-mounts this component (via `key`) whenever the set of loaded
  * fonts changes, so per-font state can safely be initialised from props.
  */
-const TypeTester = ({ fontList, darkMode }) => {
+const TypeTester = ({ fontList, darkMode, variations = {} }) => {
+  const coordsOf = (f) => (f ? variations[f.id] || null : null);
   const [text, setText] = useState(PANGRAMS.english);
   const [pangramKey, setPangramKey] = useState('english');
   const [fontSize, setFontSize] = useState(48);
@@ -100,12 +155,12 @@ const TypeTester = ({ fontList, darkMode }) => {
     const indices = selectedFonts.size === 0 ? fontList.map((_, i) => i) : Array.from(selectedFonts);
     let w = 1, h = 1;
     indices.forEach(i => {
-      const dims = measureText(familyFor(fontList[i]), text, fontSize, padH, padV);
+      const dims = measureText(cssFontFor(fontList[i], variations[fontList[i].id], fontSize), text, fontSize, padH, padV);
       w = Math.max(w, dims.w);
       h = Math.max(h, dims.h);
     });
     return { w, h };
-  }, [isFontsReady, fontList, selectedFonts, text, fontSize, padH, padV, manualCanvasW, manualCanvasH]);
+  }, [isFontsReady, fontList, selectedFonts, text, fontSize, padH, padV, manualCanvasW, manualCanvasH, variations]);
 
   const effectiveFitMode = viewMode === 'overlay' && fitMode === 'separate' ? 'together' : fitMode;
   const sharedW = effectiveFitMode === 'none' ? manualCanvasW : fitSize.w;
@@ -115,10 +170,10 @@ const TypeTester = ({ fontList, darkMode }) => {
   useEffect(() => {
     if (!isFontsReady) return undefined;
     const raf = requestAnimationFrame(() => {
-      const drawText = (ctx, family, w, h, color, opacity = 1) => {
+      const drawText = (ctx, f, w, h, color, opacity = 1) => {
         ctx.save();
         ctx.globalAlpha = opacity;
-        ctx.font = `${fontSize}px "${family}"`;
+        ctx.font = cssFontFor(f, variations[f.id], fontSize);
         ctx.fillStyle = color;
         ctx.textBaseline = 'middle';
         ctx.textAlign = align;
@@ -138,9 +193,9 @@ const TypeTester = ({ fontList, darkMode }) => {
         fontList.forEach((f, i) => {
           const canvas = canvasRefs.current[`list-${i}`];
           if (!canvas) return;
-          const dims = effectiveFitMode === 'separate' ? measureText(familyFor(f), text, fontSize, padH, padV) : { w: sharedW, h: sharedH };
+          const dims = effectiveFitMode === 'separate' ? measureText(cssFontFor(f, variations[f.id], fontSize), text, fontSize, padH, padV) : { w: sharedW, h: sharedH };
           const ctx = prepare(canvas, dims.w, dims.h);
-          drawText(ctx, familyFor(f), dims.w, dims.h, textColor);
+          drawText(ctx, f, dims.w, dims.h, textColor);
         });
       } else {
         const canvas = canvasRefs.current.overlay;
@@ -149,12 +204,12 @@ const TypeTester = ({ fontList, darkMode }) => {
         layerOrder.forEach((fontIdx) => {
           if (!selectedFonts.has(fontIdx)) return;
           const style = fontStyles[fontIdx] || { color: '#000000', opacity: 1 };
-          drawText(ctx, familyFor(fontList[fontIdx]), sharedW, sharedH, style.color, style.opacity);
+          drawText(ctx, fontList[fontIdx], sharedW, sharedH, style.color, style.opacity);
         });
       }
     });
     return () => cancelAnimationFrame(raf);
-  }, [isFontsReady, viewMode, fontList, effectiveFitMode, sharedW, sharedH, text, fontSize, align, padH, padV, textColor, exportTransparent, layerOrder, selectedFonts, fontStyles]);
+  }, [isFontsReady, viewMode, fontList, effectiveFitMode, sharedW, sharedH, text, fontSize, align, padH, padV, textColor, exportTransparent, layerOrder, selectedFonts, fontStyles, variations]);
 
   const updateFontStyle = (index, key, value) => {
     setFontStyles(prev => ({ ...prev, [index]: { ...(prev[index] || { color: getAutoColor(index), opacity: 0.7 }), [key]: value } }));
@@ -205,14 +260,17 @@ const TypeTester = ({ fontList, darkMode }) => {
         const scale = fontSize / font.unitsPerEm;
         // Match the canvas' "middle" baseline: centre of the em box
         const baselineY = h / 2 + ((font.ascender + font.descender) / 2) * scale;
-        const advance = font.getAdvanceWidth(text, fontSize);
-        const pathX = align === 'center' ? x - advance / 2 : align === 'right' ? x - advance : x;
-        const d = font.getPath(text, pathX, baselineY, fontSize).toPathData(2);
+        // Outlines honour every variation axis of the selected instance
+        const { d } = textToPath(font, text, fontSize, x, baselineY, align, coordsOf(f));
         body += `<path d="${d}" fill="${escapeXml(color)}" fill-opacity="${opacity}"/>`;
       } else {
         const format = fontFormatFromFileName(f.fileName);
-        css += `@font-face{font-family:'${family}';src:url('data:${format.mime};base64,${arrayBufferToBase64(f.buffer)}') format('${format.css}');}`;
-        body += `<text x="${x}" y="${h / 2}" font-family="'${family}'" font-size="${fontSize}px" fill="${escapeXml(color)}" fill-opacity="${opacity}" text-anchor="${textAnchorFor(align)}" dominant-baseline="central" xml:space="preserve">${escapeXml(text)}</text>`;
+        const desc = faceDescriptors(f);
+        const coords = coordsOf(f);
+        const descCss = `${desc.weight ? `font-weight:${desc.weight};` : ''}${desc.stretch ? `font-stretch:${desc.stretch};` : ''}`;
+        const varStyle = coords ? ` style="font-variation-settings:${escapeXml(Object.entries(coords).map(([k, v]) => `'${k}' ${v}`).join(','))}"` : '';
+        css += `@font-face{font-family:'${family}';src:url('data:${format.mime};base64,${arrayBufferToBase64(f.buffer)}') format('${format.css}');${descCss}}`;
+        body += `<text${varStyle} x="${x}" y="${h / 2}" font-family="'${family}'" font-size="${fontSize}px" fill="${escapeXml(color)}" fill-opacity="${opacity}" text-anchor="${textAnchorFor(align)}" dominant-baseline="central" xml:space="preserve">${escapeXml(text)}</text>`;
       }
     });
 

@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import opentype from 'opentype.js';
+import * as opentype from 'opentype.js';
 
 export function cn(...inputs) { return twMerge(clsx(inputs)); }
 
@@ -54,6 +54,15 @@ export const formatRange = (start, end) => {
 
 export const isHexColor = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 
+/** True for light colours (relative luminance > 0.6). Non-hex values count as dark. */
+export const isLightColor = (color) => {
+  if (!isHexColor(color)) return false;
+  let hex = color.slice(1);
+  if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6;
+};
+
 export const escapeXml = (s) => String(s)
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
@@ -81,8 +90,19 @@ export const fontFormatFromFileName = (fileName = '') => {
   return { mime: 'font/ttf', css: 'truetype' };
 };
 
+/**
+ * Read an entry of the font's name table (English, any platform).
+ * opentype.js 2 groups names by platform (names.windows / names.macintosh / names.unicode).
+ */
+export const getFontName = (font, key) => {
+  const names = font?.names;
+  if (!names) return '';
+  const pick = (rec) => (rec ? rec.en || Object.values(rec)[0] || '' : '');
+  return pick(names.windows?.[key]) || pick(names.macintosh?.[key]) || pick(names.unicode?.[key]) || pick(names[key]);
+};
+
 export const getFontFamilyName = (font, fallback = 'Font') =>
-  font?.names?.fontFamily?.en || font?.names?.fullName?.en || fallback;
+  getFontName(font, 'preferredFamily') || getFontName(font, 'fontFamily') || getFontName(font, 'fullName') || fallback;
 
 // ---------------------------------------------------------------------------
 // Glyph layout & rendering (shared by cards, exports and the clipping scan)
@@ -114,6 +134,26 @@ const hasPath = (g) => {
 };
 
 /** Compute the SVG path of a glyph inside its canvas. Returns null for empty glyphs. */
+/**
+ * Serialise an opentype.js Path to SVG path data.
+ * (opentype.js 2's own toPathData() rounds tiny floats such as 7e-15 to NaN.)
+ */
+export const pathToD = (path, decimals = 2) => {
+  const f = 10 ** decimals;
+  const n = (v) => {
+    const r = Math.round((Number.isFinite(v) ? v : 0) * f) / f;
+    return Object.is(r, -0) ? '0' : String(r);
+  };
+  let d = '';
+  for (const c of path?.commands || []) {
+    if (c.type === 'M' || c.type === 'L') d += `${c.type}${n(c.x)} ${n(c.y)}`;
+    else if (c.type === 'Q') d += `Q${n(c.x1)} ${n(c.y1)} ${n(c.x)} ${n(c.y)}`;
+    else if (c.type === 'C') d += `C${n(c.x1)} ${n(c.y1)} ${n(c.x2)} ${n(c.y2)} ${n(c.x)} ${n(c.y)}`;
+    else if (c.type === 'Z') d += 'Z';
+  }
+  return d;
+};
+
 export const computeGlyphLayout = (g, settings) => {
   if (!hasPath(g)) return null;
   const { padFactor, fontSize } = getFontSize(settings);
@@ -124,7 +164,7 @@ export const computeGlyphLayout = (g, settings) => {
 
   const finalPath = g.glyph.getPath(xPos, yPos, fontSize);
   return {
-    d: finalPath.toPathData(2),
+    d: pathToD(finalPath),
     yPos,
     fontScale: fontSize / g.fontMetrics.unitsPerEm,
     centerX: xPos + (measure.x1 + measure.x2) / 2,
@@ -291,34 +331,115 @@ export const spriteKey = (g) => (hasUnicode(g) ? `U+${toHex(g.unicode)}` : (g.na
 
 /**
  * Create a new font containing only the given glyph indices (+ .notdef).
- * Note: opentype.js always writes CFF-flavoured OpenType (.otf) data.
+ * `getGlyph(index)` lets the caller supply glyphs of a variable-font instance.
+ * Note: opentype.js always writes CFF-flavoured OpenType (.otf) data, so the
+ * result is always a static font.
  */
-export const createSubset = (originalFont, glyphIndices) => {
+export const createSubset = (originalFont, glyphIndices, { getGlyph, styleName, familySuffix = ' Subset' } = {}) => {
+  const fetchGlyph = getGlyph || ((i) => originalFont.glyphs.get(i));
   const indices = Array.from(glyphIndices).filter(i => i !== 0).sort((a, b) => a - b);
-  const sourceGlyphs = [originalFont.glyphs.get(0), ...indices.map(i => originalFont.glyphs.get(i))].filter(Boolean);
 
-  const glyphs = sourceGlyphs.map((src, i) => {
+  const glyphs = [0, ...indices].map((index, i) => {
+    const src = fetchGlyph(index);
+    if (!src) return null;
+    const isNotdef = i === 0;
+    // U+0000 is reserved for the ".null" glyph by opentype.js
+    const codePoints = isNotdef ? [] : (src.unicodes?.length ? src.unicodes : (src.unicode !== undefined ? [src.unicode] : [])).filter(cp => cp !== 0);
     const copy = new opentype.Glyph({
-      name: i === 0 ? '.notdef' : (src.name || `glyph${src.index}`),
-      unicode: i === 0 ? undefined : src.unicode,
+      name: isNotdef ? '.notdef' : (src.name && src.name !== '.notdef' && src.name !== '.null' ? src.name : `glyph${index}`),
+      unicode: codePoints[0],
       advanceWidth: src.advanceWidth || 0,
       path: src.path,
     });
-    // opentype.js' Glyph constructor drops extra code points, so copy them explicitly.
-    copy.unicodes = i === 0 ? [] : [...(src.unicodes || (src.unicode !== undefined ? [src.unicode] : []))];
+    copy.unicodes = [...codePoints];
     return copy;
-  });
+  }).filter(Boolean);
 
-  const family = getFontFamilyName(originalFont, 'Subset');
+  const family = getFontFamilyName(originalFont, 'Font');
   return new opentype.Font({
-    familyName: `${family} Subset`,
-    styleName: originalFont.names?.fontSubfamily?.en || 'Regular',
+    familyName: `${family}${familySuffix}`,
+    styleName: styleName || getFontName(originalFont, 'fontSubfamily') || 'Regular',
     unitsPerEm: originalFont.unitsPerEm,
     ascender: originalFont.ascender,
     descender: originalFont.descender,
     glyphs,
   });
 };
+
+// ---------------------------------------------------------------------------
+// Variable fonts
+// ---------------------------------------------------------------------------
+
+export const isVariableFont = (font) => !!(font?.tables?.fvar?.axes?.length && font.variation);
+
+export const getVariationAxes = (font) => (isVariableFont(font) ? font.tables.fvar.axes : []);
+
+export const getDefaultCoords = (font) =>
+  Object.fromEntries(getVariationAxes(font).map(a => [a.tag, a.defaultValue]));
+
+/** Stable string form of a coordinates object (used as cache / memo key). */
+export const coordsToKey = (coords) => (coords ? Object.keys(coords).sort().map(k => `${k}=${coords[k]}`).join(',') : '');
+
+export const keyToCoords = (key) => (key ? Object.fromEntries(key.split(',').map(p => { const [k, v] = p.split('='); return [k, Number(v)]; })) : null);
+
+const sameCoords = (a, b) => coordsToKey(a) === coordsToKey(b);
+
+export const getNamedInstances = (font) => {
+  if (!isVariableFont(font)) return [];
+  const defaults = getDefaultCoords(font);
+  return (font.tables.fvar.instances || []).map((inst, i) => ({
+    index: i,
+    name: inst.name?.en || Object.values(inst.name || {})[0] || `Instance ${i + 1}`,
+    coordinates: { ...defaults, ...inst.coordinates },
+  }));
+};
+
+/** Name of the named instance matching `coords`, or null for custom values. */
+export const getInstanceName = (font, coords) => {
+  if (!isVariableFont(font) || !coords) return null;
+  return getNamedInstances(font).find(inst => sameCoords(inst.coordinates, coords))?.name || null;
+};
+
+export const isDefaultCoords = (font, coords) => !coords || sameCoords(coords, getDefaultCoords(font));
+
+/**
+ * opentype.js' getTransform() also writes the varied advance width / LSB back onto
+ * the *source* glyph (when the font has an HVAR table). Restore them so the default
+ * instance stays untouched.
+ */
+const transformGlyph = (font, glyph, coords) => {
+  const { advanceWidth, leftSideBearing } = glyph;
+  const varied = font.variation.getTransform(glyph, coords);
+  if (varied !== glyph) {
+    glyph.advanceWidth = advanceWidth;
+    glyph.leftSideBearing = leftSideBearing;
+  }
+  return varied;
+};
+
+/** The glyph of a variable font at the given axis coordinates. */
+export const getVariedGlyph = (font, glyph, coords) => (isVariableFont(font) && coords ? transformGlyph(font, glyph, coords) : glyph);
+
+/**
+ * Wrap the app's glyph entries so that `entry.glyph` returns the outline at the
+ * given instance. The varied glyph is computed lazily and cached per entry, so
+ * only glyphs that are actually rendered or scanned pay the cost.
+ */
+export const createInstanceEntries = (entries, font, coords) => entries.map(base => {
+  let varied = null;
+  const entry = { ...base };
+  Object.defineProperty(entry, 'glyph', {
+    enumerable: true,
+    get() {
+      if (!varied) varied = transformGlyph(font, base.glyph, coords);
+      return varied;
+    },
+  });
+  return entry;
+});
+
+/** Human readable coordinates, e.g. "wght 700 · wdth 85". */
+export const formatCoords = (coords) => Object.entries(coords || {}).map(([k, v]) => `${k} ${Math.round(v * 100) / 100}`).join(' · ');
 
 const zlibCompress = async (bytes) => {
   const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
@@ -382,11 +503,11 @@ export const sfntToWoff = async (sfntBuffer) => {
 // CSS generator
 // ---------------------------------------------------------------------------
 
-export const generateCSS = (font, fileName) => {
+export const generateCSS = (font, fileName, coords = null) => {
   if (!font || !font.names) return '';
 
   const fontFamily = getFontFamilyName(font, 'CustomFont');
-  const subFamily = font.names.fontSubfamily?.en || 'Regular';
+  const subFamily = getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily') || 'Regular';
   const className = (fontFamily + '-' + subFamily)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -406,19 +527,29 @@ export const generateCSS = (font, fileName) => {
   }
   const isItalic = os2 ? (os2.fsSelection & 1) === 1 : /italic|oblique/.test(lowerSub);
 
+  // Variable fonts: declare the supported ranges and expose the selected instance
+  const axes = getVariationAxes(font);
+  const wght = axes.find(a => a.tag === 'wght');
+  const wdth = axes.find(a => a.tag === 'wdth');
+  const weightDecl = wght ? `${wght.minValue} ${wght.maxValue}` : fontWeight;
+  const stretchDecl = wdth ? `\n  font-stretch: ${wdth.minValue}% ${wdth.maxValue}%;` : '';
+  const instanceRules = axes.length && coords
+    ? `\n  font-variation-settings: ${axes.map(a => `'${a.tag}' ${Math.round((coords[a.tag] ?? a.defaultValue) * 100) / 100}`).join(', ')};`
+    : '';
+
   return `/* 1. Register the font */
 @font-face {
   font-family: '${fontFamily.replace(/'/g, "\\'")}';
   src: url('${fileName}.woff2') format('woff2'),
        url('${fileName}.woff') format('woff'),
        url('${fileName}.ttf') format('truetype');
-  font-weight: ${fontWeight};
+  font-weight: ${weightDecl};${stretchDecl}
   font-style: ${isItalic ? 'italic' : 'normal'};
   font-display: swap;
 }
 
 /* 2. Utility class to use the font */
 .font-${className} {
-  font-family: '${fontFamily.replace(/'/g, "\\'")}', sans-serif;
+  font-family: '${fontFamily.replace(/'/g, "\\'")}', sans-serif;${instanceRules}
 }`;
 };

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { Copy, Check, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cn, computeGlyphLayout, getGlyphPaint, getGlyphTransform, generateGlyphSVG } from '../utils/utils';
+import { cn, computeGlyphLayout, getGlyphPaint, getGlyphTransform, generateGlyphSVG, isLightColor } from '../utils/utils';
 
 const DRAG_THRESHOLD = 3;
 const SNAP_THRESHOLD = 2;
@@ -110,18 +110,25 @@ const GlyphCard = React.memo(function GlyphCard({
   };
 
   const hasManualOffset = settings.translateX !== 0 || settings.translateY !== 0;
+  // Transparent canvas: preview on a surface that contrasts with the glyph colour
+  // (dark glyphs on light, light glyphs on dark), whatever the app theme is.
+  const glyphIsLight = isLightColor(settings.color);
   const bgStyle = settings.renderMode === 'negative'
     ? { backgroundColor: settings.color }
     : settings.backgroundColor === 'transparent'
-      ? { backgroundImage: 'radial-gradient(#e5e7eb 1px, transparent 1px)', backgroundSize: '12px 12px' }
+      ? {
+        backgroundColor: glyphIsLight ? '#1f2937' : '#ffffff',
+        backgroundImage: `radial-gradient(${glyphIsLight ? '#374151' : '#e5e7eb'} 1px, transparent 1px)`,
+        backgroundSize: '12px 12px',
+      }
       : { backgroundColor: settings.backgroundColor };
 
   return (
     <div
       ref={cardRef}
       data-glyph-index={g.index}
-      className={cn("group bg-white dark:bg-gray-800 rounded-lg border-2 transition-all overflow-hidden flex flex-col hover:shadow-md relative",
-        isSelected ? "border-violet-600 ring-2 ring-violet-200 dark:ring-violet-900" : (isError ? "border-red-400 bg-red-50 dark:bg-red-900/10" : "border-gray-100 dark:border-gray-700"),
+      className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-all overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 hover:-translate-y-px relative",
+        isSelected ? "border-violet-500 ring-2 ring-violet-500/30" : (isError ? "border-red-400 bg-red-50 dark:bg-red-950/30 dark:border-red-800" : "border-gray-200/80 dark:border-gray-800 hover:border-violet-300 dark:hover:border-violet-800"),
         isFocused && "ring-2 ring-offset-2 ring-violet-500 z-10"
       )}
     >
@@ -144,7 +151,7 @@ const GlyphCard = React.memo(function GlyphCard({
         onPointerCancel={(e) => finishPointer(e, true)}
       >
         <div style={{ width: '100%', aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}`, maxHeight: '120px' }} className="relative flex items-center justify-center pointer-events-none">
-          <div className="absolute inset-0 rounded border border-gray-100 dark:border-gray-700 overflow-hidden" style={bgStyle} />
+          <div className="absolute inset-0 rounded-md border border-gray-100 dark:border-gray-700 overflow-hidden" style={bgStyle} />
 
           <svg viewBox={`0 0 ${settings.canvasWidth} ${settings.canvasHeight}`} className="w-full h-full overflow-visible relative z-10">
             <g transform={transform}>
@@ -167,7 +174,7 @@ const GlyphCard = React.memo(function GlyphCard({
           </svg>
         </div>
       </div>
-      <div className="px-2 py-1.5 bg-gray-50 dark:bg-gray-800/80 border-t border-gray-100 dark:border-gray-700 text-center pointer-events-none flex flex-col justify-center min-h-[40px]">
+      <div className="px-2 py-1.5 bg-gray-50/80 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-800 text-center pointer-events-none flex flex-col justify-center min-h-[40px]">
         <div className="text-[10px] font-bold font-mono text-gray-600 dark:text-gray-300 leading-tight" title={g.hex}>{g.hex}</div>
         <div className="text-[9px] text-gray-400 dark:text-gray-500 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
       </div>
