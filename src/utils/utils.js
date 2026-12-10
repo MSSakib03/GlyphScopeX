@@ -70,8 +70,135 @@ export const escapeXml = (s) => String(s)
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&apos;');
 
-/** Remove characters that are invalid in file names on Windows/macOS/Linux. */
-export const sanitizeFileName = (s) => Array.from(String(s), ch => (ch.charCodeAt(0) < 32 || '/\\?%*:|"<>'.includes(ch) ? '-' : ch)).join('').trim() || 'file';
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+
+/**
+ * Make a string safe as a file name on Windows, macOS and Linux:
+ * replaces invalid characters, strips trailing dots/spaces, avoids reserved
+ * Windows device names and limits the length.
+ */
+export const sanitizeFileName = (s, maxLength = 120) => {
+  let out = Array.from(String(s), ch => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 || '/\\?%*:|"<>'.includes(ch) ? '-' : ch)).join('');
+  out = out.replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
+  if (Array.from(out).length > maxLength) out = Array.from(out).slice(0, maxLength).join('').trim();
+  if (WINDOWS_RESERVED.test(out)) out = `_${out}`;
+  return out || 'file';
+};
+
+// ---------------------------------------------------------------------------
+// Export file naming
+// ---------------------------------------------------------------------------
+
+export const FILENAME_TOKENS = [
+  { token: '{hex}', help: 'Code point, e.g. 0041' },
+  { token: '{char}', help: 'The character itself, e.g. A' },
+  { token: '{dec}', help: 'Decimal code point, e.g. 65' },
+  { token: '{uniname}', help: 'Unicode name, e.g. Latin Capital Letter A' },
+  { token: '{glyph}', help: 'Glyph name from the font, e.g. A, uni0995' },
+  { token: '{name}', help: 'Unicode name, or the glyph name' },
+  { token: '{index}', help: 'Glyph index in the font' },
+  { token: '{block}', help: 'Unicode block, e.g. Basic Latin' },
+  { token: '{fontName}', help: 'Font (and instance) name' },
+];
+
+export const FILENAME_PRESETS = [
+  { label: 'U+0041', unicode: 'U+{hex}', other: '{glyph}' },
+  { label: 'uni0041', unicode: 'uni{hex}', other: '{glyph}' },
+  { label: 'A (character)', unicode: '{char}', other: '{glyph}' },
+  { label: 'Glyph name', unicode: '{glyph}', other: '{glyph}' },
+  { label: 'U+0041 Latin Capital Letter A', unicode: 'U+{hex} {uniname}', other: '{glyph}' },
+  { label: '0065_U+0041 (sortable)', unicode: '{index}_U+{hex}', other: '{index}_{glyph}' },
+];
+
+/** Characters that make poor file names (controls, spaces, marks on their own). */
+const safeCharToken = (cp) => {
+  if (cp === undefined || cp === null) return '';
+  const ch = String.fromCodePoint(cp);
+  if (/[\p{C}\p{Z}]/u.test(ch)) return `U+${toHex(cp)}`;
+  // A lone combining mark is hard to read: put it on a dotted circle
+  if (/\p{M}/u.test(ch)) return `\u25CC${ch}`;
+  return ch;
+};
+
+/** Build an export file name (without extension) for one glyph. */
+export const buildGlyphFileName = (pattern, g, { fontName = 'font', blockName = '' } = {}) => {
+  const uni = g.unicode !== undefined && g.unicode !== null;
+  // Fonts without glyph names (post table v3): use the AGL-style uniXXXX / uXXXXX names
+  const glyphName = g.name && g.name !== '.notdef'
+    ? g.name
+    : (uni ? (g.unicode > 0xFFFF ? `u${toHex(g.unicode)}` : `uni${toHex(g.unicode)}`) : `glyph${g.index}`);
+  const values = {
+    '{hex}': uni ? toHex(g.unicode) : 'NONE',
+    '{char}': uni ? safeCharToken(g.unicode) : glyphName,
+    '{dec}': uni ? String(g.unicode) : 'NONE',
+    '{uniname}': uni ? (g.unicodeName || 'Unnamed') : glyphName,
+    '{glyph}': glyphName,
+    '{name}': g.unicodeName || glyphName,
+    '{index}': String(g.index).padStart(4, '0'),
+    '{block}': blockName || 'Other',
+    '{fontName}': fontName,
+  };
+  let out = pattern || '{index}';
+  for (const [token, value] of Object.entries(values)) out = out.split(token).join(value);
+  // Case-insensitive file systems (Windows/macOS) would merge "a" and "A"
+  return sanitizeFileName(out);
+};
+
+// ---------------------------------------------------------------------------
+// Glyph information (inspector)
+// ---------------------------------------------------------------------------
+
+export const getGlyphInfo = (g) => {
+  const uni = g.unicode !== undefined && g.unicode !== null;
+  const ch = uni ? String.fromCodePoint(g.unicode) : '';
+  const bbox = g.glyph?.path?.commands?.length ? g.glyph.getBoundingBox() : null;
+  const utf8 = uni ? Array.from(new TextEncoder().encode(ch)).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ') : '';
+  const utf16 = uni ? Array.from({ length: ch.length }, (_, i) => ch.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')).join(' ') : '';
+  return {
+    char: ch,
+    rows: [
+      ['Character', ch, uni],
+      ['Code point', uni ? `U+${toHex(g.unicode)}` : '—', uni],
+      ['Decimal', uni ? String(g.unicode) : '—', uni],
+      ['Unicode name', uni ? g.unicodeName : '—', uni],
+      ['Glyph name', g.name || '— (not in font)', !!g.name],
+      ['Glyph index', String(g.index), true],
+      ['HTML entity', uni ? `&#x${toHex(g.unicode)};` : '—', uni],
+      ['CSS escape', uni ? `\\${toHex(g.unicode)}` : '—', uni],
+      ['JS escape', uni ? (g.unicode > 0xFFFF ? `\\u{${toHex(g.unicode)}}` : `\\u${toHex(g.unicode)}`) : '—', uni],
+      ['UTF-8 bytes', utf8 || '—', uni],
+      ['UTF-16', utf16 || '—', uni],
+    ],
+    metrics: [
+      ['Advance width', g.glyph?.advanceWidth ?? '—'],
+      ['Left side bearing', g.glyph?.leftSideBearing ?? (bbox ? Math.round(bbox.x1) : '—')],
+      ['Bounding box', bbox ? `${Math.round(bbox.x1)}, ${Math.round(bbox.y1)} → ${Math.round(bbox.x2)}, ${Math.round(bbox.y2)}` : 'empty'],
+      ['Ink size', bbox ? `${Math.round(bbox.x2 - bbox.x1)} × ${Math.round(bbox.y2 - bbox.y1)}` : '—'],
+      ['Contours', g.glyph?.path?.commands ? g.glyph.path.commands.filter(c => c.type === 'M').length : 0],
+      ['Units per em', g.fontMetrics?.unitsPerEm ?? '—'],
+    ],
+  };
+};
+
+// ---------------------------------------------------------------------------
+// Persisted preferences
+// ---------------------------------------------------------------------------
+
+const PREFS_KEY = 'glyphscopex-prefs-v1';
+
+export const loadPrefs = () => {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+export const savePrefs = (prefs) => {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* storage unavailable or full */ }
+};
 
 export const arrayBufferToBase64 = (buffer) => {
   const bytes = new Uint8Array(buffer);
@@ -290,9 +417,9 @@ export const svgToPng = (svgString, width, height, scaleFactor = 1) => {
 
 const SPRITE_MAX_DIM = 16000;
 
-export const computeSpriteLayout = (count) => {
-  let cell = 90;
-  let fontSize = 50;
+export const computeSpriteLayout = (count, preferredCell = 90) => {
+  let cell = Math.max(16, Math.min(512, Math.round(preferredCell) || 90));
+  let fontSize = Math.round(cell * 0.56);
   let cols;
   if (count < 1000) cols = Math.ceil(Math.sqrt(count * 0.6));
   else if (count <= 1500) cols = Math.ceil(Math.sqrt(count * 0.75));
@@ -303,8 +430,8 @@ export const computeSpriteLayout = (count) => {
   const maxSide = Math.max(cols, rows) * cell;
   if (maxSide > SPRITE_MAX_DIM) {
     const ratio = SPRITE_MAX_DIM / maxSide;
-    cell = Math.max(20, Math.floor(cell * ratio));
-    fontSize = Math.max(12, Math.floor(fontSize * ratio));
+    cell = Math.max(16, Math.floor(cell * ratio));
+    fontSize = Math.max(9, Math.floor(fontSize * ratio));
     // Re-balance into a square-ish grid that fits the limit
     cols = Math.min(Math.floor(SPRITE_MAX_DIM / cell), Math.max(1, Math.ceil(Math.sqrt(count))));
     rows = Math.ceil(count / cols);

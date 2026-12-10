@@ -51,9 +51,14 @@ npm run electron:build # build the Windows installer / portable app
 The heart of GlyphScopeX breaks down a font file into its constituent vectors.
 
 * **Visual Glyph Cards:** Every character is rendered as a separate, interactive card using SVG paths.
-* **Bulk Extraction:** Download the **entire font** or specific selections as a ZIP file containing individual SVG or PNG images.
-* 🔍 **Smart Search:** Advanced search functionality supports **single characters** (e.g., typing 'A'), **hex codes** (U+0041), or **glyph names** with customizable filters.
-* ⌨️ **Keyboard Navigation:** Arrow keys move between glyphs (`Shift` + arrows extends the selection), `Space` toggles selection, `Ctrl+A` selects the current view, `Delete` removes, `Esc` deselects, `Ctrl+F` focuses search, `Ctrl+Z` / `Ctrl+Y` undo/redo. `Shift`/`Ctrl` + click for range/multi selection.
+* **Bulk Extraction:** Download the **entire font**, a block, the search results or a selection as a ZIP of SVG and/or PNG images (PNG at 1×–8×). A single glyph is saved directly, without a ZIP.
+* 🗂️ **Organised downloads:** Name files with tokens such as `{hex}`, `{char}`, `{uniname}`, `{glyph}`, `{block}` or pick a preset, with a live preview. Put each Unicode block in its own folder, and optionally add a `manifest.csv` / `manifest.json` listing every file.
+* 🔍 **Smart Search:** Type a **character** (`A`), **paste text** (`Hello`, `বাংলা`) to see all its characters, enter **hex codes** (`U+0041`, several at once) or a **range** (`0041-005A`), or search **glyph / Unicode names**.
+* 🔎 **Glyph Inspector:** Double-click a glyph (or press `Enter`) to see it with its metric lines, plus code point, Unicode name, HTML/CSS/JS escapes, UTF-8/UTF-16 bytes, advance width and bounding box, all with copy buttons.
+* 📊 **Font Overview:** Press `O` for a dashboard of the font: glyph and character counts, a live specimen, **language support** (English, Bengali, Cyrillic, Arabic… with copyable lists of missing characters), **Unicode block coverage** (click to open a block), OpenType features, variation axes, metrics and name records.
+* 🧷 **More from the inspector:** Show outline points and curve handles, copy the glyph as a PNG image, an SVG data URI or a ready-to-use React component.
+* 🔠 **Adjustable grid:** Make the glyph cards larger or smaller (`+` / `−`). Your settings and preferences are remembered.
+* ⌨️ **Keyboard Navigation:** Arrow keys move between glyphs (`Shift` + arrows extends the selection), `Space` toggles selection, `Ctrl+A` selects the current view, `Delete` removes, `Esc` deselects, `Ctrl+F` focuses search, `Ctrl+Z` / `Ctrl+Y` undo/redo, `G` metric guides, `T` Type Tester, `B` sidebar. Press `?` in the app for the full list.
 
 ### 🎨 Visual Editor & Automation
 
@@ -69,7 +74,7 @@ Customize glyphs before export to fit your design needs.
 Tools for font designers and typographers.
 
 * ⚖️ **Glyph & Font Comparison:** Overlay and compare glyphs from two different fonts to analyze shape and baseline differences precisely.
-* ✍️ **Type Tester & Export:** Test fonts with custom text interactively and export the preview directly as SVG or PNG images.
+* ✍️ **Type Tester & Export:** Test fonts with multi-line text and adjustable line height, side by side or overlaid, and export the preview as SVG (text or outlines) or as PNG at up to 4×.
 * 🎚️ **Variable Fonts:** Pick any named instance (Light, Bold Condensed, …) or set each axis with a slider. Glyph previews, SVG/PNG exports, sprites, subsets and the CSS snippet all follow the chosen instance, and you can save one or every named instance as a static `.otf`. The Type Tester applies the weight and width axes.
 * 🌗 **Themes:** Light, dark, or follow the system setting.
 

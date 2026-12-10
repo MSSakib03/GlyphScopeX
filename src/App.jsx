@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue } from 'react';
 import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2,
   RotateCcw, Loader2, Search, CheckSquare, FileImage, FileType, FileJson, Copy,
-  Filter, Settings2, Monitor, FolderOpen, Sparkles
+  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, BarChart3
 } from 'lucide-react';
 import * as opentype from 'opentype.js';
 import JSZip from 'jszip';
@@ -14,7 +14,9 @@ import GlyphCard from './components/GlyphCard';
 import BlockSection from './components/BlockSection';
 import PaginationControls from './components/PaginationControls';
 import TypeTester from './components/TypeTester';
-import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption } from './components/UIComponents';
+import GlyphInspector from './components/GlyphInspector';
+import FontOverview from './components/FontOverview';
+import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption, ShortcutsModal } from './components/UIComponents';
 
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, toHex,
@@ -22,10 +24,13 @@ import {
   createSubset, sfntToWoff, generateCSS, generateGlyphSVG, isGlyphClipping,
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
-  getNamedInstances, getVariedGlyph, createInstanceEntries, pathToD
+  getNamedInstances, getVariedGlyph, createInstanceEntries, pathToD,
+  buildGlyphFileName, loadPrefs, savePrefs, getFontName
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
+const CARD_SIZES = { xs: 88, sm: 112, md: 136, lg: 176, xl: 232 };
+const CARD_SIZE_ORDER = Object.keys(CARD_SIZES);
 const SCAN_BATCH = 2000;
 const SCAN_DEBOUNCE_MS = 400;
 const GLYPH_PARSE_BATCH = 500;
@@ -34,26 +39,17 @@ const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0));
 const fileExtension = (name) => name.split('.').pop().toLowerCase();
 
 const THEME_KEY = 'glyphscopex-theme';
-const THEME_ORDER = ['system', 'light', 'dark'];
 
-const readInitialTheme = () => {
+/** Light by default; dark only when the user has switched to it. */
+const readInitialDark = () => {
   try {
     const saved = localStorage.getItem(THEME_KEY);
-    if (THEME_ORDER.includes(saved)) return saved;
-    // migrate the old boolean setting
+    if (saved === 'dark' || saved === 'light') return saved === 'dark';
     const legacy = localStorage.getItem('glyphscopex-dark');
-    if (legacy !== null) return legacy === '1' ? 'dark' : 'light';
+    if (legacy !== null) return legacy === '1';
   } catch { /* storage unavailable */ }
-  return 'system';
+  return false;
 };
-
-const darkQuery = () => window.matchMedia?.('(prefers-color-scheme: dark)');
-const subscribeSystemTheme = (cb) => {
-  const mq = darkQuery();
-  mq?.addEventListener('change', cb);
-  return () => mq?.removeEventListener('change', cb);
-};
-const getSystemDark = () => darkQuery()?.matches ?? false;
 
 /** Binary search in the (sorted, non-overlapping) Unicode block table. */
 const findBlockIndex = (blocks, cp) => {
@@ -101,10 +97,15 @@ const parseFontFile = async (file, id, unicodeNames) => {
     if (end < total) await yieldToBrowser();
   }
 
+  const family = getFontFamilyName(parsedFont, '');
+  const style = getFontName(parsedFont, 'preferredSubfamily') || getFontName(parsedFont, 'fontSubfamily');
+  const displayName = family ? `${family}${style && !/^regular$/i.test(style) ? ` ${style}` : ''}` : '';
+
   return {
     id,
-    name: file.name.replace(/\.(ttf|otf|woff)$/i, ''),
+    name: displayName || file.name.replace(/\.(ttf|otf|woff)$/i, ''),
     fileName: file.name,
+    fileSize: file.size,
     fontObj: parsedFont,
     buffer,
     glyphs,
@@ -113,6 +114,11 @@ const parseFontFile = async (file, id, unicodeNames) => {
 };
 
 export default function GlyphScopeX() {
+  // Saved preferences (read once)
+  const [prefs] = useState(loadPrefs);
+  const pref = (key, fallback) => (prefs[key] !== undefined ? prefs[key] : fallback);
+  const initialSettings = { ...DEFAULT_SETTINGS, ...(prefs.globalSettings || {}), translateX: 0, translateY: 0 };
+
   // --- Static data ---
   const [unicodeData, setUnicodeData] = useState(null); // { blocks, names }
 
@@ -120,27 +126,28 @@ export default function GlyphScopeX() {
   const [fontList, setFontList] = useState([]);
   const [activeFontIndex, setActiveFontIndex] = useState(0);
   const [compareFontIndex, setCompareFontIndex] = useState(null);
-  const [filterMode, setFilterMode] = useState('unicode');
+  const [filterMode, setFilterMode] = useState(() => pref('filterMode', 'unicode'));
   const [isBusy, setIsBusy] = useState(false);
   const nextFontIdRef = useRef(1);
   const [variationsByFont, setVariationsByFont] = useState({}); // font id -> axis coordinates
 
   // --- View ---
-  const [themeMode, setThemeMode] = useState(readInitialTheme);
-  const systemDark = useSyncExternalStore(subscribeSystemTheme, getSystemDark, () => false);
-  const darkMode = themeMode === 'dark' || (themeMode === 'system' && systemDark);
+  const [darkMode, setDarkMode] = useState(readInitialDark);
   const [isDragging, setIsDragging] = useState(false);
-  const [viewMode, setViewMode] = useState('all'); // all | block | errors | tester
+  const [viewMode, setViewMode] = useState('all'); // all | block | errors | tester | overview
   const [activeBlockName, setActiveBlockName] = useState(null);
   const [collapsedBlocks, setCollapsedBlocks] = useState(() => new Set());
   const [currentPage, setCurrentPage] = useState(1);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [showGuidelines, setShowGuidelines] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => pref('isSidebarOpen', true));
+  const [showGuidelines, setShowGuidelines] = useState(() => pref('showGuidelines', false));
+  const [cardSize, setCardSize] = useState(() => (CARD_SIZES[prefs.cardSize] ? prefs.cardSize : 'md'));
+  const [inspectIndex, setInspectIndex] = useState(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
   // --- Search ---
   const [searchInput, setSearchInput] = useState('');
   const searchTerm = useDeferredValue(searchInput);
-  const [searchConfig, setSearchConfig] = useState({ unicode: true, character: true, name: false });
+  const [searchConfig, setSearchConfig] = useState(() => ({ unicode: true, character: true, name: false, ...(prefs.searchConfig || {}) }));
   const [isSearchMenuOpen, setIsSearchMenuOpen] = useState(false);
   const searchInputRef = useRef(null);
   const searchMenuRef = useRef(null);
@@ -157,20 +164,22 @@ export default function GlyphScopeX() {
   const scanIdRef = useRef(0);
 
   // --- Export ---
-  const [exportFormat, setExportFormat] = useState('svg');
-  const [pngScale, setPngScale] = useState(1);
+  const [exportFormat, setExportFormat] = useState(() => pref('exportFormat', 'svg'));
+  const [pngScale, setPngScale] = useState(() => pref('pngScale', 1));
+  const [zipLayout, setZipLayout] = useState(() => pref('zipLayout', 'flat')); // flat | blocks
+  const [includeManifest, setIncludeManifest] = useState(() => pref('includeManifest', false));
   const [isProcessing, setIsProcessing] = useState(false);
   const [preset, setPreset] = useState('custom');
-  const [filenamePattern, setFilenamePattern] = useState('U+{hex}');
-  const [ligaturePattern, setLigaturePattern] = useState('{name}');
+  const [filenamePattern, setFilenamePattern] = useState(() => pref('filenamePattern', 'U+{hex}'));
+  const [ligaturePattern, setLigaturePattern] = useState(() => pref('ligaturePattern', '{glyph}'));
   const [subsetModal, setSubsetModal] = useState({ isOpen: false, formats: { otf: true, woff: false } });
-  const [spriteModal, setSpriteModal] = useState({ isOpen: false, formats: { png: true, svg: true, json: true }, transparent: false });
+  const [spriteModal, setSpriteModal] = useState(() => ({ isOpen: false, formats: { png: true, svg: true, json: true }, transparent: false, cell: 90, color: '#000000', ...(prefs.sprite || {}) }));
   const [cssModalOpen, setCssModalOpen] = useState(false);
 
   // --- Settings & history ---
-  const [globalSettings, setGlobalSettings] = useState(DEFAULT_SETTINGS);
+  const [globalSettings, setGlobalSettings] = useState(initialSettings);
   const [overrides, setOverrides] = useState({});
-  const [history, setHistory] = useState(() => ({ stack: [{ globalSettings: DEFAULT_SETTINGS, overrides: {} }], index: 0 }));
+  const [history, setHistory] = useState(() => ({ stack: [{ globalSettings: initialSettings, overrides: {} }], index: 0 }));
 
   // --- Floating selection toolbar ---
   const [floatingPos, setFloatingPos] = useState(null);
@@ -178,7 +187,7 @@ export default function GlyphScopeX() {
 
   const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', confirmText: 'Confirm', onConfirm: () => {}, isDangerous: false });
   const closeConfirm = useCallback(() => setConfirmState(prev => ({ ...prev, isOpen: false })), []);
-  const isAnyModalOpen = confirmState.isOpen || subsetModal.isOpen || spriteModal.isOpen || cssModalOpen;
+  const isAnyModalOpen = confirmState.isOpen || subsetModal.isOpen || spriteModal.isOpen || cssModalOpen || showShortcuts;
 
   // ---------------------------------------------------------------------------
   // Effects: static data, theme, outside clicks
@@ -205,8 +214,19 @@ export default function GlyphScopeX() {
     document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
   }, [darkMode]);
   useEffect(() => {
-    try { localStorage.setItem(THEME_KEY, themeMode); } catch { /* storage unavailable */ }
-  }, [themeMode]);
+    try { localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light'); } catch { /* storage unavailable */ }
+  }, [darkMode]);
+
+  // Persist preferences (debounced)
+  useEffect(() => {
+    const t = setTimeout(() => savePrefs({
+      globalSettings: { ...globalSettings, translateX: 0, translateY: 0 },
+      filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig,
+      exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern,
+      sprite: { formats: spriteModal.formats, transparent: spriteModal.transparent, cell: spriteModal.cell, color: spriteModal.color },
+    }), 300);
+    return () => clearTimeout(t);
+  }, [globalSettings, filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -275,7 +295,30 @@ export default function GlyphScopeX() {
     const hexQuery = lower.replace(/^(u\+|0x|\\u)/, '');
     const isHexQuery = /^[0-9a-f]+$/.test(hexQuery);
 
-    return glyphs.filter(g => {
+    // Several hex values ("0041 0042, U+0995") or a code point range ("0041-005A")
+    const hexTokens = lower.split(/[\s,;]+/).map(t => t.replace(/^(u\+|0x|\\u)/, '')).filter(Boolean);
+    const rangeMatch = /^(?:u\+)?([0-9a-f]{1,6})\s*(?:-|–|\.\.)\s*(?:u\+)?([0-9a-f]{1,6})$/.exec(lower);
+    if (searchConfig.unicode && rangeMatch) {
+      const a = parseInt(rangeMatch[1], 16), b = parseInt(rangeMatch[2], 16);
+      const [lo, hi] = a <= b ? [a, b] : [b, a];
+      return glyphs.filter(g => hasUnicode(g) && g.unicode >= lo && g.unicode <= hi);
+    }
+    if (searchConfig.unicode && hexTokens.length > 1 && hexTokens.every(t => /^[0-9a-f]{2,6}$/.test(t))) {
+      const wanted = new Set(hexTokens.map(t => parseInt(t, 16)));
+      return glyphs.filter(g => hasUnicode(g) && wanted.has(g.unicode));
+    }
+    // Pasted text: show every character it contains ("Hello", "বাংলা")
+    // Treat as hex when prefixed (U+, 0x), all digits, or 4+ hex digits; otherwise "cafe" etc. are words
+    const looksLikeHex = isHexQuery && (/^(u\+|0x|\\u)/.test(lower) || /^[0-9]+$/.test(hexQuery) || hexQuery.length >= 4);
+    const byCharacters = () => {
+      const wanted = new Set(codePoints.filter(c => c.trim()).map(c => c.codePointAt(0)));
+      return glyphs.filter(g => hasUnicode(g) && wanted.has(g.unicode));
+    };
+    if (searchConfig.character && codePoints.length > 1 && !looksLikeHex && !(searchConfig.name && /^[a-z0-9 -]+$/i.test(term))) {
+      return byCharacters();
+    }
+
+    const result = glyphs.filter(g => {
       // Smart character: a single typed character matches that character exactly
       if (searchConfig.character && isSingleChar && hasUnicode(g)) {
         const ch = String.fromCodePoint(g.unicode);
@@ -289,6 +332,9 @@ export default function GlyphScopeX() {
       }
       return false;
     });
+    // "cafe", "bad" … look like hex but are probably words: fall back to their characters
+    if (result.length === 0 && searchConfig.character && codePoints.length > 1) return byCharacters();
+    return result;
   }, [glyphs, searchTerm, searchConfig]);
 
   const blocks = useMemo(() => {
@@ -563,6 +609,7 @@ export default function GlyphScopeX() {
       const ext = fileExtension(file.name);
       if (ext === 'woff2') { toast.error(`${file.name}: WOFF2 is not supported. Please convert it to TTF/OTF/WOFF first.`); continue; }
       if (!SUPPORTED_FONT_EXTENSIONS.includes(ext)) { toast.error(`${file.name}: unsupported file type.`); continue; }
+      if ([...fontList, ...newFonts].some(f => f.fileName === file.name && f.fileSize === file.size)) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
       try {
         newFonts.push(await parseFontFile(file, nextFontIdRef.current++, unicodeData.names));
       } catch (err) {
@@ -733,55 +780,136 @@ export default function GlyphScopeX() {
   // Glyph export (ZIP of SVG/PNG)
   // ---------------------------------------------------------------------------
 
+  const blockNameOf = useCallback((g) => {
+    if (!unicodeData || !hasUnicode(g)) return filterMode === 'all' ? 'Other - Ligatures' : 'Other';
+    const bi = findBlockIndex(unicodeData.blocks, g.unicode);
+    return bi === -1 ? 'Other' : unicodeData.blocks[bi].name;
+  }, [unicodeData, filterMode]);
+
+  /** e.g. "Bahnschrift" or "Bahnschrift Bold Condensed" (variable instance) */
+  const exportFontName = () => {
+    const base = activeFont?.name || 'font';
+    if (!isVariable || isDefaultCoords(font, activeCoords)) return base;
+    return `${base} ${activeInstanceName === 'Custom' ? activeCoordsKey.replace(/=/g, '').replace(/,/g, ' ') : activeInstanceName}`;
+  };
+
+  const fileNameFor = (g, fontName) => buildGlyphFileName(
+    (!hasUnicode(g) && filterMode === 'all') ? ligaturePattern : filenamePattern,
+    g, { fontName, blockName: blockNameOf(g) },
+  );
+
+  /** Download a single glyph directly (no ZIP). */
+  const downloadSingleGlyph = async (g, format) => {
+    const settings = getSettingsForGlyph(g.index);
+    const name = fileNameFor(g, exportFontName());
+    const svg = generateGlyphSVG(g, settings);
+    try {
+      if (format === 'svg' || format === 'both') saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${name}.svg`);
+      if (format === 'png' || format === 'both') saveAs(await svgToPng(svg, settings.canvasWidth, settings.canvasHeight, pngScale), `${name}.png`);
+    } catch (e) {
+      console.error(e);
+      toast.error('Could not create the image.');
+    }
+  };
+
   const handleDownload = async (scope, targetBlock = null) => {
     let targets;
-    if (scope === 'selection') targets = glyphs.filter(g => selectedIndices.has(g.index));
-    else if (scope === 'block' && targetBlock) targets = targetBlock.glyphs;
-    else if (scope === 'errors') targets = errorGlyphs;
-    else if (scope === 'view') targets = visibleGlyphs;
-    else targets = glyphs;
+    let label;
+    if (scope === 'selection') { targets = glyphs.filter(g => selectedIndices.has(g.index)); label = 'selected'; }
+    else if (scope === 'block' && targetBlock) { targets = targetBlock.glyphs; label = targetBlock.name; }
+    else if (scope === 'errors') { targets = errorGlyphs; label = 'clipping'; }
+    else if (scope === 'view') {
+      targets = visibleGlyphs;
+      label = viewMode === 'block' && activeBlock ? activeBlock.name : viewMode === 'errors' ? 'clipping' : `page ${page}`;
+      if (totalPages > 1 && viewMode !== 'all') label += ` page ${page}`;
+    } else if (scope === 'results') { targets = filteredGlyphs; label = 'search results'; }
+    else { targets = glyphs; label = filterMode === 'all' ? 'all glyphs' : 'unicode'; }
 
     if (!targets || targets.length === 0) { toast.error('Nothing to export.'); return; }
 
+    // One glyph: save it straight away instead of zipping it
+    if (targets.length === 1) { await downloadSingleGlyph(targets[0], exportFormat); return; }
+
     setIsProcessing(true);
-    const toastId = toast.loading(`Exporting ${targets.length} glyphs...`);
+    const total = targets.length;
+    const toastId = toast.loading(`Exporting ${total} glyphs… 0%`);
     try {
       const zip = new JSZip();
-      const instanceLabel = isVariable && !isDefaultCoords(font, activeCoords) ? `_${(activeInstanceName === 'Custom' ? activeCoordsKey : activeInstanceName).replace(/[\s=,]+/g, '_')}` : '';
-      const fontName = sanitizeFileName((activeFont?.name || 'font').replace(/\s+/g, '_') + instanceLabel);
-      const label = scope === 'selection' ? 'selected' : scope === 'block' ? sanitizeFileName(targetBlock.name.replace(/\s+/g, '_')) : filterMode;
-      const folderName = `${fontName}_${label}_glyphs`;
-      const folder = zip.folder(folderName);
+      const fontName = exportFontName();
+      const rootName = sanitizeFileName(`${fontName} - ${label}`.replace(/\s+/g, ' '));
+      const root = zip.folder(rootName);
+      const wantSvg = exportFormat === 'svg' || exportFormat === 'both';
+      const wantPng = exportFormat === 'png' || exportFormat === 'both';
       const usedNames = new Map();
+      const manifest = [];
 
-      for (let i = 0; i < targets.length; i++) {
+      for (let i = 0; i < total; i++) {
         const g = targets[i];
         const settings = getSettingsForGlyph(g.index);
         const svgString = generateGlyphSVG(g, settings);
-        const pattern = (!hasUnicode(g) && filterMode === 'all') ? ligaturePattern : filenamePattern;
-        let baseName = sanitizeFileName((pattern || '{index}')
-          .replaceAll('{fontName}', fontName)
-          .replaceAll('{name}', g.unicodeName || g.name || `glyph_${g.index}`)
-          .replaceAll('{hex}', hasUnicode(g) ? toHex(g.unicode) : 'NONE')
-          .replaceAll('{index}', String(g.index)));
-        // Avoid silently overwriting files with identical names inside the ZIP
-        const seen = usedNames.get(baseName.toLowerCase()) || 0;
-        usedNames.set(baseName.toLowerCase(), seen + 1);
+        const block = blockNameOf(g);
+        const dir = zipLayout === 'blocks' ? `${sanitizeFileName(block)}/` : '';
+        let baseName = fileNameFor(g, fontName);
+        // Case-insensitive file systems would merge "a.svg" and "A.svg"
+        let key = (dir + baseName).toLowerCase();
+        if (usedNames.has(key) && hasUnicode(g)) {
+          // e.g. "a" next to "A": keep it readable by adding the code point
+          baseName = `${baseName} (U+${toHex(g.unicode)})`;
+          key = (dir + baseName).toLowerCase();
+        }
+        const seen = usedNames.get(key) || 0;
+        usedNames.set(key, seen + 1);
         if (seen > 0) baseName = `${baseName}_${seen + 1}`;
 
-        if (exportFormat === 'svg' || exportFormat === 'both') folder.file(`${baseName}.svg`, svgString);
-        if (exportFormat === 'png' || exportFormat === 'both') {
+        const files = [];
+        if (wantSvg) {
+          const path = `${dir}${exportFormat === 'both' ? 'svg/' : ''}${baseName}.svg`;
+          root.file(path, svgString);
+          files.push(path);
+        }
+        if (wantPng) {
+          const path = `${dir}${exportFormat === 'both' ? 'png/' : ''}${baseName}.png`;
           try {
-            folder.file(`${baseName}.png`, await svgToPng(svgString, settings.canvasWidth, settings.canvasHeight, pngScale));
+            root.file(path, await svgToPng(svgString, settings.canvasWidth, settings.canvasHeight, pngScale));
+            files.push(path);
           } catch (e) {
             console.error(`Failed to convert ${baseName} to PNG`, e);
           }
         }
-        if (i % 200 === 199) await yieldToBrowser();
+        if (includeManifest) {
+          manifest.push({
+            files, index: g.index,
+            codepoint: hasUnicode(g) ? `U+${toHex(g.unicode)}` : null,
+            character: hasUnicode(g) ? String.fromCodePoint(g.unicode) : null,
+            unicodeName: hasUnicode(g) ? g.unicodeName : null,
+            glyphName: g.name || null,
+            block,
+            width: settings.canvasWidth, height: settings.canvasHeight,
+          });
+        }
+        if (i % 100 === 99) {
+          toast.loading(`Exporting ${total} glyphs… ${Math.round(((i + 1) / total) * 100)}%`, { id: toastId });
+          await yieldToBrowser();
+        }
       }
-      const content = await zip.generateAsync({ type: 'blob' });
-      saveAs(content, `${folderName}.zip`);
-      toast.success(`Exported ${targets.length} glyphs.`, { id: toastId });
+
+      if (includeManifest) {
+        root.file('manifest.json', JSON.stringify({
+          font: activeFont?.name, fileName: activeFont?.fileName,
+          instance: isVariable ? { name: activeInstanceName, coordinates: activeCoords } : null,
+          exportedAt: new Date().toISOString(), count: manifest.length, glyphs: manifest,
+        }, null, 2));
+        const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const csv = ['file,index,codepoint,character,unicode_name,glyph_name,block']
+          .concat(manifest.map(m => [m.files.join(' | '), m.index, m.codepoint, m.character, m.unicodeName, m.glyphName, m.block].map(csvCell).join(',')))
+          .join('\r\n');
+        root.file('manifest.csv', '\uFEFF' + csv); // BOM so Excel reads UTF-8 (Bengali etc.)
+      }
+
+      toast.loading('Compressing…', { id: toastId });
+      const content = await zip.generateAsync({ type: 'blob', compression: wantSvg && !wantPng ? 'DEFLATE' : 'STORE' });
+      saveAs(content, `${rootName}.zip`);
+      toast.success(`Exported ${total} glyphs.`, { id: toastId });
     } catch (error) {
       console.error(error);
       toast.error('An error occurred during export.', { id: toastId });
@@ -885,7 +1013,8 @@ export default function GlyphScopeX() {
   // ---------------------------------------------------------------------------
 
   const executeSpriteExport = async () => {
-    const { formats, transparent } = spriteModal;
+    const { formats, transparent, cell, color } = spriteModal;
+    const fill = /^#[0-9a-f]{6}$/i.test(color) ? color : '#000000';
     setSpriteModal(p => ({ ...p, isOpen: false }));
     const targets = selectedIndices.size > 0 ? glyphs.filter(g => selectedIndices.has(g.index)) : glyphs;
     if (targets.length === 0) { toast.error('No glyphs to export.'); return; }
@@ -895,25 +1024,27 @@ export default function GlyphScopeX() {
     const toastId = toast.loading('Building sprite sheet...');
     try {
       await yieldToBrowser();
-      const layout = computeSpriteLayout(targets.length);
+      const layout = computeSpriteLayout(targets.length, cell);
+      if (layout.cell < cell) toast(`Cells reduced to ${layout.cell}px to stay within the 16000px image limit.`, { icon: 'ℹ️' });
       const cells = getSpriteCells(targets, layout);
-      const baseName = sanitizeFileName(getFontFamilyName(font, 'Sprite').replace(/\s+/g, '_'));
+      const baseName = sanitizeFileName(`${exportFontName()} sprite`);
 
       if (formats.json) {
         const meta = {
           meta: { font: getFontFamilyName(font), cellSize: layout.cell, columns: layout.cols, rows: layout.rows, width: layout.width, height: layout.height },
           frames: {},
         };
-        cells.forEach(({ g, x, y }, i) => { meta.frames[spriteKey(g)] = { x, y, w: layout.cell, h: layout.cell, index: i, glyphIndex: g.index, name: g.name || null }; });
-        saveAs(new Blob([JSON.stringify(meta, null, 2)], { type: 'application/json' }), `${baseName}_sprite.json`);
+        cells.forEach(({ g, x, y }, i) => { meta.frames[spriteKey(g)] = { x, y, w: layout.cell, h: layout.cell, index: i, glyphIndex: g.index, char: hasUnicode(g) ? String.fromCodePoint(g.unicode) : null, name: g.name || null }; });
+        saveAs(new Blob([JSON.stringify(meta, null, 2)], { type: 'application/json' }), `${baseName}.json`);
       }
 
       if (formats.svg) {
         let svg = `<svg width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" xmlns="http://www.w3.org/2000/svg">`;
         if (!transparent) svg += '<rect width="100%" height="100%" fill="white"/>';
-        cells.forEach(({ path }) => { if (path) svg += `<path d="${pathToD(path)}" fill="black"/>`; });
-        svg += '</svg>';
-        saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${baseName}_sprite.svg`);
+        svg += `<g fill="${fill}">`;
+        cells.forEach(({ path }) => { if (path) svg += `<path d="${pathToD(path)}"/>`; });
+        svg += '</g></svg>';
+        saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${baseName}.svg`);
       }
 
       if (formats.png) {
@@ -922,9 +1053,9 @@ export default function GlyphScopeX() {
         canvas.height = layout.height;
         const ctx = canvas.getContext('2d');
         if (!transparent) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, layout.width, layout.height); }
-        cells.forEach(({ path }) => { if (path) { path.fill = '#000000'; path.draw(ctx); } });
+        cells.forEach(({ path }) => { if (path) { path.fill = fill; path.draw(ctx); } });
         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-        if (blob) saveAs(blob, `${baseName}_sprite.png`);
+        if (blob) saveAs(blob, `${baseName}.png`);
         else throw new Error('Image too large. Try selecting fewer glyphs.');
       }
       toast.success(`Sprite sheet with ${targets.length} glyphs created.`, { id: toastId });
@@ -952,7 +1083,10 @@ export default function GlyphScopeX() {
   // Navigation helpers
   // ---------------------------------------------------------------------------
 
+  const isToolView = viewMode === 'tester' || viewMode === 'overview';
   const goToView = (mode) => { setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); };
+  const changeCardSize = (dir) => setCardSize(cur => CARD_SIZE_ORDER[Math.max(0, Math.min(CARD_SIZE_ORDER.length - 1, CARD_SIZE_ORDER.indexOf(cur) + dir))]);
+  const handleInspect = useCallback((idx) => { setInspectIndex(idx); setFocusedGlyphIndex(idx); }, []);
   const viewBlock = (block) => { setActiveBlockName(block.name); goToView('block'); };
   const showAll = () => { setActiveBlockName(null); goToView('all'); };
   const handleSearchChange = (e) => { setSearchInput(e.target.value); setCurrentPage(1); };
@@ -972,22 +1106,32 @@ export default function GlyphScopeX() {
       if (e.key === 'Escape') {
         if (isTyping) { e.target.blur(); return; }
         if (confirmState.isOpen) { closeConfirm(); return; }
+        if (showShortcuts) { setShowShortcuts(false); return; }
         if (subsetModal.isOpen || spriteModal.isOpen || cssModalOpen) {
           setSubsetModal(p => ({ ...p, isOpen: false }));
           setSpriteModal(p => ({ ...p, isOpen: false }));
           setCssModalOpen(false);
           return;
         }
+        if (inspectIndex !== null) { setInspectIndex(null); return; }
         deselectAllGlyphs();
         setFocusedGlyphIndex(null);
         return;
       }
       if (isTyping || isAnyModalOpen) return;
 
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); setShowShortcuts(true); return; }
+      if (!mod && (e.key === '+' || e.key === '=')) { e.preventDefault(); changeCardSize(1); return; }
+      if (!mod && (e.key === '-' || e.key === '_')) { e.preventDefault(); changeCardSize(-1); return; }
+      if (!mod && key === 'g') { e.preventDefault(); setShowGuidelines(v => !v); return; }
+      if (!mod && key === 't' && font) { e.preventDefault(); if (viewMode === 'tester') showAll(); else goToView('tester'); return; }
+      if (!mod && key === 'o' && font) { e.preventDefault(); if (viewMode === 'overview') showAll(); else goToView('overview'); return; }
+      if (!mod && key === 'b') { e.preventDefault(); setIsSidebarOpen(v => !v); return; }
+
       if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); handleUndo(); return; }
       if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); handleRedo(); return; }
       if (mod && key === 'f') { e.preventDefault(); searchInputRef.current?.focus(); return; }
-      if (viewMode === 'tester' || visibleGlyphs.length === 0) return;
+      if (isToolView || visibleGlyphs.length === 0) return;
       if (mod && key === 'a') { e.preventDefault(); setSelectedIndices(new Set(visibleGlyphs.map(g => g.index))); return; }
 
       const anchor = focusedGlyphIndex ?? lastSelectedIndex;
@@ -1001,6 +1145,7 @@ export default function GlyphScopeX() {
         const clamped = Math.max(0, Math.min(visibleGlyphs.length - 1, newIndex));
         const target = visibleGlyphs[clamped];
         setFocusedGlyphIndex(target.index);
+        if (inspectIndex !== null) setInspectIndex(target.index);
         if (e.shiftKey) {
           setSelectedIndices(prev => new Set(prev).add(target.index));
         } else if (!mod) {
@@ -1016,6 +1161,13 @@ export default function GlyphScopeX() {
         case 'ArrowUp': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : currentIndex - columns()); break;
         case 'Home': e.preventDefault(); moveTo(0); break;
         case 'End': e.preventDefault(); moveTo(visibleGlyphs.length - 1); break;
+        case 'Enter':
+        case 'i':
+        case 'I': {
+          const idx = focusedGlyphIndex ?? (selectedIndices.size === 1 ? [...selectedIndices][0] : null);
+          if (idx !== null) { e.preventDefault(); setInspectIndex(cur => (cur === idx ? null : idx)); }
+          break;
+        }
         case ' ':
           e.preventDefault();
           if (focusedGlyphIndex !== null) handleSelectGlyph(focusedGlyphIndex, { toggle: true });
@@ -1071,15 +1223,30 @@ export default function GlyphScopeX() {
 
   if (!unicodeData) {
     return (
-      <div className="h-screen flex flex-col items-center justify-center bg-gray-50 dark:bg-gray-950 text-gray-800 dark:text-gray-100 font-sans">
-        <Loader2 className="animate-spin text-violet-600 mb-4" size={48} />
-        <h2 className="text-xl font-bold">Initializing GlyphScopeX...</h2>
+      <div className="h-screen flex flex-col items-center justify-center gap-5 app-backdrop text-gray-800 dark:text-gray-100 font-sans">
+        <AppLogo />
+        <div className="w-48 h-1 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden"><div className="h-full w-1/3 rounded-full bg-violet-500 animate-loading-bar" /></div>
+        <p className="text-xs text-gray-500">Loading Unicode data…</p>
       </div>
     );
   }
 
   const currentSettings = selectedIndices.size > 0 ? (overrides[selectedIndices.values().next().value] || globalSettings) : globalSettings;
   const testerKey = fontList.map(f => f.id).join('-');
+  const inspectPos = inspectIndex !== null && !isToolView ? filteredGlyphs.findIndex(g => g.index === inspectIndex) : -1;
+  const inspectGlyph = inspectPos !== -1 ? filteredGlyphs[inspectPos] : null;
+  const inspectStep = (dir) => {
+    const next = filteredGlyphs[inspectPos + dir];
+    if (next) { setInspectIndex(next.index); setFocusedGlyphIndex(next.index); }
+  };
+  const isSearching = searchTerm.trim().length > 0;
+  const toggleSelectOne = (idx) => setSelectedIndices(prev => { const n = new Set(prev); if (n.has(idx)) n.delete(idx); else n.add(idx); return n; });
+  const copySelectedText = async () => {
+    const text = glyphs.filter(g => selectedIndices.has(g.index) && hasUnicode(g)).map(g => String.fromCodePoint(g.unicode)).join('');
+    if (!text) { toast.error('The selected glyphs have no Unicode characters.'); return; }
+    try { await navigator.clipboard.writeText(text); toast.success(`Copied ${Array.from(text).length} characters.`); }
+    catch { toast.error('Could not access the clipboard.'); }
+  };
 
   const renderGlyphCard = (g) => (
     <GlyphCard
@@ -1092,15 +1259,17 @@ export default function GlyphScopeX() {
       onSelect={handleSelectGlyph}
       onUpdatePosition={handleUpdateGlyphPos}
       onDragEnd={handleDragEnd}
+      onInspect={handleInspect}
       showGuidelines={showGuidelines}
       isFocused={focusedGlyphIndex === g.index}
     />
   );
 
   return (
-    <div onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} className="h-screen flex app-backdrop text-gray-800 dark:text-gray-100 font-sans relative">
+    <div onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} className="h-screen flex app-backdrop text-gray-800 dark:text-gray-100 font-sans relative overflow-hidden">
       <Toaster position="bottom-center" toastOptions={{ className: 'text-sm', style: { borderRadius: '12px', ...(darkMode ? { background: '#1f2937', color: '#f3f4f6', border: '1px solid #374151' } : {}) } }} />
 
+      <ShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
       <ConfirmationModal isOpen={confirmState.isOpen} title={confirmState.title} message={confirmState.message} confirmText={confirmState.confirmText} onConfirm={confirmState.onConfirm} onCancel={closeConfirm} isDangerous={confirmState.isDangerous} />
 
       <ExportOptionsModal isOpen={cssModalOpen} title="Get CSS Snippet" onClose={() => setCssModalOpen(false)}>
@@ -1124,6 +1293,20 @@ export default function GlyphScopeX() {
 
       <ExportOptionsModal isOpen={spriteModal.isOpen} title="Export Sprite Sheet" onClose={() => setSpriteModal(p => ({ ...p, isOpen: false }))} onConfirm={executeSpriteExport} confirmDisabled={!spriteModal.formats.png && !spriteModal.formats.svg && !spriteModal.formats.json}>
         <p className="text-sm text-gray-600 dark:text-gray-400">Generating a sprite from <span className="font-bold">{selectedIndices.size > 0 ? selectedIndices.size : `all ${glyphs.length}`}</span> glyphs.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="space-y-1 text-xs text-gray-500">
+            <span>Cell size (px)</span>
+            <input type="number" min={16} max={512} value={spriteModal.cell} onChange={(e) => setSpriteModal(p => ({ ...p, cell: Math.max(16, Math.min(512, Number(e.target.value) || 90)) }))} className="w-full px-2 py-1.5 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg" />
+          </label>
+          <label className="space-y-1 text-xs text-gray-500">
+            <span>Glyph colour</span>
+            <span className="flex items-center gap-2 px-2 py-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
+              <input type="color" value={spriteModal.color} onChange={(e) => setSpriteModal(p => ({ ...p, color: e.target.value }))} className="h-6 w-8 bg-transparent border-none cursor-pointer" />
+              <span className="font-mono text-xs uppercase">{spriteModal.color}</span>
+            </span>
+          </label>
+        </div>
+        {(() => { const l = computeSpriteLayout(selectedIndices.size > 0 ? selectedIndices.size : glyphs.length, spriteModal.cell); return <p className="text-[11px] text-gray-400">Result: {l.cols} × {l.rows} cells of {l.cell}px → {l.width.toLocaleString()} × {l.height.toLocaleString()} px</p>; })()}
         <div className="grid grid-cols-3 gap-2">
           <CheckboxOption className="p-2 gap-2" checked={spriteModal.formats.png} onChange={(v) => setSpriteModal(p => ({ ...p, formats: { ...p.formats, png: v } }))}><FileImage size={16} /> PNG</CheckboxOption>
           <CheckboxOption className="p-2 gap-2" checked={spriteModal.formats.svg} onChange={(v) => setSpriteModal(p => ({ ...p, formats: { ...p.formats, svg: v } }))}><FileType size={16} /> SVG</CheckboxOption>
@@ -1140,6 +1323,8 @@ export default function GlyphScopeX() {
       {isBusy && (<div className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-violet-600" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading Fonts...</span></div></div>)}
       {isDragging && (<div className="absolute inset-0 z-50 bg-violet-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-bold">Drop Fonts Here</h2><p className="text-violet-200 mt-2">You can drop multiple .ttf/.otf/.woff files</p></div>)}
 
+      {/* Small screens: the sidebar floats over the content; tap outside to close */}
+      {isSidebarOpen && <div className="md:hidden fixed inset-0 z-40 bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
       <Sidebar
         isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen}
         fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={removeFont} handleFileUpload={handleFileUpload}
@@ -1157,20 +1342,22 @@ export default function GlyphScopeX() {
         variationCoords={activeCoords} instanceName={activeInstanceName} onVariationChange={setActiveVariation}
         onExportInstance={() => exportStaticInstances('current')} onExportAllInstances={() => exportStaticInstances('all')}
         isProcessing={isProcessing}
+        zipLayout={zipLayout} setZipLayout={setZipLayout} includeManifest={includeManifest} setIncludeManifest={setIncludeManifest}
+        sampleGlyph={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => hasUnicode(g) && /\p{L}/u.test(String.fromCodePoint(g.unicode))) || glyphs[0] || null} exportFontName={font ? exportFontName() : 'font'} blockNameOf={blockNameOf}
       />
 
       <main className="flex-1 flex flex-col h-screen overflow-hidden relative min-w-0">
         <header className="h-16 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex items-center justify-between px-4 lg:px-6 shrink-0 z-30 gap-3">
           <div className="flex items-center gap-3 flex-1 min-w-0">
             {!isSidebarOpen && <AppLogo compact />}
-            <div className="relative max-w-md w-full flex items-center gap-2">
-              <div className="relative flex-1">
+            <div className="relative max-w-md w-full min-w-[9rem] flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
                 <input ref={searchInputRef} type="text" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-violet-300 dark:focus:border-violet-700 rounded-xl text-sm focus:ring-4 focus:ring-violet-500/15 outline-none transition" />
                 {searchInput ? (
                   <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
                 ) : (
-                  <kbd className="hidden sm:block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-gray-400 border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 bg-white dark:bg-gray-900">Ctrl F</kbd>
+                  <kbd className="hidden 2xl:block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-gray-400 border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 bg-white dark:bg-gray-900">Ctrl F</kbd>
                 )}
               </div>
               <div className="relative" ref={searchMenuRef}>
@@ -1191,8 +1378,9 @@ export default function GlyphScopeX() {
               </div>
             </div>
             {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll}><ChevronLeft size={14} /> <span className="hidden md:inline">Back to all</span></Button>)}
-            {viewMode === 'tester' && (<Button variant="secondary" size="sm" onClick={showAll}><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
-            {font && errorGlyphs.length > 0 && viewMode !== 'tester' && (
+            {isToolView && (<Button variant="secondary" size="sm" onClick={showAll}><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
+            {font && !isToolView && (<Button variant="ghost" size="sm" onClick={() => goToView('overview')} title="Font overview: coverage, languages, features (O)"><BarChart3 size={16} /><span className="hidden 2xl:inline">Overview</span></Button>)}
+            {font && errorGlyphs.length > 0 && !isToolView && (
               <button type="button" onClick={() => (viewMode === 'errors' ? showAll() : goToView('errors'))} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap", viewMode === 'errors' ? "bg-red-600 text-white border-red-600" : "bg-red-50 text-red-600 border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900")} title="Show glyphs that are cut off by the canvas">
                 <AlertTriangle size={14} /> {errorGlyphs.length}<span className="hidden lg:inline"> clipping</span>
               </button>
@@ -1201,25 +1389,26 @@ export default function GlyphScopeX() {
           <div className="flex items-center gap-1.5">
             <Button variant="ghost" size="icon" onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)"><Undo2 size={18} /></Button>
             <Button variant="ghost" size="icon" onClick={handleRedo} disabled={!canRedo} title="Redo (Ctrl+Y)"><Redo2 size={18} /></Button>
-            <Button variant="ghost" size="icon" onClick={handleReset} title="Reset all settings"><RotateCcw size={18} /></Button>
+            <Button variant="ghost" size="icon" onClick={handleReset} title="Reset all settings" className="hidden sm:flex"><RotateCcw size={18} /></Button>
             <div className="w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />
-            <Button
-              variant="ghost" size="icon"
-              onClick={() => setThemeMode(m => THEME_ORDER[(THEME_ORDER.indexOf(m) + 1) % THEME_ORDER.length])}
-              title={`Theme: ${themeMode === 'system' ? `System (${darkMode ? 'dark' : 'light'})` : themeMode} — click to change`}
-            >
-              {themeMode === 'system' ? <Monitor size={18} /> : themeMode === 'dark' ? <Moon size={18} /> : <Sun size={18} />}
+            <Button variant="ghost" size="icon" onClick={() => setShowShortcuts(true)} title="Keyboard shortcuts (?)" className="hidden xl:flex"><Keyboard size={18} /></Button>
+            <Button variant="ghost" size="icon" onClick={() => setDarkMode(d => !d)} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}>
+              {darkMode ? <Sun size={18} /> : <Moon size={18} />}
             </Button>
-            {font && viewMode !== 'tester' && (
+            {font && !isToolView && (
               <div className="flex items-center gap-2 pl-2 ml-1 border-l border-gray-200 dark:border-gray-700">
                 <Button variant="secondary" size="sm" onClick={() => handleDownload('view')} disabled={isProcessing || visibleGlyphs.length === 0} title="Download the glyphs on this page">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden xl:inline">View</span></Button>
-                <Button variant="primary" size="sm" onClick={() => handleDownload('all')} disabled={isProcessing || glyphs.length === 0} title="Download every glyph">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Download all</span></Button>
+                {isSearching ? (
+                  <Button variant="primary" size="sm" onClick={() => handleDownload('results')} disabled={isProcessing || filteredGlyphs.length === 0} title="Download every search result">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Results ({filteredGlyphs.length})</span></Button>
+                ) : (
+                  <Button variant="primary" size="sm" onClick={() => handleDownload('all')} disabled={isProcessing || glyphs.length === 0} title={`Download all ${glyphs.length} glyphs`}>{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Download all</span></Button>
+                )}
               </div>
             )}
           </div>
         </header>
 
-        {font && viewMode !== 'tester' && (
+        {font && !isToolView && (
           <div className="px-4 lg:px-8 py-2 border-b border-gray-200/70 dark:border-gray-800 bg-white/60 dark:bg-gray-900/40 flex items-center gap-2 flex-wrap text-xs text-gray-500 dark:text-gray-400 shrink-0">
             <span className="font-semibold text-gray-800 dark:text-gray-100 truncate max-w-[16rem]" title={activeFont.fileName}>{activeFont.name}</span>
             {isVariable && (
@@ -1232,11 +1421,18 @@ export default function GlyphScopeX() {
             <span className="text-gray-300 dark:text-gray-600">•</span>
             <span>{filterMode === 'unicode' ? 'Unicode only' : 'All glyphs'}</span>
             {selectedIndices.size > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><span className="text-violet-600 dark:text-violet-400 font-medium">{selectedIndices.size} selected</span></>)}
+            <div className="ml-auto flex items-center gap-3">
+              <span className="hidden lg:inline font-mono text-[11px]" title="Export format, PNG scale and canvas size">{exportFormat.toUpperCase()}{exportFormat !== 'svg' ? ` @${pngScale}x` : ''} · {globalSettings.canvasWidth}×{globalSettings.canvasHeight}</span>
+              <label className="flex items-center gap-1.5" title="Card size (+ / −)">
+                <ZoomIn size={13} />
+                <input type="range" min={0} max={CARD_SIZE_ORDER.length - 1} step={1} value={CARD_SIZE_ORDER.indexOf(cardSize)} onChange={(e) => setCardSize(CARD_SIZE_ORDER[Number(e.target.value)])} className="range-input w-20" aria-label="Card size" />
+              </label>
+            </div>
           </div>
         )}
 
         {/* Re-mount the scroll area when the font changes so the scroll position resets */}
-        <div className="flex-1 overflow-y-auto p-4 lg:p-8 relative custom-scrollbar" key={activeFont?.id ?? 'empty'}>
+        <div className="flex-1 overflow-y-auto p-4 lg:p-6 relative custom-scrollbar" key={activeFont?.id ?? 'empty'} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
           {!font ? (
             <div className="h-full flex items-center justify-center">
               <label className="group w-full max-w-xl cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-violet-400 dark:hover:border-violet-600 bg-white/70 dark:bg-gray-900/60 p-10 text-center transition-all hover:shadow-xl hover:shadow-violet-500/5">
@@ -1254,6 +1450,14 @@ export default function GlyphScopeX() {
             </div>
           ) : (
             <>
+              {viewMode === 'overview' && activeFont && (
+                <FontOverview
+                  fontEntry={activeFont}
+                  unicodeBlocks={unicodeData?.blocks}
+                  onViewBlock={(name) => { setSearchInput(''); setActiveBlockName(name); goToView('block'); }}
+                  onClose={showAll}
+                />
+              )}
               {viewMode === 'tester' && <TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} />}
 
               {(viewMode === 'block' || viewMode === 'errors') && (
@@ -1275,7 +1479,7 @@ export default function GlyphScopeX() {
                     {viewMode === 'block' && activeBlock && (<span className="text-sm text-gray-500 font-mono">{formatRange(activeBlock.start, activeBlock.end)} • {activeBlock.count} Glyphs</span>)}
                   </div>
                   {visibleGlyphs.length > 0 ? (
-                    <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(120px,1fr))] pb-32">{visibleGlyphs.map(renderGlyphCard)}</div>
+                    <div className="glyph-grid pb-32">{visibleGlyphs.map(renderGlyphCard)}</div>
                   ) : (
                     <div className="text-gray-500 text-center mt-20">{viewMode === 'errors' ? 'No clipping glyphs.' : 'This block has no glyphs matching the current search.'}</div>
                   )}
@@ -1303,41 +1507,72 @@ export default function GlyphScopeX() {
                         onSelectGlyph={handleSelectGlyph}
                         onUpdatePosition={handleUpdateGlyphPos}
                         onDragEnd={handleDragEnd}
+                        onInspect={handleInspect}
                         showGuidelines={showGuidelines}
                         focusedGlyphIndex={focusedGlyphIndex}
                       />
                     );
                   })}
-                  {paginatedBlocks.length === 0 && <div className="text-gray-500 text-center mt-20">{searchTerm ? 'No glyphs found matching your search.' : 'This font has no glyphs to show in this mode.'}</div>}
+                  {paginatedBlocks.length === 0 && (
+                    <div className="text-center mt-20 space-y-2">
+                      <Search size={32} className="mx-auto text-gray-300 dark:text-gray-700" />
+                      <p className="text-gray-500">{searchTerm ? `No glyphs match “${searchTerm}”.` : 'This font has no glyphs to show in this mode.'}</p>
+                      {searchTerm && <p className="text-xs text-gray-400">Try a code point (U+0995), a range (0041-005A), pasted text, or enable name search in the filter menu.</p>}
+                    </div>
+                  )}
                 </div>
               )}
             </>
           )}
         </div>
 
-        {font && viewMode !== 'tester' && (<PaginationControls currentPage={page} setCurrentPage={(p) => setCurrentPage(typeof p === 'function' ? p(page) : p)} totalPages={totalPages} />)}
+        {font && !isToolView && (<PaginationControls currentPage={page} setCurrentPage={(p) => setCurrentPage(typeof p === 'function' ? p(page) : p)} totalPages={totalPages} />)}
 
         {isScanning && (
-          <div className="fixed bottom-20 right-8 z-50 bg-gray-900 text-white px-4 py-3 rounded-lg shadow-xl flex items-center gap-3 border border-gray-700">
-            <Loader2 className="animate-spin text-violet-400" size={20} />
-            <div><div className="text-xs font-bold">Scanning for Errors...</div><div className="text-[10px] text-gray-400">Checking entire font ({scanProgress}%)</div></div>
+          <div className="absolute bottom-20 right-6 z-40 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 px-4 py-3 rounded-xl shadow-xl flex items-center gap-3 border border-gray-200 dark:border-gray-700 w-56">
+            <Loader2 className="animate-spin text-violet-500 shrink-0" size={18} />
+            <div className="flex-1">
+              <div className="text-xs font-semibold">Checking for clipping…</div>
+              <div className="mt-1.5 h-1 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden"><div className="h-full bg-violet-500 transition-all" style={{ width: `${scanProgress}%` }} /></div>
+            </div>
           </div>
         )}
 
-        {selectedIndices.size > 0 && viewMode !== 'tester' && (
+        {selectedIndices.size > 0 && !isToolView && (
           <div
             onPointerDown={handleFloatingPointerDown} onPointerMove={handleFloatingPointerMove} onPointerUp={handleFloatingPointerUp}
             style={floatingPos ? { left: floatingPos.x, top: floatingPos.y } : undefined}
-            className={cn("absolute z-50 bg-gray-900 text-white px-6 py-3 rounded-full shadow-2xl flex items-center gap-6 border border-gray-700 cursor-move touch-none select-none", !floatingPos && "top-20 left-1/2 -translate-x-1/2")}
+            className={cn("absolute z-40 bg-white/95 dark:bg-gray-900/95 backdrop-blur text-gray-700 dark:text-gray-200 pl-2 pr-2 py-1.5 rounded-2xl shadow-2xl shadow-gray-900/10 flex items-center gap-1 border border-gray-200 dark:border-gray-700 cursor-move touch-none select-none animate-fade-in", !floatingPos && "bottom-20 left-1/2 -translate-x-1/2")}
+            title="Drag to move"
           >
-            <div className="font-semibold text-sm flex items-center gap-2"><span className="bg-violet-500 text-xs px-2 py-0.5 rounded-full">{selectedIndices.size}</span><span>Selected</span></div>
-            <div className="h-4 w-px bg-gray-700"></div>
-            <button type="button" onClick={() => handleDownload('selection')} className="flex items-center gap-2 text-sm hover:text-green-400 transition-colors disabled:opacity-50" disabled={isProcessing} title="Download Selected"><Download size={16} /> <span className="hidden sm:inline">{isProcessing ? '...' : 'Download'}</span></button>
-            <button type="button" onClick={() => requestDeleteGlyphs(selectedIndices)} className="flex items-center gap-2 text-sm hover:text-red-400 transition-colors" title="Remove Selected from List"><Trash2 size={16} /> <span className="hidden sm:inline">Remove</span></button>
-            <button type="button" onClick={deselectAllGlyphs} className="flex items-center gap-2 text-sm hover:text-orange-400 transition-colors border-l pl-4 border-gray-700" title="Deselect all (Esc)"><X size={16} /><span className="hidden sm:inline">Deselect All</span></button>
+            <span className="flex items-center gap-2 pl-2 pr-3 text-sm font-semibold"><span className="min-w-[1.5rem] text-center bg-violet-600 text-white text-xs px-1.5 py-0.5 rounded-full">{selectedIndices.size}</span><span className="hidden sm:inline">selected</span></span>
+            <span className="h-6 w-px bg-gray-200 dark:bg-gray-700" />
+            <button type="button" onClick={() => handleDownload('selection')} disabled={isProcessing} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-900/30 dark:hover:text-emerald-300 disabled:opacity-50" title="Download selected glyphs"><Download size={15} /><span className="hidden md:inline">Download</span></button>
+            <button type="button" onClick={copySelectedText} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-900/30 dark:hover:text-violet-300" title="Copy the selected characters as text"><Copy size={15} /><span className="hidden md:inline">Copy text</span></button>
+            {selectedIndices.size === 1 && (
+              <button type="button" onClick={() => handleInspect([...selectedIndices][0])} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-900/30 dark:hover:text-violet-300" title="Inspect (Enter)"><Info size={15} /><span className="hidden md:inline">Inspect</span></button>
+            )}
+            <button type="button" onClick={() => requestDeleteGlyphs(selectedIndices)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/30 dark:hover:text-red-400" title="Remove selected from the list (Delete)"><Trash2 size={15} /><span className="hidden md:inline">Remove</span></button>
+            <span className="h-6 w-px bg-gray-200 dark:bg-gray-700" />
+            <button type="button" onClick={deselectAllGlyphs} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800" title="Clear selection (Esc)"><X size={15} /></button>
           </div>
         )}
       </main>
+
+      {inspectGlyph && (
+        <GlyphInspector
+          g={inspectGlyph}
+          settings={getSettingsForGlyph(inspectGlyph.index)}
+          position={inspectPos}
+          total={filteredGlyphs.length}
+          isSelected={selectedIndices.has(inspectGlyph.index)}
+          onClose={() => setInspectIndex(null)}
+          onPrev={() => inspectStep(-1)}
+          onNext={() => inspectStep(1)}
+          onToggleSelect={() => toggleSelectOne(inspectGlyph.index)}
+          onDownload={downloadSingleGlyph}
+        />
+      )}
     </div>
   );
 }

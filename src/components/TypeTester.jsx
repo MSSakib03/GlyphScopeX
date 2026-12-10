@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, AlertTriangle, GripVertical, Keyboard } from 'lucide-react';
+import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, AlertTriangle, GripVertical, Keyboard, Download } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl } from './UIComponents';
@@ -65,17 +65,34 @@ const ensureFontFace = async (f) => {
 };
 
 let measureCtx = null;
-const measureText = (cssFont, text, fontSize, padH, padV) => {
+const splitLines = (text) => String(text).split(/\r?\n/);
+
+/** Size of a (multi-line) text block including padding. */
+const measureText = (cssFont, text, fontSize, padH, padV, lineHeight = 1.3) => {
   if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
   measureCtx.font = cssFont;
-  const metrics = measureCtx.measureText(text);
-  const ascent = metrics.fontBoundingBoxAscent || metrics.actualBoundingBoxAscent || fontSize;
-  const descent = metrics.fontBoundingBoxDescent || metrics.actualBoundingBoxDescent || fontSize * 0.25;
+  const lines = splitLines(text);
+  let width = 0;
+  let ascent = 0;
+  let descent = 0;
+  lines.forEach(line => {
+    const m = measureCtx.measureText(line || ' ');
+    width = Math.max(width, m.width);
+    ascent = Math.max(ascent, m.fontBoundingBoxAscent || m.actualBoundingBoxAscent || fontSize);
+    descent = Math.max(descent, m.fontBoundingBoxDescent || m.actualBoundingBoxDescent || fontSize * 0.25);
+  });
   return {
-    w: Math.max(1, Math.ceil(metrics.width + padH * 2)),
-    h: Math.max(1, Math.ceil(ascent + descent + padV * 2)),
+    w: Math.max(1, Math.ceil(width + padH * 2)),
+    h: Math.max(1, Math.ceil((lines.length - 1) * fontSize * lineHeight + ascent + descent + padV * 2)),
   };
 };
+
+/** Vertical centre of each line, the block being centred in the canvas. */
+const lineCenters = (count, h, fontSize, lineHeight) =>
+  Array.from({ length: count }, (_, i) => h / 2 + (i - (count - 1) / 2) * fontSize * lineHeight);
+
+// Keep the tester's text & options when it is re-mounted (fonts added/removed)
+let savedState = null;
 
 /**
  * Outline a line of text. opentype.js shapes the text with GSUB, which throws for
@@ -113,25 +130,32 @@ const textAnchorFor = (align) => (align === 'center' ? 'middle' : align === 'rig
  */
 const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   const coordsOf = (f) => (f ? variations[f.id] || null : null);
-  const [text, setText] = useState(PANGRAMS.english);
-  const [pangramKey, setPangramKey] = useState('english');
-  const [fontSize, setFontSize] = useState(48);
-  const [align, setAlign] = useState('center');
-  const [padH, setPadH] = useState(20);
-  const [padV, setPadV] = useState(20);
-  const [fitMode, setFitMode] = useState('together');
-  const [manualCanvasW, setManualCanvasW] = useState(1000);
-  const [manualCanvasH, setManualCanvasH] = useState(200);
-  const [textColor, setTextColor] = useState(darkMode ? '#FFFFFF' : '#000000');
-  const [viewMode, setViewMode] = useState('list');
-  const [exportTransparent, setExportTransparent] = useState(true);
-  const [svgExportType, setSvgExportType] = useState('text');
+  const init = (key, fallback) => (savedState && savedState[key] !== undefined ? savedState[key] : fallback);
+  const [text, setText] = useState(() => init('text', PANGRAMS.english));
+  const [pangramKey, setPangramKey] = useState(() => init('pangramKey', 'english'));
+  const [fontSize, setFontSize] = useState(() => init('fontSize', 48));
+  const [lineHeight, setLineHeight] = useState(() => init('lineHeight', 1.3));
+  const [align, setAlign] = useState(() => init('align', 'center'));
+  const [padH, setPadH] = useState(() => init('padH', 20));
+  const [padV, setPadV] = useState(() => init('padV', 20));
+  const [fitMode, setFitMode] = useState(() => init('fitMode', 'together'));
+  const [manualCanvasW, setManualCanvasW] = useState(() => init('manualCanvasW', 1000));
+  const [manualCanvasH, setManualCanvasH] = useState(() => init('manualCanvasH', 200));
+  const [textColor, setTextColor] = useState(() => init('textColor', darkMode ? '#FFFFFF' : '#000000'));
+  const [viewMode, setViewMode] = useState(() => init('viewMode', 'list'));
+  const [exportTransparent, setExportTransparent] = useState(() => init('exportTransparent', true));
+  const [svgExportType, setSvgExportType] = useState(() => init('svgExportType', 'text'));
+  const [pngScale, setPngScale] = useState(() => init('pngScale', 2));
   const [selectedFonts, setSelectedFonts] = useState(() => new Set(fontList.map((_, i) => i)));
   const [fontStyles, setFontStyles] = useState(() => Object.fromEntries(fontList.map((_, i) => [i, { color: getAutoColor(i), opacity: 0.7 }])));
   const [layerOrder, setLayerOrder] = useState(() => fontList.map((_, i) => i));
   const [draggedItem, setDraggedItem] = useState(null);
   const [isFontsReady, setIsFontsReady] = useState(false);
   const canvasRefs = useRef({});
+
+  useEffect(() => {
+    savedState = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale };
+  }, [text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale]);
 
   // Register all fonts with the browser
   useEffect(() => {
@@ -155,61 +179,75 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     const indices = selectedFonts.size === 0 ? fontList.map((_, i) => i) : Array.from(selectedFonts);
     let w = 1, h = 1;
     indices.forEach(i => {
-      const dims = measureText(cssFontFor(fontList[i], variations[fontList[i].id], fontSize), text, fontSize, padH, padV);
+      const dims = measureText(cssFontFor(fontList[i], variations[fontList[i].id], fontSize), text, fontSize, padH, padV, lineHeight);
       w = Math.max(w, dims.w);
       h = Math.max(h, dims.h);
     });
     return { w, h };
-  }, [isFontsReady, fontList, selectedFonts, text, fontSize, padH, padV, manualCanvasW, manualCanvasH, variations]);
+  }, [isFontsReady, fontList, selectedFonts, text, fontSize, padH, padV, lineHeight, manualCanvasW, manualCanvasH, variations]);
 
   const effectiveFitMode = viewMode === 'overlay' && fitMode === 'separate' ? 'together' : fitMode;
   const sharedW = effectiveFitMode === 'none' ? manualCanvasW : fitSize.w;
   const sharedH = effectiveFitMode === 'none' ? manualCanvasH : fitSize.h;
 
-  // Draw canvases
+  const sizeFor = (f) => (effectiveFitMode === 'separate'
+    ? measureText(cssFontFor(f, variations[f.id], fontSize), text, fontSize, padH, padV, lineHeight)
+    : { w: sharedW, h: sharedH });
+
+  const layersFor = (canvasId) => (canvasId === 'overlay'
+    ? layerOrder.filter(i => selectedFonts.has(i)).map(i => ({ f: fontList[i], color: (fontStyles[i] || {}).color || '#000000', opacity: (fontStyles[i] || {}).opacity ?? 1 }))
+    : [{ f: fontList[Number(canvasId.split('-')[1])], color: textColor, opacity: 1 }]);
+
+  /** Paint text layers into a canvas of w × h CSS pixels at the given pixel scale. */
+  const paint = (canvas, w, h, layers, scale) => {
+    const pw = Math.max(1, Math.round(w * scale));
+    const ph = Math.max(1, Math.round(h * scale));
+    if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (!exportTransparent) { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, w, h); }
+    const lines = splitLines(text);
+    const ys = lineCenters(lines.length, h, fontSize, lineHeight);
+    const x = align === 'center' ? w / 2 : align === 'right' ? w - padH : padH;
+    layers.forEach(({ f, color, opacity }) => {
+      if (!f) return;
+      ctx.save();
+      ctx.globalAlpha = opacity;
+      ctx.font = cssFontFor(f, variations[f.id], fontSize);
+      ctx.fillStyle = color;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = align;
+      lines.forEach((line, i) => ctx.fillText(line, x, ys[i]));
+      ctx.restore();
+    });
+  };
+
+  // Draw the previews (at device pixel ratio, so they stay sharp on HiDPI screens)
   useEffect(() => {
     if (!isFontsReady) return undefined;
     const raf = requestAnimationFrame(() => {
-      const drawText = (ctx, f, w, h, color, opacity = 1) => {
-        ctx.save();
-        ctx.globalAlpha = opacity;
-        ctx.font = cssFontFor(f, variations[f.id], fontSize);
-        ctx.fillStyle = color;
-        ctx.textBaseline = 'middle';
-        ctx.textAlign = align;
-        const x = align === 'center' ? w / 2 : align === 'right' ? w - padH : padH;
-        ctx.fillText(text, x, h / 2);
-        ctx.restore();
+      const dpr = Math.min(3, window.devicePixelRatio || 1);
+      const show = (canvas, w, h, layers) => {
+        paint(canvas, w, h, layers, dpr);
+        canvas.style.width = `${w}px`;
+        canvas.dataset.w = String(w);
+        canvas.dataset.h = String(h);
       };
-      const prepare = (canvas, w, h) => {
-        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-        const ctx = canvas.getContext('2d');
-        ctx.clearRect(0, 0, w, h);
-        if (!exportTransparent) { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, w, h); }
-        return ctx;
-      };
-
       if (viewMode === 'list') {
         fontList.forEach((f, i) => {
           const canvas = canvasRefs.current[`list-${i}`];
           if (!canvas) return;
-          const dims = effectiveFitMode === 'separate' ? measureText(cssFontFor(f, variations[f.id], fontSize), text, fontSize, padH, padV) : { w: sharedW, h: sharedH };
-          const ctx = prepare(canvas, dims.w, dims.h);
-          drawText(ctx, f, dims.w, dims.h, textColor);
+          const dims = sizeFor(f);
+          show(canvas, dims.w, dims.h, layersFor(`list-${i}`));
         });
       } else {
         const canvas = canvasRefs.current.overlay;
-        if (!canvas) return;
-        const ctx = prepare(canvas, sharedW, sharedH);
-        layerOrder.forEach((fontIdx) => {
-          if (!selectedFonts.has(fontIdx)) return;
-          const style = fontStyles[fontIdx] || { color: '#000000', opacity: 1 };
-          drawText(ctx, fontList[fontIdx], sharedW, sharedH, style.color, style.opacity);
-        });
+        if (canvas) show(canvas, sharedW, sharedH, layersFor('overlay'));
       }
     });
     return () => cancelAnimationFrame(raf);
-  }, [isFontsReady, viewMode, fontList, effectiveFitMode, sharedW, sharedH, text, fontSize, align, padH, padV, textColor, exportTransparent, layerOrder, selectedFonts, fontStyles, variations]);
+  });
 
   const updateFontStyle = (index, key, value) => {
     setFontStyles(prev => ({ ...prev, [index]: { ...(prev[index] || { color: getAutoColor(index), opacity: 0.7 }), [key]: value } }));
@@ -240,28 +278,29 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     });
   };
 
-  const buildSvg = (canvasId) => {
+  const canvasSize = (canvasId) => {
     const canvas = canvasRefs.current[canvasId];
-    const w = canvas.width;
-    const h = canvas.height;
+    return { w: Number(canvas?.dataset.w) || 1, h: Number(canvas?.dataset.h) || 1 };
+  };
+
+  const buildSvg = (canvasId) => {
+    const { w, h } = canvasSize(canvasId);
     const x = align === 'center' ? w / 2 : align === 'right' ? w - padH : padH;
-    const isOverlay = canvasId === 'overlay';
-    const layers = isOverlay
-      ? layerOrder.filter(i => selectedFonts.has(i)).map(i => ({ f: fontList[i], color: (fontStyles[i] || {}).color || '#000000', opacity: (fontStyles[i] || {}).opacity ?? 1 }))
-      : [{ f: fontList[Number(canvasId.split('-')[1])], color: textColor, opacity: 1 }];
+    const lines = splitLines(text);
+    const ys = lineCenters(lines.length, h, fontSize, lineHeight);
 
     let body = '';
     let css = '';
-    layers.forEach(({ f, color, opacity }) => {
+    layersFor(canvasId).forEach(({ f, color, opacity }) => {
       if (!f) return;
       const family = familyFor(f);
       if (svgExportType === 'outline') {
         const font = f.fontObj;
         const scale = fontSize / font.unitsPerEm;
         // Match the canvas' "middle" baseline: centre of the em box
-        const baselineY = h / 2 + ((font.ascender + font.descender) / 2) * scale;
+        const shift = ((font.ascender + font.descender) / 2) * scale;
         // Outlines honour every variation axis of the selected instance
-        const { d } = textToPath(font, text, fontSize, x, baselineY, align, coordsOf(f));
+        const d = lines.map((line, i) => (line ? textToPath(font, line, fontSize, x, ys[i] + shift, align, coordsOf(f)).d : '')).join('');
         body += `<path d="${d}" fill="${escapeXml(color)}" fill-opacity="${opacity}"/>`;
       } else {
         const format = fontFormatFromFileName(f.fileName);
@@ -270,7 +309,9 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
         const descCss = `${desc.weight ? `font-weight:${desc.weight};` : ''}${desc.stretch ? `font-stretch:${desc.stretch};` : ''}`;
         const varStyle = coords ? ` style="font-variation-settings:${escapeXml(Object.entries(coords).map(([k, v]) => `'${k}' ${v}`).join(','))}"` : '';
         css += `@font-face{font-family:'${family}';src:url('data:${format.mime};base64,${arrayBufferToBase64(f.buffer)}') format('${format.css}');${descCss}}`;
-        body += `<text${varStyle} x="${x}" y="${h / 2}" font-family="'${family}'" font-size="${fontSize}px" fill="${escapeXml(color)}" fill-opacity="${opacity}" text-anchor="${textAnchorFor(align)}" dominant-baseline="central" xml:space="preserve">${escapeXml(text)}</text>`;
+        lines.forEach((line, i) => {
+          body += `<text${varStyle} x="${x}" y="${ys[i]}" font-family="'${family}'" font-size="${fontSize}px" fill="${escapeXml(color)}" fill-opacity="${opacity}" text-anchor="${textAnchorFor(align)}" dominant-baseline="central" xml:space="preserve">${escapeXml(line)}</text>`;
+        });
       }
     });
 
@@ -279,20 +320,28 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">${defs}${bg}${body}</svg>`;
   };
 
-  const handleDownload = (canvasId, fileName, format) => {
-    const canvas = canvasRefs.current[canvasId];
-    if (!canvas) return;
-    const safeName = sanitizeFileName(fileName);
+  const fileLabel = (f) => {
+    if (!f) return 'Overlay';
+    const coords = coordsOf(f);
+    return coords ? `${f.name} ${Object.entries(coords).map(([k, v]) => `${k}${Math.round(v)}`).join(' ')}` : f.name;
+  };
+
+  const handleDownload = (canvasId, label, format) => {
+    if (!canvasRefs.current[canvasId]) return;
+    const safeName = sanitizeFileName(`${label} - type test`);
     if (format === 'png') {
-      canvas.toBlob(blob => {
-        if (blob) saveAs(blob, `${safeName}.png`);
-        else toast.error('Could not create the PNG (canvas too large?).');
+      const { w, h } = canvasSize(canvasId);
+      const off = document.createElement('canvas');
+      paint(off, w, h, layersFor(canvasId), pngScale);
+      off.toBlob(blob => {
+        if (blob) saveAs(blob, `${safeName}${pngScale > 1 ? ` @${pngScale}x` : ''}.png`);
+        else toast.error('Could not create the PNG (image too large?). Try a smaller scale.');
       }, 'image/png');
       return;
     }
     try {
       const svg = buildSvg(canvasId);
-      saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${safeName}${svgExportType === 'outline' ? '_shape' : '_embedded'}.svg`);
+      saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${safeName}${svgExportType === 'outline' ? ' (outlines)' : ''}.svg`);
     } catch (e) {
       console.error(e);
       toast.error('SVG export failed.');
@@ -323,13 +372,14 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
         <textarea
           value={text}
           onChange={(e) => { setText(e.target.value); setPangramKey('custom'); }}
-          className="w-full p-4 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 focus:ring-2 focus:ring-violet-500 outline-none text-xl min-h-[80px] resize-y font-sans"
-          placeholder="Type here to test fonts..."
+          className="w-full p-4 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 outline-none text-xl min-h-[80px] resize-y font-sans"
+          placeholder="Type here to test fonts… (Enter = new line)"
         />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-4 space-y-4 lg:border-r border-gray-100 dark:border-gray-700 lg:pr-4">
             <SliderControl label="Font Size" value={fontSize} min={8} max={300} step={1} onChange={setFontSize} unit="px" />
+            <SliderControl label="Line height" value={lineHeight} min={0.8} max={3} step={0.05} onChange={setLineHeight} unit="×" />
             <div className="grid grid-cols-2 gap-2">
               <SliderControl label="Pad H" value={padH} min={0} max={200} step={5} onChange={setPadH} unit="px" />
               <SliderControl label="Pad V" value={padV} min={0} max={200} step={5} onChange={setPadV} unit="px" />
@@ -359,6 +409,12 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                 <label className="flex items-center gap-2 cursor-pointer text-xs text-gray-600 dark:text-gray-400">
                   <input type="checkbox" checked={exportTransparent} onChange={(e) => setExportTransparent(e.target.checked)} className="rounded text-violet-600 focus:ring-violet-500" />
                   Transparent Background
+                </label>
+                <label className="flex items-center gap-2 text-xs text-gray-500">
+                  PNG scale
+                  <select value={pngScale} onChange={(e) => setPngScale(Number(e.target.value))} className="text-xs px-1.5 py-1 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+                    {[1, 2, 3, 4].map(v => <option key={v} value={v}>{v}x</option>)}
+                  </select>
                 </label>
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-gray-500">SVG Mode:</span>
@@ -453,11 +509,12 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                 <span className={selectedFonts.has(idx) ? "text-violet-600" : "text-gray-300 hover:text-gray-500"}>
                   {selectedFonts.has(idx) ? <CheckSquare size={18} /> : <Square size={18} />}
                 </span>
-                <span className="font-bold text-sm text-gray-700 dark:text-gray-300 select-none">{f.name}</span>
+                <span className="font-semibold text-sm text-gray-800 dark:text-gray-200 select-none">{f.name}</span>
+                {coordsOf(f) && <span className="text-[10px] font-mono text-violet-600 dark:text-violet-300 bg-violet-50 dark:bg-violet-950/40 px-1.5 py-0.5 rounded">{Object.entries(coordsOf(f)).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ')}</span>}
               </button>
               <div className="flex gap-2">
-                <Button variant="ghost" size="xs" onClick={() => handleDownload(`list-${idx}`, f.name, 'png')} className="text-xs">PNG</Button>
-                <Button variant="ghost" size="xs" onClick={() => handleDownload(`list-${idx}`, f.name, 'svg')} className="text-xs">SVG</Button>
+                <Button variant="outline" size="xs" onClick={() => handleDownload(`list-${idx}`, fileLabel(f), 'png')} title={`Download PNG (${pngScale}x)`}><Download size={12} /> PNG</Button>
+                <Button variant="outline" size="xs" onClick={() => handleDownload(`list-${idx}`, fileLabel(f), 'svg')} title="Download SVG"><Download size={12} /> SVG</Button>
               </div>
             </div>
             <div className="p-4 overflow-auto flex justify-center" style={CHECKER_STYLE}>
@@ -471,8 +528,8 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
             <div className="bg-violet-50 dark:bg-violet-900/20 px-4 py-3 border-b border-violet-100 dark:border-violet-800 flex justify-between items-center">
               <div className="flex items-center gap-2 text-violet-700 dark:text-violet-300 font-bold text-sm"><Layers size={16} /> Overlay Preview</div>
               <div className="flex gap-2">
-                <Button variant="ghost" size="xs" onClick={() => handleDownload('overlay', 'overlay_comparison', 'svg')} disabled={selectedFonts.size === 0}>Download SVG</Button>
-                <Button variant="ghost" size="xs" onClick={() => handleDownload('overlay', 'overlay_comparison', 'png')} disabled={selectedFonts.size === 0}>Download PNG</Button>
+                <Button variant="outline" size="xs" onClick={() => handleDownload('overlay', 'Overlay comparison', 'svg')} disabled={selectedFonts.size === 0}><Download size={12} /> SVG</Button>
+                <Button variant="outline" size="xs" onClick={() => handleDownload('overlay', 'Overlay comparison', 'png')} disabled={selectedFonts.size === 0}><Download size={12} /> PNG</Button>
               </div>
             </div>
             <div className="p-8 overflow-auto flex justify-center min-h-[300px]" style={CHECKER_STYLE}>
