@@ -1,16 +1,16 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { cn } from '../utils/utils';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, X, ChevronDown } from 'lucide-react';
 
 export const Button = ({ children, onClick, variant = 'primary', className, disabled, size = 'md', title }) => {
-  const base = "font-medium transition-all flex items-center justify-center gap-2 rounded-lg active:scale-95 disabled:opacity-50 disabled:pointer-events-none";
-  const sizes = { xs: "px-1.5 py-1 text-[10px]", sm: "px-2 py-1 text-xs", md: "px-4 py-2 text-sm", icon: "p-2" };
+  const base = "font-medium transition-all flex items-center justify-center gap-1.5 rounded-lg active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap";
+  const sizes = { xs: "px-2 py-1 text-[11px]", sm: "px-2.5 py-1.5 text-xs", md: "px-4 py-2 text-sm", icon: "p-2" };
   const variants = {
-    primary: "bg-violet-600 text-white hover:bg-violet-700 shadow-md shadow-violet-200 dark:shadow-none",
-    secondary: "bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300",
-    danger: "bg-red-50 text-red-600 hover:bg-red-100 border border-red-100 dark:bg-red-900/20 dark:border-red-800",
-    ghost: "hover:bg-gray-100 text-gray-600 dark:text-gray-400 dark:hover:bg-gray-800",
-    outline: "border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800",
+    primary: "bg-gradient-to-b from-violet-500 to-violet-600 text-white hover:from-violet-600 hover:to-violet-700 shadow-sm shadow-violet-500/30",
+    secondary: "bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300 shadow-sm dark:bg-gray-800 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-700",
+    danger: "bg-red-50 text-red-600 hover:bg-red-100 border border-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900",
+    ghost: "hover:bg-gray-100 text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 dark:hover:bg-gray-800",
+    outline: "border border-gray-200 text-gray-700 dark:text-gray-200 dark:border-gray-700 hover:bg-gray-50 hover:border-gray-300 dark:hover:bg-gray-800",
     active: "bg-violet-600 text-white border-violet-600"
   };
   return (
@@ -31,8 +31,8 @@ export const SliderControl = ({ label, value, min, max, step, onChange, onAfterC
   return (
     <div className="space-y-2">
       <div className="flex justify-between items-center">
-        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{label}</label>
-        <div className="flex items-center bg-gray-50 dark:bg-gray-800 border dark:border-gray-700 rounded px-2 py-0.5">
+        <label className="text-xs font-medium text-gray-600 dark:text-gray-300 truncate" title={typeof label === 'string' ? label : undefined}>{label}</label>
+        <div className="flex items-center bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md px-1.5 py-0.5 focus-within:border-violet-400 shrink-0">
           <input
             type="number"
             value={value}
@@ -53,15 +53,15 @@ export const SliderControl = ({ label, value, min, max, step, onChange, onAfterC
         onChange={(e) => onChange(Number(e.target.value))}
         onPointerUp={commit}
         onKeyUp={commit}
-        className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-violet-600 dark:bg-gray-700"
+        className="range-input"
       />
     </div>
   );
 };
 
-export const AppLogo = () => (
-  <div className="flex items-center gap-3">
-    <svg viewBox="0 0 100 100" className="w-10 h-10 shrink-0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+export const AppLogo = ({ compact = false }) => (
+  <div className="flex items-center gap-3 shrink-0">
+    <svg viewBox="0 0 100 100" className={cn("shrink-0 drop-shadow-sm", compact ? "w-8 h-8" : "w-10 h-10")} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <path d="M16.9.4h66.3c8.9 0 16.1 7.3 16.1 16.3v66.7c0 9-7.2 16.3-16.1 16.3H16.9C8 99.6.7 92.4.7 83.4V16.6C.7 7.6 8 .4 16.9.4" fill="#4f46e5" />
       <path d="M18.7 18.7h62.5v62.5H18.7z" style={{ fill: 'none', stroke: '#fff', strokeWidth: '4.5' }} />
       <path fill="#fff" d="M10.9 10.9h15.6v15.6H10.9zm0 62.5h15.6V89H10.9zm62.5 0H89V89H73.4zm0-62.5H89v15.6H73.4z" />
@@ -69,12 +69,51 @@ export const AppLogo = () => (
       <path fill="#fff" d="M50.9 31 40.2 60.4h-4.4l12.3-32.3h2.8zm8.3 17.5V52H41.1v-3.5zm.6 11.9L49.1 31l-.1-2.8h2.8l12.3 32.3h-4.3z" />
       <path style={{ fill: 'none', stroke: '#fff', strokeWidth: '4', strokeLinecap: 'round', strokeLinejoin: 'round' }} d="M33.9 67.8h32.2" />
     </svg>
-    <div className="font-bold text-lg tracking-tight text-gray-900 dark:text-white leading-tight whitespace-nowrap">
-      <span className="block">GlyphScopeX</span>
-      <span className="block text-sm font-normal opacity-80">Explore &amp; Extract Glyphs!</span>
-    </div>
+    {!compact && (
+      <div className="font-bold text-lg tracking-tight text-gray-900 dark:text-white leading-tight whitespace-nowrap">
+        <span className="block">Glyph<span className="text-violet-600 dark:text-violet-400">ScopeX</span></span>
+        <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">Explore &amp; Extract Glyphs!</span>
+      </div>
+    )}
   </div>
 );
+
+/** Collapsible sidebar section. Open/closed state is remembered per `id`. */
+export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = true, accent = false, children }) => {
+  const storageKey = `glyphscopex-section-${id}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      return saved === null ? defaultOpen : saved === '1';
+    } catch {
+      return defaultOpen;
+    }
+  });
+  const toggle = () => {
+    setOpen(o => {
+      try { localStorage.setItem(storageKey, o ? '0' : '1'); } catch { /* storage unavailable */ }
+      return !o;
+    });
+  };
+  return (
+    <section className="border-b border-gray-100 dark:border-gray-800/80">
+      <div className="flex items-center gap-2 px-4 pt-3 pb-2">
+        <button type="button" onClick={toggle} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-2 text-left group">
+          {Icon && (
+            <span className={cn("w-6 h-6 rounded-md flex items-center justify-center shrink-0", accent ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 group-hover:text-violet-600")}>
+              <Icon size={13} />
+            </span>
+          )}
+          <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 group-hover:text-gray-800 dark:group-hover:text-gray-200 truncate">{title}</span>
+          {badge !== undefined && badge !== null && <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-1.5 rounded-full">{badge}</span>}
+          <ChevronDown size={14} className={cn("ml-auto text-gray-400 transition-transform shrink-0", !open && "-rotate-90")} />
+        </button>
+        {action}
+      </div>
+      {open && <div className="px-4 pb-4 space-y-3">{children}</div>}
+    </section>
+  );
+};
 
 export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel, confirmText = "Confirm", isDangerous = false }) => {
   if (!isOpen) return null;

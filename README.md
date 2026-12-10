@@ -70,6 +70,8 @@ Tools for font designers and typographers.
 
 * ⚖️ **Glyph & Font Comparison:** Overlay and compare glyphs from two different fonts to analyze shape and baseline differences precisely.
 * ✍️ **Type Tester & Export:** Test fonts with custom text interactively and export the preview directly as SVG or PNG images.
+* 🎚️ **Variable Fonts:** Pick any named instance (Light, Bold Condensed, …) or set each axis with a slider. Glyph previews, SVG/PNG exports, sprites, subsets and the CSS snippet all follow the chosen instance, and you can save one or every named instance as a static `.otf`. The Type Tester applies the weight and width axes.
+* 🌗 **Themes:** Light, dark, or follow the system setting.
 
 ### 🛠️ Developer & Game Tools
 
@@ -85,7 +87,7 @@ Advanced features for Web and Game Development workflows.
 
 * ⚛️ **Frontend:** React 19, Vite
 * 🎨 **Styling:** Tailwind CSS
-* 🔤 **Font Engine:** opentype.js
+* 🔤 **Font Engine:** opentype.js 2 (with variable font support)
 * 📦 **File Handling:** JSZip, FileSaver.js
 * ✨ **Icons:** lucide-react
 * 🖥️ **Desktop Build:** Electron

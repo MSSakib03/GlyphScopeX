@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, useSyncExternalStore } from 'react';
 import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2,
   RotateCcw, Loader2, Search, CheckSquare, FileImage, FileType, FileJson, Copy,
-  Filter, Settings2
+  Filter, Settings2, Monitor, FolderOpen, Sparkles
 } from 'lucide-react';
-import opentype from 'opentype.js';
+import * as opentype from 'opentype.js';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import toast, { Toaster } from 'react-hot-toast';
@@ -20,7 +20,9 @@ import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, toHex,
   LARGE_BLOCK_THRESHOLD, LARGE_BLOCK_PAGE_SIZE, ERROR_VIEW_PAGE_SIZE, SUPPORTED_FONT_EXTENSIONS,
   createSubset, sfntToWoff, generateCSS, generateGlyphSVG, isGlyphClipping,
-  computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName
+  computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
+  isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
+  getNamedInstances, getVariedGlyph, createInstanceEntries, pathToD
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
@@ -31,15 +33,27 @@ const GLYPH_PARSE_BATCH = 500;
 const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0));
 const fileExtension = (name) => name.split('.').pop().toLowerCase();
 
-const readInitialDarkMode = () => {
+const THEME_KEY = 'glyphscopex-theme';
+const THEME_ORDER = ['system', 'light', 'dark'];
+
+const readInitialTheme = () => {
   try {
-    const saved = localStorage.getItem('glyphscopex-dark');
-    if (saved !== null) return saved === '1';
-    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
-  } catch {
-    return false;
-  }
+    const saved = localStorage.getItem(THEME_KEY);
+    if (THEME_ORDER.includes(saved)) return saved;
+    // migrate the old boolean setting
+    const legacy = localStorage.getItem('glyphscopex-dark');
+    if (legacy !== null) return legacy === '1' ? 'dark' : 'light';
+  } catch { /* storage unavailable */ }
+  return 'system';
 };
+
+const darkQuery = () => window.matchMedia?.('(prefers-color-scheme: dark)');
+const subscribeSystemTheme = (cb) => {
+  const mq = darkQuery();
+  mq?.addEventListener('change', cb);
+  return () => mq?.removeEventListener('change', cb);
+};
+const getSystemDark = () => darkQuery()?.matches ?? false;
 
 /** Binary search in the (sorted, non-overlapping) Unicode block table. */
 const findBlockIndex = (blocks, cp) => {
@@ -109,9 +123,12 @@ export default function GlyphScopeX() {
   const [filterMode, setFilterMode] = useState('unicode');
   const [isBusy, setIsBusy] = useState(false);
   const nextFontIdRef = useRef(1);
+  const [variationsByFont, setVariationsByFont] = useState({}); // font id -> axis coordinates
 
   // --- View ---
-  const [darkMode, setDarkMode] = useState(readInitialDarkMode);
+  const [themeMode, setThemeMode] = useState(readInitialTheme);
+  const systemDark = useSyncExternalStore(subscribeSystemTheme, getSystemDark, () => false);
+  const darkMode = themeMode === 'dark' || (themeMode === 'system' && systemDark);
   const [isDragging, setIsDragging] = useState(false);
   const [viewMode, setViewMode] = useState('all'); // all | block | errors | tester
   const [activeBlockName, setActiveBlockName] = useState(null);
@@ -185,8 +202,11 @@ export default function GlyphScopeX() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
-    try { localStorage.setItem('glyphscopex-dark', darkMode ? '1' : '0'); } catch { /* storage unavailable */ }
+    document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
   }, [darkMode]);
+  useEffect(() => {
+    try { localStorage.setItem(THEME_KEY, themeMode); } catch { /* storage unavailable */ }
+  }, [themeMode]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -202,23 +222,44 @@ export default function GlyphScopeX() {
 
   const activeFont = fontList[activeFontIndex] || null;
   const font = activeFont?.fontObj || null;
+  const isVariable = isVariableFont(font);
+
+  // Variable fonts: the axis values chosen for each font (default instance if none)
+  const coordsFor = useCallback((entry) => {
+    if (!entry || !isVariableFont(entry.fontObj)) return null;
+    return variationsByFont[entry.id] || getDefaultCoords(entry.fontObj);
+  }, [variationsByFont]);
+  const activeCoords = coordsFor(activeFont);
+  const activeCoordsKey = coordsToKey(activeCoords);
+  // Rendering many glyphs at a new instance is expensive: let slider updates stay responsive
+  const renderCoordsKey = useDeferredValue(activeCoordsKey);
+  const activeInstanceName = isVariable ? (getInstanceName(font, activeCoords) || 'Custom') : null;
+
+  /** Glyph entries of a font at its selected variable-font instance. */
+  const instanceGlyphs = useCallback((entry, key) => {
+    const coords = keyToCoords(key);
+    if (!coords || isDefaultCoords(entry.fontObj, coords)) return entry.glyphs;
+    return createInstanceEntries(entry.glyphs, entry.fontObj, coords);
+  }, []);
 
   const glyphs = useMemo(() => {
-    const all = activeFont?.glyphs || [];
+    if (!activeFont) return [];
+    const all = instanceGlyphs(activeFont, renderCoordsKey);
     return filterMode === 'unicode' ? all.filter(hasUnicode) : all;
-  }, [activeFont, filterMode]);
+  }, [activeFont, filterMode, renderCoordsKey, instanceGlyphs]);
 
+  const compareFont = compareFontIndex !== null ? fontList[compareFontIndex] : null;
+  const compareCoordsKey = coordsToKey(coordsFor(compareFont));
   const comparisonMap = useMemo(() => {
-    const compFont = compareFontIndex !== null ? fontList[compareFontIndex] : null;
-    if (!compFont) return null;
+    if (!compareFont) return null;
     const byUnicode = new Map();
     const byName = new Map();
-    compFont.glyphs.forEach(g => {
+    instanceGlyphs(compareFont, compareCoordsKey).forEach(g => {
       if (hasUnicode(g)) byUnicode.set(g.unicode, g);
       if (g.name) byName.set(g.name, g);
     });
     return { byUnicode, byName };
-  }, [fontList, compareFontIndex]);
+  }, [compareFont, compareCoordsKey, instanceGlyphs]);
 
   const getComparisonGlyph = useCallback((g) => {
     if (!comparisonMap) return null;
@@ -706,7 +747,8 @@ export default function GlyphScopeX() {
     const toastId = toast.loading(`Exporting ${targets.length} glyphs...`);
     try {
       const zip = new JSZip();
-      const fontName = sanitizeFileName((activeFont?.name || 'font').replace(/\s+/g, '_'));
+      const instanceLabel = isVariable && !isDefaultCoords(font, activeCoords) ? `_${(activeInstanceName === 'Custom' ? activeCoordsKey : activeInstanceName).replace(/[\s=,]+/g, '_')}` : '';
+      const fontName = sanitizeFileName((activeFont?.name || 'font').replace(/\s+/g, '_') + instanceLabel);
       const label = scope === 'selection' ? 'selected' : scope === 'block' ? sanitizeFileName(targetBlock.name.replace(/\s+/g, '_')) : filterMode;
       const folderName = `${fontName}_${label}_glyphs`;
       const folder = zip.folder(folderName);
@@ -773,15 +815,66 @@ export default function GlyphScopeX() {
     try {
       await yieldToBrowser();
       const targets = selectedIndices.size > 0 ? activeFont.glyphs.filter(g => selectedIndices.has(g.index)) : activeFont.glyphs;
-      const subset = createSubset(font, new Set(targets.map(g => g.index)));
+      const subset = createSubset(font, new Set(targets.map(g => g.index)), {
+        getGlyph: (i) => getVariedGlyph(font, font.glyphs.get(i), activeCoords),
+        styleName: activeInstanceName && activeInstanceName !== 'Custom' ? activeInstanceName : undefined,
+      });
       const sfnt = subset.toArrayBuffer();
-      const baseName = sanitizeFileName(`${getFontFamilyName(font, 'Font').replace(/\s+/g, '')}-Subset`);
+      const instanceSuffix = isVariable ? `-${(activeInstanceName === 'Custom' ? activeCoordsKey : activeInstanceName).replace(/[\s=,]+/g, '_')}` : '';
+      const baseName = sanitizeFileName(`${getFontFamilyName(font, 'Font').replace(/\s+/g, '')}${instanceSuffix}-Subset`);
       if (formats.otf) saveAs(new Blob([sfnt], { type: 'font/otf' }), `${baseName}.otf`);
       if (formats.woff) saveAs(new Blob([await sfntToWoff(sfnt)], { type: 'font/woff' }), `${baseName}.woff`);
       toast.success(`Subset with ${targets.length} glyphs created.`, { id: toastId });
     } catch (e) {
       console.error(e);
       toast.error(`Failed to create subset: ${e?.message || 'unknown error'}`, { id: toastId });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // Variable fonts: instance selection & static instance export
+  // ---------------------------------------------------------------------------
+
+  const setActiveVariation = (coords) => {
+    if (!activeFont) return;
+    setVariationsByFont(prev => ({ ...prev, [activeFont.id]: coords }));
+  };
+
+  const exportStaticInstances = async (scope) => {
+    if (!isVariable || !activeFont) return;
+    const familyName = getFontFamilyName(font, 'Font');
+    const instances = scope === 'all'
+      ? getNamedInstances(font)
+      : [{ name: activeInstanceName === 'Custom' ? activeCoordsKey.replace(/[=,]/g, '_') : activeInstanceName, coordinates: activeCoords }];
+    if (instances.length === 0) { toast.error('This font defines no named instances.'); return; }
+
+    setIsProcessing(true);
+    const toastId = toast.loading(`Creating ${instances.length} static font${instances.length > 1 ? 's' : ''}...`);
+    try {
+      const indices = new Set(activeFont.glyphs.map(g => g.index));
+      const files = [];
+      for (const inst of instances) {
+        await yieldToBrowser();
+        const staticFont = createSubset(font, indices, {
+          getGlyph: (i) => getVariedGlyph(font, font.glyphs.get(i), inst.coordinates),
+          styleName: inst.name,
+          familySuffix: '',
+        });
+        files.push({ name: sanitizeFileName(`${familyName.replace(/\s+/g, '')}-${inst.name.replace(/\s+/g, '')}.otf`), data: staticFont.toArrayBuffer() });
+      }
+      if (files.length === 1) {
+        saveAs(new Blob([files[0].data], { type: 'font/otf' }), files[0].name);
+      } else {
+        const zip = new JSZip();
+        files.forEach(f => zip.file(f.name, f.data));
+        saveAs(await zip.generateAsync({ type: 'blob' }), `${sanitizeFileName(familyName.replace(/\s+/g, '_'))}_instances.zip`);
+      }
+      toast.success(`Exported ${files.length} static instance${files.length > 1 ? 's' : ''}.`, { id: toastId });
+    } catch (e) {
+      console.error(e);
+      toast.error(`Instance export failed: ${e?.message || 'unknown error'}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
@@ -818,7 +911,7 @@ export default function GlyphScopeX() {
       if (formats.svg) {
         let svg = `<svg width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" xmlns="http://www.w3.org/2000/svg">`;
         if (!transparent) svg += '<rect width="100%" height="100%" fill="white"/>';
-        cells.forEach(({ path }) => { if (path) svg += `<path d="${path.toPathData(2)}" fill="black"/>`; });
+        cells.forEach(({ path }) => { if (path) svg += `<path d="${pathToD(path)}" fill="black"/>`; });
         svg += '</svg>';
         saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${baseName}_sprite.svg`);
       }
@@ -848,7 +941,7 @@ export default function GlyphScopeX() {
   // ---------------------------------------------------------------------------
 
   const cssFileBase = getFontFamilyName(font, 'font').replace(/\s+/g, '');
-  const generatedCSS = useMemo(() => (font ? generateCSS(font, cssFileBase) : ''), [font, cssFileBase]);
+  const generatedCSS = useMemo(() => (font ? generateCSS(font, cssFileBase, isVariableFont(font) ? keyToCoords(activeCoordsKey) : null) : ''), [font, cssFileBase, activeCoordsKey]);
   const copyCSS = async () => {
     try { await navigator.clipboard.writeText(generatedCSS); toast.success('CSS copied to clipboard.'); }
     catch { toast.error('Could not access the clipboard.'); }
@@ -1005,8 +1098,8 @@ export default function GlyphScopeX() {
   );
 
   return (
-    <div onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} className="h-screen flex bg-gray-50 dark:bg-gray-950 text-gray-800 dark:text-gray-100 font-sans relative">
-      <Toaster position="bottom-center" toastOptions={{ className: 'text-sm', style: darkMode ? { background: '#1f2937', color: '#f3f4f6' } : undefined }} />
+    <div onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} className="h-screen flex app-backdrop text-gray-800 dark:text-gray-100 font-sans relative">
+      <Toaster position="bottom-center" toastOptions={{ className: 'text-sm', style: { borderRadius: '12px', ...(darkMode ? { background: '#1f2937', color: '#f3f4f6', border: '1px solid #374151' } : {}) } }} />
 
       <ConfirmationModal isOpen={confirmState.isOpen} title={confirmState.title} message={confirmState.message} confirmText={confirmState.confirmText} onConfirm={confirmState.onConfirm} onCancel={closeConfirm} isDangerous={confirmState.isDangerous} />
 
@@ -1061,28 +1154,35 @@ export default function GlyphScopeX() {
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
         handleTypeTester={() => goToView('tester')} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
         handleAutoCanvasResize={handleAutoCanvasResize}
+        variationCoords={activeCoords} instanceName={activeInstanceName} onVariationChange={setActiveVariation}
+        onExportInstance={() => exportStaticInstances('current')} onExportAllInstances={() => exportStaticInstances('all')}
+        isProcessing={isProcessing}
       />
 
       <main className="flex-1 flex flex-col h-screen overflow-hidden relative min-w-0">
-        <header className="h-16 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-6 shrink-0 z-30 gap-4">
-          <div className="flex items-center gap-4 flex-1 min-w-0">
-            {!isSidebarOpen && <AppLogo />}
+        <header className="h-16 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex items-center justify-between px-4 lg:px-6 shrink-0 z-30 gap-3">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            {!isSidebarOpen && <AppLogo compact />}
             <div className="relative max-w-md w-full flex items-center gap-2">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                <input ref={searchInputRef} type="text" placeholder="Search glyphs... (Ctrl+F)" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-8 py-2 bg-gray-100 dark:bg-gray-800 border-none rounded-lg text-sm focus:ring-2 focus:ring-violet-500 outline-none" />
-                {searchInput && (<button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600" title="Clear search"><X size={14} /></button>)}
+                <input ref={searchInputRef} type="text" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-violet-300 dark:focus:border-violet-700 rounded-xl text-sm focus:ring-4 focus:ring-violet-500/15 outline-none transition" />
+                {searchInput ? (
+                  <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
+                ) : (
+                  <kbd className="hidden sm:block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-gray-400 border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 bg-white dark:bg-gray-900">Ctrl F</kbd>
+                )}
               </div>
               <div className="relative" ref={searchMenuRef}>
-                <button type="button" onClick={() => setIsSearchMenuOpen(!isSearchMenuOpen)} className={cn("p-2 rounded-lg border transition-all", isSearchMenuOpen ? "bg-violet-100 text-violet-700 border-violet-200" : "bg-gray-100 text-gray-500 border-gray-200 hover:bg-gray-200 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400")} title="Search Filters"><Filter size={18} /></button>
+                <button type="button" onClick={() => setIsSearchMenuOpen(!isSearchMenuOpen)} className={cn("p-2 rounded-xl border transition-all", isSearchMenuOpen ? "bg-violet-100 text-violet-700 border-violet-200 dark:bg-violet-900/40 dark:text-violet-300 dark:border-violet-800" : "bg-gray-100 text-gray-500 border-transparent hover:bg-gray-200 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:bg-gray-700")} title="Search filters"><Filter size={18} /></button>
                 {isSearchMenuOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-52 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl p-3 z-50">
-                    <h4 className="text-xs font-bold text-gray-500 uppercase mb-2 flex items-center gap-2"><Settings2 size={12} /> Search By</h4>
-                    <div className="space-y-2">
-                      {[['unicode', 'Unicode / Hex'], ['character', 'Smart Character'], ['name', 'Glyph / Unicode Name']].map(([key, label]) => (
-                        <label key={key} className="flex items-center gap-2 text-sm cursor-pointer select-none">
+                  <div className="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl p-3 z-50 animate-pop">
+                    <h4 className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-2 flex items-center gap-2"><Settings2 size={12} /> Search by</h4>
+                    <div className="space-y-1">
+                      {[['unicode', 'Unicode / Hex', 'U+0041, 0041'], ['character', 'Smart character', 'A, অ, ©'], ['name', 'Glyph / Unicode name', 'latin capital']].map(([key, label, hint]) => (
+                        <label key={key} className="flex items-center gap-2.5 text-sm cursor-pointer select-none rounded-lg px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800">
                           <input type="checkbox" checked={searchConfig[key]} onChange={(e) => { setSearchConfig(p => ({ ...p, [key]: e.target.checked })); setCurrentPage(1); }} className="rounded text-violet-600 focus:ring-violet-500" />
-                          <span className="text-gray-700 dark:text-gray-300">{label}</span>
+                          <span className="flex-1 text-gray-700 dark:text-gray-300">{label}<span className="block text-[10px] text-gray-400 font-mono">{hint}</span></span>
                         </label>
                       ))}
                     </div>
@@ -1090,41 +1190,71 @@ export default function GlyphScopeX() {
                 )}
               </div>
             </div>
-            {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll}><ChevronLeft size={14} /> Back to All</Button>)}
-            {viewMode === 'tester' && (<Button variant="secondary" size="sm" onClick={showAll}><ChevronLeft size={14} /> Back to Glyphs</Button>)}
+            {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll}><ChevronLeft size={14} /> <span className="hidden md:inline">Back to all</span></Button>)}
+            {viewMode === 'tester' && (<Button variant="secondary" size="sm" onClick={showAll}><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {font && errorGlyphs.length > 0 && viewMode !== 'tester' && (
-              <button type="button" onClick={() => (viewMode === 'errors' ? showAll() : goToView('errors'))} className={cn("flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap", viewMode === 'errors' ? "bg-red-600 text-white border-red-600" : "bg-red-50 text-red-600 border-red-200 hover:bg-red-100 dark:bg-red-900/20 dark:border-red-800")}>
-                <AlertTriangle size={14} /> {errorGlyphs.length} Clipping
+              <button type="button" onClick={() => (viewMode === 'errors' ? showAll() : goToView('errors'))} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap", viewMode === 'errors' ? "bg-red-600 text-white border-red-600" : "bg-red-50 text-red-600 border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900")} title="Show glyphs that are cut off by the canvas">
+                <AlertTriangle size={14} /> {errorGlyphs.length}<span className="hidden lg:inline"> clipping</span>
               </button>
             )}
           </div>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1 border-r pr-4 mr-1 border-gray-200 dark:border-gray-700">
-              <Button variant="ghost" size="icon" onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)"><Undo2 size={18} /></Button>
-              <Button variant="ghost" size="icon" onClick={handleRedo} disabled={!canRedo} title="Redo (Ctrl+Y)"><Redo2 size={18} /></Button>
-              <Button variant="ghost" size="icon" onClick={handleReset} title="Reset All Settings"><RotateCcw size={18} /></Button>
-            </div>
-            <Button variant="ghost" onClick={() => setDarkMode(!darkMode)} size="icon" title={darkMode ? 'Light mode' : 'Dark mode'}>{darkMode ? <Sun size={18} /> : <Moon size={18} />}</Button>
+          <div className="flex items-center gap-1.5">
+            <Button variant="ghost" size="icon" onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)"><Undo2 size={18} /></Button>
+            <Button variant="ghost" size="icon" onClick={handleRedo} disabled={!canRedo} title="Redo (Ctrl+Y)"><Redo2 size={18} /></Button>
+            <Button variant="ghost" size="icon" onClick={handleReset} title="Reset all settings"><RotateCcw size={18} /></Button>
+            <div className="w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />
+            <Button
+              variant="ghost" size="icon"
+              onClick={() => setThemeMode(m => THEME_ORDER[(THEME_ORDER.indexOf(m) + 1) % THEME_ORDER.length])}
+              title={`Theme: ${themeMode === 'system' ? `System (${darkMode ? 'dark' : 'light'})` : themeMode} — click to change`}
+            >
+              {themeMode === 'system' ? <Monitor size={18} /> : themeMode === 'dark' ? <Moon size={18} /> : <Sun size={18} />}
+            </Button>
             {font && viewMode !== 'tester' && (
-              <div className="flex items-center gap-2 border-l pl-4 border-gray-200 dark:border-gray-700">
-                <Button variant="secondary" size="sm" onClick={() => handleDownload('view')} disabled={isProcessing || visibleGlyphs.length === 0}>{isProcessing ? 'Processing...' : 'Download View'}</Button>
-                <Button variant="primary" size="sm" onClick={() => handleDownload('all')} disabled={isProcessing || glyphs.length === 0}>{isProcessing ? 'Processing...' : 'Download All'}</Button>
+              <div className="flex items-center gap-2 pl-2 ml-1 border-l border-gray-200 dark:border-gray-700">
+                <Button variant="secondary" size="sm" onClick={() => handleDownload('view')} disabled={isProcessing || visibleGlyphs.length === 0} title="Download the glyphs on this page">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden xl:inline">View</span></Button>
+                <Button variant="primary" size="sm" onClick={() => handleDownload('all')} disabled={isProcessing || glyphs.length === 0} title="Download every glyph">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Download all</span></Button>
               </div>
             )}
           </div>
         </header>
 
+        {font && viewMode !== 'tester' && (
+          <div className="px-4 lg:px-8 py-2 border-b border-gray-200/70 dark:border-gray-800 bg-white/60 dark:bg-gray-900/40 flex items-center gap-2 flex-wrap text-xs text-gray-500 dark:text-gray-400 shrink-0">
+            <span className="font-semibold text-gray-800 dark:text-gray-100 truncate max-w-[16rem]" title={activeFont.fileName}>{activeFont.name}</span>
+            {isVariable && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300 font-medium" title={activeCoordsKey}><Sparkles size={11} /> {activeInstanceName}</span>
+            )}
+            <span className="text-gray-300 dark:text-gray-600">•</span>
+            <span>{filteredGlyphs.length.toLocaleString()}{searchTerm ? ` of ${glyphs.length.toLocaleString()}` : ''} glyphs</span>
+            <span className="text-gray-300 dark:text-gray-600">•</span>
+            <span>{blocks.length} block{blocks.length !== 1 ? 's' : ''}</span>
+            <span className="text-gray-300 dark:text-gray-600">•</span>
+            <span>{filterMode === 'unicode' ? 'Unicode only' : 'All glyphs'}</span>
+            {selectedIndices.size > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><span className="text-violet-600 dark:text-violet-400 font-medium">{selectedIndices.size} selected</span></>)}
+          </div>
+        )}
+
         {/* Re-mount the scroll area when the font changes so the scroll position resets */}
-        <div className="flex-1 overflow-y-auto bg-gray-50 dark:bg-black/20 p-8 relative custom-scrollbar" key={activeFont?.id ?? 'empty'}>
+        <div className="flex-1 overflow-y-auto p-4 lg:p-8 relative custom-scrollbar" key={activeFont?.id ?? 'empty'}>
           {!font ? (
-            <div className="h-full flex flex-col items-center justify-center text-center opacity-40">
-              <Type size={64} className="text-gray-300 mb-4" />
-              <h2 className="text-xl font-bold text-gray-400">Drag &amp; Drop Fonts</h2>
-              <p className="text-sm text-gray-400 mt-2">You can drop multiple files (e.g. Regular &amp; Bold)</p>
+            <div className="h-full flex items-center justify-center">
+              <label className="group w-full max-w-xl cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-violet-400 dark:hover:border-violet-600 bg-white/70 dark:bg-gray-900/60 p-10 text-center transition-all hover:shadow-xl hover:shadow-violet-500/5">
+                <div className="mx-auto w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-violet-500/30 group-hover:scale-105 transition-transform"><Type size={32} /></div>
+                <h2 className="mt-6 text-2xl font-bold text-gray-900 dark:text-white">Drop your fonts here</h2>
+                <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">TTF, OTF and WOFF — static or variable. Load several to compare them.</p>
+                <span className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 text-white text-sm font-semibold shadow-md shadow-violet-500/30 group-hover:bg-violet-700"><FolderOpen size={16} /> Browse files</span>
+                <input type="file" className="hidden" accept=".ttf,.otf,.woff,.woff2" multiple onChange={handleFileUpload} />
+                <div className="mt-8 flex flex-wrap justify-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+                  {['SVG / PNG export', 'Variable font instances', 'Font subsetting', 'Sprite sheets', 'Webfont CSS', 'Type tester', '100% offline'].map(t => (
+                    <span key={t} className="px-2.5 py-1 rounded-full bg-gray-100 dark:bg-gray-800">{t}</span>
+                  ))}
+                </div>
+              </label>
             </div>
           ) : (
             <>
-              {viewMode === 'tester' && <TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} />}
+              {viewMode === 'tester' && <TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} />}
 
               {(viewMode === 'block' || viewMode === 'errors') && (
                 <div>
