@@ -181,7 +181,7 @@ const GlyphCard = React.memo(function GlyphCard({
         </div>
       </div>
       <div className="px-2 py-1.5 bg-gray-50/80 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-800 text-center pointer-events-none flex flex-col justify-center min-h-[40px]">
-        <div className="text-[10px] font-bold font-mono text-gray-600 dark:text-gray-300 leading-tight truncate" title={g.hex}>{g.hex}{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="ml-1 font-sans font-normal text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
+        <div className="text-[10px] font-bold font-mono text-gray-600 dark:text-gray-300 leading-tight truncate" title={g.seq ? `${g.seq} (${g.seqKind})` : g.hex}>{g.seq ? <span className="font-sans text-violet-600 dark:text-violet-300">{g.seq}</span> : g.hex}{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="ml-1 font-sans font-normal text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
         <div className="text-[9px] text-gray-400 dark:text-gray-500 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
       </div>
     </div>

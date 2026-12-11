@@ -12,7 +12,7 @@ import {
 } from '../utils/utils';
 import { Button, SliderControl, AppLogo, Section } from './UIComponents';
 
-const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2';
+const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
 
 const ColorInput = ({ value, fallback = '#000000', onChange, onCommit, className }) => (
   <input
@@ -143,7 +143,7 @@ const Sidebar = ({
             <label className="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-violet-400 hover:bg-violet-50/50 dark:hover:bg-violet-900/20 transition-all">
               <Upload className="text-violet-500 mb-2" size={20} />
               <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Upload fonts</span>
-              <p className="text-[10px] text-gray-400 mt-1 text-center">TTF, OTF, WOFF · static or variable</p>
+              <p className="text-[10px] text-gray-400 mt-1 text-center">TTF, OTF, WOFF, WOFF2, TTC · static or variable</p>
               <input type="file" className="hidden" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
             </label>
           ) : (
@@ -251,8 +251,8 @@ const Sidebar = ({
             </div>
             <p className="text-[10px] text-gray-400 leading-relaxed">Glyph previews, PNG/SVG exports, sprites and subsets use this instance. The Type Tester follows the weight / width axes.</p>
             <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" size="xs" onClick={onExportInstance} disabled={isProcessing} title="Save the current instance as a static OpenType font"><Download size={12} /> This instance</Button>
-              <Button variant="outline" size="xs" onClick={onExportAllInstances} disabled={isProcessing || namedInstances.length === 0} title="Save every named instance as a static OpenType font (ZIP)"><Package size={12} /> All {namedInstances.length || ''} (.zip)</Button>
+              <Button variant="outline" size="xs" onClick={onExportInstance} disabled={isProcessing} title="Save the current instance as a static font (features kept)"><Download size={12} /> This instance</Button>
+              <Button variant="outline" size="xs" onClick={onExportAllInstances} disabled={isProcessing || namedInstances.length === 0} title="Save every named instance as a static font (ZIP)"><Package size={12} /> All {namedInstances.length || ''} (.zip)</Button>
             </div>
           </Section>
         )}
@@ -264,7 +264,7 @@ const Sidebar = ({
               <Keyboard size={17} /> Type Tester
             </button>
             <div className="grid grid-cols-3 gap-2">
-              <ToolButton onClick={handleSubsetExport} icon={FileArchive} label="Subset" title="Export subset font (.otf / .woff)" tone="blue" />
+              <ToolButton onClick={handleSubsetExport} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" tone="blue" />
               <ToolButton onClick={handleCSSExport} icon={FileCode} label="Get CSS" title="Get @font-face CSS snippet" tone="pink" />
               <ToolButton onClick={handleSpriteExport} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" tone="emerald" />
             </div>

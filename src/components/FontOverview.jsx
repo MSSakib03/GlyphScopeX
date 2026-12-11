@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, Globe2, Layers, Type, Copy, Check, ChevronRight, X } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { buildGlyphSources } from '../utils/ligatures';
 import { cn, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange } from '../utils/utils';
 
 /** Character sets used for the "language support" check. */
@@ -114,7 +115,11 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
     const fsType = t.os2?.fsType ?? 0;
     const embedding = (fsType & 0x0002) ? 'Restricted' : (fsType & 0x0004) ? 'Preview & print' : (fsType & 0x0008) ? 'Editable' : 'Installable';
 
+    let identified = 0;
+    try { identified = buildGlyphSources(font).size; } catch { /* no usable GSUB */ }
+
     return {
+      identified,
       mapped: cps.size,
       ligatureLike,
       blocks,
@@ -177,7 +182,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label="Glyphs" value={font.glyphs.length.toLocaleString()} sub={`${data.ligatureLike.toLocaleString()} without Unicode (ligatures, alternates…)`} />
+        <Stat label="Glyphs" value={font.glyphs.length.toLocaleString()} sub={`${data.ligatureLike.toLocaleString()} without Unicode${data.ligatureLike ? `, ${data.identified.toLocaleString()} traced to characters` : ''}`} />
         <Stat label="Characters" value={data.mapped.toLocaleString()} sub="Unicode code points mapped" />
         <Stat label="Unicode blocks" value={data.blocks.length} sub={data.blocks[0] ? `Largest: ${data.blocks[0].name}` : '—'} />
         <Stat label="OpenType features" value={data.features.length} sub={data.hasKern ? 'Kerning included' : 'No kerning'} />
