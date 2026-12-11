@@ -15,21 +15,23 @@ import PaginationControls from './components/PaginationControls';
 import TypeTester from './components/TypeTester';
 import GlyphInspector from './components/GlyphInspector';
 import FontOverview from './components/FontOverview';
+import { SubsetDialog, SpriteDialog } from './components/ExportDialogs';
 const KerningView = lazy(() => import('./components/KerningView'));
 const SpecimenView = lazy(() => import('./components/SpecimenView'));
 const CompareView = lazy(() => import('./components/CompareView'));
-import { buildGlyphSources, SOURCE_KINDS } from './utils/ligatures';
-import { isWoff2 } from './utils/woff2';
+import { SOURCE_KINDS } from './utils/ligatures';
+import { parseFontFile, decodeFontFile, yieldToBrowser, fileExtension, findBlockIndex } from './utils/fontLoader';
+import { parseSubsetCodePoints, codepointsOfGlyphs, getLicenseProblems, buildSubset, isCffData } from './utils/fontBuild';
 import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption, ShortcutsModal } from './components/UIComponents';
 
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, toHex,
   LARGE_BLOCK_THRESHOLD, LARGE_BLOCK_PAGE_SIZE, ERROR_VIEW_PAGE_SIZE, SUPPORTED_FONT_EXTENSIONS,
-  createSubset, sfntToWoff, escapeXml, isWoff, woffToSfnt, isFontCollection, extractCollectionFaces, generateCSS, buildGlyphExport, renameSfnt, getEmbeddingPermissions, DEFAULT_EXPORT_OPTIONS, isGlyphClipping,
-  computeSpriteLayout, getSpriteCells, readColorFont, parseFontBuffer, spriteKey, sanitizeFileName, getFontFamilyName,
+  sfntToWoff, escapeXml, generateCSS, buildGlyphExport, DEFAULT_EXPORT_OPTIONS, isGlyphClipping,
+  computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
-  getNamedInstances, getVariedGlyph, createInstanceEntries, pathToD,
-  buildGlyphFileName, loadPrefs, savePrefs, getFontName
+  getNamedInstances, createInstanceEntries, pathToD,
+  buildGlyphFileName, loadPrefs, savePrefs
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
@@ -37,10 +39,7 @@ const CARD_SIZES = { xs: 88, sm: 112, md: 136, lg: 176, xl: 232 };
 const CARD_SIZE_ORDER = Object.keys(CARD_SIZES);
 const SCAN_BATCH = 2000;
 const SCAN_DEBOUNCE_MS = 400;
-const GLYPH_PARSE_BATCH = 500;
 
-const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0));
-const fileExtension = (name) => name.split('.').pop().toLowerCase();
 
 const THEME_KEY = 'glyphscopex-theme';
 
@@ -55,79 +54,6 @@ const readInitialDark = () => {
   return false;
 };
 
-/** Binary search in the (sorted, non-overlapping) Unicode block table. */
-const findBlockIndex = (blocks, cp) => {
-  let lo = 0, hi = blocks.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (cp < blocks[mid].start) hi = mid - 1;
-    else if (cp > blocks[mid].end) lo = mid + 1;
-    else return mid;
-  }
-  return -1;
-};
-
-/** Parse one font file into the app's font entry structure. */
-const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }, id, unicodeNames) => {
-  const parsedFont = parseFontBuffer(buffer);
-  const os2 = parsedFont.tables.os2;
-  const fontMetrics = {
-    ascender: parsedFont.ascender,
-    descender: parsedFont.descender,
-    unitsPerEm: parsedFont.unitsPerEm,
-    capHeight: os2?.sCapHeight || undefined,
-    xHeight: os2?.sxHeight || undefined,
-  };
-
-  // Which characters produce the unencoded glyphs (ligatures, conjuncts, alternates)
-  let sources = new Map();
-  try { sources = buildGlyphSources(parsedFont); } catch (e) { console.warn('GSUB analysis failed', e); }
-  let color = null;
-  try { color = readColorFont(parsedFont); } catch (e) { console.warn('COLR/CPAL read failed', e); }
-
-  const glyphs = [];
-  const total = parsedFont.glyphs.length;
-  for (let start = 0; start < total; start += GLYPH_PARSE_BATCH) {
-    const end = Math.min(start + GLYPH_PARSE_BATCH, total);
-    for (let i = start; i < end; i++) {
-      const glyph = parsedFont.glyphs.get(i);
-      const unicode = glyph.unicode;
-      const hexStr = unicode !== undefined ? toHex(unicode) : null;
-      const source = hexStr ? null : sources.get(i);
-      glyphs.push({
-        ...(source ? { seq: source.seq, seqKind: source.kind, seqFeature: source.feature } : {}),
-        index: i,
-        glyph,
-        unicode,
-        name: glyph.name,
-        unicodeName: (hexStr && unicodeNames[hexStr])
-          || (source ? `${SOURCE_KINDS[source.kind]} ${source.seq}${source.feature ? ` (${source.feature})` : ''}` : null)
-          || glyph.name || (hexStr ? 'Unnamed' : `Glyph ${i}`),
-        hex: hexStr ? `U+${hexStr}` : 'No Unicode',
-        fontMetrics,
-        ...(color?.layers.has(i) ? { colorLayers: color.layers.get(i), palettes: color.palettes } : {}),
-      });
-    }
-    if (end < total) await yieldToBrowser();
-  }
-
-  const family = getFontFamilyName(parsedFont, '');
-  const style = getFontName(parsedFont, 'preferredSubfamily') || getFontName(parsedFont, 'fontSubfamily');
-  const displayName = family ? `${family}${style && !/^regular$/i.test(style) ? ` ${style}` : ''}` : '';
-
-  return {
-    id,
-    name: displayName || fileName.replace(/\.(ttf|otf|woff2?|ttc|otc)$/i, ''),
-    fileName,
-    fileSize,
-    sourceFormat,
-    color: color ? { palettes: color.palettes, glyphCount: color.layers.size } : null,
-    fontObj: parsedFont,
-    buffer,
-    glyphs,
-    originalCount: glyphs.length,
-  };
-};
 
 export default function GlyphScopeX() {
   // Saved preferences (read once)
@@ -144,6 +70,8 @@ export default function GlyphScopeX() {
   const [compareFontIndex, setCompareFontIndex] = useState(null);
   const [filterMode, setFilterMode] = useState(() => pref('filterMode', 'unicode'));
   const [isBusy, setIsBusy] = useState(false);
+  const [rememberFonts, setRememberFonts] = useState(() => pref('rememberFonts', true));
+  const [fontsRestored, setFontsRestored] = useState(false); // stored fonts loaded (or nothing to load)
   const nextFontIdRef = useRef(1);
   const [variationsByFont, setVariationsByFont] = useState({}); // font id -> axis coordinates
 
@@ -214,12 +142,12 @@ export default function GlyphScopeX() {
     let cancelled = false;
     Promise.all([import('./blocks'), import('./unicodeNames')])
       .then(([blocksModule, namesModule]) => {
-        if (!cancelled) setUnicodeData({ blocks: blocksModule.UNICODE_BLOCKS, names: namesModule.UNICODE_NAMES });
+        if (!cancelled) setUnicodeData({ blocks: blocksModule.UNICODE_BLOCKS, names: namesModule.createNameLookup() });
       })
       .catch((error) => {
         console.error('Failed to load unicode data:', error);
         if (!cancelled) {
-          setUnicodeData({ blocks: [], names: {} });
+          setUnicodeData({ blocks: [], names: () => undefined });
           toast.error('Unicode block/name data could not be loaded.');
         }
       });
@@ -239,11 +167,11 @@ export default function GlyphScopeX() {
     const t = setTimeout(() => savePrefs({
       globalSettings: { ...globalSettings, translateX: 0, translateY: 0 },
       filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig,
-      exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions,
+      exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts,
       sprite: { formats: spriteModal.formats, transparent: spriteModal.transparent, cell: spriteModal.cell, color: spriteModal.color },
     }), 300);
     return () => clearTimeout(t);
-  }, [globalSettings, filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
+  }, [globalSettings, filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -638,29 +566,18 @@ export default function GlyphScopeX() {
       if (!SUPPORTED_FONT_EXTENSIONS.includes(ext)) { toast.error(`${file.name}: unsupported file type.`); continue; }
       if ([...fontList, ...newFonts].some(f => f.fileName === file.name && f.fileSize === file.size)) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
       try {
-        let buffer = await file.arrayBuffer();
-        let sourceFormat = ext.toUpperCase();
-        if (isWoff(buffer)) {
-          buffer = await woffToSfnt(buffer);
-        } else if (isWoff2(buffer)) {
-          const { woff2ToSfnt } = await import('./utils/woff2');
-          buffer = await woff2ToSfnt(buffer);
-          sourceFormat = 'WOFF2';
-        }
-        if (isFontCollection(buffer)) {
-          const faces = extractCollectionFaces(buffer);
-          for (let i = 0; i < faces.length; i++) {
-            try {
-              newFonts.push(await parseFontFile({ buffer: faces[i], fileName: file.name, fileSize: file.size, sourceFormat: `${sourceFormat} ${i + 1}/${faces.length}` }, nextFontIdRef.current++, unicodeData.names));
-            } catch (err) {
-              console.error('Failed to parse face', i, err);
-              toast.error(`${file.name}: face ${i + 1} could not be read.`);
-            }
-            await yieldToBrowser();
+        const faces = await decodeFontFile(await file.arrayBuffer(), ext);
+        for (let i = 0; i < faces.length; i++) {
+          try {
+            newFonts.push(await parseFontFile({ ...faces[i], fileName: file.name, fileSize: file.size }, nextFontIdRef.current++, unicodeData.names));
+          } catch (err) {
+            if (faces.length === 1) throw err;
+            console.error('Failed to parse face', i, err);
+            toast.error(`${file.name}: face ${i + 1} could not be read.`);
           }
-          continue;
+          await yieldToBrowser();
         }
-        newFonts.push(await parseFontFile({ buffer, fileName: file.name, fileSize: file.size, sourceFormat }, nextFontIdRef.current++, unicodeData.names));
+        continue;
       } catch (err) {
         console.error('Failed to parse', file.name, err);
         toast.error(`Failed to load ${file.name}: ${err?.message || 'invalid font file'}`);
@@ -682,6 +599,50 @@ export default function GlyphScopeX() {
     }
     setIsBusy(false);
   };
+
+  // Fonts kept on this device: restore once at start-up, then keep the store in step
+  useEffect(() => {
+    if (!unicodeData || fontsRestored) return;
+    if (!rememberFonts) { setFontsRestored(true); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { loadStoredFonts } = await import('./utils/fontStore');
+        const { fonts: stored, activeKey } = await loadStoredFonts();
+        if (cancelled || stored.length === 0) return;
+        setIsBusy(true);
+        const restored = [];
+        for (const rec of stored) {
+          try {
+            restored.push(await parseFontFile({ buffer: rec.buffer, fileName: rec.fileName, fileSize: rec.fileSize, sourceFormat: rec.sourceFormat }, nextFontIdRef.current++, unicodeData.names));
+          } catch (err) { console.warn('Stored font could not be read', rec.fileName, err); }
+          await yieldToBrowser();
+        }
+        if (cancelled || restored.length === 0) return;
+        const { fontKey } = await import('./utils/fontStore');
+        setFontList(prev => (prev.length ? prev : restored));
+        setActiveFontIndex(Math.max(0, restored.findIndex(f => fontKey(f) === activeKey)));
+      } catch (err) {
+        console.warn('Could not restore fonts', err);
+      } finally {
+        if (!cancelled) { setIsBusy(false); setFontsRestored(true); }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [unicodeData, fontsRestored, rememberFonts]);
+
+  useEffect(() => {
+    if (!fontsRestored) return undefined;
+    const t = setTimeout(async () => {
+      try {
+        const store = await import('./utils/fontStore');
+        if (!rememberFonts) { await store.clearStoredFonts(); return; }
+        const active = fontList[activeFontIndex];
+        await store.syncStoredFonts(fontList, active ? store.fontKey(active) : null);
+      } catch (err) { console.warn('Could not save fonts on this device', err); }
+    }, 600);
+    return () => clearTimeout(t);
+  }, [fontList, activeFontIndex, rememberFonts, fontsRestored]);
 
   const handleFileUpload = (e) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
@@ -979,11 +940,7 @@ export default function GlyphScopeX() {
 
   /** Ask before an action the font's licence (OS/2 fsType) does not allow. */
   const withLicenseCheck = (action, kind, proceed) => {
-    const perm = getEmbeddingPermissions(font);
-    const problems = [];
-    if (perm.restricted) problems.push('its licence restricts embedding (fsType: Restricted License)');
-    if (kind === 'subset' && perm.noSubsetting) problems.push('it may not be subsetted (fsType: No subsetting)');
-    if (perm.bitmapOnly) problems.push('it may only be embedded as bitmaps');
+    const problems = getLicenseProblems(font, kind);
     if (problems.length === 0) { proceed(); return; }
     setConfirmState({
       isOpen: true, title: 'Font licence', confirmText: 'Continue anyway', isDangerous: true,
@@ -998,20 +955,6 @@ export default function GlyphScopeX() {
     setSubsetModal(p => ({ ...p, isOpen: true, source: selectedIndices.size > 0 || isModified ? 'selection' : 'text' }));
   };
 
-  /** Code points from typed text plus ranges such as "0980-09FF, U+0041". */
-  const parseSubsetCodePoints = (text, ranges) => {
-    const cps = new Set();
-    Array.from(text || '').forEach(ch => { if (ch.trim()) cps.add(ch.codePointAt(0)); });
-    (ranges || '').split(/[\s,;]+/).filter(Boolean).forEach(token => {
-      const m = /^(?:u\+)?([0-9a-f]{1,6})(?:\s*(?:-|–|\.\.)\s*(?:u\+)?([0-9a-f]{1,6}))?$/i.exec(token);
-      if (!m) return;
-      const lo = parseInt(m[1], 16);
-      const hi = m[2] ? parseInt(m[2], 16) : lo;
-      for (let c = Math.min(lo, hi); c <= Math.max(lo, hi) && c - lo < 0x30000; c++) cps.add(c);
-    });
-    return cps;
-  };
-
   const executeSubsetExport = async () => {
     const { formats, source, text, ranges, staticInstance, dropHinting } = subsetModal;
     setSubsetModal(p => ({ ...p, isOpen: false }));
@@ -1019,43 +962,25 @@ export default function GlyphScopeX() {
     setIsProcessing(true);
     const toastId = toast.loading('Creating subset font…');
     try {
-      const unicodes = new Set();
+      let unicodes;
       const glyphIds = new Set();
       if (source === 'text') {
-        parseSubsetCodePoints(text, ranges).forEach(c => unicodes.add(c));
+        unicodes = parseSubsetCodePoints(text, ranges);
       } else {
         const targets = selectedIndices.size > 0 ? activeFont.glyphs.filter(g => selectedIndices.has(g.index)) : activeFont.glyphs;
-        targets.forEach(g => {
-          glyphIds.add(g.index);
-          const cps = g.glyph.unicodes?.length ? g.glyph.unicodes : (hasUnicode(g) ? [g.unicode] : []);
-          cps.forEach(c => unicodes.add(c));
-        });
+        targets.forEach(g => glyphIds.add(g.index));
+        unicodes = codepointsOfGlyphs(targets);
       }
       if (unicodes.size === 0 && glyphIds.size === 0) throw new Error('Nothing to keep: add some characters or select glyphs.');
 
       const pin = isVariable && staticInstance ? activeCoords : null;
-      let sfnt;
-      let engine = 'HarfBuzz';
-      try {
-        const { subsetFont } = await import('./utils/hb');
-        sfnt = await subsetFont(activeFont.buffer, { unicodes, glyphIds, pin, dropHinting });
-        if (pin) sfnt = renameSfnt(sfnt, getFontFamilyName(font, 'Font'), activeInstanceName === 'Custom' ? activeCoordsKey.replace(/[=,]/g, ' ') : activeInstanceName);
-      } catch (hbError) {
-        // Fallback: outlines only (no layout features), but still a usable font
-        console.warn('HarfBuzz subset failed, falling back to opentype.js', hbError);
-        engine = 'basic';
-        const indices = new Set(glyphIds);
-        for (let i = 0; i < font.glyphs.length; i++) {
-          const g = font.glyphs.get(i);
-          if ((g.unicodes || []).some(c => unicodes.has(c))) indices.add(i);
-        }
-        sfnt = createSubset(font, indices, {
-          getGlyph: (i) => getVariedGlyph(font, font.glyphs.get(i), activeCoords),
-          styleName: activeInstanceName && activeInstanceName !== 'Custom' ? activeInstanceName : undefined,
-        }).toArrayBuffer();
-      }
+      const { sfnt, engine } = await buildSubset({
+        buffer: activeFont.buffer, font, unicodes, glyphIds, pin, dropHinting,
+        names: { family: getFontFamilyName(font, 'Font'), style: activeInstanceName === 'Custom' ? activeCoordsKey.replace(/[=,]/g, ' ') : activeInstanceName },
+        fallback: { coords: activeCoords, styleName: activeInstanceName && activeInstanceName !== 'Custom' ? activeInstanceName : undefined },
+      });
 
-      const isCff = new DataView(sfnt).getUint32(0) === 0x4F54544F; // "OTTO"
+      const isCff = isCffData(sfnt);
       const instanceSuffix = pin ? `-${(activeInstanceName === 'Custom' ? activeCoordsKey : activeInstanceName).replace(/[\s=,]+/g, '_')}` : '';
       const baseName = sanitizeFileName(`${getFontFamilyName(font, 'Font').replace(/\s+/g, '')}${instanceSuffix}-Subset`);
       if (formats.sfnt) saveAs(new Blob([sfnt], { type: isCff ? 'font/otf' : 'font/ttf' }), `${baseName}.${isCff ? 'otf' : 'ttf'}`);
@@ -1097,29 +1022,19 @@ export default function GlyphScopeX() {
     setIsProcessing(true);
     const toastId = toast.loading(`Creating ${instances.length} static font${instances.length > 1 ? 's' : ''}...`);
     try {
-      const indices = new Set(activeFont.glyphs.map(g => g.index));
-      const unicodes = new Set();
-      activeFont.glyphs.forEach(g => (g.glyph.unicodes?.length ? g.glyph.unicodes : (hasUnicode(g) ? [g.unicode] : [])).forEach(c => unicodes.add(c)));
-      let hb = null;
-      try { hb = await import('./utils/hb'); } catch (e) { console.warn('HarfBuzz unavailable', e); }
+      const glyphIds = new Set(activeFont.glyphs.map(g => g.index));
+      const unicodes = codepointsOfGlyphs(activeFont.glyphs);
       const files = [];
       for (const inst of instances) {
         await yieldToBrowser();
         const base = `${familyName.replace(/\s+/g, '')}-${inst.name.replace(/\s+/g, '')}`;
-        let data = null;
-        // HarfBuzz instancer: keeps hinting-free TrueType outlines plus all OpenType features
-        if (hb) {
-          try { data = renameSfnt(await hb.subsetFont(activeFont.buffer, { unicodes, glyphIds: indices, pin: inst.coordinates }), familyName, inst.name); }
-          catch (e) { console.warn('HarfBuzz instancing failed, using basic export', e); }
-        }
-        if (!data) {
-          data = createSubset(font, indices, {
-            getGlyph: (i) => getVariedGlyph(font, font.glyphs.get(i), inst.coordinates),
-            styleName: inst.name,
-            familySuffix: '',
-          }).toArrayBuffer();
-        }
-        const isCff = new DataView(data).getUint32(0) === 0x4F54544F;
+        // HarfBuzz instancer: keeps all OpenType features; opentype.js fallback otherwise
+        const { sfnt: data } = await buildSubset({
+          buffer: activeFont.buffer, font, unicodes, glyphIds, pin: inst.coordinates,
+          names: { family: familyName, style: inst.name },
+          fallback: { coords: inst.coordinates, styleName: inst.name, familySuffix: '' },
+        });
+        const isCff = isCffData(data);
         files.push({ name: sanitizeFileName(`${base}.${isCff ? 'otf' : 'ttf'}`), data });
       }
       if (files.length === 1) {
@@ -1422,7 +1337,7 @@ export default function GlyphScopeX() {
       <div className="h-screen flex flex-col items-center justify-center gap-5 app-backdrop text-gray-800 dark:text-gray-100 font-sans">
         <AppLogo />
         <div className="w-48 h-1 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden"><div className="h-full w-1/3 rounded-full bg-violet-500 animate-loading-bar" /></div>
-        <p className="text-xs text-gray-500">Loading Unicode data…</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">Loading Unicode data…</p>
       </div>
     );
   }
@@ -1463,6 +1378,16 @@ export default function GlyphScopeX() {
 
   return (
     <div onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} className="h-screen flex app-backdrop text-gray-800 dark:text-gray-100 font-sans relative overflow-hidden">
+      {/* Screen readers: keyboard navigation moves a highlight, not DOM focus, so announce it */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {(() => {
+          if (focusedGlyphIndex === null) return '';
+          const g = glyphs.find(x => x.index === focusedGlyphIndex);
+          if (!g) return '';
+          const pos = visibleGlyphs.findIndex(x => x.index === g.index);
+          return `${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex}, ${g.unicodeName}${pos >= 0 ? `, ${pos + 1} of ${visibleGlyphs.length}` : ''}${selectedIndices.has(g.index) ? ', selected' : ''}`;
+        })()}
+      </div>
       <Toaster position="bottom-center" toastOptions={{ className: 'text-sm', style: { borderRadius: '12px', ...(darkMode ? { background: '#1f2937', color: '#f3f4f6', border: '1px solid #374151' } : {}) } }} />
 
       <ShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
@@ -1473,82 +1398,19 @@ export default function GlyphScopeX() {
           <button type="button" onClick={copyCSS} className="absolute top-2 right-2 p-1.5 bg-white dark:bg-gray-700 rounded shadow hover:text-violet-600 transition-colors" title="Copy"><Copy size={14} /></button>
           <pre className="text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{generatedCSS}</pre>
         </div>
-        <div className="text-xs text-gray-500">This snippet assumes the font files (<code>{cssFileBase}.woff2</code>, <code>.woff</code>, <code>.ttf</code>) are in the same directory as the CSS file. Remove the lines for formats you don't ship.</div>
+        <div className="text-xs text-gray-500 dark:text-gray-400">This snippet assumes the font files (<code>{cssFileBase}.woff2</code>, <code>.woff</code>, <code>.ttf</code>) are in the same directory as the CSS file. Remove the lines for formats you don't ship.</div>
         <div className="flex justify-end gap-2 flex-wrap">
           <Button onClick={executeCSSDownload} size="sm" variant="secondary"><Download size={14} /> .css only</Button>
           <Button onClick={() => withLicenseCheck('Making a webfont kit', 'webfont', downloadWebfontKit)} size="sm" disabled={isProcessing}><Package size={14} /> Webfont kit (CSS + WOFF2 + WOFF + TTF)</Button>
         </div>
       </ExportOptionsModal>
 
-      <ExportOptionsModal isOpen={subsetModal.isOpen} title="Export Subset Font" onClose={() => setSubsetModal(p => ({ ...p, isOpen: false }))} onConfirm={() => withLicenseCheck('Subsetting', 'subset', executeSubsetExport)}
-        confirmDisabled={(!subsetModal.formats.sfnt && !subsetModal.formats.woff && !subsetModal.formats.woff2) || (subsetModal.source === 'text' && !subsetModal.text.trim() && !subsetModal.ranges.trim())}>
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
-          {[['selection', `Glyphs (${subsetTargetCount})`], ['text', 'Text & ranges']].map(([key, label]) => (
-            <button key={key} type="button" onClick={() => setSubsetModal(p => ({ ...p, source: key }))} className={cn('py-1.5 rounded-lg text-sm font-medium transition', subsetModal.source === key ? 'bg-white dark:bg-gray-900 shadow-sm text-violet-700 dark:text-violet-300' : 'text-gray-500')}>{label}</button>
-          ))}
-        </div>
-        {subsetModal.source === 'selection' ? (
-          <p className="text-sm text-gray-600 dark:text-gray-400">Keeps the <span className="font-bold">{subsetTargetCount}</span> {selectedIndices.size > 0 ? 'selected' : 'remaining'} glyphs, plus any ligatures and alternate forms they need.</p>
-        ) : (
-          <div className="space-y-3">
-            <label className="block text-xs font-semibold text-gray-500">Characters to keep (paste any text)
-              <textarea value={subsetModal.text} onChange={(e) => setSubsetModal(p => ({ ...p, text: e.target.value }))} rows={3} placeholder="আমার সোনার বাংলা, ABC…" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-2 text-sm text-gray-800 dark:text-gray-100 font-normal" />
-            </label>
-            <label className="block text-xs font-semibold text-gray-500">Unicode ranges
-              <input value={subsetModal.ranges} onChange={(e) => setSubsetModal(p => ({ ...p, ranges: e.target.value }))} placeholder="0020-007E, 0980-09FF, U+2013" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-2 py-1.5 text-sm font-mono text-gray-800 dark:text-gray-100" />
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {[['Basic Latin', '0020-007E'], ['Latin-1', '00A0-00FF'], ['Bengali', '0980-09FF'], ['Punctuation', '2000-206F'], ['Currency', '20A0-20CF']].map(([label, r]) => (
-                <button key={label} type="button" onClick={() => setSubsetModal(p => ({ ...p, ranges: p.ranges.includes(r) ? p.ranges : [p.ranges.trim(), r].filter(Boolean).join(', ') }))} className="px-2 py-0.5 rounded-md text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-violet-100 dark:hover:bg-violet-900/40">+ {label}</button>
-              ))}
-            </div>
-          </div>
-        )}
-        <label className="text-xs font-bold text-gray-500 uppercase block">Formats</label>
-        <div className="grid grid-cols-3 gap-2">
-          {[['sfnt', 'TTF / OTF'], ['woff2', 'WOFF2'], ['woff', 'WOFF']].map(([key, label]) => (
-            <CheckboxOption key={key} checked={subsetModal.formats[key]} onChange={(v) => setSubsetModal(p => ({ ...p, formats: { ...p.formats, [key]: v } }))}><span className="flex-1 font-medium">{label}</span></CheckboxOption>
-          ))}
-        </div>
-        {isVariable && (
-          <CheckboxOption checked={subsetModal.staticInstance} onChange={(v) => setSubsetModal(p => ({ ...p, staticInstance: v }))}>
-            <span className="flex-1"><span className="font-medium">Static instance: {activeInstanceName}</span><span className="block text-[11px] text-gray-400">Off: keep it a variable font with all axes</span></span>
-          </CheckboxOption>
-        )}
-        <CheckboxOption checked={subsetModal.dropHinting} onChange={(v) => setSubsetModal(p => ({ ...p, dropHinting: v }))}><span className="flex-1"><span className="font-medium">Remove hinting</span><span className="block text-[11px] text-gray-400">Smaller files; fine for most web use</span></span></CheckboxOption>
-        <p className="text-[11px] text-gray-400">Made with HarfBuzz: shaping rules, ligatures, kerning and font names are kept, so complex scripts such as Bengali keep working.</p>
-      </ExportOptionsModal>
+      <SubsetDialog state={subsetModal} setState={setSubsetModal} onConfirm={() => withLicenseCheck('Subsetting', 'subset', executeSubsetExport)}
+        targetCount={subsetTargetCount} fromSelection={selectedIndices.size > 0} isVariable={isVariable} instanceName={activeInstanceName} />
 
-      <ExportOptionsModal isOpen={spriteModal.isOpen} title="Export Sprite Sheet" onClose={() => setSpriteModal(p => ({ ...p, isOpen: false }))} onConfirm={executeSpriteExport} confirmDisabled={!spriteModal.formats.png && !spriteModal.formats.svg && !spriteModal.formats.json}>
-        <p className="text-sm text-gray-600 dark:text-gray-400">Generating a sprite from <span className="font-bold">{selectedIndices.size > 0 ? selectedIndices.size : `all ${glyphs.length}`}</span> glyphs.</p>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="space-y-1 text-xs text-gray-500">
-            <span>Cell size (px)</span>
-            <input type="number" min={16} max={512} value={spriteModal.cell} onChange={(e) => setSpriteModal(p => ({ ...p, cell: Math.max(16, Math.min(512, Number(e.target.value) || 90)) }))} className="w-full px-2 py-1.5 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg" />
-          </label>
-          <label className="space-y-1 text-xs text-gray-500">
-            <span>Glyph colour</span>
-            <span className="flex items-center gap-2 px-2 py-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-              <input type="color" value={spriteModal.color} onChange={(e) => setSpriteModal(p => ({ ...p, color: e.target.value }))} className="h-6 w-8 bg-transparent border-none cursor-pointer" />
-              <span className="font-mono text-xs uppercase">{spriteModal.color}</span>
-            </span>
-          </label>
-        </div>
-        {(() => { const l = computeSpriteLayout(selectedIndices.size > 0 ? selectedIndices.size : glyphs.length, spriteModal.cell); return <p className="text-[11px] text-gray-400">Result: {l.cols} × {l.rows} cells of {l.cell}px → {l.width.toLocaleString()} × {l.height.toLocaleString()} px</p>; })()}
-        <div className="grid grid-cols-3 gap-2">
-          <CheckboxOption className="p-2 gap-2" checked={spriteModal.formats.png} onChange={(v) => setSpriteModal(p => ({ ...p, formats: { ...p.formats, png: v } }))}><FileImage size={16} /> PNG</CheckboxOption>
-          <CheckboxOption className="p-2 gap-2" checked={spriteModal.formats.svg} onChange={(v) => setSpriteModal(p => ({ ...p, formats: { ...p.formats, svg: v } }))}><FileType size={16} /> SVG</CheckboxOption>
-          <CheckboxOption className="p-2 gap-2" checked={spriteModal.formats.json} onChange={(v) => setSpriteModal(p => ({ ...p, formats: { ...p.formats, json: v } }))}><FileJson size={16} /> JSON</CheckboxOption>
-        </div>
-        {(spriteModal.formats.png || spriteModal.formats.svg) && (
-          <label className="flex items-center gap-2 cursor-pointer pt-2 border-t border-gray-100 dark:border-gray-700">
-            <input type="checkbox" checked={spriteModal.transparent} onChange={(e) => setSpriteModal(p => ({ ...p, transparent: e.target.checked }))} className="w-4 h-4 text-violet-600 rounded" />
-            <span className="text-sm">Transparent background</span>
-          </label>
-        )}
-      </ExportOptionsModal>
+      <SpriteDialog state={spriteModal} setState={setSpriteModal} onConfirm={executeSpriteExport} glyphCount={selectedIndices.size > 0 ? selectedIndices.size : glyphs.length} fromSelection={selectedIndices.size > 0} />
 
-      {isBusy && (<div className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-violet-600" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading Fonts...</span></div></div>)}
+      {isBusy && (<div className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-violet-600 dark:text-violet-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading Fonts...</span></div></div>)}
       {isDragging && (<div className="absolute inset-0 z-50 bg-violet-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-bold">Drop Fonts Here</h2><p className="text-violet-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
@@ -1575,6 +1437,7 @@ export default function GlyphScopeX() {
         isProcessing={isProcessing}
         zipLayout={zipLayout} setZipLayout={setZipLayout} includeManifest={includeManifest} setIncludeManifest={setIncludeManifest}
         exportOptions={exportOptions} setExportOptions={setExportOptions}
+        rememberFonts={rememberFonts} setRememberFonts={setRememberFonts}
         colorInfo={activeFont?.color || null}
         sampleGlyph={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => hasUnicode(g) && /\p{L}/u.test(String.fromCodePoint(g.unicode))) || glyphs[0] || null} exportFontName={font ? exportFontName() : 'font'} blockNameOf={blockNameOf}
       />
@@ -1585,24 +1448,24 @@ export default function GlyphScopeX() {
             {!isSidebarOpen && <AppLogo compact />}
             <div className="relative max-w-md w-full min-w-[9rem] flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" size={16} />
                 <input ref={searchInputRef} type="text" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-violet-300 dark:focus:border-violet-700 rounded-xl text-sm focus:ring-4 focus:ring-violet-500/15 outline-none transition" />
                 {searchInput ? (
-                  <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
+                  <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
                 ) : (
-                  <kbd className="hidden 2xl:block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-gray-400 border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 bg-white dark:bg-gray-900">Ctrl F</kbd>
+                  <kbd className="hidden 2xl:block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 bg-white dark:bg-gray-900">Ctrl F</kbd>
                 )}
               </div>
               <div className="relative" ref={searchMenuRef}>
                 <button type="button" onClick={() => setIsSearchMenuOpen(!isSearchMenuOpen)} className={cn("p-2 rounded-xl border transition-all", isSearchMenuOpen ? "bg-violet-100 text-violet-700 border-violet-200 dark:bg-violet-900/40 dark:text-violet-300 dark:border-violet-800" : "bg-gray-100 text-gray-500 border-transparent hover:bg-gray-200 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:bg-gray-700")} title="Search filters"><Filter size={18} /></button>
                 {isSearchMenuOpen && (
                   <div className="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl p-3 z-50 animate-pop">
-                    <h4 className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-2 flex items-center gap-2"><Settings2 size={12} /> Search by</h4>
+                    <h4 className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2 flex items-center gap-2"><Settings2 size={12} /> Search by</h4>
                     <div className="space-y-1">
                       {[['unicode', 'Unicode / Hex', 'U+0041, 0041'], ['character', 'Smart character', 'A, অ, ©'], ['name', 'Glyph / Unicode name', 'latin capital']].map(([key, label, hint]) => (
                         <label key={key} className="flex items-center gap-2.5 text-sm cursor-pointer select-none rounded-lg px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800">
-                          <input type="checkbox" checked={searchConfig[key]} onChange={(e) => { setSearchConfig(p => ({ ...p, [key]: e.target.checked })); setCurrentPage(1); }} className="rounded text-violet-600 focus:ring-violet-500" />
-                          <span className="flex-1 text-gray-700 dark:text-gray-300">{label}<span className="block text-[10px] text-gray-400 font-mono">{hint}</span></span>
+                          <input type="checkbox" checked={searchConfig[key]} onChange={(e) => { setSearchConfig(p => ({ ...p, [key]: e.target.checked })); setCurrentPage(1); }} className="rounded text-violet-600 dark:text-violet-400 focus:ring-violet-500" />
+                          <span className="flex-1 text-gray-700 dark:text-gray-300">{label}<span className="block text-[10px] text-gray-500 dark:text-gray-400 font-mono">{hint}</span></span>
                         </label>
                       ))}
                     </div>
@@ -1610,12 +1473,12 @@ export default function GlyphScopeX() {
                 )}
               </div>
             </div>
-            {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll}><ChevronLeft size={14} /> <span className="hidden md:inline">Back to all</span></Button>)}
-            {isToolView && (<Button variant="secondary" size="sm" onClick={showAll}><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
+            {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to all</span></Button>)}
+            {isToolView && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {font && !isToolView && (<Button variant="ghost" size="sm" onClick={() => goToView('overview')} title="Font overview: coverage, languages, features (O)"><BarChart3 size={16} /><span className="hidden 2xl:inline">Overview</span></Button>)}
             {font && !isToolView && fontList.length > 1 && (<Button variant="ghost" size="sm" onClick={() => goToView('compare')} title="Compare two loaded fonts: coverage, features, metrics (C)"><GitCompare size={16} /><span className="hidden 2xl:inline">Compare</span></Button>)}
             {font && errorGlyphs.length > 0 && !isToolView && (
-              <button type="button" onClick={() => (viewMode === 'errors' ? showAll() : goToView('errors'))} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap", viewMode === 'errors' ? "bg-red-600 text-white border-red-600" : "bg-red-50 text-red-600 border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900")} title="Show glyphs that are cut off by the canvas">
+              <button type="button" onClick={() => (viewMode === 'errors' ? showAll() : goToView('errors'))} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap", viewMode === 'errors' ? "bg-red-600 text-white border-red-600" : "bg-red-50 text-red-700 border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900")} title="Show glyphs that are cut off by the canvas">
                 <AlertTriangle size={14} /> {errorGlyphs.length}<span className="hidden lg:inline"> clipping</span>
               </button>
             )}
@@ -1693,7 +1556,7 @@ export default function GlyphScopeX() {
                 />
               )}
               {['kerning', 'specimen', 'compare'].includes(viewMode) && activeFont && (
-                <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500">Loading…</div>}>
+                <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
                   {viewMode === 'kerning' && <KerningView key={activeFont.id} fontEntry={activeFont} onClose={showAll} />}
                   {viewMode === 'specimen' && <SpecimenView key={activeFont.id} fontEntry={activeFont} onClose={showAll} />}
                   {viewMode === 'compare' && <CompareView key={activeFont.id} fontList={fontList} activeId={activeFont.id} unicodeBlocks={unicodeData?.blocks} onClose={showAll} />}
@@ -1717,12 +1580,12 @@ export default function GlyphScopeX() {
                       )}
                     </div>
                     {totalPages > 1 && (<span className="bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300 px-2 py-0.5 rounded text-xs font-mono">Page {page} of {totalPages}</span>)}
-                    {viewMode === 'block' && activeBlock && (<span className="text-sm text-gray-500 font-mono">{formatRange(activeBlock.start, activeBlock.end)} • {activeBlock.count} Glyphs</span>)}
+                    {viewMode === 'block' && activeBlock && (<span className="text-sm text-gray-500 dark:text-gray-400 font-mono">{formatRange(activeBlock.start, activeBlock.end)} • {activeBlock.count} Glyphs</span>)}
                   </div>
                   {visibleGlyphs.length > 0 ? (
-                    <div className="glyph-grid pb-32">{visibleGlyphs.map(renderGlyphCard)}</div>
+                    <div className="glyph-grid pb-32" role="list" aria-label="Glyphs">{visibleGlyphs.map(renderGlyphCard)}</div>
                   ) : (
-                    <div className="text-gray-500 text-center mt-20">{viewMode === 'errors' ? 'No clipping glyphs.' : 'This block has no glyphs matching the current search.'}</div>
+                    <div className="text-gray-500 dark:text-gray-400 text-center mt-20">{viewMode === 'errors' ? 'No clipping glyphs.' : 'This block has no glyphs matching the current search.'}</div>
                   )}
                 </div>
               )}
@@ -1757,8 +1620,8 @@ export default function GlyphScopeX() {
                   {paginatedBlocks.length === 0 && (
                     <div className="text-center mt-20 space-y-2">
                       <Search size={32} className="mx-auto text-gray-300 dark:text-gray-700" />
-                      <p className="text-gray-500">{searchTerm ? `No glyphs match “${searchTerm}”.` : 'This font has no glyphs to show in this mode.'}</p>
-                      {searchTerm && <p className="text-xs text-gray-400">Try a code point (U+0995), a range (0041-005A), pasted text, or enable name search in the filter menu.</p>}
+                      <p className="text-gray-500 dark:text-gray-400">{searchTerm ? `No glyphs match “${searchTerm}”.` : 'This font has no glyphs to show in this mode.'}</p>
+                      {searchTerm && <p className="text-xs text-gray-500 dark:text-gray-400">Try a code point (U+0995), a range (0041-005A), pasted text, or enable name search in the filter menu.</p>}
                     </div>
                   )}
                 </div>

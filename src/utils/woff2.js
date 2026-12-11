@@ -20,7 +20,8 @@ const startBinding = (source, fnName) => new Promise((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error('The WOFF2 module did not start.')), 20000);
   Module.onRuntimeInitialized = () => { clearTimeout(timer); resolve(Module); };
   try {
-    new Function('Module', `${source}\n;return Module;`)(Module);
+    // `process` is hidden so the binding never takes its Node.js code path (tests run in Node)
+    new Function('Module', 'process', `${source}\n;return Module;`)(Module, undefined);
   } catch (e) {
     clearTimeout(timer);
     reject(e);

@@ -1,0 +1,78 @@
+// Option dialogs for font subsetting and sprite sheets.
+
+import React from 'react';
+import { FileImage, FileType, FileJson } from 'lucide-react';
+import { ExportOptionsModal, CheckboxOption } from './UIComponents';
+import { cn, computeSpriteLayout } from '../utils/utils';
+
+export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSelection, isVariable, instanceName }) => (
+  <ExportOptionsModal isOpen={state.isOpen} title="Export Subset Font" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm}
+    confirmDisabled={(!state.formats.sfnt && !state.formats.woff && !state.formats.woff2) || (state.source === 'text' && !state.text.trim() && !state.ranges.trim())}>
+    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
+      {[['selection', `Glyphs (${targetCount})`], ['text', 'Text & ranges']].map(([key, label]) => (
+        <button key={key} type="button" onClick={() => setState(p => ({ ...p, source: key }))} className={cn('py-1.5 rounded-lg text-sm font-medium transition', state.source === key ? 'bg-white dark:bg-gray-900 shadow-sm text-violet-700 dark:text-violet-300' : 'text-gray-500')}>{label}</button>
+      ))}
+    </div>
+    {state.source === 'selection' ? (
+      <p className="text-sm text-gray-600 dark:text-gray-400">Keeps the <span className="font-bold">{targetCount}</span> {fromSelection ? 'selected' : 'remaining'} glyphs, plus any ligatures and alternate forms they need.</p>
+    ) : (
+      <div className="space-y-3">
+        <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400">Characters to keep (paste any text)
+          <textarea value={state.text} onChange={(e) => setState(p => ({ ...p, text: e.target.value }))} rows={3} placeholder="আমার সোনার বাংলা, ABC…" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-2 text-sm text-gray-800 dark:text-gray-100 font-normal" />
+        </label>
+        <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400">Unicode ranges
+          <input value={state.ranges} onChange={(e) => setState(p => ({ ...p, ranges: e.target.value }))} placeholder="0020-007E, 0980-09FF, U+2013" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-2 py-1.5 text-sm font-mono text-gray-800 dark:text-gray-100" />
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          {[['Basic Latin', '0020-007E'], ['Latin-1', '00A0-00FF'], ['Bengali', '0980-09FF'], ['Punctuation', '2000-206F'], ['Currency', '20A0-20CF']].map(([label, r]) => (
+            <button key={label} type="button" onClick={() => setState(p => ({ ...p, ranges: p.ranges.includes(r) ? p.ranges : [p.ranges.trim(), r].filter(Boolean).join(', ') }))} className="px-2 py-0.5 rounded-md text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-violet-100 dark:hover:bg-violet-900/40">+ {label}</button>
+          ))}
+        </div>
+      </div>
+    )}
+    <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase block">Formats</label>
+    <div className="grid grid-cols-3 gap-2">
+      {[['sfnt', 'TTF / OTF'], ['woff2', 'WOFF2'], ['woff', 'WOFF']].map(([key, label]) => (
+        <CheckboxOption key={key} checked={state.formats[key]} onChange={(v) => setState(p => ({ ...p, formats: { ...p.formats, [key]: v } }))}><span className="flex-1 font-medium">{label}</span></CheckboxOption>
+      ))}
+    </div>
+    {isVariable && (
+      <CheckboxOption checked={state.staticInstance} onChange={(v) => setState(p => ({ ...p, staticInstance: v }))}>
+        <span className="flex-1"><span className="font-medium">Static instance: {instanceName}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">Off: keep it a variable font with all axes</span></span>
+      </CheckboxOption>
+    )}
+    <CheckboxOption checked={state.dropHinting} onChange={(v) => setState(p => ({ ...p, dropHinting: v }))}><span className="flex-1"><span className="font-medium">Remove hinting</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">Smaller files; fine for most web use</span></span></CheckboxOption>
+    <p className="text-[11px] text-gray-500 dark:text-gray-400">Made with HarfBuzz: shaping rules, ligatures, kerning and font names are kept, so complex scripts such as Bengali keep working.</p>
+  </ExportOptionsModal>
+);
+
+export const SpriteDialog = ({ state, setState, onConfirm, glyphCount, fromSelection }) => (
+  <ExportOptionsModal isOpen={state.isOpen} title="Export Sprite Sheet" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm} confirmDisabled={!state.formats.png && !state.formats.svg && !state.formats.json}>
+    <p className="text-sm text-gray-600 dark:text-gray-400">Generating a sprite from <span className="font-bold">{fromSelection ? glyphCount : `all ${glyphCount}`}</span> glyphs.</p>
+    <div className="grid grid-cols-2 gap-3">
+      <label className="space-y-1 text-xs text-gray-500 dark:text-gray-400">
+        <span>Cell size (px)</span>
+        <input type="number" min={16} max={512} value={state.cell} onChange={(e) => setState(p => ({ ...p, cell: Math.max(16, Math.min(512, Number(e.target.value) || 90)) }))} className="w-full px-2 py-1.5 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg" />
+      </label>
+      <label className="space-y-1 text-xs text-gray-500 dark:text-gray-400">
+        <span>Glyph colour</span>
+        <span className="flex items-center gap-2 px-2 py-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
+          <input type="color" aria-label="Glyph colour" value={state.color} onChange={(e) => setState(p => ({ ...p, color: e.target.value }))} className="h-6 w-8 bg-transparent border-none cursor-pointer" />
+          <span className="font-mono text-xs uppercase">{state.color}</span>
+        </span>
+      </label>
+    </div>
+    {(() => { const l = computeSpriteLayout(glyphCount, state.cell); return <p className="text-[11px] text-gray-500 dark:text-gray-400">Result: {l.cols} × {l.rows} cells of {l.cell}px → {l.width.toLocaleString()} × {l.height.toLocaleString()} px</p>; })()}
+    <div className="grid grid-cols-3 gap-2">
+      <CheckboxOption className="p-2 gap-2" checked={state.formats.png} onChange={(v) => setState(p => ({ ...p, formats: { ...p.formats, png: v } }))}><FileImage size={16} /> PNG</CheckboxOption>
+      <CheckboxOption className="p-2 gap-2" checked={state.formats.svg} onChange={(v) => setState(p => ({ ...p, formats: { ...p.formats, svg: v } }))}><FileType size={16} /> SVG</CheckboxOption>
+      <CheckboxOption className="p-2 gap-2" checked={state.formats.json} onChange={(v) => setState(p => ({ ...p, formats: { ...p.formats, json: v } }))}><FileJson size={16} /> JSON</CheckboxOption>
+    </div>
+    {(state.formats.png || state.formats.svg) && (
+      <label className="flex items-center gap-2 cursor-pointer pt-2 border-t border-gray-100 dark:border-gray-700">
+        <input type="checkbox" checked={state.transparent} onChange={(e) => setState(p => ({ ...p, transparent: e.target.checked }))} className="w-4 h-4 text-violet-600 dark:text-violet-400 rounded" />
+        <span className="text-sm">Transparent background</span>
+      </label>
+    )}
+  </ExportOptionsModal>
+);

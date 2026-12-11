@@ -39,8 +39,11 @@ npm install
 npm run dev            # web app at http://localhost:5173
 npm run electron:dev   # desktop window (run while `npm run dev` is running)
 npm run lint
+npm test               # unit tests (Vitest): subsetting, exports, WOFF/WOFF2, names
 npm run electron:build # build the Windows installer / portable app
 ```
+
+Every push and pull request runs lint, the tests and a production build on GitHub Actions (`.github/workflows/ci.yml`).
 
 ---
 
@@ -58,6 +61,8 @@ The heart of GlyphScopeX breaks down a font file into its constituent vectors.
 * 📊 **Font Overview:** Press `O` for a dashboard of the font: glyph and character counts, a live specimen, **language support** (English, Bengali, Cyrillic, Arabic… with copyable lists of missing characters), **Unicode block coverage** (click to open a block), OpenType features, variation axes, metrics and name records.
 * 🧷 **More from the inspector:** Show outline points and curve handles, copy the glyph as a PNG image, an SVG data URI or a ready-to-use React component.
 * 🔠 **Adjustable grid:** Make the glyph cards larger or smaller (`+` / `−`). Your settings and preferences are remembered.
+* 💾 **Fonts kept between visits:** Loaded fonts are stored in your browser (IndexedDB, on this device only) and come back when you reopen the app. Untick *Keep these fonts after closing* in the sidebar to forget them.
+* ♿ **Accessible:** Labelled controls, screen-reader announcements while moving through glyphs with the keyboard, and text contrast checked with axe-core in light and dark themes.
 * ⌨️ **Keyboard Navigation:** Arrow keys move between glyphs (`Shift` + arrows extends the selection), `Space` toggles selection, `Ctrl+A` selects the current view, `Delete` removes, `Esc` deselects, `Ctrl+F` focuses search, `Ctrl+Z` / `Ctrl+Y` undo/redo, `G` metric guides, `T` Type Tester, `O` overview, `K` kerning, `C` compare, `B` sidebar. Press `?` in the app for the full list.
 
 ### 🎨 Visual Editor & Automation
@@ -116,6 +121,7 @@ src/
 ├── 🧩 components/       # UI Components
 │   ├── BlockSection.jsx
 │   ├── CompareView.jsx      # Font vs font: coverage, features, metrics
+│   ├── ExportDialogs.jsx    # Subset and sprite sheet dialogs
 │   ├── FontOverview.jsx
 │   ├── GlyphCard.jsx
 │   ├── GlyphInspector.jsx
@@ -126,12 +132,15 @@ src/
 │   ├── TypeTester.jsx
 │   └── UIComponents.jsx
 ├── ⚙️ utils/            # Glyph rendering & export, colour layers, name table; HarfBuzz (hb.js), WOFF2, GSUB ligature map,
-│                        # GPOS kerning reader, icon pack and specimen builders
+│                        # GPOS kerning reader, icon pack and specimen builders;
+│                        # fontLoader (decode & parse files), fontBuild (subsets, licence check),
+│                        # fontStore (fonts kept in IndexedDB)
 ├── 🚀 App.jsx           # Main application logic
 ├── 📄 blocks.js         # Unicode block definitions
-├── 🏷️ unicodeNames.js   # Unicode name mapping
+├── 🏷️ unicodeNames.js   # Unicode name lookup (names, Hangul and CJK ranges computed)
+├── 🗜️ unicodeNamesData.js # Compact name data (~1.8 MB, lazy-loaded)
 └── 🏁 main.jsx          # Entry point
-
+tests/                   # Vitest unit tests (build their own test font, no binaries checked in)
 ```
 
 ---

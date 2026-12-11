@@ -75,18 +75,18 @@ const KerningView = ({ fontEntry, onClose }) => {
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5"><Columns2 size={14} /> Kerning</div>
           <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
             {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pairs from {data.source}{data.truncated ? ' (first 60,000 shown)' : ''}. Values are in font units ({font.unitsPerEm} per em).</> : 'This font has no kerning data for its encoded characters.'}
           </p>
         </div>
-        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
+        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
       </div>
 
       {data.pairs.length > 0 && (
         <>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
               <input value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(PAGE); }} placeholder="Letters, e.g. A or AV" className="pl-8 pr-3 py-1.5 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 w-52" />
             </div>
             <select value={sort} onChange={(e) => setSort(e.target.value)} className="py-1.5 px-2 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
@@ -96,9 +96,9 @@ const KerningView = ({ fontEntry, onClose }) => {
               <option value="alpha">Alphabetical</option>
             </select>
             <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
-              <input type="checkbox" checked={showGhost} onChange={(e) => setShowGhost(e.target.checked)} className="rounded text-violet-600" /> Show unkerned position
+              <input type="checkbox" checked={showGhost} onChange={(e) => setShowGhost(e.target.checked)} className="rounded text-violet-600 dark:text-violet-400" /> Show unkerned position
             </label>
-            <span className="text-xs text-gray-500 ml-auto">{filtered.length.toLocaleString()} pairs</span>
+            <span className="text-xs text-gray-500 dark:text-gray-400 ml-auto">{filtered.length.toLocaleString()} pairs</span>
             <button type="button" onClick={exportCsv} className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"><Download size={13} /> CSV</button>
           </div>
 

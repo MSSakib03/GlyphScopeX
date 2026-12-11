@@ -46,13 +46,13 @@ const SpecimenView = ({ fontEntry, onClose }) => {
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5"><Printer size={14} /> Specimen</div>
           <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
-          <p className="text-sm text-gray-500 mt-1">A printable specimen sheet. Print it, choose "Save as PDF", or download it as a single HTML file with the font embedded.</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">A printable specimen sheet. Print it, choose "Save as PDF", or download it as a single HTML file with the font embedded.</p>
         </div>
-        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
+        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex-1 min-w-[240px] text-xs text-gray-500">Your own text (optional)
+        <label className="flex-1 min-w-[240px] text-xs text-gray-500 dark:text-gray-400">Your own text (optional)
           <textarea value={customText} onChange={(e) => setCustomText(e.target.value)} rows={2} placeholder="A headline, a brand name, a sentence…" className="mt-1 w-full text-sm px-3 py-2 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100" />
         </label>
         <button type="button" onClick={print} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold"><Printer size={15} /> Print / Save as PDF</button>
