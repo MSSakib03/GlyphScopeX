@@ -37,7 +37,44 @@ export const DEFAULT_SETTINGS = {
 export const LARGE_BLOCK_THRESHOLD = 1500;
 export const LARGE_BLOCK_PAGE_SIZE = 1000;
 export const ERROR_VIEW_PAGE_SIZE = 1000;
-export const SUPPORTED_FONT_EXTENSIONS = ['ttf', 'otf', 'woff'];
+export const SUPPORTED_FONT_EXTENSIONS = ['ttf', 'otf', 'woff', 'woff2', 'ttc', 'otc'];
+
+const tagAt = (view, offset) => String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3));
+
+export const isFontCollection = (buffer) => buffer.byteLength > 12 && tagAt(new DataView(buffer), 0) === 'ttcf';
+
+/** Split a TrueType/OpenType collection (.ttc/.otc) into standalone sfnt files. */
+export const extractCollectionFaces = (buffer) => {
+  const view = new DataView(buffer);
+  const numFonts = view.getUint32(8);
+  const faces = [];
+  for (let f = 0; f < numFonts; f++) {
+    const off = view.getUint32(12 + f * 4);
+    const numTables = view.getUint16(off + 4);
+    const records = [];
+    for (let t = 0; t < numTables; t++) {
+      const r = off + 12 + t * 16;
+      records.push({ tag: tagAt(view, r), checksum: view.getUint32(r + 4), offset: view.getUint32(r + 8), length: view.getUint32(r + 12) });
+    }
+    const headerSize = 12 + numTables * 16;
+    const total = records.reduce((sum, r) => sum + ((r.length + 3) & ~3), headerSize);
+    const out = new Uint8Array(total);
+    const outView = new DataView(out.buffer);
+    out.set(new Uint8Array(buffer, off, 12), 0); // sfnt version + search params
+    let cursor = headerSize;
+    records.forEach((r, t) => {
+      const rec = 12 + t * 16;
+      for (let i = 0; i < 4; i++) outView.setUint8(rec + i, r.tag.charCodeAt(i));
+      outView.setUint32(rec + 4, r.checksum);
+      outView.setUint32(rec + 8, cursor);
+      outView.setUint32(rec + 12, r.length);
+      out.set(new Uint8Array(buffer, r.offset, r.length), cursor);
+      cursor += (r.length + 3) & ~3;
+    });
+    faces.push(out.buffer);
+  }
+  return faces;
+};
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -91,7 +128,7 @@ export const sanitizeFileName = (s, maxLength = 120) => {
 
 export const FILENAME_TOKENS = [
   { token: '{hex}', help: 'Code point, e.g. 0041' },
-  { token: '{char}', help: 'The character itself, e.g. A' },
+  { token: '{char}', help: 'The character itself (A), or the characters of a ligature (ক্ষ)' },
   { token: '{dec}', help: 'Decimal code point, e.g. 65' },
   { token: '{uniname}', help: 'Unicode name, e.g. Latin Capital Letter A' },
   { token: '{glyph}', help: 'Glyph name from the font, e.g. A, uni0995' },
@@ -127,11 +164,13 @@ export const buildGlyphFileName = (pattern, g, { fontName = 'font', blockName = 
   const glyphName = g.name && g.name !== '.notdef'
     ? g.name
     : (uni ? (g.unicode > 0xFFFF ? `u${toHex(g.unicode)}` : `uni${toHex(g.unicode)}`) : `glyph${g.index}`);
+  // Ligatures / conjuncts: the characters that produce them ("ক্ষ")
+  const seqToken = g.seq ? (g.seqKind === 'ligature' ? g.seq : `${g.seq} ${g.seqKind} ${g.index}`) : null;
   const values = {
     '{hex}': uni ? toHex(g.unicode) : 'NONE',
-    '{char}': uni ? safeCharToken(g.unicode) : glyphName,
+    '{char}': uni ? safeCharToken(g.unicode) : (seqToken || glyphName),
     '{dec}': uni ? String(g.unicode) : 'NONE',
-    '{uniname}': uni ? (g.unicodeName || 'Unnamed') : glyphName,
+    '{uniname}': uni ? (g.unicodeName || 'Unnamed') : (seqToken || glyphName),
     '{glyph}': glyphName,
     '{name}': g.unicodeName || glyphName,
     '{index}': String(g.index).padStart(4, '0'),
@@ -155,12 +194,17 @@ export const getGlyphInfo = (g) => {
   const utf8 = uni ? Array.from(new TextEncoder().encode(ch)).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ') : '';
   const utf16 = uni ? Array.from({ length: ch.length }, (_, i) => ch.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')).join(' ') : '';
   return {
-    char: ch,
+    char: ch || g.seq || '',
     rows: [
       ['Character', ch, uni],
       ['Code point', uni ? `U+${toHex(g.unicode)}` : '—', uni],
       ['Decimal', uni ? String(g.unicode) : '—', uni],
       ['Unicode name', uni ? g.unicodeName : '—', uni],
+      ...(g.seq ? [
+        ['Produced by', g.seq, true],
+        ['Sequence', Array.from(g.seq).map(c => `U+${toHex(c.codePointAt(0))}`).join(' '), true],
+        ['How', `${g.seqKind}${g.seqFeature ? ` · ${g.seqFeature}` : ''}`, false],
+      ] : []),
       ['Glyph name', g.name || '— (not in font)', !!g.name],
       ['Glyph index', String(g.index), true],
       ['HTML entity', uni ? `&#x${toHex(g.unicode)};` : '—', uni],
@@ -210,10 +254,11 @@ export const arrayBufferToBase64 = (buffer) => {
   return window.btoa(binary);
 };
 
-export const fontFormatFromFileName = (fileName = '') => {
-  const ext = fileName.split('.').pop().toLowerCase();
-  if (ext === 'woff') return { mime: 'font/woff', css: 'woff' };
-  if (ext === 'otf') return { mime: 'font/otf', css: 'opentype' };
+/** Format of font data (WOFF2 and collections are converted to plain sfnt on load). */
+export const fontFormatFromBuffer = (buffer) => {
+  const tag = buffer && buffer.byteLength >= 4 ? new DataView(buffer).getUint32(0) : 0;
+  if (tag === 0x774F4646) return { mime: 'font/woff', css: 'woff' }; // "wOFF"
+  if (tag === 0x4F54544F) return { mime: 'font/otf', css: 'opentype' }; // "OTTO"
   return { mime: 'font/ttf', css: 'truetype' };
 };
 
@@ -574,6 +619,50 @@ const zlibCompress = async (bytes) => {
 };
 
 /** Wrap an sfnt (TTF/OTF) binary into a WOFF 1.0 container. */
+const inflate = async (bytes) => {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+};
+
+export const isWoff = (buffer) => buffer.byteLength > 44 && new DataView(buffer).getUint32(0) === 0x774F4646; // "wOFF"
+
+/** WOFF 1.0 → sfnt (TTF/OTF), so every loaded font has plain sfnt data. */
+export const woffToSfnt = async (buffer) => {
+  const view = new DataView(buffer);
+  const flavor = view.getUint32(4);
+  const numTables = view.getUint16(12);
+  const tables = [];
+  for (let i = 0; i < numTables; i++) {
+    const r = 44 + i * 20;
+    tables.push({ tag: view.getUint32(r), offset: view.getUint32(r + 4), compLength: view.getUint32(r + 8), origLength: view.getUint32(r + 12), checksum: view.getUint32(r + 16) });
+  }
+  const datas = await Promise.all(tables.map(t => {
+    const raw = new Uint8Array(buffer, t.offset, t.compLength);
+    return t.compLength < t.origLength ? inflate(raw) : Promise.resolve(raw);
+  }));
+  const headerSize = 12 + numTables * 16;
+  const total = datas.reduce((sum, d) => sum + ((d.byteLength + 3) & ~3), headerSize);
+  const out = new Uint8Array(total);
+  const o = new DataView(out.buffer);
+  const maxPow2 = 2 ** Math.floor(Math.log2(numTables));
+  o.setUint32(0, flavor);
+  o.setUint16(4, numTables);
+  o.setUint16(6, maxPow2 * 16);
+  o.setUint16(8, Math.log2(maxPow2));
+  o.setUint16(10, numTables * 16 - maxPow2 * 16);
+  let cursor = headerSize;
+  tables.forEach((t, i) => {
+    const rec = 12 + i * 16;
+    o.setUint32(rec, t.tag);
+    o.setUint32(rec + 4, t.checksum);
+    o.setUint32(rec + 8, cursor);
+    o.setUint32(rec + 12, datas[i].byteLength);
+    out.set(datas[i], cursor);
+    cursor += (datas[i].byteLength + 3) & ~3;
+  });
+  return out.buffer;
+};
+
 export const sfntToWoff = async (sfntBuffer) => {
   const sfnt = new DataView(sfntBuffer);
   const numTables = sfnt.getUint16(4);

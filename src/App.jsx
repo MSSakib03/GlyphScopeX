@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useR
 import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2,
   RotateCcw, Loader2, Search, CheckSquare, FileImage, FileType, FileJson, Copy,
-  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, BarChart3
+  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, BarChart3, Package
 } from 'lucide-react';
 import * as opentype from 'opentype.js';
 import JSZip from 'jszip';
@@ -16,12 +16,14 @@ import PaginationControls from './components/PaginationControls';
 import TypeTester from './components/TypeTester';
 import GlyphInspector from './components/GlyphInspector';
 import FontOverview from './components/FontOverview';
+import { buildGlyphSources, SOURCE_KINDS } from './utils/ligatures';
+import { isWoff2 } from './utils/woff2';
 import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption, ShortcutsModal } from './components/UIComponents';
 
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, toHex,
   LARGE_BLOCK_THRESHOLD, LARGE_BLOCK_PAGE_SIZE, ERROR_VIEW_PAGE_SIZE, SUPPORTED_FONT_EXTENSIONS,
-  createSubset, sfntToWoff, generateCSS, generateGlyphSVG, isGlyphClipping,
+  createSubset, sfntToWoff, escapeXml, isWoff, woffToSfnt, isFontCollection, extractCollectionFaces, generateCSS, generateGlyphSVG, isGlyphClipping,
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, getVariedGlyph, createInstanceEntries, pathToD,
@@ -64,8 +66,7 @@ const findBlockIndex = (blocks, cp) => {
 };
 
 /** Parse one font file into the app's font entry structure. */
-const parseFontFile = async (file, id, unicodeNames) => {
-  const buffer = await file.arrayBuffer();
+const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }, id, unicodeNames) => {
   const parsedFont = opentype.parse(buffer);
   const os2 = parsedFont.tables.os2;
   const fontMetrics = {
@@ -76,6 +77,10 @@ const parseFontFile = async (file, id, unicodeNames) => {
     xHeight: os2?.sxHeight || undefined,
   };
 
+  // Which characters produce the unencoded glyphs (ligatures, conjuncts, alternates)
+  let sources = new Map();
+  try { sources = buildGlyphSources(parsedFont); } catch (e) { console.warn('GSUB analysis failed', e); }
+
   const glyphs = [];
   const total = parsedFont.glyphs.length;
   for (let start = 0; start < total; start += GLYPH_PARSE_BATCH) {
@@ -84,12 +89,16 @@ const parseFontFile = async (file, id, unicodeNames) => {
       const glyph = parsedFont.glyphs.get(i);
       const unicode = glyph.unicode;
       const hexStr = unicode !== undefined ? toHex(unicode) : null;
+      const source = hexStr ? null : sources.get(i);
       glyphs.push({
+        ...(source ? { seq: source.seq, seqKind: source.kind, seqFeature: source.feature } : {}),
         index: i,
         glyph,
         unicode,
         name: glyph.name,
-        unicodeName: (hexStr && unicodeNames[hexStr]) || glyph.name || (hexStr ? 'Unnamed' : `Glyph ${i}`),
+        unicodeName: (hexStr && unicodeNames[hexStr])
+          || (source ? `${SOURCE_KINDS[source.kind]} ${source.seq}${source.feature ? ` (${source.feature})` : ''}` : null)
+          || glyph.name || (hexStr ? 'Unnamed' : `Glyph ${i}`),
         hex: hexStr ? `U+${hexStr}` : 'No Unicode',
         fontMetrics,
       });
@@ -103,9 +112,10 @@ const parseFontFile = async (file, id, unicodeNames) => {
 
   return {
     id,
-    name: displayName || file.name.replace(/\.(ttf|otf|woff)$/i, ''),
-    fileName: file.name,
-    fileSize: file.size,
+    name: displayName || fileName.replace(/\.(ttf|otf|woff2?|ttc|otc)$/i, ''),
+    fileName,
+    fileSize,
+    sourceFormat,
     fontObj: parsedFont,
     buffer,
     glyphs,
@@ -171,8 +181,8 @@ export default function GlyphScopeX() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [preset, setPreset] = useState('custom');
   const [filenamePattern, setFilenamePattern] = useState(() => pref('filenamePattern', 'U+{hex}'));
-  const [ligaturePattern, setLigaturePattern] = useState(() => pref('ligaturePattern', '{glyph}'));
-  const [subsetModal, setSubsetModal] = useState({ isOpen: false, formats: { otf: true, woff: false } });
+  const [ligaturePattern, setLigaturePattern] = useState(() => pref('ligaturePattern', '{char}'));
+  const [subsetModal, setSubsetModal] = useState({ isOpen: false, formats: { sfnt: true, woff: false, woff2: true }, source: 'selection', text: '', ranges: '', staticInstance: true, dropHinting: false });
   const [spriteModal, setSpriteModal] = useState(() => ({ isOpen: false, formats: { png: true, svg: true, json: true }, transparent: false, cell: 90, color: '#000000', ...(prefs.sprite || {}) }));
   const [cssModalOpen, setCssModalOpen] = useState(false);
 
@@ -312,7 +322,8 @@ export default function GlyphScopeX() {
     const looksLikeHex = isHexQuery && (/^(u\+|0x|\\u)/.test(lower) || /^[0-9]+$/.test(hexQuery) || hexQuery.length >= 4);
     const byCharacters = () => {
       const wanted = new Set(codePoints.filter(c => c.trim()).map(c => c.codePointAt(0)));
-      return glyphs.filter(g => hasUnicode(g) && wanted.has(g.unicode));
+      // …plus the ligatures / conjuncts / variants that the text can produce ("ক্ষমা" → ক্ষ)
+      return glyphs.filter(g => (hasUnicode(g) ? wanted.has(g.unicode) : !!g.seq && term.includes(g.seq)));
     };
     if (searchConfig.character && codePoints.length > 1 && !looksLikeHex && !(searchConfig.name && /^[a-z0-9 -]+$/i.test(term))) {
       return byCharacters();
@@ -324,6 +335,7 @@ export default function GlyphScopeX() {
         const ch = String.fromCodePoint(g.unicode);
         if (ch === term || ch.toLowerCase() === lower) return true;
       }
+      if (searchConfig.character && g.seq && g.seq === term) return true;
       if (searchConfig.unicode && isHexQuery && hasUnicode(g) && !(searchConfig.character && isSingleChar)) {
         if (toHex(g.unicode).toLowerCase().includes(hexQuery)) return true;
       }
@@ -343,13 +355,22 @@ export default function GlyphScopeX() {
     const buckets = new Map();
     const other = [];
     filteredGlyphs.forEach(g => {
-      const bi = hasUnicode(g) ? findBlockIndex(table, g.unicode) : -1;
+      let bi = hasUnicode(g) ? findBlockIndex(table, g.unicode) : -1;
+      // Ligatures / conjuncts go right after the block of their first character
+      if (bi === -1 && g.seq) {
+        const first = findBlockIndex(table, g.seq.codePointAt(0));
+        if (first !== -1) bi = first + 0.5;
+      }
       if (bi === -1) { other.push(g); return; }
       if (!buckets.has(bi)) buckets.set(bi, []);
       buckets.get(bi).push(g);
     });
     const result = Array.from(buckets.keys()).sort((a, b) => a - b).map(bi => {
       const glyphList = buckets.get(bi);
+      if (!Number.isInteger(bi)) {
+        const base = table[Math.floor(bi)];
+        return { name: `${base.name} · Ligatures & forms`, start: null, end: null, count: glyphList.length, glyphs: glyphList };
+      }
       return { ...table[bi], count: glyphList.length, glyphs: glyphList };
     });
     if (other.length > 0) {
@@ -607,11 +628,32 @@ export default function GlyphScopeX() {
     const newFonts = [];
     for (const file of files) {
       const ext = fileExtension(file.name);
-      if (ext === 'woff2') { toast.error(`${file.name}: WOFF2 is not supported. Please convert it to TTF/OTF/WOFF first.`); continue; }
       if (!SUPPORTED_FONT_EXTENSIONS.includes(ext)) { toast.error(`${file.name}: unsupported file type.`); continue; }
       if ([...fontList, ...newFonts].some(f => f.fileName === file.name && f.fileSize === file.size)) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
       try {
-        newFonts.push(await parseFontFile(file, nextFontIdRef.current++, unicodeData.names));
+        let buffer = await file.arrayBuffer();
+        let sourceFormat = ext.toUpperCase();
+        if (isWoff(buffer)) {
+          buffer = await woffToSfnt(buffer);
+        } else if (isWoff2(buffer)) {
+          const { woff2ToSfnt } = await import('./utils/woff2');
+          buffer = await woff2ToSfnt(buffer);
+          sourceFormat = 'WOFF2';
+        }
+        if (isFontCollection(buffer)) {
+          const faces = extractCollectionFaces(buffer);
+          for (let i = 0; i < faces.length; i++) {
+            try {
+              newFonts.push(await parseFontFile({ buffer: faces[i], fileName: file.name, fileSize: file.size, sourceFormat: `${sourceFormat} ${i + 1}/${faces.length}` }, nextFontIdRef.current++, unicodeData.names));
+            } catch (err) {
+              console.error('Failed to parse face', i, err);
+              toast.error(`${file.name}: face ${i + 1} could not be read.`);
+            }
+            await yieldToBrowser();
+          }
+          continue;
+        }
+        newFonts.push(await parseFontFile({ buffer, fileName: file.name, fileSize: file.size, sourceFormat }, nextFontIdRef.current++, unicodeData.names));
       } catch (err) {
         console.error('Failed to parse', file.name, err);
         toast.error(`Failed to load ${file.name}: ${err?.message || 'invalid font file'}`);
@@ -781,6 +823,10 @@ export default function GlyphScopeX() {
   // ---------------------------------------------------------------------------
 
   const blockNameOf = useCallback((g) => {
+    if (unicodeData && !hasUnicode(g) && g.seq) {
+      const fi = findBlockIndex(unicodeData.blocks, g.seq.codePointAt(0));
+      if (fi !== -1) return `${unicodeData.blocks[fi].name} - Ligatures & forms`;
+    }
     if (!unicodeData || !hasUnicode(g)) return filterMode === 'all' ? 'Other - Ligatures' : 'Other';
     const bi = findBlockIndex(unicodeData.blocks, g.unicode);
     return bi === -1 ? 'Other' : unicodeData.blocks[bi].name;
@@ -927,32 +973,79 @@ export default function GlyphScopeX() {
   const handleSubsetClick = () => {
     if (!activeFont) return;
     const isModified = activeFont.glyphs.length < activeFont.originalCount;
-    if (selectedIndices.size === 0 && !isModified) {
-      toast.error('Select glyphs (or remove glyphs/blocks) to define the subset first.');
-      return;
-    }
-    setSubsetModal(p => ({ ...p, isOpen: true }));
+    setSubsetModal(p => ({ ...p, isOpen: true, source: selectedIndices.size > 0 || isModified ? 'selection' : 'text' }));
+  };
+
+  /** Code points from typed text plus ranges such as "0980-09FF, U+0041". */
+  const parseSubsetCodePoints = (text, ranges) => {
+    const cps = new Set();
+    Array.from(text || '').forEach(ch => { if (ch.trim()) cps.add(ch.codePointAt(0)); });
+    (ranges || '').split(/[\s,;]+/).filter(Boolean).forEach(token => {
+      const m = /^(?:u\+)?([0-9a-f]{1,6})(?:\s*(?:-|–|\.\.)\s*(?:u\+)?([0-9a-f]{1,6}))?$/i.exec(token);
+      if (!m) return;
+      const lo = parseInt(m[1], 16);
+      const hi = m[2] ? parseInt(m[2], 16) : lo;
+      for (let c = Math.min(lo, hi); c <= Math.max(lo, hi) && c - lo < 0x30000; c++) cps.add(c);
+    });
+    return cps;
   };
 
   const executeSubsetExport = async () => {
-    const formats = subsetModal.formats;
+    const { formats, source, text, ranges, staticInstance, dropHinting } = subsetModal;
     setSubsetModal(p => ({ ...p, isOpen: false }));
-    if (!formats.otf && !formats.woff) return;
+    if (!formats.sfnt && !formats.woff && !formats.woff2) return;
     setIsProcessing(true);
-    const toastId = toast.loading('Creating subset font...');
+    const toastId = toast.loading('Creating subset font…');
     try {
-      await yieldToBrowser();
-      const targets = selectedIndices.size > 0 ? activeFont.glyphs.filter(g => selectedIndices.has(g.index)) : activeFont.glyphs;
-      const subset = createSubset(font, new Set(targets.map(g => g.index)), {
-        getGlyph: (i) => getVariedGlyph(font, font.glyphs.get(i), activeCoords),
-        styleName: activeInstanceName && activeInstanceName !== 'Custom' ? activeInstanceName : undefined,
-      });
-      const sfnt = subset.toArrayBuffer();
-      const instanceSuffix = isVariable ? `-${(activeInstanceName === 'Custom' ? activeCoordsKey : activeInstanceName).replace(/[\s=,]+/g, '_')}` : '';
+      const unicodes = new Set();
+      const glyphIds = new Set();
+      if (source === 'text') {
+        parseSubsetCodePoints(text, ranges).forEach(c => unicodes.add(c));
+      } else {
+        const targets = selectedIndices.size > 0 ? activeFont.glyphs.filter(g => selectedIndices.has(g.index)) : activeFont.glyphs;
+        targets.forEach(g => {
+          glyphIds.add(g.index);
+          const cps = g.glyph.unicodes?.length ? g.glyph.unicodes : (hasUnicode(g) ? [g.unicode] : []);
+          cps.forEach(c => unicodes.add(c));
+        });
+      }
+      if (unicodes.size === 0 && glyphIds.size === 0) throw new Error('Nothing to keep: add some characters or select glyphs.');
+
+      const pin = isVariable && staticInstance ? activeCoords : null;
+      let sfnt;
+      let engine = 'HarfBuzz';
+      try {
+        const { subsetFont } = await import('./utils/hb');
+        sfnt = await subsetFont(activeFont.buffer, { unicodes, glyphIds, pin, dropHinting });
+      } catch (hbError) {
+        // Fallback: outlines only (no layout features), but still a usable font
+        console.warn('HarfBuzz subset failed, falling back to opentype.js', hbError);
+        engine = 'basic';
+        const indices = new Set(glyphIds);
+        for (let i = 0; i < font.glyphs.length; i++) {
+          const g = font.glyphs.get(i);
+          if ((g.unicodes || []).some(c => unicodes.has(c))) indices.add(i);
+        }
+        sfnt = createSubset(font, indices, {
+          getGlyph: (i) => getVariedGlyph(font, font.glyphs.get(i), activeCoords),
+          styleName: activeInstanceName && activeInstanceName !== 'Custom' ? activeInstanceName : undefined,
+        }).toArrayBuffer();
+      }
+
+      const isCff = new DataView(sfnt).getUint32(0) === 0x4F54544F; // "OTTO"
+      const instanceSuffix = pin ? `-${(activeInstanceName === 'Custom' ? activeCoordsKey : activeInstanceName).replace(/[\s=,]+/g, '_')}` : '';
       const baseName = sanitizeFileName(`${getFontFamilyName(font, 'Font').replace(/\s+/g, '')}${instanceSuffix}-Subset`);
-      if (formats.otf) saveAs(new Blob([sfnt], { type: 'font/otf' }), `${baseName}.otf`);
+      if (formats.sfnt) saveAs(new Blob([sfnt], { type: isCff ? 'font/otf' : 'font/ttf' }), `${baseName}.${isCff ? 'otf' : 'ttf'}`);
       if (formats.woff) saveAs(new Blob([await sfntToWoff(sfnt)], { type: 'font/woff' }), `${baseName}.woff`);
-      toast.success(`Subset with ${targets.length} glyphs created.`, { id: toastId });
+      if (formats.woff2) {
+        const { sfntToWoff2 } = await import('./utils/woff2');
+        saveAs(new Blob([await sfntToWoff2(sfnt)], { type: 'font/woff2' }), `${baseName}.woff2`);
+      }
+      const kb = Math.round(sfnt.byteLength / 1024);
+      const message = engine === 'HarfBuzz'
+        ? `Subset created (${kb} KB). Shaping, ligatures and kerning are kept.`
+        : `Subset created (${kb} KB) without layout features: the full-featured subsetter could not read this font.`;
+      toast.success(message, { id: toastId, duration: 5000 });
     } catch (e) {
       console.error(e);
       toast.error(`Failed to create subset: ${e?.message || 'unknown error'}`, { id: toastId });
@@ -982,18 +1075,32 @@ export default function GlyphScopeX() {
     const toastId = toast.loading(`Creating ${instances.length} static font${instances.length > 1 ? 's' : ''}...`);
     try {
       const indices = new Set(activeFont.glyphs.map(g => g.index));
+      const unicodes = new Set();
+      activeFont.glyphs.forEach(g => (g.glyph.unicodes?.length ? g.glyph.unicodes : (hasUnicode(g) ? [g.unicode] : [])).forEach(c => unicodes.add(c)));
+      let hb = null;
+      try { hb = await import('./utils/hb'); } catch (e) { console.warn('HarfBuzz unavailable', e); }
       const files = [];
       for (const inst of instances) {
         await yieldToBrowser();
-        const staticFont = createSubset(font, indices, {
-          getGlyph: (i) => getVariedGlyph(font, font.glyphs.get(i), inst.coordinates),
-          styleName: inst.name,
-          familySuffix: '',
-        });
-        files.push({ name: sanitizeFileName(`${familyName.replace(/\s+/g, '')}-${inst.name.replace(/\s+/g, '')}.otf`), data: staticFont.toArrayBuffer() });
+        const base = `${familyName.replace(/\s+/g, '')}-${inst.name.replace(/\s+/g, '')}`;
+        let data = null;
+        // HarfBuzz instancer: keeps hinting-free TrueType outlines plus all OpenType features
+        if (hb) {
+          try { data = await hb.subsetFont(activeFont.buffer, { unicodes, glyphIds: indices, pin: inst.coordinates }); }
+          catch (e) { console.warn('HarfBuzz instancing failed, using basic export', e); }
+        }
+        if (!data) {
+          data = createSubset(font, indices, {
+            getGlyph: (i) => getVariedGlyph(font, font.glyphs.get(i), inst.coordinates),
+            styleName: inst.name,
+            familySuffix: '',
+          }).toArrayBuffer();
+        }
+        const isCff = new DataView(data).getUint32(0) === 0x4F54544F;
+        files.push({ name: sanitizeFileName(`${base}.${isCff ? 'otf' : 'ttf'}`), data });
       }
       if (files.length === 1) {
-        saveAs(new Blob([files[0].data], { type: 'font/otf' }), files[0].name);
+        saveAs(new Blob([files[0].data], { type: 'font/ttf' }), files[0].name);
       } else {
         const zip = new JSZip();
         files.forEach(f => zip.file(f.name, f.data));
@@ -1078,6 +1185,32 @@ export default function GlyphScopeX() {
     catch { toast.error('Could not access the clipboard.'); }
   };
   const executeCSSDownload = () => saveAs(new Blob([generatedCSS], { type: 'text/css;charset=utf-8' }), `${sanitizeFileName(cssFileBase)}.css`);
+
+  /** CSS + WOFF2 + WOFF + TTF in one ZIP, ready to drop into a website. */
+  const downloadWebfontKit = async () => {
+    if (!activeFont) return;
+    setIsProcessing(true);
+    const toastId = toast.loading('Building webfont kit…');
+    try {
+      const { sfntToWoff2 } = await import('./utils/woff2');
+      const base = sanitizeFileName(cssFileBase);
+      const sfnt = activeFont.buffer;
+      const zip = new JSZip();
+      const folder = zip.folder(`${base} webfont`);
+      folder.file(`${base}.css`, generatedCSS);
+      folder.file(`${base}.woff2`, await sfntToWoff2(sfnt));
+      folder.file(`${base}.woff`, await sfntToWoff(sfnt));
+      folder.file(`${base}.ttf`, sfnt);
+      folder.file('demo.html', `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeXml(activeFont.name)}</title><link rel="stylesheet" href="${base}.css"></head><body style="font-family:'${getFontFamilyName(font, 'Font').replace(/'/g, '')}';font-size:40px;padding:40px">The quick brown fox jumps over the lazy dog<br>আমার সোনার বাংলা</body></html>`);
+      saveAs(await zip.generateAsync({ type: 'blob' }), `${base} webfont.zip`);
+      toast.success('Webfont kit downloaded.', { id: toastId });
+    } catch (e) {
+      console.error(e);
+      toast.error(`Could not build the kit: ${e?.message || 'unknown error'}`, { id: toastId });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
 
   // ---------------------------------------------------------------------------
   // Navigation helpers
@@ -1278,17 +1411,49 @@ export default function GlyphScopeX() {
           <pre className="text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{generatedCSS}</pre>
         </div>
         <div className="text-xs text-gray-500">This snippet assumes the font files (<code>{cssFileBase}.woff2</code>, <code>.woff</code>, <code>.ttf</code>) are in the same directory as the CSS file. Remove the lines for formats you don't ship.</div>
-        <div className="flex justify-end"><Button onClick={executeCSSDownload} size="sm"><Download size={14} /> Download .css File</Button></div>
+        <div className="flex justify-end gap-2 flex-wrap">
+          <Button onClick={executeCSSDownload} size="sm" variant="secondary"><Download size={14} /> .css only</Button>
+          <Button onClick={downloadWebfontKit} size="sm" disabled={isProcessing}><Package size={14} /> Webfont kit (CSS + WOFF2 + WOFF + TTF)</Button>
+        </div>
       </ExportOptionsModal>
 
-      <ExportOptionsModal isOpen={subsetModal.isOpen} title="Export Subset Font" onClose={() => setSubsetModal(p => ({ ...p, isOpen: false }))} onConfirm={executeSubsetExport} confirmDisabled={!subsetModal.formats.otf && !subsetModal.formats.woff}>
-        <p className="text-sm text-gray-600 dark:text-gray-400">Generating a subset with <span className="font-bold">{subsetTargetCount}</span> glyphs (plus <code>.notdef</code>).</p>
-        <label className="text-xs font-bold text-gray-500 uppercase block">Formats</label>
-        <div className="space-y-2">
-          <CheckboxOption checked={subsetModal.formats.otf} onChange={(v) => setSubsetModal(p => ({ ...p, formats: { ...p.formats, otf: v } }))}><span className="flex-1 font-medium">OpenType (.otf)</span></CheckboxOption>
-          <CheckboxOption checked={subsetModal.formats.woff} onChange={(v) => setSubsetModal(p => ({ ...p, formats: { ...p.formats, woff: v } }))}><span className="flex-1 font-medium">Web Font (.woff)</span></CheckboxOption>
+      <ExportOptionsModal isOpen={subsetModal.isOpen} title="Export Subset Font" onClose={() => setSubsetModal(p => ({ ...p, isOpen: false }))} onConfirm={executeSubsetExport}
+        confirmDisabled={(!subsetModal.formats.sfnt && !subsetModal.formats.woff && !subsetModal.formats.woff2) || (subsetModal.source === 'text' && !subsetModal.text.trim() && !subsetModal.ranges.trim())}>
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
+          {[['selection', `Glyphs (${subsetTargetCount})`], ['text', 'Text & ranges']].map(([key, label]) => (
+            <button key={key} type="button" onClick={() => setSubsetModal(p => ({ ...p, source: key }))} className={cn('py-1.5 rounded-lg text-sm font-medium transition', subsetModal.source === key ? 'bg-white dark:bg-gray-900 shadow-sm text-violet-700 dark:text-violet-300' : 'text-gray-500')}>{label}</button>
+          ))}
         </div>
-        <p className="text-[11px] text-gray-400">Subsets are rebuilt with CFF outlines. OpenType layout features (ligature/shaping rules, kerning) are not carried over.</p>
+        {subsetModal.source === 'selection' ? (
+          <p className="text-sm text-gray-600 dark:text-gray-400">Keeps the <span className="font-bold">{subsetTargetCount}</span> {selectedIndices.size > 0 ? 'selected' : 'remaining'} glyphs, plus any ligatures and alternate forms they need.</p>
+        ) : (
+          <div className="space-y-3">
+            <label className="block text-xs font-semibold text-gray-500">Characters to keep (paste any text)
+              <textarea value={subsetModal.text} onChange={(e) => setSubsetModal(p => ({ ...p, text: e.target.value }))} rows={3} placeholder="আমার সোনার বাংলা, ABC…" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-2 text-sm text-gray-800 dark:text-gray-100 font-normal" />
+            </label>
+            <label className="block text-xs font-semibold text-gray-500">Unicode ranges
+              <input value={subsetModal.ranges} onChange={(e) => setSubsetModal(p => ({ ...p, ranges: e.target.value }))} placeholder="0020-007E, 0980-09FF, U+2013" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-2 py-1.5 text-sm font-mono text-gray-800 dark:text-gray-100" />
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {[['Basic Latin', '0020-007E'], ['Latin-1', '00A0-00FF'], ['Bengali', '0980-09FF'], ['Punctuation', '2000-206F'], ['Currency', '20A0-20CF']].map(([label, r]) => (
+                <button key={label} type="button" onClick={() => setSubsetModal(p => ({ ...p, ranges: p.ranges.includes(r) ? p.ranges : [p.ranges.trim(), r].filter(Boolean).join(', ') }))} className="px-2 py-0.5 rounded-md text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-violet-100 dark:hover:bg-violet-900/40">+ {label}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        <label className="text-xs font-bold text-gray-500 uppercase block">Formats</label>
+        <div className="grid grid-cols-3 gap-2">
+          {[['sfnt', 'TTF / OTF'], ['woff2', 'WOFF2'], ['woff', 'WOFF']].map(([key, label]) => (
+            <CheckboxOption key={key} checked={subsetModal.formats[key]} onChange={(v) => setSubsetModal(p => ({ ...p, formats: { ...p.formats, [key]: v } }))}><span className="flex-1 font-medium">{label}</span></CheckboxOption>
+          ))}
+        </div>
+        {isVariable && (
+          <CheckboxOption checked={subsetModal.staticInstance} onChange={(v) => setSubsetModal(p => ({ ...p, staticInstance: v }))}>
+            <span className="flex-1"><span className="font-medium">Static instance: {activeInstanceName}</span><span className="block text-[11px] text-gray-400">Off: keep it a variable font with all axes</span></span>
+          </CheckboxOption>
+        )}
+        <CheckboxOption checked={subsetModal.dropHinting} onChange={(v) => setSubsetModal(p => ({ ...p, dropHinting: v }))}><span className="flex-1"><span className="font-medium">Remove hinting</span><span className="block text-[11px] text-gray-400">Smaller files; fine for most web use</span></span></CheckboxOption>
+        <p className="text-[11px] text-gray-400">Made with HarfBuzz: shaping rules, ligatures, kerning and font names are kept, so complex scripts such as Bengali keep working.</p>
       </ExportOptionsModal>
 
       <ExportOptionsModal isOpen={spriteModal.isOpen} title="Export Sprite Sheet" onClose={() => setSpriteModal(p => ({ ...p, isOpen: false }))} onConfirm={executeSpriteExport} confirmDisabled={!spriteModal.formats.png && !spriteModal.formats.svg && !spriteModal.formats.json}>
@@ -1321,7 +1486,7 @@ export default function GlyphScopeX() {
       </ExportOptionsModal>
 
       {isBusy && (<div className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-violet-600" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading Fonts...</span></div></div>)}
-      {isDragging && (<div className="absolute inset-0 z-50 bg-violet-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-bold">Drop Fonts Here</h2><p className="text-violet-200 mt-2">You can drop multiple .ttf/.otf/.woff files</p></div>)}
+      {isDragging && (<div className="absolute inset-0 z-50 bg-violet-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-bold">Drop Fonts Here</h2><p className="text-violet-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
       {isSidebarOpen && <div className="md:hidden fixed inset-0 z-40 bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
@@ -1438,9 +1603,9 @@ export default function GlyphScopeX() {
               <label className="group w-full max-w-xl cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-violet-400 dark:hover:border-violet-600 bg-white/70 dark:bg-gray-900/60 p-10 text-center transition-all hover:shadow-xl hover:shadow-violet-500/5">
                 <div className="mx-auto w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-violet-500/30 group-hover:scale-105 transition-transform"><Type size={32} /></div>
                 <h2 className="mt-6 text-2xl font-bold text-gray-900 dark:text-white">Drop your fonts here</h2>
-                <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">TTF, OTF and WOFF — static or variable. Load several to compare them.</p>
+                <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">TTF, OTF, WOFF, WOFF2 and TTC/OTC collections — static or variable. Load several to compare them.</p>
                 <span className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 text-white text-sm font-semibold shadow-md shadow-violet-500/30 group-hover:bg-violet-700"><FolderOpen size={16} /> Browse files</span>
-                <input type="file" className="hidden" accept=".ttf,.otf,.woff,.woff2" multiple onChange={handleFileUpload} />
+                <input type="file" className="hidden" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={handleFileUpload} />
                 <div className="mt-8 flex flex-wrap justify-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
                   {['SVG / PNG export', 'Variable font instances', 'Font subsetting', 'Sprite sheets', 'Webfont CSS', 'Type tester', '100% offline'].map(t => (
                     <span key={t} className="px-2.5 py-1 rounded-full bg-gray-100 dark:bg-gray-800">{t}</span>

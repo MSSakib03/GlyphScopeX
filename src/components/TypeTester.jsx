@@ -3,7 +3,7 @@ import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, Slider
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl } from './UIComponents';
-import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromFileName, sanitizeFileName, isHexColor, pathToD } from '../utils/utils';
+import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD } from '../utils/utils';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -283,7 +283,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     return { w: Number(canvas?.dataset.w) || 1, h: Number(canvas?.dataset.h) || 1 };
   };
 
-  const buildSvg = (canvasId) => {
+  const buildSvg = async (canvasId) => {
     const { w, h } = canvasSize(canvasId);
     const x = align === 'center' ? w / 2 : align === 'right' ? w - padH : padH;
     const lines = splitLines(text);
@@ -291,8 +291,12 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
 
     let body = '';
     let css = '';
-    layersFor(canvasId).forEach(({ f, color, opacity }) => {
-      if (!f) return;
+    let hb = null;
+    if (svgExportType === 'outline') {
+      try { hb = await import('../utils/hb'); } catch (e) { console.warn('HarfBuzz unavailable, using basic layout', e); }
+    }
+    for (const { f, color, opacity } of layersFor(canvasId)) {
+      if (!f) continue;
       const family = familyFor(f);
       if (svgExportType === 'outline') {
         const font = f.fontObj;
@@ -300,10 +304,21 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
         // Match the canvas' "middle" baseline: centre of the em box
         const shift = ((font.ascender + font.descender) / 2) * scale;
         // Outlines honour every variation axis of the selected instance
-        const d = lines.map((line, i) => (line ? textToPath(font, line, fontSize, x, ys[i] + shift, align, coordsOf(f)).d : '')).join('');
+        const parts = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (!lines[i]) continue;
+          let d = null;
+          // HarfBuzz: full shaping (conjuncts, reph, mark positioning, kerning)
+          if (hb) {
+            try { d = (await hb.shapeToPath(f.buffer, lines[i], { fontSize, x, baselineY: ys[i] + shift, align, coords: coordsOf(f) })).d; }
+            catch (e) { console.warn('HarfBuzz shaping failed', e); }
+          }
+          parts.push(d ?? textToPath(font, lines[i], fontSize, x, ys[i] + shift, align, coordsOf(f)).d);
+        }
+        const d = parts.join('');
         body += `<path d="${d}" fill="${escapeXml(color)}" fill-opacity="${opacity}"/>`;
       } else {
-        const format = fontFormatFromFileName(f.fileName);
+        const format = fontFormatFromBuffer(f.buffer);
         const desc = faceDescriptors(f);
         const coords = coordsOf(f);
         const descCss = `${desc.weight ? `font-weight:${desc.weight};` : ''}${desc.stretch ? `font-stretch:${desc.stretch};` : ''}`;
@@ -313,7 +328,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
           body += `<text${varStyle} x="${x}" y="${ys[i]}" font-family="'${family}'" font-size="${fontSize}px" fill="${escapeXml(color)}" fill-opacity="${opacity}" text-anchor="${textAnchorFor(align)}" dominant-baseline="central" xml:space="preserve">${escapeXml(line)}</text>`;
         });
       }
-    });
+    }
 
     const defs = css ? `<defs><style>${css}</style></defs>` : '';
     const bg = exportTransparent ? '' : '<rect width="100%" height="100%" fill="#FFFFFF"/>';
@@ -326,7 +341,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     return coords ? `${f.name} ${Object.entries(coords).map(([k, v]) => `${k}${Math.round(v)}`).join(' ')}` : f.name;
   };
 
-  const handleDownload = (canvasId, label, format) => {
+  const handleDownload = async (canvasId, label, format) => {
     if (!canvasRefs.current[canvasId]) return;
     const safeName = sanitizeFileName(`${label} - type test`);
     if (format === 'png') {
@@ -340,7 +355,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       return;
     }
     try {
-      const svg = buildSvg(canvasId);
+      const svg = await buildSvg(canvasId);
       saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${safeName}${svgExportType === 'outline' ? ' (outlines)' : ''}.svg`);
     } catch (e) {
       console.error(e);
@@ -425,9 +440,9 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                 </div>
               </div>
               {svgExportType === 'outline' && (
-                <div className="mt-2 flex items-start gap-1.5 text-[10px] text-amber-600 bg-amber-50 dark:bg-amber-900/20 p-1.5 rounded border border-amber-100 dark:border-amber-800">
-                  <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-                  <span>Path mode may break ligatures &amp; positioning in complex scripts (e.g. Bengali, Devanagari, Arabic). Use <b>Text mode</b> for exact rendering.</span>
+                <div className="mt-2 flex items-start gap-1.5 text-[10px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 p-1.5 rounded border border-emerald-100 dark:border-emerald-800">
+                  <SplinePointer size={12} className="mt-0.5 shrink-0" />
+                  <span>Outlines are shaped with HarfBuzz: conjuncts, ligatures, marks and kerning come out exactly as in the preview. The SVG needs no font.</span>
                 </div>
               )}
             </div>

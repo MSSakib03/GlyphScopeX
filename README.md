@@ -3,7 +3,7 @@
 **GlyphScopeX** is a specialized tool to **extract**, **inspect**, and **export** individual glyphs from font files. It renders every character as a standalone **SVG card**, allowing you to save them as high-quality images (SVG/PNG) individually or in bulk. It is a complete toolkit for designers and developers, offering **font subsetting**, **sprite sheet** generation, **webfont CSS** creation, and precise inspection tools in a fast, browser-based interface.
 
 🌐 **Available as:** Web Application & Standalone Desktop App.
-📂 **Supported Formats:** `.ttf`, `.otf`, `.woff`.
+📂 **Supported Formats:** `.ttf`, `.otf`, `.woff`, `.woff2`, and font collections `.ttc` / `.otc` (every face is loaded).
 🔒 **Privacy:** 100% Offline & Client-side processing.
 
 ---
@@ -75,15 +75,17 @@ Tools for font designers and typographers.
 
 * ⚖️ **Glyph & Font Comparison:** Overlay and compare glyphs from two different fonts to analyze shape and baseline differences precisely.
 * ✍️ **Type Tester & Export:** Test fonts with multi-line text and adjustable line height, side by side or overlaid, and export the preview as SVG (text or outlines) or as PNG at up to 4×.
-* 🎚️ **Variable Fonts:** Pick any named instance (Light, Bold Condensed, …) or set each axis with a slider. Glyph previews, SVG/PNG exports, sprites, subsets and the CSS snippet all follow the chosen instance, and you can save one or every named instance as a static `.otf`. The Type Tester applies the weight and width axes.
+* 🎚️ **Variable Fonts:** Pick any named instance (Light, Bold Condensed, …) or set each axis with a slider. Glyph previews, SVG/PNG exports, sprites, subsets and the CSS snippet all follow the chosen instance, and you can save one or every named instance as a real static font (HarfBuzz instancer: shaping and kerning are kept). The Type Tester applies the weight and width axes.
 * 🌗 **Themes:** Light, dark, or follow the system setting.
 
 ### 🛠️ Developer & Game Tools
 
 Advanced features for Web and Game Development workflows.
 
-* ✨ **CSS Generator:** Generate web-ready `@font-face` CSS snippets with utility classes for your subsets instantly.
-* ✂️ **Font Subsetting:** Create lightweight OpenType (`.otf`) and WOFF (`.woff`) font files containing *only* the glyphs you select. (Subsets are rebuilt with CFF outlines; OpenType layout features such as ligature rules and kerning are not carried over.)
+* ✨ **CSS Generator & Webfont kit:** Generate `@font-face` CSS, or download a ready-to-use kit (CSS + WOFF2 + WOFF + TTF + demo page).
+* ✂️ **Font Subsetting (HarfBuzz):** Keep only the glyphs you select, or the characters of any text / Unicode ranges you type (e.g. `0980-09FF`). Output as TTF/OTF, **WOFF2** or WOFF. Shaping rules, ligatures, conjuncts, kerning and names are kept, so Bengali and other complex scripts keep working. Variable fonts can stay variable or become a static instance.
+* 🔗 **Ligatures & conjuncts traced:** Glyphs without Unicode (ক্ষ, half forms, alternates) show the characters that produce them. They are grouped under their script (e.g. *Bengali · Ligatures & forms*), found by searching for the text (`ক্ষমা` finds ক্ষ), and exported with readable file names (`ক্ষ.svg`).
+* 🧬 **Shaped outlines:** The Type Tester's *Path* SVG export is shaped with HarfBuzz, so complex scripts come out exactly as rendered, with no font needed.
 * 🖼️ **Advanced Sprite Sheet Export:** Export selected glyphs as a unified **Sprite Sheet** (Texture Atlas) in SVG or PNG formats, along with a **JSON** metadata file for easy mapping in game engines.
 
 ---
@@ -92,7 +94,7 @@ Advanced features for Web and Game Development workflows.
 
 * ⚛️ **Frontend:** React 19, Vite
 * 🎨 **Styling:** Tailwind CSS
-* 🔤 **Font Engine:** opentype.js 2 (with variable font support)
+* 🔤 **Font Engine:** opentype.js 2 (parsing, variable fonts), HarfBuzz via harfbuzzjs (shaping, subsetting, instancing), Google woff2 via wawoff2 (WOFF2). All run locally as WebAssembly: no server, works offline.
 * 📦 **File Handling:** JSZip, FileSaver.js
 * ✨ **Icons:** lucide-react
 * 🖥️ **Desktop Build:** Electron
@@ -111,7 +113,7 @@ src/
 │   ├── Sidebar.jsx
 │   ├── TypeTester.jsx
 │   └── UIComponents.jsx
-├── ⚙️ utils/            # Shared logic (glyph rendering, clipping check, sprite, subset, WOFF, CSS gen)
+├── ⚙️ utils/            # Shared logic (glyph rendering, clipping check, sprite, CSS gen; HarfBuzz shaping/subsetting, WOFF2, GSUB ligature map)
 ├── 🚀 App.jsx           # Main application logic
 ├── 📄 blocks.js         # Unicode block definitions
 ├── 🏷️ unicodeNames.js   # Unicode name mapping
