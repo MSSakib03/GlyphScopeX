@@ -24,6 +24,26 @@ const harfbuzzEmbeddedWasm = () => ({
 });
 
 /** `import data from 'x.wasm?base64'` → the file as a base64 string (bundled, no fetch). */
+// Content Security Policy for the built app (web and Electron). Nothing is loaded from other
+// sites; 'unsafe-eval' is needed by the WOFF2 module and WebAssembly. Not used by the dev
+// server, whose hot reload relies on inline scripts.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data: blob:",
+  "connect-src 'self' data: blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+].join('; ');
+const contentSecurityPolicy = () => ({
+  name: 'content-security-policy',
+  apply: 'build',
+  transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' }],
+});
+
 const wasmBase64 = () => ({
   name: 'wasm-base64',
   enforce: 'pre',
@@ -35,12 +55,12 @@ const wasmBase64 = () => ({
 });
 
 module.exports = defineConfig({
-  plugins: [wasmBase64(), harfbuzzEmbeddedWasm(), react()],
+  plugins: [wasmBase64(), harfbuzzEmbeddedWasm(), contentSecurityPolicy(), react()],
   base: './',
   // Pre-bundling would skip the transform above
   optimizeDeps: { exclude: ['harfbuzzjs'] },
   build: {
-    // unicodeNames.js (~5 MB of Unicode character names) is lazy-loaded on start-up,
+    // unicodeNamesData.js (~1.8 MB of Unicode character names) is lazy-loaded on start-up,
     // and the HarfBuzz / WOFF2 chunks embed their WASM; their sizes are expected.
     chunkSizeWarningLimit: 6000,
   },

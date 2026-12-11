@@ -14,9 +14,10 @@ import { Button, SliderControl, AppLogo, Section } from './UIComponents';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
 
-const ColorInput = ({ value, fallback = '#000000', onChange, onCommit, className }) => (
+const ColorInput = ({ value, fallback = '#000000', onChange, onCommit, className, label = 'Pick a colour' }) => (
   <input
     type="color"
+    aria-label={label}
     value={isHexColor(value) ? value.toLowerCase() : fallback}
     onChange={(e) => onChange(e.target.value)}
     onBlur={onCommit}
@@ -96,7 +97,7 @@ const Sidebar = ({
   handleAutoCanvasResize,
   variationCoords, instanceName, onVariationChange, onExportInstance, onExportAllInstances, isProcessing,
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, exportFontName, blockNameOf,
-  exportOptions, setExportOptions, colorInfo,
+  exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
 
@@ -120,7 +121,7 @@ const Sidebar = ({
     return (
       <aside className="w-[60px] bg-white/90 dark:bg-gray-900/90 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col items-center py-3 gap-2 shrink-0 z-20">
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title="Expand sidebar"><PanelLeftOpen size={20} /></Button>
-        <label className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer" title="Add fonts">
+        <label className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer" title="Add fonts">
           <Upload size={18} /><input type="file" className="hidden" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
         </label>
         {font && <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester"><Keyboard size={18} /></Button>}
@@ -147,7 +148,7 @@ const Sidebar = ({
             <label className="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-violet-400 hover:bg-violet-50/50 dark:hover:bg-violet-900/20 transition-all">
               <Upload className="text-violet-500 mb-2" size={20} />
               <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Upload fonts</span>
-              <p className="text-[10px] text-gray-400 mt-1 text-center">TTF, OTF, WOFF, WOFF2, TTC · static or variable</p>
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 text-center">TTF, OTF, WOFF, WOFF2, TTC · static or variable</p>
               <input type="file" className="hidden" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
             </label>
           ) : (
@@ -162,7 +163,7 @@ const Sidebar = ({
                       <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shrink-0", isActive ? "bg-violet-600 text-white" : "bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300")}>Aa</div>
                       <div className="flex-1 min-w-0">
                         <div className={cn("text-xs font-semibold truncate", isActive ? "text-violet-900 dark:text-violet-100" : "text-gray-700 dark:text-gray-300")} title={f.fileName}>{f.name}</div>
-                        <div className="text-[10px] text-gray-400 flex items-center gap-1.5">
+                        <div className="text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
                           <span>{f.glyphs.length}{f.glyphs.length !== f.originalCount ? ` / ${f.originalCount}` : ''} glyphs</span>
                           {isVar && <span className="px-1 rounded bg-violet-100 dark:bg-violet-900/50 text-violet-600 dark:text-violet-300 font-semibold">VAR</span>}
                         </div>
@@ -188,19 +189,23 @@ const Sidebar = ({
               })}
               {fontList.length > 1 && (
                 <div className="pt-2 space-y-2">
-                  <label className="text-[11px] font-medium text-gray-500 flex items-center gap-1.5"><SplitSquareHorizontal size={12} /> Compare with</label>
-                  <select value={compareFontIndex === null ? -1 : compareFontIndex} onChange={(e) => setCompareFontIndex(e.target.value === '-1' ? null : Number(e.target.value))} className={inputCls}>
+                  <label className="text-[11px] font-medium text-gray-500 dark:text-gray-400 flex items-center gap-1.5"><SplitSquareHorizontal size={12} /> Compare with</label>
+                  <select aria-label="Compare with" value={compareFontIndex === null ? -1 : compareFontIndex} onChange={(e) => setCompareFontIndex(e.target.value === '-1' ? null : Number(e.target.value))} className={inputCls}>
                     <option value="-1">— None —</option>
                     {fontList.map((f, idx) => (idx !== activeFontIndex && (<option key={f.id} value={idx}>{f.name}</option>)))}
                   </select>
                   {compareFontIndex !== null && (
                     <div className="space-y-2 p-2 bg-gray-50 dark:bg-gray-800/60 rounded-lg border border-gray-100 dark:border-gray-700">
-                      <div className="flex items-center gap-2"><span className="text-[11px] text-gray-500 flex-1">Overlay colour</span><ColorInput value={currentSettings.comparisonColor} fallback="#ff0000" onChange={(v) => set('comparisonColor', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" /></div>
+                      <div className="flex items-center gap-2"><span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1">Overlay colour</span><ColorInput value={currentSettings.comparisonColor} fallback="#ff0000" onChange={(v) => set('comparisonColor', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" /></div>
                       <SliderControl label="Overlay opacity" value={currentSettings.comparisonOpacity} min={0.1} max={1} step={0.1} onChange={(v) => set('comparisonOpacity', v)} onAfterChange={commitSettingChange} />
                     </div>
                   )}
                 </div>
               )}
+              <label className="flex items-center gap-2 pt-2 text-[11px] text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="Fonts are stored in this browser only and are never uploaded">
+                <input type="checkbox" checked={rememberFonts} onChange={(e) => setRememberFonts(e.target.checked)} className="rounded text-violet-600 dark:text-violet-400 focus:ring-violet-500" />
+                Keep these fonts after closing (this device only)
+              </label>
             </div>
           )}
         </Section>
@@ -210,7 +215,7 @@ const Sidebar = ({
           <Section
             id="variable" title="Variable font" icon={Sparkles} accent
             action={!isDefaultInstance && (
-              <button type="button" onClick={() => onVariationChange(getDefaultCoords(font))} className="text-[11px] font-semibold text-gray-500 hover:text-violet-600 rounded-md px-2 py-1 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-1" title="Back to the default instance"><RotateCcw size={11} /> Default</button>
+              <button type="button" onClick={() => onVariationChange(getDefaultCoords(font))} className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 hover:text-violet-600 rounded-md px-2 py-1 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-1" title="Back to the default instance"><RotateCcw size={11} /> Default</button>
             )}
           >
             {namedInstances.length > 0 && (
@@ -245,7 +250,7 @@ const Sidebar = ({
                 return (
                   <SliderControl
                     key={axis.tag}
-                    label={<span>{axis.name?.en || axis.tag} <span className="font-mono text-gray-400">{axis.tag}</span></span>}
+                    label={<span>{axis.name?.en || axis.tag} <span className="font-mono text-gray-500 dark:text-gray-400">{axis.tag}</span></span>}
                     value={variationCoords[axis.tag] ?? axis.defaultValue}
                     min={axis.minValue} max={axis.maxValue} step={step}
                     onChange={(v) => onVariationChange({ ...variationCoords, [axis.tag]: Math.min(axis.maxValue, Math.max(axis.minValue, v)) })}
@@ -253,7 +258,7 @@ const Sidebar = ({
                 );
               })}
             </div>
-            <p className="text-[10px] text-gray-400 leading-relaxed">Glyph previews, PNG/SVG exports, sprites and subsets use this instance. The Type Tester follows the weight / width axes.</p>
+            <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">Glyph previews, PNG/SVG exports, sprites and subsets use this instance. The Type Tester follows the weight / width axes.</p>
             <div className="grid grid-cols-2 gap-2">
               <Button variant="outline" size="xs" onClick={onExportInstance} disabled={isProcessing} title="Save the current instance as a static font (features kept)"><Download size={12} /> This instance</Button>
               <Button variant="outline" size="xs" onClick={onExportAllInstances} disabled={isProcessing || namedInstances.length === 0} title="Save every named instance as a static font (ZIP)"><Package size={12} /> All {namedInstances.length || ''} (.zip)</Button>
@@ -286,12 +291,12 @@ const Sidebar = ({
               <Segmented value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'SVG + PNG' }]} />
               {(exportFormat === 'png' || exportFormat === 'both') && (
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-gray-500 whitespace-nowrap">PNG scale</span>
+                  <span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">PNG scale</span>
                   <div className="w-44"><Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} /></div>
                 </div>
               )}
               {(exportFormat === 'png' || exportFormat === 'both') && (
-                <p className="text-[10px] text-gray-400">PNG size: {currentSettings.canvasWidth * pngScale} × {currentSettings.canvasHeight * pngScale} px</p>
+                <p className="text-[10px] text-gray-500 dark:text-gray-400">PNG size: {currentSettings.canvasWidth * pngScale} × {currentSettings.canvasHeight * pngScale} px</p>
               )}
             </div>
 
@@ -315,7 +320,7 @@ const Sidebar = ({
                 </div>
               )}
               {sampleGlyph && (
-                <div className="text-[10px] text-gray-500 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 font-mono break-all" title="Example file name">
+                <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 font-mono break-all" title="Example file name">
                   <FileText size={10} className="inline mr-1 -mt-0.5" />
                   {buildGlyphFileName(filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph) })}.{exportFormat === 'png' ? 'png' : 'svg'}
                 </div>
@@ -326,7 +331,7 @@ const Sidebar = ({
               <FieldLabel>ZIP layout</FieldLabel>
               <Segmented size="xs" value={zipLayout} onChange={setZipLayout} options={[{ value: 'flat', label: 'One folder' }, { value: 'blocks', label: 'Folder per block', icon: FolderTree }]} />
               <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer select-none pt-1">
-                <input type="checkbox" checked={includeManifest} onChange={(e) => setIncludeManifest(e.target.checked)} className="rounded text-violet-600 focus:ring-violet-500" />
+                <input type="checkbox" checked={includeManifest} onChange={(e) => setIncludeManifest(e.target.checked)} className="rounded text-violet-600 dark:text-violet-400 focus:ring-violet-500" />
                 Include manifest (CSV + JSON list of files)
               </label>
             </div>
@@ -339,18 +344,18 @@ const Sidebar = ({
                 ['optimize', 'Optimized SVG', 'Leaner markup: drop default attributes'],
               ].map(([key, label, help]) => (
                 <label key={key} className="flex items-start gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer select-none" title={help}>
-                  <input type="checkbox" checked={!!exportOptions[key]} onChange={(e) => setExportOptions(o => ({ ...o, [key]: e.target.checked }))} className="mt-0.5 rounded text-violet-600 focus:ring-violet-500" />
-                  <span>{label}<span className="block text-[10px] text-gray-400">{help}</span></span>
+                  <input type="checkbox" checked={!!exportOptions[key]} onChange={(e) => setExportOptions(o => ({ ...o, [key]: e.target.checked }))} className="mt-0.5 rounded text-violet-600 dark:text-violet-400 focus:ring-violet-500" />
+                  <span>{label}<span className="block text-[10px] text-gray-500 dark:text-gray-400">{help}</span></span>
                 </label>
               ))}
               <div className="grid grid-cols-2 gap-2 pt-1">
                 {exportOptions.trim && (
-                  <label className="text-[10px] text-gray-500">Trim padding (px)
+                  <label className="text-[10px] text-gray-500 dark:text-gray-400">Trim padding (px)
                     <input type="number" min={0} max={200} value={exportOptions.trimPadding} onChange={(e) => setExportOptions(o => ({ ...o, trimPadding: Math.max(0, Number(e.target.value) || 0) }))} className="mt-0.5 w-full text-xs px-2 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700" />
                   </label>
                 )}
-                <label className="text-[10px] text-gray-500">SVG precision
-                  <select value={exportOptions.precision} onChange={(e) => setExportOptions(o => ({ ...o, precision: Number(e.target.value) }))} className="mt-0.5 w-full text-xs px-2 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+                <label className="text-[10px] text-gray-500 dark:text-gray-400">SVG precision
+                  <select aria-label="SVG precision" value={exportOptions.precision} onChange={(e) => setExportOptions(o => ({ ...o, precision: Number(e.target.value) }))} className="mt-0.5 w-full text-xs px-2 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
                     {[0, 1, 2, 3, 4].map(v => <option key={v} value={v}>{v} decimal{v === 1 ? '' : 's'}</option>)}
                   </select>
                 </label>
@@ -368,12 +373,12 @@ const Sidebar = ({
 
         {/* ---------------- Canvas ---------------- */}
         <Section id="canvas" title="Canvas" icon={Layers}>
-          <select value={preset} onChange={(e) => { const key = e.target.value; setPreset(key); if (key !== 'custom') setAndCommit({ canvasWidth: PRESETS[key].w, canvasHeight: PRESETS[key].h }); }} className={inputCls}>
+          <select aria-label="Canvas preset" value={preset} onChange={(e) => { const key = e.target.value; setPreset(key); if (key !== 'custom') setAndCommit({ canvasWidth: PRESETS[key].w, canvasHeight: PRESETS[key].h }); }} className={inputCls}>
             {Object.entries(PRESETS).map(([key, val]) => (<option key={key} value={key}>{val.label}</option>))}
           </select>
           <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1"><FieldLabel>Width</FieldLabel><input type="number" min={1} max={4096} value={currentSettings.canvasWidth} onChange={(e) => setCanvasDimension('canvasWidth', e.target.value)} onBlur={commitSettingChange} className={inputCls} /></div>
-            <div className="space-y-1"><FieldLabel>Height</FieldLabel><input type="number" min={1} max={4096} value={currentSettings.canvasHeight} onChange={(e) => setCanvasDimension('canvasHeight', e.target.value)} onBlur={commitSettingChange} className={inputCls} /></div>
+            <div className="space-y-1"><FieldLabel>Width</FieldLabel><input aria-label="Width" type="number" min={1} max={4096} value={currentSettings.canvasWidth} onChange={(e) => setCanvasDimension('canvasWidth', e.target.value)} onBlur={commitSettingChange} className={inputCls} /></div>
+            <div className="space-y-1"><FieldLabel>Height</FieldLabel><input aria-label="Height" type="number" min={1} max={4096} value={currentSettings.canvasHeight} onChange={(e) => setCanvasDimension('canvasHeight', e.target.value)} onBlur={commitSettingChange} className={inputCls} /></div>
           </div>
           <div className="space-y-1.5">
             <FieldLabel><span className="flex items-center gap-1"><Scaling size={11} /> Auto adjust</span></FieldLabel>
@@ -399,8 +404,8 @@ const Sidebar = ({
           />
           <Button variant="outline" size="sm" onClick={performAutoFit} className="w-full text-violet-600 dark:text-violet-300 border-violet-200 dark:border-violet-800 hover:bg-violet-50 dark:hover:bg-violet-950/40" title="Scale and centre each glyph to fill its canvas"><Maximize size={14} /> Auto fit &amp; center</Button>
           <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1"><FieldLabel>Move X</FieldLabel><input type="number" value={currentSettings.translateX} onChange={(e) => set('translateX', Number(e.target.value) || 0)} onBlur={commitSettingChange} className={inputCls} /></div>
-            <div className="space-y-1"><FieldLabel>Move Y</FieldLabel><input type="number" value={currentSettings.translateY} onChange={(e) => set('translateY', Number(e.target.value) || 0)} onBlur={commitSettingChange} className={inputCls} /></div>
+            <div className="space-y-1"><FieldLabel>Move X</FieldLabel><input aria-label="Move X" type="number" value={currentSettings.translateX} onChange={(e) => set('translateX', Number(e.target.value) || 0)} onBlur={commitSettingChange} className={inputCls} /></div>
+            <div className="space-y-1"><FieldLabel>Move Y</FieldLabel><input aria-label="Move Y" type="number" value={currentSettings.translateY} onChange={(e) => set('translateY', Number(e.target.value) || 0)} onBlur={commitSettingChange} className={inputCls} /></div>
           </div>
           <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
           <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />
@@ -418,7 +423,7 @@ const Sidebar = ({
             <div className="space-y-2 rounded-lg border border-fuchsia-100 dark:border-fuchsia-900/60 bg-fuchsia-50/50 dark:bg-fuchsia-950/20 p-2">
               <label className="flex items-center gap-2 text-[11px] text-gray-700 dark:text-gray-200 cursor-pointer select-none">
                 <input type="checkbox" checked={currentSettings.colorLayers !== false} onChange={(e) => setAndCommit({ colorLayers: e.target.checked })} className="rounded text-fuchsia-600 focus:ring-fuchsia-500" />
-                Colour layers <span className="text-gray-400">({colorInfo.glyphCount.toLocaleString()} colour glyphs, COLR)</span>
+                Colour layers <span className="text-gray-500 dark:text-gray-400">({colorInfo.glyphCount.toLocaleString()} colour glyphs, COLR)</span>
               </label>
               {currentSettings.colorLayers !== false && colorInfo.palettes.length > 0 && (
                 <div className="space-y-1">
@@ -433,7 +438,7 @@ const Sidebar = ({
                   </div>
                 </div>
               )}
-              <div className="text-[10px] text-gray-500">Colour glyphs keep their own colours in Fill mode; layers with no palette colour use the glyph colour.</div>
+              <div className="text-[10px] text-gray-500 dark:text-gray-400">Colour glyphs keep their own colours in Fill mode; layers with no palette colour use the glyph colour.</div>
             </div>
           )}
           <SliderControl label="Stroke width" value={currentSettings.strokeWidth} min={0} max={5} step={0.05} unit="" onChange={(v) => set('strokeWidth', v)} onAfterChange={commitSettingChange} />
@@ -444,7 +449,7 @@ const Sidebar = ({
             <FieldLabel>Glyph colour</FieldLabel>
             <div className="flex items-center gap-2 px-1.5 py-1 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800">
               <ColorInput value={currentSettings.color} onChange={(v) => set('color', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" />
-              <input type="text" value={currentSettings.color} onChange={(e) => set('color', e.target.value)} onBlur={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none uppercase" />
+              <input type="text" aria-label="Glyph colour (hex)" value={currentSettings.color} onChange={(e) => set('color', e.target.value)} onBlur={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none uppercase" />
             </div>
           </div>
           <div className="space-y-1">
@@ -455,7 +460,7 @@ const Sidebar = ({
               <button type="button" onClick={() => setAndCommit({ backgroundColor: '#000000' })} className={cn("h-7 w-7 rounded-lg border bg-black", bgUpper === '#000000' ? "border-violet-500 ring-2 ring-violet-500/30" : "border-gray-600")} title="Black"></button>
               <div className={cn("flex-1 min-w-0 flex items-center gap-1 px-1 py-0.5 border rounded-lg bg-white dark:bg-gray-800", isCustomBg ? "border-violet-500" : "border-gray-200 dark:border-gray-700")}>
                 <ColorInput value={currentSettings.backgroundColor} fallback="#ffffff" onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="h-6 w-7 border-none rounded cursor-pointer bg-transparent shrink-0" />
-                <input type="text" value={currentSettings.backgroundColor === 'transparent' ? '' : currentSettings.backgroundColor} placeholder="HEX" onChange={(e) => set('backgroundColor', e.target.value.trim() === '' ? 'transparent' : e.target.value)} onBlur={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-[11px] font-mono focus:outline-none uppercase" />
+                <input type="text" aria-label="Background colour (hex)" value={currentSettings.backgroundColor === 'transparent' ? '' : currentSettings.backgroundColor} placeholder="HEX" onChange={(e) => set('backgroundColor', e.target.value.trim() === '' ? 'transparent' : e.target.value)} onBlur={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-[11px] font-mono focus:outline-none uppercase" />
               </div>
             </div>
           </div>
@@ -475,12 +480,12 @@ const Sidebar = ({
                     <div className="flex items-center gap-2">
                       <button type="button" onClick={() => onViewBlock(block)} className="flex-1 min-w-0 text-left" title={`View only “${block.name}”`}>
                         <div className={cn("text-xs font-medium truncate", blockHasError ? "text-red-600 dark:text-red-400" : "text-gray-700 dark:text-gray-200")}>{block.name}</div>
-                        <div className="text-[10px] font-mono text-gray-400">{formatRange(block.start, block.end)}</div>
+                        <div className="text-[10px] font-mono text-gray-500 dark:text-gray-400">{formatRange(block.start, block.end)}</div>
                       </button>
                       <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-500 dark:text-gray-400">{block.count}</span>
                     </div>
                     <div className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5 mt-1">
-                      <button type="button" onClick={() => onViewBlock(block)} title="View only this block" className="p-1 hover:bg-violet-100 dark:hover:bg-violet-900/50 rounded text-violet-600"><Eye size={13} /></button>
+                      <button type="button" onClick={() => onViewBlock(block)} title="View only this block" className="p-1 hover:bg-violet-100 dark:hover:bg-violet-900/50 rounded text-violet-600 dark:text-violet-400"><Eye size={13} /></button>
                       <button type="button" onClick={() => onSelectBlock(block, !isAllSelected)} title={isAllSelected ? "Deselect block" : "Select block"} className={cn("p-1 rounded", isAllSelected ? "text-violet-600 hover:bg-violet-100 dark:hover:bg-violet-900/50" : "text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700")}>
                         {isAllSelected ? <CheckSquare size={13} /> : <Square size={13} />}
                       </button>
@@ -495,7 +500,7 @@ const Sidebar = ({
             </div>
           </Section>
         )}
-        {variableAxes.length === 0 && font?.tables?.fvar && <div className="p-4 text-[10px] text-gray-400 flex items-center gap-1"><Sliders size={11} /> Variation tables could not be read.</div>}
+        {variableAxes.length === 0 && font?.tables?.fvar && <div className="p-4 text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1"><Sliders size={11} /> Variation tables could not be read.</div>}
       </div>
     </aside>
   );

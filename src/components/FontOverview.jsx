@@ -43,9 +43,9 @@ const formatBytes = (n) => (n ? (n > 1048576 ? `${(n / 1048576).toFixed(2)} MB` 
 
 const Stat = ({ label, value, sub }) => (
   <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3">
-    <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">{label}</div>
+    <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{label}</div>
     <div className="text-2xl font-bold text-gray-900 dark:text-white mt-0.5 tabular-nums">{value}</div>
-    {sub && <div className="text-xs text-gray-500 mt-0.5 truncate">{sub}</div>}
+    {sub && <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{sub}</div>}
   </div>
 );
 
@@ -176,9 +176,9 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
         <div className="min-w-0">
           <div className="text-xs font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-400 flex items-center gap-1.5"><BarChart3 size={14} /> Font overview</div>
           <h2 className="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white mt-1 truncate">{fontEntry.name}</h2>
-          <p className="text-sm text-gray-500 mt-1 truncate">{fontEntry.fileName} · {formatBytes(fontEntry.fileSize)} · {data.format}</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 truncate">{fontEntry.fileName} · {formatBytes(fontEntry.fileSize)} · {data.format}</p>
         </div>
-        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs (O)"><X size={18} /></button>
+        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs (O)"><X size={18} /></button>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -190,7 +190,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
 
       {/* Specimen */}
       <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 overflow-hidden">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5"><Type size={13} /> Specimen</div>
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2 flex items-center gap-1.5"><Type size={13} /> Specimen</div>
         {faceFamily ? (
           <div style={{ fontFamily: `"${faceFamily}", "Adobe NotDef"` }} className="text-gray-900 dark:text-white space-y-2">
             <div className="text-6xl md:text-7xl leading-tight truncate">Aa Gg Rr 0123</div>
@@ -208,7 +208,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
               <li key={lang.name} className="group">
                 <div className="flex items-center justify-between text-xs mb-1 gap-2">
                   <span className={cn('font-medium', lang.pct === 0 ? 'text-gray-400' : 'text-gray-700 dark:text-gray-300')}>{lang.name}</span>
-                  <span className="flex items-center gap-2 text-gray-500 tabular-nums">
+                  <span className="flex items-center gap-2 text-gray-500 dark:text-gray-400 tabular-nums">
                     {lang.missing.length > 0 && lang.have > 0 && (
                       <button type="button" onClick={() => copyMissing(lang)} className="opacity-0 group-hover:opacity-100 flex items-center gap-1 text-[10px] text-violet-600 dark:text-violet-400 hover:underline" title={`Missing: ${lang.missing.slice(0, 40).map(c => String.fromCodePoint(c)).join(' ')}`}>
                         {copiedMissing === lang.name ? <Check size={11} /> : <Copy size={11} />} {lang.missing.length} missing
@@ -231,8 +231,8 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
               <li key={b.name}>
                 <button type="button" onClick={() => onViewBlock(b.name)} className="w-full text-left rounded-lg px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800/70 group" title={`Open ${b.name}`}>
                   <div className="flex items-center justify-between text-xs mb-1 gap-2">
-                    <span className="font-medium text-gray-700 dark:text-gray-300 truncate">{b.name} <span className="font-mono text-[10px] text-gray-400 ml-1">{formatRange(b.start, b.end)}</span></span>
-                    <span className="flex items-center gap-1 text-gray-500 tabular-nums shrink-0">{b.have}/{b.size}<ChevronRight size={12} className="opacity-0 group-hover:opacity-100" /></span>
+                    <span className="font-medium text-gray-700 dark:text-gray-300 truncate">{b.name} <span className="font-mono text-[10px] text-gray-500 dark:text-gray-400 ml-1">{formatRange(b.start, b.end)}</span></span>
+                    <span className="flex items-center gap-1 text-gray-500 dark:text-gray-400 tabular-nums shrink-0">{b.have}/{b.size}<ChevronRight size={12} className="opacity-0 group-hover:opacity-100" /></span>
                   </div>
                   <Bar pct={b.pct} />
                 </button>
@@ -250,11 +250,11 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
       <div className="grid lg:grid-cols-2 gap-6">
         <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">OpenType features</h3>
-          {data.features.length === 0 ? <p className="text-xs text-gray-500">This font has no GSUB/GPOS features.</p> : (
+          {data.features.length === 0 ? <p className="text-xs text-gray-500 dark:text-gray-400">This font has no GSUB/GPOS features.</p> : (
             <div className="flex flex-wrap gap-1.5">
               {data.features.map(tag => (
                 <span key={tag} title={`${FEATURE_NAMES[tag] || 'Feature'}${data.gsub.includes(tag) ? ' · substitution' : ''}${data.gpos.includes(tag) ? ' · positioning' : ''}`} className="px-2 py-1 rounded-md text-[11px] font-mono bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 cursor-help">
-                  {tag}{FEATURE_NAMES[tag] && <span className="font-sans text-gray-400 ml-1">{FEATURE_NAMES[tag]}</span>}
+                  {tag}{FEATURE_NAMES[tag] && <span className="font-sans text-gray-500 dark:text-gray-400 ml-1">{FEATURE_NAMES[tag]}</span>}
                 </span>
               ))}
             </div>
@@ -264,10 +264,10 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white mt-5 mb-2">Variation axes</h3>
               <div className="space-y-1">
                 {axes.map(a => (
-                  <div key={a.tag} className="flex justify-between text-xs"><span className="font-mono text-violet-600 dark:text-violet-400">{a.tag}</span><span className="text-gray-500 tabular-nums">{a.minValue} – {a.maxValue} (default {a.defaultValue})</span></div>
+                  <div key={a.tag} className="flex justify-between text-xs"><span className="font-mono text-violet-600 dark:text-violet-400">{a.tag}</span><span className="text-gray-500 dark:text-gray-400 tabular-nums">{a.minValue} – {a.maxValue} (default {a.defaultValue})</span></div>
                 ))}
               </div>
-              <p className="text-xs text-gray-500 mt-2">{instances.length} named instance{instances.length === 1 ? '' : 's'}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">{instances.length} named instance{instances.length === 1 ? '' : 's'}</p>
             </>
           )}
         </section>
@@ -276,17 +276,17 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Metrics & names</h3>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs mb-4">
             {metrics.map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-2"><dt className="text-gray-500">{k}</dt><dd className="font-mono text-gray-800 dark:text-gray-200">{String(v)}</dd></div>
+              <div key={k} className="flex justify-between gap-2"><dt className="text-gray-500 dark:text-gray-400">{k}</dt><dd className="font-mono text-gray-800 dark:text-gray-200">{String(v)}</dd></div>
             ))}
           </dl>
           <dl className="space-y-1.5 text-xs border-t border-gray-100 dark:border-gray-800 pt-3">
             {names.map(([k, v]) => (
-              <div key={k} className="flex gap-3"><dt className="w-24 shrink-0 text-gray-500">{k}</dt><dd className="flex-1 text-gray-800 dark:text-gray-200 break-words line-clamp-3" title={v}>{v}</dd></div>
+              <div key={k} className="flex gap-3"><dt className="w-24 shrink-0 text-gray-500 dark:text-gray-400">{k}</dt><dd className="flex-1 text-gray-800 dark:text-gray-200 break-words line-clamp-3" title={v}>{v}</dd></div>
             ))}
           </dl>
         </section>
       </div>
-      <p className="text-[11px] text-gray-400 text-center">Coverage counts code points in each block, including any unassigned ones. Language checks use a core alphabet, not every character a language may need.</p>
+      <p className="text-[11px] text-gray-500 dark:text-gray-400 text-center">Coverage counts code points in each block, including any unassigned ones. Language checks use a core alphabet, not every character a language may need.</p>
     </div>
   );
 };

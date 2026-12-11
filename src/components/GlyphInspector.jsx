@@ -17,7 +17,7 @@ const CopyValue = ({ value, disabled }) => {
   };
   if (disabled) return null;
   return (
-    <button type="button" onClick={copy} className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded text-gray-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-900/40 transition" title="Copy">
+    <button type="button" onClick={copy} className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded text-gray-500 dark:text-gray-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-900/40 transition" title="Copy">
       {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
     </button>
   );
@@ -137,7 +137,7 @@ const GlyphInspector = ({
         <Button variant="ghost" size="icon" onClick={onPrev} disabled={position <= 0} title="Previous glyph (←)"><ChevronLeft size={18} /></Button>
         <div className="flex-1 min-w-0 text-center">
           <div className="text-sm font-bold font-mono text-gray-900 dark:text-white truncate">{g.hex}</div>
-          <div className="text-[10px] text-gray-400">{position + 1} / {total}</div>
+          <div className="text-[10px] text-gray-500 dark:text-gray-400">{position + 1} / {total}</div>
         </div>
         <Button variant="ghost" size="icon" onClick={onNext} disabled={position >= total - 1} title="Next glyph (→)"><ChevronRight size={18} /></Button>
         <Button variant="ghost" size="icon" onClick={onClose} title="Close (Esc)"><X size={18} /></Button>
@@ -156,7 +156,7 @@ const GlyphInspector = ({
 
           <div>
             <h3 className="text-sm font-semibold text-gray-900 dark:text-white leading-snug">{g.unicodeName}</h3>
-            {g.name && g.name !== g.unicodeName && <p className="text-xs text-gray-500 font-mono mt-0.5">{g.name}</p>}
+            {g.name && g.name !== g.unicodeName && <p className="text-xs text-gray-500 dark:text-gray-400 font-mono mt-0.5">{g.name}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -173,24 +173,26 @@ const GlyphInspector = ({
           </Button>
 
           <section>
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Character</h4>
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Character</h4>
             <dl className="rounded-xl border border-gray-100 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800 overflow-hidden">
               {info.rows.map(([label, value, copyable]) => (
                 <div key={label} className="group flex items-center gap-2 px-3 py-1.5 text-xs">
-                  <dt className="w-24 shrink-0 text-gray-500">{label}</dt>
-                  <dd className="flex-1 min-w-0 font-mono text-gray-800 dark:text-gray-200 break-all">{value || '—'}</dd>
-                  <CopyValue value={value} disabled={!copyable || !value || value === '—'} />
+                  <dt className="w-24 shrink-0 text-gray-500 dark:text-gray-400">{label}</dt>
+                  <dd className="flex-1 min-w-0 flex items-center gap-2 font-mono text-gray-800 dark:text-gray-200">
+                    <span className="flex-1 min-w-0 break-all">{value || '—'}</span>
+                    <CopyValue value={value} disabled={!copyable || !value || value === '—'} />
+                  </dd>
                 </div>
               ))}
             </dl>
           </section>
 
           <section>
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Metrics (font units)</h4>
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Metrics (font units)</h4>
             <dl className="rounded-xl border border-gray-100 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800 overflow-hidden">
               {info.metrics.map(([label, value]) => (
                 <div key={label} className="flex items-center gap-2 px-3 py-1.5 text-xs">
-                  <dt className="w-28 shrink-0 text-gray-500">{label}</dt>
+                  <dt className="w-28 shrink-0 text-gray-500 dark:text-gray-400">{label}</dt>
                   <dd className="flex-1 font-mono text-gray-800 dark:text-gray-200">{String(value)}</dd>
                 </div>
               ))}
@@ -198,7 +200,7 @@ const GlyphInspector = ({
           </section>
 
           <section>
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Export preview ({exported.width}×{exported.height})</h4>
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Export preview ({exported.width}×{exported.height})</h4>
             <div className="rounded-xl border border-gray-100 dark:border-gray-800 p-3 flex justify-center" style={{ backgroundImage: 'linear-gradient(45deg,#e5e7eb 25%,transparent 25%,transparent 75%,#e5e7eb 75%),linear-gradient(45deg,#e5e7eb 25%,transparent 25%,transparent 75%,#e5e7eb 75%)', backgroundSize: '12px 12px', backgroundPosition: '0 0,6px 6px', backgroundColor: '#fff' }}>
               <img src={exportPreview} alt={`Export preview of ${g.hex}`} className="max-h-32 w-auto" style={{ aspectRatio: `${exported.width}/${exported.height}` }} />
             </div>

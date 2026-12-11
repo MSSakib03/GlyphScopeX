@@ -127,22 +127,24 @@ const GlyphCard = React.memo(function GlyphCard({
     <div
       ref={cardRef}
       data-glyph-index={g.index}
+      role="listitem"
+      aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? ', clipped' : ''}`.trim()}
       className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-all overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 hover:-translate-y-px relative",
         isSelected ? "border-violet-500 ring-2 ring-violet-500/30" : (isError ? "border-red-400 bg-red-50 dark:bg-red-950/30 dark:border-red-800" : "border-gray-200/80 dark:border-gray-800 hover:border-violet-300 dark:hover:border-violet-800"),
         isFocused && "ring-2 ring-offset-2 ring-violet-500 z-10"
       )}
     >
       <div className="absolute top-2 right-2 z-20 flex flex-col gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-        <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 hover:text-violet-600 disabled:opacity-40" title="Copy SVG Code">
+        <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-violet-600 disabled:opacity-40" title="Copy SVG Code">
           {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
         </button>
         {onInspect && (
-          <button type="button" onClick={(e) => { e.stopPropagation(); onInspect(g.index); }} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 hover:text-violet-600" title="Inspect glyph (double-click / Enter)">
+          <button type="button" onClick={(e) => { e.stopPropagation(); onInspect(g.index); }} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-violet-600" title="Inspect glyph (double-click / Enter)">
             <Maximize2 size={12} />
           </button>
         )}
         {hasManualOffset && (
-          <button type="button" onClick={handleResetPosition} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 hover:text-red-500" title="Reset Position">
+          <button type="button" onClick={handleResetPosition} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-red-500" title="Reset Position">
             <RotateCcw size={12} />
           </button>
         )}
@@ -159,7 +161,7 @@ const GlyphCard = React.memo(function GlyphCard({
         <div style={{ width: '100%', aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}`, maxHeight: 'calc(var(--card-min, 136px) - 16px)' }} className="relative flex items-center justify-center pointer-events-none">
           <div className="absolute inset-0 rounded-md border border-gray-100 dark:border-gray-700 overflow-hidden" style={bgStyle} />
 
-          <svg viewBox={`0 0 ${settings.canvasWidth} ${settings.canvasHeight}`} className="w-full h-full overflow-visible relative z-10">
+          <svg aria-hidden="true" viewBox={`0 0 ${settings.canvasWidth} ${settings.canvasHeight}`} className="w-full h-full overflow-visible relative z-10">
             <g transform={transform}>
               {smartGuides.x && (<line x1={cx} y1="-1000" x2={cx} y2="1000" stroke="#ec4899" strokeWidth="1" strokeDasharray="4,2" vectorEffect="non-scaling-stroke" />)}
               {smartGuides.y && (<line x1="-1000" y1={cy} x2="1000" y2={cy} stroke="#ec4899" strokeWidth="1" strokeDasharray="4,2" vectorEffect="non-scaling-stroke" />)}
@@ -183,8 +185,8 @@ const GlyphCard = React.memo(function GlyphCard({
         </div>
       </div>
       <div className="px-2 py-1.5 bg-gray-50/80 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-800 text-center pointer-events-none flex flex-col justify-center min-h-[40px]">
-        <div className="text-[10px] font-bold font-mono text-gray-600 dark:text-gray-300 leading-tight truncate" title={g.seq ? `${g.seq} (${g.seqKind})` : g.hex}>{g.seq ? <span className="font-sans text-violet-600 dark:text-violet-300">{g.seq}</span> : g.hex}{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="ml-1 font-sans font-normal text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
-        <div className="text-[9px] text-gray-400 dark:text-gray-500 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
+        <div className="text-[10px] font-bold font-mono text-gray-600 dark:text-gray-300 leading-tight truncate" title={g.seq ? `${g.seq} (${g.seqKind})` : g.hex}>{g.seq ? <span className="font-sans text-violet-600 dark:text-violet-300">{g.seq}</span> : g.hex}{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="ml-1 font-sans font-normal text-gray-500 dark:text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
+        <div className="text-[9px] text-gray-500 dark:text-gray-400 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
       </div>
     </div>
   );

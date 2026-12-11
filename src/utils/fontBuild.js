@@ -1,0 +1,74 @@
+// Building new font files: subsets, static instances, licence checks.
+// HarfBuzz (keeps every OpenType feature) with an opentype.js fallback (outlines only).
+
+import { createSubset, getVariedGlyph, renameSfnt, getEmbeddingPermissions, hasUnicode } from './utils';
+
+/** 'OTTO' = CFF outlines (→ .otf), otherwise TrueType (→ .ttf) */
+export const isCffData = (buffer) => new DataView(buffer).getUint32(0) === 0x4F54544F;
+
+/** Code points from typed text plus ranges such as "0980-09FF, U+0041". */
+export const parseSubsetCodePoints = (text, ranges) => {
+  const cps = new Set();
+  Array.from(text || '').forEach(ch => { if (ch.trim()) cps.add(ch.codePointAt(0)); });
+  (ranges || '').split(/[\s,;]+/).filter(Boolean).forEach(token => {
+    const m = /^(?:u\+)?([0-9a-f]{1,6})(?:\s*(?:-|–|\.\.)\s*(?:u\+)?([0-9a-f]{1,6}))?$/i.exec(token);
+    if (!m) return;
+    const lo = parseInt(m[1], 16);
+    const hi = m[2] ? parseInt(m[2], 16) : lo;
+    for (let c = Math.min(lo, hi); c <= Math.max(lo, hi) && c - lo < 0x30000; c++) cps.add(c);
+  });
+  return cps;
+};
+
+/** Every code point mapped to these glyph entries. */
+export const codepointsOfGlyphs = (glyphs) => {
+  const cps = new Set();
+  glyphs.forEach(g => (g.glyph.unicodes?.length ? g.glyph.unicodes : (hasUnicode(g) ? [g.unicode] : [])).forEach(c => cps.add(c)));
+  return cps;
+};
+
+/** What the font's licence (OS/2 fsType) says against this kind of action. */
+export const getLicenseProblems = (font, kind) => {
+  const perm = getEmbeddingPermissions(font);
+  const problems = [];
+  if (perm.restricted) problems.push('its licence restricts embedding (fsType: Restricted License)');
+  if (kind === 'subset' && perm.noSubsetting) problems.push('it may not be subsetted (fsType: No subsetting)');
+  if (perm.bitmapOnly) problems.push('it may only be embedded as bitmaps');
+  return problems;
+};
+
+/**
+ * Subset (and optionally instance) a font.
+ * @param {object} p
+ * @param {ArrayBuffer} p.buffer      the original sfnt
+ * @param {object} p.font             its opentype.js font (for the fallback)
+ * @param {Set<number>} p.unicodes
+ * @param {Set<number>} [p.glyphIds]
+ * @param {object|null} [p.pin]       axis values: makes a static instance
+ * @param {boolean} [p.dropHinting]
+ * @param {{family: string, style: string}} [p.names]  names for an instance
+ * @param {object} [p.fallback]       opentype.js fallback: { coords, styleName, familySuffix }
+ * @returns {Promise<{ sfnt: ArrayBuffer, engine: 'HarfBuzz' | 'basic' }>}
+ */
+export const buildSubset = async ({ buffer, font, unicodes, glyphIds = new Set(), pin = null, dropHinting = false, names = null, fallback = {} }) => {
+  try {
+    const { subsetFont } = await import('./hb');
+    let sfnt = await subsetFont(buffer, { unicodes, glyphIds, pin, dropHinting });
+    if (pin && names) sfnt = renameSfnt(sfnt, names.family, names.style);
+    return { sfnt, engine: 'HarfBuzz' };
+  } catch (hbError) {
+    console.warn('HarfBuzz subset failed, falling back to opentype.js', hbError);
+    const indices = new Set(glyphIds);
+    for (let i = 0; i < font.glyphs.length; i++) {
+      const g = font.glyphs.get(i);
+      if ((g.unicodes || []).some(c => unicodes.has(c))) indices.add(i);
+    }
+    const coords = fallback.coords || pin;
+    const sfnt = createSubset(font, indices, {
+      getGlyph: (i) => (coords ? getVariedGlyph(font, font.glyphs.get(i), coords) : font.glyphs.get(i)),
+      styleName: fallback.styleName,
+      ...(fallback.familySuffix !== undefined ? { familySuffix: fallback.familySuffix } : {}),
+    }).toArrayBuffer();
+    return { sfnt, engine: 'basic' };
+  }
+};

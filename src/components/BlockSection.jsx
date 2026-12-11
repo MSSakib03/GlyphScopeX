@@ -21,23 +21,23 @@ const BlockSection = ({
     <section className={cn("mb-6 border rounded-2xl shadow-sm transition-colors", hasError ? "border-red-200 dark:border-red-900/70 bg-red-50/40 dark:bg-red-950/10" : "border-gray-200/80 dark:border-gray-800 bg-white/80 dark:bg-gray-900/50")}>
       <div className={cn("sticky -top-4 lg:-top-6 z-20 flex items-center justify-between px-4 py-3 cursor-pointer backdrop-blur rounded-t-2xl transition-colors", isCollapsed && "rounded-b-2xl", hasError ? "bg-red-50/90 dark:bg-red-950/60" : "bg-white/90 dark:bg-gray-900/90 hover:bg-gray-50/90 dark:hover:bg-gray-800/90")} onClick={onToggleCollapse}>
         <div className="flex items-center gap-3 min-w-0">
-          <span className="text-gray-400">{isCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</span>
+          <span className="text-gray-500 dark:text-gray-400">{isCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</span>
           <div className="min-w-0">
             <h3 className={cn("font-semibold flex items-center gap-2 truncate", hasError ? "text-red-600 dark:text-red-400" : "text-gray-900 dark:text-gray-100")}>{block.name}{hasError && <AlertTriangle size={14} className="shrink-0" />}</h3>
-            <span className="text-[11px] text-gray-500 font-mono">
+            <span className="text-[11px] text-gray-500 dark:text-gray-400 font-mono">
               {formatRange(wholeBlock.start, wholeBlock.end)} · {block.isPartial ? `${block.count} of ${wholeBlock.count}` : block.count} glyphs
             </span>
           </div>
         </div>
         <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
           <Button variant="ghost" size="icon" onClick={() => onDeleteBlock(wholeBlock)} className="text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30" title="Delete Block"><Trash2 size={16} /></Button>
-          <Button variant="ghost" size="icon" onClick={() => onSelectBlock(wholeBlock, !isAllSelected)} title={isAllSelected ? "Deselect Block" : "Select Block"}>{isAllSelected ? <CheckSquare size={18} className="text-violet-600" /> : <Square size={18} className="text-gray-400" />}</Button>
+          <Button variant="ghost" size="icon" onClick={() => onSelectBlock(wholeBlock, !isAllSelected)} title={isAllSelected ? "Deselect Block" : "Select Block"}>{isAllSelected ? <CheckSquare size={18} className="text-violet-600 dark:text-violet-400" /> : <Square size={18} className="text-gray-500 dark:text-gray-400" />}</Button>
           <Button variant="ghost" size="icon" onClick={() => onDownloadBlock(wholeBlock)} title="Download Block"><Download size={16} /></Button>
         </div>
       </div>
 
       {!isCollapsed && (
-        <div className="p-4 pt-1 glyph-grid">
+        <div className="p-4 pt-1 glyph-grid" role="list" aria-label={`${block.name} glyphs`}>
           {block.glyphs.map(g => (
             <GlyphCard
               key={g.index}

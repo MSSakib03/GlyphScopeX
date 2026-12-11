@@ -14,7 +14,7 @@ export const Button = ({ children, onClick, variant = 'primary', className, disa
     active: "bg-violet-600 text-white border-violet-600"
   };
   return (
-    <button type="button" onClick={onClick} disabled={disabled} title={title} aria-label={title} autoFocus={autoFocus} className={cn(base, sizes[size], variants[variant], className)}>
+    <button type="button" onClick={onClick} disabled={disabled} title={title} autoFocus={autoFocus} className={cn(base, sizes[size], variants[variant], className)}>
       {children}
     </button>
   );
@@ -42,9 +42,10 @@ export const SliderControl = ({ label, value, min, max, step, onChange, onAfterC
             onChange={(e) => { if (e.target.value !== '' && !Number.isNaN(Number(e.target.value))) onChange(Number(e.target.value)); }}
             onBlur={commit}
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+            aria-label={`${label} value`}
             className="w-12 text-right bg-transparent text-xs font-mono focus:outline-none"
           />
-          <span className="text-xs text-gray-400 ml-1">{unit}</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400 ml-1">{unit}</span>
         </div>
       </div>
       <input
@@ -53,6 +54,7 @@ export const SliderControl = ({ label, value, min, max, step, onChange, onAfterC
         onChange={(e) => onChange(Number(e.target.value))}
         onPointerUp={commit}
         onKeyUp={commit}
+        aria-label={label}
         className="range-input"
       />
     </div>
@@ -121,7 +123,7 @@ export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel,
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-950/50 backdrop-blur-sm animate-fade-in" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
       <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl max-w-sm w-full p-6 relative animate-pop">
-        <button type="button" onClick={onCancel} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" aria-label="Close">
+        <button type="button" onClick={onCancel} className="absolute top-4 right-4 text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" aria-label="Close">
           <X size={20} />
         </button>
 
@@ -152,7 +154,7 @@ export const ExportOptionsModal = ({ isOpen, title, onClose, onConfirm, confirmT
       <div className={cn("bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full border border-gray-200 dark:border-gray-800 overflow-hidden animate-pop", wide ? "max-w-2xl" : "max-w-md")}>
         <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center">
           <h3 className="font-bold text-lg text-gray-900 dark:text-gray-100">{title}</h3>
-          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" aria-label="Close"><X size={20} /></button>
+          <button type="button" onClick={onClose} className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" aria-label="Close"><X size={20} /></button>
         </div>
         <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
           {children}
@@ -168,7 +170,7 @@ export const ExportOptionsModal = ({ isOpen, title, onClose, onConfirm, confirmT
 
 export const CheckboxOption = ({ checked, onChange, children, className }) => (
   <label className={cn("flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors", checked ? "border-violet-300 bg-violet-50/60 dark:border-violet-800 dark:bg-violet-950/30" : "border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800", className)}>
-    <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="w-4 h-4 text-violet-600 rounded" />
+    <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="w-4 h-4 text-violet-600 dark:text-violet-400 rounded" />
     {children}
   </label>
 );
@@ -209,7 +211,7 @@ export const ShortcutsModal = ({ isOpen, onClose }) => (
     <div className="grid sm:grid-cols-2 gap-x-8 gap-y-5">
       {SHORTCUT_GROUPS.map(([group, items]) => (
         <section key={group} className={group === 'Selection' ? 'sm:row-span-2' : ''}>
-          <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">{group}</h4>
+          <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">{group}</h4>
           <ul className="space-y-1.5">
             {items.map(([keys, label]) => (
               <li key={label} className="flex items-center justify-between gap-3 text-sm">
