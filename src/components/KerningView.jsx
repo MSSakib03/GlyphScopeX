@@ -1,0 +1,125 @@
+import React, { useMemo, useState } from 'react';
+import { Columns2, X, Download, Search } from 'lucide-react';
+import { saveAs } from 'file-saver';
+import { cn, pathToD, toHex } from '../utils/utils';
+import { extractKerningPairs } from '../utils/kerning';
+
+const PAGE = 240;
+
+/** Two glyphs drawn with (solid) and without (red outline) their kerning. */
+const PairPreview = ({ font, left, right, value, showGhost }) => {
+  const d = useMemo(() => {
+    const upm = font.unitsPerEm;
+    const gl = font.glyphs.get(left);
+    const gr = font.glyphs.get(right);
+    const size = upm;
+    const base = font.ascender;
+    const kerned = pathToD(gl.getPath(0, base, size), 0) + pathToD(gr.getPath((gl.advanceWidth || 0) + value, base, size), 0);
+    const ghost = pathToD(gr.getPath(gl.advanceWidth || 0, base, size), 0);
+    const width = (gl.advanceWidth || 0) + Math.max(0, value) + (gr.advanceWidth || 0);
+    return { kerned, ghost, width, height: font.ascender - font.descender };
+  }, [font, left, right, value]);
+  const pad = font.unitsPerEm * 0.08;
+  return (
+    <svg viewBox={`${-pad} ${-pad} ${d.width + pad * 2} ${d.height + pad * 2}`} className="w-full h-full">
+      {showGhost && <path d={d.ghost} fill="none" stroke="#ef4444" strokeWidth={font.unitsPerEm / 120} strokeDasharray={`${font.unitsPerEm / 50} ${font.unitsPerEm / 80}`} />}
+      <path d={d.kerned} fill="currentColor" />
+    </svg>
+  );
+};
+
+const charOf = (font, gid) => {
+  const u = font.glyphs.get(gid).unicode;
+  return u !== undefined ? String.fromCodePoint(u) : '';
+};
+
+const KerningView = ({ fontEntry, onClose }) => {
+  const font = fontEntry.fontObj;
+  const data = useMemo(() => extractKerningPairs(font, fontEntry.buffer), [font, fontEntry.buffer]);
+  const [filter, setFilter] = useState('');
+  const [sort, setSort] = useState('strongest');
+  const [showGhost, setShowGhost] = useState(true);
+  const [limit, setLimit] = useState(PAGE);
+
+  const filtered = useMemo(() => {
+    const chars = new Set(Array.from(filter.trim()).filter(c => c.trim()));
+    let list = data.pairs;
+    if (chars.size === 2 && filter.trim().length === 2) {
+      // "AV": exactly that pair
+      const [a, b] = Array.from(filter.trim());
+      list = list.filter(p => charOf(font, p.left) === a && charOf(font, p.right) === b);
+    } else if (chars.size) {
+      list = list.filter(p => chars.has(charOf(font, p.left)) || chars.has(charOf(font, p.right)));
+    }
+    const sorted = [...list];
+    if (sort === 'strongest') sorted.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+    else if (sort === 'tightest') sorted.sort((a, b) => a.value - b.value);
+    else if (sort === 'loosest') sorted.sort((a, b) => b.value - a.value);
+    else sorted.sort((a, b) => (charOf(font, a.left) + charOf(font, a.right)).localeCompare(charOf(font, b.left) + charOf(font, b.right)));
+    return sorted;
+  }, [data, filter, sort, font]);
+
+  const exportCsv = () => {
+    const rows = [['left', 'right', 'left_codepoint', 'right_codepoint', 'left_glyph', 'right_glyph', 'value_units']];
+    filtered.forEach(p => {
+      const gl = font.glyphs.get(p.left), gr = font.glyphs.get(p.right);
+      rows.push([charOf(font, p.left), charOf(font, p.right), `U+${toHex(gl.unicode)}`, `U+${toHex(gr.unicode)}`, gl.name || p.left, gr.name || p.right, p.value]);
+    });
+    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    saveAs(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${fontEntry.name} kerning.csv`);
+  };
+
+  return (
+    <div className="pb-32 max-w-6xl mx-auto space-y-5 animate-fade-in">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5"><Columns2 size={14} /> Kerning</div>
+          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
+          <p className="text-sm text-gray-500 mt-1">
+            {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pairs from {data.source}{data.truncated ? ' (first 60,000 shown)' : ''}. Values are in font units ({font.unitsPerEm} per em).</> : 'This font has no kerning data for its encoded characters.'}
+          </p>
+        </div>
+        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
+      </div>
+
+      {data.pairs.length > 0 && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(PAGE); }} placeholder="Letters, e.g. A or AV" className="pl-8 pr-3 py-1.5 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 w-52" />
+            </div>
+            <select value={sort} onChange={(e) => setSort(e.target.value)} className="py-1.5 px-2 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+              <option value="strongest">Strongest first</option>
+              <option value="tightest">Tightest (most negative)</option>
+              <option value="loosest">Loosest (positive)</option>
+              <option value="alpha">Alphabetical</option>
+            </select>
+            <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
+              <input type="checkbox" checked={showGhost} onChange={(e) => setShowGhost(e.target.checked)} className="rounded text-violet-600" /> Show unkerned position
+            </label>
+            <span className="text-xs text-gray-500 ml-auto">{filtered.length.toLocaleString()} pairs</span>
+            <button type="button" onClick={exportCsv} className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"><Download size={13} /> CSV</button>
+          </div>
+
+          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))' }}>
+            {filtered.slice(0, limit).map(p => (
+              <div key={`${p.left}-${p.right}`} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden" title={`${font.glyphs.get(p.left).name || p.left} + ${font.glyphs.get(p.right).name || p.right}`}>
+                <div className="h-20 p-2 text-gray-900 dark:text-gray-100"><PairPreview font={font} left={p.left} right={p.right} value={p.value} showGhost={showGhost} /></div>
+                <div className="px-2 py-1 border-t border-gray-100 dark:border-gray-800 flex justify-between text-[11px]">
+                  <span className="font-medium text-gray-700 dark:text-gray-300">{charOf(font, p.left)}{charOf(font, p.right)}</span>
+                  <span className={cn('font-mono tabular-nums', p.value < 0 ? 'text-indigo-600 dark:text-indigo-400' : 'text-amber-600')}>{p.value > 0 ? '+' : ''}{p.value}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          {filtered.length > limit && (
+            <div className="text-center"><button type="button" onClick={() => setLimit(l => l + PAGE)} className="text-sm font-semibold text-violet-600 dark:text-violet-400 hover:underline">Show more ({(filtered.length - limit).toLocaleString()} left)</button></div>
+          )}
+        </>
+      )}
+    </div>
+  );
+};
+
+export default KerningView;

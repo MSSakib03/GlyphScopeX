@@ -29,6 +29,8 @@ export const DEFAULT_SETTINGS = {
   positioning: 'metrics', canvasWidth: 100, canvasHeight: 100, color: '#000000',
   strokeWidth: 1,
   backgroundColor: 'transparent',
+  colorLayers: true, // colour fonts: draw COLR layers in their palette colours
+  palette: 0,
   renderMode: 'fill',
   comparisonColor: '#FF0000',
   comparisonOpacity: 0.4
@@ -301,8 +303,102 @@ const getBaselineY = (g, settings, padFactor, bboxY1, bboxY2) => {
 };
 
 const hasPath = (g) => {
+  if (g?.colorLayers?.length) return true;
   const p = g?.glyph?.path;
   return !!(p && p.commands && p.commands.length > 0);
+};
+
+// ---------------------------------------------------------------------------
+// Colour fonts (COLR v0 layers + CPAL palettes)
+// ---------------------------------------------------------------------------
+
+/** CPAL reader (opentype.js reads the counts as signed and fails on large palettes). */
+const readCpal = (buffer, offset) => {
+  const v = new DataView(buffer, offset);
+  const numPaletteEntries = v.getUint16(2);
+  const numPalettes = v.getUint16(4);
+  const numColorRecords = v.getUint16(6);
+  const recordsOffset = v.getUint32(8);
+  const colorRecordIndices = [];
+  for (let i = 0; i < numPalettes; i++) colorRecordIndices.push(v.getUint16(12 + i * 2));
+  const colorRecords = [];
+  for (let i = 0; i < numColorRecords; i++) colorRecords.push(v.getUint32(recordsOffset + i * 4));
+  return { version: v.getUint16(0), numPaletteEntries, colorRecords, colorRecordIndices };
+};
+
+/**
+ * opentype.parse with a fallback for fonts whose CPAL table opentype.js cannot read
+ * (e.g. Segoe UI Emoji): parse with CPAL hidden, then read CPAL ourselves.
+ */
+export const parseFontBuffer = (buffer) => {
+  try {
+    return opentype.parse(buffer);
+  } catch (err) {
+    const view = new DataView(buffer);
+    const numTables = view.getUint16(4);
+    for (let i = 0; i < numTables; i++) {
+      const r = 12 + i * 16;
+      if (String.fromCharCode(...new Uint8Array(buffer, r, 4)) !== 'CPAL') continue;
+      const copy = buffer.slice(0);
+      new Uint8Array(copy).set([0x78, 0x50, 0x41, 0x4C], r); // 'xPAL': ignored by opentype.js
+      const font = opentype.parse(copy);
+      try { font.tables.cpal = readCpal(buffer, view.getUint32(r + 8)); } catch { /* no colours */ }
+      return font;
+    }
+    throw err;
+  }
+};
+
+/** { palettes: string[][] (#rrggbbaa), layers: Map<glyphIndex, {glyph, paletteIndex}[]> } or null */
+export const readColorFont = (font) => {
+  const colr = font.tables.colr;
+  if (!colr?.baseGlyphRecords?.length || !font.tables.cpal) return null;
+  let palettes = [];
+  try { palettes = font.palettes.getAll('hexa'); } catch { return null; }
+  const layers = new Map();
+  colr.baseGlyphRecords.forEach(rec => {
+    const list = [];
+    for (let l = 0; l < rec.numLayers; l++) {
+      const layer = colr.layerRecords[rec.firstLayerIndex + l];
+      if (layer) list.push({ glyph: font.glyphs.get(layer.glyphID), paletteIndex: layer.paletteIndex });
+    }
+    if (list.length) layers.set(rec.glyphID, list);
+  });
+  return layers.size ? { palettes, layers } : null;
+};
+
+/** Whether this glyph is drawn with its colour layers under these settings. */
+export const usesColor = (g, settings) => !!(g?.colorLayers?.length && settings?.colorLayers !== false && (settings?.renderMode || 'fill') === 'fill');
+
+/** The outline(s) that make up the glyph: its colour layers or the glyph itself. */
+const outlineGlyphs = (g) => (g.colorLayers?.length ? g.colorLayers.map(l => l.glyph) : [g.glyph]);
+
+/** opentype.js Path of the whole glyph (all colour layers merged). */
+export const glyphPathAt = (g, x, y, size) => {
+  const [first, ...rest] = outlineGlyphs(g);
+  const path = first.getPath(x, y, size);
+  rest.forEach(gl => path.extend(gl.getPath(x, y, size)));
+  return path;
+};
+
+/** Bounding box in font units (y up), across colour layers. */
+export const glyphBoundingBox = (g) => {
+  const b = glyphPathAt(g, 0, 0, g.fontMetrics.unitsPerEm).getBoundingBox(); // y down
+  return { x1: b.x1, x2: b.x2, y1: -b.y2, y2: -b.y1 };
+};
+
+/** Split "#rrggbbaa" into a 6-digit colour and an opacity (for SVG tools that lack hex8). */
+export const splitHexAlpha = (c) => {
+  const m = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(c || '');
+  if (!m) return { color: c, opacity: 1 };
+  return { color: `#${m[1]}`, opacity: Math.round((parseInt(m[2], 16) / 255) * 1000) / 1000 };
+};
+
+/** Colour of one layer for the chosen palette (0xFFFF = the text colour). */
+const layerColor = (g, layer, settings) => {
+  if (layer.paletteIndex === 0xFFFF) return settings.color;
+  const pal = g.palettes?.[settings.palette || 0] || g.palettes?.[0];
+  return pal?.[layer.paletteIndex] || settings.color;
 };
 
 /** Compute the SVG path of a glyph inside its canvas. Returns null for empty glyphs. */
@@ -326,17 +422,22 @@ export const pathToD = (path, decimals = 2) => {
   return d;
 };
 
-export const computeGlyphLayout = (g, settings) => {
+export const computeGlyphLayout = (g, settings, decimals = 2) => {
   if (!hasPath(g)) return null;
   const { padFactor, fontSize } = getFontSize(settings);
 
-  const measure = g.glyph.getPath(0, 0, fontSize).getBoundingBox();
+  const measure = glyphPathAt(g, 0, 0, fontSize).getBoundingBox();
   const xPos = (settings.canvasWidth / 2) + settings.translateX - ((measure.x2 - measure.x1) / 2) - measure.x1;
   const yPos = getBaselineY(g, settings, padFactor, measure.y1, measure.y2);
 
-  const finalPath = g.glyph.getPath(xPos, yPos, fontSize);
+  const finalPath = glyphPathAt(g, xPos, yPos, fontSize);
+  const bb = finalPath.getBoundingBox();
   return {
-    d: pathToD(finalPath),
+    d: pathToD(finalPath, decimals),
+    layers: usesColor(g, settings)
+      ? g.colorLayers.map(l => ({ d: pathToD(l.glyph.getPath(xPos, yPos, fontSize), decimals), ...splitHexAlpha(layerColor(g, l, settings)) }))
+      : null,
+    bbox: { x1: bb.x1, y1: bb.y1, x2: bb.x2, y2: bb.y2 },
     yPos,
     fontScale: fontSize / g.fontMetrics.unitsPerEm,
     centerX: xPos + (measure.x1 + measure.x2) / 2,
@@ -382,18 +483,81 @@ export const getGlyphPaint = (settings) => {
   return { background: surroundColor, fill: glyphColor, ...edge };
 };
 
-/** Full standalone SVG for one glyph, exactly as it is shown on its card. */
-export const generateGlyphSVG = (g, settings) => {
-  const layout = computeGlyphLayout(g, settings);
-  const paint = getGlyphPaint(settings);
-  const w = settings.canvasWidth;
-  const h = settings.canvasHeight;
-  const bg = paint.background ? `<rect width="100%" height="100%" fill="${escapeXml(paint.background)}"/>` : '';
-  const path = layout
-    ? `<path d="${layout.d}" fill="${escapeXml(paint.fill)}" stroke="${escapeXml(paint.stroke)}" stroke-width="${paint.strokeWidth}" stroke-linejoin="round" paint-order="${paint.paintOrder}"/>`
-    : '';
-  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">${bg}<g transform="${getGlyphTransform(settings)}">${path}</g></svg>`;
+/** Export options (separate from the per-glyph canvas settings). */
+export const DEFAULT_EXPORT_OPTIONS = {
+  trim: false,        // canvas = ink bounds (+ trimPadding) instead of the fixed canvas
+  trimPadding: 0,     // px around the ink when trimming
+  precision: 2,       // decimals in path data
+  optimize: false,    // drop default attributes and identity transforms
+  currentColor: false // fill="currentColor": the colour follows CSS (icons)
 };
+
+const round = (n) => Math.round(n * 100) / 100;
+
+/**
+ * Standalone SVG for one glyph plus its pixel size. Without options it is exactly what
+ * the card shows; options trim the canvas to the ink, set precision and tidy the markup.
+ */
+export const buildGlyphExport = (g, settings, opts = {}) => {
+  const o = { ...DEFAULT_EXPORT_OPTIONS, ...opts };
+  const decimals = Math.max(0, Math.min(4, Number(o.precision) || 0));
+  const layout = computeGlyphLayout(g, settings, decimals);
+  const paint = getGlyphPaint(settings);
+  const transform = getGlyphTransform(settings);
+  const identity = !settings.rotate && !settings.flipH && !settings.flipV;
+
+  let w = settings.canvasWidth;
+  let h = settings.canvasHeight;
+  let viewBox = `0 0 ${w} ${h}`;
+  if (o.trim && layout) {
+    // Ink bounds after rotation / flipping (both happen around the canvas centre)
+    const cx = settings.canvasWidth / 2;
+    const cy = settings.canvasHeight / 2;
+    const rad = ((settings.rotate || 0) * Math.PI) / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const { x1, y1, x2, y2 } = layout.bbox;
+    const pts = [[x1, y1], [x2, y1], [x1, y2], [x2, y2]].map(([x, y]) => {
+      let dx = x - cx, dy = y - cy;
+      if (settings.flipH) dx = -dx;
+      if (settings.flipV) dy = -dy;
+      return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
+    });
+    const pad = Math.max(0, Number(o.trimPadding) || 0);
+    const minX = Math.floor(Math.min(...pts.map(p => p[0])) - pad);
+    const minY = Math.floor(Math.min(...pts.map(p => p[1])) - pad);
+    w = Math.max(1, Math.ceil(Math.max(...pts.map(p => p[0])) + pad) - minX);
+    h = Math.max(1, Math.ceil(Math.max(...pts.map(p => p[1])) + pad) - minY);
+    viewBox = `${minX} ${minY} ${w} ${h}`;
+  }
+
+  const recolor = (c) => (o.currentColor && c && c !== 'none' && c === settings.color ? 'currentColor' : c);
+  const fill = recolor(paint.fill);
+  const stroke = recolor(paint.stroke);
+  let path = '';
+  if (layout?.layers) {
+    path = layout.layers.map(l => {
+      const c = o.currentColor && l.color === settings.color ? 'currentColor' : l.color;
+      return `<path d="${l.d}" fill="${escapeXml(c)}"${l.opacity < 1 ? ` fill-opacity="${l.opacity}"` : ''}/>`;
+    }).join('');
+  } else if (layout) {
+    if (o.optimize) {
+      const strokeAttrs = stroke !== 'none' && paint.strokeWidth > 0
+        ? ` stroke="${escapeXml(stroke)}" stroke-width="${round(paint.strokeWidth)}" stroke-linejoin="round"${paint.paintOrder === 'stroke' ? ' paint-order="stroke"' : ''}`
+        : '';
+      path = `<path d="${layout.d}"${fill === 'black' || fill === '#000000' ? '' : ` fill="${escapeXml(fill)}"`}${strokeAttrs}/>`;
+    } else {
+      path = `<path d="${layout.d}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="${paint.strokeWidth}" stroke-linejoin="round" paint-order="${paint.paintOrder}"/>`;
+    }
+  }
+  const bgBox = o.trim ? viewBox.split(' ') : ['0', '0', '100%', '100%'];
+  const bg = paint.background ? `<rect x="${bgBox[0]}" y="${bgBox[1]}" width="${bgBox[2]}" height="${bgBox[3]}" fill="${escapeXml(recolor(paint.background))}"/>` : '';
+  const body = o.optimize && identity ? path : `<g transform="${transform}">${path}</g>`;
+  const svg = `<svg width="${w}" height="${h}" viewBox="${viewBox}" xmlns="http://www.w3.org/2000/svg">${bg}${body}</svg>`;
+  return { svg, width: w, height: h };
+};
+
+/** Full standalone SVG for one glyph (see buildGlyphExport for the options). */
+export const generateGlyphSVG = (g, settings, opts) => buildGlyphExport(g, settings, opts).svg;
 
 /**
  * Fast analytic check whether a glyph is cut off by its canvas.
@@ -403,7 +567,7 @@ export const isGlyphClipping = (g, settings) => {
   if (!hasPath(g)) return false;
   const { padFactor, fontSize } = getFontSize(settings);
   const s = fontSize / g.fontMetrics.unitsPerEm;
-  const raw = g.glyph.getBoundingBox(); // font units, y up
+  const raw = glyphBoundingBox(g); // font units, y up
 
   // Same bounding box as computeGlyphLayout measures (screen space, y down)
   const bx1 = raw.x1 * s, bx2 = raw.x2 * s;
@@ -489,10 +653,10 @@ export const getSpriteCells = (targets, layout) => targets.map((g, i) => {
   const x = (i % layout.cols) * layout.cell;
   const y = Math.floor(i / layout.cols) * layout.cell;
   if (!hasPath(g)) return { g, x, y, path: null };
-  const bbox = g.glyph.getPath(0, 0, layout.fontSize).getBoundingBox();
+  const bbox = glyphPathAt(g, 0, 0, layout.fontSize).getBoundingBox();
   const px = x + (layout.cell - (bbox.x2 - bbox.x1)) / 2 - bbox.x1;
   const py = y + (layout.cell - (bbox.y2 - bbox.y1)) / 2 - bbox.y1;
-  return { g, x, y, path: g.glyph.getPath(px, py, layout.fontSize) };
+  return { g, x, y, path: glyphPathAt(g, px, py, layout.fontSize) };
 });
 
 export const spriteKey = (g) => (hasUnicode(g) ? `U+${toHex(g.unicode)}` : (g.name || `glyph_${g.index}`));
@@ -661,6 +825,136 @@ export const woffToSfnt = async (buffer) => {
     cursor += (datas[i].byteLength + 3) & ~3;
   });
   return out.buffer;
+};
+
+// ---------------------------------------------------------------------------
+// sfnt editing: name table & table replacement
+// ---------------------------------------------------------------------------
+
+const tableChecksum = (bytes) => {
+  const padded = new Uint8Array((bytes.length + 3) & ~3);
+  padded.set(bytes);
+  const v = new DataView(padded.buffer);
+  let sum = 0;
+  for (let i = 0; i < padded.length; i += 4) sum = (sum + v.getUint32(i)) >>> 0;
+  return sum;
+};
+
+/** Rebuild an sfnt with some tables replaced (Map tag → Uint8Array); fixes checksums. */
+export const replaceSfntTables = (buffer, replacements) => {
+  const view = new DataView(buffer);
+  const numTables = view.getUint16(4);
+  const tables = [];
+  for (let i = 0; i < numTables; i++) {
+    const r = 12 + i * 16;
+    const tag = String.fromCharCode(...new Uint8Array(buffer, r, 4));
+    const data = replacements.get(tag) || new Uint8Array(buffer, view.getUint32(r + 8), view.getUint32(r + 12));
+    tables.push({ tag, data: new Uint8Array(data) });
+  }
+  const headerSize = 12 + numTables * 16;
+  const total = tables.reduce((sum, t) => sum + ((t.data.length + 3) & ~3), headerSize);
+  const out = new Uint8Array(total);
+  const o = new DataView(out.buffer);
+  out.set(new Uint8Array(buffer, 0, 12), 0);
+  let cursor = headerSize;
+  let headOffset = -1;
+  tables.forEach((t, i) => {
+    if (t.tag === 'head') {
+      headOffset = cursor;
+      new DataView(t.data.buffer, t.data.byteOffset, t.data.byteLength).setUint32(8, 0); // checkSumAdjustment
+    }
+    const rec = 12 + i * 16;
+    for (let k = 0; k < 4; k++) o.setUint8(rec + k, t.tag.charCodeAt(k));
+    o.setUint32(rec + 4, tableChecksum(t.data));
+    o.setUint32(rec + 8, cursor);
+    o.setUint32(rec + 12, t.data.length);
+    out.set(t.data, cursor);
+    cursor += (t.data.length + 3) & ~3;
+  });
+  if (headOffset >= 0) o.setUint32(headOffset + 8, (0xB1B0AFBA - tableChecksum(out)) >>> 0);
+  return out.buffer;
+};
+
+const RIBBI = ['regular', 'bold', 'italic', 'bold italic'];
+
+/**
+ * Give a font its own family/style names (e.g. a static instance cut from a variable
+ * font), so several instances can be installed side by side.
+ */
+export const renameSfnt = (buffer, family, style) => {
+  const view = new DataView(buffer);
+  const numTables = view.getUint16(4);
+  let nameOff = -1;
+  for (let i = 0; i < numTables; i++) {
+    const r = 12 + i * 16;
+    if (String.fromCharCode(...new Uint8Array(buffer, r, 4)) === 'name') nameOff = view.getUint32(r + 8);
+  }
+  if (nameOff < 0) return buffer;
+
+  const count = view.getUint16(nameOff + 2);
+  const storage = nameOff + view.getUint16(nameOff + 4);
+  const keep = [];
+  const replaced = new Set([1, 2, 3, 4, 6, 16, 17]);
+  for (let i = 0; i < count; i++) {
+    const r = nameOff + 6 + i * 12;
+    const rec = { platformID: view.getUint16(r), encodingID: view.getUint16(r + 2), languageID: view.getUint16(r + 4), nameID: view.getUint16(r + 6) };
+    if (replaced.has(rec.nameID) || rec.languageID >= 0x8000) continue; // (lang-tag records are dropped: format 0)
+    rec.bytes = new Uint8Array(buffer, storage + view.getUint16(r + 10), view.getUint16(r + 8));
+    keep.push(rec);
+  }
+
+  const isRibbi = RIBBI.includes(style.toLowerCase());
+  const ps = `${family}-${style}`.replace(/[^A-Za-z0-9-]/g, '').slice(0, 63);
+  const values = {
+    1: isRibbi ? family : `${family} ${style}`,
+    2: isRibbi ? style : 'Regular',
+    3: `GlyphScopeX: ${ps}`,
+    4: `${family} ${style}`,
+    6: ps,
+    ...(isRibbi ? {} : { 16: family, 17: style }),
+  };
+  const utf16 = (str) => {
+    const b = new Uint8Array(str.length * 2);
+    for (let i = 0; i < str.length; i++) { b[i * 2] = str.charCodeAt(i) >> 8; b[i * 2 + 1] = str.charCodeAt(i) & 0xFF; }
+    return b;
+  };
+  const ascii = (str) => Uint8Array.from(Array.from(str).map(c => (c.charCodeAt(0) < 128 ? c.charCodeAt(0) : 63)));
+  Object.entries(values).forEach(([id, value]) => {
+    keep.push({ platformID: 3, encodingID: 1, languageID: 0x409, nameID: Number(id), bytes: utf16(value) });
+    keep.push({ platformID: 1, encodingID: 0, languageID: 0, nameID: Number(id), bytes: ascii(value) });
+  });
+  keep.sort((a, b) => a.platformID - b.platformID || a.encodingID - b.encodingID || a.languageID - b.languageID || a.nameID - b.nameID);
+
+  const header = 6 + keep.length * 12;
+  const total = header + keep.reduce((sum, r) => sum + r.bytes.length, 0);
+  const table = new Uint8Array(total);
+  const t = new DataView(table.buffer);
+  t.setUint16(0, 0);
+  t.setUint16(2, keep.length);
+  t.setUint16(4, header);
+  let strOff = 0;
+  keep.forEach((r, i) => {
+    const o = 6 + i * 12;
+    t.setUint16(o, r.platformID);
+    t.setUint16(o + 2, r.encodingID);
+    t.setUint16(o + 4, r.languageID);
+    t.setUint16(o + 6, r.nameID);
+    t.setUint16(o + 8, r.bytes.length);
+    t.setUint16(o + 10, strOff);
+    table.set(r.bytes, header + strOff);
+    strOff += r.bytes.length;
+  });
+  return replaceSfntTables(buffer, new Map([['name', table]]));
+};
+
+/** OS/2 fsType: what the font licence allows (embedding / subsetting). */
+export const getEmbeddingPermissions = (font) => {
+  const fsType = font?.tables?.os2?.fsType ?? 0;
+  return {
+    restricted: (fsType & 0x000F) === 0x0002,
+    noSubsetting: !!(fsType & 0x0100),
+    bitmapOnly: !!(fsType & 0x0200),
+  };
 };
 
 export const sfntToWoff = async (sfntBuffer) => {

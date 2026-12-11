@@ -172,7 +172,9 @@ const GlyphCard = React.memo(function GlyphCard({
                   <line x1="-1000" x2="1000" y1={guides.descender} y2={guides.descender} stroke="#ef4444" strokeDasharray="4,2" vectorEffect="non-scaling-stroke" />
                 </g>
               )}
-              {layout
+              {layout?.layers
+                ? layout.layers.map((l, i) => <path key={i} d={l.d} fill={l.color} fillOpacity={l.opacity} />)
+                : layout
                 ? (<path d={layout.d} fill={paint.fill} stroke={paint.stroke} strokeWidth={paint.strokeWidth} paintOrder={paint.paintOrder} strokeLinejoin="round" />)
                 : (<text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" fill="#ccc" fontSize={Math.min(settings.canvasWidth, settings.canvasHeight) / 5}>?</text>)}
               {comparisonD && (<path d={comparisonD} fill={settings.comparisonColor} opacity={settings.comparisonOpacity} stroke="none" />)}

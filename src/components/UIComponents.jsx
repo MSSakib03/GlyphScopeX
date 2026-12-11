@@ -197,6 +197,8 @@ const SHORTCUT_GROUPS = [
     [['G'], 'Toggle font metric guides'],
     [['T'], 'Open / close the Type Tester'],
     [['O'], 'Open / close the font overview'],
+    [['K'], 'Open / close the kerning viewer'],
+    [['C'], 'Compare two loaded fonts'],
     [['B'], 'Show / hide the sidebar'],
     [['?'], 'This list'],
   ]],

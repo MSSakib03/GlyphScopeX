@@ -1,0 +1,69 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { Printer, X, Download } from 'lucide-react';
+import { saveAs } from 'file-saver';
+import { getFontName, getNamedInstances, isVariableFont } from '../utils/utils';
+import { buildSpecimenHtml } from '../utils/specimen';
+
+const featureTags = (font) => {
+  const tags = new Set();
+  ['gsub', 'gpos'].forEach(t => (font.tables[t]?.features || []).forEach(f => tags.add(f.tag)));
+  return [...tags].sort();
+};
+
+const SpecimenView = ({ fontEntry, onClose }) => {
+  const font = fontEntry.fontObj;
+  const frameRef = useRef(null);
+  const [customText, setCustomText] = useState('');
+
+  const html = useMemo(() => buildSpecimenHtml({
+    fontEntry,
+    instances: isVariableFont(font) ? getNamedInstances(font) : [],
+    features: featureTags(font),
+    customText,
+    meta: [
+      ['Family', getFontName(font, 'preferredFamily') || getFontName(font, 'fontFamily')],
+      ['Style', getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily')],
+      ['Version', getFontName(font, 'version')],
+      ['Designer', getFontName(font, 'designer')],
+      ['Manufacturer', getFontName(font, 'manufacturer')],
+      ['Glyphs', font.glyphs.length.toLocaleString()],
+      ['Units per em', font.unitsPerEm],
+      ['License', getFontName(font, 'license')],
+      ['Copyright', getFontName(font, 'copyright')],
+    ],
+  }), [fontEntry, font, customText]);
+
+  const print = () => {
+    const w = frameRef.current?.contentWindow;
+    if (!w) return;
+    w.focus();
+    w.print();
+  };
+
+  return (
+    <div className="pb-32 max-w-6xl mx-auto space-y-4 animate-fade-in">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5"><Printer size={14} /> Specimen</div>
+          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
+          <p className="text-sm text-gray-500 mt-1">A printable specimen sheet. Print it, choose "Save as PDF", or download it as a single HTML file with the font embedded.</p>
+        </div>
+        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex-1 min-w-[240px] text-xs text-gray-500">Your own text (optional)
+          <textarea value={customText} onChange={(e) => setCustomText(e.target.value)} rows={2} placeholder="A headline, a brand name, a sentence…" className="mt-1 w-full text-sm px-3 py-2 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100" />
+        </label>
+        <button type="button" onClick={print} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold"><Printer size={15} /> Print / Save as PDF</button>
+        <button type="button" onClick={() => saveAs(new Blob([html], { type: 'text/html;charset=utf-8' }), `${fontEntry.name} specimen.html`)} className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800"><Download size={15} /> HTML</button>
+      </div>
+
+      <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden bg-white shadow-sm">
+        <iframe ref={frameRef} title="Specimen preview" srcDoc={html} className="w-full bg-white" style={{ height: '75vh' }} />
+      </div>
+    </div>
+  );
+};
+
+export default SpecimenView;

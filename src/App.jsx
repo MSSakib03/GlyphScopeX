@@ -1,10 +1,9 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, lazy, Suspense } from 'react';
 import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2,
   RotateCcw, Loader2, Search, CheckSquare, FileImage, FileType, FileJson, Copy,
-  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, BarChart3, Package
+  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, BarChart3, Package, GitCompare
 } from 'lucide-react';
-import * as opentype from 'opentype.js';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import toast, { Toaster } from 'react-hot-toast';
@@ -16,6 +15,9 @@ import PaginationControls from './components/PaginationControls';
 import TypeTester from './components/TypeTester';
 import GlyphInspector from './components/GlyphInspector';
 import FontOverview from './components/FontOverview';
+const KerningView = lazy(() => import('./components/KerningView'));
+const SpecimenView = lazy(() => import('./components/SpecimenView'));
+const CompareView = lazy(() => import('./components/CompareView'));
 import { buildGlyphSources, SOURCE_KINDS } from './utils/ligatures';
 import { isWoff2 } from './utils/woff2';
 import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption, ShortcutsModal } from './components/UIComponents';
@@ -23,8 +25,8 @@ import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption,
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, toHex,
   LARGE_BLOCK_THRESHOLD, LARGE_BLOCK_PAGE_SIZE, ERROR_VIEW_PAGE_SIZE, SUPPORTED_FONT_EXTENSIONS,
-  createSubset, sfntToWoff, escapeXml, isWoff, woffToSfnt, isFontCollection, extractCollectionFaces, generateCSS, generateGlyphSVG, isGlyphClipping,
-  computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
+  createSubset, sfntToWoff, escapeXml, isWoff, woffToSfnt, isFontCollection, extractCollectionFaces, generateCSS, buildGlyphExport, renameSfnt, getEmbeddingPermissions, DEFAULT_EXPORT_OPTIONS, isGlyphClipping,
+  computeSpriteLayout, getSpriteCells, readColorFont, parseFontBuffer, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, getVariedGlyph, createInstanceEntries, pathToD,
   buildGlyphFileName, loadPrefs, savePrefs, getFontName
@@ -67,7 +69,7 @@ const findBlockIndex = (blocks, cp) => {
 
 /** Parse one font file into the app's font entry structure. */
 const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }, id, unicodeNames) => {
-  const parsedFont = opentype.parse(buffer);
+  const parsedFont = parseFontBuffer(buffer);
   const os2 = parsedFont.tables.os2;
   const fontMetrics = {
     ascender: parsedFont.ascender,
@@ -80,6 +82,8 @@ const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }, id, u
   // Which characters produce the unencoded glyphs (ligatures, conjuncts, alternates)
   let sources = new Map();
   try { sources = buildGlyphSources(parsedFont); } catch (e) { console.warn('GSUB analysis failed', e); }
+  let color = null;
+  try { color = readColorFont(parsedFont); } catch (e) { console.warn('COLR/CPAL read failed', e); }
 
   const glyphs = [];
   const total = parsedFont.glyphs.length;
@@ -101,6 +105,7 @@ const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }, id, u
           || glyph.name || (hexStr ? 'Unnamed' : `Glyph ${i}`),
         hex: hexStr ? `U+${hexStr}` : 'No Unicode',
         fontMetrics,
+        ...(color?.layers.has(i) ? { colorLayers: color.layers.get(i), palettes: color.palettes } : {}),
       });
     }
     if (end < total) await yieldToBrowser();
@@ -116,6 +121,7 @@ const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }, id, u
     fileName,
     fileSize,
     sourceFormat,
+    color: color ? { palettes: color.palettes, glyphCount: color.layers.size } : null,
     fontObj: parsedFont,
     buffer,
     glyphs,
@@ -182,6 +188,7 @@ export default function GlyphScopeX() {
   const [preset, setPreset] = useState('custom');
   const [filenamePattern, setFilenamePattern] = useState(() => pref('filenamePattern', 'U+{hex}'));
   const [ligaturePattern, setLigaturePattern] = useState(() => pref('ligaturePattern', '{char}'));
+  const [exportOptions, setExportOptions] = useState(() => ({ ...DEFAULT_EXPORT_OPTIONS, ...(prefs.exportOptions || {}) }));
   const [subsetModal, setSubsetModal] = useState({ isOpen: false, formats: { sfnt: true, woff: false, woff2: true }, source: 'selection', text: '', ranges: '', staticInstance: true, dropHinting: false });
   const [spriteModal, setSpriteModal] = useState(() => ({ isOpen: false, formats: { png: true, svg: true, json: true }, transparent: false, cell: 90, color: '#000000', ...(prefs.sprite || {}) }));
   const [cssModalOpen, setCssModalOpen] = useState(false);
@@ -232,11 +239,11 @@ export default function GlyphScopeX() {
     const t = setTimeout(() => savePrefs({
       globalSettings: { ...globalSettings, translateX: 0, translateY: 0 },
       filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig,
-      exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern,
+      exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions,
       sprite: { formats: spriteModal.formats, transparent: spriteModal.transparent, cell: spriteModal.cell, color: spriteModal.color },
     }), 300);
     return () => clearTimeout(t);
-  }, [globalSettings, filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
+  }, [globalSettings, filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -848,10 +855,10 @@ export default function GlyphScopeX() {
   const downloadSingleGlyph = async (g, format) => {
     const settings = getSettingsForGlyph(g.index);
     const name = fileNameFor(g, exportFontName());
-    const svg = generateGlyphSVG(g, settings);
+    const { svg, width, height } = buildGlyphExport(g, settings, exportOptions);
     try {
       if (format === 'svg' || format === 'both') saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${name}.svg`);
-      if (format === 'png' || format === 'both') saveAs(await svgToPng(svg, settings.canvasWidth, settings.canvasHeight, pngScale), `${name}.png`);
+      if (format === 'png' || format === 'both') saveAs(await svgToPng(svg, width, height, pngScale), `${name}.png`);
     } catch (e) {
       console.error(e);
       toast.error('Could not create the image.');
@@ -892,7 +899,7 @@ export default function GlyphScopeX() {
       for (let i = 0; i < total; i++) {
         const g = targets[i];
         const settings = getSettingsForGlyph(g.index);
-        const svgString = generateGlyphSVG(g, settings);
+        const { svg: svgString, width: outW, height: outH } = buildGlyphExport(g, settings, exportOptions);
         const block = blockNameOf(g);
         const dir = zipLayout === 'blocks' ? `${sanitizeFileName(block)}/` : '';
         let baseName = fileNameFor(g, fontName);
@@ -916,7 +923,7 @@ export default function GlyphScopeX() {
         if (wantPng) {
           const path = `${dir}${exportFormat === 'both' ? 'png/' : ''}${baseName}.png`;
           try {
-            root.file(path, await svgToPng(svgString, settings.canvasWidth, settings.canvasHeight, pngScale));
+            root.file(path, await svgToPng(svgString, outW, outH, pngScale));
             files.push(path);
           } catch (e) {
             console.error(`Failed to convert ${baseName} to PNG`, e);
@@ -970,6 +977,21 @@ export default function GlyphScopeX() {
 
   const subsetTargetCount = selectedIndices.size > 0 ? selectedIndices.size : (activeFont?.glyphs.length || 0);
 
+  /** Ask before an action the font's licence (OS/2 fsType) does not allow. */
+  const withLicenseCheck = (action, kind, proceed) => {
+    const perm = getEmbeddingPermissions(font);
+    const problems = [];
+    if (perm.restricted) problems.push('its licence restricts embedding (fsType: Restricted License)');
+    if (kind === 'subset' && perm.noSubsetting) problems.push('it may not be subsetted (fsType: No subsetting)');
+    if (perm.bitmapOnly) problems.push('it may only be embedded as bitmaps');
+    if (problems.length === 0) { proceed(); return; }
+    setConfirmState({
+      isOpen: true, title: 'Font licence', confirmText: 'Continue anyway', isDangerous: true,
+      message: `${activeFont.name}: ${problems.join('; ')}. ${action} may break the licence terms. Continue only if you have the rights to do this.`,
+      onConfirm: () => { closeConfirm(); proceed(); },
+    });
+  };
+
   const handleSubsetClick = () => {
     if (!activeFont) return;
     const isModified = activeFont.glyphs.length < activeFont.originalCount;
@@ -1017,6 +1039,7 @@ export default function GlyphScopeX() {
       try {
         const { subsetFont } = await import('./utils/hb');
         sfnt = await subsetFont(activeFont.buffer, { unicodes, glyphIds, pin, dropHinting });
+        if (pin) sfnt = renameSfnt(sfnt, getFontFamilyName(font, 'Font'), activeInstanceName === 'Custom' ? activeCoordsKey.replace(/[=,]/g, ' ') : activeInstanceName);
       } catch (hbError) {
         // Fallback: outlines only (no layout features), but still a usable font
         console.warn('HarfBuzz subset failed, falling back to opentype.js', hbError);
@@ -1086,7 +1109,7 @@ export default function GlyphScopeX() {
         let data = null;
         // HarfBuzz instancer: keeps hinting-free TrueType outlines plus all OpenType features
         if (hb) {
-          try { data = await hb.subsetFont(activeFont.buffer, { unicodes, glyphIds: indices, pin: inst.coordinates }); }
+          try { data = renameSfnt(await hb.subsetFont(activeFont.buffer, { unicodes, glyphIds: indices, pin: inst.coordinates }), familyName, inst.name); }
           catch (e) { console.warn('HarfBuzz instancing failed, using basic export', e); }
         }
         if (!data) {
@@ -1186,6 +1209,44 @@ export default function GlyphScopeX() {
   };
   const executeCSSDownload = () => saveAs(new Blob([generatedCSS], { type: 'text/css;charset=utf-8' }), `${sanitizeFileName(cssFileBase)}.css`);
 
+  /** Icon pack: SVGs, <symbol> sprite, React components, CSS classes + subset WOFF2, demo. */
+  const exportIconPack = async () => {
+    if (!activeFont) return;
+    const pool = selectedIndices.size > 0 ? glyphs.filter(g => selectedIndices.has(g.index)) : (searchTerm ? filteredGlyphs : glyphs);
+    const targets = pool.filter(g => g.glyph?.path?.commands?.length);
+    if (targets.length === 0) { toast.error('No glyphs with outlines to export.'); return; }
+    setIsProcessing(true);
+    const toastId = toast.loading(`Building icon pack (${targets.length} icons)…`);
+    try {
+      await yieldToBrowser();
+      let woff2 = null;
+      const unicodes = new Set(targets.filter(hasUnicode).map(g => g.unicode));
+      if (unicodes.size) {
+        try {
+          const [{ subsetFont }, { sfntToWoff2 }] = await Promise.all([import('./utils/hb'), import('./utils/woff2')]);
+          woff2 = await sfntToWoff2(await subsetFont(activeFont.buffer, { unicodes, pin: isVariable ? activeCoords : null }));
+        } catch (e) { console.warn('Icon font subset failed; CSS classes skipped', e); }
+      }
+      const { buildIconPack } = await import('./utils/iconPack');
+      const fontName = exportFontName();
+      const blob = await buildIconPack({
+        glyphs: targets,
+        getSettings: (g) => getSettingsForGlyph(g.index),
+        fontName,
+        family: `${getFontFamilyName(font, 'Icons')} Icons`,
+        woff2,
+        exportOptions,
+      });
+      saveAs(blob, `${sanitizeFileName(fontName)} icons.zip`);
+      toast.success(`Icon pack with ${targets.length} icons downloaded.`, { id: toastId });
+    } catch (e) {
+      console.error(e);
+      toast.error(`Icon pack failed: ${e?.message || 'unknown error'}`, { id: toastId });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   /** CSS + WOFF2 + WOFF + TTF in one ZIP, ready to drop into a website. */
   const downloadWebfontKit = async () => {
     if (!activeFont) return;
@@ -1216,7 +1277,7 @@ export default function GlyphScopeX() {
   // Navigation helpers
   // ---------------------------------------------------------------------------
 
-  const isToolView = viewMode === 'tester' || viewMode === 'overview';
+  const isToolView = ['tester', 'overview', 'kerning', 'specimen', 'compare'].includes(viewMode);
   const goToView = (mode) => { setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); };
   const changeCardSize = (dir) => setCardSize(cur => CARD_SIZE_ORDER[Math.max(0, Math.min(CARD_SIZE_ORDER.length - 1, CARD_SIZE_ORDER.indexOf(cur) + dir))]);
   const handleInspect = useCallback((idx) => { setInspectIndex(idx); setFocusedGlyphIndex(idx); }, []);
@@ -1259,6 +1320,8 @@ export default function GlyphScopeX() {
       if (!mod && key === 'g') { e.preventDefault(); setShowGuidelines(v => !v); return; }
       if (!mod && key === 't' && font) { e.preventDefault(); if (viewMode === 'tester') showAll(); else goToView('tester'); return; }
       if (!mod && key === 'o' && font) { e.preventDefault(); if (viewMode === 'overview') showAll(); else goToView('overview'); return; }
+      if (!mod && key === 'c' && font) { e.preventDefault(); if (viewMode === 'compare') showAll(); else goToView('compare'); return; }
+      if (!mod && key === 'k' && font) { e.preventDefault(); if (viewMode === 'kerning') showAll(); else goToView('kerning'); return; }
       if (!mod && key === 'b') { e.preventDefault(); setIsSidebarOpen(v => !v); return; }
 
       if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); handleUndo(); return; }
@@ -1413,11 +1476,11 @@ export default function GlyphScopeX() {
         <div className="text-xs text-gray-500">This snippet assumes the font files (<code>{cssFileBase}.woff2</code>, <code>.woff</code>, <code>.ttf</code>) are in the same directory as the CSS file. Remove the lines for formats you don't ship.</div>
         <div className="flex justify-end gap-2 flex-wrap">
           <Button onClick={executeCSSDownload} size="sm" variant="secondary"><Download size={14} /> .css only</Button>
-          <Button onClick={downloadWebfontKit} size="sm" disabled={isProcessing}><Package size={14} /> Webfont kit (CSS + WOFF2 + WOFF + TTF)</Button>
+          <Button onClick={() => withLicenseCheck('Making a webfont kit', 'webfont', downloadWebfontKit)} size="sm" disabled={isProcessing}><Package size={14} /> Webfont kit (CSS + WOFF2 + WOFF + TTF)</Button>
         </div>
       </ExportOptionsModal>
 
-      <ExportOptionsModal isOpen={subsetModal.isOpen} title="Export Subset Font" onClose={() => setSubsetModal(p => ({ ...p, isOpen: false }))} onConfirm={executeSubsetExport}
+      <ExportOptionsModal isOpen={subsetModal.isOpen} title="Export Subset Font" onClose={() => setSubsetModal(p => ({ ...p, isOpen: false }))} onConfirm={() => withLicenseCheck('Subsetting', 'subset', executeSubsetExport)}
         confirmDisabled={(!subsetModal.formats.sfnt && !subsetModal.formats.woff && !subsetModal.formats.woff2) || (subsetModal.source === 'text' && !subsetModal.text.trim() && !subsetModal.ranges.trim())}>
         <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
           {[['selection', `Glyphs (${subsetTargetCount})`], ['text', 'Text & ranges']].map(([key, label]) => (
@@ -1503,11 +1566,16 @@ export default function GlyphScopeX() {
         compareFontIndex={compareFontIndex} setCompareFontIndex={setCompareFontIndex}
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
         handleTypeTester={() => goToView('tester')} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
+        handleIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
+        handleKerning={() => goToView('kerning')}
+        handleSpecimen={() => goToView('specimen')}
         handleAutoCanvasResize={handleAutoCanvasResize}
         variationCoords={activeCoords} instanceName={activeInstanceName} onVariationChange={setActiveVariation}
-        onExportInstance={() => exportStaticInstances('current')} onExportAllInstances={() => exportStaticInstances('all')}
+        onExportInstance={() => withLicenseCheck('Exporting an instance', 'instance', () => exportStaticInstances('current'))} onExportAllInstances={() => withLicenseCheck('Exporting instances', 'instance', () => exportStaticInstances('all'))}
         isProcessing={isProcessing}
         zipLayout={zipLayout} setZipLayout={setZipLayout} includeManifest={includeManifest} setIncludeManifest={setIncludeManifest}
+        exportOptions={exportOptions} setExportOptions={setExportOptions}
+        colorInfo={activeFont?.color || null}
         sampleGlyph={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => hasUnicode(g) && /\p{L}/u.test(String.fromCodePoint(g.unicode))) || glyphs[0] || null} exportFontName={font ? exportFontName() : 'font'} blockNameOf={blockNameOf}
       />
 
@@ -1545,6 +1613,7 @@ export default function GlyphScopeX() {
             {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll}><ChevronLeft size={14} /> <span className="hidden md:inline">Back to all</span></Button>)}
             {isToolView && (<Button variant="secondary" size="sm" onClick={showAll}><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {font && !isToolView && (<Button variant="ghost" size="sm" onClick={() => goToView('overview')} title="Font overview: coverage, languages, features (O)"><BarChart3 size={16} /><span className="hidden 2xl:inline">Overview</span></Button>)}
+            {font && !isToolView && fontList.length > 1 && (<Button variant="ghost" size="sm" onClick={() => goToView('compare')} title="Compare two loaded fonts: coverage, features, metrics (C)"><GitCompare size={16} /><span className="hidden 2xl:inline">Compare</span></Button>)}
             {font && errorGlyphs.length > 0 && !isToolView && (
               <button type="button" onClick={() => (viewMode === 'errors' ? showAll() : goToView('errors'))} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap", viewMode === 'errors' ? "bg-red-600 text-white border-red-600" : "bg-red-50 text-red-600 border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900")} title="Show glyphs that are cut off by the canvas">
                 <AlertTriangle size={14} /> {errorGlyphs.length}<span className="hidden lg:inline"> clipping</span>
@@ -1587,7 +1656,7 @@ export default function GlyphScopeX() {
             <span>{filterMode === 'unicode' ? 'Unicode only' : 'All glyphs'}</span>
             {selectedIndices.size > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><span className="text-violet-600 dark:text-violet-400 font-medium">{selectedIndices.size} selected</span></>)}
             <div className="ml-auto flex items-center gap-3">
-              <span className="hidden lg:inline font-mono text-[11px]" title="Export format, PNG scale and canvas size">{exportFormat.toUpperCase()}{exportFormat !== 'svg' ? ` @${pngScale}x` : ''} · {globalSettings.canvasWidth}×{globalSettings.canvasHeight}</span>
+              <span className="hidden lg:inline font-mono text-[11px]" title="Export format, PNG scale and canvas size">{exportFormat.toUpperCase()}{exportFormat !== 'svg' ? ` @${pngScale}x` : ''} · {exportOptions.trim ? 'trimmed to ink' : `${globalSettings.canvasWidth}×${globalSettings.canvasHeight}`}{exportOptions.currentColor ? ' · currentColor' : ''}</span>
               <label className="flex items-center gap-1.5" title="Card size (+ / −)">
                 <ZoomIn size={13} />
                 <input type="range" min={0} max={CARD_SIZE_ORDER.length - 1} step={1} value={CARD_SIZE_ORDER.indexOf(cardSize)} onChange={(e) => setCardSize(CARD_SIZE_ORDER[Number(e.target.value)])} className="range-input w-20" aria-label="Card size" />
@@ -1622,6 +1691,13 @@ export default function GlyphScopeX() {
                   onViewBlock={(name) => { setSearchInput(''); setActiveBlockName(name); goToView('block'); }}
                   onClose={showAll}
                 />
+              )}
+              {['kerning', 'specimen', 'compare'].includes(viewMode) && activeFont && (
+                <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500">Loading…</div>}>
+                  {viewMode === 'kerning' && <KerningView key={activeFont.id} fontEntry={activeFont} onClose={showAll} />}
+                  {viewMode === 'specimen' && <SpecimenView key={activeFont.id} fontEntry={activeFont} onClose={showAll} />}
+                  {viewMode === 'compare' && <CompareView key={activeFont.id} fontList={fontList} activeId={activeFont.id} unicodeBlocks={unicodeData?.blocks} onClose={showAll} />}
+                </Suspense>
               )}
               {viewMode === 'tester' && <TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} />}
 
@@ -1736,6 +1812,7 @@ export default function GlyphScopeX() {
           onNext={() => inspectStep(1)}
           onToggleSelect={() => toggleSelectOne(inspectGlyph.index)}
           onDownload={downloadSingleGlyph}
+          exportOptions={exportOptions}
         />
       )}
     </div>
