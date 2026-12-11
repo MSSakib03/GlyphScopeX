@@ -58,7 +58,7 @@ The heart of GlyphScopeX breaks down a font file into its constituent vectors.
 * 📊 **Font Overview:** Press `O` for a dashboard of the font: glyph and character counts, a live specimen, **language support** (English, Bengali, Cyrillic, Arabic… with copyable lists of missing characters), **Unicode block coverage** (click to open a block), OpenType features, variation axes, metrics and name records.
 * 🧷 **More from the inspector:** Show outline points and curve handles, copy the glyph as a PNG image, an SVG data URI or a ready-to-use React component.
 * 🔠 **Adjustable grid:** Make the glyph cards larger or smaller (`+` / `−`). Your settings and preferences are remembered.
-* ⌨️ **Keyboard Navigation:** Arrow keys move between glyphs (`Shift` + arrows extends the selection), `Space` toggles selection, `Ctrl+A` selects the current view, `Delete` removes, `Esc` deselects, `Ctrl+F` focuses search, `Ctrl+Z` / `Ctrl+Y` undo/redo, `G` metric guides, `T` Type Tester, `B` sidebar. Press `?` in the app for the full list.
+* ⌨️ **Keyboard Navigation:** Arrow keys move between glyphs (`Shift` + arrows extends the selection), `Space` toggles selection, `Ctrl+A` selects the current view, `Delete` removes, `Esc` deselects, `Ctrl+F` focuses search, `Ctrl+Z` / `Ctrl+Y` undo/redo, `G` metric guides, `T` Type Tester, `O` overview, `K` kerning, `C` compare, `B` sidebar. Press `?` in the app for the full list.
 
 ### 🎨 Visual Editor & Automation
 
@@ -68,6 +68,8 @@ Customize glyphs before export to fit your design needs.
 * 🖼️ **Auto Canvas Resize:** Automatically adjust glyph canvas dimensions based on **maximum glyph size** or **font metrics** (Ascender/Descender) to ensure nothing gets cut off.
 * **Styling:** Toggle between Solid Fill, Outline (Stroke), and Negative modes.
 * **Clipping Detection:** Automatically scans and flags characters that are cut off by the bounding box.
+* 🌈 **Colour fonts:** COLR/CPAL colour glyphs (e.g. Segoe UI Emoji) are shown and exported in colour, with a palette picker; switch the layers off for a single-colour version.
+* 📐 **Export quality:** *Trim to ink* (each SVG/PNG fits its glyph tightly, with optional padding), SVG precision (0–4 decimals), optimized markup, and `currentColor` fills so icons follow your CSS colour.
 
 ### ⚖️ Analysis, Comparison & Testing
 
@@ -76,7 +78,10 @@ Tools for font designers and typographers.
 * ⚖️ **Glyph & Font Comparison:** Overlay and compare glyphs from two different fonts to analyze shape and baseline differences precisely.
 * ✍️ **Type Tester & Export:** Test fonts with multi-line text and adjustable line height, side by side or overlaid, and export the preview as SVG (text or outlines) or as PNG at up to 4×.
 * 🎚️ **Variable Fonts:** Pick any named instance (Light, Bold Condensed, …) or set each axis with a slider. Glyph previews, SVG/PNG exports, sprites, subsets and the CSS snippet all follow the chosen instance, and you can save one or every named instance as a real static font (HarfBuzz instancer: shaping and kerning are kept). The Type Tester applies the weight and width axes.
-* 🌗 **Themes:** Light, dark, or follow the system setting.
+* 🔤 **Kerning viewer:** Press `K` to see every kerning pair (GPOS, including class kerning, or the legacy `kern` table) drawn with and without its adjustment. Filter by letters (`AV`), sort by strength and export the list as CSV.
+* 🆚 **Compare fonts:** Press `C` with two fonts loaded: characters only in A or only in B (per Unicode block, copyable), OpenType feature differences, metrics, and the same text set in both (missing characters are marked instead of borrowed from another font).
+* 🖨️ **Type specimen:** A printable specimen sheet (headline, waterfall, paragraphs, every script, named instances, character set, features, font info). Print or save as PDF, or download it as one HTML file with the font embedded.
+* 🌗 **Themes:** Light by default, with a dark/light switch.
 
 ### 🛠️ Developer & Game Tools
 
@@ -86,6 +91,8 @@ Advanced features for Web and Game Development workflows.
 * ✂️ **Font Subsetting (HarfBuzz):** Keep only the glyphs you select, or the characters of any text / Unicode ranges you type (e.g. `0980-09FF`). Output as TTF/OTF, **WOFF2** or WOFF. Shaping rules, ligatures, conjuncts, kerning and names are kept, so Bengali and other complex scripts keep working. Variable fonts can stay variable or become a static instance.
 * 🔗 **Ligatures & conjuncts traced:** Glyphs without Unicode (ক্ষ, half forms, alternates) show the characters that produce them. They are grouped under their script (e.g. *Bengali · Ligatures & forms*), found by searching for the text (`ক্ষমা` finds ক্ষ), and exported with readable file names (`ক্ষ.svg`).
 * 🧬 **Shaped outlines:** The Type Tester's *Path* SVG export is shaped with HarfBuzz, so complex scripts come out exactly as rendered, with no font needed.
+* 🧩 **Icon pack:** Turn an icon font (or any glyphs) into what front-end projects use: one SVG per icon, an SVG `<symbol>` sprite, React components, CSS classes with a subset WOFF2, a JSON index and a searchable demo page.
+* ⚖️ **Licence check:** Subsetting, webfont kits, icon packs and instance export warn you when the font's embedding permissions (OS/2 `fsType`) restrict it. Static instances get their own family and style names, so several can be installed side by side.
 * 🖼️ **Advanced Sprite Sheet Export:** Export selected glyphs as a unified **Sprite Sheet** (Texture Atlas) in SVG or PNG formats, along with a **JSON** metadata file for easy mapping in game engines.
 
 ---
@@ -108,12 +115,18 @@ src/
 ├── 📂 assets/           # Static assets
 ├── 🧩 components/       # UI Components
 │   ├── BlockSection.jsx
+│   ├── CompareView.jsx      # Font vs font: coverage, features, metrics
+│   ├── FontOverview.jsx
 │   ├── GlyphCard.jsx
+│   ├── GlyphInspector.jsx
+│   ├── KerningView.jsx      # Kerning pairs viewer
 │   ├── PaginationControls.jsx
 │   ├── Sidebar.jsx
+│   ├── SpecimenView.jsx     # Printable specimen
 │   ├── TypeTester.jsx
 │   └── UIComponents.jsx
-├── ⚙️ utils/            # Shared logic (glyph rendering, clipping check, sprite, CSS gen; HarfBuzz shaping/subsetting, WOFF2, GSUB ligature map)
+├── ⚙️ utils/            # Glyph rendering & export, colour layers, name table; HarfBuzz (hb.js), WOFF2, GSUB ligature map,
+│                        # GPOS kerning reader, icon pack and specimen builders
 ├── 🚀 App.jsx           # Main application logic
 ├── 📄 blocks.js         # Unicode block definitions
 ├── 🏷️ unicodeNames.js   # Unicode name mapping

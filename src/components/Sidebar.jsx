@@ -4,7 +4,7 @@ import {
   Baseline, Maximize, MoveHorizontal, MoveVertical, Palette,
   FileSignature, Grid, LayoutGrid, Eye, Trash2, CheckSquare, Square,
   Focus, ArrowUpDown, SplitSquareHorizontal, Ruler, Keyboard, FileArchive, ImageIcon,
-  FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText
+  FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText, Shapes, Columns2, Printer
 } from 'lucide-react';
 import {
   cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
@@ -45,6 +45,9 @@ const ToolButton = ({ onClick, icon, label, title, tone }) => {
     blue: "text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 border-blue-100 dark:border-blue-900 hover:bg-blue-100 dark:hover:bg-blue-900/50",
     pink: "text-pink-700 dark:text-pink-300 bg-pink-50 dark:bg-pink-950/40 border-pink-100 dark:border-pink-900 hover:bg-pink-100 dark:hover:bg-pink-900/50",
     emerald: "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-100 dark:border-emerald-900 hover:bg-emerald-100 dark:hover:bg-emerald-900/50",
+    amber: "text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-100 dark:border-amber-900 hover:bg-amber-100 dark:hover:bg-amber-900/50",
+    indigo: "text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border-indigo-100 dark:border-indigo-900 hover:bg-indigo-100 dark:hover:bg-indigo-900/50",
+    slate: "text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800",
   };
   return (
     <button type="button" onClick={onClick} title={title} className={cn("flex flex-col items-center justify-center gap-1 p-2.5 border rounded-xl transition-colors", tones[tone])}>
@@ -89,10 +92,11 @@ const Sidebar = ({
   blocks, activeBlock, onViewBlock, errorIndices, onDownloadBlock, onDeleteBlock, selectedIndices, onSelectBlock,
   compareFontIndex, setCompareFontIndex,
   showGuidelines, setShowGuidelines,
-  handleTypeTester, handleSubsetExport, handleSpriteExport, handleCSSExport,
+  handleTypeTester, handleSubsetExport, handleSpriteExport, handleCSSExport, handleIconPack, handleKerning, handleSpecimen,
   handleAutoCanvasResize,
   variationCoords, instanceName, onVariationChange, onExportInstance, onExportAllInstances, isProcessing,
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, exportFontName, blockNameOf,
+  exportOptions, setExportOptions, colorInfo,
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
 
@@ -267,6 +271,9 @@ const Sidebar = ({
               <ToolButton onClick={handleSubsetExport} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" tone="blue" />
               <ToolButton onClick={handleCSSExport} icon={FileCode} label="Get CSS" title="Get @font-face CSS snippet" tone="pink" />
               <ToolButton onClick={handleSpriteExport} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" tone="emerald" />
+              <ToolButton onClick={handleIconPack} icon={Shapes} label="Icon pack" title="Icon pack: SVGs, <symbol> sprite, React components, CSS classes and a demo page" tone="amber" />
+              <ToolButton onClick={handleKerning} icon={Columns2} label="Kerning" title="Kerning pairs viewer (K)" tone="indigo" />
+              <ToolButton onClick={handleSpecimen} icon={Printer} label="Specimen" title="Printable type specimen (save as PDF)" tone="slate" />
             </div>
           </Section>
         )}
@@ -322,6 +329,32 @@ const Sidebar = ({
                 <input type="checkbox" checked={includeManifest} onChange={(e) => setIncludeManifest(e.target.checked)} className="rounded text-violet-600 focus:ring-violet-500" />
                 Include manifest (CSV + JSON list of files)
               </label>
+            </div>
+
+            <div className="space-y-1.5">
+              <FieldLabel>Output</FieldLabel>
+              {[
+                ['trim', 'Trim to ink', 'Canvas fits each glyph tightly (sizes differ per glyph)'],
+                ['currentColor', 'Use currentColor', 'SVG colour follows CSS: ideal for icons'],
+                ['optimize', 'Optimized SVG', 'Leaner markup: drop default attributes'],
+              ].map(([key, label, help]) => (
+                <label key={key} className="flex items-start gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer select-none" title={help}>
+                  <input type="checkbox" checked={!!exportOptions[key]} onChange={(e) => setExportOptions(o => ({ ...o, [key]: e.target.checked }))} className="mt-0.5 rounded text-violet-600 focus:ring-violet-500" />
+                  <span>{label}<span className="block text-[10px] text-gray-400">{help}</span></span>
+                </label>
+              ))}
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                {exportOptions.trim && (
+                  <label className="text-[10px] text-gray-500">Trim padding (px)
+                    <input type="number" min={0} max={200} value={exportOptions.trimPadding} onChange={(e) => setExportOptions(o => ({ ...o, trimPadding: Math.max(0, Number(e.target.value) || 0) }))} className="mt-0.5 w-full text-xs px-2 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700" />
+                  </label>
+                )}
+                <label className="text-[10px] text-gray-500">SVG precision
+                  <select value={exportOptions.precision} onChange={(e) => setExportOptions(o => ({ ...o, precision: Number(e.target.value) }))} className="mt-0.5 w-full text-xs px-2 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+                    {[0, 1, 2, 3, 4].map(v => <option key={v} value={v}>{v} decimal{v === 1 ? '' : 's'}</option>)}
+                  </select>
+                </label>
+              </div>
             </div>
           </Section>
         )}
@@ -381,6 +414,28 @@ const Sidebar = ({
         {/* ---------------- Appearance ---------------- */}
         <Section id="appearance" title="Appearance" icon={Palette}>
           <Segmented value={currentSettings.renderMode} onChange={(v) => setAndCommit({ renderMode: v })} options={[{ value: 'fill', label: 'Fill' }, { value: 'outline', label: 'Outline' }, { value: 'negative', label: 'Negative' }]} />
+          {colorInfo && (
+            <div className="space-y-2 rounded-lg border border-fuchsia-100 dark:border-fuchsia-900/60 bg-fuchsia-50/50 dark:bg-fuchsia-950/20 p-2">
+              <label className="flex items-center gap-2 text-[11px] text-gray-700 dark:text-gray-200 cursor-pointer select-none">
+                <input type="checkbox" checked={currentSettings.colorLayers !== false} onChange={(e) => setAndCommit({ colorLayers: e.target.checked })} className="rounded text-fuchsia-600 focus:ring-fuchsia-500" />
+                Colour layers <span className="text-gray-400">({colorInfo.glyphCount.toLocaleString()} colour glyphs, COLR)</span>
+              </label>
+              {currentSettings.colorLayers !== false && colorInfo.palettes.length > 0 && (
+                <div className="space-y-1">
+                  <FieldLabel>Palette</FieldLabel>
+                  <div className="flex flex-wrap gap-1.5">
+                    {colorInfo.palettes.map((pal, i) => (
+                      <button key={i} type="button" onClick={() => setAndCommit({ palette: i })} title={`Palette ${i + 1}`}
+                        className={cn('flex rounded-md overflow-hidden border-2 h-5', (currentSettings.palette || 0) === i ? 'border-fuchsia-500' : 'border-transparent hover:border-gray-300 dark:hover:border-gray-600')}>
+                        {pal.slice(0, 8).map((c, k) => <span key={k} className="w-2.5 h-full" style={{ background: c }} />)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="text-[10px] text-gray-500">Colour glyphs keep their own colours in Fill mode; layers with no palette colour use the glyph colour.</div>
+            </div>
+          )}
           <SliderControl label="Stroke width" value={currentSettings.strokeWidth} min={0} max={5} step={0.05} unit="" onChange={(v) => set('strokeWidth', v)} onAfterChange={commitSettingChange} />
           {currentSettings.strokeWidth < 1 && currentSettings.renderMode === 'fill' && currentSettings.backgroundColor === 'transparent' && (
             <div className="text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900 rounded-lg p-1.5">Thinning (&lt; 1) needs a solid background colour.</div>

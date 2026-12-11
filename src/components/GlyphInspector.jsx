@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Copy, Check, Download, CheckSquare, Square, Type, Image as ImageIcon, Code2, Link2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cn, getGlyphInfo, generateGlyphSVG, pathToD, svgToPng, toHex, hasUnicode } from '../utils/utils';
+import { cn, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode } from '../utils/utils';
 import { Button } from './UIComponents';
 
 const CopyValue = ({ value, disabled }) => {
@@ -90,12 +90,13 @@ const MetricsPreview = ({ g, showMetrics, showPoints }) => {
 };
 
 const GlyphInspector = ({
-  g, settings, position, total, isSelected, onClose, onPrev, onNext, onToggleSelect, onDownload,
+  g, settings, position, total, isSelected, onClose, onPrev, onNext, onToggleSelect, onDownload, exportOptions,
 }) => {
   const [showMetrics, setShowMetrics] = useState(true);
   const [showPoints, setShowPoints] = useState(false);
   const info = useMemo(() => getGlyphInfo(g), [g]);
-  const exportPreview = useMemo(() => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(generateGlyphSVG(g, settings))}`, [g, settings]);
+  const exported = useMemo(() => buildGlyphExport(g, settings, exportOptions), [g, settings, exportOptions]);
+  const exportPreview = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(exported.svg)}`;
 
   const copyText = async (text, what) => {
     try { await navigator.clipboard.writeText(text); toast.success(`${what} copied.`); }
@@ -105,7 +106,7 @@ const GlyphInspector = ({
   /** Copy the export PNG as an image, ready to paste into Figma, Word, chats… */
   const copyPng = async () => {
     try {
-      const blob = await svgToPng(generateGlyphSVG(g, settings), settings.canvasWidth, settings.canvasHeight, 2);
+      const blob = await svgToPng(exported.svg, exported.width, exported.height, 2);
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       toast.success('PNG image copied (2x).');
     } catch {
@@ -113,7 +114,7 @@ const GlyphInspector = ({
     }
   };
 
-  const svgDataUri = () => `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(generateGlyphSVG(g, settings))))}`;
+  const svgDataUri = () => `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(exported.svg)))}`;
 
   const componentName = () => {
     const base = hasUnicode(g) ? `Glyph${toHex(g.unicode)}` : `Glyph${(g.name || g.index).toString().replace(/[^A-Za-z0-9]/g, '')}`;
@@ -122,7 +123,7 @@ const GlyphInspector = ({
 
   /** A small React component with the glyph as inline SVG. */
   const reactComponent = () => {
-    const svg = generateGlyphSVG(g, settings)
+    const svg = exported.svg
       .replace(/<\?xml[^>]*>\s*/, '')
       .replace(/\s([a-z]+)-([a-z]+)=/g, (m, a, b) => ` ${a}${b[0].toUpperCase()}${b.slice(1)}=`) // JSX attribute names
       .replace(/\sxmlns:xlink="[^"]*"/, '')
@@ -161,7 +162,7 @@ const GlyphInspector = ({
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" size="sm" onClick={() => onDownload(g, 'svg')}><Download size={13} /> SVG</Button>
             <Button variant="outline" size="sm" onClick={() => onDownload(g, 'png')}><Download size={13} /> PNG</Button>
-            <Button variant="outline" size="sm" onClick={() => copyText(generateGlyphSVG(g, settings), 'SVG code')}><Copy size={13} /> SVG code</Button>
+            <Button variant="outline" size="sm" onClick={() => copyText(exported.svg, 'SVG code')}><Copy size={13} /> SVG code</Button>
             <Button variant="outline" size="sm" onClick={() => copyText(info.char, 'Character')} disabled={!info.char}><Type size={13} /> Character</Button>
             <Button variant="outline" size="sm" onClick={copyPng} title="Copy the PNG image to the clipboard"><ImageIcon size={13} /> Copy PNG</Button>
             <Button variant="outline" size="sm" onClick={() => copyText(svgDataUri(), 'Data URI')} title="SVG as a data: URI for CSS or HTML"><Link2 size={13} /> Data URI</Button>
@@ -197,9 +198,9 @@ const GlyphInspector = ({
           </section>
 
           <section>
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Export preview ({settings.canvasWidth}×{settings.canvasHeight})</h4>
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Export preview ({exported.width}×{exported.height})</h4>
             <div className="rounded-xl border border-gray-100 dark:border-gray-800 p-3 flex justify-center" style={{ backgroundImage: 'linear-gradient(45deg,#e5e7eb 25%,transparent 25%,transparent 75%,#e5e7eb 75%),linear-gradient(45deg,#e5e7eb 25%,transparent 25%,transparent 75%,#e5e7eb 75%)', backgroundSize: '12px 12px', backgroundPosition: '0 0,6px 6px', backgroundColor: '#fff' }}>
-              <img src={exportPreview} alt={`Export preview of ${g.hex}`} className="max-h-32 w-auto" style={{ aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}` }} />
+              <img src={exportPreview} alt={`Export preview of ${g.hex}`} className="max-h-32 w-auto" style={{ aspectRatio: `${exported.width}/${exported.height}` }} />
             </div>
           </section>
         </div>
