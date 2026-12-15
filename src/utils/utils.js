@@ -46,17 +46,27 @@ const tagAt = (view, offset) => String.fromCharCode(view.getUint8(offset), view.
 export const isFontCollection = (buffer) => buffer.byteLength > 12 && tagAt(new DataView(buffer), 0) === 'ttcf';
 
 /** Split a TrueType/OpenType collection (.ttc/.otc) into standalone sfnt files. */
+/** Throws a readable error when a part of a font file lies outside the file (damaged or truncated). */
+const assertInFile = (buffer, offset, length, what) => {
+  if (offset < 0 || length < 0 || offset + length > buffer.byteLength) throw new Error(`The font file is damaged (${what} lies outside the file).`);
+};
+
 export const extractCollectionFaces = (buffer) => {
   const view = new DataView(buffer);
   const numFonts = view.getUint32(8);
+  assertInFile(buffer, 12, numFonts * 4, 'the collection header');
   const faces = [];
   for (let f = 0; f < numFonts; f++) {
     const off = view.getUint32(12 + f * 4);
+    assertInFile(buffer, off, 12, `face ${f + 1}`);
     const numTables = view.getUint16(off + 4);
+    assertInFile(buffer, off + 12, numTables * 16, `the table list of face ${f + 1}`);
     const records = [];
     for (let t = 0; t < numTables; t++) {
       const r = off + 12 + t * 16;
-      records.push({ tag: tagAt(view, r), checksum: view.getUint32(r + 4), offset: view.getUint32(r + 8), length: view.getUint32(r + 12) });
+      const rec = { tag: tagAt(view, r), checksum: view.getUint32(r + 4), offset: view.getUint32(r + 8), length: view.getUint32(r + 12) };
+      assertInFile(buffer, rec.offset, rec.length, `table '${rec.tag}'`);
+      records.push(rec);
     }
     const headerSize = 12 + numTables * 16;
     const total = records.reduce((sum, r) => sum + ((r.length + 3) & ~3), headerSize);
@@ -96,8 +106,7 @@ export const isHexColor = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test
 /** True for light colours (relative luminance > 0.6). Non-hex values count as dark. */
 export const isLightColor = (color) => {
   if (!isHexColor(color)) return false;
-  let hex = color.slice(1);
-  if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+  const hex = color.slice(1);
   const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6;
 };
@@ -795,10 +804,13 @@ export const woffToSfnt = async (buffer) => {
   const view = new DataView(buffer);
   const flavor = view.getUint32(4);
   const numTables = view.getUint16(12);
+  assertInFile(buffer, 44, numTables * 20, 'the WOFF table directory');
   const tables = [];
   for (let i = 0; i < numTables; i++) {
     const r = 44 + i * 20;
-    tables.push({ tag: view.getUint32(r), offset: view.getUint32(r + 4), compLength: view.getUint32(r + 8), origLength: view.getUint32(r + 12), checksum: view.getUint32(r + 16) });
+    const t = { tag: view.getUint32(r), offset: view.getUint32(r + 4), compLength: view.getUint32(r + 8), origLength: view.getUint32(r + 12), checksum: view.getUint32(r + 16) };
+    assertInFile(buffer, t.offset, t.compLength, `WOFF table ${i + 1}`);
+    tables.push(t);
   }
   const datas = await Promise.all(tables.map(t => {
     const raw = new Uint8Array(buffer, t.offset, t.compLength);
@@ -904,7 +916,9 @@ export const renameSfnt = (buffer, family, style) => {
   }
 
   const isRibbi = RIBBI.includes(style.toLowerCase());
-  const ps = `${family}-${style}`.replace(/[^A-Za-z0-9-]/g, '').slice(0, 63);
+  // PostScript names allow printable ASCII only: never let a non-Latin name leave it empty
+  const psPart = (s, fallback) => s.replace(/[^A-Za-z0-9]/g, '') || fallback;
+  const ps = `${psPart(family, 'Font')}-${psPart(style, 'Regular')}`.slice(0, 63);
   const values = {
     1: isRibbi ? family : `${family} ${style}`,
     2: isRibbi ? style : 'Regular',
@@ -920,9 +934,18 @@ export const renameSfnt = (buffer, family, style) => {
   };
   const ascii = (str) => Uint8Array.from(Array.from(str).map(c => (c.charCodeAt(0) < 128 ? c.charCodeAt(0) : 63)));
   Object.entries(values).forEach(([id, value]) => {
-    keep.push({ platformID: 3, encodingID: 1, languageID: 0x409, nameID: Number(id), bytes: utf16(value) });
-    keep.push({ platformID: 1, encodingID: 0, languageID: 0, nameID: Number(id), bytes: ascii(value) });
+    keep.push({ platformID: 3, encodingID: 1, languageID: 0x409, nameID: Number(id), bytes: utf16(value), own: true });
+    keep.push({ platformID: 1, encodingID: 0, languageID: 0, nameID: Number(id), bytes: ascii(value), own: true });
   });
+  // String offsets are 16-bit: drop the largest kept records until the strings fit in 64 KB
+  let storageSize = keep.reduce((sum, r) => sum + r.bytes.length, 0);
+  while (storageSize > 0xFFFF) {
+    let largest = -1;
+    keep.forEach((r, i) => { if (!r.own && (largest < 0 || r.bytes.length > keep[largest].bytes.length)) largest = i; });
+    if (largest < 0) break;
+    storageSize -= keep[largest].bytes.length;
+    keep.splice(largest, 1);
+  }
   keep.sort((a, b) => a.platformID - b.platformID || a.encodingID - b.encodingID || a.languageID - b.languageID || a.nameID - b.nameID);
 
   const header = 6 + keep.length * 12;
@@ -1013,8 +1036,18 @@ export const sfntToWoff = async (sfntBuffer) => {
 // CSS generator
 // ---------------------------------------------------------------------------
 
+/** File extension and CSS format() of a font's plain sfnt data. */
+export const sfntFileType = (font) => (font?.outlinesFormat === 'cff'
+  ? { ext: 'otf', css: 'opentype' }
+  : { ext: 'ttf', css: 'truetype' });
+
+/** Base name for the webfont files of a font: "MyFamily" (safe as a file name). */
+export const webfontFileBase = (font) => sanitizeFileName(getFontFamilyName(font, 'font').replace(/\s+/g, ''));
+
 export const generateCSS = (font, fileName, coords = null) => {
   if (!font || !font.names) return '';
+  const sfnt = sfntFileType(font);
+  const url = (ext) => `url('${encodeURI(`${fileName}.${ext}`).replace(/'/g, '%27')}')`;
 
   const fontFamily = getFontFamilyName(font, 'CustomFont');
   const subFamily = getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily') || 'Regular';
@@ -1050,9 +1083,9 @@ export const generateCSS = (font, fileName, coords = null) => {
   return `/* 1. Register the font */
 @font-face {
   font-family: '${fontFamily.replace(/'/g, "\\'")}';
-  src: url('${fileName}.woff2') format('woff2'),
-       url('${fileName}.woff') format('woff'),
-       url('${fileName}.ttf') format('truetype');
+  src: ${url('woff2')} format('woff2'),
+       ${url('woff')} format('woff'),
+       ${url(sfnt.ext)} format('${sfnt.css}');
   font-weight: ${weightDecl};${stretchDecl}
   font-style: ${isItalic ? 'italic' : 'normal'};
   font-display: swap;

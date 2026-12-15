@@ -10,12 +10,15 @@ export const isCffData = (buffer) => new DataView(buffer).getUint32(0) === 0x4F5
 export const parseSubsetCodePoints = (text, ranges) => {
   const cps = new Set();
   Array.from(text || '').forEach(ch => { if (ch.trim()) cps.add(ch.codePointAt(0)); });
-  (ranges || '').split(/[\s,;]+/).filter(Boolean).forEach(token => {
-    const m = /^(?:u\+)?([0-9a-f]{1,6})(?:\s*(?:-|–|\.\.)\s*(?:u\+)?([0-9a-f]{1,6}))?$/i.exec(token);
+  // "0980 - 09FF" → "0980-09FF", so a range with spaces stays one token
+  (ranges || '').replace(/\s*(-|–|\.\.)\s*/g, '$1').split(/[\s,;]+/).filter(Boolean).forEach(token => {
+    const m = /^(?:u\+)?([0-9a-f]{1,6})(?:(?:-|–|\.\.)(?:u\+)?([0-9a-f]{1,6}))?$/i.exec(token);
     if (!m) return;
-    const lo = parseInt(m[1], 16);
-    const hi = m[2] ? parseInt(m[2], 16) : lo;
-    for (let c = Math.min(lo, hi); c <= Math.max(lo, hi) && c - lo < 0x30000; c++) cps.add(c);
+    const a = parseInt(m[1], 16);
+    const b = m[2] ? parseInt(m[2], 16) : a;
+    const lo = Math.min(a, b);
+    const hi = Math.min(Math.max(a, b), 0x10FFFF);
+    for (let c = lo; c <= hi && c - lo < 0x30000; c++) cps.add(c);
   });
   return cps;
 };

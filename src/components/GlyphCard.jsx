@@ -12,7 +12,7 @@ const SNAP_THRESHOLD = 2;
  */
 const GlyphCard = React.memo(function GlyphCard({
   g, comparisonG, settings, isSelected, isError, isFocused, showGuidelines,
-  onSelect, onUpdatePosition, onDragEnd, onInspect,
+  onSelect, onUpdatePosition, onDragEnd, onInspect, exportOptions,
 }) {
   const [isDragging, setIsDragging] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -55,7 +55,8 @@ const GlyphCard = React.memo(function GlyphCard({
     e.stopPropagation();
     if (!layout) return;
     try {
-      await navigator.clipboard.writeText(generateGlyphSVG(g, settings));
+      // Same SVG as the export (trim, precision, currentColor…)
+      await navigator.clipboard.writeText(generateGlyphSVG(g, settings, exportOptions));
       setCopied(true);
     } catch {
       toast.error('Could not access the clipboard.');

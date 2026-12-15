@@ -125,8 +125,7 @@ const readGposPairs = (buffer, encodedSet, add) => {
         const rec = size1 + size2;
         const byClass2 = new Map();
         encodedSet.forEach(g => {
-          const c = cd2.get(g) || 0;
-          if (c === 0) return; // class 0 = "all other glyphs"
+          const c = cd2.get(g) || 0; // class 0 = "all other glyphs"
           if (!byClass2.has(c)) byClass2.set(c, []);
           byClass2.get(c).push(g);
         });
@@ -134,8 +133,10 @@ const readGposPairs = (buffer, encodedSet, add) => {
           if (!encodedSet.has(left)) return;
           const c1 = cd1.get(left) || 0;
           if (c1 >= c1n) return;
-          for (let c2 = 1; c2 < c2n; c2++) {
+          for (let c2 = 0; c2 < c2n; c2++) {
             const val = v.getInt16(so + 16 + (c1 * c2n + c2) * rec + xa);
+            // Class 0 holds every other glyph: only worth listing when it really kerns
+            if (c2 === 0 && !val) continue;
             // (zero still "uses up" the pair for this lookup)
             (byClass2.get(c2) || []).forEach(right => { addOnce(left, right, val); found = true; });
           }

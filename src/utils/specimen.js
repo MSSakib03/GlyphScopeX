@@ -14,11 +14,16 @@ const SAMPLES = [
 
 const SIZES = [96, 72, 48, 36, 28, 24, 18, 14, 12, 10, 8];
 
+// The embedded font is the same for every rebuild of a specimen: encode it once
+const base64Cache = new WeakMap();
 const toBase64 = (buffer) => {
+  if (base64Cache.has(buffer)) return base64Cache.get(buffer);
   const bytes = new Uint8Array(buffer);
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
+  const out = btoa(s);
+  base64Cache.set(buffer, out);
+  return out;
 };
 
 /**
