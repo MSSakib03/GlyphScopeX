@@ -12,8 +12,15 @@ const openDb = () => {
       if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB is not available')); return; }
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'key' });
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        // If the browser closes the database, or a newer version of the app needs it, open it afresh next time
+        db.onclose = () => { dbPromise = null; };
+        db.onversionchange = () => { db.close(); dbPromise = null; };
+        resolve(db);
+      };
       req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error('The font store is in use by another tab'));
     });
     dbPromise.catch(() => { dbPromise = null; });
   }
@@ -33,25 +40,53 @@ const tx = async (mode, fn) => {
 };
 
 const readMeta = () => {
-  try { return JSON.parse(localStorage.getItem(META_KEY)) || { order: [], active: null }; } catch { return { order: [], active: null }; }
+  try {
+    const meta = JSON.parse(localStorage.getItem(META_KEY));
+    return { order: Array.isArray(meta?.order) ? meta.order : [], active: typeof meta?.active === 'string' ? meta.active : null };
+  } catch { return { order: [], active: null }; }
 };
 
 /** Stable key of a font entry (a collection gives one entry per face). */
 export const fontKey = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
 
-/** Make the store hold exactly these fonts. */
-export const syncStoredFonts = async (fontList, activeKey) => {
+/** Raised when some fonts could not be kept because the device's storage is full. */
+export class StoreFullError extends Error {
+  constructor(names) {
+    super(`Not enough storage to keep ${names.join(', ')} on this device`);
+    this.name = 'StoreFullError';
+    this.fontNames = names;
+  }
+}
+
+const writeStore = async (fontList, activeKey) => {
   const keys = fontList.map(fontKey);
   const existing = await tx('readonly', s => s.getAllKeys());
   const keep = new Set(keys);
-  const missing = fontList.filter(f => !existing.includes(fontKey(f)));
-  if (missing.length || existing.some(k => !keep.has(k))) {
-    await tx('readwrite', s => {
-      existing.forEach(k => { if (!keep.has(k)) s.delete(k); });
-      missing.forEach(f => s.put({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer }));
-    });
+  // Removals first, in their own transaction, so a full disk can't bring removed fonts back
+  const gone = existing.filter(k => !keep.has(k));
+  if (gone.length) await tx('readwrite', s => { gone.forEach(k => s.delete(k)); });
+  // One transaction per font: one that doesn't fit doesn't stop the others
+  const failed = [];
+  for (const f of fontList.filter(x => !existing.includes(fontKey(x)))) {
+    try {
+      await tx('readwrite', s => s.put({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer }));
+    } catch (err) {
+      if (err?.name !== 'QuotaExceededError') throw err;
+      failed.push(f.fileName);
+    }
   }
   try { localStorage.setItem(META_KEY, JSON.stringify({ order: keys, active: activeKey })); } catch { /* storage full */ }
+  if (failed.length) throw new StoreFullError(failed);
+};
+
+// Saves run one after another, so an older save can't put back a font removed since
+let queue = Promise.resolve();
+
+/** Make the store hold exactly these fonts. */
+export const syncStoredFonts = (fontList, activeKey) => {
+  const run = queue.then(() => writeStore(fontList, activeKey));
+  queue = run.catch(() => {});
+  return run;
 };
 
 /** Stored fonts in their saved order, plus the key of the font that was active. */
@@ -62,7 +97,11 @@ export const loadStoredFonts = async () => {
   return { fonts: all.sort((a, b) => rank(a.key) - rank(b.key)), activeKey: meta.active };
 };
 
-export const clearStoredFonts = async () => {
-  try { localStorage.removeItem(META_KEY); } catch { /* ignore */ }
-  await tx('readwrite', s => s.clear());
+export const clearStoredFonts = () => {
+  const run = queue.then(async () => {
+    try { localStorage.removeItem(META_KEY); } catch { /* ignore */ }
+    await tx('readwrite', s => s.clear());
+  });
+  queue = run.catch(() => {});
+  return run;
 };

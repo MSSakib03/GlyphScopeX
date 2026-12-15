@@ -35,14 +35,14 @@ const SCRIPTS = [
   ['CJK', /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}]/u],
 ];
 
-const scriptOf = (ch) => {
+export const scriptOf = (ch) => {
   for (const [name, re, rtl] of SCRIPTS) if (re.test(ch)) return { name, rtl: !!rtl };
   return null; // Common, Inherited or a script not listed: joins its neighbour
 };
 
 /**
- * @returns {{ text: string, start: number, rtl: boolean }[]} runs in logical order;
- *          `start` is the UTF-16 offset of the run in `text`.
+ * @returns {{ text: string, start: number, rtl: boolean, level: number }[]} runs in logical
+ *          order; `start` is the UTF-16 offset of the run in `text` and `level` its bidi level.
  */
 export const splitScriptRuns = (text) => {
   const runs = [];
@@ -76,30 +76,56 @@ export const splitScriptRuns = (text) => {
     b.text = m[0] + b.text;
     b.start -= m[0].length;
   }
-  return runs.map(({ text: t, start, rtl }) => ({ text: t, start, rtl }));
+  // ...and so do those at the very end of the line
+  const last = runs[runs.length - 1];
+  if (last && last.rtl !== baseRtl) {
+    const m = last.text.match(MOVABLE_TAIL);
+    if (m && m[0].length < last.text.length) {
+      last.text = last.text.slice(0, -m[0].length);
+      runs.push({ text: m[0], start: last.start + last.text.length, script: null, rtl: baseRtl });
+    }
+  }
+
+  // Numbers inside right-to-left text still read left to right
+  const out = [];
+  for (const run of runs) {
+    if (!run.rtl || !NUMBER.test(run.text)) { out.push({ text: run.text, start: run.start, rtl: run.rtl, level: run.rtl ? 1 : (baseRtl ? 2 : 0) }); continue; }
+    let pos = 0;
+    for (const m of run.text.matchAll(NUMBERS)) {
+      if (m.index > pos) out.push({ text: run.text.slice(pos, m.index), start: run.start + pos, rtl: true, level: 1 });
+      out.push({ text: m[0], start: run.start + m.index, rtl: false, level: 2 });
+      pos = m.index + m[0].length;
+    }
+    if (pos < run.text.length) out.push({ text: run.text.slice(pos), start: run.start + pos, rtl: true, level: 1 });
+  }
+  return out;
 };
 
 // Trailing spaces and punctuation; combining marks are left with the letter they belong to
 const MOVABLE_TAIL = /[\p{White_Space}\p{P}\p{S}]+$/u;
+// A number: digits, with . , : / between digits (1,234.5 or 12:30)
+const NUMBER = /\p{Nd}/u;
+const NUMBERS = /\p{Nd}+(?:[.,:/]\p{Nd}+)*/gu;
 
 /**
- * Put runs in the order they are drawn from left to right. A line that starts in a
- * right-to-left script reads right to left as a whole; runs in the other direction keep
- * their own order inside it.
+ * Put runs in the order they are drawn from left to right, using each run's bidi level
+ * (0 left to right, 1 right to left, 2 left to right inside right-to-left text): from the
+ * highest level down to 1, every stretch of runs at that level or above is reversed.
  */
 export const visualRunOrder = (runs) => {
   if (runs.length < 2) return runs;
-  const baseRtl = runs[0].rtl;
-  const ordered = baseRtl ? [...runs].reverse() : [...runs];
-  const out = [];
-  let i = 0;
-  while (i < ordered.length) {
-    if (ordered[i].rtl === baseRtl) { out.push(ordered[i]); i++; continue; }
-    // A stretch in the other direction: reverse it back into its own reading order
-    let j = i;
-    while (j < ordered.length && ordered[j].rtl !== baseRtl) j++;
-    out.push(...ordered.slice(i, j).reverse());
-    i = j;
+  const level = (r) => r.level ?? (r.rtl ? 1 : 0);
+  const out = [...runs];
+  const max = Math.max(...out.map(level));
+  for (let lvl = max; lvl >= 1; lvl--) {
+    let i = 0;
+    while (i < out.length) {
+      if (level(out[i]) < lvl) { i++; continue; }
+      let j = i;
+      while (j < out.length && level(out[j]) >= lvl) j++;
+      out.splice(i, j - i, ...out.slice(i, j).reverse());
+      i = j;
+    }
   }
   return out;
 };

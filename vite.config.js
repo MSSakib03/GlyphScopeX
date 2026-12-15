@@ -23,7 +23,6 @@ const harfbuzzEmbeddedWasm = () => ({
   },
 });
 
-/** `import data from 'x.wasm?base64'` → the file as a base64 string (bundled, no fetch). */
 // Content Security Policy for the built app (web and Electron). Nothing is loaded from other
 // sites; 'unsafe-eval' is needed by the WOFF2 module and WebAssembly. Not used by the dev
 // server, whose hot reload relies on inline scripts.
@@ -44,6 +43,7 @@ const contentSecurityPolicy = () => ({
   transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' }],
 });
 
+/** `import data from 'x.wasm?base64'` → the file as a base64 string (bundled, no fetch). */
 const wasmBase64 = () => ({
   name: 'wasm-base64',
   enforce: 'pre',

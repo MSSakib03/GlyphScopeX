@@ -32,7 +32,7 @@ import {
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
-  buildGlyphFileName, loadPrefs, savePrefs, cssQuoted
+  buildGlyphFileName, loadPrefs, savePrefs, mergeSaved, cssQuoted
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
@@ -62,11 +62,19 @@ const readInitialDark = () => {
 };
 
 
+// Settings that change where a glyph sits on its canvas (and so whether it is clipped)
+const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight'];
+
 export default function GlyphScopeX() {
   // Saved preferences (read once)
   const [prefs] = useState(loadPrefs);
-  const pref = (key, fallback) => (prefs[key] !== undefined ? prefs[key] : fallback);
-  const initialSettings = { ...DEFAULT_SETTINGS, ...(prefs.globalSettings || {}), translateX: 0, translateY: 0 };
+  // A saved value counts only if it has the right type (and, where given, is one of the allowed values)
+  const pref = (key, fallback, allowed) => {
+    const v = prefs[key];
+    if (v === undefined || typeof v !== typeof fallback || (typeof v === 'number' && !Number.isFinite(v))) return fallback;
+    return allowed && !allowed.includes(v) ? fallback : v;
+  };
+  const initialSettings = { ...mergeSaved(DEFAULT_SETTINGS, prefs.globalSettings), translateX: 0, translateY: 0 };
 
   // --- Static data ---
   const [unicodeData, setUnicodeData] = useState(null); // { blocks, names }
@@ -75,7 +83,7 @@ export default function GlyphScopeX() {
   const [fontList, setFontList] = useState([]);
   const [activeFontIndex, setActiveFontIndex] = useState(0);
   const [compareFontIndex, setCompareFontIndex] = useState(null);
-  const [filterMode, setFilterMode] = useState(() => pref('filterMode', 'unicode'));
+  const [filterMode, setFilterMode] = useState(() => pref('filterMode', 'unicode', ['unicode', 'all']));
   const [isBusy, setIsBusy] = useState(false);
   const [rememberFonts, setRememberFonts] = useState(() => pref('rememberFonts', true));
   const [fontsRestored, setFontsRestored] = useState(false); // stored fonts loaded (or nothing to load)
@@ -100,7 +108,7 @@ export default function GlyphScopeX() {
   // --- Search ---
   const [searchInput, setSearchInput] = useState('');
   const searchTerm = useDeferredValue(searchInput);
-  const [searchConfig, setSearchConfig] = useState(() => ({ unicode: true, character: true, name: false, ...(prefs.searchConfig || {}) }));
+  const [searchConfig, setSearchConfig] = useState(() => mergeSaved({ unicode: true, character: true, name: false }, prefs.searchConfig));
   const [isSearchMenuOpen, setIsSearchMenuOpen] = useState(false);
   const searchInputRef = useRef(null);
   const searchMenuRef = useRef(null);
@@ -117,17 +125,17 @@ export default function GlyphScopeX() {
   const scanIdRef = useRef(0);
 
   // --- Export ---
-  const [exportFormat, setExportFormat] = useState(() => pref('exportFormat', 'svg'));
-  const [pngScale, setPngScale] = useState(() => pref('pngScale', 1));
-  const [zipLayout, setZipLayout] = useState(() => pref('zipLayout', 'flat')); // flat | blocks
+  const [exportFormat, setExportFormat] = useState(() => pref('exportFormat', 'svg', ['svg', 'png', 'both']));
+  const [pngScale, setPngScale] = useState(() => pref('pngScale', 1, [1, 2, 3, 4, 8]));
+  const [zipLayout, setZipLayout] = useState(() => pref('zipLayout', 'flat', ['flat', 'blocks'])); // flat | blocks
   const [includeManifest, setIncludeManifest] = useState(() => pref('includeManifest', false));
   const [isProcessing, setIsProcessing] = useState(false);
   const [preset, setPreset] = useState('custom');
   const [filenamePattern, setFilenamePattern] = useState(() => pref('filenamePattern', 'U+{hex}'));
   const [ligaturePattern, setLigaturePattern] = useState(() => pref('ligaturePattern', '{char}'));
-  const [exportOptions, setExportOptions] = useState(() => ({ ...DEFAULT_EXPORT_OPTIONS, ...(prefs.exportOptions || {}) }));
+  const [exportOptions, setExportOptions] = useState(() => mergeSaved(DEFAULT_EXPORT_OPTIONS, prefs.exportOptions));
   const [subsetModal, setSubsetModal] = useState({ isOpen: false, formats: { sfnt: true, woff: false, woff2: true }, source: 'selection', text: '', ranges: '', staticInstance: true, dropHinting: false });
-  const [spriteModal, setSpriteModal] = useState(() => ({ isOpen: false, formats: { png: true, svg: true, json: true }, transparent: false, cell: 90, color: '#000000', ...(prefs.sprite || {}) }));
+  const [spriteModal, setSpriteModal] = useState(() => ({ ...mergeSaved({ formats: { png: true, svg: true, json: true }, transparent: false, cell: 90, color: '#000000' }, prefs.sprite), isOpen: false }));
   const [cssModalOpen, setCssModalOpen] = useState(false);
 
   // --- Settings & history ---
@@ -540,8 +548,17 @@ export default function GlyphScopeX() {
   // Clipping scan (debounced, chunked, cancellable)
   // ---------------------------------------------------------------------------
 
+  // Only the size, position and canvas of a glyph decide whether it is clipped, not its colours,
+  // so a colour change doesn't start a new scan
+  const geometryKey = useMemo(() => {
+    const pick = (st) => GEOMETRY_KEYS.map(k => st[k]).join(',');
+    return pick(globalSettings) + '|' + Object.entries(overrides).map(([i, st]) => `${i}:${pick(st)}`).join(';');
+  }, [globalSettings, overrides]);
+  const scanSettingsRef = useRef({ globalSettings, overrides });
+  scanSettingsRef.current = { globalSettings, overrides };
   useEffect(() => {
     if (!font || glyphs.length === 0) return undefined;
+    const { globalSettings, overrides } = scanSettingsRef.current;
     const scanId = ++scanIdRef.current;
     let timer = setTimeout(() => {
       const found = new Set();
@@ -569,7 +586,7 @@ export default function GlyphScopeX() {
       clearTimeout(timer);
       if (scanRef.current === scanId) { scanRef.current++; setIsScanning(false); }
     };
-  }, [font, glyphs, globalSettings, overrides]);
+  }, [font, glyphs, geometryKey]);
 
   // ---------------------------------------------------------------------------
   // Fonts: loading, switching, removing
@@ -633,6 +650,9 @@ export default function GlyphScopeX() {
   };
 
   // Fonts kept on this device: restore once at start-up, then keep the store in step
+  const keepStoreRef = useRef(true); // false after a failed restore, until the user opens a font
+  const fontListRef = useRef(fontList);
+  fontListRef.current = fontList;
   useEffect(() => {
     if (!unicodeData || fontsRestored) return;
     if (!rememberFonts) { setFontsRestored(true); return; }
@@ -646,20 +666,30 @@ export default function GlyphScopeX() {
         setIsBusy(true);
         setBusy = true;
         const restored = [];
+        const unreadable = [];
         for (const rec of stored) {
           try {
             restored.push(await parseFontFile({ buffer: rec.buffer, fileName: rec.fileName, fileSize: rec.fileSize, sourceFormat: rec.sourceFormat }, nextFontIdRef.current++, unicodeData.names));
-          } catch (err) { console.warn('Stored font could not be read', rec.fileName, err); }
+          } catch (err) { console.warn('Stored font could not be read', rec.fileName, err); unreadable.push(rec.fileName); }
           await yieldToBrowser();
         }
-        if (cancelled || restored.length === 0) return;
+        if (cancelled) return;
+        if (unreadable.length) toast.error(`Could not reopen ${unreadable.join(', ')} from last time.`);
+        if (restored.length === 0) { keepStoreRef.current = unreadable.length === 0; return; }
         const { fontKey } = await import('./utils/fontStore');
-        // Fonts the user opened in the meantime win; the restored ones are not mixed in
-        if (latestRef.current.fontCount > 0) return;
+        if (latestRef.current.fontCount > 0) {
+          // Fonts opened while these were loading stay first; the remembered ones join after them
+          const opened = new Set(fontListRef.current.map(fontKey));
+          const extra = restored.filter(f => !opened.has(fontKey(f)));
+          if (extra.length) setFontList(prev => [...prev, ...extra]);
+          return;
+        }
         setFontList(restored);
         setActiveFontIndex(Math.max(0, restored.findIndex(f => fontKey(f) === activeKey)));
       } catch (err) {
         console.warn('Could not restore fonts', err);
+        // Keep what is stored: don't let the empty font list replace it
+        keepStoreRef.current = false;
       } finally {
         // Always lift the busy overlay this run put up, even when it was cancelled
         if (setBusy) setIsBusy(false);
@@ -671,13 +701,19 @@ export default function GlyphScopeX() {
 
   useEffect(() => {
     if (!fontsRestored) return undefined;
+    // After a failed restore, wait until the user opens a font before writing over the store
+    if (!keepStoreRef.current && rememberFonts && fontList.length === 0) return undefined;
+    keepStoreRef.current = true;
     const t = setTimeout(async () => {
       try {
         const store = await import('./utils/fontStore');
         if (!rememberFonts) { await store.clearStoredFonts(); return; }
         const active = fontList[activeFontIndex];
         await store.syncStoredFonts(fontList, active ? store.fontKey(active) : null);
-      } catch (err) { console.warn('Could not save fonts on this device', err); }
+      } catch (err) {
+        console.warn('Could not save fonts on this device', err);
+        if (err?.name === 'StoreFullError') toast.error(`${err.message}. They will need to be opened again next time.`, { id: 'store-full' });
+      }
     }, 600);
     return () => clearTimeout(t);
   }, [fontList, activeFontIndex, rememberFonts, fontsRestored]);
@@ -685,6 +721,7 @@ export default function GlyphScopeX() {
   const handleFileUpload = (e) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = ''; // allow re-selecting the same file
+    e.target.blur(); // so the arrow keys go back to the glyph grid
     processFiles(files);
   };
 
@@ -738,6 +775,21 @@ export default function GlyphScopeX() {
     e.dataTransfer.dropEffect = 'copy';
     if (!isDragging) setIsDragging(true);
   };
+  // A file drag cancelled with Esc, or dropped outside the page, sends no drop here
+  useEffect(() => {
+    if (!isDragging) return undefined;
+    const reset = () => setIsDragging(false);
+    // Leaving the window reports the pointer at 0,0
+    const leftWindow = (e) => { if (!e.relatedTarget && e.clientX <= 0 && e.clientY <= 0) reset(); };
+    window.addEventListener('dragend', reset);
+    window.addEventListener('drop', reset);
+    document.addEventListener('dragleave', leftWindow);
+    return () => {
+      window.removeEventListener('dragend', reset);
+      window.removeEventListener('drop', reset);
+      document.removeEventListener('dragleave', leftWindow);
+    };
+  }, [isDragging]);
   const handleDragLeave = (e) => {
     if (!isFileDrag(e)) return;
     if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;
@@ -1014,7 +1066,7 @@ export default function GlyphScopeX() {
       let unicodes;
       const glyphIds = new Set();
       if (source === 'text') {
-        unicodes = parseSubsetCodePoints(text, ranges);
+        unicodes = parseSubsetCodePoints(text, ranges, codepointsOfGlyphs(activeFont.glyphs));
       } else {
         const targets = selectedIndices.size > 0 ? activeFont.glyphs.filter(g => selectedIndices.has(g.index)) : activeFont.glyphs;
         targets.forEach(g => glyphIds.add(g.index));
@@ -1130,7 +1182,8 @@ export default function GlyphScopeX() {
         const canvas = document.createElement('canvas');
         canvas.width = layout.width;
         canvas.height = layout.height;
-        const ctx = canvas.getContext('2d');
+        // Larger canvases can freeze or crash the tab while being drawn and encoded
+        const ctx = layout.width * layout.height <= 120_000_000 ? canvas.getContext('2d') : null;
         if (!ctx) throw new Error(tooLarge);
         if (!transparent) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, layout.width, layout.height); }
         cells.forEach(({ path }) => { if (path) { path.fill = fill; path.draw(ctx); } });
@@ -1315,8 +1368,8 @@ export default function GlyphScopeX() {
 
       if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); handleUndo(); return; }
       if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); handleRedo(); return; }
+      if (mod && key === 'f' && !isToolView) { e.preventDefault(); searchInputRef.current?.focus(); return; }
       if (isToolView || visibleGlyphs.length === 0) return;
-      if (mod && key === 'f') { e.preventDefault(); searchInputRef.current?.focus(); return; }
       if (onControl && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' ', 'Enter', 'Delete', 'Backspace'].includes(e.key)) return;
       if (mod && key === 'a') { e.preventDefault(); setSelectedIndices(new Set(visibleGlyphs.map(g => g.index))); return; }
 
@@ -1408,15 +1461,14 @@ export default function GlyphScopeX() {
   // The content area also narrows without a window resize (sidebar or inspector opening), so
   // watch it: keep the toolbar inside it, and drop the button labels when it is narrow
   const mainRef = useRef(null);
-  const [mainWidth, setMainWidth] = useState(0);
+  const [barLabels, setBarLabels] = useState(false);
   useEffect(() => {
     const el = mainRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(([entry]) => { setMainWidth(entry.contentRect.width); clampFloatingPos(); });
+    const ro = new ResizeObserver(([entry]) => { setBarLabels(entry.contentRect.width >= 640); clampFloatingPos(); });
     ro.observe(el);
     return () => ro.disconnect();
   }, [clampFloatingPos, unicodeData]); // <main> only exists once the Unicode data has loaded
-  const barLabels = mainWidth >= 640;
   // A tap that selects a glyph must not also land on the toolbar that appears under the finger
   const [barReady, setBarReady] = useState(false);
   useEffect(() => {
@@ -1665,7 +1717,7 @@ export default function GlyphScopeX() {
         <div ref={contentScrollRef} className="flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar" key={activeFont?.id ?? 'empty'} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
           {!font ? (
             <div className="h-full flex items-center justify-center">
-              <label className="group relative focus-within:outline-none focus-within:ring-2 focus-within:ring-violet-500 w-full max-w-xl cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-violet-400 dark:hover:border-violet-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-10 text-center transition-all hover:shadow-xl hover:shadow-violet-500/5">
+              <label className="group relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-violet-500 w-full max-w-xl cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-violet-400 dark:hover:border-violet-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-10 text-center transition-all hover:shadow-xl hover:shadow-violet-500/5">
                 <div className="mx-auto w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-violet-500/30 group-hover:scale-105 transition-transform"><Type size={32} /></div>
                 <h2 className="mt-6 text-2xl font-bold text-gray-900 dark:text-white"><span className="hidden sm:inline">Drop your fonts here</span><span className="sm:hidden">Open your fonts</span></h2>
                 <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">TTF, OTF, WOFF, WOFF2 and TTC/OTC collections — static or variable. Load several to compare them.</p>

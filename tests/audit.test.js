@@ -34,6 +34,16 @@ describe('script runs for shaping', () => {
     expect(runs.map(r => r.text)).toEqual(['مرحبا ', 'hello', ' عالم']);
     expect(visualRunOrder(runs).map(r => r.text)).toEqual([' عالم', 'hello', 'مرحبا ']);
   });
+  it('keeps numbers in right-to-left text reading left to right', () => {
+    const runs = splitScriptRuns('عدد 123 hello');
+    expect(runs.map(r => [r.text, r.start, r.rtl])).toEqual([['عدد ', 0, true], ['123', 4, false], [' ', 7, true], ['hello', 8, false]]);
+    expect(visualRunOrder(runs).map(r => r.text)).toEqual(['hello', ' ', '123', 'عدد ']);
+    expect(visualRunOrder(splitScriptRuns('Hello مرحبا 12,5 world')).map(r => r.text)).toEqual(['Hello ', '12,5', 'مرحبا ', ' world']);
+  });
+  it('puts punctuation at the end of the line on the line\'s own side', () => {
+    const runs = splitScriptRuns('Hello مرحبا!');
+    expect(visualRunOrder(runs).map(r => r.text)).toEqual(['Hello ', 'مرحبا', '!']);
+  });
 });
 
 describe('static instance names', () => {
@@ -98,5 +108,22 @@ describe('damaged or wrong files', () => {
     await expect(decodeFontFile(full.slice(0, 40).buffer, 'otf')).rejects.toThrow('damaged');
     await expect(decodeFontFile(new TextEncoder().encode('<html>no font here</html>').buffer, 'ttf')).rejects.toThrow('not a TrueType or OpenType font');
     await expect(decodeFontFile(full.buffer, 'otf')).resolves.toHaveLength(1);
+  });
+});
+
+describe('subset ranges', () => {
+  it('keeps the font\'s own code points from a range of any width', async () => {
+    const { parseSubsetCodePoints } = await import('../src/utils/fontBuild');
+    const cps = parseSubsetCodePoints('', '0-10FFFF', new Set([0x41, 0x1F600, 0xE0001]));
+    expect([...cps].sort((a, b) => a - b)).toEqual([0x41, 0x1F600, 0xE0001]);
+  });
+});
+
+describe('saved preferences', () => {
+  it('ignores saved values of the wrong type', async () => {
+    const { mergeSaved } = await import('../src/utils/utils');
+    expect(mergeSaved({ a: 1, b: 'x', c: { d: true } }, { a: null, b: 5, c: { d: 'yes' }, e: 1 })).toEqual({ a: 1, b: 'x', c: { d: true } });
+    expect(mergeSaved({ a: 1, b: 'x' }, { a: 2, b: 'y' })).toEqual({ a: 2, b: 'y' });
+    expect(mergeSaved({ a: 1 }, 'broken')).toEqual({ a: 1 });
   });
 });

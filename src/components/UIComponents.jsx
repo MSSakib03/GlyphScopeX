@@ -42,9 +42,9 @@ export const Segmented = ({ options, value, onChange, size = 'sm' }) => (
  * an edit (pointer released, key released or number input blurred) so that it can
  * be used to commit an undo-history entry.
  */
-export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChange, onAfterChange, unit = '', typedMin = min, typedMax = Infinity }) => {
-  // What the user is typing in the number box. A typed number may go past the slider's range
-  // (for example a scale above 5); it is only kept within [typedMin, typedMax] when the edit ends.
+export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChange, onAfterChange, unit = '', typedMin = min, typedMax = max }) => {
+  // What the user is typing in the number box. Where a slider allows it (typedMin / typedMax),
+  // a typed number may go past the slider's range, for example a scale above 5.
   const [draft, setDraft] = useState(null);
   const name = ariaLabel || (typeof label === 'string' ? label : undefined);
   const commit = () => { if (onAfterChange) onAfterChange(); };
@@ -80,7 +80,7 @@ export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChang
             onBlur={endTyping}
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
             aria-label={name ? `${name} value` : undefined}
-            className="w-12 text-right bg-transparent text-xs font-mono focus:outline-none"
+            className="num-box w-12 text-right bg-transparent text-xs font-mono focus:outline-none"
           />
           <span className="text-xs text-gray-500 dark:text-gray-400 ml-1">{unit}</span>
         </div>
@@ -225,7 +225,9 @@ const useDialogFocus = () => {
     panel.addEventListener('keydown', onKeyDown);
     return () => {
       panel.removeEventListener('keydown', onKeyDown);
-      if (previous && typeof previous.focus === 'function' && document.contains(previous)) previous.focus({ preventScroll: true });
+      // Only when focus has nowhere else to be: a dialog opened in its place keeps its own focus
+      const nowhere = !document.activeElement || document.activeElement === document.body;
+      if (nowhere && previous && typeof previous.focus === 'function' && document.contains(previous)) previous.focus({ preventScroll: true });
     };
   }, [previous]);
   return ref;

@@ -2,7 +2,8 @@
 // including class kerning and extension lookups, which opentype.js does not parse),
 // with the legacy 'kern' table as a fallback.
 
-const MAX_PAIRS = 60000;
+// Enough for the largest Latin families (Inter has about 450,000 pairs); a safety limit only
+export const MAX_PAIRS = 1000000;
 
 const findTable = (buffer, tag) => {
   const v = new DataView(buffer);
@@ -15,6 +16,21 @@ const findTable = (buffer, tag) => {
   }
   return null;
 };
+
+import { scriptOf } from './scriptRuns';
+
+// OpenType script tags tried for each script, newest first (as HarfBuzz does)
+const OT_SCRIPT_TAGS = {
+  Latin: ['latn'], Greek: ['grek'], Cyrillic: ['cyrl'], Armenian: ['armn'], Hebrew: ['hebr'],
+  Arabic: ['arab'], Syriac: ['syrc'], Thaana: ['thaa'], Nko: ['nko '],
+  Devanagari: ['dev2', 'deva'], Bengali: ['bng2', 'beng'], Gurmukhi: ['gur2', 'guru'],
+  Gujarati: ['gjr2', 'gujr'], Oriya: ['ory2', 'orya'], Tamil: ['tml2', 'taml'], Telugu: ['tel2', 'telu'],
+  Kannada: ['knd2', 'knda'], Malayalam: ['mlm2', 'mlym'], Sinhala: ['sinh'], Thai: ['thai'], Lao: ['lao '],
+  Tibetan: ['tibt'], Myanmar: ['mym2', 'mymr'], Georgian: ['geor'], Hangul: ['hang'], Ethiopic: ['ethi'],
+  Khmer: ['khmr'], Mongolian: ['mong'], CJK: ['hani', 'kana'],
+};
+
+const tag4 = (v, o) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
 
 const popcount = (x) => { let c = 0; while (x) { c += x & 1; x >>= 1; } return c; };
 
@@ -57,37 +73,72 @@ const readClassDef = (v, off) => {
 /** Byte offset of xAdvance inside a ValueRecord (or -1 when the format has none). */
 const xAdvanceAt = (fmt) => (fmt & 0x0004 ? popcount(fmt & 0x0003) * 2 : -1);
 
-const readGposPairs = (buffer, encodedSet, add) => {
+const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
   const t = findTable(buffer, 'GPOS');
   if (!t) return false;
   const v = new DataView(buffer, t.offset, t.length);
   const featureList = v.getUint16(6);
   const lookupList = v.getUint16(8);
 
-  // Lookups referenced by any 'kern' feature
-  const kernLookups = new Set();
-  const nFeat = v.getUint16(featureList);
-  for (let i = 0; i < nFeat; i++) {
-    const r = featureList + 2 + i * 6;
-    const tag = String.fromCharCode(v.getUint8(r), v.getUint8(r + 1), v.getUint8(r + 2), v.getUint8(r + 3));
-    if (tag !== 'kern') continue;
+  // Lookups of the 'kern' feature, for each script the font lists (default language).
+  // Text is kerned only by the lookups of its own script, so each pair gets those.
+  const scriptListOff = v.getUint16(4);
+  const kernLookupsOfFeature = (fi) => {
+    const r = featureList + 2 + fi * 6;
+    if (fi >= v.getUint16(featureList) || tag4(v, r) !== 'kern') return [];
     const fo = featureList + v.getUint16(r + 4);
     const n = v.getUint16(fo + 2);
-    for (let k = 0; k < n; k++) kernLookups.add(v.getUint16(fo + 4 + k * 2));
+    const out = [];
+    for (let k = 0; k < n; k++) out.push(v.getUint16(fo + 4 + k * 2));
+    return out;
+  };
+  const byScriptTag = new Map(); // OT script tag → Set of lookup indices
+  const nScripts = v.getUint16(scriptListOff);
+  for (let i = 0; i < nScripts; i++) {
+    const r = scriptListOff + 2 + i * 6;
+    const so = scriptListOff + v.getUint16(r + 4);
+    const dls = v.getUint16(so);
+    const set = new Set();
+    if (dls) {
+      const lo = so + dls;
+      const required = v.getUint16(lo + 2);
+      if (required !== 0xFFFF) kernLookupsOfFeature(required).forEach(x => set.add(x));
+      const n = v.getUint16(lo + 4);
+      for (let k = 0; k < n; k++) kernLookupsOfFeature(v.getUint16(lo + 6 + k * 2)).forEach(x => set.add(x));
+    }
+    byScriptTag.set(tag4(v, r), set);
   }
+  const fallback = byScriptTag.get('DFLT') || byScriptTag.get('dflt') || byScriptTag.get('latn') || new Set();
+  const lookupsFor = new Map(); // script name (null = only common characters) → Set
+  const lookupsOfScript = (name) => {
+    if (!lookupsFor.has(name)) {
+      const tag = (OT_SCRIPT_TAGS[name] || []).find(t => byScriptTag.has(t));
+      lookupsFor.set(name, tag ? byScriptTag.get(tag) : fallback);
+    }
+    return lookupsFor.get(name);
+  };
+  // The script a pair is shaped in: its letters' script; letters of two scripts are never kerned together
+  const scriptOfGlyph = new Map();
+  encodedSet.forEach(g => scriptOfGlyph.set(g, scriptOf(String.fromCodePoint(unicodeOf(g)))?.name ?? null));
+  const pairLookups = (l, r) => {
+    const a = scriptOfGlyph.get(l), b = scriptOfGlyph.get(r);
+    if (a && b && a !== b) return null;
+    return lookupsOfScript(a || b);
+  };
+
+  const kernLookups = new Set();
+  byScriptTag.forEach(set => set.forEach(x => kernLookups.add(x)));
   if (!kernLookups.size) return false;
 
   let found = false;
   [...kernLookups].sort((a, b) => a - b).forEach(li => {
-    // Within one lookup only the first subtable that covers a pair applies;
-    // separate lookups add up (as when the text is shaped).
-    const done = new Set();
-    const addOnce = (l, r, val) => {
-      const key = l * 65536 + r;
-      if (done.has(key)) return;
-      done.add(key);
-      add(l, r, val);
-    };
+    const add = (l, r, val) => { if (pairLookups(l, r)?.has(li)) addPair(l, r, val); };
+    // Within one lookup only the first subtable that applies to a pair counts; separate
+    // lookups add up (as when the text is shaped). A class subtable (format 2) applies to
+    // every pair whose first glyph it covers, so that first glyph is then finished for this
+    // lookup; a pair list (format 1) applies only to the pairs it lists.
+    const leftDone = new Set();
+    const pairDone = new Set();
     const lo = lookupList + v.getUint16(lookupList + 2 + li * 2);
     const type = v.getUint16(lo);
     const nSub = v.getUint16(lo + 4);
@@ -108,14 +159,19 @@ const readGposPairs = (buffer, encodedSet, add) => {
       if (xa < 0) continue; // no advance change on the first glyph: not kerning as such
       if (format === 1) {
         firsts.forEach((left, ci) => {
-          if (!encodedSet.has(left)) return;
+          if (!encodedSet.has(left) || leftDone.has(left)) return;
           const ps = so + v.getUint16(so + 10 + ci * 2);
           const n = v.getUint16(ps);
           const rec = 2 + size1 + size2;
           for (let k = 0; k < n; k++) {
             const r = ps + 2 + k * rec;
             const right = v.getUint16(r);
-            if (encodedSet.has(right)) { addOnce(left, right, v.getInt16(r + 2 + xa)); found = true; }
+            if (!encodedSet.has(right)) continue;
+            const key = left * 65536 + right;
+            if (pairDone.has(key)) continue;
+            pairDone.add(key);
+            add(left, right, v.getInt16(r + 2 + xa));
+            found = true;
           }
         });
       } else if (format === 2) {
@@ -130,19 +186,19 @@ const readGposPairs = (buffer, encodedSet, add) => {
           byClass2.get(c).push(g);
         });
         firsts.forEach(left => {
-          if (!encodedSet.has(left)) return;
+          if (!encodedSet.has(left) || leftDone.has(left)) return;
+          leftDone.add(left);
           const c1 = cd1.get(left) || 0;
           if (c1 >= c1n) return;
           for (let c2 = 0; c2 < c2n; c2++) {
             const val = v.getInt16(so + 16 + (c1 * c2n + c2) * rec + xa);
-            // Class 0 holds every other glyph: only worth listing when it really kerns
-            // A zero still "uses up" the pair for this lookup, as in HarfBuzz: mark it done
-            // so that a later subtable of the same lookup cannot kern it.
-            if (c2 === 0 && !val) {
-              (byClass2.get(0) || []).forEach(right => done.add(left * 65536 + right));
-              continue;
-            }
-            (byClass2.get(c2) || []).forEach(right => { addOnce(left, right, val); found = true; });
+            // A zero adds nothing (class 0 holds every other glyph, usually with zero)
+            if (!val) continue;
+            (byClass2.get(c2) || []).forEach(right => {
+              if (pairDone.size && pairDone.has(left * 65536 + right)) return;
+              add(left, right, val);
+              found = true;
+            });
           }
         });
       }
@@ -172,7 +228,7 @@ export const extractKerningPairs = (font, buffer) => {
 
   let source = '';
   try {
-    if (buffer && readGposPairs(buffer, encodedSet, add)) source = 'GPOS';
+    if (buffer && readGposPairs(buffer, encodedSet, (g) => font.glyphs.get(g).unicode, add)) source = 'GPOS';
   } catch (e) {
     console.warn('GPOS kerning read failed', e);
   }

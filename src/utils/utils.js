@@ -274,6 +274,23 @@ export const loadPrefs = () => {
   }
 };
 
+/**
+ * Saved values over defaults, keeping only saved values of the same type as the default
+ * (one level deep), so a damaged or outdated saved preference can't break the app.
+ */
+export const mergeSaved = (defaults, saved) => {
+  const out = { ...defaults };
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
+  for (const [key, def] of Object.entries(defaults)) {
+    const v = saved[key];
+    if (v === undefined || v === null || def === null || typeof v !== typeof def) continue;
+    if (typeof v === 'number' && !Number.isFinite(v)) continue;
+    if (typeof def === 'object') { if (!Array.isArray(def) && !Array.isArray(v)) out[key] = mergeSaved(def, v); continue; }
+    out[key] = v;
+  }
+  return out;
+};
+
 export const savePrefs = (prefs) => {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* storage unavailable or full */ }
 };
@@ -420,9 +437,16 @@ export const glyphPathAt = (g, x, y, size) => {
 };
 
 /** Bounding box in font units (y up), across colour layers. */
+// Kept per glyph entry, so the clipping check doesn't rebuild the outline after every settings change
+const bboxCache = new WeakMap();
 export const glyphBoundingBox = (g) => {
-  const b = glyphPathAt(g, 0, 0, g.fontMetrics.unitsPerEm).getBoundingBox(); // y down
-  return { x1: b.x1, x2: b.x2, y1: -b.y2, y2: -b.y1 };
+  let box = bboxCache.get(g);
+  if (!box) {
+    const b = glyphPathAt(g, 0, 0, g.fontMetrics.unitsPerEm).getBoundingBox(); // y down
+    box = { x1: b.x1, x2: b.x2, y1: -b.y2, y2: -b.y1 };
+    bboxCache.set(g, box);
+  }
+  return { ...box };
 };
 
 /** Split "#rrggbbaa" into a 6-digit colour and an opacity (for SVG tools that lack hex8). */

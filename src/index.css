@@ -251,9 +251,10 @@ button, a, label, select, summary, [role="button"], input {
 
 /* iPhone and iPad Safari zoom into any field whose text is smaller than 16px and stay zoomed */
 @supports (-webkit-touch-callout: none) {
-  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]),
-  select,
-  textarea {
-    font-size: max(16px, 1em);
+  :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]), select, textarea):not(.text-lg):not(.text-xl):not(.text-2xl):not(.text-3xl) {
+    font-size: 16px;
+  }
+  .num-box {
+    width: 4rem;
   }
 }
