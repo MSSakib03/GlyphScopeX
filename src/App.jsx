@@ -15,6 +15,7 @@ import PaginationControls from './components/PaginationControls';
 import TypeTester from './components/TypeTester';
 import GlyphInspector from './components/GlyphInspector';
 import FontOverview from './components/FontOverview';
+import DownloadSheet from './components/DownloadSheet';
 import { SubsetDialog, SpriteDialog } from './components/ExportDialogs';
 const KerningView = lazy(() => import('./components/KerningView'));
 const SpecimenView = lazy(() => import('./components/SpecimenView'));
@@ -94,6 +95,7 @@ export default function GlyphScopeX() {
   const [cardSize, setCardSize] = useState(() => (CARD_SIZES[prefs.cardSize] ? prefs.cardSize : 'md'));
   const [inspectIndex, setInspectIndex] = useState(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [isDownloadSheetOpen, setIsDownloadSheetOpen] = useState(false);
 
   // --- Search ---
   const [searchInput, setSearchInput] = useState('');
@@ -1217,6 +1219,7 @@ export default function GlyphScopeX() {
   const isToolView = ['tester', 'overview', 'kerning', 'specimen', 'compare'].includes(viewMode);
   // On a phone the sidebar floats over the page: close it once something has been picked in it
   const closeSidebarOnPhone = () => { if (isPhoneLayout()) setIsSidebarOpen(false); };
+  const closeDownloadSheet = useCallback(() => setIsDownloadSheetOpen(false), []);
   const goToView = (mode) => { setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); closeSidebarOnPhone(); };
   const changeCardSize = (dir) => setCardSize(cur => CARD_SIZE_ORDER[Math.max(0, Math.min(CARD_SIZE_ORDER.length - 1, CARD_SIZE_ORDER.indexOf(cur) + dir))]);
   const handleInspect = useCallback((idx) => { setInspectIndex(idx); setFocusedGlyphIndex(idx); }, []);
@@ -1530,11 +1533,13 @@ export default function GlyphScopeX() {
             </Button>
             {font && !isToolView && (
               <div className="flex items-center gap-2 sm:pl-2 sm:ml-1 sm:border-l border-gray-200 dark:border-gray-700">
-                <Button variant="secondary" size="sm" onClick={() => handleDownload('view')} disabled={isProcessing || visibleGlyphs.length === 0} title="Download the glyphs on this page" className="hidden sm:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden xl:inline">View</span></Button>
+                {/* Small screens: one button that opens every download choice */}
+                <Button variant="primary" size="sm" onClick={() => setIsDownloadSheetOpen(true)} disabled={glyphs.length === 0} title="Download" className="md:hidden">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span>Save</span></Button>
+                <Button variant="secondary" size="sm" onClick={() => handleDownload('view')} disabled={isProcessing || visibleGlyphs.length === 0} title="Download the glyphs on this page" className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden xl:inline">View</span></Button>
                 {isSearching ? (
-                  <Button variant="primary" size="sm" onClick={() => handleDownload('results')} disabled={isProcessing || filteredGlyphs.length === 0} title="Download every search result">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Results ({filteredGlyphs.length})</span></Button>
+                  <Button variant="primary" size="sm" onClick={() => handleDownload('results')} disabled={isProcessing || filteredGlyphs.length === 0} title="Download every search result" className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Results ({filteredGlyphs.length})</span></Button>
                 ) : (
-                  <Button variant="primary" size="sm" onClick={() => handleDownload('all')} disabled={isProcessing || glyphs.length === 0} title={`Download all ${glyphs.length} glyphs`}>{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Download all</span></Button>
+                  <Button variant="primary" size="sm" onClick={() => handleDownload('all')} disabled={isProcessing || glyphs.length === 0} title={`Download all ${glyphs.length} glyphs`} className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Download all</span></Button>
                 )}
               </div>
             )}
@@ -1602,13 +1607,13 @@ export default function GlyphScopeX() {
 
               {(viewMode === 'block' || viewMode === 'errors') && (
                 <div>
-                  <div className="mb-6 flex items-center justify-between gap-4 flex-wrap">
-                    <div className="flex items-center gap-4">
+                  <div className="mb-4 sm:mb-6 flex items-center justify-between gap-x-4 gap-y-2 flex-wrap">
+                    <div className="flex items-center flex-wrap gap-x-4 gap-y-2">
                       <h2 className="text-xl font-bold text-gray-800 dark:text-white flex items-center gap-2">
                         {viewMode === 'errors' ? <span className="text-red-500 flex items-center gap-2"><AlertTriangle /> Clipping Errors</span> : <span>{activeBlock?.name || activeBlockName}</span>}
                       </h2>
                       {viewMode === 'errors' && (
-                        <div className="flex items-center gap-2 ml-4 border-l pl-4 border-gray-300 dark:border-gray-700">
+                        <div className="flex items-center flex-wrap gap-2 sm:ml-4 sm:border-l sm:pl-4 border-gray-300 dark:border-gray-700">
                           <Button variant="ghost" size="xs" onClick={() => setSelectedIndices(prev => { const n = new Set(prev); visibleGlyphs.forEach(g => n.add(g.index)); return n; })} title="Select Page"><CheckSquare size={14} /> Select Page</Button>
                           <Button variant="ghost" size="xs" onClick={() => setSelectedIndices(prev => { const n = new Set(prev); errorGlyphs.forEach(g => n.add(g.index)); return n; })} title="Select All Errors"><CheckSquare size={14} /> Select All ({errorGlyphs.length})</Button>
                           <Button variant="ghost" size="xs" onClick={() => handleDownload('errors')} title="Download all clipping glyphs"><Download size={14} /> Download</Button>
@@ -1699,6 +1704,25 @@ export default function GlyphScopeX() {
           </div>
         )}
       </main>
+
+      <DownloadSheet
+        isOpen={isDownloadSheetOpen && !!font}
+        onClose={closeDownloadSheet}
+        isProcessing={isProcessing}
+        exportFormat={exportFormat} setExportFormat={setExportFormat} pngScale={pngScale} setPngScale={setPngScale}
+        sizeLabel={`${exportFormat === 'svg' ? 'SVG' : exportFormat === 'png' ? `PNG at ${pngScale}x` : `SVG + PNG at ${pngScale}x`} · ${exportOptions.trim ? 'trimmed to the ink' : `${globalSettings.canvasWidth} × ${globalSettings.canvasHeight} canvas`}`}
+        counts={{
+          all: glyphs.length, page: visibleGlyphs.length, selection: selectedIndices.size, errors: errorGlyphs.length,
+          results: isSearching ? filteredGlyphs.length : null,
+          pageLabel: totalPages > 1 ? `Page ${page} of ${totalPages}` : null,
+        }}
+        onDownload={handleDownload}
+        onSubset={handleSubsetClick}
+        onSprite={() => setSpriteModal(p => ({ ...p, isOpen: true }))}
+        onIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
+        onCss={() => setCssModalOpen(true)}
+        onMoreOptions={() => setIsSidebarOpen(true)}
+      />
 
       {/* Below lg the inspector floats over the page: tap outside to close it */}
       {inspectGlyph && <div className="lg:hidden fixed inset-0 z-40 bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setInspectIndex(null)} aria-hidden="true" />}

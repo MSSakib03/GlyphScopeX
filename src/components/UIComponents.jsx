@@ -20,6 +20,22 @@ export const Button = ({ children, onClick, variant = 'primary', className, disa
   );
 };
 
+/** Row of toggle buttons where exactly one option is active. */
+export const Segmented = ({ options, value, onChange, size = 'sm' }) => (
+  <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+    {options.map(({ value: v, label, icon: Icon, title }) => (
+      <button
+        type="button" key={v} onClick={() => onChange(v)} title={title} aria-pressed={value === v}
+        className={cn("flex-1 rounded-md flex items-center justify-center gap-1.5 font-medium transition-all",
+          size === 'xs' ? "text-[11px] py-1" : "text-xs py-1.5",
+          value === v ? "bg-white dark:bg-gray-700 shadow-sm text-violet-600 dark:text-violet-300" : "text-gray-500 hover:text-gray-800 dark:hover:text-gray-200")}
+      >
+        {Icon && <Icon size={13} />}{label}
+      </button>
+    ))}
+  </div>
+);
+
 /**
  * Range slider with a numeric input.
  * `onChange` fires continuously, `onAfterChange` fires once the user has finished
@@ -121,7 +137,7 @@ export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = tr
     });
   };
   return (
-    <section className="border-b border-gray-100 dark:border-gray-800/80">
+    <section id={id ? `sb-${id}` : undefined} className="scroll-mt-1 border-b border-gray-100 dark:border-gray-800/80">
       <div className="flex items-center gap-2 px-4 pt-3 pb-2">
         <button type="button" onClick={toggle} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-2 text-left group">
           {Icon && (

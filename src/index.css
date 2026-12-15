@@ -59,11 +59,18 @@
 }
 
 @layer components {
-  /* Glyph grid; --card-min is set on the scroll container (card size zoom) */
+  /* Glyph grid; --card-min is set on the scroll container (card size zoom).
+     --card-scale shrinks every card size on phones, so more glyphs fit on screen. */
   .glyph-grid {
     display: grid;
     gap: 0.875rem;
-    grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 136px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(calc(var(--card-min, 136px) * var(--card-scale, 1)), 1fr));
+  }
+  @media (max-width: 639px) {
+    .glyph-grid {
+      --card-scale: 0.6;
+      gap: 0.5rem;
+    }
   }
 }
 
@@ -153,10 +160,20 @@
  * Sidebar Unicode block rows. With a mouse, the row actions float over the right end of
  * the row instead of opening a second line: a row that grows on hover pushes every row
  * below it, which moves the next row under the pointer and makes the list shake.
- * On touch screens they are a normal second line that is always visible.
+ * On touch screens they are small buttons at the end of the row, always visible; the
+ * row itself opens the block there, so its separate "view" button is left out.
  */
 .block-row-actions {
   display: flex;
+  flex-shrink: 0;
+}
+@media not all and (hover: hover) and (pointer: fine) {
+  .block-row-actions .block-row-view {
+    display: none;
+  }
+  .block-row-actions button {
+    padding: 0.375rem;
+  }
 }
 @media (hover: hover) and (pointer: fine) {
   .block-row-actions {
@@ -199,4 +216,24 @@
 .app-shell {
   height: 100vh;
   height: 100dvh;
+}
+
+/* Phones: smaller round buttons on the (smaller) glyph cards */
+@media (max-width: 639px) {
+  .glyph-card-actions button {
+    padding: 0.25rem;
+  }
+}
+
+/* Bottom sheet: keep its last row above the phone's home indicator */
+.sheet-panel {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Horizontal chip rows that scroll without showing a scrollbar */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
