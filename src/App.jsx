@@ -1663,9 +1663,12 @@ export default function GlyphScopeX() {
   const preset = Object.keys(PRESETS).find(k => k !== 'custom' && PRESETS[k].w === currentSettings.canvasWidth && PRESETS[k].h === currentSettings.canvasHeight) || 'custom';
   const testerKey = fontList.map(f => f.id).join('-');
   // The inspector steps through the glyphs in the order on screen (the clipping list ignores the search)
-  const inspectList = viewMode === 'errors' ? errorGlyphs
-    : viewMode === 'block' && activeBlock?.glyphs.some(g => g.index === inspectIndex) ? activeBlock.glyphs
-      : screenOrder;
+  // A glyph that isn't in that list (a selection left out by the search, or not clipping) still opens
+  const holds = (list) => inspectIndex !== null && list.some(g => g.index === inspectIndex);
+  const inspectList = [
+    viewMode === 'errors' ? errorGlyphs : viewMode === 'block' ? activeBlock?.glyphs || [] : screenOrder,
+    screenOrder,
+  ].find(holds) || glyphs;
   const inspectPos = inspectIndex !== null && !isToolView ? inspectList.findIndex(g => g.index === inspectIndex) : -1;
   const inspectGlyph = inspectPos !== -1 ? inspectList[inspectPos] : null;
   const inspectStep = (dir) => {
