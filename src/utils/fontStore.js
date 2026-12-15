@@ -34,7 +34,8 @@ const tx = async (mode, fn) => {
     const t = db.transaction(STORE, mode);
     const req = fn(t.objectStore(STORE));
     t.oncomplete = () => resolve(req ? req.result : undefined);
-    t.onerror = () => reject(t.error);
+    // While a request's error is handled, t.error is still null; the request holds the error
+    t.onerror = (e) => reject(e.target?.error || t.error);
     t.onabort = () => reject(t.error);
   });
 };
@@ -58,20 +59,25 @@ export class StoreFullError extends Error {
   }
 }
 
+// Fonts that did not fit: not tried again on every save (only after they are closed and reopened)
+const didNotFit = new Set();
+
 const writeStore = async (fontList, activeKey) => {
   const keys = fontList.map(fontKey);
   const existing = await tx('readonly', s => s.getAllKeys());
   const keep = new Set(keys);
+  didNotFit.forEach(k => { if (!keep.has(k)) didNotFit.delete(k); });
   // Removals first, in their own transaction, so a full disk can't bring removed fonts back
   const gone = existing.filter(k => !keep.has(k));
   if (gone.length) await tx('readwrite', s => { gone.forEach(k => s.delete(k)); });
   // One transaction per font: one that doesn't fit doesn't stop the others
   const failed = [];
-  for (const f of fontList.filter(x => !existing.includes(fontKey(x)))) {
+  for (const f of fontList.filter(x => !existing.includes(fontKey(x)) && !didNotFit.has(fontKey(x)))) {
     try {
       await tx('readwrite', s => s.put({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer }));
     } catch (err) {
       if (err?.name !== 'QuotaExceededError') throw err;
+      didNotFit.add(fontKey(f));
       failed.push(f.fileName);
     }
   }
@@ -99,6 +105,7 @@ export const loadStoredFonts = async () => {
 
 export const clearStoredFonts = () => {
   const run = queue.then(async () => {
+    didNotFit.clear();
     try { localStorage.removeItem(META_KEY); } catch { /* ignore */ }
     await tx('readwrite', s => s.clear());
   });

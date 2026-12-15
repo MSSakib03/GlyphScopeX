@@ -69,6 +69,9 @@ export const shapeToPath = async (buffer, text, { fontSize, x = 0, baselineY = 0
     const hbBuffer = new hb.Buffer();
     hbBuffer.addText(run.text);
     hbBuffer.guessSegmentProperties();
+    // The direction comes from the bidi split, not from guessing: a run of only spaces and
+    // punctuation inside right-to-left text must be shaped right to left, so that brackets are mirrored
+    hbBuffer.setDirection(run.rtl ? hb.Direction.RTL : hb.Direction.LTR);
     hb.shape(font, hbBuffer, feats);
     const infos = hbBuffer.getGlyphInfos();
     const positions = hbBuffer.getGlyphPositions();

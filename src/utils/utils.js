@@ -545,6 +545,12 @@ export const getGlyphPaint = (settings) => {
   return { background: surroundColor, fill: glyphColor, ...edge };
 };
 
+/** How far a visible stroke reaches past the outline, in px (half the stroke width). */
+export const strokeReach = (settings) => {
+  const paint = getGlyphPaint(settings);
+  return paint.stroke !== 'none' && paint.strokeWidth > 0 && paint.stroke !== paint.background ? paint.strokeWidth / 2 : 0;
+};
+
 /** Export options (separate from the per-glyph canvas settings). */
 export const DEFAULT_EXPORT_OPTIONS = {
   trim: false,        // canvas = ink bounds (+ trimPadding) instead of the fixed canvas
@@ -577,7 +583,10 @@ export const buildGlyphExport = (g, settings, opts = {}) => {
     const cy = settings.canvasHeight / 2;
     const rad = ((settings.rotate || 0) * Math.PI) / 180;
     const cos = Math.cos(rad), sin = Math.sin(rad);
-    const { x1, y1, x2, y2 } = layout.bbox;
+    // A bolder weight or an outline is drawn with a stroke that reaches past the outline
+    const reach = layout.layers ? 0 : strokeReach(settings);
+    const x1 = layout.bbox.x1 - reach, y1 = layout.bbox.y1 - reach;
+    const x2 = layout.bbox.x2 + reach, y2 = layout.bbox.y2 + reach;
     const pts = [[x1, y1], [x2, y1], [x1, y2], [x2, y2]].map(([x, y]) => {
       let dx = x - cx, dy = y - cy;
       if (settings.flipH) dx = -dx;
@@ -641,7 +650,8 @@ export const isGlyphClipping = (g, settings) => {
   const cy = settings.canvasHeight / 2;
   const angle = ((settings.rotate || 0) * Math.PI) / 180;
   const cos = Math.cos(angle), sin = Math.sin(angle);
-  const corners = [[bx1, by1], [bx2, by1], [bx1, by2], [bx2, by2]].map(([x, y]) => {
+  const reach = usesColor(g, settings) ? 0 : strokeReach(settings);
+  const corners = [[bx1 - reach, by1 - reach], [bx2 + reach, by1 - reach], [bx1 - reach, by2 + reach], [bx2 + reach, by2 + reach]].map(([x, y]) => {
     let px = x + xPos, py = y + yPos;
     if (settings.flipH) px = 2 * cx - px;
     if (settings.flipV) py = 2 * cy - py;
@@ -1137,7 +1147,8 @@ export const cssQuoted = (str) => String(str).replace(/[\\'\n\r]/g, ch => (ch ==
 export const generateCSS = (font, fileName, coords = null) => {
   if (!font || !font.names) return '';
   const sfnt = sfntFileType(font);
-  const url = (ext) => `url('${encodeURI(`${fileName}.${ext}`).replace(/'/g, '%27')}')`;
+  // encodeURIComponent: a # or ? in the name would otherwise end the file name ("C#Mono.woff2")
+  const url = (ext) => `url('${encodeURIComponent(`${fileName}.${ext}`).replace(/'/g, '%27')}')`;
 
   const fontFamily = getFontFamilyName(font, 'CustomFont');
   const subFamily = getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily') || 'Regular';

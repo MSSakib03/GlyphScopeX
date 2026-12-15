@@ -40,6 +40,11 @@ describe('script runs for shaping', () => {
     expect(visualRunOrder(runs).map(r => r.text)).toEqual(['hello', ' ', '123', 'عدد ']);
     expect(visualRunOrder(splitScriptRuns('Hello مرحبا 12,5 world')).map(r => r.text)).toEqual(['Hello ', '12,5', 'مرحبا ', ' world']);
   });
+  it('keeps signs and Arabic separators with the number', () => {
+    expect(visualRunOrder(splitScriptRuns('הנחה 50%')).map(r => r.text)).toEqual(['50%', 'הנחה ']);
+    expect(visualRunOrder(splitScriptRuns('מחיר ₪50')).map(r => r.text)).toEqual(['₪50', 'מחיר ']);
+    expect(visualRunOrder(splitScriptRuns('عدد ١٢٫٥')).map(r => r.text)).toEqual(['١٢٫٥', 'عدد ']);
+  });
   it('puts punctuation at the end of the line on the line\'s own side', () => {
     const runs = splitScriptRuns('Hello مرحبا!');
     expect(visualRunOrder(runs).map(r => r.text)).toEqual(['Hello ', 'مرحبا', '!']);
@@ -86,6 +91,9 @@ describe('webfont CSS escaping', () => {
     expect(css).toContain("font-family: 'O\\'Brien\\\\Sans';");
     const bn = generateCSS(parseFontBuffer(renameSfnt(makeTestFontBuffer(), 'হিন্দ', 'Regular')), 'x');
     expect(bn).not.toMatch(/\.font-\s*\{/);
+  });
+  it('escapes # in the file name', () => {
+    expect(generateCSS(parseFontBuffer(makeTestFontBuffer()), 'C#Mono')).toContain("url('C%23Mono.");
   });
 });
 

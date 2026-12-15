@@ -108,7 +108,9 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
     }
     byScriptTag.set(tag4(v, r), set);
   }
-  const fallback = byScriptTag.get('DFLT') || byScriptTag.get('dflt') || byScriptTag.get('latn') || new Set();
+  // Digits, punctuation and other common characters take the script of the text around
+  // them, most often Latin; a default script with no kerning of its own does not hide them
+  const fallback = ['DFLT', 'dflt', 'latn'].map(t => byScriptTag.get(t)).find(set => set?.size) || new Set();
   const lookupsFor = new Map(); // script name (null = only common characters) → Set
   const lookupsOfScript = (name) => {
     if (!lookupsFor.has(name)) {

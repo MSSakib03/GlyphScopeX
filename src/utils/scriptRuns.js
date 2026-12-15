@@ -103,9 +103,10 @@ export const splitScriptRuns = (text) => {
 
 // Trailing spaces and punctuation; combining marks are left with the letter they belong to
 const MOVABLE_TAIL = /[\p{White_Space}\p{P}\p{S}]+$/u;
-// A number: digits, with . , : / between digits (1,234.5 or 12:30)
+// A number: digits, with one separator between digits (1,234.5, 12:30, 3-4 or the Arabic ١٢٫٥),
+// and the percent, currency and degree signs that the Unicode bidi rules keep with it (50%, ₪50)
 const NUMBER = /\p{Nd}/u;
-const NUMBERS = /\p{Nd}+(?:[.,:/]\p{Nd}+)*/gu;
+const NUMBERS = /[\p{Sc}%\u066A\u2030\u2031\u00B0#]*\p{Nd}+(?:[.,:/+\-\u2212\u00A0\u066B\u066C]\p{Nd}+)*[\p{Sc}%\u066A\u2030\u2031\u00B0]*/gu;
 
 /**
  * Put runs in the order they are drawn from left to right, using each run's bidi level

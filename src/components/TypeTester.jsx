@@ -3,7 +3,7 @@ import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, Slider
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, ClampedNumberInput } from './UIComponents';
-import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD } from '../utils/utils';
+import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -33,8 +33,50 @@ const faceDescriptors = (f) => {
 
 const STRETCH_KEYWORDS = [[50, 'ultra-condensed'], [62.5, 'extra-condensed'], [75, 'condensed'], [87.5, 'semi-condensed'], [100, 'normal'], [112.5, 'semi-expanded'], [125, 'expanded'], [150, 'extra-expanded'], [200, 'ultra-expanded']];
 
+// Canvas text can only set the weight and a width keyword. For any other axis (opsz, slnt,
+// GRAD, custom axes) or a width between keywords, the preview uses a static copy of the font
+// made at the chosen instance, so the preview and PNG match the SVG export.
+const instanceFaces = new Map(); // font id → { key, family, ready, promise }
+let instanceCount = 0;
+const coordsKey = (coords) => Object.keys(coords).sort().map(k => `${k}=${coords[k]}`).join(',');
+const needsInstance = (coords) => !!coords && Object.entries(coords).some(([tag, v]) => tag !== 'wght' && !(tag === 'wdth' && STRETCH_KEYWORDS.some(k => k[0] === v)));
+const readyInstance = (f, coords) => {
+  const e = needsInstance(coords) ? instanceFaces.get(f.id) : null;
+  return e?.ready && e.key === coordsKey(coords) ? e : null;
+};
+const dropInstance = (id) => {
+  const e = instanceFaces.get(id);
+  if (!e) return;
+  instanceFaces.delete(id);
+  e.promise.then(face => document.fonts.delete(face)).catch(() => {});
+};
+const ensureInstanceFace = (f, coords) => {
+  const key = coordsKey(coords);
+  const current = instanceFaces.get(f.id);
+  if (current?.key === key) return current.promise;
+  dropInstance(f.id);
+  const entry = { key, family: `gsx-tt-${f.id}-i${++instanceCount}`, ready: false };
+  entry.promise = (async () => {
+    const { subsetFont } = await import('../utils/hb');
+    const unicodes = Object.keys(f.fontObj?.tables?.cmap?.glyphIndexMap || {}).map(Number);
+    const glyphIds = Array.from({ length: f.fontObj?.numGlyphs || 0 }, (_, i) => i);
+    const data = await subsetFont(f.buffer, { unicodes, glyphIds, pin: coords });
+    const face = new FontFace(entry.family, data);
+    await face.load();
+    if (instanceFaces.get(f.id) !== entry) return face; // replaced meanwhile
+    document.fonts.add(face);
+    entry.ready = true;
+    return face;
+  })();
+  instanceFaces.set(f.id, entry);
+  entry.promise.catch(() => { if (instanceFaces.get(f.id) === entry) instanceFaces.delete(f.id); });
+  return entry.promise;
+};
+
 /** CSS `font` shorthand for a font at its selected instance (weight + nearest width keyword). */
 const cssFontFor = (f, coords, fontSize) => {
+  const instance = readyInstance(f, coords);
+  if (instance) return `${fontSize}px "${instance.family}"`;
   const parts = [];
   if (coords && axisOf(f, 'wght') && coords.wght !== undefined) parts.push(Math.round(Math.max(1, Math.min(1000, coords.wght))));
   if (coords && axisOf(f, 'wdth') && coords.wdth !== undefined) {
@@ -178,6 +220,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       registeredFaces.delete(id);
       pending.then(face => document.fonts.delete(face)).catch(() => {});
     });
+    [...instanceFaces.keys()].filter(id => !live.has(id)).forEach(dropInstance);
     Promise.allSettled(fontList.map(ensureFontFace)).then(results => {
       if (cancelled) return;
       results.forEach((r, i) => {
@@ -191,6 +234,20 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     return () => { cancelled = true; };
   }, [fontList]);
 
+  // Static copies for instances the canvas can't show by itself (see ensureInstanceFace)
+  const [instanceTick, setInstanceTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    fontList.forEach(f => {
+      const coords = variations[f.id] || null;
+      if (!needsInstance(coords)) { dropInstance(f.id); return; }
+      ensureInstanceFace(f, coords)
+        .then(() => { if (!cancelled) setInstanceTick(t => t + 1); })
+        .catch(e => console.warn('Could not make the instance for the preview', e));
+    });
+    return () => { cancelled = true; };
+  }, [fontList, variations]);
+
   // Shared canvas size for "Fit Max" (largest of the selected fonts)
   const fitSize = useMemo(() => {
     if (!isFontsReady || fontList.length === 0) return { w: manualCanvasW, h: manualCanvasH };
@@ -202,7 +259,9 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       h = Math.max(h, dims.h);
     });
     return { w, h };
-  }, [isFontsReady, fontList, selectedFonts, text, fontSize, padH, padV, lineHeight, manualCanvasW, manualCanvasH, variations]);
+    // instanceTick: measure again once a static instance has loaded (cssFontFor then names it)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFontsReady, fontList, selectedFonts, text, fontSize, padH, padV, lineHeight, manualCanvasW, manualCanvasH, variations, instanceTick]);
 
   const effectiveFitMode = viewMode === 'overlay' && fitMode === 'separate' ? 'together' : fitMode;
   const sharedW = effectiveFitMode === 'none' ? manualCanvasW : fitSize.w;
@@ -216,6 +275,9 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     ? layerOrder.filter(i => selectedFonts.has(i)).map(i => ({ f: fontList[i], color: (fontStyles[i] || {}).color || '#000000', opacity: (fontStyles[i] || {}).opacity ?? 1 }))
     : [{ f: fontList[Number(canvasId.split('-')[1])], color: effectiveTextColor, opacity: 1 }]);
 
+  /** Background when it isn't transparent: white, or black when every layer's text is light (white text in dark mode). */
+  const backgroundFor = (layers) => (layers.length && layers.every(l => isLightColor(l.color)) ? '#000000' : '#FFFFFF');
+
   /** Paint text layers into a canvas of w × h CSS pixels at the given pixel scale. */
   const paint = (canvas, w, h, layers, scale) => {
     const pw = Math.max(1, Math.round(w * scale));
@@ -224,7 +286,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     const ctx = canvas.getContext('2d');
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (!exportTransparent) { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, w, h); }
+    if (!exportTransparent) { ctx.fillStyle = backgroundFor(layers); ctx.fillRect(0, 0, w, h); }
     const lines = splitLines(text);
     const ys = lineCenters(lines.length, h, fontSize, lineHeight);
     const x = align === 'center' ? w / 2 : align === 'right' ? w - padH : padH;
@@ -325,7 +387,8 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     if (svgExportType === 'outline') {
       try { hb = await import('../utils/hb'); } catch (e) { console.warn('HarfBuzz unavailable, using basic layout', e); }
     }
-    for (const { f, color, opacity } of layersFor(canvasId)) {
+    const layers = layersFor(canvasId);
+    for (const { f, color, opacity } of layers) {
       if (!f) continue;
       const family = familyFor(f);
       if (svgExportType === 'outline') {
@@ -361,7 +424,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     }
 
     const defs = css ? `<defs><style>${css}</style></defs>` : '';
-    const bg = exportTransparent ? '' : '<rect width="100%" height="100%" fill="#FFFFFF"/>';
+    const bg = exportTransparent ? '' : `<rect width="100%" height="100%" fill="${backgroundFor(layers)}"/>`;
     return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">${defs}${bg}${body}</svg>`;
   };
 

@@ -63,7 +63,7 @@ const readInitialDark = () => {
 
 
 // Settings that change where a glyph sits on its canvas (and so whether it is clipped)
-const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight'];
+const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight', 'strokeWidth', 'renderMode', 'backgroundColor', 'colorLayers'];
 
 export default function GlyphScopeX() {
   // Saved preferences (read once)
@@ -998,7 +998,7 @@ export default function GlyphScopeX() {
             unicodeName: hasUnicode(g) ? g.unicodeName : null,
             glyphName: g.name || null,
             block,
-            width: settings.canvasWidth, height: settings.canvasHeight,
+            width: outW, height: outH,
           });
         }
         if (i % 100 === 99) {
@@ -1286,7 +1286,7 @@ export default function GlyphScopeX() {
       folder.file(`${base}.woff2`, await sfntToWoff2(sfnt));
       folder.file(`${base}.woff`, await sfntToWoff(sfnt));
       folder.file(`${base}.${sfntType.ext}`, sfnt);
-      folder.file('demo.html', `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeXml(activeFont.name)}</title><link rel="stylesheet" href="${base}.css"></head><body style="${escapeXml(`font-family:'${cssQuoted(getFontFamilyName(font, 'Font'))}';font-size:40px;padding:40px`)}">The quick brown fox jumps over the lazy dog<br>আমার সোনার বাংলা</body></html>`);
+      folder.file('demo.html', `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeXml(activeFont.name)}</title><link rel="stylesheet" href="${escapeXml(encodeURIComponent(`${base}.css`))}"></head><body style="${escapeXml(`font-family:'${cssQuoted(getFontFamilyName(font, 'Font'))}';font-size:40px;padding:40px`)}">The quick brown fox jumps over the lazy dog<br>আমার সোনার বাংলা</body></html>`);
       saveAs(await zip.generateAsync({ type: 'blob' }), `${base} webfont.zip`);
       toast.success('Webfont kit downloaded.', { id: toastId });
     } catch (e) {

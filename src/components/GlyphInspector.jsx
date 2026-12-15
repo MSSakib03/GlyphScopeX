@@ -128,7 +128,7 @@ const GlyphInspector = ({
       .replace(/<\?xml[^>]*>\s*/, '')
       .replace(/\s([a-z]+)-([a-z]+)=/g, (m, a, b) => ` ${a}${b[0].toUpperCase()}${b.slice(1)}=`) // JSX attribute names
       .replace(/\sxmlns:xlink="[^"]*"/, '')
-      .replace(/<svg /, '<svg {...props} ');
+      .replace(/<svg ([^>]*)>/, '<svg $1 {...props}>'); // last, so width / height / className passed in win
     return `export const ${componentName()} = (props) => (\n  ${svg}\n);\n`;
   };
 
