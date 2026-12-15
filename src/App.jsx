@@ -1660,10 +1660,12 @@ export default function GlyphScopeX() {
   // The canvas preset shown is the one that matches the canvas size (so undo and selection keep it right)
   const preset = Object.keys(PRESETS).find(k => k !== 'custom' && PRESETS[k].w === currentSettings.canvasWidth && PRESETS[k].h === currentSettings.canvasHeight) || 'custom';
   const testerKey = fontList.map(f => f.id).join('-');
-  const inspectPos = inspectIndex !== null && !isToolView ? filteredGlyphs.findIndex(g => g.index === inspectIndex) : -1;
-  const inspectGlyph = inspectPos !== -1 ? filteredGlyphs[inspectPos] : null;
+  // The inspector steps through the list on screen (the clipping list ignores the search)
+  const inspectList = viewMode === 'errors' ? errorGlyphs : filteredGlyphs;
+  const inspectPos = inspectIndex !== null && !isToolView ? inspectList.findIndex(g => g.index === inspectIndex) : -1;
+  const inspectGlyph = inspectPos !== -1 ? inspectList[inspectPos] : null;
   const inspectStep = (dir) => {
-    const next = filteredGlyphs[inspectPos + dir];
+    const next = inspectList[inspectPos + dir];
     if (next) { setInspectIndex(next.index); setFocusedGlyphIndex(next.index); }
   };
   const isSearching = searchTerm.trim().length > 0;
@@ -2020,7 +2022,7 @@ export default function GlyphScopeX() {
           g={inspectGlyph}
           settings={getSettingsForGlyph(inspectGlyph.index)}
           position={inspectPos}
-          total={filteredGlyphs.length}
+          total={inspectList.length}
           isSelected={selectedIndices.has(inspectGlyph.index)}
           onClose={() => setInspectIndex(null)}
           onPrev={() => inspectStep(-1)}

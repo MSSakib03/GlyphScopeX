@@ -119,11 +119,14 @@ const loadSubsetter = () => {
 const hbTag = (s) => ((s.charCodeAt(0) << 24) | (s.charCodeAt(1) << 16) | (s.charCodeAt(2) << 8) | s.charCodeAt(3)) >>> 0;
 
 // hb_subset_sets_t
+const SET_NO_SUBSET_TABLE_TAG = 2;
+const SET_DROP_TABLE_TAG = 3;
 const SET_NAME_ID = 4;
 const SET_NAME_LANG_ID = 5;
 const SET_LAYOUT_FEATURE_TAG = 6;
 // hb_subset_flags_t
 const FLAG_NO_HINTING = 0x1;
+const FLAG_RETAIN_GIDS = 0x2;
 const FLAG_NOTDEF_OUTLINE = 0x40;
 const FLAG_GLYPH_NAMES = 0x80;
 
@@ -140,6 +143,18 @@ const FLAG_GLYPH_NAMES = 0x80;
  * @param {boolean} [opts.dropHinting]
  * @returns {Promise<ArrayBuffer>} sfnt (TTF/OTF) data
  */
+/** Table tags of an sfnt font (TrueType/OpenType), or an empty set when it isn't one. */
+const sfntTables = (bytes) => {
+  const tags = new Set();
+  if (bytes.byteLength < 12) return tags;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const count = view.getUint16(4);
+  for (let i = 0; i < count && 12 + i * 16 + 4 <= bytes.byteLength; i++) {
+    tags.add(String.fromCharCode(...bytes.subarray(12 + i * 16, 12 + i * 16 + 4)));
+  }
+  return tags;
+};
+
 export const subsetFont = async (buffer, { unicodes = [], glyphIds = [], pin = null, dropHinting = false } = {}) => {
   const ex = await loadSubsetter();
   const bytes = new Uint8Array(buffer);
@@ -171,6 +186,14 @@ export const subsetFont = async (buffer, { unicodes = [], glyphIds = [], pin = n
 
     let flags = ex.hb_subset_input_get_flags(input) | FLAG_NOTDEF_OUTLINE | FLAG_GLYPH_NAMES;
     if (dropHinting) flags |= FLAG_NO_HINTING;
+    // HarfBuzz drops the old 'kern' table and can't renumber its glyphs. A font whose only
+    // kerning is there keeps the table as it is, with its glyph numbers unchanged.
+    const tables = sfntTables(bytes);
+    if (tables.has('kern') && !tables.has('GPOS')) {
+      ex.hb_set_del(ex.hb_subset_input_set(input, SET_DROP_TABLE_TAG), hbTag('kern'));
+      ex.hb_set_add(ex.hb_subset_input_set(input, SET_NO_SUBSET_TABLE_TAG), hbTag('kern'));
+      flags |= FLAG_RETAIN_GIDS;
+    }
     ex.hb_subset_input_set_flags(input, flags);
 
     if (pin) {
