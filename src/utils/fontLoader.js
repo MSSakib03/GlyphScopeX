@@ -5,7 +5,7 @@ import { buildGlyphSources, SOURCE_KINDS } from './ligatures';
 import { isWoff2 } from './woff2';
 import {
   toHex, isWoff, woffToSfnt, isFontCollection, extractCollectionFaces, readColorFont, parseFontBuffer,
-  getFontFamilyName, getFontName,
+  getFontFamilyName, getFontName, checkSfntStructure,
 } from './utils';
 
 const GLYPH_PARSE_BATCH = 500;
@@ -30,6 +30,7 @@ export const findBlockIndex = (blocks, cp) => {
  * @returns {Promise<{buffer: ArrayBuffer, sourceFormat: string}[]>}
  */
 export const decodeFontFile = async (raw, ext = '') => {
+  if (!raw || raw.byteLength < 12) throw new Error('The file is empty or too short to be a font.');
   let buffer = raw;
   let sourceFormat = ext.toUpperCase();
   if (isWoff(buffer)) {
@@ -44,6 +45,7 @@ export const decodeFontFile = async (raw, ext = '') => {
     const faces = extractCollectionFaces(buffer);
     return faces.map((face, i) => ({ buffer: face, sourceFormat: `${sourceFormat} ${i + 1}/${faces.length}` }));
   }
+  checkSfntStructure(buffer);
   return [{ buffer, sourceFormat }];
 };
 

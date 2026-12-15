@@ -72,3 +72,14 @@ describe('icon pack ids', () => {
     expect(Object.keys(zip.files).some(f => f.endsWith('svg/icon-aux.svg'))).toBe(true);
   });
 });
+
+describe('damaged or wrong files', () => {
+  it('says plainly when a file is empty, cut off or not a font', async () => {
+    const { decodeFontFile } = await import('../src/utils/fontLoader');
+    const full = new Uint8Array(makeTestFontBuffer());
+    await expect(decodeFontFile(new ArrayBuffer(0), 'ttf')).rejects.toThrow('empty or too short');
+    await expect(decodeFontFile(full.slice(0, 40).buffer, 'otf')).rejects.toThrow('damaged');
+    await expect(decodeFontFile(new TextEncoder().encode('<html>no font here</html>').buffer, 'ttf')).rejects.toThrow('not a TrueType or OpenType font');
+    await expect(decodeFontFile(full.buffer, 'otf')).resolves.toHaveLength(1);
+  });
+});

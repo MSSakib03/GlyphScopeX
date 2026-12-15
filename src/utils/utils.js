@@ -43,11 +43,31 @@ export const SUPPORTED_FONT_EXTENSIONS = ['ttf', 'otf', 'woff', 'woff2', 'ttc', 
 
 const tagAt = (view, offset) => String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3));
 
-export const isFontCollection = (buffer) => buffer.byteLength > 12 && tagAt(new DataView(buffer), 0) === 'ttcf';
+export const isFontCollection = (buffer) => buffer.byteLength >= 12 && tagAt(new DataView(buffer), 0) === 'ttcf';
 
 /** Throws a readable error when a part of a font file lies outside the file (damaged or truncated). */
 const assertInFile = (buffer, offset, length, what) => {
   if (offset < 0 || length < 0 || offset + length > buffer.byteLength) throw new Error(`The font file is damaged (${what} lies outside the file).`);
+};
+
+const SFNT_VERSIONS = new Set([0x00010000, 0x4F54544F /* OTTO */, 0x74727565 /* true */]);
+
+/**
+ * Check that a buffer is a whole TrueType/OpenType font before parsing it, so an empty,
+ * cut-off or wrong file gets a readable message instead of a low-level parser error.
+ */
+export const checkSfntStructure = (buffer) => {
+  if (!buffer || buffer.byteLength < 12) throw new Error('The file is empty or too short to be a font.');
+  const view = new DataView(buffer);
+  if (!SFNT_VERSIONS.has(view.getUint32(0))) throw new Error('This file is not a TrueType or OpenType font.');
+  const numTables = view.getUint16(4);
+  if (numTables === 0) throw new Error('The font file is damaged (it lists no tables).');
+  assertInFile(buffer, 12, numTables * 16, 'the table list');
+  for (let t = 0; t < numTables; t++) {
+    const r = 12 + t * 16;
+    // A last table missing only its padding bytes is harmless, so allow up to 3 bytes over
+    assertInFile(buffer, view.getUint32(r + 8), Math.max(0, view.getUint32(r + 12) - 3), `table '${tagAt(view, r)}'`);
+  }
 };
 
 /** Split a TrueType/OpenType collection (.ttc/.otc) into standalone sfnt files. */
@@ -356,6 +376,11 @@ export const parseFontBuffer = (buffer) => {
       const font = opentype.parse(copy);
       try { font.tables.cpal = readCpal(buffer, view.getUint32(r + 8)); } catch { /* no colours */ }
       return font;
+    }
+    // Bitmap-only colour fonts (Noto Color Emoji: CBDT, Apple: sbix) have no outlines to show
+    const tags = new Set(Array.from({ length: numTables }, (_, i) => String.fromCharCode(...new Uint8Array(buffer, 12 + i * 16, 4))));
+    if (!tags.has('glyf') && !tags.has('CFF ') && !tags.has('CFF2') && (tags.has('CBDT') || tags.has('sbix'))) {
+      throw new Error('this is a bitmap colour font (CBDT/sbix) without outlines, which GlyphScopeX cannot show');
     }
     throw err;
   }
