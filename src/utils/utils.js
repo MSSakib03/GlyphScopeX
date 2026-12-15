@@ -769,10 +769,17 @@ export const getSpriteCells = (targets, layout) => targets.map((g, i) => {
   const x = (i % layout.cols) * layout.cell;
   const y = Math.floor(i / layout.cols) * layout.cell;
   if (!hasPath(g)) return { g, x, y, path: null };
-  const bbox = glyphPathAt(g, 0, 0, layout.fontSize).getBoundingBox();
+  let size = layout.fontSize;
+  let bbox = glyphPathAt(g, 0, 0, size).getBoundingBox();
+  // A wide or tall glyph (a long dash, a ligature, a big icon) shrinks to fit its cell
+  const largest = Math.max(bbox.x2 - bbox.x1, bbox.y2 - bbox.y1);
+  if (largest > layout.cell * 0.9) {
+    size *= (layout.cell * 0.9) / largest;
+    bbox = glyphPathAt(g, 0, 0, size).getBoundingBox();
+  }
   const px = x + (layout.cell - (bbox.x2 - bbox.x1)) / 2 - bbox.x1;
   const py = y + (layout.cell - (bbox.y2 - bbox.y1)) / 2 - bbox.y1;
-  return { g, x, y, path: glyphPathAt(g, px, py, layout.fontSize) };
+  return { g, x, y, path: glyphPathAt(g, px, py, size) };
 });
 
 export const spriteKey = (g) => (hasUnicode(g) ? `U+${toHex(g.unicode)}` : (g.name || `glyph_${g.index}`));
@@ -862,7 +869,16 @@ export const isDefaultCoords = (font, coords) => !coords || sameCoords(coords, g
 const transformGlyph = (font, glyph, coords) => {
   if (!font?.variation) return glyph; // a static font: nothing to vary
   const { advanceWidth, leftSideBearing } = glyph;
-  const varied = font.variation.getTransform(glyph, coords);
+  let varied;
+  try {
+    varied = font.variation.getTransform(glyph, coords);
+  } catch (e) {
+    // Damaged variation data (a missing component, bad deltas): show the default outline
+    console.warn(`Glyph ${glyph.index} could not be varied; showing its default shape`, e);
+    glyph.advanceWidth = advanceWidth;
+    glyph.leftSideBearing = leftSideBearing;
+    varied = glyph;
+  }
   if (varied !== glyph) {
     glyph.advanceWidth = advanceWidth;
     glyph.leftSideBearing = leftSideBearing;
@@ -1223,7 +1239,7 @@ export const generateCSS = (font, fileName, coords = null) => {
   const weightDecl = wght ? `${wght.minValue} ${wght.maxValue}` : fontWeight;
   const stretchDecl = wdth ? `\n  font-stretch: ${wdth.minValue}% ${wdth.maxValue}%;` : '';
   const instanceRules = axes.length && coords
-    ? `\n  font-variation-settings: ${axes.map(a => `'${a.tag}' ${Math.round((coords[a.tag] ?? a.defaultValue) * 100) / 100}`).join(', ')};`
+    ? `\n  font-variation-settings: ${axes.map(a => `'${cssQuoted(a.tag)}' ${Math.round((coords[a.tag] ?? a.defaultValue) * 100) / 100}`).join(', ')};`
     : '';
 
   return `/* 1. Register the font */

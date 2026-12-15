@@ -49,6 +49,10 @@ describe('script runs for shaping', () => {
     expect(visualRunOrder(splitScriptRuns('عدد 3-4')).map(r => r.text)).toEqual(['4', '-', '3', 'عدد ']);
     // ...but before the first Arabic letter they are ordinary numbers
     expect(visualRunOrder(splitScriptRuns('50% خصم')).map(r => r.text)).toEqual([' خصم', '50%']);
+    // Arabic digits, ٪ and separators are not letters
+    expect(visualRunOrder(splitScriptRuns('12٫5 خصم')).map(r => r.text)).toEqual([' خصم', '12٫5']);
+    expect(visualRunOrder(splitScriptRuns('50٪ خصم')).map(r => r.text)).toEqual([' خصم', '50٪']);
+    expect(visualRunOrder(splitScriptRuns('١٬٠٠٠ ريال')).map(r => r.text)).toEqual([' ريال', '١٬٠٠٠']);
   });
   it('keeps a closing bracket with the left-to-right text it closes', () => {
     expect(visualRunOrder(splitScriptRuns('مرحبا hello (x)')).map(r => r.text)).toEqual(['hello (x)', 'مرحبا ']);

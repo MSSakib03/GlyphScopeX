@@ -139,7 +139,8 @@ const NUMBERS = /[\p{Sc}%\u066A\u2030\u2031\u00B0#]*\p{Nd}+(?:[.,:/+\-\u2212\u00
 // After Arabic-script letters digits are Arabic numbers: only a separator joins them, and
 // signs (%, $, +, -) stay on their own (Unicode bidi rules W2, W4, W5)
 const ARABIC_LETTER_SCRIPTS = new Set(['Arabic', 'Syriac', 'Thaana']);
-const ARABIC_LETTER = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}]/u;
+// Letters only: the Arabic digits, ٪ and separators (٫ ٬) are Arabic-script characters too
+const ARABIC_LETTER = /(?=\p{L})[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}]/u;
 const ARABIC_NUMBERS = /\p{Nd}+(?:[.,:/\u00A0\u066B\u066C]\p{Nd}+)*/gu;
 
 /**

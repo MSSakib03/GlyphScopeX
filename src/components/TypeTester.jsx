@@ -251,7 +251,11 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
         if (!needsInstance(coords)) { dropInstance(f.id); return; }
         ensureInstanceFace(f, coords)
           .then(() => { if (!cancelled) setInstanceTick(n => n + 1); })
-          .catch(e => console.warn('Could not make the instance for the preview', e));
+          .catch(e => {
+            console.warn('Could not make the instance for the preview', e);
+            // The old copy may have been dropped: draw again with the approximation
+            if (!cancelled) setInstanceTick(n => n + 1);
+          });
       });
     }, 250);
     return () => { cancelled = true; clearTimeout(t); };

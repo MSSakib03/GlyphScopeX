@@ -1011,7 +1011,7 @@ export default function GlyphScopeX() {
       const root = zip.folder(rootName);
       const wantSvg = exportFormat === 'svg' || exportFormat === 'both';
       const wantPng = exportFormat === 'png' || exportFormat === 'both';
-      const usedNames = new Map();
+      const usedNames = new Set();
       const manifest = [];
       let pngFailures = 0;
 
@@ -1022,16 +1022,18 @@ export default function GlyphScopeX() {
         const block = blockNameOf(g);
         const dir = zipLayout === 'blocks' ? `${sanitizeFileName(block)}/` : '';
         let baseName = fileNameFor(g, fontName);
-        // Case-insensitive file systems would merge "a.svg" and "A.svg"
-        let key = (dir + baseName).toLowerCase();
-        if (usedNames.has(key) && hasUnicode(g)) {
+        // Case-insensitive file systems would merge "a.svg" and "A.svg" (and macOS also "é" written two ways)
+        const keyOf = (name) => (dir + name).normalize('NFC').toUpperCase().toLowerCase();
+        if (usedNames.has(keyOf(baseName)) && hasUnicode(g)) {
           // e.g. "a" next to "A": keep it readable by adding the code point
           baseName = `${baseName} (U+${toHex(g.unicode)})`;
-          key = (dir + baseName).toLowerCase();
         }
-        const seen = usedNames.get(key) || 0;
-        usedNames.set(key, seen + 1);
-        if (seen > 0) baseName = `${baseName}_${seen + 1}`;
+        if (usedNames.has(keyOf(baseName))) {
+          let n = 2;
+          while (usedNames.has(keyOf(`${baseName}_${n}`))) n++;
+          baseName = `${baseName}_${n}`;
+        }
+        usedNames.add(keyOf(baseName));
 
         const files = [];
         if (wantSvg) {
@@ -1072,7 +1074,11 @@ export default function GlyphScopeX() {
           instance: isVariable ? { name: activeInstanceName, coordinates: activeCoords } : null,
           exportedAt: new Date().toISOString(), count: manifest.length, glyphs: manifest,
         }, null, 2));
-        const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        // A leading = + - @ would make a spreadsheet run the cell as a formula (a lone sign is harmless)
+        const csvCell = (v) => {
+          const text = String(v ?? '');
+          return `"${(/^[=+\-@\t\r]./su.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+        };
         const csv = ['file,index,codepoint,character,unicode_name,glyph_name,block']
           .concat(manifest.map(m => [m.files.join(' | '), m.index, m.codepoint, m.character, m.unicodeName, m.glyphName, m.block].map(csvCell).join(',')))
           .join('\r\n');
