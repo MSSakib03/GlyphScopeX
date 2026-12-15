@@ -191,6 +191,19 @@ const safeCharToken = (cp) => {
 };
 
 /** Build an export file name (without extension) for one glyph. */
+/**
+ * Where a glyph sits when it has no move of its own. Sideways: the shared move. Up and down:
+ * the shared move too, unless the glyph has its own positioning (as auto-fitted glyphs have):
+ * then the offset that positioning uses, since the shared one was set for the shared positioning.
+ * A key the glyph doesn't set stays where it is.
+ */
+export const homePosition = (own, global) => ({
+  translateX: global.translateX,
+  translateY: own.translateY !== undefined && own.positioning !== undefined && own.positioning !== global.positioning
+    ? (own.positioning === 'baseline' ? 10 : 0) // Base positioning sits 10 lower
+    : global.translateY,
+});
+
 /** Digits for {index} in file names: 4, or more when the font has 10,000 glyphs or more (so names still sort). */
 export const fileIndexWidth = (font) => Math.max(4, String(Math.max(0, (font?.numGlyphs || 1) - 1)).length);
 

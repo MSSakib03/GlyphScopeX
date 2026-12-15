@@ -33,7 +33,7 @@ import {
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
-  buildGlyphFileName, fileIndexWidth, loadPrefs, savePrefs, mergeSaved, cssQuoted, PRESETS
+  buildGlyphFileName, fileIndexWidth, homePosition, loadPrefs, savePrefs, mergeSaved, cssQuoted, PRESETS
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
@@ -66,15 +66,6 @@ const readInitialDark = () => {
 // Settings that change where a glyph sits on its canvas (and so whether it is clipped)
 // One shared empty set of overrides: the undo history compares states by identity
 const NO_OVERRIDES = Object.freeze({});
-/**
- * Where a glyph sits when it has no move of its own: the shared move, or no move at all
- * when it has its own positioning (as auto-fitted glyphs have), since the shared move was
- * set for the shared positioning.
- */
-const homePosition = (own, global) => (own.positioning !== undefined && own.positioning !== global.positioning
-  ? { translateX: 0, translateY: own.positioning === 'baseline' ? 10 : 0 } // Base positioning sits 10 lower
-  : global);
-
 const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight', 'strokeWidth', 'renderMode', 'backgroundColor', 'colorLayers'];
 
 export default function GlyphScopeX() {
@@ -541,7 +532,7 @@ export default function GlyphScopeX() {
     if (tx === null) {
       // Back to where the glyph sits without a move of its own
       const home = homePosition(o[idx] || {}, g);
-      if (home === g) { delete patch.translateX; delete patch.translateY; } else Object.assign(patch, home);
+      ['translateX', 'translateY'].forEach(k => { if (home[k] === g[k]) delete patch[k]; else patch[k] = home[k]; });
     }
     const next = { ...o };
     if (Object.keys(patch).length) next[idx] = patch; else delete next[idx];
@@ -714,6 +705,12 @@ export default function GlyphScopeX() {
       await yieldToBrowser();
     }
 
+    // The fonts restored from last time may have arrived while these were being read
+    const isOpen = (f) => fontListRef.current.some(o => o.fileName === f.fileName && o.fileSize === f.fileSize && o.sourceFormat === f.sourceFormat);
+    const fresh = newFonts.filter(f => !isOpen(f));
+    if (fresh.length < newFonts.length) toast(`${newFonts.length - fresh.length === 1 ? 'A font was' : 'Some fonts were'} already open.`, { icon: 'ℹ️' });
+    newFonts.length = 0;
+    newFonts.push(...fresh);
     if (newFonts.length > 0) {
       const wasEmpty = fontListRef.current.length === 0;
       fontListRef.current = [...fontListRef.current, ...newFonts];
@@ -733,6 +730,7 @@ export default function GlyphScopeX() {
   useEffect(() => { forgetClosedFonts(fontList.map(f => f.id)); }, [fontList]);
 
   // Fonts kept on this device: restore once at start-up, then keep the store in step
+  const storeModuleRef = useRef(null); // the font store code, once loaded (needed at once when the page closes)
   const keepStoreRef = useRef(true); // false after a failed restore, until the user opens a font
   useEffect(() => {
     if (!unicodeData || fontsRestored) return;
@@ -741,7 +739,9 @@ export default function GlyphScopeX() {
     let setBusy = false;
     (async () => {
       try {
-        const { loadStoredFonts } = await import('./utils/fontStore');
+        const storeModule = await import('./utils/fontStore');
+        storeModuleRef.current = storeModule;
+        const { loadStoredFonts } = storeModule;
         const { fonts: stored, activeKey } = await loadStoredFonts();
         if (cancelled || stored.length === 0) return;
         startBusy();
@@ -792,6 +792,7 @@ export default function GlyphScopeX() {
       done = true;
       try {
         const store = await import('./utils/fontStore');
+        storeModuleRef.current = store;
         if (!rememberFonts) { await store.clearStoredFonts(); return; }
         const active = fontList[activeFontIndex];
         await store.syncStoredFonts(fontList, active ? store.fontKey(active) : null);
@@ -801,9 +802,15 @@ export default function GlyphScopeX() {
       }
     };
     const t = setTimeout(save, 600);
-    // Closing or reloading the page right after a change still saves it
-    window.addEventListener('pagehide', save);
-    return () => { clearTimeout(t); window.removeEventListener('pagehide', save); };
+    // Closing or reloading the page right after a change still saves it (nothing can be waited for then)
+    const saveNow = () => {
+      if (done || !rememberFonts || !storeModuleRef.current) return;
+      done = true;
+      const active = fontList[activeFontIndex];
+      storeModuleRef.current.saveStoredFontsNow(fontList, active ? storeModuleRef.current.fontKey(active) : null);
+    };
+    window.addEventListener('pagehide', saveNow);
+    return () => { clearTimeout(t); window.removeEventListener('pagehide', saveNow); };
   }, [fontList, activeFontIndex, rememberFonts, fontsRestored]);
 
   const handleFileUpload = (e) => {

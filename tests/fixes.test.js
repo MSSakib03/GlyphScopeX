@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseSubsetCodePoints } from '../src/utils/fontBuild';
 import {
-  parseFontBuffer, renameSfnt, getFontName, generateCSS, webfontFileBase, extractCollectionFaces, isLightColor,
+  parseFontBuffer, renameSfnt, getFontName, generateCSS, webfontFileBase, extractCollectionFaces, isLightColor, homePosition, DEFAULT_SETTINGS,
 } from '../src/utils/utils';
 import { makeTestFontBuffer } from './fixture';
 
@@ -53,5 +53,18 @@ describe('colours', () => {
     expect(isLightColor('#FFFFFF')).toBe(true);
     expect(isLightColor('#000000')).toBe(false);
     expect(isLightColor('transparent')).toBe(false);
+  });
+});
+
+describe('reset position', () => {
+  const global = { ...DEFAULT_SETTINGS, positioning: 'center', translateX: 20, translateY: 0 };
+  it('keeps the shared sideways move and the offset of the glyph\'s own Base positioning', () => {
+    expect(homePosition({ positioning: 'baseline', translateY: 10 }, global)).toEqual({ translateX: 20, translateY: 10 });
+  });
+  it('centres an auto-fitted glyph when the shared positioning is another', () => {
+    expect(homePosition({ positioning: 'center', translateX: 0, translateY: 0 }, { ...global, positioning: 'baseline', translateY: 10 }).translateY).toBe(0);
+  });
+  it('follows the shared move for a glyph with the shared positioning', () => {
+    expect(homePosition({ translateX: 5, translateY: 7 }, global)).toEqual({ translateX: 20, translateY: 0 });
   });
 });

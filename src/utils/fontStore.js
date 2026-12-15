@@ -6,6 +6,7 @@ const STORE = 'fonts';
 const META_KEY = 'glyphscopex-fonts-v1';
 
 let dbPromise = null;
+let openedDb = null; // the open database, for the save while the page closes
 const openDb = () => {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
@@ -14,9 +15,10 @@ const openDb = () => {
       req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'key' });
       req.onsuccess = () => {
         const db = req.result;
+        openedDb = db;
         // If the browser closes the database, or a newer version of the app needs it, open it afresh next time
-        db.onclose = () => { dbPromise = null; };
-        db.onversionchange = () => { db.close(); dbPromise = null; };
+        db.onclose = () => { dbPromise = null; openedDb = null; };
+        db.onversionchange = () => { db.close(); dbPromise = null; openedDb = null; };
         resolve(db);
       };
       req.onerror = () => reject(req.error);
@@ -74,7 +76,7 @@ const writeStore = async (fontList, activeKey) => {
   const gone = existing.filter(k => known.has(k) && !keep.has(k));
   if (gone.length) await tx('readwrite', s => { gone.forEach(k => s.delete(k)); });
   gone.forEach(k => known.delete(k));
-  keys.forEach(k => known.add(k));
+  keys.forEach(k => { if (!didNotFit.has(k)) known.add(k); });
   // One transaction per font: one that doesn't fit doesn't stop the others
   const failed = [];
   for (const f of fontList.filter(x => !existing.includes(fontKey(x)) && !didNotFit.has(fontKey(x)))) {
@@ -118,4 +120,23 @@ export const clearStoredFonts = () => {
   });
   queue = run.catch(() => {});
   return run;
+};
+
+/**
+ * Save while the page is closing: no waiting is possible then, so the changes go into one
+ * transaction started right away (fonts not stored yet, and the ones this tab closed).
+ */
+export const saveStoredFontsNow = (fontList, activeKey) => {
+  const keys = fontList.map(fontKey);
+  try { localStorage.setItem(META_KEY, JSON.stringify({ order: keys, active: activeKey })); } catch { /* storage full */ }
+  if (!openedDb) return;
+  const keep = new Set(keys);
+  const gone = [...known].filter(k => !keep.has(k));
+  const added = fontList.filter(f => !known.has(fontKey(f)) && !didNotFit.has(fontKey(f)));
+  if (!gone.length && !added.length) return;
+  try {
+    const s = openedDb.transaction(STORE, 'readwrite').objectStore(STORE);
+    gone.forEach(k => { s.delete(k); known.delete(k); });
+    added.forEach(f => { s.put({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer }); known.add(fontKey(f)); });
+  } catch { /* the database is closing: the next visit keeps what was saved before */ }
 };
