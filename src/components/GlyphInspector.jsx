@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Copy, Check, Download, CheckSquare, Square, Type, Image as ImageIcon, Code2, Link2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cn, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode } from '../utils/utils';
+import { cn, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode, glyphPathAt } from '../utils/utils';
 import { Button } from './UIComponents';
 
 const CopyValue = ({ value, disabled }) => {
@@ -28,7 +28,7 @@ const MetricsPreview = ({ g, showMetrics, showPoints }) => {
   const data = useMemo(() => {
     const m = g.fontMetrics;
     const upm = m.unitsPerEm;
-    const path = g.glyph.getPath(0, 0, upm); // baseline at y = 0, y grows downwards
+    const path = glyphPathAt(g, 0, 0, upm); // all colour layers; baseline at y = 0, y grows downwards
     const bbox = path.commands.length ? path.getBoundingBox() : { x1: 0, y1: 0, x2: 0, y2: 0 };
     const adv = g.glyph.advanceWidth || 0;
     const top = Math.min(-m.ascender, bbox.y1);

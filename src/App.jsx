@@ -30,7 +30,7 @@ import {
   sfntToWoff, escapeXml, generateCSS, buildGlyphExport, DEFAULT_EXPORT_OPTIONS, isGlyphClipping,
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
-  getNamedInstances, createInstanceEntries, pathToD,
+  getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
   buildGlyphFileName, loadPrefs, savePrefs
 } from './utils/utils';
 
@@ -42,6 +42,9 @@ const SCAN_DEBOUNCE_MS = 400;
 
 
 const THEME_KEY = 'glyphscopex-theme';
+
+/** Whether a glyph has something to draw (its outline, or the layers of a colour glyph). */
+const hasOutline = (g) => !!(g?.colorLayers?.length || g?.glyph?.path?.commands?.length);
 
 /** Light by default; dark only when the user has switched to it. */
 const readInitialDark = () => {
@@ -242,9 +245,10 @@ export default function GlyphScopeX() {
 
     // Several hex values ("0041 0042, U+0995") or a code point range ("0041-005A")
     const hexTokens = lower.split(/[\s,;]+/).map(t => t.replace(/^(u\+|0x|\\u)/, '')).filter(Boolean);
-    const rangeMatch = /^(?:u\+)?([0-9a-f]{1,6})\s*(?:-|–|\.\.)\s*(?:u\+)?([0-9a-f]{1,6})$/.exec(lower);
+    // Each side needs 2+ hex digits or a U+ prefix, so words such as "a-f" stay text searches
+    const rangeMatch = /^(?:u\+([0-9a-f]{1,6})|([0-9a-f]{2,6}))\s*(?:-|–|\.\.)\s*(?:u\+([0-9a-f]{1,6})|([0-9a-f]{2,6}))$/.exec(lower);
     if (searchConfig.unicode && rangeMatch) {
-      const a = parseInt(rangeMatch[1], 16), b = parseInt(rangeMatch[2], 16);
+      const a = parseInt(rangeMatch[1] || rangeMatch[2], 16), b = parseInt(rangeMatch[3] || rangeMatch[4], 16);
       const [lo, hi] = a <= b ? [a, b] : [b, a];
       return glyphs.filter(g => hasUnicode(g) && g.unicode >= lo && g.unicode <= hi);
     }
@@ -375,7 +379,7 @@ export default function GlyphScopeX() {
   // Latest values for stable callbacks (used by memoised glyph cards and async code)
   const latestRef = useRef({});
   useLayoutEffect(() => {
-    latestRef.current = { globalSettings, overrides, glyphs, visibleGlyphs, lastSelectedIndex };
+    latestRef.current = { globalSettings, overrides, glyphs, visibleGlyphs, lastSelectedIndex, fontCount: fontList.length };
   });
 
   // ---------------------------------------------------------------------------
@@ -389,6 +393,11 @@ export default function GlyphScopeX() {
       const stack = [...h.stack.slice(0, h.index + 1), { globalSettings: newGlobal, overrides: newOverrides }].slice(-HISTORY_LIMIT);
       return { stack, index: stack.length - 1 };
     });
+  }, []);
+
+  /** Start a fresh history (overrides are per glyph index, so they never carry over to another font). */
+  const resetHistory = useCallback((newGlobal) => {
+    setHistory({ stack: [{ globalSettings: newGlobal, overrides: {} }], index: 0 });
   }, []);
 
   const restoreHistory = (index) => {
@@ -469,8 +478,8 @@ export default function GlyphScopeX() {
     if (targets.length === 0) return;
     const next = { ...overrides };
     targets.forEach(g => {
-      if (!g.glyph.path || g.glyph.path.commands.length === 0) return;
-      const b = g.glyph.getBoundingBox();
+      if (!hasOutline(g)) return;
+      const b = glyphBoundingBox(g); // across colour layers
       const w = b.x2 - b.x1;
       const h = b.y2 - b.y1;
       if (w <= 0 || h <= 0) return;
@@ -491,7 +500,8 @@ export default function GlyphScopeX() {
     if (mode === 'max') {
       let maxW = 0, maxH = 0;
       targets.forEach(g => {
-        const b = g.glyph.getBoundingBox();
+        if (!hasOutline(g)) return;
+        const b = glyphBoundingBox(g);
         if (Number.isFinite(b.x2 - b.x1)) maxW = Math.max(maxW, b.x2 - b.x1);
         if (Number.isFinite(b.y2 - b.y1)) maxH = Math.max(maxH, b.y2 - b.y1);
       });
@@ -591,7 +601,7 @@ export default function GlyphScopeX() {
       if (wasEmpty) {
         setActiveFontIndex(0);
         setOverrides({});
-        saveToHistory(globalSettings, {});
+        resetHistory(globalSettings);
         resetGlyphState();
         setSearchInput('');
       }
@@ -605,12 +615,14 @@ export default function GlyphScopeX() {
     if (!unicodeData || fontsRestored) return;
     if (!rememberFonts) { setFontsRestored(true); return; }
     let cancelled = false;
+    let setBusy = false;
     (async () => {
       try {
         const { loadStoredFonts } = await import('./utils/fontStore');
         const { fonts: stored, activeKey } = await loadStoredFonts();
         if (cancelled || stored.length === 0) return;
         setIsBusy(true);
+        setBusy = true;
         const restored = [];
         for (const rec of stored) {
           try {
@@ -620,12 +632,16 @@ export default function GlyphScopeX() {
         }
         if (cancelled || restored.length === 0) return;
         const { fontKey } = await import('./utils/fontStore');
-        setFontList(prev => (prev.length ? prev : restored));
+        // Fonts the user opened in the meantime win; the restored ones are not mixed in
+        if (latestRef.current.fontCount > 0) return;
+        setFontList(restored);
         setActiveFontIndex(Math.max(0, restored.findIndex(f => fontKey(f) === activeKey)));
       } catch (err) {
         console.warn('Could not restore fonts', err);
       } finally {
-        if (!cancelled) { setIsBusy(false); setFontsRestored(true); }
+        // Always lift the busy overlay this run put up, even when it was cancelled
+        if (setBusy) setIsBusy(false);
+        if (!cancelled) setFontsRestored(true);
       }
     })();
     return () => { cancelled = true; };
@@ -655,7 +671,7 @@ export default function GlyphScopeX() {
     setActiveFontIndex(index);
     setCompareFontIndex(null);
     setOverrides({});
-    saveToHistory(globalSettings, {});
+    resetHistory(globalSettings);
     resetGlyphState();
   };
 
@@ -666,7 +682,7 @@ export default function GlyphScopeX() {
     if (index === activeFontIndex) {
       setActiveFontIndex(Math.max(0, Math.min(index, remaining.length - 1)));
       setOverrides({});
-      saveToHistory(globalSettings, {});
+      resetHistory(globalSettings);
       resetGlyphState();
       setCompareFontIndex(null);
     } else {
@@ -1038,7 +1054,7 @@ export default function GlyphScopeX() {
         files.push({ name: sanitizeFileName(`${base}.${isCff ? 'otf' : 'ttf'}`), data });
       }
       if (files.length === 1) {
-        saveAs(new Blob([files[0].data], { type: 'font/ttf' }), files[0].name);
+        saveAs(new Blob([files[0].data], { type: isCffData(files[0].data) ? 'font/otf' : 'font/ttf' }), files[0].name);
       } else {
         const zip = new JSZip();
         files.forEach(f => zip.file(f.name, f.data));
@@ -1116,19 +1132,20 @@ export default function GlyphScopeX() {
   // CSS snippet
   // ---------------------------------------------------------------------------
 
-  const cssFileBase = getFontFamilyName(font, 'font').replace(/\s+/g, '');
+  const cssFileBase = webfontFileBase(font);
+  const sfntType = sfntFileType(font);
   const generatedCSS = useMemo(() => (font ? generateCSS(font, cssFileBase, isVariableFont(font) ? keyToCoords(activeCoordsKey) : null) : ''), [font, cssFileBase, activeCoordsKey]);
   const copyCSS = async () => {
     try { await navigator.clipboard.writeText(generatedCSS); toast.success('CSS copied to clipboard.'); }
     catch { toast.error('Could not access the clipboard.'); }
   };
-  const executeCSSDownload = () => saveAs(new Blob([generatedCSS], { type: 'text/css;charset=utf-8' }), `${sanitizeFileName(cssFileBase)}.css`);
+  const executeCSSDownload = () => saveAs(new Blob([generatedCSS], { type: 'text/css;charset=utf-8' }), `${cssFileBase}.css`);
 
   /** Icon pack: SVGs, <symbol> sprite, React components, CSS classes + subset WOFF2, demo. */
   const exportIconPack = async () => {
     if (!activeFont) return;
     const pool = selectedIndices.size > 0 ? glyphs.filter(g => selectedIndices.has(g.index)) : (searchTerm ? filteredGlyphs : glyphs);
-    const targets = pool.filter(g => g.glyph?.path?.commands?.length);
+    const targets = pool.filter(hasOutline);
     if (targets.length === 0) { toast.error('No glyphs with outlines to export.'); return; }
     setIsProcessing(true);
     const toastId = toast.loading(`Building icon pack (${targets.length} icons)…`);
@@ -1169,14 +1186,14 @@ export default function GlyphScopeX() {
     const toastId = toast.loading('Building webfont kit…');
     try {
       const { sfntToWoff2 } = await import('./utils/woff2');
-      const base = sanitizeFileName(cssFileBase);
+      const base = cssFileBase;
       const sfnt = activeFont.buffer;
       const zip = new JSZip();
       const folder = zip.folder(`${base} webfont`);
       folder.file(`${base}.css`, generatedCSS);
       folder.file(`${base}.woff2`, await sfntToWoff2(sfnt));
       folder.file(`${base}.woff`, await sfntToWoff(sfnt));
-      folder.file(`${base}.ttf`, sfnt);
+      folder.file(`${base}.${sfntType.ext}`, sfnt);
       folder.file('demo.html', `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeXml(activeFont.name)}</title><link rel="stylesheet" href="${base}.css"></head><body style="font-family:'${getFontFamilyName(font, 'Font').replace(/'/g, '')}';font-size:40px;padding:40px">The quick brown fox jumps over the lazy dog<br>আমার সোনার বাংলা</body></html>`);
       saveAs(await zip.generateAsync({ type: 'blob' }), `${base} webfont.zip`);
       toast.success('Webfont kit downloaded.', { id: toastId });
@@ -1228,6 +1245,8 @@ export default function GlyphScopeX() {
         return;
       }
       if (isTyping || isAnyModalOpen) return;
+      // Enter / Space on a focused button or link must activate it, not act on the glyph grid
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button, a[href], summary, [role="button"], [role="link"]')) return;
 
       if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); setShowShortcuts(true); return; }
       if (!mod && (e.key === '+' || e.key === '=')) { e.preventDefault(); changeCardSize(1); return; }
@@ -1235,7 +1254,7 @@ export default function GlyphScopeX() {
       if (!mod && key === 'g') { e.preventDefault(); setShowGuidelines(v => !v); return; }
       if (!mod && key === 't' && font) { e.preventDefault(); if (viewMode === 'tester') showAll(); else goToView('tester'); return; }
       if (!mod && key === 'o' && font) { e.preventDefault(); if (viewMode === 'overview') showAll(); else goToView('overview'); return; }
-      if (!mod && key === 'c' && font) { e.preventDefault(); if (viewMode === 'compare') showAll(); else goToView('compare'); return; }
+      if (!mod && key === 'c' && font && (fontList.length > 1 || viewMode === 'compare')) { e.preventDefault(); if (viewMode === 'compare') showAll(); else goToView('compare'); return; }
       if (!mod && key === 'k' && font) { e.preventDefault(); if (viewMode === 'kerning') showAll(); else goToView('kerning'); return; }
       if (!mod && key === 'b') { e.preventDefault(); setIsSidebarOpen(v => !v); return; }
 
@@ -1373,6 +1392,7 @@ export default function GlyphScopeX() {
       onInspect={handleInspect}
       showGuidelines={showGuidelines}
       isFocused={focusedGlyphIndex === g.index}
+      exportOptions={exportOptions}
     />
   );
 
@@ -1398,10 +1418,10 @@ export default function GlyphScopeX() {
           <button type="button" onClick={copyCSS} className="absolute top-2 right-2 p-1.5 bg-white dark:bg-gray-700 rounded shadow hover:text-violet-600 transition-colors" title="Copy"><Copy size={14} /></button>
           <pre className="text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{generatedCSS}</pre>
         </div>
-        <div className="text-xs text-gray-500 dark:text-gray-400">This snippet assumes the font files (<code>{cssFileBase}.woff2</code>, <code>.woff</code>, <code>.ttf</code>) are in the same directory as the CSS file. Remove the lines for formats you don't ship.</div>
+        <div className="text-xs text-gray-500 dark:text-gray-400">This snippet assumes the font files (<code>{cssFileBase}.woff2</code>, <code>.woff</code>, <code>.{sfntType.ext}</code>) are in the same directory as the CSS file. Remove the lines for formats you don't ship.</div>
         <div className="flex justify-end gap-2 flex-wrap">
           <Button onClick={executeCSSDownload} size="sm" variant="secondary"><Download size={14} /> .css only</Button>
-          <Button onClick={() => withLicenseCheck('Making a webfont kit', 'webfont', downloadWebfontKit)} size="sm" disabled={isProcessing}><Package size={14} /> Webfont kit (CSS + WOFF2 + WOFF + TTF)</Button>
+          <Button onClick={() => withLicenseCheck('Making a webfont kit', 'webfont', downloadWebfontKit)} size="sm" disabled={isProcessing}><Package size={14} /> Webfont kit (CSS + WOFF2 + WOFF + {sfntType.ext.toUpperCase()})</Button>
         </div>
       </ExportOptionsModal>
 
@@ -1614,6 +1634,7 @@ export default function GlyphScopeX() {
                         onInspect={handleInspect}
                         showGuidelines={showGuidelines}
                         focusedGlyphIndex={focusedGlyphIndex}
+                        exportOptions={exportOptions}
                       />
                     );
                   })}

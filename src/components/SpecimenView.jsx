@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Printer, X, Download } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { getFontName, getNamedInstances, isVariableFont } from '../utils/utils';
@@ -14,12 +14,18 @@ const SpecimenView = ({ fontEntry, onClose }) => {
   const font = fontEntry.fontObj;
   const frameRef = useRef(null);
   const [customText, setCustomText] = useState('');
+  // The preview reloads the whole document (font included): wait until typing pauses
+  const [previewText, setPreviewText] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setPreviewText(customText), 400);
+    return () => clearTimeout(t);
+  }, [customText]);
 
-  const html = useMemo(() => buildSpecimenHtml({
+  const buildHtml = (text) => buildSpecimenHtml({
     fontEntry,
     instances: isVariableFont(font) ? getNamedInstances(font) : [],
     features: featureTags(font),
-    customText,
+    customText: text,
     meta: [
       ['Family', getFontName(font, 'preferredFamily') || getFontName(font, 'fontFamily')],
       ['Style', getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily')],
@@ -31,7 +37,9 @@ const SpecimenView = ({ fontEntry, onClose }) => {
       ['License', getFontName(font, 'license')],
       ['Copyright', getFontName(font, 'copyright')],
     ],
-  }), [fontEntry, font, customText]);
+  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt only when the font or the (debounced) text changes
+  const html = useMemo(() => buildHtml(previewText), [fontEntry, font, previewText]);
 
   const print = () => {
     const w = frameRef.current?.contentWindow;
@@ -56,7 +64,7 @@ const SpecimenView = ({ fontEntry, onClose }) => {
           <textarea value={customText} onChange={(e) => setCustomText(e.target.value)} rows={2} placeholder="A headline, a brand name, a sentence…" className="mt-1 w-full text-sm px-3 py-2 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100" />
         </label>
         <button type="button" onClick={print} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold"><Printer size={15} /> Print / Save as PDF</button>
-        <button type="button" onClick={() => saveAs(new Blob([html], { type: 'text/html;charset=utf-8' }), `${fontEntry.name} specimen.html`)} className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800"><Download size={15} /> HTML</button>
+        <button type="button" onClick={() => saveAs(new Blob([customText === previewText ? html : buildHtml(customText)], { type: 'text/html;charset=utf-8' }), `${fontEntry.name} specimen.html`)} className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800"><Download size={15} /> HTML</button>
       </div>
 
       <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden bg-white shadow-sm">

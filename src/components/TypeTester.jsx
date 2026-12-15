@@ -160,6 +160,13 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   // Register all fonts with the browser
   useEffect(() => {
     let cancelled = false;
+    // Fonts that were removed from the app: take their faces out of document.fonts
+    const live = new Set(fontList.map(f => f.id));
+    [...registeredFaces.keys()].filter(id => !live.has(id)).forEach(id => {
+      const pending = registeredFaces.get(id);
+      registeredFaces.delete(id);
+      pending.then(face => document.fonts.delete(face)).catch(() => {});
+    });
     Promise.allSettled(fontList.map(ensureFontFace)).then(results => {
       if (cancelled) return;
       results.forEach((r, i) => {

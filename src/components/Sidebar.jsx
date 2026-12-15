@@ -25,6 +25,39 @@ const ColorInput = ({ value, fallback = '#000000', onChange, onCommit, className
   />
 );
 
+/**
+ * Text input that keeps what is being typed to itself and passes on only valid values,
+ * so a half-typed "#ff" or an empty number never reaches the settings or the exports.
+ */
+const DraftInput = ({ value, parse, onChange, onCommit, ...rest }) => {
+  const [draft, setDraft] = useState(null);
+  return (
+    <input
+      {...rest}
+      value={draft ?? value}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const parsed = parse(e.target.value);
+        if (parsed !== null) onChange(parsed);
+      }}
+      onBlur={() => { setDraft(null); onCommit?.(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+    />
+  );
+};
+
+/** "#abc", "aabbcc", "#AABBCC" → "#aabbcc"; anything else → null */
+const parseHex = (raw) => {
+  let hex = String(raw).trim().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(hex)) hex = hex.split('').map(c => c + c).join('');
+  return /^[0-9a-f]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : null;
+};
+
+const parseCanvasSize = (raw) => {
+  const n = Math.round(Number(raw));
+  return String(raw).trim() !== '' && Number.isFinite(n) && n >= 1 ? Math.min(4096, n) : null;
+};
+
 const Segmented = ({ options, value, onChange, size = 'sm' }) => (
   <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
     {options.map(({ value: v, label, icon: Icon, title }) => (
@@ -111,8 +144,7 @@ const Sidebar = ({
   const set = (key, value) => updateSettings({ [key]: value });
   const setAndCommit = (patch) => updateSettings(patch, true);
 
-  const setCanvasDimension = (key, raw) => {
-    const value = Math.max(1, Math.min(4096, Math.round(Number(raw) || 1)));
+  const setCanvasDimension = (key, value) => {
     setPreset('custom');
     set(key, value);
   };
@@ -377,8 +409,8 @@ const Sidebar = ({
             {Object.entries(PRESETS).map(([key, val]) => (<option key={key} value={key}>{val.label}</option>))}
           </select>
           <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1"><FieldLabel>Width</FieldLabel><input aria-label="Width" type="number" min={1} max={4096} value={currentSettings.canvasWidth} onChange={(e) => setCanvasDimension('canvasWidth', e.target.value)} onBlur={commitSettingChange} className={inputCls} /></div>
-            <div className="space-y-1"><FieldLabel>Height</FieldLabel><input aria-label="Height" type="number" min={1} max={4096} value={currentSettings.canvasHeight} onChange={(e) => setCanvasDimension('canvasHeight', e.target.value)} onBlur={commitSettingChange} className={inputCls} /></div>
+            <div className="space-y-1"><FieldLabel>Width</FieldLabel><DraftInput aria-label="Width" type="number" min={1} max={4096} value={currentSettings.canvasWidth} parse={parseCanvasSize} onChange={(v) => setCanvasDimension('canvasWidth', v)} onCommit={commitSettingChange} className={inputCls} /></div>
+            <div className="space-y-1"><FieldLabel>Height</FieldLabel><DraftInput aria-label="Height" type="number" min={1} max={4096} value={currentSettings.canvasHeight} parse={parseCanvasSize} onChange={(v) => setCanvasDimension('canvasHeight', v)} onCommit={commitSettingChange} className={inputCls} /></div>
           </div>
           <div className="space-y-1.5">
             <FieldLabel><span className="flex items-center gap-1"><Scaling size={11} /> Auto adjust</span></FieldLabel>
@@ -449,7 +481,7 @@ const Sidebar = ({
             <FieldLabel>Glyph colour</FieldLabel>
             <div className="flex items-center gap-2 px-1.5 py-1 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800">
               <ColorInput value={currentSettings.color} onChange={(v) => set('color', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" />
-              <input type="text" aria-label="Glyph colour (hex)" value={currentSettings.color} onChange={(e) => set('color', e.target.value)} onBlur={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none uppercase" />
+              <DraftInput type="text" aria-label="Glyph colour (hex)" value={currentSettings.color} parse={parseHex} onChange={(v) => set('color', v)} onCommit={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none uppercase" />
             </div>
           </div>
           <div className="space-y-1">
@@ -460,7 +492,7 @@ const Sidebar = ({
               <button type="button" onClick={() => setAndCommit({ backgroundColor: '#000000' })} className={cn("h-7 w-7 rounded-lg border bg-black", bgUpper === '#000000' ? "border-violet-500 ring-2 ring-violet-500/30" : "border-gray-600")} title="Black"></button>
               <div className={cn("flex-1 min-w-0 flex items-center gap-1 px-1 py-0.5 border rounded-lg bg-white dark:bg-gray-800", isCustomBg ? "border-violet-500" : "border-gray-200 dark:border-gray-700")}>
                 <ColorInput value={currentSettings.backgroundColor} fallback="#ffffff" onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="h-6 w-7 border-none rounded cursor-pointer bg-transparent shrink-0" />
-                <input type="text" aria-label="Background colour (hex)" value={currentSettings.backgroundColor === 'transparent' ? '' : currentSettings.backgroundColor} placeholder="HEX" onChange={(e) => set('backgroundColor', e.target.value.trim() === '' ? 'transparent' : e.target.value)} onBlur={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-[11px] font-mono focus:outline-none uppercase" />
+                <DraftInput type="text" aria-label="Background colour (hex)" value={currentSettings.backgroundColor === 'transparent' ? '' : currentSettings.backgroundColor} placeholder="HEX" parse={(raw) => (String(raw).trim() === '' ? 'transparent' : parseHex(raw))} onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-[11px] font-mono focus:outline-none uppercase" />
               </div>
             </div>
           </div>
