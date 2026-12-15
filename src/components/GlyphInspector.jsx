@@ -145,8 +145,8 @@ const GlyphInspector = ({
       </div>
 
       <div className="flex-1 overflow-y-auto custom-scrollbar">
-        <div className="p-4 space-y-4">
-          <div className="relative rounded-2xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950/60 aspect-square p-3">
+        <div className="p-3 sm:p-4 space-y-4">
+          <div className="relative w-full max-w-[42vh] sm:max-w-none mx-auto rounded-2xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950/60 aspect-square p-3">
             <MetricsPreview g={g} showMetrics={showMetrics} showPoints={showPoints} />
             <div className="absolute top-2 right-2 flex gap-1">
               {[['Metrics', showMetrics, setShowMetrics, 'Metric lines (ascender, baseline…)'], ['Points', showPoints, setShowPoints, 'Outline points and curve handles']].map(([label, on, set, title]) => (

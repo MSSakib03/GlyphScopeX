@@ -149,7 +149,7 @@ const GlyphCard = React.memo(function GlyphCard({
         isFocused && "ring-2 ring-offset-2 ring-violet-500 z-10"
       )}
     >
-      <div className="hover-reveal absolute top-2 right-2 z-20 flex flex-col gap-1">
+      <div className="glyph-card-actions hover-reveal absolute top-1 right-1 sm:top-2 sm:right-2 z-20 flex flex-col gap-1">
         <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-violet-600 disabled:opacity-40" title="Copy SVG Code">
           {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
         </button>
@@ -166,14 +166,14 @@ const GlyphCard = React.memo(function GlyphCard({
       </div>
 
       <div
-        className={cn("glyph-drag-area relative flex-1 min-h-[72px] p-2 flex items-center justify-center", isDragging ? "cursor-grabbing" : "cursor-grab")}
+        className={cn("glyph-drag-area relative flex-1 min-h-[44px] sm:min-h-[72px] p-1.5 sm:p-2 flex items-center justify-center", isDragging ? "cursor-grabbing" : "cursor-grab")}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e)}
         onPointerCancel={(e) => finishPointer(e, true)}
         onDoubleClick={() => onInspect?.(g.index)}
       >
-        <div style={{ width: '100%', aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}`, maxHeight: 'calc(var(--card-min, 136px) - 16px)' }} className="relative flex items-center justify-center pointer-events-none">
+        <div style={{ width: '100%', aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}`, maxHeight: 'calc(var(--card-min, 136px) * var(--card-scale, 1) - 16px)' }} className="relative flex items-center justify-center pointer-events-none">
           <div className="absolute inset-0 rounded-md border border-gray-100 dark:border-gray-700 overflow-hidden" style={bgStyle} />
 
           <svg aria-hidden="true" viewBox={`0 0 ${settings.canvasWidth} ${settings.canvasHeight}`} className="w-full h-full overflow-visible relative z-10">
@@ -199,9 +199,9 @@ const GlyphCard = React.memo(function GlyphCard({
           </svg>
         </div>
       </div>
-      <div className="px-2 py-1.5 bg-gray-50/80 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-800 text-center pointer-events-none flex flex-col justify-center min-h-[40px]">
+      <div className="px-1.5 sm:px-2 py-1 sm:py-1.5 bg-gray-50/80 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-800 text-center pointer-events-none flex flex-col justify-center min-h-[28px] sm:min-h-[40px]">
         <div className="text-[10px] font-bold font-mono text-gray-600 dark:text-gray-300 leading-tight truncate" title={g.seq ? `${g.seq} (${g.seqKind})` : g.hex}>{g.seq ? <span className="font-sans text-violet-600 dark:text-violet-300">{g.seq}</span> : g.hex}{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="ml-1 font-sans font-normal text-gray-500 dark:text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
-        <div className="text-[9px] text-gray-500 dark:text-gray-400 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
+        <div className="hidden sm:block text-[9px] text-gray-500 dark:text-gray-400 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
       </div>
     </div>
   );
