@@ -105,7 +105,7 @@ const inputCls = "w-full px-2 py-1.5 text-xs bg-gray-50 dark:bg-gray-800 border 
 const Sidebar = ({
   isSidebarOpen, setIsSidebarOpen,
   fontList, activeFontIndex, switchFont, removeFont, handleFileUpload,
-  font, exportFormat, setExportFormat, pngScale, setPngScale, preset, setPreset,
+  font, exportFormat, setExportFormat, pngScale, setPngScale, preset,
   currentSettings, selectionCount, updateSettings, commitSettingChange, performAutoFit,
   filenamePattern, setFilenamePattern, ligaturePattern, setLigaturePattern, filterMode, handleModeSwitch,
   blocks, activeBlock, onViewBlock, errorIndices, onDownloadBlock, onDeleteBlock, selectedIndices, onSelectBlock,
@@ -141,7 +141,6 @@ const Sidebar = ({
   const setAndCommit = (patch) => updateSettings(patch, true);
 
   const setCanvasDimension = (key, value) => {
-    setPreset('custom');
     set(key, value);
   };
 
@@ -413,7 +412,7 @@ const Sidebar = ({
 
         {/* ---------------- Canvas ---------------- */}
         <Section id="canvas" title="Canvas" icon={Layers}>
-          <select aria-label="Canvas preset" value={preset} onChange={(e) => { const key = e.target.value; setPreset(key); if (key !== 'custom') setAndCommit({ canvasWidth: PRESETS[key].w, canvasHeight: PRESETS[key].h }); }} className={inputCls}>
+          <select aria-label="Canvas preset" value={preset} onChange={(e) => { const key = e.target.value; if (key !== 'custom') setAndCommit({ canvasWidth: PRESETS[key].w, canvasHeight: PRESETS[key].h }); }} className={inputCls}>
             {Object.entries(PRESETS).map(([key, val]) => (<option key={key} value={key}>{val.label}</option>))}
           </select>
           <div className="grid grid-cols-2 gap-2">

@@ -65,7 +65,7 @@ const GlyphCard = React.memo(function GlyphCard({
 
   const handleResetPosition = (e) => {
     e.stopPropagation();
-    onUpdatePosition(g.index, 0, 0);
+    onUpdatePosition(g.index, null, null); // back to the shared position
     onDragEnd();
   };
 

@@ -36,41 +36,42 @@ const STRETCH_KEYWORDS = [[50, 'ultra-condensed'], [62.5, 'extra-condensed'], [7
 // Canvas text can only set the weight and a width keyword. For any other axis (opsz, slnt,
 // GRAD, custom axes) or a width between keywords, the preview uses a static copy of the font
 // made at the chosen instance, so the preview and PNG match the SVG export.
-const instanceFaces = new Map(); // font id → { key, family, ready, promise }
+const instanceFaces = new Map(); // font id → { shown: { key, family, face } | null, pending: { key, promise } | null }
 let instanceCount = 0;
 const coordsKey = (coords) => Object.keys(coords).sort().map(k => `${k}=${coords[k]}`).join(',');
 const needsInstance = (coords) => !!coords && Object.entries(coords).some(([tag, v]) => tag !== 'wght' && !(tag === 'wdth' && STRETCH_KEYWORDS.some(k => k[0] === v)));
-const readyInstance = (f, coords) => {
-  const e = needsInstance(coords) ? instanceFaces.get(f.id) : null;
-  return e?.ready && e.key === coordsKey(coords) ? e : null;
-};
+/** The static copy to draw with; while a newer one is being made, the last one stays (closer than none). */
+const readyInstance = (f, coords) => (needsInstance(coords) ? instanceFaces.get(f.id)?.shown || null : null);
 const dropInstance = (id) => {
   const e = instanceFaces.get(id);
   if (!e) return;
   instanceFaces.delete(id);
-  e.promise.then(face => document.fonts.delete(face)).catch(() => {});
+  if (e.shown) document.fonts.delete(e.shown.face);
 };
 const ensureInstanceFace = (f, coords) => {
   const key = coordsKey(coords);
-  const current = instanceFaces.get(f.id);
-  if (current?.key === key) return current.promise;
-  dropInstance(f.id);
-  const entry = { key, family: `gsx-tt-${f.id}-i${++instanceCount}`, ready: false };
-  entry.promise = (async () => {
+  let e = instanceFaces.get(f.id);
+  if (!e) { e = { shown: null, pending: null }; instanceFaces.set(f.id, e); }
+  if (e.pending?.key === key) return e.pending.promise;
+  if (e.shown?.key === key) { e.pending = null; return Promise.resolve(); }
+  const pending = { key };
+  e.pending = pending;
+  pending.promise = (async () => {
     const { subsetFont } = await import('../utils/hb');
     const unicodes = Object.keys(f.fontObj?.tables?.cmap?.glyphIndexMap || {}).map(Number);
     const glyphIds = Array.from({ length: f.fontObj?.numGlyphs || 0 }, (_, i) => i);
     const data = await subsetFont(f.buffer, { unicodes, glyphIds, pin: coords });
-    const face = new FontFace(entry.family, data);
+    const family = `gsx-tt-${f.id}-i${++instanceCount}`;
+    const face = new FontFace(family, data);
     await face.load();
-    if (instanceFaces.get(f.id) !== entry) return face; // replaced meanwhile
+    if (instanceFaces.get(f.id) !== e || e.pending !== pending) return; // replaced or removed meanwhile
     document.fonts.add(face);
-    entry.ready = true;
-    return face;
+    if (e.shown) document.fonts.delete(e.shown.face);
+    e.shown = { key, family, face };
+    e.pending = null;
   })();
-  instanceFaces.set(f.id, entry);
-  entry.promise.catch(() => { if (instanceFaces.get(f.id) === entry) instanceFaces.delete(f.id); });
-  return entry.promise;
+  pending.promise.catch(() => { if (e.pending === pending) e.pending = null; });
+  return pending.promise;
 };
 
 /** CSS `font` shorthand for a font at its selected instance (weight + nearest width keyword). */
@@ -238,14 +239,17 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   const [instanceTick, setInstanceTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    fontList.forEach(f => {
-      const coords = variations[f.id] || null;
-      if (!needsInstance(coords)) { dropInstance(f.id); return; }
-      ensureInstanceFace(f, coords)
-        .then(() => { if (!cancelled) setInstanceTick(t => t + 1); })
-        .catch(e => console.warn('Could not make the instance for the preview', e));
-    });
-    return () => { cancelled = true; };
+    // Wait until a slider stops for a moment: each copy re-builds the whole font
+    const t = setTimeout(() => {
+      fontList.forEach(f => {
+        const coords = variations[f.id] || null;
+        if (!needsInstance(coords)) { dropInstance(f.id); return; }
+        ensureInstanceFace(f, coords)
+          .then(() => { if (!cancelled) setInstanceTick(n => n + 1); })
+          .catch(e => console.warn('Could not make the instance for the preview', e));
+      });
+    }, 250);
+    return () => { cancelled = true; clearTimeout(t); };
   }, [fontList, variations]);
 
   // Shared canvas size for "Fit Max" (largest of the selected fonts)
@@ -438,9 +442,12 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     if (!canvasRefs.current[canvasId]) return;
     const safeName = sanitizeFileName(`${label} - type test`);
     if (format === 'png') {
+      const layers = layersFor(canvasId);
+      // The PNG must show the exact instance, not one still being made
+      await Promise.allSettled(layers.filter(l => l.f && needsInstance(coordsOf(l.f))).map(l => ensureInstanceFace(l.f, coordsOf(l.f))));
       const { w, h } = canvasSize(canvasId);
       const off = document.createElement('canvas');
-      paint(off, w, h, layersFor(canvasId), pngScale);
+      paint(off, w, h, layers, pngScale);
       off.toBlob(blob => {
         if (blob) saveAs(blob, `${safeName}${pngScale > 1 ? ` @${pngScale}x` : ''}.png`);
         else toast.error('Could not create the PNG (image too large?). Try a smaller scale.');

@@ -44,6 +44,13 @@ describe('script runs for shaping', () => {
     expect(visualRunOrder(splitScriptRuns('הנחה 50%')).map(r => r.text)).toEqual(['50%', 'הנחה ']);
     expect(visualRunOrder(splitScriptRuns('מחיר ₪50')).map(r => r.text)).toEqual(['₪50', 'מחיר ']);
     expect(visualRunOrder(splitScriptRuns('عدد ١٢٫٥')).map(r => r.text)).toEqual(['١٢٫٥', 'عدد ']);
+    // After Arabic letters a percent sign or a minus stays on its own
+    expect(visualRunOrder(splitScriptRuns('عدد 50%')).map(r => r.text)).toEqual(['%', '50', 'عدد ']);
+    expect(visualRunOrder(splitScriptRuns('عدد 3-4')).map(r => r.text)).toEqual(['4', '-', '3', 'عدد ']);
+  });
+  it('keeps a closing bracket with the left-to-right text it closes', () => {
+    expect(visualRunOrder(splitScriptRuns('مرحبا hello (x)')).map(r => r.text)).toEqual(['hello (x)', 'مرحبا ']);
+    expect(visualRunOrder(splitScriptRuns('مرحبا hello (x).')).map(r => r.text)).toEqual(['.', 'hello (x)', 'مرحبا ']);
   });
   it('puts punctuation at the end of the line on the line\'s own side', () => {
     const runs = splitScriptRuns('Hello مرحبا!');

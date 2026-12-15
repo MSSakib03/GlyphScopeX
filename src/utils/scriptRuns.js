@@ -70,19 +70,19 @@ export const splitScriptRuns = (text) => {
     const a = runs[i];
     const b = runs[i + 1];
     if (a.rtl === b.rtl || a.rtl === baseRtl) continue;
-    const m = a.text.match(MOVABLE_TAIL);
-    if (!m || m[0].length === a.text.length) continue;
-    a.text = a.text.slice(0, -m[0].length);
-    b.text = m[0] + b.text;
-    b.start -= m[0].length;
+    const tail = movableTail(a.text);
+    if (!tail || tail.length === a.text.length) continue;
+    a.text = a.text.slice(0, -tail.length);
+    b.text = tail + b.text;
+    b.start -= tail.length;
   }
   // ...and so do those at the very end of the line
   const last = runs[runs.length - 1];
   if (last && last.rtl !== baseRtl) {
-    const m = last.text.match(MOVABLE_TAIL);
-    if (m && m[0].length < last.text.length) {
-      last.text = last.text.slice(0, -m[0].length);
-      runs.push({ text: m[0], start: last.start + last.text.length, script: null, rtl: baseRtl });
+    const tail = movableTail(last.text);
+    if (tail && tail.length < last.text.length) {
+      last.text = last.text.slice(0, -tail.length);
+      runs.push({ text: tail, start: last.start + last.text.length, script: null, rtl: baseRtl });
     }
   }
 
@@ -91,7 +91,7 @@ export const splitScriptRuns = (text) => {
   for (const run of runs) {
     if (!run.rtl || !NUMBER.test(run.text)) { out.push({ text: run.text, start: run.start, rtl: run.rtl, level: run.rtl ? 1 : (baseRtl ? 2 : 0) }); continue; }
     let pos = 0;
-    for (const m of run.text.matchAll(NUMBERS)) {
+    for (const m of run.text.matchAll(ARABIC_LETTER_SCRIPTS.has(run.script) ? ARABIC_NUMBERS : NUMBERS)) {
       if (m.index > pos) out.push({ text: run.text.slice(pos, m.index), start: run.start + pos, rtl: true, level: 1 });
       out.push({ text: m[0], start: run.start + m.index, rtl: false, level: 2 });
       pos = m.index + m[0].length;
@@ -103,10 +103,36 @@ export const splitScriptRuns = (text) => {
 
 // Trailing spaces and punctuation; combining marks are left with the letter they belong to
 const MOVABLE_TAIL = /[\p{White_Space}\p{P}\p{S}]+$/u;
+const OPENERS = { ')': '(', ']': '[', '}': '{', '»': '«', '›': '‹' };
+/** The trailing neutrals of a run that may move to the next run; a bracket that closes one opened in the run stays with it. */
+const movableTail = (text) => {
+  const m = text.match(MOVABLE_TAIL);
+  if (!m) return '';
+  const open = [];
+  for (const ch of text.slice(0, -m[0].length)) {
+    if (Object.values(OPENERS).includes(ch)) open.push(ch);
+    else if (OPENERS[ch] && open[open.length - 1] === OPENERS[ch]) open.pop();
+  }
+  // Everything up to the last bracket that closes one opened in the run stays
+  let keep = 0;
+  let pos = 0;
+  for (const ch of m[0]) {
+    pos += ch.length;
+    if (OPENERS[ch] && open.includes(OPENERS[ch])) {
+      while (open.length && open.pop() !== OPENERS[ch]);
+      keep = pos;
+    }
+  }
+  return m[0].slice(keep);
+};
 // A number: digits, with one separator between digits (1,234.5, 12:30, 3-4 or the Arabic ١٢٫٥),
 // and the percent, currency and degree signs that the Unicode bidi rules keep with it (50%, ₪50)
 const NUMBER = /\p{Nd}/u;
 const NUMBERS = /[\p{Sc}%\u066A\u2030\u2031\u00B0#]*\p{Nd}+(?:[.,:/+\-\u2212\u00A0\u066B\u066C]\p{Nd}+)*[\p{Sc}%\u066A\u2030\u2031\u00B0]*/gu;
+// After Arabic-script letters digits are Arabic numbers: only a separator joins them, and
+// signs (%, $, +, -) stay on their own (Unicode bidi rules W2, W4, W5)
+const ARABIC_LETTER_SCRIPTS = new Set(['Arabic', 'Syriac', 'Thaana']);
+const ARABIC_NUMBERS = /\p{Nd}+(?:[.,:/\u00A0\u066B\u066C]\p{Nd}+)*/gu;
 
 /**
  * Put runs in the order they are drawn from left to right, using each run's bidi level

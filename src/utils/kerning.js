@@ -110,12 +110,14 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
   }
   // Digits, punctuation and other common characters take the script of the text around
   // them, most often Latin; a default script with no kerning of its own does not hide them
-  const fallback = ['DFLT', 'dflt', 'latn'].map(t => byScriptTag.get(t)).find(set => set?.size) || new Set();
+  const commonFallback = ['DFLT', 'dflt', 'latn'].map(t => byScriptTag.get(t)).find(set => set?.size) || new Set();
+  // Letters of a script the font doesn't list are shaped with the first default script it has
+  const fallback = ['DFLT', 'dflt', 'latn'].map(t => byScriptTag.get(t)).find(Boolean) || new Set();
   const lookupsFor = new Map(); // script name (null = only common characters) → Set
   const lookupsOfScript = (name) => {
     if (!lookupsFor.has(name)) {
       const tag = (OT_SCRIPT_TAGS[name] || []).find(t => byScriptTag.has(t));
-      lookupsFor.set(name, tag ? byScriptTag.get(tag) : fallback);
+      lookupsFor.set(name, tag ? byScriptTag.get(tag) : name ? fallback : commonFallback);
     }
     return lookupsFor.get(name);
   };

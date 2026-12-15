@@ -816,6 +816,7 @@ export const isDefaultCoords = (font, coords) => !coords || sameCoords(coords, g
  * instance stays untouched.
  */
 const transformGlyph = (font, glyph, coords) => {
+  if (!font?.variation) return glyph; // a static font: nothing to vary
   const { advanceWidth, leftSideBearing } = glyph;
   const varied = font.variation.getTransform(glyph, coords);
   if (varied !== glyph) {
