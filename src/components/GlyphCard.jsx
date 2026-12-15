@@ -11,7 +11,7 @@ const SNAP_THRESHOLD = 2;
  * (the parent keeps them stable) so that React.memo can skip re-renders.
  */
 const GlyphCard = React.memo(function GlyphCard({
-  g, comparisonG, settings, isSelected, isError, isFocused, showGuidelines,
+  g, comparisonG, settings, ownPosition, isSelected, isError, isFocused, showGuidelines,
   onSelect, onUpdatePosition, onDragEnd, onInspect, exportOptions,
 }) {
   const [isDragging, setIsDragging] = useState(false);
@@ -128,7 +128,7 @@ const GlyphCard = React.memo(function GlyphCard({
     else if (!cancelled) onSelect(g.index, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey });
   };
 
-  const hasManualOffset = settings.translateX !== 0 || settings.translateY !== 0;
+  const hasManualOffset = ownPosition; // moved on its own, not only by the shared settings
   // Transparent canvas: preview on a surface that contrasts with the glyph colour
   // (dark glyphs on light, light glyphs on dark), whatever the app theme is.
   const glyphIsLight = isLightColor(settings.color);

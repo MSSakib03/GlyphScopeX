@@ -70,7 +70,12 @@ const ensureInstanceFace = (f, coords) => {
     e.shown = { key, family, face };
     e.pending = null;
   })();
-  pending.promise.catch(() => { if (e.pending === pending) e.pending = null; });
+  pending.promise.catch(() => {
+    if (e.pending !== pending) return;
+    e.pending = null;
+    // Don't keep showing a copy made for other axis values: the weight/width approximation is closer to the truth
+    if (e.shown && e.shown.key !== key) { document.fonts.delete(e.shown.face); e.shown = null; }
+  });
   return pending.promise;
 };
 
@@ -253,7 +258,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   }, [fontList, variations]);
 
   // Shared canvas size for "Fit Max" (largest of the selected fonts)
-  const fitSize = useMemo(() => {
+  const measureFit = () => {
     if (!isFontsReady || fontList.length === 0) return { w: manualCanvasW, h: manualCanvasH };
     const indices = selectedFonts.size === 0 ? fontList.map((_, i) => i) : Array.from(selectedFonts);
     let w = 1, h = 1;
@@ -263,9 +268,10 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       h = Math.max(h, dims.h);
     });
     return { w, h };
-    // instanceTick: measure again once a static instance has loaded (cssFontFor then names it)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isFontsReady, fontList, selectedFonts, text, fontSize, padH, padV, lineHeight, manualCanvasW, manualCanvasH, variations, instanceTick]);
+  };
+  // instanceTick: measure again once a static instance has loaded (cssFontFor then names it)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const fitSize = useMemo(measureFit, [isFontsReady, fontList, selectedFonts, text, fontSize, padH, padV, lineHeight, manualCanvasW, manualCanvasH, variations, instanceTick]);
 
   const effectiveFitMode = viewMode === 'overlay' && fitMode === 'separate' ? 'together' : fitMode;
   const sharedW = effectiveFitMode === 'none' ? manualCanvasW : fitSize.w;
@@ -445,7 +451,10 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       const layers = layersFor(canvasId);
       // The PNG must show the exact instance, not one still being made
       await Promise.allSettled(layers.filter(l => l.f && needsInstance(coordsOf(l.f))).map(l => ensureInstanceFace(l.f, coordsOf(l.f))));
-      const { w, h } = canvasSize(canvasId);
+      // Measured now, with the instance that is drawn (the preview may still show the one before)
+      const listFont = canvasId === 'overlay' ? null : fontList[Number(canvasId.split('-')[1])];
+      const { w, h } = effectiveFitMode === 'none' ? { w: manualCanvasW, h: manualCanvasH }
+        : effectiveFitMode === 'separate' && listFont ? sizeFor(listFont) : measureFit();
       const off = document.createElement('canvas');
       paint(off, w, h, layers, pngScale);
       off.toBlob(blob => {

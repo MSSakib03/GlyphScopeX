@@ -10,7 +10,7 @@ import GlyphCard from './GlyphCard';
  */
 const BlockSection = ({
   block, fullBlock, isCollapsed, onToggleCollapse, errorIndices, selectedIndices,
-  onSelectBlock, onDeleteBlock, onDownloadBlock, getSettingsForGlyph, getComparisonGlyph,
+  onSelectBlock, onDeleteBlock, onDownloadBlock, getSettingsForGlyph, hasOwnPosition, getComparisonGlyph,
   onSelectGlyph, onUpdatePosition, onDragEnd, onInspect, showGuidelines, focusedGlyphIndex, exportOptions,
 }) => {
   const wholeBlock = fullBlock || block;
@@ -46,6 +46,7 @@ const BlockSection = ({
               g={g}
               comparisonG={getComparisonGlyph(g)}
               settings={getSettingsForGlyph(g.index)}
+              ownPosition={hasOwnPosition(g.index)}
               isSelected={selectedIndices.has(g.index)}
               isError={errorIndices.has(g.index)}
               onSelect={onSelectGlyph}

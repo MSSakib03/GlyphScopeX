@@ -63,6 +63,8 @@ const readInitialDark = () => {
 
 
 // Settings that change where a glyph sits on its canvas (and so whether it is clipped)
+// One shared empty set of overrides: the undo history compares states by identity
+const NO_OVERRIDES = Object.freeze({});
 const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight', 'strokeWidth', 'renderMode', 'backgroundColor', 'colorLayers'];
 
 export default function GlyphScopeX() {
@@ -141,8 +143,8 @@ export default function GlyphScopeX() {
 
   // --- Settings & history ---
   const [globalSettings, setGlobalSettings] = useState(initialSettings);
-  const [overrides, setOverrides] = useState({});
-  const [history, setHistory] = useState(() => ({ stack: [{ globalSettings: initialSettings, overrides: {} }], index: 0 }));
+  const [overrides, setOverrides] = useState(NO_OVERRIDES);
+  const [history, setHistory] = useState(() => ({ stack: [{ globalSettings: initialSettings, overrides: NO_OVERRIDES }], index: 0 }));
 
   // --- Floating selection toolbar ---
   const [floatingPos, setFloatingPos] = useState(null);
@@ -406,12 +408,23 @@ export default function GlyphScopeX() {
   }, [font, viewMode, errorGlyphs, activeBlock, paginatedBlocks, page]);
 
   // Overrides hold only what was changed for a glyph; everything else follows the global settings
+  // Each merged object is kept while its patch and the global settings stay the same, so
+  // the memoised cards of the other glyphs don't redraw while one glyph is dragged
+  const mergedCacheRef = useRef(new WeakMap()); // patch → { global, merged }
   const glyphSettings = useMemo(() => {
     const out = {};
-    Object.entries(overrides).forEach(([i, patch]) => { out[i] = { ...globalSettings, ...patch }; });
+    Object.entries(overrides).forEach(([i, patch]) => {
+      const hit = mergedCacheRef.current.get(patch);
+      if (hit && hit.global === globalSettings) { out[i] = hit.merged; return; }
+      const merged = { ...globalSettings, ...patch };
+      mergedCacheRef.current.set(patch, { global: globalSettings, merged });
+      out[i] = merged;
+    });
     return out;
   }, [overrides, globalSettings]);
   const getSettingsForGlyph = useCallback((idx) => glyphSettings[idx] || globalSettings, [glyphSettings, globalSettings]);
+  /** Whether a glyph was moved on its own (then its card offers Reset Position). */
+  const hasOwnPosition = useCallback((idx) => overrides[idx]?.translateX !== undefined || overrides[idx]?.translateY !== undefined, [overrides]);
 
   // Latest values for stable callbacks (used by memoised glyph cards and async code)
   const latestRef = useRef({});
@@ -433,7 +446,7 @@ export default function GlyphScopeX() {
   }, []);
 
   /** Start a fresh history (overrides are per glyph index, so they never carry over to another font). */
-  const resetHistory = useCallback((newGlobal, startOverrides = {}) => {
+  const resetHistory = useCallback((newGlobal, startOverrides = NO_OVERRIDES) => {
     setHistory({ stack: [{ globalSettings: newGlobal, overrides: startOverrides }], index: 0 });
   }, []);
 
@@ -450,9 +463,8 @@ export default function GlyphScopeX() {
   };
   /** A change not yet in the history (a colour picker still open, a field still being typed in). */
   const pendingChange = () => {
-    const { globalSettings: g, overrides: o } = latestRef.current;
     const cur = history.stack[history.index];
-    return cur && (cur.globalSettings !== g || cur.overrides !== o) ? { globalSettings: g, overrides: o } : null;
+    return cur && (cur.globalSettings !== globalSettings || cur.overrides !== overrides) ? { globalSettings, overrides } : null;
   };
   const canUndo = history.index > 0 || !!pendingChange();
   const canRedo = history.index < history.stack.length - 1;
@@ -478,9 +490,9 @@ export default function GlyphScopeX() {
       isOpen: true, title: 'Reset Settings', message: 'Reset all glyph settings and per-glyph adjustments to their defaults?', confirmText: 'Reset', isDangerous: true,
       onConfirm: () => {
         setGlobalSettings(DEFAULT_SETTINGS);
-        setOverrides({});
+        setOverrides(NO_OVERRIDES);
         overridesByFontRef.current.clear();
-        saveToHistory(DEFAULT_SETTINGS, {});
+        saveToHistory(DEFAULT_SETTINGS, NO_OVERRIDES);
         closeConfirm();
       }
     });
@@ -649,6 +661,7 @@ export default function GlyphScopeX() {
       if ([...fontList, ...newFonts].some(f => f.fileName === file.name && f.fileSize === file.size)) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
       try {
         const faces = await decodeFontFile(await file.arrayBuffer(), ext);
+        if (faces.length === 0) throw new Error('the collection holds no fonts');
         for (let i = 0; i < faces.length; i++) {
           try {
             newFonts.push(await parseFontFile({ ...faces[i], fileName: file.name, fileSize: file.size }, nextFontIdRef.current++, unicodeData.names));
@@ -662,7 +675,9 @@ export default function GlyphScopeX() {
         continue;
       } catch (err) {
         console.error('Failed to parse', file.name, err);
-        toast.error(`Failed to load ${file.name}: ${err?.message || 'invalid font file'}`);
+        // A TypeError comes from inside the font parser and means nothing to the user
+        const reason = err instanceof TypeError || !err?.message ? 'the file is damaged or a required table is missing' : err.message;
+        toast.error(`Failed to load ${file.name}: ${reason}`);
       }
       await yieldToBrowser();
     }
@@ -672,7 +687,7 @@ export default function GlyphScopeX() {
       setFontList(prev => [...prev, ...newFonts]);
       if (wasEmpty) {
         setActiveFontIndex(0);
-        setOverrides({});
+        setOverrides(NO_OVERRIDES);
         resetHistory(globalSettings);
         resetGlyphState();
         setSearchInput('');
@@ -766,7 +781,7 @@ export default function GlyphScopeX() {
     if (activeFont) {
       if (Object.keys(current).length) kept.set(activeFont.id, current); else kept.delete(activeFont.id);
     }
-    const restored = kept.get(fontList[index]?.id) || {};
+    const restored = kept.get(fontList[index]?.id) || NO_OVERRIDES;
     setActiveFontIndex(index);
     setCompareFontIndex(null);
     setOverrides(restored);
@@ -782,7 +797,7 @@ export default function GlyphScopeX() {
 
     if (index === activeFontIndex) {
       const nextIndex = Math.max(0, Math.min(index, remaining.length - 1));
-      const restored = overridesByFontRef.current.get(remaining[nextIndex]?.id) || {};
+      const restored = overridesByFontRef.current.get(remaining[nextIndex]?.id) || NO_OVERRIDES;
       setActiveFontIndex(nextIndex);
       setOverrides(restored);
       latestRef.current = { ...latestRef.current, overrides: restored };
@@ -1586,6 +1601,7 @@ export default function GlyphScopeX() {
       g={g}
       comparisonG={getComparisonGlyph(g)}
       settings={getSettingsForGlyph(g.index)}
+      ownPosition={hasOwnPosition(g.index)}
       isSelected={selectedIndices.has(g.index)}
       isError={errorIndices.has(g.index)}
       onSelect={handleSelectGlyph}
@@ -1839,6 +1855,7 @@ export default function GlyphScopeX() {
                         onDeleteBlock={requestDeleteBlock}
                         onDownloadBlock={(b) => handleDownload('block', b)}
                         getSettingsForGlyph={getSettingsForGlyph}
+                        hasOwnPosition={hasOwnPosition}
                         getComparisonGlyph={getComparisonGlyph}
                         onSelectGlyph={handleSelectGlyph}
                         onUpdatePosition={handleUpdateGlyphPos}

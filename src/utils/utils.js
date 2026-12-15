@@ -379,9 +379,53 @@ const readCpal = (buffer, offset) => {
  * opentype.parse with a fallback for fonts whose CPAL table opentype.js cannot read
  * (e.g. Segoe UI Emoji): parse with CPAL hidden, then read CPAL ourselves.
  */
+const validCodePoint = (u) => Number.isInteger(u) && u >= 0 && u <= 0x10FFFF;
+
+/**
+ * Make a parsed font safe to show when parts of it are damaged:
+ * - a character map entry past U+10FFFF (String.fromCodePoint would throw) is dropped;
+ * - a glyph whose outline can't be read (bad offset, a component that doesn't exist) is
+ *   shown as an empty glyph instead of stopping the app. opentype.js reads outlines only
+ *   when they are first used, so this has to be done for each glyph as it is handed out.
+ */
+const hardenFont = (font) => {
+  const map = font.tables?.cmap?.glyphIndexMap;
+  if (map) Object.keys(map).forEach(k => { if (!validCodePoint(Number(k))) delete map[k]; });
+  const glyphs = font.glyphs;
+  if (!glyphs?.get) return font;
+  const get = glyphs.get.bind(glyphs);
+  const done = new WeakSet();
+  glyphs.get = (index) => {
+    const glyph = get(index);
+    if (!glyph || done.has(glyph)) return glyph;
+    done.add(glyph);
+    if (Array.isArray(glyph.unicodes) && !glyph.unicodes.every(validCodePoint)) glyph.unicodes = glyph.unicodes.filter(validCodePoint);
+    if (glyph.unicode !== undefined && !validCodePoint(glyph.unicode)) glyph.unicode = glyph.unicodes?.[0];
+    const desc = Object.getOwnPropertyDescriptor(glyph, 'path');
+    if (desc?.get && desc.configurable) {
+      Object.defineProperty(glyph, 'path', {
+        configurable: true,
+        get() {
+          try {
+            return desc.get.call(this);
+          } catch (e) {
+            console.warn(`Glyph ${index} has a damaged outline and is shown empty:`, e?.message);
+            const empty = new opentype.Path();
+            desc.set?.call(this, empty);
+            return empty;
+          }
+        },
+        set(p) { desc.set?.call(this, p); },
+      });
+    }
+    return glyph;
+  };
+  return font;
+};
+
 export const parseFontBuffer = (buffer) => {
   try {
-    return opentype.parse(buffer);
+    return hardenFont(opentype.parse(buffer));
   } catch (err) {
     const view = new DataView(buffer);
     const numTables = view.getUint16(4);
@@ -390,7 +434,7 @@ export const parseFontBuffer = (buffer) => {
       if (String.fromCharCode(...new Uint8Array(buffer, r, 4)) !== 'CPAL') continue;
       const copy = buffer.slice(0);
       new Uint8Array(copy).set([0x78, 0x50, 0x41, 0x4C], r); // 'xPAL': ignored by opentype.js
-      const font = opentype.parse(copy);
+      const font = hardenFont(opentype.parse(copy));
       try { font.tables.cpal = readCpal(buffer, view.getUint32(r + 8)); } catch { /* no colours */ }
       return font;
     }

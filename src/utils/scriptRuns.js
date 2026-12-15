@@ -91,7 +91,14 @@ export const splitScriptRuns = (text) => {
   for (const run of runs) {
     if (!run.rtl || !NUMBER.test(run.text)) { out.push({ text: run.text, start: run.start, rtl: run.rtl, level: run.rtl ? 1 : (baseRtl ? 2 : 0) }); continue; }
     let pos = 0;
-    for (const m of run.text.matchAll(ARABIC_LETTER_SCRIPTS.has(run.script) ? ARABIC_NUMBERS : NUMBERS)) {
+    // Digits count as Arabic numbers only after an Arabic-script letter; before it they are
+    // ordinary numbers that keep their signs ("50% خصم")
+    const firstArabic = ARABIC_LETTER_SCRIPTS.has(run.script) ? run.text.search(ARABIC_LETTER) : -1;
+    const matches = firstArabic < 0
+      ? [...run.text.matchAll(NUMBERS)]
+      : [...run.text.slice(0, firstArabic).matchAll(NUMBERS),
+        ...[...run.text.slice(firstArabic).matchAll(ARABIC_NUMBERS)].map(m => Object.assign(m, { index: m.index + firstArabic }))];
+    for (const m of matches) {
       if (m.index > pos) out.push({ text: run.text.slice(pos, m.index), start: run.start + pos, rtl: true, level: 1 });
       out.push({ text: m[0], start: run.start + m.index, rtl: false, level: 2 });
       pos = m.index + m[0].length;
@@ -132,6 +139,7 @@ const NUMBERS = /[\p{Sc}%\u066A\u2030\u2031\u00B0#]*\p{Nd}+(?:[.,:/+\-\u2212\u00
 // After Arabic-script letters digits are Arabic numbers: only a separator joins them, and
 // signs (%, $, +, -) stay on their own (Unicode bidi rules W2, W4, W5)
 const ARABIC_LETTER_SCRIPTS = new Set(['Arabic', 'Syriac', 'Thaana']);
+const ARABIC_LETTER = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}]/u;
 const ARABIC_NUMBERS = /\p{Nd}+(?:[.,:/\u00A0\u066B\u066C]\p{Nd}+)*/gu;
 
 /**

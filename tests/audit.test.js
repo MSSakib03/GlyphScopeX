@@ -47,6 +47,8 @@ describe('script runs for shaping', () => {
     // After Arabic letters a percent sign or a minus stays on its own
     expect(visualRunOrder(splitScriptRuns('عدد 50%')).map(r => r.text)).toEqual(['%', '50', 'عدد ']);
     expect(visualRunOrder(splitScriptRuns('عدد 3-4')).map(r => r.text)).toEqual(['4', '-', '3', 'عدد ']);
+    // ...but before the first Arabic letter they are ordinary numbers
+    expect(visualRunOrder(splitScriptRuns('50% خصم')).map(r => r.text)).toEqual([' خصم', '50%']);
   });
   it('keeps a closing bracket with the left-to-right text it closes', () => {
     expect(visualRunOrder(splitScriptRuns('مرحبا hello (x)')).map(r => r.text)).toEqual(['hello (x)', 'مرحبا ']);
