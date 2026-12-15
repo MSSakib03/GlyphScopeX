@@ -66,6 +66,8 @@ const didNotFit = new Set();
 // Fonts this tab has read or written. Only these are removed when they leave the list,
 // so a second tab doesn't delete the fonts the first one added.
 const known = new Set();
+// Fonts being written right now (not in `known` until the write is done)
+const writing = new Set();
 
 const writeStore = async (fontList, activeKey) => {
   const keys = fontList.map(fontKey);
@@ -80,6 +82,7 @@ const writeStore = async (fontList, activeKey) => {
   // One transaction per font: one that doesn't fit doesn't stop the others
   const failed = [];
   for (const f of fontList.filter(x => !existing.includes(fontKey(x)) && !didNotFit.has(fontKey(x)))) {
+    writing.add(fontKey(f));
     try {
       await tx('readwrite', s => s.put({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer }));
       known.add(fontKey(f)); // only once it is really stored
@@ -87,6 +90,8 @@ const writeStore = async (fontList, activeKey) => {
       if (err?.name !== 'QuotaExceededError') throw err;
       didNotFit.add(fontKey(f));
       failed.push(f.fileName);
+    } finally {
+      writing.delete(fontKey(f));
     }
   }
   try { localStorage.setItem(META_KEY, JSON.stringify({ order: keys, active: activeKey })); } catch { /* storage full */ }
@@ -132,7 +137,8 @@ export const saveStoredFontsNow = (fontList, activeKey) => {
   try { localStorage.setItem(META_KEY, JSON.stringify({ order: keys, active: activeKey })); } catch { /* storage full */ }
   if (!openedDb) return;
   const keep = new Set(keys);
-  const gone = [...known].filter(k => !keep.has(k));
+  // A font still being written counts too: closed meanwhile, it must not stay behind
+  const gone = [...new Set([...known, ...writing])].filter(k => !keep.has(k));
   const added = fontList.filter(f => !known.has(fontKey(f)) && !didNotFit.has(fontKey(f)));
   if (!gone.length && !added.length) return;
   try {

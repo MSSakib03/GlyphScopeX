@@ -510,13 +510,18 @@ export default function GlyphScopeX() {
     let newOverrides = o;
     if (selectedIndices.size > 0) {
       newOverrides = { ...o };
-      // A move typed for the selection replaces the dragged one on that axis: Reset then leaves
-      // that axis as typed and still undoes the drag on the other
+      // A move typed for the selection counts like a drag: Reset Position undoes it. The offset
+      // that comes with a positioning (Base sits 10 lower) is not a move, so Reset keeps it.
       const typed = ['translateX', 'translateY'].filter(k => k in patch);
+      const isMove = typed.length > 0 && !('positioning' in patch);
       selectedIndices.forEach(i => {
-        newOverrides[i] = { ...o[i], ...patch };
-        const from = newOverrides[i].dragFrom;
-        if (from && typed.length) newOverrides[i].dragFrom = { ...from, ...Object.fromEntries(typed.map(k => [k, patch[k]])) };
+        const prev = o[i] || {};
+        newOverrides[i] = { ...prev, ...patch };
+        if (isMove) {
+          if (!prev.dragFrom) newOverrides[i].dragFrom = { translateX: prev.translateX, translateY: prev.translateY };
+        } else if (prev.dragFrom && typed.length) {
+          newOverrides[i].dragFrom = { ...prev.dragFrom, ...Object.fromEntries(typed.map(k => [k, patch[k]])) };
+        }
       });
       setOverrides(newOverrides);
     } else {

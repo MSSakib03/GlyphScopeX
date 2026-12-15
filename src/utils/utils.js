@@ -191,8 +191,8 @@ const safeCharToken = (cp) => {
 };
 
 /** Build an export file name (without extension) for one glyph. */
-// A glyph dragged on its own keeps `dragFrom`: its own move before the first drag
-// (undefined where it had none), so Reset Position can put back exactly that.
+// A glyph moved on its own (dragged, or a move typed for a selection) keeps `dragFrom`: its own
+// move before that (undefined where it had none), so Reset Position can put back exactly that.
 const MOVE_KEYS = ['translateX', 'translateY'];
 
 /** A glyph's own settings after a drag to (tx, ty). */
