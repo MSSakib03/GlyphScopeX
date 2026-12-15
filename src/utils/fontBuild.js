@@ -6,8 +6,12 @@ import { createSubset, getVariedGlyph, renameSfnt, getEmbeddingPermissions, hasU
 /** 'OTTO' = CFF outlines (→ .otf), otherwise TrueType (→ .ttf) */
 export const isCffData = (buffer) => new DataView(buffer).getUint32(0) === 0x4F54544F;
 
-/** Code points from typed text plus ranges such as "0980-09FF, U+0041". */
-export const parseSubsetCodePoints = (text, ranges) => {
+/**
+ * Code points from typed text plus ranges such as "0980-09FF, U+0041".
+ * With `available` (the font's own code points), ranges keep just those, however wide the
+ * range; without it, each range is limited to its first 0x30000 code points.
+ */
+export const parseSubsetCodePoints = (text, ranges, available = null) => {
   const cps = new Set();
   // Keep the spaces of real text (a subset for "Hello world" needs U+0020), but skip line
   // breaks and tabs, and ignore text that is only whitespace.
@@ -21,7 +25,8 @@ export const parseSubsetCodePoints = (text, ranges) => {
     const b = m[2] ? parseInt(m[2], 16) : a;
     const lo = Math.min(a, b);
     const hi = Math.min(Math.max(a, b), 0x10FFFF);
-    for (let c = lo; c <= hi && c - lo < 0x30000; c++) cps.add(c);
+    if (available) available.forEach(c => { if (c >= lo && c <= hi) cps.add(c); });
+    else for (let c = lo; c <= hi && c - lo < 0x30000; c++) cps.add(c);
   });
   return cps;
 };

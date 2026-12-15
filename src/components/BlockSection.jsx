@@ -10,7 +10,7 @@ import GlyphCard from './GlyphCard';
  */
 const BlockSection = ({
   block, fullBlock, isCollapsed, onToggleCollapse, errorIndices, selectedIndices,
-  onSelectBlock, onDeleteBlock, onDownloadBlock, getSettingsForGlyph, getComparisonGlyph,
+  onSelectBlock, onDeleteBlock, onDownloadBlock, getSettingsForGlyph, hasOwnPosition, getComparisonGlyph,
   onSelectGlyph, onUpdatePosition, onDragEnd, onInspect, showGuidelines, focusedGlyphIndex, exportOptions,
 }) => {
   const wholeBlock = fullBlock || block;
@@ -19,7 +19,9 @@ const BlockSection = ({
 
   return (
     <section className={cn("mb-4 sm:mb-6 border rounded-xl sm:rounded-2xl shadow-sm transition-colors", hasError ? "border-red-200 dark:border-red-900/70 bg-red-50/40 dark:bg-red-950/10" : "border-gray-200/80 dark:border-gray-800 bg-white/80 dark:bg-gray-900/50")}>
-      <div className={cn("sticky -top-3 sm:-top-4 lg:-top-6 z-20 flex items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-3 cursor-pointer backdrop-blur rounded-t-xl sm:rounded-t-2xl transition-colors", isCollapsed && "rounded-b-xl sm:rounded-b-2xl", hasError ? "bg-red-50/90 dark:bg-red-950/60" : "bg-white/90 dark:bg-gray-900/90 hover:bg-gray-50/90 dark:hover:bg-gray-800/90")} onClick={onToggleCollapse}>
+      <div className={cn("sticky -top-3 sm:-top-4 lg:-top-6 z-20 flex items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-3 cursor-pointer backdrop-blur rounded-t-xl sm:rounded-t-2xl transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500", isCollapsed && "rounded-b-xl sm:rounded-b-2xl", hasError ? "bg-red-50/90 dark:bg-red-950/60" : "bg-white/90 dark:bg-gray-900/90 hover:bg-gray-50/90 dark:hover:bg-gray-800/90")}
+        onClick={onToggleCollapse} role="button" tabIndex={0} aria-expanded={!isCollapsed}
+        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onToggleCollapse(); } }}>
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <span className="text-gray-500 dark:text-gray-400">{isCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</span>
           <div className="min-w-0">
@@ -44,6 +46,7 @@ const BlockSection = ({
               g={g}
               comparisonG={getComparisonGlyph(g)}
               settings={getSettingsForGlyph(g.index)}
+              ownPosition={hasOwnPosition(g.index)}
               isSelected={selectedIndices.has(g.index)}
               isError={errorIndices.has(g.index)}
               onSelect={onSelectGlyph}

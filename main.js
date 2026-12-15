@@ -6,6 +6,10 @@ const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173
 
 const APP_PAGE_URL = pathToFileURL(path.join(__dirname, 'dist', 'index.html')).href;
 
+const sameOrigin = (a, b) => {
+  try { return new URL(a).origin === new URL(b).origin; } catch { return false; }
+};
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -30,7 +34,7 @@ function createWindow() {
   });
   win.webContents.on('will-navigate', (event, url) => {
     // Only the app's own page: not any other file on the computer
-    const allowed = app.isPackaged ? url.split('#')[0] === APP_PAGE_URL : url.startsWith(DEV_SERVER_URL);
+    const allowed = app.isPackaged ? url.split('#')[0] === APP_PAGE_URL : sameOrigin(url, DEV_SERVER_URL);
     if (!allowed) {
       event.preventDefault();
       if (/^https?:\/\//i.test(url)) shell.openExternal(url);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { cn } from '../utils/utils';
 import { AlertTriangle, X, ChevronDown } from 'lucide-react';
 
@@ -42,24 +42,45 @@ export const Segmented = ({ options, value, onChange, size = 'sm' }) => (
  * an edit (pointer released, key released or number input blurred) so that it can
  * be used to commit an undo-history entry.
  */
-export const SliderControl = ({ label, value, min, max, step, onChange, onAfterChange, unit = '' }) => {
+export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChange, onAfterChange, unit = '', typedMin = min, typedMax = max }) => {
+  // What the user is typing in the number box. Where a slider allows it (typedMin / typedMax),
+  // a typed number may go past the slider's range, for example a scale above 5.
+  const [draft, setDraft] = useState(null);
+  const name = ariaLabel || (typeof label === 'string' ? label : undefined);
   const commit = () => { if (onAfterChange) onAfterChange(); };
+  const endTyping = () => {
+    if (draft !== null) {
+      const n = Number(draft);
+      if (String(draft).trim() !== '' && Number.isFinite(n)) {
+        const clamped = Math.max(typedMin, Math.min(typedMax, n));
+        if (clamped !== value) onChange(clamped);
+      }
+      setDraft(null);
+    }
+    commit();
+  };
   return (
     <div className="space-y-2">
       <div className="flex justify-between items-center">
-        <label className="text-xs font-medium text-gray-600 dark:text-gray-300 truncate" title={typeof label === 'string' ? label : undefined}>{label}</label>
+        <label className="text-xs font-medium text-gray-600 dark:text-gray-300 truncate" title={name}>{label}</label>
         <div className="flex items-center bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md px-1.5 py-0.5 focus-within:border-violet-400 shrink-0">
           <input
             type="number"
-            value={value}
+            value={draft ?? value}
             min={min}
             max={max}
             step={step}
-            onChange={(e) => { if (e.target.value !== '' && !Number.isNaN(Number(e.target.value))) onChange(Number(e.target.value)); }}
-            onBlur={commit}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setDraft(raw);
+              const n = Number(raw);
+              // Show the change live while the typed number is allowed
+              if (raw !== '' && Number.isFinite(n) && n >= typedMin && n <= typedMax) onChange(n);
+            }}
+            onBlur={endTyping}
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-            aria-label={`${label} value`}
-            className="w-12 text-right bg-transparent text-xs font-mono focus:outline-none"
+            aria-label={name ? `${name} value` : undefined}
+            className="num-box w-12 text-right bg-transparent text-xs font-mono focus:outline-none"
           />
           <span className="text-xs text-gray-500 dark:text-gray-400 ml-1">{unit}</span>
         </div>
@@ -70,7 +91,7 @@ export const SliderControl = ({ label, value, min, max, step, onChange, onAfterC
         onChange={(e) => onChange(Number(e.target.value))}
         onPointerUp={commit}
         onKeyUp={commit}
-        aria-label={label}
+        aria-label={name}
         className="range-input"
       />
     </div>
@@ -95,6 +116,29 @@ export const ClampedNumberInput = ({ value, min, max, onChange, ...rest }) => {
       value={draft ?? value}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+    />
+  );
+};
+
+/**
+ * Number input for an unbounded value (like an offset): typing "-" or clearing the box is
+ * allowed while editing; the value updates live whenever the text is a number, and the
+ * box shows the real value again when the edit ends.
+ */
+export const DraftNumberInput = ({ value, onChange, onCommit, ...rest }) => {
+  const [draft, setDraft] = useState(null);
+  return (
+    <input
+      type="number" {...rest}
+      value={draft ?? value}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        const n = Number(raw);
+        if (raw.trim() !== '' && Number.isFinite(n)) onChange(n);
+      }}
+      onBlur={() => { setDraft(null); if (onCommit) onCommit(); }}
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
     />
   );
@@ -156,12 +200,51 @@ export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = tr
   );
 };
 
+/**
+ * Dialog focus: move focus into the dialog when it opens (unless a control there took it
+ * with autoFocus), keep Tab inside it, and give focus back to where it was when it closes.
+ */
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const useDialogFocus = () => {
+  const ref = useRef(null);
+  // Remember the opener while rendering, before a control inside the dialog takes focus with autoFocus
+  const [previous] = useState(() => (typeof document !== 'undefined' ? document.activeElement : null));
+  useEffect(() => {
+    const panel = ref.current;
+    if (!panel) return undefined;
+    if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+    const onKeyDown = (e) => {
+      if (e.key !== 'Tab') return;
+      const items = [...panel.querySelectorAll(FOCUSABLE)].filter(el => el.offsetParent !== null);
+      if (items.length === 0) { e.preventDefault(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    panel.addEventListener('keydown', onKeyDown);
+    return () => {
+      panel.removeEventListener('keydown', onKeyDown);
+      // Only when focus has nowhere else to be: a dialog opened in its place keeps its own focus
+      const nowhere = !document.activeElement || document.activeElement === document.body;
+      if (nowhere && previous && typeof previous.focus === 'function' && document.contains(previous)) previous.focus({ preventScroll: true });
+    };
+  }, [previous]);
+  return ref;
+};
+
+/** Inner part of a dialog, mounted only while it is open so the focus hook runs on open and close. */
+export const DialogPanel = ({ className, children }) => {
+  const ref = useDialogFocus();
+  return <div ref={ref} tabIndex={-1} className={cn(className, "focus:outline-none")}>{children}</div>;
+};
+
 export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel, confirmText = "Confirm", isDangerous = false }) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-950/50 backdrop-blur-sm animate-fade-in" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl max-w-sm w-full p-6 relative animate-pop">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-950/50 backdrop-blur-sm animate-fade-in overflow-y-auto" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <DialogPanel className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl max-w-sm w-full p-6 relative animate-pop my-auto">
         <button type="button" onClick={onCancel} className="absolute top-4 right-4 text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" aria-label="Close">
           <X size={20} />
         </button>
@@ -181,7 +264,7 @@ export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel,
             <Button variant={isDangerous ? "danger" : "primary"} onClick={onConfirm} className="flex-1" autoFocus>{confirmText}</Button>
           </div>
         </div>
-      </div>
+      </DialogPanel>
     </div>
   );
 };
@@ -190,19 +273,19 @@ export const ExportOptionsModal = ({ isOpen, title, onClose, onConfirm, confirmT
   if (!isOpen) return null;
   return (
     <div className="fixed inset-0 z-[100] bg-gray-950/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={cn("bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full border border-gray-200 dark:border-gray-800 overflow-hidden animate-pop", wide ? "max-w-2xl" : "max-w-md")}>
-        <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center">
+      <DialogPanel className={cn("bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full border border-gray-200 dark:border-gray-800 overflow-hidden animate-pop flex flex-col max-h-[calc(100dvh-2rem)]", wide ? "max-w-2xl" : "max-w-md")}>
+        <div className="shrink-0 px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center">
           <h3 className="font-bold text-lg text-gray-900 dark:text-gray-100">{title}</h3>
           <button type="button" onClick={onClose} className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" aria-label="Close"><X size={20} /></button>
         </div>
-        <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+        <div className="flex-1 min-h-0 p-4 sm:p-6 space-y-4 max-h-[70vh] overflow-y-auto">
           {children}
         </div>
-        <div className="px-6 py-3.5 border-t border-gray-100 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-800/30 flex justify-end gap-3">
+        <div className="shrink-0 px-6 py-3.5 border-t border-gray-100 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-800/30 flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose}>{onConfirm ? 'Cancel' : 'Close'}</Button>
           {onConfirm && <Button variant="primary" onClick={onConfirm} disabled={confirmDisabled}>{confirmText}</Button>}
         </div>
-      </div>
+      </DialogPanel>
     </div>
   );
 };

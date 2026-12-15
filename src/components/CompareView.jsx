@@ -153,7 +153,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
         <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
       </div>
 
-      <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3">
         <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-violet-600 dark:text-violet-400">A</span>{select(aId, setAId)}</label>
         <button type="button" onClick={() => { setAId(bId); setBId(aId); }} className="p-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400" title="Swap"><ArrowLeftRight size={15} /></button>
         <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-teal-600">B</span>{select(bId, setBId)}</label>

@@ -8,9 +8,9 @@ import {
 } from 'lucide-react';
 import {
   cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
-  FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName
+  FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName, fileIndexWidth
 } from '../utils/utils';
-import { Button, SliderControl, AppLogo, Section, Segmented } from './UIComponents';
+import { Button, SliderControl, AppLogo, Section, Segmented, DraftNumberInput } from './UIComponents';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
 
@@ -105,7 +105,7 @@ const inputCls = "w-full px-2 py-1.5 text-xs bg-gray-50 dark:bg-gray-800 border 
 const Sidebar = ({
   isSidebarOpen, setIsSidebarOpen,
   fontList, activeFontIndex, switchFont, removeFont, handleFileUpload,
-  font, exportFormat, setExportFormat, pngScale, setPngScale, preset, setPreset,
+  font, exportFormat, setExportFormat, pngScale, setPngScale, preset,
   currentSettings, selectionCount, updateSettings, commitSettingChange, performAutoFit,
   filenamePattern, setFilenamePattern, ligaturePattern, setLigaturePattern, filterMode, handleModeSwitch,
   blocks, activeBlock, onViewBlock, errorIndices, onDownloadBlock, onDeleteBlock, selectedIndices, onSelectBlock,
@@ -141,7 +141,6 @@ const Sidebar = ({
   const setAndCommit = (patch) => updateSettings(patch, true);
 
   const setCanvasDimension = (key, value) => {
-    setPreset('custom');
     set(key, value);
   };
 
@@ -149,8 +148,8 @@ const Sidebar = ({
     return (
       <aside className="hidden md:flex w-[60px] bg-white/90 dark:bg-gray-900/90 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex-col items-center py-3 gap-2 shrink-0 z-20">
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title="Expand sidebar"><PanelLeftOpen size={20} /></Button>
-        <label className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer" title="Add fonts">
-          <Upload size={18} /><input type="file" className="hidden" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
+        <label className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-violet-500" title="Add fonts">
+          <Upload size={18} /><input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
         </label>
         {font && <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester"><Keyboard size={18} /></Button>}
       </aside>
@@ -178,15 +177,15 @@ const Sidebar = ({
         <Section
           id="fonts" title="Fonts" icon={FileType} badge={fontList.length || null}
           action={fontList.length > 0 && (
-            <label className="text-[11px] font-semibold text-violet-600 dark:text-violet-400 cursor-pointer hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md px-2 py-1 flex items-center gap-1"><Upload size={11} /> Add<input type="file" className="hidden" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
+            <label className="text-[11px] font-semibold text-violet-600 dark:text-violet-400 cursor-pointer hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md px-2 py-1 flex items-center gap-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-violet-500"><Upload size={11} /> Add<input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
           )}
         >
           {fontList.length === 0 ? (
-            <label className="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-violet-400 hover:bg-violet-50/50 dark:hover:bg-violet-900/20 transition-all">
+            <label className="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-violet-400 hover:bg-violet-50/50 dark:hover:bg-violet-900/20 transition-all relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-violet-500">
               <Upload className="text-violet-500 mb-2" size={20} />
               <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Upload fonts</span>
               <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 text-center">TTF, OTF, WOFF, WOFF2, TTC · static or variable</p>
-              <input type="file" className="hidden" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
+              <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
             </label>
           ) : (
             <div className="space-y-1.5">
@@ -195,7 +194,9 @@ const Sidebar = ({
                 const meta = Object.fromEntries(['fullName', 'version', 'designer', 'license', 'copyright'].map(k => [k, getFontName(f.fontObj, k)]));
                 const isVar = getVariationAxes(f.fontObj).length > 0;
                 return (
-                  <div key={f.id} onClick={() => switchFont(idx)} className={cn("group flex flex-col p-2 rounded-xl border cursor-pointer transition-all", isActive ? "bg-violet-50 border-violet-200 dark:bg-violet-950/40 dark:border-violet-800 shadow-sm" : "bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-violet-200 dark:hover:border-violet-900")}>
+                  <div key={f.id} onClick={() => switchFont(idx)} role="button" tabIndex={0} aria-current={isActive ? 'true' : undefined} aria-label={`${f.name}${isActive ? ' (active font)' : ''}`}
+                    onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); switchFont(idx); } }}
+                    className={cn("group flex flex-col p-2 rounded-xl border cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500", isActive ? "bg-violet-50 border-violet-200 dark:bg-violet-950/40 dark:border-violet-800 shadow-sm" : "bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-violet-200 dark:hover:border-violet-900")}>
                     <div className="flex items-center gap-2">
                       <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shrink-0", isActive ? "bg-violet-600 text-white" : "bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300")}>Aa</div>
                       <div className="flex-1 min-w-0">
@@ -234,7 +235,7 @@ const Sidebar = ({
                   {compareFontIndex !== null && (
                     <div className="space-y-2 p-2 bg-gray-50 dark:bg-gray-800/60 rounded-lg border border-gray-100 dark:border-gray-700">
                       <div className="flex items-center gap-2"><span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1">Overlay colour</span><ColorInput value={currentSettings.comparisonColor} fallback="#ff0000" onChange={(v) => set('comparisonColor', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" /></div>
-                      <SliderControl label="Overlay opacity" value={currentSettings.comparisonOpacity} min={0.1} max={1} step={0.1} onChange={(v) => set('comparisonOpacity', v)} onAfterChange={commitSettingChange} />
+                      <SliderControl label="Overlay opacity" value={currentSettings.comparisonOpacity} min={0.1} max={1} typedMax={1} step={0.1} onChange={(v) => set('comparisonOpacity', v)} onAfterChange={commitSettingChange} />
                     </div>
                   )}
                 </div>
@@ -287,9 +288,10 @@ const Sidebar = ({
                 return (
                   <SliderControl
                     key={axis.tag}
+                    ariaLabel={`${axis.name?.en || axis.tag} (${axis.tag})`}
                     label={<span>{axis.name?.en || axis.tag} <span className="font-mono text-gray-500 dark:text-gray-400">{axis.tag}</span></span>}
                     value={variationCoords[axis.tag] ?? axis.defaultValue}
-                    min={axis.minValue} max={axis.maxValue} step={step}
+                    min={axis.minValue} max={axis.maxValue} typedMax={axis.maxValue} step={step}
                     onChange={(v) => onVariationChange({ ...variationCoords, [axis.tag]: Math.min(axis.maxValue, Math.max(axis.minValue, v)) })}
                   />
                 );
@@ -359,7 +361,7 @@ const Sidebar = ({
               {sampleGlyph && (
                 <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 font-mono break-all" title="Example file name">
                   <FileText size={10} className="inline mr-1 -mt-0.5" />
-                  {buildGlyphFileName(filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph) })}.{exportFormat === 'png' ? 'png' : 'svg'}
+                  {buildGlyphFileName(filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph), indexWidth: fileIndexWidth(font) })}.{exportFormat === 'png' ? 'png' : 'svg'}
                 </div>
               )}
             </div>
@@ -410,7 +412,7 @@ const Sidebar = ({
 
         {/* ---------------- Canvas ---------------- */}
         <Section id="canvas" title="Canvas" icon={Layers}>
-          <select aria-label="Canvas preset" value={preset} onChange={(e) => { const key = e.target.value; setPreset(key); if (key !== 'custom') setAndCommit({ canvasWidth: PRESETS[key].w, canvasHeight: PRESETS[key].h }); }} className={inputCls}>
+          <select aria-label="Canvas preset" value={preset} onChange={(e) => { const key = e.target.value; if (key !== 'custom') setAndCommit({ canvasWidth: PRESETS[key].w, canvasHeight: PRESETS[key].h }); }} className={inputCls}>
             {Object.entries(PRESETS).map(([key, val]) => (<option key={key} value={key}>{val.label}</option>))}
           </select>
           <div className="grid grid-cols-2 gap-2">
@@ -441,12 +443,12 @@ const Sidebar = ({
           />
           <Button variant="outline" size="sm" onClick={performAutoFit} className="w-full text-violet-600 dark:text-violet-300 border-violet-200 dark:border-violet-800 hover:bg-violet-50 dark:hover:bg-violet-950/40" title="Scale and centre each glyph to fill its canvas"><Maximize size={14} /> Auto fit &amp; center</Button>
           <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1"><FieldLabel>Move X</FieldLabel><input aria-label="Move X" type="number" value={currentSettings.translateX} onChange={(e) => set('translateX', Number(e.target.value) || 0)} onBlur={commitSettingChange} className={inputCls} /></div>
-            <div className="space-y-1"><FieldLabel>Move Y</FieldLabel><input aria-label="Move Y" type="number" value={currentSettings.translateY} onChange={(e) => set('translateY', Number(e.target.value) || 0)} onBlur={commitSettingChange} className={inputCls} /></div>
+            <div className="space-y-1"><FieldLabel>Move X</FieldLabel><DraftNumberInput aria-label="Move X" value={currentSettings.translateX} onChange={(v) => set('translateX', v)} onCommit={commitSettingChange} className={inputCls} /></div>
+            <div className="space-y-1"><FieldLabel>Move Y</FieldLabel><DraftNumberInput aria-label="Move Y" value={currentSettings.translateY} onChange={(v) => set('translateY', v)} onCommit={commitSettingChange} className={inputCls} /></div>
           </div>
-          <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
-          <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />
-          <SliderControl label="Rotate" value={currentSettings.rotate} min={0} max={360} step={1} unit="°" onChange={(v) => set('rotate', v)} onAfterChange={commitSettingChange} />
+          <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} typedMax={50} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
+          <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} typedMax={95} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />
+          <SliderControl label="Rotate" value={currentSettings.rotate} min={0} max={360} typedMin={-360} typedMax={360} step={1} unit="°" onChange={(v) => set('rotate', v)} onAfterChange={commitSettingChange} />
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipH: !currentSettings.flipH })} className={currentSettings.flipH ? "bg-violet-50 border-violet-300 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800" : ""} title="Flip horizontal"><MoveHorizontal size={14} /> Flip H</Button>
             <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipV: !currentSettings.flipV })} className={currentSettings.flipV ? "bg-violet-50 border-violet-300 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800" : ""} title="Flip vertical"><MoveVertical size={14} /> Flip V</Button>
@@ -478,7 +480,7 @@ const Sidebar = ({
               <div className="text-[10px] text-gray-500 dark:text-gray-400">Colour glyphs keep their own colours in Fill mode; layers with no palette colour use the glyph colour.</div>
             </div>
           )}
-          <SliderControl label="Stroke width" value={currentSettings.strokeWidth} min={0} max={5} step={0.05} unit="" onChange={(v) => set('strokeWidth', v)} onAfterChange={commitSettingChange} />
+          <SliderControl label="Stroke width" value={currentSettings.strokeWidth} min={0} max={5} typedMax={50} step={0.05} unit="" onChange={(v) => set('strokeWidth', v)} onAfterChange={commitSettingChange} />
           {currentSettings.strokeWidth < 1 && currentSettings.renderMode === 'fill' && currentSettings.backgroundColor === 'transparent' && (
             <div className="text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900 rounded-lg p-1.5">Thinning (&lt; 1) needs a solid background colour.</div>
           )}

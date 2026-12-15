@@ -24,6 +24,13 @@ describe('glyph export', () => {
     expect(out.height).toBeLessThan(100);
     expect(out.svg).toContain(`width="${out.width}" height="${out.height}"`);
   });
+  it('keeps a bolder stroke and an outline inside the trimmed canvas', () => {
+    const plain = buildGlyphExport(B, DEFAULT_SETTINGS, { trim: true });
+    const bold = buildGlyphExport(B, { ...DEFAULT_SETTINGS, strokeWidth: 4 }, { trim: true });
+    const outline = buildGlyphExport(B, { ...DEFAULT_SETTINGS, renderMode: 'outline', strokeWidth: 4 }, { trim: true });
+    expect(bold.width).toBeGreaterThanOrEqual(plain.width + 6);
+    expect(outline.width).toBeGreaterThanOrEqual(plain.width + 4);
+  });
   it('uses currentColor and drops defaults when optimizing', () => {
     const out = buildGlyphExport(B, DEFAULT_SETTINGS, { currentColor: true, optimize: true });
     expect(out.svg).toContain('fill="currentColor"');

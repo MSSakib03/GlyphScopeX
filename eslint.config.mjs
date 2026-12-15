@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  // unicodeNames.js is a ~5 MB generated data file; linting it is slow and pointless.
+  // unicodeNamesData.js is a large generated data file; linting it is slow and pointless.
   globalIgnores(['dist', 'dist_electron', 'node_modules', 'src/unicodeNamesData.js']),
   {
     files: ['src/**/*.{js,jsx}'],

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Columns2, X, Download, Search } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { cn, pathToD, toHex } from '../utils/utils';
-import { extractKerningPairs } from '../utils/kerning';
+import { extractKerningPairs, MAX_PAIRS } from '../utils/kerning';
 
 const PAGE = 240;
 
@@ -35,7 +35,12 @@ const charOf = (font, gid) => {
 
 const KerningView = ({ fontEntry, onClose }) => {
   const font = fontEntry.fontObj;
-  const data = useMemo(() => extractKerningPairs(font, fontEntry.buffer), [font, fontEntry.buffer]);
+  const data = useMemo(() => {
+    const res = extractKerningPairs(font, fontEntry.buffer);
+    // The two characters of each pair, worked out once: fonts can have hundreds of thousands of pairs
+    res.pairs.forEach(p => { p.a = charOf(font, p.left); p.b = charOf(font, p.right); });
+    return res;
+  }, [font, fontEntry.buffer]);
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState('strongest');
   const [showGhost, setShowGhost] = useState(true);
@@ -48,17 +53,17 @@ const KerningView = ({ fontEntry, onClose }) => {
     if (typed.length === 2 && typed.every(c => c.trim())) {
       // "AV" (or a doubled pair such as "ff"): exactly that pair
       const [a, b] = typed;
-      list = list.filter(p => charOf(font, p.left) === a && charOf(font, p.right) === b);
+      list = list.filter(p => p.a === a && p.b === b);
     } else if (chars.size) {
-      list = list.filter(p => chars.has(charOf(font, p.left)) || chars.has(charOf(font, p.right)));
+      list = list.filter(p => chars.has(p.a) || chars.has(p.b));
     }
     const sorted = [...list];
     if (sort === 'strongest') sorted.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
     else if (sort === 'tightest') sorted.sort((a, b) => a.value - b.value);
     else if (sort === 'loosest') sorted.sort((a, b) => b.value - a.value);
-    else sorted.sort((a, b) => (charOf(font, a.left) + charOf(font, a.right)).localeCompare(charOf(font, b.left) + charOf(font, b.right)));
+    else { const { compare } = new Intl.Collator(); sorted.sort((a, b) => compare(a.a + a.b, b.a + b.b)); }
     return sorted;
-  }, [data, filter, sort, font]);
+  }, [data, filter, sort]);
 
   const exportCsv = () => {
     const rows = [['left', 'right', 'left_codepoint', 'right_codepoint', 'left_glyph', 'right_glyph', 'value_units']];
@@ -77,7 +82,7 @@ const KerningView = ({ fontEntry, onClose }) => {
           <div className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5"><Columns2 size={14} /> Kerning</div>
           <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pairs from {data.source}{data.truncated ? ' (first 60,000 shown)' : ''}. Values are in font units ({font.unitsPerEm} per em).</> : 'This font has no kerning data for its encoded characters.'}
+            {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pairs from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}. Values are in font units ({font.unitsPerEm} per em).</> : 'This font has no kerning data for its encoded characters.'}
           </p>
         </div>
         <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>

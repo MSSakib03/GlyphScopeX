@@ -11,7 +11,7 @@ const SNAP_THRESHOLD = 2;
  * (the parent keeps them stable) so that React.memo can skip re-renders.
  */
 const GlyphCard = React.memo(function GlyphCard({
-  g, comparisonG, settings, isSelected, isError, isFocused, showGuidelines,
+  g, comparisonG, settings, ownPosition, isSelected, isError, isFocused, showGuidelines,
   onSelect, onUpdatePosition, onDragEnd, onInspect, exportOptions,
 }) {
   const [isDragging, setIsDragging] = useState(false);
@@ -65,7 +65,7 @@ const GlyphCard = React.memo(function GlyphCard({
 
   const handleResetPosition = (e) => {
     e.stopPropagation();
-    onUpdatePosition(g.index, 0, 0);
+    onUpdatePosition(g.index, null, null); // back to the shared position
     onDragEnd();
   };
 
@@ -78,6 +78,10 @@ const GlyphCard = React.memo(function GlyphCard({
       return;
     }
     e.preventDefault();
+    // preventDefault keeps focus where it was: move it off a text field or slider, so the
+    // keyboard shortcuts that follow act on the grid and not on that control
+    const active = document.activeElement;
+    if (active && active !== document.body && typeof active.blur === 'function') active.blur();
     // Convert screen pixels to canvas units so the glyph follows the cursor exactly
     const previewWidth = e.currentTarget.querySelector('svg')?.getBoundingClientRect().width || 0;
     dragStartRef.current = {
@@ -124,7 +128,7 @@ const GlyphCard = React.memo(function GlyphCard({
     else if (!cancelled) onSelect(g.index, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey });
   };
 
-  const hasManualOffset = settings.translateX !== 0 || settings.translateY !== 0;
+  const hasManualOffset = ownPosition; // moved on its own, not only by the shared settings
   // Transparent canvas: preview on a surface that contrasts with the glyph colour
   // (dark glyphs on light, light glyphs on dark), whatever the app theme is.
   const glyphIsLight = isLightColor(settings.color);
@@ -144,7 +148,7 @@ const GlyphCard = React.memo(function GlyphCard({
       data-glyph-index={g.index}
       role="listitem"
       aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? ', clipped' : ''}`.trim()}
-      className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-[box-shadow,border-color] overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative",
+      className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-[box-shadow,border-color] overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative isolate",
         isSelected ? "border-violet-500 ring-2 ring-violet-500/30" : (isError ? "border-red-400 bg-red-50 dark:bg-red-950/30 dark:border-red-800" : "border-gray-200/80 dark:border-gray-800 hover:border-violet-300 dark:hover:border-violet-800"),
         isFocused && "ring-2 ring-offset-2 ring-violet-500 z-10"
       )}
@@ -167,6 +171,9 @@ const GlyphCard = React.memo(function GlyphCard({
 
       <div
         className={cn("glyph-drag-area relative flex-1 min-h-[44px] sm:min-h-[72px] p-1.5 sm:p-2 flex items-center justify-center", isDragging ? "cursor-grabbing" : "cursor-grab")}
+        // A pen hovering over the card may drag it; a finger still scrolls (see index.css)
+        onPointerEnter={(e) => { if (e.pointerType === 'pen') e.currentTarget.style.touchAction = 'none'; }}
+        onPointerLeave={(e) => { if (e.pointerType === 'pen') e.currentTarget.style.touchAction = ''; }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e)}

@@ -43,11 +43,31 @@ export const SUPPORTED_FONT_EXTENSIONS = ['ttf', 'otf', 'woff', 'woff2', 'ttc', 
 
 const tagAt = (view, offset) => String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3));
 
-export const isFontCollection = (buffer) => buffer.byteLength > 12 && tagAt(new DataView(buffer), 0) === 'ttcf';
+export const isFontCollection = (buffer) => buffer.byteLength >= 12 && tagAt(new DataView(buffer), 0) === 'ttcf';
 
 /** Throws a readable error when a part of a font file lies outside the file (damaged or truncated). */
 const assertInFile = (buffer, offset, length, what) => {
   if (offset < 0 || length < 0 || offset + length > buffer.byteLength) throw new Error(`The font file is damaged (${what} lies outside the file).`);
+};
+
+const SFNT_VERSIONS = new Set([0x00010000, 0x4F54544F /* OTTO */, 0x74727565 /* true */]);
+
+/**
+ * Check that a buffer is a whole TrueType/OpenType font before parsing it, so an empty,
+ * cut-off or wrong file gets a readable message instead of a low-level parser error.
+ */
+export const checkSfntStructure = (buffer) => {
+  if (!buffer || buffer.byteLength < 12) throw new Error('The file is empty or too short to be a font.');
+  const view = new DataView(buffer);
+  if (!SFNT_VERSIONS.has(view.getUint32(0))) throw new Error('This file is not a TrueType or OpenType font.');
+  const numTables = view.getUint16(4);
+  if (numTables === 0) throw new Error('The font file is damaged (it lists no tables).');
+  assertInFile(buffer, 12, numTables * 16, 'the table list');
+  for (let t = 0; t < numTables; t++) {
+    const r = 12 + t * 16;
+    // A last table missing only its padding bytes is harmless, so allow up to 3 bytes over
+    assertInFile(buffer, view.getUint32(r + 8), Math.max(0, view.getUint32(r + 12) - 3), `table '${tagAt(view, r)}'`);
+  }
 };
 
 /** Split a TrueType/OpenType collection (.ttc/.otc) into standalone sfnt files. */
@@ -163,14 +183,41 @@ export const FILENAME_PRESETS = [
 const safeCharToken = (cp) => {
   if (cp === undefined || cp === null) return '';
   const ch = String.fromCodePoint(cp);
-  if (/[\p{C}\p{Z}]/u.test(ch)) return `U+${toHex(cp)}`;
+  // Controls, spaces, and a dot (a name ending in "." loses it on Windows, "." alone is no name)
+  if (/[\p{C}\p{Z}]/u.test(ch) || ch === '.') return `U+${toHex(cp)}`;
   // A lone combining mark is hard to read: put it on a dotted circle
   if (/\p{M}/u.test(ch)) return `\u25CC${ch}`;
   return ch;
 };
 
 /** Build an export file name (without extension) for one glyph. */
-export const buildGlyphFileName = (pattern, g, { fontName = 'font', blockName = '' } = {}) => {
+// A glyph moved on its own (dragged, or a move typed for a selection) keeps `dragFrom`: its own
+// move before that (undefined where it had none), so Reset Position can put back exactly that.
+const MOVE_KEYS = ['translateX', 'translateY'];
+
+/** A glyph's own settings after a drag to (tx, ty). */
+export const dragGlyphPatch = (own = {}, tx, ty) => ({
+  ...own, translateX: tx, translateY: ty,
+  dragFrom: own.dragFrom || { translateX: own.translateX, translateY: own.translateY },
+});
+
+/** A glyph's own settings with its drag undone. */
+export const resetGlyphPatch = (own = {}) => {
+  const patch = { ...own };
+  const from = own.dragFrom || {};
+  MOVE_KEYS.forEach(k => { if (from[k] === undefined) delete patch[k]; else patch[k] = from[k]; });
+  delete patch.dragFrom;
+  return patch;
+};
+
+/** Whether a glyph sits somewhere else than before it was dragged (its card then offers Reset Position). */
+export const isMovedOnItsOwn = (own, global) => !!own?.dragFrom
+  && MOVE_KEYS.some(k => (own[k] ?? global[k]) !== (own.dragFrom[k] ?? global[k]));
+
+/** Digits for {index} in file names: 4, or more when the font has 10,000 glyphs or more (so names still sort). */
+export const fileIndexWidth = (font) => Math.max(4, String(Math.max(0, (font?.numGlyphs || 1) - 1)).length);
+
+export const buildGlyphFileName = (pattern, g, { fontName = 'font', blockName = '', indexWidth = 4 } = {}) => {
   const uni = g.unicode !== undefined && g.unicode !== null;
   // Fonts without glyph names (post table v3): use the AGL-style uniXXXX / uXXXXX names
   const glyphName = g.name && g.name !== '.notdef'
@@ -185,7 +232,8 @@ export const buildGlyphFileName = (pattern, g, { fontName = 'font', blockName = 
     '{uniname}': uni ? (g.unicodeName || 'Unnamed') : (seqToken || glyphName),
     '{glyph}': glyphName,
     '{name}': g.unicodeName || glyphName,
-    '{index}': String(g.index).padStart(4, '0'),
+    // Fonts with 10,000+ glyphs need more digits, or 10000 would sort before 9999
+    '{index}': String(g.index).padStart(indexWidth, '0'),
     '{block}': blockName || 'Other',
     '{fontName}': fontName,
   };
@@ -250,6 +298,23 @@ export const loadPrefs = () => {
   } catch {
     return {};
   }
+};
+
+/**
+ * Saved values over defaults, keeping only saved values of the same type as the default
+ * (one level deep), so a damaged or outdated saved preference can't break the app.
+ */
+export const mergeSaved = (defaults, saved) => {
+  const out = { ...defaults };
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
+  for (const [key, def] of Object.entries(defaults)) {
+    const v = saved[key];
+    if (v === undefined || v === null || def === null || typeof v !== typeof def) continue;
+    if (typeof v === 'number' && !Number.isFinite(v)) continue;
+    if (typeof def === 'object') { if (!Array.isArray(def) && !Array.isArray(v)) out[key] = mergeSaved(def, v); continue; }
+    out[key] = v;
+  }
+  return out;
 };
 
 export const savePrefs = (prefs) => {
@@ -340,9 +405,53 @@ const readCpal = (buffer, offset) => {
  * opentype.parse with a fallback for fonts whose CPAL table opentype.js cannot read
  * (e.g. Segoe UI Emoji): parse with CPAL hidden, then read CPAL ourselves.
  */
+const validCodePoint = (u) => Number.isInteger(u) && u >= 0 && u <= 0x10FFFF;
+
+/**
+ * Make a parsed font safe to show when parts of it are damaged:
+ * - a character map entry past U+10FFFF (String.fromCodePoint would throw) is dropped;
+ * - a glyph whose outline can't be read (bad offset, a component that doesn't exist) is
+ *   shown as an empty glyph instead of stopping the app. opentype.js reads outlines only
+ *   when they are first used, so this has to be done for each glyph as it is handed out.
+ */
+const hardenFont = (font) => {
+  const map = font.tables?.cmap?.glyphIndexMap;
+  if (map) Object.keys(map).forEach(k => { if (!validCodePoint(Number(k))) delete map[k]; });
+  const glyphs = font.glyphs;
+  if (!glyphs?.get) return font;
+  const get = glyphs.get.bind(glyphs);
+  const done = new WeakSet();
+  glyphs.get = (index) => {
+    const glyph = get(index);
+    if (!glyph || done.has(glyph)) return glyph;
+    done.add(glyph);
+    if (Array.isArray(glyph.unicodes) && !glyph.unicodes.every(validCodePoint)) glyph.unicodes = glyph.unicodes.filter(validCodePoint);
+    if (glyph.unicode !== undefined && !validCodePoint(glyph.unicode)) glyph.unicode = glyph.unicodes?.[0];
+    const desc = Object.getOwnPropertyDescriptor(glyph, 'path');
+    if (desc?.get && desc.configurable) {
+      Object.defineProperty(glyph, 'path', {
+        configurable: true,
+        get() {
+          try {
+            return desc.get.call(this);
+          } catch (e) {
+            console.warn(`Glyph ${index} has a damaged outline and is shown empty:`, e?.message);
+            const empty = new opentype.Path();
+            desc.set?.call(this, empty);
+            return empty;
+          }
+        },
+        set(p) { desc.set?.call(this, p); },
+      });
+    }
+    return glyph;
+  };
+  return font;
+};
+
 export const parseFontBuffer = (buffer) => {
   try {
-    return opentype.parse(buffer);
+    return hardenFont(opentype.parse(buffer));
   } catch (err) {
     const view = new DataView(buffer);
     const numTables = view.getUint16(4);
@@ -351,9 +460,14 @@ export const parseFontBuffer = (buffer) => {
       if (String.fromCharCode(...new Uint8Array(buffer, r, 4)) !== 'CPAL') continue;
       const copy = buffer.slice(0);
       new Uint8Array(copy).set([0x78, 0x50, 0x41, 0x4C], r); // 'xPAL': ignored by opentype.js
-      const font = opentype.parse(copy);
+      const font = hardenFont(opentype.parse(copy));
       try { font.tables.cpal = readCpal(buffer, view.getUint32(r + 8)); } catch { /* no colours */ }
       return font;
+    }
+    // Bitmap-only colour fonts (Noto Color Emoji: CBDT, Apple: sbix) have no outlines to show
+    const tags = new Set(Array.from({ length: numTables }, (_, i) => String.fromCharCode(...new Uint8Array(buffer, 12 + i * 16, 4))));
+    if (!tags.has('glyf') && !tags.has('CFF ') && !tags.has('CFF2') && (tags.has('CBDT') || tags.has('sbix'))) {
+      throw new Error('this is a bitmap colour font (CBDT/sbix) without outlines, which GlyphScopeX cannot show');
     }
     throw err;
   }
@@ -370,7 +484,8 @@ export const readColorFont = (font) => {
     const list = [];
     for (let l = 0; l < rec.numLayers; l++) {
       const layer = colr.layerRecords[rec.firstLayerIndex + l];
-      if (layer) list.push({ glyph: font.glyphs.get(layer.glyphID), paletteIndex: layer.paletteIndex });
+      // A layer pointing past the last glyph (a broken font) is skipped, not drawn as .notdef
+      if (layer && layer.glyphID < font.glyphs.length) list.push({ glyph: font.glyphs.get(layer.glyphID), paletteIndex: layer.paletteIndex });
     }
     if (list.length) layers.set(rec.glyphID, list);
   });
@@ -392,9 +507,16 @@ export const glyphPathAt = (g, x, y, size) => {
 };
 
 /** Bounding box in font units (y up), across colour layers. */
+// Kept per glyph entry, so the clipping check doesn't rebuild the outline after every settings change
+const bboxCache = new WeakMap();
 export const glyphBoundingBox = (g) => {
-  const b = glyphPathAt(g, 0, 0, g.fontMetrics.unitsPerEm).getBoundingBox(); // y down
-  return { x1: b.x1, x2: b.x2, y1: -b.y2, y2: -b.y1 };
+  let box = bboxCache.get(g);
+  if (!box) {
+    const b = glyphPathAt(g, 0, 0, g.fontMetrics.unitsPerEm).getBoundingBox(); // y down
+    box = { x1: b.x1, x2: b.x2, y1: -b.y2, y2: -b.y1 };
+    bboxCache.set(g, box);
+  }
+  return { ...box };
 };
 
 /** Split "#rrggbbaa" into a 6-digit colour and an opacity (for SVG tools that lack hex8). */
@@ -493,6 +615,12 @@ export const getGlyphPaint = (settings) => {
   return { background: surroundColor, fill: glyphColor, ...edge };
 };
 
+/** How far a visible stroke reaches past the outline, in px (half the stroke width). */
+export const strokeReach = (settings) => {
+  const paint = getGlyphPaint(settings);
+  return paint.stroke !== 'none' && paint.strokeWidth > 0 && paint.stroke !== paint.background ? paint.strokeWidth / 2 : 0;
+};
+
 /** Export options (separate from the per-glyph canvas settings). */
 export const DEFAULT_EXPORT_OPTIONS = {
   trim: false,        // canvas = ink bounds (+ trimPadding) instead of the fixed canvas
@@ -525,7 +653,10 @@ export const buildGlyphExport = (g, settings, opts = {}) => {
     const cy = settings.canvasHeight / 2;
     const rad = ((settings.rotate || 0) * Math.PI) / 180;
     const cos = Math.cos(rad), sin = Math.sin(rad);
-    const { x1, y1, x2, y2 } = layout.bbox;
+    // A bolder weight or an outline is drawn with a stroke that reaches past the outline
+    const reach = layout.layers ? 0 : strokeReach(settings);
+    const x1 = layout.bbox.x1 - reach, y1 = layout.bbox.y1 - reach;
+    const x2 = layout.bbox.x2 + reach, y2 = layout.bbox.y2 + reach;
     const pts = [[x1, y1], [x2, y1], [x1, y2], [x2, y2]].map(([x, y]) => {
       let dx = x - cx, dy = y - cy;
       if (settings.flipH) dx = -dx;
@@ -589,7 +720,8 @@ export const isGlyphClipping = (g, settings) => {
   const cy = settings.canvasHeight / 2;
   const angle = ((settings.rotate || 0) * Math.PI) / 180;
   const cos = Math.cos(angle), sin = Math.sin(angle);
-  const corners = [[bx1, by1], [bx2, by1], [bx1, by2], [bx2, by2]].map(([x, y]) => {
+  const reach = usesColor(g, settings) ? 0 : strokeReach(settings);
+  const corners = [[bx1 - reach, by1 - reach], [bx2 + reach, by1 - reach], [bx1 - reach, by2 + reach], [bx2 + reach, by2 + reach]].map(([x, y]) => {
     let px = x + xPos, py = y + yPos;
     if (settings.flipH) px = 2 * cx - px;
     if (settings.flipV) py = 2 * cy - py;
@@ -663,10 +795,17 @@ export const getSpriteCells = (targets, layout) => targets.map((g, i) => {
   const x = (i % layout.cols) * layout.cell;
   const y = Math.floor(i / layout.cols) * layout.cell;
   if (!hasPath(g)) return { g, x, y, path: null };
-  const bbox = glyphPathAt(g, 0, 0, layout.fontSize).getBoundingBox();
+  let size = layout.fontSize;
+  let bbox = glyphPathAt(g, 0, 0, size).getBoundingBox();
+  // A wide or tall glyph (a long dash, a ligature, a big icon) shrinks to fit its cell
+  const largest = Math.max(bbox.x2 - bbox.x1, bbox.y2 - bbox.y1);
+  if (largest > layout.cell * 0.9) {
+    size *= (layout.cell * 0.9) / largest;
+    bbox = glyphPathAt(g, 0, 0, size).getBoundingBox();
+  }
   const px = x + (layout.cell - (bbox.x2 - bbox.x1)) / 2 - bbox.x1;
   const py = y + (layout.cell - (bbox.y2 - bbox.y1)) / 2 - bbox.y1;
-  return { g, x, y, path: glyphPathAt(g, px, py, layout.fontSize) };
+  return { g, x, y, path: glyphPathAt(g, px, py, size) };
 });
 
 export const spriteKey = (g) => (hasUnicode(g) ? `U+${toHex(g.unicode)}` : (g.name || `glyph_${g.index}`));
@@ -754,8 +893,18 @@ export const isDefaultCoords = (font, coords) => !coords || sameCoords(coords, g
  * instance stays untouched.
  */
 const transformGlyph = (font, glyph, coords) => {
+  if (!font?.variation) return glyph; // a static font: nothing to vary
   const { advanceWidth, leftSideBearing } = glyph;
-  const varied = font.variation.getTransform(glyph, coords);
+  let varied;
+  try {
+    varied = font.variation.getTransform(glyph, coords);
+  } catch (e) {
+    // Damaged variation data (a missing component, bad deltas): show the default outline
+    console.warn(`Glyph ${glyph.index} could not be varied; showing its default shape`, e);
+    glyph.advanceWidth = advanceWidth;
+    glyph.leftSideBearing = leftSideBearing;
+    varied = glyph;
+  }
   if (varied !== glyph) {
     glyph.advanceWidth = advanceWidth;
     glyph.leftSideBearing = leftSideBearing;
@@ -899,6 +1048,13 @@ export const renameSfnt = (buffer, family, style) => {
     if (String.fromCharCode(...new Uint8Array(buffer, r, 4)) === 'name') nameOff = view.getUint32(r + 8);
   }
   if (nameOff < 0) return buffer;
+  const tableRange = (tag) => {
+    for (let i = 0; i < numTables; i++) {
+      const r = 12 + i * 16;
+      if (String.fromCharCode(...new Uint8Array(buffer, r, 4)) === tag) return { offset: view.getUint32(r + 8), length: view.getUint32(r + 12) };
+    }
+    return null;
+  };
 
   const count = view.getUint16(nameOff + 2);
   const storage = nameOff + view.getUint16(nameOff + 4);
@@ -913,12 +1069,20 @@ export const renameSfnt = (buffer, family, style) => {
   }
 
   const isRibbi = RIBBI.includes(style.toLowerCase());
+  const isItalic = /\bitalic\b/i.test(style);
+  // "Oblique" keeps its own style-linked family, so an Oblique and an Italic instance don't clash
+  const isOblique = !isItalic && /\boblique\b/i.test(style);
+  const isBold = isRibbi && /\bbold\b/i.test(style);
+  // Outside the four basic styles, the style-linked family keeps the weight ("Family Light")
+  // and the subfamily says only Regular or Italic
+  const legacyFamily = isRibbi ? family : `${family} ${style.replace(/\s*\bitalic\b\s*/gi, ' ').trim()}`.trim();
+  const legacyStyle = isRibbi ? (isBold && isItalic ? 'Bold Italic' : isBold ? 'Bold' : isItalic ? 'Italic' : 'Regular') : (isItalic ? 'Italic' : 'Regular');
   // PostScript names allow printable ASCII only: never let a non-Latin name leave it empty
   const psPart = (s, fallback) => s.replace(/[^A-Za-z0-9]/g, '') || fallback;
   const ps = `${psPart(family, 'Font')}-${psPart(style, 'Regular')}`.slice(0, 63);
   const values = {
-    1: isRibbi ? family : `${family} ${style}`,
-    2: isRibbi ? style : 'Regular',
+    1: legacyFamily,
+    2: legacyStyle,
     3: `GlyphScopeX: ${ps}`,
     4: `${family} ${style}`,
     6: ps,
@@ -964,7 +1128,29 @@ export const renameSfnt = (buffer, family, style) => {
     table.set(r.bytes, header + strOff);
     strOff += r.bytes.length;
   });
-  return replaceSfntTables(buffer, new Map([['name', table]]));
+  const replacements = new Map([['name', table]]);
+  // Style bits must match the names, or apps group the instance with the wrong style:
+  // OS/2 fsSelection (italic 0x01, bold 0x20, regular 0x40) and head macStyle (bold 1, italic 2)
+  const os2 = tableRange('OS/2');
+  if (os2 && os2.length >= 64) {
+    const data = new Uint8Array(buffer.slice(os2.offset, os2.offset + os2.length));
+    const d = new DataView(data.buffer);
+    let fs = d.getUint16(62) & ~(0x01 | 0x20 | 0x40 | 0x200);
+    if (isItalic) fs |= 0x01;
+    if (isOblique && d.getUint16(0) >= 4) fs |= 0x200;
+    if (isBold) fs |= 0x20;
+    if (!isItalic && !isBold) fs |= 0x40;
+    d.setUint16(62, fs);
+    replacements.set('OS/2', data);
+  }
+  const head = tableRange('head');
+  if (head && head.length >= 46) {
+    const data = new Uint8Array(buffer.slice(head.offset, head.offset + head.length));
+    const d = new DataView(data.buffer);
+    d.setUint16(44, (d.getUint16(44) & ~0x03) | (isBold ? 0x01 : 0) | (isItalic ? 0x02 : 0));
+    replacements.set('head', data);
+  }
+  return replaceSfntTables(buffer, replacements);
 };
 
 /** OS/2 fsType: what the font licence allows (embedding / subsetting). */
@@ -1042,17 +1228,21 @@ export const sfntFileType = (font) => (font?.outlinesFormat === 'cff'
 /** Base name for the webfont files of a font: "MyFamily" (safe as a file name). */
 export const webfontFileBase = (font) => sanitizeFileName(getFontFamilyName(font, 'font').replace(/\s+/g, ''));
 
+/** Text for a single-quoted CSS string (quotes and backslashes escaped, no line breaks) */
+export const cssQuoted = (str) => String(str).replace(/[\\'\n\r]/g, ch => (ch === '\n' || ch === '\r' ? ' ' : `\\${ch}`));
+
 export const generateCSS = (font, fileName, coords = null) => {
   if (!font || !font.names) return '';
   const sfnt = sfntFileType(font);
-  const url = (ext) => `url('${encodeURI(`${fileName}.${ext}`).replace(/'/g, '%27')}')`;
+  // encodeURIComponent: a # or ? in the name would otherwise end the file name ("C#Mono.woff2")
+  const url = (ext) => `url('${encodeURIComponent(`${fileName}.${ext}`).replace(/'/g, '%27')}')`;
 
   const fontFamily = getFontFamilyName(font, 'CustomFont');
   const subFamily = getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily') || 'Regular';
   const className = (fontFamily + '-' + subFamily)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
+    .replace(/(^-|-$)/g, '') || 'custom'; // a non-Latin name leaves nothing for a class name
 
   // Prefer the real values from the OS/2 table, fall back to the style name.
   const os2 = font.tables?.os2;
@@ -1075,12 +1265,12 @@ export const generateCSS = (font, fileName, coords = null) => {
   const weightDecl = wght ? `${wght.minValue} ${wght.maxValue}` : fontWeight;
   const stretchDecl = wdth ? `\n  font-stretch: ${wdth.minValue}% ${wdth.maxValue}%;` : '';
   const instanceRules = axes.length && coords
-    ? `\n  font-variation-settings: ${axes.map(a => `'${a.tag}' ${Math.round((coords[a.tag] ?? a.defaultValue) * 100) / 100}`).join(', ')};`
+    ? `\n  font-variation-settings: ${axes.map(a => `'${cssQuoted(a.tag)}' ${Math.round((coords[a.tag] ?? a.defaultValue) * 100) / 100}`).join(', ')};`
     : '';
 
   return `/* 1. Register the font */
 @font-face {
-  font-family: '${fontFamily.replace(/'/g, "\\'")}';
+  font-family: '${cssQuoted(fontFamily)}';
   src: ${url('woff2')} format('woff2'),
        ${url('woff')} format('woff'),
        ${url(sfnt.ext)} format('${sfnt.css}');
@@ -1091,6 +1281,6 @@ export const generateCSS = (font, fileName, coords = null) => {
 
 /* 2. Utility class to use the font */
 .font-${className} {
-  font-family: '${fontFamily.replace(/'/g, "\\'")}', sans-serif;${instanceRules}
+  font-family: '${cssQuoted(fontFamily)}', sans-serif;${instanceRules}
 }`;
 };

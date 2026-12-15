@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseSubsetCodePoints } from '../src/utils/fontBuild';
 import {
-  parseFontBuffer, renameSfnt, getFontName, generateCSS, webfontFileBase, extractCollectionFaces, isLightColor,
+  parseFontBuffer, renameSfnt, getFontName, generateCSS, webfontFileBase, extractCollectionFaces, isLightColor, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, DEFAULT_SETTINGS,
 } from '../src/utils/utils';
 import { makeTestFontBuffer } from './fixture';
 
@@ -53,5 +53,25 @@ describe('colours', () => {
     expect(isLightColor('#FFFFFF')).toBe(true);
     expect(isLightColor('#000000')).toBe(false);
     expect(isLightColor('transparent')).toBe(false);
+  });
+});
+
+describe('reset position', () => {
+  const global = { ...DEFAULT_SETTINGS, positioning: 'center', translateX: 20, translateY: 0 };
+  it('puts a dragged glyph back exactly where it was, Base offset included', () => {
+    const own = { positioning: 'baseline', translateY: 10 };
+    const dragged = dragGlyphPatch(dragGlyphPatch(own, 5, 30), 8, 40);
+    expect(isMovedOnItsOwn(dragged, global)).toBe(true);
+    expect(resetGlyphPatch(dragged)).toEqual(own);
+    expect(isMovedOnItsOwn(resetGlyphPatch(dragged), global)).toBe(false);
+  });
+  it('offers no reset for glyphs that were only set, not dragged', () => {
+    expect(isMovedOnItsOwn({ positioning: 'center', translateX: 0, translateY: 0 }, global)).toBe(false);
+    expect(isMovedOnItsOwn(undefined, global)).toBe(false);
+  });
+  it('lets a glyph without a move of its own follow the shared move again', () => {
+    expect(resetGlyphPatch(dragGlyphPatch({ scale: 2 }, 3, 4))).toEqual({ scale: 2 });
+    // dragged back to where it started: nothing to reset
+    expect(isMovedOnItsOwn(dragGlyphPatch({}, 20, 0), global)).toBe(false);
   });
 });

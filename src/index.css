@@ -211,6 +211,13 @@
     touch-action: none;
   }
 }
+/* Touchscreen laptops have a mouse too: a finger swipe over the grid should still scroll.
+   A pen hovering over a card turns dragging back on for it (GlyphCard sets touch-action). */
+@media (any-pointer: coarse) {
+  .glyph-drag-area {
+    touch-action: manipulation;
+  }
+}
 
 /* Full-height app shell. dvh leaves out the browser bars on phones; vh is the fallback. */
 .app-shell {
@@ -236,4 +243,19 @@
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* A double tap on a control shouldn't zoom the page on phones */
+button, a, label, select, summary, [role="button"], input {
+  touch-action: manipulation;
+}
+
+/* iPhone and iPad Safari zoom into any field whose text is smaller than 16px and stay zoomed */
+@supports (-webkit-touch-callout: none) {
+  :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]), select, textarea):not(.text-lg):not(.text-xl):not(.text-2xl):not(.text-3xl) {
+    font-size: 16px;
+  }
+  .num-box {
+    width: 4rem;
+  }
 }

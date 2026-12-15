@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Copy, Check, Download, CheckSquare, Square, Type, Image as ImageIcon, Code2, Link2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cn, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode, glyphPathAt } from '../utils/utils';
+import { cn, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode, glyphPathAt, isLightColor } from '../utils/utils';
 import { Button } from './UIComponents';
 
 const CopyValue = ({ value, disabled }) => {
@@ -128,8 +128,16 @@ const GlyphInspector = ({
       .replace(/<\?xml[^>]*>\s*/, '')
       .replace(/\s([a-z]+)-([a-z]+)=/g, (m, a, b) => ` ${a}${b[0].toUpperCase()}${b.slice(1)}=`) // JSX attribute names
       .replace(/\sxmlns:xlink="[^"]*"/, '')
-      .replace(/<svg /, '<svg {...props} ');
+      .replace(/<svg ([^>]*)>/, '<svg $1 {...props}>'); // last, so width / height / className passed in win
     return `export const ${componentName()} = (props) => (\n  ${svg}\n);\n`;
+  };
+
+  // Checkerboard behind the export preview: dark when the glyph is light, so a white glyph stays visible
+  const darkChecker = settings.renderMode !== 'negative' && isLightColor(settings.color);
+  const [checkA, checkB] = darkChecker ? ['#374151', '#1f2937'] : ['#e5e7eb', '#ffffff'];
+  const checkerStyle = {
+    backgroundImage: `linear-gradient(45deg,${checkA} 25%,transparent 25%,transparent 75%,${checkA} 75%),linear-gradient(45deg,${checkA} 25%,transparent 25%,transparent 75%,${checkA} 75%)`,
+    backgroundSize: '12px 12px', backgroundPosition: '0 0,6px 6px', backgroundColor: checkB,
   };
 
   return (
@@ -141,7 +149,7 @@ const GlyphInspector = ({
           <div className="text-[10px] text-gray-500 dark:text-gray-400">{position + 1} / {total}</div>
         </div>
         <Button variant="ghost" size="icon" onClick={onNext} disabled={position >= total - 1} title="Next glyph (→)"><ChevronRight size={18} /></Button>
-        <Button variant="ghost" size="icon" onClick={onClose} title="Close (Esc)" autoFocus><X size={18} /></Button>
+        <Button variant="ghost" size="icon" onClick={onClose} title="Close (Esc)"><X size={18} /></Button>
       </div>
 
       <div className="flex-1 overflow-y-auto custom-scrollbar">
@@ -202,7 +210,7 @@ const GlyphInspector = ({
 
           <section>
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Export preview ({exported.width}×{exported.height})</h4>
-            <div className="rounded-xl border border-gray-100 dark:border-gray-800 p-3 flex justify-center" style={{ backgroundImage: 'linear-gradient(45deg,#e5e7eb 25%,transparent 25%,transparent 75%,#e5e7eb 75%),linear-gradient(45deg,#e5e7eb 25%,transparent 25%,transparent 75%,#e5e7eb 75%)', backgroundSize: '12px 12px', backgroundPosition: '0 0,6px 6px', backgroundColor: '#fff' }}>
+            <div className="rounded-xl border border-gray-100 dark:border-gray-800 p-3 flex justify-center" style={checkerStyle}>
               <img src={exportPreview} alt={`Export preview of ${g.hex}`} className="max-h-32 w-auto" style={{ aspectRatio: `${exported.width}/${exported.height}` }} />
             </div>
           </section>
