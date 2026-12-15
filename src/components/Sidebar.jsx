@@ -10,7 +10,7 @@ import {
   cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
   FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName
 } from '../utils/utils';
-import { Button, SliderControl, AppLogo, Section } from './UIComponents';
+import { Button, SliderControl, AppLogo, Section, Segmented } from './UIComponents';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
 
@@ -57,21 +57,6 @@ const parseCanvasSize = (raw) => {
   const n = Math.round(Number(raw));
   return String(raw).trim() !== '' && Number.isFinite(n) && n >= 1 ? Math.min(4096, n) : null;
 };
-
-const Segmented = ({ options, value, onChange, size = 'sm' }) => (
-  <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
-    {options.map(({ value: v, label, icon: Icon, title }) => (
-      <button
-        type="button" key={v} onClick={() => onChange(v)} title={title}
-        className={cn("flex-1 rounded-md flex items-center justify-center gap-1.5 font-medium transition-all",
-          size === 'xs' ? "text-[11px] py-1" : "text-xs py-1.5",
-          value === v ? "bg-white dark:bg-gray-700 shadow-sm text-violet-600 dark:text-violet-300" : "text-gray-500 hover:text-gray-800 dark:hover:text-gray-200")}
-      >
-        {Icon && <Icon size={13} />}{label}
-      </button>
-    ))}
-  </div>
-);
 
 const ToolButton = ({ onClick, icon, label, title, tone }) => {
   const Icon = icon;
@@ -133,6 +118,17 @@ const Sidebar = ({
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
+  const [blockQuery, setBlockQuery] = useState('');
+  const scrollRef = useRef(null);
+  const jumpTo = (id) => {
+    const el = document.getElementById(`sb-${id}`);
+    if (el && scrollRef.current) scrollRef.current.scrollTo({ top: el.offsetTop - scrollRef.current.offsetTop, behavior: 'smooth' });
+  };
+  const shownBlocks = useMemo(() => {
+    const q = blockQuery.trim().toLowerCase();
+    if (!q) return blocks;
+    return blocks.filter(b => b.name.toLowerCase().includes(q) || formatRange(b.start, b.end).toLowerCase().includes(q));
+  }, [blocks, blockQuery]);
 
   const variableAxes = useMemo(() => getVariationAxes(font), [font]);
   const namedInstances = useMemo(() => getNamedInstances(font), [font]);
@@ -162,13 +158,22 @@ const Sidebar = ({
   }
 
   return (
-    <aside className="w-80 max-w-[90vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm">
-      <div className="h-16 flex items-center border-b border-gray-100 dark:border-gray-800 px-4 justify-between shrink-0">
+    <aside className="w-80 max-w-[88vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm">
+      <div className="h-14 md:h-16 flex items-center border-b border-gray-100 dark:border-gray-800 px-4 justify-between shrink-0">
         <AppLogo />
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(false)} title="Collapse sidebar"><PanelLeftClose size={20} /></Button>
       </div>
 
-      <div className="flex-1 overflow-y-auto custom-scrollbar">
+      {/* Small screens: jump straight to a section instead of scrolling the whole panel */}
+      {font && (
+        <nav className="md:hidden flex gap-1.5 px-3 py-2 overflow-x-auto no-scrollbar border-b border-gray-100 dark:border-gray-800 shrink-0" aria-label="Sidebar sections">
+          {[['fonts', 'Fonts'], ['tools', 'Tools'], ['download', 'Download'], ['canvas', 'Canvas'], ['adjust', 'Position'], ['appearance', 'Look'], ['blocks', 'Blocks']].map(([id, label]) => (
+            <button key={id} type="button" onClick={() => jumpTo(id)} className="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 active:bg-violet-100 dark:active:bg-violet-900/40">{label}</button>
+          ))}
+        </nav>
+      )}
+
+      <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
         {/* ---------------- Fonts ---------------- */}
         <Section
           id="fonts" title="Fonts" icon={FileType} badge={fontList.length || null}
@@ -203,7 +208,7 @@ const Sidebar = ({
                       {isActive && (
                         <button type="button" onClick={(e) => { e.stopPropagation(); setShowMetadata(!showMetadata); }} className={cn("p-1 rounded-md hover:bg-violet-100 dark:hover:bg-violet-900/50 text-violet-400", showMetadata && "text-violet-700 bg-violet-100 dark:bg-violet-900/50")} title="Font info"><Info size={13} /></button>
                       )}
-                      <button type="button" onClick={(e) => { e.stopPropagation(); removeFont(idx); }} className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-400 rounded-md transition-all" title="Remove font"><X size={13} /></button>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); removeFont(idx); }} className="hover-reveal p-1 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-400 rounded-md" title="Remove font"><X size={13} /></button>
                     </div>
 
                     {isActive && showMetadata && (
@@ -502,8 +507,12 @@ const Sidebar = ({
         {font && (
           <Section id="blocks" title="Unicode blocks" icon={Grid} badge={blocks.length}>
             <Segmented value={filterMode} onChange={handleModeSwitch} options={[{ value: 'unicode', label: 'Unicode only', icon: Grid }, { value: 'all', label: 'All glyphs', icon: LayoutGrid }]} />
+            {blocks.length > 12 && (
+              <input type="search" value={blockQuery} onChange={(e) => setBlockQuery(e.target.value)} placeholder="Find a block…" aria-label="Find a block" className={inputCls} />
+            )}
             <div className="space-y-1">
-              {blocks.map((block) => {
+              {shownBlocks.length === 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400 px-2 py-1">No block matches “{blockQuery}”.</p>}
+              {shownBlocks.map((block) => {
                 const isAllSelected = block.glyphs.every(g => selectedIndices.has(g.index));
                 const blockHasError = block.glyphs.some(g => errorIndices.has(g.index));
                 const isActive = activeBlock === block;
@@ -515,16 +524,17 @@ const Sidebar = ({
                         <div className="text-[10px] font-mono text-gray-500 dark:text-gray-400">{formatRange(block.start, block.end)}</div>
                       </button>
                       <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-500 dark:text-gray-400">{block.count}</span>
-                    </div>
-                    {/* Shown on hover as a floating toolbar, so the list never changes height under the pointer (see index.css) */}
-                    <div className="block-row-actions items-center gap-0.5 mt-1">
-                      <button type="button" onClick={() => onViewBlock(block)} title="View only this block" className="p-1 hover:bg-violet-100 dark:hover:bg-violet-900/50 rounded text-violet-600 dark:text-violet-400"><Eye size={13} /></button>
-                      <button type="button" onClick={() => onSelectBlock(block, !isAllSelected)} title={isAllSelected ? "Deselect block" : "Select block"} className={cn("p-1 rounded", isAllSelected ? "text-violet-600 hover:bg-violet-100 dark:hover:bg-violet-900/50" : "text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700")}>
-                        {isAllSelected ? <CheckSquare size={13} /> : <Square size={13} />}
-                      </button>
-                      <div className="ml-auto flex items-center gap-0.5">
-                        <button type="button" onClick={() => onDownloadBlock(block)} title="Download block" className="p-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded text-emerald-600"><Download size={13} /></button>
-                        <button type="button" onClick={() => onDeleteBlock(block)} title="Remove block" className="p-1 hover:bg-red-100 dark:hover:bg-red-900/50 rounded text-red-500"><Trash2 size={13} /></button>
+                      {/* With a mouse: a floating toolbar shown on hover, so the list never changes height
+                          under the pointer. On touch screens: small buttons at the end of the row (see index.css) */}
+                      <div className="block-row-actions items-center gap-0.5">
+                        <button type="button" onClick={() => onViewBlock(block)} title="View only this block" className="block-row-view p-1 hover:bg-violet-100 dark:hover:bg-violet-900/50 rounded text-violet-600 dark:text-violet-400"><Eye size={13} /></button>
+                        <button type="button" onClick={() => onSelectBlock(block, !isAllSelected)} title={isAllSelected ? "Deselect block" : "Select block"} className={cn("p-1 rounded", isAllSelected ? "text-violet-600 hover:bg-violet-100 dark:hover:bg-violet-900/50" : "text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700")}>
+                          {isAllSelected ? <CheckSquare size={13} /> : <Square size={13} />}
+                        </button>
+                        <div className="ml-auto flex items-center gap-0.5">
+                          <button type="button" onClick={() => onDownloadBlock(block)} title="Download block" className="p-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded text-emerald-600"><Download size={13} /></button>
+                          <button type="button" onClick={() => onDeleteBlock(block)} title="Remove block" className="p-1 hover:bg-red-100 dark:hover:bg-red-900/50 rounded text-red-500"><Trash2 size={13} /></button>
+                        </div>
                       </div>
                     </div>
                   </div>
