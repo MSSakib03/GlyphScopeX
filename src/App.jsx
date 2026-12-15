@@ -353,6 +353,8 @@ export default function GlyphScopeX() {
   }, [filteredGlyphs, filterMode, unicodeData]);
 
   const blocksByName = useMemo(() => new Map(blocks.map(b => [b.name, b])), [blocks]);
+  // The glyphs in the order the grid shows them (by Unicode block)
+  const screenOrder = useMemo(() => blocks.flatMap(b => b.glyphs), [blocks]);
   const activeBlock = activeBlockName ? blocksByName.get(activeBlockName) || null : null;
 
   const paginatedBlocks = useMemo(() => {
@@ -1660,8 +1662,10 @@ export default function GlyphScopeX() {
   // The canvas preset shown is the one that matches the canvas size (so undo and selection keep it right)
   const preset = Object.keys(PRESETS).find(k => k !== 'custom' && PRESETS[k].w === currentSettings.canvasWidth && PRESETS[k].h === currentSettings.canvasHeight) || 'custom';
   const testerKey = fontList.map(f => f.id).join('-');
-  // The inspector steps through the list on screen (the clipping list ignores the search)
-  const inspectList = viewMode === 'errors' ? errorGlyphs : filteredGlyphs;
+  // The inspector steps through the glyphs in the order on screen (the clipping list ignores the search)
+  const inspectList = viewMode === 'errors' ? errorGlyphs
+    : viewMode === 'block' && activeBlock?.glyphs.some(g => g.index === inspectIndex) ? activeBlock.glyphs
+      : screenOrder;
   const inspectPos = inspectIndex !== null && !isToolView ? inspectList.findIndex(g => g.index === inspectIndex) : -1;
   const inspectGlyph = inspectPos !== -1 ? inspectList[inspectPos] : null;
   const inspectStep = (dir) => {
