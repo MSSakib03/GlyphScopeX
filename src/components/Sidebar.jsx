@@ -151,7 +151,7 @@ const Sidebar = ({
 
   if (!isSidebarOpen) {
     return (
-      <aside className="w-[60px] bg-white/90 dark:bg-gray-900/90 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col items-center py-3 gap-2 shrink-0 z-20">
+      <aside className="hidden md:flex w-[60px] bg-white/90 dark:bg-gray-900/90 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex-col items-center py-3 gap-2 shrink-0 z-20">
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title="Expand sidebar"><PanelLeftOpen size={20} /></Button>
         <label className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer" title="Add fonts">
           <Upload size={18} /><input type="file" className="hidden" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
@@ -508,7 +508,7 @@ const Sidebar = ({
                 const blockHasError = block.glyphs.some(g => errorIndices.has(g.index));
                 const isActive = activeBlock === block;
                 return (
-                  <div key={block.name} className={cn("group rounded-lg border px-2 py-1.5 transition-all", isActive ? "bg-violet-50 border-violet-200 dark:bg-violet-950/40 dark:border-violet-800" : "border-transparent hover:bg-gray-50 dark:hover:bg-gray-800/60")}>
+                  <div key={block.name} className={cn("group relative rounded-lg border px-2 py-1.5 transition-colors", isActive ? "bg-violet-50 border-violet-200 dark:bg-violet-950/40 dark:border-violet-800" : "border-transparent hover:bg-gray-50 dark:hover:bg-gray-800/60")}>
                     <div className="flex items-center gap-2">
                       <button type="button" onClick={() => onViewBlock(block)} className="flex-1 min-w-0 text-left" title={`View only “${block.name}”`}>
                         <div className={cn("text-xs font-medium truncate", blockHasError ? "text-red-600 dark:text-red-400" : "text-gray-700 dark:text-gray-200")}>{block.name}</div>
@@ -516,7 +516,8 @@ const Sidebar = ({
                       </button>
                       <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-500 dark:text-gray-400">{block.count}</span>
                     </div>
-                    <div className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5 mt-1">
+                    {/* Shown on hover as a floating toolbar, so the list never changes height under the pointer (see index.css) */}
+                    <div className="block-row-actions items-center gap-0.5 mt-1">
                       <button type="button" onClick={() => onViewBlock(block)} title="View only this block" className="p-1 hover:bg-violet-100 dark:hover:bg-violet-900/50 rounded text-violet-600 dark:text-violet-400"><Eye size={13} /></button>
                       <button type="button" onClick={() => onSelectBlock(block, !isAllSelected)} title={isAllSelected ? "Deselect block" : "Select block"} className={cn("p-1 rounded", isAllSelected ? "text-violet-600 hover:bg-violet-100 dark:hover:bg-violet-900/50" : "text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700")}>
                         {isAllSelected ? <CheckSquare size={13} /> : <Square size={13} />}
