@@ -211,6 +211,12 @@
     touch-action: none;
   }
 }
+/* Touchscreen laptops have a mouse too: a finger swipe over the grid should still scroll */
+@media (any-pointer: coarse) {
+  .glyph-drag-area {
+    touch-action: manipulation;
+  }
+}
 
 /* Full-height app shell. dvh leaves out the browser bars on phones; vh is the fallback. */
 .app-shell {

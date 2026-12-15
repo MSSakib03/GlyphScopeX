@@ -8,6 +8,7 @@
 
 import hbWasmBase64 from 'harfbuzzjs/dist/harfbuzz.wasm?base64';
 import subsetWasmBase64 from 'harfbuzzjs/dist/harfbuzz-subset.wasm?base64';
+import { splitScriptRuns } from './scriptRuns';
 
 const base64ToBytes = (b64) => {
   const bin = atob(b64);
@@ -62,29 +63,40 @@ export const shapeToPath = async (buffer, text, { fontSize, x = 0, baselineY = 0
   }
   font.setVariations(coords ? Object.entries(coords).map(([tag, value]) => new hb.Variation(tag, value)) : []);
 
-  const hbBuffer = new hb.Buffer();
-  hbBuffer.addText(text);
-  hbBuffer.guessSegmentProperties();
   const feats = features ? features.split(/[\s,]+/).filter(Boolean).map(f => hb.Feature.fromString(f)).filter(Boolean) : undefined;
-  hb.shape(font, hbBuffer, feats);
-  const infos = hbBuffer.getGlyphInfos();
-  const positions = hbBuffer.getGlyphPositions();
+  // Each script gets its own run and shaper: "A বাংলা" as one Latin run would leave the Bengali unshaped
+  const runs = splitScriptRuns(text).map((run) => {
+    const hbBuffer = new hb.Buffer();
+    hbBuffer.addText(run.text);
+    hbBuffer.guessSegmentProperties();
+    hb.shape(font, hbBuffer, feats);
+    const infos = hbBuffer.getGlyphInfos();
+    const positions = hbBuffer.getGlyphPositions();
+    return { ...run, infos, positions, advance: positions.reduce((sum, p) => sum + p.xAdvance, 0) };
+  });
 
   const upem = font.face.upem;
   const s = fontSize / upem;
-  const width = positions.reduce((sum, p) => sum + p.xAdvance, 0) * s;
+  const width = runs.reduce((sum, r) => sum + r.advance, 0) * s;
   let penX = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
   let penY = baselineY;
 
   const funcs = getDrawFuncs(hb);
   const parts = [];
-  infos.forEach((info, i) => {
-    const p = positions[i];
-    font.drawGlyph(info.codepoint, funcs, { parts, ox: penX + p.xOffset * s, oy: penY - p.yOffset * s, s });
-    penX += p.xAdvance * s;
-    penY -= p.yAdvance * s;
+  const glyphs = [];
+  // HarfBuzz returns each run's glyphs left to right; the runs themselves run right to left
+  // when the line starts in a right-to-left script
+  const visual = runs.length > 1 && runs[0].rtl ? [...runs].reverse() : runs;
+  visual.forEach(({ infos, positions, start }) => {
+    infos.forEach((info, i) => {
+      const p = positions[i];
+      font.drawGlyph(info.codepoint, funcs, { parts, ox: penX + p.xOffset * s, oy: penY - p.yOffset * s, s });
+      penX += p.xAdvance * s;
+      penY -= p.yAdvance * s;
+      glyphs.push({ id: info.codepoint, cluster: start + info.cluster });
+    });
   });
-  return { d: parts.join(''), width, glyphs: infos.map(i => ({ id: i.codepoint, cluster: i.cluster })) };
+  return { d: parts.join(''), width, glyphs };
 };
 
 // ---------------------------------------------------------------------------

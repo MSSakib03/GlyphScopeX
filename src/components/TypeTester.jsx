@@ -141,7 +141,9 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   const [fitMode, setFitMode] = useState(() => init('fitMode', 'together'));
   const [manualCanvasW, setManualCanvasW] = useState(() => init('manualCanvasW', 1000));
   const [manualCanvasH, setManualCanvasH] = useState(() => init('manualCanvasH', 200));
-  const [textColor, setTextColor] = useState(() => init('textColor', darkMode ? '#FFFFFF' : '#000000'));
+  // null = follow the theme (black on light, white on dark) until the user picks a colour
+  const [textColor, setTextColor] = useState(() => init('textColor', null));
+  const effectiveTextColor = textColor ?? (darkMode ? '#FFFFFF' : '#000000');
   const [viewMode, setViewMode] = useState(() => init('viewMode', 'list'));
   const [exportTransparent, setExportTransparent] = useState(() => init('exportTransparent', true));
   const [svgExportType, setSvgExportType] = useState(() => init('svgExportType', 'text'));
@@ -203,7 +205,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
 
   const layersFor = (canvasId) => (canvasId === 'overlay'
     ? layerOrder.filter(i => selectedFonts.has(i)).map(i => ({ f: fontList[i], color: (fontStyles[i] || {}).color || '#000000', opacity: (fontStyles[i] || {}).opacity ?? 1 }))
-    : [{ f: fontList[Number(canvasId.split('-')[1])], color: textColor, opacity: 1 }]);
+    : [{ f: fontList[Number(canvasId.split('-')[1])], color: effectiveTextColor, opacity: 1 }]);
 
   /** Paint text layers into a canvas of w × h CSS pixels at the given pixel scale. */
   const paint = (canvas, w, h, layers, scale) => {
@@ -480,7 +482,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
 
             {viewMode === 'list' && (
               <div className="flex items-center gap-2 bg-gray-50 dark:bg-gray-900 p-1.5 rounded-lg border border-gray-200 dark:border-gray-700">
-                <input type="color" aria-label="Text colour" value={isHexColor(textColor) ? textColor.toLowerCase() : '#000000'} onChange={(e) => setTextColor(e.target.value)} className="h-6 w-6 rounded cursor-pointer border-none bg-transparent" />
+                <input type="color" aria-label="Text colour" value={isHexColor(effectiveTextColor) ? effectiveTextColor.toLowerCase() : '#000000'} onChange={(e) => setTextColor(e.target.value)} className="h-6 w-6 rounded cursor-pointer border-none bg-transparent" />
                 <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">Text Color</span>
               </div>
             )}

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Copy, Check, Download, CheckSquare, Square, Type, Image as ImageIcon, Code2, Link2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cn, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode, glyphPathAt } from '../utils/utils';
+import { cn, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode, glyphPathAt, isLightColor } from '../utils/utils';
 import { Button } from './UIComponents';
 
 const CopyValue = ({ value, disabled }) => {
@@ -132,6 +132,14 @@ const GlyphInspector = ({
     return `export const ${componentName()} = (props) => (\n  ${svg}\n);\n`;
   };
 
+  // Checkerboard behind the export preview: dark when the glyph is light, so a white glyph stays visible
+  const darkChecker = settings.renderMode !== 'negative' && isLightColor(settings.color);
+  const [checkA, checkB] = darkChecker ? ['#374151', '#1f2937'] : ['#e5e7eb', '#ffffff'];
+  const checkerStyle = {
+    backgroundImage: `linear-gradient(45deg,${checkA} 25%,transparent 25%,transparent 75%,${checkA} 75%),linear-gradient(45deg,${checkA} 25%,transparent 25%,transparent 75%,${checkA} 75%)`,
+    backgroundSize: '12px 12px', backgroundPosition: '0 0,6px 6px', backgroundColor: checkB,
+  };
+
   return (
     <aside className="w-[22rem] max-w-[92vw] shrink-0 h-full border-l border-gray-200 dark:border-gray-800 bg-white/95 dark:bg-gray-900/95 backdrop-blur flex flex-col fixed lg:relative inset-y-0 right-0 z-50 lg:z-30 shadow-2xl lg:shadow-none animate-slide-in" aria-label="Glyph inspector">
       <div className="h-14 px-3 flex items-center gap-1 border-b border-gray-100 dark:border-gray-800 shrink-0">
@@ -202,7 +210,7 @@ const GlyphInspector = ({
 
           <section>
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Export preview ({exported.width}×{exported.height})</h4>
-            <div className="rounded-xl border border-gray-100 dark:border-gray-800 p-3 flex justify-center" style={{ backgroundImage: 'linear-gradient(45deg,#e5e7eb 25%,transparent 25%,transparent 75%,#e5e7eb 75%),linear-gradient(45deg,#e5e7eb 25%,transparent 25%,transparent 75%,#e5e7eb 75%)', backgroundSize: '12px 12px', backgroundPosition: '0 0,6px 6px', backgroundColor: '#fff' }}>
+            <div className="rounded-xl border border-gray-100 dark:border-gray-800 p-3 flex justify-center" style={checkerStyle}>
               <img src={exportPreview} alt={`Export preview of ${g.hex}`} className="max-h-32 w-auto" style={{ aspectRatio: `${exported.width}/${exported.height}` }} />
             </div>
           </section>

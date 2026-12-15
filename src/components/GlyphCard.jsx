@@ -78,6 +78,10 @@ const GlyphCard = React.memo(function GlyphCard({
       return;
     }
     e.preventDefault();
+    // preventDefault keeps focus where it was: move it off a text field or slider, so the
+    // keyboard shortcuts that follow act on the grid and not on that control
+    const active = document.activeElement;
+    if (active && active !== document.body && typeof active.blur === 'function') active.blur();
     // Convert screen pixels to canvas units so the glyph follows the cursor exactly
     const previewWidth = e.currentTarget.querySelector('svg')?.getBoundingClientRect().width || 0;
     dragStartRef.current = {
@@ -144,7 +148,7 @@ const GlyphCard = React.memo(function GlyphCard({
       data-glyph-index={g.index}
       role="listitem"
       aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? ', clipped' : ''}`.trim()}
-      className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-[box-shadow,border-color] overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative",
+      className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-[box-shadow,border-color] overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative isolate",
         isSelected ? "border-violet-500 ring-2 ring-violet-500/30" : (isError ? "border-red-400 bg-red-50 dark:bg-red-950/30 dark:border-red-800" : "border-gray-200/80 dark:border-gray-800 hover:border-violet-300 dark:hover:border-violet-800"),
         isFocused && "ring-2 ring-offset-2 ring-violet-500 z-10"
       )}

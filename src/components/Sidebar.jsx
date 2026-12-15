@@ -10,7 +10,7 @@ import {
   cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
   FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName
 } from '../utils/utils';
-import { Button, SliderControl, AppLogo, Section, Segmented } from './UIComponents';
+import { Button, SliderControl, AppLogo, Section, Segmented, DraftNumberInput } from './UIComponents';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
 
@@ -195,7 +195,9 @@ const Sidebar = ({
                 const meta = Object.fromEntries(['fullName', 'version', 'designer', 'license', 'copyright'].map(k => [k, getFontName(f.fontObj, k)]));
                 const isVar = getVariationAxes(f.fontObj).length > 0;
                 return (
-                  <div key={f.id} onClick={() => switchFont(idx)} className={cn("group flex flex-col p-2 rounded-xl border cursor-pointer transition-all", isActive ? "bg-violet-50 border-violet-200 dark:bg-violet-950/40 dark:border-violet-800 shadow-sm" : "bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-violet-200 dark:hover:border-violet-900")}>
+                  <div key={f.id} onClick={() => switchFont(idx)} role="button" tabIndex={0} aria-current={isActive ? 'true' : undefined} aria-label={`${f.name}${isActive ? ' (active font)' : ''}`}
+                    onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); switchFont(idx); } }}
+                    className={cn("group flex flex-col p-2 rounded-xl border cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500", isActive ? "bg-violet-50 border-violet-200 dark:bg-violet-950/40 dark:border-violet-800 shadow-sm" : "bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-violet-200 dark:hover:border-violet-900")}>
                     <div className="flex items-center gap-2">
                       <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shrink-0", isActive ? "bg-violet-600 text-white" : "bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300")}>Aa</div>
                       <div className="flex-1 min-w-0">
@@ -287,6 +289,7 @@ const Sidebar = ({
                 return (
                   <SliderControl
                     key={axis.tag}
+                    ariaLabel={`${axis.name?.en || axis.tag} (${axis.tag})`}
                     label={<span>{axis.name?.en || axis.tag} <span className="font-mono text-gray-500 dark:text-gray-400">{axis.tag}</span></span>}
                     value={variationCoords[axis.tag] ?? axis.defaultValue}
                     min={axis.minValue} max={axis.maxValue} step={step}
@@ -441,8 +444,8 @@ const Sidebar = ({
           />
           <Button variant="outline" size="sm" onClick={performAutoFit} className="w-full text-violet-600 dark:text-violet-300 border-violet-200 dark:border-violet-800 hover:bg-violet-50 dark:hover:bg-violet-950/40" title="Scale and centre each glyph to fill its canvas"><Maximize size={14} /> Auto fit &amp; center</Button>
           <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1"><FieldLabel>Move X</FieldLabel><input aria-label="Move X" type="number" value={currentSettings.translateX} onChange={(e) => set('translateX', Number(e.target.value) || 0)} onBlur={commitSettingChange} className={inputCls} /></div>
-            <div className="space-y-1"><FieldLabel>Move Y</FieldLabel><input aria-label="Move Y" type="number" value={currentSettings.translateY} onChange={(e) => set('translateY', Number(e.target.value) || 0)} onBlur={commitSettingChange} className={inputCls} /></div>
+            <div className="space-y-1"><FieldLabel>Move X</FieldLabel><DraftNumberInput aria-label="Move X" value={currentSettings.translateX} onChange={(v) => set('translateX', v)} onCommit={commitSettingChange} className={inputCls} /></div>
+            <div className="space-y-1"><FieldLabel>Move Y</FieldLabel><DraftNumberInput aria-label="Move Y" value={currentSettings.translateY} onChange={(v) => set('translateY', v)} onCommit={commitSettingChange} className={inputCls} /></div>
           </div>
           <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
           <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />

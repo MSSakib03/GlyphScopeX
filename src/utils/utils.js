@@ -163,14 +163,15 @@ export const FILENAME_PRESETS = [
 const safeCharToken = (cp) => {
   if (cp === undefined || cp === null) return '';
   const ch = String.fromCodePoint(cp);
-  if (/[\p{C}\p{Z}]/u.test(ch)) return `U+${toHex(cp)}`;
+  // Controls, spaces, and a dot (a name ending in "." loses it on Windows, "." alone is no name)
+  if (/[\p{C}\p{Z}]/u.test(ch) || ch === '.') return `U+${toHex(cp)}`;
   // A lone combining mark is hard to read: put it on a dotted circle
   if (/\p{M}/u.test(ch)) return `\u25CC${ch}`;
   return ch;
 };
 
 /** Build an export file name (without extension) for one glyph. */
-export const buildGlyphFileName = (pattern, g, { fontName = 'font', blockName = '' } = {}) => {
+export const buildGlyphFileName = (pattern, g, { fontName = 'font', blockName = '', indexWidth = 4 } = {}) => {
   const uni = g.unicode !== undefined && g.unicode !== null;
   // Fonts without glyph names (post table v3): use the AGL-style uniXXXX / uXXXXX names
   const glyphName = g.name && g.name !== '.notdef'
@@ -185,7 +186,8 @@ export const buildGlyphFileName = (pattern, g, { fontName = 'font', blockName = 
     '{uniname}': uni ? (g.unicodeName || 'Unnamed') : (seqToken || glyphName),
     '{glyph}': glyphName,
     '{name}': g.unicodeName || glyphName,
-    '{index}': String(g.index).padStart(4, '0'),
+    // Fonts with 10,000+ glyphs need more digits, or 10000 would sort before 9999
+    '{index}': String(g.index).padStart(indexWidth, '0'),
     '{block}': blockName || 'Other',
     '{fontName}': fontName,
   };
@@ -370,7 +372,8 @@ export const readColorFont = (font) => {
     const list = [];
     for (let l = 0; l < rec.numLayers; l++) {
       const layer = colr.layerRecords[rec.firstLayerIndex + l];
-      if (layer) list.push({ glyph: font.glyphs.get(layer.glyphID), paletteIndex: layer.paletteIndex });
+      // A layer pointing past the last glyph (a broken font) is skipped, not drawn as .notdef
+      if (layer && layer.glyphID < font.glyphs.length) list.push({ glyph: font.glyphs.get(layer.glyphID), paletteIndex: layer.paletteIndex });
     }
     if (list.length) layers.set(rec.glyphID, list);
   });
@@ -899,6 +902,13 @@ export const renameSfnt = (buffer, family, style) => {
     if (String.fromCharCode(...new Uint8Array(buffer, r, 4)) === 'name') nameOff = view.getUint32(r + 8);
   }
   if (nameOff < 0) return buffer;
+  const tableRange = (tag) => {
+    for (let i = 0; i < numTables; i++) {
+      const r = 12 + i * 16;
+      if (String.fromCharCode(...new Uint8Array(buffer, r, 4)) === tag) return { offset: view.getUint32(r + 8), length: view.getUint32(r + 12) };
+    }
+    return null;
+  };
 
   const count = view.getUint16(nameOff + 2);
   const storage = nameOff + view.getUint16(nameOff + 4);
@@ -913,12 +923,18 @@ export const renameSfnt = (buffer, family, style) => {
   }
 
   const isRibbi = RIBBI.includes(style.toLowerCase());
+  const isItalic = /\b(italic|oblique)\b/i.test(style);
+  const isBold = isRibbi && /\bbold\b/i.test(style);
+  // Outside the four basic styles, the style-linked family keeps the weight ("Family Light")
+  // and the subfamily says only Regular or Italic
+  const legacyFamily = isRibbi ? family : `${family} ${style.replace(/\s*\b(italic|oblique)\b\s*/gi, ' ').trim()}`.trim();
+  const legacyStyle = isRibbi ? (isBold && isItalic ? 'Bold Italic' : isBold ? 'Bold' : isItalic ? 'Italic' : 'Regular') : (isItalic ? 'Italic' : 'Regular');
   // PostScript names allow printable ASCII only: never let a non-Latin name leave it empty
   const psPart = (s, fallback) => s.replace(/[^A-Za-z0-9]/g, '') || fallback;
   const ps = `${psPart(family, 'Font')}-${psPart(style, 'Regular')}`.slice(0, 63);
   const values = {
-    1: isRibbi ? family : `${family} ${style}`,
-    2: isRibbi ? style : 'Regular',
+    1: legacyFamily,
+    2: legacyStyle,
     3: `GlyphScopeX: ${ps}`,
     4: `${family} ${style}`,
     6: ps,
@@ -964,7 +980,28 @@ export const renameSfnt = (buffer, family, style) => {
     table.set(r.bytes, header + strOff);
     strOff += r.bytes.length;
   });
-  return replaceSfntTables(buffer, new Map([['name', table]]));
+  const replacements = new Map([['name', table]]);
+  // Style bits must match the names, or apps group the instance with the wrong style:
+  // OS/2 fsSelection (italic 0x01, bold 0x20, regular 0x40) and head macStyle (bold 1, italic 2)
+  const os2 = tableRange('OS/2');
+  if (os2 && os2.length >= 64) {
+    const data = new Uint8Array(buffer.slice(os2.offset, os2.offset + os2.length));
+    const d = new DataView(data.buffer);
+    let fs = d.getUint16(62) & ~(0x01 | 0x20 | 0x40);
+    if (isItalic) fs |= 0x01;
+    if (isBold) fs |= 0x20;
+    if (!isItalic && !isBold) fs |= 0x40;
+    d.setUint16(62, fs);
+    replacements.set('OS/2', data);
+  }
+  const head = tableRange('head');
+  if (head && head.length >= 46) {
+    const data = new Uint8Array(buffer.slice(head.offset, head.offset + head.length));
+    const d = new DataView(data.buffer);
+    d.setUint16(44, (d.getUint16(44) & ~0x03) | (isBold ? 0x01 : 0) | (isItalic ? 0x02 : 0));
+    replacements.set('head', data);
+  }
+  return replaceSfntTables(buffer, replacements);
 };
 
 /** OS/2 fsType: what the font licence allows (embedding / subsetting). */
@@ -1042,6 +1079,9 @@ export const sfntFileType = (font) => (font?.outlinesFormat === 'cff'
 /** Base name for the webfont files of a font: "MyFamily" (safe as a file name). */
 export const webfontFileBase = (font) => sanitizeFileName(getFontFamilyName(font, 'font').replace(/\s+/g, ''));
 
+/** Text for a single-quoted CSS string (quotes and backslashes escaped, no line breaks) */
+export const cssQuoted = (str) => String(str).replace(/[\\'\n\r]/g, ch => (ch === '\n' || ch === '\r' ? ' ' : `\\${ch}`));
+
 export const generateCSS = (font, fileName, coords = null) => {
   if (!font || !font.names) return '';
   const sfnt = sfntFileType(font);
@@ -1052,7 +1092,7 @@ export const generateCSS = (font, fileName, coords = null) => {
   const className = (fontFamily + '-' + subFamily)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
+    .replace(/(^-|-$)/g, '') || 'custom'; // a non-Latin name leaves nothing for a class name
 
   // Prefer the real values from the OS/2 table, fall back to the style name.
   const os2 = font.tables?.os2;
@@ -1080,7 +1120,7 @@ export const generateCSS = (font, fileName, coords = null) => {
 
   return `/* 1. Register the font */
 @font-face {
-  font-family: '${fontFamily.replace(/'/g, "\\'")}';
+  font-family: '${cssQuoted(fontFamily)}';
   src: ${url('woff2')} format('woff2'),
        ${url('woff')} format('woff'),
        ${url(sfnt.ext)} format('${sfnt.css}');
@@ -1091,6 +1131,6 @@ export const generateCSS = (font, fileName, coords = null) => {
 
 /* 2. Utility class to use the font */
 .font-${className} {
-  font-family: '${fontFamily.replace(/'/g, "\\'")}', sans-serif;${instanceRules}
+  font-family: '${cssQuoted(fontFamily)}', sans-serif;${instanceRules}
 }`;
 };

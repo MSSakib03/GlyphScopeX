@@ -32,7 +32,7 @@ import {
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
-  buildGlyphFileName, loadPrefs, savePrefs
+  buildGlyphFileName, loadPrefs, savePrefs, cssQuoted
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
@@ -139,9 +139,19 @@ export default function GlyphScopeX() {
   const [floatingPos, setFloatingPos] = useState(null);
   const floatingDragRef = useRef(null);
 
+  // One export at a time: a ref so two quick taps can't both start before the state updates
+  const processingRef = useRef(false);
+  const beginProcessing = () => {
+    if (processingRef.current) { toast('Please wait for the current export to finish.'); return false; }
+    processingRef.current = true;
+    setIsProcessing(true);
+    return true;
+  };
+  const endProcessing = () => { processingRef.current = false; setIsProcessing(false); };
+
   const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', confirmText: 'Confirm', onConfirm: () => {}, isDangerous: false });
   const closeConfirm = useCallback(() => setConfirmState(prev => ({ ...prev, isOpen: false })), []);
-  const isAnyModalOpen = confirmState.isOpen || subsetModal.isOpen || spriteModal.isOpen || cssModalOpen || showShortcuts;
+  const isAnyModalOpen = confirmState.isOpen || subsetModal.isOpen || spriteModal.isOpen || cssModalOpen || showShortcuts || isDownloadSheetOpen;
 
   // ---------------------------------------------------------------------------
   // Effects: static data, theme, outside clicks
@@ -196,6 +206,8 @@ export default function GlyphScopeX() {
 
   const activeFont = fontList[activeFontIndex] || null;
   const font = activeFont?.fontObj || null;
+  // The phone download sheet only means anything while a font is loaded
+  useEffect(() => { if (!font) setIsDownloadSheetOpen(false); }, [font]);
   const isVariable = isVariableFont(font);
 
   // Variable fonts: the axis values chosen for each font (default instance if none)
@@ -483,6 +495,7 @@ export default function GlyphScopeX() {
     const targets = selectedIndices.size > 0 ? glyphs.filter(g => selectedIndices.has(g.index)) : visibleGlyphs;
     if (targets.length === 0) return;
     const next = { ...overrides };
+    let fitted = 0;
     targets.forEach(g => {
       if (!hasOutline(g)) return;
       const b = glyphBoundingBox(g); // across colour layers
@@ -490,10 +503,12 @@ export default function GlyphScopeX() {
       const h = b.y2 - b.y1;
       if (w <= 0 || h <= 0) return;
       next[g.index] = { ...(next[g.index] || globalSettings), scale: g.fontMetrics.unitsPerEm / Math.max(w, h), translateX: 0, translateY: 0, positioning: 'center' };
+      fitted++;
     });
+    if (fitted === 0) { toast('None of these glyphs have an outline to fit.'); return; }
     setOverrides(next);
     saveToHistory(globalSettings, next);
-    toast.success(`Auto-fitted ${targets.length} glyph${targets.length > 1 ? 's' : ''}.`);
+    toast.success(`Auto-fitted ${fitted} glyph${fitted > 1 ? 's' : ''}.`);
   };
 
   const handleAutoCanvasResize = (mode) => {
@@ -564,6 +579,7 @@ export default function GlyphScopeX() {
     setSelectedIndices(new Set());
     setLastSelectedIndex(null);
     setFocusedGlyphIndex(null);
+    setInspectIndex(null);
     setErrorIndices(new Set());
     setActiveBlockName(null);
     setCurrentPage(1);
@@ -705,6 +721,7 @@ export default function GlyphScopeX() {
     if (mode === filterMode) return;
     setFilterMode(mode);
     setSelectedIndices(new Set());
+    setInspectIndex(null);
     setActiveBlockName(null);
     setCurrentPage(1);
     if (viewMode === 'block') setViewMode('all');
@@ -785,6 +802,7 @@ export default function GlyphScopeX() {
     setSelectedIndices(prev => new Set([...prev].filter(i => !indices.has(i))));
     setErrorIndices(prev => new Set([...prev].filter(i => !indices.has(i))));
     if (focusedGlyphIndex !== null && indices.has(focusedGlyphIndex)) setFocusedGlyphIndex(null);
+    if (inspectIndex !== null && indices.has(inspectIndex)) setInspectIndex(null);
     if (viewMode === 'block' && activeBlock && activeBlock.glyphs.every(g => indices.has(g.index))) {
       setViewMode('all');
       setActiveBlockName(null);
@@ -832,15 +850,15 @@ export default function GlyphScopeX() {
 
   const fileNameFor = (g, fontName) => buildGlyphFileName(
     (!hasUnicode(g) && filterMode === 'all') ? ligaturePattern : filenamePattern,
-    g, { fontName, blockName: blockNameOf(g) },
+    g, { fontName, blockName: blockNameOf(g), indexWidth: Math.max(4, String(Math.max(0, (font?.numGlyphs || 1) - 1)).length) },
   );
 
   /** Download a single glyph directly (no ZIP). */
   const downloadSingleGlyph = async (g, format) => {
     const settings = getSettingsForGlyph(g.index);
-    const name = fileNameFor(g, exportFontName());
-    const { svg, width, height } = buildGlyphExport(g, settings, exportOptions);
     try {
+      const name = fileNameFor(g, exportFontName());
+      const { svg, width, height } = buildGlyphExport(g, settings, exportOptions);
       if (format === 'svg' || format === 'both') saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${name}.svg`);
       if (format === 'png' || format === 'both') saveAs(await svgToPng(svg, width, height, pngScale), `${name}.png`);
     } catch (e) {
@@ -867,7 +885,7 @@ export default function GlyphScopeX() {
     // One glyph: save it straight away instead of zipping it
     if (targets.length === 1) { await downloadSingleGlyph(targets[0], exportFormat); return; }
 
-    setIsProcessing(true);
+    if (!beginProcessing()) return;
     const total = targets.length;
     const toastId = toast.loading(`Exporting ${total} glyphs… 0%`);
     try {
@@ -879,6 +897,7 @@ export default function GlyphScopeX() {
       const wantPng = exportFormat === 'png' || exportFormat === 'both';
       const usedNames = new Map();
       const manifest = [];
+      let pngFailures = 0;
 
       for (let i = 0; i < total; i++) {
         const g = targets[i];
@@ -911,6 +930,7 @@ export default function GlyphScopeX() {
             files.push(path);
           } catch (e) {
             console.error(`Failed to convert ${baseName} to PNG`, e);
+            pngFailures++;
           }
         }
         if (includeManifest) {
@@ -946,12 +966,13 @@ export default function GlyphScopeX() {
       toast.loading('Compressing…', { id: toastId });
       const content = await zip.generateAsync({ type: 'blob', compression: wantSvg && !wantPng ? 'DEFLATE' : 'STORE' });
       saveAs(content, `${rootName}.zip`);
-      toast.success(`Exported ${total} glyphs.`, { id: toastId });
+      if (pngFailures > 0) toast.error(`Exported ${total} glyphs, but ${pngFailures} could not be turned into PNG${wantSvg ? ' (their SVGs are in the ZIP)' : ''}.`, { id: toastId, duration: 6000 });
+      else toast.success(`Exported ${total} glyphs.`, { id: toastId });
     } catch (error) {
       console.error(error);
       toast.error('An error occurred during export.', { id: toastId });
     } finally {
-      setIsProcessing(false);
+      endProcessing();
     }
   };
 
@@ -982,7 +1003,7 @@ export default function GlyphScopeX() {
     const { formats, source, text, ranges, staticInstance, dropHinting } = subsetModal;
     setSubsetModal(p => ({ ...p, isOpen: false }));
     if (!formats.sfnt && !formats.woff && !formats.woff2) return;
-    setIsProcessing(true);
+    if (!beginProcessing()) return;
     const toastId = toast.loading('Creating subset font…');
     try {
       let unicodes;
@@ -1021,7 +1042,7 @@ export default function GlyphScopeX() {
       console.error(e);
       toast.error(`Failed to create subset: ${e?.message || 'unknown error'}`, { id: toastId });
     } finally {
-      setIsProcessing(false);
+      endProcessing();
     }
   };
 
@@ -1042,7 +1063,7 @@ export default function GlyphScopeX() {
       : [{ name: activeInstanceName === 'Custom' ? activeCoordsKey.replace(/[=,]/g, '_') : activeInstanceName, coordinates: activeCoords }];
     if (instances.length === 0) { toast.error('This font defines no named instances.'); return; }
 
-    setIsProcessing(true);
+    if (!beginProcessing()) return;
     const toastId = toast.loading(`Creating ${instances.length} static font${instances.length > 1 ? 's' : ''}...`);
     try {
       const glyphIds = new Set(activeFont.glyphs.map(g => g.index));
@@ -1072,7 +1093,7 @@ export default function GlyphScopeX() {
       console.error(e);
       toast.error(`Instance export failed: ${e?.message || 'unknown error'}`, { id: toastId });
     } finally {
-      setIsProcessing(false);
+      endProcessing();
     }
   };
 
@@ -1088,7 +1109,7 @@ export default function GlyphScopeX() {
     if (targets.length === 0) { toast.error('No glyphs to export.'); return; }
     if (!formats.png && !formats.svg && !formats.json) return;
 
-    setIsProcessing(true);
+    if (!beginProcessing()) return;
     const toastId = toast.loading('Building sprite sheet...');
     try {
       await yieldToBrowser();
@@ -1119,7 +1140,8 @@ export default function GlyphScopeX() {
         const canvas = document.createElement('canvas');
         canvas.width = layout.width;
         canvas.height = layout.height;
-        const ctx = canvas.getContext('2d');
+        const ctx = layout.width * layout.height <= 16777216 ? canvas.getContext('2d') : null;
+        if (!ctx) throw new Error('The sprite sheet is too large for a PNG in this browser. Try fewer glyphs or a smaller cell size.');
         if (!transparent) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, layout.width, layout.height); }
         cells.forEach(({ path }) => { if (path) { path.fill = fill; path.draw(ctx); } });
         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
@@ -1131,7 +1153,7 @@ export default function GlyphScopeX() {
       console.error(e);
       toast.error(e?.message || 'Font too large or browser memory limit reached.', { id: toastId });
     } finally {
-      setIsProcessing(false);
+      endProcessing();
     }
   };
 
@@ -1154,7 +1176,7 @@ export default function GlyphScopeX() {
     const pool = selectedIndices.size > 0 ? glyphs.filter(g => selectedIndices.has(g.index)) : (searchTerm ? filteredGlyphs : glyphs);
     const targets = pool.filter(hasOutline);
     if (targets.length === 0) { toast.error('No glyphs with outlines to export.'); return; }
-    setIsProcessing(true);
+    if (!beginProcessing()) return;
     const toastId = toast.loading(`Building icon pack (${targets.length} icons)…`);
     try {
       await yieldToBrowser();
@@ -1182,14 +1204,14 @@ export default function GlyphScopeX() {
       console.error(e);
       toast.error(`Icon pack failed: ${e?.message || 'unknown error'}`, { id: toastId });
     } finally {
-      setIsProcessing(false);
+      endProcessing();
     }
   };
 
   /** CSS + WOFF2 + WOFF + TTF in one ZIP, ready to drop into a website. */
   const downloadWebfontKit = async () => {
     if (!activeFont) return;
-    setIsProcessing(true);
+    if (!beginProcessing()) return;
     const toastId = toast.loading('Building webfont kit…');
     try {
       const { sfntToWoff2 } = await import('./utils/woff2');
@@ -1201,14 +1223,14 @@ export default function GlyphScopeX() {
       folder.file(`${base}.woff2`, await sfntToWoff2(sfnt));
       folder.file(`${base}.woff`, await sfntToWoff(sfnt));
       folder.file(`${base}.${sfntType.ext}`, sfnt);
-      folder.file('demo.html', `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeXml(activeFont.name)}</title><link rel="stylesheet" href="${base}.css"></head><body style="font-family:'${getFontFamilyName(font, 'Font').replace(/'/g, '')}';font-size:40px;padding:40px">The quick brown fox jumps over the lazy dog<br>আমার সোনার বাংলা</body></html>`);
+      folder.file('demo.html', `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeXml(activeFont.name)}</title><link rel="stylesheet" href="${base}.css"></head><body style="${escapeXml(`font-family:'${cssQuoted(getFontFamilyName(font, 'Font'))}';font-size:40px;padding:40px`)}">The quick brown fox jumps over the lazy dog<br>আমার সোনার বাংলা</body></html>`);
       saveAs(await zip.generateAsync({ type: 'blob' }), `${base} webfont.zip`);
       toast.success('Webfont kit downloaded.', { id: toastId });
     } catch (e) {
       console.error(e);
       toast.error(`Could not build the kit: ${e?.message || 'unknown error'}`, { id: toastId });
     } finally {
-      setIsProcessing(false);
+      endProcessing();
     }
   };
 
@@ -1235,21 +1257,25 @@ export default function GlyphScopeX() {
   useLayoutEffect(() => {
     keyHandlerRef.current = (e) => {
       const tag = e.target.tagName;
-      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable;
+      // Sliders, checkboxes, colour pickers and buttons don't take typed text, so shortcuts still work there
+      const NON_TEXT_INPUTS = ['range', 'checkbox', 'radio', 'color', 'button', 'submit', 'reset', 'file', 'image'];
+      const isTyping = (tag === 'INPUT' && !NON_TEXT_INPUTS.includes((e.target.type || '').toLowerCase()))
+        || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable;
       const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
+      const key = (e.key || '').toLowerCase();
 
       if (e.key === 'Escape') {
         if (isTyping) { e.target.blur(); return; }
         if (confirmState.isOpen) { closeConfirm(); return; }
         if (showShortcuts) { setShowShortcuts(false); return; }
+        if (isDownloadSheetOpen) { setIsDownloadSheetOpen(false); return; }
         if (subsetModal.isOpen || spriteModal.isOpen || cssModalOpen) {
           setSubsetModal(p => ({ ...p, isOpen: false }));
           setSpriteModal(p => ({ ...p, isOpen: false }));
           setCssModalOpen(false);
           return;
         }
-        if (inspectIndex !== null) { setInspectIndex(null); return; }
+        if (inspectIndex !== null) { setInspectIndex(null); if (inspectGlyph) return; }
         deselectAllGlyphs();
         setFocusedGlyphIndex(null);
         return;
@@ -1275,7 +1301,7 @@ export default function GlyphScopeX() {
       if (mod && key === 'a') { e.preventDefault(); setSelectedIndices(new Set(visibleGlyphs.map(g => g.index))); return; }
 
       // With the inspector open, ← / → step through the inspected glyphs (as its buttons do)
-      if (inspectIndex !== null && !e.shiftKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      if (inspectGlyph && !e.shiftKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         e.preventDefault();
         inspectStep(e.key === 'ArrowLeft' ? -1 : 1);
         return;
@@ -1292,7 +1318,7 @@ export default function GlyphScopeX() {
         const clamped = Math.max(0, Math.min(visibleGlyphs.length - 1, newIndex));
         const target = visibleGlyphs[clamped];
         setFocusedGlyphIndex(target.index);
-        if (inspectIndex !== null) setInspectIndex(target.index);
+        if (inspectGlyph) setInspectIndex(target.index);
         if (e.shiftKey) {
           setSelectedIndices(prev => new Set(prev).add(target.index));
         } else if (!mod) {
@@ -1337,6 +1363,28 @@ export default function GlyphScopeX() {
   // ---------------------------------------------------------------------------
   // Floating selection toolbar (draggable)
   // ---------------------------------------------------------------------------
+
+  // A dragged toolbar position only holds for the layout it was dragged in: start over at the
+  // default spot when the selection ends or the sidebar opens or closes.
+  const hasSelection = selectedIndices.size > 0;
+  useEffect(() => { if (!hasSelection) setFloatingPos(null); }, [hasSelection]);
+  useEffect(() => { setFloatingPos(null); }, [isSidebarOpen]);
+  const floatingElRef = useRef(null);
+  // Keep a dragged toolbar inside the page when the window gets smaller (or a phone rotates),
+  // and when it grows wider (one selected glyph adds an Inspect button)
+  const clampFloatingPos = useCallback(() => setFloatingPos(pos => {
+    const el = floatingElRef.current;
+    if (!pos || !el?.offsetParent) return pos;
+    const parentRect = el.offsetParent.getBoundingClientRect();
+    const x = Math.max(0, Math.min(parentRect.width - el.offsetWidth, pos.x));
+    const y = Math.max(0, Math.min(parentRect.height - el.offsetHeight, pos.y));
+    return x === pos.x && y === pos.y ? pos : { x, y };
+  }), []);
+  useEffect(() => {
+    window.addEventListener('resize', clampFloatingPos);
+    return () => window.removeEventListener('resize', clampFloatingPos);
+  }, [clampFloatingPos]);
+  useLayoutEffect(() => { clampFloatingPos(); }, [selectedIndices.size, clampFloatingPos]);
 
   const handleFloatingPointerDown = (e) => {
     if (e.target.closest('button')) return;
@@ -1428,7 +1476,6 @@ export default function GlyphScopeX() {
       <Toaster position="bottom-center" toastOptions={{ className: 'text-sm', style: { borderRadius: '12px', ...(darkMode ? { background: '#1f2937', color: '#f3f4f6', border: '1px solid #374151' } : {}) } }} />
 
       <ShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
-      <ConfirmationModal isOpen={confirmState.isOpen} title={confirmState.title} message={confirmState.message} confirmText={confirmState.confirmText} onConfirm={confirmState.onConfirm} onCancel={closeConfirm} isDangerous={confirmState.isDangerous} />
 
       <ExportOptionsModal isOpen={cssModalOpen} title="Get CSS Snippet" onClose={() => setCssModalOpen(false)}>
         <div className="bg-gray-100 dark:bg-gray-800 p-4 rounded-lg font-mono text-xs overflow-x-auto relative">
@@ -1447,11 +1494,14 @@ export default function GlyphScopeX() {
 
       <SpriteDialog state={spriteModal} setState={setSpriteModal} onConfirm={executeSpriteExport} glyphCount={selectedIndices.size > 0 ? selectedIndices.size : glyphs.length} fromSelection={selectedIndices.size > 0} />
 
+      {/* After the dialogs so a licence warning opened from one of them shows on top */}
+      <ConfirmationModal isOpen={confirmState.isOpen} title={confirmState.title} message={confirmState.message} confirmText={confirmState.confirmText} onConfirm={confirmState.onConfirm} onCancel={closeConfirm} isDangerous={confirmState.isDangerous} />
+
       {isBusy && (<div className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-violet-600 dark:text-violet-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading Fonts...</span></div></div>)}
       {isDragging && (<div className="absolute inset-0 z-50 bg-violet-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-bold">Drop Fonts Here</h2><p className="text-violet-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
-      {isSidebarOpen && <div className="md:hidden fixed inset-0 z-40 bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
+      {isSidebarOpen && <div className="md:hidden fixed inset-0 z-[45] bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
       <Sidebar
         isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen}
         fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={removeFont} handleFileUpload={handleFileUpload}
@@ -1480,9 +1530,11 @@ export default function GlyphScopeX() {
       />
 
       <main className="flex-1 flex flex-col h-full overflow-hidden relative min-w-0">
-        <header className="sm:h-16 py-2 sm:py-0 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex flex-wrap sm:flex-nowrap items-center justify-between px-3 sm:px-4 lg:px-6 shrink-0 z-30 gap-x-2 sm:gap-x-3 gap-y-2">
-          {/* On phones this group is "display: contents", so the search box can take its own row */}
-          <div className="contents sm:flex items-center gap-3 flex-1 min-w-0">
+        <header className="sm:min-h-16 py-2 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex flex-wrap items-center justify-between px-3 sm:px-4 lg:px-6 shrink-0 z-30 gap-x-2 sm:gap-x-3 gap-y-2">
+          {/* On phones this group is "display: contents", so the search box can take its own row.
+              Wider, it never shrinks below its content: when the sidebar and the inspector leave
+              little room, the buttons on the right move to a second row instead of overlapping. */}
+          <div className="contents sm:flex items-center gap-3 flex-1 sm:min-w-min">
             <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title="Open the sidebar: fonts, settings, export, blocks" className="md:hidden"><Menu size={20} /></Button>
             {!isSidebarOpen && <span className="hidden sm:block"><AppLogo compact /></span>}
             <div className="relative order-last basis-full sm:order-none sm:basis-auto max-w-none sm:max-w-md w-full sm:min-w-[9rem] flex items-center gap-2">
@@ -1522,10 +1574,10 @@ export default function GlyphScopeX() {
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1 sm:gap-1.5 ml-auto sm:ml-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 ml-auto">
             <Button variant="ghost" size="icon" onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)"><Undo2 size={18} /></Button>
             <Button variant="ghost" size="icon" onClick={handleRedo} disabled={!canRedo} title="Redo (Ctrl+Y)"><Redo2 size={18} /></Button>
-            <Button variant="ghost" size="icon" onClick={handleReset} title="Reset all settings" className="hidden sm:flex"><RotateCcw size={18} /></Button>
+            <Button variant="ghost" size="icon" onClick={handleReset} title="Reset all settings"><RotateCcw size={18} /></Button>
             <div className="hidden sm:block w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />
             <Button variant="ghost" size="icon" onClick={() => setShowShortcuts(true)} title="Keyboard shortcuts (?)" className="hidden xl:flex"><Keyboard size={18} /></Button>
             <Button variant="ghost" size="icon" onClick={() => setDarkMode(d => !d)} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}>
@@ -1590,6 +1642,7 @@ export default function GlyphScopeX() {
             <>
               {viewMode === 'overview' && activeFont && (
                 <FontOverview
+                  key={activeFont.id}
                   fontEntry={activeFont}
                   unicodeBlocks={unicodeData?.blocks}
                   onViewBlock={(name) => { setSearchInput(''); setActiveBlockName(name); goToView('block'); }}
@@ -1616,7 +1669,7 @@ export default function GlyphScopeX() {
                         <div className="flex items-center flex-wrap gap-2 sm:ml-4 sm:border-l sm:pl-4 border-gray-300 dark:border-gray-700">
                           <Button variant="ghost" size="xs" onClick={() => setSelectedIndices(prev => { const n = new Set(prev); visibleGlyphs.forEach(g => n.add(g.index)); return n; })} title="Select Page"><CheckSquare size={14} /> Select Page</Button>
                           <Button variant="ghost" size="xs" onClick={() => setSelectedIndices(prev => { const n = new Set(prev); errorGlyphs.forEach(g => n.add(g.index)); return n; })} title="Select All Errors"><CheckSquare size={14} /> Select All ({errorGlyphs.length})</Button>
-                          <Button variant="ghost" size="xs" onClick={() => handleDownload('errors')} title="Download all clipping glyphs"><Download size={14} /> Download</Button>
+                          <Button variant="ghost" size="xs" onClick={() => handleDownload('errors')} disabled={isProcessing} title="Download all clipping glyphs"><Download size={14} /> Download</Button>
                         </div>
                       )}
                     </div>
@@ -1686,7 +1739,8 @@ export default function GlyphScopeX() {
 
         {selectedIndices.size > 0 && !isToolView && (
           <div
-            onPointerDown={handleFloatingPointerDown} onPointerMove={handleFloatingPointerMove} onPointerUp={handleFloatingPointerUp}
+            ref={floatingElRef}
+            onPointerDown={handleFloatingPointerDown} onPointerMove={handleFloatingPointerMove} onPointerUp={handleFloatingPointerUp} onPointerCancel={handleFloatingPointerUp}
             style={floatingPos ? { left: floatingPos.x, top: floatingPos.y } : undefined}
             className={cn("absolute z-40 bg-white/95 dark:bg-gray-900/95 backdrop-blur text-gray-700 dark:text-gray-200 pl-2 pr-2 py-1.5 rounded-2xl shadow-2xl shadow-gray-900/10 flex items-center gap-1 border border-gray-200 dark:border-gray-700 cursor-move touch-none select-none animate-fade-in", !floatingPos && "bottom-20 left-1/2 -translate-x-1/2")}
             title="Drag to move"

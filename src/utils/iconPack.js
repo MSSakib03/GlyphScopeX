@@ -24,7 +24,9 @@ const iconIds = (glyphs) => {
     const raw = (g.name && !/^(uni[0-9A-F]{4,}|u[0-9A-F]{5,}|glyph\d+|\.notdef)$/i.test(g.name) && g.name)
       || (hasUnicode(g) && g.unicodeName && !/^(unnamed|private use|<)/i.test(g.unicodeName) && g.unicodeName)
       || (hasUnicode(g) ? `u${toHex(g.unicode).toLowerCase()}` : `glyph-${g.index}`);
-    const base = kebab(raw) || `glyph-${g.index}`;
+    let base = kebab(raw) || `glyph-${g.index}`;
+    // Windows can't make a file named "aux.svg" or "con.svg" (device names)
+    if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(base)) base = `icon-${base}`;
     // "arrow", "arrow" and an existing "arrow-2" must still end up with three different ids
     let id = base;
     for (let n = 2; used.has(id); n++) id = `${base}-${n}`;

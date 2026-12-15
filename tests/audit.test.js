@@ -1,0 +1,74 @@
+import { describe, it, expect } from 'vitest';
+import JSZip from 'jszip';
+import { splitScriptRuns } from '../src/utils/scriptRuns';
+import { buildIconPack } from '../src/utils/iconPack';
+import { parseFontBuffer, renameSfnt, generateCSS, buildGlyphFileName, DEFAULT_SETTINGS } from '../src/utils/utils';
+import { makeTestFontBuffer } from './fixture';
+
+const styleBits = (buffer) => {
+  const font = parseFontBuffer(buffer);
+  return { fsSelection: font.tables.os2.fsSelection & 0x61, macStyle: font.tables.head.macStyle & 0x3, font };
+};
+
+describe('script runs for shaping', () => {
+  it('splits Latin and Bengali so each gets its own shaper', () => {
+    expect(splitScriptRuns('A কি ক্ষ').map(r => r.text)).toEqual(['A ', 'কি ক্ষ']);
+  });
+  it('keeps spaces, digits and punctuation with the run around them', () => {
+    expect(splitScriptRuns('  12, abc').map(r => r.text)).toEqual(['  12, abc']);
+    expect(splitScriptRuns('日本語のテキスト')).toHaveLength(1);
+  });
+  it('marks right-to-left runs and gives UTF-16 offsets', () => {
+    const runs = splitScriptRuns('😀 مرحبا world');
+    expect(runs.map(r => [r.start, r.rtl])).toEqual([[0, true], [9, false]]);
+  });
+});
+
+describe('static instance names', () => {
+  it('sets the bold and italic bits for Bold Italic', () => {
+    const { fsSelection, macStyle } = styleBits(renameSfnt(makeTestFontBuffer(), 'Fam', 'Bold Italic'));
+    expect(fsSelection).toBe(0x21);
+    expect(macStyle).toBe(0x3);
+  });
+  it('keeps the weight in the family for Light Italic and marks it italic', () => {
+    const { fsSelection, macStyle, font } = styleBits(renameSfnt(makeTestFontBuffer(), 'Fam', 'Light Italic'));
+    expect(font.names.windows?.fontFamily?.en ?? font.names.fontFamily?.en).toBe('Fam Light');
+    expect(font.names.windows?.fontSubfamily?.en ?? font.names.fontSubfamily?.en).toBe('Italic');
+    expect(fsSelection).toBe(0x01);
+    expect(macStyle).toBe(0x2);
+  });
+  it('marks a plain weight as regular', () => {
+    expect(styleBits(renameSfnt(makeTestFontBuffer(), 'Fam', 'Semi Bold')).fsSelection).toBe(0x40);
+  });
+});
+
+describe('file names', () => {
+  const dot = { index: 15, unicode: 0x2E, unicodeName: 'Full Stop', name: 'period' };
+  it('does not turn "." into an empty name', () => {
+    expect(buildGlyphFileName('{char}', dot)).toBe('U+002E');
+  });
+  it('pads the glyph index to the width the font needs', () => {
+    expect(buildGlyphFileName('{index}', dot)).toBe('0015');
+    expect(buildGlyphFileName('{index}', dot, { indexWidth: 5 })).toBe('00015');
+  });
+});
+
+describe('webfont CSS escaping', () => {
+  it('escapes quotes and backslashes in the family and keeps a class name', () => {
+    const css = generateCSS(parseFontBuffer(renameSfnt(makeTestFontBuffer(), "O'Brien\\Sans", 'Regular')), 'x');
+    expect(css).toContain("font-family: 'O\\'Brien\\\\Sans';");
+    const bn = generateCSS(parseFontBuffer(renameSfnt(makeTestFontBuffer(), 'হিন্দ', 'Regular')), 'x');
+    expect(bn).not.toMatch(/\.font-\s*\{/);
+  });
+});
+
+describe('icon pack ids', () => {
+  it('avoids Windows device names for files', async () => {
+    const font = parseFontBuffer(makeTestFontBuffer());
+    const fontMetrics = { ascender: font.ascender, descender: font.descender, unitsPerEm: font.unitsPerEm };
+    const glyphs = [{ index: 2, glyph: font.glyphs.get(2), unicode: 0x41, name: 'aux', fontMetrics }];
+    const blob = await buildIconPack({ glyphs, getSettings: () => DEFAULT_SETTINGS, fontName: 'T', family: 'T', woff2: null });
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    expect(Object.keys(zip.files).some(f => f.endsWith('svg/icon-aux.svg'))).toBe(true);
+  });
+});
