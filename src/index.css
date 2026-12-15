@@ -211,6 +211,13 @@
     touch-action: none;
   }
 }
+/* Touchscreen laptops have a mouse too: a finger swipe over the grid should still scroll.
+   A pen hovering over a card turns dragging back on for it (GlyphCard sets touch-action). */
+@media (any-pointer: coarse) {
+  .glyph-drag-area {
+    touch-action: manipulation;
+  }
+}
 
 /* Full-height app shell. dvh leaves out the browser bars on phones; vh is the fallback. */
 .app-shell {

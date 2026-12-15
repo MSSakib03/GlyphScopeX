@@ -72,7 +72,7 @@ const NO_OVERRIDES = Object.freeze({});
  * set for the shared positioning.
  */
 const homePosition = (own, global) => (own.positioning !== undefined && own.positioning !== global.positioning
-  ? { translateX: 0, translateY: 0 }
+  ? { translateX: 0, translateY: own.positioning === 'baseline' ? 10 : 0 } // Base positioning sits 10 lower
   : global);
 
 const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight', 'strokeWidth', 'renderMode', 'backgroundColor', 'colorLayers'];

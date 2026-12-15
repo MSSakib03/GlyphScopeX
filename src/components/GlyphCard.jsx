@@ -171,6 +171,9 @@ const GlyphCard = React.memo(function GlyphCard({
 
       <div
         className={cn("glyph-drag-area relative flex-1 min-h-[44px] sm:min-h-[72px] p-1.5 sm:p-2 flex items-center justify-center", isDragging ? "cursor-grabbing" : "cursor-grab")}
+        // A pen hovering over the card may drag it; a finger still scrolls (see index.css)
+        onPointerEnter={(e) => { if (e.pointerType === 'pen') e.currentTarget.style.touchAction = 'none'; }}
+        onPointerLeave={(e) => { if (e.pointerType === 'pen') e.currentTarget.style.touchAction = ''; }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e)}
