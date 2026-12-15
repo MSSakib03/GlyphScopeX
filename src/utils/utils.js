@@ -45,12 +45,12 @@ const tagAt = (view, offset) => String.fromCharCode(view.getUint8(offset), view.
 
 export const isFontCollection = (buffer) => buffer.byteLength > 12 && tagAt(new DataView(buffer), 0) === 'ttcf';
 
-/** Split a TrueType/OpenType collection (.ttc/.otc) into standalone sfnt files. */
 /** Throws a readable error when a part of a font file lies outside the file (damaged or truncated). */
 const assertInFile = (buffer, offset, length, what) => {
   if (offset < 0 || length < 0 || offset + length > buffer.byteLength) throw new Error(`The font file is damaged (${what} lies outside the file).`);
 };
 
+/** Split a TrueType/OpenType collection (.ttc/.otc) into standalone sfnt files. */
 export const extractCollectionFaces = (buffer) => {
   const view = new DataView(buffer);
   const numFonts = view.getUint32(8);
@@ -128,7 +128,8 @@ const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 export const sanitizeFileName = (s, maxLength = 120) => {
   let out = Array.from(String(s), ch => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 || '/\\?%*:|"<>'.includes(ch) ? '-' : ch)).join('');
   out = out.replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
-  if (Array.from(out).length > maxLength) out = Array.from(out).slice(0, maxLength).join('').trim();
+  // Cut, then strip again: Windows drops a trailing dot or space, which could merge two names
+  if (Array.from(out).length > maxLength) out = Array.from(out).slice(0, maxLength).join('').replace(/[. ]+$/, '');
   if (WINDOWS_RESERVED.test(out)) out = `_${out}`;
   return out || 'file';
 };
@@ -410,7 +411,6 @@ const layerColor = (g, layer, settings) => {
   return pal?.[layer.paletteIndex] || settings.color;
 };
 
-/** Compute the SVG path of a glyph inside its canvas. Returns null for empty glyphs. */
 /**
  * Serialise an opentype.js Path to SVG path data.
  * (opentype.js 2's own toPathData() rounds tiny floats such as 7e-15 to NaN.)
@@ -431,6 +431,7 @@ export const pathToD = (path, decimals = 2) => {
   return d;
 };
 
+/** Compute the SVG path of a glyph inside its canvas. Returns null for empty glyphs. */
 export const computeGlyphLayout = (g, settings, decimals = 2) => {
   if (!hasPath(g)) return null;
   const { padFactor, fontSize } = getFontSize(settings);
@@ -783,15 +784,11 @@ export const createInstanceEntries = (entries, font, coords) => entries.map(base
   return entry;
 });
 
-/** Human readable coordinates, e.g. "wght 700 · wdth 85". */
-export const formatCoords = (coords) => Object.entries(coords || {}).map(([k, v]) => `${k} ${Math.round(v * 100) / 100}`).join(' · ');
-
 const zlibCompress = async (bytes) => {
   const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 };
 
-/** Wrap an sfnt (TTF/OTF) binary into a WOFF 1.0 container. */
 const inflate = async (bytes) => {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -980,6 +977,7 @@ export const getEmbeddingPermissions = (font) => {
   };
 };
 
+/** Wrap an sfnt (TTF/OTF) binary into a WOFF 1.0 container. */
 export const sfntToWoff = async (sfntBuffer) => {
   const sfnt = new DataView(sfntBuffer);
   const numTables = sfnt.getUint16(4);

@@ -25,7 +25,8 @@ let hbPromise = null;
 const loadHarfBuzz = () => {
   if (!hbPromise) {
     globalThis.__glyphscopexHarfBuzz = { wasmBinary: base64ToBytes(hbWasmBase64) };
-    hbPromise = import('harfbuzzjs');
+    // A failed load is not cached, so the next call can try again
+    hbPromise = import('harfbuzzjs').catch((err) => { hbPromise = null; throw err; });
   }
   return hbPromise;
 };
@@ -96,7 +97,7 @@ const loadSubsetter = () => {
     subsetPromise = WebAssembly.instantiate(base64ToBytes(subsetWasmBase64), {}).then(({ instance }) => {
       instance.exports._initialize?.();
       return instance.exports;
-    });
+    }).catch((err) => { subsetPromise = null; throw err; });
   }
   return subsetPromise;
 };
@@ -129,6 +130,7 @@ export const subsetFont = async (buffer, { unicodes = [], glyphIds = [], pin = n
   const ex = await loadSubsetter();
   const bytes = new Uint8Array(buffer);
   const ptr = ex.malloc(bytes.byteLength);
+  if (!ptr) throw new Error('Not enough memory to subset this font.');
   new Uint8Array(ex.memory.buffer).set(bytes, ptr);
   const blob = ex.hb_blob_create(ptr, bytes.byteLength, 2 /* HB_MEMORY_MODE_WRITABLE */, 0, 0);
   const face = ex.hb_face_create(blob, 0);

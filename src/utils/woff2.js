@@ -35,7 +35,7 @@ let encoder = null;
 
 /** WOFF2 → sfnt (TTF/OTF) */
 export const woff2ToSfnt = async (buffer) => {
-  if (!decoder) decoder = import('wawoff2/build/decompress_binding.js?raw').then(m => startBinding(m.default, 'decompress'));
+  if (!decoder) decoder = import('wawoff2/build/decompress_binding.js?raw').then(m => startBinding(m.default, 'decompress')).catch((err) => { decoder = null; throw err; });
   const mod = await decoder;
   const result = mod.decompress(new Uint8Array(buffer));
   if (result === false) throw new Error('This WOFF2 file could not be decoded.');
@@ -44,7 +44,7 @@ export const woff2ToSfnt = async (buffer) => {
 
 /** sfnt (TTF/OTF) → WOFF2 */
 export const sfntToWoff2 = async (buffer) => {
-  if (!encoder) encoder = import('wawoff2/build/compress_binding.js?raw').then(m => startBinding(m.default, 'compress'));
+  if (!encoder) encoder = import('wawoff2/build/compress_binding.js?raw').then(m => startBinding(m.default, 'compress')).catch((err) => { encoder = null; throw err; });
   const mod = await encoder;
   const result = mod.compress(new Uint8Array(buffer));
   if (result === false) throw new Error('WOFF2 compression failed.');

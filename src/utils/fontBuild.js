@@ -9,7 +9,10 @@ export const isCffData = (buffer) => new DataView(buffer).getUint32(0) === 0x4F5
 /** Code points from typed text plus ranges such as "0980-09FF, U+0041". */
 export const parseSubsetCodePoints = (text, ranges) => {
   const cps = new Set();
-  Array.from(text || '').forEach(ch => { if (ch.trim()) cps.add(ch.codePointAt(0)); });
+  // Keep the spaces of real text (a subset for "Hello world" needs U+0020), but skip line
+  // breaks and tabs, and ignore text that is only whitespace.
+  const chars = Array.from(text || '');
+  if (chars.some(ch => ch.trim())) chars.forEach(ch => { if (!/[\n\r\t]/.test(ch)) cps.add(ch.codePointAt(0)); });
   // "0980 - 09FF" → "0980-09FF", so a range with spaces stays one token
   (ranges || '').replace(/\s*(-|–|\.\.)\s*/g, '$1').split(/[\s,;]+/).filter(Boolean).forEach(token => {
     const m = /^(?:u\+)?([0-9a-f]{1,6})(?:(?:-|–|\.\.)(?:u\+)?([0-9a-f]{1,6}))?$/i.exec(token);

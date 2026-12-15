@@ -6,7 +6,7 @@ import { makeTestFontBuffer } from './fixture';
 describe('parseSubsetCodePoints', () => {
   it('reads text, single code points and ranges', () => {
     const cps = parseSubsetCodePoints('Ab ক', 'U+2013, 0030-0032; 41..42');
-    expect([...cps].sort((a, b) => a - b)).toEqual([0x30, 0x31, 0x32, 0x41, 0x42, 0x62, 0x995, 0x2013]);
+    expect([...cps].sort((a, b) => a - b)).toEqual([0x20, 0x30, 0x31, 0x32, 0x41, 0x42, 0x62, 0x995, 0x2013]);
   });
   it('ignores rubbish and whitespace', () => {
     expect(parseSubsetCodePoints('  \n', 'hello, zz-01')).toEqual(new Set());

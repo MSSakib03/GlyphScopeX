@@ -63,6 +63,7 @@
     "files": [
       "dist/**/*",
       "main.js",
+      "favicon.ico",
       "package.json"
     ],
     "extraResources": [

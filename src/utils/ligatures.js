@@ -103,6 +103,3 @@ export const buildGlyphSources = (font) => {
   }
   return result;
 };
-
-/** Code points of a sequence as "U+0995 U+09CD U+09B7". */
-export const seqToCodes = (seq) => Array.from(seq).map(c => `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`).join(' ');
