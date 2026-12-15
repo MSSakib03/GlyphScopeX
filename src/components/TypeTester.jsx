@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, AlertTriangle, GripVertical, Keyboard, Download } from 'lucide-react';
+import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Keyboard, Download, ChevronUp, ChevronDown } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
-import { Button, SliderControl } from './UIComponents';
+import { Button, SliderControl, ClampedNumberInput } from './UIComponents';
 import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD } from '../utils/utils';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
@@ -277,6 +277,18 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     });
   };
 
+  /** Move a layer one step up (dir 1) or down (dir -1) in the stack: works without drag & drop (touch, keyboard). */
+  const moveLayer = (index, dir) => {
+    setLayerOrder(prev => {
+      const from = prev.indexOf(index);
+      const to = from + dir;
+      if (from === -1 || to < 0 || to >= prev.length) return prev;
+      const next = [...prev];
+      [next[from], next[to]] = [next[to], next[from]];
+      return next;
+    });
+  };
+
   const toggleFontSelection = (index) => {
     setSelectedFonts(prev => {
       const next = new Set(prev);
@@ -373,8 +385,8 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   const toggleBtn = (active) => active ? 'bg-white dark:bg-gray-700 shadow text-violet-700 dark:text-violet-300' : 'text-gray-600 dark:text-gray-300';
 
   return (
-    <div className="p-6 space-y-6 pb-32">
-      <div className="bg-white dark:bg-gray-800 p-5 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm space-y-5">
+    <div className="p-0 sm:p-6 space-y-6 pb-32">
+      <div className="bg-white dark:bg-gray-800 p-3 sm:p-5 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm space-y-5">
         <div className="flex justify-between items-center mb-2">
           <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase flex items-center gap-1"><Keyboard size={12} /> Text Input</label>
           <select
@@ -422,8 +434,8 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
             </div>
 
             <div className="flex gap-2">
-              <input type="number" min={1} disabled={effectiveFitMode !== 'none'} value={effectiveFitMode === 'none' ? manualCanvasW : (effectiveFitMode === 'together' ? fitSize.w : '')} onChange={(e) => setManualCanvasW(Math.max(1, Math.min(16000, Number(e.target.value) || 1)))} className="w-full p-2 bg-gray-50 dark:bg-gray-900 border dark:border-gray-700 rounded text-sm disabled:opacity-60" placeholder="Auto" title="Width" aria-label="Canvas width" />
-              <input type="number" min={1} disabled={effectiveFitMode !== 'none'} value={effectiveFitMode === 'none' ? manualCanvasH : (effectiveFitMode === 'together' ? fitSize.h : '')} onChange={(e) => setManualCanvasH(Math.max(1, Math.min(16000, Number(e.target.value) || 1)))} className="w-full p-2 bg-gray-50 dark:bg-gray-900 border dark:border-gray-700 rounded text-sm disabled:opacity-60" placeholder="Auto" title="Height" aria-label="Canvas height" />
+              <ClampedNumberInput min={1} max={16000} disabled={effectiveFitMode !== 'none'} value={effectiveFitMode === 'none' ? manualCanvasW : (effectiveFitMode === 'together' ? fitSize.w : '')} onChange={setManualCanvasW} className="w-full p-2 bg-gray-50 dark:bg-gray-900 border dark:border-gray-700 rounded text-sm disabled:opacity-60" placeholder="Auto" title="Width" aria-label="Canvas width" />
+              <ClampedNumberInput min={1} max={16000} disabled={effectiveFitMode !== 'none'} value={effectiveFitMode === 'none' ? manualCanvasH : (effectiveFitMode === 'together' ? fitSize.h : '')} onChange={setManualCanvasH} className="w-full p-2 bg-gray-50 dark:bg-gray-900 border dark:border-gray-700 rounded text-sm disabled:opacity-60" placeholder="Auto" title="Height" aria-label="Canvas height" />
             </div>
 
             <div className="mt-4 pt-3 border-t border-dashed border-gray-100 dark:border-gray-800">
@@ -484,7 +496,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
           <div className="pt-4 border-t border-dashed border-gray-200 dark:border-gray-700">
             <div className="flex items-center justify-between mb-2">
               <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase">Manage Layers &amp; Styles</label>
-              <span className="text-[10px] text-gray-500 dark:text-gray-400">Drag to reorder (top of list = top layer)</span>
+              <span className="text-[10px] text-gray-500 dark:text-gray-400 text-right">Drag or use the arrows to reorder (top of list = top layer)</span>
             </div>
             <div className="flex flex-col gap-2 max-h-52 overflow-y-auto pr-2 custom-scrollbar">
               {[...layerOrder].reverse().map((originalIndex) => {
@@ -499,19 +511,23 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                     onDragOver={(e) => handleLayerDragOver(e, originalIndex)}
                     onDrop={(e) => { e.preventDefault(); e.stopPropagation(); }}
                     onDragEnd={() => setDraggedItem(null)}
-                    className={`flex items-center gap-3 p-2 rounded-lg border transition-all cursor-move select-none ${isSelected ? 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700' : 'bg-transparent border-transparent opacity-60 hover:opacity-100'} ${draggedItem === originalIndex ? 'opacity-50 ring-2 ring-violet-400' : ''}`}
+                    className={`group flex items-center gap-2 sm:gap-3 p-2 rounded-lg border transition-all cursor-move select-none ${isSelected ? 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700' : 'bg-transparent border-transparent opacity-60 hover:opacity-100'} ${draggedItem === originalIndex ? 'opacity-50 ring-2 ring-violet-400' : ''}`}
                   >
-                    <GripVertical size={14} className="text-gray-300 cursor-grab active:cursor-grabbing" />
-                    <input type="checkbox" checked={isSelected} onChange={() => toggleFontSelection(originalIndex)} className="rounded text-violet-600 dark:text-violet-400 h-4 w-4" />
-                    <span className="text-xs font-bold w-24 truncate" title={f.name}>{f.name}</span>
+                    <GripVertical size={14} className="hidden sm:block shrink-0 text-gray-300 cursor-grab active:cursor-grabbing" />
+                    <span className="hover-reveal flex flex-col shrink-0">
+                      <button type="button" onClick={() => moveLayer(originalIndex, 1)} disabled={layerOrder.indexOf(originalIndex) === layerOrder.length - 1} className="p-0.5 rounded text-gray-500 hover:text-violet-600 disabled:opacity-30" aria-label={`Move ${f.name} up`} title="Move up"><ChevronUp size={14} /></button>
+                      <button type="button" onClick={() => moveLayer(originalIndex, -1)} disabled={layerOrder.indexOf(originalIndex) === 0} className="p-0.5 rounded text-gray-500 hover:text-violet-600 disabled:opacity-30" aria-label={`Move ${f.name} down`} title="Move down"><ChevronDown size={14} /></button>
+                    </span>
+                    <input type="checkbox" aria-label={`Show ${f.name}`} checked={isSelected} onChange={() => toggleFontSelection(originalIndex)} className="shrink-0 rounded text-violet-600 dark:text-violet-400 h-4 w-4" />
+                    <span className="text-xs font-bold w-20 sm:w-24 min-w-0 truncate" title={f.name}>{f.name}</span>
                     <div className={`flex items-center gap-3 flex-1 justify-end transition-opacity ${isSelected ? 'opacity-100' : 'opacity-20 pointer-events-none'}`}>
                       <div className="w-6 h-6 rounded-full overflow-hidden border border-gray-200 cursor-pointer relative">
-                        <input type="color" aria-label="Font colour" value={style.color.toLowerCase()} onChange={(e) => updateFontStyle(originalIndex, 'color', e.target.value)} className="absolute -top-2 -left-2 w-10 h-10 p-0 border-0 opacity-0 cursor-pointer" />
+                        <input type="color" aria-label={`${f.name} colour`} value={style.color.toLowerCase()} onChange={(e) => updateFontStyle(originalIndex, 'color', e.target.value)} className="absolute -top-2 -left-2 w-10 h-10 p-0 border-0 opacity-0 cursor-pointer" />
                         <div className="w-full h-full" style={{ backgroundColor: style.color }} />
                       </div>
                       <div className="w-20 flex items-center gap-1">
                         <SlidersHorizontal size={10} className="text-gray-500 dark:text-gray-400" />
-                        <input type="range" min="0" max="1" step="0.1" value={style.opacity} onChange={(e) => updateFontStyle(originalIndex, 'opacity', parseFloat(e.target.value))} className="w-full h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-violet-500" />
+                        <input type="range" aria-label={`${f.name} opacity`} min="0" max="1" step="0.1" value={style.opacity} onChange={(e) => updateFontStyle(originalIndex, 'opacity', parseFloat(e.target.value))} className="w-full h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-violet-500" />
                       </div>
                     </div>
                   </div>
@@ -527,12 +543,12 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
 
         {isFontsReady && viewMode === 'list' && fontList.map((f, idx) => (
           <div key={f.id} className={`border rounded-xl overflow-hidden shadow-sm ${selectedFonts.has(idx) ? 'border-violet-200 dark:border-violet-900 bg-white dark:bg-gray-800' : 'border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 opacity-60'}`}>
-            <div className="bg-gray-50 dark:bg-gray-900/50 px-4 py-2 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center">
-              <button type="button" className="flex items-center gap-3" onClick={() => toggleFontSelection(idx)}>
+            <div className="bg-gray-50 dark:bg-gray-900/50 px-3 sm:px-4 py-2 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center flex-wrap gap-2">
+              <button type="button" className="flex items-center gap-3 min-w-0 flex-1 text-left" onClick={() => toggleFontSelection(idx)}>
                 <span className={selectedFonts.has(idx) ? "text-violet-600" : "text-gray-300 hover:text-gray-500"}>
                   {selectedFonts.has(idx) ? <CheckSquare size={18} /> : <Square size={18} />}
                 </span>
-                <span className="font-semibold text-sm text-gray-800 dark:text-gray-200 select-none">{f.name}</span>
+                <span className="font-semibold text-sm text-gray-800 dark:text-gray-200 select-none truncate">{f.name}</span>
                 {coordsOf(f) && <span className="text-[10px] font-mono text-violet-600 dark:text-violet-300 bg-violet-50 dark:bg-violet-950/40 px-1.5 py-0.5 rounded">{Object.entries(coordsOf(f)).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ')}</span>}
               </button>
               <div className="flex gap-2">
@@ -555,7 +571,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                 <Button variant="outline" size="xs" onClick={() => handleDownload('overlay', 'Overlay comparison', 'png')} disabled={selectedFonts.size === 0}><Download size={12} /> PNG</Button>
               </div>
             </div>
-            <div className="p-8 overflow-auto flex justify-center min-h-[300px]" style={CHECKER_STYLE}>
+            <div className="p-3 sm:p-8 overflow-auto flex justify-center min-h-[200px] sm:min-h-[300px]" style={CHECKER_STYLE}>
               {selectedFonts.size > 0 ? (
                 <canvas ref={el => { canvasRefs.current.overlay = el; }} className="border border-dashed border-violet-300 shadow-lg bg-transparent" style={{ maxWidth: '100%', height: 'auto', objectFit: 'contain' }} />
               ) : (

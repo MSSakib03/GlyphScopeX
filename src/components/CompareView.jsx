@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { GitCompare, X, Copy, ArrowLeftRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn } from '../utils/utils';
+import { findBlockIndex } from '../utils/fontLoader';
 
 const codepointsOf = (font) => {
   const set = new Set();
@@ -82,7 +83,8 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
     if (unicodeBlocks?.length) {
       const byBlock = new Map();
       const bump = (cp, key) => {
-        const bl = unicodeBlocks.find(x => cp >= x.start && cp <= x.end);
+        // Binary search: a linear find() per code point froze the page on CJK fonts
+        const bl = unicodeBlocks[findBlockIndex(unicodeBlocks, cp)];
         const name = bl ? bl.name : 'Other';
         if (!byBlock.has(name)) byBlock.set(name, { name, start: bl ? bl.start : Infinity, a: 0, b: 0, onlyA: [], onlyB: [] });
         const r = byBlock.get(name);
@@ -157,7 +159,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
         <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-teal-600">B</span>{select(bId, setBId)}</label>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Stat label="Characters in both" value={data.shared} tone="border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100" />
         <Stat label={`Only in A (${a.name})`} value={data.onlyA.length} tone="border-violet-200 dark:border-violet-900 bg-violet-50/60 dark:bg-violet-950/30 text-violet-800 dark:text-violet-200" />
         <Stat label={`Only in B (${b.name})`} value={data.onlyB.length} tone="border-teal-200 dark:border-teal-900 bg-teal-50/60 dark:bg-teal-950/30 text-teal-800 dark:text-teal-200" />
@@ -216,8 +218,8 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
             <input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} className="rounded text-violet-600 dark:text-violet-400" /> Only blocks that differ
           </label>
         </div>
-        <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden">
-          <table className="w-full text-xs">
+        <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-x-auto">
+          <table className="w-full min-w-[28rem] text-xs">
             <thead className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 text-left">
               <tr><th className="px-3 py-2 font-medium">Block</th><th className="px-3 py-2 font-medium text-violet-600 dark:text-violet-400">A</th><th className="px-3 py-2 font-medium text-teal-600">B</th><th className="px-3 py-2 font-medium">Missing from B</th><th className="px-3 py-2 font-medium">Missing from A</th></tr>
             </thead>

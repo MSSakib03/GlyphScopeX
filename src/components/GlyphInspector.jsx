@@ -17,7 +17,7 @@ const CopyValue = ({ value, disabled }) => {
   };
   if (disabled) return null;
   return (
-    <button type="button" onClick={copy} className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded text-gray-500 dark:text-gray-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-900/40 transition" title="Copy">
+    <button type="button" onClick={copy} className="hover-reveal p-1.5 rounded text-gray-500 dark:text-gray-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-900/40 transition" title="Copy">
       {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
     </button>
   );
@@ -106,8 +106,9 @@ const GlyphInspector = ({
   /** Copy the export PNG as an image, ready to paste into Figma, Word, chats… */
   const copyPng = async () => {
     try {
-      const blob = await svgToPng(exported.svg, exported.width, exported.height, 2);
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      // Hand the clipboard a promise: Safari only allows the write while the click is
+      // still "active", which an await before clipboard.write() would end.
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': svgToPng(exported.svg, exported.width, exported.height, 2) })]);
       toast.success('PNG image copied (2x).');
     } catch {
       toast.error('This browser cannot copy images. Use Download instead.');
@@ -140,7 +141,7 @@ const GlyphInspector = ({
           <div className="text-[10px] text-gray-500 dark:text-gray-400">{position + 1} / {total}</div>
         </div>
         <Button variant="ghost" size="icon" onClick={onNext} disabled={position >= total - 1} title="Next glyph (→)"><ChevronRight size={18} /></Button>
-        <Button variant="ghost" size="icon" onClick={onClose} title="Close (Esc)"><X size={18} /></Button>
+        <Button variant="ghost" size="icon" onClick={onClose} title="Close (Esc)" autoFocus><X size={18} /></Button>
       </div>
 
       <div className="flex-1 overflow-y-auto custom-scrollbar">
@@ -149,7 +150,7 @@ const GlyphInspector = ({
             <MetricsPreview g={g} showMetrics={showMetrics} showPoints={showPoints} />
             <div className="absolute top-2 right-2 flex gap-1">
               {[['Metrics', showMetrics, setShowMetrics, 'Metric lines (ascender, baseline…)'], ['Points', showPoints, setShowPoints, 'Outline points and curve handles']].map(([label, on, set, title]) => (
-                <button key={label} type="button" title={title} onClick={() => set(v => !v)} className={cn("text-[10px] font-semibold px-2 py-1 rounded-md border transition", on ? "bg-violet-600 text-white border-violet-600" : "bg-white dark:bg-gray-800 text-gray-500 border-gray-200 dark:border-gray-700")}>{label}</button>
+                <button key={label} type="button" title={title} onClick={() => set(v => !v)} className={cn("text-[10px] font-semibold px-2.5 py-1.5 rounded-md border transition", on ? "bg-violet-600 text-white border-violet-600" : "bg-white dark:bg-gray-800 text-gray-500 border-gray-200 dark:border-gray-700")}>{label}</button>
               ))}
             </div>
           </div>
