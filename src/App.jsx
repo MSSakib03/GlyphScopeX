@@ -13,6 +13,7 @@ import GlyphCard from './components/GlyphCard';
 import BlockSection from './components/BlockSection';
 import PaginationControls from './components/PaginationControls';
 import TypeTester from './components/TypeTester';
+import { forgetClosedFonts } from './utils/testerFaces';
 import GlyphInspector from './components/GlyphInspector';
 import FontOverview from './components/FontOverview';
 import DownloadSheet from './components/DownloadSheet';
@@ -32,7 +33,7 @@ import {
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
-  buildGlyphFileName, loadPrefs, savePrefs, mergeSaved, cssQuoted, PRESETS
+  buildGlyphFileName, fileIndexWidth, loadPrefs, savePrefs, mergeSaved, cssQuoted, PRESETS
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
@@ -65,6 +66,15 @@ const readInitialDark = () => {
 // Settings that change where a glyph sits on its canvas (and so whether it is clipped)
 // One shared empty set of overrides: the undo history compares states by identity
 const NO_OVERRIDES = Object.freeze({});
+/**
+ * Where a glyph sits when it has no move of its own: the shared move, or no move at all
+ * when it has its own positioning (as auto-fitted glyphs have), since the shared move was
+ * set for the shared positioning.
+ */
+const homePosition = (own, global) => (own.positioning !== undefined && own.positioning !== global.positioning
+  ? { translateX: 0, translateY: 0 }
+  : global);
+
 const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight', 'strokeWidth', 'renderMode', 'backgroundColor', 'colorLayers'];
 
 export default function GlyphScopeX() {
@@ -424,7 +434,12 @@ export default function GlyphScopeX() {
   }, [overrides, globalSettings]);
   const getSettingsForGlyph = useCallback((idx) => glyphSettings[idx] || globalSettings, [glyphSettings, globalSettings]);
   /** Whether a glyph was moved on its own (then its card offers Reset Position). */
-  const hasOwnPosition = useCallback((idx) => overrides[idx]?.translateX !== undefined || overrides[idx]?.translateY !== undefined, [overrides]);
+  const hasOwnPosition = useCallback((idx) => {
+    const own = overrides[idx];
+    if (!own || (own.translateX === undefined && own.translateY === undefined)) return false;
+    const home = homePosition(own, globalSettings);
+    return (own.translateX ?? globalSettings.translateX) !== home.translateX || (own.translateY ?? globalSettings.translateY) !== home.translateY;
+  }, [overrides, globalSettings]);
 
   // Latest values for stable callbacks (used by memoised glyph cards and async code)
   const latestRef = useRef({});
@@ -523,7 +538,11 @@ export default function GlyphScopeX() {
   const handleUpdateGlyphPos = useCallback((idx, tx, ty) => {
     const { globalSettings: g, overrides: o, glyphs: currentGlyphs } = latestRef.current;
     const patch = { ...o[idx], translateX: tx, translateY: ty };
-    if (tx === null) { delete patch.translateX; delete patch.translateY; }
+    if (tx === null) {
+      // Back to where the glyph sits without a move of its own
+      const home = homePosition(o[idx] || {}, g);
+      if (home === g) { delete patch.translateX; delete patch.translateY; } else Object.assign(patch, home);
+    }
     const next = { ...o };
     if (Object.keys(patch).length) next[idx] = patch; else delete next[idx];
     const updated = { ...g, ...patch };
@@ -648,17 +667,30 @@ export default function GlyphScopeX() {
     setViewMode(v => (v === 'tester' ? v : 'all'));
   };
 
-  const processFiles = async (fileList) => {
-    if (!unicodeData) { toast('Still loading, please try again in a moment.'); return; }
+  // The open fonts as of now; set at once when fonts are added, so a load that ran meanwhile sees them
+  const fontListRef = useRef(fontList);
+  fontListRef.current = fontList;
+  // Overlapping loads (a drop while fonts are still loading) each keep the overlay up until all are done
+  const busyCountRef = useRef(0);
+  const startBusy = () => { busyCountRef.current += 1; setIsBusy(true); };
+  const endBusy = () => { busyCountRef.current = Math.max(0, busyCountRef.current - 1); if (busyCountRef.current === 0) setIsBusy(false); };
+  // Loads run one after another, so each one sees the fonts the one before added
+  const loadQueueRef = useRef(Promise.resolve());
+  const processFiles = (fileList) => {
     const files = Array.from(fileList || []);
-    if (files.length === 0) return;
-
-    setIsBusy(true);
+    if (!unicodeData) { toast('Still loading, please try again in a moment.'); return Promise.resolve(); }
+    if (files.length === 0) return Promise.resolve();
+    startBusy();
+    const run = loadQueueRef.current.then(() => loadFiles(files)).finally(endBusy);
+    loadQueueRef.current = run.catch(() => {});
+    return run;
+  };
+  const loadFiles = async (files) => {
     const newFonts = [];
     for (const file of files) {
       const ext = fileExtension(file.name);
       if (!SUPPORTED_FONT_EXTENSIONS.includes(ext)) { toast.error(`${file.name}: unsupported file type.`); continue; }
-      if ([...fontList, ...newFonts].some(f => f.fileName === file.name && f.fileSize === file.size)) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
+      if ([...fontListRef.current, ...newFonts].some(f => f.fileName === file.name && f.fileSize === file.size)) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
       try {
         const faces = await decodeFontFile(await file.arrayBuffer(), ext);
         if (faces.length === 0) throw new Error('the collection holds no fonts');
@@ -683,24 +715,25 @@ export default function GlyphScopeX() {
     }
 
     if (newFonts.length > 0) {
-      const wasEmpty = fontList.length === 0;
+      const wasEmpty = fontListRef.current.length === 0;
+      fontListRef.current = [...fontListRef.current, ...newFonts];
       setFontList(prev => [...prev, ...newFonts]);
       if (wasEmpty) {
         setActiveFontIndex(0);
         setOverrides(NO_OVERRIDES);
-        resetHistory(globalSettings);
+        resetHistory(latestRef.current.globalSettings);
         resetGlyphState();
         setSearchInput('');
       }
       toast.success(`Loaded ${newFonts.length} font${newFonts.length > 1 ? 's' : ''}.`);
     }
-    setIsBusy(false);
   };
+
+  // A removed font's Type Tester faces are let go at once, even when the Type Tester is closed
+  useEffect(() => { forgetClosedFonts(fontList.map(f => f.id)); }, [fontList]);
 
   // Fonts kept on this device: restore once at start-up, then keep the store in step
   const keepStoreRef = useRef(true); // false after a failed restore, until the user opens a font
-  const fontListRef = useRef(fontList);
-  fontListRef.current = fontList;
   useEffect(() => {
     if (!unicodeData || fontsRestored) return;
     if (!rememberFonts) { setFontsRestored(true); return; }
@@ -711,7 +744,7 @@ export default function GlyphScopeX() {
         const { loadStoredFonts } = await import('./utils/fontStore');
         const { fonts: stored, activeKey } = await loadStoredFonts();
         if (cancelled || stored.length === 0) return;
-        setIsBusy(true);
+        startBusy();
         setBusy = true;
         const restored = [];
         const unreadable = [];
@@ -725,13 +758,14 @@ export default function GlyphScopeX() {
         if (unreadable.length) toast.error(`Could not reopen ${unreadable.join(', ')} from last time.`);
         if (restored.length === 0) { keepStoreRef.current = unreadable.length === 0; return; }
         const { fontKey } = await import('./utils/fontStore');
-        if (latestRef.current.fontCount > 0) {
+        if (fontListRef.current.length > 0) {
           // Fonts opened while these were loading stay first; the remembered ones join after them
           const opened = new Set(fontListRef.current.map(fontKey));
           const extra = restored.filter(f => !opened.has(fontKey(f)));
-          if (extra.length) setFontList(prev => [...prev, ...extra]);
+          if (extra.length) { fontListRef.current = [...fontListRef.current, ...extra]; setFontList(prev => [...prev, ...extra]); }
           return;
         }
+        fontListRef.current = restored;
         setFontList(restored);
         setActiveFontIndex(Math.max(0, restored.findIndex(f => fontKey(f) === activeKey)));
       } catch (err) {
@@ -740,7 +774,7 @@ export default function GlyphScopeX() {
         keepStoreRef.current = false;
       } finally {
         // Always lift the busy overlay this run put up, even when it was cancelled
-        if (setBusy) setIsBusy(false);
+        if (setBusy) endBusy();
         if (!cancelled) setFontsRestored(true);
       }
     })();
@@ -752,7 +786,10 @@ export default function GlyphScopeX() {
     // After a failed restore, wait until the user opens a font before writing over the store
     if (!keepStoreRef.current && rememberFonts && fontList.length === 0) return undefined;
     keepStoreRef.current = true;
-    const t = setTimeout(async () => {
+    let done = false;
+    const save = async () => {
+      if (done) return;
+      done = true;
       try {
         const store = await import('./utils/fontStore');
         if (!rememberFonts) { await store.clearStoredFonts(); return; }
@@ -762,8 +799,11 @@ export default function GlyphScopeX() {
         console.warn('Could not save fonts on this device', err);
         if (err?.name === 'StoreFullError') toast.error(`${err.message}. They will need to be opened again next time.`, { id: 'store-full' });
       }
-    }, 600);
-    return () => clearTimeout(t);
+    };
+    const t = setTimeout(save, 600);
+    // Closing or reloading the page right after a change still saves it
+    window.addEventListener('pagehide', save);
+    return () => { clearTimeout(t); window.removeEventListener('pagehide', save); };
   }, [fontList, activeFontIndex, rememberFonts, fontsRestored]);
 
   const handleFileUpload = (e) => {
@@ -966,7 +1006,7 @@ export default function GlyphScopeX() {
 
   const fileNameFor = (g, fontName) => buildGlyphFileName(
     (!hasUnicode(g) && filterMode === 'all') ? ligaturePattern : filenamePattern,
-    g, { fontName, blockName: blockNameOf(g), indexWidth: Math.max(4, String(Math.max(0, (font?.numGlyphs || 1) - 1)).length) },
+    g, { fontName, blockName: blockNameOf(g), indexWidth: fileIndexWidth(font) },
   );
 
   /** Download a single glyph directly (no ZIP). */
@@ -1131,7 +1171,9 @@ export default function GlyphScopeX() {
       let unicodes;
       const glyphIds = new Set();
       if (source === 'text') {
-        unicodes = parseSubsetCodePoints(text, ranges, codepointsOfGlyphs(activeFont.glyphs));
+        // Ranges cover everything the font maps, also glyphs taken out of the list (typed text isn't filtered either)
+        const mapped = new Set(Object.keys(font?.tables?.cmap?.glyphIndexMap || {}).map(Number));
+        unicodes = parseSubsetCodePoints(text, ranges, mapped.size ? mapped : codepointsOfGlyphs(activeFont.glyphs));
       } else {
         const targets = selectedIndices.size > 0 ? activeFont.glyphs.filter(g => selectedIndices.has(g.index)) : activeFont.glyphs;
         targets.forEach(g => glyphIds.add(g.index));
@@ -1240,22 +1282,31 @@ export default function GlyphScopeX() {
       const cells = getSpriteCells(targets, layout);
       const baseName = sanitizeFileName(`${exportFontName()} sprite`);
 
-      // Draw the PNG first: if the browser can't make an image this large, nothing is saved
+      // Draw the PNG first, so that its memory is free again before the other files are built
       let pngBlob = null;
+      let pngError = null;
       if (formats.png) {
-        const tooLarge = 'The sprite sheet is too large for a PNG in this browser. Try fewer glyphs or a smaller cell size.';
         const canvas = document.createElement('canvas');
-        canvas.width = layout.width;
-        canvas.height = layout.height;
-        // Larger canvases can freeze or crash the tab while being drawn and encoded
-        const ctx = layout.width * layout.height <= 120_000_000 ? canvas.getContext('2d') : null;
-        if (!ctx) throw new Error(tooLarge);
-        if (!transparent) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, layout.width, layout.height); }
-        cells.forEach(({ path }) => { if (path) { path.fill = fill; path.draw(ctx); } });
-        pngBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-        canvas.width = 0; canvas.height = 0;
-        if (!pngBlob) throw new Error(tooLarge);
+        try {
+          // Browsers refuse or crash on larger canvases (phones much earlier than computers)
+          const phone = window.matchMedia?.('(hover: none) and (pointer: coarse)').matches;
+          const maxArea = phone ? 16_777_216 : 268_435_456;
+          canvas.width = layout.width;
+          canvas.height = layout.height;
+          const ctx = layout.width * layout.height <= maxArea ? canvas.getContext('2d') : null;
+          if (ctx) {
+            if (!transparent) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, layout.width, layout.height); }
+            cells.forEach(({ path }) => { if (path) { path.fill = fill; path.draw(ctx); } });
+            pngBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+          }
+        } catch (e) {
+          console.error(e);
+        } finally {
+          canvas.width = 0; canvas.height = 0;
+        }
+        if (!pngBlob) pngError = 'The sprite sheet is too large for a PNG in this browser. Try fewer glyphs or a smaller cell size.';
       }
+      if (pngError && !formats.json && !formats.svg) throw new Error(pngError);
 
       if (formats.json) {
         const meta = {
@@ -1276,7 +1327,8 @@ export default function GlyphScopeX() {
       }
 
       if (pngBlob) saveAs(pngBlob, `${baseName}.png`);
-      toast.success(`Sprite sheet with ${targets.length} glyphs created.`, { id: toastId });
+      if (pngError) toast.error(`${pngError} The ${[formats.svg && 'SVG', formats.json && 'JSON'].filter(Boolean).join(' and ')} ${formats.svg && formats.json ? 'were' : 'was'} saved.`, { id: toastId, duration: 6000 });
+      else toast.success(`Sprite sheet with ${targets.length} glyphs created.`, { id: toastId });
     } catch (e) {
       console.error(e);
       toast.error(e?.message || 'Font too large or browser memory limit reached.', { id: toastId });
@@ -1535,9 +1587,17 @@ export default function GlyphScopeX() {
     return () => ro.disconnect();
   }, [clampFloatingPos, unicodeData]); // <main> only exists once the Unicode data has loaded
   // A tap that selects a glyph must not also land on the toolbar that appears under the finger
+  // (a mouse or pen click can't, so there the toolbar works at once)
   const [barReady, setBarReady] = useState(false);
+  const lastPointerRef = useRef('mouse');
+  useEffect(() => {
+    const note = (e) => { lastPointerRef.current = e.pointerType; };
+    window.addEventListener('pointerdown', note, true);
+    return () => window.removeEventListener('pointerdown', note, true);
+  }, []);
   useEffect(() => {
     if (!hasSelection) { setBarReady(false); return undefined; }
+    if (lastPointerRef.current !== 'touch') { setBarReady(true); return undefined; }
     const t = setTimeout(() => setBarReady(true), 400);
     return () => clearTimeout(t);
   }, [hasSelection]);

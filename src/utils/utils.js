@@ -191,6 +191,9 @@ const safeCharToken = (cp) => {
 };
 
 /** Build an export file name (without extension) for one glyph. */
+/** Digits for {index} in file names: 4, or more when the font has 10,000 glyphs or more (so names still sort). */
+export const fileIndexWidth = (font) => Math.max(4, String(Math.max(0, (font?.numGlyphs || 1) - 1)).length);
+
 export const buildGlyphFileName = (pattern, g, { fontName = 'font', blockName = '', indexWidth = 4 } = {}) => {
   const uni = g.unicode !== undefined && g.unicode !== null;
   // Fonts without glyph names (post table v3): use the AGL-style uniXXXX / uXXXXX names

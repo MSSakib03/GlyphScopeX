@@ -4,6 +4,7 @@ import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, ClampedNumberInput } from './UIComponents';
 import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
+import { registeredFaces, instanceFaces, dropInstance, forgetClosedFonts } from '../utils/testerFaces';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -15,8 +16,6 @@ const CHECKER_STYLE = {
   backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
 };
 
-// FontFaces registered in document.fonts, keyed by font id (they survive re-mounts).
-const registeredFaces = new Map();
 const familyFor = (f) => `gsx-tt-${f.id}`;
 
 const axisOf = (f, tag) => f.fontObj?.tables?.fvar?.axes?.find(a => a.tag === tag);
@@ -36,17 +35,15 @@ const STRETCH_KEYWORDS = [[50, 'ultra-condensed'], [62.5, 'extra-condensed'], [7
 // Canvas text can only set the weight and a width keyword. For any other axis (opsz, slnt,
 // GRAD, custom axes) or a width between keywords, the preview uses a static copy of the font
 // made at the chosen instance, so the preview and PNG match the SVG export.
-const instanceFaces = new Map(); // font id → { shown: { key, family, face } | null, pending: { key, promise } | null }
 let instanceCount = 0;
 const coordsKey = (coords) => Object.keys(coords).sort().map(k => `${k}=${coords[k]}`).join(',');
 const needsInstance = (coords) => !!coords && Object.entries(coords).some(([tag, v]) => tag !== 'wght' && !(tag === 'wdth' && STRETCH_KEYWORDS.some(k => k[0] === v)));
 /** The static copy to draw with; while a newer one is being made, the last one stays (closer than none). */
-const readyInstance = (f, coords) => (needsInstance(coords) ? instanceFaces.get(f.id)?.shown || null : null);
-const dropInstance = (id) => {
-  const e = instanceFaces.get(id);
-  if (!e) return;
-  instanceFaces.delete(id);
-  if (e.shown) document.fonts.delete(e.shown.face);
+const readyInstance = (f, coords, exact = false) => {
+  if (!needsInstance(coords)) return null;
+  const shown = instanceFaces.get(f.id)?.shown || null;
+  // An export must not use a copy made for other axis values
+  return exact && shown && shown.key !== coordsKey(coords) ? null : shown;
 };
 const ensureInstanceFace = (f, coords) => {
   const key = coordsKey(coords);
@@ -80,8 +77,8 @@ const ensureInstanceFace = (f, coords) => {
 };
 
 /** CSS `font` shorthand for a font at its selected instance (weight + nearest width keyword). */
-const cssFontFor = (f, coords, fontSize) => {
-  const instance = readyInstance(f, coords);
+const cssFontFor = (f, coords, fontSize, exact = false) => {
+  const instance = readyInstance(f, coords, exact);
   if (instance) return `${fontSize}px "${instance.family}"`;
   const parts = [];
   if (coords && axisOf(f, 'wght') && coords.wght !== undefined) parts.push(Math.round(Math.max(1, Math.min(1000, coords.wght))));
@@ -219,14 +216,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   // Register all fonts with the browser
   useEffect(() => {
     let cancelled = false;
-    // Fonts that were removed from the app: take their faces out of document.fonts
-    const live = new Set(fontList.map(f => f.id));
-    [...registeredFaces.keys()].filter(id => !live.has(id)).forEach(id => {
-      const pending = registeredFaces.get(id);
-      registeredFaces.delete(id);
-      pending.then(face => document.fonts.delete(face)).catch(() => {});
-    });
-    [...instanceFaces.keys()].filter(id => !live.has(id)).forEach(dropInstance);
+    forgetClosedFonts(fontList.map(f => f.id));
     Promise.allSettled(fontList.map(ensureFontFace)).then(results => {
       if (cancelled) return;
       results.forEach((r, i) => {
@@ -293,7 +283,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   const backgroundFor = (layers) => (layers.length && layers.every(l => isLightColor(l.color)) ? '#000000' : '#FFFFFF');
 
   /** Paint text layers into a canvas of w × h CSS pixels at the given pixel scale. */
-  const paint = (canvas, w, h, layers, scale) => {
+  const paint = (canvas, w, h, layers, scale, exact = false) => {
     const pw = Math.max(1, Math.round(w * scale));
     const ph = Math.max(1, Math.round(h * scale));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
@@ -308,7 +298,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       if (!f) return;
       ctx.save();
       ctx.globalAlpha = opacity;
-      ctx.font = cssFontFor(f, variations[f.id], fontSize);
+      ctx.font = cssFontFor(f, variations[f.id], fontSize, exact);
       ctx.fillStyle = color;
       ctx.textBaseline = 'middle';
       ctx.textAlign = align;
@@ -460,7 +450,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       const { w, h } = effectiveFitMode === 'none' ? { w: manualCanvasW, h: manualCanvasH }
         : effectiveFitMode === 'separate' && listFont ? sizeFor(listFont) : measureFit();
       const off = document.createElement('canvas');
-      paint(off, w, h, layers, pngScale);
+      paint(off, w, h, layers, pngScale, true);
       off.toBlob(blob => {
         if (blob) saveAs(blob, `${safeName}${pngScale > 1 ? ` @${pngScale}x` : ''}.png`);
         else toast.error('Could not create the PNG (image too large?). Try a smaller scale.');
@@ -507,11 +497,11 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-4 space-y-4 lg:border-r border-gray-100 dark:border-gray-700 lg:pr-4">
-            <SliderControl label="Font Size" value={fontSize} min={8} max={300} step={1} onChange={setFontSize} unit="px" />
-            <SliderControl label="Line height" value={lineHeight} min={0.8} max={3} step={0.05} onChange={setLineHeight} unit="×" />
+            <SliderControl label="Font Size" value={fontSize} min={8} max={300} typedMin={1} typedMax={2000} step={1} onChange={setFontSize} unit="px" />
+            <SliderControl label="Line height" value={lineHeight} min={0.8} max={3} typedMin={0.1} typedMax={10} step={0.05} onChange={setLineHeight} unit="×" />
             <div className="grid grid-cols-2 gap-2">
-              <SliderControl label="Pad H" value={padH} min={0} max={200} step={5} onChange={setPadH} unit="px" />
-              <SliderControl label="Pad V" value={padV} min={0} max={200} step={5} onChange={setPadV} unit="px" />
+              <SliderControl label="Pad H" value={padH} min={0} max={200} typedMax={2000} step={5} onChange={setPadH} unit="px" />
+              <SliderControl label="Pad V" value={padV} min={0} max={200} typedMax={2000} step={5} onChange={setPadV} unit="px" />
             </div>
           </div>
 

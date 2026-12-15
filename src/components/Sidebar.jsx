@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import {
   cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
-  FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName
+  FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName, fileIndexWidth
 } from '../utils/utils';
 import { Button, SliderControl, AppLogo, Section, Segmented, DraftNumberInput } from './UIComponents';
 
@@ -361,7 +361,7 @@ const Sidebar = ({
               {sampleGlyph && (
                 <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 font-mono break-all" title="Example file name">
                   <FileText size={10} className="inline mr-1 -mt-0.5" />
-                  {buildGlyphFileName(filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph) })}.{exportFormat === 'png' ? 'png' : 'svg'}
+                  {buildGlyphFileName(filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph), indexWidth: fileIndexWidth(font) })}.{exportFormat === 'png' ? 'png' : 'svg'}
                 </div>
               )}
             </div>
@@ -480,7 +480,7 @@ const Sidebar = ({
               <div className="text-[10px] text-gray-500 dark:text-gray-400">Colour glyphs keep their own colours in Fill mode; layers with no palette colour use the glyph colour.</div>
             </div>
           )}
-          <SliderControl label="Stroke width" value={currentSettings.strokeWidth} min={0} max={5} step={0.05} unit="" onChange={(v) => set('strokeWidth', v)} onAfterChange={commitSettingChange} />
+          <SliderControl label="Stroke width" value={currentSettings.strokeWidth} min={0} max={5} typedMax={50} step={0.05} unit="" onChange={(v) => set('strokeWidth', v)} onAfterChange={commitSettingChange} />
           {currentSettings.strokeWidth < 1 && currentSettings.renderMode === 'fill' && currentSettings.backgroundColor === 'transparent' && (
             <div className="text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900 rounded-lg p-1.5">Thinning (&lt; 1) needs a solid background colour.</div>
           )}

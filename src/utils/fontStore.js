@@ -61,6 +61,9 @@ export class StoreFullError extends Error {
 
 // Fonts that did not fit: not tried again on every save (only after they are closed and reopened)
 const didNotFit = new Set();
+// Fonts this tab has read or written. Only these are removed when they leave the list,
+// so a second tab doesn't delete the fonts the first one added.
+const known = new Set();
 
 const writeStore = async (fontList, activeKey) => {
   const keys = fontList.map(fontKey);
@@ -68,8 +71,10 @@ const writeStore = async (fontList, activeKey) => {
   const keep = new Set(keys);
   didNotFit.forEach(k => { if (!keep.has(k)) didNotFit.delete(k); });
   // Removals first, in their own transaction, so a full disk can't bring removed fonts back
-  const gone = existing.filter(k => !keep.has(k));
+  const gone = existing.filter(k => known.has(k) && !keep.has(k));
   if (gone.length) await tx('readwrite', s => { gone.forEach(k => s.delete(k)); });
+  gone.forEach(k => known.delete(k));
+  keys.forEach(k => known.add(k));
   // One transaction per font: one that doesn't fit doesn't stop the others
   const failed = [];
   for (const f of fontList.filter(x => !existing.includes(fontKey(x)) && !didNotFit.has(fontKey(x)))) {
@@ -88,7 +93,7 @@ const writeStore = async (fontList, activeKey) => {
 // Saves run one after another, so an older save can't put back a font removed since
 let queue = Promise.resolve();
 
-/** Make the store hold exactly these fonts. */
+/** Save these fonts, and remove the ones this tab closed. */
 export const syncStoredFonts = (fontList, activeKey) => {
   const run = queue.then(() => writeStore(fontList, activeKey));
   queue = run.catch(() => {});
@@ -99,6 +104,7 @@ export const syncStoredFonts = (fontList, activeKey) => {
 export const loadStoredFonts = async () => {
   const meta = readMeta();
   const all = (await tx('readonly', s => s.getAll())) || [];
+  all.forEach(rec => known.add(rec.key));
   const rank = (k) => { const i = meta.order.indexOf(k); return i < 0 ? Infinity : i; };
   return { fonts: all.sort((a, b) => rank(a.key) - rank(b.key)), activeKey: meta.active };
 };
@@ -106,6 +112,7 @@ export const loadStoredFonts = async () => {
 export const clearStoredFonts = () => {
   const run = queue.then(async () => {
     didNotFit.clear();
+    known.clear();
     try { localStorage.removeItem(META_KEY); } catch { /* ignore */ }
     await tx('readwrite', s => s.clear());
   });
