@@ -948,11 +948,13 @@ export const renameSfnt = (buffer, family, style) => {
   }
 
   const isRibbi = RIBBI.includes(style.toLowerCase());
-  const isItalic = /\b(italic|oblique)\b/i.test(style);
+  const isItalic = /\bitalic\b/i.test(style);
+  // "Oblique" keeps its own style-linked family, so an Oblique and an Italic instance don't clash
+  const isOblique = !isItalic && /\boblique\b/i.test(style);
   const isBold = isRibbi && /\bbold\b/i.test(style);
   // Outside the four basic styles, the style-linked family keeps the weight ("Family Light")
   // and the subfamily says only Regular or Italic
-  const legacyFamily = isRibbi ? family : `${family} ${style.replace(/\s*\b(italic|oblique)\b\s*/gi, ' ').trim()}`.trim();
+  const legacyFamily = isRibbi ? family : `${family} ${style.replace(/\s*\bitalic\b\s*/gi, ' ').trim()}`.trim();
   const legacyStyle = isRibbi ? (isBold && isItalic ? 'Bold Italic' : isBold ? 'Bold' : isItalic ? 'Italic' : 'Regular') : (isItalic ? 'Italic' : 'Regular');
   // PostScript names allow printable ASCII only: never let a non-Latin name leave it empty
   const psPart = (s, fallback) => s.replace(/[^A-Za-z0-9]/g, '') || fallback;
@@ -1012,8 +1014,9 @@ export const renameSfnt = (buffer, family, style) => {
   if (os2 && os2.length >= 64) {
     const data = new Uint8Array(buffer.slice(os2.offset, os2.offset + os2.length));
     const d = new DataView(data.buffer);
-    let fs = d.getUint16(62) & ~(0x01 | 0x20 | 0x40);
+    let fs = d.getUint16(62) & ~(0x01 | 0x20 | 0x40 | 0x200);
     if (isItalic) fs |= 0x01;
+    if (isOblique && d.getUint16(0) >= 4) fs |= 0x200;
     if (isBold) fs |= 0x20;
     if (!isItalic && !isBold) fs |= 0x40;
     d.setUint16(62, fs);

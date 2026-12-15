@@ -42,8 +42,9 @@ export const Segmented = ({ options, value, onChange, size = 'sm' }) => (
  * an edit (pointer released, key released or number input blurred) so that it can
  * be used to commit an undo-history entry.
  */
-export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChange, onAfterChange, unit = '' }) => {
-  // What the user is typing in the number box; it is only clamped to [min, max] when the edit ends
+export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChange, onAfterChange, unit = '', typedMin = min, typedMax = Infinity }) => {
+  // What the user is typing in the number box. A typed number may go past the slider's range
+  // (for example a scale above 5); it is only kept within [typedMin, typedMax] when the edit ends.
   const [draft, setDraft] = useState(null);
   const name = ariaLabel || (typeof label === 'string' ? label : undefined);
   const commit = () => { if (onAfterChange) onAfterChange(); };
@@ -51,7 +52,7 @@ export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChang
     if (draft !== null) {
       const n = Number(draft);
       if (String(draft).trim() !== '' && Number.isFinite(n)) {
-        const clamped = Math.max(min, Math.min(max, n));
+        const clamped = Math.max(typedMin, Math.min(typedMax, n));
         if (clamped !== value) onChange(clamped);
       }
       setDraft(null);
@@ -73,8 +74,8 @@ export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChang
               const raw = e.target.value;
               setDraft(raw);
               const n = Number(raw);
-              // Show the change live while the typed number is in range
-              if (raw !== '' && Number.isFinite(n) && n >= min && n <= max) onChange(n);
+              // Show the change live while the typed number is allowed
+              if (raw !== '' && Number.isFinite(n) && n >= typedMin && n <= typedMax) onChange(n);
             }}
             onBlur={endTyping}
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
@@ -206,10 +207,11 @@ export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = tr
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const useDialogFocus = () => {
   const ref = useRef(null);
+  // Remember the opener while rendering, before a control inside the dialog takes focus with autoFocus
+  const [previous] = useState(() => (typeof document !== 'undefined' ? document.activeElement : null));
   useEffect(() => {
     const panel = ref.current;
     if (!panel) return undefined;
-    const previous = document.activeElement;
     if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
     const onKeyDown = (e) => {
       if (e.key !== 'Tab') return;
@@ -225,12 +227,12 @@ const useDialogFocus = () => {
       panel.removeEventListener('keydown', onKeyDown);
       if (previous && typeof previous.focus === 'function' && document.contains(previous)) previous.focus({ preventScroll: true });
     };
-  }, []);
+  }, [previous]);
   return ref;
 };
 
 /** Inner part of a dialog, mounted only while it is open so the focus hook runs on open and close. */
-const DialogPanel = ({ className, children }) => {
+export const DialogPanel = ({ className, children }) => {
   const ref = useDialogFocus();
   return <div ref={ref} tabIndex={-1} className={cn(className, "focus:outline-none")}>{children}</div>;
 };

@@ -8,7 +8,7 @@
 
 import hbWasmBase64 from 'harfbuzzjs/dist/harfbuzz.wasm?base64';
 import subsetWasmBase64 from 'harfbuzzjs/dist/harfbuzz-subset.wasm?base64';
-import { splitScriptRuns } from './scriptRuns';
+import { splitScriptRuns, visualRunOrder } from './scriptRuns';
 
 const base64ToBytes = (b64) => {
   const bin = atob(b64);
@@ -84,9 +84,8 @@ export const shapeToPath = async (buffer, text, { fontSize, x = 0, baselineY = 0
   const funcs = getDrawFuncs(hb);
   const parts = [];
   const glyphs = [];
-  // HarfBuzz returns each run's glyphs left to right; the runs themselves run right to left
-  // when the line starts in a right-to-left script
-  const visual = runs.length > 1 && runs[0].rtl ? [...runs].reverse() : runs;
+  // HarfBuzz returns each run's glyphs left to right; put the runs themselves in drawing order
+  const visual = visualRunOrder(runs);
   visual.forEach(({ infos, positions, start }) => {
     infos.forEach((info, i) => {
       const p = positions[i];

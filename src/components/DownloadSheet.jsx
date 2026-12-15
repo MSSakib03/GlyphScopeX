@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { X, Download, Loader2, FileArchive, ImageIcon, Shapes, FileCode, SlidersHorizontal, ChevronRight } from 'lucide-react';
-import { Segmented } from './UIComponents';
+import { Segmented, DialogPanel } from './UIComponents';
 
 /** One full-width download choice: what it saves and how many glyphs. */
 const Choice = ({ label, hint, count, onClick, disabled, primary }) => (
@@ -50,7 +50,7 @@ const DownloadSheet = ({
   return (
     <div className="fixed inset-0 z-[70] flex flex-col justify-end" role="dialog" aria-modal="true" aria-label="Download">
       <div className="absolute inset-0 bg-gray-950/50 backdrop-blur-[1px] animate-fade-in" onClick={onClose} aria-hidden="true" />
-      <div className="sheet-panel relative max-h-[85dvh] overflow-y-auto custom-scrollbar bg-white dark:bg-gray-900 rounded-t-2xl shadow-2xl border-t border-gray-200 dark:border-gray-800 animate-pop">
+      <DialogPanel className="sheet-panel relative max-h-[85dvh] overflow-y-auto custom-scrollbar bg-white dark:bg-gray-900 rounded-t-2xl shadow-2xl border-t border-gray-200 dark:border-gray-800 animate-pop">
         <div className="sticky top-0 z-10 bg-white/95 dark:bg-gray-900/95 backdrop-blur px-4 pt-2 pb-3 border-b border-gray-100 dark:border-gray-800">
           <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-700" aria-hidden="true" />
           <div className="flex items-center justify-between">
@@ -94,7 +94,7 @@ const DownloadSheet = ({
             <SlidersHorizontal size={16} /> <span className="flex-1 text-left">File names, folders &amp; more options</span> <ChevronRight size={16} />
           </button>
         </div>
-      </div>
+      </DialogPanel>
     </div>
   );
 };

@@ -149,7 +149,7 @@ const GlyphInspector = ({
           <div className="text-[10px] text-gray-500 dark:text-gray-400">{position + 1} / {total}</div>
         </div>
         <Button variant="ghost" size="icon" onClick={onNext} disabled={position >= total - 1} title="Next glyph (→)"><ChevronRight size={18} /></Button>
-        <Button variant="ghost" size="icon" onClick={onClose} title="Close (Esc)" autoFocus><X size={18} /></Button>
+        <Button variant="ghost" size="icon" onClick={onClose} title="Close (Esc)"><X size={18} /></Button>
       </div>
 
       <div className="flex-1 overflow-y-auto custom-scrollbar">

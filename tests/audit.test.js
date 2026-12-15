@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
-import { splitScriptRuns } from '../src/utils/scriptRuns';
+import { splitScriptRuns, visualRunOrder } from '../src/utils/scriptRuns';
 import { buildIconPack } from '../src/utils/iconPack';
 import { parseFontBuffer, renameSfnt, generateCSS, buildGlyphFileName, DEFAULT_SETTINGS } from '../src/utils/utils';
 import { makeTestFontBuffer } from './fixture';
@@ -22,6 +22,18 @@ describe('script runs for shaping', () => {
     const runs = splitScriptRuns('😀 مرحبا world');
     expect(runs.map(r => [r.start, r.rtl])).toEqual([[0, true], [9, false]]);
   });
+  it('gives the space between directions to the line\'s own direction', () => {
+    const runs = splitScriptRuns('Hello مرحبا world');
+    expect(runs.map(r => r.text)).toEqual(['Hello ', 'مرحبا', ' world']);
+    expect(runs.map(r => r.start)).toEqual([0, 6, 11]);
+    expect(visualRunOrder(runs).map(r => r.text)).toEqual(['Hello ', 'مرحبا', ' world']);
+  });
+  it('orders runs right to left on a right-to-left line, keeping Latin in reading order', () => {
+    // Drawn from the left: "عالم", a space, "hello", a space, "مرحبا"
+    const runs = splitScriptRuns('مرحبا hello عالم');
+    expect(runs.map(r => r.text)).toEqual(['مرحبا ', 'hello', ' عالم']);
+    expect(visualRunOrder(runs).map(r => r.text)).toEqual([' عالم', 'hello', 'مرحبا ']);
+  });
 });
 
 describe('static instance names', () => {
@@ -36,6 +48,11 @@ describe('static instance names', () => {
     expect(font.names.windows?.fontSubfamily?.en ?? font.names.fontSubfamily?.en).toBe('Italic');
     expect(fsSelection).toBe(0x01);
     expect(macStyle).toBe(0x2);
+  });
+  it('keeps Oblique apart from Italic', () => {
+    const { fsSelection, font } = styleBits(renameSfnt(makeTestFontBuffer(), 'Fam', 'Oblique'));
+    expect(font.names.windows?.fontFamily?.en ?? font.names.fontFamily?.en).toBe('Fam Oblique');
+    expect(fsSelection & 0x01).toBe(0);
   });
   it('marks a plain weight as regular', () => {
     expect(styleBits(renameSfnt(makeTestFontBuffer(), 'Fam', 'Semi Bold')).fsSelection).toBe(0x40);

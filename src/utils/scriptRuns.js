@@ -62,5 +62,44 @@ export const splitScriptRuns = (text) => {
     offset += ch.length;
   }
   if (current) runs.push(current);
+
+  // Spaces and punctuation between a left-to-right and a right-to-left run follow the line's
+  // own direction (the direction of its first script), as in the Unicode bidi rules
+  const baseRtl = runs.find(r => r.script)?.rtl ?? false;
+  for (let i = 0; i < runs.length - 1; i++) {
+    const a = runs[i];
+    const b = runs[i + 1];
+    if (a.rtl === b.rtl || a.rtl === baseRtl) continue;
+    const m = a.text.match(MOVABLE_TAIL);
+    if (!m || m[0].length === a.text.length) continue;
+    a.text = a.text.slice(0, -m[0].length);
+    b.text = m[0] + b.text;
+    b.start -= m[0].length;
+  }
   return runs.map(({ text: t, start, rtl }) => ({ text: t, start, rtl }));
+};
+
+// Trailing spaces and punctuation; combining marks are left with the letter they belong to
+const MOVABLE_TAIL = /[\p{White_Space}\p{P}\p{S}]+$/u;
+
+/**
+ * Put runs in the order they are drawn from left to right. A line that starts in a
+ * right-to-left script reads right to left as a whole; runs in the other direction keep
+ * their own order inside it.
+ */
+export const visualRunOrder = (runs) => {
+  if (runs.length < 2) return runs;
+  const baseRtl = runs[0].rtl;
+  const ordered = baseRtl ? [...runs].reverse() : [...runs];
+  const out = [];
+  let i = 0;
+  while (i < ordered.length) {
+    if (ordered[i].rtl === baseRtl) { out.push(ordered[i]); i++; continue; }
+    // A stretch in the other direction: reverse it back into its own reading order
+    let j = i;
+    while (j < ordered.length && ordered[j].rtl !== baseRtl) j++;
+    out.push(...ordered.slice(i, j).reverse());
+    i = j;
+  }
+  return out;
 };

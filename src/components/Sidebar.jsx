@@ -149,8 +149,8 @@ const Sidebar = ({
     return (
       <aside className="hidden md:flex w-[60px] bg-white/90 dark:bg-gray-900/90 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex-col items-center py-3 gap-2 shrink-0 z-20">
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title="Expand sidebar"><PanelLeftOpen size={20} /></Button>
-        <label className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer" title="Add fonts">
-          <Upload size={18} /><input type="file" className="hidden" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
+        <label className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer relative focus-within:outline-none focus-within:ring-2 focus-within:ring-violet-500" title="Add fonts">
+          <Upload size={18} /><input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
         </label>
         {font && <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester"><Keyboard size={18} /></Button>}
       </aside>
@@ -178,15 +178,15 @@ const Sidebar = ({
         <Section
           id="fonts" title="Fonts" icon={FileType} badge={fontList.length || null}
           action={fontList.length > 0 && (
-            <label className="text-[11px] font-semibold text-violet-600 dark:text-violet-400 cursor-pointer hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md px-2 py-1 flex items-center gap-1"><Upload size={11} /> Add<input type="file" className="hidden" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
+            <label className="text-[11px] font-semibold text-violet-600 dark:text-violet-400 cursor-pointer hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md px-2 py-1 flex items-center gap-1 relative focus-within:outline-none focus-within:ring-2 focus-within:ring-violet-500"><Upload size={11} /> Add<input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
           )}
         >
           {fontList.length === 0 ? (
-            <label className="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-violet-400 hover:bg-violet-50/50 dark:hover:bg-violet-900/20 transition-all">
+            <label className="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-violet-400 hover:bg-violet-50/50 dark:hover:bg-violet-900/20 transition-all relative focus-within:outline-none focus-within:ring-2 focus-within:ring-violet-500">
               <Upload className="text-violet-500 mb-2" size={20} />
               <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Upload fonts</span>
               <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 text-center">TTF, OTF, WOFF, WOFF2, TTC · static or variable</p>
-              <input type="file" className="hidden" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
+              <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
             </label>
           ) : (
             <div className="space-y-1.5">
@@ -236,7 +236,7 @@ const Sidebar = ({
                   {compareFontIndex !== null && (
                     <div className="space-y-2 p-2 bg-gray-50 dark:bg-gray-800/60 rounded-lg border border-gray-100 dark:border-gray-700">
                       <div className="flex items-center gap-2"><span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1">Overlay colour</span><ColorInput value={currentSettings.comparisonColor} fallback="#ff0000" onChange={(v) => set('comparisonColor', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" /></div>
-                      <SliderControl label="Overlay opacity" value={currentSettings.comparisonOpacity} min={0.1} max={1} step={0.1} onChange={(v) => set('comparisonOpacity', v)} onAfterChange={commitSettingChange} />
+                      <SliderControl label="Overlay opacity" value={currentSettings.comparisonOpacity} min={0.1} max={1} typedMax={1} step={0.1} onChange={(v) => set('comparisonOpacity', v)} onAfterChange={commitSettingChange} />
                     </div>
                   )}
                 </div>
@@ -292,7 +292,7 @@ const Sidebar = ({
                     ariaLabel={`${axis.name?.en || axis.tag} (${axis.tag})`}
                     label={<span>{axis.name?.en || axis.tag} <span className="font-mono text-gray-500 dark:text-gray-400">{axis.tag}</span></span>}
                     value={variationCoords[axis.tag] ?? axis.defaultValue}
-                    min={axis.minValue} max={axis.maxValue} step={step}
+                    min={axis.minValue} max={axis.maxValue} typedMax={axis.maxValue} step={step}
                     onChange={(v) => onVariationChange({ ...variationCoords, [axis.tag]: Math.min(axis.maxValue, Math.max(axis.minValue, v)) })}
                   />
                 );
@@ -448,8 +448,8 @@ const Sidebar = ({
             <div className="space-y-1"><FieldLabel>Move Y</FieldLabel><DraftNumberInput aria-label="Move Y" value={currentSettings.translateY} onChange={(v) => set('translateY', v)} onCommit={commitSettingChange} className={inputCls} /></div>
           </div>
           <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
-          <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />
-          <SliderControl label="Rotate" value={currentSettings.rotate} min={0} max={360} step={1} unit="°" onChange={(v) => set('rotate', v)} onAfterChange={commitSettingChange} />
+          <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} typedMax={95} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />
+          <SliderControl label="Rotate" value={currentSettings.rotate} min={0} max={360} typedMin={-360} typedMax={360} step={1} unit="°" onChange={(v) => set('rotate', v)} onAfterChange={commitSettingChange} />
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipH: !currentSettings.flipH })} className={currentSettings.flipH ? "bg-violet-50 border-violet-300 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800" : ""} title="Flip horizontal"><MoveHorizontal size={14} /> Flip H</Button>
             <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipV: !currentSettings.flipV })} className={currentSettings.flipV ? "bg-violet-50 border-violet-300 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800" : ""} title="Flip vertical"><MoveVertical size={14} /> Flip V</Button>

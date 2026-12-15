@@ -152,6 +152,15 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   const [fontStyles, setFontStyles] = useState(() => Object.fromEntries(fontList.map((_, i) => [i, { color: getAutoColor(i), opacity: 0.7 }])));
   const [layerOrder, setLayerOrder] = useState(() => fontList.map((_, i) => i));
   const [draggedItem, setDraggedItem] = useState(null);
+  // While a slider in a layer row is held, the row must not start a drag (Firefox would drag the row)
+  const [sliderHeld, setSliderHeld] = useState(false);
+  useEffect(() => {
+    if (!sliderHeld) return undefined;
+    const release = () => setSliderHeld(false);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    return () => { window.removeEventListener('pointerup', release); window.removeEventListener('pointercancel', release); };
+  }, [sliderHeld]);
   const [isFontsReady, setIsFontsReady] = useState(false);
   const canvasRefs = useRef({});
 
@@ -508,7 +517,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                 return (
                   <div
                     key={f.id}
-                    draggable="true"
+                    draggable={sliderHeld ? 'false' : 'true'}
                     onDragStart={(e) => handleLayerDragStart(e, originalIndex)}
                     onDragOver={(e) => handleLayerDragOver(e, originalIndex)}
                     onDrop={(e) => { e.preventDefault(); e.stopPropagation(); }}
@@ -529,7 +538,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                       </div>
                       <div className="w-20 flex items-center gap-1">
                         <SlidersHorizontal size={10} className="text-gray-500 dark:text-gray-400" />
-                        <input type="range" aria-label={`${f.name} opacity`} min="0" max="1" step="0.1" value={style.opacity} onChange={(e) => updateFontStyle(originalIndex, 'opacity', parseFloat(e.target.value))} className="w-full h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-violet-500" />
+                        <input type="range" aria-label={`${f.name} opacity`} min="0" max="1" step="0.1" value={style.opacity} onChange={(e) => updateFontStyle(originalIndex, 'opacity', parseFloat(e.target.value))} onPointerDown={() => setSliderHeld(true)} className="w-full h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-violet-500" />
                       </div>
                     </div>
                   </div>
