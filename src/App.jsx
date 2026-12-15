@@ -510,11 +510,13 @@ export default function GlyphScopeX() {
     let newOverrides = o;
     if (selectedIndices.size > 0) {
       newOverrides = { ...o };
-      // A move typed for the selection replaces a dragged one, so there is no drag to reset any more
-      const typedMove = 'translateX' in patch || 'translateY' in patch;
+      // A move typed for the selection replaces the dragged one on that axis: Reset then leaves
+      // that axis as typed and still undoes the drag on the other
+      const typed = ['translateX', 'translateY'].filter(k => k in patch);
       selectedIndices.forEach(i => {
         newOverrides[i] = { ...o[i], ...patch };
-        if (typedMove) delete newOverrides[i].dragFrom;
+        const from = newOverrides[i].dragFrom;
+        if (from && typed.length) newOverrides[i].dragFrom = { ...from, ...Object.fromEntries(typed.map(k => [k, patch[k]])) };
       });
       setOverrides(newOverrides);
     } else {
@@ -783,16 +785,18 @@ export default function GlyphScopeX() {
     // After a failed restore, wait until the user opens a font before writing over the store
     if (!keepStoreRef.current && rememberFonts && fontList.length === 0) return undefined;
     keepStoreRef.current = true;
-    let done = false;
+    let started = false;
+    let finished = false; // the page-close save is still needed while this one runs
     const save = async () => {
-      if (done) return;
-      done = true;
+      if (started) return;
+      started = true;
       try {
         const store = await import('./utils/fontStore');
         storeModuleRef.current = store;
-        if (!rememberFonts) { await store.clearStoredFonts(); return; }
+        if (!rememberFonts) { await store.clearStoredFonts(); finished = true; return; }
         const active = fontList[activeFontIndex];
         await store.syncStoredFonts(fontList, active ? store.fontKey(active) : null);
+        finished = true;
       } catch (err) {
         console.warn('Could not save fonts on this device', err);
         if (err?.name === 'StoreFullError') toast.error(`${err.message}. They will need to be opened again next time.`, { id: 'store-full' });
@@ -801,8 +805,8 @@ export default function GlyphScopeX() {
     const t = setTimeout(save, 600);
     // Closing or reloading the page right after a change still saves it (nothing can be waited for then)
     const saveNow = () => {
-      if (done || !storeModuleRef.current) return;
-      done = true;
+      if (finished || !storeModuleRef.current) return;
+      finished = true;
       if (!rememberFonts) { storeModuleRef.current.clearStoredFontsNow(); return; }
       const active = fontList[activeFontIndex];
       storeModuleRef.current.saveStoredFontsNow(fontList, active ? storeModuleRef.current.fontKey(active) : null);
