@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseSubsetCodePoints } from '../src/utils/fontBuild';
 import {
-  parseFontBuffer, renameSfnt, getFontName, generateCSS, webfontFileBase, extractCollectionFaces, isLightColor, homePosition, DEFAULT_SETTINGS,
+  parseFontBuffer, renameSfnt, getFontName, generateCSS, webfontFileBase, extractCollectionFaces, isLightColor, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, DEFAULT_SETTINGS,
 } from '../src/utils/utils';
 import { makeTestFontBuffer } from './fixture';
 
@@ -58,13 +58,20 @@ describe('colours', () => {
 
 describe('reset position', () => {
   const global = { ...DEFAULT_SETTINGS, positioning: 'center', translateX: 20, translateY: 0 };
-  it('keeps the shared sideways move and the offset of the glyph\'s own Base positioning', () => {
-    expect(homePosition({ positioning: 'baseline', translateY: 10 }, global)).toEqual({ translateX: 20, translateY: 10 });
+  it('puts a dragged glyph back exactly where it was, Base offset included', () => {
+    const own = { positioning: 'baseline', translateY: 10 };
+    const dragged = dragGlyphPatch(dragGlyphPatch(own, 5, 30), 8, 40);
+    expect(isMovedOnItsOwn(dragged, global)).toBe(true);
+    expect(resetGlyphPatch(dragged)).toEqual(own);
+    expect(isMovedOnItsOwn(resetGlyphPatch(dragged), global)).toBe(false);
   });
-  it('centres an auto-fitted glyph when the shared positioning is another', () => {
-    expect(homePosition({ positioning: 'center', translateX: 0, translateY: 0 }, { ...global, positioning: 'baseline', translateY: 10 }).translateY).toBe(0);
+  it('offers no reset for glyphs that were only set, not dragged', () => {
+    expect(isMovedOnItsOwn({ positioning: 'center', translateX: 0, translateY: 0 }, global)).toBe(false);
+    expect(isMovedOnItsOwn(undefined, global)).toBe(false);
   });
-  it('follows the shared move for a glyph with the shared positioning', () => {
-    expect(homePosition({ translateX: 5, translateY: 7 }, global)).toEqual({ translateX: 20, translateY: 0 });
+  it('lets a glyph without a move of its own follow the shared move again', () => {
+    expect(resetGlyphPatch(dragGlyphPatch({ scale: 2 }, 3, 4))).toEqual({ scale: 2 });
+    // dragged back to where it started: nothing to reset
+    expect(isMovedOnItsOwn(dragGlyphPatch({}, 20, 0), global)).toBe(false);
   });
 });

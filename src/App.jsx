@@ -33,7 +33,7 @@ import {
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
-  buildGlyphFileName, fileIndexWidth, homePosition, loadPrefs, savePrefs, mergeSaved, cssQuoted, PRESETS
+  buildGlyphFileName, fileIndexWidth, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, loadPrefs, savePrefs, mergeSaved, cssQuoted, PRESETS
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
@@ -425,12 +425,7 @@ export default function GlyphScopeX() {
   }, [overrides, globalSettings]);
   const getSettingsForGlyph = useCallback((idx) => glyphSettings[idx] || globalSettings, [glyphSettings, globalSettings]);
   /** Whether a glyph was moved on its own (then its card offers Reset Position). */
-  const hasOwnPosition = useCallback((idx) => {
-    const own = overrides[idx];
-    if (!own || (own.translateX === undefined && own.translateY === undefined)) return false;
-    const home = homePosition(own, globalSettings);
-    return (own.translateX ?? globalSettings.translateX) !== home.translateX || (own.translateY ?? globalSettings.translateY) !== home.translateY;
-  }, [overrides, globalSettings]);
+  const hasOwnPosition = useCallback((idx) => isMovedOnItsOwn(overrides[idx], globalSettings), [overrides, globalSettings]);
 
   // Latest values for stable callbacks (used by memoised glyph cards and async code)
   const latestRef = useRef({});
@@ -515,7 +510,12 @@ export default function GlyphScopeX() {
     let newOverrides = o;
     if (selectedIndices.size > 0) {
       newOverrides = { ...o };
-      selectedIndices.forEach(i => { newOverrides[i] = { ...o[i], ...patch }; });
+      // A move typed for the selection replaces a dragged one, so there is no drag to reset any more
+      const typedMove = 'translateX' in patch || 'translateY' in patch;
+      selectedIndices.forEach(i => {
+        newOverrides[i] = { ...o[i], ...patch };
+        if (typedMove) delete newOverrides[i].dragFrom;
+      });
       setOverrides(newOverrides);
     } else {
       newGlobal = { ...g, ...patch };
@@ -525,15 +525,11 @@ export default function GlyphScopeX() {
     if (commit) saveToHistory(newGlobal, newOverrides);
   }, [selectedIndices, saveToHistory]);
 
-  /** Move one glyph; tx = null takes its own position away, so it follows the global one again. */
+  /** Move one glyph by dragging; tx = null undoes its drag (Reset Position). */
   const handleUpdateGlyphPos = useCallback((idx, tx, ty) => {
     const { globalSettings: g, overrides: o, glyphs: currentGlyphs } = latestRef.current;
-    const patch = { ...o[idx], translateX: tx, translateY: ty };
-    if (tx === null) {
-      // Back to where the glyph sits without a move of its own
-      const home = homePosition(o[idx] || {}, g);
-      ['translateX', 'translateY'].forEach(k => { if (home[k] === g[k]) delete patch[k]; else patch[k] = home[k]; });
-    }
+    // tx = null: back to where the glyph was before it was dragged
+    const patch = tx === null ? resetGlyphPatch(o[idx]) : dragGlyphPatch(o[idx], tx, ty);
     const next = { ...o };
     if (Object.keys(patch).length) next[idx] = patch; else delete next[idx];
     const updated = { ...g, ...patch };
@@ -566,6 +562,7 @@ export default function GlyphScopeX() {
       const h = b.y2 - b.y1;
       if (w <= 0 || h <= 0) return;
       next[g.index] = { ...next[g.index], scale: g.fontMetrics.unitsPerEm / Math.max(w, h), translateX: 0, translateY: 0, positioning: 'center' };
+      delete next[g.index].dragFrom; // centred now: nothing to reset
       fitted++;
     });
     if (fitted === 0) { toast('None of these glyphs have an outline to fit.'); return; }
@@ -804,8 +801,9 @@ export default function GlyphScopeX() {
     const t = setTimeout(save, 600);
     // Closing or reloading the page right after a change still saves it (nothing can be waited for then)
     const saveNow = () => {
-      if (done || !rememberFonts || !storeModuleRef.current) return;
+      if (done || !storeModuleRef.current) return;
       done = true;
+      if (!rememberFonts) { storeModuleRef.current.clearStoredFontsNow(); return; }
       const active = fontList[activeFontIndex];
       storeModuleRef.current.saveStoredFontsNow(fontList, active ? storeModuleRef.current.fontKey(active) : null);
     };

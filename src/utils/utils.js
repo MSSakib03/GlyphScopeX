@@ -191,18 +191,28 @@ const safeCharToken = (cp) => {
 };
 
 /** Build an export file name (without extension) for one glyph. */
-/**
- * Where a glyph sits when it has no move of its own. Sideways: the shared move. Up and down:
- * the shared move too, unless the glyph has its own positioning (as auto-fitted glyphs have):
- * then the offset that positioning uses, since the shared one was set for the shared positioning.
- * A key the glyph doesn't set stays where it is.
- */
-export const homePosition = (own, global) => ({
-  translateX: global.translateX,
-  translateY: own.translateY !== undefined && own.positioning !== undefined && own.positioning !== global.positioning
-    ? (own.positioning === 'baseline' ? 10 : 0) // Base positioning sits 10 lower
-    : global.translateY,
+// A glyph dragged on its own keeps `dragFrom`: its own move before the first drag
+// (undefined where it had none), so Reset Position can put back exactly that.
+const MOVE_KEYS = ['translateX', 'translateY'];
+
+/** A glyph's own settings after a drag to (tx, ty). */
+export const dragGlyphPatch = (own = {}, tx, ty) => ({
+  ...own, translateX: tx, translateY: ty,
+  dragFrom: own.dragFrom || { translateX: own.translateX, translateY: own.translateY },
 });
+
+/** A glyph's own settings with its drag undone. */
+export const resetGlyphPatch = (own = {}) => {
+  const patch = { ...own };
+  const from = own.dragFrom || {};
+  MOVE_KEYS.forEach(k => { if (from[k] === undefined) delete patch[k]; else patch[k] = from[k]; });
+  delete patch.dragFrom;
+  return patch;
+};
+
+/** Whether a glyph sits somewhere else than before it was dragged (its card then offers Reset Position). */
+export const isMovedOnItsOwn = (own, global) => !!own?.dragFrom
+  && MOVE_KEYS.some(k => (own[k] ?? global[k]) !== (own.dragFrom[k] ?? global[k]));
 
 /** Digits for {index} in file names: 4, or more when the font has 10,000 glyphs or more (so names still sort). */
 export const fileIndexWidth = (font) => Math.max(4, String(Math.max(0, (font?.numGlyphs || 1) - 1)).length);

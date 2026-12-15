@@ -76,12 +76,13 @@ const writeStore = async (fontList, activeKey) => {
   const gone = existing.filter(k => known.has(k) && !keep.has(k));
   if (gone.length) await tx('readwrite', s => { gone.forEach(k => s.delete(k)); });
   gone.forEach(k => known.delete(k));
-  keys.forEach(k => { if (!didNotFit.has(k)) known.add(k); });
+  existing.forEach(k => { if (keep.has(k)) known.add(k); });
   // One transaction per font: one that doesn't fit doesn't stop the others
   const failed = [];
   for (const f of fontList.filter(x => !existing.includes(fontKey(x)) && !didNotFit.has(fontKey(x)))) {
     try {
       await tx('readwrite', s => s.put({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer }));
+      known.add(fontKey(f)); // only once it is really stored
     } catch (err) {
       if (err?.name !== 'QuotaExceededError') throw err;
       didNotFit.add(fontKey(f));
@@ -135,8 +136,22 @@ export const saveStoredFontsNow = (fontList, activeKey) => {
   const added = fontList.filter(f => !known.has(fontKey(f)) && !didNotFit.has(fontKey(f)));
   if (!gone.length && !added.length) return;
   try {
-    const s = openedDb.transaction(STORE, 'readwrite').objectStore(STORE);
-    gone.forEach(k => { s.delete(k); known.delete(k); });
-    added.forEach(f => { s.put({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer }); known.add(fontKey(f)); });
+    // Removals in their own transaction: a font too large for the disk can't bring closed ones back
+    if (gone.length) {
+      const s = openedDb.transaction(STORE, 'readwrite').objectStore(STORE);
+      gone.forEach(k => { s.delete(k); known.delete(k); });
+    }
+    added.forEach(f => {
+      openedDb.transaction(STORE, 'readwrite').objectStore(STORE)
+        .put({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer });
+    });
   } catch { /* the database is closing: the next visit keeps what was saved before */ }
+};
+
+/** "Keep fonts" was turned off just before the page closed: start removing them at once. */
+export const clearStoredFontsNow = () => {
+  didNotFit.clear();
+  known.clear();
+  try { localStorage.removeItem(META_KEY); } catch { /* ignore */ }
+  try { openedDb?.transaction(STORE, 'readwrite').objectStore(STORE).clear(); } catch { /* closing */ }
 };
