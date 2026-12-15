@@ -97,6 +97,7 @@ table.meta td:first-child { color: #666; width: 160px; }
 .chars span { border-right: 1px solid #eee; border-bottom: 1px solid #eee; text-align: center; font-size: 22px; line-height: 40px; height: 40px; }
 .tags span { display: inline-block; font: 11px ui-monospace, monospace; padding: 2px 8px; margin: 0 4px 4px 0; border: 1px solid #ddd; border-radius: 99px; }
 footer { margin-top: 32px; font-size: 10px; color: #999; }
+@media (max-width: 640px) { body { padding: 16px; } .hero { font-size: 64px; } .para { grid-template-columns: 1fr; } table.meta td:first-child { width: 90px; } }
 @media print { body { padding: 0; } .hero { font-size: 110px; } }
 </style></head>
 <body>
@@ -106,7 +107,7 @@ ${customText.trim() ? section('Your text', `<div class="f" style="font-size:32px
 ${section('Waterfall', `<div class="wf f"${isRtl ? ' dir="rtl"' : ''}>${SIZES.map(s => `<div style="font-size:${s}px"><span class="pt">${s}px</span>${esc(main.text)}</div>`).join('')}</div>`)}
 ${section('Text', `<div class="para">${[11, 14, 18].map(s => `<div class="f" style="font-size:${s}px"${isRtl ? ' dir="rtl"' : ''}><small>${s}px</small>${esc(samples.map(x => x.text).join(' '))}</div>`).join('')}</div>`)}
 ${samples.length > 1 ? section('Scripts', samples.map(s => `<div style="margin-bottom:12px"><small style="font:10px system-ui;color:#999">${esc(s.label)}</small><div class="f" style="font-size:24px">${esc(s.text)}</div></div>`).join('')) : ''}
-${instances.length > 1 ? section(`Instances (${instances.length})`, `<div class="inst">${instances.map(i => `<small>${esc(i.name)}</small><div class="f" style="font-variation-settings:${vs(i.coordinates)}">${esc(main.text)}</div>`).join('')}</div>`) : ''}
+${instances.length > 1 ? section(`Instances (${instances.length})`, `<div class="inst">${instances.map(i => `<small>${esc(i.name)}</small><div class="f" style="font-variation-settings:${esc(vs(i.coordinates))}">${esc(main.text)}</div>`).join('')}</div>`) : ''}
 ${section(`Character set (${new Set(chars).size}${chars.length >= 4000 ? '+' : ''})`, `<div class="chars f">${Array.from(new Set(chars)).map(u => `<span title="U+${u.toString(16).toUpperCase().padStart(4, '0')}">${esc(String.fromCodePoint(u))}</span>`).join('')}</div>`)}
 ${features.length ? section('OpenType features', `<div class="tags">${features.map(t => `<span>${esc(t)}</span>`).join('')}</div>`) : ''}
 ${meta.length ? section('About this font', `<table class="meta">${meta.filter(r => r[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(String(v))}</td></tr>`).join('')}</table>`) : ''}

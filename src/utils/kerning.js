@@ -136,8 +136,12 @@ const readGposPairs = (buffer, encodedSet, add) => {
           for (let c2 = 0; c2 < c2n; c2++) {
             const val = v.getInt16(so + 16 + (c1 * c2n + c2) * rec + xa);
             // Class 0 holds every other glyph: only worth listing when it really kerns
-            if (c2 === 0 && !val) continue;
-            // (zero still "uses up" the pair for this lookup)
+            // A zero still "uses up" the pair for this lookup, as in HarfBuzz: mark it done
+            // so that a later subtable of the same lookup cannot kern it.
+            if (c2 === 0 && !val) {
+              (byClass2.get(0) || []).forEach(right => done.add(left * 65536 + right));
+              continue;
+            }
             (byClass2.get(c2) || []).forEach(right => { addOnce(left, right, val); found = true; });
           }
         });

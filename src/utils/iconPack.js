@@ -3,7 +3,7 @@
 // for the font itself, a JSON index and a demo page.
 
 import JSZip from 'jszip';
-import { buildGlyphExport, hasUnicode, toHex, escapeXml } from './utils';
+import { buildGlyphExport, hasUnicode, toHex, escapeXml, sanitizeFileName } from './utils';
 
 const kebab = (s) => String(s)
   .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
@@ -19,18 +19,34 @@ const pascal = (id) => {
 
 /** A readable, unique id for each glyph: glyph name, else Unicode name, else uXXXX. */
 const iconIds = (glyphs) => {
-  const used = new Map();
+  const used = new Set();
   return glyphs.map(g => {
     const raw = (g.name && !/^(uni[0-9A-F]{4,}|u[0-9A-F]{5,}|glyph\d+|\.notdef)$/i.test(g.name) && g.name)
       || (hasUnicode(g) && g.unicodeName && !/^(unnamed|private use|<)/i.test(g.unicodeName) && g.unicodeName)
       || (hasUnicode(g) ? `u${toHex(g.unicode).toLowerCase()}` : `glyph-${g.index}`);
-    let id = kebab(raw) || `glyph-${g.index}`;
-    const n = used.get(id) || 0;
-    used.set(id, n + 1);
-    if (n > 0) id = `${id}-${n + 1}`;
+    const base = kebab(raw) || `glyph-${g.index}`;
+    // "arrow", "arrow" and an existing "arrow-2" must still end up with three different ids
+    let id = base;
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+    used.add(id);
     return id;
   });
 };
+
+/** React component names, unique too ("arrow-up2" and "arrow-up-2" would both be ArrowUp2). */
+const componentNames = (ids) => {
+  const used = new Set();
+  return ids.map(id => {
+    const base = pascal(id);
+    let name = base;
+    for (let n = 2; used.has(name); n++) name = `${base}_${n}`;
+    used.add(name);
+    return name;
+  });
+};
+
+/** Text for a single-quoted CSS string */
+const cssString = (s) => String(s).replace(/[\\'\n\r]/g, ch => (ch === '\n' || ch === '\r' ? ' ' : `\\${ch}`));
 
 const splitSvg = (svg) => {
   const viewBox = /viewBox="([^"]+)"/.exec(svg)?.[1] || '0 0 100 100';
@@ -53,8 +69,9 @@ const toJsx = (markup) => markup.replace(/\s([a-z]+)-([a-z]+)=/g, (m, a, b) => `
  */
 export const buildIconPack = async ({ glyphs, getSettings, fontName, family, woff2, exportOptions = {} }) => {
   const zip = new JSZip();
-  const root = zip.folder(`${fontName} icons`);
+  const root = zip.folder(sanitizeFileName(`${fontName} icons`));
   const ids = iconIds(glyphs);
+  const names = componentNames(ids);
   const opts = { ...exportOptions, currentColor: true, optimize: true };
 
   const symbols = [];
@@ -70,9 +87,9 @@ export const buildIconPack = async ({ glyphs, getSettings, fontName, family, wof
     root.file(`svg/${id}.svg`, scalable);
     const { viewBox, inner } = splitSvg(svg);
     symbols.push(`  <symbol id="${id}" viewBox="${viewBox}">${inner}</symbol>`);
-    components.push(`export const ${pascal(id)} = ({ size = '1em', ...props }) => (\n  <svg viewBox="${viewBox}" width={size} height={size} fill="currentColor" aria-hidden="true" {...props}>${toJsx(inner)}</svg>\n);`);
+    components.push(`export const ${names[i]} = ({ size = '1em', ...props }) => (\n  <svg viewBox="${viewBox}" width={size} height={size} fill="currentColor" aria-hidden="true" {...props}>${toJsx(inner)}</svg>\n);`);
     if (hasUnicode(g)) cssRules.push(`.icon-${id}::before { content: "\\${toHex(g.unicode).toLowerCase()}"; }`);
-    index.push({ id, component: pascal(id), glyphIndex: g.index, glyphName: g.name || null, unicode: hasUnicode(g) ? `U+${toHex(g.unicode)}` : null });
+    index.push({ id, component: names[i], glyphIndex: g.index, glyphName: g.name || null, unicode: hasUnicode(g) ? `U+${toHex(g.unicode)}` : null });
   });
 
   root.file('sprite.svg', `<svg xmlns="http://www.w3.org/2000/svg" style="display:none">\n${symbols.join('\n')}\n</svg>\n`);
@@ -82,7 +99,7 @@ export const buildIconPack = async ({ glyphs, getSettings, fontName, family, wof
   if (woff2 && cssRules.length) {
     const fontFile = `${kebab(fontName) || 'icons'}.woff2`;
     root.file(fontFile, woff2);
-    root.file('icons.css', `@font-face {\n  font-family: '${family}';\n  src: url('${fontFile}') format('woff2');\n  font-display: block;\n}\n\n[class^="icon-"]::before, [class*=" icon-"]::before {\n  font-family: '${family}';\n  font-style: normal;\n  font-weight: normal;\n  line-height: 1;\n  -webkit-font-smoothing: antialiased;\n}\n\n${cssRules.join('\n')}\n`);
+    root.file('icons.css', `@font-face {\n  font-family: '${cssString(family)}';\n  src: url('${fontFile}') format('woff2');\n  font-display: block;\n}\n\n[class^="icon-"]::before, [class*=" icon-"]::before {\n  font-family: '${cssString(family)}';\n  font-style: normal;\n  font-weight: normal;\n  line-height: 1;\n  -webkit-font-smoothing: antialiased;\n}\n\n${cssRules.join('\n')}\n`);
   }
 
   const cards = index.map(ic => `<figure title="${escapeXml(ic.unicode || '')}"><svg><use href="#${ic.id}"/></svg><figcaption>${escapeXml(ic.id)}</figcaption></figure>`).join('\n');

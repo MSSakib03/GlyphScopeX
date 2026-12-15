@@ -132,3 +132,71 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * Controls that appear on hover. Touch screens have no hover, so there they are always
+ * shown. They only fade in and out: their space is always kept, so nothing moves.
+ */
+@media (hover: hover) and (pointer: fine) {
+  .hover-reveal {
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+  .group:hover .hover-reveal,
+  .group:focus-within .hover-reveal,
+  .hover-reveal:focus-within {
+    opacity: 1;
+  }
+}
+
+/*
+ * Sidebar Unicode block rows. With a mouse, the row actions float over the right end of
+ * the row instead of opening a second line: a row that grows on hover pushes every row
+ * below it, which moves the next row under the pointer and makes the list shake.
+ * On touch screens they are a normal second line that is always visible.
+ */
+.block-row-actions {
+  display: flex;
+}
+@media (hover: hover) and (pointer: fine) {
+  .block-row-actions {
+    position: absolute;
+    top: 50%;
+    right: 0.375rem;
+    margin-top: 0;
+    transform: translateY(-50%);
+    padding: 0.125rem;
+    border-radius: 0.5rem;
+    border: 1px solid theme('colors.gray.200');
+    background-color: theme('colors.white');
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease-out;
+  }
+  .dark .block-row-actions {
+    border-color: theme('colors.gray.700');
+    background-color: theme('colors.gray.900');
+  }
+  .group:hover .block-row-actions,
+  .group:focus-within .block-row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Glyph preview: dragged with a mouse or pen; on touch screens a swipe scrolls the page. */
+.glyph-drag-area {
+  touch-action: manipulation;
+}
+@media (pointer: fine) {
+  .glyph-drag-area {
+    touch-action: none;
+  }
+}
+
+/* Full-height app shell. dvh leaves out the browser bars on phones; vh is the fallback. */
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+}

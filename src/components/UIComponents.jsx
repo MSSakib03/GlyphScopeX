@@ -61,6 +61,29 @@ export const SliderControl = ({ label, value, min, max, step, onChange, onAfterC
   );
 };
 
+/**
+ * Number input that lets the user type freely (clearing it, typing "128" digit by digit)
+ * and only clamps the value to [min, max] when the edit ends (blur or Enter).
+ */
+export const ClampedNumberInput = ({ value, min, max, onChange, ...rest }) => {
+  const [draft, setDraft] = useState(null);
+  const commit = () => {
+    if (draft === null) return;
+    const n = Math.round(Number(draft));
+    if (String(draft).trim() !== '' && Number.isFinite(n)) onChange(Math.max(min, Math.min(max, n)));
+    setDraft(null);
+  };
+  return (
+    <input
+      type="number" min={min} max={max} {...rest}
+      value={draft ?? value}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+    />
+  );
+};
+
 export const AppLogo = ({ compact = false }) => (
   <div className="flex items-center gap-3 shrink-0">
     <svg viewBox="0 0 100 100" className={cn("shrink-0 drop-shadow-sm", compact ? "w-8 h-8" : "w-10 h-10")} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">

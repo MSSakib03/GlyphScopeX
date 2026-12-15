@@ -71,6 +71,12 @@ const GlyphCard = React.memo(function GlyphCard({
 
   const handlePointerDown = (e) => {
     if (e.button !== 0) return;
+    // Touch: a tap selects, a swipe scrolls the page. Moving glyphs by dragging needs a
+    // mouse or pen, otherwise the cards (which fill the screen) would block scrolling.
+    if (e.pointerType === 'touch') {
+      dragStartRef.current = { ...dragStartRef.current, x: e.clientX, y: e.clientY, touch: true };
+      return;
+    }
     e.preventDefault();
     // Convert screen pixels to canvas units so the glyph follows the cursor exactly
     const previewWidth = e.currentTarget.querySelector('svg')?.getBoundingClientRect().width || 0;
@@ -102,6 +108,14 @@ const GlyphCard = React.memo(function GlyphCard({
   };
 
   const finishPointer = (e, cancelled = false) => {
+    if (dragStartRef.current.touch) {
+      const start = dragStartRef.current;
+      dragStartRef.current = { ...start, touch: false };
+      const moved = Math.abs(e.clientX - start.x) > 10 || Math.abs(e.clientY - start.y) > 10;
+      // No Ctrl or Shift on a phone: a tap adds or removes the glyph from the selection
+      if (!cancelled && !moved) onSelect(g.index, { shift: false, toggle: true });
+      return;
+    }
     if (!isDragging) return;
     setIsDragging(false);
     setSmartGuides({ x: false, y: false });
@@ -130,12 +144,12 @@ const GlyphCard = React.memo(function GlyphCard({
       data-glyph-index={g.index}
       role="listitem"
       aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? ', clipped' : ''}`.trim()}
-      className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-all overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 hover:-translate-y-px relative",
+      className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-[box-shadow,border-color] overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative",
         isSelected ? "border-violet-500 ring-2 ring-violet-500/30" : (isError ? "border-red-400 bg-red-50 dark:bg-red-950/30 dark:border-red-800" : "border-gray-200/80 dark:border-gray-800 hover:border-violet-300 dark:hover:border-violet-800"),
         isFocused && "ring-2 ring-offset-2 ring-violet-500 z-10"
       )}
     >
-      <div className="absolute top-2 right-2 z-20 flex flex-col gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+      <div className="hover-reveal absolute top-2 right-2 z-20 flex flex-col gap-1">
         <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-violet-600 disabled:opacity-40" title="Copy SVG Code">
           {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
         </button>
@@ -152,7 +166,7 @@ const GlyphCard = React.memo(function GlyphCard({
       </div>
 
       <div
-        className={cn("relative flex-1 min-h-[72px] p-2 flex items-center justify-center touch-none", isDragging ? "cursor-grabbing" : "cursor-grab")}
+        className={cn("glyph-drag-area relative flex-1 min-h-[72px] p-2 flex items-center justify-center", isDragging ? "cursor-grabbing" : "cursor-grab")}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e)}

@@ -1,8 +1,7 @@
 // Option dialogs for font subsetting and sprite sheets.
 
-import React from 'react';
 import { FileImage, FileType, FileJson } from 'lucide-react';
-import { ExportOptionsModal, CheckboxOption } from './UIComponents';
+import { ExportOptionsModal, CheckboxOption, ClampedNumberInput } from './UIComponents';
 import { cn, computeSpriteLayout } from '../utils/utils';
 
 export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSelection, isVariable, instanceName }) => (
@@ -10,7 +9,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
     confirmDisabled={(!state.formats.sfnt && !state.formats.woff && !state.formats.woff2) || (state.source === 'text' && !state.text.trim() && !state.ranges.trim())}>
     <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
       {[['selection', `Glyphs (${targetCount})`], ['text', 'Text & ranges']].map(([key, label]) => (
-        <button key={key} type="button" onClick={() => setState(p => ({ ...p, source: key }))} className={cn('py-1.5 rounded-lg text-sm font-medium transition', state.source === key ? 'bg-white dark:bg-gray-900 shadow-sm text-violet-700 dark:text-violet-300' : 'text-gray-500')}>{label}</button>
+        <button key={key} type="button" aria-pressed={state.source === key} onClick={() => setState(p => ({ ...p, source: key }))} className={cn('py-1.5 rounded-lg text-sm font-medium transition', state.source === key ? 'bg-white dark:bg-gray-900 shadow-sm text-violet-700 dark:text-violet-300' : 'text-gray-500')}>{label}</button>
       ))}
     </div>
     {state.source === 'selection' ? (
@@ -31,9 +30,9 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
       </div>
     )}
     <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase block">Formats</label>
-    <div className="grid grid-cols-3 gap-2">
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
       {[['sfnt', 'TTF / OTF'], ['woff2', 'WOFF2'], ['woff', 'WOFF']].map(([key, label]) => (
-        <CheckboxOption key={key} checked={state.formats[key]} onChange={(v) => setState(p => ({ ...p, formats: { ...p.formats, [key]: v } }))}><span className="flex-1 font-medium">{label}</span></CheckboxOption>
+        <CheckboxOption key={key} className="p-2.5 gap-2" checked={state.formats[key]} onChange={(v) => setState(p => ({ ...p, formats: { ...p.formats, [key]: v } }))}><span className="flex-1 font-medium">{label}</span></CheckboxOption>
       ))}
     </div>
     {isVariable && (
@@ -49,10 +48,10 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
 export const SpriteDialog = ({ state, setState, onConfirm, glyphCount, fromSelection }) => (
   <ExportOptionsModal isOpen={state.isOpen} title="Export Sprite Sheet" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm} confirmDisabled={!state.formats.png && !state.formats.svg && !state.formats.json}>
     <p className="text-sm text-gray-600 dark:text-gray-400">Generating a sprite from <span className="font-bold">{fromSelection ? glyphCount : `all ${glyphCount}`}</span> glyphs.</p>
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <label className="space-y-1 text-xs text-gray-500 dark:text-gray-400">
         <span>Cell size (px)</span>
-        <input type="number" min={16} max={512} value={state.cell} onChange={(e) => setState(p => ({ ...p, cell: Math.max(16, Math.min(512, Number(e.target.value) || 90)) }))} className="w-full px-2 py-1.5 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg" />
+        <ClampedNumberInput min={16} max={512} value={state.cell} onChange={(v) => setState(p => ({ ...p, cell: v }))} className="w-full px-2 py-1.5 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg" />
       </label>
       <label className="space-y-1 text-xs text-gray-500 dark:text-gray-400">
         <span>Glyph colour</span>

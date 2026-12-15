@@ -193,7 +193,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
         <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2 flex items-center gap-1.5"><Type size={13} /> Specimen</div>
         {faceFamily ? (
           <div style={{ fontFamily: `"${faceFamily}", "Adobe NotDef"` }} className="text-gray-900 dark:text-white space-y-2">
-            <div className="text-6xl md:text-7xl leading-tight truncate">Aa Gg Rr 0123</div>
+            <div className="text-4xl sm:text-6xl md:text-7xl leading-tight truncate">Aa Gg Rr 0123</div>
             {(data.specimens.length ? data.specimens : ['Sphinx of black quartz']).map(t => <div key={t} className="text-3xl leading-snug truncate">{t}</div>)}
           </div>
         ) : <div className="h-28 rounded-xl bg-gray-100 dark:bg-gray-800 animate-pulse" />}
@@ -210,7 +210,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
                   <span className={cn('font-medium', lang.pct === 0 ? 'text-gray-400' : 'text-gray-700 dark:text-gray-300')}>{lang.name}</span>
                   <span className="flex items-center gap-2 text-gray-500 dark:text-gray-400 tabular-nums">
                     {lang.missing.length > 0 && lang.have > 0 && (
-                      <button type="button" onClick={() => copyMissing(lang)} className="opacity-0 group-hover:opacity-100 flex items-center gap-1 text-[10px] text-violet-600 dark:text-violet-400 hover:underline" title={`Missing: ${lang.missing.slice(0, 40).map(c => String.fromCodePoint(c)).join(' ')}`}>
+                      <button type="button" onClick={() => copyMissing(lang)} className="hover-reveal flex items-center gap-1 text-[10px] text-violet-600 dark:text-violet-400 hover:underline" title={`Missing: ${lang.missing.slice(0, 40).map(c => String.fromCodePoint(c)).join(' ')}`}>
                         {copiedMissing === lang.name ? <Check size={11} /> : <Copy size={11} />} {lang.missing.length} missing
                       </button>
                     )}
@@ -274,9 +274,9 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
 
         <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Metrics & names</h3>
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs mb-4">
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs mb-4">
             {metrics.map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-2"><dt className="text-gray-500 dark:text-gray-400">{k}</dt><dd className="font-mono text-gray-800 dark:text-gray-200">{String(v)}</dd></div>
+              <div key={k} className="flex justify-between gap-2 min-w-0"><dt className="text-gray-500 dark:text-gray-400 shrink-0">{k}</dt><dd className="font-mono text-gray-800 dark:text-gray-200 min-w-0 truncate" title={String(v)}>{String(v)}</dd></div>
             ))}
           </dl>
           <dl className="space-y-1.5 text-xs border-t border-gray-100 dark:border-gray-800 pt-3">

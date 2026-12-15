@@ -42,11 +42,12 @@ const KerningView = ({ fontEntry, onClose }) => {
   const [limit, setLimit] = useState(PAGE);
 
   const filtered = useMemo(() => {
-    const chars = new Set(Array.from(filter.trim()).filter(c => c.trim()));
+    const typed = Array.from(filter.trim());
+    const chars = new Set(typed.filter(c => c.trim()));
     let list = data.pairs;
-    if (chars.size === 2 && filter.trim().length === 2) {
-      // "AV": exactly that pair
-      const [a, b] = Array.from(filter.trim());
+    if (typed.length === 2 && typed.every(c => c.trim())) {
+      // "AV" (or a doubled pair such as "ff"): exactly that pair
+      const [a, b] = typed;
       list = list.filter(p => charOf(font, p.left) === a && charOf(font, p.right) === b);
     } else if (chars.size) {
       list = list.filter(p => chars.has(charOf(font, p.left)) || chars.has(charOf(font, p.right)));

@@ -1,7 +1,10 @@
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, shell, session } = require('electron');
+const { pathToFileURL } = require('url');
 const path = require('path');
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
+
+const APP_PAGE_URL = pathToFileURL(path.join(__dirname, 'dist', 'index.html')).href;
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -26,7 +29,8 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
-    const allowed = app.isPackaged ? url.startsWith('file://') : url.startsWith(DEV_SERVER_URL);
+    // Only the app's own page: not any other file on the computer
+    const allowed = app.isPackaged ? url.split('#')[0] === APP_PAGE_URL : url.startsWith(DEV_SERVER_URL);
     if (!allowed) {
       event.preventDefault();
       if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -41,6 +45,11 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // Electron grants every permission (camera, microphone, location, notifications…) unless
+  // told otherwise. The app needs none of them, apart from writing to the clipboard.
+  const allowedPermissions = new Set(['clipboard-sanitized-write']);
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(allowedPermissions.has(permission)));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowedPermissions.has(permission));
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
