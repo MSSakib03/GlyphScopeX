@@ -61,8 +61,8 @@ const parseCanvasSize = (raw) => {
 const ToolButton = ({ onClick, icon, label, title }) => {
   const Icon = icon;
   return (
-    <button type="button" onClick={onClick} title={title} className="flex flex-col items-center justify-center gap-1 p-2.5 border rounded-xl transition-colors text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800/60 border-gray-200 dark:border-gray-700 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300">
-      <Icon size={18} /> <span className="text-[11px] font-semibold">{label}</span>
+    <button type="button" onClick={onClick} title={title} className="min-w-0 min-h-9 sm:min-h-8 flex items-center justify-center gap-1.5 px-2 py-1 border rounded-lg transition-colors text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800/60 border-gray-200 dark:border-gray-700 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300">
+      <Icon size={14} className="shrink-0" /> <span className="text-[11px] font-semibold truncate">{label}</span>
     </button>
   );
 };
@@ -300,10 +300,10 @@ const Sidebar = ({
         {/* ---------------- Tools ---------------- */}
         {font && (
           <Section id="tools" title="Tools & export" icon={Wrench}>
-            <button type="button" onClick={handleTypeTester} className="w-full flex items-center justify-center gap-2 p-2.5 bg-brand-600 hover:bg-brand-700 rounded-xl text-white font-semibold text-sm transition-colors" title="Live Type Tester">
-              <Keyboard size={17} /> Type Tester
+            <button type="button" onClick={handleTypeTester} className="w-full min-h-9 flex items-center justify-center gap-2 px-3 py-1.5 border rounded-lg font-semibold text-sm transition-colors bg-brand-50 text-brand-700 border-brand-200 hover:bg-brand-100 hover:border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800 dark:hover:bg-brand-900/50 dark:hover:border-brand-700" title="Live Type Tester">
+              <Keyboard size={16} /> Type Tester
             </button>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               <ToolButton onClick={handleSubsetExport} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
               <ToolButton onClick={handleCSSExport} icon={FileCode} label="Get CSS" title="Get @font-face CSS snippet" />
               <ToolButton onClick={handleSpriteExport} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />
