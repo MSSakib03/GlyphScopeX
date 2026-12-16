@@ -1,0 +1,89 @@
+// Per-glyph adjustments and clipping fixes, kept on this device for each remembered font, so a
+// reload brings them back with the font. Fonts are matched by file name, size and format (the
+// same key the font store uses). Everything read back is checked, so a damaged or outdated entry
+// is dropped instead of breaking the app.
+import { DEFAULT_SETTINGS } from './utils';
+
+export const FONT_EDITS_KEY = 'glyphscopex.fontEdits.v1';
+export const MAX_FONTS_KEPT = 30;
+const MAX_GLYPH_INDEX = 1 << 20;
+
+/** The key a font's edits are kept under: the same as the font store's key (utils/fontStore). */
+export const fontEditsKey = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
+
+const isIndex = (n) => Number.isInteger(n) && n >= 0 && n < MAX_GLYPH_INDEX;
+const okValue = (def, v) => typeof v === typeof def && (typeof v !== 'number' || Number.isFinite(v));
+
+/** One glyph's adjustments: only known settings of the right type, and the place it was moved from. */
+export const cleanGlyphOverride = (raw) => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  for (const [key, def] of Object.entries(DEFAULT_SETTINGS)) {
+    if (key in raw && okValue(def, raw[key])) out[key] = raw[key];
+  }
+  if (raw.dragFrom && typeof raw.dragFrom === 'object' && !Array.isArray(raw.dragFrom)) {
+    const from = {};
+    ['translateX', 'translateY'].forEach(k => { if (typeof raw.dragFrom[k] === 'number' && Number.isFinite(raw.dragFrom[k])) from[k] = raw.dragFrom[k]; });
+    out.dragFrom = from;
+  }
+  return Object.keys(out).length ? out : null;
+};
+
+/** A font's adjustments (glyph index → settings), checked. */
+export const cleanOverrides = (raw) => {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    const i = Number(k);
+    if (!isIndex(i) || String(i) !== k) continue;
+    const o = cleanGlyphOverride(v);
+    if (o) out[i] = o;
+  }
+  return out;
+};
+
+/** A font's clipping fixes: glyph indices, checked and without repeats. */
+export const cleanHistory = (raw) => (Array.isArray(raw) ? [...new Set(raw.filter(isIndex))] : []);
+
+/** Everything stored: font key → { overrides, history }. */
+export const loadFontEdits = (storage = globalThis.localStorage) => {
+  const out = new Map();
+  try {
+    const parsed = JSON.parse(storage?.getItem(FONT_EDITS_KEY) || 'null');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
+    for (const [key, entry] of Object.entries(parsed)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const overrides = cleanOverrides(entry.o);
+      const history = cleanHistory(entry.h);
+      if (Object.keys(overrides).length || history.length) out.set(key, { overrides, history });
+    }
+  } catch { /* nothing usable stored */ }
+  return out;
+};
+
+/**
+ * Store the adjustments and fixes of the given fonts (in order, at most MAX_FONTS_KEPT), replacing
+ * what was stored. Fonts with nothing to keep are left out. Returns false when it could not be saved.
+ */
+export const saveFontEdits = (entries, storage = globalThis.localStorage) => {
+  const data = {};
+  let count = 0;
+  for (const { key, overrides, history } of entries) {
+    if (count >= MAX_FONTS_KEPT) break;
+    const o = overrides && Object.keys(overrides).length ? overrides : undefined;
+    const h = history && history.length ? [...history] : undefined;
+    if (!o && !h) continue;
+    data[key] = { ...(o ? { o } : {}), ...(h ? { h } : {}) };
+    count += 1;
+  }
+  try {
+    if (count === 0) storage?.removeItem(FONT_EDITS_KEY);
+    else storage?.setItem(FONT_EDITS_KEY, JSON.stringify(data));
+    return true;
+  } catch { return false; }
+};
+
+/** Forget every stored adjustment (fonts are no longer remembered). */
+export const clearFontEdits = (storage = globalThis.localStorage) => {
+  try { storage?.removeItem(FONT_EDITS_KEY); } catch { /* storage unavailable */ }
+};
