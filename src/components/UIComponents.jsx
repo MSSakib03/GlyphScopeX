@@ -80,7 +80,7 @@ export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChang
             onBlur={endTyping}
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
             aria-label={name ? `${name} value` : undefined}
-            className="num-box w-12 text-right bg-transparent text-xs font-mono focus:outline-none"
+            className="num-box w-12 text-right bg-transparent text-xs tabular-nums focus:outline-none"
           />
           <span className="text-xs text-gray-500 dark:text-gray-400 ml-1">{unit}</span>
         </div>
@@ -94,6 +94,45 @@ export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChang
         aria-label={name}
         className="range-input"
       />
+    </div>
+  );
+};
+
+/**
+ * One-line slider for toolbars: label, a short slider and a number box side by side.
+ * Same typing rules as SliderControl.
+ */
+export const CompactSlider = ({ label, value, min, max, step, onChange, unit = '', typedMin = min, typedMax = max, sliderClass = 'w-20 sm:w-24', title }) => {
+  const [draft, setDraft] = useState(null);
+  const endTyping = () => {
+    if (draft === null) return;
+    const n = Number(draft);
+    if (String(draft).trim() !== '' && Number.isFinite(n)) {
+      const clamped = Math.max(typedMin, Math.min(typedMax, n));
+      if (clamped !== value) onChange(clamped);
+    }
+    setDraft(null);
+  };
+  return (
+    <div className="flex items-center gap-2 min-w-0" title={title}>
+      <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{label}</span>
+      <input type="range" min={min} max={max} step={step} value={Math.max(min, Math.min(max, value))} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className={cn('range-input', sliderClass)} />
+      <span className="flex items-center bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md px-1.5 py-0.5 focus-within:border-brand-400 shrink-0">
+        <input
+          type="number" value={draft ?? value} min={typedMin} max={typedMax} step={step}
+          onChange={(e) => {
+            const raw = e.target.value;
+            setDraft(raw);
+            const n = Number(raw);
+            if (raw !== '' && Number.isFinite(n) && n >= typedMin && n <= typedMax) onChange(n);
+          }}
+          onBlur={endTyping}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          aria-label={`${label} value`}
+          className="num-box w-10 text-right bg-transparent text-xs tabular-nums focus:outline-none"
+        />
+        {unit && <span className="text-xs text-gray-500 dark:text-gray-400 ml-0.5">{unit}</span>}
+      </span>
     </div>
   );
 };
@@ -176,7 +215,7 @@ export const AppLogo = ({ compact = false }) => (
       <rect x="46.6" y="46.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
     </svg>
     {!compact && (
-      <div className="font-bold text-lg tracking-tight text-gray-900 dark:text-white leading-tight whitespace-nowrap">
+      <div className="font-semibold text-lg tracking-tight text-gray-900 dark:text-white leading-tight whitespace-nowrap">
         <span className="block">Glyph<span className="text-brand-600 dark:text-brand-400">ScopeX</span></span>
         <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">Explore &amp; Extract Glyphs!</span>
       </div>
@@ -210,7 +249,7 @@ export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = tr
               <Icon size={13} />
             </span>
           )}
-          <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 group-hover:text-gray-800 dark:group-hover:text-gray-200 truncate">{title}</span>
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 group-hover:text-gray-800 dark:group-hover:text-gray-200 truncate">{title}</span>
           {badge !== undefined && badge !== null && <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-1.5 rounded-full">{badge}</span>}
           <ChevronDown size={14} className={cn("ml-auto text-gray-400 transition-transform shrink-0", !open && "-rotate-90")} />
         </button>
@@ -276,7 +315,7 @@ export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel,
           </div>
 
           <div className="space-y-1">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white">{title}</h3>
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{title}</h3>
             <p className="text-sm text-gray-500 dark:text-gray-400">{message}</p>
           </div>
 
@@ -296,7 +335,7 @@ export const ExportOptionsModal = ({ isOpen, title, onClose, onConfirm, confirmT
     <div className="fixed inset-0 z-[100] bg-gray-950/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <DialogPanel className={cn("bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full border border-gray-200 dark:border-gray-800 overflow-hidden animate-pop flex flex-col max-h-[calc(100dvh-2rem)]", wide ? "max-w-2xl" : "max-w-md")}>
         <div className="shrink-0 px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center">
-          <h3 className="font-bold text-lg text-gray-900 dark:text-gray-100">{title}</h3>
+          <h3 className="font-semibold text-lg text-gray-900 dark:text-gray-100">{title}</h3>
           <button type="button" onClick={onClose} className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" aria-label="Close"><X size={20} /></button>
         </div>
         <div className="flex-1 min-h-0 p-4 sm:p-6 space-y-4 max-h-[70vh] overflow-y-auto">
@@ -354,13 +393,13 @@ export const ShortcutsModal = ({ isOpen, onClose }) => (
     <div className="grid sm:grid-cols-2 gap-x-8 gap-y-5">
       {SHORTCUT_GROUPS.map(([group, items]) => (
         <section key={group} className={group === 'Selection' ? 'sm:row-span-2' : ''}>
-          <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">{group}</h4>
+          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">{group}</h4>
           <ul className="space-y-1.5">
             {items.map(([keys, label]) => (
               <li key={label} className="flex items-center justify-between gap-3 text-sm">
                 <span className="text-gray-600 dark:text-gray-300">{label}</span>
                 <span className="flex items-center gap-1 shrink-0">
-                  {keys.map(k => <kbd key={k} className="min-w-[1.6rem] text-center text-[11px] font-mono px-1.5 py-0.5 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-200 shadow-[0_1px_0_rgba(0,0,0,0.06)]">{k}</kbd>)}
+                  {keys.map(k => <kbd key={k} className="min-w-[1.6rem] text-center text-[11px] tabular-nums px-1.5 py-0.5 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-200 shadow-[0_1px_0_rgba(0,0,0,0.06)]">{k}</kbd>)}
                 </span>
               </li>
             ))}

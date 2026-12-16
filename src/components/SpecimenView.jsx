@@ -53,7 +53,7 @@ const SpecimenView = ({ fontEntry, onClose }) => {
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 flex items-center gap-1.5"><Printer size={14} /> Specimen</div>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
+          <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">A printable specimen sheet. Print it, choose "Save as PDF", or download it as a single HTML file with the font embedded.</p>
         </div>
         <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>

@@ -85,8 +85,14 @@
   .glyph-grid {
     display: grid;
     gap: 0.875rem;
-    grid-template-columns: repeat(auto-fill, minmax(calc(var(--card-min, 136px) * var(--card-scale, 1)), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(max(40px, calc(var(--card-min, 96px) * var(--card-scale, 1))), 1fr));
   }
+  /* Small cards: drop the character name and tighten the hover buttons so the glyph stays visible */
+  .cards-compact .glyph-grid { gap: 0.5rem; }
+  .cards-compact .glyph-card-name { display: none; }
+  .cards-compact .glyph-card-actions { top: 2px; right: 2px; gap: 2px; }
+  .cards-compact .glyph-card-actions button { padding: 3px; }
+  .cards-compact .glyph-drag-area { min-height: 0; padding: 4px; }
   @media (max-width: 639px) {
     .glyph-grid {
       --card-scale: 0.6;

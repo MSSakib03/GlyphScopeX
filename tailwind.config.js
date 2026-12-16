@@ -28,7 +28,8 @@ module.exports = {
       fontFamily: {
         // Bundled with the app (no network needed), then system fonts
         sans: ['"IBM Plex Sans"', '"Segoe UI"', 'system-ui', '-apple-system', 'Roboto', '"Noto Sans"', '"Noto Sans Bengali"', 'sans-serif'],
-        mono: ['"IBM Plex Mono"', '"Cascadia Code"', 'Consolas', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        // One typeface everywhere: code, keys and numbers use the same family (numbers line up with tabular-nums)
+        mono: ['"IBM Plex Sans"', '"Segoe UI"', 'system-ui', '-apple-system', 'Roboto', '"Noto Sans"', '"Noto Sans Bengali"', 'sans-serif'],
       },
     },
   },

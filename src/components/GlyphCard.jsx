@@ -190,7 +190,7 @@ const GlyphCard = React.memo(function GlyphCard({
         onPointerCancel={(e) => finishPointer(e, true)}
         onDoubleClick={() => onInspect?.(g.index)}
       >
-        <div style={{ width: '100%', aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}`, maxHeight: 'calc(var(--card-min, 136px) * var(--card-scale, 1) - 16px)' }} className="relative flex items-center justify-center pointer-events-none">
+        <div style={{ width: '100%', aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}`, maxHeight: 'max(24px, calc(var(--card-min, 96px) * var(--card-scale, 1) - 16px))' }} className="relative flex items-center justify-center pointer-events-none">
           <div className="absolute inset-0 rounded-md border border-gray-100 dark:border-gray-700 overflow-hidden" style={bgStyle} />
           {cutSides.map(side => (
             <div key={side} aria-hidden="true" className={cn("absolute z-20 bg-red-500/80 rounded-full", CUT_MARK[side])} />
@@ -220,8 +220,8 @@ const GlyphCard = React.memo(function GlyphCard({
         </div>
       </div>
       <div className="px-1.5 sm:px-2 py-1 sm:py-1.5 bg-gray-50/80 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-800 text-center pointer-events-none flex flex-col justify-center min-h-[28px] sm:min-h-[40px]">
-        <div className="text-[10px] font-bold font-mono text-gray-600 dark:text-gray-300 leading-tight truncate" title={g.seq ? `${g.seq} (${g.seqKind})` : g.hex}>{g.seq ? <span className="font-sans text-brand-600 dark:text-brand-300">{g.seq}</span> : g.hex}{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="ml-1 font-sans font-normal text-gray-500 dark:text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
-        <div className="hidden sm:block text-[9px] text-gray-500 dark:text-gray-400 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
+        <div className="text-[10px] font-semibold tabular-nums text-gray-600 dark:text-gray-300 leading-tight truncate" title={g.seq ? `${g.seq} (${g.seqKind})` : g.hex}>{g.seq ? <span className="font-sans text-brand-600 dark:text-brand-300">{g.seq}</span> : g.hex}{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="ml-1 font-sans font-normal text-gray-500 dark:text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
+        <div className="glyph-card-name hidden sm:block text-[9px] text-gray-500 dark:text-gray-400 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
       </div>
     </div>
   );

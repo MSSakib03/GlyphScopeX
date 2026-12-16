@@ -35,7 +35,7 @@ const useFace = (entry) => {
 
 const Stat = ({ label, value, tone }) => (
   <div className={cn('rounded-xl border px-4 py-3', tone)}>
-    <div className="text-2xl font-bold tabular-nums">{value.toLocaleString()}</div>
+    <div className="text-2xl font-semibold tabular-nums">{value.toLocaleString()}</div>
     <div className="text-xs mt-0.5 opacity-80">{label}</div>
   </div>
 );
@@ -148,7 +148,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><GitCompare size={14} /> Compare fonts</div>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-1">{a.name} <span className="text-gray-500 dark:text-gray-400 font-normal">vs</span> {b.name}</h2>
+          <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{a.name} <span className="text-gray-500 dark:text-gray-400 font-normal">vs</span> {b.name}</h2>
         </div>
         <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
       </div>
@@ -205,7 +205,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
             ['Both', data.featShared, 'bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-800/60 dark:text-gray-300 dark:border-gray-700']].map(([label, tags, tone]) => (
             <div key={label} className="mb-2">
               <div className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">{label} ({tags.length})</div>
-              <div className="flex flex-wrap gap-1">{tags.length ? tags.map(t => <span key={t} className={cn('font-mono text-[11px] px-2 py-0.5 rounded-full border', tone)}>{t}</span>) : <span className="text-[11px] text-gray-500 dark:text-gray-400">none</span>}</div>
+              <div className="flex flex-wrap gap-1">{tags.length ? tags.map(t => <span key={t} className={cn('tabular-nums text-[11px] px-2 py-0.5 rounded-full border', tone)}>{t}</span>) : <span className="text-[11px] text-gray-500 dark:text-gray-400">none</span>}</div>
             </div>
           ))}
         </div>

@@ -59,7 +59,7 @@ const MetricsPreview = ({ g, showMetrics, showPoints }) => {
   const line = (y, color, label, dashed = true) => (
     <g key={label}>
       <line x1={data.x1} x2={data.x2} y1={y} y2={y} stroke={color} strokeWidth={data.sw} strokeDasharray={dashed ? `${data.sw * 6} ${data.sw * 4}` : undefined} />
-      <text x={data.x1 + data.sw * 6} y={y - data.sw * 6} fill={color} fontSize={data.sw * 26} fontFamily="ui-sans-serif, system-ui">{label}</text>
+      <text x={data.x1 + data.sw * 6} y={y - data.sw * 6} fill={color} fontSize={data.sw * 26} fontFamily={"\"IBM Plex Sans\", ui-sans-serif, system-ui"}>{label}</text>
     </g>
   );
 
@@ -145,7 +145,7 @@ const GlyphInspector = ({
       <div className="h-14 px-3 flex items-center gap-1 border-b border-gray-100 dark:border-gray-800 shrink-0">
         <Button variant="ghost" size="icon" onClick={onPrev} disabled={position <= 0} title="Previous glyph (←)"><ChevronLeft size={18} /></Button>
         <div className="flex-1 min-w-0 text-center">
-          <div className="text-sm font-bold font-mono text-gray-900 dark:text-white truncate">{g.hex}</div>
+          <div className="text-sm font-semibold tabular-nums text-gray-900 dark:text-white truncate">{g.hex}</div>
           <div className="text-[10px] text-gray-500 dark:text-gray-400">{position + 1} / {total}</div>
         </div>
         <Button variant="ghost" size="icon" onClick={onNext} disabled={position >= total - 1} title="Next glyph (→)"><ChevronRight size={18} /></Button>
@@ -165,7 +165,7 @@ const GlyphInspector = ({
 
           <div>
             <h3 className="text-sm font-semibold text-gray-900 dark:text-white leading-snug">{g.unicodeName}</h3>
-            {g.name && g.name !== g.unicodeName && <p className="text-xs text-gray-500 dark:text-gray-400 font-mono mt-0.5">{g.name}</p>}
+            {g.name && g.name !== g.unicodeName && <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums mt-0.5">{g.name}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -182,12 +182,12 @@ const GlyphInspector = ({
           </Button>
 
           <section>
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Character</h4>
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Character</h4>
             <dl className="rounded-xl border border-gray-100 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800 overflow-hidden">
               {info.rows.map(([label, value, copyable]) => (
                 <div key={label} className="group flex items-center gap-2 px-3 py-1.5 text-xs">
                   <dt className="w-24 shrink-0 text-gray-500 dark:text-gray-400">{label}</dt>
-                  <dd className="flex-1 min-w-0 flex items-center gap-2 font-mono text-gray-800 dark:text-gray-200">
+                  <dd className="flex-1 min-w-0 flex items-center gap-2 tabular-nums text-gray-800 dark:text-gray-200">
                     <span className="flex-1 min-w-0 break-all">{value || '—'}</span>
                     <CopyValue value={value} disabled={!copyable || !value || value === '—'} />
                   </dd>
@@ -197,19 +197,19 @@ const GlyphInspector = ({
           </section>
 
           <section>
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Metrics (font units)</h4>
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Metrics (font units)</h4>
             <dl className="rounded-xl border border-gray-100 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800 overflow-hidden">
               {info.metrics.map(([label, value]) => (
                 <div key={label} className="flex items-center gap-2 px-3 py-1.5 text-xs">
                   <dt className="w-28 shrink-0 text-gray-500 dark:text-gray-400">{label}</dt>
-                  <dd className="flex-1 font-mono text-gray-800 dark:text-gray-200">{String(value)}</dd>
+                  <dd className="flex-1 tabular-nums text-gray-800 dark:text-gray-200">{String(value)}</dd>
                 </div>
               ))}
             </dl>
           </section>
 
           <section>
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Export preview ({exported.width}×{exported.height})</h4>
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Export preview ({exported.width}×{exported.height})</h4>
             <div className="rounded-xl border border-gray-100 dark:border-gray-800 p-3 flex justify-center" style={checkerStyle}>
               <img src={exportPreview} alt={`Export preview of ${g.hex}`} className="max-h-32 w-auto" style={{ aspectRatio: `${exported.width}/${exported.height}` }} />
             </div>
