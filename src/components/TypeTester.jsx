@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Keyboard, Download, ChevronUp, ChevronDown } from 'lucide-react';
+import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Keyboard, Download, ChevronUp, ChevronDown, RotateCcw, Settings2 } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, ClampedNumberInput } from './UIComponents';
 import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
 import { registeredFaces, instanceFaces, dropInstance, forgetClosedFonts } from '../utils/testerFaces';
+import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS } from '../utils/typeTester';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -110,18 +111,21 @@ const ensureFontFace = async (f) => {
 };
 
 let measureCtx = null;
+const getMeasureCtx = () => {
+  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+  return measureCtx;
+};
 const splitLines = (text) => String(text).split(/\r?\n/);
 
-/** Size of a (multi-line) text block including padding. */
-const measureText = (cssFont, text, fontSize, padH, padV, lineHeight = 1.3) => {
-  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
-  measureCtx.font = cssFont;
-  const lines = splitLines(text);
+/** Size of a block of lines including padding. */
+const measureLines = (cssFont, lines, fontSize, padH, padV, lineHeight = 1.3) => {
+  const ctx = getMeasureCtx();
+  ctx.font = cssFont;
   let width = 0;
   let ascent = 0;
   let descent = 0;
   lines.forEach(line => {
-    const m = measureCtx.measureText(line || ' ');
+    const m = ctx.measureText(line || ' ');
     width = Math.max(width, m.width);
     ascent = Math.max(ascent, m.fontBoundingBoxAscent || m.actualBoundingBoxAscent || fontSize);
     descent = Math.max(descent, m.fontBoundingBoxDescent || m.actualBoundingBoxDescent || fontSize * 0.25);
@@ -136,8 +140,11 @@ const measureText = (cssFont, text, fontSize, padH, padV, lineHeight = 1.3) => {
 const lineCenters = (count, h, fontSize, lineHeight) =>
   Array.from({ length: count }, (_, i) => h / 2 + (i - (count - 1) / 2) * fontSize * lineHeight);
 
-// Keep the tester's text & options when it is re-mounted (fonts added/removed)
+// Keep the tester's text & options when it is re-mounted (fonts added/removed); also saved between visits
 let savedState = null;
+// Each font's layer colour, opacity, place in the stack and whether it is shown, by font id,
+// so that adding or removing a font keeps the others as they were
+const layerMemory = { styles: {}, hidden: new Set(), order: [] };
 
 /**
  * Outline a line of text. opentype.js shapes the text with GSUB, which throws for
@@ -175,27 +182,33 @@ const textAnchorFor = (align) => (align === 'center' ? 'middle' : align === 'rig
  */
 const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   const coordsOf = (f) => (f ? variations[f.id] || null : null);
-  const init = (key, fallback) => (savedState && savedState[key] !== undefined ? savedState[key] : fallback);
-  const [text, setText] = useState(() => init('text', PANGRAMS.english));
-  const [pangramKey, setPangramKey] = useState(() => init('pangramKey', 'english'));
-  const [fontSize, setFontSize] = useState(() => init('fontSize', 48));
-  const [lineHeight, setLineHeight] = useState(() => init('lineHeight', 1.3));
-  const [align, setAlign] = useState(() => init('align', 'center'));
-  const [padH, setPadH] = useState(() => init('padH', 20));
-  const [padV, setPadV] = useState(() => init('padV', 20));
-  const [fitMode, setFitMode] = useState(() => init('fitMode', 'together'));
-  const [manualCanvasW, setManualCanvasW] = useState(() => init('manualCanvasW', 1000));
-  const [manualCanvasH, setManualCanvasH] = useState(() => init('manualCanvasH', 200));
+  const [initial] = useState(() => savedState || loadTesterPrefs());
+  const [text, setText] = useState(initial.text);
+  const [pangramKey, setPangramKey] = useState(initial.pangramKey);
+  const [fontSize, setFontSize] = useState(initial.fontSize);
+  const [lineHeight, setLineHeight] = useState(initial.lineHeight);
+  const [align, setAlign] = useState(initial.align);
+  const [padH, setPadH] = useState(initial.padH);
+  const [padV, setPadV] = useState(initial.padV);
+  const [fitMode, setFitMode] = useState(initial.fitMode);
+  const [manualCanvasW, setManualCanvasW] = useState(initial.manualCanvasW);
+  const [manualCanvasH, setManualCanvasH] = useState(initial.manualCanvasH);
   // null = follow the theme (black on light, white on dark) until the user picks a colour
-  const [textColor, setTextColor] = useState(() => init('textColor', null));
+  const [textColor, setTextColor] = useState(initial.textColor);
   const effectiveTextColor = textColor ?? (darkMode ? '#FFFFFF' : '#000000');
-  const [viewMode, setViewMode] = useState(() => init('viewMode', 'list'));
-  const [exportTransparent, setExportTransparent] = useState(() => init('exportTransparent', true));
-  const [svgExportType, setSvgExportType] = useState(() => init('svgExportType', 'text'));
-  const [pngScale, setPngScale] = useState(() => init('pngScale', 2));
-  const [selectedFonts, setSelectedFonts] = useState(() => new Set(fontList.map((_, i) => i)));
-  const [fontStyles, setFontStyles] = useState(() => Object.fromEntries(fontList.map((_, i) => [i, { color: getAutoColor(i), opacity: 0.7 }])));
-  const [layerOrder, setLayerOrder] = useState(() => fontList.map((_, i) => i));
+  const [viewMode, setViewMode] = useState(initial.viewMode);
+  const [exportTransparent, setExportTransparent] = useState(initial.exportTransparent);
+  const [svgExportType, setSvgExportType] = useState(initial.svgExportType);
+  const [pngScale, setPngScale] = useState(initial.pngScale);
+  const [selectedFonts, setSelectedFonts] = useState(() => new Set(fontList.map((_, i) => i).filter(i => !layerMemory.hidden.has(fontList[i].id))));
+  const [fontStyles, setFontStyles] = useState(() => Object.fromEntries(fontList.map((f, i) => [i, layerMemory.styles[f.id] || { color: getAutoColor(i), opacity: 0.7 }])));
+  const [layerOrder, setLayerOrder] = useState(() => {
+    const indexOf = new Map(fontList.map((f, i) => [f.id, i]));
+    const kept = layerMemory.order.filter(id => indexOf.has(id)).map(id => indexOf.get(id));
+    return [...kept, ...fontList.map((_, i) => i).filter(i => !kept.includes(i))];
+  });
+  // On phones the settings fold away under the text box, so the preview is in view while typing
+  const [showSettings, setShowSettings] = useState(() => typeof window === 'undefined' || !window.matchMedia?.('(max-width: 767px)').matches);
   const [draggedItem, setDraggedItem] = useState(null);
   // While a slider in a layer row is held, the row must not start a drag (Firefox would drag the row)
   const [sliderHeld, setSliderHeld] = useState(false);
@@ -211,7 +224,27 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
 
   useEffect(() => {
     savedState = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale };
+    const t = setTimeout(() => saveTesterPrefs(savedState), 400);
+    return () => clearTimeout(t);
   }, [text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale]);
+
+  useEffect(() => {
+    fontList.forEach((f, i) => {
+      if (fontStyles[i]) layerMemory.styles[f.id] = fontStyles[i];
+      if (selectedFonts.has(i)) layerMemory.hidden.delete(f.id); else layerMemory.hidden.add(f.id);
+    });
+    layerMemory.order = layerOrder.map(i => fontList[i]?.id).filter(Boolean);
+  }, [fontList, fontStyles, selectedFonts, layerOrder]);
+
+  const resetSettings = () => {
+    const d = TESTER_DEFAULTS;
+    setText(d.text); setPangramKey(d.pangramKey); setFontSize(d.fontSize); setLineHeight(d.lineHeight); setAlign(d.align);
+    setPadH(d.padH); setPadV(d.padV); setFitMode(d.fitMode); setManualCanvasW(d.manualCanvasW); setManualCanvasH(d.manualCanvasH);
+    setTextColor(d.textColor); setViewMode(d.viewMode); setExportTransparent(d.exportTransparent); setSvgExportType(d.svgExportType); setPngScale(d.pngScale);
+    setSelectedFonts(new Set(fontList.map((_, i) => i)));
+    setFontStyles(Object.fromEntries(fontList.map((_, i) => [i, { color: getAutoColor(i), opacity: 0.7 }])));
+    setLayerOrder(fontList.map((_, i) => i));
+  };
 
   // Register all fonts with the browser
   useEffect(() => {
@@ -251,29 +284,37 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     return () => { cancelled = true; clearTimeout(t); };
   }, [fontList, variations]);
 
-  // Shared canvas size for "Fit Max" (largest of the selected fonts)
-  const measureFit = () => {
+  const wrapping = fitMode === 'wrap';
+  /** The lines a font draws: as typed, or word-wrapped to the canvas width in Wrap mode. */
+  const linesFor = (f, exact = false) => {
+    if (!wrapping || !f) return splitLines(text);
+    const ctx = getMeasureCtx();
+    ctx.font = cssFontFor(f, variations[f.id], fontSize, exact);
+    return wrapLines(text, manualCanvasW - padH * 2, (str) => ctx.measureText(str).width);
+  };
+  const measureFont = (f, exact = false) => measureLines(cssFontFor(f, variations[f.id], fontSize, exact), linesFor(f, exact), fontSize, padH, padV, lineHeight);
+
+  // Shared canvas size for "Fit largest" and "Wrap" (largest of the selected fonts)
+  const measureFit = (exact = false) => {
     if (!isFontsReady || fontList.length === 0) return { w: manualCanvasW, h: manualCanvasH };
     const indices = selectedFonts.size === 0 ? fontList.map((_, i) => i) : Array.from(selectedFonts);
     let w = 1, h = 1;
     indices.forEach(i => {
-      const dims = measureText(cssFontFor(fontList[i], variations[fontList[i].id], fontSize), text, fontSize, padH, padV, lineHeight);
+      const dims = measureFont(fontList[i], exact);
       w = Math.max(w, dims.w);
       h = Math.max(h, dims.h);
     });
-    return { w, h };
+    return { w: wrapping ? manualCanvasW : w, h };
   };
   // instanceTick: measure again once a static instance has loaded (cssFontFor then names it)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const fitSize = useMemo(measureFit, [isFontsReady, fontList, selectedFonts, text, fontSize, padH, padV, lineHeight, manualCanvasW, manualCanvasH, variations, instanceTick]);
+  const fitSize = useMemo(() => measureFit(), [isFontsReady, fontList, selectedFonts, text, fontSize, padH, padV, lineHeight, manualCanvasW, manualCanvasH, variations, instanceTick, wrapping]);
 
   const effectiveFitMode = viewMode === 'overlay' && fitMode === 'separate' ? 'together' : fitMode;
   const sharedW = effectiveFitMode === 'none' ? manualCanvasW : fitSize.w;
   const sharedH = effectiveFitMode === 'none' ? manualCanvasH : fitSize.h;
 
-  const sizeFor = (f) => (effectiveFitMode === 'separate'
-    ? measureText(cssFontFor(f, variations[f.id], fontSize), text, fontSize, padH, padV, lineHeight)
-    : { w: sharedW, h: sharedH });
+  const sizeFor = (f, exact = false) => (effectiveFitMode === 'separate' ? measureFont(f, exact) : { w: sharedW, h: sharedH });
 
   const layersFor = (canvasId) => (canvasId === 'overlay'
     ? layerOrder.filter(i => selectedFonts.has(i)).map(i => ({ f: fontList[i], color: (fontStyles[i] || {}).color || '#000000', opacity: (fontStyles[i] || {}).opacity ?? 1 }))
@@ -291,11 +332,11 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (!exportTransparent) { ctx.fillStyle = backgroundFor(layers); ctx.fillRect(0, 0, w, h); }
-    const lines = splitLines(text);
-    const ys = lineCenters(lines.length, h, fontSize, lineHeight);
     const x = align === 'center' ? w / 2 : align === 'right' ? w - padH : padH;
     layers.forEach(({ f, color, opacity }) => {
       if (!f) return;
+      const lines = linesFor(f, exact);
+      const ys = lineCenters(lines.length, h, fontSize, lineHeight);
       ctx.save();
       ctx.globalAlpha = opacity;
       ctx.font = cssFontFor(f, variations[f.id], fontSize, exact);
@@ -313,7 +354,8 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     const raf = requestAnimationFrame(() => {
       const dpr = Math.min(3, window.devicePixelRatio || 1);
       const show = (canvas, w, h, layers) => {
-        paint(canvas, w, h, layers, dpr);
+        // A canvas too big for the browser comes out blank (iPhone: above 16.7 million pixels)
+        paint(canvas, w, h, layers, safeCanvasScale(w, h, dpr));
         canvas.style.width = `${w}px`;
         canvas.dataset.w = String(w);
         canvas.dataset.h = String(h);
@@ -382,8 +424,6 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   const buildSvg = async (canvasId) => {
     const { w, h } = canvasSize(canvasId);
     const x = align === 'center' ? w / 2 : align === 'right' ? w - padH : padH;
-    const lines = splitLines(text);
-    const ys = lineCenters(lines.length, h, fontSize, lineHeight);
 
     let body = '';
     let css = '';
@@ -395,6 +435,8 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     for (const { f, color, opacity } of layers) {
       if (!f) continue;
       const family = familyFor(f);
+      const lines = linesFor(f);
+      const ys = lineCenters(lines.length, h, fontSize, lineHeight);
       if (svgExportType === 'outline') {
         const font = f.fontObj;
         const scale = fontSize / font.unitsPerEm;
@@ -448,11 +490,15 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       // Measured now, with the instance that is drawn (the preview may still show the one before)
       const listFont = canvasId === 'overlay' ? null : fontList[Number(canvasId.split('-')[1])];
       const { w, h } = effectiveFitMode === 'none' ? { w: manualCanvasW, h: manualCanvasH }
-        : effectiveFitMode === 'separate' && listFont ? sizeFor(listFont) : measureFit();
+        : effectiveFitMode === 'separate' && listFont ? sizeFor(listFont, true) : measureFit(true);
+      // Browsers can't make an image past a certain size: use the largest scale that works
+      const scale = safeCanvasScale(w, h, pngScale);
+      const shown = Math.round(scale * 100) / 100;
+      if (scale < pngScale) toast(`The image is too large for ${pngScale}x, so it is saved at ${shown}x.`);
       const off = document.createElement('canvas');
-      paint(off, w, h, layers, pngScale, true);
+      paint(off, w, h, layers, scale, true);
       off.toBlob(blob => {
-        if (blob) saveAs(blob, `${safeName}${pngScale > 1 ? ` @${pngScale}x` : ''}.png`);
+        if (blob) saveAs(blob, `${safeName}${shown !== 1 ? ` @${shown}x` : ''}.png`);
         else toast.error('Could not create the PNG (image too large?). Try a smaller scale.');
       }, 'image/png');
       return;
@@ -471,63 +517,78 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   return (
     <div className="p-0 sm:p-6 space-y-6 pb-32">
       <div className="bg-white dark:bg-gray-800 p-3 sm:p-5 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm space-y-5">
-        <div className="flex justify-between items-center mb-2">
-          <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase flex items-center gap-1"><Keyboard size={12} /> Text Input</label>
+        <div className="flex justify-between items-center gap-2 mb-2">
+          <label htmlFor="tt-text" className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase flex items-center gap-1"><Keyboard size={12} /> Text</label>
+          <div className="flex items-center gap-1.5">
+          <button type="button" onClick={resetSettings} title="Put the text and every setting back to the defaults" className="flex items-center gap-1 text-xs px-2 py-1.5 rounded text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-200"><RotateCcw size={12} /> Reset</button>
           <select
             aria-label="Sample text"
             value={pangramKey}
             onChange={(e) => { setPangramKey(e.target.value); if (PANGRAMS[e.target.value]) setText(PANGRAMS[e.target.value]); }}
             className="text-xs p-1.5 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 outline-none cursor-pointer hover:bg-gray-100"
           >
-            <option value="custom" disabled>Custom Text</option>
-            <option value="english">English Pangram</option>
-            <option value="bengali">Bengali Pangram</option>
-            <option value="bengali_complex">Bengali Complex</option>
+            <option value="custom" disabled>Your text</option>
+            <option value="english">English pangram</option>
+            <option value="bengali">Bengali pangram</option>
+            <option value="bengali_complex">Bengali conjuncts</option>
             <option value="numbers">Numbers</option>
             <option value="symbols">Symbols</option>
           </select>
+          </div>
         </div>
 
         <textarea
+          id="tt-text"
           value={text}
           onChange={(e) => { setText(e.target.value); setPangramKey('custom'); }}
           className="w-full p-4 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-400 outline-none text-xl min-h-[80px] resize-y font-sans"
           placeholder="Type here to test fonts… (Enter = new line)"
         />
 
+        <button type="button" onClick={() => setShowSettings(v => !v)} aria-expanded={showSettings} aria-controls="tt-settings" className="md:hidden w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-200 bg-gray-50 dark:bg-gray-900">
+          <span className="flex items-center gap-2"><Settings2 size={16} /> Size, canvas &amp; export</span>
+          <ChevronDown size={16} className={`transition-transform ${showSettings ? 'rotate-180' : ''}`} />
+        </button>
+
+        <div id="tt-settings" className={`${showSettings ? 'block' : 'hidden'} md:block space-y-5`}>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-4 space-y-4 lg:border-r border-gray-100 dark:border-gray-700 lg:pr-4">
-            <SliderControl label="Font Size" value={fontSize} min={8} max={300} typedMin={1} typedMax={2000} step={1} onChange={setFontSize} unit="px" />
+            <SliderControl label="Font size" value={fontSize} min={8} max={300} typedMin={1} typedMax={2000} step={1} onChange={setFontSize} unit="px" />
             <SliderControl label="Line height" value={lineHeight} min={0.8} max={3} typedMin={0.1} typedMax={10} step={0.05} onChange={setLineHeight} unit="×" />
             <div className="grid grid-cols-2 gap-2">
-              <SliderControl label="Pad H" value={padH} min={0} max={200} typedMax={2000} step={5} onChange={setPadH} unit="px" />
-              <SliderControl label="Pad V" value={padV} min={0} max={200} typedMax={2000} step={5} onChange={setPadV} unit="px" />
+              <SliderControl label="Side padding" value={padH} min={0} max={200} typedMax={2000} step={5} onChange={setPadH} unit="px" />
+              <SliderControl label="Top & bottom" value={padV} min={0} max={200} typedMax={2000} step={5} onChange={setPadV} unit="px" />
             </div>
           </div>
 
           <div className="lg:col-span-4 space-y-3 lg:border-r border-gray-100 dark:border-gray-700 lg:pr-4">
             <div className="flex justify-between items-center mb-1">
-              <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase">Canvas Size</label>
-              <div className="flex bg-gray-100 dark:bg-gray-900 rounded p-0.5">
-                <button type="button" title="Manual Size" onClick={() => setFitMode('none')} className={`px-2 py-0.5 text-[10px] rounded ${toggleBtn(effectiveFitMode === 'none')}`}>Manual</button>
-                <button type="button" title="Fit largest of selected" onClick={() => setFitMode('together')} className={`px-2 py-0.5 text-[10px] rounded ${toggleBtn(effectiveFitMode === 'together')}`}>Fit Max</button>
+              <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase">Canvas size</span>
+              <div className="flex flex-wrap justify-end bg-gray-100 dark:bg-gray-900 rounded p-0.5" role="group" aria-label="Canvas size">
+                <button type="button" aria-pressed={effectiveFitMode === 'together'} title="Fit the text of the largest selected font; every canvas the same size" onClick={() => setFitMode('together')} className={`px-2 py-1 text-[10px] rounded ${toggleBtn(effectiveFitMode === 'together')}`}>Fit largest</button>
                 {viewMode === 'list' && (
-                  <button type="button" title="Fit each individually" onClick={() => setFitMode('separate')} className={`px-2 py-0.5 text-[10px] rounded ${toggleBtn(effectiveFitMode === 'separate')}`}>Fit Sep</button>
+                  <button type="button" aria-pressed={effectiveFitMode === 'separate'} title="Fit each font's text on its own" onClick={() => setFitMode('separate')} className={`px-2 py-1 text-[10px] rounded ${toggleBtn(effectiveFitMode === 'separate')}`}>Fit each</button>
                 )}
+                <button type="button" aria-pressed={effectiveFitMode === 'wrap'} title="Set the width; long lines wrap and the height fits" onClick={() => setFitMode('wrap')} className={`px-2 py-1 text-[10px] rounded ${toggleBtn(effectiveFitMode === 'wrap')}`}>Wrap</button>
+                <button type="button" aria-pressed={effectiveFitMode === 'none'} title="Set the width and height yourself" onClick={() => setFitMode('none')} className={`px-2 py-1 text-[10px] rounded ${toggleBtn(effectiveFitMode === 'none')}`}>Manual</button>
               </div>
             </div>
 
             <div className="flex gap-2">
-              <ClampedNumberInput min={1} max={16000} disabled={effectiveFitMode !== 'none'} value={effectiveFitMode === 'none' ? manualCanvasW : (effectiveFitMode === 'together' ? fitSize.w : '')} onChange={setManualCanvasW} className="w-full p-2 bg-gray-50 dark:bg-gray-900 border dark:border-gray-700 rounded text-sm disabled:opacity-60" placeholder="Auto" title="Width" aria-label="Canvas width" />
-              <ClampedNumberInput min={1} max={16000} disabled={effectiveFitMode !== 'none'} value={effectiveFitMode === 'none' ? manualCanvasH : (effectiveFitMode === 'together' ? fitSize.h : '')} onChange={setManualCanvasH} className="w-full p-2 bg-gray-50 dark:bg-gray-900 border dark:border-gray-700 rounded text-sm disabled:opacity-60" placeholder="Auto" title="Height" aria-label="Canvas height" />
+              <label className="flex-1 min-w-0 text-[10px] text-gray-500 dark:text-gray-400">Width
+                <ClampedNumberInput min={1} max={16000} disabled={effectiveFitMode !== 'none' && effectiveFitMode !== 'wrap'} value={effectiveFitMode === 'none' || effectiveFitMode === 'wrap' ? manualCanvasW : (effectiveFitMode === 'together' ? fitSize.w : '')} onChange={setManualCanvasW} className="mt-0.5 w-full p-2 bg-gray-50 dark:bg-gray-900 border dark:border-gray-700 rounded text-sm text-gray-800 dark:text-gray-100 disabled:opacity-60" placeholder="Auto" aria-label="Canvas width" />
+              </label>
+              <label className="flex-1 min-w-0 text-[10px] text-gray-500 dark:text-gray-400">Height
+                <ClampedNumberInput min={1} max={16000} disabled={effectiveFitMode !== 'none'} value={effectiveFitMode === 'none' ? manualCanvasH : (effectiveFitMode === 'separate' ? '' : fitSize.h)} onChange={setManualCanvasH} className="mt-0.5 w-full p-2 bg-gray-50 dark:bg-gray-900 border dark:border-gray-700 rounded text-sm text-gray-800 dark:text-gray-100 disabled:opacity-60" placeholder="Auto" aria-label="Canvas height" />
+              </label>
             </div>
 
             <div className="mt-4 pt-3 border-t border-dashed border-gray-100 dark:border-gray-800">
-              <div className="mb-2"><label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase">Export Options</label></div>
+              <div className="mb-2"><span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase">Export</span></div>
               <div className="flex justify-between items-center gap-2 flex-wrap">
                 <label className="flex items-center gap-2 cursor-pointer text-xs text-gray-600 dark:text-gray-400">
                   <input type="checkbox" checked={exportTransparent} onChange={(e) => setExportTransparent(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
-                  Transparent Background
+                  Transparent background
                 </label>
                 <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
                   PNG scale
@@ -536,10 +597,10 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                   </select>
                 </label>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-500 dark:text-gray-400">SVG Mode:</span>
-                  <div className="flex bg-gray-100 dark:bg-gray-900 p-0.5 rounded" title="SVG Export Type">
-                    <button type="button" onClick={() => setSvgExportType('text')} className={`px-2 py-1 rounded text-[10px] flex gap-1 items-center ${svgExportType === 'text' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><Type size={12} /> Text</button>
-                    <button type="button" onClick={() => setSvgExportType('outline')} className={`px-2 py-1 rounded text-[10px] flex gap-1 items-center ${svgExportType === 'outline' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><SplinePointer size={12} /> Path</button>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">SVG as</span>
+                  <div className="flex bg-gray-100 dark:bg-gray-900 p-0.5 rounded" role="group" aria-label="SVG as">
+                    <button type="button" aria-pressed={svgExportType === 'text'} title="Live text with the font embedded" onClick={() => setSvgExportType('text')} className={`px-2 py-1 rounded text-[10px] flex gap-1 items-center ${svgExportType === 'text' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><Type size={12} /> Text</button>
+                    <button type="button" aria-pressed={svgExportType === 'outline'} title="Outlines: needs no font" onClick={() => setSvgExportType('outline')} className={`px-2 py-1 rounded text-[10px] flex gap-1 items-center ${svgExportType === 'outline' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><SplinePointer size={12} /> Path</button>
                   </div>
                 </div>
               </div>
@@ -554,24 +615,24 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
 
           <div className="lg:col-span-4 space-y-3">
             <div className="flex justify-between items-center">
-              <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase">Appearance</label>
-              <div className="flex bg-gray-100 dark:bg-gray-900 p-0.5 rounded-lg">
-                <button type="button" title="Align left" onClick={() => setAlign('left')} className={`p-1 rounded ${align === 'left' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignLeft size={14} /></button>
-                <button type="button" title="Align center" onClick={() => setAlign('center')} className={`p-1 rounded ${align === 'center' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignCenter size={14} /></button>
-                <button type="button" title="Align right" onClick={() => setAlign('right')} className={`p-1 rounded ${align === 'right' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignRight size={14} /></button>
+              <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase">Appearance</span>
+              <div className="flex bg-gray-100 dark:bg-gray-900 p-0.5 rounded-lg" role="group" aria-label="Alignment">
+                <button type="button" title="Align left" aria-label="Align left" aria-pressed={align === 'left'} onClick={() => setAlign('left')} className={`p-1 rounded ${align === 'left' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignLeft size={14} /></button>
+                <button type="button" title="Align center" aria-label="Align center" aria-pressed={align === 'center'} onClick={() => setAlign('center')} className={`p-1 rounded ${align === 'center' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignCenter size={14} /></button>
+                <button type="button" title="Align right" aria-label="Align right" aria-pressed={align === 'right'} onClick={() => setAlign('right')} className={`p-1 rounded ${align === 'right' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignRight size={14} /></button>
               </div>
             </div>
 
             {viewMode === 'list' && (
               <div className="flex items-center gap-2 bg-gray-50 dark:bg-gray-900 p-1.5 rounded-lg border border-gray-200 dark:border-gray-700">
                 <input type="color" aria-label="Text colour" value={isHexColor(effectiveTextColor) ? effectiveTextColor.toLowerCase() : '#000000'} onChange={(e) => setTextColor(e.target.value)} className="h-6 w-6 rounded cursor-pointer border-none bg-transparent" />
-                <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">Text Color</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">Text colour</span>
               </div>
             )}
 
             <div className="flex gap-2 pt-1">
-              <button type="button" onClick={() => setViewMode('list')} className={`flex-1 flex justify-center items-center gap-2 py-1.5 rounded-lg text-xs font-bold border ${viewMode === 'list' ? 'bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-300' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}`}><AlignLeft size={14} /> List</button>
-              <button type="button" onClick={() => setViewMode('overlay')} className={`flex-1 flex justify-center items-center gap-2 py-1.5 rounded-lg text-xs font-bold border ${viewMode === 'overlay' ? 'bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-300' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}`}><Layers size={14} /> Overlay</button>
+              <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')} className={`flex-1 flex justify-center items-center gap-2 py-1.5 rounded-lg text-xs font-bold border ${viewMode === 'list' ? 'bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-300' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}`}><AlignLeft size={14} /> List</button>
+              <button type="button" aria-pressed={viewMode === 'overlay'} onClick={() => setViewMode('overlay')} className={`flex-1 flex justify-center items-center gap-2 py-1.5 rounded-lg text-xs font-bold border ${viewMode === 'overlay' ? 'bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-300' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}`}><Layers size={14} /> Overlay</button>
             </div>
           </div>
         </div>
@@ -579,7 +640,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
         {viewMode === 'overlay' && (
           <div className="pt-4 border-t border-dashed border-gray-200 dark:border-gray-700">
             <div className="flex items-center justify-between mb-2">
-              <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase">Manage Layers &amp; Styles</label>
+              <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase">Layers</span>
               <span className="text-[10px] text-gray-500 dark:text-gray-400 text-right">Drag or use the arrows to reorder (top of list = top layer)</span>
             </div>
             <div className="flex flex-col gap-2 max-h-52 overflow-y-auto pr-2 custom-scrollbar">
@@ -620,6 +681,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
             </div>
           </div>
         )}
+        </div>
       </div>
 
       <div className="space-y-6">
@@ -649,7 +711,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
         {isFontsReady && viewMode === 'overlay' && (
           <div className="border border-brand-200 dark:border-brand-900 rounded-xl overflow-hidden bg-white dark:bg-gray-800 shadow-md">
             <div className="bg-brand-50 dark:bg-brand-900/20 px-4 py-3 border-b border-brand-100 dark:border-brand-800 flex justify-between items-center">
-              <div className="flex items-center gap-2 text-brand-700 dark:text-brand-300 font-bold text-sm"><Layers size={16} /> Overlay Preview</div>
+              <div className="flex items-center gap-2 text-brand-700 dark:text-brand-300 font-bold text-sm"><Layers size={16} /> Overlay preview</div>
               <div className="flex gap-2">
                 <Button variant="outline" size="xs" onClick={() => handleDownload('overlay', 'Overlay comparison', 'svg')} disabled={selectedFonts.size === 0}><Download size={12} /> SVG</Button>
                 <Button variant="outline" size="xs" onClick={() => handleDownload('overlay', 'Overlay comparison', 'png')} disabled={selectedFonts.size === 0}><Download size={12} /> PNG</Button>
