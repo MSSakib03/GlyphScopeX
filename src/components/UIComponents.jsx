@@ -98,49 +98,6 @@ export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChang
   );
 };
 
-/**
- * One-line slider for toolbars: label, a short slider and a number box side by side.
- * Same typing rules as SliderControl.
- */
-export const CompactSlider = ({ label, value, min, max, step, onChange, unit = '', typedMin = min, typedMax = max, sliderClass = 'w-20 sm:w-24', title }) => {
-  const [draft, setDraft] = useState(null);
-  const endTyping = () => {
-    if (draft === null) return;
-    const n = Number(draft);
-    if (String(draft).trim() !== '' && Number.isFinite(n)) {
-      const clamped = Math.max(typedMin, Math.min(typedMax, n));
-      if (clamped !== value) onChange(clamped);
-    }
-    setDraft(null);
-  };
-  return (
-    <div className="flex items-center gap-2 min-w-0" title={title}>
-      <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{label}</span>
-      <input type="range" min={min} max={max} step={step} value={Math.max(min, Math.min(max, value))} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className={cn('range-input', sliderClass)} />
-      <span className="flex items-center bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md px-1.5 py-0.5 focus-within:border-brand-400 shrink-0">
-        <input
-          type="number" value={draft ?? value} min={typedMin} max={typedMax} step={step}
-          onChange={(e) => {
-            const raw = e.target.value;
-            setDraft(raw);
-            const n = Number(raw);
-            if (raw !== '' && Number.isFinite(n) && n >= typedMin && n <= typedMax) onChange(n);
-          }}
-          onBlur={endTyping}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-          aria-label={`${label} value`}
-          className="num-box w-10 text-right bg-transparent text-xs tabular-nums focus:outline-none"
-        />
-        {unit && <span className="text-xs text-gray-500 dark:text-gray-400 ml-0.5">{unit}</span>}
-      </span>
-    </div>
-  );
-};
-
-/**
- * Number input that lets the user type freely (clearing it, typing "128" digit by digit)
- * and only clamps the value to [min, max] when the edit ends (blur or Enter).
- */
 export const ClampedNumberInput = ({ value, min, max, onChange, ...rest }) => {
   const [draft, setDraft] = useState(null);
   const commit = () => {
