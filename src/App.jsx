@@ -106,6 +106,8 @@ export default function GlyphScopeX() {
   // On a phone the sidebar covers the page, so it starts closed there
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => (isPhoneLayout() ? false : pref('isSidebarOpen', true)));
   const [showGuidelines, setShowGuidelines] = useState(() => pref('showGuidelines', false));
+  // Sidebar tab: Font (fonts, axes, blocks) · Glyph (canvas, position, look) · Export (tools, format, file names)
+  const [sidebarTab, setSidebarTab] = useState(() => pref('sidebarTab', 'glyph', ['font', 'glyph', 'export']));
   const [cardSize, setCardSize] = useState(() => (CARD_SIZES[prefs.cardSize] ? prefs.cardSize : 'md'));
   const [inspectIndex, setInspectIndex] = useState(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -199,12 +201,12 @@ export default function GlyphScopeX() {
   useEffect(() => {
     const t = setTimeout(() => savePrefs({
       globalSettings: { ...globalSettings, translateX: 0, translateY: 0 },
-      filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig,
+      filterMode, isSidebarOpen, sidebarTab, showGuidelines, cardSize, searchConfig,
       exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts,
       sprite: { formats: spriteModal.formats, transparent: spriteModal.transparent, cell: spriteModal.cell, color: spriteModal.color },
     }), 300);
     return () => clearTimeout(t);
-  }, [globalSettings, filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
+  }, [globalSettings, filterMode, isSidebarOpen, sidebarTab, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -1747,7 +1749,7 @@ export default function GlyphScopeX() {
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
       {isSidebarOpen && <div className="md:hidden fixed inset-0 z-[45] bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
       <Sidebar
-        isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen}
+        isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} sidebarTab={sidebarTab} setSidebarTab={setSidebarTab}
         fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={removeFont} handleFileUpload={handleFileUpload}
         font={font} exportFormat={exportFormat} setExportFormat={setExportFormat} pngScale={pngScale} setPngScale={setPngScale} preset={preset}
         currentSettings={currentSettings} selectionCount={selectedIndices.size} updateSettings={updateSettings} commitSettingChange={commitSettingChange} performAutoFit={performAutoFit}
@@ -2021,7 +2023,7 @@ export default function GlyphScopeX() {
         onSprite={() => setSpriteModal(p => ({ ...p, isOpen: true }))}
         onIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
         onCss={() => setCssModalOpen(true)}
-        onMoreOptions={() => setIsSidebarOpen(true)}
+        onMoreOptions={() => { setSidebarTab('export'); setIsSidebarOpen(true); }}
       />
 
       {/* Below lg the inspector floats over the page: tap outside to close it */}

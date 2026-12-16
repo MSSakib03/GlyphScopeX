@@ -1,10 +1,11 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useLayoutEffect } from 'react';
 import {
   PanelLeftClose, PanelLeftOpen, Upload, FileType, X, Download, Layers,
   Baseline, Maximize, MoveHorizontal, MoveVertical, Palette,
   FileSignature, Grid, LayoutGrid, Eye, Trash2, CheckSquare, Square,
   Focus, ArrowUpDown, SplitSquareHorizontal, Ruler, Keyboard, FileArchive, ImageIcon,
-  FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText, Shapes, Columns2, Printer
+  FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText, Shapes, Columns2, Printer,
+  ChevronDown, Type, Archive
 } from 'lucide-react';
 import {
   cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
@@ -90,6 +91,68 @@ const PatternInput = ({ value, onChange, placeholder }) => {
   );
 };
 
+/** The sidebar's three tabs: what the font holds, how each glyph is drawn, and what goes out */
+const SIDEBAR_TABS = [
+  { id: 'font', label: 'Font', icon: FileType, hint: 'Fonts, variable axes and Unicode blocks' },
+  { id: 'glyph', label: 'Glyph', icon: Palette, hint: 'Canvas, position and look of the glyphs' },
+  { id: 'export', label: 'Export', icon: Download, hint: 'Tools, download format and file names' },
+];
+
+const TabBar = ({ tab, onChange, badges }) => {
+  const refs = useRef({});
+  const onKeyDown = (e) => {
+    const i = SIDEBAR_TABS.findIndex(t => t.id === tab);
+    const last = SIDEBAR_TABS.length - 1;
+    const next = { ArrowRight: i === last ? 0 : i + 1, ArrowLeft: i === 0 ? last : i - 1, Home: 0, End: last }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    const id = SIDEBAR_TABS[next].id;
+    onChange(id);
+    refs.current[id]?.focus();
+  };
+  return (
+    <div role="tablist" aria-label="Sidebar" onKeyDown={onKeyDown} className="flex gap-1 p-1 mx-3 my-2 bg-gray-100 dark:bg-gray-800 rounded-lg shrink-0">
+      {SIDEBAR_TABS.map(({ id, label, icon, hint }) => {
+        const Icon = icon;
+        const active = id === tab;
+        return (
+          <button
+            key={id} ref={(el) => { refs.current[id] = el; }} type="button" role="tab" id={`sb-tab-${id}`}
+            aria-selected={active} aria-controls="sb-panel" tabIndex={active ? 0 : -1} title={hint} onClick={() => onChange(id)}
+            className={cn("flex-1 min-w-0 min-h-9 sm:min-h-8 flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors",
+              active ? "bg-white dark:bg-gray-700 shadow-sm text-brand-700 dark:text-brand-300" : "text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200")}
+          >
+            <Icon size={14} className="shrink-0" /><span className="truncate">{label}</span>
+            {badges[id] ? <span className="min-w-4 h-4 px-1 rounded-full bg-brand-600 text-white text-[10px] leading-4 text-center shrink-0">{badges[id]}</span> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
+/** Options that are needed now and then: folded away until asked for (the choice is remembered) */
+const MoreOptions = ({ id, label, note, children }) => {
+  const storageKey = `glyphscopex-more-${id}`;
+  const [open, setOpen] = useState(() => {
+    try { return localStorage.getItem(storageKey) === '1'; } catch { return false; }
+  });
+  const toggle = () => setOpen(o => {
+    try { localStorage.setItem(storageKey, o ? '0' : '1'); } catch { /* storage unavailable */ }
+    return !o;
+  });
+  return (
+    <div className="space-y-3">
+      <button type="button" onClick={toggle} aria-expanded={open} className="w-full flex items-center gap-1.5 py-0.5 text-[11px] font-semibold text-gray-500 dark:text-gray-400 hover:text-brand-700 dark:hover:text-brand-300">
+        <ChevronDown size={13} className={cn("transition-transform shrink-0", !open && "-rotate-90")} />
+        <span>{label}</span>
+        {note && <span className="ml-auto px-1.5 rounded-full bg-brand-50 dark:bg-brand-950/40 text-brand-700 dark:text-brand-300 font-medium">{note}</span>}
+      </button>
+      {open && children}
+    </div>
+  );
+};
+
 const FieldLabel = ({ children }) => <div className="text-[11px] font-medium text-gray-500 dark:text-gray-400">{children}</div>;
 
 const inputCls = "w-full px-2 py-1.5 text-xs bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20";
@@ -108,14 +171,22 @@ const Sidebar = ({
   variationCoords, instanceName, onVariationChange, onExportInstance, onExportAllInstances, isProcessing,
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, exportFontName, blockNameOf,
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
+  sidebarTab, setSidebarTab,
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
   const [blockQuery, setBlockQuery] = useState('');
   const scrollRef = useRef(null);
-  const jumpTo = (id) => {
-    const el = document.getElementById(`sb-${id}`);
-    if (el && scrollRef.current) scrollRef.current.scrollTo({ top: el.offsetTop - scrollRef.current.offsetTop, behavior: 'smooth' });
+  // Each tab keeps its own scroll position
+  const scrollPos = useRef({});
+  const tab = font ? sidebarTab : 'font';
+  const switchTab = (id) => {
+    if (scrollRef.current) scrollPos.current[tab] = scrollRef.current.scrollTop;
+    setSidebarTab(id);
   };
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollPos.current[tab] || 0;
+  }, [tab]);
+  const openAt = (id) => { setSidebarTab(id); setIsSidebarOpen(true); };
   const shownBlocks = useMemo(() => {
     const q = blockQuery.trim().toLowerCase();
     if (!q) return blocks;
@@ -135,6 +206,9 @@ const Sidebar = ({
   const setCanvasDimension = (key, value) => {
     set(key, value);
   };
+  const moved = currentSettings.translateX !== 0 || currentSettings.translateY !== (currentSettings.positioning === 'baseline' ? 10 : 0)
+    || currentSettings.rotate % 360 !== 0 || currentSettings.flipH || currentSettings.flipV;
+  const outputOn = [exportOptions.trim, exportOptions.currentColor, exportOptions.optimize, includeManifest, zipLayout === 'blocks'].filter(Boolean).length;
 
   if (!isSidebarOpen) {
     return (
@@ -143,7 +217,17 @@ const Sidebar = ({
         <label className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500" title="Add fonts">
           <Upload size={18} /><input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
         </label>
-        {font && <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester"><Keyboard size={18} /></Button>}
+        {font && (
+          <>
+            <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
+            {SIDEBAR_TABS.map(({ id, label, icon, hint }) => {
+              const Icon = icon;
+              return <Button key={id} variant="ghost" size="icon" onClick={() => openAt(id)} title={`${label}: ${hint}`} aria-label={`Open the ${label} tab`}><Icon size={18} /></Button>;
+            })}
+            <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
+            <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester"><Keyboard size={18} /></Button>
+          </>
+        )}
       </aside>
     );
   }
@@ -155,389 +239,408 @@ const Sidebar = ({
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(false)} title="Collapse sidebar"><PanelLeftClose size={20} /></Button>
       </div>
 
-      {/* Small screens: jump straight to a section instead of scrolling the whole panel */}
-      {font && (
-        <nav className="md:hidden flex gap-1.5 px-3 py-2 overflow-x-auto no-scrollbar border-b border-gray-100 dark:border-gray-800 shrink-0" aria-label="Sidebar sections">
-          {[['fonts', 'Fonts'], ['tools', 'Tools'], ['download', 'Download'], ['canvas', 'Canvas'], ['adjust', 'Position'], ['appearance', 'Look'], ['blocks', 'Blocks']].map(([id, label]) => (
-            <button key={id} type="button" onClick={() => jumpTo(id)} className="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 active:bg-brand-100 dark:active:bg-brand-900/40">{label}</button>
-          ))}
-        </nav>
-      )}
+      {font && <TabBar tab={tab} onChange={switchTab} badges={{ font: fontList.length > 1 ? fontList.length : null, glyph: selectionCount > 0 ? (selectionCount > 99 ? '99+' : selectionCount) : null }} />}
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
-        {/* ---------------- Fonts ---------------- */}
-        <Section
-          id="fonts" title="Fonts" icon={FileType} badge={fontList.length || null}
-          action={fontList.length > 0 && (
-            <label className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 flex items-center gap-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={11} /> Add<input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
-          )}
-        >
-          {fontList.length === 0 ? (
-            <label className="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-brand-400 hover:bg-brand-50/50 dark:hover:bg-brand-900/20 transition-all relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
-              <Upload className="text-brand-500 dark:text-brand-400 mb-2" size={20} />
-              <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Upload fonts</span>
-              <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 text-center">TTF, OTF, WOFF, WOFF2, TTC · static or variable</p>
-              <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
-            </label>
-          ) : (
-            <div className="space-y-1.5">
-              {fontList.map((f, idx) => {
-                const isActive = activeFontIndex === idx;
-                const meta = Object.fromEntries(['fullName', 'version', 'designer', 'license', 'copyright'].map(k => [k, getFontName(f.fontObj, k)]));
-                const isVar = getVariationAxes(f.fontObj).length > 0;
-                return (
-                  <div key={f.id} onClick={() => switchFont(idx)} role="button" tabIndex={0} aria-current={isActive ? 'true' : undefined} aria-label={`${f.name}${isActive ? ' (active font)' : ''}`}
-                    onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); switchFont(idx); } }}
-                    className={cn("group flex flex-col p-2 rounded-xl border cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500", isActive ? "bg-brand-50 border-brand-200 dark:bg-brand-950/40 dark:border-brand-800 shadow-sm" : "bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-brand-200 dark:hover:border-brand-900")}>
-                    <div className="flex items-center gap-2">
-                      <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shrink-0", isActive ? "bg-brand-600 text-white" : "bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300")}>Aa</div>
-                      <div className="flex-1 min-w-0">
-                        <div className={cn("text-xs font-semibold truncate", isActive ? "text-brand-900 dark:text-brand-100" : "text-gray-700 dark:text-gray-300")} title={f.fileName}>{f.name}</div>
-                        <div className="text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
-                          <span>{f.glyphs.length}{f.glyphs.length !== f.originalCount ? ` / ${f.originalCount}` : ''} glyphs</span>
-                          {isVar && <span className="px-1 rounded bg-brand-100 dark:bg-brand-900/50 text-brand-600 dark:text-brand-300 font-semibold">VAR</span>}
+      <div ref={scrollRef} id="sb-panel" role={font ? 'tabpanel' : undefined} aria-labelledby={font ? `sb-tab-${tab}` : undefined} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
+        {tab === 'font' && (
+          <>
+          {/* ---------------- Fonts ---------------- */}
+          <Section
+            id="fonts" title="Fonts" icon={FileType} badge={fontList.length || null}
+            action={fontList.length > 0 && (
+              <label className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 flex items-center gap-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={11} /> Add<input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
+            )}
+          >
+            {fontList.length === 0 ? (
+              <label className="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-brand-400 hover:bg-brand-50/50 dark:hover:bg-brand-900/20 transition-all relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
+                <Upload className="text-brand-500 dark:text-brand-400 mb-2" size={20} />
+                <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Upload fonts</span>
+                <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 text-center">TTF, OTF, WOFF, WOFF2, TTC · static or variable</p>
+                <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
+              </label>
+            ) : (
+              <div className="space-y-1.5">
+                {fontList.map((f, idx) => {
+                  const isActive = activeFontIndex === idx;
+                  const meta = Object.fromEntries(['fullName', 'version', 'designer', 'license', 'copyright'].map(k => [k, getFontName(f.fontObj, k)]));
+                  const isVar = getVariationAxes(f.fontObj).length > 0;
+                  return (
+                    <div key={f.id} onClick={() => switchFont(idx)} role="button" tabIndex={0} aria-current={isActive ? 'true' : undefined} aria-label={`${f.name}${isActive ? ' (active font)' : ''}`}
+                      onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); switchFont(idx); } }}
+                      className={cn("group flex flex-col p-2 rounded-xl border cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500", isActive ? "bg-brand-50 border-brand-200 dark:bg-brand-950/40 dark:border-brand-800 shadow-sm" : "bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-brand-200 dark:hover:border-brand-900")}>
+                      <div className="flex items-center gap-2">
+                        <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shrink-0", isActive ? "bg-brand-600 text-white" : "bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300")}>Aa</div>
+                        <div className="flex-1 min-w-0">
+                          <div className={cn("text-xs font-semibold truncate", isActive ? "text-brand-900 dark:text-brand-100" : "text-gray-700 dark:text-gray-300")} title={f.fileName}>{f.name}</div>
+                          <div className="text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
+                            <span>{f.glyphs.length}{f.glyphs.length !== f.originalCount ? ` / ${f.originalCount}` : ''} glyphs</span>
+                            {isVar && <span className="px-1 rounded bg-brand-100 dark:bg-brand-900/50 text-brand-600 dark:text-brand-300 font-semibold">VAR</span>}
+                          </div>
                         </div>
+                        {isActive && (
+                          <button type="button" onClick={(e) => { e.stopPropagation(); setShowMetadata(!showMetadata); }} className={cn("p-1 rounded-md hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-400", showMetadata && "text-brand-700 bg-brand-100 dark:text-brand-300 dark:bg-brand-900/50")} title="Font info"><Info size={13} /></button>
+                        )}
+                        <button type="button" onClick={(e) => { e.stopPropagation(); removeFont(idx); }} className="hover-reveal p-1 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-400 rounded-md" title="Remove font"><X size={13} /></button>
                       </div>
-                      {isActive && (
-                        <button type="button" onClick={(e) => { e.stopPropagation(); setShowMetadata(!showMetadata); }} className={cn("p-1 rounded-md hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-400", showMetadata && "text-brand-700 bg-brand-100 dark:text-brand-300 dark:bg-brand-900/50")} title="Font info"><Info size={13} /></button>
-                      )}
-                      <button type="button" onClick={(e) => { e.stopPropagation(); removeFont(idx); }} className="hover-reveal p-1 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-400 rounded-md" title="Remove font"><X size={13} /></button>
-                    </div>
 
-                    {isActive && showMetadata && (
-                      <div className="mt-2 pt-2 border-t border-brand-100 dark:border-brand-900 text-[10px] space-y-1 text-gray-500 dark:text-gray-400 font-mono">
-                        {meta.fullName && <div><span className="font-bold">Name:</span> {meta.fullName}</div>}
-                        {meta.version && <div><span className="font-bold">Ver:</span> {meta.version}</div>}
-                        {meta.designer && <div><span className="font-bold">By:</span> {meta.designer}</div>}
-                        <div><span className="font-bold">UPM:</span> {f.fontObj.unitsPerEm} · <span className="font-bold">Glyphs:</span> {f.originalCount}</div>
-                        {meta.license && <div className="opacity-70 whitespace-normal break-words line-clamp-3" title={meta.license}><span className="font-bold">License:</span> {meta.license}</div>}
-                        {meta.copyright && <div className="opacity-70 whitespace-normal break-words" title={meta.copyright}>© {meta.copyright}</div>}
+                      {isActive && showMetadata && (
+                        <div className="mt-2 pt-2 border-t border-brand-100 dark:border-brand-900 text-[10px] space-y-1 text-gray-500 dark:text-gray-400 font-mono">
+                          {meta.fullName && <div><span className="font-bold">Name:</span> {meta.fullName}</div>}
+                          {meta.version && <div><span className="font-bold">Ver:</span> {meta.version}</div>}
+                          {meta.designer && <div><span className="font-bold">By:</span> {meta.designer}</div>}
+                          <div><span className="font-bold">UPM:</span> {f.fontObj.unitsPerEm} · <span className="font-bold">Glyphs:</span> {f.originalCount}</div>
+                          {meta.license && <div className="opacity-70 whitespace-normal break-words line-clamp-3" title={meta.license}><span className="font-bold">License:</span> {meta.license}</div>}
+                          {meta.copyright && <div className="opacity-70 whitespace-normal break-words" title={meta.copyright}>© {meta.copyright}</div>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {fontList.length > 1 && (
+                  <div className="pt-2 space-y-2">
+                    <label className="text-[11px] font-medium text-gray-500 dark:text-gray-400 flex items-center gap-1.5"><SplitSquareHorizontal size={12} /> Compare with</label>
+                    <select aria-label="Compare with" value={compareFontIndex === null ? -1 : compareFontIndex} onChange={(e) => setCompareFontIndex(e.target.value === '-1' ? null : Number(e.target.value))} className={inputCls}>
+                      <option value="-1">— None —</option>
+                      {fontList.map((f, idx) => (idx !== activeFontIndex && (<option key={f.id} value={idx}>{f.name}</option>)))}
+                    </select>
+                    {compareFontIndex !== null && (
+                      <div className="space-y-2 p-2 bg-gray-50 dark:bg-gray-800/60 rounded-lg border border-gray-100 dark:border-gray-700">
+                        <div className="flex items-center gap-2"><span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1">Overlay colour</span><ColorInput value={currentSettings.comparisonColor} fallback="#ff0000" onChange={(v) => set('comparisonColor', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" /></div>
+                        <SliderControl label="Overlay opacity" value={currentSettings.comparisonOpacity} min={0.1} max={1} typedMax={1} step={0.1} onChange={(v) => set('comparisonOpacity', v)} onAfterChange={commitSettingChange} />
                       </div>
                     )}
                   </div>
-                );
-              })}
-              {fontList.length > 1 && (
-                <div className="pt-2 space-y-2">
-                  <label className="text-[11px] font-medium text-gray-500 dark:text-gray-400 flex items-center gap-1.5"><SplitSquareHorizontal size={12} /> Compare with</label>
-                  <select aria-label="Compare with" value={compareFontIndex === null ? -1 : compareFontIndex} onChange={(e) => setCompareFontIndex(e.target.value === '-1' ? null : Number(e.target.value))} className={inputCls}>
-                    <option value="-1">— None —</option>
-                    {fontList.map((f, idx) => (idx !== activeFontIndex && (<option key={f.id} value={idx}>{f.name}</option>)))}
-                  </select>
-                  {compareFontIndex !== null && (
-                    <div className="space-y-2 p-2 bg-gray-50 dark:bg-gray-800/60 rounded-lg border border-gray-100 dark:border-gray-700">
-                      <div className="flex items-center gap-2"><span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1">Overlay colour</span><ColorInput value={currentSettings.comparisonColor} fallback="#ff0000" onChange={(v) => set('comparisonColor', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" /></div>
-                      <SliderControl label="Overlay opacity" value={currentSettings.comparisonOpacity} min={0.1} max={1} typedMax={1} step={0.1} onChange={(v) => set('comparisonOpacity', v)} onAfterChange={commitSettingChange} />
-                    </div>
-                  )}
-                </div>
-              )}
-              <label className="flex items-center gap-2 pt-2 text-[11px] text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="Fonts are stored in this browser only and are never uploaded">
-                <input type="checkbox" checked={rememberFonts} onChange={(e) => setRememberFonts(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
-                Keep these fonts after closing (this device only)
-              </label>
-            </div>
-          )}
-        </Section>
-
-        {/* ---------------- Variable font ---------------- */}
-        {variableAxes.length > 0 && variationCoords && (
-          <Section
-            id="variable" title="Variable font" icon={Sparkles} accent
-            action={!isDefaultInstance && (
-              <button type="button" onClick={() => onVariationChange(getDefaultCoords(font))} className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 hover:text-brand-600 rounded-md px-2 py-1 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-1" title="Back to the default instance"><RotateCcw size={11} /> Default</button>
-            )}
-          >
-            {namedInstances.length > 0 && (
-              <div className="space-y-1.5">
-                <FieldLabel>Named instances</FieldLabel>
-                <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto custom-scrollbar pr-1">
-                  {namedInstances.map(inst => {
-                    const active = coordsToKey(inst.coordinates) === currentCoordsKey;
-                    return (
-                      <button
-                        type="button" key={inst.index}
-                        onClick={() => onVariationChange(inst.coordinates)}
-                        title={Object.entries(inst.coordinates).map(([k, v]) => `${k} ${v}`).join(' · ')}
-                        className={cn("px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all",
-                          active ? "bg-brand-600 border-brand-600 text-white" : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:text-brand-300")}
-                      >
-                        {inst.name}
-                      </button>
-                    );
-                  })}
-                  {instanceName === 'Custom' && (
-                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-dashed border-brand-400 text-brand-600 dark:text-brand-300">Custom</span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-3 bg-gray-50 dark:bg-gray-800/50 p-3 rounded-xl border border-gray-100 dark:border-gray-800">
-              {variableAxes.map((axis) => {
-                const range = axis.maxValue - axis.minValue;
-                const step = range > 50 ? 1 : range > 5 ? 0.1 : 0.01;
-                return (
-                  <SliderControl
-                    key={axis.tag}
-                    ariaLabel={`${axis.name?.en || axis.tag} (${axis.tag})`}
-                    label={<span>{axis.name?.en || axis.tag} <span className="font-mono text-gray-500 dark:text-gray-400">{axis.tag}</span></span>}
-                    value={variationCoords[axis.tag] ?? axis.defaultValue}
-                    min={axis.minValue} max={axis.maxValue} typedMax={axis.maxValue} step={step}
-                    onChange={(v) => onVariationChange({ ...variationCoords, [axis.tag]: Math.min(axis.maxValue, Math.max(axis.minValue, v)) })}
-                  />
-                );
-              })}
-            </div>
-            <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">Glyph previews, PNG/SVG exports, sprites and subsets use this instance. The Type Tester follows the weight / width axes.</p>
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" size="xs" onClick={onExportInstance} disabled={isProcessing} title="Save the current instance as a static font (features kept)"><Download size={12} /> This instance</Button>
-              <Button variant="outline" size="xs" onClick={onExportAllInstances} disabled={isProcessing || namedInstances.length === 0} title="Save every named instance as a static font (ZIP)"><Package size={12} /> All {namedInstances.length || ''} (.zip)</Button>
-            </div>
-          </Section>
-        )}
-
-        {/* ---------------- Tools ---------------- */}
-        {font && (
-          <Section id="tools" title="Tools & export" icon={Wrench}>
-            <button type="button" onClick={handleTypeTester} className="w-full min-h-9 flex items-center justify-center gap-2 px-3 py-1.5 border rounded-lg font-semibold text-sm transition-colors bg-brand-50 text-brand-700 border-brand-200 hover:bg-brand-100 hover:border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800 dark:hover:bg-brand-900/50 dark:hover:border-brand-700" title="Live Type Tester">
-              <Keyboard size={16} /> Type Tester
-            </button>
-            <div className="grid grid-cols-3 gap-1.5">
-              <ToolButton onClick={handleSubsetExport} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
-              <ToolButton onClick={handleCSSExport} icon={FileCode} label="Get CSS" title="Get @font-face CSS snippet" />
-              <ToolButton onClick={handleSpriteExport} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />
-              <ToolButton onClick={handleIconPack} icon={Shapes} label="Icon pack" title="Icon pack: SVGs, <symbol> sprite, React components, CSS classes and a demo page" />
-              <ToolButton onClick={handleKerning} icon={Columns2} label="Kerning" title="Kerning pairs viewer (K)" />
-              <ToolButton onClick={handleSpecimen} icon={Printer} label="Specimen" title="Printable type specimen (save as PDF)" />
-            </div>
-          </Section>
-        )}
-
-        {/* ---------------- Download & file names ---------------- */}
-        {font && (
-          <Section id="download" title="Download & file names" icon={Download}>
-            <div className="space-y-2">
-              <FieldLabel>Format</FieldLabel>
-              <Segmented value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'SVG + PNG' }]} />
-              {(exportFormat === 'png' || exportFormat === 'both') && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">PNG scale</span>
-                  <div className="w-44"><Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} /></div>
-                </div>
-              )}
-              {(exportFormat === 'png' || exportFormat === 'both') && (
-                <p className="text-[10px] text-gray-500 dark:text-gray-400">PNG size: {currentSettings.canvasWidth * pngScale} × {currentSettings.canvasHeight * pngScale} px</p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <FieldLabel>File name</FieldLabel>
-                <select
-                  value="" aria-label="File name presets"
-                  onChange={(e) => { const p = FILENAME_PRESETS[Number(e.target.value)]; if (p) { setFilenamePattern(p.unicode); setLigaturePattern(p.other); } }}
-                  className="text-[11px] bg-transparent text-brand-600 dark:text-brand-400 font-medium cursor-pointer focus:outline-none"
-                >
-                  <option value="" disabled>Presets…</option>
-                  {FILENAME_PRESETS.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
-                </select>
-              </div>
-              <PatternInput value={filenamePattern} onChange={setFilenamePattern} placeholder="U+{hex}" />
-              {filterMode === 'all' && (
-                <div className="space-y-1 pt-1">
-                  <FieldLabel>Glyphs without Unicode (ligatures, alternates)</FieldLabel>
-                  <PatternInput value={ligaturePattern} onChange={setLigaturePattern} placeholder="{glyph}" />
-                </div>
-              )}
-              {sampleGlyph && (
-                <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 font-mono break-all" title="Example file name">
-                  <FileText size={10} className="inline mr-1 -mt-0.5" />
-                  {buildGlyphFileName(filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph), indexWidth: fileIndexWidth(font) })}.{exportFormat === 'png' ? 'png' : 'svg'}
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <FieldLabel>ZIP layout</FieldLabel>
-              <Segmented size="xs" value={zipLayout} onChange={setZipLayout} options={[{ value: 'flat', label: 'One folder' }, { value: 'blocks', label: 'Folder per block', icon: FolderTree }]} />
-              <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer select-none pt-1">
-                <input type="checkbox" checked={includeManifest} onChange={(e) => setIncludeManifest(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
-                Include manifest (CSV + JSON list of files)
-              </label>
-            </div>
-
-            <div className="space-y-1.5">
-              <FieldLabel>Output</FieldLabel>
-              {[
-                ['trim', 'Trim to ink', 'Canvas fits each glyph tightly (sizes differ per glyph)'],
-                ['currentColor', 'Use currentColor', 'SVG colour follows CSS: ideal for icons'],
-                ['optimize', 'Optimized SVG', 'Leaner markup: drop default attributes'],
-              ].map(([key, label, help]) => (
-                <label key={key} className="flex items-start gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer select-none" title={help}>
-                  <input type="checkbox" checked={!!exportOptions[key]} onChange={(e) => setExportOptions(o => ({ ...o, [key]: e.target.checked }))} className="mt-0.5 rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
-                  <span>{label}<span className="block text-[10px] text-gray-500 dark:text-gray-400">{help}</span></span>
-                </label>
-              ))}
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                {exportOptions.trim && (
-                  <label className="text-[10px] text-gray-500 dark:text-gray-400">Trim padding (px)
-                    <input type="number" min={0} max={200} value={exportOptions.trimPadding} onChange={(e) => setExportOptions(o => ({ ...o, trimPadding: Math.max(0, Number(e.target.value) || 0) }))} className="mt-0.5 w-full text-xs px-2 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700" />
-                  </label>
                 )}
-                <label className="text-[10px] text-gray-500 dark:text-gray-400">SVG precision
-                  <select aria-label="SVG precision" value={exportOptions.precision} onChange={(e) => setExportOptions(o => ({ ...o, precision: Number(e.target.value) }))} className="mt-0.5 w-full text-xs px-2 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
-                    {[0, 1, 2, 3, 4].map(v => <option key={v} value={v}>{v} decimal{v === 1 ? '' : 's'}</option>)}
-                  </select>
+                <label className="flex items-center gap-2 pt-2 text-[11px] text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="Fonts are stored in this browser only and are never uploaded">
+                  <input type="checkbox" checked={rememberFonts} onChange={(e) => setRememberFonts(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
+                  Keep these fonts after closing (this device only)
                 </label>
               </div>
-            </div>
+            )}
           </Section>
-        )}
 
-        {selectionCount > 0 && (
-          <div className="mx-4 mt-3 flex items-center gap-2 text-[11px] text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 border border-brand-100 dark:border-brand-900 rounded-lg p-2">
-            <MousePointerClick size={14} className="shrink-0" />
-            <span>Changes below apply only to the <b>{selectionCount}</b> selected glyph{selectionCount > 1 ? 's' : ''}.</span>
-          </div>
-        )}
-
-        {/* ---------------- Canvas ---------------- */}
-        <Section id="canvas" title="Canvas" icon={Layers}>
-          <select aria-label="Canvas preset" value={preset} onChange={(e) => { const key = e.target.value; if (key !== 'custom') setAndCommit({ canvasWidth: PRESETS[key].w, canvasHeight: PRESETS[key].h }); }} className={inputCls}>
-            {Object.entries(PRESETS).map(([key, val]) => (<option key={key} value={key}>{val.label}</option>))}
-          </select>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1"><FieldLabel>Width</FieldLabel><DraftInput aria-label="Width" type="number" min={1} max={4096} value={currentSettings.canvasWidth} parse={parseCanvasSize} onChange={(v) => setCanvasDimension('canvasWidth', v)} onCommit={commitSettingChange} className={inputCls} /></div>
-            <div className="space-y-1"><FieldLabel>Height</FieldLabel><DraftInput aria-label="Height" type="number" min={1} max={4096} value={currentSettings.canvasHeight} parse={parseCanvasSize} onChange={(v) => setCanvasDimension('canvasHeight', v)} onCommit={commitSettingChange} className={inputCls} /></div>
-          </div>
-          <div className="space-y-1.5">
-            <FieldLabel><span className="flex items-center gap-1"><Scaling size={11} /> Auto adjust</span></FieldLabel>
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('max')} title="Adjust width & height based on the largest glyph">Max size</Button>
-              <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('metrics')} title="Adjust height based on ascender/descender">Font metrics</Button>
-            </div>
-          </div>
-        </Section>
-
-        {/* ---------------- Position ---------------- */}
-        <Section id="adjust" title="Position & transform" icon={Move}>
-          <button type="button" onClick={() => setShowGuidelines(!showGuidelines)} className={cn("w-full flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-medium transition-all", showGuidelines ? "bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-950/40 dark:border-brand-800 dark:text-brand-300" : "bg-white border-gray-200 text-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300")}>
-            <span className="flex items-center gap-2"><Ruler size={14} /> Show font metrics</span>
-            <span className={cn("w-8 h-4 rounded-full relative transition-colors", showGuidelines ? "bg-brand-500" : "bg-gray-300 dark:bg-gray-600")}>
-              <span className={cn("absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform shadow", showGuidelines && "translate-x-4")}></span>
-            </span>
-          </button>
-          <Segmented
-            value={currentSettings.positioning}
-            onChange={(v) => setAndCommit({ positioning: v, translateY: v === 'baseline' ? 10 : 0 })}
-            options={[{ value: 'baseline', label: 'Base', icon: Baseline }, { value: 'center', label: 'Center', icon: Focus }, { value: 'metrics', label: 'Metrics', icon: ArrowUpDown }]}
-          />
-          <Button variant="outline" size="sm" onClick={performAutoFit} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title="Scale and centre each glyph to fill its canvas"><Maximize size={14} /> Auto fit &amp; center</Button>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1"><FieldLabel>Move X</FieldLabel><DraftNumberInput aria-label="Move X" value={currentSettings.translateX} onChange={(v) => set('translateX', v)} onCommit={commitSettingChange} className={inputCls} /></div>
-            <div className="space-y-1"><FieldLabel>Move Y</FieldLabel><DraftNumberInput aria-label="Move Y" value={currentSettings.translateY} onChange={(v) => set('translateY', v)} onCommit={commitSettingChange} className={inputCls} /></div>
-          </div>
-          <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} typedMax={50} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
-          <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} typedMax={95} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />
-          <SliderControl label="Rotate" value={currentSettings.rotate} min={0} max={360} typedMin={-360} typedMax={360} step={1} unit="°" onChange={(v) => set('rotate', v)} onAfterChange={commitSettingChange} />
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipH: !currentSettings.flipH })} className={currentSettings.flipH ? "bg-brand-50 border-brand-300 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800" : ""} title="Flip horizontal"><MoveHorizontal size={14} /> Flip H</Button>
-            <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipV: !currentSettings.flipV })} className={currentSettings.flipV ? "bg-brand-50 border-brand-300 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800" : ""} title="Flip vertical"><MoveVertical size={14} /> Flip V</Button>
-          </div>
-        </Section>
-
-        {/* ---------------- Appearance ---------------- */}
-        <Section id="appearance" title="Appearance" icon={Palette}>
-          <Segmented value={currentSettings.renderMode} onChange={(v) => setAndCommit({ renderMode: v })} options={[{ value: 'fill', label: 'Fill' }, { value: 'outline', label: 'Outline' }, { value: 'negative', label: 'Negative' }]} />
-          {colorInfo && (
-            <div className="space-y-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 p-2">
-              <label className="flex items-center gap-2 text-[11px] text-gray-700 dark:text-gray-200 cursor-pointer select-none">
-                <input type="checkbox" checked={currentSettings.colorLayers !== false} onChange={(e) => setAndCommit({ colorLayers: e.target.checked })} className="rounded text-brand-600 focus:ring-brand-500" />
-                Colour layers <span className="text-gray-500 dark:text-gray-400">({colorInfo.glyphCount.toLocaleString()} colour glyphs, COLR)</span>
-              </label>
-              {currentSettings.colorLayers !== false && colorInfo.palettes.length > 0 && (
-                <div className="space-y-1">
-                  <FieldLabel>Palette</FieldLabel>
-                  <div className="flex flex-wrap gap-1.5">
-                    {colorInfo.palettes.map((pal, i) => (
-                      <button key={i} type="button" onClick={() => setAndCommit({ palette: i })} title={`Palette ${i + 1}`}
-                        className={cn('flex rounded-md overflow-hidden border-2 h-5', (currentSettings.palette || 0) === i ? 'border-brand-500' : 'border-transparent hover:border-gray-300 dark:hover:border-gray-600')}>
-                        {pal.slice(0, 8).map((c, k) => <span key={k} className="w-2.5 h-full" style={{ background: c }} />)}
-                      </button>
-                    ))}
+          {/* ---------------- Variable font ---------------- */}
+          {variableAxes.length > 0 && variationCoords && (
+            <Section
+              id="variable" title="Variable font" icon={Sparkles} accent
+              action={!isDefaultInstance && (
+                <button type="button" onClick={() => onVariationChange(getDefaultCoords(font))} className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 hover:text-brand-600 rounded-md px-2 py-1 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-1" title="Back to the default instance"><RotateCcw size={11} /> Default</button>
+              )}
+            >
+              {namedInstances.length > 0 && (
+                <div className="space-y-1.5">
+                  <FieldLabel>Named instances</FieldLabel>
+                  <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto custom-scrollbar pr-1">
+                    {namedInstances.map(inst => {
+                      const active = coordsToKey(inst.coordinates) === currentCoordsKey;
+                      return (
+                        <button
+                          type="button" key={inst.index}
+                          onClick={() => onVariationChange(inst.coordinates)}
+                          title={Object.entries(inst.coordinates).map(([k, v]) => `${k} ${v}`).join(' · ')}
+                          className={cn("px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all",
+                            active ? "bg-brand-600 border-brand-600 text-white" : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:text-brand-300")}
+                        >
+                          {inst.name}
+                        </button>
+                      );
+                    })}
+                    {instanceName === 'Custom' && (
+                      <span className="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-dashed border-brand-400 text-brand-600 dark:text-brand-300">Custom</span>
+                    )}
                   </div>
                 </div>
               )}
-              <div className="text-[10px] text-gray-500 dark:text-gray-400">Colour glyphs keep their own colours in Fill mode; layers with no palette colour use the glyph colour.</div>
-            </div>
-          )}
-          <SliderControl label="Stroke width" value={currentSettings.strokeWidth} min={0} max={5} typedMax={50} step={0.05} unit="" onChange={(v) => set('strokeWidth', v)} onAfterChange={commitSettingChange} />
-          {currentSettings.strokeWidth < 1 && currentSettings.renderMode === 'fill' && currentSettings.backgroundColor === 'transparent' && (
-            <div className="text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900 rounded-lg p-1.5">Thinning (&lt; 1) needs a solid background colour.</div>
-          )}
-          <div className="space-y-1">
-            <FieldLabel>Glyph colour</FieldLabel>
-            <div className="flex items-center gap-2 px-1.5 py-1 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800">
-              <ColorInput value={currentSettings.color} onChange={(v) => set('color', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" />
-              <DraftInput type="text" aria-label="Glyph colour (hex)" value={currentSettings.color} parse={parseHex} onChange={(v) => set('color', v)} onCommit={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none uppercase" />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <FieldLabel>Background</FieldLabel>
-            <div className="flex items-center gap-1.5">
-              <button type="button" onClick={() => setAndCommit({ backgroundColor: 'transparent' })} className={cn("h-7 w-7 rounded-lg border overflow-hidden", bgUpper === 'TRANSPARENT' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-200 dark:border-gray-700")} title="Transparent"><div className="w-full h-full" style={{ backgroundImage: 'radial-gradient(#bbb 1px, transparent 1px)', backgroundSize: '4px 4px' }}></div></button>
-              <button type="button" onClick={() => setAndCommit({ backgroundColor: '#FFFFFF' })} className={cn("h-7 w-7 rounded-lg border bg-white", bgUpper === '#FFFFFF' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-200 dark:border-gray-700")} title="White"></button>
-              <button type="button" onClick={() => setAndCommit({ backgroundColor: '#000000' })} className={cn("h-7 w-7 rounded-lg border bg-black", bgUpper === '#000000' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-600")} title="Black"></button>
-              <div className={cn("flex-1 min-w-0 flex items-center gap-1 px-1 py-0.5 border rounded-lg bg-white dark:bg-gray-800", isCustomBg ? "border-brand-500" : "border-gray-200 dark:border-gray-700")}>
-                <ColorInput value={currentSettings.backgroundColor} fallback="#ffffff" onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="h-6 w-7 border-none rounded cursor-pointer bg-transparent shrink-0" />
-                <DraftInput type="text" aria-label="Background colour (hex)" value={currentSettings.backgroundColor === 'transparent' ? '' : currentSettings.backgroundColor} placeholder="HEX" parse={(raw) => (String(raw).trim() === '' ? 'transparent' : parseHex(raw))} onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-[11px] font-mono focus:outline-none uppercase" />
-              </div>
-            </div>
-          </div>
-        </Section>
 
-        {/* ---------------- Blocks ---------------- */}
-        {font && (
-          <Section id="blocks" title="Unicode blocks" icon={Grid} badge={blocks.length}>
-            <Segmented value={filterMode} onChange={handleModeSwitch} options={[{ value: 'unicode', label: 'Unicode only', icon: Grid }, { value: 'all', label: 'All glyphs', icon: LayoutGrid }]} />
-            {blocks.length > 12 && (
-              <input type="search" value={blockQuery} onChange={(e) => setBlockQuery(e.target.value)} placeholder="Find a block…" aria-label="Find a block" className={inputCls} />
-            )}
-            <div className="space-y-1">
-              {shownBlocks.length === 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400 px-2 py-1">No block matches “{blockQuery}”.</p>}
-              {shownBlocks.map((block) => {
-                const isAllSelected = block.glyphs.every(g => selectedIndices.has(g.index));
-                const blockHasError = block.glyphs.some(g => errorIndices.has(g.index));
-                const isActive = activeBlock === block;
-                return (
-                  <div key={block.name} className={cn("group relative rounded-lg border px-2 py-1.5 transition-colors", isActive ? "bg-brand-50 border-brand-200 dark:bg-brand-950/40 dark:border-brand-800" : "border-transparent hover:bg-gray-50 dark:hover:bg-gray-800/60")}>
-                    <div className="flex items-center gap-2">
-                      <button type="button" onClick={() => onViewBlock(block)} className="flex-1 min-w-0 text-left" title={`View only “${block.name}”`}>
-                        <div className={cn("text-xs font-medium truncate", blockHasError ? "text-red-600 dark:text-red-400" : "text-gray-700 dark:text-gray-200")}>{block.name}</div>
-                        <div className="text-[10px] font-mono text-gray-500 dark:text-gray-400">{formatRange(block.start, block.end)}</div>
-                      </button>
-                      <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-500 dark:text-gray-400">{block.count}</span>
-                      {/* With a mouse: a floating toolbar shown on hover, so the list never changes height
-                          under the pointer. On touch screens: small buttons at the end of the row (see index.css) */}
-                      <div className="block-row-actions items-center gap-0.5">
-                        <button type="button" onClick={() => onViewBlock(block)} title="View only this block" className="block-row-view p-1 hover:bg-brand-100 dark:hover:bg-brand-900/50 rounded text-brand-600 dark:text-brand-400"><Eye size={13} /></button>
-                        <button type="button" onClick={() => onSelectBlock(block, !isAllSelected)} title={isAllSelected ? "Deselect block" : "Select block"} className={cn("p-1 rounded", isAllSelected ? "text-brand-600 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-900/50" : "text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700")}>
-                          {isAllSelected ? <CheckSquare size={13} /> : <Square size={13} />}
+              <div className="space-y-3 bg-gray-50 dark:bg-gray-800/50 p-3 rounded-xl border border-gray-100 dark:border-gray-800">
+                {variableAxes.map((axis) => {
+                  const range = axis.maxValue - axis.minValue;
+                  const step = range > 50 ? 1 : range > 5 ? 0.1 : 0.01;
+                  return (
+                    <SliderControl
+                      key={axis.tag}
+                      ariaLabel={`${axis.name?.en || axis.tag} (${axis.tag})`}
+                      label={<span>{axis.name?.en || axis.tag} <span className="font-mono text-gray-500 dark:text-gray-400">{axis.tag}</span></span>}
+                      value={variationCoords[axis.tag] ?? axis.defaultValue}
+                      min={axis.minValue} max={axis.maxValue} typedMax={axis.maxValue} step={step}
+                      onChange={(v) => onVariationChange({ ...variationCoords, [axis.tag]: Math.min(axis.maxValue, Math.max(axis.minValue, v)) })}
+                    />
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">Glyph previews, PNG/SVG exports, sprites and subsets use this instance. The Type Tester follows the weight / width axes.</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="outline" size="xs" onClick={onExportInstance} disabled={isProcessing} title="Save the current instance as a static font (features kept)"><Download size={12} /> This instance</Button>
+                <Button variant="outline" size="xs" onClick={onExportAllInstances} disabled={isProcessing || namedInstances.length === 0} title="Save every named instance as a static font (ZIP)"><Package size={12} /> All {namedInstances.length || ''} (.zip)</Button>
+              </div>
+            </Section>
+          )}
+
+          {/* ---------------- Blocks ---------------- */}
+          {font && (
+            <Section id="blocks" title="Unicode blocks" icon={Grid} badge={blocks.length}>
+              <Segmented value={filterMode} onChange={handleModeSwitch} options={[{ value: 'unicode', label: 'Unicode only', icon: Grid }, { value: 'all', label: 'All glyphs', icon: LayoutGrid }]} />
+              {blocks.length > 12 && (
+                <input type="search" value={blockQuery} onChange={(e) => setBlockQuery(e.target.value)} placeholder="Find a block…" aria-label="Find a block" className={inputCls} />
+              )}
+              <div className="space-y-1">
+                {shownBlocks.length === 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400 px-2 py-1">No block matches “{blockQuery}”.</p>}
+                {shownBlocks.map((block) => {
+                  const isAllSelected = block.glyphs.every(g => selectedIndices.has(g.index));
+                  const blockHasError = block.glyphs.some(g => errorIndices.has(g.index));
+                  const isActive = activeBlock === block;
+                  return (
+                    <div key={block.name} className={cn("group relative rounded-lg border px-2 py-1.5 transition-colors", isActive ? "bg-brand-50 border-brand-200 dark:bg-brand-950/40 dark:border-brand-800" : "border-transparent hover:bg-gray-50 dark:hover:bg-gray-800/60")}>
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => onViewBlock(block)} className="flex-1 min-w-0 text-left" title={`View only “${block.name}”`}>
+                          <div className={cn("text-xs font-medium truncate", blockHasError ? "text-red-600 dark:text-red-400" : "text-gray-700 dark:text-gray-200")}>{block.name}</div>
+                          <div className="text-[10px] font-mono text-gray-500 dark:text-gray-400">{formatRange(block.start, block.end)}</div>
                         </button>
-                        <div className="ml-auto flex items-center gap-0.5">
-                          <button type="button" onClick={() => onDownloadBlock(block)} title="Download block" className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded text-gray-500 hover:text-brand-600 dark:hover:text-brand-300"><Download size={13} /></button>
-                          <button type="button" onClick={() => onDeleteBlock(block)} title="Remove block" className="p-1 hover:bg-red-100 dark:hover:bg-red-900/50 rounded text-red-500"><Trash2 size={13} /></button>
+                        <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-500 dark:text-gray-400">{block.count}</span>
+                        {/* With a mouse: a floating toolbar shown on hover, so the list never changes height
+                            under the pointer. On touch screens: small buttons at the end of the row (see index.css) */}
+                        <div className="block-row-actions items-center gap-0.5">
+                          <button type="button" onClick={() => onViewBlock(block)} title="View only this block" className="block-row-view p-1 hover:bg-brand-100 dark:hover:bg-brand-900/50 rounded text-brand-600 dark:text-brand-400"><Eye size={13} /></button>
+                          <button type="button" onClick={() => onSelectBlock(block, !isAllSelected)} title={isAllSelected ? "Deselect block" : "Select block"} className={cn("p-1 rounded", isAllSelected ? "text-brand-600 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-900/50" : "text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700")}>
+                            {isAllSelected ? <CheckSquare size={13} /> : <Square size={13} />}
+                          </button>
+                          <div className="ml-auto flex items-center gap-0.5">
+                            <button type="button" onClick={() => onDownloadBlock(block)} title="Download block" className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded text-gray-500 hover:text-brand-600 dark:hover:text-brand-300"><Download size={13} /></button>
+                            <button type="button" onClick={() => onDeleteBlock(block)} title="Remove block" className="p-1 hover:bg-red-100 dark:hover:bg-red-900/50 rounded text-red-500"><Trash2 size={13} /></button>
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+            </Section>
+          )}
+          {variableAxes.length === 0 && font?.tables?.fvar && <div className="p-4 text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1"><Sliders size={11} /> Variation tables could not be read.</div>}
+          </>
+        )}
+
+        {tab === 'glyph' && (
+          <>
+          {selectionCount > 0 && (
+            <div className="mx-4 mt-3 flex items-center gap-2 text-[11px] text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 border border-brand-100 dark:border-brand-900 rounded-lg p-2">
+              <MousePointerClick size={14} className="shrink-0" />
+              <span>Changes below apply only to the <b>{selectionCount}</b> selected glyph{selectionCount > 1 ? 's' : ''}.</span>
+            </div>
+          )}
+
+          {/* ---------------- Canvas ---------------- */}
+          <Section id="canvas" title="Canvas" icon={Layers}>
+            <select aria-label="Canvas preset" value={preset} onChange={(e) => { const key = e.target.value; if (key !== 'custom') setAndCommit({ canvasWidth: PRESETS[key].w, canvasHeight: PRESETS[key].h }); }} className={inputCls}>
+              {Object.entries(PRESETS).map(([key, val]) => (<option key={key} value={key}>{val.label}</option>))}
+            </select>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1"><FieldLabel>Width</FieldLabel><DraftInput aria-label="Width" type="number" min={1} max={4096} value={currentSettings.canvasWidth} parse={parseCanvasSize} onChange={(v) => setCanvasDimension('canvasWidth', v)} onCommit={commitSettingChange} className={inputCls} /></div>
+              <div className="space-y-1"><FieldLabel>Height</FieldLabel><DraftInput aria-label="Height" type="number" min={1} max={4096} value={currentSettings.canvasHeight} parse={parseCanvasSize} onChange={(v) => setCanvasDimension('canvasHeight', v)} onCommit={commitSettingChange} className={inputCls} /></div>
+            </div>
+            <div className="space-y-1.5">
+              <FieldLabel><span className="flex items-center gap-1"><Scaling size={11} /> Auto adjust</span></FieldLabel>
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('max')} title="Adjust width & height based on the largest glyph">Max size</Button>
+                <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('metrics')} title="Adjust height based on ascender/descender">Font metrics</Button>
+              </div>
             </div>
           </Section>
+
+          {/* ---------------- Position ---------------- */}
+          <Section id="adjust" title="Position & transform" icon={Move}>
+            <button type="button" onClick={() => setShowGuidelines(!showGuidelines)} className={cn("w-full flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-medium transition-all", showGuidelines ? "bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-950/40 dark:border-brand-800 dark:text-brand-300" : "bg-white border-gray-200 text-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300")}>
+              <span className="flex items-center gap-2"><Ruler size={14} /> Show font metrics</span>
+              <span className={cn("w-8 h-4 rounded-full relative transition-colors", showGuidelines ? "bg-brand-500" : "bg-gray-300 dark:bg-gray-600")}>
+                <span className={cn("absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform shadow", showGuidelines && "translate-x-4")}></span>
+              </span>
+            </button>
+            <Segmented
+              value={currentSettings.positioning}
+              onChange={(v) => setAndCommit({ positioning: v, translateY: v === 'baseline' ? 10 : 0 })}
+              options={[{ value: 'baseline', label: 'Base', icon: Baseline }, { value: 'center', label: 'Center', icon: Focus }, { value: 'metrics', label: 'Metrics', icon: ArrowUpDown }]}
+            />
+            <Button variant="outline" size="sm" onClick={performAutoFit} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title="Scale and centre each glyph to fill its canvas"><Maximize size={14} /> Auto fit &amp; center</Button>
+            <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} typedMax={50} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
+            <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} typedMax={95} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />
+            <MoreOptions id="transform" label="Move, rotate & flip" note={moved ? 'In use' : null}>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1"><FieldLabel>Move X</FieldLabel><DraftNumberInput aria-label="Move X" value={currentSettings.translateX} onChange={(v) => set('translateX', v)} onCommit={commitSettingChange} className={inputCls} /></div>
+                <div className="space-y-1"><FieldLabel>Move Y</FieldLabel><DraftNumberInput aria-label="Move Y" value={currentSettings.translateY} onChange={(v) => set('translateY', v)} onCommit={commitSettingChange} className={inputCls} /></div>
+              </div>
+              <SliderControl label="Rotate" value={currentSettings.rotate} min={0} max={360} typedMin={-360} typedMax={360} step={1} unit="°" onChange={(v) => set('rotate', v)} onAfterChange={commitSettingChange} />
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipH: !currentSettings.flipH })} className={currentSettings.flipH ? "bg-brand-50 border-brand-300 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800" : ""} title="Flip horizontal"><MoveHorizontal size={14} /> Flip H</Button>
+                <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipV: !currentSettings.flipV })} className={currentSettings.flipV ? "bg-brand-50 border-brand-300 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800" : ""} title="Flip vertical"><MoveVertical size={14} /> Flip V</Button>
+              </div>
+            </MoreOptions>
+          </Section>
+
+          {/* ---------------- Appearance ---------------- */}
+          <Section id="appearance" title="Appearance" icon={Palette}>
+            <Segmented value={currentSettings.renderMode} onChange={(v) => setAndCommit({ renderMode: v })} options={[{ value: 'fill', label: 'Fill' }, { value: 'outline', label: 'Outline' }, { value: 'negative', label: 'Negative' }]} />
+            {colorInfo && (
+              <div className="space-y-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 p-2">
+                <label className="flex items-center gap-2 text-[11px] text-gray-700 dark:text-gray-200 cursor-pointer select-none">
+                  <input type="checkbox" checked={currentSettings.colorLayers !== false} onChange={(e) => setAndCommit({ colorLayers: e.target.checked })} className="rounded text-brand-600 focus:ring-brand-500" />
+                  Colour layers <span className="text-gray-500 dark:text-gray-400">({colorInfo.glyphCount.toLocaleString()} colour glyphs, COLR)</span>
+                </label>
+                {currentSettings.colorLayers !== false && colorInfo.palettes.length > 0 && (
+                  <div className="space-y-1">
+                    <FieldLabel>Palette</FieldLabel>
+                    <div className="flex flex-wrap gap-1.5">
+                      {colorInfo.palettes.map((pal, i) => (
+                        <button key={i} type="button" onClick={() => setAndCommit({ palette: i })} title={`Palette ${i + 1}`}
+                          className={cn('flex rounded-md overflow-hidden border-2 h-5', (currentSettings.palette || 0) === i ? 'border-brand-500' : 'border-transparent hover:border-gray-300 dark:hover:border-gray-600')}>
+                          {pal.slice(0, 8).map((c, k) => <span key={k} className="w-2.5 h-full" style={{ background: c }} />)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="text-[10px] text-gray-500 dark:text-gray-400">Colour glyphs keep their own colours in Fill mode; layers with no palette colour use the glyph colour.</div>
+              </div>
+            )}
+            <SliderControl label="Stroke width" value={currentSettings.strokeWidth} min={0} max={5} typedMax={50} step={0.05} unit="" onChange={(v) => set('strokeWidth', v)} onAfterChange={commitSettingChange} />
+            {currentSettings.strokeWidth < 1 && currentSettings.renderMode === 'fill' && currentSettings.backgroundColor === 'transparent' && (
+              <div className="text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900 rounded-lg p-1.5">Thinning (&lt; 1) needs a solid background colour.</div>
+            )}
+            <div className="space-y-1">
+              <FieldLabel>Glyph colour</FieldLabel>
+              <div className="flex items-center gap-2 px-1.5 py-1 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800">
+                <ColorInput value={currentSettings.color} onChange={(v) => set('color', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" />
+                <DraftInput type="text" aria-label="Glyph colour (hex)" value={currentSettings.color} parse={parseHex} onChange={(v) => set('color', v)} onCommit={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none uppercase" />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <FieldLabel>Background</FieldLabel>
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => setAndCommit({ backgroundColor: 'transparent' })} className={cn("h-7 w-7 rounded-lg border overflow-hidden", bgUpper === 'TRANSPARENT' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-200 dark:border-gray-700")} title="Transparent"><div className="w-full h-full" style={{ backgroundImage: 'radial-gradient(#bbb 1px, transparent 1px)', backgroundSize: '4px 4px' }}></div></button>
+                <button type="button" onClick={() => setAndCommit({ backgroundColor: '#FFFFFF' })} className={cn("h-7 w-7 rounded-lg border bg-white", bgUpper === '#FFFFFF' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-200 dark:border-gray-700")} title="White"></button>
+                <button type="button" onClick={() => setAndCommit({ backgroundColor: '#000000' })} className={cn("h-7 w-7 rounded-lg border bg-black", bgUpper === '#000000' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-600")} title="Black"></button>
+                <div className={cn("flex-1 min-w-0 flex items-center gap-1 px-1 py-0.5 border rounded-lg bg-white dark:bg-gray-800", isCustomBg ? "border-brand-500" : "border-gray-200 dark:border-gray-700")}>
+                  <ColorInput value={currentSettings.backgroundColor} fallback="#ffffff" onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="h-6 w-7 border-none rounded cursor-pointer bg-transparent shrink-0" />
+                  <DraftInput type="text" aria-label="Background colour (hex)" value={currentSettings.backgroundColor === 'transparent' ? '' : currentSettings.backgroundColor} placeholder="HEX" parse={(raw) => (String(raw).trim() === '' ? 'transparent' : parseHex(raw))} onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-[11px] font-mono focus:outline-none uppercase" />
+                </div>
+              </div>
+            </div>
+          </Section>
+
+          </>
         )}
-        {variableAxes.length === 0 && font?.tables?.fvar && <div className="p-4 text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1"><Sliders size={11} /> Variation tables could not be read.</div>}
+
+        {tab === 'export' && (
+          <>
+          {/* ---------------- Tools ---------------- */}
+          {font && (
+            <Section id="tools" title="Tools" icon={Wrench}>
+              <button type="button" onClick={handleTypeTester} className="w-full min-h-9 flex items-center justify-center gap-2 px-3 py-1.5 border rounded-lg font-semibold text-sm transition-colors bg-brand-50 text-brand-700 border-brand-200 hover:bg-brand-100 hover:border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800 dark:hover:bg-brand-900/50 dark:hover:border-brand-700" title="Live Type Tester">
+                <Keyboard size={16} /> Type Tester
+              </button>
+              <div className="grid grid-cols-3 gap-1.5">
+                <ToolButton onClick={handleSubsetExport} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
+                <ToolButton onClick={handleCSSExport} icon={FileCode} label="Get CSS" title="Get @font-face CSS snippet" />
+                <ToolButton onClick={handleSpriteExport} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />
+                <ToolButton onClick={handleIconPack} icon={Shapes} label="Icon pack" title="Icon pack: SVGs, <symbol> sprite, React components, CSS classes and a demo page" />
+                <ToolButton onClick={handleKerning} icon={Columns2} label="Kerning" title="Kerning pairs viewer (K)" />
+                <ToolButton onClick={handleSpecimen} icon={Printer} label="Specimen" title="Printable type specimen (save as PDF)" />
+              </div>
+            </Section>
+          )}
+
+          {/* ---------------- Download ---------------- */}
+          {font && (
+            <Section id="format" title="Download format" icon={Download}>
+              <div className="space-y-2">
+                <Segmented value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'SVG + PNG' }]} />
+                {(exportFormat === 'png' || exportFormat === 'both') && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">PNG scale</span>
+                    <div className="w-44"><Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} /></div>
+                  </div>
+                )}
+                {(exportFormat === 'png' || exportFormat === 'both') && (
+                  <p className="text-[10px] text-gray-500 dark:text-gray-400">PNG size: {currentSettings.canvasWidth * pngScale} × {currentSettings.canvasHeight * pngScale} px</p>
+                )}
+              </div>
+
+            </Section>
+          )}
+
+          {/* ---------------- File names ---------------- */}
+          {font && (
+            <Section id="filenames" title="File names" icon={Type}>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <FieldLabel>Glyphs with Unicode</FieldLabel>
+                  <select
+                    value="" aria-label="File name presets"
+                    onChange={(e) => { const p = FILENAME_PRESETS[Number(e.target.value)]; if (p) { setFilenamePattern(p.unicode); setLigaturePattern(p.other); } }}
+                    className="text-[11px] bg-transparent text-brand-600 dark:text-brand-400 font-medium cursor-pointer focus:outline-none"
+                  >
+                    <option value="" disabled>Presets…</option>
+                    {FILENAME_PRESETS.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
+                  </select>
+                </div>
+                <PatternInput value={filenamePattern} onChange={setFilenamePattern} placeholder="U+{hex}" />
+                {filterMode === 'all' && (
+                  <div className="space-y-1 pt-1">
+                    <FieldLabel>Glyphs without Unicode (ligatures, alternates)</FieldLabel>
+                    <PatternInput value={ligaturePattern} onChange={setLigaturePattern} placeholder="{glyph}" />
+                  </div>
+                )}
+                {sampleGlyph && (
+                  <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 font-mono break-all" title="Example file name">
+                    <FileText size={10} className="inline mr-1 -mt-0.5" />
+                    {buildGlyphFileName(filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph), indexWidth: fileIndexWidth(font) })}.{exportFormat === 'png' ? 'png' : 'svg'}
+                  </div>
+                )}
+              </div>
+
+            </Section>
+          )}
+
+          {/* ---------------- ZIP & SVG output (rarely changed) ---------------- */}
+          {font && (
+            <Section id="output" title="ZIP & SVG output" icon={Archive} defaultOpen={false} badge={outputOn ? `${outputOn} on` : null}>
+              <div className="space-y-1.5">
+                <FieldLabel>ZIP layout</FieldLabel>
+                <Segmented size="xs" value={zipLayout} onChange={setZipLayout} options={[{ value: 'flat', label: 'One folder' }, { value: 'blocks', label: 'Folder per block', icon: FolderTree }]} />
+                <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer select-none pt-1">
+                  <input type="checkbox" checked={includeManifest} onChange={(e) => setIncludeManifest(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
+                  Include manifest (CSV + JSON list of files)
+                </label>
+              </div>
+
+              <div className="space-y-1.5">
+                <FieldLabel>Output</FieldLabel>
+                {[
+                  ['trim', 'Trim to ink', 'Canvas fits each glyph tightly (sizes differ per glyph)'],
+                  ['currentColor', 'Use currentColor', 'SVG colour follows CSS: ideal for icons'],
+                  ['optimize', 'Optimized SVG', 'Leaner markup: drop default attributes'],
+                ].map(([key, label, help]) => (
+                  <label key={key} className="flex items-start gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer select-none" title={help}>
+                    <input type="checkbox" checked={!!exportOptions[key]} onChange={(e) => setExportOptions(o => ({ ...o, [key]: e.target.checked }))} className="mt-0.5 rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
+                    <span>{label}<span className="block text-[10px] text-gray-500 dark:text-gray-400">{help}</span></span>
+                  </label>
+                ))}
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  {exportOptions.trim && (
+                    <label className="text-[10px] text-gray-500 dark:text-gray-400">Trim padding (px)
+                      <input type="number" min={0} max={200} value={exportOptions.trimPadding} onChange={(e) => setExportOptions(o => ({ ...o, trimPadding: Math.max(0, Number(e.target.value) || 0) }))} className="mt-0.5 w-full text-xs px-2 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700" />
+                    </label>
+                  )}
+                  <label className="text-[10px] text-gray-500 dark:text-gray-400">SVG precision
+                    <select aria-label="SVG precision" value={exportOptions.precision} onChange={(e) => setExportOptions(o => ({ ...o, precision: Number(e.target.value) }))} className="mt-0.5 w-full text-xs px-2 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+                      {[0, 1, 2, 3, 4].map(v => <option key={v} value={v}>{v} decimal{v === 1 ? '' : 's'}</option>)}
+                    </select>
+                  </label>
+                </div>
+              </div>
+            </Section>
+          )}
+          </>
+        )}
       </div>
     </aside>
   );
