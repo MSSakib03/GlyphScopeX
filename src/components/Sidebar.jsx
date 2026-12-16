@@ -5,7 +5,7 @@ import {
   FileSignature, Grid, LayoutGrid, Eye, Trash2, CheckSquare, Square,
   Focus, ArrowUpDown, SplitSquareHorizontal, Ruler, Keyboard, FileArchive, ImageIcon,
   FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText, Shapes, Columns2, Printer,
-  ChevronDown, Type, Archive, ArrowLeft
+  ChevronDown, Type, Archive, SlidersHorizontal
 } from 'lucide-react';
 import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_STEP, clampSidebarWidth } from '../utils/sidebarWidth';
 import {
@@ -60,10 +60,10 @@ const parseCanvasSize = (raw) => {
   return String(raw).trim() !== '' && Number.isFinite(n) && n >= 1 ? Math.min(4096, n) : null;
 };
 
-const ToolButton = ({ onClick, icon, label, title }) => {
+const ToolButton = ({ onClick, icon, label, title, disabled = false, className = '' }) => {
   const Icon = icon;
   return (
-    <button type="button" onClick={onClick} title={title} className="tool-btn min-w-0 border rounded-lg transition-colors text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800/60 border-gray-200 dark:border-gray-700 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300">
+    <button type="button" onClick={onClick} title={disabled ? `${title} (open a font first)` : title} disabled={disabled} className={cn("tool-btn min-w-0 border rounded-lg transition-colors text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800/60 border-gray-200 dark:border-gray-700 enabled:hover:border-brand-300 enabled:hover:text-brand-700 dark:enabled:hover:border-brand-700 dark:enabled:hover:text-brand-300 disabled:opacity-45 disabled:cursor-not-allowed", className)}>
       <Icon size={14} className="shrink-0" /> <span className="max-w-full text-[11px] leading-tight font-semibold truncate">{label}</span>
     </button>
   );
@@ -99,21 +99,27 @@ const SIDEBAR_TABS = [
   { id: 'export', label: 'Export', icon: Download, hint: 'Tools, download format and file names' },
 ];
 
-const TabBar = ({ tab, onChange, badges }) => {
+/** The Type Tester's own tabs: how the text looks, and what goes out */
+const TESTER_TABS = [
+  { id: 'customize', label: 'Customize', icon: SlidersHorizontal, hint: 'Text, canvas and OpenType features' },
+  { id: 'export', label: 'Export', icon: Download, hint: 'PNG and SVG downloads' },
+];
+
+const TabBar = ({ tabs = SIDEBAR_TABS, label = 'Sidebar', tab, onChange, badges = {} }) => {
   const refs = useRef({});
   const onKeyDown = (e) => {
-    const i = SIDEBAR_TABS.findIndex(t => t.id === tab);
-    const last = SIDEBAR_TABS.length - 1;
+    const i = tabs.findIndex(t => t.id === tab);
+    const last = tabs.length - 1;
     const next = { ArrowRight: i === last ? 0 : i + 1, ArrowLeft: i === 0 ? last : i - 1, Home: 0, End: last }[e.key];
     if (next === undefined) return;
     e.preventDefault();
-    const id = SIDEBAR_TABS[next].id;
+    const id = tabs[next].id;
     onChange(id);
     refs.current[id]?.focus();
   };
   return (
-    <div role="tablist" aria-label="Sidebar" onKeyDown={onKeyDown} className="flex gap-1 p-1 mx-3 my-2 bg-gray-100 dark:bg-gray-800 rounded-lg shrink-0">
-      {SIDEBAR_TABS.map(({ id, label, icon, hint }) => {
+    <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className="flex gap-1 p-1 mx-3 my-2 bg-gray-100 dark:bg-gray-800 rounded-lg shrink-0">
+      {tabs.map(({ id, label, icon, hint }) => {
         const Icon = icon;
         const active = id === tab;
         return (
@@ -173,22 +179,24 @@ const Sidebar = ({
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, exportFontName, blockNameOf,
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
-  testerOpen = false, testerSlotRef,
+  testerOpen = false, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
   const [blockQuery, setBlockQuery] = useState('');
   const scrollRef = useRef(null);
   // Each tab keeps its own scroll position
   const scrollPos = useRef({});
-  const tab = sidebarTab;
+  // The Type Tester has its own tabs; the scroll positions are kept apart from the main ones
+  const tab = testerOpen ? `tester-${testerTab}` : sidebarTab;
   const switchTab = (id) => {
     if (scrollRef.current) scrollPos.current[tab] = scrollRef.current.scrollTop;
-    setSidebarTab(id);
+    if (testerOpen) setTesterTab?.(id); else setSidebarTab(id);
   };
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollPos.current[tab] || 0;
   }, [tab]);
-  const openAt = (id) => { setSidebarTab(id); setIsSidebarOpen(true); };
+  const openAt = (id) => { if (testerOpen) setTesterTab?.(id); else setSidebarTab(id); setIsSidebarOpen(true); };
+  const railTabs = testerOpen ? TESTER_TABS : SIDEBAR_TABS;
 
   // Drag the right edge to make the sidebar wider or narrower (wider screens only).
   // While dragging only the CSS variable changes; the width is saved when the drag ends.
@@ -263,15 +271,15 @@ const Sidebar = ({
           <Upload size={18} /><input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
         </label>
         <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
-            {SIDEBAR_TABS.map(({ id, label, icon, hint }) => {
+            {railTabs.map(({ id, label, icon, hint }) => {
               const Icon = icon;
               return <Button key={id} variant="ghost" size="icon" onClick={() => openAt(id)} title={`${label}: ${hint}`} aria-label={`Open the ${label} tab`}><Icon size={18} /></Button>;
             })}
-        {font && (
-          <>
-            <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
-            <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester"><Keyboard size={18} /></Button>
-          </>
+        <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
+        {testerOpen ? (
+          <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Back to glyphs (T)" aria-label="Back to glyphs"><LayoutGrid size={18} /></Button>
+        ) : (
+          <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester (T)"><Keyboard size={18} /></Button>
         )}
       </aside>
     );
@@ -302,10 +310,20 @@ const Sidebar = ({
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(false)} title="Collapse sidebar"><PanelLeftClose size={20} /></Button>
       </div>
 
-      <TabBar tab={tab} onChange={switchTab} badges={{ font: fontList.length > 1 ? fontList.length : null, glyph: selectionCount > 0 ? (selectionCount > 99 ? '99+' : selectionCount) : null }} />
+      {testerOpen
+        ? <TabBar tabs={TESTER_TABS} label="Type Tester" tab={testerTab} onChange={switchTab} />
+        : <TabBar tab={sidebarTab} onChange={switchTab} badges={{ font: fontList.length > 1 ? fontList.length : null, glyph: selectionCount > 0 ? (selectionCount > 99 ? '99+' : selectionCount) : null }} />}
 
       <div ref={scrollRef} id="sb-panel" role="tabpanel" aria-labelledby={`sb-tab-${tab}`} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
-        {tab === 'font' && (
+        {testerOpen && (
+          <>
+            {!font && <p className="px-4 py-6 text-xs text-center text-gray-500 dark:text-gray-400">Open a font to try it here.</p>}
+            {/* The Type Tester puts its own settings and download options here */}
+            {testerTab === 'export' ? <div key="tester-export" ref={testerExportSlotRef} /> : <div key="tester-customize" ref={testerSlotRef} />}
+          </>
+        )}
+
+        {!testerOpen && tab === 'font' && (
           <>
           {/* ---------------- Fonts ---------------- */}
           <Section
@@ -483,27 +501,13 @@ const Sidebar = ({
           </>
         )}
 
-        {tab === 'glyph' && (
+        {!testerOpen && tab === 'glyph' && (
           <>
-          {testerOpen ? (
-            <>
-              <div className="px-4 pt-3">
-                <button type="button" onClick={handleTypeTester} className="w-full min-h-9 flex items-center justify-center gap-2 px-3 py-1.5 border rounded-lg font-medium text-sm transition-colors border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white" title="Close the Type Tester (T)">
-                  <ArrowLeft size={16} /> Back to glyph settings
-                </button>
-              </div>
-              {/* The Type Tester puts its own settings here */}
-              <div ref={testerSlotRef} />
-            </>
-          ) : (
-          <>
-          {font && (
             <div className="px-4 pt-3">
               <button type="button" onClick={handleTypeTester} className="w-full min-h-9 flex items-center justify-center gap-2 px-3 py-1.5 border rounded-lg font-semibold text-sm transition-colors bg-brand-50 text-brand-700 border-brand-200 hover:bg-brand-100 hover:border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800 dark:hover:bg-brand-900/50 dark:hover:border-brand-700" title="Live Type Tester (T)">
                 <Keyboard size={16} /> Type Tester
               </button>
             </div>
-          )}
           {selectionCount > 0 && (
             <div className="mx-4 mt-3 flex items-center gap-2 text-[11px] text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 border border-brand-100 dark:border-brand-900 rounded-lg p-2">
               <MousePointerClick size={14} className="shrink-0" />
@@ -609,29 +613,27 @@ const Sidebar = ({
           </Section>
 
           </>
-          )}
-          </>
         )}
 
-        {tab === 'export' && (
+        {!testerOpen && tab === 'export' && (
           <>
-          {!font && <p className="px-4 py-6 text-xs text-center text-gray-500 dark:text-gray-400">Load a font to see the tools and download options.</p>}
           {/* ---------------- Tools ---------------- */}
-          {font && (
+          {(
             <Section id="tools" title="Tools" icon={Wrench}>
               <div className="tool-grid grid grid-cols-3 gap-1.5">
-                <ToolButton onClick={handleSubsetExport} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
-                <ToolButton onClick={handleCSSExport} icon={FileCode} label="Get CSS" title="Get @font-face CSS snippet" />
-                <ToolButton onClick={handleSpriteExport} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />
-                <ToolButton onClick={handleIconPack} icon={Shapes} label="Icon pack" title="Icon pack: SVGs, <symbol> sprite, React components, CSS classes and a demo page" />
-                <ToolButton onClick={handleKerning} icon={Columns2} label="Kerning" title="Kerning pairs viewer (K)" />
-                <ToolButton onClick={handleSpecimen} icon={Printer} label="Specimen" title="Printable type specimen (save as PDF)" />
+                <ToolButton onClick={handleTypeTester} icon={Keyboard} label="Type Tester" title="Type Tester: try a font on your own text (T)" className="col-span-3 !flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" />
+                <ToolButton onClick={handleSubsetExport} disabled={!font} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
+                <ToolButton onClick={handleCSSExport} disabled={!font} icon={FileCode} label="Get CSS" title="Get @font-face CSS snippet" />
+                <ToolButton onClick={handleSpriteExport} disabled={!font} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />
+                <ToolButton onClick={handleIconPack} disabled={!font} icon={Shapes} label="Icon pack" title="Icon pack: SVGs, <symbol> sprite, React components, CSS classes and a demo page" />
+                <ToolButton onClick={handleKerning} disabled={!font} icon={Columns2} label="Kerning" title="Kerning pairs viewer (K)" />
+                <ToolButton onClick={handleSpecimen} disabled={!font} icon={Printer} label="Specimen" title="Printable type specimen (save as PDF)" />
               </div>
             </Section>
           )}
 
           {/* ---------------- Download ---------------- */}
-          {font && (
+          {(
             <Section id="format" title="Download format" icon={Download}>
               <div className="space-y-2">
                 <Segmented value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'SVG + PNG' }]} />
@@ -650,7 +652,7 @@ const Sidebar = ({
           )}
 
           {/* ---------------- File names ---------------- */}
-          {font && (
+          {(
             <Section id="filenames" title="File names" icon={Type}>
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -683,7 +685,7 @@ const Sidebar = ({
           )}
 
           {/* ---------------- ZIP & SVG output (rarely changed) ---------------- */}
-          {font && (
+          {(
             <Section id="output" title="ZIP & SVG output" icon={Archive} defaultOpen={false} badge={outputOn ? `${outputOn} on` : null}>
               <div className="space-y-1.5">
                 <FieldLabel>ZIP layout</FieldLabel>

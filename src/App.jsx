@@ -30,6 +30,7 @@ import { initialSidebarWidth } from './utils/sidebarWidth';
 import { setThemeFavicon } from './utils/favicon';
 import { startClipSession, advanceClipSession, addToClipHistory, earlierFixes, withoutIndices } from './utils/clipSession';
 import { loadFontEdits, saveFontEdits, clearFontEdits, fontEditsKey } from './utils/fontEdits';
+import { isTesterLocation, addressFor } from './utils/route';
 
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, toHex,
@@ -105,7 +106,10 @@ export default function GlyphScopeX() {
   // --- View ---
   const [darkMode, setDarkMode] = useState(readInitialDark);
   const [isDragging, setIsDragging] = useState(false);
-  const [viewMode, setViewMode] = useState('all'); // all | block | errors | tester | overview
+  // all | block | errors | tester | overview …; the Type Tester has its own address (utils/route)
+  const [viewMode, setViewMode] = useState(() => (typeof window !== 'undefined' && isTesterLocation(window.location) ? 'tester' : 'all'));
+  // The Type Tester's sidebar tabs: Customize (text, canvas, features) and Export
+  const [testerTab, setTesterTab] = useState('customize');
   const [activeBlockName, setActiveBlockName] = useState(null);
   const [collapsedBlocks, setCollapsedBlocks] = useState(() => new Set());
   const [currentPage, setCurrentPage] = useState(1);
@@ -143,8 +147,9 @@ export default function GlyphScopeX() {
   // Clipping view: what was fixed during this visit, and every fix made per font (see utils/clipSession)
   const [clipSession, setClipSession] = useState(null);
   const [clipHistory, setClipHistory] = useState(() => new Map());
-  // Where the Type Tester shows its settings: a spot in the sidebar's Glyph tab while the tester is open
+  // Where the Type Tester shows its settings and its download options: spots in its sidebar tabs
   const [testerSlot, setTesterSlot] = useState(null);
+  const [testerExportSlot, setTesterExportSlot] = useState(null);
   const [showEarlierFixes, setShowEarlierFixes] = useState(false);
   const [showAllFixed, setShowAllFixed] = useState(false);
 
@@ -1044,7 +1049,7 @@ export default function GlyphScopeX() {
       if (compareFontIndex === index) setCompareFontIndex(null);
       else if (compareFontIndex !== null && compareFontIndex > index) setCompareFontIndex(compareFontIndex - 1);
     }
-    if (remaining.length === 0) setViewMode('all');
+    if (remaining.length === 0) setViewMode(v => (v === 'tester' ? v : 'all'));
   };
 
   const handleModeSwitch = (mode) => {
@@ -1621,9 +1626,27 @@ export default function GlyphScopeX() {
   useEffect(() => { contentScrollRef.current?.scrollTo?.({ top: 0 }); }, [currentPage, viewMode, activeBlockName]);
   const goToView = (mode) => {
     setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); setInspectIndex(null); closeSidebarOnPhone();
-    // The Type Tester's settings are in the Glyph tab
-    if (mode === 'tester') setSidebarTab('glyph');
   };
+
+  // The address follows the Type Tester (/typetester), and Back and Forward move in and out of it
+  const isTester = viewMode === 'tester';
+  useEffect(() => {
+    if (isTesterLocation(window.location) === isTester) return;
+    try { window.history.pushState(null, '', addressFor(window.location, isTester)); } catch { /* address can't change here */ }
+  }, [isTester]);
+  useEffect(() => {
+    const onPop = () => {
+      const tester = isTesterLocation(window.location);
+      setViewMode(v => (tester ? 'tester' : v === 'tester' ? 'all' : v));
+    };
+    window.addEventListener('popstate', onPop);
+    window.addEventListener('hashchange', onPop);
+    return () => { window.removeEventListener('popstate', onPop); window.removeEventListener('hashchange', onPop); };
+  }, []);
+  useEffect(() => {
+    const base = 'GlyphScopeX – Explore & Extract Glyphs!';
+    document.title = isTester ? 'Type Tester – GlyphScopeX' : base;
+  }, [isTester]);
   const changeCardSize = (dir) => setCardSize(cur => CARD_SIZE_ORDER[Math.max(0, Math.min(CARD_SIZE_ORDER.length - 1, CARD_SIZE_ORDER.indexOf(cur) + dir))]);
   const handleInspect = useCallback((idx) => { setInspectIndex(idx); setFocusedGlyphIndex(idx); }, []);
   const viewBlock = (block) => { setActiveBlockName(block.name); goToView('block'); };
@@ -1675,7 +1698,7 @@ export default function GlyphScopeX() {
       if (!mod && (e.key === '+' || e.key === '=')) { e.preventDefault(); changeCardSize(1); return; }
       if (!mod && (e.key === '-' || e.key === '_')) { e.preventDefault(); changeCardSize(-1); return; }
       if (!mod && key === 'g') { e.preventDefault(); setShowGuidelines(v => !v); return; }
-      if (!mod && key === 't' && font) { e.preventDefault(); if (viewMode === 'tester') showAll(); else goToView('tester'); return; }
+      if (!mod && key === 't') { e.preventDefault(); if (viewMode === 'tester') showAll(); else goToView('tester'); return; }
       if (!mod && key === 'o' && font) { e.preventDefault(); if (viewMode === 'overview') showAll(); else goToView('overview'); return; }
       if (!mod && key === 'c' && font && (fontList.length > 1 || viewMode === 'compare')) { e.preventDefault(); if (viewMode === 'compare') showAll(); else goToView('compare'); return; }
       if (!mod && key === 'k' && font) { e.preventDefault(); if (viewMode === 'kerning') showAll(); else goToView('kerning'); return; }
@@ -1964,7 +1987,7 @@ export default function GlyphScopeX() {
         selectedIndices={selectedIndices} onSelectBlock={selectBlock}
         compareFontIndex={compareFontIndex} setCompareFontIndex={setCompareFontIndex}
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
-        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} testerSlotRef={setTesterSlot} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
+        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
         handleIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
         handleKerning={() => goToView('kerning')}
         handleSpecimen={() => goToView('specimen')}
@@ -2112,7 +2135,7 @@ export default function GlyphScopeX() {
                   {viewMode === 'compare' && <CompareView key={activeFont.id} fontList={fontList} activeId={activeFont.id} unicodeBlocks={unicodeData?.blocks} onClose={showAll} />}
                 </Suspense>
               )}
-              {viewMode === 'tester' && <TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} settingsSlot={testerSlot} onShowSettings={() => { setSidebarTab('glyph'); setIsSidebarOpen(true); }} />}
+              {viewMode === 'tester' && <TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} settingsSlot={testerSlot} exportSlot={testerExportSlot} onShowSettings={() => { setTesterTab('customize'); setIsSidebarOpen(true); }} />}
 
               {(viewMode === 'block' || viewMode === 'errors') && (
                 <div>

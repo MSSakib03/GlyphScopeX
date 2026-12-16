@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Download, ChevronUp, ChevronDown, RotateCcw, BarChart3, AlertTriangle, Sparkles, Frame } from 'lucide-react';
+import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Download, ChevronUp, ChevronDown, RotateCcw, BarChart3, AlertTriangle, Sparkles, Frame, Archive } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, ClampedNumberInput } from './UIComponents';
@@ -210,7 +210,9 @@ const textAnchorFor = (align) => (align === 'center' ? 'middle' : align === 'rig
  * Note: the parent re-mounts this component (via `key`) whenever the set of loaded
  * fonts changes, so per-font state can safely be initialised from props.
  */
-const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, onShowSettings }) => {
+const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, exportSlot = null, onShowSettings }) => {
+  const [allFormat, setAllFormat] = useState('png');
+  const [zipping, setZipping] = useState(false);
   const coordsOf = (f) => (f ? variations[f.id] || null : null);
   const [initial] = useState(() => savedState || loadTesterPrefs());
   const [text, setText] = useState(initial.text);
@@ -720,27 +722,32 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
     return coords ? `${f.name} ${Object.entries(coords).map(([k, v]) => `${k}${Math.round(v)}`).join(' ')}` : f.name;
   };
 
+  // Makes the PNG of one canvas, at the chosen scale or the largest one the browser can make
+  const makePng = async (canvasId) => {
+    const layers = layersFor(canvasId);
+    // Without HarfBuzz, the PNG must show the exact instance, not one still being made
+    await Promise.allSettled(layers.filter(l => l.f && drawnByBrowser(l.f) && needsInstance(coordsOf(l.f))).map(l => ensureInstanceFace(l.f, coordsOf(l.f))));
+    // Measured now, with the instance that is drawn (the preview may still show the one before)
+    const listFont = canvasId === 'overlay' ? null : fontList[Number(canvasId.split('-')[1])];
+    const { w, h } = effectiveFitMode === 'none' ? { w: manualCanvasW, h: manualCanvasH }
+      : effectiveFitMode === 'separate' && listFont ? sizeFor(listFont, true) : measureFit(true);
+    // Browsers can't make an image past a certain size: use the largest scale that works
+    const scale = safeCanvasScale(w, h, pngScale);
+    const shown = Math.round(scale * 100) / 100;
+    const off = document.createElement('canvas');
+    paint(off, w, h, layers, scale, true);
+    const blob = await new Promise(resolve => off.toBlob(resolve, 'image/png'));
+    return { blob, shown };
+  };
+
   const handleDownload = async (canvasId, label, format) => {
     if (!canvasRefs.current[canvasId]) return;
     const safeName = sanitizeFileName(`${label} - type test`);
     if (format === 'png') {
-      const layers = layersFor(canvasId);
-      // Without HarfBuzz, the PNG must show the exact instance, not one still being made
-      await Promise.allSettled(layers.filter(l => l.f && drawnByBrowser(l.f) && needsInstance(coordsOf(l.f))).map(l => ensureInstanceFace(l.f, coordsOf(l.f))));
-      // Measured now, with the instance that is drawn (the preview may still show the one before)
-      const listFont = canvasId === 'overlay' ? null : fontList[Number(canvasId.split('-')[1])];
-      const { w, h } = effectiveFitMode === 'none' ? { w: manualCanvasW, h: manualCanvasH }
-        : effectiveFitMode === 'separate' && listFont ? sizeFor(listFont, true) : measureFit(true);
-      // Browsers can't make an image past a certain size: use the largest scale that works
-      const scale = safeCanvasScale(w, h, pngScale);
-      const shown = Math.round(scale * 100) / 100;
-      if (scale < pngScale) toast(`The image is too large for ${pngScale}x, so it is saved at ${shown}x.`);
-      const off = document.createElement('canvas');
-      paint(off, w, h, layers, scale, true);
-      off.toBlob(blob => {
-        if (blob) saveAs(blob, `${safeName}${shown !== 1 ? ` @${shown}x` : ''}.png`);
-        else toast.error('Could not create the PNG (image too large?). Try a smaller scale.');
-      }, 'image/png');
+      const { blob, shown } = await makePng(canvasId);
+      if (!blob) { toast.error('Could not create the PNG (image too large?). Try a smaller scale.'); return; }
+      if (shown < pngScale) toast(`The image is too large for ${pngScale}x, so it is saved at ${shown}x.`);
+      saveAs(blob, `${safeName}${shown !== 1 ? ` @${shown}x` : ''}.png`);
       return;
     }
     try {
@@ -749,6 +756,43 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
     } catch (e) {
       console.error(e);
       toast.error('SVG export failed.');
+    }
+  };
+
+  // Every canvas on the page (each shown font, or the overlay) in one ZIP file
+  const shownCanvases = () => (viewMode === 'overlay'
+    ? (selectedFonts.size > 0 ? [['overlay', 'Overlay comparison']] : [])
+    : fontList.map((f, idx) => [`list-${idx}`, `${fileLabel(f)}${isWaterfall ? ' waterfall' : ''}`]).filter(([id], idx) => selectedFonts.has(idx) && canvasRefs.current[id]));
+  const handleDownloadAll = async () => {
+    const items = shownCanvases();
+    if (items.length === 0 || zipping) return;
+    setZipping(true);
+    const busy = toast.loading('Making the ZIP file…');
+    try {
+      const { default: JSZip } = await import('jszip');
+      const zip = new JSZip();
+      const used = new Set();
+      const unique = (name) => { let n = name; let i = 2; while (used.has(n.toLowerCase())) n = name.replace(/(\.[a-z]+)$/i, ` (${i++})$1`); used.add(n.toLowerCase()); return n; };
+      let smaller = false;
+      for (const [id, label] of items) {
+        const safeName = sanitizeFileName(`${label} - type test`);
+        if (allFormat !== 'svg') {
+          const { blob, shown } = await makePng(id);
+          if (!blob) throw new Error('png');
+          if (shown < pngScale) smaller = true;
+          zip.file(unique(`${safeName}${shown !== 1 ? ` @${shown}x` : ''}.png`), blob);
+        }
+        if (allFormat !== 'png') zip.file(unique(`${safeName}${svgExportType === 'outline' ? ' (outlines)' : ''}.svg`), await buildSvg(id));
+      }
+      const blob = await zip.generateAsync({ type: 'blob' });
+      saveAs(blob, `${sanitizeFileName(viewMode === 'overlay' ? 'Overlay comparison' : fontList.length === 1 ? fileLabel(fontList[0]) : 'Fonts')} - type test.zip`);
+      toast.success(`Saved ${items.length === 1 ? 'the canvas' : `${items.length} canvases`} in one ZIP file.`, { id: busy });
+      if (smaller) toast('Some images were too large for the chosen scale, so they are saved smaller.');
+    } catch (e) {
+      console.error(e);
+      toast.error('Could not make the ZIP file. Try a smaller PNG scale.', { id: busy });
+    } finally {
+      setZipping(false);
     }
   };
 
@@ -800,7 +844,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
   // The settings live in the sidebar, like the glyph settings, so the page keeps its room for the text
   const settingsPanel = (
     <>
-      <Section id="tt-text" title="Text" icon={Type}>
+      <Section id="tt-text" title="Text" icon={Type} dense>
         {isWaterfall ? (
           <div className="space-y-1.5">
             <label htmlFor="tt-sizes" className={fieldLabel}>Sizes (px)</label>
@@ -845,11 +889,6 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
             </div>
           </div>
         )}
-      </Section>
-
-      <Section id="tt-features" title="OpenType features" icon={Sparkles} badge={changedFeatures > 0 ? changedFeatures : null}
-        action={changedFeatures > 0 ? <button type="button" onClick={() => setFeatures({})} title="Back to each font's own defaults" className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><RotateCcw size={11} /> Defaults</button> : null}>
-        {featureChips}
       </Section>
 
       <Section id="tt-canvas" title="Canvas" icon={Frame}>
@@ -902,6 +941,18 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
         )}
       </Section>
 
+      <Section id="tt-otf" title="OpenType features" icon={Sparkles} defaultOpen={false} badge={changedFeatures > 0 ? changedFeatures : null}
+        action={changedFeatures > 0 ? <button type="button" onClick={() => setFeatures({})} title="Back to each font's own defaults" className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><RotateCcw size={11} /> Defaults</button> : null}>
+        {featureChips}
+      </Section>
+
+    </>
+  );
+
+  // Download options live in the Type Tester's own Export tab
+  const canvasCount = isReady ? shownCanvases().length : 0;
+  const exportPanel = (
+    <>
       <Section id="tt-export" title="Download" icon={Download}>
         <div className="space-y-1.5">
           <span className={fieldLabel}>PNG scale</span>
@@ -915,6 +966,18 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
           ]} />
           {svgExportType === 'outline' && <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">Shaped with HarfBuzz, so conjuncts, ligatures, marks and kerning match the preview.</p>}
         </div>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">Each canvas also has its own PNG and SVG buttons.</p>
+      </Section>
+
+      <Section id="tt-all" title="Download all" icon={Archive}>
+        <div className="space-y-1.5">
+          <span className={fieldLabel}>Files</span>
+          <Segmented size="xs" value={allFormat} onChange={setAllFormat} options={[{ value: 'png', label: 'PNG' }, { value: 'svg', label: 'SVG' }, { value: 'both', label: 'PNG + SVG' }]} />
+        </div>
+        <Button className="w-full" onClick={handleDownloadAll} disabled={canvasCount === 0 || zipping}>
+          <Archive size={14} /> {zipping ? 'Making the ZIP…' : canvasCount > 0 ? `Download ${canvasCount === 1 ? 'the canvas' : `${canvasCount} canvases`} as ZIP` : 'Nothing to download yet'}
+        </Button>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">{viewMode === 'overlay' ? 'The overlay, with the settings above.' : 'Every font that is shown, with the settings above.'}</p>
       </Section>
     </>
   );
@@ -922,6 +985,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
   return (
     <div ref={pageRef} className="space-y-4 pb-24">
       {settingsSlot && createPortal(settingsPanel, settingsSlot)}
+      {exportSlot && createPortal(exportPanel, exportSlot)}
 
       <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm focus-within:border-brand-300 dark:focus-within:border-brand-700 transition-colors">
         <textarea
@@ -956,7 +1020,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
                 return <button key={value} type="button" title={title} aria-pressed={viewMode === value} onClick={() => setViewMode(value)} className={`h-7 flex-1 min-[560px]:flex-none flex items-center justify-center gap-1.5 px-2 rounded-md text-xs font-medium ${segBtn(viewMode === value)}`}><ViewIcon size={13} /> <span className="hidden min-[360px]:inline">{label}</span></button>;
               })}
             </div>
-            {!settingsSlot && onShowSettings && (
+            {!settingsSlot && !exportSlot && onShowSettings && (
               <button type="button" onClick={onShowSettings} title="Size, spacing, features, canvas and download options" className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">
                 <SlidersHorizontal size={13} /> Settings{changedFeatures > 0 && <span className="min-w-[1.1rem] px-1 rounded-full bg-brand-600 text-white text-[10px] leading-4 text-center">{changedFeatures}</span>}
               </button>

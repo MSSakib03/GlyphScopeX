@@ -1,0 +1,6 @@
+{
+  "trailingSlash": false,
+  "rewrites": [
+    { "source": "/typetester", "destination": "/index.html" }
+  ]
+}
