@@ -29,6 +29,7 @@ import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption,
 import { initialSidebarWidth } from './utils/sidebarWidth';
 import { setThemeFavicon } from './utils/favicon';
 import { startClipSession, advanceClipSession, addToClipHistory, earlierFixes, withoutIndices } from './utils/clipSession';
+import { loadFontEdits, saveFontEdits, clearFontEdits, fontEditsKey } from './utils/fontEdits';
 
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, toHex,
@@ -898,16 +899,37 @@ export default function GlyphScopeX() {
         if (unreadable.length) toast.error(`Could not reopen ${unreadable.join(', ')} from last time.`);
         if (restored.length === 0) { keepStoreRef.current = unreadable.length === 0; return; }
         const { fontKey } = await import('./utils/fontStore');
+        // Each remembered font's own adjustments and clipping fixes come back with it
+        const edits = loadFontEdits();
+        const bringBackEdits = (fonts) => {
+          const fixes = [];
+          fonts.forEach((f) => {
+            const e = edits.get(fontEditsKey(f));
+            if (!e) return;
+            if (Object.keys(e.overrides).length) overridesByFontRef.current.set(f.id, e.overrides);
+            if (e.history.length) fixes.push([f.id, new Set(e.history)]);
+          });
+          if (fixes.length) setClipHistory(h => { const next = new Map(h); fixes.forEach(([id, set]) => next.set(id, set)); return next; });
+        };
         if (fontListRef.current.length > 0) {
           // Fonts opened while these were loading stay first; the remembered ones join after them
           const opened = new Set(fontListRef.current.map(fontKey));
           const extra = restored.filter(f => !opened.has(fontKey(f)));
+          bringBackEdits(extra);
           if (extra.length) { fontListRef.current = [...fontListRef.current, ...extra]; setFontList(prev => [...prev, ...extra]); }
           return;
         }
+        bringBackEdits(restored);
+        const activeIndex = Math.max(0, restored.findIndex(f => fontKey(f) === activeKey));
+        const activeOverrides = overridesByFontRef.current.get(restored[activeIndex].id) || NO_OVERRIDES;
         fontListRef.current = restored;
         setFontList(restored);
-        setActiveFontIndex(Math.max(0, restored.findIndex(f => fontKey(f) === activeKey)));
+        setActiveFontIndex(activeIndex);
+        if (activeOverrides !== NO_OVERRIDES) {
+          setOverrides(activeOverrides);
+          latestRef.current = { ...latestRef.current, overrides: activeOverrides };
+          resetHistory(latestRef.current.globalSettings, activeOverrides);
+        }
       } catch (err) {
         console.warn('Could not restore fonts', err);
         // Keep what is stored: don't let the empty font list replace it
@@ -919,7 +941,7 @@ export default function GlyphScopeX() {
       }
     })();
     return () => { cancelled = true; };
-  }, [unicodeData, fontsRestored, rememberFonts]);
+  }, [unicodeData, fontsRestored, rememberFonts, resetHistory]);
 
   useEffect(() => {
     if (!fontsRestored) return undefined;
@@ -955,6 +977,28 @@ export default function GlyphScopeX() {
     window.addEventListener('pagehide', saveNow);
     return () => { clearTimeout(t); window.removeEventListener('pagehide', saveNow); };
   }, [fontList, activeFontIndex, rememberFonts, fontsRestored]);
+
+  // Each open font's per-glyph adjustments and clipping fixes are kept with it on this device
+  useEffect(() => {
+    if (!fontsRestored) return undefined;
+    if (!rememberFonts) { clearFontEdits(); return undefined; }
+    // After a failed restore, keep what is stored until the user opens a font
+    if (!keepStoreRef.current && fontList.length === 0) return undefined;
+    let done = false;
+    const save = () => {
+      if (done) return;
+      done = true;
+      const activeId = fontList[activeFontIndex]?.id;
+      saveFontEdits(fontList.map(f => ({
+        key: fontEditsKey(f),
+        overrides: f.id === activeId ? overrides : overridesByFontRef.current.get(f.id),
+        history: [...(clipHistory.get(f.id) || [])],
+      })));
+    };
+    const t = setTimeout(save, 500);
+    window.addEventListener('pagehide', save);
+    return () => { clearTimeout(t); window.removeEventListener('pagehide', save); };
+  }, [fontList, activeFontIndex, overrides, clipHistory, rememberFonts, fontsRestored]);
 
   const handleFileUpload = (e) => {
     const files = e.target.files ? Array.from(e.target.files) : [];

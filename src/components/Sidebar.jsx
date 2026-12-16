@@ -374,9 +374,9 @@ const Sidebar = ({
                     )}
                   </div>
                 )}
-                <label className="flex items-center gap-2 pt-2 text-[11px] text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="Fonts are stored in this browser only and are never uploaded">
+                <label className="flex items-center gap-2 pt-2 text-[11px] text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="The fonts, their per-glyph adjustments and clipping fixes are stored in this browser only and are never uploaded">
                   <input type="checkbox" checked={rememberFonts} onChange={(e) => setRememberFonts(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
-                  Keep these fonts after closing (this device only)
+                  Keep these fonts and their edits after closing (this device only)
                 </label>
               </div>
             )}
