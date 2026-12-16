@@ -60,3 +60,73 @@ describe('cleanTesterPrefs', () => {
     expect(cleanTesterPrefs({ fontSize: 99999 }).fontSize).toBe(TESTER_DEFAULTS.fontSize);
   });
 });
+
+describe('Type Tester features, case and waterfall helpers', () => {
+  it('builds feature strings only for choices that differ from the default', async () => {
+    const { featureString, featureCss, featureOn, featureLabel, isShapingFeature } = await import('../src/utils/typeTester.js');
+    const choices = { liga: 0, ss01: 1, kern: 1, smcp: 0 };
+    expect(featureString(choices)).toBe('liga=0 ss01=1');
+    expect(featureString(choices, new Set(['ss01']))).toBe('ss01=1');
+    expect(featureCss(choices)).toBe("'liga' 0, 'ss01' 1");
+    expect(featureOn('liga', {})).toBe(true);
+    expect(featureOn('ss02', {})).toBe(false);
+    expect(featureLabel('ss03')).toBe('Stylistic set 3');
+    expect(featureLabel('ss03', 'Round dots')).toBe('Round dots');
+    expect(featureLabel('onum')).toBe('Oldstyle figures');
+    expect(isShapingFeature('akhn')).toBe(true);
+    expect(isShapingFeature('liga')).toBe(false);
+    expect(featureString({ 'a b;': 1 })).toBe('');
+  });
+
+  it('changes case and finds missing characters', async () => {
+    const { applyCase, missingChars } = await import('../src/utils/typeTester.js');
+    expect(applyCase('hello wORLD', 'upper')).toBe('HELLO WORLD');
+    expect(applyCase('Hello', 'lower')).toBe('hello');
+    expect(applyCase("the fox's den", 'title')).toBe("The Fox's Den");
+    expect(applyCase('বাংলা text', 'title')).toBe('বাংলা Text');
+    expect(applyCase('As typed', 'none')).toBe('As typed');
+    expect(missingChars('ab c‌ক a', ch => ch === 'a' || ch === 'b')).toEqual(['c', 'ক']);
+  });
+
+  it('reads waterfall sizes and places rows of different sizes', async () => {
+    const { parseSizes, rowBaselines } = await import('../src/utils/typeTester.js');
+    expect(parseSizes('12, 16 24;0, -3, abc, 3000, 9.25')).toEqual([12, 16, 24, 9.3]);
+    expect(parseSizes(Array(30).fill(10).join(','))).toHaveLength(20);
+    const m = { ascent: 0.8, descent: 0.2 };
+    const same = rowBaselines([10, 10, 10], 1.5, m);
+    expect(same.baselines).toEqual([8, 23, 38]);
+    expect(same.height).toBeCloseTo(40);
+    const mixed = rowBaselines([10, 40], 1, m);
+    // At least the descent of the small row and the ascent of the big one
+    expect(mixed.baselines[1] - mixed.baselines[0]).toBeCloseTo(34);
+    expect(rowBaselines([], 1, m).height).toBe(0);
+  });
+
+  it('keeps only valid saved values for the new settings', async () => {
+    const { cleanTesterPrefs } = await import('../src/utils/typeTester.js');
+    const out = cleanTesterPrefs({ letterSpacing: 12, features: { liga: 0, ss01: 1, bad: 1, kern: 5 }, textCase: 'upper', viewMode: 'waterfall', waterfallSizes: '10, 20', showGuides: true });
+    expect(out.letterSpacing).toBe(12);
+    expect(out.features).toEqual({ liga: 0, ss01: 1 });
+    expect(out.textCase).toBe('upper');
+    expect(out.viewMode).toBe('waterfall');
+    expect(out.waterfallSizes).toBe('10, 20');
+    expect(out.showGuides).toBe(true);
+    const bad = cleanTesterPrefs({ letterSpacing: 9999, features: [1], textCase: 'shout' });
+    expect(bad.letterSpacing).toBe(0);
+    expect(bad.features).toEqual({});
+    expect(bad.textCase).toBe('none');
+  });
+});
+
+describe('colour font check', () => {
+  it('finds COLR, CBDT, sbix or SVG tables', async () => {
+    const { isColorFont } = await import('../src/utils/typeTester.js');
+    const { makeTestFontBuffer } = await import('./fixture.js');
+    expect(isColorFont(makeTestFontBuffer())).toBe(false);
+    const fake = new Uint8Array(12 + 16);
+    new DataView(fake.buffer).setUint16(4, 1);
+    fake.set([...'COLR'].map(c => c.charCodeAt(0)), 12);
+    expect(isColorFont(fake.buffer)).toBe(true);
+    expect(isColorFont(new ArrayBuffer(2))).toBe(false);
+  });
+});

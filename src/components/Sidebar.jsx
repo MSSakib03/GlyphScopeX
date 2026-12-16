@@ -430,7 +430,7 @@ const Sidebar = ({
                   );
                 })}
               </div>
-              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">Glyph previews, PNG/SVG exports, sprites and subsets use this instance. The Type Tester follows the weight / width axes.</p>
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">Glyph previews, PNG/SVG exports, sprites and subsets use this instance. So does the Type Tester.</p>
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="outline" size="xs" onClick={onExportInstance} disabled={isProcessing} title="Save the current instance as a static font (features kept)"><Download size={12} /> This instance</Button>
                 <Button variant="outline" size="xs" onClick={onExportAllInstances} disabled={isProcessing || namedInstances.length === 0} title="Save every named instance as a static font (ZIP)"><Package size={12} /> All {namedInstances.length || ''} (.zip)</Button>

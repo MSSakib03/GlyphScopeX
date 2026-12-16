@@ -32,7 +32,23 @@ const loadHarfBuzz = () => {
   return hbPromise;
 };
 
+/** The harfbuzzjs API, loaded on first use. Once it has resolved, the functions below that take `hb` run synchronously. */
+export const getHarfBuzz = loadHarfBuzz;
+
 const fontCache = new WeakMap(); // ArrayBuffer -> hb.Font
+
+const fontFor = (hb, buffer) => {
+  let font = fontCache.get(buffer);
+  if (!font) {
+    font = new hb.Font(new hb.Face(new hb.Blob(buffer)));
+    fontCache.set(buffer, font);
+  }
+  return font;
+};
+
+const setCoords = (hb, font, coords) => {
+  font.setVariations(coords ? Object.entries(coords).map(([tag, value]) => new hb.Variation(tag, value)) : []);
+};
 
 let drawFuncs = null;
 const getDrawFuncs = (hb) => {
@@ -48,22 +64,22 @@ const getDrawFuncs = (hb) => {
   return drawFuncs;
 };
 
-/**
- * Shape a line of text and return its outline as SVG path data.
- * @param {ArrayBuffer} buffer   original font file
- * @param {object|null} coords   variation coordinates, e.g. { wght: 700 }
- * @returns {{ d: string, width: number, glyphs: {id:number, cluster:number}[] }}
- */
-export const shapeToPath = async (buffer, text, { fontSize, x = 0, baselineY = 0, align = 'left', coords = null, features = '' }) => {
-  const hb = await loadHarfBuzz();
-  let font = fontCache.get(buffer);
-  if (!font) {
-    font = new hb.Font(new hb.Face(new hb.Blob(buffer)));
-    fontCache.set(buffer, font);
-  }
-  font.setVariations(coords ? Object.entries(coords).map(([tag, value]) => new hb.Variation(tag, value)) : []);
+/** "liga=0 ss01" → HarfBuzz features (invalid entries are left out). */
+const parseFeatures = (hb, features) => (features
+  ? features.split(/[\s,]+/).filter(Boolean).map(f => hb.Feature.fromString(f)).filter(Boolean)
+  : undefined);
 
-  const feats = features ? features.split(/[\s,]+/).filter(Boolean).map(f => hb.Feature.fromString(f)).filter(Boolean) : undefined;
+/**
+ * Place the glyphs of one line of text (synchronous: `hb` comes from getHarfBuzz()).
+ * Positions are in pixels from the start of the line, on the baseline, y pointing down.
+ * `letterSpacing` (px) is added between characters (between clusters, so a conjunct or a
+ * base with its marks stays together), not after the last one.
+ * @returns {{ width: number, glyphs: {id:number, x:number, y:number, cluster:number}[] }}
+ */
+export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features = '', letterSpacing = 0 }) => {
+  const font = fontFor(hb, buffer);
+  setCoords(hb, font, coords);
+  const feats = parseFeatures(hb, features);
   // Each script gets its own run and shaper: "A বাংলা" as one Latin run would leave the Bengali unshaped
   const runs = splitScriptRuns(text).map((run) => {
     const hbBuffer = new hb.Buffer();
@@ -73,32 +89,86 @@ export const shapeToPath = async (buffer, text, { fontSize, x = 0, baselineY = 0
     // punctuation inside right-to-left text must be shaped right to left, so that brackets are mirrored
     hbBuffer.setDirection(run.rtl ? hb.Direction.RTL : hb.Direction.LTR);
     hb.shape(font, hbBuffer, feats);
-    const infos = hbBuffer.getGlyphInfos();
-    const positions = hbBuffer.getGlyphPositions();
-    return { ...run, infos, positions, advance: positions.reduce((sum, p) => sum + p.xAdvance, 0) };
+    return { ...run, infos: hbBuffer.getGlyphInfos(), positions: hbBuffer.getGlyphPositions() };
   });
 
-  const upem = font.face.upem;
-  const s = fontSize / upem;
-  const width = runs.reduce((sum, r) => sum + r.advance, 0) * s;
-  let penX = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
-  let penY = baselineY;
+  const s = fontSize / font.face.upem;
+  // HarfBuzz returns each run's glyphs left to right; put the runs themselves in drawing order
+  const flat = [];
+  visualRunOrder(runs).forEach(({ infos, positions, start }) => {
+    infos.forEach((info, i) => flat.push({ info, p: positions[i], cluster: start + info.cluster }));
+  });
+  let penX = 0;
+  let penY = 0;
+  const glyphs = flat.map(({ info, p, cluster }, i) => {
+    const g = { id: info.codepoint, x: penX + p.xOffset * s, y: penY - p.yOffset * s, cluster };
+    penX += p.xAdvance * s;
+    penY -= p.yAdvance * s;
+    if (letterSpacing && i < flat.length - 1 && flat[i + 1].cluster !== cluster) penX += letterSpacing;
+    return g;
+  });
+  return { width: penX, glyphs };
+};
 
+/** SVG path data of one glyph at `fontSize`, with its origin at (ox, oy). */
+export const glyphPathData = (hb, buffer, id, { fontSize, coords = null, ox = 0, oy = 0 }) => {
+  const font = fontFor(hb, buffer);
+  setCoords(hb, font, coords);
+  const parts = [];
+  font.drawGlyph(id, getDrawFuncs(hb), { parts, ox, oy, s: fontSize / font.face.upem });
+  return parts.join('');
+};
+
+/** Path data of a line placed by layoutLine, starting at (x, baselineY). */
+export const linePathData = (hb, buffer, layout, { fontSize, coords = null, x = 0, baselineY = 0 }) => {
+  const font = fontFor(hb, buffer);
+  setCoords(hb, font, coords);
   const funcs = getDrawFuncs(hb);
   const parts = [];
-  const glyphs = [];
-  // HarfBuzz returns each run's glyphs left to right; put the runs themselves in drawing order
-  const visual = visualRunOrder(runs);
-  visual.forEach(({ infos, positions, start }) => {
-    infos.forEach((info, i) => {
-      const p = positions[i];
-      font.drawGlyph(info.codepoint, funcs, { parts, ox: penX + p.xOffset * s, oy: penY - p.yOffset * s, s });
-      penX += p.xAdvance * s;
-      penY -= p.yAdvance * s;
-      glyphs.push({ id: info.codepoint, cluster: start + info.cluster });
+  const s = fontSize / font.face.upem;
+  layout.glyphs.forEach(g => font.drawGlyph(g.id, funcs, { parts, ox: x + g.x, oy: baselineY + g.y, s }));
+  return parts.join('');
+};
+
+/**
+ * The OpenType feature tags in the font's GSUB and GPOS tables, with the name the font gives a
+ * stylistic set or character variant (e.g. ss01 "Single-storey a"), when it gives one.
+ * @returns {{ tag: string, name: string|null }[]}
+ */
+export const fontFeatures = (hb, buffer) => {
+  const face = fontFor(hb, buffer).face;
+  const found = new Map();
+  ['GSUB', 'GPOS'].forEach((table) => {
+    let tags = [];
+    try { tags = face.getTableFeatureTags(table) || []; } catch { tags = []; }
+    tags.forEach((tag, index) => {
+      if (found.get(tag)) return;
+      let name = null;
+      if (/^(ss\d\d|cv\d\d)$/.test(tag)) {
+        try {
+          const ids = face.getFeatureNameIds(table, index);
+          const id = ids?.uiLabelNameId;
+          if (id) name = face.getName(id, 'en') || null;
+        } catch { name = null; }
+      }
+      found.set(tag, name);
     });
   });
-  return { d: parts.join(''), width, glyphs };
+  return [...found].map(([tag, name]) => ({ tag, name }));
+};
+
+/**
+ * Shape a line of text and return its outline as SVG path data.
+ * @param {ArrayBuffer} buffer   original font file
+ * @param {object|null} coords   variation coordinates, e.g. { wght: 700 }
+ * @returns {{ d: string, width: number, glyphs: {id:number, cluster:number}[] }}
+ */
+export const shapeToPath = async (buffer, text, { fontSize, x = 0, baselineY = 0, align = 'left', coords = null, features = '', letterSpacing = 0 }) => {
+  const hb = await loadHarfBuzz();
+  const layout = layoutLine(hb, buffer, text, { fontSize, coords, features, letterSpacing });
+  const startX = align === 'center' ? x - layout.width / 2 : align === 'right' ? x - layout.width : x;
+  const d = linePathData(hb, buffer, layout, { fontSize, coords, x: startX, baselineY });
+  return { d, width: layout.width, glyphs: layout.glyphs.map(g => ({ id: g.id, cluster: g.cluster })) };
 };
 
 // ---------------------------------------------------------------------------
