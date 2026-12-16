@@ -26,6 +26,18 @@ describe('HarfBuzz line layout for the Type Tester', () => {
     expect(lig.width).toBeCloseTo(600);
   });
 
+  it('adds word spacing after spaces only, and takes a language', async () => {
+    const hb = await getHarfBuzz();
+    const buffer = makeTestFontBuffer({ kerning: false });
+    const plain = layoutLine(hb, buffer, 'A B A', { fontSize: 100 });
+    const spaced = layoutLine(hb, buffer, 'A B A', { fontSize: 100, wordSpacing: 20 });
+    expect(spaced.width).toBeCloseTo(plain.width + 40);
+    expect(spaced.glyphs[2].x).toBeCloseTo(plain.glyphs[2].x + 20);
+    // A trailing space adds nothing, as with letter spacing
+    expect(layoutLine(hb, buffer, 'A ', { fontSize: 100, wordSpacing: 20 }).width).toBeCloseTo(layoutLine(hb, buffer, 'A ', { fontSize: 100 }).width);
+    expect(layoutLine(hb, buffer, 'AB', { fontSize: 100, language: 'tr' }).width).toBeCloseTo(layoutLine(hb, buffer, 'AB', { fontSize: 100 }).width);
+  });
+
   it('lists the font\'s features and draws outlines', async () => {
     const hb = await getHarfBuzz();
     const buffer = makeTestFontBuffer({ kerning: false });

@@ -76,7 +76,14 @@ const parseFeatures = (hb, features) => (features
  * base with its marks stays together), not after the last one.
  * @returns {{ width: number, glyphs: {id:number, x:number, y:number, cluster:number}[] }}
  */
-export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features = '', letterSpacing = 0 }) => {
+// Characters that take word spacing (as in CSS: the space, the no-break space and a few others)
+const WORD_SEPARATORS = new Set([' ', '\u00A0', '\u1361', '\u3000']);
+
+/**
+ * Lay out one line. `letterSpacing` and `wordSpacing` are in px; `language` is a BCP 47 tag
+ * (e.g. "bn", "tr", "sr") that picks the font's language forms (locl), or '' to leave it to the text.
+ */
+export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features = '', letterSpacing = 0, wordSpacing = 0, language = '' }) => {
   const font = fontFor(hb, buffer);
   setCoords(hb, font, coords);
   const feats = parseFeatures(hb, features);
@@ -84,6 +91,7 @@ export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features
   const runs = splitScriptRuns(text).map((run) => {
     const hbBuffer = new hb.Buffer();
     hbBuffer.addText(run.text);
+    if (language) hbBuffer.setLanguage(language);
     hbBuffer.guessSegmentProperties();
     // The direction comes from the bidi split, not from guessing: a run of only spaces and
     // punctuation inside right-to-left text must be shaped right to left, so that brackets are mirrored
@@ -104,7 +112,10 @@ export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features
     const g = { id: info.codepoint, x: penX + p.xOffset * s, y: penY - p.yOffset * s, cluster };
     penX += p.xAdvance * s;
     penY -= p.yAdvance * s;
-    if (letterSpacing && i < flat.length - 1 && flat[i + 1].cluster !== cluster) penX += letterSpacing;
+    if (i < flat.length - 1 && flat[i + 1].cluster !== cluster) {
+      penX += letterSpacing;
+      if (wordSpacing && WORD_SEPARATORS.has(text[cluster])) penX += wordSpacing;
+    }
     return g;
   });
   return { width: penX, glyphs };
@@ -163,9 +174,9 @@ export const fontFeatures = (hb, buffer) => {
  * @param {object|null} coords   variation coordinates, e.g. { wght: 700 }
  * @returns {{ d: string, width: number, glyphs: {id:number, cluster:number}[] }}
  */
-export const shapeToPath = async (buffer, text, { fontSize, x = 0, baselineY = 0, align = 'left', coords = null, features = '', letterSpacing = 0 }) => {
+export const shapeToPath = async (buffer, text, { fontSize, x = 0, baselineY = 0, align = 'left', coords = null, features = '', letterSpacing = 0, wordSpacing = 0, language = '' }) => {
   const hb = await loadHarfBuzz();
-  const layout = layoutLine(hb, buffer, text, { fontSize, coords, features, letterSpacing });
+  const layout = layoutLine(hb, buffer, text, { fontSize, coords, features, letterSpacing, wordSpacing, language });
   const startX = align === 'center' ? x - layout.width / 2 : align === 'right' ? x - layout.width : x;
   const d = linePathData(hb, buffer, layout, { fontSize, coords, x: startX, baselineY });
   return { d, width: layout.width, glyphs: layout.glyphs.map(g => ({ id: g.id, cluster: g.cluster })) };
