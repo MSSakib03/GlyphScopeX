@@ -80,7 +80,7 @@ const KerningView = ({ fontEntry, onClose }) => {
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><Columns2 size={14} /> Kerning</div>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
+          <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
             {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pairs from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}. Values are in font units ({font.unitsPerEm} per em).</> : 'This font has no kerning data for its encoded characters.'}
           </p>
@@ -114,7 +114,7 @@ const KerningView = ({ fontEntry, onClose }) => {
                 <div className="h-20 p-2 text-gray-900 dark:text-gray-100"><PairPreview font={font} left={p.left} right={p.right} value={p.value} showGhost={showGhost} /></div>
                 <div className="px-2 py-1 border-t border-gray-100 dark:border-gray-800 flex justify-between text-[11px]">
                   <span className="font-medium text-gray-700 dark:text-gray-300">{charOf(font, p.left)}{charOf(font, p.right)}</span>
-                  <span className={cn('font-mono tabular-nums', p.value < 0 ? 'text-brand-600 dark:text-brand-400' : 'text-amber-600')}>{p.value > 0 ? '+' : ''}{p.value}</span>
+                  <span className={cn('tabular-nums', p.value < 0 ? 'text-brand-600 dark:text-brand-400' : 'text-amber-600')}>{p.value > 0 ? '+' : ''}{p.value}</span>
                 </div>
               </div>
             ))}

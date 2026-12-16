@@ -15,7 +15,7 @@ const Choice = ({ label, hint, count, onClick, disabled, primary }) => (
       <span className="block text-sm font-semibold">{label}</span>
       {hint && <span className={primary ? 'block text-[11px] text-brand-100' : 'block text-[11px] text-gray-500 dark:text-gray-400'}>{hint}</span>}
     </span>
-    <span className={primary ? 'text-xs font-bold bg-white/20 px-2 py-0.5 rounded-full' : 'text-xs font-bold bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded-full'}>{count.toLocaleString()}</span>
+    <span className={primary ? 'text-xs font-semibold bg-white/20 px-2 py-0.5 rounded-full' : 'text-xs font-semibold bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded-full'}>{count.toLocaleString()}</span>
   </button>
 );
 
@@ -54,7 +54,7 @@ const DownloadSheet = ({
         <div className="sticky top-0 z-10 bg-white/95 dark:bg-gray-900/95 backdrop-blur px-4 pt-2 pb-3 border-b border-gray-100 dark:border-gray-800">
           <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-700" aria-hidden="true" />
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-gray-900 dark:text-white">Download</h2>
+            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Download</h2>
             <button type="button" onClick={onClose} className="p-2 -mr-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" title="Close" autoFocus><X size={18} /></button>
           </div>
         </div>
@@ -81,7 +81,7 @@ const DownloadSheet = ({
           </div>
 
           <div className="space-y-2">
-            <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Font files &amp; packs</h3>
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Font files &amp; packs</h3>
             <div className="grid grid-cols-4 gap-2">
               <Tool icon={FileArchive} label="Subset" onClick={run(onSubset)} />
               <Tool icon={ImageIcon} label="Sprite" onClick={run(onSprite)} />

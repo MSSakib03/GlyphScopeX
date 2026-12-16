@@ -24,10 +24,10 @@ const PaginationControls = ({ currentPage, setCurrentPage, totalPages }) => {
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commitDraft}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-          className="w-14 text-center font-mono font-semibold text-brand-600 dark:text-brand-300 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md py-0.5"
+          className="w-14 text-center tabular-nums font-semibold text-brand-600 dark:text-brand-300 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md py-0.5"
           aria-label="Page number"
         />
-        of <span className="font-mono">{totalPages}</span>
+        of <span className="tabular-nums">{totalPages}</span>
       </div>
       <Button variant="secondary" size="sm" onClick={() => go(currentPage + 1)} disabled={currentPage === totalPages} title="Next page"><span className="hidden sm:inline">Next</span><ChevronRight size={15} /></Button>
       <Button variant="ghost" size="icon" onClick={() => go(totalPages)} disabled={currentPage === totalPages} title="Last page"><ChevronsRight size={16} /></Button>

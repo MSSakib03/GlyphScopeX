@@ -13,14 +13,14 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
       ))}
     </div>
     {state.source === 'selection' ? (
-      <p className="text-sm text-gray-600 dark:text-gray-400">Keeps the <span className="font-bold">{targetCount}</span> {fromSelection ? 'selected' : 'remaining'} glyphs, plus any ligatures and alternate forms they need.</p>
+      <p className="text-sm text-gray-600 dark:text-gray-400">Keeps the <span className="font-semibold">{targetCount}</span> {fromSelection ? 'selected' : 'remaining'} glyphs, plus any ligatures and alternate forms they need.</p>
     ) : (
       <div className="space-y-3">
         <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400">Characters to keep (paste any text)
           <textarea value={state.text} onChange={(e) => setState(p => ({ ...p, text: e.target.value }))} rows={3} placeholder="আমার সোনার বাংলা, ABC…" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-2 text-sm text-gray-800 dark:text-gray-100 font-normal" />
         </label>
         <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400">Unicode ranges
-          <input value={state.ranges} onChange={(e) => setState(p => ({ ...p, ranges: e.target.value }))} placeholder="0020-007E, 0980-09FF, U+2013" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-2 py-1.5 text-sm font-mono text-gray-800 dark:text-gray-100" />
+          <input value={state.ranges} onChange={(e) => setState(p => ({ ...p, ranges: e.target.value }))} placeholder="0020-007E, 0980-09FF, U+2013" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-2 py-1.5 text-sm tabular-nums text-gray-800 dark:text-gray-100" />
         </label>
         <div className="flex flex-wrap gap-1.5">
           {[['Basic Latin', '0020-007E'], ['Latin-1', '00A0-00FF'], ['Bengali', '0980-09FF'], ['Punctuation', '2000-206F'], ['Currency', '20A0-20CF']].map(([label, r]) => (
@@ -29,7 +29,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
         </div>
       </div>
     )}
-    <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase block">Formats</label>
+    <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase block">Formats</label>
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
       {[['sfnt', 'TTF / OTF'], ['woff2', 'WOFF2'], ['woff', 'WOFF']].map(([key, label]) => (
         <CheckboxOption key={key} className="p-2.5 gap-2" checked={state.formats[key]} onChange={(v) => setState(p => ({ ...p, formats: { ...p.formats, [key]: v } }))}><span className="flex-1 font-medium">{label}</span></CheckboxOption>
@@ -47,7 +47,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
 
 export const SpriteDialog = ({ state, setState, onConfirm, glyphCount, fromSelection }) => (
   <ExportOptionsModal isOpen={state.isOpen} title="Export Sprite Sheet" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm} confirmDisabled={!state.formats.png && !state.formats.svg && !state.formats.json}>
-    <p className="text-sm text-gray-600 dark:text-gray-400">Generating a sprite from <span className="font-bold">{fromSelection ? glyphCount : `all ${glyphCount}`}</span> glyphs.</p>
+    <p className="text-sm text-gray-600 dark:text-gray-400">Generating a sprite from <span className="font-semibold">{fromSelection ? glyphCount : `all ${glyphCount}`}</span> glyphs.</p>
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <label className="space-y-1 text-xs text-gray-500 dark:text-gray-400">
         <span>Cell size (px)</span>
@@ -57,7 +57,7 @@ export const SpriteDialog = ({ state, setState, onConfirm, glyphCount, fromSelec
         <span>Glyph colour</span>
         <span className="flex items-center gap-2 px-2 py-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
           <input type="color" aria-label="Glyph colour" value={state.color} onChange={(e) => setState(p => ({ ...p, color: e.target.value }))} className="h-6 w-8 bg-transparent border-none cursor-pointer" />
-          <span className="font-mono text-xs uppercase">{state.color}</span>
+          <span className="tabular-nums text-xs uppercase">{state.color}</span>
         </span>
       </label>
     </div>

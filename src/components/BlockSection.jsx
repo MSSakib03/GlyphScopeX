@@ -26,7 +26,7 @@ const BlockSection = ({
           <span className="text-gray-500 dark:text-gray-400">{isCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</span>
           <div className="min-w-0 sm:flex sm:items-baseline sm:gap-3">
             <h3 className={cn("font-semibold leading-5 flex items-center gap-2 truncate min-w-0", hasError ? "text-red-600 dark:text-red-400" : "text-gray-900 dark:text-gray-100")}>{block.name}{hasError && <AlertTriangle size={14} className="shrink-0" />}</h3>
-            <span className="block sm:inline text-[11px] leading-4 text-gray-500 dark:text-gray-400 font-mono whitespace-nowrap">
+            <span className="block sm:inline text-[11px] leading-4 text-gray-500 dark:text-gray-400 tabular-nums whitespace-nowrap">
               {formatRange(wholeBlock.start, wholeBlock.end)} · {block.isPartial ? `${block.count} of ${wholeBlock.count}` : block.count} glyphs
             </span>
           </div>

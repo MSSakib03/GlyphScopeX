@@ -82,10 +82,10 @@ const PatternInput = ({ value, onChange, placeholder }) => {
   };
   return (
     <div className="space-y-1.5">
-      <input ref={ref} type="text" value={value} onChange={(e) => onChange(e.target.value)} className={cn(inputCls, "font-mono")} placeholder={placeholder} spellCheck={false} />
+      <input ref={ref} type="text" value={value} onChange={(e) => onChange(e.target.value)} className={cn(inputCls, "tabular-nums")} placeholder={placeholder} spellCheck={false} />
       <div className="flex flex-wrap gap-1">
         {FILENAME_TOKENS.map(t => (
-          <button type="button" key={t.token} onClick={() => insert(t.token)} title={t.help} className="font-mono text-[10px] bg-gray-100 dark:bg-gray-800 hover:bg-brand-100 hover:text-brand-700 dark:hover:bg-brand-900/40 dark:hover:text-brand-300 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded transition-colors">{t.token}</button>
+          <button type="button" key={t.token} onClick={() => insert(t.token)} title={t.help} className="tabular-nums text-[10px] bg-gray-100 dark:bg-gray-800 hover:bg-brand-100 hover:text-brand-700 dark:hover:bg-brand-900/40 dark:hover:text-brand-300 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded transition-colors">{t.token}</button>
         ))}
       </div>
     </div>
@@ -331,7 +331,7 @@ const Sidebar = ({
                       onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); switchFont(idx); } }}
                       className={cn("group flex flex-col p-2 rounded-xl border cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500", isActive ? "bg-brand-50 border-brand-200 dark:bg-brand-950/40 dark:border-brand-800 shadow-sm" : "bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-brand-200 dark:hover:border-brand-900")}>
                       <div className="flex items-center gap-2">
-                        <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shrink-0", isActive ? "bg-brand-600 text-white" : "bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300")}>Aa</div>
+                        <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center text-sm font-semibold shrink-0", isActive ? "bg-brand-600 text-white" : "bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300")}>Aa</div>
                         <div className="flex-1 min-w-0">
                           <div className={cn("text-xs font-semibold truncate", isActive ? "text-brand-900 dark:text-brand-100" : "text-gray-700 dark:text-gray-300")} title={f.fileName}>{f.name}</div>
                           <div className="text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
@@ -346,12 +346,12 @@ const Sidebar = ({
                       </div>
 
                       {isActive && showMetadata && (
-                        <div className="mt-2 pt-2 border-t border-brand-100 dark:border-brand-900 text-[10px] space-y-1 text-gray-500 dark:text-gray-400 font-mono">
-                          {meta.fullName && <div><span className="font-bold">Name:</span> {meta.fullName}</div>}
-                          {meta.version && <div><span className="font-bold">Ver:</span> {meta.version}</div>}
-                          {meta.designer && <div><span className="font-bold">By:</span> {meta.designer}</div>}
-                          <div><span className="font-bold">UPM:</span> {f.fontObj.unitsPerEm} · <span className="font-bold">Glyphs:</span> {f.originalCount}</div>
-                          {meta.license && <div className="opacity-70 whitespace-normal break-words line-clamp-3" title={meta.license}><span className="font-bold">License:</span> {meta.license}</div>}
+                        <div className="mt-2 pt-2 border-t border-brand-100 dark:border-brand-900 text-[10px] space-y-1 text-gray-500 dark:text-gray-400 tabular-nums">
+                          {meta.fullName && <div><span className="font-semibold">Name:</span> {meta.fullName}</div>}
+                          {meta.version && <div><span className="font-semibold">Ver:</span> {meta.version}</div>}
+                          {meta.designer && <div><span className="font-semibold">By:</span> {meta.designer}</div>}
+                          <div><span className="font-semibold">UPM:</span> {f.fontObj.unitsPerEm} · <span className="font-semibold">Glyphs:</span> {f.originalCount}</div>
+                          {meta.license && <div className="opacity-70 whitespace-normal break-words line-clamp-3" title={meta.license}><span className="font-semibold">License:</span> {meta.license}</div>}
                           {meta.copyright && <div className="opacity-70 whitespace-normal break-words" title={meta.copyright}>© {meta.copyright}</div>}
                         </div>
                       )}
@@ -422,7 +422,7 @@ const Sidebar = ({
                     <SliderControl
                       key={axis.tag}
                       ariaLabel={`${axis.name?.en || axis.tag} (${axis.tag})`}
-                      label={<span>{axis.name?.en || axis.tag} <span className="font-mono text-gray-500 dark:text-gray-400">{axis.tag}</span></span>}
+                      label={<span>{axis.name?.en || axis.tag} <span className="tabular-nums text-gray-500 dark:text-gray-400">{axis.tag}</span></span>}
                       value={variationCoords[axis.tag] ?? axis.defaultValue}
                       min={axis.minValue} max={axis.maxValue} typedMax={axis.maxValue} step={step}
                       onChange={(v) => onVariationChange({ ...variationCoords, [axis.tag]: Math.min(axis.maxValue, Math.max(axis.minValue, v)) })}
@@ -456,7 +456,7 @@ const Sidebar = ({
                       <div className="flex items-center gap-2">
                         <button type="button" onClick={() => onViewBlock(block)} className="flex-1 min-w-0 text-left" title={`View only “${block.name}”`}>
                           <div className={cn("text-xs font-medium truncate", blockHasError ? "text-red-600 dark:text-red-400" : "text-gray-700 dark:text-gray-200")}>{block.name}</div>
-                          <div className="text-[10px] font-mono text-gray-500 dark:text-gray-400">{formatRange(block.start, block.end)}</div>
+                          <div className="text-[10px] tabular-nums text-gray-500 dark:text-gray-400">{formatRange(block.start, block.end)}</div>
                         </button>
                         <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-500 dark:text-gray-400">{block.count}</span>
                         {/* With a mouse: a floating toolbar shown on hover, so the list never changes height
@@ -578,7 +578,7 @@ const Sidebar = ({
               <FieldLabel>Glyph colour</FieldLabel>
               <div className="flex items-center gap-2 px-1.5 py-1 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800">
                 <ColorInput value={currentSettings.color} onChange={(v) => set('color', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" />
-                <DraftInput type="text" aria-label="Glyph colour (hex)" value={currentSettings.color} parse={parseHex} onChange={(v) => set('color', v)} onCommit={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none uppercase" />
+                <DraftInput type="text" aria-label="Glyph colour (hex)" value={currentSettings.color} parse={parseHex} onChange={(v) => set('color', v)} onCommit={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-xs tabular-nums focus:outline-none uppercase" />
               </div>
             </div>
             <div className="space-y-1">
@@ -589,7 +589,7 @@ const Sidebar = ({
                 <button type="button" onClick={() => setAndCommit({ backgroundColor: '#000000' })} className={cn("h-7 w-7 rounded-lg border bg-black", bgUpper === '#000000' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-600")} title="Black"></button>
                 <div className={cn("flex-1 min-w-0 flex items-center gap-1 px-1 py-0.5 border rounded-lg bg-white dark:bg-gray-800", isCustomBg ? "border-brand-500" : "border-gray-200 dark:border-gray-700")}>
                   <ColorInput value={currentSettings.backgroundColor} fallback="#ffffff" onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="h-6 w-7 border-none rounded cursor-pointer bg-transparent shrink-0" />
-                  <DraftInput type="text" aria-label="Background colour (hex)" value={currentSettings.backgroundColor === 'transparent' ? '' : currentSettings.backgroundColor} placeholder="HEX" parse={(raw) => (String(raw).trim() === '' ? 'transparent' : parseHex(raw))} onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-[11px] font-mono focus:outline-none uppercase" />
+                  <DraftInput type="text" aria-label="Background colour (hex)" value={currentSettings.backgroundColor === 'transparent' ? '' : currentSettings.backgroundColor} placeholder="HEX" parse={(raw) => (String(raw).trim() === '' ? 'transparent' : parseHex(raw))} onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-[11px] tabular-nums focus:outline-none uppercase" />
                 </div>
               </div>
             </div>
@@ -657,7 +657,7 @@ const Sidebar = ({
                   </div>
                 )}
                 {sampleGlyph && (
-                  <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 font-mono break-all" title="Example file name">
+                  <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 tabular-nums break-all" title="Example file name">
                     <FileText size={10} className="inline mr-1 -mt-0.5" />
                     {buildGlyphFileName(filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph), indexWidth: fileIndexWidth(font) })}.{exportFormat === 'png' ? 'png' : 'svg'}
                   </div>
