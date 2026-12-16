@@ -2,7 +2,8 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useR
 import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2,
   RotateCcw, Loader2, Search, CheckSquare, FileImage, FileType, FileJson, Copy,
-  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, BarChart3, Package, GitCompare, Menu
+  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, BarChart3, Package, GitCompare, Menu,
+  CheckCircle2, Minimize2, History
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
@@ -27,11 +28,12 @@ import { parseSubsetCodePoints, codepointsOfGlyphs, getLicenseProblems, buildSub
 import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption, ShortcutsModal } from './components/UIComponents';
 import { SIDEBAR_WIDTH_DEFAULT, clampSidebarWidth } from './utils/sidebarWidth';
 import { setThemeFavicon } from './utils/favicon';
+import { startClipSession, advanceClipSession, addToClipHistory, earlierFixes, withoutIndices } from './utils/clipSession';
 
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, toHex,
   LARGE_BLOCK_THRESHOLD, LARGE_BLOCK_PAGE_SIZE, ERROR_VIEW_PAGE_SIZE, SUPPORTED_FONT_EXTENSIONS,
-  sfntToWoff, escapeXml, generateCSS, buildGlyphExport, DEFAULT_EXPORT_OPTIONS, isGlyphClipping,
+  sfntToWoff, escapeXml, generateCSS, buildGlyphExport, DEFAULT_EXPORT_OPTIONS, isGlyphClipping, fitScale,
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
@@ -135,6 +137,11 @@ export default function GlyphScopeX() {
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
   const scanIdRef = useRef(0);
+  // Clipping view: what was fixed during this visit, and every fix made per font (see utils/clipSession)
+  const [clipSession, setClipSession] = useState(null);
+  const [clipHistory, setClipHistory] = useState(() => new Map());
+  const [showEarlierFixes, setShowEarlierFixes] = useState(false);
+  const [showAllFixed, setShowAllFixed] = useState(false);
 
   // --- Export ---
   const [exportFormat, setExportFormat] = useState(() => pref('exportFormat', 'svg', ['svg', 'png', 'both']));
@@ -655,6 +662,107 @@ export default function GlyphScopeX() {
       if (scanRef.current === scanId) { scanRef.current++; setIsScanning(false); }
     };
   }, [font, glyphs, geometryKey]);
+
+  // ---------------------------------------------------------------------------
+  // Clipping view session
+  // ---------------------------------------------------------------------------
+
+  const activeFontId = activeFont?.id ?? null;
+  const inClipView = viewMode === 'errors' && activeFontId !== null;
+  const errorIndicesRef = useRef(errorIndices);
+  errorIndicesRef.current = errorIndices;
+  const selectedRef = useRef(selectedIndices);
+  selectedRef.current = selectedIndices;
+
+  // Each visit to the view starts a new session; earlier fixes stay hidden until asked for
+  useEffect(() => {
+    setClipSession(inClipView ? startClipSession(activeFontId, errorIndicesRef.current) : null);
+    setShowEarlierFixes(false);
+    setShowAllFixed(false);
+  }, [inClipView, activeFontId]);
+
+  // A glyph that stops clipping leaves the selection, so the next change only touches the ones
+  // still cut off. While a slider or a glyph is held that waits until it is let go: emptying the
+  // selection mid-drag would turn the rest of the drag into a change for every glyph.
+  const pointerHeldRef = useRef(false);
+  const pendingDeselectRef = useRef([]);
+  const deselectFixed = useCallback((indices, checkNow = false) => {
+    let done = indices.filter(i => selectedRef.current.has(i));
+    if (checkNow) {
+      // Let go: check against the settings as they are now (the scan may not have run yet)
+      const { globalSettings: g, overrides: o, glyphs: list } = latestRef.current;
+      const byIndex = new Map((list || []).map(x => [x.index, x]));
+      done = done.filter(i => {
+        const glyph = byIndex.get(i);
+        return glyph && !isGlyphClipping(glyph, o[i] ? { ...g, ...o[i] } : g);
+      });
+    }
+    if (done.length === 0) return;
+    setSelectedIndices(prev => withoutIndices(prev, done));
+    if (errorIndicesRef.current.size > 0) toast(`${done.length} fixed glyph${done.length > 1 ? 's' : ''} moved down to "Fixed this time" and deselected.`, { id: 'clip-fixed', icon: '✓' });
+  }, []);
+  useEffect(() => {
+    const down = () => { pointerHeldRef.current = true; };
+    const up = () => {
+      pointerHeldRef.current = false;
+      const pending = pendingDeselectRef.current;
+      if (pending.length === 0) return;
+      pendingDeselectRef.current = [];
+      deselectFixed(pending, true);
+    };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+    };
+  }, [deselectFixed]);
+
+  // Follow each scan: newly fixed glyphs move down, glyphs that clip again move back up
+  useEffect(() => {
+    if (!clipSession || clipSession.fontId !== activeFontId) return;
+    const { session, newlyFixed: changed } = advanceClipSession(clipSession, errorIndices);
+    if (session === clipSession) return;
+    setClipSession(session);
+    // A deleted glyph stops clipping too, but it wasn't fixed
+    const alive = new Set((latestRef.current.glyphs || []).map(g => g.index));
+    const newlyFixed = changed.filter(i => alive.has(i));
+    if (newlyFixed.length === 0) return;
+    setClipHistory(h => addToClipHistory(h, session.fontId, newlyFixed));
+    if (errorIndices.size === 0) toast.success('All clipping glyphs are fixed.', { id: 'clip-all-fixed' });
+    if (pointerHeldRef.current) pendingDeselectRef.current = [...pendingDeselectRef.current, ...newlyFixed];
+    else deselectFixed(newlyFixed);
+  }, [clipSession, errorIndices, activeFontId, deselectFixed]);
+
+  /** Shrink clipping glyphs (the selected ones, or all) just enough to fit; position stays. */
+  const shrinkToFit = () => {
+    const pool = glyphs.filter(g => errorIndices.has(g.index));
+    const chosen = pool.filter(g => selectedIndices.has(g.index));
+    const targets = chosen.length > 0 ? chosen : pool;
+    if (targets.length === 0) return;
+    const next = { ...overrides };
+    let shrunk = 0;
+    let stuck = 0;
+    targets.forEach(g => {
+      const st = getSettingsForGlyph(g.index);
+      const scale = fitScale(g, st);
+      if (scale === null) { stuck++; return; }
+      if (scale === st.scale) return;
+      next[g.index] = { ...next[g.index], scale };
+      shrunk++;
+    });
+    if (shrunk > 0) {
+      setOverrides(next);
+      saveToHistory(globalSettings, next);
+    }
+    if (stuck > 0) {
+      toast(`${shrunk > 0 ? `Shrank ${shrunk} glyph${shrunk > 1 ? 's' : ''}. ` : ''}${stuck} still won't fit at any size: move ${stuck > 1 ? 'them' : 'it'} or enlarge the canvas.`, { icon: '⚠️', duration: 6000 });
+    } else if (shrunk > 0) {
+      toast.success(`Shrank ${shrunk} glyph${shrunk > 1 ? 's' : ''} to fit.`);
+    }
+  };
 
   // ---------------------------------------------------------------------------
   // Fonts: loading, switching, removing
@@ -1692,6 +1800,32 @@ export default function GlyphScopeX() {
     catch { toast.error('Could not access the clipboard.'); }
   };
 
+  // Clipping view: fixed this visit (newest first), and earlier fixes in this font when asked for
+  const FIXED_SECTION_LIMIT = 120;
+  const glyphByIndex = new Map();
+  if (viewMode === 'errors') glyphs.forEach(g => glyphByIndex.set(g.index, g));
+  const fixedThisTime = viewMode === 'errors' && clipSession ? [...clipSession.fixed].reverse().map(i => glyphByIndex.get(i)).filter(Boolean) : [];
+  const earlierSet = viewMode === 'errors' && activeFontId !== null ? new Set(earlierFixes(clipHistory, activeFontId, clipSession, errorIndices)) : new Set();
+  const fixedEarlier = earlierSet.size > 0 ? glyphs.filter(g => earlierSet.has(g.index)) : [];
+  const historyCount = activeFontId !== null ? [...(clipHistory.get(activeFontId) || [])].filter(i => !errorIndices.has(i)).length : 0;
+  const selectGlyphList = (list) => setSelectedIndices(prev => { const n = new Set(prev); list.forEach(g => n.add(g.index)); return n; });
+  const renderFixedSection = (title, hint, list, key) => {
+    const shown = showAllFixed ? list : list.slice(0, FIXED_SECTION_LIMIT);
+    return (
+      <section key={key} className="mt-8 pt-5 border-t border-gray-200 dark:border-gray-800" aria-label={title}>
+        <div className="mb-3 flex items-center flex-wrap gap-x-3 gap-y-1.5">
+          <h3 className="text-base font-bold text-gray-700 dark:text-gray-200 flex items-center gap-2"><CheckCircle2 size={16} className="text-brand-600 dark:text-brand-400" /> {title} ({list.length})</h3>
+          <Button variant="ghost" size="xs" onClick={() => selectGlyphList(list)} title="Add these glyphs to the selection"><CheckSquare size={14} /> Select these</Button>
+          <span className="w-full text-xs text-gray-500 dark:text-gray-400">{hint}</span>
+        </div>
+        <div className="glyph-grid" role="list" aria-label={title}>{shown.map(renderGlyphCard)}</div>
+        {shown.length < list.length && (
+          <div className="mt-3 text-center"><Button variant="secondary" size="sm" onClick={() => setShowAllFixed(true)}>Show all {list.length}</Button></div>
+        )}
+      </section>
+    );
+  };
+
   const renderGlyphCard = (g) => (
     <GlyphCard
       key={g.index}
@@ -1824,6 +1958,11 @@ export default function GlyphScopeX() {
                 <AlertTriangle size={14} /> {errorGlyphs.length}<span className="hidden lg:inline"> clipping</span>
               </button>
             )}
+            {font && errorGlyphs.length === 0 && historyCount > 0 && viewMode !== 'errors' && !isToolView && (
+              <button type="button" onClick={() => goToView('errors')} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap bg-white text-gray-600 border-gray-200 hover:bg-gray-50 dark:bg-gray-900 dark:text-gray-300 dark:border-gray-700 dark:hover:bg-gray-800" title="Nothing is cut off. Open to see the clipping fixes made in this font.">
+                <CheckCircle2 size={14} className="text-brand-600 dark:text-brand-400" /> 0<span className="hidden lg:inline"> clipping</span>
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-1 sm:gap-1.5 ml-auto">
             <Button variant="ghost" size="icon" onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)"><Undo2 size={18} /></Button>
@@ -1920,17 +2059,37 @@ export default function GlyphScopeX() {
                         <div className="flex items-center flex-wrap gap-2 sm:ml-4 sm:border-l sm:pl-4 border-gray-300 dark:border-gray-700">
                           <Button variant="ghost" size="xs" onClick={() => setSelectedIndices(prev => { const n = new Set(prev); visibleGlyphs.forEach(g => n.add(g.index)); return n; })} title="Select Page"><CheckSquare size={14} /> Select Page</Button>
                           <Button variant="ghost" size="xs" onClick={() => setSelectedIndices(prev => { const n = new Set(prev); errorGlyphs.forEach(g => n.add(g.index)); return n; })} title="Select All Errors"><CheckSquare size={14} /> Select All ({errorGlyphs.length})</Button>
-                          <Button variant="ghost" size="xs" onClick={() => handleDownload('errors')} disabled={isProcessing} title="Download all clipping glyphs"><Download size={14} /> Download</Button>
+                          <Button variant="ghost" size="xs" onClick={shrinkToFit} disabled={errorGlyphs.length === 0} title="Make the clipping glyphs (the selected ones, or all) just small enough to fit, keeping their position. Undo brings them back."><Minimize2 size={14} /> Shrink to fit</Button>
+                          <Button variant="ghost" size="xs" onClick={() => handleDownload('errors')} disabled={isProcessing || errorGlyphs.length === 0} title="Download all clipping glyphs"><Download size={14} /> Download</Button>
                         </div>
                       )}
                     </div>
                     {totalPages > 1 && (<span className="bg-brand-100 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300 px-2 py-0.5 rounded text-xs font-mono">Page {page} of {totalPages}</span>)}
                     {viewMode === 'block' && activeBlock && (<span className="text-sm text-gray-500 dark:text-gray-400 font-mono">{formatRange(activeBlock.start, activeBlock.end)} • {activeBlock.count} Glyphs</span>)}
                   </div>
-                  {visibleGlyphs.length > 0 ? (
+                  {viewMode === 'errors' ? (
+                    <div className="pb-32">
+                      {visibleGlyphs.length > 0 ? (
+                        <div className="glyph-grid" role="list" aria-label="Clipping glyphs">{visibleGlyphs.map(renderGlyphCard)}</div>
+                      ) : fixedThisTime.length > 0 ? (
+                        <div className="text-center mt-10 text-sm font-medium text-gray-600 dark:text-gray-300 flex items-center justify-center gap-2"><CheckCircle2 size={18} className="text-brand-600 dark:text-brand-400" /> All clipping glyphs are fixed.</div>
+                      ) : (
+                        <div className="text-gray-500 dark:text-gray-400 text-center mt-20">No clipping glyphs.</div>
+                      )}
+                      {fixedThisTime.length > 0 && renderFixedSection('Fixed this time', 'These stopped clipping while you were here, and are no longer selected. One that clips again goes back up.', fixedThisTime, 'fixed-now')}
+                      {(fixedEarlier.length > 0 || showEarlierFixes) && (
+                        <div className="mt-6">
+                          <Button variant="ghost" size="sm" onClick={() => setShowEarlierFixes(v => !v)} aria-expanded={showEarlierFixes} title="Glyphs in this font whose clipping was fixed on an earlier visit, as they look now">
+                            <History size={14} /> {showEarlierFixes ? 'Hide earlier fixes' : `Show earlier fixes (${fixedEarlier.length})`}
+                          </Button>
+                          {showEarlierFixes && fixedEarlier.length > 0 && renderFixedSection('Fixed earlier', 'Fixed on an earlier visit in this font, shown as they look now.', fixedEarlier, 'fixed-earlier')}
+                        </div>
+                      )}
+                    </div>
+                  ) : visibleGlyphs.length > 0 ? (
                     <div className="glyph-grid pb-32" role="list" aria-label="Glyphs">{visibleGlyphs.map(renderGlyphCard)}</div>
                   ) : (
-                    <div className="text-gray-500 dark:text-gray-400 text-center mt-20">{viewMode === 'errors' ? 'No clipping glyphs.' : 'This block has no glyphs matching the current search.'}</div>
+                    <div className="text-gray-500 dark:text-gray-400 text-center mt-20">This block has no glyphs matching the current search.</div>
                   )}
                 </div>
               )}

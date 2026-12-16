@@ -701,11 +701,11 @@ export const buildGlyphExport = (g, settings, opts = {}) => {
 export const generateGlyphSVG = (g, settings, opts) => buildGlyphExport(g, settings, opts).svg;
 
 /**
- * Fast analytic check whether a glyph is cut off by its canvas.
- * Takes translation, positioning, rotation and flipping into account.
+ * How far a glyph reaches past each edge of its canvas, in canvas pixels (0 where it stays inside).
+ * Takes translation, positioning, rotation and flipping into account. null for a glyph with no outline.
  */
-export const isGlyphClipping = (g, settings) => {
-  if (!hasPath(g)) return false;
+export const glyphOverflow = (g, settings) => {
+  if (!hasPath(g)) return null;
   const { padFactor, fontSize } = getFontSize(settings);
   const s = fontSize / g.fontMetrics.unitsPerEm;
   const raw = glyphBoundingBox(g); // font units, y up
@@ -721,16 +721,57 @@ export const isGlyphClipping = (g, settings) => {
   const angle = ((settings.rotate || 0) * Math.PI) / 180;
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const reach = usesColor(g, settings) ? 0 : strokeReach(settings);
-  const corners = [[bx1 - reach, by1 - reach], [bx2 + reach, by1 - reach], [bx1 - reach, by2 + reach], [bx2 + reach, by2 + reach]].map(([x, y]) => {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of [[bx1 - reach, by1 - reach], [bx2 + reach, by1 - reach], [bx1 - reach, by2 + reach], [bx2 + reach, by2 + reach]]) {
     let px = x + xPos, py = y + yPos;
     if (settings.flipH) px = 2 * cx - px;
     if (settings.flipV) py = 2 * cy - py;
     const dx = px - cx, dy = py - cy;
-    return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
-  });
+    const rx = cx + dx * cos - dy * sin, ry = cy + dx * sin + dy * cos;
+    if (rx < minX) minX = rx;
+    if (rx > maxX) maxX = rx;
+    if (ry < minY) minY = ry;
+    if (ry > maxY) maxY = ry;
+  }
+  return {
+    left: Math.max(0, -minX),
+    top: Math.max(0, -minY),
+    right: Math.max(0, maxX - settings.canvasWidth),
+    bottom: Math.max(0, maxY - settings.canvasHeight),
+  };
+};
 
-  const T = 1.5;
-  return corners.some(([x, y]) => x < -T || y < -T || x > settings.canvasWidth + T || y > settings.canvasHeight + T);
+// Less than this past an edge doesn't count as cut off (antialiasing, rounding)
+const CLIP_TOLERANCE = 1.5;
+const CLIP_SIDES = ['top', 'right', 'bottom', 'left'];
+
+/** The edges a glyph is cut off at, in the order top, right, bottom, left. */
+export const clippedSides = (g, settings) => {
+  const o = glyphOverflow(g, settings);
+  return o ? CLIP_SIDES.filter(k => o[k] > CLIP_TOLERANCE) : [];
+};
+
+/** Fast analytic check whether a glyph is cut off by its canvas. */
+export const isGlyphClipping = (g, settings) => clippedSides(g, settings).length > 0;
+
+/**
+ * The largest scale, no larger than the glyph's own, at which it is no longer cut off. Its position,
+ * rotation and the rest stay as they are. The glyph's own scale when it already fits; null when it
+ * would still be cut off at minScale (it sits too far out, or the canvas is too small for it).
+ */
+export const fitScale = (g, settings, minScale = 0.1) => {
+  const at = (scale) => isGlyphClipping(g, { ...settings, scale });
+  const current = settings.scale;
+  if (!at(current)) return current;
+  if (!(current > minScale) || at(minScale)) return null;
+  let lo = minScale, hi = current; // lo fits, hi doesn't
+  for (let i = 0; i < 24 && hi - lo > 1e-4; i++) {
+    const mid = (lo + hi) / 2;
+    if (at(mid)) hi = mid; else lo = mid;
+  }
+  // A tidy value for the scale field when it still fits
+  const tidy = Math.floor(lo * 1000) / 1000;
+  return tidy >= minScale && !at(tidy) ? tidy : lo;
 };
 
 // ---------------------------------------------------------------------------

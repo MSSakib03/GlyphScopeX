@@ -1,7 +1,7 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { Copy, Check, RotateCcw, Maximize2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cn, computeGlyphLayout, getGlyphPaint, getGlyphTransform, generateGlyphSVG, isLightColor } from '../utils/utils';
+import { cn, computeGlyphLayout, getGlyphPaint, getGlyphTransform, generateGlyphSVG, isLightColor, clippedSides } from '../utils/utils';
 
 const DRAG_THRESHOLD = 3;
 const SNAP_THRESHOLD = 2;
@@ -10,6 +10,14 @@ const SNAP_THRESHOLD = 2;
  * One glyph preview. All callback props must be referentially stable
  * (the parent keeps them stable) so that React.memo can skip re-renders.
  */
+// Where the red mark for each cut-off edge sits on the canvas
+const CUT_MARK = {
+  top: 'top-0 inset-x-1 h-[3px]',
+  bottom: 'bottom-0 inset-x-1 h-[3px]',
+  left: 'left-0 inset-y-1 w-[3px]',
+  right: 'right-0 inset-y-1 w-[3px]',
+};
+
 const GlyphCard = React.memo(function GlyphCard({
   g, comparisonG, settings, ownPosition, isSelected, isError, isFocused, showGuidelines,
   onSelect, onUpdatePosition, onDragEnd, onInspect, exportOptions,
@@ -22,6 +30,8 @@ const GlyphCard = React.memo(function GlyphCard({
   const cardRef = useRef(null);
 
   const layout = useMemo(() => computeGlyphLayout(g, settings), [g, settings]);
+  // The canvas edges a clipping glyph is cut off at, marked in red on the card
+  const cutSides = useMemo(() => (isError ? clippedSides(g, settings) : []), [isError, g, settings]);
   const comparisonD = useMemo(() => (comparisonG ? computeGlyphLayout(comparisonG, settings)?.d : null), [comparisonG, settings]);
   const paint = getGlyphPaint(settings);
   const transform = getGlyphTransform(settings);
@@ -147,7 +157,7 @@ const GlyphCard = React.memo(function GlyphCard({
       ref={cardRef}
       data-glyph-index={g.index}
       role="listitem"
-      aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? ', clipped' : ''}`.trim()}
+      aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? `, clipped${cutSides.length ? ` at the ${cutSides.join(', ')}` : ''}` : ''}`.trim()}
       className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-[box-shadow,border-color] overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative isolate",
         isSelected ? "border-brand-500 ring-2 ring-brand-500/30" : (isError ? "border-red-400 bg-red-50 dark:bg-red-950/30 dark:border-red-800" : "border-gray-200/80 dark:border-gray-800 hover:border-brand-300 dark:hover:border-brand-800"),
         isFocused && "ring-2 ring-offset-2 ring-brand-500 z-10"
@@ -182,6 +192,9 @@ const GlyphCard = React.memo(function GlyphCard({
       >
         <div style={{ width: '100%', aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}`, maxHeight: 'calc(var(--card-min, 136px) * var(--card-scale, 1) - 16px)' }} className="relative flex items-center justify-center pointer-events-none">
           <div className="absolute inset-0 rounded-md border border-gray-100 dark:border-gray-700 overflow-hidden" style={bgStyle} />
+          {cutSides.map(side => (
+            <div key={side} aria-hidden="true" className={cn("absolute z-20 bg-red-500/80 rounded-full", CUT_MARK[side])} />
+          ))}
 
           <svg aria-hidden="true" viewBox={`0 0 ${settings.canvasWidth} ${settings.canvasHeight}`} className="w-full h-full overflow-visible relative z-10">
             <g transform={transform}>
