@@ -73,6 +73,7 @@ Customize glyphs before export to fit your design needs.
 * 🖼️ **Auto Canvas Resize:** Automatically adjust glyph canvas dimensions based on **maximum glyph size** or **font metrics** (Ascender/Descender) to ensure nothing gets cut off.
 * **Styling:** Toggle between Solid Fill, Outline (Stroke), and Negative modes.
 * **Clipping Detection:** Automatically scans and flags characters that are cut off by the bounding box.
+* **Clipping Fixes:** Red marks show which edge each glyph is cut off at. Glyphs you fix move to a "Fixed this time" section and leave the selection, so the next change only touches the ones still clipping. *Shrink to fit* makes clipping glyphs just small enough to fit, and earlier fixes in the same font can be shown again.
 * 🌈 **Colour fonts:** COLR/CPAL colour glyphs (e.g. Segoe UI Emoji) are shown and exported in colour, with a palette picker; switch the layers off for a single-colour version.
 * 📐 **Export quality:** *Trim to ink* (each SVG/PNG fits its glyph tightly, with optional padding), SVG precision (0–4 decimals), optimized markup, and `currentColor` fills so icons follow your CSS colour.
 
