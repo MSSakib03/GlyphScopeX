@@ -49,9 +49,9 @@ const Stat = ({ label, value, sub }) => (
   </div>
 );
 
-const Bar = ({ pct, tone = 'violet' }) => (
+const Bar = ({ pct, tone = 'brand' }) => (
   <div className="h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
-    <div className={cn('h-full rounded-full', pct >= 99.95 ? 'bg-emerald-500' : tone === 'violet' ? 'bg-violet-500' : 'bg-amber-500')} style={{ width: `${Math.max(pct, pct > 0 ? 2 : 0)}%` }} />
+    <div className={cn('h-full rounded-full', pct >= 99.95 ? 'bg-gray-500 dark:bg-gray-400' : tone === 'brand' ? 'bg-brand-500' : 'bg-amber-500')} style={{ width: `${Math.max(pct, pct > 0 ? 2 : 0)}%` }} />
   </div>
 );
 
@@ -174,7 +174,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
     <div className="pb-32 max-w-6xl mx-auto space-y-6 animate-fade-in">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <div className="text-xs font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-400 flex items-center gap-1.5"><BarChart3 size={14} /> Font overview</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><BarChart3 size={14} /> Font overview</div>
           <h2 className="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white mt-1 truncate">{fontEntry.name}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 truncate">{fontEntry.fileName} · {formatBytes(fontEntry.fileSize)} · {data.format}</p>
         </div>
@@ -202,7 +202,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
       <div className="grid lg:grid-cols-2 gap-6">
         {/* Language support */}
         <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-4"><Globe2 size={16} className="text-violet-500" /> Language support</h3>
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-4"><Globe2 size={16} className="text-brand-500 dark:text-brand-400" /> Language support</h3>
           <ul className="space-y-3">
             {data.languages.map(lang => (
               <li key={lang.name} className="group">
@@ -210,14 +210,14 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
                   <span className={cn('font-medium', lang.pct === 0 ? 'text-gray-400' : 'text-gray-700 dark:text-gray-300')}>{lang.name}</span>
                   <span className="flex items-center gap-2 text-gray-500 dark:text-gray-400 tabular-nums">
                     {lang.missing.length > 0 && lang.have > 0 && (
-                      <button type="button" onClick={() => copyMissing(lang)} className="hover-reveal flex items-center gap-1 text-[10px] text-violet-600 dark:text-violet-400 hover:underline" title={`Missing: ${lang.missing.slice(0, 40).map(c => String.fromCodePoint(c)).join(' ')}`}>
+                      <button type="button" onClick={() => copyMissing(lang)} className="hover-reveal flex items-center gap-1 text-[10px] text-brand-600 dark:text-brand-400 hover:underline" title={`Missing: ${lang.missing.slice(0, 40).map(c => String.fromCodePoint(c)).join(' ')}`}>
                         {copiedMissing === lang.name ? <Check size={11} /> : <Copy size={11} />} {lang.missing.length} missing
                       </button>
                     )}
                     {lang.have}/{lang.cps.length}
                   </span>
                 </div>
-                <Bar pct={lang.pct} tone={lang.pct < 100 ? 'amber' : 'violet'} />
+                <Bar pct={lang.pct} tone={lang.pct < 100 ? 'amber' : 'brand'} />
               </li>
             ))}
           </ul>
@@ -225,7 +225,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
 
         {/* Block coverage */}
         <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-4"><Layers size={16} className="text-violet-500" /> Unicode block coverage</h3>
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-4"><Layers size={16} className="text-brand-500 dark:text-brand-400" /> Unicode block coverage</h3>
           <ul className="space-y-1">
             {blocks.map(b => (
               <li key={b.name}>
@@ -240,7 +240,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
             ))}
           </ul>
           {data.blocks.length > 12 && (
-            <button type="button" onClick={() => setShowAllBlocks(v => !v)} className="mt-3 text-xs font-semibold text-violet-600 dark:text-violet-400 hover:underline">
+            <button type="button" onClick={() => setShowAllBlocks(v => !v)} className="mt-3 text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline">
               {showAllBlocks ? 'Show fewer' : `Show all ${data.blocks.length} blocks`}
             </button>
           )}
@@ -264,7 +264,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white mt-5 mb-2">Variation axes</h3>
               <div className="space-y-1">
                 {axes.map(a => (
-                  <div key={a.tag} className="flex justify-between text-xs"><span className="font-mono text-violet-600 dark:text-violet-400">{a.tag}</span><span className="text-gray-500 dark:text-gray-400 tabular-nums">{a.minValue} – {a.maxValue} (default {a.defaultValue})</span></div>
+                  <div key={a.tag} className="flex justify-between text-xs"><span className="font-mono text-brand-600 dark:text-brand-400">{a.tag}</span><span className="text-gray-500 dark:text-gray-400 tabular-nums">{a.minValue} – {a.maxValue} (default {a.defaultValue})</span></div>
                 ))}
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">{instances.length} named instance{instances.length === 1 ? '' : 's'}</p>

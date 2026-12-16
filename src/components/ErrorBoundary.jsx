@@ -38,7 +38,7 @@ export default class ErrorBoundary extends React.Component {
           <p className="text-sm text-gray-600 dark:text-gray-300">GlyphScopeX hit an error and couldn't show this page. Reloading usually fixes it. If it keeps happening, reload without your saved settings and remembered fonts.</p>
           <p className="text-xs font-mono text-gray-500 dark:text-gray-400 break-words">{String(error?.message || error)}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => window.location.reload()} className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700">Reload</button>
+            <button type="button" onClick={() => window.location.reload()} className="px-4 py-2 rounded-lg bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700">Reload</button>
             <button type="button" onClick={this.resetAndReload} disabled={resetting} className="px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50">Reload without saved data</button>
           </div>
         </div>

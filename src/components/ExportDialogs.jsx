@@ -9,7 +9,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
     confirmDisabled={(!state.formats.sfnt && !state.formats.woff && !state.formats.woff2) || (state.source === 'text' && !state.text.trim() && !state.ranges.trim())}>
     <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
       {[['selection', `Glyphs (${targetCount})`], ['text', 'Text & ranges']].map(([key, label]) => (
-        <button key={key} type="button" aria-pressed={state.source === key} onClick={() => setState(p => ({ ...p, source: key }))} className={cn('py-1.5 rounded-lg text-sm font-medium transition', state.source === key ? 'bg-white dark:bg-gray-900 shadow-sm text-violet-700 dark:text-violet-300' : 'text-gray-500')}>{label}</button>
+        <button key={key} type="button" aria-pressed={state.source === key} onClick={() => setState(p => ({ ...p, source: key }))} className={cn('py-1.5 rounded-lg text-sm font-medium transition', state.source === key ? 'bg-white dark:bg-gray-900 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500')}>{label}</button>
       ))}
     </div>
     {state.source === 'selection' ? (
@@ -24,7 +24,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
         </label>
         <div className="flex flex-wrap gap-1.5">
           {[['Basic Latin', '0020-007E'], ['Latin-1', '00A0-00FF'], ['Bengali', '0980-09FF'], ['Punctuation', '2000-206F'], ['Currency', '20A0-20CF']].map(([label, r]) => (
-            <button key={label} type="button" onClick={() => setState(p => ({ ...p, ranges: p.ranges.includes(r) ? p.ranges : [p.ranges.trim(), r].filter(Boolean).join(', ') }))} className="px-2 py-0.5 rounded-md text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-violet-100 dark:hover:bg-violet-900/40">+ {label}</button>
+            <button key={label} type="button" onClick={() => setState(p => ({ ...p, ranges: p.ranges.includes(r) ? p.ranges : [p.ranges.trim(), r].filter(Boolean).join(', ') }))} className="px-2 py-0.5 rounded-md text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-brand-100 dark:hover:bg-brand-900/40">+ {label}</button>
           ))}
         </div>
       </div>
@@ -69,7 +69,7 @@ export const SpriteDialog = ({ state, setState, onConfirm, glyphCount, fromSelec
     </div>
     {(state.formats.png || state.formats.svg) && (
       <label className="flex items-center gap-2 cursor-pointer pt-2 border-t border-gray-100 dark:border-gray-700">
-        <input type="checkbox" checked={state.transparent} onChange={(e) => setState(p => ({ ...p, transparent: e.target.checked }))} className="w-4 h-4 text-violet-600 dark:text-violet-400 rounded" />
+        <input type="checkbox" checked={state.transparent} onChange={(e) => setState(p => ({ ...p, transparent: e.target.checked }))} className="w-4 h-4 text-brand-600 dark:text-brand-400 rounded" />
         <span className="text-sm">Transparent background</span>
       </label>
     )}

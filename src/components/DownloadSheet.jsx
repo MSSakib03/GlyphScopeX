@@ -7,13 +7,13 @@ const Choice = ({ label, hint, count, onClick, disabled, primary }) => (
   <button
     type="button" onClick={onClick} disabled={disabled || count === 0}
     className={primary
-      ? 'w-full flex items-center gap-3 px-3.5 py-3 rounded-xl bg-gradient-to-b from-violet-500 to-violet-600 text-white shadow-sm shadow-violet-500/30 active:scale-[0.99] disabled:opacity-40'
+      ? 'w-full flex items-center gap-3 px-3.5 py-3 rounded-xl bg-brand-600 text-white active:scale-[0.99] disabled:opacity-40'
       : 'w-full flex items-center gap-3 px-3.5 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 active:bg-gray-50 dark:active:bg-gray-700 disabled:opacity-40'}
   >
     <Download size={18} className="shrink-0" />
     <span className="flex-1 min-w-0 text-left">
       <span className="block text-sm font-semibold">{label}</span>
-      {hint && <span className={primary ? 'block text-[11px] text-violet-100' : 'block text-[11px] text-gray-500 dark:text-gray-400'}>{hint}</span>}
+      {hint && <span className={primary ? 'block text-[11px] text-brand-100' : 'block text-[11px] text-gray-500 dark:text-gray-400'}>{hint}</span>}
     </span>
     <span className={primary ? 'text-xs font-bold bg-white/20 px-2 py-0.5 rounded-full' : 'text-xs font-bold bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded-full'}>{count.toLocaleString()}</span>
   </button>
@@ -23,7 +23,7 @@ const Tool = ({ icon, label, onClick }) => {
   const Icon = icon;
   return (
     <button type="button" onClick={onClick} className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[11px] font-medium text-gray-700 dark:text-gray-200 active:bg-gray-50 dark:active:bg-gray-700">
-      <Icon size={18} className="text-violet-600 dark:text-violet-400" />{label}
+      <Icon size={18} className="text-brand-600 dark:text-brand-400" />{label}
     </button>
   );
 };

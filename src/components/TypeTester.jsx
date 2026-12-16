@@ -466,7 +466,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     }
   };
 
-  const toggleBtn = (active) => active ? 'bg-white dark:bg-gray-700 shadow text-violet-700 dark:text-violet-300' : 'text-gray-600 dark:text-gray-300';
+  const toggleBtn = (active) => active ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300';
 
   return (
     <div className="p-0 sm:p-6 space-y-6 pb-32">
@@ -491,7 +491,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
         <textarea
           value={text}
           onChange={(e) => { setText(e.target.value); setPangramKey('custom'); }}
-          className="w-full p-4 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 outline-none text-xl min-h-[80px] resize-y font-sans"
+          className="w-full p-4 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-400 outline-none text-xl min-h-[80px] resize-y font-sans"
           placeholder="Type here to test fonts… (Enter = new line)"
         />
 
@@ -526,7 +526,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
               <div className="mb-2"><label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase">Export Options</label></div>
               <div className="flex justify-between items-center gap-2 flex-wrap">
                 <label className="flex items-center gap-2 cursor-pointer text-xs text-gray-600 dark:text-gray-400">
-                  <input type="checkbox" checked={exportTransparent} onChange={(e) => setExportTransparent(e.target.checked)} className="rounded text-violet-600 dark:text-violet-400 focus:ring-violet-500" />
+                  <input type="checkbox" checked={exportTransparent} onChange={(e) => setExportTransparent(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
                   Transparent Background
                 </label>
                 <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
@@ -538,13 +538,13 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-gray-500 dark:text-gray-400">SVG Mode:</span>
                   <div className="flex bg-gray-100 dark:bg-gray-900 p-0.5 rounded" title="SVG Export Type">
-                    <button type="button" onClick={() => setSvgExportType('text')} className={`px-2 py-1 rounded text-[10px] flex gap-1 items-center ${svgExportType === 'text' ? 'bg-white dark:bg-gray-700 shadow text-violet-700 dark:text-violet-300' : 'text-gray-600 dark:text-gray-300'}`}><Type size={12} /> Text</button>
-                    <button type="button" onClick={() => setSvgExportType('outline')} className={`px-2 py-1 rounded text-[10px] flex gap-1 items-center ${svgExportType === 'outline' ? 'bg-white dark:bg-gray-700 shadow text-violet-700 dark:text-violet-300' : 'text-gray-600 dark:text-gray-300'}`}><SplinePointer size={12} /> Path</button>
+                    <button type="button" onClick={() => setSvgExportType('text')} className={`px-2 py-1 rounded text-[10px] flex gap-1 items-center ${svgExportType === 'text' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><Type size={12} /> Text</button>
+                    <button type="button" onClick={() => setSvgExportType('outline')} className={`px-2 py-1 rounded text-[10px] flex gap-1 items-center ${svgExportType === 'outline' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><SplinePointer size={12} /> Path</button>
                   </div>
                 </div>
               </div>
               {svgExportType === 'outline' && (
-                <div className="mt-2 flex items-start gap-1.5 text-[10px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 p-1.5 rounded border border-emerald-100 dark:border-emerald-800">
+                <div className="mt-2 flex items-start gap-1.5 text-[10px] text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-gray-900/20 p-1.5 rounded border border-gray-100 dark:border-gray-800">
                   <SplinePointer size={12} className="mt-0.5 shrink-0" />
                   <span>Outlines are shaped with HarfBuzz: conjuncts, ligatures, marks and kerning come out exactly as in the preview. The SVG needs no font.</span>
                 </div>
@@ -556,9 +556,9 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
             <div className="flex justify-between items-center">
               <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase">Appearance</label>
               <div className="flex bg-gray-100 dark:bg-gray-900 p-0.5 rounded-lg">
-                <button type="button" title="Align left" onClick={() => setAlign('left')} className={`p-1 rounded ${align === 'left' ? 'bg-white dark:bg-gray-700 shadow text-violet-700 dark:text-violet-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignLeft size={14} /></button>
-                <button type="button" title="Align center" onClick={() => setAlign('center')} className={`p-1 rounded ${align === 'center' ? 'bg-white dark:bg-gray-700 shadow text-violet-700 dark:text-violet-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignCenter size={14} /></button>
-                <button type="button" title="Align right" onClick={() => setAlign('right')} className={`p-1 rounded ${align === 'right' ? 'bg-white dark:bg-gray-700 shadow text-violet-700 dark:text-violet-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignRight size={14} /></button>
+                <button type="button" title="Align left" onClick={() => setAlign('left')} className={`p-1 rounded ${align === 'left' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignLeft size={14} /></button>
+                <button type="button" title="Align center" onClick={() => setAlign('center')} className={`p-1 rounded ${align === 'center' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignCenter size={14} /></button>
+                <button type="button" title="Align right" onClick={() => setAlign('right')} className={`p-1 rounded ${align === 'right' ? 'bg-white dark:bg-gray-700 shadow text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300'}`}><AlignRight size={14} /></button>
               </div>
             </div>
 
@@ -570,8 +570,8 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
             )}
 
             <div className="flex gap-2 pt-1">
-              <button type="button" onClick={() => setViewMode('list')} className={`flex-1 flex justify-center items-center gap-2 py-1.5 rounded-lg text-xs font-bold border ${viewMode === 'list' ? 'bg-violet-50 border-violet-200 text-violet-700 dark:bg-violet-900/30 dark:border-violet-700 dark:text-violet-300' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}`}><AlignLeft size={14} /> List</button>
-              <button type="button" onClick={() => setViewMode('overlay')} className={`flex-1 flex justify-center items-center gap-2 py-1.5 rounded-lg text-xs font-bold border ${viewMode === 'overlay' ? 'bg-violet-50 border-violet-200 text-violet-700 dark:bg-violet-900/30 dark:border-violet-700 dark:text-violet-300' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}`}><Layers size={14} /> Overlay</button>
+              <button type="button" onClick={() => setViewMode('list')} className={`flex-1 flex justify-center items-center gap-2 py-1.5 rounded-lg text-xs font-bold border ${viewMode === 'list' ? 'bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-300' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}`}><AlignLeft size={14} /> List</button>
+              <button type="button" onClick={() => setViewMode('overlay')} className={`flex-1 flex justify-center items-center gap-2 py-1.5 rounded-lg text-xs font-bold border ${viewMode === 'overlay' ? 'bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-300' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}`}><Layers size={14} /> Overlay</button>
             </div>
           </div>
         </div>
@@ -595,14 +595,14 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                     onDragOver={(e) => handleLayerDragOver(e, originalIndex)}
                     onDrop={(e) => { e.preventDefault(); e.stopPropagation(); }}
                     onDragEnd={() => setDraggedItem(null)}
-                    className={`group flex items-center gap-2 sm:gap-3 p-2 rounded-lg border transition-all cursor-move select-none ${isSelected ? 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700' : 'bg-transparent border-transparent opacity-60 hover:opacity-100'} ${draggedItem === originalIndex ? 'opacity-50 ring-2 ring-violet-400' : ''}`}
+                    className={`group flex items-center gap-2 sm:gap-3 p-2 rounded-lg border transition-all cursor-move select-none ${isSelected ? 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700' : 'bg-transparent border-transparent opacity-60 hover:opacity-100'} ${draggedItem === originalIndex ? 'opacity-50 ring-2 ring-brand-400' : ''}`}
                   >
                     <GripVertical size={14} className="hidden sm:block shrink-0 text-gray-300 cursor-grab active:cursor-grabbing" />
                     <span className="hover-reveal flex flex-col shrink-0">
-                      <button type="button" onClick={() => moveLayer(originalIndex, 1)} disabled={layerOrder.indexOf(originalIndex) === layerOrder.length - 1} className="p-0.5 rounded text-gray-500 hover:text-violet-600 disabled:opacity-30" aria-label={`Move ${f.name} up`} title="Move up"><ChevronUp size={14} /></button>
-                      <button type="button" onClick={() => moveLayer(originalIndex, -1)} disabled={layerOrder.indexOf(originalIndex) === 0} className="p-0.5 rounded text-gray-500 hover:text-violet-600 disabled:opacity-30" aria-label={`Move ${f.name} down`} title="Move down"><ChevronDown size={14} /></button>
+                      <button type="button" onClick={() => moveLayer(originalIndex, 1)} disabled={layerOrder.indexOf(originalIndex) === layerOrder.length - 1} className="p-0.5 rounded text-gray-500 hover:text-brand-600 dark:hover:text-brand-300 disabled:opacity-30" aria-label={`Move ${f.name} up`} title="Move up"><ChevronUp size={14} /></button>
+                      <button type="button" onClick={() => moveLayer(originalIndex, -1)} disabled={layerOrder.indexOf(originalIndex) === 0} className="p-0.5 rounded text-gray-500 hover:text-brand-600 dark:hover:text-brand-300 disabled:opacity-30" aria-label={`Move ${f.name} down`} title="Move down"><ChevronDown size={14} /></button>
                     </span>
-                    <input type="checkbox" aria-label={`Show ${f.name}`} checked={isSelected} onChange={() => toggleFontSelection(originalIndex)} className="shrink-0 rounded text-violet-600 dark:text-violet-400 h-4 w-4" />
+                    <input type="checkbox" aria-label={`Show ${f.name}`} checked={isSelected} onChange={() => toggleFontSelection(originalIndex)} className="shrink-0 rounded text-brand-600 dark:text-brand-400 h-4 w-4" />
                     <span className="text-xs font-bold w-20 sm:w-24 min-w-0 truncate" title={f.name}>{f.name}</span>
                     <div className={`flex items-center gap-3 flex-1 justify-end transition-opacity ${isSelected ? 'opacity-100' : 'opacity-20 pointer-events-none'}`}>
                       <div className="w-6 h-6 rounded-full overflow-hidden border border-gray-200 cursor-pointer relative">
@@ -611,7 +611,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                       </div>
                       <div className="w-20 flex items-center gap-1">
                         <SlidersHorizontal size={10} className="text-gray-500 dark:text-gray-400" />
-                        <input type="range" aria-label={`${f.name} opacity`} min="0" max="1" step="0.1" value={style.opacity} onChange={(e) => updateFontStyle(originalIndex, 'opacity', parseFloat(e.target.value))} onPointerDown={() => setSliderHeld(true)} className="w-full h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-violet-500" />
+                        <input type="range" aria-label={`${f.name} opacity`} min="0" max="1" step="0.1" value={style.opacity} onChange={(e) => updateFontStyle(originalIndex, 'opacity', parseFloat(e.target.value))} onPointerDown={() => setSliderHeld(true)} className="w-full h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-brand-500" />
                       </div>
                     </div>
                   </div>
@@ -626,14 +626,14 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
         {!isFontsReady && <div className="text-center py-10 text-gray-500 dark:text-gray-400 animate-pulse">Loading fonts...</div>}
 
         {isFontsReady && viewMode === 'list' && fontList.map((f, idx) => (
-          <div key={f.id} className={`border rounded-xl overflow-hidden shadow-sm ${selectedFonts.has(idx) ? 'border-violet-200 dark:border-violet-900 bg-white dark:bg-gray-800' : 'border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 opacity-60'}`}>
+          <div key={f.id} className={`border rounded-xl overflow-hidden shadow-sm ${selectedFonts.has(idx) ? 'border-brand-200 dark:border-brand-900 bg-white dark:bg-gray-800' : 'border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 opacity-60'}`}>
             <div className="bg-gray-50 dark:bg-gray-900/50 px-3 sm:px-4 py-2 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center flex-wrap gap-2">
               <button type="button" className="flex items-center gap-3 min-w-0 flex-1 text-left" onClick={() => toggleFontSelection(idx)}>
-                <span className={selectedFonts.has(idx) ? "text-violet-600" : "text-gray-300 hover:text-gray-500"}>
+                <span className={selectedFonts.has(idx) ? "text-brand-600 dark:text-brand-400" : "text-gray-300 hover:text-gray-500"}>
                   {selectedFonts.has(idx) ? <CheckSquare size={18} /> : <Square size={18} />}
                 </span>
                 <span className="font-semibold text-sm text-gray-800 dark:text-gray-200 select-none truncate">{f.name}</span>
-                {coordsOf(f) && <span className="text-[10px] font-mono text-violet-600 dark:text-violet-300 bg-violet-50 dark:bg-violet-950/40 px-1.5 py-0.5 rounded">{Object.entries(coordsOf(f)).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ')}</span>}
+                {coordsOf(f) && <span className="text-[10px] font-mono text-brand-600 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 px-1.5 py-0.5 rounded">{Object.entries(coordsOf(f)).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ')}</span>}
               </button>
               <div className="flex gap-2">
                 <Button variant="outline" size="xs" onClick={() => handleDownload(`list-${idx}`, fileLabel(f), 'png')} title={`Download PNG (${pngScale}x)`}><Download size={12} /> PNG</Button>
@@ -647,9 +647,9 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
         ))}
 
         {isFontsReady && viewMode === 'overlay' && (
-          <div className="border border-violet-200 dark:border-violet-900 rounded-xl overflow-hidden bg-white dark:bg-gray-800 shadow-md">
-            <div className="bg-violet-50 dark:bg-violet-900/20 px-4 py-3 border-b border-violet-100 dark:border-violet-800 flex justify-between items-center">
-              <div className="flex items-center gap-2 text-violet-700 dark:text-violet-300 font-bold text-sm"><Layers size={16} /> Overlay Preview</div>
+          <div className="border border-brand-200 dark:border-brand-900 rounded-xl overflow-hidden bg-white dark:bg-gray-800 shadow-md">
+            <div className="bg-brand-50 dark:bg-brand-900/20 px-4 py-3 border-b border-brand-100 dark:border-brand-800 flex justify-between items-center">
+              <div className="flex items-center gap-2 text-brand-700 dark:text-brand-300 font-bold text-sm"><Layers size={16} /> Overlay Preview</div>
               <div className="flex gap-2">
                 <Button variant="outline" size="xs" onClick={() => handleDownload('overlay', 'Overlay comparison', 'svg')} disabled={selectedFonts.size === 0}><Download size={12} /> SVG</Button>
                 <Button variant="outline" size="xs" onClick={() => handleDownload('overlay', 'Overlay comparison', 'png')} disabled={selectedFonts.size === 0}><Download size={12} /> PNG</Button>
@@ -657,7 +657,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
             </div>
             <div className="p-3 sm:p-8 overflow-auto flex justify-center min-h-[200px] sm:min-h-[300px]" style={CHECKER_STYLE}>
               {selectedFonts.size > 0 ? (
-                <canvas ref={el => { canvasRefs.current.overlay = el; }} className="border border-dashed border-violet-300 shadow-lg bg-transparent" style={{ maxWidth: '100%', height: 'auto', objectFit: 'contain' }} />
+                <canvas ref={el => { canvasRefs.current.overlay = el; }} className="border border-dashed border-brand-300 shadow-lg bg-transparent" style={{ maxWidth: '100%', height: 'auto', objectFit: 'contain' }} />
               ) : (
                 <div className="flex flex-col items-center justify-center text-gray-500 dark:text-gray-400 h-full w-full py-10"><MousePointer2 size={48} className="mb-2 opacity-50" /><p>Select fonts to overlay</p></div>
               )}
