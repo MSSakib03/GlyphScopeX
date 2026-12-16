@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, ClampedNumberInput } from './UIComponents';
 import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
 import { registeredFaces, instanceFaces, dropInstance, forgetClosedFonts } from '../utils/testerFaces';
-import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, applyCase, missingChars, parseSizes, rowBaselines } from '../utils/typeTester';
+import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, missingChars, parseSizes, rowBaselines } from '../utils/typeTester';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -254,6 +254,14 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // The text box grows with its text (up to its max height), so one line takes one line
+  const textRef = useRef(null);
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text, pageW]);
   const [draggedItem, setDraggedItem] = useState(null);
   // While a slider in a layer row is held, the row must not start a drag (Firefox would drag the row)
   const [sliderHeld, setSliderHeld] = useState(false);
@@ -364,6 +372,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
   const allFeatures = useMemo(() => {
     const byTag = new Map();
     fontList.forEach((f) => (fontFeatureMap[f.id] || []).forEach(({ tag, name }) => {
+      if (!isToggleableFeature(tag)) return;
       const e = byTag.get(tag) || { tag, name: null, count: 0 };
       e.count += 1;
       if (!e.name && name) e.name = name;
@@ -877,12 +886,13 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
 
       <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm focus-within:border-brand-300 dark:focus-within:border-brand-700 transition-colors">
         <textarea
+          ref={textRef}
           id="tt-text"
           aria-label="Text to test"
-          rows={2}
+          rows={1}
           value={text}
           onChange={(e) => { setText(e.target.value); setPangramKey('custom'); }}
-          className="block w-full px-4 pt-3 pb-2 bg-transparent outline-none text-base sm:text-lg leading-snug text-gray-900 dark:text-gray-100 resize-y min-h-[3.5rem] max-h-64 rounded-t-xl"
+          className="block w-full px-4 pt-3 pb-2 bg-transparent outline-none text-base sm:text-lg leading-snug text-gray-900 dark:text-gray-100 resize-none overflow-y-auto custom-scrollbar max-h-64 rounded-t-xl"
           placeholder="Type here to test fonts… (Enter = new line)"
         />
         <div className="flex items-center gap-2 flex-wrap px-3 py-2 border-t border-gray-100 dark:border-gray-800">
@@ -900,11 +910,11 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
             <option value="symbols">Symbols</option>
           </select>
           <button type="button" onClick={resetSettings} title="Put the text and every setting back to the defaults" className="h-8 flex items-center gap-1 text-xs px-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-200"><RotateCcw size={12} /> Reset</button>
-          <div className="ml-auto flex items-center gap-2">
-            <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg" role="group" aria-label="View">
+          <div className="w-full min-[560px]:w-auto min-[560px]:ml-auto flex items-center gap-2">
+            <div className="flex-1 min-[560px]:flex-none flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg" role="group" aria-label="View">
               {[['list', 'List', AlignLeft, 'Each font on its own'], ['overlay', 'Overlay', Layers, 'Fonts on top of each other'], ['waterfall', 'Waterfall', BarChart3, 'The text at several sizes']].map(([value, label, icon, title]) => {
                 const ViewIcon = icon;
-                return <button key={value} type="button" title={title} aria-pressed={viewMode === value} onClick={() => setViewMode(value)} className={`h-7 flex items-center gap-1.5 px-2 rounded-md text-xs font-medium ${segBtn(viewMode === value)}`}><ViewIcon size={13} /> <span className="hidden min-[420px]:inline">{label}</span></button>;
+                return <button key={value} type="button" title={title} aria-pressed={viewMode === value} onClick={() => setViewMode(value)} className={`h-7 flex-1 min-[560px]:flex-none flex items-center justify-center gap-1.5 px-2 rounded-md text-xs font-medium ${segBtn(viewMode === value)}`}><ViewIcon size={13} /> <span className="hidden min-[360px]:inline">{label}</span></button>;
               })}
             </div>
             {!settingsSlot && onShowSettings && (
@@ -957,7 +967,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
           <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-800">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <span className={sectionLabel}>Layers</span>
-              <span className="text-[10px] text-gray-500 dark:text-gray-400 text-right">Drag or use the arrows to reorder (top of list = top layer)</span>
+              {fontList.length > 1 && <span className="text-[10px] text-gray-500 dark:text-gray-400 text-right">Drag or use the arrows to reorder (top of list = top layer)</span>}
             </div>
             <div className="flex flex-col gap-1 max-h-44 overflow-y-auto pr-1 custom-scrollbar">
               {[...layerOrder].reverse().map((originalIndex) => {
@@ -967,19 +977,19 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
                 return (
                   <div
                     key={f.id}
-                    draggable={sliderHeld ? 'false' : 'true'}
+                    draggable={fontList.length > 1 && !sliderHeld ? 'true' : 'false'}
                     onDragStart={(e) => handleLayerDragStart(e, originalIndex)}
                     onDragOver={(e) => handleLayerDragOver(e, originalIndex)}
                     onDrop={(e) => { e.preventDefault(); e.stopPropagation(); }}
                     onDragEnd={() => setDraggedItem(null)}
-                    className={`group flex items-center gap-2 sm:gap-3 px-2 py-1 rounded-lg border transition-all cursor-move select-none ${isSelected ? 'bg-gray-50 dark:bg-gray-950 border-gray-200 dark:border-gray-700' : 'bg-transparent border-transparent opacity-60 hover:opacity-100'} ${draggedItem === originalIndex ? 'opacity-50 ring-2 ring-brand-400' : ''}`}
+                    className={`group flex items-center gap-2 sm:gap-3 px-2 py-1 rounded-lg border transition-all ${fontList.length > 1 ? 'cursor-move' : ''} select-none ${isSelected ? 'bg-gray-50 dark:bg-gray-950 border-gray-200 dark:border-gray-700' : 'bg-transparent border-transparent opacity-60 hover:opacity-100'} ${draggedItem === originalIndex ? 'opacity-50 ring-2 ring-brand-400' : ''}`}
                   >
-                    <GripVertical size={14} className="hidden sm:block shrink-0 text-gray-300 cursor-grab active:cursor-grabbing" />
-                    <span className="hover-reveal flex flex-col shrink-0">
+                    {fontList.length > 1 && <GripVertical size={14} className="hidden sm:block shrink-0 text-gray-300 dark:text-gray-600 cursor-grab active:cursor-grabbing" />}
+                    {fontList.length > 1 && <span className="hover-reveal flex flex-col shrink-0">
                       <button type="button" onClick={() => moveLayer(originalIndex, 1)} disabled={layerOrder.indexOf(originalIndex) === layerOrder.length - 1} className="p-0.5 rounded text-gray-500 hover:text-brand-600 dark:hover:text-brand-300 disabled:opacity-30" aria-label={`Move ${f.name} up`} title="Move up"><ChevronUp size={12} /></button>
                       <button type="button" onClick={() => moveLayer(originalIndex, -1)} disabled={layerOrder.indexOf(originalIndex) === 0} className="p-0.5 rounded text-gray-500 hover:text-brand-600 dark:hover:text-brand-300 disabled:opacity-30" aria-label={`Move ${f.name} down`} title="Move down"><ChevronDown size={12} /></button>
-                    </span>
-                    <input type="checkbox" aria-label={`Show ${f.name}`} checked={isSelected} onChange={() => toggleFontSelection(originalIndex)} className="shrink-0 rounded text-brand-600 dark:text-brand-400 h-4 w-4" />
+                    </span>}
+                    <input type="checkbox" aria-label={`Show ${f.name}`} checked={isSelected} onChange={() => toggleFontSelection(originalIndex)} className="shrink-0 h-4 w-4 cursor-pointer" />
                     <span className="text-xs font-semibold flex-1 min-w-0 truncate" title={f.name}>{f.name}</span>
                     <div className={`flex items-center gap-3 justify-end transition-opacity ${isSelected ? 'opacity-100' : 'opacity-20 pointer-events-none'}`}>
                       <div className="w-5 h-5 rounded-full overflow-hidden border border-gray-200 dark:border-gray-700 cursor-pointer relative">
@@ -988,7 +998,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
                       </div>
                       <div className="w-20 flex items-center gap-1">
                         <SlidersHorizontal size={10} className="text-gray-500 dark:text-gray-400" />
-                        <input type="range" aria-label={`${f.name} opacity`} min="0" max="1" step="0.1" value={style.opacity} onChange={(e) => updateFontStyle(originalIndex, 'opacity', parseFloat(e.target.value))} onPointerDown={() => setSliderHeld(true)} className="w-full h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-brand-500" />
+                        <input type="range" aria-label={`${f.name} opacity`} min="0" max="1" step="0.1" value={style.opacity} onChange={(e) => updateFontStyle(originalIndex, 'opacity', parseFloat(e.target.value))} onPointerDown={() => setSliderHeld(true)} className="range-input" />
                       </div>
                     </div>
                   </div>

@@ -78,6 +78,12 @@ const SHAPING_FEATURES = new Set([
 ]);
 export const isShapingFeature = (tag) => SHAPING_FEATURES.has(tag);
 
+/**
+ * Whether a feature tag can be turned on or off here: a four-letter tag of letters and digits.
+ * Some fonts carry private tags with spaces (DejaVu's "RQD "), which can't be passed on.
+ */
+export const isToggleableFeature = (tag) => /^[A-Za-z0-9]{4}$/.test(tag);
+
 const FEATURE_NAMES = {
   liga: 'Standard ligatures', dlig: 'Discretionary ligatures', hlig: 'Historical ligatures', clig: 'Contextual ligatures',
   calt: 'Contextual alternates', kern: 'Kerning', smcp: 'Small capitals', c2sc: 'Capitals to small capitals',
@@ -116,7 +122,7 @@ export const featureOn = (tag, choices) => (choices && choices[tag] !== undefine
  * differ from the default and that `available` (when given) contains.
  */
 export const featureString = (choices, available = null) => Object.keys(choices || {})
-  .filter(tag => /^[A-Za-z0-9]{4}$/.test(tag) && (!available || available.has(tag)) && featureOn(tag, choices) !== DEFAULT_ON_FEATURES.has(tag))
+  .filter(tag => isToggleableFeature(tag) && (!available || available.has(tag)) && featureOn(tag, choices) !== DEFAULT_ON_FEATURES.has(tag))
   .sort()
   .map(tag => `${tag}=${choices[tag] ? 1 : 0}`)
   .join(' ');
