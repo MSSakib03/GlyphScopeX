@@ -25,6 +25,7 @@ import { SOURCE_KINDS } from './utils/ligatures';
 import { parseFontFile, decodeFontFile, yieldToBrowser, fileExtension, findBlockIndex } from './utils/fontLoader';
 import { parseSubsetCodePoints, codepointsOfGlyphs, getLicenseProblems, buildSubset, isCffData } from './utils/fontBuild';
 import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption, ShortcutsModal } from './components/UIComponents';
+import { setThemeFavicon } from './utils/favicon';
 
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, toHex,
@@ -188,6 +189,7 @@ export default function GlyphScopeX() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
     document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
+    setThemeFavicon(darkMode);
   }, [darkMode]);
   useEffect(() => {
     try { localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light'); } catch { /* storage unavailable */ }
