@@ -146,13 +146,34 @@ export const DraftNumberInput = ({ value, onChange, onCommit, ...rest }) => {
 
 export const AppLogo = ({ compact = false }) => (
   <div className="flex items-center gap-3 shrink-0">
-    <svg viewBox="0 0 100 100" className={cn("shrink-0", compact ? "w-8 h-8" : "w-10 h-10")} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <path d="M16.9.4h66.3c8.9 0 16.1 7.3 16.1 16.3v66.7c0 9-7.2 16.3-16.1 16.3H16.9C8 99.6.7 92.4.7 83.4V16.6C.7 7.6 8 .4 16.9.4" className="fill-brand-600 dark:fill-brand-500" />
-      <path d="M18.7 18.7h62.5v62.5H18.7z" style={{ fill: 'none', stroke: '#fff', strokeWidth: '4.5' }} />
-      <path fill="#fff" d="M10.9 10.9h15.6v15.6H10.9zm0 62.5h15.6V89H10.9zm62.5 0H89V89H73.4zm0-62.5H89v15.6H73.4z" />
-      <path className="fill-brand-600 dark:fill-brand-500" d="M14.3 76.8H23v8.7h-8.7zm0-62.5H23V23h-8.7zm62.5 0h8.7V23h-8.7zm0 62.5h8.7v8.7h-8.7z" />
-      <path fill="#fff" d="M50.9 31 40.2 60.4h-4.4l12.3-32.3h2.8zm8.3 17.5V52H41.1v-3.5zm.6 11.9L49.1 31l-.1-2.8h2.8l12.3 32.3h-4.3z" />
-      <path style={{ fill: 'none', stroke: '#fff', strokeWidth: '4', strokeLinecap: 'round', strokeLinejoin: 'round' }} d="M33.9 67.8h32.2" />
+    <svg viewBox="0 0 64 64" className={cn("shrink-0", compact ? "w-8 h-8" : "w-10 h-10")} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="0" y="0" width="64" height="64" rx="14.08" className="fill-[#1e3a5f] dark:fill-[#6fc3a3]" />
+      <rect x="9.6" y="9.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="18.8" y="9.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="28.1" y="9.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="37.3" y="9.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="46.6" y="9.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="9.6" y="18.8" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="18.8" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="28.1" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="37.3" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="46.6" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="9.6" y="28.1" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="18.8" y="28.1" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="28.1" y="28.1" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="26.8" y="26.8" width="10.3" height="10.3" rx="3.0" fill="none" strokeWidth="1.6" className="stroke-[#fafaf9] dark:stroke-[#141312]" />
+      <rect x="37.3" y="28.1" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="46.6" y="28.1" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="9.6" y="37.3" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="18.8" y="37.3" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="28.1" y="37.3" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="37.3" y="37.3" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="46.6" y="37.3" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="9.6" y="46.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="18.8" y="46.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="28.1" y="46.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="37.3" y="46.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="46.6" y="46.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
     </svg>
     {!compact && (
       <div className="font-bold text-lg tracking-tight text-gray-900 dark:text-white leading-tight whitespace-nowrap">
