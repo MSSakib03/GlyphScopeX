@@ -60,7 +60,7 @@ export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChang
     commit();
   };
   return (
-    <div className="space-y-2">
+    <div className="slider-control space-y-2">
       <div className="flex justify-between items-center">
         <label className="text-xs font-medium text-gray-600 dark:text-gray-300 truncate" title={name}>{label}</label>
         <div className="flex items-center bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md px-1.5 py-0.5 focus-within:border-brand-400 shrink-0">
@@ -181,7 +181,7 @@ export const AppLogo = ({ compact = false }) => (
 );
 
 /** Collapsible sidebar section. Open/closed state is remembered per `id`. */
-export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = true, accent = false, children }) => {
+export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = true, accent = false, dense = false, children }) => {
   const storageKey = `glyphscopex-section-${id}`;
   const [open, setOpen] = useState(() => {
     try {
@@ -212,7 +212,7 @@ export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = tr
         </button>
         {action}
       </div>
-      {open && <div className="px-4 pb-4 space-y-3">{children}</div>}
+      {open && <div className={cn("px-4 pb-4", dense ? "space-y-2.5 [&_.slider-control]:space-y-1.5" : "space-y-3")}>{children}</div>}
     </section>
   );
 };
