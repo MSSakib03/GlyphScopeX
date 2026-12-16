@@ -25,6 +25,7 @@ import { SOURCE_KINDS } from './utils/ligatures';
 import { parseFontFile, decodeFontFile, yieldToBrowser, fileExtension, findBlockIndex } from './utils/fontLoader';
 import { parseSubsetCodePoints, codepointsOfGlyphs, getLicenseProblems, buildSubset, isCffData } from './utils/fontBuild';
 import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption, ShortcutsModal } from './components/UIComponents';
+import { SIDEBAR_WIDTH_DEFAULT, clampSidebarWidth } from './utils/sidebarWidth';
 import { setThemeFavicon } from './utils/favicon';
 
 import {
@@ -109,6 +110,8 @@ export default function GlyphScopeX() {
   // Sidebar tab: Font (fonts, axes, blocks) · Glyph (canvas, position, look) · Export (tools, format, file names).
   // Every visit starts on Glyph; the chosen tab is kept while the app is open.
   const [sidebarTab, setSidebarTab] = useState('glyph');
+  // Open sidebar width on wider screens; dragged by its right edge and saved
+  const [sidebarWidth, setSidebarWidth] = useState(() => clampSidebarWidth(pref('sidebarWidth', SIDEBAR_WIDTH_DEFAULT)));
   const [cardSize, setCardSize] = useState(() => (CARD_SIZES[prefs.cardSize] ? prefs.cardSize : 'md'));
   const [inspectIndex, setInspectIndex] = useState(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -202,12 +205,12 @@ export default function GlyphScopeX() {
   useEffect(() => {
     const t = setTimeout(() => savePrefs({
       globalSettings: { ...globalSettings, translateX: 0, translateY: 0 },
-      filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig,
+      filterMode, isSidebarOpen, sidebarWidth, showGuidelines, cardSize, searchConfig,
       exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts,
       sprite: { formats: spriteModal.formats, transparent: spriteModal.transparent, cell: spriteModal.cell, color: spriteModal.color },
     }), 300);
     return () => clearTimeout(t);
-  }, [globalSettings, filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
+  }, [globalSettings, filterMode, isSidebarOpen, sidebarWidth, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -1579,7 +1582,7 @@ export default function GlyphScopeX() {
   // default spot when the selection ends or the sidebar opens or closes.
   const hasSelection = selectedIndices.size > 0;
   useEffect(() => { if (!hasSelection) setFloatingPos(null); }, [hasSelection]);
-  useEffect(() => { setFloatingPos(null); }, [isSidebarOpen]);
+  useEffect(() => { setFloatingPos(null); }, [isSidebarOpen, sidebarWidth]);
   const floatingElRef = useRef(null);
   // Keep a dragged toolbar inside the page when the window gets smaller (or a phone rotates),
   // and when it grows wider (one selected glyph adds an Inspect button)
@@ -1750,7 +1753,7 @@ export default function GlyphScopeX() {
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
       {isSidebarOpen && <div className="md:hidden fixed inset-0 z-[45] bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
       <Sidebar
-        isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} sidebarTab={sidebarTab} setSidebarTab={setSidebarTab}
+        isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} sidebarTab={sidebarTab} setSidebarTab={setSidebarTab} sidebarWidth={sidebarWidth} setSidebarWidth={setSidebarWidth}
         fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={removeFont} handleFileUpload={handleFileUpload}
         font={font} exportFormat={exportFormat} setExportFormat={setExportFormat} pngScale={pngScale} setPngScale={setPngScale} preset={preset}
         currentSettings={currentSettings} selectionCount={selectedIndices.size} updateSettings={updateSettings} commitSettingChange={commitSettingChange} performAutoFit={performAutoFit}

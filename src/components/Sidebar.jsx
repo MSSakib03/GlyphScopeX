@@ -7,6 +7,7 @@ import {
   FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText, Shapes, Columns2, Printer,
   ChevronDown, Type, Archive
 } from 'lucide-react';
+import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_STEP, clampSidebarWidth } from '../utils/sidebarWidth';
 import {
   cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
   FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName, fileIndexWidth
@@ -171,7 +172,7 @@ const Sidebar = ({
   variationCoords, instanceName, onVariationChange, onExportInstance, onExportAllInstances, isProcessing,
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, exportFontName, blockNameOf,
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
-  sidebarTab, setSidebarTab,
+  sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
   const [blockQuery, setBlockQuery] = useState('');
@@ -187,6 +188,49 @@ const Sidebar = ({
     if (scrollRef.current) scrollRef.current.scrollTop = scrollPos.current[tab] || 0;
   }, [tab]);
   const openAt = (id) => { setSidebarTab(id); setIsSidebarOpen(true); };
+
+  // Drag the right edge to make the sidebar wider or narrower (wider screens only).
+  // While dragging only the CSS variable changes; the width is saved when the drag ends.
+  const asideRef = useRef(null);
+  const [resizing, setResizing] = useState(false);
+  const startResize = (e) => {
+    if (e.button !== 0 || !setSidebarWidth) return;
+    e.preventDefault();
+    const handle = e.currentTarget;
+    const startX = e.clientX;
+    const startW = asideRef.current ? asideRef.current.getBoundingClientRect().width : sidebarWidth;
+    let w = startW;
+    try { handle.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+    setResizing(true);
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    const move = (ev) => {
+      w = clampSidebarWidth(startW + ev.clientX - startX);
+      if (asideRef.current) asideRef.current.style.setProperty('--sb-w', `${w}px`);
+    };
+    const end = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+      setResizing(false);
+      setSidebarWidth(w);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  };
+  const resizeKey = (e) => {
+    if (!setSidebarWidth) return;
+    const step = e.shiftKey ? SIDEBAR_WIDTH_STEP * 4 : SIDEBAR_WIDTH_STEP;
+    const next = { ArrowLeft: sidebarWidth - step, ArrowRight: sidebarWidth + step, Home: SIDEBAR_WIDTH_MIN, End: SIDEBAR_WIDTH_MAX }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    setSidebarWidth(clampSidebarWidth(next));
+  };
   const shownBlocks = useMemo(() => {
     const q = blockQuery.trim().toLowerCase();
     if (!q) return blocks;
@@ -233,7 +277,25 @@ const Sidebar = ({
   }
 
   return (
-    <aside className="w-80 max-w-[88vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm">
+    <aside ref={asideRef} style={{ '--sb-w': `${sidebarWidth}px` }} className="w-80 md:w-[var(--sb-w)] max-w-[88vw] md:max-w-[50vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm">
+      {setSidebarWidth && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Sidebar width"
+          aria-valuemin={SIDEBAR_WIDTH_MIN}
+          aria-valuemax={SIDEBAR_WIDTH_MAX}
+          aria-valuenow={sidebarWidth}
+          tabIndex={0}
+          title="Drag to resize · double-click to reset"
+          onPointerDown={startResize}
+          onDoubleClick={() => setSidebarWidth(SIDEBAR_WIDTH_DEFAULT)}
+          onKeyDown={resizeKey}
+          className="hidden md:block absolute inset-y-0 -right-1.5 w-3 z-30 cursor-col-resize touch-none group focus-visible:outline-none"
+        >
+          <span aria-hidden="true" className={cn("absolute inset-y-0 left-1/2 -translate-x-1/2 w-0.5 rounded-full transition-colors group-hover:bg-brand-400 group-focus-visible:bg-brand-500 dark:group-hover:bg-brand-600 dark:group-focus-visible:bg-brand-500", resizing ? "bg-brand-500" : "bg-transparent")} />
+        </div>
+      )}
       <div className="h-14 md:h-16 flex items-center border-b border-gray-100 dark:border-gray-800 px-4 justify-between shrink-0">
         <AppLogo />
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(false)} title="Collapse sidebar"><PanelLeftClose size={20} /></Button>
