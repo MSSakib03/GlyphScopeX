@@ -63,8 +63,8 @@ const parseCanvasSize = (raw) => {
 const ToolButton = ({ onClick, icon, label, title }) => {
   const Icon = icon;
   return (
-    <button type="button" onClick={onClick} title={title} className="min-w-0 min-h-9 sm:min-h-8 flex items-center justify-center gap-1.5 px-2 py-1 border rounded-lg transition-colors text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800/60 border-gray-200 dark:border-gray-700 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300">
-      <Icon size={14} className="shrink-0" /> <span className="text-[11px] font-semibold truncate">{label}</span>
+    <button type="button" onClick={onClick} title={title} className="tool-btn min-w-0 border rounded-lg transition-colors text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800/60 border-gray-200 dark:border-gray-700 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300">
+      <Icon size={14} className="shrink-0" /> <span className="max-w-full text-[11px] leading-tight font-semibold truncate">{label}</span>
     </button>
   );
 };
@@ -604,7 +604,7 @@ const Sidebar = ({
           {/* ---------------- Tools ---------------- */}
           {font && (
             <Section id="tools" title="Tools" icon={Wrench}>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="tool-grid grid grid-cols-3 gap-1.5">
                 <ToolButton onClick={handleSubsetExport} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
                 <ToolButton onClick={handleCSSExport} icon={FileCode} label="Get CSS" title="Get @font-face CSS snippet" />
                 <ToolButton onClick={handleSpriteExport} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />
