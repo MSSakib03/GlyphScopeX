@@ -198,6 +198,7 @@ export const rowBaselines = (sizes, lineHeight, { ascent, descent }) => {
 
 // Settings kept between visits
 export const TESTER_PREFS_KEY = 'glyphscopex-tester';
+const TESTER_PREFS_VERSION = 2;
 
 export const TESTER_DEFAULTS = Object.freeze({
   text: 'The quick brown fox jumps over the lazy dog.',
@@ -207,7 +208,7 @@ export const TESTER_DEFAULTS = Object.freeze({
   align: 'center',
   padH: 20,
   padV: 20,
-  fitMode: 'together',
+  fitMode: 'page',
   manualCanvasW: 1000,
   manualCanvasH: 200,
   textColor: null,
@@ -225,7 +226,7 @@ export const TESTER_DEFAULTS = Object.freeze({
 
 const ALLOWED = {
   align: ['left', 'center', 'right'],
-  fitMode: ['none', 'together', 'separate', 'wrap'],
+  fitMode: ['none', 'together', 'separate', 'wrap', 'page'],
   viewMode: ['list', 'overlay', 'waterfall'],
   textCase: ['none', 'upper', 'lower', 'title'],
   svgExportType: ['text', 'outline'],
@@ -240,6 +241,8 @@ const RANGES = {
 export const cleanTesterPrefs = (saved) => {
   const out = { ...TESTER_DEFAULTS };
   if (!saved || typeof saved !== 'object') return out;
+  // Before version 2 every canvas fitted the largest font by default; a saved default moves to the new one
+  if (saved.v !== TESTER_PREFS_VERSION && saved.fitMode === 'together') saved = { ...saved, fitMode: TESTER_DEFAULTS.fitMode };
   Object.keys(TESTER_DEFAULTS).forEach((key) => {
     const v = saved[key];
     if (v === undefined) return;
@@ -265,5 +268,5 @@ export const loadTesterPrefs = () => {
 };
 
 export const saveTesterPrefs = (prefs) => {
-  try { localStorage.setItem(TESTER_PREFS_KEY, JSON.stringify(prefs)); } catch { /* storage full or unavailable */ }
+  try { localStorage.setItem(TESTER_PREFS_KEY, JSON.stringify({ ...prefs, v: TESTER_PREFS_VERSION })); } catch { /* storage full or unavailable */ }
 };

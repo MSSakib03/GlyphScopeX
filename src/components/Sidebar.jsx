@@ -5,7 +5,7 @@ import {
   FileSignature, Grid, LayoutGrid, Eye, Trash2, CheckSquare, Square,
   Focus, ArrowUpDown, SplitSquareHorizontal, Ruler, Keyboard, FileArchive, ImageIcon,
   FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText, Shapes, Columns2, Printer,
-  ChevronDown, Type, Archive
+  ChevronDown, Type, Archive, ArrowLeft
 } from 'lucide-react';
 import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_STEP, clampSidebarWidth } from '../utils/sidebarWidth';
 import {
@@ -173,6 +173,7 @@ const Sidebar = ({
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, exportFontName, blockNameOf,
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
+  testerOpen = false, testerSlotRef,
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
   const [blockQuery, setBlockQuery] = useState('');
@@ -484,6 +485,18 @@ const Sidebar = ({
 
         {tab === 'glyph' && (
           <>
+          {testerOpen ? (
+            <>
+              <div className="px-4 pt-3">
+                <button type="button" onClick={handleTypeTester} className="w-full min-h-9 flex items-center justify-center gap-2 px-3 py-1.5 border rounded-lg font-medium text-sm transition-colors border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white" title="Close the Type Tester (T)">
+                  <ArrowLeft size={16} /> Back to glyph settings
+                </button>
+              </div>
+              {/* The Type Tester puts its own settings here */}
+              <div ref={testerSlotRef} />
+            </>
+          ) : (
+          <>
           {font && (
             <div className="px-4 pt-3">
               <button type="button" onClick={handleTypeTester} className="w-full min-h-9 flex items-center justify-center gap-2 px-3 py-1.5 border rounded-lg font-semibold text-sm transition-colors bg-brand-50 text-brand-700 border-brand-200 hover:bg-brand-100 hover:border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800 dark:hover:bg-brand-900/50 dark:hover:border-brand-700" title="Live Type Tester (T)">
@@ -595,6 +608,8 @@ const Sidebar = ({
             </div>
           </Section>
 
+          </>
+          )}
           </>
         )}
 

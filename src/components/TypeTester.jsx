@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Download, ChevronUp, ChevronDown, RotateCcw, Settings2, BarChart3, AlertTriangle, Sparkles } from 'lucide-react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Download, ChevronUp, ChevronDown, RotateCcw, BarChart3, AlertTriangle, Sparkles, Frame } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
-import { Button, CompactSlider, ClampedNumberInput } from './UIComponents';
+import { Button, SliderControl, Segmented, Section, ClampedNumberInput } from './UIComponents';
 import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
 import { registeredFaces, instanceFaces, dropInstance, forgetClosedFonts } from '../utils/testerFaces';
 import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, applyCase, missingChars, parseSizes, rowBaselines } from '../utils/typeTester';
@@ -202,7 +203,7 @@ const textAnchorFor = (align) => (align === 'center' ? 'middle' : align === 'rig
  * Note: the parent re-mounts this component (via `key`) whenever the set of loaded
  * fonts changes, so per-font state can safely be initialised from props.
  */
-const TypeTester = ({ fontList, darkMode, variations = {} }) => {
+const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, onShowSettings }) => {
   const coordsOf = (f) => (f ? variations[f.id] || null : null);
   const [initial] = useState(() => savedState || loadTesterPrefs());
   const [text, setText] = useState(initial.text);
@@ -238,11 +239,21 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     const kept = layerMemory.order.filter(id => indexOf.has(id)).map(id => indexOf.get(id));
     return [...kept, ...fontList.map((_, i) => i).filter(i => !kept.includes(i))];
   });
-  // On phones the settings fold away under the text box, so the preview is in view while typing
-  const [showSettings, setShowSettings] = useState(() => typeof window === 'undefined' || !window.matchMedia?.('(max-width: 767px)').matches);
-  // The open toolbar panel: 'features', 'canvas' or none
-  const [panel, setPanel] = useState(null);
   const [fitPreview, setFitPreview] = useState(false);
+  // Width a preview canvas can take on the page, for the "Page width" canvas size
+  const pageRef = useRef(null);
+  const [pageW, setPageW] = useState(0);
+  useLayoutEffect(() => {
+    const el = pageRef.current;
+    if (!el) return undefined;
+    // The card's border and padding (p-3) take 26px
+    const measure = () => setPageW(Math.max(160, Math.floor(el.clientWidth - 26)));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const [draggedItem, setDraggedItem] = useState(null);
   // While a slider in a layer row is held, the row must not start a drag (Firefox would drag the row)
   const [sliderHeld, setSliderHeld] = useState(false);
@@ -367,7 +378,8 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   const waterfallList = useMemo(() => { const l = parseSizes(waterfallSizes); return l.length ? l : [fontSize]; }, [waterfallSizes, fontSize]);
   const gutter = isWaterfall && waterfallLabels ? LABEL_GUTTER : 0;
   const spacingPx = (size) => (size * letterSpacing) / 100;
-  const wrapping = fitMode === 'wrap';
+  const wrapping = fitMode === 'wrap' || fitMode === 'page';
+  const wrapW = fitMode === 'page' ? (pageW || manualCanvasW) : manualCanvasW;
 
   /** A line placed at one size: { width, glyphs } (glyphs is null when the browser draws it). */
   const layoutOf = (f, str, size, exact = false) => {
@@ -394,7 +406,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     const rows = [];
     sizes.forEach((size) => {
       const lines = wrapping
-        ? wrapLines(source, manualCanvasW - padH * 2 - gutter, (str) => layoutOf(f, str, size, exact).width)
+        ? wrapLines(source, wrapW - padH * 2 - gutter, (str) => layoutOf(f, str, size, exact).width)
         : splitLines(source);
       lines.forEach((t, k) => rows.push({ text: t, size, label: isWaterfall && waterfallLabels && k === 0 ? formatSize(size) : null }));
     });
@@ -417,7 +429,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
 
   // Shared canvas size for "Fit largest" and "Wrap" (largest of the selected fonts)
   const measureFit = (exact = false) => {
-    if (!isReady || fontList.length === 0) return { w: manualCanvasW, h: manualCanvasH };
+    if (!isReady || fontList.length === 0) return { w: wrapW, h: manualCanvasH };
     const indices = selectedFonts.size === 0 ? fontList.map((_, i) => i) : Array.from(selectedFonts);
     let w = 1, h = 1;
     indices.forEach(i => {
@@ -425,7 +437,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       w = Math.max(w, dims.w);
       h = Math.max(h, dims.h);
     });
-    return { w: wrapping ? manualCanvasW : w, h };
+    return { w: wrapping ? wrapW : w, h };
   };
   // Re-measured on every render: shaped lines are cached, so this stays quick.
   // instanceTick re-renders once a static instance has loaded (cssFontFor then names it).
@@ -714,13 +726,14 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   };
 
   const segBtn = (active) => active ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200';
-  const panelBtn = (open) => `flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${open ? 'bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-300' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-700'}`;
+  const fieldLabel = 'text-xs font-medium text-gray-600 dark:text-gray-300';
   const sectionLabel = 'text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide';
-  const fieldCls = 'w-full px-2 py-1.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-sm text-gray-800 dark:text-gray-100 outline-none focus:border-brand-400 disabled:opacity-60';
+  const fieldCls = 'w-full px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs text-gray-800 dark:text-gray-100 outline-none focus:border-brand-400 disabled:opacity-50';
+  const checkRow = 'flex items-center gap-2 cursor-pointer text-xs text-gray-600 dark:text-gray-300';
+  const checkCls = 'rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500';
   const changedFeatures = Object.keys(features).length;
-  const togglePanel = (name) => setPanel(p => (p === name ? null : name));
-  // Preview: real size with sideways scrolling, or shrunk to the width of the page
   const canvasStyle = fitPreview ? { maxWidth: '100%', height: 'auto' } : undefined;
+  const wrapsToPage = effectiveFitMode === 'page';
 
   const featureChips = (() => {
     if (shaperFailed) return <p className="text-xs text-gray-500 dark:text-gray-400">The text shaper could not load, so the preview uses the browser's default features and they can't be changed here.</p>;
@@ -733,9 +746,9 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       return (
         <button key={tag} type="button" aria-pressed={on} onClick={() => toggleFeature(tag)}
           title={`${label}${partly ? ` (in ${count} of ${fontList.length} fonts)` : ''}: ${on ? 'on' : 'off'}`}
-          className={`max-w-full flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] ${on ? 'bg-brand-50 border-brand-200 text-brand-800 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-200' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400'}`}>
+          className={`max-w-full flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] transition-colors ${on ? 'bg-brand-50 border-brand-200 text-brand-800 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-200' : 'bg-white border-gray-200 text-gray-500 hover:border-gray-300 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400'}`}>
           <span className="font-semibold">{tag}</span>
-          {label !== tag && <span className="truncate max-w-[9rem]">{label}</span>}
+          {label !== tag && <span className="truncate">{label}</span>}
           {partly && <span className="text-[9px] opacity-70">{count}/{fontList.length}</span>}
         </button>
       );
@@ -748,7 +761,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
         {shaping.length > 0 && (
           <div>
             <button type="button" onClick={() => setShowShapingFeatures(v => !v)} aria-expanded={showShapingFeatures} className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
-              <ChevronDown size={12} className={`transition-transform ${showShapingFeatures ? 'rotate-180' : ''}`} /> Script shaping features ({shaping.length}): for checking the font
+              <ChevronDown size={12} className={`transition-transform ${showShapingFeatures ? 'rotate-180' : ''}`} /> Script shaping ({shaping.length}), for checking the font
             </button>
             {showShapingFeatures && <div className="flex flex-wrap gap-1.5 mt-2">{shaping.map(chip)}</div>}
           </div>
@@ -757,177 +770,150 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     );
   })();
 
-  return (
-    <div className="space-y-4 pb-24">
-      {/* Toolbar: the text, then one row of the controls used most; the rest opens below on demand */}
-      <div className="md:sticky md:top-0 z-20 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm">
-        <div className="p-2.5 sm:p-3 flex flex-col sm:flex-row gap-2">
-          <textarea
-            id="tt-text"
-            aria-label="Text to test"
-            rows={2}
-            value={text}
-            onChange={(e) => { setText(e.target.value); setPangramKey('custom'); }}
-            className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-400 outline-none text-base leading-snug resize-y min-h-[44px] max-h-48"
-            placeholder="Type here to test fonts… (Enter = new line)"
-          />
-          <div className="flex sm:flex-col gap-2 shrink-0">
-            <select
-              aria-label="Sample text"
-              value={pangramKey}
-              onChange={(e) => { setPangramKey(e.target.value); if (PANGRAMS[e.target.value]) setText(PANGRAMS[e.target.value]); }}
-              className="flex-1 sm:flex-none text-xs px-2 py-1.5 rounded-lg bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 outline-none cursor-pointer"
-            >
-              <option value="custom" disabled>Your text</option>
-              <option value="english">English pangram</option>
-              <option value="bengali">Bengali pangram</option>
-              <option value="bengali_complex">Bengali conjuncts</option>
-              <option value="numbers">Numbers</option>
-              <option value="symbols">Symbols</option>
-            </select>
-            <button type="button" onClick={resetSettings} title="Put the text and every setting back to the defaults" className="flex items-center justify-center gap-1 text-xs px-2 py-1.5 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-200"><RotateCcw size={12} /> Reset</button>
+  // The settings live in the sidebar, like the glyph settings, so the page keeps its room for the text
+  const settingsPanel = (
+    <>
+      <Section id="tt-text" title="Text" icon={Type}>
+        {isWaterfall ? (
+          <div className="space-y-1.5">
+            <label htmlFor="tt-sizes" className={fieldLabel}>Sizes (px)</label>
+            <input id="tt-sizes" type="text" inputMode="decimal" value={waterfallSizes} onChange={(e) => setWaterfallSizes(e.target.value)} placeholder="12, 16, 24, 32, 48, 72" className={fieldCls} title="Separate with commas, up to 20 sizes" />
+            <label className={checkRow}><input type="checkbox" checked={waterfallLabels} onChange={(e) => setWaterfallLabels(e.target.checked)} className={checkCls} /> Show each size</label>
           </div>
+        ) : (
+          <SliderControl label="Size" value={fontSize} min={8} max={300} typedMin={1} typedMax={2000} step={1} onChange={setFontSize} unit="px" />
+        )}
+        <SliderControl label="Line height" value={lineHeight} min={0.8} max={3} typedMin={0.1} typedMax={10} step={0.05} onChange={setLineHeight} unit="×" />
+        <SliderControl label="Letter spacing" value={letterSpacing} min={-20} max={100} typedMin={-100} typedMax={500} step={1} onChange={setLetterSpacing} unit="%" />
+        <div className="space-y-1.5">
+          <span className={fieldLabel}>Alignment</span>
+          <Segmented size="xs" value={align} onChange={setAlign} options={[
+            { value: 'left', label: 'Left', icon: AlignLeft, title: 'Align left' },
+            { value: 'center', label: 'Center', icon: AlignCenter, title: 'Align center' },
+            { value: 'right', label: 'Right', icon: AlignRight, title: 'Align right' },
+          ]} />
         </div>
-
-        <button type="button" onClick={() => setShowSettings(v => !v)} aria-expanded={showSettings} aria-controls="tt-controls" className="md:hidden w-full flex items-center justify-between gap-2 px-3 py-2 border-t border-gray-100 dark:border-gray-800 text-xs font-semibold text-gray-600 dark:text-gray-300">
-          <span className="flex items-center gap-2"><SlidersHorizontal size={14} /> Controls</span>
-          <ChevronDown size={14} className={`transition-transform ${showSettings ? 'rotate-180' : ''}`} />
-        </button>
-
-        <div id="tt-controls" className={`${showSettings ? 'flex' : 'hidden'} md:flex flex-wrap items-center gap-x-4 gap-y-2 px-2.5 sm:px-3 py-2 border-t border-gray-100 dark:border-gray-800`}>
-          <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg" role="group" aria-label="View">
-            {[['list', 'List', AlignLeft, 'Each font on its own'], ['overlay', 'Overlay', Layers, 'Fonts on top of each other'], ['waterfall', 'Waterfall', BarChart3, 'The text at several sizes']].map(([value, label, icon, title]) => {
-              const ViewIcon = icon;
-              return <button key={value} type="button" title={title} aria-pressed={viewMode === value} onClick={() => setViewMode(value)} className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium ${segBtn(viewMode === value)}`}><ViewIcon size={13} /> {label}</button>;
-            })}
-          </div>
-
-          {isWaterfall ? (
-            <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400" title="Separate with commas, up to 20 sizes">
-              Sizes
-              <input type="text" inputMode="decimal" aria-label="Waterfall sizes (px)" value={waterfallSizes} onChange={(e) => setWaterfallSizes(e.target.value)} placeholder="12, 16, 24, 32, 48, 72" className="w-40 px-2 py-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-xs text-gray-800 dark:text-gray-100 outline-none focus:border-brand-400" />
-            </label>
-          ) : (
-            <CompactSlider label="Size" value={fontSize} min={8} max={300} typedMin={1} typedMax={2000} step={1} onChange={setFontSize} unit="px" />
-          )}
-          <CompactSlider label="Line" title="Line height" value={lineHeight} min={0.8} max={3} typedMin={0.1} typedMax={10} step={0.05} onChange={setLineHeight} unit="×" sliderClass="w-16 sm:w-20" />
-          <CompactSlider label="Spacing" title="Letter spacing" value={letterSpacing} min={-20} max={100} typedMin={-100} typedMax={500} step={1} onChange={setLetterSpacing} unit="%" sliderClass="w-16 sm:w-20" />
-
-          <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg" role="group" aria-label="Alignment">
-            {[['left', 'Align left', AlignLeft], ['center', 'Align center', AlignCenter], ['right', 'Align right', AlignRight]].map(([value, title, icon]) => {
-              const AlignIcon = icon;
-              return <button key={value} type="button" title={title} aria-label={title} aria-pressed={align === value} onClick={() => setAlign(value)} className={`p-1 rounded-md ${segBtn(align === value)}`}><AlignIcon size={14} /></button>;
-            })}
-          </div>
-
-          <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg" role="group" aria-label="Case">
-            {[['none', 'As typed', 'Aa'], ['upper', 'All capitals', 'AB'], ['lower', 'All lowercase', 'ab'], ['title', 'Capital at the start of each word', 'Ab Cd']].map(([value, title, label]) => (
-              <button key={value} type="button" title={title} aria-label={title} aria-pressed={textCase === value} onClick={() => setTextCase(value)} className={`px-1.5 py-1 text-[11px] rounded-md ${segBtn(textCase === value)}`}>{label}</button>
-            ))}
-          </div>
-
-          {viewMode !== 'overlay' && (
-            <label className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 cursor-pointer" title="Text colour">
-              <input type="color" aria-label="Text colour" value={isHexColor(effectiveTextColor) ? effectiveTextColor.toLowerCase() : '#000000'} onChange={(e) => setTextColor(e.target.value)} className="h-6 w-6 rounded cursor-pointer border border-gray-200 dark:border-gray-700 bg-transparent p-0" />
-              Colour
-            </label>
-          )}
-
-          <div className="flex items-center gap-1.5 md:ml-auto">
-            <button type="button" onClick={() => togglePanel('features')} aria-expanded={panel === 'features'} aria-controls="tt-panel" className={panelBtn(panel === 'features')} title="Turn OpenType features (ligatures, stylistic sets…) on or off">
-              <Sparkles size={13} /> Features{changedFeatures > 0 && <span className="ml-0.5 min-w-[1.1rem] px-1 rounded-full bg-brand-600 text-white text-[10px] leading-4 text-center">{changedFeatures}</span>}
-            </button>
-            <button type="button" onClick={() => togglePanel('canvas')} aria-expanded={panel === 'canvas'} aria-controls="tt-panel" className={panelBtn(panel === 'canvas')} title="Canvas size, padding, guides and export options">
-              <Settings2 size={13} /> Canvas &amp; export
-            </button>
-          </div>
+        <div className="space-y-1.5">
+          <span className={fieldLabel}>Case</span>
+          <Segmented size="xs" value={textCase} onChange={setTextCase} options={[
+            { value: 'none', label: 'Aa', title: 'As typed' },
+            { value: 'upper', label: 'AB', title: 'All capitals' },
+            { value: 'lower', label: 'ab', title: 'All lowercase' },
+            { value: 'title', label: 'Ab Cd', title: 'Capital at the start of each word' },
+          ]} />
         </div>
-
-        {panel && (
-          <div id="tt-panel" className={`${showSettings ? 'block' : 'hidden'} md:block border-t border-gray-100 dark:border-gray-800 px-2.5 sm:px-3 py-3 max-h-[50vh] overflow-y-auto custom-scrollbar`}>
-            {panel === 'features' && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className={sectionLabel}>OpenType features</span>
-                  {changedFeatures > 0 && (
-                    <button type="button" onClick={() => setFeatures({})} className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><RotateCcw size={11} /> Font defaults</button>
-                  )}
-                </div>
-                {featureChips}
-              </div>
-            )}
-
-            {panel === 'canvas' && (
-              <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
-                <div className="space-y-2">
-                  <div className={sectionLabel}>Canvas size</div>
-                  <div className="flex flex-wrap bg-gray-100 dark:bg-gray-800 rounded-lg p-0.5 w-fit" role="group" aria-label="Canvas size">
-                    <button type="button" aria-pressed={effectiveFitMode === 'together'} title="Fit the text of the largest selected font; every canvas the same size" onClick={() => setFitMode('together')} className={`px-2 py-1 text-[11px] rounded-md ${segBtn(effectiveFitMode === 'together')}`}>Fit largest</button>
-                    {viewMode !== 'overlay' && (
-                      <button type="button" aria-pressed={effectiveFitMode === 'separate'} title="Fit each font's text on its own" onClick={() => setFitMode('separate')} className={`px-2 py-1 text-[11px] rounded-md ${segBtn(effectiveFitMode === 'separate')}`}>Fit each</button>
-                    )}
-                    <button type="button" aria-pressed={effectiveFitMode === 'wrap'} title="Set the width; long lines wrap and the height fits" onClick={() => setFitMode('wrap')} className={`px-2 py-1 text-[11px] rounded-md ${segBtn(effectiveFitMode === 'wrap')}`}>Wrap</button>
-                    <button type="button" aria-pressed={effectiveFitMode === 'none'} title="Set the width and height yourself" onClick={() => setFitMode('none')} className={`px-2 py-1 text-[11px] rounded-md ${segBtn(effectiveFitMode === 'none')}`}>Manual</button>
-                  </div>
-                  <div className="flex gap-2">
-                    <label className="flex-1 min-w-0 text-[11px] text-gray-500 dark:text-gray-400">Width
-                      <ClampedNumberInput min={1} max={16000} disabled={effectiveFitMode !== 'none' && effectiveFitMode !== 'wrap'} value={effectiveFitMode === 'none' || effectiveFitMode === 'wrap' ? manualCanvasW : (effectiveFitMode === 'together' ? fitSize.w : '')} onChange={setManualCanvasW} className={`mt-0.5 ${fieldCls}`} placeholder="Auto" aria-label="Canvas width" />
-                    </label>
-                    <label className="flex-1 min-w-0 text-[11px] text-gray-500 dark:text-gray-400">Height
-                      <ClampedNumberInput min={1} max={16000} disabled={effectiveFitMode !== 'none'} value={effectiveFitMode === 'none' ? manualCanvasH : (effectiveFitMode === 'separate' ? '' : fitSize.h)} onChange={setManualCanvasH} className={`mt-0.5 ${fieldCls}`} placeholder="Auto" aria-label="Canvas height" />
-                    </label>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div className={sectionLabel}>Padding &amp; guides</div>
-                  <CompactSlider label="Sides" title="Side padding" value={padH} min={0} max={200} typedMax={2000} step={5} onChange={setPadH} unit="px" sliderClass="flex-1 min-w-[4rem]" />
-                  <CompactSlider label="Top & bottom" value={padV} min={0} max={200} typedMax={2000} step={5} onChange={setPadV} unit="px" sliderClass="flex-1 min-w-[4rem]" />
-                  <label className="flex items-center gap-2 cursor-pointer text-xs text-gray-600 dark:text-gray-400" title="Ascender, cap height, x-height, baseline and descender. They show in the preview only, not in downloads.">
-                    <input type="checkbox" checked={showGuides} onChange={(e) => setShowGuides(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
-                    Metric lines (preview only)
-                  </label>
-                  {isWaterfall && (
-                    <label className="flex items-center gap-2 cursor-pointer text-xs text-gray-600 dark:text-gray-400">
-                      <input type="checkbox" checked={waterfallLabels} onChange={(e) => setWaterfallLabels(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
-                      Size labels in the waterfall
-                    </label>
-                  )}
-                  <label className="flex items-center gap-2 cursor-pointer text-xs text-gray-600 dark:text-gray-400" title="Shrink wide previews to the width of the page instead of scrolling sideways">
-                    <input type="checkbox" checked={fitPreview} onChange={(e) => setFitPreview(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
-                    Shrink preview to fit the page
-                  </label>
-                </div>
-
-                <div className="space-y-2">
-                  <div className={sectionLabel}>Export</div>
-                  <label className="flex items-center gap-2 cursor-pointer text-xs text-gray-600 dark:text-gray-400">
-                    <input type="checkbox" checked={exportTransparent} onChange={(e) => setExportTransparent(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
-                    Transparent background
-                  </label>
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-                      PNG scale
-                      <select aria-label="PNG scale" value={pngScale} onChange={(e) => setPngScale(Number(e.target.value))} className="text-xs px-1.5 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
-                        {[1, 2, 3, 4].map(v => <option key={v} value={v}>{v}x</option>)}
-                      </select>
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-gray-500 dark:text-gray-400">SVG as</span>
-                      <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg" role="group" aria-label="SVG as">
-                        <button type="button" aria-pressed={svgExportType === 'text'} title="Live text with the font embedded" onClick={() => setSvgExportType('text')} className={`px-2 py-1 rounded-md text-[11px] flex gap-1 items-center ${segBtn(svgExportType === 'text')}`}><Type size={12} /> Text</button>
-                        <button type="button" aria-pressed={svgExportType === 'outline'} title="Outlines: needs no font" onClick={() => setSvgExportType('outline')} className={`px-2 py-1 rounded-md text-[11px] flex gap-1 items-center ${segBtn(svgExportType === 'outline')}`}><SplinePointer size={12} /> Path</button>
-                      </div>
-                    </div>
-                  </div>
-                  {svgExportType === 'outline' && (
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400">Outlines are shaped with HarfBuzz, so conjuncts, ligatures, marks and kerning come out exactly as in the preview. The SVG needs no font.</p>
-                  )}
-                </div>
-              </div>
-            )}
+        {viewMode !== 'overlay' && (
+          <div className="flex items-center justify-between gap-2">
+            <span className={fieldLabel}>Colour</span>
+            <div className="flex items-center gap-2">
+              {textColor && <button type="button" onClick={() => setTextColor(null)} className="text-[11px] text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200" title="Black in the light theme, white in the dark one">Auto</button>}
+              <input type="color" aria-label="Text colour" value={isHexColor(effectiveTextColor) ? effectiveTextColor.toLowerCase() : '#000000'} onChange={(e) => setTextColor(e.target.value)} className="h-7 w-10 rounded-md cursor-pointer border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-0.5" />
+            </div>
           </div>
         )}
+      </Section>
+
+      <Section id="tt-features" title="OpenType features" icon={Sparkles} badge={changedFeatures > 0 ? changedFeatures : null}
+        action={changedFeatures > 0 ? <button type="button" onClick={() => setFeatures({})} title="Back to each font's own defaults" className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><RotateCcw size={11} /> Defaults</button> : null}>
+        {featureChips}
+      </Section>
+
+      <Section id="tt-canvas" title="Canvas" icon={Frame}>
+        <div className="space-y-1.5">
+          <span className={fieldLabel}>Size</span>
+          <div className="grid grid-cols-2 gap-1 bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg" role="group" aria-label="Canvas size">
+            {[
+              ['page', 'Page width', 'As wide as the page; long lines wrap'],
+              ['together', 'Fit largest', 'Fit the text of the largest selected font; every canvas the same size'],
+              ...(viewMode !== 'overlay' ? [['separate', 'Fit each', "Fit each font's text on its own"]] : []),
+              ['wrap', 'Set width', 'Set the width; long lines wrap and the height fits'],
+              ['none', 'Manual', 'Set the width and height yourself'],
+            ].map(([value, label, title]) => (
+              <button key={value} type="button" aria-pressed={effectiveFitMode === value} title={title} onClick={() => setFitMode(value)} className={`px-2 py-1 text-[11px] font-medium rounded-md ${segBtn(effectiveFitMode === value)}`}>{label}</button>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="space-y-1"><span className={fieldLabel}>Width</span>
+            <ClampedNumberInput min={1} max={16000} disabled={effectiveFitMode !== 'none' && effectiveFitMode !== 'wrap'} value={effectiveFitMode === 'none' || effectiveFitMode === 'wrap' ? manualCanvasW : (effectiveFitMode === 'separate' ? '' : fitSize.w)} onChange={setManualCanvasW} className={fieldCls} placeholder="Auto" aria-label="Canvas width" />
+          </label>
+          <label className="space-y-1"><span className={fieldLabel}>Height</span>
+            <ClampedNumberInput min={1} max={16000} disabled={effectiveFitMode !== 'none'} value={effectiveFitMode === 'none' ? manualCanvasH : (effectiveFitMode === 'separate' ? '' : fitSize.h)} onChange={setManualCanvasH} className={fieldCls} placeholder="Auto" aria-label="Canvas height" />
+          </label>
+        </div>
+        <SliderControl label="Side padding" value={padH} min={0} max={200} typedMax={2000} step={5} onChange={setPadH} unit="px" />
+        <SliderControl label="Top & bottom padding" value={padV} min={0} max={200} typedMax={2000} step={5} onChange={setPadV} unit="px" />
+        <label className={checkRow} title="Ascender, cap height, x-height, baseline and descender. They show in the preview only, not in downloads.">
+          <input type="checkbox" checked={showGuides} onChange={(e) => setShowGuides(e.target.checked)} className={checkCls} /> Metric lines (preview only)
+        </label>
+        {!wrapsToPage && (
+          <label className={checkRow} title="Shrink wide previews to the width of the page instead of scrolling sideways">
+            <input type="checkbox" checked={fitPreview} onChange={(e) => setFitPreview(e.target.checked)} className={checkCls} /> Shrink wide previews to the page
+          </label>
+        )}
+      </Section>
+
+      <Section id="tt-export" title="Download" icon={Download}>
+        <label className={checkRow}><input type="checkbox" checked={exportTransparent} onChange={(e) => setExportTransparent(e.target.checked)} className={checkCls} /> Transparent background</label>
+        <div className="space-y-1.5">
+          <span className={fieldLabel}>PNG scale</span>
+          <Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4].map(v => ({ value: v, label: `${v}x` }))} />
+        </div>
+        <div className="space-y-1.5">
+          <span className={fieldLabel}>SVG as</span>
+          <Segmented size="xs" value={svgExportType} onChange={setSvgExportType} options={[
+            { value: 'text', label: 'Text', icon: Type, title: 'Live text with the font embedded' },
+            { value: 'outline', label: 'Outlines', icon: SplinePointer, title: 'Outlines: needs no font' },
+          ]} />
+          {svgExportType === 'outline' && <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">Shaped with HarfBuzz, so conjuncts, ligatures, marks and kerning match the preview.</p>}
+        </div>
+      </Section>
+    </>
+  );
+
+  return (
+    <div ref={pageRef} className="space-y-4 pb-24">
+      {settingsSlot && createPortal(settingsPanel, settingsSlot)}
+
+      <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm focus-within:border-brand-300 dark:focus-within:border-brand-700 transition-colors">
+        <textarea
+          id="tt-text"
+          aria-label="Text to test"
+          rows={2}
+          value={text}
+          onChange={(e) => { setText(e.target.value); setPangramKey('custom'); }}
+          className="block w-full px-4 pt-3 pb-2 bg-transparent outline-none text-base sm:text-lg leading-snug text-gray-900 dark:text-gray-100 resize-y min-h-[3.5rem] max-h-64 rounded-t-xl"
+          placeholder="Type here to test fonts… (Enter = new line)"
+        />
+        <div className="flex items-center gap-2 flex-wrap px-3 py-2 border-t border-gray-100 dark:border-gray-800">
+          <select
+            aria-label="Sample text"
+            value={pangramKey}
+            onChange={(e) => { setPangramKey(e.target.value); if (PANGRAMS[e.target.value]) setText(PANGRAMS[e.target.value]); }}
+            className="text-xs h-8 pl-2 pr-7 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 outline-none cursor-pointer"
+          >
+            <option value="custom" disabled>Your text</option>
+            <option value="english">English pangram</option>
+            <option value="bengali">Bengali pangram</option>
+            <option value="bengali_complex">Bengali conjuncts</option>
+            <option value="numbers">Numbers</option>
+            <option value="symbols">Symbols</option>
+          </select>
+          <button type="button" onClick={resetSettings} title="Put the text and every setting back to the defaults" className="h-8 flex items-center gap-1 text-xs px-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-200"><RotateCcw size={12} /> Reset</button>
+          <div className="ml-auto flex items-center gap-2">
+            <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg" role="group" aria-label="View">
+              {[['list', 'List', AlignLeft, 'Each font on its own'], ['overlay', 'Overlay', Layers, 'Fonts on top of each other'], ['waterfall', 'Waterfall', BarChart3, 'The text at several sizes']].map(([value, label, icon, title]) => {
+                const ViewIcon = icon;
+                return <button key={value} type="button" title={title} aria-pressed={viewMode === value} onClick={() => setViewMode(value)} className={`h-7 flex items-center gap-1.5 px-2 rounded-md text-xs font-medium ${segBtn(viewMode === value)}`}><ViewIcon size={13} /> <span className="hidden min-[420px]:inline">{label}</span></button>;
+              })}
+            </div>
+            {!settingsSlot && onShowSettings && (
+              <button type="button" onClick={onShowSettings} title="Size, spacing, features, canvas and download options" className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">
+                <SlidersHorizontal size={13} /> Settings{changedFeatures > 0 && <span className="min-w-[1.1rem] px-1 rounded-full bg-brand-600 text-white text-[10px] leading-4 text-center">{changedFeatures}</span>}
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {!isReady && <div className="text-center py-10 text-gray-500 dark:text-gray-400 animate-pulse">Loading fonts...</div>}

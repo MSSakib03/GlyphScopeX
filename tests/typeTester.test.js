@@ -130,3 +130,16 @@ describe('colour font check', () => {
     expect(isColorFont(new ArrayBuffer(2))).toBe(false);
   });
 });
+
+describe('canvas size preference', () => {
+  it('wraps to the page width by default', () => {
+    expect(TESTER_DEFAULTS.fitMode).toBe('page');
+  });
+  it('moves the old saved default to the new one', () => {
+    expect(cleanTesterPrefs({ fitMode: 'together' }).fitMode).toBe('page');
+  });
+  it('keeps a choice saved by this version', () => {
+    expect(cleanTesterPrefs({ v: 2, fitMode: 'together' }).fitMode).toBe('together');
+    expect(cleanTesterPrefs({ fitMode: 'wrap' }).fitMode).toBe('wrap');
+  });
+});

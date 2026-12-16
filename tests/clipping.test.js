@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_SETTINGS, isGlyphClipping, clippedSides, glyphOverflow, fitScale, parseFontBuffer } from '../src/utils/utils';
+import { DEFAULT_SETTINGS, isGlyphClipping, clippedSides, glyphOverflow, fitScale, moveInside, parseFontBuffer } from '../src/utils/utils';
 import { startClipSession, advanceClipSession, addToClipHistory, earlierFixes, withoutIndices } from '../src/utils/clipSession';
 import { makeTestFontBuffer } from './fixture';
 
@@ -92,5 +92,35 @@ describe('clipping session', () => {
     const sel = set(1, 2, 3);
     expect(withoutIndices(sel, [9])).toBe(sel);
     expect([...withoutIndices(sel, [2])]).toEqual([1, 3]);
+  });
+});
+
+describe('move inside', () => {
+  it('leaves a glyph that fits where it is', () => {
+    expect(moveInside(B, DEFAULT_SETTINGS)).toEqual({ translateX: DEFAULT_SETTINGS.translateX, translateY: DEFAULT_SETTINGS.translateY });
+  });
+  it('moves a glyph back inside without changing its size', () => {
+    for (const st of [
+      { ...DEFAULT_SETTINGS, translateX: 80 },
+      { ...DEFAULT_SETTINGS, translateX: -80 },
+      { ...DEFAULT_SETTINGS, translateY: 90 },
+      { ...DEFAULT_SETTINGS, translateX: 80, flipH: true },
+      { ...DEFAULT_SETTINGS, translateX: 70, translateY: -60, rotate: 30 },
+      { ...DEFAULT_SETTINGS, translateY: 70, flipV: true, rotate: 90 },
+    ]) {
+      expect(isGlyphClipping(B, st)).toBe(true);
+      const move = moveInside(B, st);
+      expect(move).not.toBeNull();
+      expect(isGlyphClipping(B, { ...st, ...move })).toBe(false);
+    }
+  });
+  it('moves only as far as needed', () => {
+    const st = { ...DEFAULT_SETTINGS, translateX: 80 };
+    const move = moveInside(B, st);
+    expect(move.translateX).toBeLessThan(80);
+    expect(isGlyphClipping(B, { ...st, translateX: move.translateX + 3 })).toBe(true);
+  });
+  it('gives up when the glyph is too big for the canvas', () => {
+    expect(moveInside(B, { ...DEFAULT_SETTINGS, scale: 6 })).toBeNull();
   });
 });

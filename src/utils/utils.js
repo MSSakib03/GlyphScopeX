@@ -774,6 +774,37 @@ export const fitScale = (g, settings, minScale = 0.1) => {
   return tidy >= minScale && !at(tidy) ? tidy : lo;
 };
 
+/**
+ * The move (translateX / translateY) that brings a cut-off glyph just inside its canvas, at its
+ * current size. The glyph's own move when it already fits; null when it is too big for the canvas
+ * on some side, so no move can make it fit.
+ */
+export const moveInside = (g, settings) => {
+  const current = { translateX: settings.translateX, translateY: settings.translateY };
+  const o = glyphOverflow(g, settings);
+  if (!o || !isGlyphClipping(g, settings)) return current;
+  const cut = (v) => v > CLIP_TOLERANCE;
+  if ((cut(o.left) && cut(o.right)) || (cut(o.top) && cut(o.bottom))) return null;
+  // Wanted shift on screen: push away from each cut edge, but never past the opposite one
+  const sx = o.left > 0 ? o.left : (o.right > 0 ? -o.right : 0);
+  const sy = o.top > 0 ? o.top : (o.bottom > 0 ? -o.bottom : 0);
+  // The screen shift comes from the move after the flips and the rotation, so undo those
+  const angle = ((settings.rotate || 0) * Math.PI) / 180;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  let tx = sx * cos + sy * sin;
+  let ty = -sx * sin + sy * cos;
+  if (settings.flipH) tx = -tx;
+  if (settings.flipV) ty = -ty;
+  const exact = { translateX: settings.translateX + tx, translateY: settings.translateY + ty };
+  // Tidy numbers for the Move fields, as long as the glyph still fits with them
+  for (const digits of [0, 1, 3]) {
+    const f = 10 ** digits;
+    const tidy = { translateX: Math.round(exact.translateX * f) / f, translateY: Math.round(exact.translateY * f) / f };
+    if (!isGlyphClipping(g, { ...settings, ...tidy })) return tidy;
+  }
+  return isGlyphClipping(g, { ...settings, ...exact }) ? null : exact;
+};
+
 // ---------------------------------------------------------------------------
 // Raster export
 // ---------------------------------------------------------------------------
