@@ -24,7 +24,7 @@ const PaginationControls = ({ currentPage, setCurrentPage, totalPages }) => {
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commitDraft}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-          className="w-14 text-center font-mono font-semibold text-violet-600 dark:text-violet-300 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md py-0.5"
+          className="w-14 text-center font-mono font-semibold text-brand-600 dark:text-brand-300 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md py-0.5"
           aria-label="Page number"
         />
         of <span className="font-mono">{totalPages}</span>

@@ -136,8 +136,8 @@ const GlyphCard = React.memo(function GlyphCard({
     ? { backgroundColor: settings.color }
     : settings.backgroundColor === 'transparent'
       ? {
-        backgroundColor: glyphIsLight ? '#1f2937' : '#ffffff',
-        backgroundImage: `radial-gradient(${glyphIsLight ? '#374151' : '#e5e7eb'} 1px, transparent 1px)`,
+        backgroundColor: glyphIsLight ? '#292524' : '#ffffff',
+        backgroundImage: `radial-gradient(${glyphIsLight ? '#44403c' : '#e7e5e4'} 1px, transparent 1px)`,
         backgroundSize: '12px 12px',
       }
       : { backgroundColor: settings.backgroundColor };
@@ -149,16 +149,16 @@ const GlyphCard = React.memo(function GlyphCard({
       role="listitem"
       aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? ', clipped' : ''}`.trim()}
       className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-[box-shadow,border-color] overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative isolate",
-        isSelected ? "border-violet-500 ring-2 ring-violet-500/30" : (isError ? "border-red-400 bg-red-50 dark:bg-red-950/30 dark:border-red-800" : "border-gray-200/80 dark:border-gray-800 hover:border-violet-300 dark:hover:border-violet-800"),
-        isFocused && "ring-2 ring-offset-2 ring-violet-500 z-10"
+        isSelected ? "border-brand-500 ring-2 ring-brand-500/30" : (isError ? "border-red-400 bg-red-50 dark:bg-red-950/30 dark:border-red-800" : "border-gray-200/80 dark:border-gray-800 hover:border-brand-300 dark:hover:border-brand-800"),
+        isFocused && "ring-2 ring-offset-2 ring-brand-500 z-10"
       )}
     >
       <div className="glyph-card-actions hover-reveal absolute top-1 right-1 sm:top-2 sm:right-2 z-20 flex flex-col gap-1">
-        <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-violet-600 disabled:opacity-40" title="Copy SVG Code">
-          {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
+        <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600 disabled:opacity-40" title="Copy SVG Code">
+          {copied ? <Check size={12} className="text-gray-700 dark:text-gray-200" /> : <Copy size={12} />}
         </button>
         {onInspect && (
-          <button type="button" onClick={(e) => { e.stopPropagation(); onInspect(g.index); }} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-violet-600" title="Inspect glyph (double-click / Enter)">
+          <button type="button" onClick={(e) => { e.stopPropagation(); onInspect(g.index); }} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600" title="Inspect glyph (double-click / Enter)">
             <Maximize2 size={12} />
           </button>
         )}
@@ -207,7 +207,7 @@ const GlyphCard = React.memo(function GlyphCard({
         </div>
       </div>
       <div className="px-1.5 sm:px-2 py-1 sm:py-1.5 bg-gray-50/80 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-800 text-center pointer-events-none flex flex-col justify-center min-h-[28px] sm:min-h-[40px]">
-        <div className="text-[10px] font-bold font-mono text-gray-600 dark:text-gray-300 leading-tight truncate" title={g.seq ? `${g.seq} (${g.seqKind})` : g.hex}>{g.seq ? <span className="font-sans text-violet-600 dark:text-violet-300">{g.seq}</span> : g.hex}{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="ml-1 font-sans font-normal text-gray-500 dark:text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
+        <div className="text-[10px] font-bold font-mono text-gray-600 dark:text-gray-300 leading-tight truncate" title={g.seq ? `${g.seq} (${g.seqKind})` : g.hex}>{g.seq ? <span className="font-sans text-brand-600 dark:text-brand-300">{g.seq}</span> : g.hex}{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="ml-1 font-sans font-normal text-gray-500 dark:text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
         <div className="hidden sm:block text-[9px] text-gray-500 dark:text-gray-400 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
       </div>
     </div>

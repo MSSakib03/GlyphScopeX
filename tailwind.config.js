@@ -1,4 +1,11 @@
 /** @type {import('tailwindcss').Config} */
+const colors = require('tailwindcss/colors');
+
+// The brand (accent) shades are CSS variables (src/index.css): ink blue in light mode, deep green in dark mode
+const brand = Object.fromEntries(
+  [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map(n => [n, `rgb(var(--brand-${n}) / <alpha-value>)`])
+);
+
 module.exports = {
   darkMode: 'class',
   content: [
@@ -7,10 +14,21 @@ module.exports = {
   ],
   theme: {
     extend: {
+      colors: {
+        brand,
+        // Warm neutrals everywhere the app says "gray"
+        gray: colors.stone,
+      },
+      borderRadius: {
+        lg: '0.375rem',
+        xl: '0.5rem',
+        '2xl': '0.75rem',
+        '3xl': '1rem',
+      },
       fontFamily: {
-        // System UI fonts only, so the app also looks right fully offline (Electron)
-        sans: ['"Segoe UI Variable Text"', '"Segoe UI"', 'Inter', 'system-ui', '-apple-system', 'Roboto', '"Noto Sans"', '"Noto Sans Bengali"', 'sans-serif'],
-        mono: ['"Cascadia Code"', '"JetBrains Mono"', 'Consolas', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        // Bundled with the app (no network needed), then system fonts
+        sans: ['"IBM Plex Sans"', '"Segoe UI"', 'system-ui', '-apple-system', 'Roboto', '"Noto Sans"', '"Noto Sans Bengali"', 'sans-serif'],
+        mono: ['"IBM Plex Mono"', '"Cascadia Code"', 'Consolas', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
     },
   },

@@ -17,8 +17,8 @@ const CopyValue = ({ value, disabled }) => {
   };
   if (disabled) return null;
   return (
-    <button type="button" onClick={copy} className="hover-reveal p-1.5 rounded text-gray-500 dark:text-gray-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-900/40 transition" title="Copy">
-      {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+    <button type="button" onClick={copy} className="hover-reveal p-1.5 rounded text-gray-500 dark:text-gray-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/40 transition" title="Copy">
+      {copied ? <Check size={12} className="text-gray-700 dark:text-gray-200" /> : <Copy size={12} />}
     </button>
   );
 };
@@ -67,9 +67,9 @@ const MetricsPreview = ({ g, showMetrics, showPoints }) => {
     <svg viewBox={data.viewBox} className="w-full h-full">
       {showMetrics && (
         <g>
-          <rect x={0} y={-data.m.ascender} width={data.adv} height={data.m.ascender - data.m.descender} fill="currentColor" className="text-violet-500/5" />
-          <line x1={0} x2={0} y1={-data.m.ascender} y2={-data.m.descender} stroke="#a78bfa" strokeWidth={data.sw} />
-          <line x1={data.adv} x2={data.adv} y1={-data.m.ascender} y2={-data.m.descender} stroke="#a78bfa" strokeWidth={data.sw} />
+          <rect x={0} y={-data.m.ascender} width={data.adv} height={data.m.ascender - data.m.descender} fill="currentColor" className="text-brand-500/5" />
+          <line x1={0} x2={0} y1={-data.m.ascender} y2={-data.m.descender} className="stroke-brand-400" strokeWidth={data.sw} />
+          <line x1={data.adv} x2={data.adv} y1={-data.m.ascender} y2={-data.m.descender} className="stroke-brand-400" strokeWidth={data.sw} />
           {line(-data.m.ascender, '#10b981', 'ascender')}
           {data.m.capHeight !== undefined && line(-data.m.capHeight, '#f97316', 'cap height')}
           {data.m.xHeight !== undefined && line(-data.m.xHeight, '#8b5cf6', 'x-height')}
@@ -77,12 +77,12 @@ const MetricsPreview = ({ g, showMetrics, showPoints }) => {
           {line(-data.m.descender, '#ef4444', 'descender')}
         </g>
       )}
-      <path d={data.d} fill="currentColor" className={showPoints ? 'text-gray-900/15 dark:text-gray-100/15' : 'text-gray-900 dark:text-gray-100'} stroke={showPoints ? '#7c3aed' : 'none'} strokeWidth={data.sw * 1.5} />
+      <path d={data.d} fill="currentColor" className={showPoints ? 'text-gray-900/15 dark:text-gray-100/15' : 'text-gray-900 dark:text-gray-100'} style={{ stroke: showPoints ? 'rgb(var(--brand-500))' : 'none' }} strokeWidth={data.sw * 1.5} />
       {showPoints && (
         <g>
-          {data.handles.map(([a, b], i) => <line key={`h${i}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#9ca3af" strokeWidth={data.sw} />)}
+          {data.handles.map(([a, b], i) => <line key={`h${i}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#a8a29e" strokeWidth={data.sw} />)}
           {data.off.map(([x, y], i) => <circle key={`o${i}`} cx={x} cy={y} r={data.sw * 4} fill="white" stroke="#f97316" strokeWidth={data.sw * 1.2} />)}
-          {data.on.map(([x, y], i) => <circle key={`p${i}`} cx={x} cy={y} r={data.sw * 4.5} fill="#7c3aed" />)}
+          {data.on.map(([x, y], i) => <circle key={`p${i}`} cx={x} cy={y} r={data.sw * 4.5} className="fill-brand-600 dark:fill-brand-300" />)}
         </g>
       )}
     </svg>
@@ -134,7 +134,7 @@ const GlyphInspector = ({
 
   // Checkerboard behind the export preview: dark when the glyph is light, so a white glyph stays visible
   const darkChecker = settings.renderMode !== 'negative' && isLightColor(settings.color);
-  const [checkA, checkB] = darkChecker ? ['#374151', '#1f2937'] : ['#e5e7eb', '#ffffff'];
+  const [checkA, checkB] = darkChecker ? ['#44403c', '#292524'] : ['#e7e5e4', '#ffffff'];
   const checkerStyle = {
     backgroundImage: `linear-gradient(45deg,${checkA} 25%,transparent 25%,transparent 75%,${checkA} 75%),linear-gradient(45deg,${checkA} 25%,transparent 25%,transparent 75%,${checkA} 75%)`,
     backgroundSize: '12px 12px', backgroundPosition: '0 0,6px 6px', backgroundColor: checkB,
@@ -158,7 +158,7 @@ const GlyphInspector = ({
             <MetricsPreview g={g} showMetrics={showMetrics} showPoints={showPoints} />
             <div className="absolute top-2 right-2 flex gap-1">
               {[['Metrics', showMetrics, setShowMetrics, 'Metric lines (ascender, baseline…)'], ['Points', showPoints, setShowPoints, 'Outline points and curve handles']].map(([label, on, set, title]) => (
-                <button key={label} type="button" title={title} onClick={() => set(v => !v)} className={cn("text-[10px] font-semibold px-2.5 py-1.5 rounded-md border transition", on ? "bg-violet-600 text-white border-violet-600" : "bg-white dark:bg-gray-800 text-gray-500 border-gray-200 dark:border-gray-700")}>{label}</button>
+                <button key={label} type="button" title={title} onClick={() => set(v => !v)} className={cn("text-[10px] font-semibold px-2.5 py-1.5 rounded-md border transition", on ? "bg-brand-600 text-white border-brand-600" : "bg-white dark:bg-gray-800 text-gray-500 border-gray-200 dark:border-gray-700")}>{label}</button>
               ))}
             </div>
           </div>

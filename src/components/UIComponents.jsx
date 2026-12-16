@@ -6,12 +6,12 @@ export const Button = ({ children, onClick, variant = 'primary', className, disa
   const base = "font-medium transition-all flex items-center justify-center gap-1.5 rounded-lg active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap";
   const sizes = { xs: "px-2 py-1 text-[11px]", sm: "px-2.5 py-1.5 text-xs", md: "px-4 py-2 text-sm", icon: "p-2" };
   const variants = {
-    primary: "bg-gradient-to-b from-violet-500 to-violet-600 text-white hover:from-violet-600 hover:to-violet-700 shadow-sm shadow-violet-500/30",
+    primary: "bg-brand-600 text-white hover:bg-brand-700",
     secondary: "bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300 shadow-sm dark:bg-gray-800 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-700",
     danger: "bg-red-50 text-red-600 hover:bg-red-100 border border-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900",
     ghost: "hover:bg-gray-100 text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 dark:hover:bg-gray-800",
     outline: "border border-gray-200 text-gray-700 dark:text-gray-200 dark:border-gray-700 hover:bg-gray-50 hover:border-gray-300 dark:hover:bg-gray-800",
-    active: "bg-violet-600 text-white border-violet-600"
+    active: "bg-brand-600 text-white border-brand-600"
   };
   return (
     <button type="button" onClick={onClick} disabled={disabled} title={title} autoFocus={autoFocus} className={cn(base, sizes[size], variants[variant], className)}>
@@ -28,7 +28,7 @@ export const Segmented = ({ options, value, onChange, size = 'sm' }) => (
         type="button" key={v} onClick={() => onChange(v)} title={title} aria-pressed={value === v}
         className={cn("flex-1 rounded-md flex items-center justify-center gap-1.5 font-medium transition-all",
           size === 'xs' ? "text-[11px] py-1" : "text-xs py-1.5",
-          value === v ? "bg-white dark:bg-gray-700 shadow-sm text-violet-600 dark:text-violet-300" : "text-gray-500 hover:text-gray-800 dark:hover:text-gray-200")}
+          value === v ? "bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300" : "text-gray-500 hover:text-gray-800 dark:hover:text-gray-200")}
       >
         {Icon && <Icon size={13} />}{label}
       </button>
@@ -63,7 +63,7 @@ export const SliderControl = ({ label, ariaLabel, value, min, max, step, onChang
     <div className="space-y-2">
       <div className="flex justify-between items-center">
         <label className="text-xs font-medium text-gray-600 dark:text-gray-300 truncate" title={name}>{label}</label>
-        <div className="flex items-center bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md px-1.5 py-0.5 focus-within:border-violet-400 shrink-0">
+        <div className="flex items-center bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md px-1.5 py-0.5 focus-within:border-brand-400 shrink-0">
           <input
             type="number"
             value={draft ?? value}
@@ -146,17 +146,17 @@ export const DraftNumberInput = ({ value, onChange, onCommit, ...rest }) => {
 
 export const AppLogo = ({ compact = false }) => (
   <div className="flex items-center gap-3 shrink-0">
-    <svg viewBox="0 0 100 100" className={cn("shrink-0 drop-shadow-sm", compact ? "w-8 h-8" : "w-10 h-10")} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <path d="M16.9.4h66.3c8.9 0 16.1 7.3 16.1 16.3v66.7c0 9-7.2 16.3-16.1 16.3H16.9C8 99.6.7 92.4.7 83.4V16.6C.7 7.6 8 .4 16.9.4" fill="#4f46e5" />
+    <svg viewBox="0 0 100 100" className={cn("shrink-0", compact ? "w-8 h-8" : "w-10 h-10")} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M16.9.4h66.3c8.9 0 16.1 7.3 16.1 16.3v66.7c0 9-7.2 16.3-16.1 16.3H16.9C8 99.6.7 92.4.7 83.4V16.6C.7 7.6 8 .4 16.9.4" className="fill-brand-600 dark:fill-brand-500" />
       <path d="M18.7 18.7h62.5v62.5H18.7z" style={{ fill: 'none', stroke: '#fff', strokeWidth: '4.5' }} />
       <path fill="#fff" d="M10.9 10.9h15.6v15.6H10.9zm0 62.5h15.6V89H10.9zm62.5 0H89V89H73.4zm0-62.5H89v15.6H73.4z" />
-      <path fill="#4f46e5" d="M14.3 76.8H23v8.7h-8.7zm0-62.5H23V23h-8.7zm62.5 0h8.7V23h-8.7zm0 62.5h8.7v8.7h-8.7z" />
+      <path className="fill-brand-600 dark:fill-brand-500" d="M14.3 76.8H23v8.7h-8.7zm0-62.5H23V23h-8.7zm62.5 0h8.7V23h-8.7zm0 62.5h8.7v8.7h-8.7z" />
       <path fill="#fff" d="M50.9 31 40.2 60.4h-4.4l12.3-32.3h2.8zm8.3 17.5V52H41.1v-3.5zm.6 11.9L49.1 31l-.1-2.8h2.8l12.3 32.3h-4.3z" />
       <path style={{ fill: 'none', stroke: '#fff', strokeWidth: '4', strokeLinecap: 'round', strokeLinejoin: 'round' }} d="M33.9 67.8h32.2" />
     </svg>
     {!compact && (
       <div className="font-bold text-lg tracking-tight text-gray-900 dark:text-white leading-tight whitespace-nowrap">
-        <span className="block">Glyph<span className="text-violet-600 dark:text-violet-400">ScopeX</span></span>
+        <span className="block">Glyph<span className="text-brand-600 dark:text-brand-400">ScopeX</span></span>
         <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">Explore &amp; Extract Glyphs!</span>
       </div>
     )}
@@ -185,7 +185,7 @@ export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = tr
       <div className="flex items-center gap-2 px-4 pt-3 pb-2">
         <button type="button" onClick={toggle} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-2 text-left group">
           {Icon && (
-            <span className={cn("w-6 h-6 rounded-md flex items-center justify-center shrink-0", accent ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 group-hover:text-violet-600")}>
+            <span className={cn("w-6 h-6 rounded-md flex items-center justify-center shrink-0", accent ? "bg-brand-600 text-white" : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 group-hover:text-brand-600")}>
               <Icon size={13} />
             </span>
           )}
@@ -250,7 +250,7 @@ export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel,
         </button>
 
         <div className="flex flex-col items-center text-center gap-3">
-          <div className={cn("p-3 rounded-full", isDangerous ? "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400" : "bg-violet-100 text-violet-600")}>
+          <div className={cn("p-3 rounded-full", isDangerous ? "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400" : "bg-brand-100 text-brand-600 dark:bg-brand-900/50 dark:text-brand-300")}>
             <AlertTriangle size={24} />
           </div>
 
@@ -291,8 +291,8 @@ export const ExportOptionsModal = ({ isOpen, title, onClose, onConfirm, confirmT
 };
 
 export const CheckboxOption = ({ checked, onChange, children, className }) => (
-  <label className={cn("flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors", checked ? "border-violet-300 bg-violet-50/60 dark:border-violet-800 dark:bg-violet-950/30" : "border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800", className)}>
-    <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="w-4 h-4 text-violet-600 dark:text-violet-400 rounded" />
+  <label className={cn("flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors", checked ? "border-brand-300 bg-brand-50/60 dark:border-brand-800 dark:bg-brand-950/30" : "border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800", className)}>
+    <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="w-4 h-4 text-brand-600 dark:text-brand-400 rounded" />
     {children}
   </label>
 );

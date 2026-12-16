@@ -131,7 +131,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
         <GitCompare size={32} className="mx-auto text-gray-500 dark:text-gray-400" />
         <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Load a second font to compare</h2>
         <p className="text-sm text-gray-500 dark:text-gray-400">Comparison shows the characters, features and metrics that differ between two fonts, and the same text set in both.</p>
-        <button type="button" onClick={onClose} className="text-sm font-semibold text-violet-600 dark:text-violet-400 hover:underline">Back to glyphs</button>
+        <button type="button" onClick={onClose} className="text-sm font-semibold text-brand-600 dark:text-brand-400 hover:underline">Back to glyphs</button>
       </div>
     );
   }
@@ -147,35 +147,35 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
     <div className="pb-32 max-w-6xl mx-auto space-y-6 animate-fade-in">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-teal-600 dark:text-teal-400 flex items-center gap-1.5"><GitCompare size={14} /> Compare fonts</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><GitCompare size={14} /> Compare fonts</div>
           <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-1">{a.name} <span className="text-gray-500 dark:text-gray-400 font-normal">vs</span> {b.name}</h2>
         </div>
         <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3">
-        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-violet-600 dark:text-violet-400">A</span>{select(aId, setAId)}</label>
+        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-brand-600 dark:text-brand-400">A</span>{select(aId, setAId)}</label>
         <button type="button" onClick={() => { setAId(bId); setBId(aId); }} className="p-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400" title="Swap"><ArrowLeftRight size={15} /></button>
-        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-teal-600">B</span>{select(bId, setBId)}</label>
+        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-amber-600">B</span>{select(bId, setBId)}</label>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Stat label="Characters in both" value={data.shared} tone="border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100" />
-        <Stat label={`Only in A (${a.name})`} value={data.onlyA.length} tone="border-violet-200 dark:border-violet-900 bg-violet-50/60 dark:bg-violet-950/30 text-violet-800 dark:text-violet-200" />
-        <Stat label={`Only in B (${b.name})`} value={data.onlyB.length} tone="border-teal-200 dark:border-teal-900 bg-teal-50/60 dark:bg-teal-950/30 text-teal-800 dark:text-teal-200" />
+        <Stat label={`Only in A (${a.name})`} value={data.onlyA.length} tone="border-brand-200 dark:border-brand-900 bg-brand-50/60 dark:bg-brand-950/30 text-brand-800 dark:text-brand-200" />
+        <Stat label={`Only in B (${b.name})`} value={data.onlyB.length} tone="border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200" />
       </div>
 
       <section className="space-y-2">
         <div className="flex items-center gap-3">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Side by side</h3>
-          <input type="range" aria-label="Preview size" min={14} max={120} value={size} onChange={(e) => setSize(Number(e.target.value))} className="w-40 accent-violet-600" />
+          <input type="range" aria-label="Preview size" min={14} max={120} value={size} onChange={(e) => setSize(Number(e.target.value))} className="w-40 accent-brand-600" />
           <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{size}px</span>
         </div>
         <textarea aria-label="Preview text" value={text} onChange={(e) => setText(e.target.value)} rows={2} className="w-full text-sm px-3 py-2 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100" />
         <div className="grid md:grid-cols-2 gap-3">
-          {[[a, famA, 'violet', data.ca], [b, famB, 'teal', data.cb]].map(([f, fam, tone, cps], i) => (
+          {[[a, famA, 'brand', data.ca], [b, famB, 'amber', data.cb]].map(([f, fam, tone, cps], i) => (
             <div key={i} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 overflow-hidden">
-              <div className={cn('text-[11px] font-semibold mb-2', tone === 'violet' ? 'text-violet-600 dark:text-violet-400' : 'text-teal-700 dark:text-teal-400')}>{i ? 'B' : 'A'} · {f.name}</div>
+              <div className={cn('text-[11px] font-semibold mb-2', tone === 'brand' ? 'text-brand-600 dark:text-brand-400' : 'text-amber-700 dark:text-amber-400')}>{i ? 'B' : 'A'} · {f.name}</div>
               <div className="text-gray-900 dark:text-gray-100 whitespace-pre-wrap break-words" style={{ fontFamily: fam ? `"${fam}"` : undefined, fontSize: size, lineHeight: 1.3 }}><TextWithMissing text={text} cps={cps} /></div>
             </div>
           ))}
@@ -186,7 +186,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
         <div>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">Metrics</h3>
           <table className="w-full text-xs">
-            <thead><tr className="text-gray-500 dark:text-gray-400 text-left"><th className="py-1 font-medium"><span className="sr-only">Metric</span></th><th className="py-1 font-medium text-violet-600 dark:text-violet-400">A</th><th className="py-1 font-medium text-teal-600">B</th></tr></thead>
+            <thead><tr className="text-gray-500 dark:text-gray-400 text-left"><th className="py-1 font-medium"><span className="sr-only">Metric</span></th><th className="py-1 font-medium text-brand-600 dark:text-brand-400">A</th><th className="py-1 font-medium text-amber-600">B</th></tr></thead>
             <tbody>
               {data.metrics.map(([label, va, vb]) => (
                 <tr key={label} className="border-t border-gray-100 dark:border-gray-800">
@@ -200,8 +200,8 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
         </div>
         <div>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">OpenType features</h3>
-          {[['Only A', data.featOnlyA, 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900'],
-            ['Only B', data.featOnlyB, 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-900'],
+          {[['Only A', data.featOnlyA, 'bg-brand-50 text-brand-700 border-brand-200 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-900'],
+            ['Only B', data.featOnlyB, 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900'],
             ['Both', data.featShared, 'bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-800/60 dark:text-gray-300 dark:border-gray-700']].map(([label, tags, tone]) => (
             <div key={label} className="mb-2">
               <div className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">{label} ({tags.length})</div>
@@ -215,13 +215,13 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Coverage by Unicode block</h3>
           <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
-            <input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} className="rounded text-violet-600 dark:text-violet-400" /> Only blocks that differ
+            <input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400" /> Only blocks that differ
           </label>
         </div>
         <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-x-auto">
           <table className="w-full min-w-[28rem] text-xs">
             <thead className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 text-left">
-              <tr><th className="px-3 py-2 font-medium">Block</th><th className="px-3 py-2 font-medium text-violet-600 dark:text-violet-400">A</th><th className="px-3 py-2 font-medium text-teal-600">B</th><th className="px-3 py-2 font-medium">Missing from B</th><th className="px-3 py-2 font-medium">Missing from A</th></tr>
+              <tr><th className="px-3 py-2 font-medium">Block</th><th className="px-3 py-2 font-medium text-brand-600 dark:text-brand-400">A</th><th className="px-3 py-2 font-medium text-amber-600">B</th><th className="px-3 py-2 font-medium">Missing from B</th><th className="px-3 py-2 font-medium">Missing from A</th></tr>
             </thead>
             <tbody>
               {rows.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-gray-500 dark:text-gray-400">Both fonts cover exactly the same characters.</td></tr>}
@@ -235,7 +235,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
                       {cps.length > 0 ? (
                         <button type="button" onClick={() => copyChars(cps, label)} className="group text-left" title="Copy these characters">
                           <span className="text-gray-900 dark:text-gray-100 text-sm break-all" style={{ fontFamily: fam ? `"${fam}"` : undefined }}>{cps.slice(0, 24).map(c => String.fromCodePoint(c)).join(' ')}{cps.length > 24 ? ' …' : ''}</span>
-                          <span className="ml-1 text-[10px] text-gray-500 dark:text-gray-400 group-hover:text-violet-600 whitespace-nowrap"><Copy size={10} className="inline -mt-0.5" /> {cps.length}</span>
+                          <span className="ml-1 text-[10px] text-gray-500 dark:text-gray-400 group-hover:text-brand-600 whitespace-nowrap"><Copy size={10} className="inline -mt-0.5" /> {cps.length}</span>
                         </button>
                       ) : <span className="text-gray-300 dark:text-gray-600">–</span>}
                     </td>

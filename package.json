@@ -17,6 +17,8 @@
     "electron:build": "vite build && electron-builder"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
     "clsx": "^2.1.1",
     "file-saver": "^2.0.5",
     "harfbuzzjs": "^1.6.4",

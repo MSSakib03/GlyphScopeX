@@ -43,6 +43,12 @@ const contentSecurityPolicy = () => ({
   transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' }],
 });
 
+/** Runs public/theme-init.js before the page is drawn (a classic script, so Vite leaves it as is). */
+const themeInit = () => ({
+  name: 'theme-init',
+  transformIndexHtml: () => [{ tag: 'script', attrs: { src: './theme-init.js' }, injectTo: 'head' }],
+});
+
 /** `import data from 'x.wasm?base64'` → the file as a base64 string (bundled, no fetch). */
 const wasmBase64 = () => ({
   name: 'wasm-base64',
@@ -55,7 +61,7 @@ const wasmBase64 = () => ({
 });
 
 module.exports = defineConfig({
-  plugins: [wasmBase64(), harfbuzzEmbeddedWasm(), contentSecurityPolicy(), react()],
+  plugins: [wasmBase64(), harfbuzzEmbeddedWasm(), contentSecurityPolicy(), themeInit(), react()],
   base: './',
   // Pre-bundling would skip the transform above
   optimizeDeps: { exclude: ['harfbuzzjs'] },

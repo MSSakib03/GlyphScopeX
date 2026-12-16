@@ -51,7 +51,7 @@ const hasOutline = (g) => !!(g?.colorLayers?.length || g?.glyph?.path?.commands?
 /** Phone-sized screen (below Tailwind's `md`), where the sidebar floats over the page. */
 const isPhoneLayout = () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 767px)').matches;
 
-/** Light by default; dark only when the user has switched to it. */
+/** Light by default; dark only when the user has switched to it (public/theme-init.js applies the same rule before the page is drawn). */
 const readInitialDark = () => {
   try {
     const saved = localStorage.getItem(THEME_KEY);
@@ -1652,7 +1652,7 @@ export default function GlyphScopeX() {
     return (
       <div className="h-screen flex flex-col items-center justify-center gap-5 app-backdrop text-gray-800 dark:text-gray-100 font-sans">
         <AppLogo />
-        <div className="w-48 h-1 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden"><div className="h-full w-1/3 rounded-full bg-violet-500 animate-loading-bar" /></div>
+        <div className="w-48 h-1 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden"><div className="h-full w-1/3 rounded-full bg-brand-500 animate-loading-bar" /></div>
         <p className="text-xs text-gray-500 dark:text-gray-400">Loading Unicode data…</p>
       </div>
     );
@@ -1715,13 +1715,13 @@ export default function GlyphScopeX() {
           return `${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex}, ${g.unicodeName}${pos >= 0 ? `, ${pos + 1} of ${visibleGlyphs.length}` : ''}${selectedIndices.has(g.index) ? ', selected' : ''}`;
         })()}
       </div>
-      <Toaster position="bottom-center" toastOptions={{ className: 'text-sm', style: { borderRadius: '12px', ...(darkMode ? { background: '#1f2937', color: '#f3f4f6', border: '1px solid #374151' } : {}) } }} />
+      <Toaster position="bottom-center" toastOptions={{ className: 'text-sm', style: { borderRadius: '8px', ...(darkMode ? { background: '#292524', color: '#f5f5f4', border: '1px solid #44403c' } : {}) } }} />
 
       <ShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
 
       <ExportOptionsModal isOpen={cssModalOpen} title="Get CSS Snippet" onClose={() => setCssModalOpen(false)}>
         <div className="bg-gray-100 dark:bg-gray-800 p-4 rounded-lg font-mono text-xs overflow-x-auto relative">
-          <button type="button" onClick={copyCSS} className="absolute top-2 right-2 p-1.5 bg-white dark:bg-gray-700 rounded shadow hover:text-violet-600 transition-colors" title="Copy"><Copy size={14} /></button>
+          <button type="button" onClick={copyCSS} className="absolute top-2 right-2 p-1.5 bg-white dark:bg-gray-700 rounded shadow hover:text-brand-600 dark:hover:text-brand-300 transition-colors" title="Copy"><Copy size={14} /></button>
           <pre className="text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{generatedCSS}</pre>
         </div>
         <div className="text-xs text-gray-500 dark:text-gray-400">This snippet assumes the font files (<code>{cssFileBase}.woff2</code>, <code>.woff</code>, <code>.{sfntType.ext}</code>) are in the same directory as the CSS file. Remove the lines for formats you don't ship.</div>
@@ -1739,8 +1739,8 @@ export default function GlyphScopeX() {
       {/* After the dialogs so a licence warning opened from one of them shows on top */}
       <ConfirmationModal isOpen={confirmState.isOpen} title={confirmState.title} message={confirmState.message} confirmText={confirmState.confirmText} onConfirm={confirmState.onConfirm} onCancel={closeConfirm} isDangerous={confirmState.isDangerous} />
 
-      {isBusy && (<div className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-violet-600 dark:text-violet-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading Fonts...</span></div></div>)}
-      {isDragging && (<div className="absolute inset-0 z-50 bg-violet-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-bold">Drop Fonts Here</h2><p className="text-violet-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
+      {isBusy && (<div className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-brand-600 dark:text-brand-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading Fonts...</span></div></div>)}
+      {isDragging && (<div className="absolute inset-0 z-50 bg-brand-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-bold">Drop Fonts Here</h2><p className="text-brand-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
       {isSidebarOpen && <div className="md:hidden fixed inset-0 z-[45] bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
@@ -1783,7 +1783,7 @@ export default function GlyphScopeX() {
             <div className="relative order-last basis-full sm:order-none sm:basis-36 sm:grow max-w-none sm:max-w-md w-full sm:w-auto sm:min-w-[9rem] flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" size={16} />
-                <input ref={searchInputRef} type="text" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-violet-300 dark:focus:border-violet-700 rounded-xl text-sm focus:ring-4 focus:ring-violet-500/15 outline-none transition" />
+                <input ref={searchInputRef} type="text" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-brand-300 dark:focus:border-brand-700 rounded-xl text-sm focus:ring-4 focus:ring-brand-500/15 outline-none transition" />
                 {searchInput ? (
                   <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
                 ) : (
@@ -1791,14 +1791,14 @@ export default function GlyphScopeX() {
                 )}
               </div>
               <div className="relative" ref={searchMenuRef}>
-                <button type="button" onClick={() => setIsSearchMenuOpen(!isSearchMenuOpen)} className={cn("p-2 rounded-xl border transition-all", isSearchMenuOpen ? "bg-violet-100 text-violet-700 border-violet-200 dark:bg-violet-900/40 dark:text-violet-300 dark:border-violet-800" : "bg-gray-100 text-gray-500 border-transparent hover:bg-gray-200 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:bg-gray-700")} title="Search filters"><Filter size={18} /></button>
+                <button type="button" onClick={() => setIsSearchMenuOpen(!isSearchMenuOpen)} className={cn("p-2 rounded-xl border transition-all", isSearchMenuOpen ? "bg-brand-100 text-brand-700 border-brand-200 dark:bg-brand-900/40 dark:text-brand-300 dark:border-brand-800" : "bg-gray-100 text-gray-500 border-transparent hover:bg-gray-200 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:bg-gray-700")} title="Search filters"><Filter size={18} /></button>
                 {isSearchMenuOpen && (
                   <div className="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl p-3 z-50 animate-pop">
                     <h4 className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2 flex items-center gap-2"><Settings2 size={12} /> Search by</h4>
                     <div className="space-y-1">
                       {[['unicode', 'Unicode / Hex', 'U+0041, 0041'], ['character', 'Smart character', 'A, অ, ©'], ['name', 'Glyph / Unicode name', 'latin capital']].map(([key, label, hint]) => (
                         <label key={key} className="flex items-center gap-2.5 text-sm cursor-pointer select-none rounded-lg px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800">
-                          <input type="checkbox" checked={searchConfig[key]} onChange={(e) => { setSearchConfig(p => ({ ...p, [key]: e.target.checked })); setCurrentPage(1); }} className="rounded text-violet-600 dark:text-violet-400 focus:ring-violet-500" />
+                          <input type="checkbox" checked={searchConfig[key]} onChange={(e) => { setSearchConfig(p => ({ ...p, [key]: e.target.checked })); setCurrentPage(1); }} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
                           <span className="flex-1 text-gray-700 dark:text-gray-300">{label}<span className="block text-[10px] text-gray-500 dark:text-gray-400 font-mono">{hint}</span></span>
                         </label>
                       ))}
@@ -1845,7 +1845,7 @@ export default function GlyphScopeX() {
           <div className="px-3 sm:px-4 lg:px-8 py-2 border-b border-gray-200/70 dark:border-gray-800 bg-white/60 dark:bg-gray-900/40 flex items-center gap-x-2 gap-y-1 flex-wrap text-xs text-gray-500 dark:text-gray-400 shrink-0">
             <span className="font-semibold text-gray-800 dark:text-gray-100 truncate max-w-[10rem] sm:max-w-[16rem]" title={activeFont.fileName}>{activeFont.name}</span>
             {isVariable && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300 font-medium" title={activeCoordsKey}><Sparkles size={11} /> {activeInstanceName}</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300 font-medium" title={activeCoordsKey}><Sparkles size={11} /> {activeInstanceName}</span>
             )}
             <span className="text-gray-300 dark:text-gray-600">•</span>
             <span>{filteredGlyphs.length.toLocaleString()}{searchTerm ? ` of ${glyphs.length.toLocaleString()}` : ''} glyphs</span>
@@ -1853,7 +1853,7 @@ export default function GlyphScopeX() {
             <span>{blocks.length} block{blocks.length !== 1 ? 's' : ''}</span>
             <span className="hidden sm:inline text-gray-300 dark:text-gray-600">•</span>
             <span className="hidden sm:inline">{filterMode === 'unicode' ? 'Unicode only' : 'All glyphs'}</span>
-            {selectedIndices.size > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><span className="text-violet-600 dark:text-violet-400 font-medium">{selectedIndices.size} selected</span></>)}
+            {selectedIndices.size > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><span className="text-brand-600 dark:text-brand-400 font-medium">{selectedIndices.size} selected</span></>)}
             <div className="ml-auto flex items-center gap-3">
               <span className="hidden lg:inline font-mono text-[11px]" title="Export format, PNG scale and canvas size">{exportFormat.toUpperCase()}{exportFormat !== 'svg' ? ` @${pngScale}x` : ''} · {exportOptions.trim ? 'trimmed to ink' : `${globalSettings.canvasWidth}×${globalSettings.canvasHeight}`}{exportOptions.currentColor ? ' · currentColor' : ''}</span>
               <label className="flex items-center gap-1.5" title="Card size (+ / −)">
@@ -1868,11 +1868,11 @@ export default function GlyphScopeX() {
         <div ref={contentScrollRef} className="flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar" key={activeFont?.id ?? 'empty'} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
           {!font ? (
             <div className="h-full flex items-center justify-center">
-              <label className="group relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-violet-500 w-full max-w-xl cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-violet-400 dark:hover:border-violet-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-10 text-center transition-all hover:shadow-xl hover:shadow-violet-500/5">
-                <div className="mx-auto w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-violet-500/30 group-hover:scale-105 transition-transform"><Type size={32} /></div>
+              <label className="group relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 w-full max-w-xl cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-10 text-center transition-all hover:shadow-md">
+                <div className="mx-auto w-16 h-16 rounded-2xl bg-brand-600 text-white flex items-center justify-center group-hover:scale-105 transition-transform"><Type size={32} /></div>
                 <h2 className="mt-6 text-2xl font-bold text-gray-900 dark:text-white"><span className="hidden sm:inline">Drop your fonts here</span><span className="sm:hidden">Open your fonts</span></h2>
                 <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">TTF, OTF, WOFF, WOFF2 and TTC/OTC collections — static or variable. Load several to compare them.</p>
-                <span className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 text-white text-sm font-semibold shadow-md shadow-violet-500/30 group-hover:bg-violet-700"><FolderOpen size={16} /> Browse files</span>
+                <span className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold group-hover:bg-brand-700"><FolderOpen size={16} /> Browse files</span>
                 <input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={handleFileUpload} />
                 <div className="mt-8 flex flex-wrap justify-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
                   {['SVG / PNG export', 'Variable font instances', 'Font subsetting', 'Sprite sheets', 'Webfont CSS', 'Type tester', '100% offline'].map(t => (
@@ -1916,7 +1916,7 @@ export default function GlyphScopeX() {
                         </div>
                       )}
                     </div>
-                    {totalPages > 1 && (<span className="bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300 px-2 py-0.5 rounded text-xs font-mono">Page {page} of {totalPages}</span>)}
+                    {totalPages > 1 && (<span className="bg-brand-100 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300 px-2 py-0.5 rounded text-xs font-mono">Page {page} of {totalPages}</span>)}
                     {viewMode === 'block' && activeBlock && (<span className="text-sm text-gray-500 dark:text-gray-400 font-mono">{formatRange(activeBlock.start, activeBlock.end)} • {activeBlock.count} Glyphs</span>)}
                   </div>
                   {visibleGlyphs.length > 0 ? (
@@ -1973,10 +1973,10 @@ export default function GlyphScopeX() {
 
         {isScanning && (
           <div className={cn("absolute right-3 sm:right-6 z-40 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 px-4 py-3 rounded-xl shadow-xl flex items-center gap-3 border border-gray-200 dark:border-gray-700 w-56", hasSelection && !isToolView ? "bottom-36" : "bottom-20")}>
-            <Loader2 className="animate-spin text-violet-500 shrink-0" size={18} />
+            <Loader2 className="animate-spin text-brand-500 shrink-0" size={18} />
             <div className="flex-1">
               <div className="text-xs font-semibold">Checking for clipping…</div>
-              <div className="mt-1.5 h-1 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden"><div className="h-full bg-violet-500 transition-all" style={{ width: `${scanProgress}%` }} /></div>
+              <div className="mt-1.5 h-1 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden"><div className="h-full bg-brand-500 transition-all" style={{ width: `${scanProgress}%` }} /></div>
             </div>
           </div>
         )}
@@ -1989,12 +1989,12 @@ export default function GlyphScopeX() {
             className={cn("absolute z-40 bg-white/95 dark:bg-gray-900/95 backdrop-blur text-gray-700 dark:text-gray-200 pl-2 pr-2 py-1.5 rounded-2xl shadow-2xl shadow-gray-900/10 flex items-center gap-1 border border-gray-200 dark:border-gray-700 cursor-move touch-none select-none animate-fade-in max-w-[calc(100%-1rem)]", !floatingPos && "bottom-20 left-1/2 -translate-x-1/2", !barReady && "pointer-events-none")}
             title="Drag to move"
           >
-            <span className="flex items-center gap-2 pl-2 pr-3 text-sm font-semibold"><span className="min-w-[1.5rem] text-center bg-violet-600 text-white text-xs px-1.5 py-0.5 rounded-full">{selectedIndices.size}</span><span className="hidden sm:inline">selected</span></span>
+            <span className="flex items-center gap-2 pl-2 pr-3 text-sm font-semibold"><span className="min-w-[1.5rem] text-center bg-brand-600 text-white text-xs px-1.5 py-0.5 rounded-full">{selectedIndices.size}</span><span className="hidden sm:inline">selected</span></span>
             <span className="h-6 w-px bg-gray-200 dark:bg-gray-700" />
-            <button type="button" onClick={() => handleDownload('selection')} disabled={isProcessing} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-900/30 dark:hover:text-emerald-300 disabled:opacity-50" title="Download selected glyphs"><Download size={15} />{barLabels && <span className="hidden md:inline">Download</span>}</button>
-            <button type="button" onClick={copySelectedText} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-900/30 dark:hover:text-violet-300" title="Copy the selected characters as text"><Copy size={15} />{barLabels && <span className="hidden md:inline">Copy text</span>}</button>
+            <button type="button" onClick={() => handleDownload('selection')} disabled={isProcessing} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300 disabled:opacity-50" title="Download selected glyphs"><Download size={15} />{barLabels && <span className="hidden md:inline">Download</span>}</button>
+            <button type="button" onClick={copySelectedText} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Copy the selected characters as text"><Copy size={15} />{barLabels && <span className="hidden md:inline">Copy text</span>}</button>
             {selectedIndices.size === 1 && (
-              <button type="button" onClick={() => handleInspect([...selectedIndices][0])} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-900/30 dark:hover:text-violet-300" title="Inspect (Enter)"><Info size={15} />{barLabels && <span className="hidden md:inline">Inspect</span>}</button>
+              <button type="button" onClick={() => handleInspect([...selectedIndices][0])} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Inspect (Enter)"><Info size={15} />{barLabels && <span className="hidden md:inline">Inspect</span>}</button>
             )}
             <button type="button" onClick={() => requestDeleteGlyphs(selectedIndices)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/30 dark:hover:text-red-400" title="Remove selected from the list (Delete)"><Trash2 size={15} />{barLabels && <span className="hidden md:inline">Remove</span>}</button>
             <span className="h-6 w-px bg-gray-200 dark:bg-gray-700" />

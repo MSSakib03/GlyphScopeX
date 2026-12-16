@@ -78,7 +78,7 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
 body { margin: 0; padding: 32px; font-family: system-ui, 'Segoe UI', sans-serif; color: #111; background: #fff; }
 .f { font-family: '${family}', 'Adobe NotDef'; }
 header { border-bottom: 2px solid #111; padding-bottom: 16px; margin-bottom: 24px; }
-header .kicker { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #6d28d9; font-weight: 700; }
+header .kicker { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #1e3a5f; font-weight: 700; }
 header h1 { font-size: 28px; margin: 6px 0 0; }
 .hero { font-size: 140px; line-height: 1.05; margin: 8px 0 24px; word-break: break-word; }
 section { margin: 28px 0; break-inside: avoid-page; }

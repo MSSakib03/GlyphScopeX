@@ -3,6 +3,33 @@
 @tailwind utilities;
 
 @layer base {
+  /* Accent colour: ink blue in light mode, deep green in dark mode (space-separated RGB) */
+  :root {
+    --brand-50: 242 246 250;
+    --brand-100: 230 237 245;
+    --brand-200: 200 214 231;
+    --brand-300: 162 187 216;
+    --brand-400: 112 151 196;
+    --brand-500: 63 106 156;
+    --brand-600: 30 58 95;
+    --brand-700: 24 47 78;
+    --brand-800: 19 38 63;
+    --brand-900: 15 30 50;
+    --brand-950: 11 23 38;
+  }
+  html.dark {
+    --brand-50: 236 247 242;
+    --brand-100: 211 238 227;
+    --brand-200: 168 220 199;
+    --brand-300: 111 195 163;
+    --brand-400: 74 168 134;
+    --brand-500: 47 138 107;
+    --brand-600: 31 111 86;
+    --brand-700: 31 95 74;
+    --brand-800: 23 74 58;
+    --brand-900: 18 57 46;
+    --brand-950: 15 46 37;
+  }
   html {
     color-scheme: light;
     -webkit-font-smoothing: antialiased;
@@ -15,10 +42,10 @@
     @apply bg-gray-50 text-gray-800 dark:bg-gray-950 dark:text-gray-100;
   }
   ::selection {
-    @apply bg-violet-200 text-violet-900 dark:bg-violet-700 dark:text-white;
+    @apply bg-brand-200 text-brand-900 dark:bg-brand-700 dark:text-white;
   }
   :focus-visible {
-    outline: 2px solid theme('colors.violet.500');
+    outline: 2px solid rgb(var(--brand-500));
     outline-offset: 2px;
   }
   input[type='number']::-webkit-inner-spin-button {
@@ -27,34 +54,28 @@
 }
 
 @layer components {
-  /* Soft branded backdrop behind the workspace */
+  /* Plain workspace background */
   .app-backdrop {
     background-color: theme('colors.gray.50');
-    background-image:
-      radial-gradient(60rem 30rem at 100% -10%, rgba(139, 92, 246, 0.08), transparent 60%),
-      radial-gradient(40rem 25rem at 0% 110%, rgba(99, 102, 241, 0.06), transparent 60%);
   }
   .dark .app-backdrop {
     background-color: theme('colors.gray.950');
-    background-image:
-      radial-gradient(60rem 30rem at 100% -10%, rgba(139, 92, 246, 0.12), transparent 60%),
-      radial-gradient(40rem 25rem at 0% 110%, rgba(79, 70, 229, 0.08), transparent 60%);
   }
 
   /* Range inputs */
   .range-input {
     @apply w-full h-1.5 rounded-full appearance-none cursor-pointer bg-gray-200 dark:bg-gray-700;
-    accent-color: theme('colors.violet.600');
+    accent-color: rgb(var(--brand-600));
   }
   .range-input::-webkit-slider-thumb {
-    @apply appearance-none w-3.5 h-3.5 rounded-full bg-white border-2 border-violet-600 shadow transition-transform;
+    @apply appearance-none w-3.5 h-3.5 rounded-full bg-white border-2 border-brand-600 shadow transition-transform;
   }
   .range-input:hover::-webkit-slider-thumb,
   .range-input:focus-visible::-webkit-slider-thumb {
     transform: scale(1.2);
   }
   .range-input::-moz-range-thumb {
-    @apply w-3.5 h-3.5 rounded-full bg-white border-2 border-violet-600 shadow;
+    @apply w-3.5 h-3.5 rounded-full bg-white border-2 border-brand-600 shadow;
   }
 }
 

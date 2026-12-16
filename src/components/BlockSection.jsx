@@ -19,7 +19,7 @@ const BlockSection = ({
 
   return (
     <section className={cn("mb-4 sm:mb-6 border rounded-xl sm:rounded-2xl shadow-sm transition-colors", hasError ? "border-red-200 dark:border-red-900/70 bg-red-50/40 dark:bg-red-950/10" : "border-gray-200/80 dark:border-gray-800 bg-white/80 dark:bg-gray-900/50")}>
-      <div className={cn("sticky -top-3 sm:-top-4 lg:-top-6 z-20 flex items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-3 cursor-pointer backdrop-blur rounded-t-xl sm:rounded-t-2xl transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500", isCollapsed && "rounded-b-xl sm:rounded-b-2xl", hasError ? "bg-red-50/90 dark:bg-red-950/60" : "bg-white/90 dark:bg-gray-900/90 hover:bg-gray-50/90 dark:hover:bg-gray-800/90")}
+      <div className={cn("sticky -top-3 sm:-top-4 lg:-top-6 z-20 flex items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-3 cursor-pointer backdrop-blur rounded-t-xl sm:rounded-t-2xl transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500", isCollapsed && "rounded-b-xl sm:rounded-b-2xl", hasError ? "bg-red-50/90 dark:bg-red-950/60" : "bg-white/90 dark:bg-gray-900/90 hover:bg-gray-50/90 dark:hover:bg-gray-800/90")}
         onClick={onToggleCollapse} role="button" tabIndex={0} aria-expanded={!isCollapsed}
         onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onToggleCollapse(); } }}>
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -33,7 +33,7 @@ const BlockSection = ({
         </div>
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0" onClick={e => e.stopPropagation()}>
           <Button variant="ghost" size="icon" onClick={() => onDeleteBlock(wholeBlock)} className="text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30" title="Delete Block"><Trash2 size={16} /></Button>
-          <Button variant="ghost" size="icon" onClick={() => onSelectBlock(wholeBlock, !isAllSelected)} title={isAllSelected ? "Deselect Block" : "Select Block"}>{isAllSelected ? <CheckSquare size={18} className="text-violet-600 dark:text-violet-400" /> : <Square size={18} className="text-gray-500 dark:text-gray-400" />}</Button>
+          <Button variant="ghost" size="icon" onClick={() => onSelectBlock(wholeBlock, !isAllSelected)} title={isAllSelected ? "Deselect Block" : "Select Block"}>{isAllSelected ? <CheckSquare size={18} className="text-brand-600 dark:text-brand-400" /> : <Square size={18} className="text-gray-500 dark:text-gray-400" />}</Button>
           <Button variant="ghost" size="icon" onClick={() => onDownloadBlock(wholeBlock)} title="Download Block"><Download size={16} /></Button>
         </div>
       </div>
