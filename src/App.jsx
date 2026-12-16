@@ -106,8 +106,9 @@ export default function GlyphScopeX() {
   // On a phone the sidebar covers the page, so it starts closed there
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => (isPhoneLayout() ? false : pref('isSidebarOpen', true)));
   const [showGuidelines, setShowGuidelines] = useState(() => pref('showGuidelines', false));
-  // Sidebar tab: Font (fonts, axes, blocks) · Glyph (canvas, position, look) · Export (tools, format, file names)
-  const [sidebarTab, setSidebarTab] = useState(() => pref('sidebarTab', 'glyph', ['font', 'glyph', 'export']));
+  // Sidebar tab: Font (fonts, axes, blocks) · Glyph (canvas, position, look) · Export (tools, format, file names).
+  // Every visit starts on Glyph; the chosen tab is kept while the app is open.
+  const [sidebarTab, setSidebarTab] = useState('glyph');
   const [cardSize, setCardSize] = useState(() => (CARD_SIZES[prefs.cardSize] ? prefs.cardSize : 'md'));
   const [inspectIndex, setInspectIndex] = useState(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -201,12 +202,12 @@ export default function GlyphScopeX() {
   useEffect(() => {
     const t = setTimeout(() => savePrefs({
       globalSettings: { ...globalSettings, translateX: 0, translateY: 0 },
-      filterMode, isSidebarOpen, sidebarTab, showGuidelines, cardSize, searchConfig,
+      filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig,
       exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts,
       sprite: { formats: spriteModal.formats, transparent: spriteModal.transparent, cell: spriteModal.cell, color: spriteModal.color },
     }), 300);
     return () => clearTimeout(t);
-  }, [globalSettings, filterMode, isSidebarOpen, sidebarTab, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
+  }, [globalSettings, filterMode, isSidebarOpen, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {

@@ -178,7 +178,7 @@ const Sidebar = ({
   const scrollRef = useRef(null);
   // Each tab keeps its own scroll position
   const scrollPos = useRef({});
-  const tab = font ? sidebarTab : 'font';
+  const tab = sidebarTab;
   const switchTab = (id) => {
     if (scrollRef.current) scrollPos.current[tab] = scrollRef.current.scrollTop;
     setSidebarTab(id);
@@ -217,13 +217,13 @@ const Sidebar = ({
         <label className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500" title="Add fonts">
           <Upload size={18} /><input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
         </label>
-        {font && (
-          <>
-            <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
+        <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
             {SIDEBAR_TABS.map(({ id, label, icon, hint }) => {
               const Icon = icon;
               return <Button key={id} variant="ghost" size="icon" onClick={() => openAt(id)} title={`${label}: ${hint}`} aria-label={`Open the ${label} tab`}><Icon size={18} /></Button>;
             })}
+        {font && (
+          <>
             <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
             <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester"><Keyboard size={18} /></Button>
           </>
@@ -239,9 +239,9 @@ const Sidebar = ({
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(false)} title="Collapse sidebar"><PanelLeftClose size={20} /></Button>
       </div>
 
-      {font && <TabBar tab={tab} onChange={switchTab} badges={{ font: fontList.length > 1 ? fontList.length : null, glyph: selectionCount > 0 ? (selectionCount > 99 ? '99+' : selectionCount) : null }} />}
+      <TabBar tab={tab} onChange={switchTab} badges={{ font: fontList.length > 1 ? fontList.length : null, glyph: selectionCount > 0 ? (selectionCount > 99 ? '99+' : selectionCount) : null }} />
 
-      <div ref={scrollRef} id="sb-panel" role={font ? 'tabpanel' : undefined} aria-labelledby={font ? `sb-tab-${tab}` : undefined} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
+      <div ref={scrollRef} id="sb-panel" role="tabpanel" aria-labelledby={`sb-tab-${tab}`} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
         {tab === 'font' && (
           <>
           {/* ---------------- Fonts ---------------- */}
@@ -422,6 +422,13 @@ const Sidebar = ({
 
         {tab === 'glyph' && (
           <>
+          {font && (
+            <div className="px-4 pt-3">
+              <button type="button" onClick={handleTypeTester} className="w-full min-h-9 flex items-center justify-center gap-2 px-3 py-1.5 border rounded-lg font-semibold text-sm transition-colors bg-brand-50 text-brand-700 border-brand-200 hover:bg-brand-100 hover:border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800 dark:hover:bg-brand-900/50 dark:hover:border-brand-700" title="Live Type Tester (T)">
+                <Keyboard size={16} /> Type Tester
+              </button>
+            </div>
+          )}
           {selectionCount > 0 && (
             <div className="mx-4 mt-3 flex items-center gap-2 text-[11px] text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 border border-brand-100 dark:border-brand-900 rounded-lg p-2">
               <MousePointerClick size={14} className="shrink-0" />
@@ -531,12 +538,10 @@ const Sidebar = ({
 
         {tab === 'export' && (
           <>
+          {!font && <p className="px-4 py-6 text-xs text-center text-gray-500 dark:text-gray-400">Load a font to see the tools and download options.</p>}
           {/* ---------------- Tools ---------------- */}
           {font && (
             <Section id="tools" title="Tools" icon={Wrench}>
-              <button type="button" onClick={handleTypeTester} className="w-full min-h-9 flex items-center justify-center gap-2 px-3 py-1.5 border rounded-lg font-semibold text-sm transition-colors bg-brand-50 text-brand-700 border-brand-200 hover:bg-brand-100 hover:border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800 dark:hover:bg-brand-900/50 dark:hover:border-brand-700" title="Live Type Tester">
-                <Keyboard size={16} /> Type Tester
-              </button>
               <div className="grid grid-cols-3 gap-1.5">
                 <ToolButton onClick={handleSubsetExport} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
                 <ToolButton onClick={handleCSSExport} icon={FileCode} label="Get CSS" title="Get @font-face CSS snippet" />
