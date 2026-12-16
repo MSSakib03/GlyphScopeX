@@ -143,3 +143,14 @@ describe('canvas size preference', () => {
     expect(cleanTesterPrefs({ fitMode: 'wrap' }).fitMode).toBe('wrap');
   });
 });
+
+describe('feature tags that can be toggled', () => {
+  it('leaves out private tags with spaces, which HarfBuzz could not be given', async () => {
+    const { isToggleableFeature, featureString } = await import('../src/utils/typeTester.js');
+    expect(isToggleableFeature('liga')).toBe(true);
+    expect(isToggleableFeature('ss01')).toBe(true);
+    expect(isToggleableFeature('RQD ')).toBe(false);
+    expect(isToggleableFeature('')).toBe(false);
+    expect(featureString({ 'RQD ': 1, dlig: 1 })).toBe('dlig=1');
+  });
+});
