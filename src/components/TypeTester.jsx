@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Keyboard, Download, ChevronUp, ChevronDown, RotateCcw, Settings2 } from 'lucide-react';
+import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Keyboard, Download, ChevronUp, ChevronDown, RotateCcw, Settings2, BarChart3, AlertTriangle } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, ClampedNumberInput } from './UIComponents';
 import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
 import { registeredFaces, instanceFaces, dropInstance, forgetClosedFonts } from '../utils/testerFaces';
-import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS } from '../utils/typeTester';
+import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, applyCase, missingChars, parseSizes, rowBaselines } from '../utils/typeTester';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -117,28 +117,50 @@ const getMeasureCtx = () => {
 };
 const splitLines = (text) => String(text).split(/\r?\n/);
 
-/** Size of a block of lines including padding. */
-const measureLines = (cssFont, lines, fontSize, padH, padV, lineHeight = 1.3) => {
-  const ctx = getMeasureCtx();
-  ctx.font = cssFont;
-  let width = 0;
-  let ascent = 0;
-  let descent = 0;
-  lines.forEach(line => {
-    const m = ctx.measureText(line || ' ');
-    width = Math.max(width, m.width);
-    ascent = Math.max(ascent, m.fontBoundingBoxAscent || m.actualBoundingBoxAscent || fontSize);
-    descent = Math.max(descent, m.fontBoundingBoxDescent || m.actualBoundingBoxDescent || fontSize * 0.25);
-  });
-  return {
-    w: Math.max(1, Math.ceil(width + padH * 2)),
-    h: Math.max(1, Math.ceil((lines.length - 1) * fontSize * lineHeight + ascent + descent + padV * 2)),
-  };
+// HarfBuzz shapes and places every line, so OpenType features, letter spacing and every
+// variation axis show exactly; the preview draws the glyph outlines. If HarfBuzz can't load,
+// the browser's own text drawing is used instead (no feature choices then).
+let shaperApi = null;
+let shaperLoad = null;
+const loadShaper = () => {
+  if (!shaperLoad) {
+    shaperLoad = import('../utils/hb')
+      .then(async (mod) => { shaperApi = { mod, hb: await mod.getHarfBuzz() }; return shaperApi; })
+      .catch((e) => { shaperLoad = null; throw e; });
+  }
+  return shaperLoad;
 };
 
-/** Vertical centre of each line, the block being centred in the canvas. */
-const lineCenters = (count, h, fontSize, lineHeight) =>
-  Array.from({ length: count }, (_, i) => h / 2 + (i - (count - 1) / 2) * fontSize * lineHeight);
+const layoutCache = new Map(); // font, instance, features, spacing, size, text → placed glyphs
+const pathCache = new Map();   // font, instance, glyph → Path2D in font units
+const cached = (map, key, make, limit) => {
+  if (map.has(key)) return map.get(key);
+  const value = make();
+  if (map.size >= limit) map.clear();
+  map.set(key, value);
+  return value;
+};
+
+const canvasLetterSpacing = typeof CanvasRenderingContext2D !== 'undefined' && 'letterSpacing' in CanvasRenderingContext2D.prototype;
+const setCanvasSpacing = (ctx, px) => { if (canvasLetterSpacing) ctx.letterSpacing = `${px}px`; };
+
+// Space at the left of a waterfall for the size of each row
+const LABEL_GUTTER = 48;
+const LABEL_FONT = '11px "IBM Plex Sans", system-ui, sans-serif';
+const formatSize = (n) => `${Math.round(n * 10) / 10}px`;
+
+/** Vertical metrics in em: ascent and descent (positive) from hhea, x-height and cap height from OS/2. */
+const vMetrics = (f) => {
+  const font = f?.fontObj;
+  const upm = font?.unitsPerEm || 1000;
+  const os2 = font?.tables?.os2;
+  return {
+    ascent: font?.ascender > 0 ? font.ascender / upm : 0.8,
+    descent: font?.descender <= 0 ? -font.descender / upm : 0.2,
+    xHeight: os2?.sxHeight > 0 ? os2.sxHeight / upm : null,
+    capHeight: os2?.sCapHeight > 0 ? os2.sCapHeight / upm : null,
+  };
+};
 
 // Keep the tester's text & options when it is re-mounted (fonts added/removed); also saved between visits
 let savedState = null;
@@ -200,6 +222,15 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   const [exportTransparent, setExportTransparent] = useState(initial.exportTransparent);
   const [svgExportType, setSvgExportType] = useState(initial.svgExportType);
   const [pngScale, setPngScale] = useState(initial.pngScale);
+  // Letter spacing in % of the font size, as in design apps
+  const [letterSpacing, setLetterSpacing] = useState(initial.letterSpacing);
+  // OpenType features the user turned on or off: { tag: 0 | 1 }; the rest stay at the default
+  const [features, setFeatures] = useState(initial.features);
+  const [textCase, setTextCase] = useState(initial.textCase);
+  const [waterfallSizes, setWaterfallSizes] = useState(initial.waterfallSizes);
+  const [waterfallLabels, setWaterfallLabels] = useState(initial.waterfallLabels);
+  const [showGuides, setShowGuides] = useState(initial.showGuides);
+  const [showShapingFeatures, setShowShapingFeatures] = useState(false);
   const [selectedFonts, setSelectedFonts] = useState(() => new Set(fontList.map((_, i) => i).filter(i => !layerMemory.hidden.has(fontList[i].id))));
   const [fontStyles, setFontStyles] = useState(() => Object.fromEntries(fontList.map((f, i) => [i, layerMemory.styles[f.id] || { color: getAutoColor(i), opacity: 0.7 }])));
   const [layerOrder, setLayerOrder] = useState(() => {
@@ -223,10 +254,10 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   const canvasRefs = useRef({});
 
   useEffect(() => {
-    savedState = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale };
+    savedState = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, features, textCase, waterfallSizes, waterfallLabels, showGuides };
     const t = setTimeout(() => saveTesterPrefs(savedState), 400);
     return () => clearTimeout(t);
-  }, [text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale]);
+  }, [text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, features, textCase, waterfallSizes, waterfallLabels, showGuides]);
 
   useEffect(() => {
     fontList.forEach((f, i) => {
@@ -241,6 +272,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     setText(d.text); setPangramKey(d.pangramKey); setFontSize(d.fontSize); setLineHeight(d.lineHeight); setAlign(d.align);
     setPadH(d.padH); setPadV(d.padV); setFitMode(d.fitMode); setManualCanvasW(d.manualCanvasW); setManualCanvasH(d.manualCanvasH);
     setTextColor(d.textColor); setViewMode(d.viewMode); setExportTransparent(d.exportTransparent); setSvgExportType(d.svgExportType); setPngScale(d.pngScale);
+    setLetterSpacing(d.letterSpacing); setFeatures({}); setTextCase(d.textCase); setWaterfallSizes(d.waterfallSizes); setWaterfallLabels(d.waterfallLabels); setShowGuides(d.showGuides);
     setSelectedFonts(new Set(fontList.map((_, i) => i)));
     setFontStyles(Object.fromEntries(fontList.map((_, i) => [i, { color: getAutoColor(i), opacity: 0.7 }])));
     setLayerOrder(fontList.map((_, i) => i));
@@ -263,7 +295,25 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     return () => { cancelled = true; };
   }, [fontList]);
 
-  // Static copies for instances the canvas can't show by itself (see ensureInstanceFace)
+  // HarfBuzz for shaping and drawing (see loadShaper)
+  const [shaper, setShaper] = useState(shaperApi);
+  const [shaperFailed, setShaperFailed] = useState(false);
+  useEffect(() => {
+    if (shaperApi) return undefined;
+    let cancelled = false;
+    loadShaper().then((api) => { if (!cancelled) setShaper(api); }).catch((e) => {
+      console.warn('HarfBuzz could not load; the Type Tester uses the browser to draw text', e);
+      if (!cancelled) setShaperFailed(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+  const isReady = isFontsReady && (!!shaper || shaperFailed);
+  // Colour fonts are drawn by the browser, which shows their colours
+  const colorFonts = useMemo(() => new Set(fontList.filter(f => isColorFont(f.buffer)).map(f => f.id)), [fontList]);
+  const drawnByBrowser = (f) => shaperFailed || colorFonts.has(f.id);
+
+  // Static copies for instances the canvas can't show by itself (see ensureInstanceFace).
+  // Only needed where the browser draws (no HarfBuzz, or a colour font): HarfBuzz draws every axis itself.
   const [instanceTick, setInstanceTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
@@ -271,7 +321,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     const t = setTimeout(() => {
       fontList.forEach(f => {
         const coords = variations[f.id] || null;
-        if (!needsInstance(coords)) { dropInstance(f.id); return; }
+        if (!needsInstance(coords) || !(shaperFailed || colorFonts.has(f.id))) { dropInstance(f.id); return; }
         ensureInstanceFace(f, coords)
           .then(() => { if (!cancelled) setInstanceTick(n => n + 1); })
           .catch(e => {
@@ -282,21 +332,89 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       });
     }, 250);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [fontList, variations]);
+  }, [fontList, variations, shaperFailed, colorFonts]);
 
+  // The OpenType features in each font (and the name a font gives its stylistic sets)
+  const fontFeatureMap = useMemo(() => {
+    if (!shaper) return {};
+    const out = {};
+    fontList.forEach((f) => {
+      try { out[f.id] = shaper.mod.fontFeatures(shaper.hb, f.buffer); } catch (e) { console.warn('Could not read the features of', f.name, e); out[f.id] = []; }
+    });
+    return out;
+  }, [shaper, fontList]);
+  const featureSets = useMemo(() => Object.fromEntries(Object.entries(fontFeatureMap).map(([id, list]) => [id, new Set(list.map(x => x.tag))])), [fontFeatureMap]);
+  /** HarfBuzz feature string for a font: only what the user changed and the font has. */
+  const featsFor = (f) => featureString(features, featureSets[f.id] || new Set());
+  // Every feature in the loaded fonts, with how many fonts have it
+  const allFeatures = useMemo(() => {
+    const byTag = new Map();
+    fontList.forEach((f) => (fontFeatureMap[f.id] || []).forEach(({ tag, name }) => {
+      const e = byTag.get(tag) || { tag, name: null, count: 0 };
+      e.count += 1;
+      if (!e.name && name) e.name = name;
+      byTag.set(tag, e);
+    }));
+    return [...byTag.values()].sort((x, y) => x.tag.localeCompare(y.tag));
+  }, [fontList, fontFeatureMap]);
+  const toggleFeature = (tag) => setFeatures(prev => ({ ...prev, [tag]: featureOn(tag, prev) ? 0 : 1 }));
+
+  const shownText = applyCase(text, textCase);
+  const isWaterfall = viewMode === 'waterfall';
+  const waterfallList = useMemo(() => { const l = parseSizes(waterfallSizes); return l.length ? l : [fontSize]; }, [waterfallSizes, fontSize]);
+  const gutter = isWaterfall && waterfallLabels ? LABEL_GUTTER : 0;
+  const spacingPx = (size) => (size * letterSpacing) / 100;
   const wrapping = fitMode === 'wrap';
-  /** The lines a font draws: as typed, or word-wrapped to the canvas width in Wrap mode. */
-  const linesFor = (f, exact = false) => {
-    if (!wrapping || !f) return splitLines(text);
+
+  /** A line placed at one size: { width, glyphs } (glyphs is null when the browser draws it). */
+  const layoutOf = (f, str, size, exact = false) => {
+    const coords = coordsOf(f);
+    if (shaper && !drawnByBrowser(f)) {
+      const feats = featsFor(f);
+      const ls = spacingPx(size);
+      const key = `${f.id}|${coords ? coordsKey(coords) : ''}|${feats}|${ls}|${size}|${str}`;
+      return cached(layoutCache, key, () => shaper.mod.layoutLine(shaper.hb, f.buffer, str, { fontSize: size, coords, features: feats, letterSpacing: ls }), 4000);
+    }
     const ctx = getMeasureCtx();
-    ctx.font = cssFontFor(f, variations[f.id], fontSize, exact);
-    return wrapLines(text, manualCanvasW - padH * 2, (str) => ctx.measureText(str).width);
+    ctx.font = cssFontFor(f, coords, size, exact);
+    setCanvasSpacing(ctx, spacingPx(size));
+    // The canvas adds spacing after the last character too
+    const w = ctx.measureText(str).width - (canvasLetterSpacing && str ? spacingPx(size) : 0);
+    return { width: Math.max(0, w), glyphs: null };
   };
-  const measureFont = (f, exact = false) => measureLines(cssFontFor(f, variations[f.id], fontSize, exact), linesFor(f, exact), fontSize, padH, padV, lineHeight);
+
+  /** The rows a font draws: each line of the text at the font size, or at every waterfall size. */
+  const rowsFor = (f, exact = false) => {
+    const sizes = isWaterfall ? waterfallList : [fontSize];
+    // A waterfall shows the text on one line at each size
+    const source = isWaterfall ? shownText.replace(/\s*\r?\n\s*/g, ' ') : shownText;
+    const rows = [];
+    sizes.forEach((size) => {
+      const lines = wrapping
+        ? wrapLines(source, manualCanvasW - padH * 2 - gutter, (str) => layoutOf(f, str, size, exact).width)
+        : splitLines(source);
+      lines.forEach((t, k) => rows.push({ text: t, size, label: isWaterfall && waterfallLabels && k === 0 ? formatSize(size) : null }));
+    });
+    return rows;
+  };
+
+  /** Rows, their baselines and the size of the block with padding. */
+  const blockFor = (f, exact = false) => {
+    const rows = rowsFor(f, exact);
+    const { baselines, height } = rowBaselines(rows.map(r => r.size), lineHeight, vMetrics(f));
+    let widest = 0;
+    rows.forEach((r) => { if (r.text) widest = Math.max(widest, layoutOf(f, r.text, r.size, exact).width); });
+    return {
+      rows, baselines, blockH: height,
+      w: Math.max(1, Math.ceil(widest + gutter + padH * 2)),
+      h: Math.max(1, Math.ceil(height + padV * 2)),
+    };
+  };
+  const measureFont = (f, exact = false) => { const b = blockFor(f, exact); return { w: b.w, h: b.h }; };
 
   // Shared canvas size for "Fit largest" and "Wrap" (largest of the selected fonts)
   const measureFit = (exact = false) => {
-    if (!isFontsReady || fontList.length === 0) return { w: manualCanvasW, h: manualCanvasH };
+    if (!isReady || fontList.length === 0) return { w: manualCanvasW, h: manualCanvasH };
     const indices = selectedFonts.size === 0 ? fontList.map((_, i) => i) : Array.from(selectedFonts);
     let w = 1, h = 1;
     indices.forEach(i => {
@@ -306,9 +424,10 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     });
     return { w: wrapping ? manualCanvasW : w, h };
   };
-  // instanceTick: measure again once a static instance has loaded (cssFontFor then names it)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const fitSize = useMemo(() => measureFit(), [isFontsReady, fontList, selectedFonts, text, fontSize, padH, padV, lineHeight, manualCanvasW, manualCanvasH, variations, instanceTick, wrapping]);
+  // Re-measured on every render: shaped lines are cached, so this stays quick.
+  // instanceTick re-renders once a static instance has loaded (cssFontFor then names it).
+  void instanceTick;
+  const fitSize = measureFit();
 
   const effectiveFitMode = viewMode === 'overlay' && fitMode === 'separate' ? 'together' : fitMode;
   const sharedW = effectiveFitMode === 'none' ? manualCanvasW : fitSize.w;
@@ -323,8 +442,41 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
   /** Background when it isn't transparent: white, or black when every layer's text is light (white text in dark mode). */
   const backgroundFor = (layers) => (layers.length && layers.every(l => isLightColor(l.color)) ? '#000000' : '#FFFFFF');
 
+  /** Where a line of the given width starts in a canvas w wide. */
+  const startX = (width, w) => {
+    const left = padH + gutter;
+    const right = w - padH;
+    if (align === 'right') return right - width;
+    if (align === 'center') return (left + right) / 2 - width / 2;
+    return left;
+  };
+
+  const glyphPath = (f, coords, id) => cached(pathCache, `${f.id}|${coords ? coordsKey(coords) : ''}|${id}`, () => {
+    const d = shaper.mod.glyphPathData(shaper.hb, f.buffer, id, { fontSize: f.fontObj?.unitsPerEm || 1000, coords });
+    return d ? new Path2D(d) : null;
+  }, 20000);
+
+  /** Metric lines of a font at one row (preview only): ascender, cap height, x-height, baseline, descender. */
+  const drawGuides = (ctx, f, size, y, w) => {
+    const m = vMetrics(f);
+    const lines = [[-m.ascent, false], [m.capHeight === null ? null : -m.capHeight, false], [m.xHeight === null ? null : -m.xHeight, false], [0, true], [m.descent, false]];
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1;
+    lines.forEach(([v, isBaseline]) => {
+      if (v === null) return;
+      const yy = Math.round(y + v * size) + 0.5;
+      ctx.strokeStyle = isBaseline ? 'rgba(220, 38, 38, 0.55)' : 'rgba(37, 99, 235, 0.3)';
+      ctx.beginPath();
+      ctx.moveTo(0, yy);
+      ctx.lineTo(w, yy);
+      ctx.stroke();
+    });
+    ctx.restore();
+  };
+
   /** Paint text layers into a canvas of w × h CSS pixels at the given pixel scale. */
-  const paint = (canvas, w, h, layers, scale, exact = false) => {
+  const paint = (canvas, w, h, layers, scale, exact = false, guides = false) => {
     const pw = Math.max(1, Math.round(w * scale));
     const ph = Math.max(1, Math.round(h * scale));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
@@ -332,35 +484,64 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (!exportTransparent) { ctx.fillStyle = backgroundFor(layers); ctx.fillRect(0, 0, w, h); }
-    const x = align === 'center' ? w / 2 : align === 'right' ? w - padH : padH;
-    layers.forEach(({ f, color, opacity }) => {
+    layers.forEach(({ f, color, opacity }, layerIndex) => {
       if (!f) return;
-      const lines = linesFor(f, exact);
-      const ys = lineCenters(lines.length, h, fontSize, lineHeight);
+      const coords = coordsOf(f);
+      const { rows, baselines, blockH } = blockFor(f, exact);
+      const top = (h - blockH) / 2;
+      const upm = f.fontObj?.unitsPerEm || 1000;
       ctx.save();
       ctx.globalAlpha = opacity;
-      ctx.font = cssFontFor(f, variations[f.id], fontSize, exact);
       ctx.fillStyle = color;
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = align;
-      lines.forEach((line, i) => ctx.fillText(line, x, ys[i]));
+      rows.forEach((row, i) => {
+        const y = top + baselines[i];
+        if (guides && layerIndex === 0) drawGuides(ctx, f, row.size, y, w);
+        if (row.label) {
+          ctx.save();
+          ctx.globalAlpha = opacity * 0.55;
+          ctx.font = LABEL_FONT;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillText(row.label, padH, y);
+          ctx.restore();
+        }
+        if (!row.text) return;
+        const layout = layoutOf(f, row.text, row.size, exact);
+        const x0 = startX(layout.width, w);
+        if (layout.glyphs) {
+          const k = row.size / upm;
+          layout.glyphs.forEach((g) => {
+            const path = glyphPath(f, coords, g.id);
+            if (!path) return;
+            ctx.setTransform(scale * k, 0, 0, scale * k, scale * (x0 + g.x), scale * (y + g.y));
+            ctx.fill(path);
+          });
+          ctx.setTransform(scale, 0, 0, scale, 0, 0);
+        } else {
+          ctx.font = cssFontFor(f, coords, row.size, exact);
+          setCanvasSpacing(ctx, spacingPx(row.size));
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillText(row.text, x0, y);
+        }
+      });
       ctx.restore();
     });
   };
 
   // Draw the previews (at device pixel ratio, so they stay sharp on HiDPI screens)
   useEffect(() => {
-    if (!isFontsReady) return undefined;
+    if (!isReady) return undefined;
     const raf = requestAnimationFrame(() => {
       const dpr = Math.min(3, window.devicePixelRatio || 1);
       const show = (canvas, w, h, layers) => {
         // A canvas too big for the browser comes out blank (iPhone: above 16.7 million pixels)
-        paint(canvas, w, h, layers, safeCanvasScale(w, h, dpr));
+        paint(canvas, w, h, layers, safeCanvasScale(w, h, dpr), false, showGuides);
         canvas.style.width = `${w}px`;
         canvas.dataset.w = String(w);
         canvas.dataset.h = String(h);
       };
-      if (viewMode === 'list') {
+      if (viewMode !== 'overlay') {
         fontList.forEach((f, i) => {
           const canvas = canvasRefs.current[`list-${i}`];
           if (!canvas) return;
@@ -374,6 +555,12 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     });
     return () => cancelAnimationFrame(raf);
   });
+
+  // Characters of the text that each font has no glyph for
+  const missingByFont = Object.fromEntries(fontList.map((f) => {
+    const map = f.fontObj?.tables?.cmap?.glyphIndexMap;
+    return [f.id, map ? missingChars(shownText, ch => map[ch.codePointAt(0)] > 0) : []];
+  }));
 
   const updateFontStyle = (index, key, value) => {
     setFontStyles(prev => ({ ...prev, [index]: { ...(prev[index] || { color: getAutoColor(index), opacity: 0.7 }), [key]: value } }));
@@ -423,48 +610,59 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
 
   const buildSvg = async (canvasId) => {
     const { w, h } = canvasSize(canvasId);
-    const x = align === 'center' ? w / 2 : align === 'right' ? w - padH : padH;
-
+    const outline = svgExportType === 'outline';
     let body = '';
     let css = '';
-    let hb = null;
-    if (svgExportType === 'outline') {
-      try { hb = await import('../utils/hb'); } catch (e) { console.warn('HarfBuzz unavailable, using basic layout', e); }
-    }
     const layers = layersFor(canvasId);
     for (const { f, color, opacity } of layers) {
       if (!f) continue;
-      const family = familyFor(f);
-      const lines = linesFor(f);
-      const ys = lineCenters(lines.length, h, fontSize, lineHeight);
-      if (svgExportType === 'outline') {
-        const font = f.fontObj;
-        const scale = fontSize / font.unitsPerEm;
-        // Match the canvas' "middle" baseline: centre of the em box
-        const shift = ((font.ascender + font.descender) / 2) * scale;
-        // Outlines honour every variation axis of the selected instance
-        const parts = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (!lines[i]) continue;
-          let d = null;
-          // HarfBuzz: full shaping (conjuncts, reph, mark positioning, kerning)
-          if (hb) {
-            try { d = (await hb.shapeToPath(f.buffer, lines[i], { fontSize, x, baselineY: ys[i] + shift, align, coords: coordsOf(f) })).d; }
-            catch (e) { console.warn('HarfBuzz shaping failed', e); }
-          }
-          parts.push(d ?? textToPath(font, lines[i], fontSize, x, ys[i] + shift, align, coordsOf(f)).d);
+      const coords = coordsOf(f);
+      const { rows, baselines, blockH } = blockFor(f);
+      const top = (h - blockH) / 2;
+      const fill = `fill="${escapeXml(color)}" fill-opacity="${opacity}"`;
+      rows.forEach((row, i) => {
+        if (row.label) {
+          const y = top + baselines[i];
+          body += `<text x="${padH}" y="${y}" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="11px" fill="${escapeXml(color)}" fill-opacity="${opacity * 0.55}">${escapeXml(row.label)}</text>`;
         }
-        const d = parts.join('');
-        body += `<path d="${d}" fill="${escapeXml(color)}" fill-opacity="${opacity}"/>`;
+      });
+      if (outline) {
+        // Outlines honour every variation axis, feature choice and the letter spacing
+        const parts = [];
+        rows.forEach((row, i) => {
+          if (!row.text) return;
+          const y = top + baselines[i];
+          const layout = layoutOf(f, row.text, row.size);
+          const x0 = startX(layout.width, w);
+          if (layout.glyphs) {
+            parts.push(shaper.mod.linePathData(shaper.hb, f.buffer, layout, { fontSize: row.size, coords, x: x0, baselineY: y }));
+          } else {
+            // No HarfBuzz: opentype.js outlines (its own shaping, no feature choices or spacing)
+            parts.push(textToPath(f.fontObj, row.text, row.size, x0, y, 'left', coords).d);
+          }
+        });
+        body += `<path d="${parts.join('')}" ${fill}/>`;
       } else {
+        const family = familyFor(f);
         const format = fontFormatFromBuffer(f.buffer);
         const desc = faceDescriptors(f);
-        const coords = coordsOf(f);
         const descCss = `${desc.weight ? `font-weight:${desc.weight};` : ''}${desc.stretch ? `font-stretch:${desc.stretch};` : ''}`;
-        const varStyle = coords ? ` style="font-variation-settings:${escapeXml(Object.entries(coords).map(([k, v]) => `'${k}' ${v}`).join(','))}"` : '';
         css += `@font-face{font-family:'${family}';src:url('data:${format.mime};base64,${arrayBufferToBase64(f.buffer)}') format('${format.css}');${descCss}}`;
-        lines.forEach((line, i) => {
-          body += `<text${varStyle} x="${x}" y="${ys[i]}" font-family="'${family}'" font-size="${fontSize}px" fill="${escapeXml(color)}" fill-opacity="${opacity}" text-anchor="${textAnchorFor(align)}" dominant-baseline="central" xml:space="preserve">${escapeXml(line)}</text>`;
+        const featCss = featureCss(features, featureSets[f.id] || new Set());
+        rows.forEach((row, i) => {
+          if (!row.text) return;
+          const y = top + baselines[i];
+          const ls = spacingPx(row.size);
+          const style = [
+            coords ? `font-variation-settings:${Object.entries(coords).map(([k, v]) => `'${k}' ${v}`).join(',')}` : '',
+            featCss ? `font-feature-settings:${featCss}` : '',
+            ls ? `letter-spacing:${+ls.toFixed(3)}px` : '',
+          ].filter(Boolean).join(';');
+          // CSS letter spacing also follows the last character: move centred and right-aligned text to match the preview
+          const left = padH + gutter;
+          const right = w - padH;
+          const x = align === 'center' ? (left + right) / 2 + ls / 2 : align === 'right' ? right + ls : left;
+          body += `<text${style ? ` style="${escapeXml(style)}"` : ''} x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" font-family="'${family}'" font-size="${row.size}px" ${fill} text-anchor="${textAnchorFor(align)}" xml:space="preserve">${escapeXml(row.text)}</text>`;
         });
       }
     }
@@ -485,8 +683,8 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
     const safeName = sanitizeFileName(`${label} - type test`);
     if (format === 'png') {
       const layers = layersFor(canvasId);
-      // The PNG must show the exact instance, not one still being made
-      await Promise.allSettled(layers.filter(l => l.f && needsInstance(coordsOf(l.f))).map(l => ensureInstanceFace(l.f, coordsOf(l.f))));
+      // Without HarfBuzz, the PNG must show the exact instance, not one still being made
+      await Promise.allSettled(layers.filter(l => l.f && drawnByBrowser(l.f) && needsInstance(coordsOf(l.f))).map(l => ensureInstanceFace(l.f, coordsOf(l.f))));
       // Measured now, with the instance that is drawn (the preview may still show the one before)
       const listFont = canvasId === 'overlay' ? null : fontList[Number(canvasId.split('-')[1])];
       const { w, h } = effectiveFitMode === 'none' ? { w: manualCanvasW, h: manualCanvasH }
@@ -553,8 +751,23 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
         <div id="tt-settings" className={`${showSettings ? 'block' : 'hidden'} md:block space-y-5`}>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-4 space-y-4 lg:border-r border-gray-100 dark:border-gray-700 lg:pr-4">
-            <SliderControl label="Font size" value={fontSize} min={8} max={300} typedMin={1} typedMax={2000} step={1} onChange={setFontSize} unit="px" />
+            {isWaterfall ? (
+              <div className="space-y-1.5">
+                <label htmlFor="tt-sizes" className="text-xs font-medium text-gray-600 dark:text-gray-300">Waterfall sizes (px)</label>
+                <input id="tt-sizes" type="text" inputMode="decimal" value={waterfallSizes} onChange={(e) => setWaterfallSizes(e.target.value)} placeholder="12, 16, 24, 32, 48, 72" className="w-full p-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded text-sm text-gray-800 dark:text-gray-100 outline-none focus:border-brand-400" />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-gray-500 dark:text-gray-400">Separate with commas, up to 20 sizes</span>
+                  <label className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400 cursor-pointer shrink-0">
+                    <input type="checkbox" checked={waterfallLabels} onChange={(e) => setWaterfallLabels(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
+                    Size labels
+                  </label>
+                </div>
+              </div>
+            ) : (
+              <SliderControl label="Font size" value={fontSize} min={8} max={300} typedMin={1} typedMax={2000} step={1} onChange={setFontSize} unit="px" />
+            )}
             <SliderControl label="Line height" value={lineHeight} min={0.8} max={3} typedMin={0.1} typedMax={10} step={0.05} onChange={setLineHeight} unit="×" />
+            <SliderControl label="Letter spacing" value={letterSpacing} min={-20} max={100} typedMin={-100} typedMax={500} step={1} onChange={setLetterSpacing} unit="%" />
             <div className="grid grid-cols-2 gap-2">
               <SliderControl label="Side padding" value={padH} min={0} max={200} typedMax={2000} step={5} onChange={setPadH} unit="px" />
               <SliderControl label="Top & bottom" value={padV} min={0} max={200} typedMax={2000} step={5} onChange={setPadV} unit="px" />
@@ -566,7 +779,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
               <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase">Canvas size</span>
               <div className="flex flex-wrap justify-end bg-gray-100 dark:bg-gray-900 rounded p-0.5" role="group" aria-label="Canvas size">
                 <button type="button" aria-pressed={effectiveFitMode === 'together'} title="Fit the text of the largest selected font; every canvas the same size" onClick={() => setFitMode('together')} className={`px-2 py-1 text-[10px] rounded ${toggleBtn(effectiveFitMode === 'together')}`}>Fit largest</button>
-                {viewMode === 'list' && (
+                {viewMode !== 'overlay' && (
                   <button type="button" aria-pressed={effectiveFitMode === 'separate'} title="Fit each font's text on its own" onClick={() => setFitMode('separate')} className={`px-2 py-1 text-[10px] rounded ${toggleBtn(effectiveFitMode === 'separate')}`}>Fit each</button>
                 )}
                 <button type="button" aria-pressed={effectiveFitMode === 'wrap'} title="Set the width; long lines wrap and the height fits" onClick={() => setFitMode('wrap')} className={`px-2 py-1 text-[10px] rounded ${toggleBtn(effectiveFitMode === 'wrap')}`}>Wrap</button>
@@ -623,18 +836,82 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
               </div>
             </div>
 
-            {viewMode === 'list' && (
+            {viewMode !== 'overlay' && (
               <div className="flex items-center gap-2 bg-gray-50 dark:bg-gray-900 p-1.5 rounded-lg border border-gray-200 dark:border-gray-700">
                 <input type="color" aria-label="Text colour" value={isHexColor(effectiveTextColor) ? effectiveTextColor.toLowerCase() : '#000000'} onChange={(e) => setTextColor(e.target.value)} className="h-6 w-6 rounded cursor-pointer border-none bg-transparent" />
                 <span className="text-xs text-gray-500 dark:text-gray-400">Text colour</span>
               </div>
             )}
 
-            <div className="flex gap-2 pt-1">
-              <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')} className={`flex-1 flex justify-center items-center gap-2 py-1.5 rounded-lg text-xs font-bold border ${viewMode === 'list' ? 'bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-300' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}`}><AlignLeft size={14} /> List</button>
-              <button type="button" aria-pressed={viewMode === 'overlay'} onClick={() => setViewMode('overlay')} className={`flex-1 flex justify-center items-center gap-2 py-1.5 rounded-lg text-xs font-bold border ${viewMode === 'overlay' ? 'bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-300' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}`}><Layers size={14} /> Overlay</button>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-gray-500 dark:text-gray-400">Case</span>
+              <div className="flex bg-gray-100 dark:bg-gray-900 p-0.5 rounded" role="group" aria-label="Case">
+                {[['none', 'As typed', 'Aa'], ['upper', 'All capitals', 'AB'], ['lower', 'All lowercase', 'ab'], ['title', 'Capital at the start of each word', 'Ab Cd']].map(([value, title, label]) => (
+                  <button key={value} type="button" title={title} aria-label={title} aria-pressed={textCase === value} onClick={() => setTextCase(value)} className={`px-2 py-1 text-[10px] rounded ${toggleBtn(textCase === value)}`}>{label}</button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 cursor-pointer text-xs text-gray-600 dark:text-gray-400" title="Ascender, cap height, x-height, baseline and descender. They show in the preview only, not in downloads.">
+              <input type="checkbox" checked={showGuides} onChange={(e) => setShowGuides(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
+              Metric lines (preview only)
+            </label>
+
+            <div className="flex gap-2 pt-1" role="group" aria-label="View">
+              {[['list', 'List', AlignLeft, 'Each font on its own'], ['overlay', 'Overlay', Layers, 'Fonts on top of each other'], ['waterfall', 'Waterfall', BarChart3, 'The text at several sizes']].map(([value, label, icon, title]) => {
+                const ViewIcon = icon;
+                return (
+                  <button key={value} type="button" title={title} aria-pressed={viewMode === value} onClick={() => setViewMode(value)} className={`flex-1 min-w-0 flex justify-center items-center gap-1.5 py-1.5 rounded-lg text-xs font-bold border ${viewMode === value ? 'bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-300' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}`}><ViewIcon size={14} className="shrink-0" /> <span className="truncate">{label}</span></button>
+                );
+              })}
             </div>
           </div>
+        </div>
+
+        <div className="pt-4 border-t border-dashed border-gray-200 dark:border-gray-700">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase">OpenType features</span>
+            {Object.keys(features).length > 0 && (
+              <button type="button" onClick={() => setFeatures({})} className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700"><RotateCcw size={11} /> Font defaults</button>
+            )}
+          </div>
+          {shaperFailed ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400">The text shaper could not load, so the preview uses the browser's default features and they can't be changed here.</p>
+          ) : !shaper ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400 animate-pulse">Reading the fonts' features…</p>
+          ) : allFeatures.length === 0 ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400">{fontList.length > 1 ? 'These fonts have' : 'This font has'} no OpenType features.</p>
+          ) : (() => {
+            const chip = ({ tag, name, count }) => {
+              const on = featureOn(tag, features);
+              const label = featureLabel(tag, name);
+              const partly = fontList.length > 1 && count < fontList.length;
+              return (
+                <button key={tag} type="button" aria-pressed={on} onClick={() => toggleFeature(tag)}
+                  title={`${label}${partly ? ` (in ${count} of ${fontList.length} fonts)` : ''}: ${on ? 'on' : 'off'}`}
+                  className={`max-w-full flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] ${on ? 'bg-brand-50 border-brand-200 text-brand-800 dark:bg-brand-900/30 dark:border-brand-700 dark:text-brand-200' : 'bg-white border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400'}`}>
+                  <span className="font-mono font-semibold">{tag}</span>
+                  <span className="truncate max-w-[9rem]">{label !== tag ? label : ''}</span>
+                  {partly && <span className="text-[9px] opacity-70">{count}/{fontList.length}</span>}
+                </button>
+              );
+            };
+            const optional = allFeatures.filter(x => !isShapingFeature(x.tag));
+            const shaping = allFeatures.filter(x => isShapingFeature(x.tag));
+            return (
+              <div className="space-y-2">
+                {optional.length > 0 ? <div className="flex flex-wrap gap-1.5">{optional.map(chip)}</div> : <p className="text-xs text-gray-500 dark:text-gray-400">No optional features: only the ones the script needs.</p>}
+                {shaping.length > 0 && (
+                  <div>
+                    <button type="button" onClick={() => setShowShapingFeatures(v => !v)} aria-expanded={showShapingFeatures} className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+                      <ChevronDown size={12} className={`transition-transform ${showShapingFeatures ? 'rotate-180' : ''}`} /> Script shaping features ({shaping.length}): for checking the font
+                    </button>
+                    {showShapingFeatures && <div className="flex flex-wrap gap-1.5 mt-2">{shaping.map(chip)}</div>}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {viewMode === 'overlay' && (
@@ -685,9 +962,9 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
       </div>
 
       <div className="space-y-6">
-        {!isFontsReady && <div className="text-center py-10 text-gray-500 dark:text-gray-400 animate-pulse">Loading fonts...</div>}
+        {!isReady && <div className="text-center py-10 text-gray-500 dark:text-gray-400 animate-pulse">Loading fonts...</div>}
 
-        {isFontsReady && viewMode === 'list' && fontList.map((f, idx) => (
+        {isReady && viewMode !== 'overlay' && fontList.map((f, idx) => (
           <div key={f.id} className={`border rounded-xl overflow-hidden shadow-sm ${selectedFonts.has(idx) ? 'border-brand-200 dark:border-brand-900 bg-white dark:bg-gray-800' : 'border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 opacity-60'}`}>
             <div className="bg-gray-50 dark:bg-gray-900/50 px-3 sm:px-4 py-2 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center flex-wrap gap-2">
               <button type="button" className="flex items-center gap-3 min-w-0 flex-1 text-left" onClick={() => toggleFontSelection(idx)}>
@@ -697,9 +974,15 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
                 <span className="font-semibold text-sm text-gray-800 dark:text-gray-200 select-none truncate">{f.name}</span>
                 {coordsOf(f) && <span className="text-[10px] font-mono text-brand-600 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 px-1.5 py-0.5 rounded">{Object.entries(coordsOf(f)).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ')}</span>}
               </button>
+              {missingByFont[f.id]?.length > 0 && (
+                <span className="order-last basis-full sm:basis-auto sm:order-none flex items-center gap-1 min-w-0 text-[11px] text-amber-700 dark:text-amber-300" title={`Not in this font: ${missingByFont[f.id].join(' ')}`}>
+                  <AlertTriangle size={12} className="shrink-0" />
+                  <span className="truncate">{missingByFont[f.id].length} missing: {missingByFont[f.id].slice(0, 12).join(' ')}{missingByFont[f.id].length > 12 ? ' …' : ''}</span>
+                </span>
+              )}
               <div className="flex gap-2">
-                <Button variant="outline" size="xs" onClick={() => handleDownload(`list-${idx}`, fileLabel(f), 'png')} title={`Download PNG (${pngScale}x)`}><Download size={12} /> PNG</Button>
-                <Button variant="outline" size="xs" onClick={() => handleDownload(`list-${idx}`, fileLabel(f), 'svg')} title="Download SVG"><Download size={12} /> SVG</Button>
+                <Button variant="outline" size="xs" onClick={() => handleDownload(`list-${idx}`, `${fileLabel(f)}${isWaterfall ? ' waterfall' : ''}`, 'png')} title={`Download PNG (${pngScale}x)`}><Download size={12} /> PNG</Button>
+                <Button variant="outline" size="xs" onClick={() => handleDownload(`list-${idx}`, `${fileLabel(f)}${isWaterfall ? ' waterfall' : ''}`, 'svg')} title="Download SVG"><Download size={12} /> SVG</Button>
               </div>
             </div>
             <div className="p-4 overflow-auto flex justify-center" style={CHECKER_STYLE}>
@@ -708,7 +991,7 @@ const TypeTester = ({ fontList, darkMode, variations = {} }) => {
           </div>
         ))}
 
-        {isFontsReady && viewMode === 'overlay' && (
+        {isReady && viewMode === 'overlay' && (
           <div className="border border-brand-200 dark:border-brand-900 rounded-xl overflow-hidden bg-white dark:bg-gray-800 shadow-md">
             <div className="bg-brand-50 dark:bg-brand-900/20 px-4 py-3 border-b border-brand-100 dark:border-brand-800 flex justify-between items-center">
               <div className="flex items-center gap-2 text-brand-700 dark:text-brand-300 font-bold text-sm"><Layers size={16} /> Overlay preview</div>
