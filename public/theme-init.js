@@ -7,6 +7,9 @@
     if (dark) {
       document.documentElement.classList.add('dark');
       document.documentElement.style.colorScheme = 'dark';
+      // The tab icon follows the app's theme (favicon.svg is the light one)
+      var icon = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
+      if (icon) icon.setAttribute('href', icon.getAttribute('href').replace('favicon.svg', 'favicon-dark.svg'));
     }
   } catch (e) { /* storage unavailable */ }
 })();
