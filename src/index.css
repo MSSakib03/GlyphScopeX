@@ -310,3 +310,10 @@ button, a, label, select, summary, [role="button"], input {
     height: 16px;
   }
 }
+
+/* Phones and tablets have no hover: controls that appear on hover stay visible there */
+@media (hover: none) {
+  .hover-reveal {
+    opacity: 1;
+  }
+}
