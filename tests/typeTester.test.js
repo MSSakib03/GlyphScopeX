@@ -154,3 +154,16 @@ describe('feature tags that can be toggled', () => {
     expect(featureString({ 'RQD ': 1, dlig: 1 })).toBe('dlig=1');
   });
 });
+
+describe('word spacing, language and background preferences', () => {
+  it('keeps valid values and drops the rest', () => {
+    const ok = cleanTesterPrefs({ wordSpacing: 25, language: 'sr', bgColor: '#fafafa' });
+    expect(ok.wordSpacing).toBe(25);
+    expect(ok.language).toBe('sr');
+    expect(ok.bgColor).toBe('#fafafa');
+    const bad = cleanTesterPrefs({ wordSpacing: 5000, language: 'xx-evil', bgColor: 'red' });
+    expect(bad.wordSpacing).toBe(TESTER_DEFAULTS.wordSpacing);
+    expect(bad.language).toBe('');
+    expect(bad.bgColor).toBe(null);
+  });
+});

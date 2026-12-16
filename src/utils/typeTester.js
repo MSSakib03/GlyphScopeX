@@ -202,6 +202,20 @@ export const rowBaselines = (sizes, lineHeight, { ascent, descent }) => {
   return { baselines, height: baselines[baselines.length - 1] + sizes[sizes.length - 1] * descent };
 };
 
+/**
+ * Languages the text can be set in: the font's language forms (locl) follow the choice, e.g.
+ * Serbian and Macedonian Cyrillic, Turkish dotted i, Bengali or Assamese, Polish kreska accents.
+ * '' leaves it to the script of the text.
+ */
+export const TESTER_LANGUAGES = Object.freeze([
+  ['', 'From the text'],
+  ['bn', 'Bengali'], ['as', 'Assamese'], ['hi', 'Hindi'], ['mr', 'Marathi'], ['ne', 'Nepali'], ['sa', 'Sanskrit'],
+  ['ar', 'Arabic'], ['fa', 'Persian'], ['ur', 'Urdu'], ['sd', 'Sindhi'],
+  ['en', 'English'], ['ca', 'Catalan'], ['nl', 'Dutch'], ['pl', 'Polish'], ['ro', 'Romanian'], ['tr', 'Turkish'], ['az', 'Azerbaijani'],
+  ['ru', 'Russian'], ['uk', 'Ukrainian'], ['bg', 'Bulgarian'], ['sr', 'Serbian'], ['mk', 'Macedonian'], ['el', 'Greek'], ['vi', 'Vietnamese'],
+  ['zh-Hans', 'Chinese (Simplified)'], ['zh-Hant', 'Chinese (Traditional)'], ['ja', 'Japanese'], ['ko', 'Korean'],
+]);
+
 // Settings kept between visits
 export const TESTER_PREFS_KEY = 'glyphscopex-tester';
 const TESTER_PREFS_VERSION = 2;
@@ -223,6 +237,9 @@ export const TESTER_DEFAULTS = Object.freeze({
   svgExportType: 'text',
   pngScale: 2,
   letterSpacing: 0,
+  wordSpacing: 0,
+  language: '',
+  bgColor: null,
   features: {},
   textCase: 'none',
   waterfallSizes: '12, 16, 24, 32, 48, 72',
@@ -237,10 +254,11 @@ const ALLOWED = {
   textCase: ['none', 'upper', 'lower', 'title'],
   svgExportType: ['text', 'outline'],
   pngScale: [1, 2, 3, 4],
+  language: TESTER_LANGUAGES.map(([tag]) => tag),
 };
 const RANGES = {
   fontSize: [1, 2000], lineHeight: [0.1, 10], padH: [0, 2000], padV: [0, 2000],
-  manualCanvasW: [1, 16000], manualCanvasH: [1, 16000], letterSpacing: [-100, 500],
+  manualCanvasW: [1, 16000], manualCanvasH: [1, 16000], letterSpacing: [-100, 500], wordSpacing: [-100, 1000],
 };
 
 /** Keep only saved values of the right type and range; everything else falls back to the default. */
@@ -252,7 +270,7 @@ export const cleanTesterPrefs = (saved) => {
   Object.keys(TESTER_DEFAULTS).forEach((key) => {
     const v = saved[key];
     if (v === undefined) return;
-    if (key === 'textColor') { if (v === null || (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v))) out[key] = v; return; }
+    if (key === 'textColor' || key === 'bgColor') { if (v === null || (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v))) out[key] = v; return; }
     if (key === 'text') { if (typeof v === 'string' && v.length <= 20000) out[key] = v; return; }
     if (key === 'pangramKey') { if (typeof v === 'string') out[key] = v; return; }
     if (key === 'waterfallSizes') { if (typeof v === 'string' && v.length <= 200) out[key] = v; return; }

@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, ClampedNumberInput } from './UIComponents';
 import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
 import { registeredFaces, instanceFaces, dropInstance, forgetClosedFonts } from '../utils/testerFaces';
-import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, missingChars, parseSizes, rowBaselines } from '../utils/typeTester';
+import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, missingChars, parseSizes, rowBaselines, TESTER_LANGUAGES } from '../utils/typeTester';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -144,6 +144,13 @@ const cached = (map, key, make, limit) => {
 
 const canvasLetterSpacing = typeof CanvasRenderingContext2D !== 'undefined' && 'letterSpacing' in CanvasRenderingContext2D.prototype;
 const setCanvasSpacing = (ctx, px) => { if (canvasLetterSpacing) ctx.letterSpacing = `${px}px`; };
+const canvasWordSpacing = typeof CanvasRenderingContext2D !== 'undefined' && 'wordSpacing' in CanvasRenderingContext2D.prototype;
+const canvasLang = typeof CanvasRenderingContext2D !== 'undefined' && 'lang' in CanvasRenderingContext2D.prototype;
+/** The browser's own text drawing (no HarfBuzz): word spacing and language where the browser has them. */
+const setCanvasWords = (ctx, px, lang) => {
+  if (canvasWordSpacing) ctx.wordSpacing = `${px}px`;
+  if (canvasLang) ctx.lang = lang || 'inherit';
+};
 
 // Space at the left of a waterfall for the size of each row
 const LABEL_GUTTER = 48;
@@ -225,6 +232,11 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
   const [pngScale, setPngScale] = useState(initial.pngScale);
   // Letter spacing in % of the font size, as in design apps
   const [letterSpacing, setLetterSpacing] = useState(initial.letterSpacing);
+  // Extra space after each word, in % of the font size; the language the text is set in
+  const [wordSpacing, setWordSpacing] = useState(initial.wordSpacing);
+  const [language, setLanguage] = useState(initial.language);
+  // Background colour of the canvases (null = white, or black behind light text)
+  const [bgColor, setBgColor] = useState(initial.bgColor);
   // OpenType features the user turned on or off: { tag: 0 | 1 }; the rest stay at the default
   const [features, setFeatures] = useState(initial.features);
   const [textCase, setTextCase] = useState(initial.textCase);
@@ -276,10 +288,10 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
   const canvasRefs = useRef({});
 
   useEffect(() => {
-    savedState = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, features, textCase, waterfallSizes, waterfallLabels, showGuides };
+    savedState = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides };
     const t = setTimeout(() => saveTesterPrefs(savedState), 400);
     return () => clearTimeout(t);
-  }, [text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, features, textCase, waterfallSizes, waterfallLabels, showGuides]);
+  }, [text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides]);
 
   useEffect(() => {
     fontList.forEach((f, i) => {
@@ -294,7 +306,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
     setText(d.text); setPangramKey(d.pangramKey); setFontSize(d.fontSize); setLineHeight(d.lineHeight); setAlign(d.align);
     setPadH(d.padH); setPadV(d.padV); setFitMode(d.fitMode); setManualCanvasW(d.manualCanvasW); setManualCanvasH(d.manualCanvasH);
     setTextColor(d.textColor); setViewMode(d.viewMode); setExportTransparent(d.exportTransparent); setSvgExportType(d.svgExportType); setPngScale(d.pngScale);
-    setLetterSpacing(d.letterSpacing); setFeatures({}); setTextCase(d.textCase); setWaterfallSizes(d.waterfallSizes); setWaterfallLabels(d.waterfallLabels); setShowGuides(d.showGuides);
+    setLetterSpacing(d.letterSpacing); setWordSpacing(d.wordSpacing); setLanguage(d.language); setBgColor(d.bgColor); setFeatures({}); setTextCase(d.textCase); setWaterfallSizes(d.waterfallSizes); setWaterfallLabels(d.waterfallLabels); setShowGuides(d.showGuides);
     setSelectedFonts(new Set(fontList.map((_, i) => i)));
     setFontStyles(Object.fromEntries(fontList.map((_, i) => [i, { color: getAutoColor(i), opacity: 0.7 }])));
     setLayerOrder(fontList.map((_, i) => i));
@@ -387,6 +399,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
   const waterfallList = useMemo(() => { const l = parseSizes(waterfallSizes); return l.length ? l : [fontSize]; }, [waterfallSizes, fontSize]);
   const gutter = isWaterfall && waterfallLabels ? LABEL_GUTTER : 0;
   const spacingPx = (size) => (size * letterSpacing) / 100;
+  const wordPx = (size) => (size * wordSpacing) / 100;
   const wrapping = fitMode === 'wrap' || fitMode === 'page';
   const wrapW = fitMode === 'page' ? (pageW || manualCanvasW) : manualCanvasW;
 
@@ -396,12 +409,14 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
     if (shaper && !drawnByBrowser(f)) {
       const feats = featsFor(f);
       const ls = spacingPx(size);
-      const key = `${f.id}|${coords ? coordsKey(coords) : ''}|${feats}|${ls}|${size}|${str}`;
-      return cached(layoutCache, key, () => shaper.mod.layoutLine(shaper.hb, f.buffer, str, { fontSize: size, coords, features: feats, letterSpacing: ls }), 4000);
+      const ws = wordPx(size);
+      const key = `${f.id}|${coords ? coordsKey(coords) : ''}|${feats}|${ls}|${ws}|${language}|${size}|${str}`;
+      return cached(layoutCache, key, () => shaper.mod.layoutLine(shaper.hb, f.buffer, str, { fontSize: size, coords, features: feats, letterSpacing: ls, wordSpacing: ws, language }), 4000);
     }
     const ctx = getMeasureCtx();
     ctx.font = cssFontFor(f, coords, size, exact);
     setCanvasSpacing(ctx, spacingPx(size));
+    setCanvasWords(ctx, wordPx(size), language);
     // The canvas adds spacing after the last character too
     const w = ctx.measureText(str).width - (canvasLetterSpacing && str ? spacingPx(size) : 0);
     return { width: Math.max(0, w), glyphs: null };
@@ -463,8 +478,8 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
     ? layerOrder.filter(i => selectedFonts.has(i)).map(i => ({ f: fontList[i], color: (fontStyles[i] || {}).color || '#000000', opacity: (fontStyles[i] || {}).opacity ?? 1 }))
     : [{ f: fontList[Number(canvasId.split('-')[1])], color: effectiveTextColor, opacity: 1 }]);
 
-  /** Background when it isn't transparent: white, or black when every layer's text is light (white text in dark mode). */
-  const backgroundFor = (layers) => (layers.length && layers.every(l => isLightColor(l.color)) ? '#000000' : '#FFFFFF');
+  /** Background when it isn't transparent: the chosen colour, else white, or black when every layer's text is light (white text in dark mode). */
+  const backgroundFor = (layers) => bgColor || (layers.length && layers.every(l => isLightColor(l.color)) ? '#000000' : '#FFFFFF');
 
   /** Where a line of the given width starts in a canvas w wide. */
   const startX = (width, w) => {
@@ -544,6 +559,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
         } else {
           ctx.font = cssFontFor(f, coords, row.size, exact);
           setCanvasSpacing(ctx, spacingPx(row.size));
+          setCanvasWords(ctx, wordPx(row.size), language);
           ctx.textAlign = 'left';
           ctx.textBaseline = 'alphabetic';
           ctx.fillText(row.text, x0, y);
@@ -677,16 +693,18 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
           if (!row.text) return;
           const y = top + baselines[i];
           const ls = spacingPx(row.size);
+          const ws = wordPx(row.size);
           const style = [
             coords ? `font-variation-settings:${Object.entries(coords).map(([k, v]) => `'${k}' ${v}`).join(',')}` : '',
             featCss ? `font-feature-settings:${featCss}` : '',
             ls ? `letter-spacing:${+ls.toFixed(3)}px` : '',
+            ws ? `word-spacing:${+ws.toFixed(3)}px` : '',
           ].filter(Boolean).join(';');
           // CSS letter spacing also follows the last character: move centred and right-aligned text to match the preview
           const left = padH + gutter;
           const right = w - padH;
           const x = align === 'center' ? (left + right) / 2 + ls / 2 : align === 'right' ? right + ls : left;
-          body += `<text${style ? ` style="${escapeXml(style)}"` : ''} x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" font-family="'${family}'" font-size="${row.size}px" ${fill} text-anchor="${textAnchorFor(align)}" xml:space="preserve">${escapeXml(row.text)}</text>`;
+          body += `<text${style ? ` style="${escapeXml(style)}"` : ''} x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" font-family="'${family}'" font-size="${row.size}px" ${fill} text-anchor="${textAnchorFor(align)}"${language ? ` xml:lang="${escapeXml(language)}"` : ''} xml:space="preserve">${escapeXml(row.text)}</text>`;
         });
       }
     }
@@ -794,6 +812,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
         )}
         <SliderControl label="Line height" value={lineHeight} min={0.8} max={3} typedMin={0.1} typedMax={10} step={0.05} onChange={setLineHeight} unit="×" />
         <SliderControl label="Letter spacing" value={letterSpacing} min={-20} max={100} typedMin={-100} typedMax={500} step={1} onChange={setLetterSpacing} unit="%" />
+        <SliderControl label="Word spacing" value={wordSpacing} min={-20} max={200} typedMin={-100} typedMax={1000} step={1} onChange={setWordSpacing} unit="%" />
         <div className="space-y-1.5">
           <span className={fieldLabel}>Alignment</span>
           <Segmented size="xs" value={align} onChange={setAlign} options={[
@@ -811,6 +830,12 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
             { value: 'title', label: 'Ab Cd', title: 'Capital at the start of each word' },
           ]} />
         </div>
+        <label className="flex items-center justify-between gap-3" title="The font's forms for this language (for example Serbian Cyrillic, Turkish i, Assamese or Bengali)">
+          <span className={fieldLabel}>Language</span>
+          <select value={language} onChange={(e) => setLanguage(e.target.value)} className="min-w-0 max-w-[60%] text-xs h-7 pl-2 pr-6 rounded-md bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 outline-none cursor-pointer">
+            {TESTER_LANGUAGES.map(([tag, name]) => <option key={tag} value={tag}>{name}</option>)}
+          </select>
+        </label>
         {viewMode !== 'overlay' && (
           <div className="flex items-center justify-between gap-2">
             <span className={fieldLabel}>Colour</span>
@@ -852,6 +877,21 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
         </div>
         <SliderControl label="Side padding" value={padH} min={0} max={200} typedMax={2000} step={5} onChange={setPadH} unit="px" />
         <SliderControl label="Top & bottom padding" value={padV} min={0} max={200} typedMax={2000} step={5} onChange={setPadV} unit="px" />
+        <div className="flex items-center justify-between gap-2">
+          <span className={fieldLabel}>Background</span>
+          <div className="flex items-center gap-2">
+            <Segmented size="xs" value={exportTransparent ? 'none' : 'colour'} onChange={(v) => setExportTransparent(v === 'none')} options={[
+              { value: 'none', label: 'None', title: 'Transparent, in the preview and in downloads' },
+              { value: 'colour', label: 'Colour', title: 'A solid background, in the preview and in downloads' },
+            ]} />
+            {!exportTransparent && (
+              <input type="color" aria-label="Background colour" value={(bgColor || backgroundFor(layersFor(viewMode === 'overlay' ? 'overlay' : 'list-0'))).toLowerCase()} onChange={(e) => setBgColor(e.target.value)} className="h-7 w-10 rounded-md cursor-pointer border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-0.5" />
+            )}
+          </div>
+        </div>
+        {!exportTransparent && bgColor && (
+          <button type="button" onClick={() => setBgColor(null)} className="-mt-2 ml-auto block text-[11px] text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200" title="White, or black behind light text">Automatic background</button>
+        )}
         <label className={checkRow} title="Ascender, cap height, x-height, baseline and descender. They show in the preview only, not in downloads.">
           <input type="checkbox" checked={showGuides} onChange={(e) => setShowGuides(e.target.checked)} className={checkCls} /> Metric lines (preview only)
         </label>
@@ -863,7 +903,6 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
       </Section>
 
       <Section id="tt-export" title="Download" icon={Download}>
-        <label className={checkRow}><input type="checkbox" checked={exportTransparent} onChange={(e) => setExportTransparent(e.target.checked)} className={checkCls} /> Transparent background</label>
         <div className="space-y-1.5">
           <span className={fieldLabel}>PNG scale</span>
           <Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4].map(v => ({ value: v, label: `${v}x` }))} />
