@@ -142,6 +142,8 @@ export default function GlyphScopeX() {
   // Clipping view: what was fixed during this visit, and every fix made per font (see utils/clipSession)
   const [clipSession, setClipSession] = useState(null);
   const [clipHistory, setClipHistory] = useState(() => new Map());
+  // Where the Type Tester shows its settings: a spot in the sidebar's Glyph tab while the tester is open
+  const [testerSlot, setTesterSlot] = useState(null);
   const [showEarlierFixes, setShowEarlierFixes] = useState(false);
   const [showAllFixed, setShowAllFixed] = useState(false);
 
@@ -1573,7 +1575,11 @@ export default function GlyphScopeX() {
   // A new page, view or block starts at its top
   const contentScrollRef = useRef(null);
   useEffect(() => { contentScrollRef.current?.scrollTo?.({ top: 0 }); }, [currentPage, viewMode, activeBlockName]);
-  const goToView = (mode) => { setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); setInspectIndex(null); closeSidebarOnPhone(); };
+  const goToView = (mode) => {
+    setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); setInspectIndex(null); closeSidebarOnPhone();
+    // The Type Tester's settings are in the Glyph tab
+    if (mode === 'tester') setSidebarTab('glyph');
+  };
   const changeCardSize = (dir) => setCardSize(cur => CARD_SIZE_ORDER[Math.max(0, Math.min(CARD_SIZE_ORDER.length - 1, CARD_SIZE_ORDER.indexOf(cur) + dir))]);
   const handleInspect = useCallback((idx) => { setInspectIndex(idx); setFocusedGlyphIndex(idx); }, []);
   const viewBlock = (block) => { setActiveBlockName(block.name); goToView('block'); };
@@ -1914,7 +1920,7 @@ export default function GlyphScopeX() {
         selectedIndices={selectedIndices} onSelectBlock={selectBlock}
         compareFontIndex={compareFontIndex} setCompareFontIndex={setCompareFontIndex}
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
-        handleTypeTester={() => goToView('tester')} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
+        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} testerSlotRef={setTesterSlot} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
         handleIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
         handleKerning={() => goToView('kerning')}
         handleSpecimen={() => goToView('specimen')}
@@ -2062,7 +2068,7 @@ export default function GlyphScopeX() {
                   {viewMode === 'compare' && <CompareView key={activeFont.id} fontList={fontList} activeId={activeFont.id} unicodeBlocks={unicodeData?.blocks} onClose={showAll} />}
                 </Suspense>
               )}
-              {viewMode === 'tester' && <TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} />}
+              {viewMode === 'tester' && <TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} settingsSlot={testerSlot} onShowSettings={() => { setSidebarTab('glyph'); setIsSidebarOpen(true); }} />}
 
               {(viewMode === 'block' || viewMode === 'errors') && (
                 <div>
