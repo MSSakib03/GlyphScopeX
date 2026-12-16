@@ -3,7 +3,7 @@ import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2,
   RotateCcw, Loader2, Search, CheckSquare, FileImage, FileType, FileJson, Copy,
   Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, BarChart3, Package, GitCompare, Menu,
-  CheckCircle2, Minimize2, History
+  CheckCircle2, Minimize2, History, Move
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
@@ -33,7 +33,7 @@ import { startClipSession, advanceClipSession, addToClipHistory, earlierFixes, w
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, toHex,
   LARGE_BLOCK_THRESHOLD, LARGE_BLOCK_PAGE_SIZE, ERROR_VIEW_PAGE_SIZE, SUPPORTED_FONT_EXTENSIONS,
-  sfntToWoff, escapeXml, generateCSS, buildGlyphExport, DEFAULT_EXPORT_OPTIONS, isGlyphClipping, fitScale,
+  sfntToWoff, escapeXml, generateCSS, buildGlyphExport, DEFAULT_EXPORT_OPTIONS, isGlyphClipping, fitScale, moveInside,
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
@@ -739,30 +739,44 @@ export default function GlyphScopeX() {
   }, [clipSession, errorIndices, activeFontId, deselectFixed]);
 
   /** Shrink clipping glyphs (the selected ones, or all) just enough to fit; position stays. */
-  const shrinkToFit = () => {
+  // Fix the clipping glyphs (the selected ones, or all) in one step: shrink them to fit, or move them
+  // back inside at their size. Undo brings them back.
+  const fixClipping = (kind) => {
     const pool = glyphs.filter(g => errorIndices.has(g.index));
     const chosen = pool.filter(g => selectedIndices.has(g.index));
     const targets = chosen.length > 0 ? chosen : pool;
     if (targets.length === 0) return;
     const next = { ...overrides };
-    let shrunk = 0;
+    let fixed = 0;
     let stuck = 0;
     targets.forEach(g => {
       const st = getSettingsForGlyph(g.index);
-      const scale = fitScale(g, st);
-      if (scale === null) { stuck++; return; }
-      if (scale === st.scale) return;
-      next[g.index] = { ...next[g.index], scale };
-      shrunk++;
+      if (kind === 'shrink') {
+        const scale = fitScale(g, st);
+        if (scale === null) { stuck++; return; }
+        if (scale === st.scale) return;
+        next[g.index] = { ...next[g.index], scale };
+      } else {
+        const move = moveInside(g, st);
+        if (move === null) { stuck++; return; }
+        if (move.translateX === st.translateX && move.translateY === st.translateY) return;
+        next[g.index] = { ...next[g.index], ...move };
+      }
+      fixed++;
     });
-    if (shrunk > 0) {
+    if (fixed > 0) {
       setOverrides(next);
       saveToHistory(globalSettings, next);
     }
+    const plural = (n) => `${n} glyph${n > 1 ? 's' : ''}`;
+    const done = kind === 'shrink' ? `Shrank ${plural(fixed)}` : `Moved ${plural(fixed)} inside`;
     if (stuck > 0) {
-      toast(`${shrunk > 0 ? `Shrank ${shrunk} glyph${shrunk > 1 ? 's' : ''}. ` : ''}${stuck} still won't fit at any size: move ${stuck > 1 ? 'them' : 'it'} or enlarge the canvas.`, { icon: '⚠️', duration: 6000 });
-    } else if (shrunk > 0) {
-      toast.success(`Shrank ${shrunk} glyph${shrunk > 1 ? 's' : ''} to fit.`);
+      const why = kind === 'shrink'
+        ? `${stuck} still won't fit at any size: move ${stuck > 1 ? 'them' : 'it'} or enlarge the canvas.`
+        : `${stuck} ${stuck > 1 ? 'are' : 'is'} too big for the canvas to fit by moving: try Shrink to fit.`;
+      toast(`${fixed > 0 ? `${done}. ` : ''}${why}`, { icon: '⚠️', duration: 6000 });
+    } else if (fixed > 0) {
+      toast.success(`${done}${kind === 'shrink' ? ' to fit' : ''}.`);
     }
   };
 
@@ -2061,7 +2075,8 @@ export default function GlyphScopeX() {
                         <div className="flex items-center flex-wrap gap-2 sm:ml-4 sm:border-l sm:pl-4 border-gray-300 dark:border-gray-700">
                           <Button variant="ghost" size="xs" onClick={() => setSelectedIndices(prev => { const n = new Set(prev); visibleGlyphs.forEach(g => n.add(g.index)); return n; })} title="Select Page"><CheckSquare size={14} /> Select Page</Button>
                           <Button variant="ghost" size="xs" onClick={() => setSelectedIndices(prev => { const n = new Set(prev); errorGlyphs.forEach(g => n.add(g.index)); return n; })} title="Select All Errors"><CheckSquare size={14} /> Select All ({errorGlyphs.length})</Button>
-                          <Button variant="ghost" size="xs" onClick={shrinkToFit} disabled={errorGlyphs.length === 0} title="Make the clipping glyphs (the selected ones, or all) just small enough to fit, keeping their position. Undo brings them back."><Minimize2 size={14} /> Shrink to fit</Button>
+                          <Button variant="ghost" size="xs" onClick={() => fixClipping('move')} disabled={errorGlyphs.length === 0} title="Move the clipping glyphs (the selected ones, or all) just inside the canvas, keeping their size. Undo brings them back."><Move size={14} /> Move inside</Button>
+                          <Button variant="ghost" size="xs" onClick={() => fixClipping('shrink')} disabled={errorGlyphs.length === 0} title="Make the clipping glyphs (the selected ones, or all) just small enough to fit, keeping their position. Undo brings them back."><Minimize2 size={14} /> Shrink to fit</Button>
                           <Button variant="ghost" size="xs" onClick={() => handleDownload('errors')} disabled={isProcessing || errorGlyphs.length === 0} title="Download all clipping glyphs"><Download size={14} /> Download</Button>
                         </div>
                       )}
