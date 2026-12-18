@@ -531,9 +531,9 @@ const Sidebar = ({
               <span className="flex-1 min-w-0">
                 {selectionCount > 0
                   ? `${ownSettingsCount === selectionCount ? (selectionCount === 1 ? 'It has' : 'They have') : `${ownSettingsCount.toLocaleString()} of them ${ownSettingsCount === 1 ? 'has' : 'have'}`} settings of ${ownSettingsCount === 1 ? 'its' : 'their'} own.`
-                  : `${plural(ownSettingsCount, 'glyph')} ${ownSettingsCount === 1 ? 'has' : 'have'} settings of ${ownSettingsCount === 1 ? 'its' : 'their'} own, so changes here leave ${ownSettingsCount === 1 ? 'it' : 'them'} as ${ownSettingsCount === 1 ? 'it is' : 'they are'}.`}
+                  : `${plural(ownSettingsCount, 'glyph')} ${ownSettingsCount === 1 ? 'keeps' : 'keep'} some settings of ${ownSettingsCount === 1 ? 'its' : 'their'} own (a move, a fit or a fix), which changes here don't reach.`}
               </span>
-              <button type="button" onClick={onUseSharedSettings} className="shrink-0 font-semibold text-brand-700 dark:text-brand-300 hover:underline" title={selectionCount > 0 ? 'Clear the own settings of the selected glyphs (Undo brings them back)' : 'Clear every glyph’s own settings in this font (Undo brings them back)'}>Use shared</button>
+              <button type="button" onClick={onUseSharedSettings} className="shrink-0 font-semibold text-brand-700 dark:text-brand-300 hover:underline" title={`Clear the own settings of ${selectionCount > 0 ? 'the selected glyphs' : 'every glyph in the list'}, moves and clipping fixes included (Undo brings them back)`}>Use shared</button>
             </div>
           )}
 
@@ -570,7 +570,7 @@ const Sidebar = ({
               options={[{ value: 'baseline', label: 'Base', icon: Baseline }, { value: 'center', label: 'Center', icon: Focus }, { value: 'metrics', label: 'Metrics', icon: ArrowUpDown }]}
             />
             <Button variant="outline" size="sm" onClick={performAutoFit} disabled={!font} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title={!font ? 'Open a font first' : selectedIndices.size > 0 ? "Scale and centre each selected glyph to fill its canvas" : "Scale and centre each glyph on this page to fill its canvas"}><Maximize size={14} /> Auto fit &amp; center</Button>
-            <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} typedMax={50} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
+            <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} typedMin={0.01} typedMax={50} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
             <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} typedMax={95} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />
             <MoreOptions id="transform" label="Move, rotate & flip" note={moved ? 'In use' : null}>
               <div className="grid grid-cols-2 gap-2">
