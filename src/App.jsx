@@ -1969,7 +1969,8 @@ export default function GlyphScopeX() {
       if (mod && key === 'f' && viewMode !== 'tester') { e.preventDefault(); searchInputRef.current?.focus(); return; }
       if (isToolView || navGlyphs.length === 0) return;
       if (onControl && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' ', 'Enter', 'Delete', 'Backspace'].includes(e.key)) return;
-      if (mod && key === 'a') { if (visibleGlyphs.length) { e.preventDefault(); setSelectedIndices(new Set(visibleGlyphs.map(g => g.index))); } return; }
+      // Not the browser's select-all either: with only fixed cards on screen it would select the page text
+      if (mod && key === 'a') { e.preventDefault(); if (visibleGlyphs.length) setSelectedIndices(new Set(visibleGlyphs.map(g => g.index))); return; }
 
       // With the inspector open, ← / → step through the inspected glyphs (as its buttons do)
       if (inspectGlyph && !e.shiftKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -1985,9 +1986,13 @@ export default function GlyphScopeX() {
         const cols = el?.parentElement ? getComputedStyle(el.parentElement).gridTemplateColumns.split(' ').filter(Boolean).length : 0;
         return cols > 0 ? cols : 8;
       };
-      // ↑/↓ keep the column, also into the next grid (the Clipping view's fixed sections start on a new row)
+      // ↑/↓ keep the column, also into the next grid (each block in the All view, and the Clipping view's
+      // fixed sections, start on a new row)
       const verticalStep = (from, dir, cols) => {
-        const sections = [visibleGlyphs.length, ...fixedSections.map(l => l.length)].filter(n => n > 0);
+        const first = viewMode === 'all'
+          ? (paginatedBlocks[page - 1] || []).filter(b => !collapsedBlocks.has(b.name)).map(b => b.glyphs.length)
+          : [visibleGlyphs.length];
+        const sections = [...first, ...fixedSections.map(l => l.length)].filter(n => n > 0);
         let start = 0;
         let s = 0;
         while (s < sections.length - 1 && from >= start + sections[s]) { start += sections[s]; s++; }
@@ -1995,6 +2000,8 @@ export default function GlyphScopeX() {
         const next = pos + dir * cols;
         if (sections.length < 2 || (next >= 0 && next < sections[s])) return from + dir * cols;
         const col = pos % cols;
+        // A short last row below: go to its last glyph before leaving the grid
+        if (dir > 0 && Math.floor(pos / cols) < Math.floor((sections[s] - 1) / cols)) return start + sections[s] - 1;
         if (dir > 0 && s < sections.length - 1) return start + sections[s] + Math.min(col, sections[s + 1] - 1);
         if (dir < 0 && s > 0) {
           const len = sections[s - 1];
@@ -2158,7 +2165,7 @@ export default function GlyphScopeX() {
         className="h-screen flex flex-col items-center justify-center gap-5 app-backdrop text-gray-800 dark:text-gray-100 font-sans"
         // A font dropped this early opens once the data is in (instead of the browser opening the file)
         onDragOver={(e) => { if (isFileDrag(e)) e.preventDefault(); }}
-        onDrop={(e) => { if (!isFileDrag(e)) return; e.preventDefault(); earlyDropRef.current = Array.from(e.dataTransfer.files || []); setEarlyDrop(earlyDropRef.current.length); }}
+        onDrop={(e) => { if (!isFileDrag(e)) return; e.preventDefault(); earlyDropRef.current = [...earlyDropRef.current, ...Array.from(e.dataTransfer.files || [])]; setEarlyDrop(earlyDropRef.current.length); }}
       >
         <AppLogo />
         <div className="w-48 h-1 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden"><div className="h-full w-1/3 rounded-full bg-brand-500 animate-loading-bar" /></div>
