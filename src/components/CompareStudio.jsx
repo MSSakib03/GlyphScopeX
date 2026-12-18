@@ -107,6 +107,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
   useEffect(() => { saveComparePrefs(prefs); }, [prefs]);
   const { mode, text, size, lineHeight, layout, match, guides, opacity, allFonts, glyphView, cellSize, glyphFilter, onlyDiffBlocks, fit } = prefs;
   const [factsDiffOnly, setFactsDiffOnly] = useState(false);
+  const [licenceOpen, setLicenceOpen] = useState(false);
 
   const [aId, setAId] = useState(fontList[0]?.id ?? null);
   const [bId, setBId] = useState(fontList[1]?.id ?? null);
@@ -552,27 +553,12 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
     names, onlyA: data.onlyA.length, onlyB: data.onlyB.length, widthRatio: data.widthRatio,
     metrics: data.metrics, features: data.features, scripts: data.scripts, axes: data.facts.map(x => x.axes),
   }) : [];
+  // The cards above already give the character counts and the width change
+  const notes = differences.filter(item => !['onlyA', 'onlyB', 'sameChars', 'width'].includes(item.id));
   const goTo = (item) => { set({ mode: item.mode, ...(item.filter ? { glyphFilter: item.filter } : {}) }); setGlyphBlock(''); setGlyphPage(1); };
 
   const overview = data && (
     <div className="space-y-5">
-      <div className="grid lg:grid-cols-5 gap-3">
-        <div className="lg:col-span-3 min-w-0">{specimen}</div>
-        <div className={cn(panelCls, 'lg:col-span-2 p-4 space-y-2')}>
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">What differs</h3>
-          <ul className="space-y-1">
-            {differences.map(item => (
-              <li key={item.id}>
-                <button type="button" onClick={() => goTo(item)} className="group w-full flex items-start gap-2 text-left text-xs text-gray-700 dark:text-gray-300 rounded-lg px-1.5 py-1 -mx-1.5 hover:bg-gray-50 dark:hover:bg-gray-800/60" title={`Open ${MODES.find(m => m.value === item.mode)?.label}`}>
-                  <span className={cn('mt-1 w-2 h-2 rounded-full shrink-0', item.side === 0 ? 'bg-brand-600 dark:bg-brand-400' : item.side === 1 ? 'bg-amber-500' : 'bg-gray-400')} aria-hidden="true" />
-                  <span className="flex-1 min-w-0">{item.text}</span>
-                  <ArrowRight size={12} className="mt-0.5 shrink-0 opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60" aria-hidden="true" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label="Characters in both" value={data.both.length} className="border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100 bg-white dark:bg-gray-900" onClick={() => set({ mode: 'glyphs', glyphFilter: 'both' })} title="Show them" />
         <Stat label={`Only in ${a.name}`} value={data.onlyA.length} className="border-brand-200 dark:border-brand-900 bg-brand-50/60 dark:bg-brand-950/30 text-brand-800 dark:text-brand-200" onClick={() => set({ mode: 'glyphs', glyphFilter: 'onlyA' })} title="Show them" />
@@ -583,6 +569,23 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
           className="border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100 bg-white dark:bg-gray-900"
           onClick={data.widthRatio ? () => set({ mode: 'glyphs', glyphFilter: 'different' }) : undefined} title="Show the characters whose widths differ most"
         />
+      </div>
+      <div className="grid lg:grid-cols-5 gap-3">
+        <div className={cn('min-w-0', notes.length ? 'lg:col-span-3' : 'lg:col-span-5')}>{specimen}</div>
+        {notes.length > 0 && <div className={cn(panelCls, 'lg:col-span-2 p-4 space-y-2')}>
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">What differs</h3>
+          <ul className="space-y-1">
+            {notes.map(item => (
+              <li key={item.id}>
+                <button type="button" onClick={() => goTo(item)} className="group w-full flex items-start gap-2 text-left text-xs text-gray-700 dark:text-gray-300 rounded-lg px-1.5 py-1 -mx-1.5 hover:bg-gray-50 dark:hover:bg-gray-800/60" title={`Open ${MODES.find(m => m.value === item.mode)?.label}`}>
+                  <span className={cn('mt-1 w-2 h-2 rounded-full shrink-0', item.side === 0 ? 'bg-brand-600 dark:bg-brand-400' : item.side === 1 ? 'bg-amber-500' : 'bg-gray-400')} aria-hidden="true" />
+                  <span className="flex-1 min-w-0">{item.text}</span>
+                  <ArrowRight size={12} className="mt-0.5 shrink-0 opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>}
       </div>
       <div className={cn(panelCls, 'overflow-x-auto')}>
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-gray-100 dark:border-gray-800">
@@ -616,7 +619,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
               return (
                 <tr key={label} className="border-t border-gray-100 dark:border-gray-800 align-top">
                   <td className="px-3 py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
-                  {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums break-words align-top', differs ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')} title={label === 'Licence' ? String(v || '') : undefined}>{label === 'Licence' ? <span className="line-clamp-3">{fmt(v)}</span> : fmt(v)}</td>)}
+                  {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums break-words align-top', differs ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{label === 'Licence' && String(v || '').length > 120 ? <button type="button" onClick={() => setLicenceOpen(o => !o)} aria-expanded={licenceOpen} className="text-left w-full"><span className={cn('block', !licenceOpen && 'line-clamp-3')}>{fmt(v)}</span><span className="mt-0.5 block text-[11px] font-medium text-brand-700 dark:text-brand-300">{licenceOpen ? 'Show less' : 'Show all'}</span></button> : fmt(v)}</td>)}
                 </tr>
               );
             })}
@@ -908,7 +911,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
           </div>
         </div>
         <div className={cn(panelCls, 'overflow-x-auto')}>
-          <table className="w-full min-w-[32rem] text-xs">
+          <table className="w-full sm:min-w-[32rem] text-xs">
             <thead className="bg-gray-50 dark:bg-gray-800/60 text-left"><tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400"><span className="sr-only">Metric</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{f.name}</th>)}<th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400" title="B minus A. Lengths are per 1000 units of each font's em, so fonts with different em sizes compare fairly">B − A</th></tr></thead>
             <tbody>
               {metricRows([a, b]).filter(([label]) => !['Family', 'Style', 'Version', 'Format', 'Glyphs', 'Characters', 'Variable axes', 'Named instances'].includes(label)).map(([label, va, vb]) => {
@@ -917,7 +920,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
                   <tr key={label} className="border-t border-gray-100 dark:border-gray-800">
                     <td className="px-3 py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
                     {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums', String(va) !== String(vb) ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{fmt(v)}</td>)}
-                    <td className={cn('px-3 py-1.5 tabular-nums', dl ? 'text-gray-800 dark:text-gray-200' : 'text-gray-400 dark:text-gray-600')}>{dl ? `${dl}${UNIT_ROWS.has(label) ? ' /1000' : ''}` : '–'}</td>
+                    <td className={cn('px-3 py-1.5 tabular-nums', dl ? 'text-gray-800 dark:text-gray-200' : 'text-gray-400 dark:text-gray-600')}>{dl ? <>{dl}{UNIT_ROWS.has(label) && <span className="text-[10px] text-gray-400 dark:text-gray-500"> /1000</span>}</> : '–'}</td>
                   </tr>
                 );
               })}
