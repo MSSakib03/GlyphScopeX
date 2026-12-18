@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { cn } from '../utils/utils';
+import { cn, MOD_KEY } from '../utils/utils';
 import { AlertTriangle, X, ChevronDown } from 'lucide-react';
 
-export const Button = ({ children, onClick, variant = 'primary', className, disabled, size = 'md', title, autoFocus }) => {
+export const Button = ({ children, onClick, variant = 'primary', className, disabled, size = 'md', title, autoFocus, ...rest }) => {
   const base = "font-medium transition-all flex items-center justify-center gap-1.5 rounded-lg active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap";
   const sizes = { xs: "px-2 py-1 text-[11px]", sm: "px-2.5 py-1.5 text-xs", md: "px-4 py-2 text-sm", icon: "p-2" };
   const variants = {
@@ -14,7 +14,7 @@ export const Button = ({ children, onClick, variant = 'primary', className, disa
     active: "bg-brand-600 text-white border-brand-600"
   };
   return (
-    <button type="button" onClick={onClick} disabled={disabled} title={title} autoFocus={autoFocus} className={cn(base, sizes[size], variants[variant], className)}>
+    <button type="button" {...rest} onClick={onClick} disabled={disabled} title={title} autoFocus={autoFocus} className={cn(base, sizes[size], variants[variant], className)}>
       {children}
     </button>
   );
@@ -320,21 +320,21 @@ const SHORTCUT_GROUPS = [
     [['←', '→', '↑', '↓'], 'Move between glyphs'],
     [['Home', 'End'], 'First / last glyph on the page'],
     [['Enter'], 'Inspect the focused glyph (also double-click)'],
-    [['Ctrl', 'F'], 'Search'],
+    [[MOD_KEY, 'F'], 'Search'],
   ]],
   ['Selection', [
     [['Click'], 'Select a glyph'],
-    [['Ctrl', 'Click'], 'Add / remove a glyph'],
+    [[MOD_KEY, 'Click'], 'Add / remove a glyph'],
     [['Shift', 'Click'], 'Select a range'],
     [['Shift', '←→↑↓'], 'Extend the selection'],
     [['Space'], 'Toggle the focused glyph'],
-    [['Ctrl', 'A'], 'Select the whole page'],
+    [[MOD_KEY, 'A'], 'Select the whole page'],
     [['Delete'], 'Remove selected glyphs from the list'],
     [['Esc'], 'Close panel / clear selection'],
   ]],
   ['View & editing', [
-    [['Ctrl', 'Z'], 'Undo'],
-    [['Ctrl', 'Y'], 'Redo'],
+    [[MOD_KEY, 'Z'], 'Undo'],
+    [[MOD_KEY, 'Y'], 'Redo'],
     [['+', '−'], 'Larger / smaller cards'],
     [['G'], 'Toggle font metric guides'],
     [['T'], 'Open / close the Type Tester'],

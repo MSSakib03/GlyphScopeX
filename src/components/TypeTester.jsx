@@ -12,11 +12,13 @@ const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#00
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
 
 /** CSS checkerboard used behind the canvases (no external image needed, works offline). */
-const CHECKER_STYLE = {
-  backgroundImage: 'linear-gradient(45deg, rgba(0,0,0,0.05) 25%, transparent 25%), linear-gradient(-45deg, rgba(0,0,0,0.05) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(0,0,0,0.05) 75%), linear-gradient(-45deg, transparent 75%, rgba(0,0,0,0.05) 75%)',
+const checker = (c) => ({
+  backgroundImage: `linear-gradient(45deg, ${c} 25%, transparent 25%), linear-gradient(-45deg, ${c} 25%, transparent 25%), linear-gradient(45deg, transparent 75%, ${c} 75%), linear-gradient(-45deg, transparent 75%, ${c} 75%)`,
   backgroundSize: '16px 16px',
   backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
-};
+});
+const CHECKER_LIGHT = checker('rgba(0,0,0,0.05)');
+const CHECKER_DARK = checker('rgba(255,255,255,0.06)');
 
 const familyFor = (f) => `gsx-tt-${f.id}`;
 
@@ -769,10 +771,15 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
     if (!canvasRefs.current[canvasId]) return;
     const safeName = sanitizeFileName(`${label} - type test`);
     if (format === 'png') {
-      const { blob, shown } = await makePng(canvasId);
-      if (!blob) { toast.error('Could not create the PNG (image too large?). Try a smaller scale.'); return; }
-      if (shown < pngScale) toast(`The image is too large for ${pngScale}x, so it is saved at ${shown}x.`);
-      saveAs(blob, `${safeName}${shown !== 1 ? ` @${shown}x` : ''}.png`);
+      try {
+        const { blob, shown } = await makePng(canvasId);
+        if (!blob) { toast.error('Could not create the PNG (image too large?). Try a smaller scale.'); return; }
+        if (shown < pngScale) toast(`The image is too large for ${pngScale}x, so it is saved at ${shown}x.`);
+        saveAs(blob, `${safeName}${shown !== 1 ? ` @${shown}x` : ''}.png`);
+      } catch (e) {
+        console.error(e);
+        toast.error('PNG export failed. Try a smaller scale.');
+      }
       return;
     }
     try {
@@ -1035,7 +1042,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
       <Section id="tt-all" title="Download all" icon={Archive}>
         <div className="space-y-1.5">
           <span className={fieldLabel}>Files</span>
-          <Segmented size="xs" value={allFormat} onChange={setAllFormat} options={[{ value: 'png', label: 'PNG' }, { value: 'svg', label: 'SVG' }, { value: 'both', label: 'PNG + SVG' }]} />
+          <Segmented size="xs" value={allFormat} onChange={setAllFormat} options={[{ value: 'png', label: 'PNG' }, { value: 'svg', label: 'SVG' }, { value: 'both', label: 'SVG + PNG' }]} />
         </div>
         <Button className="w-full" onClick={handleDownloadAll} disabled={canvasCount === 0 || zipping}>
           <Archive size={14} /> {zipping ? 'Making the ZIP…' : canvasCount > 0 ? `Download ${canvasCount === 1 ? 'the canvas' : `${canvasCount} canvases`} as ZIP` : 'Nothing to download yet'}
@@ -1116,7 +1123,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
             </div>
           </div>
           {/* A hidden font keeps only its title row, so it can be shown again */}
-          <div className={`p-3 overflow-auto custom-scrollbar ${selectedFonts.has(idx) ? '' : 'hidden'}`} style={CHECKER_STYLE}>
+          <div className={`p-3 overflow-auto custom-scrollbar ${selectedFonts.has(idx) ? '' : 'hidden'}`} style={darkMode ? CHECKER_DARK : CHECKER_LIGHT}>
             <canvas ref={el => { canvasRefs.current[`list-${idx}`] = el; }} className="block mx-auto border border-dashed border-gray-200 dark:border-gray-600 bg-transparent" style={canvasStyle} />
           </div>
         </div>
@@ -1173,7 +1180,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
               })}
             </div>
           </div>
-          <div className="p-3 overflow-auto custom-scrollbar min-h-[160px]" style={CHECKER_STYLE}>
+          <div className="p-3 overflow-auto custom-scrollbar min-h-[160px]" style={darkMode ? CHECKER_DARK : CHECKER_LIGHT}>
             {selectedFonts.size > 0 ? (
               <canvas ref={el => { canvasRefs.current.overlay = el; }} className="block mx-auto border border-dashed border-brand-300 bg-transparent" style={canvasStyle} />
             ) : (

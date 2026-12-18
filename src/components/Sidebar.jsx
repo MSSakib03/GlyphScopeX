@@ -337,13 +337,13 @@ const Sidebar = ({
           <Section
             id="fonts" title="Fonts" icon={FileType} badge={fontList.length || null}
             action={fontList.length > 0 && (
-              <label className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 flex items-center gap-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={11} /> Add<input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
+              <label className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 flex items-center gap-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={11} /> Add fonts<input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
             )}
           >
             {fontList.length === 0 ? (
               <label className="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-brand-400 hover:bg-brand-50/50 dark:hover:bg-brand-900/20 transition-all relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
                 <Upload className="text-brand-500 dark:text-brand-400 mb-2" size={20} />
-                <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Upload fonts</span>
+                <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Open fonts</span>
                 <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 text-center">TTF, OTF, WOFF, WOFF2, TTC · static or variable</p>
                 <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
               </label>
@@ -543,7 +543,7 @@ const Sidebar = ({
 
           {/* ---------------- Position ---------------- */}
           <Section id="adjust" title="Position & transform" icon={Move}>
-            <button type="button" onClick={() => setShowGuidelines(!showGuidelines)} className={cn("w-full flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-medium transition-all", showGuidelines ? "bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-950/40 dark:border-brand-800 dark:text-brand-300" : "bg-white border-gray-200 text-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300")}>
+            <button type="button" role="switch" aria-checked={!!showGuidelines} onClick={() => setShowGuidelines(!showGuidelines)} className={cn("w-full flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-medium transition-all", showGuidelines ? "bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-950/40 dark:border-brand-800 dark:text-brand-300" : "bg-white border-gray-200 text-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300")}>
               <span className="flex items-center gap-2"><Ruler size={14} /> Show font metrics</span>
               <span className={cn("w-8 h-4 rounded-full relative transition-colors", showGuidelines ? "bg-brand-500" : "bg-gray-300 dark:bg-gray-600")}>
                 <span className={cn("absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform shadow", showGuidelines && "translate-x-4")}></span>
@@ -564,8 +564,8 @@ const Sidebar = ({
               </div>
               <SliderControl label="Rotate" value={currentSettings.rotate} min={0} max={360} typedMin={-360} typedMax={360} step={1} unit="°" onChange={(v) => set('rotate', v)} onAfterChange={commitSettingChange} />
               <div className="grid grid-cols-2 gap-2">
-                <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipH: !currentSettings.flipH })} className={currentSettings.flipH ? "bg-brand-50 border-brand-300 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800" : ""} title="Flip horizontal"><MoveHorizontal size={14} /> Flip H</Button>
-                <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipV: !currentSettings.flipV })} className={currentSettings.flipV ? "bg-brand-50 border-brand-300 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800" : ""} title="Flip vertical"><MoveVertical size={14} /> Flip V</Button>
+                <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipH: !currentSettings.flipH })} className={currentSettings.flipH ? "bg-brand-50 border-brand-300 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800" : ""} title="Flip horizontal" aria-pressed={!!currentSettings.flipH}><MoveHorizontal size={14} /> Flip H</Button>
+                <Button variant="outline" size="sm" onClick={() => setAndCommit({ flipV: !currentSettings.flipV })} className={currentSettings.flipV ? "bg-brand-50 border-brand-300 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800" : ""} title="Flip vertical" aria-pressed={!!currentSettings.flipV}><MoveVertical size={14} /> Flip V</Button>
               </div>
             </MoreOptions>
           </Section>
@@ -609,9 +609,9 @@ const Sidebar = ({
             <div className="space-y-1">
               <FieldLabel>Background</FieldLabel>
               <div className="flex items-center gap-1.5">
-                <button type="button" onClick={() => setAndCommit({ backgroundColor: 'transparent' })} className={cn("h-7 w-7 rounded-lg border overflow-hidden", bgUpper === 'TRANSPARENT' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-200 dark:border-gray-700")} title="Transparent"><div className="w-full h-full" style={{ backgroundImage: 'radial-gradient(#bbb 1px, transparent 1px)', backgroundSize: '4px 4px' }}></div></button>
-                <button type="button" onClick={() => setAndCommit({ backgroundColor: '#FFFFFF' })} className={cn("h-7 w-7 rounded-lg border bg-white", bgUpper === '#FFFFFF' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-200 dark:border-gray-700")} title="White"></button>
-                <button type="button" onClick={() => setAndCommit({ backgroundColor: '#000000' })} className={cn("h-7 w-7 rounded-lg border bg-black", bgUpper === '#000000' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-600")} title="Black"></button>
+                <button type="button" aria-pressed={bgUpper === 'TRANSPARENT'} onClick={() => setAndCommit({ backgroundColor: 'transparent' })} className={cn("h-7 w-7 rounded-lg border overflow-hidden", bgUpper === 'TRANSPARENT' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-200 dark:border-gray-700")} title="Transparent"><div className="w-full h-full" style={{ backgroundImage: 'radial-gradient(#bbb 1px, transparent 1px)', backgroundSize: '4px 4px' }}></div></button>
+                <button type="button" aria-pressed={bgUpper === '#FFFFFF'} onClick={() => setAndCommit({ backgroundColor: '#FFFFFF' })} className={cn("h-7 w-7 rounded-lg border bg-white", bgUpper === '#FFFFFF' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-200 dark:border-gray-700")} title="White"></button>
+                <button type="button" aria-pressed={bgUpper === '#000000'} onClick={() => setAndCommit({ backgroundColor: '#000000' })} className={cn("h-7 w-7 rounded-lg border bg-black", bgUpper === '#000000' ? "border-brand-500 ring-2 ring-brand-500/30" : "border-gray-600")} title="Black"></button>
                 <div className={cn("flex-1 min-w-0 flex items-center gap-1 px-1 py-0.5 border rounded-lg bg-white dark:bg-gray-800", isCustomBg ? "border-brand-500" : "border-gray-200 dark:border-gray-700")}>
                   <ColorInput value={currentSettings.backgroundColor} fallback="#ffffff" onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="h-6 w-7 border-none rounded cursor-pointer bg-transparent shrink-0" />
                   <DraftInput type="text" aria-label="Background colour (hex)" value={currentSettings.backgroundColor === 'transparent' ? '' : currentSettings.backgroundColor} placeholder="HEX" parse={(raw) => (String(raw).trim() === '' ? 'transparent' : parseHex(raw))} onChange={(v) => set('backgroundColor', v)} onCommit={commitSettingChange} className="flex-1 min-w-0 bg-transparent text-[11px] tabular-nums focus:outline-none uppercase" />

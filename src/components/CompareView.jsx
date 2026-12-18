@@ -68,8 +68,9 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
   const [text, setText] = useState(DEFAULT_TEXT);
   const [size, setSize] = useState(48);
   const [onlyDiff, setOnlyDiff] = useState(true);
-  const a = fontList.find(f => f.id === aId) || fontList[0];
-  const b = fontList.find(f => f.id === bId) || fontList[0];
+  // A font closed while this view is open: fall back to fonts still open, and never the same one twice
+  const a = fontList.find(f => f.id === aId) || fontList.find(f => f.id === activeId) || fontList[0];
+  const b = fontList.find(f => f.id === bId && f.id !== a.id) || fontList.find(f => f.id !== a.id) || a;
   const famA = useFace(a);
   const famB = useFace(b);
 
@@ -155,9 +156,9 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3">
-        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-brand-600 dark:text-brand-400">A</span>{select(aId, (id) => { if (id === bId) setBId(aId); setAId(id); })}</label>
-        <button type="button" onClick={() => { setAId(bId); setBId(aId); }} className="p-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400" title="Swap"><ArrowLeftRight size={15} /></button>
-        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-amber-600">B</span>{select(bId, (id) => { if (id === aId) setAId(bId); setBId(id); })}</label>
+        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-brand-600 dark:text-brand-400">A</span>{select(a.id, (id) => { if (id === b.id) setBId(a.id); setAId(id); })}</label>
+        <button type="button" onClick={() => { setAId(b.id); setBId(a.id); }} className="p-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400" title="Swap"><ArrowLeftRight size={15} /></button>
+        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-amber-600">B</span>{select(b.id, (id) => { if (id === a.id) setAId(b.id); setBId(id); })}</label>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

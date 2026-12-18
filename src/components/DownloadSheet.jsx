@@ -76,7 +76,7 @@ const DownloadSheet = ({
             {counts.results !== null && <Choice primary={counts.selection === 0} label="Search results" count={counts.results} onClick={run(() => onDownload('results'))} disabled={isProcessing} />}
             <Choice primary={counts.selection === 0 && counts.results === null} label="All glyphs" hint="One ZIP file" count={counts.all} onClick={run(() => onDownload('all'))} disabled={isProcessing} />
             <Choice label="This page" hint={counts.pageLabel} count={counts.page} onClick={run(() => onDownload('view'))} disabled={isProcessing} />
-            {counts.errors > 0 && <Choice label="Clipped glyphs" hint="Glyphs cut off by the canvas" count={counts.errors} onClick={run(() => onDownload('errors'))} disabled={isProcessing} />}
+            {counts.errors > 0 && <Choice label="Clipping glyphs" hint="Glyphs cut off by the canvas" count={counts.errors} onClick={run(() => onDownload('errors'))} disabled={isProcessing} />}
             {isProcessing && <p className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400"><Loader2 size={14} className="animate-spin" /> An export is already running…</p>}
           </div>
 
@@ -86,7 +86,7 @@ const DownloadSheet = ({
               <Tool icon={FileArchive} label="Subset" onClick={run(onSubset)} />
               <Tool icon={ImageIcon} label="Sprite" onClick={run(onSprite)} />
               <Tool icon={Shapes} label="Icon pack" onClick={run(onIconPack)} />
-              <Tool icon={FileCode} label="CSS" onClick={run(onCss)} />
+              <Tool icon={FileCode} label="CSS snippet" onClick={run(onCss)} />
             </div>
           </div>
 

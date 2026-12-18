@@ -1378,3 +1378,6 @@ export const generateCSS = (font, fileName, coords = null) => {
   font-family: '${cssQuoted(fontFamily)}', sans-serif;${instanceRules}
 }`;
 };
+
+/** The modifier key's name for shortcut hints: ⌘ on Apple devices, Ctrl elsewhere. */
+export const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '') ? '⌘' : 'Ctrl';
