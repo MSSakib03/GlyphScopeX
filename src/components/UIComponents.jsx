@@ -277,8 +277,9 @@ export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel,
           </div>
 
           <div className="flex gap-3 w-full mt-4">
-            <Button variant="secondary" onClick={onCancel} className="flex-1">Cancel</Button>
-            <Button variant={isDangerous ? "danger" : "primary"} onClick={onConfirm} className="flex-1" autoFocus>{confirmText}</Button>
+            {/* A risky action starts on Cancel, so a stray Enter doesn't confirm it */}
+            <Button variant="secondary" onClick={onCancel} className="flex-1" autoFocus={!!isDangerous}>Cancel</Button>
+            <Button variant={isDangerous ? "danger" : "primary"} onClick={onConfirm} className="flex-1" autoFocus={!isDangerous}>{confirmText}</Button>
           </div>
         </div>
       </DialogPanel>

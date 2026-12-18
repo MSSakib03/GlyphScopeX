@@ -5,7 +5,7 @@ import { ExportOptionsModal, CheckboxOption, ClampedNumberInput } from './UIComp
 import { cn, computeSpriteLayout } from '../utils/utils';
 
 export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSelection, isVariable, instanceName }) => (
-  <ExportOptionsModal isOpen={state.isOpen} title="Export Subset Font" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm}
+  <ExportOptionsModal isOpen={state.isOpen} title="Export subset font" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm}
     confirmDisabled={(!state.formats.sfnt && !state.formats.woff && !state.formats.woff2) || (state.source === 'text' && !state.text.trim() && !state.ranges.trim())}>
     <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
       {[['selection', `Glyphs (${targetCount})`], ['text', 'Text & ranges']].map(([key, label]) => (
@@ -45,9 +45,9 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
   </ExportOptionsModal>
 );
 
-export const SpriteDialog = ({ state, setState, onConfirm, glyphCount, fromSelection }) => (
-  <ExportOptionsModal isOpen={state.isOpen} title="Export Sprite Sheet" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm} confirmDisabled={!state.formats.png && !state.formats.svg && !state.formats.json}>
-    <p className="text-sm text-gray-600 dark:text-gray-400">Generating a sprite from <span className="font-semibold">{fromSelection ? glyphCount : `all ${glyphCount}`}</span> glyphs.</p>
+export const SpriteDialog = ({ state, setState, onConfirm, glyphCount, scope }) => (
+  <ExportOptionsModal isOpen={state.isOpen} title="Export sprite sheet" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm} confirmDisabled={!state.formats.png && !state.formats.svg && !state.formats.json}>
+    <p className="text-sm text-gray-600 dark:text-gray-400">Makes a sprite sheet of <span className="font-semibold">{scope === 'all' ? `all ${glyphCount}` : glyphCount}</span> {scope === 'selected' ? 'selected ' : scope === 'matching' ? 'matching ' : ''}glyph{glyphCount === 1 ? '' : 's'}{scope === 'matching' ? ' (the search results)' : ''}.</p>
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <label className="space-y-1 text-xs text-gray-500 dark:text-gray-400">
         <span>Cell size (px)</span>

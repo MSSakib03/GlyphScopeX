@@ -159,14 +159,14 @@ const GlyphCard = React.memo(function GlyphCard({
       ref={cardRef}
       data-glyph-index={g.index}
       role="listitem"
-      aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? `, clipped${cutSides.length ? ` at the ${cutSides.join(', ')}` : ''}` : ''}`.trim()}
+      aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? `, cut off${cutSides.length ? ` at the ${cutSides.length > 1 ? `${cutSides.slice(0, -1).join(', ')} and ${cutSides[cutSides.length - 1]}` : cutSides[0]}` : ''}` : ''}`.trim()}
       className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-[box-shadow,border-color] overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative isolate",
         isSelected ? "border-brand-500 ring-2 ring-brand-500/30" : (isError ? "border-red-400 bg-red-50 dark:bg-red-950/30 dark:border-red-800" : "border-gray-200/80 dark:border-gray-800 hover:border-brand-300 dark:hover:border-brand-800"),
         isFocused && "ring-2 ring-offset-2 ring-brand-500 z-10"
       )}
     >
       <div className="glyph-card-actions hover-reveal absolute top-1 right-1 sm:top-2 sm:right-2 z-20 flex flex-col gap-1">
-        <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600 disabled:opacity-40" title="Copy SVG Code">
+        <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600 disabled:opacity-40" title="Copy SVG code">
           {copied ? <Check size={12} className="text-gray-700 dark:text-gray-200" /> : <Copy size={12} />}
         </button>
         {onInspect && (
@@ -175,7 +175,7 @@ const GlyphCard = React.memo(function GlyphCard({
           </button>
         )}
         {hasManualOffset && (
-          <button type="button" onClick={handleResetPosition} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-red-500" title="Reset Position">
+          <button type="button" onClick={handleResetPosition} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-red-500" title="Reset position">
             <RotateCcw size={12} />
           </button>
         )}
