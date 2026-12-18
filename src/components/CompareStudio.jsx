@@ -817,7 +817,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-gray-500 dark:text-gray-400">{plural(rows.length, 'block')}</span>
-          {inline && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{orderControl}<label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label></div>}
+          {inline && <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><div className="w-44">{orderControl}</div><label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label></div>}
         </div>
         {/* Wide screens: one table. Phones: one card per block */}
         <div className={cn(panelCls, 'overflow-x-auto max-md:hidden')}>
