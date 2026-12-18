@@ -514,9 +514,9 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Details</h3>
           <label className={checkRow}><input type="checkbox" className={checkCls} checked={factsDiffOnly} onChange={(e) => setFactsDiffOnly(e.target.checked)} /> Only rows that differ</label>
         </div>
-        <table className="w-full min-w-[30rem] table-fixed text-xs">
+        <table className="w-full min-w-[22rem] table-fixed text-xs">
           <thead className="bg-gray-50 dark:bg-gray-800/60 text-left">
-            <tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400 w-36"><span className="sr-only">Property</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{letter(i)} · {f.name}</th>)}</tr>
+            <tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400 w-28 sm:w-36"><span className="sr-only">Property</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{letter(i)} · {f.name}</th>)}</tr>
           </thead>
           <tbody>
             {[
@@ -692,47 +692,63 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
     </div>
   );
 
-  const coverageView = data && (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label>
+  const coverageView = data && (() => {
+    const rows = onlyDiffBlocks ? data.rows.filter(r => r.onlyA.length || r.onlyB.length) : data.rows;
+    const openBlock = (name) => { setGlyphBlock(name); set({ mode: 'glyphs', glyphFilter: 'all' }); setGlyphPage(1); };
+    const bar = (n, total, i) => (
+      <div>
+        <div className="tabular-nums">{n.toLocaleString()}{total ? <span className="text-gray-400"> / {total.toLocaleString()}</span> : ''}</div>
+        {total > 0 && <div className="mt-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden"><div className={cn('h-full rounded-full', i ? 'bg-amber-500' : 'bg-brand-600 dark:bg-brand-400')} style={{ width: `${Math.min(100, (n / total) * 100)}%` }} /></div>}
       </div>
-      <div className={cn(panelCls, 'overflow-x-auto')}>
-        <table className="w-full min-w-[40rem] text-xs">
-          <thead className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 text-left">
-            <tr><th className="px-3 py-2 font-medium">Block</th><th className={cn('px-3 py-2 font-medium w-40', tone(0).text)}>{a.name}</th><th className={cn('px-3 py-2 font-medium w-40', tone(1).text)}>{b.name}</th><th className="px-3 py-2 font-medium">Missing from {letter(1)}</th><th className="px-3 py-2 font-medium">Missing from {letter(0)}</th></tr>
-          </thead>
-          <tbody>
-            {(() => {
-              const rows = onlyDiffBlocks ? data.rows.filter(r => r.onlyA.length || r.onlyB.length) : data.rows;
-              if (!rows.length) return <tr><td colSpan={5} className="px-3 py-6 text-center text-gray-500 dark:text-gray-400">{unicodeBlocks?.length ? 'Both fonts cover exactly the same characters.' : 'The Unicode block list could not be loaded, so coverage by block is not shown.'}</td></tr>;
-              return rows.map(r => (
+    );
+    const missing = (cps, what) => (cps.length > 0 ? (
+      <button type="button" onClick={() => copyChars(cps, what)} className="group text-left" title="Copy these characters">
+        <span dir="ltr" className="text-gray-900 dark:text-gray-100 text-sm break-all">{cps.slice(0, 24).map(c => <span key={c} className="inline-block min-w-[1.1em] text-center">{shownChar(c)}</span>)}{cps.length > 24 ? ' …' : ''}</span>
+        <span className="ml-1 text-[10px] text-gray-500 dark:text-gray-400 group-hover:text-brand-600 whitespace-nowrap"><Copy size={10} className="inline -mt-0.5" /> {cps.length.toLocaleString()}</span>
+      </button>
+    ) : <span className="text-gray-300 dark:text-gray-600">–</span>);
+    const emptyNote = unicodeBlocks?.length ? 'Both fonts cover exactly the same characters.' : 'The Unicode block list could not be loaded, so coverage by block is not shown.';
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-gray-500 dark:text-gray-400">{plural(rows.length, 'block')}</span>
+          <label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label>
+        </div>
+        {/* Wide screens: one table. Phones: one card per block */}
+        <div className={cn(panelCls, 'overflow-x-auto max-md:hidden')}>
+          <table className="w-full text-xs">
+            <thead className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 text-left">
+              <tr><th className="px-3 py-2 font-medium">Block</th><th className={cn('px-3 py-2 font-medium w-36 truncate', tone(0).text)}>{a.name}</th><th className={cn('px-3 py-2 font-medium w-36 truncate', tone(1).text)}>{b.name}</th><th className="px-3 py-2 font-medium">Missing from {letter(1)}</th><th className="px-3 py-2 font-medium">Missing from {letter(0)}</th></tr>
+            </thead>
+            <tbody>
+              {!rows.length ? <tr><td colSpan={5} className="px-3 py-6 text-center text-gray-500 dark:text-gray-400">{emptyNote}</td></tr> : rows.map(r => (
                 <tr key={r.name} className="border-t border-gray-100 dark:border-gray-800 align-top">
-                  <td className="px-3 py-2"><button type="button" onClick={() => { setGlyphBlock(r.name); set({ mode: 'glyphs', glyphFilter: 'all' }); setGlyphPage(1); }} className="text-left text-gray-800 dark:text-gray-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline">{r.name}</button></td>
-                  {[r.a, r.b].map((n, i) => (
-                    <td key={i} className="px-3 py-2">
-                      <div className="tabular-nums">{n.toLocaleString()}{r.size ? <span className="text-gray-400"> / {r.size.toLocaleString()}</span> : ''}</div>
-                      {r.size > 0 && <div className="mt-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden"><div className={cn('h-full rounded-full', i ? 'bg-amber-500' : 'bg-brand-600 dark:bg-brand-400')} style={{ width: `${Math.min(100, (n / r.size) * 100)}%` }} /></div>}
-                    </td>
-                  ))}
-                  {[[r.onlyA, `missing from ${b.name}`], [r.onlyB, `missing from ${a.name}`]].map(([cps, what], i) => (
-                    <td key={i} className="px-3 py-2">
-                      {cps.length > 0 ? (
-                        <button type="button" onClick={() => copyChars(cps, what)} className="group text-left" title="Copy these characters">
-                          <span dir="ltr" className="text-gray-900 dark:text-gray-100 text-sm">{cps.slice(0, 24).map(c => <span key={c} className="inline-block min-w-[1.1em] text-center">{shownChar(c)}</span>)}{cps.length > 24 ? ' …' : ''}</span>
-                          <span className="ml-1 text-[10px] text-gray-500 dark:text-gray-400 group-hover:text-brand-600 whitespace-nowrap"><Copy size={10} className="inline -mt-0.5" /> {cps.length.toLocaleString()}</span>
-                        </button>
-                      ) : <span className="text-gray-300 dark:text-gray-600">–</span>}
-                    </td>
-                  ))}
+                  <td className="px-3 py-2"><button type="button" onClick={() => openBlock(r.name)} className="text-left text-gray-800 dark:text-gray-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline">{r.name}</button></td>
+                  <td className="px-3 py-2">{bar(r.a, r.size, 0)}</td>
+                  <td className="px-3 py-2">{bar(r.b, r.size, 1)}</td>
+                  <td className="px-3 py-2">{missing(r.onlyA, `missing from ${b.name}`)}</td>
+                  <td className="px-3 py-2">{missing(r.onlyB, `missing from ${a.name}`)}</td>
                 </tr>
-              ));
-            })()}
-          </tbody>
-        </table>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="md:hidden space-y-2">
+          {!rows.length ? <p className="py-6 text-center text-xs text-gray-500 dark:text-gray-400">{emptyNote}</p> : rows.map(r => (
+            <div key={r.name} className={cn(panelCls, 'p-3 space-y-2 text-xs')}>
+              <button type="button" onClick={() => openBlock(r.name)} className="font-medium text-left text-gray-800 dark:text-gray-200 hover:text-brand-600 dark:hover:text-brand-400">{r.name}</button>
+              <div className="grid grid-cols-2 gap-3">
+                <div><div className={cn('text-[10px] font-semibold mb-0.5', tone(0).text)}>{letter(0)}</div>{bar(r.a, r.size, 0)}</div>
+                <div><div className={cn('text-[10px] font-semibold mb-0.5', tone(1).text)}>{letter(1)}</div>{bar(r.b, r.size, 1)}</div>
+              </div>
+              {r.onlyA.length > 0 && <div><div className="text-[10px] text-gray-500 dark:text-gray-400">Missing from {letter(1)}</div>{missing(r.onlyA, `missing from ${b.name}`)}</div>}
+              {r.onlyB.length > 0 && <div><div className="text-[10px] text-gray-500 dark:text-gray-400">Missing from {letter(0)}</div>{missing(r.onlyB, `missing from ${a.name}`)}</div>}
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
-  );
+    );
+  })();
 
   const metricsView = data && (() => {
     const em = 170;
@@ -815,7 +831,13 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
         <>
           {header}
           <div className="sticky -top-3 sm:-top-4 lg:-top-6 z-20 py-2 -my-2 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur-sm">
-            <div className="overflow-x-auto -mx-1 px-1"><div className="min-w-[30rem]"><Segmented value={mode} onChange={(v) => set({ mode: v })} options={MODES} /></div></div>
+            <div role="tablist" aria-label="Comparison views" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+              {MODES.map(({ value: v, label, icon, title }) => { const Icon = icon; return (
+                <button key={v} type="button" role="tab" aria-selected={mode === v} onClick={() => set({ mode: v })} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
+                  <Icon size={13} className="shrink-0 max-[420px]:hidden" /><span className="truncate">{label}</span>
+                </button>
+              ); })}
+            </div>
           </div>
           {mode === 'overview' && overview}
           {mode === 'text' && textView}
