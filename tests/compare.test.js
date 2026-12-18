@@ -89,3 +89,28 @@ describe('page addresses', () => {
     expect(addressForPage(loc('/a/index.html', '', 'file:'), 'compare')).toBe('/a/index.html#compare');
   });
 });
+
+describe('compare summaries', () => {
+  it('lists the key differences, biggest news first', async () => {
+    const { keyDifferences } = await import('../src/utils/compare');
+    const items = keyDifferences({
+      names: ['Alpha', 'Beta'], onlyA: 2, onlyB: 5, widthRatio: 0.91,
+      metrics: [{ upm: 1000, xHeight: 500, capHeight: 700, weightClass: 400 }, { upm: 2000, xHeight: 1100, capHeight: 1400, weightClass: 700 }],
+      features: [new Set(['kern', 'liga']), new Set(['kern', 'ss01'])], scripts: [new Set(['latn']), new Set(['latn', 'beng'])], axes: [['wght'], []],
+    });
+    expect(items.map(i => i.id)).toEqual(['onlyB', 'onlyA', 'width', 'xHeight', 'weight', 'featA', 'featB', 'scrB', 'variable']);
+    expect(items[2].text).toBe('Beta sets 9.0% narrower than Alpha in shared Latin letters.');
+    expect(items[3].text).toContain('10.0% taller');
+    expect(items.find(i => i.id === 'variable').text).toBe('Alpha is a variable font (wght); Beta is static.');
+  });
+  it('says when the characters are the same', async () => {
+    const { keyDifferences } = await import('../src/utils/compare');
+    expect(keyDifferences({ names: ['A', 'B'] }).map(i => i.id)).toEqual(['sameChars']);
+  });
+  it('picks a sample both fonts can draw', async () => {
+    const { sharedSample } = await import('../src/utils/compare');
+    const latin = Array.from('Hamburgefonstiv').map(c => c.codePointAt(0));
+    expect(sharedSample(latin)).toBe('Hamburgefonstiv');
+    expect(sharedSample([0x995, 0x996, 0x9BE, 0x997])).toBe('কখগ');
+  });
+});

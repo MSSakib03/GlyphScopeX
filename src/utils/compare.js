@@ -317,3 +317,55 @@ export const COMPARE_SAMPLES = [
   { label: 'Spacing', text: 'nnonnoonnnoooHHOHHOOHHHOOO' },
   { label: 'Bangla', text: 'বাংলা যুক্তাক্ষর: ক্ষ জ্ঞ ন্ত্র স্ত্র' },
 ];
+
+const pct = (r) => `${Math.abs((r - 1) * 100).toFixed(1)}%`;
+const list = (tags, n = 4) => (tags.length > n ? `${tags.slice(0, n).join(', ')} and ${tags.length - n} more` : tags.join(', '));
+
+/**
+ * The few differences worth reading first, as plain sentences, biggest news first.
+ * Each item says which view shows it (`mode`, plus `filter` for the Glyphs view) and which
+ * font it is about (`side`: 0 for A, 1 for B, null for both).
+ */
+export const keyDifferences = ({ names, onlyA = 0, onlyB = 0, widthRatio = null, metrics = [], features = [new Set(), new Set()], scripts = [new Set(), new Set()], axes = [[], []] }) => {
+  const [na, nb] = names;
+  const out = [];
+  if (onlyB) out.push({ id: 'onlyB', side: 1, mode: 'glyphs', filter: 'onlyB', text: `${nb} has ${onlyB.toLocaleString()} character${onlyB === 1 ? '' : 's'} that ${na} lacks.` });
+  if (onlyA) out.push({ id: 'onlyA', side: 0, mode: 'glyphs', filter: 'onlyA', text: `${na} has ${onlyA.toLocaleString()} character${onlyA === 1 ? '' : 's'} that ${nb} lacks.` });
+  if (!onlyA && !onlyB) out.push({ id: 'sameChars', side: null, mode: 'coverage', text: 'Both fonts cover exactly the same characters.' });
+  if (widthRatio && Math.abs(widthRatio - 1) >= 0.01) {
+    out.push({ id: 'width', side: 1, mode: 'glyphs', filter: 'different', text: `${nb} sets ${pct(widthRatio)} ${widthRatio > 1 ? 'wider' : 'narrower'} than ${na} in shared Latin letters.` });
+  }
+  const [ma, mb] = metrics;
+  const ratioOf = (key) => (ma?.[key] && mb?.[key] ? (mb[key] / mb.upm) / (ma[key] / ma.upm) : null);
+  [['xHeight', 'x-height'], ['capHeight', 'cap height']].forEach(([key, label]) => {
+    const r = ratioOf(key);
+    if (r && Math.abs(r - 1) >= 0.02) out.push({ id: key, side: 1, mode: 'metrics', text: `${nb}'s ${label} is ${pct(r)} ${r > 1 ? 'taller' : 'shorter'} than ${na}'s, at the same font size.` });
+  });
+  if (ma?.weightClass && mb?.weightClass && ma.weightClass !== mb.weightClass) {
+    out.push({ id: 'weight', side: null, mode: 'overview', text: `Weight classes differ: ${na} is ${ma.weightClass}, ${nb} is ${mb.weightClass}.` });
+  }
+  const fa = splitSets(features[0], features[1]);
+  if (fa.onlyA.length) out.push({ id: 'featA', side: 0, mode: 'overview', text: `Features only in ${na}: ${list(fa.onlyA)}.` });
+  if (fa.onlyB.length) out.push({ id: 'featB', side: 1, mode: 'overview', text: `Features only in ${nb}: ${list(fa.onlyB)}.` });
+  const sc = splitSets(scripts[0], scripts[1]);
+  if (sc.onlyA.length) out.push({ id: 'scrA', side: 0, mode: 'overview', text: `Scripts only ${na} has shaping rules for: ${list(sc.onlyA)}.` });
+  if (sc.onlyB.length) out.push({ id: 'scrB', side: 1, mode: 'overview', text: `Scripts only ${nb} has shaping rules for: ${list(sc.onlyB)}.` });
+  const [xa, xb] = axes;
+  if ((xa?.length > 0) !== (xb?.length > 0)) {
+    const [v, s] = xa?.length ? [na, nb] : [nb, na];
+    out.push({ id: 'variable', side: xa?.length ? 0 : 1, mode: 'overview', text: `${v} is a variable font (${(xa?.length ? xa : xb).join(', ')}); ${s} is static.` });
+  }
+  return out;
+};
+
+/**
+ * A short word both fonts can draw, for a side-by-side look: the Latin sample when both have
+ * it, otherwise up to `max` letters the two fonts share.
+ */
+export const sharedSample = (both, max = 14) => {
+  const latin = 'Hamburgefonstiv';
+  const has = new Set(both);
+  if (Array.from(latin).every(ch => has.has(ch.codePointAt(0)))) return latin;
+  const letters = both.filter(cp => /\p{L}/u.test(String.fromCodePoint(cp)) && !/\p{M}/u.test(String.fromCodePoint(cp)));
+  return letters.slice(0, max).map(cp => String.fromCodePoint(cp)).join('');
+};

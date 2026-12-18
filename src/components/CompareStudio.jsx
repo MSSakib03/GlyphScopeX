@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   GitCompare, Copy, ArrowLeftRight, LayoutDashboard, Type, Grid3x3, Layers, Ruler, Search, X,
-  Download, FileText, FileJson, Image as ImageIcon, Columns2, Rows3, SquareStack, Upload, SlidersHorizontal, Info,
+  Download, FileText, FileJson, Image as ImageIcon, Columns2, Rows3, SquareStack, Upload, SlidersHorizontal, Info, ChevronLeft, ChevronRight, ArrowRight,
 } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
@@ -14,7 +14,7 @@ import { getHarfBuzz, layoutLine, linePathData } from '../utils/hb';
 import {
   codepointsOf, featuresOf, scriptsOf, splitSets, verticalMetrics, matchScales, glyphMeasures, glyphForCodepoint,
   widthDifferences, averageWidthRatio, coverageByBlock, fontFacts, metricRows, compareReportCsv, compareReportJson,
-  loadComparePrefs, saveComparePrefs, COMPARE_SAMPLES,
+  loadComparePrefs, saveComparePrefs, COMPARE_SAMPLES, keyDifferences, sharedSample,
 } from '../utils/compare';
 
 // A combining mark on its own sits on a dotted circle; controls and spaces read as nothing
@@ -99,7 +99,9 @@ const Stat = ({ label, value, className, onClick, title }) => {
  * The Compare page: two fonts (or every open font, for text) side by side. Its settings and
  * downloads go into the sidebar's Compare tabs (`slot`), like the Type Tester's.
  */
-const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBlocks, slot = null, tab = 'fonts', onClose, onOpenFonts, onShowSettings }) => {
+const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBlocks, slot = null, tab = 'fonts', sidebarOpen = false, onClose, onOpenFonts, onShowSettings }) => {
+  // With the sidebar open its Compare tabs hold the settings, so the page doesn't repeat them
+  const inline = !(sidebarOpen && slot);
   const [prefs, setPrefs] = useState(loadComparePrefs);
   const set = (patch) => setPrefs(p => ({ ...p, ...patch }));
   useEffect(() => { saveComparePrefs(prefs); }, [prefs]);
@@ -242,6 +244,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
   const glyphPages = Math.max(1, Math.ceil(glyphList.length / GLYPHS_PER_PAGE));
   const page = Math.min(glyphPage, glyphPages);
   const pageCps = glyphList.slice((page - 1) * GLYPHS_PER_PAGE, page * GLYPHS_PER_PAGE);
+  const pageDiffs = glyphFilter === 'different' && a && b ? new Map(widthDifferences(a.fontObj, b.fontObj, pageCps).map(r => [r.cp, r.diff])) : null;
   const glyphScales = useMemo(() => (a && b ? matchScales([a.fontObj, b.fontObj], match) : [1, 1]), [a, b, match]);
   const glyphOf = (f, cp) => { const g = glyphForCodepoint(f.fontObj, cp); return g ? getVariedGlyph(f.fontObj, g, coordsOf(f)) : null; };
 
@@ -413,7 +416,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
               );
             })}
           </ul>
-          <Button variant="outline" size="xs" onClick={swap} className="w-full"><ArrowLeftRight size={12} /> Swap A and B</Button>
+          {[a, b].map((f, i) => { const el = instancePicker(f, i); return el && <div key={f.id} className="space-y-1">{field(`Instance of ${letter(i)}`, el)}</div>; })}
           {fontList.length > 2 && <label className={checkRow} title="Set the text, and fill the report, in every open font, not only A and B"><input type="checkbox" className={checkCls} checked={allFonts} onChange={(e) => set({ allFonts: e.target.checked })} /> Text and report: every open font</label>}
         </>
       )}
@@ -448,7 +451,12 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
       )}
       {mode === 'metrics' && field('Match the size by', matchControl)}
       {mode === 'coverage' && <label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label>}
-      {mode === 'overview' && <label className={checkRow}><input type="checkbox" className={checkCls} checked={factsDiffOnly} onChange={(e) => setFactsDiffOnly(e.target.checked)} /> Only rows that differ</label>}
+      {mode === 'overview' && (
+        <>
+          {field('Match the size by', matchControl)}
+          <label className={checkRow}><input type="checkbox" className={checkCls} checked={factsDiffOnly} onChange={(e) => setFactsDiffOnly(e.target.checked)} /> Only rows that differ</label>
+        </>
+      )}
     </Section>
   );
   const exportPanel = (
@@ -488,16 +496,74 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
         {fontChip(a, pickA, 0)}
         <Button variant="outline" size="icon" onClick={swap} title="Swap A and B" aria-label="Swap A and B" className="shrink-0"><ArrowLeftRight size={16} /></Button>
         {fontChip(b, pickB, 1)}
-        {!slot && onShowSettings && <Button variant="outline" size="icon" onClick={onShowSettings} title="Fonts, settings and downloads" aria-label="Fonts, settings and downloads" className="shrink-0"><SlidersHorizontal size={16} /></Button>}
+        {inline && onShowSettings && <Button variant="outline" size="icon" onClick={onShowSettings} title="Fonts, settings and downloads" aria-label="Fonts, settings and downloads" className="shrink-0"><SlidersHorizontal size={16} /></Button>}
       </div>
-      {(instancePicker(a, 0) || instancePicker(b, 1)) && (
+      {inline && (instancePicker(a, 0) || instancePicker(b, 1)) && (
         <div className="grid grid-cols-2 gap-2 sm:pr-12">{[instancePicker(a, 0), instancePicker(b, 1)].map((el, i) => <div key={i} className="min-w-0">{el}</div>)}</div>
       )}
     </div>
   );
 
+  // A word both fonts can draw, set at the same scale, for a first look at how they differ
+  const specimen = data && (() => {
+    const word = sharedSample(data.both);
+    if (!word) return null;
+    const em = 64;
+    const rows = [a, b].map((f, i) => {
+      const s = em * glyphScales[i];
+      const m = data.metrics[i];
+      let x = 0;
+      const d = Array.from(word).map(ch => {
+        const g = glyphOf(f, ch.codePointAt(0));
+        if (!g) return '';
+        const out = glyphD(f.fontObj, g, x, 0, s);
+        x += (g.advanceWidth || 0) * s / m.upm;
+        return out;
+      }).join('');
+      return { f, i, d, w: x, top: Math.max(m.ascender || 0, m.capHeight || 0) * s / m.upm, bottom: Math.abs(Math.min(m.descender || 0, 0)) * s / m.upm };
+    });
+    const W = Math.ceil(Math.max(...rows.map(r => r.w), 10)) + 4;
+    const top = Math.max(...rows.map(r => r.top), em * 0.75);
+    const H = Math.ceil(top + Math.max(...rows.map(r => r.bottom), em * 0.2)) + 4;
+    return (
+      <div className={cn(panelCls, 'divide-y divide-gray-100 dark:divide-gray-800')}>
+        {rows.map(r => (
+          <div key={r.i} className="px-4 py-3 overflow-hidden">
+            <div className={cn('text-[11px] font-semibold mb-1 truncate', tone(r.i).text)}>{letter(r.i)} · {r.f.name}</div>
+            <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-full h-auto" role="img" aria-label={`${word} in ${r.f.name}`}>
+              <line x1={0} x2={W} y1={top + 2} y2={top + 2} stroke="currentColor" className="text-gray-200 dark:text-gray-800" vectorEffect="non-scaling-stroke" />
+              <path d={r.d} transform={`translate(2 ${top + 2})`} fill="currentColor" className={tone(r.i).text} />
+            </svg>
+          </div>
+        ))}
+      </div>
+    );
+  })();
+  const differences = data ? keyDifferences({
+    names, onlyA: data.onlyA.length, onlyB: data.onlyB.length, widthRatio: data.widthRatio,
+    metrics: data.metrics, features: data.features, scripts: data.scripts, axes: data.facts.map(x => x.axes),
+  }) : [];
+  const goTo = (item) => { set({ mode: item.mode, ...(item.filter ? { glyphFilter: item.filter } : {}) }); setGlyphBlock(''); setGlyphPage(1); };
+
   const overview = data && (
     <div className="space-y-5">
+      <div className="grid lg:grid-cols-5 gap-3">
+        <div className="lg:col-span-3 min-w-0">{specimen}</div>
+        <div className={cn(panelCls, 'lg:col-span-2 p-4 space-y-2')}>
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">What differs</h3>
+          <ul className="space-y-1">
+            {differences.map(item => (
+              <li key={item.id}>
+                <button type="button" onClick={() => goTo(item)} className="group w-full flex items-start gap-2 text-left text-xs text-gray-700 dark:text-gray-300 rounded-lg px-1.5 py-1 -mx-1.5 hover:bg-gray-50 dark:hover:bg-gray-800/60" title={`Open ${MODES.find(m => m.value === item.mode)?.label}`}>
+                  <span className={cn('mt-1 w-2 h-2 rounded-full shrink-0', item.side === 0 ? 'bg-brand-600 dark:bg-brand-400' : item.side === 1 ? 'bg-amber-500' : 'bg-gray-400')} aria-hidden="true" />
+                  <span className="flex-1 min-w-0">{item.text}</span>
+                  <ArrowRight size={12} className="mt-0.5 shrink-0 opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label="Characters in both" value={data.both.length} className="border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100 bg-white dark:bg-gray-900" onClick={() => set({ mode: 'glyphs', glyphFilter: 'both' })} title="Show them" />
         <Stat label={`Only in ${a.name}`} value={data.onlyA.length} className="border-brand-200 dark:border-brand-900 bg-brand-50/60 dark:bg-brand-950/30 text-brand-800 dark:text-brand-200" onClick={() => set({ mode: 'glyphs', glyphFilter: 'onlyA' })} title="Show them" />
@@ -512,7 +578,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
       <div className={cn(panelCls, 'overflow-x-auto')}>
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-gray-100 dark:border-gray-800">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Details</h3>
-          <label className={checkRow}><input type="checkbox" className={checkCls} checked={factsDiffOnly} onChange={(e) => setFactsDiffOnly(e.target.checked)} /> Only rows that differ</label>
+          {inline && <label className={checkRow}><input type="checkbox" className={checkCls} checked={factsDiffOnly} onChange={(e) => setFactsDiffOnly(e.target.checked)} /> Only rows that differ</label>}
         </div>
         <table className="w-full min-w-[22rem] table-fixed text-xs">
           <thead className="bg-gray-50 dark:bg-gray-800/60 text-left">
@@ -557,7 +623,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
 
   const textView = (
     <div className="space-y-3">
-      <div className={cn(panelCls, 'p-3 space-y-3')}>
+      {inline && <div className={cn(panelCls, 'p-3 space-y-3')}>
         <div className="space-y-1.5">
           <textarea aria-label="Sample text" value={text} onChange={(e) => set({ text: e.target.value.slice(0, 2000) })} rows={2} className={cn(fieldCls, 'text-sm resize-y')} />
           {sampleChips}
@@ -568,7 +634,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
           {field('Match the size by', matchControl)}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-1">{guidesToggle}{fitToggle}{allFontsToggle}</div>
         </div>
-      </div>
+      </div>}
       {!shaped ? <div className="py-16 text-center text-sm text-gray-500 dark:text-gray-400">Setting the text…</div> : (
         <>
           {layout === 'overlay' ? (
@@ -600,16 +666,24 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
     const gb = glyphOf(b, detailCp);
     const ma = ga ? glyphMeasures(a.fontObj, ga) : null;
     const mb = gb ? glyphMeasures(b.fontObj, gb) : null;
+    // Step through the characters the Glyphs view lists, in its order
+    const at = glyphList.indexOf(detailCp);
+    const step = (dir) => { const next = glyphList[at + dir]; if (next !== undefined) { setDetailCp(next); setGlyphPage(Math.floor((at + dir) / GLYPHS_PER_PAGE) + 1); } };
     const rows = [['Advance width', 'advance'], ['Left side bearing', 'lsb'], ['Right side bearing', 'rsb'], ['Ink width', 'width'], ['Ink height', 'height'], ['Top', 'top'], ['Bottom', 'bottom'], ['Contours', 'contours'], ['Points', 'points']];
     return (
       <div className="fixed inset-0 z-[70] bg-gray-950/40 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setDetailCp(null)} role="presentation">
-        <div role="dialog" aria-modal="true" aria-label={`${hex(detailCp)} in both fonts`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setDetailCp(null); } }} className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 space-y-4 animate-pop">
+        <div role="dialog" aria-modal="true" aria-label={`${hex(detailCp)} in both fonts`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setDetailCp(null); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); step(e.key === 'ArrowLeft' ? -1 : 1); } }} className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 space-y-4 animate-pop">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{hex(detailCp)}</div>
               <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{shownChar(detailCp)}</h3>
             </div>
             <div className="flex items-center gap-1">
+              {at >= 0 && glyphList.length > 1 && <>
+                <Button variant="ghost" size="icon" onClick={() => step(-1)} disabled={at <= 0} title="Previous character (←)" aria-label="Previous character"><ChevronLeft size={18} /></Button>
+                <span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400">{(at + 1).toLocaleString()} / {glyphList.length.toLocaleString()}</span>
+                <Button variant="ghost" size="icon" onClick={() => step(1)} disabled={at >= glyphList.length - 1} title="Next character (→)" aria-label="Next character"><ChevronRight size={18} /></Button>
+              </>}
               <Button variant="ghost" size="sm" onClick={() => exportGlyphSvg(detailCp)} title="Download the overlay as SVG"><Download size={14} /> SVG</Button>
               <Button variant="ghost" size="icon" onClick={() => setDetailCp(null)} title="Close (Esc)" autoFocus><X size={18} /></Button>
             </div>
@@ -658,11 +732,11 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
           ))}
         </div>
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 sm:gap-x-4 gap-y-3 items-end">
+      {inline && <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 sm:gap-x-4 gap-y-3 items-end">
         {field('Drawn', glyphViewControl)}
         {field('Match the size by', matchControl)}
         <div className="max-sm:col-span-2">{cellSlider}</div>
-      </div>
+      </div>}
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
         <span className={cn('font-semibold', tone(0).text)}>{glyphView === 'side' ? 'Left' : 'Filled'}: {a.name}</span>
@@ -676,12 +750,14 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
         <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${cellSize}px, 1fr))` }}>
           {pageCps.map(cp => {
             const inA = data.ca.has(cp); const inB = data.cb.has(cp);
+            const diff = pageDiffs?.get(cp);
             return (
               <button key={cp} type="button" onClick={() => setDetailCp(cp)} className={cn(panelCls, 'group p-1 text-left hover:border-brand-300 dark:hover:border-brand-700 hover:shadow-sm transition')} title={`${hex(cp)}${!inA ? `: not in ${a.name}` : !inB ? `: not in ${b.name}` : ''}`}>
                 <svg viewBox="0 0 100 100" className="w-full aspect-square" aria-hidden="true">{glyphPair(cp, 100)}</svg>
                 <div className="flex items-center justify-between gap-1 px-1 pb-0.5 text-[10px] tabular-nums text-gray-500 dark:text-gray-400">
                   <span className="truncate">{hex(cp)}</span>
                   {(!inA || !inB) && <span className={cn('font-semibold', !inA ? tone(1).text : tone(0).text)}>{!inA ? 'B' : 'A'} only</span>}
+                  {typeof diff === 'number' && <span className={cn('font-semibold', diff > 0 ? tone(1).text : tone(0).text)} title={`${b.name}'s advance width minus ${a.name}'s, per 1000 units`}>{diff > 0 ? `+${diff}` : diff}</span>}
                 </div>
               </button>
             );
@@ -712,7 +788,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-gray-500 dark:text-gray-400">{plural(rows.length, 'block')}</span>
-          <label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label>
+          {inline && <label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label>}
         </div>
         {/* Wide screens: one table. Phones: one card per block */}
         <div className={cn(panelCls, 'overflow-x-auto max-md:hidden')}>
@@ -780,7 +856,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
     const W = Math.max(...panels.map(p => p.w));
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-end gap-2"><span className={fieldLabel}>Match the size by</span><div className="w-full sm:w-64">{matchControl}</div></div>
+        {inline && <div className="flex flex-wrap items-center justify-end gap-2"><span className={fieldLabel}>Match the size by</span><div className="w-full sm:w-64">{matchControl}</div></div>}
         <div className="grid lg:grid-cols-2 gap-3">
           {panels.map(p => (
             <div key={p.i} className={cn(panelCls, 'p-3')}>
