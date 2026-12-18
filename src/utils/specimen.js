@@ -37,13 +37,17 @@ const toBase64 = (buffer) => {
 export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], features = [], customText = '' }) => {
   const font = fontEntry.fontObj;
   const family = 'SpecimenFont';
-  const chars = [];
-  for (let i = 0; i < font.glyphs.length && chars.length < 4000; i++) {
-    const u = font.glyphs.get(i).unicode;
-    if (u !== undefined && u > 32 && !(u >= 0x7F && u <= 0xA0)) chars.push(u);
+  // Every character the font maps (a glyph can carry several), lowest first, at most 4,000
+  const mapped = new Set(Object.keys(font.tables?.cmap?.glyphIndexMap || {}).map(Number));
+  if (mapped.size === 0) {
+    for (let i = 0; i < font.glyphs.length; i++) {
+      const g = font.glyphs.get(i);
+      (g.unicodes?.length ? g.unicodes : g.unicode !== undefined ? [g.unicode] : []).forEach(u => mapped.add(u));
+    }
   }
-  chars.sort((a, b) => a - b);
-  const charText = String.fromCodePoint(...new Set(chars));
+  const chars = [...mapped].filter(u => Number.isInteger(u) && u > 32 && !(u >= 0x7F && u <= 0xA0) && u <= 0x10FFFF && !(u >= 0xD800 && u <= 0xDFFF))
+    .sort((a, b) => a - b).slice(0, 4000);
+  const charText = String.fromCodePoint(...chars);
   // Main script = the one the font covers most (Indic fonts usually also carry Latin)
   const charList = Array.from(charText);
   const samples = SAMPLES

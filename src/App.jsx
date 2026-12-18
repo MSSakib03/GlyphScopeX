@@ -19,6 +19,7 @@ import GlyphInspector from './components/GlyphInspector';
 import FontOverview from './components/FontOverview';
 import DownloadSheet from './components/DownloadSheet';
 import { SubsetDialog, SpriteDialog } from './components/ExportDialogs';
+import ViewErrorBoundary from './components/ViewErrorBoundary';
 const KerningView = lazy(() => import('./components/KerningView'));
 const SpecimenView = lazy(() => import('./components/SpecimenView'));
 const CompareView = lazy(() => import('./components/CompareView'));
@@ -37,7 +38,7 @@ import {
   LARGE_BLOCK_THRESHOLD, LARGE_BLOCK_PAGE_SIZE, ERROR_VIEW_PAGE_SIZE, SUPPORTED_FONT_EXTENSIONS,
   sfntToWoff, escapeXml, generateCSS, buildGlyphExport, DEFAULT_EXPORT_OPTIONS, isGlyphClipping, fitScale, moveInside,
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
-  isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
+  MOD_KEY, isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
   buildGlyphFileName, fileIndexWidth, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, loadPrefs, savePrefs, mergeSaved, cssQuoted, PRESETS
 } from './utils/utils';
@@ -73,6 +74,7 @@ const readInitialDark = () => {
 
 // Settings that change where a glyph sits on its canvas (and so whether it is clipped)
 // One shared empty set of overrides: the undo history compares states by identity
+const TOOL_VIEWS = ['tester', 'overview', 'kerning', 'specimen', 'compare'];
 const NO_OVERRIDES = Object.freeze({});
 const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight', 'strokeWidth', 'renderMode', 'backgroundColor', 'colorLayers'];
 
@@ -218,15 +220,19 @@ export default function GlyphScopeX() {
     try { localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light'); } catch { /* storage unavailable */ }
   }, [darkMode]);
 
-  // Persist preferences (debounced)
+  // Persist preferences (after a short pause, or at once when the page closes)
   useEffect(() => {
-    const t = setTimeout(() => savePrefs({
+    let saved = false;
+    const save = () => { if (saved) return; saved = true; savePrefs({
       globalSettings: { ...globalSettings, translateX: 0, translateY: 0 },
       filterMode, isSidebarOpen, sidebarWidth, showGuidelines, cardSizeV2: cardSize, searchConfig,
       exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts,
       sprite: { formats: spriteModal.formats, transparent: spriteModal.transparent, cell: spriteModal.cell, color: spriteModal.color },
-    }), 300);
-    return () => clearTimeout(t);
+    }); };
+    const t = setTimeout(save, 300);
+    // A change made just before the page closes is saved too
+    window.addEventListener('pagehide', save);
+    return () => { clearTimeout(t); window.removeEventListener('pagehide', save); };
   }, [globalSettings, filterMode, isSidebarOpen, sidebarWidth, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
 
   useEffect(() => {
@@ -817,7 +823,8 @@ export default function GlyphScopeX() {
     setActiveBlockName(null);
     setCurrentPage(1);
     setCollapsedBlocks(new Set()); // block names repeat across fonts; a fold belongs to the font it was made in
-    setViewMode(v => (v === 'tester' ? v : 'all'));
+    // Tool views (overview, kerning, specimen, compare, tester) follow the new font; glyph filters start over
+    setViewMode(v => (TOOL_VIEWS.includes(v) ? v : 'all'));
   };
 
   // The open fonts as of now; set at once when fonts are added, so a load that ran meanwhile sees them
@@ -1074,7 +1081,12 @@ export default function GlyphScopeX() {
       latestRef.current = { ...latestRef.current, overrides: restored };
       resetHistory(globalSettings, restored);
       resetGlyphState();
-      setCompareFontIndex(null);
+      // The overlay font stays when it is still open and isn't the font now shown
+      setCompareFontIndex(ci => {
+        if (ci === null || ci === index) return null;
+        const shifted = ci > index ? ci - 1 : ci;
+        return shifted === nextIndex ? null : shifted;
+      });
     } else {
       const newActive = index < activeFontIndex ? activeFontIndex - 1 : activeFontIndex;
       setActiveFontIndex(newActive);
@@ -1082,6 +1094,7 @@ export default function GlyphScopeX() {
       else if (compareFontIndex !== null && compareFontIndex > index) setCompareFontIndex(compareFontIndex - 1);
     }
     if (remaining.length === 0) setViewMode(v => (v === 'tester' ? v : 'all'));
+    else if (remaining.length === 1) setViewMode(v => (v === 'compare' ? 'all' : v)); // nothing left to compare with
   };
 
   /** Remove a font, asking first when it holds glyph changes that would be lost. */
@@ -1688,7 +1701,7 @@ export default function GlyphScopeX() {
   // Navigation helpers
   // ---------------------------------------------------------------------------
 
-  const isToolView = ['tester', 'overview', 'kerning', 'specimen', 'compare'].includes(viewMode);
+  const isToolView = TOOL_VIEWS.includes(viewMode);
   // On a phone the sidebar floats over the page: close it once something has been picked in it
   const closeSidebarOnPhone = () => { if (isPhoneLayout()) setIsSidebarOpen(false); };
   const closeDownloadSheet = useCallback(() => setIsDownloadSheetOpen(false), []);
@@ -1732,19 +1745,22 @@ export default function GlyphScopeX() {
   const keyHandlerRef = useRef(null);
   useLayoutEffect(() => {
     keyHandlerRef.current = (e) => {
+      // A control that handled the key itself (sidebar tabs, the width handle) keeps it
+      if (e.defaultPrevented) return;
       const tag = e.target.tagName;
       // Sliders, checkboxes, colour pickers and buttons don't take typed text, so shortcuts still work there
       const NON_TEXT_INPUTS = ['range', 'checkbox', 'radio', 'color', 'button', 'submit', 'reset', 'file', 'image'];
       const isTyping = (tag === 'INPUT' && !NON_TEXT_INPUTS.includes((e.target.type || '').toLowerCase()))
         || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable;
       // On sliders, checkboxes and the like, arrows, Space, Enter and Delete belong to the control itself
-      const onControl = tag === 'INPUT' && !isTyping;
+      const onControl = (tag === 'INPUT' && !isTyping) || !!e.target.closest?.('[role="tablist"], [role="separator"], [role="menu"]');
       const mod = e.ctrlKey || e.metaKey;
       const key = (e.key || '').toLowerCase();
 
       if (e.key === 'Escape') {
         // Inside a dialog, Escape closes the dialog; elsewhere it just leaves the field
         if (isTyping && !e.target.closest?.('[role="dialog"]')) { e.target.blur(); return; }
+        if (isSearchMenuOpen) { setIsSearchMenuOpen(false); return; }
         if (confirmState.isOpen) { closeConfirm(); return; }
         if (showShortcuts) { setShowShortcuts(false); return; }
         if (isDownloadSheetOpen) { setIsDownloadSheetOpen(false); return; }
@@ -1951,9 +1967,30 @@ export default function GlyphScopeX() {
   ].find(holds) || glyphs;
   const inspectPos = inspectIndex !== null && !isToolView ? inspectList.findIndex(g => g.index === inspectIndex) : -1;
   const inspectGlyph = inspectPos !== -1 ? inspectList[inspectPos] : null;
+  // The page that shows a glyph, so stepping in the inspector turns the grid's page with it
+  const pageOf = (glyphIndex) => {
+    if (viewMode === 'errors') {
+      const i = errorGlyphs.findIndex(g => g.index === glyphIndex);
+      return i === -1 || errorGlyphs.length <= ERROR_VIEW_PAGE_SIZE ? null : Math.floor(i / ERROR_VIEW_PAGE_SIZE) + 1;
+    }
+    if (viewMode === 'block') {
+      const list = activeBlock?.glyphs || [];
+      const i = list.findIndex(g => g.index === glyphIndex);
+      return i === -1 || list.length <= LARGE_BLOCK_THRESHOLD ? null : Math.floor(i / LARGE_BLOCK_PAGE_SIZE) + 1;
+    }
+    if (viewMode === 'all') {
+      const p = paginatedBlocks.findIndex(bs => bs.some(b => b.glyphs.some(g => g.index === glyphIndex)));
+      return p === -1 ? null : p + 1;
+    }
+    return null;
+  };
   const inspectStep = (dir) => {
     const next = inspectList[inspectPos + dir];
-    if (next) { setInspectIndex(next.index); setFocusedGlyphIndex(next.index); }
+    if (!next) return;
+    setInspectIndex(next.index);
+    setFocusedGlyphIndex(next.index);
+    const p = pageOf(next.index);
+    if (p !== null && p !== page) setCurrentPage(p);
   };
   const isSearching = searchTerm.trim().length > 0;
   const toggleSelectOne = (idx) => setSelectedIndices(prev => { const n = new Set(prev); if (n.has(idx)) n.delete(idx); else n.add(idx); return n; });
@@ -2046,7 +2083,7 @@ export default function GlyphScopeX() {
       <ConfirmationModal isOpen={confirmState.isOpen} title={confirmState.title} message={confirmState.message} confirmText={confirmState.confirmText} onConfirm={confirmState.onConfirm} onCancel={closeConfirm} isDangerous={confirmState.isDangerous} />
 
       {isBusy && (<div className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-brand-600 dark:text-brand-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading fonts…</span></div></div>)}
-      {isDragging && (<div className="absolute inset-0 z-50 bg-brand-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop Fonts Here</h2><p className="text-brand-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
+      {isDragging && (<div className="absolute inset-0 z-50 bg-brand-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop fonts here</h2><p className="text-brand-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
       {isSidebarOpen && <div className="md:hidden fixed inset-0 z-[45] bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
@@ -2093,15 +2130,15 @@ export default function GlyphScopeX() {
             <div className="relative order-last basis-full sm:order-none sm:basis-36 sm:grow max-w-none sm:max-w-md w-full sm:w-auto sm:min-w-[9rem] flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" size={16} />
-                <input ref={searchInputRef} type="text" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-brand-300 dark:focus:border-brand-700 rounded-xl text-sm focus:ring-4 focus:ring-brand-500/15 outline-none transition" />
+                <input ref={searchInputRef} type="text" aria-label="Search glyphs" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-brand-300 dark:focus:border-brand-700 rounded-xl text-sm focus:ring-4 focus:ring-brand-500/15 outline-none transition" />
                 {searchInput ? (
                   <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
                 ) : (
-                  <kbd className="hidden 2xl:block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] tabular-nums text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 bg-white dark:bg-gray-900">Ctrl F</kbd>
+                  <kbd className="hidden 2xl:block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] tabular-nums text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 bg-white dark:bg-gray-900">{MOD_KEY} F</kbd>
                 )}
               </div>
               <div className="relative" ref={searchMenuRef}>
-                <button type="button" onClick={() => setIsSearchMenuOpen(!isSearchMenuOpen)} className={cn("p-2 rounded-xl border transition-all", isSearchMenuOpen ? "bg-brand-100 text-brand-700 border-brand-200 dark:bg-brand-900/40 dark:text-brand-300 dark:border-brand-800" : "bg-gray-100 text-gray-500 border-transparent hover:bg-gray-200 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:bg-gray-700")} title="Search filters"><Filter size={18} /></button>
+                <button type="button" aria-haspopup="true" aria-expanded={isSearchMenuOpen} aria-label="Search options" onClick={() => setIsSearchMenuOpen(!isSearchMenuOpen)} className={cn("p-2 rounded-xl border transition-all", isSearchMenuOpen ? "bg-brand-100 text-brand-700 border-brand-200 dark:bg-brand-900/40 dark:text-brand-300 dark:border-brand-800" : "bg-gray-100 text-gray-500 border-transparent hover:bg-gray-200 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:bg-gray-700")} title="Search filters"><Filter size={18} /></button>
                 {isSearchMenuOpen && (
                   <div className="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl p-3 z-50 animate-pop">
                     <h4 className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2 flex items-center gap-2"><Settings2 size={12} /> Search by</h4>
@@ -2118,7 +2155,7 @@ export default function GlyphScopeX() {
               </div>
             </div>
             )}
-            {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to all</span></Button>)}
+            {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {isToolView && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {font && !isToolView && (<Button variant="ghost" size="sm" onClick={() => goToView('overview')} title="Font overview: coverage, languages, features (O)"><BarChart3 size={16} /><span className="hidden 2xl:inline">Overview</span></Button>)}
             {font && !isToolView && fontList.length > 1 && (<Button variant="ghost" size="sm" onClick={() => goToView('compare')} title="Compare two loaded fonts: coverage, features, metrics (C)"><GitCompare size={16} /><span className="hidden 2xl:inline">Compare</span></Button>)}
@@ -2137,9 +2174,9 @@ export default function GlyphScopeX() {
             {/* Undo, redo and reset change glyph settings, which the tool views don't show */}
             {!isToolView && (
               <>
-                <Button variant="ghost" size="icon" onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)"><Undo2 size={18} /></Button>
-                <Button variant="ghost" size="icon" onClick={handleRedo} disabled={!canRedo} title="Redo (Ctrl+Y)"><Redo2 size={18} /></Button>
-                <Button variant="ghost" size="icon" onClick={handleReset} title="Reset all settings"><RotateCcw size={18} /></Button>
+                <Button variant="ghost" size="icon" onClick={handleUndo} disabled={!canUndo} title={`Undo (${MOD_KEY}+Z)`}><Undo2 size={18} /></Button>
+                <Button variant="ghost" size="icon" onClick={handleRedo} disabled={!canRedo} title={`Redo (${MOD_KEY}+Y)`}><Redo2 size={18} /></Button>
+                <Button variant="ghost" size="icon" onClick={handleReset} title="Reset this font's settings"><RotateCcw size={18} /></Button>
                 <div className="hidden md:block w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />
               </>
             )}
@@ -2150,8 +2187,8 @@ export default function GlyphScopeX() {
             {font && !isToolView && (
               <div className="flex items-center gap-2 sm:pl-2 sm:ml-1 sm:border-l border-gray-200 dark:border-gray-700">
                 {/* Small screens: one button that opens every download choice */}
-                <Button variant="primary" size="sm" onClick={() => setIsDownloadSheetOpen(true)} disabled={glyphs.length === 0} title="Download" className="md:hidden">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span>Save</span></Button>
-                <Button variant="secondary" size="sm" onClick={() => handleDownload('view')} disabled={isProcessing || visibleGlyphs.length === 0} title="Download the glyphs on this page" className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden xl:inline">View</span></Button>
+                <Button variant="primary" size="sm" onClick={() => setIsDownloadSheetOpen(true)} disabled={glyphs.length === 0} title="Download" className="md:hidden">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span>Download</span></Button>
+                <Button variant="secondary" size="sm" onClick={() => handleDownload('view')} disabled={isProcessing || visibleGlyphs.length === 0} title="Download the glyphs on this page" className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden xl:inline">This page</span></Button>
                 {isSearching ? (
                   <Button variant="primary" size="sm" onClick={() => handleDownload('results')} disabled={isProcessing || filteredGlyphs.length === 0} title="Download every search result" className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Results ({filteredGlyphs.length})</span></Button>
                 ) : (
@@ -2215,11 +2252,13 @@ export default function GlyphScopeX() {
                 />
               )}
               {['kerning', 'specimen', 'compare'].includes(viewMode) && activeFont && (
+                <ViewErrorBoundary key={`${viewMode}-${activeFont.id}`} onClose={showAll}>
                 <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
                   {viewMode === 'kerning' && <KerningView key={activeFont.id} fontEntry={activeFont} onClose={showAll} />}
                   {viewMode === 'specimen' && <SpecimenView key={activeFont.id} fontEntry={activeFont} onClose={showAll} />}
                   {viewMode === 'compare' && <CompareView key={activeFont.id} fontList={fontList} activeId={activeFont.id} unicodeBlocks={unicodeData?.blocks} onClose={showAll} />}
                 </Suspense>
+                </ViewErrorBoundary>
               )}
               {viewMode === 'tester' && <TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} settingsSlot={testerSlot} exportSlot={testerExportSlot} onShowSettings={() => { setTesterTab('customize'); setIsSidebarOpen(true); }} />}
 

@@ -95,7 +95,7 @@ const KerningView = ({ fontEntry, onClose }) => {
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
               <input value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(PAGE); }} aria-label="Filter kerning pairs" placeholder="Letters, e.g. A or AV" className="pl-8 pr-3 py-1.5 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 w-52" />
             </div>
-            <select aria-label="Sort kerning pairs" value={sort} onChange={(e) => setSort(e.target.value)} className="py-1.5 px-2 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+            <select aria-label="Sort kerning pairs" value={sort} onChange={(e) => { setSort(e.target.value); setLimit(PAGE); }} className="py-1.5 px-2 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
               <option value="strongest">Strongest first</option>
               <option value="tightest">Tightest (most negative)</option>
               <option value="loosest">Loosest (positive)</option>
@@ -105,9 +105,10 @@ const KerningView = ({ fontEntry, onClose }) => {
               <input type="checkbox" checked={showGhost} onChange={(e) => setShowGhost(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400" /> Show unkerned position
             </label>
             <span className="text-xs text-gray-500 dark:text-gray-400 ml-auto">{filtered.length.toLocaleString()} pairs</span>
-            <button type="button" onClick={exportCsv} className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"><Download size={13} /> CSV</button>
+            <button type="button" onClick={exportCsv} disabled={filtered.length === 0} title={filter ? 'Download the matching pairs as CSV' : 'Download every pair as CSV'} className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:pointer-events-none"><Download size={13} /> CSV</button>
           </div>
 
+          {filtered.length === 0 && <p className="text-sm text-gray-500 dark:text-gray-400 py-8 text-center">No kerning pairs match “{filter}”.</p>}
           <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))' }}>
             {filtered.slice(0, limit).map(p => (
               <div key={`${p.left}-${p.right}`} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden" title={`${font.glyphs.get(p.left).name || p.left} + ${font.glyphs.get(p.right).name || p.right}`}>
