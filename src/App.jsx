@@ -814,6 +814,9 @@ export default function GlyphScopeX() {
     const blur = () => { if (pointerHeldRef.current) up(); };
     window.addEventListener('blur', blur);
     window.addEventListener('pointercancel', up, true);
+    // The button came up where no pointerup reached us (a context menu, another window)
+    const move = (e) => { if (pointerHeldRef.current && e.pointerType !== 'touch' && e.buttons === 0) up(); };
+    window.addEventListener('pointermove', move, true);
     window.addEventListener('focusout', left, true);
     window.addEventListener('keydown', key, true);
     return () => {
@@ -822,6 +825,7 @@ export default function GlyphScopeX() {
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('blur', blur);
       window.removeEventListener('pointercancel', up, true);
+      window.removeEventListener('pointermove', move, true);
       window.removeEventListener('focusout', left, true);
     };
   }, [deselectFixed]);
@@ -1027,6 +1031,9 @@ export default function GlyphScopeX() {
           } catch (err) { console.warn('Stored font could not be read', rec.fileName, err); unreadable.push(rec.fileName); }
           await yieldToBrowser();
         }
+        // A font dropped meanwhile (also on the loading screen) is what the user wants to see: let it open
+        // first, so the remembered fonts join after it rather than taking its place
+        await loadQueueRef.current;
         if (cancelled) return;
         if (unreadable.length) toast.error(`Could not reopen ${unreadable.join(', ')} from last time.`);
         if (restored.length === 0) { keepStoreRef.current = unreadable.length === 0; return; }
@@ -1970,7 +1977,12 @@ export default function GlyphScopeX() {
       if (isToolView || navGlyphs.length === 0) return;
       if (onControl && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' ', 'Enter', 'Delete', 'Backspace'].includes(e.key)) return;
       // Not the browser's select-all either: with only fixed cards on screen it would select the page text
-      if (mod && key === 'a') { e.preventDefault(); if (visibleGlyphs.length) setSelectedIndices(new Set(visibleGlyphs.map(g => g.index))); return; }
+      if (mod && key === 'a') {
+        e.preventDefault();
+        if (visibleGlyphs.length) setSelectedIndices(new Set(visibleGlyphs.map(g => g.index)));
+        else toast('No clipping glyphs on this page to select.', { id: 'select-all-empty' });
+        return;
+      }
 
       // With the inspector open, ← / → step through the inspected glyphs (as its buttons do)
       if (inspectGlyph && !e.shiftKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -1986,28 +1998,54 @@ export default function GlyphScopeX() {
         const cols = el?.parentElement ? getComputedStyle(el.parentElement).gridTemplateColumns.split(' ').filter(Boolean).length : 0;
         return cols > 0 ? cols : 8;
       };
+      // The grids of a page, top to bottom (each block in the All view starts a new grid)
+      const pageGrids = (p) => {
+        if (viewMode === 'all') return (paginatedBlocks[p - 1] || []).filter(b => !collapsedBlocks.has(b.name)).map(b => b.glyphs).filter(l => l.length);
+        if (viewMode === 'block') return [(activeBlock?.glyphs || []).slice((p - 1) * LARGE_BLOCK_PAGE_SIZE, p * LARGE_BLOCK_PAGE_SIZE)].filter(l => l.length);
+        if (viewMode === 'errors') return [errorGlyphs.slice((p - 1) * ERROR_VIEW_PAGE_SIZE, p * ERROR_VIEW_PAGE_SIZE)].filter(l => l.length);
+        return [];
+      };
       // ↑/↓ keep the column, also into the next grid (each block in the All view, and the Clipping view's
-      // fixed sections, start on a new row)
+      // fixed sections, start on a new row) and onto the next or previous page
       const verticalStep = (from, dir, cols) => {
-        const first = viewMode === 'all'
-          ? (paginatedBlocks[page - 1] || []).filter(b => !collapsedBlocks.has(b.name)).map(b => b.glyphs.length)
-          : [visibleGlyphs.length];
-        const sections = [...first, ...fixedSections.map(l => l.length)].filter(n => n > 0);
+        const sections = [...(viewMode === 'all' ? pageGrids(page).map(l => l.length) : [visibleGlyphs.length]), ...fixedSections.map(l => l.length)].filter(n => n > 0);
         let start = 0;
         let s = 0;
         while (s < sections.length - 1 && from >= start + sections[s]) { start += sections[s]; s++; }
         const pos = from - start;
-        const next = pos + dir * cols;
-        if (sections.length < 2 || (next >= 0 && next < sections[s])) return from + dir * cols;
         const col = pos % cols;
+        const next = pos + dir * cols;
+        if (next >= 0 && next < (sections[s] ?? 0)) return { index: from + dir * cols, col };
         // A short last row below: go to its last glyph before leaving the grid
-        if (dir > 0 && Math.floor(pos / cols) < Math.floor((sections[s] - 1) / cols)) return start + sections[s] - 1;
-        if (dir > 0 && s < sections.length - 1) return start + sections[s] + Math.min(col, sections[s + 1] - 1);
+        if (dir > 0 && Math.floor(pos / cols) < Math.floor((sections[s] - 1) / cols)) return { index: start + sections[s] - 1, col };
+        if (dir > 0 && s < sections.length - 1) return { index: start + sections[s] + Math.min(col, sections[s + 1] - 1), col };
         if (dir < 0 && s > 0) {
           const len = sections[s - 1];
-          return start - len + Math.min(Math.floor((len - 1) / cols) * cols + col, len - 1);
+          return { index: start - len + Math.min(Math.floor((len - 1) / cols) * cols + col, len - 1), col };
         }
-        return from + dir * cols;
+        return { index: from + dir * cols, col };
+      };
+      // Off the top or bottom of the page: the same column on the next or previous page
+      const turnPageVertically = (dir, col, cols) => {
+        if (e.shiftKey || currentIndex < 0) return false;
+        const p = page + dir;
+        if (p < 1 || p > totalPages) return false;
+        const grids = pageGrids(p);
+        if (grids.length === 0) return false;
+        const grid = dir > 0 ? grids[0] : grids[grids.length - 1];
+        const target = dir > 0 ? grid[Math.min(col, grid.length - 1)] : grid[Math.min(Math.floor((grid.length - 1) / cols) * cols + col, grid.length - 1)];
+        setCurrentPage(p);
+        setFocusedGlyphIndex(target.index);
+        if (inspectGlyph) setInspectIndex(target.index);
+        if (!mod) { setSelectedIndices(new Set([target.index])); setLastSelectedIndex(target.index); }
+        return true;
+      };
+      const moveVertically = (dir) => {
+        if (currentIndex === -1) { moveTo(0); return; }
+        const cols = columns();
+        const { index, col } = verticalStep(currentIndex, dir, cols);
+        if ((index < 0 || index >= navGlyphs.length) && turnPageVertically(dir, col, cols)) return;
+        moveTo(index);
       };
       // Past the first or last glyph of a page, the arrows carry on to the next or previous page
       const turnPage = (newIndex) => {
@@ -2047,8 +2085,8 @@ export default function GlyphScopeX() {
       switch (e.key) {
         case 'ArrowRight': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : currentIndex + 1); break;
         case 'ArrowLeft': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : currentIndex - 1); break;
-        case 'ArrowDown': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : verticalStep(currentIndex, 1, columns())); break;
-        case 'ArrowUp': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : verticalStep(currentIndex, -1, columns())); break;
+        case 'ArrowDown': e.preventDefault(); moveVertically(1); break;
+        case 'ArrowUp': e.preventDefault(); moveVertically(-1); break;
         case 'Home': e.preventDefault(); moveTo(0); break;
         case 'End': e.preventDefault(); moveTo(navGlyphs.length - 1); break;
         case 'Enter':
@@ -2165,7 +2203,7 @@ export default function GlyphScopeX() {
         className="h-screen flex flex-col items-center justify-center gap-5 app-backdrop text-gray-800 dark:text-gray-100 font-sans"
         // A font dropped this early opens once the data is in (instead of the browser opening the file)
         onDragOver={(e) => { if (isFileDrag(e)) e.preventDefault(); }}
-        onDrop={(e) => { if (!isFileDrag(e)) return; e.preventDefault(); earlyDropRef.current = [...earlyDropRef.current, ...Array.from(e.dataTransfer.files || [])]; setEarlyDrop(earlyDropRef.current.length); }}
+        onDrop={(e) => { if (!isFileDrag(e)) return; e.preventDefault(); const same = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified; earlyDropRef.current = [...earlyDropRef.current, ...Array.from(e.dataTransfer.files || []).filter(f => !earlyDropRef.current.some(o => same(o, f)))]; setEarlyDrop(earlyDropRef.current.length); }}
       >
         <AppLogo />
         <div className="w-48 h-1 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden"><div className="h-full w-1/3 rounded-full bg-brand-500 animate-loading-bar" /></div>
@@ -2294,8 +2332,8 @@ export default function GlyphScopeX() {
           if (focusedGlyphIndex === null) return '';
           const g = glyphs.find(x => x.index === focusedGlyphIndex);
           if (!g) return '';
-          const pos = visibleGlyphs.findIndex(x => x.index === g.index);
-          return `${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex}, ${g.unicodeName}${pos >= 0 ? `, ${(pos + 1).toLocaleString()} of ${visibleGlyphs.length.toLocaleString()}` : ''}${selectedIndices.has(g.index) ? ', selected' : ''}`;
+          const pos = navGlyphs.findIndex(x => x.index === g.index);
+          return `${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex}, ${g.unicodeName}${pos >= 0 ? `, ${(pos + 1).toLocaleString()} of ${navGlyphs.length.toLocaleString()}` : ''}${selectedIndices.has(g.index) ? ', selected' : ''}`;
         })()}
       </div>
       <Toaster position="bottom-right" containerStyle={{ bottom: hasSelection && !isToolView ? 136 : 64 }} toastOptions={{ className: 'text-sm', style: { borderRadius: '8px', ...(darkMode ? { background: '#292524', color: '#f5f5f4', border: '1px solid #44403c' } : {}) } }} />
