@@ -267,7 +267,7 @@ export const COMPARE_PREFS_KEY = 'glyphscopex-compare';
 export const COMPARE_DEFAULTS = Object.freeze({
   mode: 'overview',
   text: 'Hamburgefonstiv 0123456789\nThe quick brown fox jumps over the lazy dog',
-  size: 64,
+  size: 48,
   lineHeight: 1.3,
   layout: 'stacked',
   match: 'em',
