@@ -431,7 +431,10 @@ export default function GlyphScopeX() {
     return pages;
   }, [blocks]);
 
-  const errorGlyphs = useMemo(() => glyphs.filter(g => errorIndices.has(g.index)), [glyphs, errorIndices]);
+  // A glyph being dragged stays in the list it started in (clipping or fixed) until it is let go:
+  // moving it to the other list mid-drag would take the card from under the pointer
+  const [heldGlyph, setHeldGlyph] = useState(null);
+  const errorGlyphs = useMemo(() => glyphs.filter(g => (heldGlyph?.index === g.index ? heldGlyph.clipping : errorIndices.has(g.index))), [glyphs, errorIndices, heldGlyph]);
 
   const totalPages = useMemo(() => {
     if (viewMode === 'all') return paginatedBlocks.length;
@@ -631,6 +634,7 @@ export default function GlyphScopeX() {
     const updated = { ...g, ...patch };
     latestRef.current = { ...latestRef.current, overrides: next };
     setOverrides(next);
+    if (pointerHeldRef.current) setHeldGlyph(h => h ?? { index: idx, clipping: errorIndicesRef.current.has(idx) });
     // Immediate clipping feedback for the dragged glyph (the full scan is debounced)
     const glyph = currentGlyphs.find(x => x.index === idx);
     if (glyph) {
@@ -644,7 +648,7 @@ export default function GlyphScopeX() {
     }
   }, []);
 
-  const handleDragEnd = useCallback(() => commitSettingChange(), [commitSettingChange]);
+  const handleDragEnd = useCallback(() => { setHeldGlyph(null); commitSettingChange(); }, [commitSettingChange]);
 
   const performAutoFit = () => {
     const targets = selectedIndices.size > 0 ? glyphs.filter(g => selectedIndices.has(g.index)) : visibleGlyphs;
@@ -785,6 +789,8 @@ export default function GlyphScopeX() {
     }
     if (done.length === 0) return;
     setSelectedIndices(prev => withoutIndices(prev, done));
+    // Not followed down to "Fixed this time": the page stays on the glyphs still to fix
+    setFocusedGlyphIndex(f => (done.includes(f) ? null : f));
     if (errorIndicesRef.current.size > 0) toast(`${plural(done.length, 'fixed glyph')} moved down to "Fixed this time" and deselected.`, { id: 'clip-fixed', icon: '✓' });
   }, []);
   useEffect(() => {
@@ -795,7 +801,7 @@ export default function GlyphScopeX() {
       deselectFixed(pending, true);
     };
     const down = () => { pointerHeldRef.current = true; keyEditRef.current = false; };
-    const up = () => { pointerHeldRef.current = false; if (!editingSetting()) flush(); };
+    const up = () => { pointerHeldRef.current = false; setHeldGlyph(null); if (!editingSetting()) flush(); };
     const key = (e) => { if (e.key !== 'Tab' && e.target?.closest?.('aside')) keyEditRef.current = true; };
     // Typing a value or nudging with the arrow keys: wait until the field is left
     const left = () => { if (!pointerHeldRef.current) setTimeout(() => { if (!editingSetting(keyEditRef.current)) { keyEditRef.current = false; flush(); } }, 0); };
@@ -815,19 +821,21 @@ export default function GlyphScopeX() {
 
   // Follow each scan: newly fixed glyphs move down, glyphs that clip again move back up
   useEffect(() => {
-    if (!clipSession || clipSession.fontId !== activeFontId) return;
-    const { session, newlyFixed: changed } = advanceClipSession(clipSession, errorIndices);
-    if (session === clipSession) return;
-    setClipSession(session);
-    // A deleted glyph stops clipping too, but it wasn't fixed
+    if (!clipSession || clipSession.fontId !== activeFontId || heldGlyph) return; // after the drag
+    const { session: advanced, newlyFixed: changed } = advanceClipSession(clipSession, errorIndices);
+    if (advanced === clipSession) return;
+    // A deleted glyph stops clipping too, but it wasn't fixed (and must not show as fixed if put back)
     const alive = new Set((latestRef.current.glyphs || []).map(g => g.index));
+    const removed = new Set(changed.filter(i => !alive.has(i)));
+    const session = removed.size ? { ...advanced, fixed: advanced.fixed.filter(i => !removed.has(i)) } : advanced;
+    setClipSession(session);
     const newlyFixed = changed.filter(i => alive.has(i));
     if (newlyFixed.length === 0) return;
     setClipHistory(h => addToClipHistory(h, session.fontId, newlyFixed));
     if (errorIndices.size === 0) toast.success('All clipping glyphs are fixed.', { id: 'clip-all-fixed' });
     if (pointerHeldRef.current || editingSetting(keyEditRef.current)) pendingDeselectRef.current = [...pendingDeselectRef.current, ...newlyFixed];
     else deselectFixed(newlyFixed);
-  }, [clipSession, errorIndices, activeFontId, deselectFixed]);
+  }, [clipSession, errorIndices, activeFontId, deselectFixed, heldGlyph]);
 
   /** Shrink clipping glyphs (the selected ones, or all) just enough to fit; position stays. */
   // Fix the clipping glyphs (the selected ones, or all) in one step: shrink them to fit, or move them
@@ -1875,7 +1883,8 @@ export default function GlyphScopeX() {
   const viewBlock = (block) => { setActiveBlockName(block.name); goToView('block'); };
   const showAll = () => { setActiveBlockName(null); goToView('all'); };
   // Searching from a tool view (overview, kerning…) goes back to the glyphs, where the results are
-  const handleSearchChange = (e) => { setSearchInput(e.target.value); setCurrentPage(1); if (isToolView) showAll(); };
+  // In the Clipping view, which ignores the search, typing goes back to all glyphs so the results show
+  const handleSearchChange = (e) => { setSearchInput(e.target.value); setCurrentPage(1); setFocusedGlyphIndex(null); if (isToolView || (viewMode === 'errors' && e.target.value.trim())) showAll(); };
 
   // ---------------------------------------------------------------------------
   // Keyboard shortcuts
@@ -1938,7 +1947,7 @@ export default function GlyphScopeX() {
       if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); if (!isToolView) handleUndo(); return; }
       if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); if (!isToolView) handleRedo(); return; }
       if (mod && key === 'f' && viewMode !== 'tester') { e.preventDefault(); searchInputRef.current?.focus(); return; }
-      if (isToolView || visibleGlyphs.length === 0) return;
+      if (isToolView || navGlyphs.length === 0) return;
       if (onControl && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' ', 'Enter', 'Delete', 'Backspace'].includes(e.key)) return;
       if (mod && key === 'a') { e.preventDefault(); setSelectedIndices(new Set(visibleGlyphs.map(g => g.index))); return; }
 
@@ -1950,7 +1959,7 @@ export default function GlyphScopeX() {
       }
 
       const anchor = focusedGlyphIndex ?? lastSelectedIndex;
-      const currentIndex = anchor !== null ? visibleGlyphs.findIndex(g => g.index === anchor) : -1;
+      const currentIndex = anchor !== null ? navGlyphs.findIndex(g => g.index === anchor) : -1;
       const columns = () => {
         const el = anchor !== null ? document.querySelector(`[data-glyph-index="${anchor}"]`) : null;
         const cols = el?.parentElement ? getComputedStyle(el.parentElement).gridTemplateColumns.split(' ').filter(Boolean).length : 0;
@@ -1958,8 +1967,8 @@ export default function GlyphScopeX() {
       };
       // Past the first or last glyph of a page, the arrows carry on to the next or previous page
       const turnPage = (newIndex) => {
-        if (e.shiftKey || currentIndex < 0 || (newIndex >= 0 && newIndex < visibleGlyphs.length)) return false;
-        const at = navOrder.findIndex(g => g.index === visibleGlyphs[currentIndex].index);
+        if (e.shiftKey || currentIndex < 0 || (newIndex >= 0 && newIndex < navGlyphs.length)) return false;
+        const at = navOrder.findIndex(g => g.index === navGlyphs[currentIndex].index);
         const next = at < 0 ? null : navOrder[Math.max(0, Math.min(navOrder.length - 1, at + newIndex - currentIndex))];
         const p = next ? pageOf(next.index) : null;
         if (!next || p === null || p === page) return false;
@@ -1971,15 +1980,15 @@ export default function GlyphScopeX() {
       };
       const moveTo = (newIndex) => {
         if (turnPage(newIndex)) return;
-        const clamped = Math.max(0, Math.min(visibleGlyphs.length - 1, newIndex));
-        const target = visibleGlyphs[clamped];
+        const clamped = Math.max(0, Math.min(navGlyphs.length - 1, newIndex));
+        const target = navGlyphs[clamped];
         setFocusedGlyphIndex(target.index);
         if (inspectGlyph) setInspectIndex(target.index);
         if (e.shiftKey) {
           // From the anchor to the glyph reached, like Shift+click; going back shrinks it
           const from = lastSelectedIndex ?? anchor ?? target.index;
-          const a = visibleGlyphs.findIndex(g => g.index === from);
-          const span = (x, y) => visibleGlyphs.slice(Math.min(x, y), Math.max(x, y) + 1).map(g => g.index);
+          const a = navGlyphs.findIndex(g => g.index === from);
+          const span = (x, y) => navGlyphs.slice(Math.min(x, y), Math.max(x, y) + 1).map(g => g.index);
           const range = a < 0 ? [target.index] : span(a, clamped);
           // Only the previous Shift range is replaced; other selected glyphs stay
           const old = a >= 0 && currentIndex >= 0 ? span(a, currentIndex) : [];
@@ -1997,7 +2006,7 @@ export default function GlyphScopeX() {
         case 'ArrowDown': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : currentIndex + columns()); break;
         case 'ArrowUp': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : currentIndex - columns()); break;
         case 'Home': e.preventDefault(); moveTo(0); break;
-        case 'End': e.preventDefault(); moveTo(visibleGlyphs.length - 1); break;
+        case 'End': e.preventDefault(); moveTo(navGlyphs.length - 1); break;
         case 'Enter':
         case 'i':
         case 'I': {
@@ -2125,10 +2134,18 @@ export default function GlyphScopeX() {
   const holds = (list) => inspectIndex !== null && list.some(g => g.index === inspectIndex);
   // Folded blocks are skipped, as the arrow keys in the grid skip them
   const openOrder = collapsedBlocks.size ? paginatedBlocks.flat().filter(b => !collapsedBlocks.has(b.name)).flatMap(b => b.glyphs) : screenOrder;
+  const glyphByIndex = new Map();
+  if (viewMode === 'errors') glyphs.forEach(g => glyphByIndex.set(g.index, g));
+  const fixedThisTime = viewMode === 'errors' && clipSession ? [...clipSession.fixed].reverse().map(i => glyphByIndex.get(i)).filter(Boolean) : [];
+  const earlierSet = viewMode === 'errors' && activeFontId !== null ? new Set(earlierFixes(clipHistory, activeFontId, clipSession, errorIndices)) : new Set();
+  const fixedEarlier = earlierSet.size > 0 ? glyphs.filter(g => earlierSet.has(g.index)) : [];
+  // In the Clipping view the fixed cards below the grid can be reached with the keys and the inspector too
+  const fixedShown = viewMode === 'errors' ? [...fixedThisTime, ...(showEarlierFixes ? fixedEarlier : [])] : [];
+  const navGlyphs = fixedShown.length ? [...visibleGlyphs, ...fixedShown] : visibleGlyphs;
   // The order the arrow keys walk through, across pages
-  const navOrder = viewMode === 'errors' ? errorGlyphs : viewMode === 'block' ? activeBlock?.glyphs || [] : openOrder;
+  const navOrder = viewMode === 'errors' ? [...errorGlyphs, ...fixedShown] : viewMode === 'block' ? activeBlock?.glyphs || [] : openOrder;
   const inspectList = [
-    viewMode === 'errors' ? errorGlyphs : viewMode === 'block' ? activeBlock?.glyphs || [] : openOrder,
+    navOrder,
     screenOrder,
   ].find(holds) || glyphs;
   const inspectPos = inspectIndex !== null && !isToolView ? inspectList.findIndex(g => g.index === inspectIndex) : -1;
@@ -2174,11 +2191,6 @@ export default function GlyphScopeX() {
 
   // Clipping view: fixed this visit (newest first), and earlier fixes in this font when asked for
   const FIXED_SECTION_LIMIT = 120;
-  const glyphByIndex = new Map();
-  if (viewMode === 'errors') glyphs.forEach(g => glyphByIndex.set(g.index, g));
-  const fixedThisTime = viewMode === 'errors' && clipSession ? [...clipSession.fixed].reverse().map(i => glyphByIndex.get(i)).filter(Boolean) : [];
-  const earlierSet = viewMode === 'errors' && activeFontId !== null ? new Set(earlierFixes(clipHistory, activeFontId, clipSession, errorIndices)) : new Set();
-  const fixedEarlier = earlierSet.size > 0 ? glyphs.filter(g => earlierSet.has(g.index)) : [];
   // Only fixes of glyphs still in the list, as the Clipping view shows them
   const historyList = activeFontId !== null ? [...(clipHistory.get(activeFontId) || [])] : [];
   const historyCount = historyList.filter(i => !errorIndices.has(i) && glyphIdSet.has(i)).length;
@@ -2537,7 +2549,7 @@ export default function GlyphScopeX() {
           )}
         </div>
 
-        {font && !isToolView && (<PaginationControls currentPage={page} setCurrentPage={(p) => setCurrentPage(typeof p === 'function' ? p(page) : p)} totalPages={totalPages} />)}
+        {font && !isToolView && (<PaginationControls currentPage={page} setCurrentPage={(p) => { setCurrentPage(typeof p === 'function' ? p(page) : p); setFocusedGlyphIndex(null); }} totalPages={totalPages} />)}
 
         {isScanning && (
           <div className={cn("absolute right-3 sm:right-6 z-40 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 px-4 py-3 rounded-xl shadow-xl flex items-center gap-3 border border-gray-200 dark:border-gray-700 w-56", hasSelection && !isToolView ? "bottom-36" : "bottom-20")}>
