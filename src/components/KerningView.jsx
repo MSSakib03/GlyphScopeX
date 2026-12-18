@@ -7,6 +7,8 @@ import { mainCode } from '../utils/codepoints';
 import { scriptOf } from '../utils/scriptRuns';
 
 const PAGE = 240;
+// Right-to-left only between letters: Arabic-Indic digits still run left to right
+const isRtlLetter = (ch) => !!ch && /\p{L}/u.test(ch) && !!scriptOf(ch)?.rtl;
 
 /** Two glyphs drawn with (solid) and without (red outline) their kerning. */
 const PairPreview = ({ font, left, right, value, showGhost, rtl = false }) => {
@@ -32,7 +34,7 @@ const PairPreview = ({ font, left, right, value, showGhost, rtl = false }) => {
 };
 
 const charOf = (font, gid) => {
-  const u = mainCode(font.glyphs.get(gid));
+  const u = mainCode(font.glyphs.get(gid), font);
   return u !== undefined ? String.fromCodePoint(u) : '';
 };
 
@@ -72,7 +74,7 @@ const KerningView = ({ fontEntry, onClose }) => {
     const rows = [['left', 'right', 'left_codepoint', 'right_codepoint', 'left_glyph', 'right_glyph', 'value_units']];
     filtered.forEach(p => {
       const gl = font.glyphs.get(p.left), gr = font.glyphs.get(p.right);
-      rows.push([charOf(font, p.left), charOf(font, p.right), `U+${toHex(mainCode(gl))}`, `U+${toHex(mainCode(gr))}`, gl.name || p.left, gr.name || p.right, p.value]);
+      rows.push([charOf(font, p.left), charOf(font, p.right), `U+${toHex(mainCode(gl, font))}`, `U+${toHex(mainCode(gr, font))}`, gl.name || p.left, gr.name || p.right, p.value]);
     });
     const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
     saveAs(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${sanitizeFileName(fontEntry.name || 'font')} kerning.csv`);
@@ -115,7 +117,7 @@ const KerningView = ({ fontEntry, onClose }) => {
           <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))' }}>
             {filtered.slice(0, limit).map(p => (
               <div key={`${p.left}-${p.right}`} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden" title={`${font.glyphs.get(p.left).name || p.left} + ${font.glyphs.get(p.right).name || p.right}`}>
-                <div className="h-20 p-2 text-gray-900 dark:text-gray-100"><PairPreview font={font} left={p.left} right={p.right} value={p.value} showGhost={showGhost} rtl={!!(p.a && scriptOf(p.a)?.rtl)} /></div>
+                <div className="h-20 p-2 text-gray-900 dark:text-gray-100"><PairPreview font={font} left={p.left} right={p.right} value={p.value} showGhost={showGhost} rtl={isRtlLetter(p.a) && isRtlLetter(p.b)} /></div>
                 <div className="px-2 py-1 border-t border-gray-100 dark:border-gray-800 flex justify-between text-[11px]">
                   <span className="font-medium text-gray-700 dark:text-gray-300">{charOf(font, p.left)}{charOf(font, p.right)}</span>
                   <span className={cn('tabular-nums', p.value < 0 ? 'text-brand-600 dark:text-brand-400' : 'text-amber-600')}>{p.value > 0 ? '+' : ''}{p.value}</span>

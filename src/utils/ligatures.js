@@ -72,7 +72,7 @@ export const buildGlyphSources = (font) => {
   const known = new Map();
   for (let i = 0; i < font.glyphs.length; i++) {
     const g = font.glyphs.get(i);
-    const cp = i === 0 ? undefined : mainCode(g);
+    const cp = i === 0 ? undefined : mainCode(g, font);
     if (cp !== undefined) known.set(i, String.fromCodePoint(cp));
   }
 

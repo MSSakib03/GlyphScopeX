@@ -59,8 +59,14 @@ const hasOutline = (g) => !!(g?.colorLayers?.length || g?.glyph?.path?.commands?
 
 /** Phone-sized screen (below Tailwind's `md`), where the sidebar floats over the page. */
 const isPhoneLayout = () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 767px)').matches;
-// A sidebar field has the keyboard: a value being typed or nudged with the arrow keys
-const editingSetting = () => { const el = typeof document !== 'undefined' ? document.activeElement : null; return !!el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !!el.closest('aside'); };
+// A sidebar field has the keyboard: a value being typed, or a slider or list moved with the keys
+// (a slider that was clicked keeps the focus too, but a drag ends when the pointer is let go)
+const editingSetting = (keyEdit = false) => {
+  const el = typeof document !== 'undefined' ? document.activeElement : null;
+  if (!el || !el.closest('aside')) return false;
+  if (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(number|text|search)$/.test(el.type))) return true;
+  return keyEdit && (el.tagName === 'SELECT' || (el.tagName === 'INPUT' && el.type === 'range'));
+};
 
 /** Light by default; dark only when the user has switched to it (public/theme-init.js applies the same rule before the page is drawn). */
 const readInitialDark = () => {
@@ -511,10 +517,13 @@ export default function GlyphScopeX() {
     return cur && (cur.globalSettings !== globalSettings || cur.overrides !== overrides) ? { globalSettings, overrides } : null;
   };
   // The last removal of glyphs, while nothing else was changed after it
+  const currentEntryRef = useRef(null);
+  useEffect(() => { currentEntryRef.current = history.stack[history.index]; });
   const removalToUndo = lastRemoval && lastRemoval.fontId === activeFont?.id && lastRemoval.entry === history.stack[history.index] && !pendingChange()
     && activeFont.removed?.some(g => lastRemoval.back.has(g.index)) ? lastRemoval : null;
   const canUndo = history.index > 0 || !!pendingChange() || !!removalToUndo;
-  const removalToRedo = lastPutBack && lastPutBack.fontId === activeFont?.id && lastPutBack.entry === history.stack[history.index] && !pendingChange()
+  // Only while no later change was made (a later change is what Redo should bring back)
+  const removalToRedo = lastPutBack && lastPutBack.fontId === activeFont?.id && lastPutBack.entry === history.stack[history.index] && history.index === history.stack.length - 1 && !pendingChange()
     && activeFont.glyphs.some(g => lastPutBack.back.has(g.index)) ? lastPutBack : null;
   const canRedo = history.index < history.stack.length - 1 || !!removalToRedo;
   const handleUndo = () => {
@@ -743,6 +752,7 @@ export default function GlyphScopeX() {
   // selection mid-drag would turn the rest of the drag into a change for every glyph.
   // The same while a setting's field has the keyboard (a typed value, arrow-key nudges).
   const pointerHeldRef = useRef(false);
+  const keyEditRef = useRef(false);
   const pendingDeselectRef = useRef([]);
   const deselectFixed = useCallback((indices, checkNow = false) => {
     let done = indices.filter(i => selectedRef.current.has(i));
@@ -766,15 +776,18 @@ export default function GlyphScopeX() {
       pendingDeselectRef.current = [];
       deselectFixed(pending, true);
     };
-    const down = () => { pointerHeldRef.current = true; };
+    const down = () => { pointerHeldRef.current = true; keyEditRef.current = false; };
     const up = () => { pointerHeldRef.current = false; if (!editingSetting()) flush(); };
+    const key = (e) => { if (e.key !== 'Tab' && e.target?.closest?.('aside')) keyEditRef.current = true; };
     // Typing a value or nudging with the arrow keys: wait until the field is left
-    const left = () => { if (!pointerHeldRef.current) setTimeout(() => { if (!editingSetting()) flush(); }, 0); };
+    const left = () => { if (!pointerHeldRef.current) setTimeout(() => { if (!editingSetting(keyEditRef.current)) { keyEditRef.current = false; flush(); } }, 0); };
     window.addEventListener('pointerdown', down, true);
     window.addEventListener('pointerup', up, true);
     window.addEventListener('pointercancel', up, true);
     window.addEventListener('focusout', left, true);
+    window.addEventListener('keydown', key, true);
     return () => {
+      window.removeEventListener('keydown', key, true);
       window.removeEventListener('pointerdown', down, true);
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', up, true);
@@ -794,7 +807,7 @@ export default function GlyphScopeX() {
     if (newlyFixed.length === 0) return;
     setClipHistory(h => addToClipHistory(h, session.fontId, newlyFixed));
     if (errorIndices.size === 0) toast.success('All clipping glyphs are fixed.', { id: 'clip-all-fixed' });
-    if (pointerHeldRef.current || editingSetting()) pendingDeselectRef.current = [...pendingDeselectRef.current, ...newlyFixed];
+    if (pointerHeldRef.current || editingSetting(keyEditRef.current)) pendingDeselectRef.current = [...pendingDeselectRef.current, ...newlyFixed];
     else deselectFixed(newlyFixed);
   }, [clipSession, errorIndices, activeFontId, deselectFixed]);
 
@@ -888,11 +901,15 @@ export default function GlyphScopeX() {
     for (const file of files) {
       const ext = fileExtension(file.name);
       if (!SUPPORTED_FONT_EXTENSIONS.includes(ext)) { toast.error(`${file.name}: unsupported file type.`); continue; }
-      if ([...fontListRef.current, ...newFonts].some(f => f.fileName === file.name && f.fileSize === file.size)) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
+      // Checked per face, so one face closed from a collection can be opened again
+      const isLoaded = (sourceFormat) => [...fontListRef.current, ...newFonts].some(f => f.fileName === file.name && f.fileSize === file.size && (sourceFormat === undefined || f.sourceFormat === sourceFormat));
+      if (isLoaded() && !/^(ttc|otc)$/i.test(ext)) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
       try {
         const faces = await decodeFontFile(await file.arrayBuffer(), ext);
         if (faces.length === 0) throw new Error('the collection holds no fonts');
+        if (faces.every(face => isLoaded(face.sourceFormat))) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
         for (let i = 0; i < faces.length; i++) {
+          if (isLoaded(faces[i].sourceFormat)) continue;
           try {
             newFonts.push(await parseFontFile({ ...faces[i], fileName: file.name, fileSize: file.size }, nextFontIdRef.current++, unicodeData.names));
           } catch (err) {
@@ -1277,7 +1294,7 @@ export default function GlyphScopeX() {
           toast.dismiss(t.id);
           putBackGlyphs(fontId, back);
           setLastRemoval(r => (r?.back === back ? null : r));
-          setLastPutBack({ fontId, back, entry });
+          setLastPutBack({ fontId, back, entry: currentEntryRef.current });
         }}>Undo</button>
       </span>
     ), { id: 'glyphs-removed', duration: 10000 });
@@ -1899,6 +1916,7 @@ export default function GlyphScopeX() {
         case 'Enter':
         case 'i':
         case 'I': {
+          if (mod) break; // Ctrl/Cmd+I belongs to the browser
           const idx = focusedGlyphIndex ?? (selectedIndices.size === 1 ? [...selectedIndices][0] : null);
           if (idx !== null) { e.preventDefault(); setInspectIndex(cur => (cur === idx ? null : idx)); }
           break;
@@ -2020,8 +2038,10 @@ export default function GlyphScopeX() {
   // The inspector steps through the glyphs in the order on screen (the clipping list ignores the search)
   // A glyph that isn't in that list (a selection left out by the search, or not clipping) still opens
   const holds = (list) => inspectIndex !== null && list.some(g => g.index === inspectIndex);
+  // Folded blocks are skipped, as the arrow keys in the grid skip them
+  const openOrder = collapsedBlocks.size ? blocks.filter(b => !collapsedBlocks.has(b.name)).flatMap(b => b.glyphs) : screenOrder;
   const inspectList = [
-    viewMode === 'errors' ? errorGlyphs : viewMode === 'block' ? activeBlock?.glyphs || [] : screenOrder,
+    viewMode === 'errors' ? errorGlyphs : viewMode === 'block' ? activeBlock?.glyphs || [] : openOrder,
     screenOrder,
   ].find(holds) || glyphs;
   const inspectPos = inspectIndex !== null && !isToolView ? inspectList.findIndex(g => g.index === inspectIndex) : -1;
@@ -2314,7 +2334,10 @@ export default function GlyphScopeX() {
                   unicodeBlocks={unicodeData?.blocks}
                   onViewBlock={(name, start, end) => {
                     // A block reached only through a glyph's other code points has no grid block: search its range
-                    if (!blocks.some(b => b.name === name) && start !== undefined) { setSearchInput(`U+${toHex(start)}-U+${toHex(end)}`); goToView('all'); return; }
+                    if (!blocks.some(b => b.name === name) && start !== undefined && glyphs.some(g => g.alts?.some(c => c >= start && c <= end))) {
+                      setSearchConfig(c => (c.unicode ? c : { ...c, unicode: true }));
+                      setSearchInput(`U+${toHex(start)}-U+${toHex(end)}`); setActiveBlockName(null); goToView('all'); return;
+                    }
                     setSearchInput(''); setActiveBlockName(name); goToView('block');
                   }}
                   onClose={showAll}

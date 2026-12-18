@@ -74,7 +74,9 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
   const allChars = [...mapped].filter(u => Number.isInteger(u) && u >= 0 && u <= 0x10FFFF && !(u >= 0xD800 && u <= 0xDFFF)).map(u => String.fromCodePoint(u));
   // Han with kana or Hangul: the OS/2 code pages say whether the font is Japanese, Chinese or Korean
   const pages = font.tables?.os2?.ulCodePageRange1 || 0;
-  const cjk = pages & (1 << 17) ? 'Japanese kana' : pages & ((1 << 19) | (1 << 21)) ? 'Korean' : pages & ((1 << 18) | (1 << 20)) ? 'Chinese' : null;
+  // Only when one language is named: pan-CJK fonts set them all
+  const named = [[1 << 17, 'Japanese kana'], [(1 << 18) | (1 << 20), 'Chinese'], [(1 << 19) | (1 << 21), 'Korean']].filter(([bits]) => pages & bits);
+  const cjk = named.length === 1 ? named[0][1] : null;
   const samples = SAMPLES
     .map(s => ({ ...s, count: allChars.filter(c => s.test.test(c)).length }))
     .map(s => (cjk && s.label === cjk && s.count > 0 ? { ...s, weight: 1e6 } : s))

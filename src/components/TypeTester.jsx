@@ -616,7 +616,8 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
         if (layout.glyphs) {
           const k = row.size / upm;
           // One fill for the whole row, so joins and overlaps (Arabic, Bengali, tight spacing) don't come out darker
-          const rowPath = typeof DOMMatrix !== 'undefined' && typeof Path2D !== 'undefined' && Path2D.prototype.addPath ? new Path2D() : null;
+          // (only when see-through: one fill also cancels where outlines of opposite direction overlap)
+          const rowPath = opacity < 1 && typeof DOMMatrix !== 'undefined' && typeof Path2D !== 'undefined' && Path2D.prototype.addPath ? new Path2D() : null;
           layout.glyphs.forEach((g) => {
             const path = glyphPath(f, coords, g.id);
             if (!path) return;
