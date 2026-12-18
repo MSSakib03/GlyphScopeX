@@ -2,7 +2,7 @@
 // reload brings them back with the font. Fonts are matched by file name, size and format (the
 // same key the font store uses). Everything read back is checked, so a damaged or outdated entry
 // is dropped instead of breaking the app.
-import { DEFAULT_SETTINGS, getDefaultCoords } from './utils';
+import { DEFAULT_SETTINGS, getDefaultCoords, applyPositioning } from './utils';
 
 export const FONT_EDITS_KEY = 'glyphscopex.fontEdits.v1';
 export const MAX_FONTS_KEPT = 30;
@@ -55,7 +55,7 @@ export const cleanVariations = (raw) => {
   return out;
 };
 
-/** Everything stored: font key → { overrides, history, removed, variations } (removed: glyph indices taken out of the working set; variations: the chosen axis positions). */
+/** Everything stored: font key → { overrides, history, removed, variations, positioning } (positioning: the shared glyph positioning the overrides were saved under; removed: glyph indices taken out of the working set; variations: the chosen axis positions). */
 export const loadFontEdits = (storage = globalThis.localStorage) => {
   const out = new Map();
   try {
@@ -67,7 +67,9 @@ export const loadFontEdits = (storage = globalThis.localStorage) => {
       const history = cleanHistory(entry.h);
       const removed = cleanHistory(entry.r);
       const variations = cleanVariations(entry.v);
-      if (Object.keys(overrides).length || history.length || removed.length || Object.keys(variations).length) out.set(key, { overrides, history, removed, variations });
+      // The glyph positioning the moves were saved under, so they can be converted if it has changed since
+      const positioning = typeof entry.p === 'string' ? entry.p : undefined;
+      if (Object.keys(overrides).length || history.length || removed.length || Object.keys(variations).length) out.set(key, { overrides, history, removed, variations, positioning });
     }
   } catch { /* nothing usable stored */ }
   return out;
@@ -80,14 +82,14 @@ export const loadFontEdits = (storage = globalThis.localStorage) => {
 export const saveFontEdits = (entries, storage = globalThis.localStorage) => {
   const data = {};
   let count = 0;
-  for (const { key, overrides, history, removed, variations } of entries) {
+  for (const { key, overrides, history, removed, variations, positioning } of entries) {
     if (count >= MAX_FONTS_KEPT) break;
     const o = overrides && Object.keys(overrides).length ? overrides : undefined;
     const h = history && history.length ? [...history] : undefined;
     const r = removed && removed.length ? [...removed] : undefined;
     const v = variations && Object.keys(variations).length ? { ...variations } : undefined;
     if (!o && !h && !r && !v) continue;
-    data[key] = { ...(o ? { o } : {}), ...(h ? { h } : {}), ...(r ? { r } : {}), ...(v ? { v } : {}) };
+    data[key] = { ...(o ? { o } : {}), ...(o && positioning ? { p: positioning } : {}), ...(h ? { h } : {}), ...(r ? { r } : {}), ...(v ? { v } : {}) };
     count += 1;
   }
   try {
@@ -104,9 +106,10 @@ export const clearFontEdits = (storage = globalThis.localStorage) => {
 
 /**
  * The stored edits of these fonts, ready to apply. Glyphs removed last time are taken out of each
- * font here (they can be put back); the rest is returned as [font id, value] pairs.
+ * font here (they can be put back); the rest is returned as [font id, value] pairs. `positioning` is the
+ * shared glyph positioning in use now.
  */
-export const takeStoredEdits = (fonts, edits) => {
+export const takeStoredEdits = (fonts, edits, positioning) => {
   const overrides = [];
   const fixes = [];
   const axes = [];
@@ -118,7 +121,13 @@ export const takeStoredEdits = (fonts, edits) => {
     const coords = Object.fromEntries(Object.entries(e.variations || {}).filter(([tag]) => known.has(tag))
       .map(([tag, v]) => [tag, Math.min(known.get(tag).maxValue, Math.max(known.get(tag).minValue, v))]));
     if (Object.keys(coords).length) axes.push([f.id, { ...getDefaultCoords(f.fontObj), ...coords }]);
-    if (Object.keys(e.overrides).length) overrides.push([f.id, e.overrides]);
+    if (Object.keys(e.overrides).length) {
+      // Moves saved under another shared positioning are shifted to match the current one
+      const kept = e.positioning && positioning && e.positioning !== positioning
+        ? applyPositioning({ global: { positioning: e.positioning, translateY: 0 }, overrides: e.overrides, mode: positioning }).overrides
+        : e.overrides;
+      overrides.push([f.id, kept]);
+    }
     if (e.history.length) fixes.push([f.id, new Set(e.history)]);
     if (e.removed.length) {
       const gone = new Set(e.removed);

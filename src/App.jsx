@@ -769,10 +769,15 @@ export default function GlyphScopeX() {
     const size = { canvasWidth: newWidth, canvasHeight: newHeight };
     let nextGlobal = globalSettings;
     const next = { ...overrides };
+    let shrunk = grow > 1;
     if (selectedIndices.size > 0) {
+      shrunk = false;
       targets.forEach(g => {
         const s = getSettingsForGlyph(g.index);
-        next[g.index] = { ...next[g.index], ...size, scale: shrink(s.scale, Math.min(newWidth, newHeight) / Math.min(s.canvasWidth, s.canvasHeight)) };
+        const by = Math.min(newWidth, newHeight) / Math.min(s.canvasWidth, s.canvasHeight);
+        // Only a glyph whose canvas grows gets a scale of its own; the rest keep following the shared one
+        next[g.index] = { ...next[g.index], ...size, ...(by > 1 ? { scale: shrink(s.scale, by) } : {}) };
+        if (by > 1) shrunk = true;
       });
     } else {
       nextGlobal = { ...globalSettings, ...size, scale: shrink(globalSettings.scale) };
@@ -785,7 +790,7 @@ export default function GlyphScopeX() {
     setOverrides(next);
     latestRef.current = { ...latestRef.current, globalSettings: nextGlobal, overrides: next };
     saveToHistory(nextGlobal, next);
-    toast.success(`Canvas set to ${newWidth} × ${newHeight}${grow > 1 ? ', with the scale made smaller to keep the glyph size' : ''}.`);
+    toast.success(`Canvas set to ${newWidth} × ${newHeight}${shrunk ? ', with the scale made smaller to keep the glyph size' : ''}.`);
   };
 
   // ---------------------------------------------------------------------------
@@ -1018,7 +1023,7 @@ export default function GlyphScopeX() {
   const closedEditKeysRef = useRef(new Set());
   /** Bring back a font's stored adjustments, clipping fixes, removed glyphs and axis positions. */
   const applyStoredEdits = (fonts, edits) => {
-    const { overrides: kept, fixes, axes } = takeStoredEdits(fonts, edits);
+    const { overrides: kept, fixes, axes } = takeStoredEdits(fonts, edits, latestRef.current.globalSettings?.positioning);
     kept.forEach(([id, o]) => overridesByFontRef.current.set(id, o));
     if (fixes.length) setClipHistory(h => { const next = new Map(h); fixes.forEach(([id, set]) => next.set(id, set)); return next; });
     if (axes.length) setVariationsByFont(v => ({ ...v, ...Object.fromEntries(axes) }));
@@ -1204,6 +1209,7 @@ export default function GlyphScopeX() {
         history: [...(clipHistory.get(f.id) || [])],
         removed: (f.removed || []).map(g => g.index),
         variations: isDefaultCoords(f.fontObj, variationsByFont[f.id]) ? undefined : variationsByFont[f.id],
+        positioning: globalSettings.positioning,
       }));
       // Keep the edits of remembered fonts that aren't open (too big to store, or not readable this time)
       const openKeys = new Set(open.map(e => e.key));
@@ -1213,7 +1219,7 @@ export default function GlyphScopeX() {
     const t = setTimeout(save, 500);
     window.addEventListener('pagehide', save);
     return () => { clearTimeout(t); window.removeEventListener('pagehide', save); };
-  }, [fontList, activeFontIndex, overrides, clipHistory, variationsByFont, rememberFonts, fontsRestored, keptFontsVersion]);
+  }, [fontList, activeFontIndex, overrides, clipHistory, variationsByFont, rememberFonts, fontsRestored, keptFontsVersion, globalSettings.positioning]);
 
   const handleFileUpload = (e) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
