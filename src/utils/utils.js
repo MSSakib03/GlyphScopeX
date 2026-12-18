@@ -1321,7 +1321,12 @@ export const sfntFileType = (font) => (font?.outlinesFormat === 'cff'
   : { ext: 'ttf', css: 'truetype' });
 
 /** Base name for the webfont files of a font: "MyFamily" (safe as a file name). */
-export const webfontFileBase = (font) => sanitizeFileName(getFontFamilyName(font, 'font').replace(/\s+/g, ''));
+export const webfontFileBase = (font) => {
+  const family = getFontFamilyName(font, 'font').replace(/\s+/g, '');
+  // The style keeps Regular and Bold kits of one family from overwriting each other
+  const style = (getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily') || '').replace(/\s+/g, '');
+  return sanitizeFileName(style && !/^regular$/i.test(style) ? `${family}-${style}` : family);
+};
 
 /** Text for a single-quoted CSS string (quotes and backslashes escaped, no line breaks) */
 export const cssQuoted = (str) => String(str).replace(/[\\'\n\r]/g, ch => (ch === '\n' || ch === '\r' ? ' ' : `\\${ch}`));
@@ -1359,6 +1364,9 @@ export const generateCSS = (font, fileName, coords = null) => {
   const wdth = axes.find(a => a.tag === 'wdth');
   const weightDecl = wght ? `${wght.minValue} ${wght.maxValue}` : fontWeight;
   const stretchDecl = wdth ? `\n  font-stretch: ${wdth.minValue}% ${wdth.maxValue}%;` : '';
+  // The class asks for this face's own weight and style, so Bold and Italic classes of one family pick the right file
+  const classWeight = wght ? (coords ? Math.round((coords.wght ?? wght.defaultValue) * 100) / 100 : null) : fontWeight;
+  const classFace = `${classWeight !== null ? `\n  font-weight: ${classWeight};` : ''}\n  font-style: ${isItalic ? 'italic' : 'normal'};`;
   const instanceRules = axes.length && coords
     ? `\n  font-variation-settings: ${axes.map(a => `'${cssQuoted(a.tag)}' ${Math.round((coords[a.tag] ?? a.defaultValue) * 100) / 100}`).join(', ')};`
     : '';
@@ -1376,7 +1384,7 @@ export const generateCSS = (font, fileName, coords = null) => {
 
 /* 2. Utility class to use the font */
 .font-${className} {
-  font-family: '${cssQuoted(fontFamily)}', sans-serif;${instanceRules}
+  font-family: '${cssQuoted(fontFamily)}', sans-serif;${classFace}${instanceRules}
 }`;
 };
 

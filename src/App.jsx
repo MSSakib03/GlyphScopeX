@@ -1468,7 +1468,7 @@ export default function GlyphScopeX() {
 
       const isCff = isCffData(sfnt);
       const instanceSuffix = pin ? `-${(activeInstanceName === 'Custom' ? activeCoordsKey : activeInstanceName).replace(/[\s=,]+/g, '_')}` : '';
-      const baseName = sanitizeFileName(`${getFontFamilyName(font, 'Font').replace(/\s+/g, '')}${instanceSuffix}-Subset`);
+      const baseName = sanitizeFileName(`${pin ? getFontFamilyName(font, 'Font').replace(/\s+/g, '') : webfontFileBase(font)}${instanceSuffix}-Subset`);
       // The size of each file saved, so the toast matches what lands in Downloads
       const sizes = [];
       const kbOf = (bytes) => `${Math.max(1, Math.round(bytes / 1024)).toLocaleString()} KB`;
@@ -2001,7 +2001,11 @@ export default function GlyphScopeX() {
   const isSearching = searchTerm.trim().length > 0;
   const toggleSelectOne = (idx) => setSelectedIndices(prev => { const n = new Set(prev); if (n.has(idx)) n.delete(idx); else n.add(idx); return n; });
   const copySelectedText = async () => {
-    const text = screenOrder.filter(g => selectedIndices.has(g.index) && hasUnicode(g)).map(g => String.fromCodePoint(g.unicode)).join('');
+    // On-screen order first, then selected glyphs that the search hides now
+    const shown = screenOrder.filter(g => selectedIndices.has(g.index));
+    const shownIds = new Set(shown.map(g => g.index));
+    const hidden = glyphs.filter(g => selectedIndices.has(g.index) && !shownIds.has(g.index));
+    const text = [...shown, ...hidden].filter(hasUnicode).map(g => String.fromCodePoint(g.unicode)).join('');
     if (!text) { toast.error('The selected glyphs have no Unicode characters.'); return; }
     try { await navigator.clipboard.writeText(text); toast.success(`Copied ${plural(Array.from(text).length, 'character')}.`); }
     catch { toast.error('Could not access the clipboard.'); }
@@ -2351,6 +2355,10 @@ export default function GlyphScopeX() {
                       {searchTerm && (!searchConfig.unicode && !searchConfig.character && !searchConfig.name
                         ? <p className="text-xs text-amber-700 dark:text-amber-300">Every search type is switched off in the filter menu, so nothing can match. Turn one back on.</p>
                         : <p className="text-xs text-gray-500 dark:text-gray-400">Try a code point (U+0995), a range (0041-005A), pasted text, or enable name search in the filter menu.</p>)}
+                      {!searchTerm && filterMode === 'unicode' && activeFont.glyphs.length > 0 && (<>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">Unicode only is on, and the {plural(activeFont.glyphs.length, 'glyph')} in this font {activeFont.glyphs.length === 1 ? 'has' : 'have'} no Unicode characters.</p>
+                        <Button variant="secondary" size="sm" className="mx-auto" onClick={() => handleModeSwitch('all')}>Show all glyphs</Button>
+                      </>)}
                     </div>
                   )}
                 </div>
