@@ -36,7 +36,7 @@ describe('applyPositioning', () => {
     const overrides = { 1: { translateY: 15, dragFrom: { translateX: undefined, translateY: undefined } } };
     const out = applyPositioning({ global, overrides, indices: [1, 2], mode: 'center' });
     expect(out.overrides[1]).toMatchObject({ positioning: 'center', translateY: 5 });
-    expect(out.overrides[1].dragFrom.translateY).toBeUndefined(); // still follows the shared Move Y after Reset
+    expect(out.overrides[1].dragFrom.translateY).toBe(0); // Reset brings it back to the centre, as it was at the baseline
     expect(out.overrides[2]).toEqual({ positioning: 'center', translateY: 0 });
     expect(out.global).toBe(global);
   });
@@ -44,5 +44,15 @@ describe('applyPositioning', () => {
     const a = applyPositioning({ global, overrides: {}, indices: [7], mode: 'metrics' });
     const b = applyPositioning({ global, overrides: a.overrides, indices: [7], mode: 'baseline' });
     expect(b.overrides[7]).toEqual({ positioning: 'baseline', translateY: 10 });
+  });
+});
+
+describe('applyPositioning after a drag from the shared settings', () => {
+  it('writes in the shared Move Y, so Reset Position returns the glyph to the new mode’s rest', () => {
+    const global = { ...DEFAULT_SETTINGS, positioning: 'baseline', translateY: 10 };
+    // Dragged 10 px down from the shared settings: dragFrom holds no Move Y of its own
+    const overrides = { 5: { translateX: 0, translateY: 20, dragFrom: { translateX: undefined, translateY: undefined } } };
+    const out = applyPositioning({ global, overrides, indices: [5], mode: 'center' });
+    expect(out.overrides[5]).toMatchObject({ positioning: 'center', translateY: 10, dragFrom: { translateY: 0 } });
   });
 });

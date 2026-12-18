@@ -395,7 +395,14 @@ export const applyPositioning = ({ global, overrides, indices = null, mode }) =>
   indices.forEach(i => {
     const prev = overrides[i] || {};
     const d = positionOffset(mode) - positionOffset(prev.positioning ?? global.positioning);
-    const moved = shift({ ...prev, translateY: prev.translateY ?? global.translateY }, d);
+    // With a positioning of its own, the glyph no longer follows the shared Move Y: write it in, also
+    // where it was before its drag, so Reset Position brings it back to the same spot
+    const own = {
+      ...prev,
+      translateY: prev.translateY ?? global.translateY,
+      ...(prev.dragFrom ? { dragFrom: { ...prev.dragFrom, translateY: prev.dragFrom.translateY ?? global.translateY } } : {}),
+    };
+    const moved = shift(own, d);
     nextOverrides[i] = { ...moved, positioning: mode };
   });
   return { global, overrides: nextOverrides };
