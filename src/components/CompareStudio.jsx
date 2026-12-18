@@ -525,17 +525,26 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
     const W = Math.ceil(Math.max(...rows.map(r => r.w), 10)) + 4;
     const top = Math.max(...rows.map(r => r.top), em * 0.75);
     const H = Math.ceil(top + Math.max(...rows.map(r => r.bottom), em * 0.2)) + 4;
+    const baseline = <line x1={0} x2={W} y1={top + 2} y2={top + 2} stroke="currentColor" className="text-gray-200 dark:text-gray-800" vectorEffect="non-scaling-stroke" />;
     return (
-      <div className={cn(panelCls, 'divide-y divide-gray-100 dark:divide-gray-800')}>
+      <div className={cn(panelCls, 'h-full flex flex-col divide-y divide-gray-100 dark:divide-gray-800')}>
         {rows.map(r => (
           <div key={r.i} className="px-4 py-3 overflow-hidden">
             <div className={cn('text-[11px] font-semibold mb-1 truncate', tone(r.i).text)}>{letter(r.i)} · {r.f.name}</div>
             <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-full h-auto" role="img" aria-label={`${word} in ${r.f.name}`}>
-              <line x1={0} x2={W} y1={top + 2} y2={top + 2} stroke="currentColor" className="text-gray-200 dark:text-gray-800" vectorEffect="non-scaling-stroke" />
+              {baseline}
               <path d={r.d} transform={`translate(2 ${top + 2})`} fill="currentColor" className={tone(r.i).text} />
             </svg>
           </div>
         ))}
+        <div className="px-4 py-3 overflow-hidden flex-1 flex flex-col justify-center">
+          <div className="text-[11px] font-semibold mb-1 text-gray-500 dark:text-gray-400">Overlaid on one baseline</div>
+          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-full h-auto" role="img" aria-label={`${word} in both fonts, one over the other`}>
+            {baseline}
+            <path d={rows[0].d} transform={`translate(2 ${top + 2})`} fill="currentColor" fillOpacity={0.35} className={tone(0).text} />
+            <path d={rows[1].d} transform={`translate(2 ${top + 2})`} fill="none" stroke="currentColor" strokeWidth={1.25} vectorEffect="non-scaling-stroke" className={tone(1).text} />
+          </svg>
+        </div>
       </div>
     );
   })();
@@ -854,6 +863,16 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
       return { f, i, glyphs, marks, w: Math.max(x + 16, 300) };
     });
     const W = Math.max(...panels.map(p => p.w));
+    // Values in font units, compared per 1000 units of each font's em so different em sizes still line up
+    const UNIT_ROWS = new Set(['Ascender', 'Descender', 'Line gap', 'Typo ascender', 'Typo descender', 'Typo line gap', 'Win ascent', 'Win descent', 'x-height', 'Cap height', 'Underline position', 'Underline thickness', 'Average width']);
+    const delta = (label, va, vb) => {
+      const na = Number(va); const nb = Number(vb);
+      if (va === '' || vb === '' || va == null || vb == null || !Number.isFinite(na) || !Number.isFinite(nb) || label === 'Units per em') return null;
+      const d = UNIT_ROWS.has(label) ? nb * 1000 / data.metrics[1].upm - na * 1000 / data.metrics[0].upm : nb - na;
+      const r = Math.round(d * 10) / 10;
+      if (!r) return null;
+      return `${r > 0 ? '+' : '−'}${Math.abs(r).toLocaleString()}`;
+    };
     return (
       <div className="space-y-4">
         {inline && <div className="flex flex-wrap items-center justify-end gap-2"><span className={fieldLabel}>Match the size by</span><div className="w-full sm:w-64">{matchControl}</div></div>}
@@ -872,17 +891,36 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
               </svg>
             </div>
           ))}
+          <div className={cn(panelCls, 'p-3 lg:col-span-2')}>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-1 text-[11px] font-semibold">
+              <span className="text-gray-500 dark:text-gray-400">Both on one baseline</span>
+              <span className={tone(0).text}>Filled and solid lines: {a.name}</span>
+              <span className={tone(1).text}>Outline and dashed lines: {b.name}</span>
+            </div>
+            <svg viewBox={`${left - 8} 0 ${W - left + 8} ${H}`} className="block w-full max-w-3xl mx-auto h-auto" role="img" aria-label={`${a.name} and ${b.name} vertical metrics, one over the other`}>
+              {panels.map(p => p.marks.filter(mk => mk.name !== 'Baseline').map(({ name, y }) => (
+                <line key={`${p.i}-${name}`} x1={left - 8} x2={W} y1={y} y2={y} stroke="currentColor" strokeDasharray={p.i ? '5 4' : undefined} className={tone(p.i).text} strokeOpacity={0.7} vectorEffect="non-scaling-stroke"><title>{`${name}: ${p.f.name}`}</title></line>
+              )))}
+              <line x1={left - 8} x2={W} y1={base} y2={base} stroke="currentColor" className="text-gray-400 dark:text-gray-500" vectorEffect="non-scaling-stroke" />
+              <path d={panels[0].glyphs} fill="currentColor" fillOpacity={0.3} className={tone(0).text} />
+              <path d={panels[1].glyphs} fill="none" stroke="currentColor" strokeWidth={1.5} vectorEffect="non-scaling-stroke" className={tone(1).text} />
+            </svg>
+          </div>
         </div>
         <div className={cn(panelCls, 'overflow-x-auto')}>
-          <table className="w-full min-w-[28rem] text-xs">
-            <thead className="bg-gray-50 dark:bg-gray-800/60 text-left"><tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400"><span className="sr-only">Metric</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{f.name}</th>)}</tr></thead>
+          <table className="w-full min-w-[32rem] text-xs">
+            <thead className="bg-gray-50 dark:bg-gray-800/60 text-left"><tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400"><span className="sr-only">Metric</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{f.name}</th>)}<th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400" title="B minus A. Lengths are per 1000 units of each font's em, so fonts with different em sizes compare fairly">B − A</th></tr></thead>
             <tbody>
-              {metricRows([a, b]).filter(([label]) => !['Family', 'Style', 'Version', 'Format', 'Glyphs', 'Characters', 'Variable axes', 'Named instances'].includes(label)).map(([label, va, vb]) => (
-                <tr key={label} className="border-t border-gray-100 dark:border-gray-800">
-                  <td className="px-3 py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
-                  {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums', String(va) !== String(vb) ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{fmt(v)}</td>)}
-                </tr>
-              ))}
+              {metricRows([a, b]).filter(([label]) => !['Family', 'Style', 'Version', 'Format', 'Glyphs', 'Characters', 'Variable axes', 'Named instances'].includes(label)).map(([label, va, vb]) => {
+                const dl = delta(label, va, vb);
+                return (
+                  <tr key={label} className="border-t border-gray-100 dark:border-gray-800">
+                    <td className="px-3 py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
+                    {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums', String(va) !== String(vb) ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{fmt(v)}</td>)}
+                    <td className={cn('px-3 py-1.5 tabular-nums', dl ? 'text-gray-800 dark:text-gray-200' : 'text-gray-400 dark:text-gray-600')}>{dl ? `${dl}${UNIT_ROWS.has(label) ? ' /1000' : ''}` : '–'}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
