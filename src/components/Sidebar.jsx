@@ -142,7 +142,7 @@ const TabBar = ({ tabs = SIDEBAR_TABS, label = 'Sidebar', idPrefix = 'sb-tab-', 
             {/* The count sits on the icon so it never squeezes the tab's name */}
             <span className="relative shrink-0 flex">
               <Icon size={14} />
-              {badges[id] ? <span className="absolute -top-2 left-2.5 min-w-3.5 h-3.5 px-0.5 rounded-full bg-brand-600 text-white text-[9px] leading-[14px] text-center tabular-nums ring-2 ring-gray-100 dark:ring-gray-800">{badges[id]}</span> : null}
+              {badges[id] ? <span className="absolute -top-2 -left-2.5 min-w-3.5 h-3.5 px-0.5 rounded-full bg-brand-600 text-white text-[9px] leading-[14px] text-center tabular-nums ring-2 ring-gray-100 dark:ring-gray-800">{badges[id]}</span> : null}
             </span>
             <span className="truncate">{label}</span>
           </button>

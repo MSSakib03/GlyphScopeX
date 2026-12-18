@@ -1,0 +1,459 @@
+# GlyphScopeX Architecture
+
+How GlyphScopeX is put together: where state lives, how fonts flow through the app, and how
+each view and export is built.
+
+## 1. Overview
+
+GlyphScopeX is a client-side font tool. It opens TTF, OTF, WOFF, WOFF2 and TTC/OTC files
+(static or variable), shows every glyph in a grid, and exports glyphs and fonts in many forms.
+Nothing is uploaded: parsing, shaping, subsetting and compression all run in the browser
+(or in the Electron renderer), with the WebAssembly modules bundled into the build.
+
+### Main views
+
+The active view is the `viewMode` state in `src/App.jsx`.
+
+| View (`viewMode`) | What it shows | Where |
+|---|---|---|
+| `all` | Glyph grid grouped by Unicode block, paginated (about 1,000 glyphs a page) | `App.jsx`, `BlockSection`, `GlyphCard` |
+| `block` | One Unicode block (large blocks split into pages) | `App.jsx` |
+| `errors` | Clipping list: glyphs cut off by their canvas, plus "Fixed this time" and "Fixed earlier" | `App.jsx`, `utils/clipSession.js` |
+| `overview` | Font overview: names, metrics, coverage by block, language sets, OpenType features, axes | `components/FontOverview.jsx` |
+| `kerning` | Kerning pairs read from GPOS (or legacy `kern`), searchable, downloadable as CSV | `components/KerningView.jsx`, `utils/kerning.js` |
+| `specimen` | Printable HTML type specimen in an `<iframe>`, print or download as HTML | `components/SpecimenView.jsx`, `utils/specimen.js` |
+| `tester` | Type Tester page at `/typetester` | `components/TypeTester.jsx` |
+| `compare` | Compare page at `/compare` | `components/CompareStudio.jsx` |
+
+Beside the views: a glyph inspector (`GlyphInspector`), a floating selection toolbar, a phone
+download sheet (`DownloadSheet`), and dialogs for subsets, sprites, CSS, confirmations and
+shortcuts. The last five views are "tool views" (`TOOL_VIEWS`): they hide the grid, undo/redo/reset
+and grid-only shortcuts.
+
+### Tech stack
+
+| Area | Library |
+|---|---|
+| UI | React 19 (`StrictMode`), Tailwind CSS 3 (`darkMode: 'class'`), lucide-react icons, react-hot-toast |
+| Build | Vite 7 with `@vitejs/plugin-react` and four small custom plugins (see §6) |
+| Font parsing | opentype.js 2 |
+| Shaping and subsetting | harfbuzzjs (HarfBuzz and hb-subset compiled to WebAssembly) |
+| WOFF2 | wawoff2 (Google's woff2 compiled to WebAssembly) |
+| Archives and downloads | jszip, file-saver |
+| Desktop, tests, lint | Electron 39 + electron-builder 26; Vitest 3; ESLint 9 |
+
+## 2. Repository layout
+
+| Path | Purpose |
+|---|---|
+| `index.html` | Page shell; mounts `#root` and loads `src/main.jsx` |
+| `public/theme-init.js` | Applies the saved dark theme and dark favicon before first paint |
+| `public/favicon*.svg`, `apple-touch-icon.png` | Tab and home-screen icons |
+| `src/main.jsx` | Creates the React root inside the top-level `ErrorBoundary` |
+| `src/App.jsx` | The hub: all app-wide state, font loading, exports, routing, shortcuts, layout |
+| `src/index.css` | Tailwind layers, brand colour variables, grid and scrollbar styles |
+| `src/blocks.js` | Unicode block table (`UNICODE_BLOCKS`) |
+| `src/unicodeNames.js` / `unicodeNamesData.js` | Character name decoder and its compact generated data |
+| `src/components/` | Views, sidebar, cards, dialogs and shared UI primitives |
+| `src/utils/` | Font I/O, rendering, shaping, export builders and pure helpers |
+| `tests/` | Vitest suites and a generated test font (`fixture.js`) |
+| `main.js` | Electron main process |
+| `vite.config.js` | Vite config, custom plugins, Content Security Policy |
+| `vercel.json` | Rewrites for the web deployment |
+| `eslint.config.mjs` | Lint rules for browser and Node files |
+| `.github/workflows/ci.yml` | Lint, test and build on push and pull request |
+
+### Key source files
+
+| File | Role |
+|---|---|
+| `components/Sidebar.jsx` | Sidebar with Font, Glyph and Export tabs, resize handle, tool buttons, and portal slots |
+| `components/GlyphCard.jsx` | One memoised glyph preview: selection, drag to move, clipping marks |
+| `components/BlockSection.jsx` | A (possibly partial) Unicode block of cards with block actions |
+| `components/GlyphInspector.jsx` | Details, metrics preview with points, copy as SVG, data URI or React component, single download |
+| `components/ExportDialogs.jsx` | `SubsetDialog` and `SpriteDialog` |
+| `components/UIComponents.jsx` | `Button`, `Segmented`, `SliderControl`, `Section`, modals, `ShortcutsModal`, focus trapping |
+| `components/ErrorBoundary.jsx`, `ViewErrorBoundary.jsx` | App-level and per-view error fallbacks |
+| `utils/utils.js` | Shared core: settings defaults, glyph layout, SVG export, clipping geometry, PNG, sprites, WOFF, variable fonts, CSS, prefs |
+| `utils/fontLoader.js` | Decode containers and parse each face into a font entry |
+| `utils/fontStore.js` | IndexedDB persistence of open fonts |
+| `utils/fontEdits.js` | localStorage persistence of per-glyph edits, removed glyphs, clipping fixes and axis positions |
+| `utils/fontBuild.js` | Subsets, static instances, licence (fsType) checks |
+| `utils/hb.js` | HarfBuzz loading, line layout, outline paths, subsetting |
+| `utils/scriptRuns.js` | Script detection, script runs and bidi run order |
+| `utils/ligatures.js` | Reverse GSUB map: which characters produce each unencoded glyph |
+| `utils/kerning.js` | Binary GPOS pair reader with `kern` fallback |
+| `utils/woff2.js` | Lazy WOFF2 encode and decode |
+| `utils/iconPack.js`, `utils/specimen.js` | Icon pack ZIP and specimen HTML builders |
+| `utils/compare.js`, `utils/typeTester.js` | Pure helpers and saved settings for the Compare page and Type Tester |
+| `utils/clipSession.js` | Clipping session and fix history |
+| `utils/route.js` | Page addresses for path and hash routing |
+| other `utils/` | `codepoints` (PUA, main code point), `testerFaces`, `sidebarWidth`, `favicon` |
+
+## 3. State and data flow
+
+### Where state lives
+
+`App.jsx` holds nearly all shared state in one component (`GlyphScopeX`) with `useState`,
+`useMemo` and refs. There is no external store. Child components receive values and callbacks
+as props; the Type Tester and Compare page keep their own local state.
+
+| Group | State |
+|---|---|
+| Fonts | `fontList`, `activeFontIndex`, `compareFontIndex` (overlay font in the grid), `variationsByFont`, `rememberFonts`, `fontsRestored` |
+| View | `viewMode`, `activeBlockName`, `currentPage`, `collapsedBlocks`, `cardSize`, `showGuidelines`, `inspectIndex`, `darkMode` |
+| Sidebar | `isSidebarOpen`, `sidebarTab`, `sidebarWidth`, `testerTab`, `compareTab`, portal slot elements |
+| Search | `searchInput` (passed through `useDeferredValue` as `searchTerm`), `searchConfig` (Unicode/hex, character, name) |
+| Selection | `selectedIndices`, `lastSelectedIndex`, `focusedGlyphIndex` |
+| Glyph settings | `globalSettings`, `overrides`, `history` |
+| Clipping | `errorIndices`, `isScanning`, `clipSession`, `clipHistory` |
+| Export | `exportFormat`, `pngScale`, `zipLayout`, `includeManifest`, file name patterns, `exportOptions`, dialog states |
+
+`latestRef` mirrors the newest settings, overrides and glyph lists so that stable callbacks
+(drag handlers, keyboard handler) can read current values without re-subscribing.
+
+### Font entries
+
+`parseFontFile` turns one face into an entry:
+
+```text
+{ id, name, fileName, fileSize, sourceFormat, color, fontObj (opentype.js), buffer (sfnt),
+  glyphs: [{ index, glyph, unicode, alts, name, unicodeName, hex, fontMetrics,
+             seq/seqKind/seqFeature (unencoded glyphs), colorLayers/palettes }],
+  originalCount, removed? }
+```
+
+Unencoded glyphs (ligatures, conjuncts, alternates) get the character sequence that produces
+them from `buildGlyphSources` (reverse GSUB). Colour fonts get COLR v0 layers and CPAL palettes.
+For variable fonts, `instanceGlyphs` builds glyphs at the chosen axis values with
+`createInstanceEntries`; slider changes go through `useDeferredValue` so the UI stays responsive.
+
+### Loading fonts
+
+```mermaid
+flowchart LR
+  F[File input / drop] --> Q[processFiles: serial load queue]
+  Q --> D[decodeFontFile: WOFF, WOFF2, TTC split, sfnt check]
+  D --> P[parseFontFile: opentype.js + GSUB sources + COLR]
+  P --> E[applyStoredEdits from fontEdits]
+  E --> L[fontList state]
+  L --> S1[(IndexedDB via fontStore)]
+  L --> S2[(localStorage via fontEdits)]
+  L --> G[glyphs → search → blocks → pages → cards]
+```
+
+Loads run one after another (`loadQueueRef`) behind a busy overlay; files dropped before the
+Unicode data arrives are queued. Duplicates are detected by name, size and source format (per
+face for collections). Parsing yields every 500 glyphs; damaged files get a readable toast.
+
+### Persistence
+
+| What | Where | Module |
+|---|---|---|
+| Open fonts (raw sfnt bytes) | IndexedDB `glyphscopex`, store `fonts`, key `fileName|fileSize|sourceFormat` | `utils/fontStore.js` |
+| Font order and active font | localStorage `glyphscopex-fonts-v1` | `utils/fontStore.js` |
+| Per-glyph overrides, removed glyphs, clipping fixes, axis positions (up to 30 fonts) | localStorage `glyphscopex.fontEdits.v1` | `utils/fontEdits.js` |
+| App preferences (glyph settings without moves, export options, sidebar, card size…) | localStorage `glyphscopex-prefs-v1` | `loadPrefs` / `savePrefs` in `utils/utils.js` |
+| Theme | localStorage `glyphscopex-theme` (legacy `glyphscopex-dark` still read) | `App.jsx`, `public/theme-init.js` |
+| Type Tester settings | localStorage `glyphscopex-tester` (versioned) | `utils/typeTester.js` |
+| Compare settings | localStorage `glyphscopex-compare` | `utils/compare.js` |
+
+Font store details: saves are debounced and serialised through a promise queue (an older save
+cannot bring back a removed font); removals get their own transaction; each font is written in
+its own transaction, so a `QuotaExceededError` affects only that font (`StoreFullError` toast);
+a tab deletes only keys it has read or written; `pagehide` triggers a synchronous
+`saveStoredFontsNow`; after a failed restore nothing is written until a font is opened; turning
+off "Keep fonts" (`rememberFonts`) clears both stores.
+
+Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterPrefs`,
+`cleanComparePrefs`), so damaged or outdated data falls back to defaults instead of breaking the app.
+
+### Glyph settings, overrides and undo
+
+- `globalSettings` (defaults in `DEFAULT_SETTINGS`) apply to every glyph: scale, padding, move,
+  rotation, flips, positioning (`metrics`, `center`, `baseline`), canvas size, colours, stroke,
+  render mode, colour layers and palette, overlay colour and opacity. Settings are shared by all
+  open fonts.
+- `overrides` maps glyph index to a partial settings patch for the active font. A change made while
+  glyphs are selected becomes an override for those glyphs. A move made by dragging or typing
+  records `dragFrom`, so "Reset position" can undo it.
+- Each font's overrides are kept in `overridesByFontRef` while another font is shown.
+- Changing the positioning mode goes through `applyPositioning`, which shifts every stored move,
+  including those of hidden fonts, so glyphs keep their visual offset.
+- `history` is `{ stack, index }` of `{ globalSettings, overrides }` snapshots, capped at 50
+  (`HISTORY_LIMIT`). Entries are compared by identity, so continuous slider input is committed
+  once (`commitSettingChange`) when it ends. Switching fonts starts a new history.
+- Removing glyphs only moves them to the entry's `removed` list. The latest removal is undoable
+  with Ctrl/⌘+Z (ahead of older setting changes), from its toast, or via "removed · Restore".
+
+## 4. Routing
+
+Only the Type Tester and Compare page have addresses. `utils/route.js` defines them:
+
+| Page | Web path | Hash (file:// build) |
+|---|---|---|
+| Glyphs (default) | `/` | none |
+| Type Tester | `/typetester` | `#typetester` |
+| Compare | `/compare` | `#compare` |
+
+- `pageOfLocation(location)` reads the page. Under `file:` only the hash counts, because changing
+  the path of a local file would break a reload; on the web both the path and the hash are accepted.
+- `addressForPage(location, page)` builds the address and keeps the query string.
+- `App.jsx` sets the initial `viewMode` from the location, pushes a history entry when the page
+  view changes, listens to `popstate` and `hashchange` for Back and Forward, and updates
+  `document.title`.
+- `isTesterLocation` and `addressFor` are older Type Tester-only helpers still covered by
+  `tests/route.test.js`.
+- `vercel.json` rewrites `/typetester` and `/compare` to `/index.html` (with `trailingSlash: false`)
+  so deep links load the app. Vite uses `base: './'` so the same build works from a server and
+  from `file://` in Electron.
+
+## 5. Layout and UI shell
+
+```text
+┌ Sidebar (aside) ─┬ main ──────────────────────────────────────────────┐
+│ logo / collapse  │ header: menu · search + filters · view buttons ·   │
+│ tab bar          │         clipping badge · undo/redo/reset · theme · │
+│ tab panel        │         downloads                                  │
+│  (or portal slot)│ font info bar: name, instance, counts, card size   │
+│                  │ scroll area: drop zone | grid | tool view          │
+│ resize handle ►  │ pagination · scan progress · floating selection bar│
+└──────────────────┴────────────────────────────────────────────────────┘
+        + GlyphInspector panel, DownloadSheet, dialogs, Toaster
+```
+
+- **Header**: search with a filter menu (the page title on tool pages), Overview and Compare,
+  the clipping badge (or a fix-history button), undo/redo/reset, theme and downloads.
+- **Sidebar** (`Sidebar.jsx`): three tabs (Font, Glyph, Export) with arrow-key navigation.
+  On the Type Tester it shows Customize and Export tabs; on Compare, Fonts, Settings and Export.
+  Those pages render their own controls into the sidebar with `createPortal` into slot elements
+  that the sidebar exposes through ref callbacks (`testerSlotRef`, `testerExportSlotRef`,
+  `compareSlotRef`).
+- **Resizable width**: on `md` and up the sidebar is dragged by a `role="separator"` handle
+  (keyboard: arrows, Shift for larger steps, Home/End; double-click resets). Width is clamped to
+  232 to 480 px (default 264) by `utils/sidebarWidth.js` and saved in preferences.
+  Collapsed, it shrinks to a 60 px icon rail.
+- **Phones**: below `md` (768 px) the sidebar is a fixed drawer over a dimmed backdrop, starts
+  closed, and closes after a choice. Downloads move into `DownloadSheet`. Below `lg` (1024 px)
+  the inspector floats over the page with its own backdrop.
+- **Focus and keys**: focus follows tool views, the inspector and the drawer; a live region
+  announces the focused glyph. One `keydown` handler covers search, undo/redo, card size (+/−),
+  guides (G), sidebar (B), views (T, O, C, K), select all, arrows, Delete and Escape.
+- **Theming**: `darkMode` toggles the `dark` class and `color-scheme` on `<html>` and swaps the
+  favicon (`utils/favicon.js`). `public/theme-init.js` applies the same rule before first paint to
+  avoid a flash. Brand colours are CSS variables (`--brand-50`…`--brand-950`) mapped in
+  `tailwind.config.js`; Tailwind's `gray` is mapped to `stone`.
+- **Error boundaries**: `ErrorBoundary` wraps the app and offers "Reload" or "Reload without saved
+  data" (clears `glyphscopex*` localStorage keys and the font store). `ViewErrorBoundary` wraps
+  Kerning, Specimen, Compare and the Type Tester (the first three are `lazy()` + `Suspense`).
+
+## 6. Rendering and export pipeline
+
+### Glyph geometry
+
+All glyph drawing shares one layout path in `utils/utils.js`:
+
+- `computeGlyphLayout(g, settings)` produces SVG path data (or colour layers) and a bounding box
+  from the opentype.js outline, metrics, scale, padding, positioning and move.
+- `getGlyphTransform` and `getGlyphPaint` add rotation, flips, fill, stroke and background.
+- `GlyphCard` renders the same SVG inline, so the card, the export and the clipping check agree.
+
+### Exports
+
+| Export | Builder | Notes |
+|---|---|---|
+| Single glyph SVG/PNG | `downloadSingleGlyph` → `buildGlyphExport`, `svgToPng` | Used when one glyph is exported with flat layout and no manifest |
+| Glyph ZIP | `handleDownload(scope)` in `App.jsx` | Scopes: selection, block, clipping, current page, search results, all. SVG, PNG or both; flat or per-block folders; optional `manifest.json` and `manifest.csv` (UTF-8 BOM, formula-safe cells); case-insensitive unique names |
+| SVG options | `DEFAULT_EXPORT_OPTIONS` | Trim to ink (+padding), path precision, optimised markup, `currentColor` (PNG uses a copy with real colours) |
+| PNG | `svgToPng` | Draws the SVG on a canvas; `pngScaleFor` lowers the scale to stay within 16,384 px per side and 16.7 MP |
+| File names | `buildGlyphFileName` | Token patterns (`FILENAME_TOKENS`, presets), separate pattern for ligatures |
+| Sprite sheet | `executeSpriteExport`, `computeSpriteLayout`, `getSpriteCells` | PNG (canvas), SVG and JSON frame map; cells shrink to keep the sheet within 16,000 px; smaller canvas limit on touch devices |
+| CSS snippet / webfont kit | `generateCSS`, `downloadWebfontKit` | `@font-face` (with axis ranges and instance class for variable fonts); kit ZIP has CSS, WOFF2, WOFF, TTF/OTF and `demo.html` |
+| Subset font | `executeSubsetExport` → `buildSubset` | Source: selection/search/remaining glyphs or typed text plus code point ranges (`parseSubsetCodePoints`); TTF/OTF, WOFF, WOFF2; optional static instance and hinting removal |
+| Static instances | `exportStaticInstances` | Current or all named instances; one file or a ZIP |
+| Icon pack | `utils/iconPack.js` | ZIP with individual SVGs, `<symbol>` sprite, React components, CSS classes with a WOFF2 subset, JSON index and a demo page |
+| Specimen | `utils/specimen.js` | Self-contained HTML with the font embedded, script-aware samples; printed from the iframe or saved as `.html` |
+| Kerning list | `KerningView.jsx` | CSV of the extracted pairs |
+
+Exports run one at a time (`beginProcessing` / `endProcessing` guard with a ref) and report
+progress with a loading toast. Subsets, webfont kits, icon packs and instances first run a
+licence check (`getLicenseProblems` on OS/2 `fsType`) and ask for confirmation when embedding
+or subsetting is restricted.
+
+### Font building
+
+`fontBuild.buildSubset` tries HarfBuzz first (`hb.subsetFont`), which keeps all layout features,
+name records and languages, glyph names, and can pin variation axes to produce a static instance;
+`renameSfnt` then renames the instance. Fonts whose only kerning is a legacy `kern` table keep that
+table untouched with retained glyph IDs. If HarfBuzz fails, an opentype.js fallback
+(`createSubset`, `getVariedGlyph`) writes outlines only, and the toast says so.
+
+Container conversion: `woffToSfnt` and `sfntToWoff` (in `utils.js`) handle WOFF; `utils/woff2.js`
+lazily loads wawoff2's compress or decompress binding as raw source, runs it with its own
+`Module` object, and waits for the embedded WASM, so no fetch is needed.
+
+### Bundling WebAssembly
+
+`vite.config.js` adds plugins so the app works offline and from `file://`:
+
+- `wasm-base64`: `import x from '…wasm?base64'` inlines a WASM file as a base64 string.
+- `harfbuzz-embedded-wasm`: patches harfbuzzjs so it receives the WASM bytes from
+  `globalThis.__glyphscopexHarfBuzz` instead of fetching `harfbuzz.wasm`; the build fails loudly
+  if the patched line changes upstream. `harfbuzzjs` is excluded from dependency pre-bundling.
+- `content-security-policy`: injects a CSP `<meta>` into the built page (self only, with
+  `unsafe-eval` and `wasm-unsafe-eval` for the WASM modules).
+- `theme-init`: adds `public/theme-init.js` to the page head.
+The large chunks (Unicode names, HarfBuzz, WOFF2) load on demand, so `chunkSizeWarningLimit` is raised.
+
+## 7. Text shaping
+
+- `utils/hb.js` loads HarfBuzz once (failures are not cached), caches a HarfBuzz font per buffer,
+  and exposes `layoutLine`, `glyphPathData`, `linePathData`, `fontFeatures`, `shapeToPath` and
+  `subsetFont`.
+- `layoutLine` applies variation coordinates, feature strings (`liga=0 ss01`), letter spacing
+  (between clusters, so conjuncts and marks stay together), word spacing and a BCP 47 language.
+- `utils/scriptRuns.js` splits text into single-script runs (Common and Inherited characters join
+  their neighbours), detects right-to-left paragraphs, and orders runs visually, so mixed text
+  such as Latin with Bengali is shaped with the right shaper.
+- `utils/ligatures.js` walks GSUB (including lookups nested in contextual lookups) to find the
+  input sequence and feature for each unencoded glyph; the grid labels these glyphs as
+  Ligature, Variant, Alternate or "Part of", and search by text also finds them.
+- `utils/kerning.js` reads pair adjustment lookups (type 2, formats 1 and 2, extension lookups)
+  directly from the GPOS binary, since opentype.js does not expose class kerning; it falls back
+  to the legacy `kern` table and stops at one million pairs.
+
+## 8. Clipping scan
+
+**Detection.** Whenever the font, the glyph list or a geometry-related setting changes
+(`geometryKey`), a debounced scan (400 ms) checks every glyph with `isGlyphClipping`. It works
+analytically: `glyphOverflow` transforms the glyph's bounding box (move, positioning, rotation,
+flips, stroke reach) and reports overflow per side; more than 1.5 px counts as clipped. Large
+fonts are scanned in batches of 2,000 with a progress indicator, and a newer scan cancels an
+older one. A dragged glyph is re-checked immediately.
+
+**Fixing.** In the Clipping view, "Move inside" (`moveInside`) and "Shrink to fit" (`fitScale`)
+write overrides for the selected clipping glyphs (or all of them) in one undoable step and
+report any glyph that cannot be fixed that way. Per-glyph dragging, the sidebar controls and
+auto-fit/auto-canvas tools also change clipping.
+
+**Session and history** (`utils/clipSession.js`):
+
+1. Entering the view starts a session with the glyphs that clip now.
+2. Each scan advances it: glyphs that stop clipping move to "Fixed this time" and leave the
+   selection (after a drag or typed value ends); glyphs that clip again move back up.
+3. New fixes join `clipHistory` (font id → glyph indices), saved per font with `fontEdits`;
+   deleted glyphs never count as fixed.
+4. "Show earlier fixes" lists the history minus this session's fixes and glyphs clipping again.
+
+## 9. Compare and Type Tester
+
+### Type Tester (`TypeTester.jsx`, `utils/typeTester.js`)
+
+- Shows the same text in every open font as a list, an overlay, or a waterfall of sizes.
+- Fonts are registered as `FontFace`s (released via `utils/testerFaces.js` when a font closes).
+  HarfBuzz lays out and draws each line so features, spacing and axes are exact; canvas text is
+  the fallback, with a static instance copy for axes the canvas cannot express.
+- Controls: text and pangram, size, line height, alignment, padding, canvas fit mode
+  (`none`, `together`, `separate`, `wrap`, `page`), colours, letter and word spacing, language,
+  text case, OpenType feature toggles, guides, missing-character warnings.
+- Exports per canvas or all as a ZIP: PNG (scale limited by `safeCanvasScale`) and SVG as text
+  (font embedded) or outlines.
+- Settings: `TESTER_DEFAULTS`, validated by `cleanTesterPrefs`, saved after a 400 ms pause.
+
+### Compare (`CompareStudio.jsx`, `utils/compare.js`)
+
+- Fonts A and B (each at its own instance; optionally every open font for text and reports).
+- Modes: Overview, Text (side by side, stacked or overlay; sizes matched by em, x-height or cap
+  height), Glyphs (overlay or side by side; filters such as only in A/B, different), Coverage
+  (by Unicode block) and Metrics (vertical metrics to scale). Pure helpers in `compare.js`
+  compute the sets, metrics, width differences, coverage and the CSV/JSON reports.
+- Downloads: text as SVG or PNG, a glyph as SVG, report CSV/JSON, and "only in" character lists.
+- Settings: `COMPARE_DEFAULTS`, validated by `cleanComparePrefs`, saved on every change.
+
+Separately, the glyph grid can overlay a second open font on each card (`compareFontIndex`,
+matched by code point or glyph name) using the font-wide overlay colour and opacity.
+
+## 10. Unicode data
+
+- `src/blocks.js` exports `UNICODE_BLOCKS`, a sorted table of `{ start, end, name }`.
+  `findBlockIndex` (binary search) assigns glyphs to blocks; unencoded glyphs follow the block of
+  their first source character, and the rest go to an "Other" group.
+- `src/unicodeNamesData.js` is a generated, compact name table (about 1.8 MB, ignored by ESLint):
+  gap-encoded names, prefix ranges for ideographs, and prefixes. `createNameLookup()` in
+  `src/unicodeNames.js` decodes it once and computes Hangul syllable names.
+- Both are dynamically imported at start-up; if they fail, the app runs without names (with a toast).
+
+## 11. Electron
+
+`main.js`:
+
+- One 1280×800 window (min 900×600), menu bar auto-hidden; sandboxed renderer
+  (`nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`).
+- Packaged: loads `dist/index.html`; development: `VITE_DEV_SERVER_URL` or `http://localhost:5173`.
+- New windows are denied and `http(s)` links open in the system browser; navigation is limited to
+  the app's own page (packaged) or the dev server origin.
+- Every permission is refused except `clipboard-sanitized-write`. Quits on last window close (not on macOS).
+
+Scripts in `package.json`:
+
+| Script | Action |
+|---|---|
+| `npm run dev` | Vite dev server |
+| `npm run build` / `preview` | Production web build into `dist/` / preview it |
+| `npm run electron:dev` | Run Electron against the dev server (start `npm run dev` first) |
+| `npm run electron:build` | `vite build`, then electron-builder: Windows NSIS installer and portable exe into `dist_electron/`, packed in asar with `LICENSE.md` as an extra resource |
+
+## 12. Testing and quality
+
+- **Vitest** (`npm test`, `npm run test:watch`) runs `tests/` in Node with the Vite config. The
+  suites cover the pure modules: clipping, export SVG and names, PNG scaling, metrics, subsets,
+  containers, ligatures, kerning, font edits and positioning, icon pack, specimen, HarfBuzz
+  layout, Type Tester and compare helpers, routes, sidebar width, favicon and Unicode names.
+  Files named `round6` … `round24`, `audit` and `fixes` hold regression tests.
+- `tests/fixture.js` generates a tiny font with opentype.js (`.notdef`, space, A, V, B, f, i and
+  an unencoded "fi" ligature), so no third-party font files are needed.
+- **ESLint 9** (`npm run lint`, flat config): `@eslint/js` recommended, `eslint-plugin-react-hooks`
+  7 recommended and `eslint-plugin-react-refresh` (Vite) for `src/`; Node globals and CommonJS
+  for `main.js` and the config files. `no-unused-vars` ignores names starting with a capital or
+  underscore. `dist`, `dist_electron`, `node_modules` and the generated names file are ignored.
+- **CI** (`.github/workflows/ci.yml`): on pushes to `main` and on pull requests, Node 22,
+  `npm ci` (with `ELECTRON_SKIP_BINARY_DOWNLOAD=1`), then lint, test and build. Newer runs on
+  the same ref cancel older ones.
+
+## 13. Key workflows
+
+### Opening a font
+
+1. The user drops files or uses the file picker (`handleFileUpload` / `handleDrop`).
+2. `processFiles` queues the load; `decodeFontFile` unwraps WOFF/WOFF2 and splits collections.
+3. `parseFontFile` builds the entry; stored edits for the same key are applied.
+4. The entry joins `fontList`; if it is the first font it becomes active with a fresh history.
+5. The store effects save the font to IndexedDB and its edits to localStorage; the clipping scan runs.
+
+### Exporting glyphs
+
+1. Select glyphs, search, or open a block; set format, scale, layout and names in the Export tab.
+2. Start a download (header, selection bar, block action or phone sheet) → `handleDownload(scope)`.
+3. Each glyph goes through `buildGlyphExport` (and `svgToPng`); JSZip builds the archive.
+4. `file-saver` saves the ZIP (or a single file for one glyph).
+
+### Fixing clipping
+
+1. The header badge shows the clipping count; click it to open the Clipping view (a session starts).
+2. Select glyphs or act on all: Move inside, Shrink to fit, drag, or adjust settings.
+3. Fixed glyphs drop into "Fixed this time" and leave the selection; Undo reverts a step.
+4. Fixes are recorded per font and saved; "Show earlier fixes" brings them back later.
+
+### Comparing two fonts
+
+1. Open two or more fonts and press Compare (or C, or go to `/compare`).
+2. Pick A and B and their instances in the Fonts tab; choose sample text and matching in Settings.
+3. Switch between Overview, Text, Glyphs, Coverage and Metrics.
+4. Download reports, images or "only in" character lists from the Export tab.
+
+### Testing type
+
+1. Open the Type Tester (T, the sidebar button, or `/typetester`).
+2. Enter text or a pangram, then set size, spacing, language, features and layout in Customize.
+3. Pick list, overlay or waterfall; adjust axes for variable fonts.
+4. Export a canvas or all canvases as PNG or SVG (text or outlines) from the Export tab.
