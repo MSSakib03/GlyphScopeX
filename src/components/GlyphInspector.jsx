@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Copy, Check, Download, CheckSquare, Square, Type, Image as ImageIcon, Code2, Link2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cn, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode, glyphPathAt, isLightColor } from '../utils/utils';
+import { cn, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode, glyphPathAt, isLightColor, withMinus } from '../utils/utils';
 import { Button } from './UIComponents';
 
 const CopyValue = ({ value, disabled }) => {
@@ -205,7 +205,7 @@ const GlyphInspector = ({
               {info.metrics.map(([label, value]) => (
                 <div key={label} className="flex items-center gap-2 px-3 py-1.5 text-xs">
                   <dt className="w-28 shrink-0 text-gray-500 dark:text-gray-400">{label}</dt>
-                  <dd className="flex-1 tabular-nums text-gray-800 dark:text-gray-200">{String(value)}</dd>
+                  <dd className="flex-1 tabular-nums text-gray-800 dark:text-gray-200">{withMinus(value)}</dd>
                 </div>
               ))}
             </dl>
