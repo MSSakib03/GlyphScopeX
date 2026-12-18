@@ -75,14 +75,14 @@
     accent-color: rgb(var(--brand-600));
   }
   .range-input::-webkit-slider-thumb {
-    @apply appearance-none w-3.5 h-3.5 rounded-full bg-white border-2 border-brand-600 shadow transition-transform;
+    @apply appearance-none w-3.5 h-3.5 rounded-full bg-white border-2 border-solid border-brand-600 shadow transition-transform;
   }
   .range-input:hover::-webkit-slider-thumb,
   .range-input:focus-visible::-webkit-slider-thumb {
     transform: scale(1.2);
   }
   .range-input::-moz-range-thumb {
-    @apply w-3.5 h-3.5 rounded-full bg-white border-2 border-brand-600 shadow;
+    @apply w-3.5 h-3.5 rounded-full bg-white border-2 border-solid border-brand-600 shadow;
   }
 }
 
