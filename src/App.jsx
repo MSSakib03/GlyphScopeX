@@ -300,7 +300,6 @@ export default function GlyphScopeX() {
     const all = instanceGlyphs(activeFont, renderCoordsKey);
     return filterMode === 'unicode' ? all.filter(hasUnicode) : all;
   }, [activeFont, filterMode, renderCoordsKey, instanceGlyphs]);
-  const glyphIdSet = useMemo(() => new Set(glyphs.map(g => g.index)), [glyphs]);
 
   const compareFont = compareFontIndex !== null ? fontList[compareFontIndex] : null;
   const compareCoordsKey = coordsToKey(coordsFor(compareFont));
@@ -2361,8 +2360,6 @@ export default function GlyphScopeX() {
 
   // Clipping view: fixed this visit (newest first), and earlier fixes in this font when asked for
   // Only fixes of glyphs still in the list, as the Clipping view shows them
-  const historyList = activeFontId !== null ? [...(clipHistory.get(activeFontId) || [])] : [];
-  const historyCount = historyList.filter(i => !errorIndices.has(i) && glyphIdSet.has(i)).length;
   const selectGlyphList = (list) => setSelectedIndices(prev => { const n = new Set(prev); list.forEach(g => n.add(g.index)); return n; });
   const renderFixedSection = (title, hint, list, key) => {
     const shown = showAllFixed ? list : list.slice(0, FIXED_SECTION_LIMIT);
@@ -2514,14 +2511,10 @@ export default function GlyphScopeX() {
             {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {isToolView && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {font && !isToolView && (<Button variant="ghost" size="sm" onClick={() => goToView('overview')} title="Font overview: coverage, languages, features (O)"><BarChart3 size={16} /><span className="hidden 2xl:inline">Overview</span></Button>)}
-            {font && !isToolView && (<Button variant="ghost" size="sm" onClick={() => goToView('compare')} title="Compare fonts: text, glyphs, coverage, features and metrics (C)"><GitCompare size={16} /><span className="hidden 2xl:inline">Compare</span></Button>)}
             {font && errorGlyphs.length > 0 && !isToolView && (
               <button type="button" onClick={() => (viewMode === 'errors' ? showAll() : goToView('errors'))} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap", viewMode === 'errors' ? "bg-red-600 text-white border-red-600" : "bg-red-50 text-red-700 border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900 dark:hover:bg-red-900/50")} title="Show glyphs that are cut off by the canvas" aria-label={plural(errorGlyphs.length, 'clipping glyph')}>
                 <AlertTriangle size={14} /> {errorGlyphs.length.toLocaleString()}<span className="hidden lg:inline"> clipping</span>
               </button>
-            )}
-            {font && errorGlyphs.length === 0 && historyCount > 0 && viewMode !== 'errors' && !isToolView && (
-              <Button variant="ghost" size="icon" onClick={() => goToView('errors')} title="Clipping fixes made in this font" aria-label="Clipping fixes made in this font"><History size={16} /></Button>
             )}
           </div>
           <div className="flex items-center gap-1 sm:gap-1.5 ml-auto">
