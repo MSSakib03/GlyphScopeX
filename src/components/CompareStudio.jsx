@@ -384,7 +384,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
   );
   const orderControl = (
     <Segmented size="xs" value={blockOrder} onChange={(v) => set({ blockOrder: v })} options={[
-      { value: 'unicode', label: 'Unicode order', title: 'Blocks in Unicode order' },
+      { value: 'unicode', label: 'Unicode', title: 'Blocks in Unicode order' },
       { value: 'gap', label: 'Biggest gap', title: 'Blocks with the most characters missing from one font first' },
     ]} />
   );
