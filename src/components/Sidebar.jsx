@@ -13,6 +13,7 @@ import {
   FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName, fileIndexWidth,
   pngScaleFor,
   hasUnicode, sanitizeFileName,
+  positionOffset, plural,
 } from '../utils/utils';
 import { Button, SliderControl, AppLogo, Section, Segmented, DraftNumberInput } from './UIComponents';
 
@@ -174,7 +175,7 @@ const Sidebar = ({
   isSidebarOpen, setIsSidebarOpen,
   fontList, activeFontIndex, switchFont, removeFont, handleFileUpload,
   font, exportFormat, setExportFormat, pngScale, setPngScale, preset,
-  currentSettings, globalSettings, selectionCount, updateSettings, commitSettingChange, performAutoFit,
+  currentSettings, globalSettings, selectionCount, ownSettingsCount = 0, onUseSharedSettings, updateSettings, commitSettingChange, performAutoFit,
   filenamePattern, setFilenamePattern, ligaturePattern, setLigaturePattern, filterMode, handleModeSwitch,
   blocks, activeBlock, onViewBlock, errorIndices, onDownloadBlock, onDeleteBlock, blocksMatching = false, selectedIndices, onSelectBlock,
   compareFontIndex, setCompareFontIndex,
@@ -265,7 +266,7 @@ const Sidebar = ({
   const setCanvasDimension = (key, value) => {
     set(key, value);
   };
-  const moved = currentSettings.translateX !== 0 || currentSettings.translateY !== (currentSettings.positioning === 'baseline' ? 10 : 0)
+  const moved = currentSettings.translateX !== 0 || currentSettings.translateY !== positionOffset(currentSettings.positioning)
     || currentSettings.rotate % 360 !== 0 || currentSettings.flipH || currentSettings.flipV;
   const outputOn = [exportOptions.trim, exportOptions.currentColor, exportOptions.optimize, includeManifest, zipLayout === 'blocks'].filter(Boolean).length;
 
@@ -493,12 +494,12 @@ const Sidebar = ({
                             under the pointer. On touch screens: small buttons at the end of the row (see index.css) */}
                         <div className="block-row-actions items-center gap-0.5">
                           <button type="button" onClick={() => onViewBlock(block)} title="View only this block" className="block-row-view p-1 hover:bg-brand-100 dark:hover:bg-brand-900/50 rounded text-brand-600 dark:text-brand-400"><Eye size={13} /></button>
-                          <button type="button" onClick={() => onSelectBlock(block, !isAllSelected)} title={blocksMatching ? (isAllSelected ? "Deselect the matching glyphs" : "Select the matching glyphs") : (isAllSelected ? "Deselect block" : "Select block")} className={cn("p-1 rounded", isAllSelected ? "text-brand-600 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-900/50" : "text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700")}>
+                          <button type="button" onClick={() => onSelectBlock(block, !isAllSelected)} title={blocksMatching ? (isAllSelected ? "Deselect the matching glyphs" : "Select the matching glyphs") : (isAllSelected ? "Deselect block" : "Select block")} className={cn("p-1 rounded", isAllSelected ? "text-brand-600 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-900/50" : "text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:text-gray-200 dark:hover:bg-gray-700")}>
                             {isAllSelected ? <CheckSquare size={13} /> : <Square size={13} />}
                           </button>
                           <div className="ml-auto flex items-center gap-0.5">
-                            <button type="button" onClick={() => onDownloadBlock(block)} title={blocksMatching ? `Download the ${block.count.toLocaleString()} matching glyphs` : "Download block"} className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded text-gray-500 hover:text-brand-600 dark:hover:text-brand-300"><Download size={13} /></button>
-                            <button type="button" onClick={() => onDeleteBlock(block)} title={blocksMatching ? `Remove the ${block.count.toLocaleString()} matching glyphs` : "Remove block"} className="p-1 hover:bg-red-100 dark:hover:bg-red-900/50 rounded text-red-500"><Trash2 size={13} /></button>
+                            <button type="button" onClick={() => onDownloadBlock(block)} title={blocksMatching ? `Download the ${plural(block.count, 'matching glyph')}` : "Download block"} className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded text-gray-500 hover:text-brand-600 dark:hover:text-brand-300"><Download size={13} /></button>
+                            <button type="button" onClick={() => onDeleteBlock(block)} title={blocksMatching ? `Remove the ${plural(block.count, 'matching glyph')}` : "Remove block"} className="p-1 hover:bg-red-100 dark:hover:bg-red-900/50 rounded text-red-500"><Trash2 size={13} /></button>
                           </div>
                         </div>
                       </div>
@@ -523,6 +524,16 @@ const Sidebar = ({
             <div className="mx-4 mt-3 flex items-center gap-2 text-[11px] text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 border border-brand-100 dark:border-brand-900 rounded-lg p-2">
               <MousePointerClick size={14} className="shrink-0" />
               <span>Changes below apply only to the <b>{selectionCount.toLocaleString()}</b> selected glyph{selectionCount > 1 ? 's' : ''}.</span>
+            </div>
+          )}
+          {ownSettingsCount > 0 && onUseSharedSettings && (
+            <div className="mx-4 mt-2 flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 rounded-lg p-2">
+              <span className="flex-1 min-w-0">
+                {selectionCount > 0
+                  ? `${ownSettingsCount === selectionCount ? (selectionCount === 1 ? 'It has' : 'They have') : `${ownSettingsCount.toLocaleString()} of them ${ownSettingsCount === 1 ? 'has' : 'have'}`} settings of ${ownSettingsCount === 1 ? 'its' : 'their'} own.`
+                  : `${plural(ownSettingsCount, 'glyph')} ${ownSettingsCount === 1 ? 'has' : 'have'} settings of ${ownSettingsCount === 1 ? 'its' : 'their'} own, so changes here leave ${ownSettingsCount === 1 ? 'it' : 'them'} as ${ownSettingsCount === 1 ? 'it is' : 'they are'}.`}
+              </span>
+              <button type="button" onClick={onUseSharedSettings} className="shrink-0 font-semibold text-brand-700 dark:text-brand-300 hover:underline" title={selectionCount > 0 ? 'Clear the own settings of the selected glyphs (Undo brings them back)' : 'Clear every glyph’s own settings in this font (Undo brings them back)'}>Use shared</button>
             </div>
           )}
 
@@ -554,11 +565,8 @@ const Sidebar = ({
             </button>
             <Segmented
               value={currentSettings.positioning}
-              onChange={(v) => {
-                // Move Y goes to the new mode's default only if it still holds the old mode's default
-                const oldDefault = currentSettings.positioning === 'baseline' ? 10 : 0;
-                setAndCommit({ positioning: v, ...(currentSettings.translateY === oldDefault ? { translateY: v === 'baseline' ? 10 : 0 } : {}) });
-              }}
+              // Each glyph's Move Y follows the new mode's default only where it still holds the old one (see updateSettings)
+              onChange={(v) => setAndCommit({ positioning: v })}
               options={[{ value: 'baseline', label: 'Base', icon: Baseline }, { value: 'center', label: 'Center', icon: Focus }, { value: 'metrics', label: 'Metrics', icon: ArrowUpDown }]}
             />
             <Button variant="outline" size="sm" onClick={performAutoFit} disabled={!font} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title={!font ? 'Open a font first' : selectedIndices.size > 0 ? "Scale and centre each selected glyph to fill its canvas" : "Scale and centre each glyph on this page to fill its canvas"}><Maximize size={14} /> Auto fit &amp; center</Button>
@@ -664,7 +672,7 @@ const Sidebar = ({
                     const capped = used < pngScale - 1e-9;
                     return (
                       <p className={cn("text-[10px]", capped ? "text-amber-700 dark:text-amber-300" : "text-gray-500 dark:text-gray-400")}>
-                        PNG size: {exportOptions.trim ? 'up to ' : ''}{Math.round(w * used)} × {Math.round(h * used)} px{capped ? ' (made smaller: browsers cannot draw a bigger image)' : ''}
+                        PNG size: {Math.round(w * used)} × {Math.round(h * used)} px{exportOptions.trim ? ' before trimming to the ink' : ''}{capped ? ' (made smaller: browsers cannot draw a bigger image)' : ''}
                       </p>
                     );
                 })()}

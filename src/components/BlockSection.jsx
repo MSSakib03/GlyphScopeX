@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { ChevronDown, ChevronUp, AlertTriangle, Trash2, CheckSquare, Square, Download } from 'lucide-react';
-import { cn, formatRange } from '../utils/utils';
+import { cn, formatRange, plural } from '../utils/utils';
 import { Button } from './UIComponents';
 import GlyphCard from './GlyphCard';
 
@@ -31,9 +31,9 @@ const BlockSection = ({
           </span>
         </button>
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          <Button variant="ghost" size="icon" onClick={() => onDeleteBlock(wholeBlock)} className="sm:p-1.5 hover:text-red-600 hover:bg-red-50 dark:hover:text-red-400 dark:hover:bg-red-900/30" title={matching ? `Remove the ${wholeBlock.count.toLocaleString()} matching glyphs` : "Remove block"}><Trash2 size={16} /></Button>
+          <Button variant="ghost" size="icon" onClick={() => onDeleteBlock(wholeBlock)} className="sm:p-1.5 hover:text-red-600 hover:bg-red-50 dark:hover:text-red-400 dark:hover:bg-red-900/30" title={matching ? `Remove the ${plural(wholeBlock.count, 'matching glyph')}` : "Remove block"}><Trash2 size={16} /></Button>
           <Button variant="ghost" size="icon" className="sm:p-1.5" onClick={() => onSelectBlock(wholeBlock, !isAllSelected)} title={matching ? (isAllSelected ? "Deselect the matching glyphs" : "Select the matching glyphs") : (isAllSelected ? "Deselect block" : "Select block")}>{isAllSelected ? <CheckSquare size={18} className="text-brand-600 dark:text-brand-400" /> : <Square size={18} className="text-gray-500 dark:text-gray-400" />}</Button>
-          <Button variant="ghost" size="icon" className="sm:p-1.5" onClick={() => onDownloadBlock(wholeBlock)} title={matching ? `Download the ${wholeBlock.count.toLocaleString()} matching glyphs` : "Download block"}><Download size={16} /></Button>
+          <Button variant="ghost" size="icon" className="sm:p-1.5" onClick={() => onDownloadBlock(wholeBlock)} title={matching ? `Download the ${plural(wholeBlock.count, 'matching glyph')}` : "Download block"}><Download size={16} /></Button>
         </div>
       </div>
 
