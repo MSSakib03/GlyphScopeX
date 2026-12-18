@@ -1,7 +1,7 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { Copy, Check, RotateCcw, Maximize2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cn, computeGlyphLayout, getGlyphPaint, getGlyphTransform, generateGlyphSVG, isLightColor, clippedSides } from '../utils/utils';
+import { cn, computeGlyphLayout, getGlyphPaint, getGlyphTransform, generateGlyphSVG, isLightColor, clippedSides, screenToMove } from '../utils/utils';
 
 const DRAG_THRESHOLD = 3;
 const SNAP_THRESHOLD = 2;
@@ -118,7 +118,9 @@ const GlyphCard = React.memo(function GlyphCard({
         y: Math.abs(layout.centerY - cy) < SNAP_THRESHOLD,
       });
     }
-    onUpdatePosition(g.index, Math.round(start.initialTx + dx * start.scale), Math.round(start.initialTy + dy * start.scale));
+    // Follow the pointer on screen even when the glyph is rotated or flipped
+    const move = screenToMove(dx * start.scale, dy * start.scale, settings);
+    onUpdatePosition(g.index, Math.round(start.initialTx + move.dx), Math.round(start.initialTy + move.dy));
   };
 
   const finishPointer = (e, cancelled = false) => {

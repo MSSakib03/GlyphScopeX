@@ -694,7 +694,10 @@ export const buildGlyphExport = (g, settings, opts = {}) => {
   const bg = paint.background ? `<rect x="${bgBox[0]}" y="${bgBox[1]}" width="${bgBox[2]}" height="${bgBox[3]}" fill="${escapeXml(recolor(paint.background))}"/>` : '';
   const body = o.optimize && identity ? path : `<g transform="${transform}">${path}</g>`;
   const svg = `<svg width="${w}" height="${h}" viewBox="${viewBox}" xmlns="http://www.w3.org/2000/svg">${bg}${body}</svg>`;
-  return { svg, width: w, height: h };
+  // An <img> or a canvas has no CSS colour, so currentColor would draw black there:
+  // PNGs and previews use the same SVG with the chosen colours written out.
+  const rasterSvg = o.currentColor ? buildGlyphExport(g, settings, { ...o, currentColor: false }).svg : svg;
+  return { svg, rasterSvg, width: w, height: h };
 };
 
 /** Full standalone SVG for one glyph (see buildGlyphExport for the options). */
@@ -779,6 +782,20 @@ export const fitScale = (g, settings, minScale = 0.1) => {
  * current size. The glyph's own move when it already fits; null when it is too big for the canvas
  * on some side, so no move can make it fit.
  */
+/**
+ * Turn a shift seen on the canvas into a change of the Move X / Move Y values.
+ * The move is applied before the flips and the rotation, so those are undone here.
+ */
+export const screenToMove = (sx, sy, settings) => {
+  const angle = ((settings.rotate || 0) * Math.PI) / 180;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  let dx = sx * cos + sy * sin;
+  let dy = -sx * sin + sy * cos;
+  if (settings.flipH) dx = -dx;
+  if (settings.flipV) dy = -dy;
+  return { dx, dy };
+};
+
 export const moveInside = (g, settings) => {
   const current = { translateX: settings.translateX, translateY: settings.translateY };
   const o = glyphOverflow(g, settings);
@@ -788,13 +805,7 @@ export const moveInside = (g, settings) => {
   // Wanted shift on screen: push away from each cut edge, but never past the opposite one
   const sx = o.left > 0 ? o.left : (o.right > 0 ? -o.right : 0);
   const sy = o.top > 0 ? o.top : (o.bottom > 0 ? -o.bottom : 0);
-  // The screen shift comes from the move after the flips and the rotation, so undo those
-  const angle = ((settings.rotate || 0) * Math.PI) / 180;
-  const cos = Math.cos(angle), sin = Math.sin(angle);
-  let tx = sx * cos + sy * sin;
-  let ty = -sx * sin + sy * cos;
-  if (settings.flipH) tx = -tx;
-  if (settings.flipV) ty = -ty;
+  const { dx: tx, dy: ty } = screenToMove(sx, sy, settings);
   const exact = { translateX: settings.translateX + tx, translateY: settings.translateY + ty };
   // Tidy numbers for the Move fields, as long as the glyph still fits with them
   for (const digits of [0, 1, 3]) {

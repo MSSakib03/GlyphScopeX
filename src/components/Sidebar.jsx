@@ -527,8 +527,8 @@ const Sidebar = ({
             <div className="space-y-1.5">
               <FieldLabel><span className="flex items-center gap-1"><Scaling size={11} /> Auto adjust</span></FieldLabel>
               <div className="grid grid-cols-2 gap-2">
-                <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('max')} title="Adjust width & height based on the largest glyph">Max size</Button>
-                <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('metrics')} title="Adjust height based on ascender/descender">Font metrics</Button>
+                <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('max')} title="Grow the canvas so the largest glyph fits">Max size</Button>
+                <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('metrics')} title="Make the canvas tall enough for the ascender and descender">Font metrics</Button>
               </div>
             </div>
           </Section>
@@ -546,7 +546,7 @@ const Sidebar = ({
               onChange={(v) => setAndCommit({ positioning: v, translateY: v === 'baseline' ? 10 : 0 })}
               options={[{ value: 'baseline', label: 'Base', icon: Baseline }, { value: 'center', label: 'Center', icon: Focus }, { value: 'metrics', label: 'Metrics', icon: ArrowUpDown }]}
             />
-            <Button variant="outline" size="sm" onClick={performAutoFit} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title="Scale and centre each glyph to fill its canvas"><Maximize size={14} /> Auto fit &amp; center</Button>
+            <Button variant="outline" size="sm" onClick={performAutoFit} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title={selectedIndices.size > 0 ? "Scale and centre each selected glyph to fill its canvas" : "Scale and centre each glyph on this page to fill its canvas"}><Maximize size={14} /> Auto fit &amp; center</Button>
             <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} typedMax={50} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
             <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} typedMax={95} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />
             <MoreOptions id="transform" label="Move, rotate & flip" note={moved ? 'In use' : null}>

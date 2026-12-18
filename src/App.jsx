@@ -431,9 +431,10 @@ export default function GlyphScopeX() {
       if (activeBlock.glyphs.length > LARGE_BLOCK_THRESHOLD) return activeBlock.glyphs.slice((page - 1) * LARGE_BLOCK_PAGE_SIZE, page * LARGE_BLOCK_PAGE_SIZE);
       return activeBlock.glyphs;
     }
-    if (viewMode === 'all') return (paginatedBlocks[page - 1] || []).flatMap(b => b.glyphs);
+    // Glyphs of a folded block aren't on screen, so the keys, Select all and "this page" skip them
+    if (viewMode === 'all') return (paginatedBlocks[page - 1] || []).filter(b => !collapsedBlocks.has(`${b.name}-${b.glyphs[0]?.index}`)).flatMap(b => b.glyphs);
     return [];
-  }, [font, viewMode, errorGlyphs, activeBlock, paginatedBlocks, page]);
+  }, [font, viewMode, errorGlyphs, activeBlock, paginatedBlocks, page, collapsedBlocks]);
 
   // Overrides hold only what was changed for a glyph; everything else follows the global settings
   // Each merged object is kept while its patch and the global settings stay the same, so
@@ -602,7 +603,7 @@ export default function GlyphScopeX() {
     if (fitted === 0) { toast('None of these glyphs have an outline to fit.'); return; }
     setOverrides(next);
     saveToHistory(globalSettings, next);
-    toast.success(`Auto-fitted ${fitted} glyph${fitted > 1 ? 's' : ''}.`);
+    toast.success(`Auto-fitted ${fitted} glyph${fitted > 1 ? 's' : ''}${selectedIndices.size > 0 ? '' : ' on this page'}. Each keeps its own scale now.`);
   };
 
   const handleAutoCanvasResize = (mode) => {
@@ -610,8 +611,16 @@ export default function GlyphScopeX() {
     const targets = selectedIndices.size > 0 ? glyphs.filter(g => selectedIndices.has(g.index)) : glyphs;
     if (targets.length === 0) return;
 
-    let newWidth = 100;
-    let newHeight = 100;
+    // Work from the canvas in use: its shorter side sets the glyph size, so keep that side
+    // and grow the canvas around it (a 512 x 512 canvas stays big)
+    const st = selectedIndices.size > 0 ? getSettingsForGlyph(targets[0].index) : globalSettings;
+    const base = Math.min(st.canvasWidth, st.canvasHeight);
+    const pad = Math.max(0, Math.min(99, st.padding)) / 100;
+    const emPx = base * (1 - pad) * st.scale; // one em on the canvas, in pixels
+    const sizeFor = (units) => Math.min(4096, Math.max(base, Math.ceil((units / font.unitsPerEm) * emPx + base * pad)));
+
+    let newWidth = st.canvasWidth;
+    let newHeight = st.canvasHeight;
     if (mode === 'max') {
       let maxW = 0, maxH = 0;
       targets.forEach(g => {
@@ -620,13 +629,17 @@ export default function GlyphScopeX() {
         if (Number.isFinite(b.x2 - b.x1)) maxW = Math.max(maxW, b.x2 - b.x1);
         if (Number.isFinite(b.y2 - b.y1)) maxH = Math.max(maxH, b.y2 - b.y1);
       });
-      newWidth = Math.max(100, Math.ceil((maxW / font.unitsPerEm) * 100));
-      newHeight = Math.max(100, Math.ceil((maxH / font.unitsPerEm) * 100));
+      if (maxW === 0 && maxH === 0) { toast('None of these glyphs have an outline to measure.'); return; }
+      newWidth = sizeFor(maxW);
+      newHeight = sizeFor(maxH);
     } else if (mode === 'metrics') {
-      newHeight = Math.max(100, Math.ceil(((font.ascender - font.descender) / font.unitsPerEm) * 100));
+      // Only the height changes: room for everything from the descender to the ascender
+      newHeight = sizeFor(font.ascender - font.descender);
     }
+    if (newWidth === st.canvasWidth && newHeight === st.canvasHeight) { toast('The canvas already has room for this.'); return; }
 
     updateSettings({ canvasWidth: newWidth, canvasHeight: newHeight }, true);
+    toast.success(`Canvas set to ${newWidth} × ${newHeight}.`);
   };
 
   // ---------------------------------------------------------------------------
@@ -913,6 +926,12 @@ export default function GlyphScopeX() {
             if (!e) return;
             if (Object.keys(e.overrides).length) overridesByFontRef.current.set(f.id, e.overrides);
             if (e.history.length) fixes.push([f.id, new Set(e.history)]);
+            if (e.removed.length) {
+              // Glyphs taken out of the working set last time stay out (they can be put back)
+              const gone = new Set(e.removed);
+              f.removed = f.glyphs.filter(g => gone.has(g.index));
+              f.glyphs = f.glyphs.filter(g => !gone.has(g.index));
+            }
           });
           if (fixes.length) setClipHistory(h => { const next = new Map(h); fixes.forEach(([id, set]) => next.set(id, set)); return next; });
         };
@@ -998,6 +1017,7 @@ export default function GlyphScopeX() {
         key: fontEditsKey(f),
         overrides: f.id === activeId ? overrides : overridesByFontRef.current.get(f.id),
         history: [...(clipHistory.get(f.id) || [])],
+        removed: (f.removed || []).map(g => g.index),
       })));
     };
     const t = setTimeout(save, 500);
@@ -1050,6 +1070,20 @@ export default function GlyphScopeX() {
       else if (compareFontIndex !== null && compareFontIndex > index) setCompareFontIndex(compareFontIndex - 1);
     }
     if (remaining.length === 0) setViewMode(v => (v === 'tester' ? v : 'all'));
+  };
+
+  /** Remove a font, asking first when it holds glyph changes that would be lost. */
+  const requestRemoveFont = (index) => {
+    const f = fontList[index];
+    if (!f) return;
+    const edits = index === activeFontIndex ? overrides : overridesByFontRef.current.get(f.id);
+    const changed = Object.keys(edits || {}).length;
+    if (changed === 0) { removeFont(index); return; }
+    setConfirmState({
+      isOpen: true, title: 'Remove Font', confirmText: 'Remove', isDangerous: true,
+      message: `Remove "${f.name || f.fileName}"? Your changes to ${changed} glyph${changed > 1 ? 's' : ''} in this font will be lost. (The font file itself is not modified.)`,
+      onConfirm: () => { removeFont(index); closeConfirm(); }
+    });
   };
 
   const handleModeSwitch = (mode) => {
@@ -1152,8 +1186,34 @@ export default function GlyphScopeX() {
   // Deleting glyphs (removes them from the working set, the font file is untouched)
   // ---------------------------------------------------------------------------
 
+  /** Put every removed glyph of the active font back in the working set. */
+  const restoreRemovedGlyphs = () => {
+    const count = activeFont?.removed?.length || 0;
+    if (!count) return;
+    setFontList(prev => prev.map((f, i) => (i === activeFontIndex
+      ? { ...f, glyphs: [...f.glyphs, ...(f.removed || [])].sort((a, b) => a.index - b.index), removed: [] }
+      : f)));
+    toast.success(`Put back ${count} glyph${count > 1 ? 's' : ''}.`);
+  };
+
   const executeDeleteGlyphs = (indices) => {
-    setFontList(prev => prev.map((f, i) => (i === activeFontIndex ? { ...f, glyphs: f.glyphs.filter(g => !indices.has(g.index)) } : f)));
+    const taken = activeFont ? activeFont.glyphs.filter(g => indices.has(g.index)) : [];
+    if (taken.length === 0) return;
+    setFontList(prev => prev.map((f, i) => (i === activeFontIndex
+      ? { ...f, glyphs: f.glyphs.filter(g => !indices.has(g.index)), removed: [...(f.removed || []), ...f.glyphs.filter(g => indices.has(g.index))] }
+      : f)));
+    toast((t) => (
+      <span className="flex items-center gap-3">
+        Removed {taken.length} glyph{taken.length > 1 ? 's' : ''}.
+        <button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => {
+          toast.dismiss(t.id);
+          const back = new Set(taken.map(g => g.index));
+          setFontList(prev => prev.map(f => (f.id === activeFont.id
+            ? { ...f, glyphs: [...f.glyphs, ...(f.removed || []).filter(g => back.has(g.index))].sort((a, b) => a.index - b.index), removed: (f.removed || []).filter(g => !back.has(g.index)) }
+            : f)));
+        }}>Undo</button>
+      </span>
+    ), { duration: 6000 });
     setSelectedIndices(prev => new Set([...prev].filter(i => !indices.has(i))));
     setErrorIndices(prev => new Set([...prev].filter(i => !indices.has(i))));
     if (focusedGlyphIndex !== null && indices.has(focusedGlyphIndex)) setFocusedGlyphIndex(null);
@@ -1213,9 +1273,9 @@ export default function GlyphScopeX() {
     const settings = getSettingsForGlyph(g.index);
     try {
       const name = fileNameFor(g, exportFontName());
-      const { svg, width, height } = buildGlyphExport(g, settings, exportOptions);
+      const { svg, rasterSvg, width, height } = buildGlyphExport(g, settings, exportOptions);
       if (format === 'svg' || format === 'both') saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${name}.svg`);
-      if (format === 'png' || format === 'both') saveAs(await svgToPng(svg, width, height, pngScale), `${name}.png`);
+      if (format === 'png' || format === 'both') saveAs(await svgToPng(rasterSvg, width, height, pngScale), `${name}.png`);
     } catch (e) {
       console.error(e);
       toast.error('Could not create the image.');
@@ -1257,7 +1317,7 @@ export default function GlyphScopeX() {
       for (let i = 0; i < total; i++) {
         const g = targets[i];
         const settings = getSettingsForGlyph(g.index);
-        const { svg: svgString, width: outW, height: outH } = buildGlyphExport(g, settings, exportOptions);
+        const { svg: svgString, rasterSvg, width: outW, height: outH } = buildGlyphExport(g, settings, exportOptions);
         const block = blockNameOf(g);
         const dir = zipLayout === 'blocks' ? `${sanitizeFileName(block)}/` : '';
         let baseName = fileNameFor(g, fontName);
@@ -1283,7 +1343,7 @@ export default function GlyphScopeX() {
         if (wantPng) {
           const path = `${dir}${exportFormat === 'both' ? 'png/' : ''}${baseName}.png`;
           try {
-            root.file(path, await svgToPng(svgString, outW, outH, pngScale));
+            root.file(path, await svgToPng(rasterSvg, outW, outH, pngScale));
             files.push(path);
           } catch (e) {
             console.error(`Failed to convert ${baseName} to PNG`, e);
@@ -1684,8 +1744,10 @@ export default function GlyphScopeX() {
         }
         if (inspectIndex !== null) { setInspectIndex(null); if (inspectGlyph) return; }
         if (isSidebarOpen && isPhoneLayout()) { setIsSidebarOpen(false); return; }
-        // The glyph grid isn't showing in tool views, so don't silently drop a selection there
-        if (isToolView) return;
+        // The glyph grid isn't showing in tool views, so don't silently drop a selection there.
+        // A panel over the grid (overview, kerning, specimen, compare) closes, as the shortcut list says;
+        // the Type Tester is a page of its own and stays
+        if (isToolView) { if (viewMode !== 'tester') showAll(); return; }
         deselectAllGlyphs();
         setFocusedGlyphIndex(null);
         return;
@@ -1704,8 +1766,9 @@ export default function GlyphScopeX() {
       if (!mod && key === 'k' && font) { e.preventDefault(); if (viewMode === 'kerning') showAll(); else goToView('kerning'); return; }
       if (!mod && key === 'b') { e.preventDefault(); setIsSidebarOpen(v => !v); return; }
 
-      if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); handleUndo(); return; }
-      if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); handleRedo(); return; }
+      // Undo and redo change glyph settings, which tool views don't show
+      if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); if (!isToolView) handleUndo(); return; }
+      if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); if (!isToolView) handleRedo(); return; }
       if (mod && key === 'f' && !isToolView) { e.preventDefault(); searchInputRef.current?.focus(); return; }
       if (isToolView || visibleGlyphs.length === 0) return;
       if (onControl && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' ', 'Enter', 'Delete', 'Backspace'].includes(e.key)) return;
@@ -1977,7 +2040,7 @@ export default function GlyphScopeX() {
       {isSidebarOpen && <div className="md:hidden fixed inset-0 z-[45] bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
       <Sidebar
         isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} sidebarTab={sidebarTab} setSidebarTab={setSidebarTab} sidebarWidth={sidebarWidth} setSidebarWidth={setSidebarWidth}
-        fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={removeFont} handleFileUpload={handleFileUpload}
+        fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={requestRemoveFont} handleFileUpload={handleFileUpload}
         font={font} exportFormat={exportFormat} setExportFormat={setExportFormat} pngScale={pngScale} setPngScale={setPngScale} preset={preset}
         currentSettings={currentSettings} selectionCount={selectedIndices.size} updateSettings={updateSettings} commitSettingChange={commitSettingChange} performAutoFit={performAutoFit}
         filenamePattern={filenamePattern} setFilenamePattern={setFilenamePattern} ligaturePattern={ligaturePattern} setLigaturePattern={setLigaturePattern}
@@ -2059,11 +2122,16 @@ export default function GlyphScopeX() {
             )}
           </div>
           <div className="flex items-center gap-1 sm:gap-1.5 ml-auto">
-            <Button variant="ghost" size="icon" onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)"><Undo2 size={18} /></Button>
-            <Button variant="ghost" size="icon" onClick={handleRedo} disabled={!canRedo} title="Redo (Ctrl+Y)"><Redo2 size={18} /></Button>
-            <Button variant="ghost" size="icon" onClick={handleReset} title="Reset all settings"><RotateCcw size={18} /></Button>
-            <div className="hidden sm:block w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />
-            <Button variant="ghost" size="icon" onClick={() => setShowShortcuts(true)} title="Keyboard shortcuts (?)" className="hidden xl:flex"><Keyboard size={18} /></Button>
+            {/* Undo, redo and reset change glyph settings, which the tool views don't show */}
+            {!isToolView && (
+              <>
+                <Button variant="ghost" size="icon" onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)"><Undo2 size={18} /></Button>
+                <Button variant="ghost" size="icon" onClick={handleRedo} disabled={!canRedo} title="Redo (Ctrl+Y)"><Redo2 size={18} /></Button>
+                <Button variant="ghost" size="icon" onClick={handleReset} title="Reset all settings"><RotateCcw size={18} /></Button>
+                <div className="hidden md:block w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />
+              </>
+            )}
+            <Button variant="ghost" size="icon" onClick={() => setShowShortcuts(true)} title="Keyboard shortcuts (?)" className="hidden md:flex"><Keyboard size={18} /></Button>
             <Button variant="ghost" size="icon" onClick={() => setDarkMode(d => !d)} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}>
               {darkMode ? <Sun size={18} /> : <Moon size={18} />}
             </Button>
@@ -2095,6 +2163,7 @@ export default function GlyphScopeX() {
             <span className="hidden sm:inline text-gray-300 dark:text-gray-600">•</span>
             <span className="hidden sm:inline">{filterMode === 'unicode' ? 'Unicode only' : 'All glyphs'}</span>
             {selectedIndices.size > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><span className="text-brand-600 dark:text-brand-400 font-medium">{selectedIndices.size} selected</span></>)}
+            {activeFont.removed?.length > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><button type="button" onClick={restoreRemovedGlyphs} className="hover:text-brand-600 dark:hover:text-brand-400 underline decoration-dotted underline-offset-2" title="Put the removed glyphs back">{activeFont.removed.length} removed · Restore</button></>)}
             <div className="ml-auto flex items-center gap-3">
               <span className="hidden lg:inline tabular-nums text-[11px]" title="Export format, PNG scale and canvas size">{exportFormat.toUpperCase()}{exportFormat !== 'svg' ? ` @${pngScale}x` : ''} · {exportOptions.trim ? 'trimmed to ink' : `${globalSettings.canvasWidth}×${globalSettings.canvasHeight}`}{exportOptions.currentColor ? ' · currentColor' : ''}</span>
               <label className="flex items-center gap-1.5" title="Card size (+ / −)">
@@ -2184,7 +2253,7 @@ export default function GlyphScopeX() {
                   ) : visibleGlyphs.length > 0 ? (
                     <div className="glyph-grid pb-32" role="list" aria-label="Glyphs">{visibleGlyphs.map(renderGlyphCard)}</div>
                   ) : (
-                    <div className="text-gray-500 dark:text-gray-400 text-center mt-20">This block has no glyphs matching the current search.</div>
+                    <div className="text-gray-500 dark:text-gray-400 text-center mt-20">{searchTerm ? 'This block has no glyphs matching the current search.' : 'This block has no glyphs left in the working set.'}</div>
                   )}
                 </div>
               )}
