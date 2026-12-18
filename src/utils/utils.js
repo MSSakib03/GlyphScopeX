@@ -362,6 +362,9 @@ export const getFontFamilyName = (font, fallback = 'Font') =>
 // Glyph layout & rendering (shared by cards, exports and the clipping scan)
 // ---------------------------------------------------------------------------
 
+/** The Move Y a positioning starts with: Base sits 10 lower, the others at 0. */
+export const positionOffset = (mode) => (mode === 'baseline' ? 10 : 0);
+
 const getFontSize = (settings) => {
   const padFactor = 1 - (settings.padding / 100);
   const baseSize = Math.min(settings.canvasWidth, settings.canvasHeight) * padFactor;
@@ -379,7 +382,9 @@ const getBaselineY = (g, settings, padFactor, bboxY1, bboxY2) => {
     const availableHeight = settings.canvasHeight * padFactor;
     return (settings.canvasHeight - availableHeight) / 2 + (availableHeight * baselineRatio) + settings.translateY;
   }
-  return (settings.canvasHeight * 0.65) + settings.translateY;
+  // Base: the baseline at three quarters of the canvas height with the mode's own offset, at any canvas size
+  // (a fixed 10 px drop would push the glyphs off a 24 or 32 px canvas)
+  return (settings.canvasHeight * 0.75) + settings.translateY - positionOffset('baseline');
 };
 
 const hasPath = (g) => {

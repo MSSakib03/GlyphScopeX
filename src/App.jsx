@@ -40,7 +40,8 @@ import {
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   MOD_KEY, isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
-  buildGlyphFileName, fileIndexWidth, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, loadPrefs, savePrefs, mergeSaved, PRESETS, plural
+  buildGlyphFileName, fileIndexWidth, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, loadPrefs, savePrefs, mergeSaved, PRESETS, plural,
+  positionOffset,
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
@@ -99,7 +100,7 @@ export default function GlyphScopeX() {
   };
   // Moves are not kept between visits, except the offset that Base positioning itself sets
   const savedSettings = mergeSaved(DEFAULT_SETTINGS, prefs.globalSettings);
-  const initialSettings = { ...savedSettings, translateX: 0, translateY: savedSettings.positioning === 'baseline' ? 10 : 0 };
+  const initialSettings = { ...savedSettings, translateX: 0, translateY: positionOffset(savedSettings.positioning) };
 
   // --- Static data ---
   const [unicodeData, setUnicodeData] = useState(null); // { blocks, names }
@@ -602,24 +603,37 @@ export default function GlyphScopeX() {
         return;
       }
     }
+    // A new positioning brings its own default Move Y (Base sits 10 lower), but only to a glyph whose
+    // Move Y still holds the old mode's default: a glyph moved by hand keeps its move
+    const withPositioning = (cur) => {
+      if (!('positioning' in patch) || 'translateY' in patch) return patch;
+      const keep = cur.translateY !== positionOffset(cur.positioning);
+      return keep ? patch : { ...patch, translateY: positionOffset(patch.positioning) };
+    };
     if (selectedIndices.size > 0) {
       newOverrides = { ...o };
       // A move typed for the selection counts like a drag: Reset Position undoes it. The offset
-      // that comes with a positioning (Base sits 10 lower) is not a move, so Reset keeps it.
-      const typed = ['translateX', 'translateY'].filter(k => k in patch);
-      const isMove = typed.length > 0 && !('positioning' in patch);
+      // that comes with a positioning is not a move, so Reset keeps it.
+      const typedMove = ['translateX', 'translateY'].filter(k => k in patch);
+      const isMove = typedMove.length > 0 && !('positioning' in patch);
       selectedIndices.forEach(i => {
         const prev = o[i] || {};
-        newOverrides[i] = { ...prev, ...patch };
+        const own = withPositioning({ ...newGlobal, ...prev });
+        const typed = ['translateX', 'translateY'].filter(k => k in own);
+        newOverrides[i] = { ...prev, ...own };
         if (isMove) {
           if (!prev.dragFrom) newOverrides[i].dragFrom = { translateX: prev.translateX, translateY: prev.translateY };
+        } else if (prev.dragFrom && 'positioning' in patch) {
+          // Where the glyph was before its drag moves with the new mode's default too
+          const from = prev.dragFrom.translateY;
+          if (from === undefined || from === positionOffset(prev.positioning ?? newGlobal.positioning)) newOverrides[i].dragFrom = { ...prev.dragFrom, translateY: positionOffset(patch.positioning) };
         } else if (prev.dragFrom && typed.length) {
-          newOverrides[i].dragFrom = { ...prev.dragFrom, ...Object.fromEntries(typed.map(k => [k, patch[k]])) };
+          newOverrides[i].dragFrom = { ...prev.dragFrom, ...Object.fromEntries(typed.map(k => [k, own[k]])) };
         }
       });
       setOverrides(newOverrides);
     } else {
-      newGlobal = { ...newGlobal, ...patch };
+      newGlobal = { ...newGlobal, ...withPositioning(newGlobal) };
       setGlobalSettings(newGlobal);
     }
     latestRef.current = { ...latestRef.current, globalSettings: newGlobal, overrides: newOverrides };
@@ -663,7 +677,7 @@ export default function GlyphScopeX() {
       const w = b.x2 - b.x1;
       const h = b.y2 - b.y1;
       if (w <= 0 || h <= 0) return;
-      next[g.index] = { ...next[g.index], scale: g.fontMetrics.unitsPerEm / Math.max(w, h), translateX: 0, translateY: 0, positioning: 'center' };
+      next[g.index] = { ...next[g.index], scale: Math.min(50, Math.max(0.01, Math.floor((g.fontMetrics.unitsPerEm / Math.max(w, h)) * 100) / 100)), translateX: 0, translateY: 0, positioning: 'center' };
       delete next[g.index].dragFrom; // centred now: nothing to reset
       fitted++;
     });
@@ -671,6 +685,20 @@ export default function GlyphScopeX() {
     setOverrides(next);
     saveToHistory(globalSettings, next);
     toast.success(`Auto-fitted ${plural(fitted, 'glyph')}${selectedIndices.size > 0 ? '' : ' on this page'}. Each keeps its own scale now.`);
+  };
+
+  // Glyphs with settings of their own (auto fit, a change made to a selection) don't follow the shared ones
+  const ownSettingsOf = (indices) => indices.filter(i => overrides[i] && Object.keys(overrides[i]).length > 0);
+  const ownSettingsCount = selectedIndices.size > 0 ? ownSettingsOf([...selectedIndices]).length : Object.keys(overrides).filter(i => Object.keys(overrides[i] || {}).length > 0).length;
+  const useSharedSettings = () => {
+    const targets = selectedIndices.size > 0 ? ownSettingsOf([...selectedIndices]) : Object.keys(overrides);
+    if (targets.length === 0) return;
+    const next = { ...overrides };
+    targets.forEach(i => { delete next[i]; });
+    setOverrides(next);
+    latestRef.current = { ...latestRef.current, overrides: next };
+    saveToHistory(globalSettings, next);
+    toast.success(`${plural(targets.length, 'glyph')} now ${targets.length === 1 ? 'follows' : 'follow'} the shared settings.`);
   };
 
   const handleAutoCanvasResize = (mode) => {
@@ -705,8 +733,12 @@ export default function GlyphScopeX() {
     }
     if (newWidth === st.canvasWidth && newHeight === st.canvasHeight) { toast('The canvas already has room for this.'); return; }
 
-    updateSettings({ canvasWidth: newWidth, canvasHeight: newHeight }, true);
-    toast.success(`Canvas set to ${newWidth} × ${newHeight}.`);
+    // The glyph size follows the canvas's shorter side: when that side grows too, scale down to match,
+    // or the glyphs would grow with the canvas and clip again
+    const grow = Math.min(newWidth, newHeight) / base;
+    const scale = grow > 1 ? Math.max(0.01, Math.floor((st.scale / grow) * 1000) / 1000) : st.scale;
+    updateSettings({ canvasWidth: newWidth, canvasHeight: newHeight, ...(scale !== st.scale ? { scale } : {}) }, true);
+    toast.success(`Canvas set to ${newWidth} × ${newHeight}${scale !== st.scale ? `, scale ${+scale.toFixed(2)}x to keep the glyph size` : ''}.`);
   };
 
   // ---------------------------------------------------------------------------
@@ -1382,7 +1414,7 @@ export default function GlyphScopeX() {
   const blockNameOf = useCallback((g) => {
     if (unicodeData && !hasUnicode(g) && g.seq) {
       const fi = findBlockIndex(unicodeData.blocks, g.seq.codePointAt(0));
-      if (fi !== -1) return `${unicodeData.blocks[fi].name} - Ligatures & forms`;
+      if (fi !== -1) return `${unicodeData.blocks[fi].name} · Ligatures & forms`;
     }
     // The grid's "Other / …" heading, with "/" (a folder separator) written as "-"
     const other = filterMode === 'all' ? 'Other - Ligatures' : 'Other - Unassigned';
@@ -2374,7 +2406,7 @@ export default function GlyphScopeX() {
         isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} sidebarTab={sidebarTab} setSidebarTab={setSidebarTab} sidebarWidth={sidebarWidth} setSidebarWidth={setSidebarWidth}
         fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={requestRemoveFont} handleFileUpload={handleFileUpload}
         font={font} exportFormat={exportFormat} setExportFormat={setExportFormat} pngScale={pngScale} setPngScale={setPngScale} preset={preset}
-        currentSettings={currentSettings} globalSettings={globalSettings} selectionCount={selectedIndices.size} updateSettings={updateSettings} commitSettingChange={commitSettingChange} performAutoFit={performAutoFit}
+        currentSettings={currentSettings} globalSettings={globalSettings} selectionCount={selectedIndices.size} ownSettingsCount={ownSettingsCount} onUseSharedSettings={useSharedSettings} updateSettings={updateSettings} commitSettingChange={commitSettingChange} performAutoFit={performAutoFit}
         filenamePattern={filenamePattern} setFilenamePattern={setFilenamePattern} ligaturePattern={ligaturePattern} setLigaturePattern={setLigaturePattern}
         filterMode={filterMode} handleModeSwitch={handleModeSwitch}
         blocks={blocks} activeBlock={viewMode === 'block' ? activeBlock : null} onViewBlock={viewBlock}
@@ -2415,7 +2447,7 @@ export default function GlyphScopeX() {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" size={16} />
                 <input ref={searchInputRef} type="text" aria-label="Search glyphs" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-brand-300 dark:focus:border-brand-700 rounded-xl text-sm focus:ring-4 focus:ring-brand-500/15 outline-none transition" />
                 {searchInput ? (
-                  <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
+                  <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:text-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
                 ) : (
                   <kbd className="hidden 2xl:block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] tabular-nums text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 bg-white dark:bg-gray-900">{MOD_KEY} F</kbd>
                 )}
@@ -2443,7 +2475,7 @@ export default function GlyphScopeX() {
             {font && !isToolView && (<Button variant="ghost" size="sm" onClick={() => goToView('overview')} title="Font overview: coverage, languages, features (O)"><BarChart3 size={16} /><span className="hidden 2xl:inline">Overview</span></Button>)}
             {font && !isToolView && fontList.length > 1 && (<Button variant="ghost" size="sm" onClick={() => goToView('compare')} title="Compare two loaded fonts: coverage, features, metrics (C)"><GitCompare size={16} /><span className="hidden 2xl:inline">Compare</span></Button>)}
             {font && errorGlyphs.length > 0 && !isToolView && (
-              <button type="button" onClick={() => (viewMode === 'errors' ? showAll() : goToView('errors'))} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap", viewMode === 'errors' ? "bg-red-600 text-white border-red-600" : "bg-red-50 text-red-700 border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900")} title="Show glyphs that are cut off by the canvas" aria-label={plural(errorGlyphs.length, 'clipping glyph')}>
+              <button type="button" onClick={() => (viewMode === 'errors' ? showAll() : goToView('errors'))} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap", viewMode === 'errors' ? "bg-red-600 text-white border-red-600" : "bg-red-50 text-red-700 border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900 dark:hover:bg-red-900/50")} title="Show glyphs that are cut off by the canvas" aria-label={plural(errorGlyphs.length, 'clipping glyph')}>
                 <AlertTriangle size={14} /> {errorGlyphs.length.toLocaleString()}<span className="hidden lg:inline"> clipping</span>
               </button>
             )}
