@@ -6,14 +6,14 @@ import { cn, computeSpriteLayout } from '../utils/utils';
 
 export const SubsetDialog = ({ state, setState, onConfirm, targetCount, scope, isVariable, instanceName }) => (
   <ExportOptionsModal isOpen={state.isOpen} title="Export subset font" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm}
-    confirmDisabled={(!state.formats.sfnt && !state.formats.woff && !state.formats.woff2) || (state.source === 'text' && !state.text.trim() && !state.ranges.trim())}>
+    confirmDisabled={(!state.formats.sfnt && !state.formats.woff && !state.formats.woff2) || (state.source === 'text' && !state.text.trim() && !state.ranges.trim()) || (state.source === 'selection' && targetCount === 0)}>
     <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
       {[['selection', `Glyphs (${targetCount.toLocaleString()})`], ['text', 'Text & ranges']].map(([key, label]) => (
         <button key={key} type="button" aria-pressed={state.source === key} onClick={() => setState(p => ({ ...p, source: key }))} className={cn('py-1.5 rounded-lg text-sm font-medium transition', state.source === key ? 'bg-white dark:bg-gray-900 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500')}>{label}</button>
       ))}
     </div>
     {state.source === 'selection' ? (
-      <p className="text-sm text-gray-600 dark:text-gray-400">Keeps {scope === 'all' && targetCount !== 1 ? 'all ' : 'the '}<span className="font-semibold">{targetCount.toLocaleString()}</span> {scope === 'all' ? '' : `${scope} `}glyph{targetCount === 1 ? '' : 's'}{scope === 'matching' ? ' that match the search' : ''}, plus any ligatures and alternate forms they need.</p>
+      <p className="text-sm text-gray-600 dark:text-gray-400">Keeps {scope === 'all' && targetCount !== 1 ? 'all ' : 'the '}<span className="font-semibold">{targetCount.toLocaleString()}</span> {scope === 'all' || scope === 'matching' ? '' : `${scope} `}glyph{targetCount === 1 ? '' : 's'}{scope === 'matching' ? ' that match the search' : ''}, plus any ligatures and alternate forms they need.</p>
     ) : (
       <div className="space-y-3">
         <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400">Characters to keep (paste any text)
