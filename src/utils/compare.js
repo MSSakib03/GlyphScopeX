@@ -278,6 +278,7 @@ export const COMPARE_DEFAULTS = Object.freeze({
   cellSize: 96,
   glyphFilter: 'all',
   onlyDiffBlocks: true,
+  blockOrder: 'unicode',
   fit: true,
 });
 const CHOICES = {
@@ -286,6 +287,7 @@ const CHOICES = {
   match: ['em', 'x', 'cap'],
   glyphView: ['overlay', 'side'],
   glyphFilter: ['all', 'both', 'different', 'onlyA', 'onlyB'],
+  blockOrder: ['unicode', 'gap'],
 };
 const RANGES = { size: [12, 240], lineHeight: [0.8, 3], opacity: [0.1, 1], cellSize: [64, 200] };
 

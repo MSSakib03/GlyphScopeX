@@ -53,6 +53,8 @@ describe('compare utils', () => {
     expect(p.layout).toBe(COMPARE_DEFAULTS.layout);
     expect(p.guides).toBe(false);
     expect(p.text.length).toBe(2000);
+    expect(cleanComparePrefs({ blockOrder: 'gap' }).blockOrder).toBe('gap');
+    expect(cleanComparePrefs({ blockOrder: 'size' }).blockOrder).toBe('unicode');
   });
 
   it('quotes CSV cells that need it', () => {
