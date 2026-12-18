@@ -58,4 +58,13 @@ describe('specimen', () => {
     for (const ch of 'דג סקרן שט בים מאוכזב ולפתע מצא חברה.') heb[ch.codePointAt(0)] = 1;
     expect(buildSpecimenHtml({ fontEntry: { name: 'Hebrew', buffer, fontObj: { tables: { cmap: { glyphIndexMap: heb } }, glyphs: { length: 40 } } } })).toContain('class="hero f" dir="rtl"');
   });
+  it('reads the OS/2 code pages for a CJK font', () => {
+    const map = {};
+    for (let c = 0x3000; c < 0x3100; c++) map[c] = 1; // kana and punctuation
+    for (let c = 0xFF00; c < 0xFF10; c++) map[c] = 1;
+    for (let c = 0x4E00; c < 0x9FA0; c++) map[c] = 1; // more Han than the 4,000 shown
+    const cjk = (pages) => buildSpecimenHtml({ fontEntry: { name: 'CJK', buffer, fontObj: { tables: { cmap: { glyphIndexMap: map }, os2: { ulCodePageRange1: pages } }, glyphs: { length: 30000 } } } });
+    expect(cjk(1 << 17)).toContain('<div class="hero f">いろはにほへと');
+    expect(cjk(1 << 18)).toContain('<div class="hero f">山高月小');
+  });
 });
