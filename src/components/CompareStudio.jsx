@@ -8,7 +8,7 @@ import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section } from './UIComponents';
 import PaginationControls from './PaginationControls';
-import { cn, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, getVariedGlyph, plural, escapeXml } from '../utils/utils';
+import { cn, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, getVariedGlyph, plural, escapeXml, isStaleChunkError } from '../utils/utils';
 import { featureLabel } from '../utils/typeTester';
 import { getHarfBuzz, layoutLine, linePathData } from '../utils/hb';
 import {
@@ -187,7 +187,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
         o.total = o.rows ? o.rows.reduce((s, r) => s + r.width, 0) : 0;
       });
       setShaped({ out, pitch, top, height: top + (lines.length - 1) * pitch + bottom });
-    }).catch((err) => { console.error(err); if (!cancelled) toast.error('The text could not be shaped.'); });
+    }).catch((err) => { console.error(err); if (!cancelled && !isStaleChunkError(err)) toast.error('The text could not be shaped.'); });
     return () => { cancelled = true; };
   }, [mode, textFonts, lines, size, lineHeight, match, variations]); // eslint-disable-line react-hooks/exhaustive-deps
 

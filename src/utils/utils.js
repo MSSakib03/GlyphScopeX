@@ -1471,4 +1471,10 @@ export const capAndXHeight = (font) => {
 };
 
 /** "1 glyph", "2,048 glyphs": a count with its word in the right number. */
+/**
+ * True when loading a part of the app failed because the site was updated while this page was open:
+ * the files this page asks for belong to the old version and are gone. Reloading fixes it.
+ */
+export const isStaleChunkError = (err) => /dynamically imported module|Importing a module script failed|error loading dynamically imported|Unable to preload CSS/i.test(String(err?.message || err || ''));
+
 export const plural = (n, word, many = `${word}s`) => `${Number(n).toLocaleString()} ${n === 1 ? word : many}`;
