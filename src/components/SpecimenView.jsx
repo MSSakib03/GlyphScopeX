@@ -54,7 +54,23 @@ const SpecimenView = ({ fontEntry }) => {
     if (previewText !== customText && buildHtml(customText) !== html) { printWhenLoaded.current = true; setPreviewText(customText); return; }
     printNow();
   };
+  // The preview grows to its full length, so the page scrolls once instead of a box inside a box
+  const [frameHeight, setFrameHeight] = useState(null);
+  const frameObserver = useRef(null);
+  useEffect(() => () => frameObserver.current?.disconnect(), []);
+  const fitFrame = () => {
+    const body = frameRef.current?.contentDocument?.body;
+    if (body) setFrameHeight(Math.ceil(body.scrollHeight));
+  };
   const onFrameLoad = () => {
+    fitFrame();
+    const doc = frameRef.current?.contentDocument;
+    frameObserver.current?.disconnect();
+    if (doc?.body && typeof ResizeObserver !== 'undefined') {
+      frameObserver.current = new ResizeObserver(fitFrame);
+      frameObserver.current.observe(doc.body);
+    }
+    doc?.fonts?.ready?.then(fitFrame);
     if (!printWhenLoaded.current) return;
     printWhenLoaded.current = false;
     printNow();
@@ -66,7 +82,7 @@ const SpecimenView = ({ fontEntry }) => {
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 flex items-center gap-1.5"><Printer size={14} /> Specimen</div>
           <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">A printable specimen sheet. Print it, choose "Save as PDF", or download it as a single HTML file with the font embedded.</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">A printable sheet. Print it, save it as a PDF, or download one HTML file with the font inside.</p>
         </div>
       </div>
 
@@ -82,7 +98,7 @@ const SpecimenView = ({ fontEntry }) => {
       </div>
 
       <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden bg-white shadow-sm">
-        <iframe ref={frameRef} onLoad={onFrameLoad} title="Specimen preview" srcDoc={html} className="w-full bg-white" style={{ height: '75vh' }} />
+        <iframe ref={frameRef} onLoad={onFrameLoad} title="Specimen preview" srcDoc={html} className="w-full bg-white" scrolling="no" style={{ height: frameHeight ? `${frameHeight}px` : '75vh' }} />
       </div>
     </div>
   );
