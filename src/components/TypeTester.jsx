@@ -308,9 +308,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
     return () => clearTimeout(t);
   }, [text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides, fitPreview]);
 
-  const fontCountRef = useRef(fontList.length);
   useEffect(() => {
-    fontCountRef.current = fontList.length;
     fontList.forEach((f, i) => {
       if (fontStyles[i]) layerMemory.styles[f.id] = fontStyles[i];
       if (selectedFonts.has(i)) layerMemory.hidden.delete(f.id); else layerMemory.hidden.add(f.id);
@@ -329,7 +327,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
 
   const resetSettings = () => {
     const before = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides, fitPreview };
-    const beforeFonts = { selected: selectedFonts, styles: fontStyles, order: layerOrder, count: fontList.length };
+    const beforeFonts = { selected: selectedFonts, styles: fontStyles, order: layerOrder };
     applySettings(TESTER_DEFAULTS, {
       selected: new Set(fontList.map((_, i) => i)),
       styles: Object.fromEntries(fontList.map((_, i) => [i, { color: getAutoColor(i), opacity: 0.7 }])),
@@ -340,16 +338,13 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
         Type Tester settings reset.
         <button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => {
           toast.dismiss(t.id);
-          // Fonts may have been added or closed since: then only the settings come back, not the font layers
-          if (fontCountRef.current === beforeFonts.count) applySettings(before, beforeFonts);
-          else {
-            const all = Array.from({ length: fontCountRef.current }, (_, i) => i);
-            applySettings(before, { selected: new Set(all), styles: Object.fromEntries(all.map(i => [i, { color: getAutoColor(i), opacity: 0.7 }])), order: all });
-          }
+          applySettings(before, beforeFonts);
         }}>Undo</button>
       </span>
-    ), { duration: 10000 });
+    ), { id: 'tester-reset', duration: 10000 });
   };
+  // Adding or closing a font, or leaving the tester, starts a new tester: its Undo would do nothing, so take it away
+  useEffect(() => () => toast.dismiss('tester-reset'), []);
 
   // Register all fonts with the browser
   useEffect(() => {

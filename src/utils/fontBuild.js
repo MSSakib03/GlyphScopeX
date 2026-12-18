@@ -1,7 +1,7 @@
 // Building new font files: subsets, static instances, licence checks.
 // HarfBuzz (keeps every OpenType feature) with an opentype.js fallback (outlines only).
 
-import { createSubset, getVariedGlyph, renameSfnt, getEmbeddingPermissions, hasUnicode } from './utils';
+import { createSubset, getVariedGlyph, renameSfnt, getEmbeddingPermissions, codesOf } from './utils';
 
 /** 'OTTO' = CFF outlines (→ .otf), otherwise TrueType (→ .ttf) */
 export const isCffData = (buffer) => new DataView(buffer).getUint32(0) === 0x4F54544F;
@@ -34,7 +34,7 @@ export const parseSubsetCodePoints = (text, ranges, available = null) => {
 /** Every code point mapped to these glyph entries. */
 export const codepointsOfGlyphs = (glyphs) => {
   const cps = new Set();
-  glyphs.forEach(g => (g.glyph.unicodes?.length ? g.glyph.unicodes : (hasUnicode(g) ? [g.unicode] : [])).forEach(c => cps.add(c)));
+  glyphs.forEach(g => codesOf(g).forEach(c => cps.add(c)));
   return cps;
 };
 

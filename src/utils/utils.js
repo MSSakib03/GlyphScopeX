@@ -114,6 +114,9 @@ export const extractCollectionFaces = (buffer) => {
 
 export const hasUnicode = (g) => g.unicode !== undefined && g.unicode !== null;
 
+/** Every code point that maps to a glyph entry: its main one first, then the others (fi: U+FB01, U+F001) */
+export const codesOf = (g) => (hasUnicode(g) ? [g.unicode, ...(g.alts || [])] : []);
+
 export const toHex = (n) => n.toString(16).toUpperCase().padStart(4, '0');
 
 export const formatRange = (start, end) => {

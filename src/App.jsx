@@ -34,7 +34,7 @@ import { loadFontEdits, saveFontEdits, clearFontEdits, fontEditsKey, takeStoredE
 import { isTesterLocation, addressFor } from './utils/route';
 
 import {
-  cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, toHex,
+  cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, codesOf, toHex,
   LARGE_BLOCK_THRESHOLD, LARGE_BLOCK_PAGE_SIZE, ERROR_VIEW_PAGE_SIZE, SUPPORTED_FONT_EXTENSIONS,
   sfntToWoff, escapeXml, generateCSS, buildGlyphExport, DEFAULT_EXPORT_OPTIONS, isGlyphClipping, fitScale, moveInside,
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
@@ -59,6 +59,8 @@ const hasOutline = (g) => !!(g?.colorLayers?.length || g?.glyph?.path?.commands?
 
 /** Phone-sized screen (below Tailwind's `md`), where the sidebar floats over the page. */
 const isPhoneLayout = () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 767px)').matches;
+// A sidebar field has the keyboard: a value being typed or nudged with the arrow keys
+const editingSetting = () => { const el = typeof document !== 'undefined' ? document.activeElement : null; return !!el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !!el.closest('aside'); };
 
 /** Light by default; dark only when the user has switched to it (public/theme-init.js applies the same rule before the page is drawn). */
 const readInitialDark = () => {
@@ -99,6 +101,7 @@ export default function GlyphScopeX() {
   const [activeFontIndex, setActiveFontIndex] = useState(0);
   const [compareFontIndex, setCompareFontIndex] = useState(null);
   const [lastRemoval, setLastRemoval] = useState(null);
+  const [lastPutBack, setLastPutBack] = useState(null); // glyphs that Undo put back, so Redo can remove them again
   const [filterMode, setFilterMode] = useState(() => pref('filterMode', 'unicode', ['unicode', 'all']));
   const [isBusy, setIsBusy] = useState(false);
   const [rememberFonts, setRememberFonts] = useState(() => pref('rememberFonts', true));
@@ -291,7 +294,7 @@ export default function GlyphScopeX() {
     const byUnicode = new Map();
     const byName = new Map();
     instanceGlyphs(compareFont, compareCoordsKey).forEach(g => {
-      if (hasUnicode(g)) byUnicode.set(g.unicode, g);
+      codesOf(g).forEach(c => { if (!byUnicode.has(c)) byUnicode.set(c, g); });
       if (g.name) byName.set(g.name, g);
     });
     return { byUnicode, byName };
@@ -318,11 +321,11 @@ export default function GlyphScopeX() {
     if (searchConfig.unicode && rangeMatch) {
       const a = parseInt(rangeMatch[1] || rangeMatch[2], 16), b = parseInt(rangeMatch[3] || rangeMatch[4], 16);
       const [lo, hi] = a <= b ? [a, b] : [b, a];
-      return glyphs.filter(g => hasUnicode(g) && g.unicode >= lo && g.unicode <= hi);
+      return glyphs.filter(g => codesOf(g).some(c => c >= lo && c <= hi));
     }
     if (searchConfig.unicode && hexTokens.length > 1 && hexTokens.every(t => /^[0-9a-f]{2,6}$/.test(t))) {
       const wanted = new Set(hexTokens.map(t => parseInt(t, 16)));
-      return glyphs.filter(g => hasUnicode(g) && wanted.has(g.unicode));
+      return glyphs.filter(g => codesOf(g).some(c => wanted.has(c)));
     }
     // Pasted text: show every character it contains ("Hello", "বাংলা")
     // Treat as hex when prefixed (U+, 0x), all digits, or 4+ hex digits; otherwise "cafe" etc. are words
@@ -330,7 +333,7 @@ export default function GlyphScopeX() {
     const byCharacters = () => {
       const wanted = new Set(codePoints.filter(c => c.trim()).map(c => c.codePointAt(0)));
       // …plus the ligatures / conjuncts / variants that the text can produce ("ক্ষমা" → ক্ষ)
-      return glyphs.filter(g => (hasUnicode(g) ? wanted.has(g.unicode) : !!g.seq && term.includes(g.seq)));
+      return glyphs.filter(g => (hasUnicode(g) ? codesOf(g).some(c => wanted.has(c)) : !!g.seq && term.includes(g.seq)));
     };
     if (searchConfig.character && codePoints.length > 1 && !looksLikeHex && !(searchConfig.name && /^[a-z0-9 -]+$/i.test(term))) {
       return byCharacters();
@@ -339,12 +342,11 @@ export default function GlyphScopeX() {
     const result = glyphs.filter(g => {
       // Smart character: a single typed character matches that character exactly
       if (searchConfig.character && isSingleChar && hasUnicode(g)) {
-        const ch = String.fromCodePoint(g.unicode);
-        if (ch === term || ch.toLowerCase() === lower) return true;
+        if (codesOf(g).some(c => { const ch = String.fromCodePoint(c); return ch === term || ch.toLowerCase() === lower; })) return true;
       }
       if (searchConfig.character && g.seq && g.seq === term) return true;
       if (searchConfig.unicode && isHexQuery && hasUnicode(g) && !(searchConfig.character && isSingleChar)) {
-        if (toHex(g.unicode).toLowerCase().includes(hexQuery)) return true;
+        if (codesOf(g).some(c => toHex(c).toLowerCase().includes(hexQuery))) return true;
       }
       if (searchConfig.name) {
         if (g.name?.toLowerCase().includes(lower) || g.unicodeName?.toLowerCase().includes(lower)) return true;
@@ -445,7 +447,7 @@ export default function GlyphScopeX() {
       return activeBlock.glyphs;
     }
     // Glyphs of a folded block aren't on screen, so the keys, Select all and "this page" skip them
-    if (viewMode === 'all') return (paginatedBlocks[page - 1] || []).filter(b => !collapsedBlocks.has(`${b.name}-${b.glyphs[0]?.index}`)).flatMap(b => b.glyphs);
+    if (viewMode === 'all') return (paginatedBlocks[page - 1] || []).filter(b => !collapsedBlocks.has(b.name)).flatMap(b => b.glyphs);
     return [];
   }, [font, viewMode, errorGlyphs, activeBlock, paginatedBlocks, page, collapsedBlocks]);
 
@@ -512,12 +514,15 @@ export default function GlyphScopeX() {
   const removalToUndo = lastRemoval && lastRemoval.fontId === activeFont?.id && lastRemoval.entry === history.stack[history.index] && !pendingChange()
     && activeFont.removed?.some(g => lastRemoval.back.has(g.index)) ? lastRemoval : null;
   const canUndo = history.index > 0 || !!pendingChange() || !!removalToUndo;
-  const canRedo = history.index < history.stack.length - 1;
+  const removalToRedo = lastPutBack && lastPutBack.fontId === activeFont?.id && lastPutBack.entry === history.stack[history.index] && !pendingChange()
+    && activeFont.glyphs.some(g => lastPutBack.back.has(g.index)) ? lastPutBack : null;
+  const canRedo = history.index < history.stack.length - 1 || !!removalToRedo;
   const handleUndo = () => {
     if (removalToUndo) {
       toast.dismiss(removalToUndo.toastId);
       putBackGlyphs(removalToUndo.fontId, removalToUndo.back);
       setLastRemoval(null);
+      setLastPutBack(removalToUndo);
       toast.success(`Put back ${plural(removalToUndo.back.size, 'glyph')}.`);
       return;
     }
@@ -530,7 +535,14 @@ export default function GlyphScopeX() {
     }
     if (canUndo) restoreHistory(history.index - 1);
   };
-  const handleRedo = () => { if (canRedo) restoreHistory(history.index + 1); };
+  const handleRedo = () => {
+    if (removalToRedo) {
+      setLastPutBack(null);
+      executeDeleteGlyphs(removalToRedo.back);
+      return;
+    }
+    if (canRedo) restoreHistory(history.index + 1);
+  };
 
   const commitSettingChange = useCallback(() => {
     const { globalSettings: g, overrides: o } = latestRef.current;
@@ -729,6 +741,7 @@ export default function GlyphScopeX() {
   // A glyph that stops clipping leaves the selection, so the next change only touches the ones
   // still cut off. While a slider or a glyph is held that waits until it is let go: emptying the
   // selection mid-drag would turn the rest of the drag into a change for every glyph.
+  // The same while a setting's field has the keyboard (a typed value, arrow-key nudges).
   const pointerHeldRef = useRef(false);
   const pendingDeselectRef = useRef([]);
   const deselectFixed = useCallback((indices, checkNow = false) => {
@@ -747,21 +760,25 @@ export default function GlyphScopeX() {
     if (errorIndicesRef.current.size > 0) toast(`${plural(done.length, 'fixed glyph')} moved down to "Fixed this time" and deselected.`, { id: 'clip-fixed', icon: '✓' });
   }, []);
   useEffect(() => {
-    const down = () => { pointerHeldRef.current = true; };
-    const up = () => {
-      pointerHeldRef.current = false;
+    const flush = () => {
       const pending = pendingDeselectRef.current;
       if (pending.length === 0) return;
       pendingDeselectRef.current = [];
       deselectFixed(pending, true);
     };
+    const down = () => { pointerHeldRef.current = true; };
+    const up = () => { pointerHeldRef.current = false; if (!editingSetting()) flush(); };
+    // Typing a value or nudging with the arrow keys: wait until the field is left
+    const left = () => { if (!pointerHeldRef.current) setTimeout(() => { if (!editingSetting()) flush(); }, 0); };
     window.addEventListener('pointerdown', down, true);
     window.addEventListener('pointerup', up, true);
     window.addEventListener('pointercancel', up, true);
+    window.addEventListener('focusout', left, true);
     return () => {
       window.removeEventListener('pointerdown', down, true);
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', up, true);
+      window.removeEventListener('focusout', left, true);
     };
   }, [deselectFixed]);
 
@@ -777,7 +794,7 @@ export default function GlyphScopeX() {
     if (newlyFixed.length === 0) return;
     setClipHistory(h => addToClipHistory(h, session.fontId, newlyFixed));
     if (errorIndices.size === 0) toast.success('All clipping glyphs are fixed.', { id: 'clip-all-fixed' });
-    if (pointerHeldRef.current) pendingDeselectRef.current = [...pendingDeselectRef.current, ...newlyFixed];
+    if (pointerHeldRef.current || editingSetting()) pendingDeselectRef.current = [...pendingDeselectRef.current, ...newlyFixed];
     else deselectFixed(newlyFixed);
   }, [clipSession, errorIndices, activeFontId, deselectFixed]);
 
@@ -1199,7 +1216,9 @@ export default function GlyphScopeX() {
       }
     }
     setSelectedIndices(prev => {
-      if (toggle || shift) {
+      // Shift+click with no anchor on screen (it was removed, or is on another page) starts a range here
+      if (shift) return new Set(prev).add(idx);
+      if (toggle) {
         const n = new Set(prev);
         if (n.has(idx)) n.delete(idx); else n.add(idx);
         return n;
@@ -1248,7 +1267,9 @@ export default function GlyphScopeX() {
     const back = new Set(taken.map(g => g.index));
     const fontId = activeFont.id;
     // Ctrl+Z puts these back first, before older setting changes
-    setLastRemoval({ fontId, back, entry: history.stack[history.index], toastId: 'glyphs-removed' });
+    const entry = history.stack[history.index];
+    setLastRemoval({ fontId, back, entry, toastId: 'glyphs-removed' });
+    setLastPutBack(null);
     toast((t) => (
       <span className="flex items-center gap-3">
         Removed {plural(taken.length, 'glyph')}.
@@ -1256,12 +1277,14 @@ export default function GlyphScopeX() {
           toast.dismiss(t.id);
           putBackGlyphs(fontId, back);
           setLastRemoval(r => (r?.back === back ? null : r));
+          setLastPutBack({ fontId, back, entry });
         }}>Undo</button>
       </span>
     ), { id: 'glyphs-removed', duration: 10000 });
     setSelectedIndices(prev => new Set([...prev].filter(i => !indices.has(i))));
     setErrorIndices(prev => new Set([...prev].filter(i => !indices.has(i))));
     if (focusedGlyphIndex !== null && indices.has(focusedGlyphIndex)) setFocusedGlyphIndex(null);
+    if (lastSelectedIndex !== null && indices.has(lastSelectedIndex)) setLastSelectedIndex(null);
     if (inspectIndex !== null && indices.has(inspectIndex)) setInspectIndex(null);
     if (viewMode === 'block' && activeBlock && activeBlock.glyphs.every(g => indices.has(g.index))) {
       setViewMode('all');
@@ -2353,7 +2376,7 @@ export default function GlyphScopeX() {
               {viewMode === 'all' && (
                 <div className="pb-32 min-h-full">
                   {(paginatedBlocks[page - 1] || []).map((block) => {
-                    const collapseKey = `${block.name}-${block.glyphs[0]?.index}`;
+                    const collapseKey = block.name; // Not the first glyph: a search or a removal would open the block again
                     return (
                       <BlockSection
                         key={collapseKey}

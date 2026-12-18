@@ -12,6 +12,7 @@ import {
   cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
   FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName, fileIndexWidth,
   pngScaleFor,
+  hasUnicode,
 } from '../utils/utils';
 import { Button, SliderControl, AppLogo, Section, Segmented, DraftNumberInput } from './UIComponents';
 
@@ -697,7 +698,7 @@ const Sidebar = ({
                 {sampleGlyph && (
                   <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 tabular-nums break-all" title="Example file name">
                     <FileText size={10} className="inline mr-1 -mt-0.5" />
-                    {buildGlyphFileName(filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph), indexWidth: fileIndexWidth(font) })}.{exportFormat === 'png' ? 'png' : 'svg'}
+                    {buildGlyphFileName(!hasUnicode(sampleGlyph) && filterMode === 'all' ? ligaturePattern : filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph), indexWidth: fileIndexWidth(font) })}.{exportFormat === 'png' ? 'png' : 'svg'}
                   </div>
                 )}
               </div>

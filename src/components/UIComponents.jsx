@@ -319,7 +319,7 @@ const SHORTCUT_GROUPS = [
   ['Navigation', [
     [['←', '→', '↑', '↓'], 'Move between glyphs'],
     [['Home', 'End'], 'First / last glyph on the page'],
-    [['Enter'], 'Inspect the focused glyph (also double-click)'],
+    [['Enter', 'I'], 'Inspect the focused glyph (also double-click)'],
     [[MOD_KEY, 'F'], 'Search'],
   ]],
   ['Selection', [
