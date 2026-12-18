@@ -84,6 +84,7 @@ const readInitialDark = () => {
 // One shared empty set of overrides: the undo history compares states by identity
 const TOOL_VIEWS = ['tester', 'overview', 'kerning', 'specimen', 'compare'];
 const NO_OVERRIDES = Object.freeze({});
+const FIXED_SECTION_LIMIT = 120; // cards a "Fixed" section shows before "Show all"
 const FONT_WIDE_SETTINGS = ['comparisonColor', 'comparisonOpacity'];
 const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight', 'strokeWidth', 'renderMode', 'backgroundColor', 'colorLayers'];
 
@@ -487,7 +488,7 @@ export default function GlyphScopeX() {
   // Latest values for stable callbacks (used by memoised glyph cards and async code)
   const latestRef = useRef({});
   useLayoutEffect(() => {
-    latestRef.current = { globalSettings, overrides, glyphs, visibleGlyphs, lastSelectedIndex, fontCount: fontList.length };
+    latestRef.current = { globalSettings, overrides, glyphs, visibleGlyphs, navGlyphs, lastSelectedIndex, fontCount: fontList.length };
   });
 
   // ---------------------------------------------------------------------------
@@ -791,6 +792,7 @@ export default function GlyphScopeX() {
     setSelectedIndices(prev => withoutIndices(prev, done));
     // Not followed down to "Fixed this time": the page stays on the glyphs still to fix
     setFocusedGlyphIndex(f => (done.includes(f) ? null : f));
+    setLastSelectedIndex(l => (done.includes(l) ? null : l));
     if (errorIndicesRef.current.size > 0) toast(`${plural(done.length, 'fixed glyph')} moved down to "Fixed this time" and deselected.`, { id: 'clip-fixed', icon: '✓' });
   }, []);
   useEffect(() => {
@@ -807,6 +809,9 @@ export default function GlyphScopeX() {
     const left = () => { if (!pointerHeldRef.current) setTimeout(() => { if (!editingSetting(keyEditRef.current)) { keyEditRef.current = false; flush(); } }, 0); };
     window.addEventListener('pointerdown', down, true);
     window.addEventListener('pointerup', up, true);
+    // Leaving the window mid-drag may never send the pointerup
+    const blur = () => { if (pointerHeldRef.current) up(); };
+    window.addEventListener('blur', blur);
     window.addEventListener('pointercancel', up, true);
     window.addEventListener('focusout', left, true);
     window.addEventListener('keydown', key, true);
@@ -814,6 +819,7 @@ export default function GlyphScopeX() {
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('pointerdown', down, true);
       window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('blur', blur);
       window.removeEventListener('pointercancel', up, true);
       window.removeEventListener('focusout', left, true);
     };
@@ -887,6 +893,7 @@ export default function GlyphScopeX() {
     setLastSelectedIndex(null);
     setFocusedGlyphIndex(null);
     setInspectIndex(null);
+    setHeldGlyph(null);
     setErrorIndices(new Set());
     setActiveBlockName(null);
     setCurrentPage(1);
@@ -904,6 +911,16 @@ export default function GlyphScopeX() {
   const endBusy = () => { busyCountRef.current = Math.max(0, busyCountRef.current - 1); if (busyCountRef.current === 0) setIsBusy(false); };
   // Loads run one after another, so each one sees the fonts the one before added
   const loadQueueRef = useRef(Promise.resolve());
+  // Files dropped on the loading screen, opened once the Unicode data is in
+  const earlyDropRef = useRef([]);
+  const [earlyDrop, setEarlyDrop] = useState(0);
+  useEffect(() => {
+    if (!unicodeData || earlyDropRef.current.length === 0) return;
+    const files = earlyDropRef.current;
+    earlyDropRef.current = [];
+    setEarlyDrop(0);
+    processFiles(files);
+  }, [unicodeData]); // eslint-disable-line react-hooks/exhaustive-deps
   const processFiles = (fileList) => {
     const files = Array.from(fileList || []);
     if (!unicodeData) { toast('Still loading, please try again in a moment.'); return Promise.resolve(); }
@@ -1243,7 +1260,8 @@ export default function GlyphScopeX() {
   // ---------------------------------------------------------------------------
 
   const handleSelectGlyph = useCallback((idx, { shift = false, toggle = false } = {}) => {
-    const { visibleGlyphs: visible, lastSelectedIndex: anchor } = latestRef.current;
+    // Shift+click spans what the keys walk through (in the Clipping view, the fixed cards too)
+    const { navGlyphs: visible = [], lastSelectedIndex: anchor } = latestRef.current;
     if (shift && anchor !== null) {
       const from = visible.findIndex(g => g.index === anchor);
       const to = visible.findIndex(g => g.index === idx);
@@ -1949,7 +1967,7 @@ export default function GlyphScopeX() {
       if (mod && key === 'f' && viewMode !== 'tester') { e.preventDefault(); searchInputRef.current?.focus(); return; }
       if (isToolView || navGlyphs.length === 0) return;
       if (onControl && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' ', 'Enter', 'Delete', 'Backspace'].includes(e.key)) return;
-      if (mod && key === 'a') { e.preventDefault(); setSelectedIndices(new Set(visibleGlyphs.map(g => g.index))); return; }
+      if (mod && key === 'a') { if (visibleGlyphs.length) { e.preventDefault(); setSelectedIndices(new Set(visibleGlyphs.map(g => g.index))); } return; }
 
       // With the inspector open, ← / → step through the inspected glyphs (as its buttons do)
       if (inspectGlyph && !e.shiftKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -1964,6 +1982,23 @@ export default function GlyphScopeX() {
         const el = anchor !== null ? document.querySelector(`[data-glyph-index="${anchor}"]`) : null;
         const cols = el?.parentElement ? getComputedStyle(el.parentElement).gridTemplateColumns.split(' ').filter(Boolean).length : 0;
         return cols > 0 ? cols : 8;
+      };
+      // ↑/↓ keep the column, also into the next grid (the Clipping view's fixed sections start on a new row)
+      const verticalStep = (from, dir, cols) => {
+        const sections = [visibleGlyphs.length, ...fixedSections.map(l => l.length)].filter(n => n > 0);
+        let start = 0;
+        let s = 0;
+        while (s < sections.length - 1 && from >= start + sections[s]) { start += sections[s]; s++; }
+        const pos = from - start;
+        const next = pos + dir * cols;
+        if (sections.length < 2 || (next >= 0 && next < sections[s])) return from + dir * cols;
+        const col = pos % cols;
+        if (dir > 0 && s < sections.length - 1) return start + sections[s] + Math.min(col, sections[s + 1] - 1);
+        if (dir < 0 && s > 0) {
+          const len = sections[s - 1];
+          return start - len + Math.min(Math.floor((len - 1) / cols) * cols + col, len - 1);
+        }
+        return from + dir * cols;
       };
       // Past the first or last glyph of a page, the arrows carry on to the next or previous page
       const turnPage = (newIndex) => {
@@ -2003,8 +2038,8 @@ export default function GlyphScopeX() {
       switch (e.key) {
         case 'ArrowRight': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : currentIndex + 1); break;
         case 'ArrowLeft': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : currentIndex - 1); break;
-        case 'ArrowDown': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : currentIndex + columns()); break;
-        case 'ArrowUp': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : currentIndex - columns()); break;
+        case 'ArrowDown': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : verticalStep(currentIndex, 1, columns())); break;
+        case 'ArrowUp': e.preventDefault(); moveTo(currentIndex === -1 ? 0 : verticalStep(currentIndex, -1, columns())); break;
         case 'Home': e.preventDefault(); moveTo(0); break;
         case 'End': e.preventDefault(); moveTo(navGlyphs.length - 1); break;
         case 'Enter':
@@ -2117,10 +2152,16 @@ export default function GlyphScopeX() {
 
   if (!unicodeData) {
     return (
-      <div className="h-screen flex flex-col items-center justify-center gap-5 app-backdrop text-gray-800 dark:text-gray-100 font-sans">
+      <div
+        className="h-screen flex flex-col items-center justify-center gap-5 app-backdrop text-gray-800 dark:text-gray-100 font-sans"
+        // A font dropped this early opens once the data is in (instead of the browser opening the file)
+        onDragOver={(e) => { if (isFileDrag(e)) e.preventDefault(); }}
+        onDrop={(e) => { if (!isFileDrag(e)) return; e.preventDefault(); earlyDropRef.current = Array.from(e.dataTransfer.files || []); setEarlyDrop(earlyDropRef.current.length); }}
+      >
         <AppLogo />
         <div className="w-48 h-1 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden"><div className="h-full w-1/3 rounded-full bg-brand-500 animate-loading-bar" /></div>
         <p className="text-xs text-gray-500 dark:text-gray-400">Loading Unicode data…</p>
+        {earlyDrop > 0 && <p className="text-xs text-gray-600 dark:text-gray-300">{earlyDrop === 1 ? 'Your font opens' : `Your ${earlyDrop} files open`} as soon as this has loaded.</p>}
       </div>
     );
   }
@@ -2137,10 +2178,16 @@ export default function GlyphScopeX() {
   const glyphByIndex = new Map();
   if (viewMode === 'errors') glyphs.forEach(g => glyphByIndex.set(g.index, g));
   const fixedThisTime = viewMode === 'errors' && clipSession ? [...clipSession.fixed].reverse().map(i => glyphByIndex.get(i)).filter(Boolean) : [];
-  const earlierSet = viewMode === 'errors' && activeFontId !== null ? new Set(earlierFixes(clipHistory, activeFontId, clipSession, errorIndices)) : new Set();
+  // A held glyph counts in the list it started in (see heldGlyph)
+  const listClipping = heldGlyph && heldGlyph.clipping !== errorIndices.has(heldGlyph.index)
+    ? (() => { const n = new Set(errorIndices); if (heldGlyph.clipping) n.add(heldGlyph.index); else n.delete(heldGlyph.index); return n; })() : errorIndices;
+  const earlierSet = viewMode === 'errors' && activeFontId !== null ? new Set(earlierFixes(clipHistory, activeFontId, clipSession, listClipping)) : new Set();
   const fixedEarlier = earlierSet.size > 0 ? glyphs.filter(g => earlierSet.has(g.index)) : [];
   // In the Clipping view the fixed cards below the grid can be reached with the keys and the inspector too
-  const fixedShown = viewMode === 'errors' ? [...fixedThisTime, ...(showEarlierFixes ? fixedEarlier : [])] : [];
+  // (only the ones on screen: a long section shows its first cards until "Show all")
+  const capFixed = (list) => (showAllFixed ? list : list.slice(0, FIXED_SECTION_LIMIT));
+  const fixedSections = viewMode === 'errors' ? [capFixed(fixedThisTime), showEarlierFixes ? capFixed(fixedEarlier) : []].filter(l => l.length) : [];
+  const fixedShown = fixedSections.flat();
   const navGlyphs = fixedShown.length ? [...visibleGlyphs, ...fixedShown] : visibleGlyphs;
   // The order the arrow keys walk through, across pages
   const navOrder = viewMode === 'errors' ? [...errorGlyphs, ...fixedShown] : viewMode === 'block' ? activeBlock?.glyphs || [] : openOrder;
@@ -2190,7 +2237,6 @@ export default function GlyphScopeX() {
   };
 
   // Clipping view: fixed this visit (newest first), and earlier fixes in this font when asked for
-  const FIXED_SECTION_LIMIT = 120;
   // Only fixes of glyphs still in the list, as the Clipping view shows them
   const historyList = activeFontId !== null ? [...(clipHistory.get(activeFontId) || [])] : [];
   const historyCount = historyList.filter(i => !errorIndices.has(i) && glyphIdSet.has(i)).length;
