@@ -513,10 +513,23 @@ export default function GlyphScopeX() {
 
   // Each font keeps its own per-glyph adjustments while another font is shown (font id → overrides)
   const overridesByFontRef = useRef(new Map());
+  // Bumped when those change while their fonts are hidden, so the edits kept on this device are saved again
+  const [keptFontsVersion, setKeptFontsVersion] = useState(0);
+  /** The shared positioning changed: the moves kept for the hidden fonts shift with it (see applyPositioning). */
+  const shiftKeptFonts = (from, to) => {
+    if (!from || !to || from === to) return;
+    let changed = false;
+    overridesByFontRef.current.forEach((kept, id) => {
+      const shifted = applyPositioning({ global: { positioning: from, translateY: 0 }, overrides: kept, mode: to }).overrides;
+      if (shifted !== kept) { overridesByFontRef.current.set(id, shifted); changed = true; }
+    });
+    if (changed) setKeptFontsVersion(v => v + 1);
+  };
 
   const restoreHistory = (index, stack = history.stack) => {
     const entry = stack[index];
     if (!entry) return;
+    shiftKeptFonts(latestRef.current.globalSettings?.positioning, entry.globalSettings.positioning);
     setGlobalSettings(entry.globalSettings);
     setOverrides(entry.overrides);
     latestRef.current = { ...latestRef.current, globalSettings: entry.globalSettings, overrides: entry.overrides };
@@ -574,6 +587,7 @@ export default function GlyphScopeX() {
     setConfirmState({
       isOpen: true, title: 'Reset settings', message: 'Reset the glyph settings (shared by all open fonts) and the per-glyph changes in this font to their defaults? Other open fonts keep their per-glyph changes. Undo brings these back while this font stays open.', confirmText: 'Reset', isDangerous: true,
       onConfirm: () => {
+        shiftKeptFonts(globalSettings.positioning, DEFAULT_SETTINGS.positioning);
         setGlobalSettings(DEFAULT_SETTINGS);
         setOverrides(NO_OVERRIDES);
         saveToHistory(DEFAULT_SETTINGS, NO_OVERRIDES);
@@ -609,6 +623,8 @@ export default function GlyphScopeX() {
       const rest = Object.fromEntries(Object.entries(patch).filter(([k]) => k !== 'positioning'));
       newGlobal = moved.global;
       newOverrides = moved.overrides;
+      // The shared positioning is every open font's: the moves kept for the other fonts shift with it
+      if (selectedIndices.size === 0) shiftKeptFonts(g.positioning, patch.positioning);
       if (selectedIndices.size > 0) selectedIndices.forEach(i => { newOverrides[i] = { ...newOverrides[i], ...rest }; });
       else newGlobal = { ...newGlobal, ...rest };
       if (newGlobal !== g) setGlobalSettings(newGlobal);
@@ -735,23 +751,29 @@ export default function GlyphScopeX() {
       // Only the height changes: room for everything from the descender to the ascender
       newHeight = sizeFor(font.ascender - font.descender);
     }
-    if (newWidth === st.canvasWidth && newHeight === st.canvasHeight) { toast('The canvas already has room for this.'); return; }
+    // Selected glyphs can each have a canvas of their own: all of them must already have this one
+    const canvasOf = (i) => { const s = getSettingsForGlyph(i); return [s.canvasWidth, s.canvasHeight]; };
+    const alreadyThere = ([w, h]) => w === newWidth && h === newHeight;
+    if (selectedIndices.size > 0 ? targets.every(g => alreadyThere(canvasOf(g.index))) : alreadyThere([st.canvasWidth, st.canvasHeight])) { toast('The canvas already has room for this.'); return; }
 
     // The glyph size follows the canvas's shorter side: when that side grows too, scale down to match,
     // or the glyphs would grow with the canvas and clip again
     const grow = Math.min(newWidth, newHeight) / base;
-    if (grow <= 1) {
+    if (grow <= 1 && selectedIndices.size === 0) {
       updateSettings({ canvasWidth: newWidth, canvasHeight: newHeight }, true);
       toast.success(`Canvas set to ${newWidth} × ${newHeight}.`);
       return;
     }
-    // Every glyph keeps its own scale, made smaller by the same factor
-    const shrink = (v) => Math.max(0.01, Math.floor((v / grow) * 1000) / 1000);
+    // Every glyph keeps its own scale, made smaller by how much its own canvas's shorter side grows
+    const shrink = (v, by = grow) => (by > 1 ? Math.max(0.01, Math.floor((v / by) * 1000) / 1000) : v);
     const size = { canvasWidth: newWidth, canvasHeight: newHeight };
     let nextGlobal = globalSettings;
     const next = { ...overrides };
     if (selectedIndices.size > 0) {
-      targets.forEach(g => { next[g.index] = { ...next[g.index], ...size, scale: shrink(getSettingsForGlyph(g.index).scale) }; });
+      targets.forEach(g => {
+        const s = getSettingsForGlyph(g.index);
+        next[g.index] = { ...next[g.index], ...size, scale: shrink(s.scale, Math.min(newWidth, newHeight) / Math.min(s.canvasWidth, s.canvasHeight)) };
+      });
     } else {
       nextGlobal = { ...globalSettings, ...size, scale: shrink(globalSettings.scale) };
       // A glyph with a scale of its own on the shared canvas grows with it too
@@ -763,7 +785,7 @@ export default function GlyphScopeX() {
     setOverrides(next);
     latestRef.current = { ...latestRef.current, globalSettings: nextGlobal, overrides: next };
     saveToHistory(nextGlobal, next);
-    toast.success(`Canvas set to ${newWidth} × ${newHeight}, with the scale made smaller to keep the glyph size.`);
+    toast.success(`Canvas set to ${newWidth} × ${newHeight}${grow > 1 ? ', with the scale made smaller to keep the glyph size' : ''}.`);
   };
 
   // ---------------------------------------------------------------------------
@@ -1191,7 +1213,7 @@ export default function GlyphScopeX() {
     const t = setTimeout(save, 500);
     window.addEventListener('pagehide', save);
     return () => { clearTimeout(t); window.removeEventListener('pagehide', save); };
-  }, [fontList, activeFontIndex, overrides, clipHistory, variationsByFont, rememberFonts, fontsRestored]);
+  }, [fontList, activeFontIndex, overrides, clipHistory, variationsByFont, rememberFonts, fontsRestored, keptFontsVersion]);
 
   const handleFileUpload = (e) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
