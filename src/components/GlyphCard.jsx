@@ -108,6 +108,8 @@ const GlyphCard = React.memo(function GlyphCard({
 
   const handlePointerMove = (e) => {
     if (!isDragging) return;
+    // The button came up somewhere we never heard about (another window, a blur): end the drag here
+    if (e.pointerType !== 'touch' && e.buttons === 0) { finishPointer(e, true); return; }
     const start = dragStartRef.current;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
@@ -192,6 +194,7 @@ const GlyphCard = React.memo(function GlyphCard({
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e)}
         onPointerCancel={(e) => finishPointer(e, true)}
+        onLostPointerCapture={(e) => finishPointer(e, true)}
         onDoubleClick={() => onInspect?.(g.index)}
       >
         <div style={{
