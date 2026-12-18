@@ -704,23 +704,7 @@ export default function GlyphScopeX() {
     if (fitted === 0) { toast('None of these glyphs have an outline to fit.'); return; }
     setOverrides(next);
     saveToHistory(globalSettings, next);
-    toast.success(`Auto-fitted ${plural(fitted, 'glyph')}${selectedIndices.size > 0 ? '' : ' on this page'}. Each keeps its own scale now.`);
-  };
-
-  // Glyphs with settings of their own (auto fit, a change made to a selection) don't follow the shared ones
-  // Only glyphs in the list count: removed or hidden ones keep their edits
-  const ownSettingsOf = (indices) => indices.filter(i => overrides[i] && Object.keys(overrides[i]).length > 0);
-  const ownSettingsTargets = () => ownSettingsOf(selectedIndices.size > 0 ? [...selectedIndices] : glyphs.map(g => g.index));
-  const ownSettingsCount = font ? ownSettingsTargets().length : 0;
-  const useSharedSettings = () => {
-    const targets = ownSettingsTargets();
-    if (targets.length === 0) return;
-    const next = { ...overrides };
-    targets.forEach(i => { delete next[i]; });
-    setOverrides(next);
-    latestRef.current = { ...latestRef.current, overrides: next };
-    saveToHistory(globalSettings, next);
-    toast.success(`${plural(targets.length, 'glyph')} now ${targets.length === 1 ? 'follows' : 'follow'} the shared settings.`);
+    toast.success(`Auto-fitted ${plural(fitted, 'glyph')}${selectedIndices.size > 0 ? '' : ' on this page'}.`);
   };
 
   const handleAutoCanvasResize = (mode) => {
@@ -2461,7 +2445,7 @@ export default function GlyphScopeX() {
         isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} sidebarTab={sidebarTab} setSidebarTab={setSidebarTab} sidebarWidth={sidebarWidth} setSidebarWidth={setSidebarWidth}
         fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={requestRemoveFont} handleFileUpload={handleFileUpload}
         font={font} exportFormat={exportFormat} setExportFormat={setExportFormat} pngScale={pngScale} setPngScale={setPngScale} preset={preset}
-        currentSettings={currentSettings} globalSettings={globalSettings} selectionCount={selectedIndices.size} ownSettingsCount={ownSettingsCount} onUseSharedSettings={useSharedSettings} updateSettings={updateSettings} commitSettingChange={commitSettingChange} performAutoFit={performAutoFit}
+        currentSettings={currentSettings} globalSettings={globalSettings} selectionCount={selectedIndices.size} updateSettings={updateSettings} commitSettingChange={commitSettingChange} performAutoFit={performAutoFit}
         filenamePattern={filenamePattern} setFilenamePattern={setFilenamePattern} ligaturePattern={ligaturePattern} setLigaturePattern={setLigaturePattern}
         filterMode={filterMode} handleModeSwitch={handleModeSwitch}
         blocks={blocks} activeBlock={viewMode === 'block' ? activeBlock : null} onViewBlock={viewBlock}
@@ -2537,9 +2521,7 @@ export default function GlyphScopeX() {
               </button>
             )}
             {font && errorGlyphs.length === 0 && historyCount > 0 && viewMode !== 'errors' && !isToolView && (
-              <button type="button" onClick={() => goToView('errors')} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap bg-white text-gray-600 border-gray-200 hover:bg-gray-50 dark:bg-gray-900 dark:text-gray-300 dark:border-gray-700 dark:hover:bg-gray-800" title="Nothing is cut off. Open to see the clipping fixes made in this font." aria-label="No clipping glyphs. Open the clipping fixes">
-                <CheckCircle2 size={14} className="text-brand-600 dark:text-brand-400" /> 0<span className="hidden lg:inline"> clipping</span>
-              </button>
+              <Button variant="ghost" size="icon" onClick={() => goToView('errors')} title="Clipping fixes made in this font" aria-label="Clipping fixes made in this font"><History size={16} /></Button>
             )}
           </div>
           <div className="flex items-center gap-1 sm:gap-1.5 ml-auto">

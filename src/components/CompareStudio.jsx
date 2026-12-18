@@ -443,7 +443,6 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
           <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportMissing('A')}><FileText size={14} /> <span className="truncate">Only in {a.name} (.txt)</span></Button>
           <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportMissing('B')}><FileText size={14} /> <span className="truncate">Only in {b.name} (.txt)</span></Button>
           {detailCp !== null && <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportGlyphSvg(detailCp)}><ImageIcon size={14} /> {hex(detailCp)} overlaid (.svg)</Button>}
-          <p className="text-[10px] text-gray-500 dark:text-gray-400 pt-1">The text downloads use the Text view's size, layout and guides{allFonts ? ', with every open font' : ''}.</p>
         </div>
       )}
     </Section>
@@ -556,7 +555,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
               ))}
             </div>
           )}
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-start gap-1.5"><Info size={12} className="shrink-0 mt-0.5" /> Set with HarfBuzz, so ligatures, kerning and complex scripts shape as they will in use. Width differences are against {a.name}{match !== 'em' ? `, with sizes matched by ${match === 'x' ? 'x-height' : 'cap height'}` : ''}.</p>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-start gap-1.5"><Info size={12} className="shrink-0 mt-0.5" /> Widths are compared with {a.name}{match !== 'em' ? `, with sizes matched by ${match === 'x' ? 'x-height' : 'cap height'}` : ''}.</p>
         </>
       )}
     </div>
@@ -654,8 +653,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
 
   const coverageView = data && (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-gray-500 dark:text-gray-400">Bars show how much of each block a font covers. Click a block to see its characters; click the characters to copy them.</p>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label>
       </div>
       <div className={cn(panelCls, 'overflow-x-auto')}>
@@ -716,7 +714,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
     });
     return (
       <div className="space-y-4">
-        <p className="text-xs text-gray-500 dark:text-gray-400">Each font drawn at the same size{match !== 'em' ? ` (B scaled to match ${match === 'x' ? 'the x-height' : 'the cap height'})` : ''}, with its own vertical metrics. Numbers are in the font's units.</p>
+        {match !== 'em' && <p className="text-xs text-gray-500 dark:text-gray-400">B is scaled to match {match === 'x' ? 'the x-height' : 'the cap height'}.</p>}
         <div className="grid lg:grid-cols-2 gap-3">
           {panels.map(p => (
             <div key={p.i} className={cn(panelCls, 'p-3 overflow-x-auto')}>
