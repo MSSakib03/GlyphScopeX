@@ -2616,14 +2616,13 @@ export default function GlyphScopeX() {
                     }
                     setSearchInput(''); setActiveBlockName(name); goToView('block');
                   }}
-                  onClose={showAll}
                 />
               )}
               {['kerning', 'specimen'].includes(viewMode) && activeFont && (
                 <ViewErrorBoundary key={`${viewMode}-${activeFont.id}`} onClose={showAll}>
                 <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
-                  {viewMode === 'kerning' && <KerningView key={activeFont.id} fontEntry={activeFont} onClose={showAll} />}
-                  {viewMode === 'specimen' && <SpecimenView key={activeFont.id} fontEntry={activeFont} onClose={showAll} />}
+                  {viewMode === 'kerning' && <KerningView key={activeFont.id} fontEntry={activeFont} />}
+                  {viewMode === 'specimen' && <SpecimenView key={activeFont.id} fontEntry={activeFont} />}
                 </Suspense>
                 </ViewErrorBoundary>
               )}

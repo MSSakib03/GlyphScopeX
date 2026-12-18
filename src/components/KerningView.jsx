@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Columns2, X, Download, Search } from 'lucide-react';
+import { Columns2, Download, Search } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { cn, pathToD, toHex, sanitizeFileName } from '../utils/utils';
 import { extractKerningPairs, MAX_PAIRS } from '../utils/kerning';
@@ -38,7 +38,7 @@ const charOf = (font, gid) => {
   return u !== undefined ? String.fromCodePoint(u) : '';
 };
 
-const KerningView = ({ fontEntry, onClose }) => {
+const KerningView = ({ fontEntry }) => {
   const font = fontEntry.fontObj;
   const data = useMemo(() => {
     const res = extractKerningPairs(font, fontEntry.buffer);
@@ -90,7 +90,6 @@ const KerningView = ({ fontEntry, onClose }) => {
             {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pair{data.pairs.length === 1 ? '' : 's'} from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}. Values are in font units ({font.unitsPerEm} per em).</> : 'This font has no kerning data for its encoded characters.'}
           </p>
         </div>
-        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs (K)"><X size={18} /></button>
       </div>
 
       {data.pairs.length > 0 && (
