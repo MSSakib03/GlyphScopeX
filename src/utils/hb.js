@@ -83,12 +83,12 @@ const WORD_SEPARATORS = new Set([' ', '\u00A0', '\u1361', '\u3000']);
  * Lay out one line. `letterSpacing` and `wordSpacing` are in px; `language` is a BCP 47 tag
  * (e.g. "bn", "tr", "sr") that picks the font's language forms (locl), or '' to leave it to the text.
  */
-export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features = '', letterSpacing = 0, wordSpacing = 0, language = '' }) => {
+export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features = '', letterSpacing = 0, wordSpacing = 0, language = '', rtl }) => {
   const font = fontFor(hb, buffer);
   setCoords(hb, font, coords);
   const feats = parseFeatures(hb, features);
   // Each script gets its own run and shaper: "A বাংলা" as one Latin run would leave the Bengali unshaped
-  const runs = splitScriptRuns(text).map((run) => {
+  const runs = splitScriptRuns(text, rtl).map((run) => {
     const hbBuffer = new hb.Buffer();
     hbBuffer.addText(run.text);
     if (language) hbBuffer.setLanguage(language);

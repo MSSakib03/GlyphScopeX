@@ -3,14 +3,32 @@
 
 import { escapeXml } from './utils';
 
+// weight: scripts that fonts carry beside Latin, so a font made for them still picks them as its main script
 const SAMPLES = [
-  { test: /[ঀ-৿]/, label: 'Bengali', text: 'বাংলা লিপির যুক্তাক্ষর: ক্ষ, জ্ঞ, ন্ত্র, স্ট্র, ঙ্ক্ষ। ঝড়ের পরে নদীর ধারে শান্ত বিকেল নেমে এল, আর মাঝি তার নৌকা ঘাটে বেঁধে রাখল।' },
-  { test: /[ऀ-ॿ]/, label: 'Devanagari', text: 'देवनागरी लिपि में संयुक्ताक्षर: क्ष, त्र, ज्ञ, श्र। नदी के किनारे शाम धीरे-धीरे उतर आई।' },
-  { test: /[؀-ۿ]/, label: 'Arabic', text: 'نص تجريبي لعرض الحروف العربية وأشكالها المتصلة في بداية الكلمة ووسطها ونهايتها.' },
-  { test: /[Ѐ-ӿ]/, label: 'Cyrillic', text: 'Съешь же ещё этих мягких французских булок, да выпей чаю.' },
-  { test: /[Ͱ-Ͽ]/, label: 'Greek', text: 'Ξεσκεπάζω την ψυχοφθόρα βδελυγμία.' },
-  { test: /[A-Za-z\u00C0-\u024F]/, label: 'Latin', text: 'The quick brown fox jumps over the lazy dog. Sphinx of black quartz, judge my vow! 0123456789 & @ ? ! ( ) “ ” ‘ ’ — –' },
+  { test: /[ঀ-৿]/, label: 'Bengali', weight: 3, text: 'বাংলা লিপির যুক্তাক্ষর: ক্ষ, জ্ঞ, ন্ত্র, স্ট্র, ঙ্ক্ষ। ঝড়ের পরে নদীর ধারে শান্ত বিকেল নেমে এল, আর মাঝি তার নৌকা ঘাটে বেঁধে রাখল।' },
+  { test: /[ऀ-ॿ]/, label: 'Devanagari', weight: 3, text: 'देवनागरी लिपि में संयुक्ताक्षर: क्ष, त्र, ज्ञ, श्र। नदी के किनारे शाम धीरे-धीरे उतर आई।' },
+  { test: /[\u0A80-\u0AFF]/, label: 'Gujarati', weight: 3, text: 'ગુજરાતી લિપિનો નમૂનો: નદી કિનારે સાંજ ધીમે ધીમે ઊતરી આવી.' },
+  { test: /[\u0A00-\u0A7F]/, label: 'Gurmukhi', weight: 3, text: 'ਗੁਰਮੁਖੀ ਲਿਪੀ ਦਾ ਨਮੂਨਾ: ਨਦੀ ਦੇ ਕੰਢੇ ਸ਼ਾਮ ਹੌਲੀ ਹੌਲੀ ਉਤਰ ਆਈ।' },
+  { test: /[\u0B80-\u0BFF]/, label: 'Tamil', weight: 3, text: 'தமிழ் எழுத்துகளின் மாதிரி: ஆற்றங்கரையில் மாலை மெல்ல இறங்கியது.' },
+  { test: /[\u0E00-\u0E7F]/, label: 'Thai', weight: 3, text: 'เป็นมนุษย์สุดประเสริฐเลิศคุณค่า กว่าบรรดาฝูงสัตว์เดรัจฉาน' },
+  { test: /[؀-ۿ]/, label: 'Arabic', rtl: true, weight: 3, text: 'نص تجريبي لعرض الحروف العربية وأشكالها المتصلة في بداية الكلمة ووسطها ونهايتها.' },
+  { test: /[\u0590-\u05FF]/, label: 'Hebrew', rtl: true, weight: 3, text: 'דג סקרן שט בים מאוכזב ולפתע מצא חברה.' },
+  { test: /[\u0530-\u058F]/, label: 'Armenian', weight: 3, text: 'Հայերեն գրերի նմուշ. գետի ափին երեկոն կամաց իջավ։' },
+  { test: /[\u10A0-\u10FF]/, label: 'Georgian', weight: 3, text: 'ქართული დამწერლობის ნიმუში. მდინარის ნაპირზე საღამო ნელა დადგა.' },
+  { test: /[\uAC00-\uD7AF]/, label: 'Korean', weight: 1, text: '다람쥐 헌 쳇바퀴에 타고파.' },
+  { test: /[\u3040-\u30FF]/, label: 'Japanese kana', weight: 3, text: 'いろはにほへと ちりぬるを わかよたれそ つねならむ' },
+  { test: /\p{Script=Han}/u, label: 'Chinese', weight: 1, text: '永和九年，歲在癸丑，暮春之初，會于會稽山陰之蘭亭。' },
+  { test: /[Ѐ-ӿ]/, label: 'Cyrillic', weight: 1, text: 'Съешь же ещё этих мягких французских булок, да выпей чаю.' },
+  { test: /[Ͱ-Ͽ]/, label: 'Greek', weight: 1, text: 'Ξεσκεπάζω την ψυχοφθόρα βδελυγμία.' },
+  { test: /[A-Za-z\u00C0-\u024F]/, label: 'Latin', weight: 1, text: 'The quick brown fox jumps over the lazy dog. Sphinx of black quartz, judge my vow! 0123456789 & @ ? ! ( ) “ ” ‘ ’ — –' },
 ];
+
+/** Share of a sample's own letters that the font maps: a stray π doesn't make a Greek font. */
+const coverage = (text, mapped) => {
+  const letters = Array.from(text).filter(c => /[\p{L}\p{M}]/u.test(c));
+  return letters.length ? letters.filter(c => mapped.has(c.codePointAt(0))).length / letters.length : 0;
+};
+
 
 const SIZES = [96, 72, 48, 36, 28, 24, 18, 14, 12, 10, 8];
 
@@ -52,22 +70,24 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
   const charList = Array.from(charText);
   const samples = SAMPLES
     .map(s => ({ ...s, count: charList.filter(c => s.test.test(c)).length }))
-    .filter(s => s.count > 0)
-    .sort((x, y) => y.count * (/Bengali|Devanagari/.test(y.label) ? 3 : 1) - x.count * (/Bengali|Devanagari/.test(x.label) ? 3 : 1));
+    .filter(s => s.count > 0 && coverage(s.text, mapped) >= 0.95)
+    .sort((x, y) => y.count * y.weight - x.count * x.weight);
   if (samples.length === 0) samples.push({ label: 'Characters', text: Array.from(charText).slice(0, 120).join(' ') });
   const main = samples[0];
   // Whole words only, so a conjunct is never cut in half
   let headline = 'Aa Gg Rr 123';
   if (main.label !== 'Latin') {
-    const words = main.text.split(/[:,।.]/)[0].split(' ');
-    headline = words[0];
+    const words = main.text.split(/[:,।.，。]/)[0].split(' ');
+    // A first word with no spaces (Thai, Chinese) is cut by whole characters as they are drawn
+    const graphemes = (w) => (typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(w)].map(x => x.segment) : Array.from(w));
+    headline = graphemes(words[0]).slice(0, 12).join('');
     for (const w of words.slice(1)) {
       if (Array.from(`${headline} ${w}`).length > 18) break;
       headline += ` ${w}`;
     }
   }
   const fmt = new DataView(fontEntry.buffer).getUint32(0) === 0x4F54544F ? 'opentype' : 'truetype'; // 'OTTO' = CFF
-  const isRtl = /^[؀-ۿ]/.test(main.text);
+  const isRtl = !!main.rtl;
 
   const esc = escapeXml;
   const section = (title, body) => `<section><h2>${esc(title)}</h2>${body}</section>`;
@@ -107,11 +127,11 @@ footer { margin-top: 32px; font-size: 10px; color: #999; }
 <body>
 <header><div class="kicker">Type specimen</div><h1>${esc(fontEntry.name)}</h1></header>
 <div class="hero f"${isRtl ? ' dir="rtl"' : ''}>${esc(headline)}</div>
-${customText.trim() ? section('Your text', `<div class="f" style="font-size:32px;line-height:1.4">${esc(customText).replace(/\n/g, '<br>')}</div>`) : ''}
+${customText.trim() ? section('Your text', `<div class="f" dir="auto" style="font-size:32px;line-height:1.4">${esc(customText).replace(/\n/g, '<br>')}</div>`) : ''}
 ${section('Waterfall', `<div class="wf f"${isRtl ? ' dir="rtl"' : ''}>${SIZES.map(s => `<div style="font-size:${s}px"><span class="pt">${s}px</span>${esc(main.text)}</div>`).join('')}</div>`)}
 ${section('Text', `<div class="para">${[11, 14, 18].map(s => `<div class="f" style="font-size:${s}px"${isRtl ? ' dir="rtl"' : ''}><small>${s}px</small>${esc(samples.map(x => x.text).join(' '))}</div>`).join('')}</div>`)}
-${samples.length > 1 ? section('Scripts', samples.map(s => `<div style="margin-bottom:12px"><small style="font:10px system-ui;color:#999">${esc(s.label)}</small><div class="f" style="font-size:24px">${esc(s.text)}</div></div>`).join('')) : ''}
-${instances.length > 1 ? section(`Instances (${instances.length})`, `<div class="inst">${instances.map(i => `<small>${esc(i.name)}</small><div class="f" style="font-variation-settings:${esc(vs(i.coordinates))}">${esc(main.text)}</div>`).join('')}</div>`) : ''}
+${samples.length > 1 ? section('Scripts', samples.map(s => `<div style="margin-bottom:12px"><small style="font:10px system-ui;color:#999">${esc(s.label)}</small><div class="f" style="font-size:24px"${s.rtl ? ' dir="rtl"' : ''}>${esc(s.text)}</div></div>`).join('')) : ''}
+${instances.length > 1 ? section(`Instances (${instances.length})`, `<div class="inst">${instances.map(i => `<small>${esc(i.name)}</small><div class="f"${isRtl ? ' dir="rtl"' : ''} style="font-variation-settings:${esc(vs(i.coordinates))}">${esc(main.text)}</div>`).join('')}</div>`) : ''}
 ${section(`Character set (${new Set(chars).size}${chars.length >= 4000 ? '+' : ''})`, `<div class="chars f">${Array.from(new Set(chars)).map(u => `<span title="U+${u.toString(16).toUpperCase().padStart(4, '0')}">${esc(String.fromCodePoint(u))}</span>`).join('')}</div>`)}
 ${features.length ? section('OpenType features', `<div class="tags">${features.map(t => `<span>${esc(t)}</span>`).join('')}</div>`) : ''}
 ${meta.length ? section('About this font', `<table class="meta">${meta.filter(r => r[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(String(v))}</td></tr>`).join('')}</table>`) : ''}

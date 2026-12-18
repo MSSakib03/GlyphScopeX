@@ -18,6 +18,35 @@ const lookupFeatures = (gsub) => {
       map.get(li).add(f.tag);
     });
   });
+  // Lookups called from a contextual lookup (types 5 and 6, as calt uses them) belong to its features too
+  const nested = (node, out, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 8) return out;
+    if (Array.isArray(node)) { node.forEach(n => nested(n, out, depth + 1)); return out; }
+    if (Number.isInteger(node.lookupListIndex)) out.push(node.lookupListIndex);
+    Object.entries(node).forEach(([k, v]) => { if (k !== 'coverage' && typeof v === 'object') nested(v, out, depth + 1); });
+    return out;
+  };
+  const calls = new Map();
+  (gsub.lookups || []).forEach((lookup, li) => {
+    (lookup?.subtables || []).forEach((raw) => {
+      const type = lookup.lookupType === 7 ? raw?.lookupType : lookup.lookupType;
+      if (type !== 5 && type !== 6) return;
+      const targets = nested(lookup.lookupType === 7 ? raw.extension : raw, []);
+      if (targets.length) calls.set(li, [...(calls.get(li) || []), ...targets]);
+    });
+  });
+  for (let pass = 0, changed = true; changed && pass < 4; pass++) {
+    changed = false;
+    calls.forEach((targets, li) => {
+      const tags = map.get(li);
+      if (!tags) return;
+      targets.forEach((t) => {
+        if (!map.has(t)) map.set(t, new Set());
+        const set = map.get(t);
+        tags.forEach((tag) => { if (!set.has(tag)) { set.add(tag); changed = true; } });
+      });
+    });
+  }
   return map;
 };
 
