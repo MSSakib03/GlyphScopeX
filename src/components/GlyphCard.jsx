@@ -93,11 +93,13 @@ const GlyphCard = React.memo(function GlyphCard({
     const active = document.activeElement;
     if (active && active !== document.body && typeof active.blur === 'function') active.blur();
     // Convert screen pixels to canvas units so the glyph follows the cursor exactly
-    const previewWidth = e.currentTarget.querySelector('svg')?.getBoundingClientRect().width || 0;
+    // (the drawing keeps its shape inside the box, so the tighter side gives the scale)
+    const box = e.currentTarget.querySelector('svg')?.getBoundingClientRect();
+    const fit = box && box.width > 0 && box.height > 0 ? Math.max(settings.canvasWidth / box.width, settings.canvasHeight / box.height) : 0;
     dragStartRef.current = {
       x: e.clientX, y: e.clientY,
       initialTx: settings.translateX, initialTy: settings.translateY,
-      scale: previewWidth > 0 ? settings.canvasWidth / previewWidth : 1,
+      scale: fit > 0 ? fit : 1,
     };
     hasMovedRef.current = false;
     setIsDragging(true);
@@ -192,7 +194,11 @@ const GlyphCard = React.memo(function GlyphCard({
         onPointerCancel={(e) => finishPointer(e, true)}
         onDoubleClick={() => onInspect?.(g.index)}
       >
-        <div style={{ width: '100%', aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}`, maxHeight: 'max(24px, calc(var(--card-min, 96px) * var(--card-scale, 1) - 16px))' }} className="relative flex items-center justify-center pointer-events-none">
+        <div style={{
+          // Narrower when the height limit applies, so the box keeps the canvas's shape (a tall canvas stays tall)
+          width: `min(100%, calc(max(24px, calc(var(--card-min, 96px) * var(--card-scale, 1) - 16px)) * ${(settings.canvasWidth / settings.canvasHeight).toFixed(4)}))`,
+          aspectRatio: `${settings.canvasWidth}/${settings.canvasHeight}`,
+        }} className="relative flex items-center justify-center pointer-events-none">
           <div className="absolute inset-0 rounded-md border border-gray-100 dark:border-gray-700 overflow-hidden" style={bgStyle} />
           {cutSides.map(side => (
             <div key={side} aria-hidden="true" className={cn("absolute z-20 bg-red-500/80 rounded-full", CUT_MARK[side])} />

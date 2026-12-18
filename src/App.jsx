@@ -133,7 +133,7 @@ export default function GlyphScopeX() {
   // Every visit starts on Glyph; the chosen tab is kept while the app is open.
   const [sidebarTab, setSidebarTab] = useState('glyph');
   // Open sidebar width on wider screens; dragged by its right edge and saved
-  const [sidebarWidth, setSidebarWidth] = useState(() => initialSidebarWidth(pref('sidebarWidth', null)));
+  const [sidebarWidth, setSidebarWidth] = useState(() => initialSidebarWidth(prefs.sidebarWidth));
   const [cardSize, setCardSize] = useState(() => (CARD_SIZES[prefs.cardSizeV2] ? prefs.cardSizeV2 : 'md'));
   const [inspectIndex, setInspectIndex] = useState(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -151,6 +151,8 @@ export default function GlyphScopeX() {
   const [selectedIndices, setSelectedIndices] = useState(() => new Set());
   const [lastSelectedIndex, setLastSelectedIndex] = useState(null);
   const [focusedGlyphIndex, setFocusedGlyphIndex] = useState(null);
+  const focusedGlyphIndexRef = useRef(null);
+  useEffect(() => { focusedGlyphIndexRef.current = focusedGlyphIndex; });
 
   // --- Clipping scan ---
   const [errorIndices, setErrorIndices] = useState(() => new Set());
@@ -525,8 +527,8 @@ export default function GlyphScopeX() {
   const removalToUndo = lastRemoval && lastRemoval.fontId === activeFont?.id && lastRemoval.entry === history.stack[history.index] && !pendingChange()
     && activeFont.removed?.some(g => lastRemoval.back.has(g.index)) ? lastRemoval : null;
   const canUndo = history.index > 0 || !!pendingChange() || !!removalToUndo;
-  // Only while no later change was made (a later change is what Redo should bring back)
-  const removalToRedo = lastPutBack && lastPutBack.fontId === activeFont?.id && lastPutBack.entry === history.stack[history.index] && history.index === history.stack.length - 1 && !pendingChange()
+  // Only while the history is where the glyphs were put back (a later change is what Redo should bring back)
+  const removalToRedo = lastPutBack && lastPutBack.fontId === activeFont?.id && lastPutBack.entry === history.stack[history.index] && !pendingChange()
     && activeFont.glyphs.some(g => lastPutBack.back.has(g.index)) ? lastPutBack : null;
   const canRedo = history.index < history.stack.length - 1 || !!removalToRedo;
   const handleUndo = () => {
@@ -542,6 +544,7 @@ export default function GlyphScopeX() {
     if (pending) {
       // Undo that change first, and keep it so that redo can bring it back
       const stack = [...history.stack.slice(0, history.index + 1), pending].slice(-HISTORY_LIMIT);
+      setLastPutBack(null); // that change came after the put-back glyphs, so Redo brings it back first
       restoreHistory(stack.length - 2, stack);
       return;
     }
@@ -1597,7 +1600,7 @@ export default function GlyphScopeX() {
       const files = [];
       for (const inst of instances) {
         await yieldToBrowser();
-        const base = `${familyName.replace(/\s+/g, '')}-${inst.name.replace(/\s+/g, '')}`;
+        const base = `${familyName.replace(/\s+/g, '')}-${inst.name.replace(/\s+/g, activeInstanceName === 'Custom' && inst.name === instanceLabel ? '_' : '')}`;
         // HarfBuzz instancer: keeps all OpenType features; opentype.js fallback otherwise
         const { sfnt: data } = await buildSubset({
           buffer: activeFont.buffer, font, unicodes, glyphIds, pin: inst.coordinates,
@@ -1794,7 +1797,12 @@ export default function GlyphScopeX() {
   const closeDownloadSheet = useCallback(() => setIsDownloadSheetOpen(false), []);
   // A new page, view or block starts at its top
   const contentScrollRef = useRef(null);
-  useEffect(() => { contentScrollRef.current?.scrollTo?.({ top: 0 }); }, [currentPage, viewMode, activeBlockName]);
+  // A new page opens at its top, unless the keys or the inspector moved onto a glyph there
+  useEffect(() => {
+    const el = focusedGlyphIndexRef.current !== null ? contentScrollRef.current?.querySelector?.(`[data-glyph-index="${focusedGlyphIndexRef.current}"]`) : null;
+    if (el) el.scrollIntoView({ block: 'nearest' });
+    else contentScrollRef.current?.scrollTo?.({ top: 0 });
+  }, [currentPage, viewMode, activeBlockName]);
   const goToView = (mode) => {
     if (!isToolView && TOOL_VIEWS.includes(mode)) focusBeforeToolRef.current = document.activeElement;
     setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); setInspectIndex(null); closeSidebarOnPhone();
@@ -1819,17 +1827,27 @@ export default function GlyphScopeX() {
     };
     if (prev.tool !== isToolView) {
       if (isToolView) focusSoon(() => mainRef.current?.querySelector('h2'));
-      else if (lost()) { const back = focusBeforeToolRef.current; (back?.isConnected ? back : searchInputRef.current)?.focus({ preventScroll: true }); }
+      else if (lost()) {
+        // Not the search box on a phone: focusing it would bring up the on-screen keyboard
+        const back = focusBeforeToolRef.current;
+        (back?.isConnected ? back : isPhoneLayout() ? document.querySelector('[data-menu-button]') : searchInputRef.current)?.focus({ preventScroll: true });
+      }
     }
     if (prev.inspect === null && inspectIndex !== null && window.matchMedia?.('(max-width: 1023px)').matches) {
       const close = document.querySelector('aside[aria-label="Glyph inspector"] button[title^="Close"]');
       if (close && !close.contains(document.activeElement)) setTimeout(() => close.focus({ preventScroll: true }), 0);
     } else if (prev.inspect !== null && inspectIndex === null && lost()) {
-      document.querySelector(`[data-glyph-index="${prev.inspect}"]`)?.focus({ preventScroll: true });
+      const card = document.querySelector(`[data-glyph-index="${prev.inspect}"]`);
+      if (card) { if (!card.hasAttribute('tabindex')) card.tabIndex = -1; card.focus({ preventScroll: true }); }
     }
     if (prev.sidebar !== isSidebarOpen && isPhoneLayout()) {
-      if (isSidebarOpen) focusSoon(() => document.querySelector('aside[data-sidebar]'));
-      else if (lost() || !document.activeElement?.isConnected) document.querySelector('[data-menu-button]')?.focus({ preventScroll: true });
+      if (isSidebarOpen) {
+        // Into the drawer, also from a button that is still on the page behind it
+        const aside = document.querySelector('aside[data-sidebar]');
+        if (aside && !aside.contains(document.activeElement)) aside.focus({ preventScroll: true });
+      } else if (!(prev.tool !== isToolView && isToolView) && (lost() || !document.activeElement?.isConnected)) {
+        document.querySelector('[data-menu-button]')?.focus({ preventScroll: true });
+      }
     }
   }, [isToolView, inspectIndex, isSidebarOpen]);
 
@@ -2106,7 +2124,7 @@ export default function GlyphScopeX() {
   // A glyph that isn't in that list (a selection left out by the search, or not clipping) still opens
   const holds = (list) => inspectIndex !== null && list.some(g => g.index === inspectIndex);
   // Folded blocks are skipped, as the arrow keys in the grid skip them
-  const openOrder = collapsedBlocks.size ? blocks.filter(b => !collapsedBlocks.has(b.name)).flatMap(b => b.glyphs) : screenOrder;
+  const openOrder = collapsedBlocks.size ? paginatedBlocks.flat().filter(b => !collapsedBlocks.has(b.name)).flatMap(b => b.glyphs) : screenOrder;
   // The order the arrow keys walk through, across pages
   const navOrder = viewMode === 'errors' ? errorGlyphs : viewMode === 'block' ? activeBlock?.glyphs || [] : openOrder;
   const inspectList = [
