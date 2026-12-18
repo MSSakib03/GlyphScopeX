@@ -553,7 +553,11 @@ const Sidebar = ({
             </button>
             <Segmented
               value={currentSettings.positioning}
-              onChange={(v) => setAndCommit({ positioning: v, translateY: v === 'baseline' ? 10 : 0 })}
+              onChange={(v) => {
+                // Move Y goes to the new mode's default only if it still holds the old mode's default
+                const oldDefault = currentSettings.positioning === 'baseline' ? 10 : 0;
+                setAndCommit({ positioning: v, ...(currentSettings.translateY === oldDefault ? { translateY: v === 'baseline' ? 10 : 0 } : {}) });
+              }}
               options={[{ value: 'baseline', label: 'Base', icon: Baseline }, { value: 'center', label: 'Center', icon: Focus }, { value: 'metrics', label: 'Metrics', icon: ArrowUpDown }]}
             />
             <Button variant="outline" size="sm" onClick={performAutoFit} disabled={!font} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title={!font ? 'Open a font first' : selectedIndices.size > 0 ? "Scale and centre each selected glyph to fill its canvas" : "Scale and centre each glyph on this page to fill its canvas"}><Maximize size={14} /> Auto fit &amp; center</Button>

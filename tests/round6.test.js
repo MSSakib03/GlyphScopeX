@@ -39,3 +39,19 @@ describe('counts in messages', () => {
     expect(sanitizeFileName('..hidden.ttf')).toBe('hidden.ttf');
   });
 });
+
+import { parseFontBuffer, renameSfnt, generateCSS, webfontFileBase } from '../src/utils/utils';
+import { makeTestFontBuffer } from './fixture';
+
+describe('webfont names per style', () => {
+  it('adds the style to file names unless it is Regular', () => {
+    expect(webfontFileBase(parseFontBuffer(renameSfnt(makeTestFontBuffer(), 'Foo Sans', 'Bold Italic')))).toBe('FooSans-BoldItalic');
+    expect(webfontFileBase(parseFontBuffer(renameSfnt(makeTestFontBuffer(), 'Foo Sans', 'Regular')))).toBe('FooSans');
+  });
+  it('gives the CSS class the face weight and style', () => {
+    const font = parseFontBuffer(makeTestFontBuffer());
+    const cls = generateCSS(font, 'x').split('/* 2.')[1];
+    expect(cls).toMatch(/font-weight: \d+;/);
+    expect(cls).toMatch(/font-style: (normal|italic);/);
+  });
+});
