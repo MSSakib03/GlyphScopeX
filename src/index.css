@@ -262,7 +262,7 @@
 /* Phones: smaller round buttons on the (smaller) glyph cards */
 @media (max-width: 639px) {
   .glyph-card-actions button {
-    padding: 0.25rem;
+    padding: 0.3125rem; /* 24 px with the icon and border: the smallest comfortable tap */
   }
 }
 
@@ -330,3 +330,4 @@ button, a, label, select, summary, [role="button"], input {
     opacity: 1;
   }
 }
+[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }

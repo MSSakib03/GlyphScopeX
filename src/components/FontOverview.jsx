@@ -61,8 +61,8 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
       if (cancelled) return;
       document.fonts.add(face);
       setFaceFamily(family);
-    }).catch(() => { /* specimen falls back to outlines-free text */ });
-    return () => { cancelled = true; document.fonts.delete(face); };
+    }).catch(() => { if (!cancelled) setFaceFamily(false); }); // the browser refused the file
+    return () => { cancelled = true; document.fonts.delete(face); setFaceFamily(null); };
   }, [fontEntry]);
 
   const data = useMemo(() => {
@@ -200,7 +200,9 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
             {data.hero ? <div className="text-4xl sm:text-6xl md:text-7xl leading-tight truncate">{data.hero}</div> : <div className="text-sm text-gray-500 dark:text-gray-400">This font maps no characters to show.</div>}
             {data.specimens.map(t => <div key={t} className="text-3xl leading-snug truncate">{t}</div>)}
           </div>
-        ) : <div className="h-28 rounded-xl bg-gray-100 dark:bg-gray-800 animate-pulse" />}
+        ) : faceFamily === false
+          ? <div className="text-sm text-gray-500 dark:text-gray-400">This browser can't display the font as text. Its glyphs still show in the grid.</div>
+          : <div className="h-28 rounded-xl bg-gray-100 dark:bg-gray-800 animate-pulse" />}
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">

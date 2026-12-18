@@ -29,7 +29,8 @@ const useFace = (entry) => {
     let cancelled = false;
     const name = `gsx-cmp-${entry.id}`;
     const face = new FontFace(name, entry.buffer.slice(0));
-    face.load().then(() => { if (!cancelled) { document.fonts.add(face); setFamily(name); } }).catch(() => {});
+    // false: the browser refused the file, so the preview is drawn in a system font
+    face.load().then(() => { if (!cancelled) { document.fonts.add(face); setFamily(name); } }).catch(() => { if (!cancelled) setFamily(false); });
     return () => { cancelled = true; document.fonts.delete(face); setFamily(null); };
   }, [entry]);
   return family;
@@ -180,7 +181,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
         <div className="grid md:grid-cols-2 gap-3">
           {[[a, famA, 'brand', data.ca], [b, famB, 'amber', data.cb]].map(([f, fam, tone, cps], i) => (
             <div key={i} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 overflow-hidden">
-              <div className={cn('text-[11px] font-semibold mb-2', tone === 'brand' ? 'text-brand-600 dark:text-brand-400' : 'text-amber-700 dark:text-amber-400')}>{i ? 'B' : 'A'} · {f.name}</div>
+              <div className={cn('text-[11px] font-semibold mb-2', tone === 'brand' ? 'text-brand-600 dark:text-brand-400' : 'text-amber-700 dark:text-amber-400')}>{i ? 'B' : 'A'} · {f.name}{fam === false && <span className="ml-1.5 font-normal text-gray-500 dark:text-gray-400">(this browser can't display it, shown in a system font)</span>}</div>
               <div className="text-gray-900 dark:text-gray-100 whitespace-pre-wrap break-words" style={{ fontFamily: fam ? `"${fam}"` : undefined, fontSize: size, lineHeight: 1.3 }}><TextWithMissing text={text} cps={cps} /></div>
             </div>
           ))}
@@ -229,7 +230,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
               <tr><th className="px-3 py-2 font-medium">Block</th><th className="px-3 py-2 font-medium text-brand-600 dark:text-brand-400">A</th><th className="px-3 py-2 font-medium text-amber-600">B</th><th className="px-3 py-2 font-medium">Missing from B</th><th className="px-3 py-2 font-medium">Missing from A</th></tr>
             </thead>
             <tbody>
-              {rows.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-gray-500 dark:text-gray-400">Both fonts cover exactly the same characters.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-gray-500 dark:text-gray-400">{unicodeBlocks?.length ? 'Both fonts cover exactly the same characters.' : 'The Unicode block list could not be loaded, so coverage by block is not shown.'}</td></tr>}
               {rows.map(r => (
                 <tr key={r.name} className="border-t border-gray-100 dark:border-gray-800 align-top">
                   <td className="px-3 py-2 text-gray-700 dark:text-gray-300">{r.name}</td>

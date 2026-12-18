@@ -4,7 +4,7 @@ import { FileImage, FileType, FileJson } from 'lucide-react';
 import { ExportOptionsModal, CheckboxOption, ClampedNumberInput } from './UIComponents';
 import { cn, computeSpriteLayout } from '../utils/utils';
 
-export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSelection, isVariable, instanceName }) => (
+export const SubsetDialog = ({ state, setState, onConfirm, targetCount, scope, isVariable, instanceName }) => (
   <ExportOptionsModal isOpen={state.isOpen} title="Export subset font" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm}
     confirmDisabled={(!state.formats.sfnt && !state.formats.woff && !state.formats.woff2) || (state.source === 'text' && !state.text.trim() && !state.ranges.trim())}>
     <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
@@ -13,7 +13,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
       ))}
     </div>
     {state.source === 'selection' ? (
-      <p className="text-sm text-gray-600 dark:text-gray-400">Keeps the <span className="font-semibold">{targetCount.toLocaleString()}</span> {fromSelection ? 'selected' : 'remaining'} glyph{targetCount === 1 ? '' : 's'}, plus any ligatures and alternate forms they need.</p>
+      <p className="text-sm text-gray-600 dark:text-gray-400">Keeps {scope === 'all' && targetCount !== 1 ? 'all ' : 'the '}<span className="font-semibold">{targetCount.toLocaleString()}</span> {scope === 'all' ? '' : `${scope} `}glyph{targetCount === 1 ? '' : 's'}{scope === 'matching' ? ' that match the search' : ''}, plus any ligatures and alternate forms they need.</p>
     ) : (
       <div className="space-y-3">
         <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400">Characters to keep (paste any text)

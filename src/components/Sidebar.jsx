@@ -12,7 +12,7 @@ import {
   cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
   FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName, fileIndexWidth,
   pngScaleFor,
-  hasUnicode,
+  hasUnicode, sanitizeFileName,
 } from '../utils/utils';
 import { Button, SliderControl, AppLogo, Section, Segmented, DraftNumberInput } from './UIComponents';
 
@@ -174,7 +174,7 @@ const Sidebar = ({
   isSidebarOpen, setIsSidebarOpen,
   fontList, activeFontIndex, switchFont, removeFont, handleFileUpload,
   font, exportFormat, setExportFormat, pngScale, setPngScale, preset,
-  currentSettings, selectionCount, updateSettings, commitSettingChange, performAutoFit,
+  currentSettings, globalSettings, selectionCount, updateSettings, commitSettingChange, performAutoFit,
   filenamePattern, setFilenamePattern, ligaturePattern, setLigaturePattern, filterMode, handleModeSwitch,
   blocks, activeBlock, onViewBlock, errorIndices, onDownloadBlock, onDeleteBlock, selectedIndices, onSelectBlock,
   compareFontIndex, setCompareFontIndex,
@@ -182,7 +182,7 @@ const Sidebar = ({
   handleTypeTester, handleSubsetExport, handleSpriteExport, handleCSSExport, handleIconPack, handleKerning, handleSpecimen,
   handleAutoCanvasResize,
   variationCoords, instanceName, onVariationChange, onExportInstance, onExportAllInstances, isProcessing,
-  zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, exportFontName, blockNameOf,
+  zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, sampleUnencoded, exportFontName, blockNameOf,
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
   testerOpen = false, activeView, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
@@ -292,7 +292,7 @@ const Sidebar = ({
   }
 
   return (
-    <aside ref={asideRef} style={{ '--sb-w': `${sidebarWidth}px` }} className="w-80 md:w-[var(--sb-w)] max-w-[88vw] md:max-w-[50vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm">
+    <aside ref={asideRef} data-sidebar tabIndex={-1} style={{ '--sb-w': `${sidebarWidth}px` }} className="outline-none w-80 md:w-[var(--sb-w)] max-w-[88vw] md:max-w-[50vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm">
       {setSidebarWidth && (
         <div
           role="separator"
@@ -370,9 +370,9 @@ const Sidebar = ({
                         </div>
                         </button>
                         {isActive && (
-                          <button type="button" onClick={(e) => { e.stopPropagation(); setShowMetadata(!showMetadata); }} className={cn("p-1 rounded-md hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-400", showMetadata && "text-brand-700 bg-brand-100 dark:text-brand-300 dark:bg-brand-900/50")} title="Font info" aria-label="Font info" aria-expanded={showMetadata}><Info size={13} /></button>
+                          <button type="button" onClick={(e) => { e.stopPropagation(); setShowMetadata(!showMetadata); }} className={cn("p-1 max-sm:p-1.5 rounded-md hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-400", showMetadata && "text-brand-700 bg-brand-100 dark:text-brand-300 dark:bg-brand-900/50")} title="Font info" aria-label="Font info" aria-expanded={showMetadata}><Info size={13} /></button>
                         )}
-                        <button type="button" onClick={(e) => { e.stopPropagation(); removeFont(idx); }} className="hover-reveal p-1 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-400 rounded-md" title="Remove font" aria-label={`Remove ${f.name}`}><X size={13} /></button>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); removeFont(idx); }} className="hover-reveal p-1 max-sm:p-1.5 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-400 rounded-md" title="Remove font" aria-label={`Remove ${f.name}`}><X size={13} /></button>
                       </div>
 
                       {isActive && showMetadata && (
@@ -397,8 +397,8 @@ const Sidebar = ({
                     </select>
                     {compareFontIndex !== null && (
                       <div className="space-y-2 p-2 bg-gray-50 dark:bg-gray-800/60 rounded-lg border border-gray-100 dark:border-gray-700">
-                        <div className="flex items-center gap-2"><span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1">Overlay colour</span><ColorInput value={currentSettings.comparisonColor} fallback="#ff0000" onChange={(v) => set('comparisonColor', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" /></div>
-                        <SliderControl label="Overlay opacity" value={currentSettings.comparisonOpacity} min={0.1} max={1} typedMax={1} step={0.1} onChange={(v) => set('comparisonOpacity', v)} onAfterChange={commitSettingChange} />
+                        <div className="flex items-center gap-2"><span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1">Overlay colour</span><ColorInput value={(globalSettings || currentSettings).comparisonColor} fallback="#ff0000" onChange={(v) => set('comparisonColor', v)} onCommit={commitSettingChange} className="h-6 w-8 border-none rounded cursor-pointer bg-transparent" /></div>
+                        <SliderControl label="Overlay opacity" value={(globalSettings || currentSettings).comparisonOpacity} min={0.1} max={1} typedMax={1} step={0.1} onChange={(v) => set('comparisonOpacity', v)} onAfterChange={commitSettingChange} />
                       </div>
                     )}
                   </div>
@@ -640,7 +640,7 @@ const Sidebar = ({
                 <ToolButton onClick={handleSubsetExport} disabled={!font} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
                 <ToolButton onClick={handleCSSExport} disabled={!font} icon={FileCode} label="CSS snippet" title="Get the @font-face CSS for this font" />
                 <ToolButton onClick={handleSpriteExport} disabled={!font} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />
-                <ToolButton onClick={handleIconPack} disabled={!font} icon={Shapes} label="Icon pack" title="Icon pack: SVGs, <symbol> sprite, React components, CSS classes and a demo page" />
+                <ToolButton onClick={handleIconPack} disabled={!font} icon={Shapes} label="Icon pack" title="Icon pack: SVGs, <symbol> sprite, React components, CSS classes and a demo page. Uses the selection, else the search results, else every glyph" />
                 <ToolButton onClick={handleKerning} disabled={!font} active={activeView === 'kerning'} icon={Columns2} label="Kerning" title="Kerning pairs viewer (K)" />
                 <ToolButton onClick={handleSpecimen} disabled={!font} active={activeView === 'specimen'} icon={Printer} label="Specimen" title="Printable type specimen (save as PDF)" />
               </div>
@@ -695,10 +695,16 @@ const Sidebar = ({
                     <PatternInput value={ligaturePattern} onChange={setLigaturePattern} placeholder="{glyph}" />
                   </div>
                 )}
-                {sampleGlyph && (
-                  <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 tabular-nums break-all" title="Example file name">
-                    <FileText size={10} className="inline mr-1 -mt-0.5" />
-                    {buildGlyphFileName(!hasUnicode(sampleGlyph) && filterMode === 'all' ? ligaturePattern : filenamePattern, sampleGlyph, { fontName: exportFontName, blockName: blockNameOf(sampleGlyph), indexWidth: fileIndexWidth(font) })}.{exportFormat === 'png' ? 'png' : 'svg'}
+                {(sampleGlyph || sampleUnencoded) && (
+                  <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 tabular-nums break-all space-y-0.5" title="Example file names, as they appear in the ZIP">
+                    {[
+                      sampleGlyph && hasUnicode(sampleGlyph) ? [sampleGlyph, filenamePattern] : null,
+                      filterMode === 'all' && sampleUnencoded ? [sampleUnencoded, ligaturePattern] : null,
+                    ].filter(Boolean).flatMap(([g, pattern]) => {
+                      const dir = zipLayout === 'blocks' ? `${sanitizeFileName(blockNameOf(g))}/` : '';
+                      const name = buildGlyphFileName(pattern, g, { fontName: exportFontName, blockName: blockNameOf(g), indexWidth: fileIndexWidth(font) });
+                      return exportFormat === 'both' ? [`${dir}svg/${name}.svg`, `${dir}png/${name}.png`] : [`${dir}${name}.${exportFormat === 'png' ? 'png' : 'svg'}`];
+                    }).map(path => <div key={path}><FileText size={10} className="inline mr-1 -mt-0.5" />{path}</div>)}
                   </div>
                 )}
               </div>

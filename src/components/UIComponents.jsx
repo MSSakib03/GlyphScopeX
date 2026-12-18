@@ -317,7 +317,7 @@ export const CheckboxOption = ({ checked, onChange, children, className }) => (
 
 const SHORTCUT_GROUPS = [
   ['Navigation', [
-    [['←', '→', '↑', '↓'], 'Move between glyphs'],
+    [['←', '→', '↑', '↓'], 'Move between glyphs, on to the next page at the edge'],
     [['Home', 'End'], 'First / last glyph on the page'],
     [['Enter', 'I'], 'Inspect the focused glyph (also double-click)'],
     [[MOD_KEY, 'F'], 'Search'],
