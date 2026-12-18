@@ -354,10 +354,11 @@ const Sidebar = ({
                   const meta = Object.fromEntries(['fullName', 'version', 'designer', 'license', 'copyright'].map(k => [k, getFontName(f.fontObj, k)]));
                   const isVar = getVariationAxes(f.fontObj).length > 0;
                   return (
-                    <div key={f.id} onClick={() => switchFont(idx)} role="button" tabIndex={0} aria-current={isActive ? 'true' : undefined} aria-label={`${f.name}${isActive ? ' (active font)' : ''}`}
-                      onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); switchFont(idx); } }}
-                      className={cn("group flex flex-col p-2 rounded-xl border cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500", isActive ? "bg-brand-50 border-brand-200 dark:bg-brand-950/40 dark:border-brand-800 shadow-sm" : "bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-brand-200 dark:hover:border-brand-900")}>
+                    <div key={f.id} onClick={() => switchFont(idx)}
+                      className={cn("group flex flex-col p-2 rounded-xl border cursor-pointer transition-all", isActive ? "bg-brand-50 border-brand-200 dark:bg-brand-950/40 dark:border-brand-800 shadow-sm" : "bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-brand-200 dark:hover:border-brand-900")}>
                       <div className="flex items-center gap-2">
+                        {/* A real button for the keyboard; the Info and Remove buttons sit beside it, not inside it */}
+                        <button type="button" onClick={(e) => { e.stopPropagation(); switchFont(idx); }} aria-current={isActive ? 'true' : undefined} aria-label={`${f.name}${isActive ? ' (active font)' : ''}`} className="flex-1 min-w-0 flex items-center gap-2 text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
                         <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center text-sm font-semibold shrink-0", isActive ? "bg-brand-600 text-white" : "bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300")}>Aa</div>
                         <div className="flex-1 min-w-0">
                           <div className={cn("text-xs font-semibold truncate", isActive ? "text-brand-900 dark:text-brand-100" : "text-gray-700 dark:text-gray-300")} title={f.fileName}>{f.name}</div>
@@ -366,10 +367,11 @@ const Sidebar = ({
                             {isVar && <span className="px-1 rounded bg-brand-100 dark:bg-brand-900/50 text-brand-600 dark:text-brand-300 font-semibold">VAR</span>}
                           </div>
                         </div>
+                        </button>
                         {isActive && (
-                          <button type="button" onClick={(e) => { e.stopPropagation(); setShowMetadata(!showMetadata); }} className={cn("p-1 rounded-md hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-400", showMetadata && "text-brand-700 bg-brand-100 dark:text-brand-300 dark:bg-brand-900/50")} title="Font info"><Info size={13} /></button>
+                          <button type="button" onClick={(e) => { e.stopPropagation(); setShowMetadata(!showMetadata); }} className={cn("p-1 rounded-md hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-400", showMetadata && "text-brand-700 bg-brand-100 dark:text-brand-300 dark:bg-brand-900/50")} title="Font info" aria-label="Font info" aria-expanded={showMetadata}><Info size={13} /></button>
                         )}
-                        <button type="button" onClick={(e) => { e.stopPropagation(); removeFont(idx); }} className="hover-reveal p-1 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-400 rounded-md" title="Remove font"><X size={13} /></button>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); removeFont(idx); }} className="hover-reveal p-1 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-400 rounded-md" title="Remove font" aria-label={`Remove ${f.name}`}><X size={13} /></button>
                       </div>
 
                       {isActive && showMetadata && (
@@ -377,7 +379,7 @@ const Sidebar = ({
                           {meta.fullName && <div><span className="font-semibold">Name:</span> {meta.fullName}</div>}
                           {meta.version && <div><span className="font-semibold">Ver:</span> {meta.version}</div>}
                           {meta.designer && <div><span className="font-semibold">By:</span> {meta.designer}</div>}
-                          <div><span className="font-semibold">UPM:</span> {f.fontObj.unitsPerEm} · <span className="font-semibold">Glyphs:</span> {f.originalCount}</div>
+                          <div><span className="font-semibold">UPM:</span> {f.fontObj.unitsPerEm.toLocaleString()} · <span className="font-semibold">Glyphs:</span> {f.originalCount.toLocaleString()}</div>
                           {meta.license && <div className="opacity-70 whitespace-normal break-words line-clamp-3" title={meta.license}><span className="font-semibold">License:</span> {meta.license}</div>}
                           {meta.copyright && <div className="opacity-70 whitespace-normal break-words" title={meta.copyright}>© {meta.copyright}</div>}
                         </div>
@@ -460,7 +462,7 @@ const Sidebar = ({
               <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">Glyph previews, PNG/SVG exports, sprites and subsets use this instance. So does the Type Tester.</p>
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="outline" size="xs" onClick={onExportInstance} disabled={isProcessing} title="Save the current instance as a static font (features kept)"><Download size={12} /> This instance</Button>
-                <Button variant="outline" size="xs" onClick={onExportAllInstances} disabled={isProcessing || namedInstances.length === 0} title="Save every named instance as a static font (ZIP)"><Package size={12} /> All {namedInstances.length || ''} (.zip)</Button>
+                <Button variant="outline" size="xs" onClick={onExportAllInstances} disabled={isProcessing || namedInstances.length === 0} title={namedInstances.length > 1 ? 'Save every named instance as a static font (ZIP)' : 'Save the named instance as a static font'}><Package size={12} /> {namedInstances.length === 1 ? 'The 1 named' : `All ${namedInstances.length || ''}`}{namedInstances.length > 1 ? ' (.zip)' : ''}</Button>
               </div>
             </Section>
           )}
@@ -485,7 +487,7 @@ const Sidebar = ({
                           <div className={cn("text-xs font-medium truncate", blockHasError ? "text-red-600 dark:text-red-400" : "text-gray-700 dark:text-gray-200")}>{block.name}</div>
                           <div className="text-[10px] tabular-nums text-gray-500 dark:text-gray-400">{formatRange(block.start, block.end)}</div>
                         </button>
-                        <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-500 dark:text-gray-400">{block.count}</span>
+                        <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-500 dark:text-gray-400">{block.count.toLocaleString()}</span>
                         {/* With a mouse: a floating toolbar shown on hover, so the list never changes height
                             under the pointer. On touch screens: small buttons at the end of the row (see index.css) */}
                         <div className="block-row-actions items-center gap-0.5">
@@ -519,7 +521,7 @@ const Sidebar = ({
           {selectionCount > 0 && (
             <div className="mx-4 mt-3 flex items-center gap-2 text-[11px] text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 border border-brand-100 dark:border-brand-900 rounded-lg p-2">
               <MousePointerClick size={14} className="shrink-0" />
-              <span>Changes below apply only to the <b>{selectionCount}</b> selected glyph{selectionCount > 1 ? 's' : ''}.</span>
+              <span>Changes below apply only to the <b>{selectionCount.toLocaleString()}</b> selected glyph{selectionCount > 1 ? 's' : ''}.</span>
             </div>
           )}
 
@@ -535,8 +537,8 @@ const Sidebar = ({
             <div className="space-y-1.5">
               <FieldLabel><span className="flex items-center gap-1"><Scaling size={11} /> Auto adjust</span></FieldLabel>
               <div className="grid grid-cols-2 gap-2">
-                <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('max')} title="Grow the canvas so the largest glyph fits">Max size</Button>
-                <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('metrics')} title="Make the canvas tall enough for the ascender and descender">Font metrics</Button>
+                <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('max')} disabled={!font} title={font ? 'Grow the canvas so the largest glyph fits' : 'Open a font first'}>Max size</Button>
+                <Button variant="outline" size="xs" onClick={() => handleAutoCanvasResize('metrics')} disabled={!font} title={font ? 'Make the canvas tall enough for the ascender and descender' : 'Open a font first'}>Font metrics</Button>
               </div>
             </div>
           </Section>
@@ -554,7 +556,7 @@ const Sidebar = ({
               onChange={(v) => setAndCommit({ positioning: v, translateY: v === 'baseline' ? 10 : 0 })}
               options={[{ value: 'baseline', label: 'Base', icon: Baseline }, { value: 'center', label: 'Center', icon: Focus }, { value: 'metrics', label: 'Metrics', icon: ArrowUpDown }]}
             />
-            <Button variant="outline" size="sm" onClick={performAutoFit} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title={selectedIndices.size > 0 ? "Scale and centre each selected glyph to fill its canvas" : "Scale and centre each glyph on this page to fill its canvas"}><Maximize size={14} /> Auto fit &amp; center</Button>
+            <Button variant="outline" size="sm" onClick={performAutoFit} disabled={!font} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title={!font ? 'Open a font first' : selectedIndices.size > 0 ? "Scale and centre each selected glyph to fill its canvas" : "Scale and centre each glyph on this page to fill its canvas"}><Maximize size={14} /> Auto fit &amp; center</Button>
             <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} typedMax={50} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
             <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} typedMax={95} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />
             <MoreOptions id="transform" label="Move, rotate & flip" note={moved ? 'In use' : null}>

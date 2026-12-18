@@ -82,7 +82,7 @@ const KerningView = ({ fontEntry, onClose }) => {
           <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><Columns2 size={14} /> Kerning</div>
           <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pairs from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}. Values are in font units ({font.unitsPerEm} per em).</> : 'This font has no kerning data for its encoded characters.'}
+            {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pair{data.pairs.length === 1 ? '' : 's'} from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}. Values are in font units ({font.unitsPerEm} per em).</> : 'This font has no kerning data for its encoded characters.'}
           </p>
         </div>
         <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
@@ -104,7 +104,7 @@ const KerningView = ({ fontEntry, onClose }) => {
             <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
               <input type="checkbox" checked={showGhost} onChange={(e) => setShowGhost(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400" /> Show unkerned position
             </label>
-            <span className="text-xs text-gray-500 dark:text-gray-400 ml-auto">{filtered.length.toLocaleString()} pairs</span>
+            <span className="text-xs text-gray-500 dark:text-gray-400 ml-auto">{filtered.length.toLocaleString()} pair{filtered.length === 1 ? '' : 's'}</span>
             <button type="button" onClick={exportCsv} disabled={filtered.length === 0} title={filter ? 'Download the matching pairs as CSV' : 'Download every pair as CSV'} className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:pointer-events-none"><Download size={13} /> CSV</button>
           </div>
 

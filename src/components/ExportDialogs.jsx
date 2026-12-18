@@ -8,12 +8,12 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
   <ExportOptionsModal isOpen={state.isOpen} title="Export subset font" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm}
     confirmDisabled={(!state.formats.sfnt && !state.formats.woff && !state.formats.woff2) || (state.source === 'text' && !state.text.trim() && !state.ranges.trim())}>
     <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
-      {[['selection', `Glyphs (${targetCount})`], ['text', 'Text & ranges']].map(([key, label]) => (
+      {[['selection', `Glyphs (${targetCount.toLocaleString()})`], ['text', 'Text & ranges']].map(([key, label]) => (
         <button key={key} type="button" aria-pressed={state.source === key} onClick={() => setState(p => ({ ...p, source: key }))} className={cn('py-1.5 rounded-lg text-sm font-medium transition', state.source === key ? 'bg-white dark:bg-gray-900 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500')}>{label}</button>
       ))}
     </div>
     {state.source === 'selection' ? (
-      <p className="text-sm text-gray-600 dark:text-gray-400">Keeps the <span className="font-semibold">{targetCount}</span> {fromSelection ? 'selected' : 'remaining'} glyphs, plus any ligatures and alternate forms they need.</p>
+      <p className="text-sm text-gray-600 dark:text-gray-400">Keeps the <span className="font-semibold">{targetCount.toLocaleString()}</span> {fromSelection ? 'selected' : 'remaining'} glyph{targetCount === 1 ? '' : 's'}, plus any ligatures and alternate forms they need.</p>
     ) : (
       <div className="space-y-3">
         <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400">Characters to keep (paste any text)
@@ -46,8 +46,8 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, fromSele
 );
 
 export const SpriteDialog = ({ state, setState, onConfirm, glyphCount, scope }) => (
-  <ExportOptionsModal isOpen={state.isOpen} title="Export sprite sheet" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm} confirmDisabled={!state.formats.png && !state.formats.svg && !state.formats.json}>
-    <p className="text-sm text-gray-600 dark:text-gray-400">Makes a sprite sheet of <span className="font-semibold">{scope === 'all' ? `all ${glyphCount}` : glyphCount}</span> {scope === 'selected' ? 'selected ' : scope === 'matching' ? 'matching ' : ''}glyph{glyphCount === 1 ? '' : 's'}{scope === 'matching' ? ' (the search results)' : ''}.</p>
+  <ExportOptionsModal isOpen={state.isOpen} title="Export sprite sheet" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm} confirmDisabled={glyphCount === 0 || (!state.formats.png && !state.formats.svg && !state.formats.json)}>
+    <p className="text-sm text-gray-600 dark:text-gray-400">Makes a sprite sheet of <span className="font-semibold">{scope === 'all' ? `all ${glyphCount.toLocaleString()}` : glyphCount.toLocaleString()}</span> {scope === 'selected' ? 'selected ' : scope === 'matching' ? 'matching ' : ''}glyph{glyphCount === 1 ? '' : 's'}{scope === 'matching' ? ' (the search results)' : ''}.</p>
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <label className="space-y-1 text-xs text-gray-500 dark:text-gray-400">
         <span>Cell size (px)</span>
@@ -61,7 +61,7 @@ export const SpriteDialog = ({ state, setState, onConfirm, glyphCount, scope }) 
         </span>
       </label>
     </div>
-    {(() => { const l = computeSpriteLayout(glyphCount, state.cell); return <p className="text-[11px] text-gray-500 dark:text-gray-400">Result: {l.cols} × {l.rows} cells of {l.cell}px → {l.width.toLocaleString()} × {l.height.toLocaleString()} px</p>; })()}
+    {(() => { const l = computeSpriteLayout(glyphCount, state.cell); return <p className="text-[11px] text-gray-500 dark:text-gray-400">Result: {l.cols.toLocaleString()} × {l.rows.toLocaleString()} cells of {l.cell}px → {l.width.toLocaleString()} × {l.height.toLocaleString()} px</p>; })()}
     <div className="grid grid-cols-3 gap-2">
       <CheckboxOption className="p-2 gap-2" checked={state.formats.png} onChange={(v) => setState(p => ({ ...p, formats: { ...p.formats, png: v } }))}><FileImage size={16} /> PNG</CheckboxOption>
       <CheckboxOption className="p-2 gap-2" checked={state.formats.svg} onChange={(v) => setState(p => ({ ...p, formats: { ...p.formats, svg: v } }))}><FileType size={16} /> SVG</CheckboxOption>

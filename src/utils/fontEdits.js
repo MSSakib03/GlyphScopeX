@@ -2,7 +2,7 @@
 // reload brings them back with the font. Fonts are matched by file name, size and format (the
 // same key the font store uses). Everything read back is checked, so a damaged or outdated entry
 // is dropped instead of breaking the app.
-import { DEFAULT_SETTINGS } from './utils';
+import { DEFAULT_SETTINGS, getDefaultCoords } from './utils';
 
 export const FONT_EDITS_KEY = 'glyphscopex.fontEdits.v1';
 export const MAX_FONTS_KEPT = 30;
@@ -100,4 +100,31 @@ export const saveFontEdits = (entries, storage = globalThis.localStorage) => {
 /** Forget every stored adjustment (fonts are no longer remembered). */
 export const clearFontEdits = (storage = globalThis.localStorage) => {
   try { storage?.removeItem(FONT_EDITS_KEY); } catch { /* storage unavailable */ }
+};
+
+/**
+ * The stored edits of these fonts, ready to apply. Glyphs removed last time are taken out of each
+ * font here (they can be put back); the rest is returned as [font id, value] pairs.
+ */
+export const takeStoredEdits = (fonts, edits) => {
+  const overrides = [];
+  const fixes = [];
+  const axes = [];
+  fonts.forEach((f) => {
+    const e = edits.get(fontEditsKey(f));
+    if (!e) return;
+    // The axis positions last chosen, for axes this font still has
+    const known = new Map((f.fontObj?.tables?.fvar?.axes || []).map(a => [a.tag, a]));
+    const coords = Object.fromEntries(Object.entries(e.variations || {}).filter(([tag]) => known.has(tag))
+      .map(([tag, v]) => [tag, Math.min(known.get(tag).maxValue, Math.max(known.get(tag).minValue, v))]));
+    if (Object.keys(coords).length) axes.push([f.id, { ...getDefaultCoords(f.fontObj), ...coords }]);
+    if (Object.keys(e.overrides).length) overrides.push([f.id, e.overrides]);
+    if (e.history.length) fixes.push([f.id, new Set(e.history)]);
+    if (e.removed.length) {
+      const gone = new Set(e.removed);
+      f.removed = f.glyphs.filter(g => gone.has(g.index));
+      f.glyphs = f.glyphs.filter(g => !gone.has(g.index));
+    }
+  });
+  return { overrides, fixes, axes };
 };
