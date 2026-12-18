@@ -3,22 +3,25 @@ import { Columns2, X, Download, Search } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { cn, pathToD, toHex, sanitizeFileName } from '../utils/utils';
 import { extractKerningPairs, MAX_PAIRS } from '../utils/kerning';
+import { mainCode } from '../utils/codepoints';
+import { scriptOf } from '../utils/scriptRuns';
 
 const PAGE = 240;
 
 /** Two glyphs drawn with (solid) and without (red outline) their kerning. */
-const PairPreview = ({ font, left, right, value, showGhost }) => {
+const PairPreview = ({ font, left, right, value, showGhost, rtl = false }) => {
   const d = useMemo(() => {
     const upm = font.unitsPerEm;
-    const gl = font.glyphs.get(left);
-    const gr = font.glyphs.get(right);
+    // In a right-to-left pair the first glyph stands on the right
+    const gl = font.glyphs.get(rtl ? right : left);
+    const gr = font.glyphs.get(rtl ? left : right);
     const size = upm;
     const base = font.ascender;
     const kerned = pathToD(gl.getPath(0, base, size), 0) + pathToD(gr.getPath((gl.advanceWidth || 0) + value, base, size), 0);
     const ghost = pathToD(gr.getPath(gl.advanceWidth || 0, base, size), 0);
     const width = (gl.advanceWidth || 0) + Math.max(0, value) + (gr.advanceWidth || 0);
     return { kerned, ghost, width, height: font.ascender - font.descender };
-  }, [font, left, right, value]);
+  }, [font, left, right, value, rtl]);
   const pad = font.unitsPerEm * 0.08;
   return (
     <svg viewBox={`${-pad} ${-pad} ${d.width + pad * 2} ${d.height + pad * 2}`} className="w-full h-full">
@@ -29,7 +32,7 @@ const PairPreview = ({ font, left, right, value, showGhost }) => {
 };
 
 const charOf = (font, gid) => {
-  const u = font.glyphs.get(gid).unicode;
+  const u = mainCode(font.glyphs.get(gid));
   return u !== undefined ? String.fromCodePoint(u) : '';
 };
 
@@ -69,7 +72,7 @@ const KerningView = ({ fontEntry, onClose }) => {
     const rows = [['left', 'right', 'left_codepoint', 'right_codepoint', 'left_glyph', 'right_glyph', 'value_units']];
     filtered.forEach(p => {
       const gl = font.glyphs.get(p.left), gr = font.glyphs.get(p.right);
-      rows.push([charOf(font, p.left), charOf(font, p.right), `U+${toHex(gl.unicode)}`, `U+${toHex(gr.unicode)}`, gl.name || p.left, gr.name || p.right, p.value]);
+      rows.push([charOf(font, p.left), charOf(font, p.right), `U+${toHex(mainCode(gl))}`, `U+${toHex(mainCode(gr))}`, gl.name || p.left, gr.name || p.right, p.value]);
     });
     const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
     saveAs(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${sanitizeFileName(fontEntry.name || 'font')} kerning.csv`);
@@ -112,7 +115,7 @@ const KerningView = ({ fontEntry, onClose }) => {
           <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))' }}>
             {filtered.slice(0, limit).map(p => (
               <div key={`${p.left}-${p.right}`} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden" title={`${font.glyphs.get(p.left).name || p.left} + ${font.glyphs.get(p.right).name || p.right}`}>
-                <div className="h-20 p-2 text-gray-900 dark:text-gray-100"><PairPreview font={font} left={p.left} right={p.right} value={p.value} showGhost={showGhost} /></div>
+                <div className="h-20 p-2 text-gray-900 dark:text-gray-100"><PairPreview font={font} left={p.left} right={p.right} value={p.value} showGhost={showGhost} rtl={!!(p.a && scriptOf(p.a)?.rtl)} /></div>
                 <div className="px-2 py-1 border-t border-gray-100 dark:border-gray-800 flex justify-between text-[11px]">
                   <span className="font-medium text-gray-700 dark:text-gray-300">{charOf(font, p.left)}{charOf(font, p.right)}</span>
                   <span className={cn('tabular-nums', p.value < 0 ? 'text-brand-600 dark:text-brand-400' : 'text-amber-600')}>{p.value > 0 ? '+' : ''}{p.value}</span>

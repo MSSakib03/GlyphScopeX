@@ -58,9 +58,10 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
   const font = fontEntry.fontObj;
   const family = 'SpecimenFont';
   // Every character the font maps (a glyph can carry several), lowest first, at most 4,000
-  const mapped = new Set(Object.keys(font.tables?.cmap?.glyphIndexMap || {}).map(Number));
+  // (not those pointed at .notdef, which draw the missing-glyph box)
+  const mapped = new Set(Object.entries(font.tables?.cmap?.glyphIndexMap || {}).filter(([, gid]) => gid > 0).map(([k]) => Number(k)));
   if (mapped.size === 0) {
-    for (let i = 0; i < font.glyphs.length; i++) {
+    for (let i = 1; i < font.glyphs.length; i++) {
       const g = font.glyphs.get(i);
       (g.unicodes?.length ? g.unicodes : g.unicode !== undefined ? [g.unicode] : []).forEach(u => mapped.add(u));
     }

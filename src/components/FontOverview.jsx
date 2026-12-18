@@ -110,13 +110,21 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
     let identified = 0;
     try { identified = buildGlyphSources(font).size; } catch { /* no usable GSUB */ }
 
+    // Only what the font itself draws: no fallback font stands in for missing characters
+    const drawable = [...cps].filter(c => c > 0x20 && !(c >= 0x7F && c <= 0xA0) && !(c >= 0xD800 && c <= 0xDFFF) && !/[\p{Cc}\p{Cf}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}]/u.test(String.fromCodePoint(c))).sort((a, b) => a - b);
+    const latinHero = [...'AaGgRr0123'].every(ch => cps.has(ch.codePointAt(0)));
+    const hero = latinHero ? 'Aa Gg Rr 0123' : String.fromCodePoint(...drawable.slice(0, 10));
+    const specimens = languages.filter(l => l.sample && l.pct >= 95).slice(0, 3).map(l => l.sample);
+    if (specimens.length === 0 && drawable.length > 10) specimens.push(String.fromCodePoint(...drawable.slice(10, 50)));
+
     return {
       identified,
+      hero,
       mapped: cps.size,
       ligatureLike,
       blocks,
       languages,
-      specimens: languages.filter(l => l.sample && l.pct >= 95).slice(0, 3).map(l => l.sample),
+      specimens,
       features: [...new Set([...gsub, ...gpos])].sort(),
       gsub, gpos, hasKern,
       embedding,
@@ -186,8 +194,8 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
         <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2 flex items-center gap-1.5"><Type size={13} /> Specimen</div>
         {faceFamily ? (
           <div style={{ fontFamily: `"${faceFamily}", "Adobe NotDef"` }} className="text-gray-900 dark:text-white space-y-2">
-            <div className="text-4xl sm:text-6xl md:text-7xl leading-tight truncate">Aa Gg Rr 0123</div>
-            {(data.specimens.length ? data.specimens : ['Sphinx of black quartz']).map(t => <div key={t} className="text-3xl leading-snug truncate">{t}</div>)}
+            {data.hero ? <div className="text-4xl sm:text-6xl md:text-7xl leading-tight truncate">{data.hero}</div> : <div className="text-sm text-gray-500 dark:text-gray-400">This font maps no characters to show.</div>}
+            {data.specimens.map(t => <div key={t} className="text-3xl leading-snug truncate">{t}</div>)}
           </div>
         ) : <div className="h-28 rounded-xl bg-gray-100 dark:bg-gray-800 animate-pulse" />}
       </div>
@@ -222,7 +230,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
           <ul className="space-y-1">
             {blocks.map(b => (
               <li key={b.name}>
-                <button type="button" onClick={() => onViewBlock(b.name)} className="w-full text-left rounded-lg px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800/70 group" title={`Open ${b.name}`}>
+                <button type="button" onClick={() => onViewBlock(b.name, b.start, b.end)} className="w-full text-left rounded-lg px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800/70 group" title={`Open ${b.name}`}>
                   <div className="flex items-center justify-between text-xs mb-1 gap-2">
                     <span className="font-medium text-gray-700 dark:text-gray-300 truncate">{b.name} <span className="tabular-nums text-[10px] text-gray-500 dark:text-gray-400 ml-1">{formatRange(b.start, b.end)}</span></span>
                     <span className="flex items-center gap-1 text-gray-500 dark:text-gray-400 tabular-nums shrink-0">{b.have.toLocaleString()}/{b.size.toLocaleString()}<ChevronRight size={12} className="opacity-0 group-hover:opacity-100" /></span>

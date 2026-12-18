@@ -2,6 +2,7 @@
 // into the app's font entry (glyph list, names, ligature sources, colour layers).
 
 import { buildGlyphSources, SOURCE_KINDS } from './ligatures';
+import { glyphCodes, mainCode } from './codepoints';
 import { isWoff2 } from './woff2';
 import {
   toHex, isWoff, woffToSfnt, isFontCollection, extractCollectionFaces, readColorFont, parseFontBuffer,
@@ -75,9 +76,8 @@ export const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }
       const glyph = parsedFont.glyphs.get(i);
       // A glyph can be mapped from several code points: show it under one outside the Private Use Area
       // (fi is both U+F001 and U+FB01), and never show .notdef as a character
-      const codes = i === 0 ? [] : (glyph.unicodes?.length ? glyph.unicodes : glyph.unicode !== undefined ? [glyph.unicode] : []);
-      const isPua = (c) => (c >= 0xE000 && c <= 0xF8FF) || c >= 0xF0000;
-      const unicode = codes.length ? (codes.find(c => !isPua(c)) ?? codes[0]) : undefined;
+      const codes = i === 0 ? [] : glyphCodes(glyph);
+      const unicode = i === 0 ? undefined : mainCode(glyph);
       const alts = codes.filter(c => c !== unicode);
       const hexStr = unicode !== undefined ? toHex(unicode) : null;
       const source = hexStr ? null : sources.get(i);

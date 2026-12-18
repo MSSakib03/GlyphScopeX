@@ -18,6 +18,7 @@ const findTable = (buffer, tag) => {
 };
 
 import { scriptOf } from './scriptRuns';
+import { mainCode } from './codepoints';
 
 // OpenType script tags tried for each script, newest first (as HarfBuzz does)
 const OT_SCRIPT_TAGS = {
@@ -218,7 +219,7 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
 export const extractKerningPairs = (font, buffer) => {
   const encodedSet = new Set();
   for (let i = 0; i < font.glyphs.length; i++) {
-    if (font.glyphs.get(i).unicode !== undefined) encodedSet.add(i);
+    if (i > 0 && font.glyphs.get(i).unicode !== undefined) encodedSet.add(i);
   }
   const seen = new Map(); // key → summed value
   let truncated = false;
@@ -232,7 +233,7 @@ export const extractKerningPairs = (font, buffer) => {
 
   let source = '';
   try {
-    if (buffer && readGposPairs(buffer, encodedSet, (g) => font.glyphs.get(g).unicode, add)) source = 'GPOS';
+    if (buffer && readGposPairs(buffer, encodedSet, (g) => mainCode(font.glyphs.get(g)), add)) source = 'GPOS';
   } catch (e) {
     console.warn('GPOS kerning read failed', e);
   }
