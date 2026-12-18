@@ -41,7 +41,7 @@ import {
   MOD_KEY, isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
   buildGlyphFileName, fileIndexWidth, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, loadPrefs, savePrefs, mergeSaved, PRESETS, plural,
-  positionOffset,
+  positionOffset, applyPositioning,
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
@@ -603,13 +603,20 @@ export default function GlyphScopeX() {
         return;
       }
     }
-    // A new positioning brings its own default Move Y (Base sits 10 lower), but only to a glyph whose
-    // Move Y still holds the old mode's default: a glyph moved by hand keeps its move
-    const withPositioning = (cur) => {
-      if (!('positioning' in patch) || 'translateY' in patch) return patch;
-      const keep = cur.translateY !== positionOffset(cur.positioning);
-      return keep ? patch : { ...patch, translateY: positionOffset(patch.positioning) };
-    };
+    // A new positioning keeps every move (see applyPositioning); the rest of the patch applies as usual
+    if ('positioning' in patch && !('translateY' in patch)) {
+      const moved = applyPositioning({ global: newGlobal, overrides: o, indices: selectedIndices.size > 0 ? [...selectedIndices] : null, mode: patch.positioning });
+      const rest = Object.fromEntries(Object.entries(patch).filter(([k]) => k !== 'positioning'));
+      newGlobal = moved.global;
+      newOverrides = moved.overrides;
+      if (selectedIndices.size > 0) selectedIndices.forEach(i => { newOverrides[i] = { ...newOverrides[i], ...rest }; });
+      else newGlobal = { ...newGlobal, ...rest };
+      if (newGlobal !== g) setGlobalSettings(newGlobal);
+      if (newOverrides !== o) setOverrides(newOverrides);
+      latestRef.current = { ...latestRef.current, globalSettings: newGlobal, overrides: newOverrides };
+      if (commit) saveToHistory(newGlobal, newOverrides);
+      return;
+    }
     if (selectedIndices.size > 0) {
       newOverrides = { ...o };
       // A move typed for the selection counts like a drag: Reset Position undoes it. The offset
@@ -618,22 +625,17 @@ export default function GlyphScopeX() {
       const isMove = typedMove.length > 0 && !('positioning' in patch);
       selectedIndices.forEach(i => {
         const prev = o[i] || {};
-        const own = withPositioning({ ...newGlobal, ...prev });
-        const typed = ['translateX', 'translateY'].filter(k => k in own);
-        newOverrides[i] = { ...prev, ...own };
+        const typed = typedMove;
+        newOverrides[i] = { ...prev, ...patch };
         if (isMove) {
           if (!prev.dragFrom) newOverrides[i].dragFrom = { translateX: prev.translateX, translateY: prev.translateY };
-        } else if (prev.dragFrom && 'positioning' in patch) {
-          // Where the glyph was before its drag moves with the new mode's default too
-          const from = prev.dragFrom.translateY;
-          if (from === undefined || from === positionOffset(prev.positioning ?? newGlobal.positioning)) newOverrides[i].dragFrom = { ...prev.dragFrom, translateY: positionOffset(patch.positioning) };
         } else if (prev.dragFrom && typed.length) {
-          newOverrides[i].dragFrom = { ...prev.dragFrom, ...Object.fromEntries(typed.map(k => [k, own[k]])) };
+          newOverrides[i].dragFrom = { ...prev.dragFrom, ...Object.fromEntries(typed.map(k => [k, patch[k]])) };
         }
       });
       setOverrides(newOverrides);
     } else {
-      newGlobal = { ...newGlobal, ...withPositioning(newGlobal) };
+      newGlobal = { ...newGlobal, ...patch };
       setGlobalSettings(newGlobal);
     }
     latestRef.current = { ...latestRef.current, globalSettings: newGlobal, overrides: newOverrides };
@@ -688,10 +690,12 @@ export default function GlyphScopeX() {
   };
 
   // Glyphs with settings of their own (auto fit, a change made to a selection) don't follow the shared ones
+  // Only glyphs in the list count: removed or hidden ones keep their edits
   const ownSettingsOf = (indices) => indices.filter(i => overrides[i] && Object.keys(overrides[i]).length > 0);
-  const ownSettingsCount = selectedIndices.size > 0 ? ownSettingsOf([...selectedIndices]).length : Object.keys(overrides).filter(i => Object.keys(overrides[i] || {}).length > 0).length;
+  const ownSettingsTargets = () => ownSettingsOf(selectedIndices.size > 0 ? [...selectedIndices] : glyphs.map(g => g.index));
+  const ownSettingsCount = font ? ownSettingsTargets().length : 0;
   const useSharedSettings = () => {
-    const targets = selectedIndices.size > 0 ? ownSettingsOf([...selectedIndices]) : Object.keys(overrides);
+    const targets = ownSettingsTargets();
     if (targets.length === 0) return;
     const next = { ...overrides };
     targets.forEach(i => { delete next[i]; });
@@ -736,9 +740,30 @@ export default function GlyphScopeX() {
     // The glyph size follows the canvas's shorter side: when that side grows too, scale down to match,
     // or the glyphs would grow with the canvas and clip again
     const grow = Math.min(newWidth, newHeight) / base;
-    const scale = grow > 1 ? Math.max(0.01, Math.floor((st.scale / grow) * 1000) / 1000) : st.scale;
-    updateSettings({ canvasWidth: newWidth, canvasHeight: newHeight, ...(scale !== st.scale ? { scale } : {}) }, true);
-    toast.success(`Canvas set to ${newWidth} × ${newHeight}${scale !== st.scale ? `, scale ${+scale.toFixed(2)}x to keep the glyph size` : ''}.`);
+    if (grow <= 1) {
+      updateSettings({ canvasWidth: newWidth, canvasHeight: newHeight }, true);
+      toast.success(`Canvas set to ${newWidth} × ${newHeight}.`);
+      return;
+    }
+    // Every glyph keeps its own scale, made smaller by the same factor
+    const shrink = (v) => Math.max(0.01, Math.floor((v / grow) * 1000) / 1000);
+    const size = { canvasWidth: newWidth, canvasHeight: newHeight };
+    let nextGlobal = globalSettings;
+    const next = { ...overrides };
+    if (selectedIndices.size > 0) {
+      targets.forEach(g => { next[g.index] = { ...next[g.index], ...size, scale: shrink(getSettingsForGlyph(g.index).scale) }; });
+    } else {
+      nextGlobal = { ...globalSettings, ...size, scale: shrink(globalSettings.scale) };
+      // A glyph with a scale of its own on the shared canvas grows with it too
+      Object.entries(overrides).forEach(([i, o]) => {
+        if (o && 'scale' in o && !('canvasWidth' in o) && !('canvasHeight' in o)) next[i] = { ...o, scale: shrink(o.scale) };
+      });
+      setGlobalSettings(nextGlobal);
+    }
+    setOverrides(next);
+    latestRef.current = { ...latestRef.current, globalSettings: nextGlobal, overrides: next };
+    saveToHistory(nextGlobal, next);
+    toast.success(`Canvas set to ${newWidth} × ${newHeight}, with the scale made smaller to keep the glyph size.`);
   };
 
   // ---------------------------------------------------------------------------

@@ -362,8 +362,44 @@ export const getFontFamilyName = (font, fallback = 'Font') =>
 // Glyph layout & rendering (shared by cards, exports and the clipping scan)
 // ---------------------------------------------------------------------------
 
-/** The Move Y a positioning starts with: Base sits 10 lower, the others at 0. */
+/** The Move Y a positioning rests at: 10 for Base (taken off again in the layout), 0 for the others. */
 export const positionOffset = (mode) => (mode === 'baseline' ? 10 : 0);
+
+/**
+ * Switch the positioning of the shared settings (indices = null) or of some glyphs, keeping every move:
+ * a glyph's Move Y, and where it was before its drag, shift by the difference between the two modes'
+ * resting values, so a glyph 5 px below the baseline ends up 5 px below the centre.
+ * @returns {{ global: object, overrides: object }} new objects only where something changed
+ */
+export const applyPositioning = ({ global, overrides, indices = null, mode }) => {
+  const shift = (o, d) => {
+    if (!d) return o;
+    const next = { ...o };
+    if (typeof o.translateY === 'number') next.translateY = o.translateY + d;
+    if (o.dragFrom && typeof o.dragFrom.translateY === 'number') next.dragFrom = { ...o.dragFrom, translateY: o.dragFrom.translateY + d };
+    return next;
+  };
+  if (indices === null) {
+    const d = positionOffset(mode) - positionOffset(global.positioning);
+    const nextGlobal = { ...global, positioning: mode, translateY: global.translateY + d };
+    let nextOverrides = overrides;
+    // Glyphs that follow the shared positioning but hold a Move Y of their own move with it
+    Object.entries(overrides).forEach(([i, o]) => {
+      if (!o || 'positioning' in o) return;
+      const moved = shift(o, d);
+      if (moved !== o) { if (nextOverrides === overrides) nextOverrides = { ...overrides }; nextOverrides[i] = moved; }
+    });
+    return { global: nextGlobal, overrides: nextOverrides };
+  }
+  const nextOverrides = { ...overrides };
+  indices.forEach(i => {
+    const prev = overrides[i] || {};
+    const d = positionOffset(mode) - positionOffset(prev.positioning ?? global.positioning);
+    const moved = shift({ ...prev, translateY: prev.translateY ?? global.translateY }, d);
+    nextOverrides[i] = { ...moved, positioning: mode };
+  });
+  return { global, overrides: nextOverrides };
+};
 
 const getFontSize = (settings) => {
   const padFactor = 1 - (settings.padding / 100);
