@@ -84,6 +84,7 @@ const readInitialDark = () => {
 // One shared empty set of overrides: the undo history compares states by identity
 const TOOL_VIEWS = ['tester', 'overview', 'kerning', 'specimen', 'compare'];
 const NO_OVERRIDES = Object.freeze({});
+const FONT_WIDE_SETTINGS = ['comparisonColor', 'comparisonOpacity'];
 const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight', 'strokeWidth', 'renderMode', 'backgroundColor', 'colorLayers'];
 
 export default function GlyphScopeX() {
@@ -278,6 +279,8 @@ export default function GlyphScopeX() {
   const [deferredFontId, deferredKey] = deferredInstance.split('\n');
   const renderCoordsKey = deferredFontId === String(activeFont?.id ?? '') ? deferredKey : activeCoordsKey;
   const activeInstanceName = isVariable ? (getInstanceName(font, activeCoords) || 'Custom') : null;
+  // One name for a custom position everywhere (file names, subset and static instances): "wght650 wdth90"
+  const instanceLabel = activeInstanceName === 'Custom' ? activeCoordsKey.replace(/=/g, '').replace(/,/g, ' ') : activeInstanceName;
 
   /** Glyph entries of a font at its selected variable-font instance. */
   const instanceGlyphs = useCallback((entry, key) => {
@@ -579,6 +582,18 @@ export default function GlyphScopeX() {
     const { globalSettings: g, overrides: o } = latestRef.current;
     let newGlobal = g;
     let newOverrides = o;
+    // The overlay's colour and opacity belong to the whole font, never to the selected glyphs
+    const fontWide = Object.keys(patch).filter(k => FONT_WIDE_SETTINGS.includes(k));
+    if (fontWide.length) {
+      newGlobal = { ...g, ...Object.fromEntries(fontWide.map(k => [k, patch[k]])) };
+      setGlobalSettings(newGlobal);
+      patch = Object.fromEntries(Object.entries(patch).filter(([k]) => !fontWide.includes(k)));
+      if (Object.keys(patch).length === 0) {
+        latestRef.current = { ...latestRef.current, globalSettings: newGlobal };
+        if (commit) saveToHistory(newGlobal, o);
+        return;
+      }
+    }
     if (selectedIndices.size > 0) {
       newOverrides = { ...o };
       // A move typed for the selection counts like a drag: Reset Position undoes it. The offset
@@ -596,7 +611,7 @@ export default function GlyphScopeX() {
       });
       setOverrides(newOverrides);
     } else {
-      newGlobal = { ...g, ...patch };
+      newGlobal = { ...newGlobal, ...patch };
       setGlobalSettings(newGlobal);
     }
     latestRef.current = { ...latestRef.current, globalSettings: newGlobal, overrides: newOverrides };
@@ -1338,7 +1353,7 @@ export default function GlyphScopeX() {
   const exportFontName = () => {
     const base = activeFont?.name || 'font';
     if (!isVariable || isDefaultCoords(font, activeCoords)) return base;
-    return `${base} ${activeInstanceName === 'Custom' ? activeCoordsKey.replace(/=/g, '').replace(/,/g, ' ') : activeInstanceName}`;
+    return `${base} ${instanceLabel}`;
   };
 
   const fileNameFor = (g, fontName) => buildGlyphFileName(
@@ -1375,8 +1390,9 @@ export default function GlyphScopeX() {
 
     if (!targets || targets.length === 0) { toast.error('Nothing to export.'); return; }
 
-    // One glyph: save it straight away instead of zipping it
-    if (targets.length === 1) { await downloadSingleGlyph(targets[0], exportFormat); return; }
+    // One glyph: save it straight away instead of zipping it (unless the ZIP's options are wanted:
+    // two files, a manifest or block folders)
+    if (targets.length === 1 && exportFormat !== 'both' && !includeManifest && zipLayout === 'flat') { await downloadSingleGlyph(targets[0], exportFormat); return; }
 
     if (!beginProcessing()) return;
     const total = targets.length;
@@ -1480,7 +1496,9 @@ export default function GlyphScopeX() {
   // Subset font
   // ---------------------------------------------------------------------------
 
-  const subsetTargetCount = selectedIndices.size > 0 ? selectedIndices.size : (activeFont?.glyphs.length || 0);
+  // Like the sprite sheet and icon pack: the selection, else the search results, else the whole working set
+  const subsetTargets = exportScope === 'all' ? (activeFont?.glyphs || []) : exportPool;
+  const subsetTargetCount = subsetTargets.length;
 
   /** Ask before an action the font's licence (OS/2 fsType) does not allow. */
   const withLicenseCheck = (action, kind, proceed) => {
@@ -1497,7 +1515,7 @@ export default function GlyphScopeX() {
     if (!activeFont) return;
     const isModified = activeFont.glyphs.length < activeFont.originalCount;
     // Typed characters open on their tab; otherwise the glyphs tab, so Export works at once
-    setSubsetModal(p => ({ ...p, isOpen: true, source: selectedIndices.size > 0 || isModified || !(p.text.trim() || p.ranges.trim()) ? 'selection' : 'text' }));
+    setSubsetModal(p => ({ ...p, isOpen: true, source: selectedIndices.size > 0 || exportScope === 'matching' || isModified || !(p.text.trim() || p.ranges.trim()) ? 'selection' : 'text' }));
   };
 
   const executeSubsetExport = async () => {
@@ -1514,7 +1532,7 @@ export default function GlyphScopeX() {
         const mapped = new Set(Object.keys(font?.tables?.cmap?.glyphIndexMap || {}).map(Number));
         unicodes = parseSubsetCodePoints(text, ranges, mapped.size ? mapped : codepointsOfGlyphs(activeFont.glyphs));
       } else {
-        const targets = selectedIndices.size > 0 ? activeFont.glyphs.filter(g => selectedIndices.has(g.index)) : activeFont.glyphs;
+        const targets = subsetTargets;
         targets.forEach(g => glyphIds.add(g.index));
         unicodes = codepointsOfGlyphs(targets);
       }
@@ -1523,12 +1541,12 @@ export default function GlyphScopeX() {
       const pin = isVariable && staticInstance ? activeCoords : null;
       const { sfnt, engine } = await buildSubset({
         buffer: activeFont.buffer, font, unicodes, glyphIds, pin, dropHinting,
-        names: { family: getFontFamilyName(font, 'Font'), style: activeInstanceName === 'Custom' ? activeCoordsKey.replace(/[=,]/g, ' ') : activeInstanceName },
+        names: { family: getFontFamilyName(font, 'Font'), style: instanceLabel },
         fallback: { coords: activeCoords, styleName: activeInstanceName && activeInstanceName !== 'Custom' ? activeInstanceName : undefined },
       });
 
       const isCff = isCffData(sfnt);
-      const instanceSuffix = pin ? `-${(activeInstanceName === 'Custom' ? activeCoordsKey : activeInstanceName).replace(/[\s=,]+/g, '_')}` : '';
+      const instanceSuffix = pin ? `-${instanceLabel.replace(/\s+/g, '_')}` : '';
       const baseName = sanitizeFileName(`${pin ? getFontFamilyName(font, 'Font').replace(/\s+/g, '') : webfontFileBase(font)}${instanceSuffix}-Subset`);
       // The size of each file saved, so the toast matches what lands in Downloads
       const sizes = [];
@@ -1568,7 +1586,7 @@ export default function GlyphScopeX() {
     const familyName = getFontFamilyName(font, 'Font');
     const instances = scope === 'all'
       ? getNamedInstances(font)
-      : [{ name: activeInstanceName === 'Custom' ? activeCoordsKey.replace(/[=,]/g, '_') : activeInstanceName, coordinates: activeCoords }];
+      : [{ name: instanceLabel, coordinates: activeCoords }];
     if (instances.length === 0) { toast.error('This font defines no named instances.'); return; }
 
     if (!beginProcessing()) return;
@@ -1728,7 +1746,8 @@ export default function GlyphScopeX() {
         exportOptions,
       });
       saveAs(blob, `${sanitizeFileName(fontName)} icons.zip`);
-      toast.success(`Icon pack with ${plural(targets.length, 'icon')} downloaded.${woff2 ? '' : ' CSS classes were skipped: the icons have no Unicode characters or the font could not be packed.'}`, { id: toastId, duration: woff2 ? 4000 : 6000 });
+      const from = exportScope === 'selected' ? ' (the selected glyphs)' : exportScope === 'matching' ? ' (the search results)' : '';
+      toast.success(`Icon pack with ${plural(targets.length, 'icon')}${from} downloaded.${woff2 ? '' : ' CSS classes were skipped: the icons have no Unicode characters or the font could not be packed.'}`, { id: toastId, duration: woff2 ? 4000 : 6000 });
     } catch (e) {
       console.error(e);
       toast.error(`Icon pack failed: ${e?.message || 'unknown error'}`, { id: toastId });
@@ -1777,8 +1796,42 @@ export default function GlyphScopeX() {
   const contentScrollRef = useRef(null);
   useEffect(() => { contentScrollRef.current?.scrollTo?.({ top: 0 }); }, [currentPage, viewMode, activeBlockName]);
   const goToView = (mode) => {
+    if (!isToolView && TOOL_VIEWS.includes(mode)) focusBeforeToolRef.current = document.activeElement;
     setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); setInspectIndex(null); closeSidebarOnPhone();
   };
+
+  // Keyboard focus follows the view: into a tool view, the inspector or the phone sidebar when it
+  // opens (the button that opened it may be gone), and back where it was when it closes
+  const focusBeforeToolRef = useRef(null);
+  const focusPrevRef = useRef({ tool: isToolView, inspect: inspectIndex, sidebar: isSidebarOpen });
+  useEffect(() => {
+    const prev = focusPrevRef.current;
+    focusPrevRef.current = { tool: isToolView, inspect: inspectIndex, sidebar: isSidebarOpen };
+    const lost = () => !document.activeElement || document.activeElement === document.body;
+    const focusSoon = (find) => {
+      let tries = 0;
+      const attempt = () => {
+        if (!lost()) return;
+        const el = find();
+        if (el) { if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) el.tabIndex = -1; el.focus({ preventScroll: true }); } else if (tries++ < 20) setTimeout(attempt, 50);
+      };
+      attempt();
+    };
+    if (prev.tool !== isToolView) {
+      if (isToolView) focusSoon(() => mainRef.current?.querySelector('h2'));
+      else if (lost()) { const back = focusBeforeToolRef.current; (back?.isConnected ? back : searchInputRef.current)?.focus({ preventScroll: true }); }
+    }
+    if (prev.inspect === null && inspectIndex !== null && window.matchMedia?.('(max-width: 1023px)').matches) {
+      const close = document.querySelector('aside[aria-label="Glyph inspector"] button[title^="Close"]');
+      if (close && !close.contains(document.activeElement)) setTimeout(() => close.focus({ preventScroll: true }), 0);
+    } else if (prev.inspect !== null && inspectIndex === null && lost()) {
+      document.querySelector(`[data-glyph-index="${prev.inspect}"]`)?.focus({ preventScroll: true });
+    }
+    if (prev.sidebar !== isSidebarOpen && isPhoneLayout()) {
+      if (isSidebarOpen) focusSoon(() => document.querySelector('aside[data-sidebar]'));
+      else if (lost() || !document.activeElement?.isConnected) document.querySelector('[data-menu-button]')?.focus({ preventScroll: true });
+    }
+  }, [isToolView, inspectIndex, isSidebarOpen]);
 
   // The address follows the Type Tester (/typetester), and Back and Forward move in and out of it
   const isTester = viewMode === 'tester';
@@ -1885,7 +1938,21 @@ export default function GlyphScopeX() {
         const cols = el?.parentElement ? getComputedStyle(el.parentElement).gridTemplateColumns.split(' ').filter(Boolean).length : 0;
         return cols > 0 ? cols : 8;
       };
+      // Past the first or last glyph of a page, the arrows carry on to the next or previous page
+      const turnPage = (newIndex) => {
+        if (e.shiftKey || currentIndex < 0 || (newIndex >= 0 && newIndex < visibleGlyphs.length)) return false;
+        const at = navOrder.findIndex(g => g.index === visibleGlyphs[currentIndex].index);
+        const next = at < 0 ? null : navOrder[Math.max(0, Math.min(navOrder.length - 1, at + newIndex - currentIndex))];
+        const p = next ? pageOf(next.index) : null;
+        if (!next || p === null || p === page) return false;
+        setCurrentPage(p);
+        setFocusedGlyphIndex(next.index);
+        if (inspectGlyph) setInspectIndex(next.index);
+        if (!mod) { setSelectedIndices(new Set([next.index])); setLastSelectedIndex(next.index); }
+        return true;
+      };
       const moveTo = (newIndex) => {
+        if (turnPage(newIndex)) return;
         const clamped = Math.max(0, Math.min(visibleGlyphs.length - 1, newIndex));
         const target = visibleGlyphs[clamped];
         setFocusedGlyphIndex(target.index);
@@ -2040,6 +2107,8 @@ export default function GlyphScopeX() {
   const holds = (list) => inspectIndex !== null && list.some(g => g.index === inspectIndex);
   // Folded blocks are skipped, as the arrow keys in the grid skip them
   const openOrder = collapsedBlocks.size ? blocks.filter(b => !collapsedBlocks.has(b.name)).flatMap(b => b.glyphs) : screenOrder;
+  // The order the arrow keys walk through, across pages
+  const navOrder = viewMode === 'errors' ? errorGlyphs : viewMode === 'block' ? activeBlock?.glyphs || [] : openOrder;
   const inspectList = [
     viewMode === 'errors' ? errorGlyphs : viewMode === 'block' ? activeBlock?.glyphs || [] : openOrder,
     screenOrder,
@@ -2078,7 +2147,8 @@ export default function GlyphScopeX() {
     const shown = screenOrder.filter(g => selectedIndices.has(g.index));
     const shownIds = new Set(shown.map(g => g.index));
     const hidden = glyphs.filter(g => selectedIndices.has(g.index) && !shownIds.has(g.index));
-    const text = [...shown, ...hidden].filter(hasUnicode).map(g => String.fromCodePoint(g.unicode)).join('');
+    // A ligature or conjunct gives the characters that make it, as its card shows
+    const text = [...shown, ...hidden].map(g => (hasUnicode(g) ? String.fromCodePoint(g.unicode) : g.seq || '')).join('');
     if (!text) { toast.error('The selected glyphs have no Unicode characters.'); return; }
     try { await navigator.clipboard.writeText(text); toast.success(`Copied ${plural(Array.from(text).length, 'character')}.`); }
     catch { toast.error('Could not access the clipboard.'); }
@@ -2160,7 +2230,7 @@ export default function GlyphScopeX() {
       </ExportOptionsModal>
 
       <SubsetDialog state={subsetModal} setState={setSubsetModal} onConfirm={() => withLicenseCheck('Subsetting', 'subset', executeSubsetExport)}
-        targetCount={subsetTargetCount} fromSelection={selectedIndices.size > 0} isVariable={isVariable} instanceName={activeInstanceName} />
+        targetCount={subsetTargetCount} scope={exportScope === 'all' ? (activeFont && activeFont.glyphs.length < activeFont.originalCount ? 'remaining' : 'all') : exportScope} isVariable={isVariable} instanceName={instanceLabel} />
 
       <SpriteDialog state={spriteModal} setState={setSpriteModal} onConfirm={executeSpriteExport} glyphCount={exportPool.length} scope={exportScope} />
 
@@ -2176,7 +2246,7 @@ export default function GlyphScopeX() {
         isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} sidebarTab={sidebarTab} setSidebarTab={setSidebarTab} sidebarWidth={sidebarWidth} setSidebarWidth={setSidebarWidth}
         fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={requestRemoveFont} handleFileUpload={handleFileUpload}
         font={font} exportFormat={exportFormat} setExportFormat={setExportFormat} pngScale={pngScale} setPngScale={setPngScale} preset={preset}
-        currentSettings={currentSettings} selectionCount={selectedIndices.size} updateSettings={updateSettings} commitSettingChange={commitSettingChange} performAutoFit={performAutoFit}
+        currentSettings={currentSettings} globalSettings={globalSettings} selectionCount={selectedIndices.size} updateSettings={updateSettings} commitSettingChange={commitSettingChange} performAutoFit={performAutoFit}
         filenamePattern={filenamePattern} setFilenamePattern={setFilenamePattern} ligaturePattern={ligaturePattern} setLigaturePattern={setLigaturePattern}
         filterMode={filterMode} handleModeSwitch={handleModeSwitch}
         blocks={blocks} activeBlock={viewMode === 'block' ? activeBlock : null} onViewBlock={viewBlock}
@@ -2186,8 +2256,8 @@ export default function GlyphScopeX() {
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
         handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
         handleIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
-        handleKerning={() => goToView('kerning')}
-        handleSpecimen={() => goToView('specimen')}
+        handleKerning={() => (viewMode === 'kerning' ? showAll() : goToView('kerning'))}
+        handleSpecimen={() => (viewMode === 'specimen' ? showAll() : goToView('specimen'))}
         handleAutoCanvasResize={handleAutoCanvasResize}
         variationCoords={activeCoords} instanceName={activeInstanceName} onVariationChange={setActiveVariation}
         onExportInstance={() => withLicenseCheck('Exporting an instance', 'instance', () => exportStaticInstances('current'))} onExportAllInstances={() => withLicenseCheck('Exporting instances', 'instance', () => exportStaticInstances('all'))}
@@ -2196,7 +2266,7 @@ export default function GlyphScopeX() {
         exportOptions={exportOptions} setExportOptions={setExportOptions}
         rememberFonts={rememberFonts} setRememberFonts={setRememberFonts}
         colorInfo={activeFont?.color || null}
-        sampleGlyph={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => hasUnicode(g) && /\p{L}/u.test(String.fromCodePoint(g.unicode))) || glyphs[0] || null} exportFontName={font ? exportFontName() : 'font'} blockNameOf={blockNameOf}
+        sampleGlyph={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => hasUnicode(g) && /\p{L}/u.test(String.fromCodePoint(g.unicode))) || glyphs[0] || null} sampleUnencoded={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => !hasUnicode(g) && g.index > 0) || glyphs.find(g => !hasUnicode(g) && g.index > 0) || null} exportFontName={font ? exportFontName() : 'font'} blockNameOf={blockNameOf}
       />
 
       <main ref={mainRef} className="flex-1 flex flex-col h-full overflow-hidden relative min-w-0">
@@ -2206,7 +2276,7 @@ export default function GlyphScopeX() {
               little room, its buttons and then the buttons on the right move to a second row
               instead of being cut off. */}
           <div className="contents sm:flex sm:flex-wrap items-center gap-x-3 gap-y-2 flex-1 sm:min-w-min">
-            <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title={viewMode === 'tester' ? 'Open the sidebar: settings and export' : 'Open the sidebar: fonts, settings, export, blocks'} className="md:hidden"><Menu size={20} /></Button>
+            <Button data-menu-button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title={viewMode === 'tester' ? 'Open the sidebar: settings and export' : 'Open the sidebar: fonts, settings, export, blocks'} className="md:hidden"><Menu size={20} /></Button>
             {!isSidebarOpen && <span className="hidden sm:block"><AppLogo compact /></span>}
             {/* The Type Tester is a page of its own: glyph search has nothing to find there */}
             {viewMode === 'tester' ? (

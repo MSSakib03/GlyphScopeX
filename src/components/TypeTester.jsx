@@ -803,7 +803,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
   const fileLabel = (f) => {
     if (!f) return 'Overlay';
     const coords = coordsOf(f);
-    return coords ? `${f.name} ${Object.entries(coords).map(([k, v]) => `${k}${Math.round(v)}`).join(' ')}` : f.name;
+    return coords ? `${f.name} ${Object.entries(coords).map(([k, v]) => `${k}${+v.toFixed(2)}`).join(' ')}` : f.name;
   };
 
   // Makes the PNG of one canvas, at the chosen scale or the largest one the browser can make
@@ -1182,7 +1182,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
                 {selectedFonts.has(idx) ? <CheckSquare size={16} /> : <Square size={16} />}
               </span>
               <span className="font-semibold text-sm text-gray-800 dark:text-gray-200 select-none truncate">{f.name}</span>
-              {coordsOf(f) && <span className="text-[10px] tabular-nums text-brand-600 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 px-1.5 py-0.5 rounded">{Object.entries(coordsOf(f)).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ')}</span>}
+              {coordsOf(f) && <span className="text-[10px] tabular-nums text-brand-600 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 px-1.5 py-0.5 rounded">{Object.entries(coordsOf(f)).map(([k, v]) => `${k} ${+v.toFixed(2)}`).join(' · ')}</span>}
             </button>
             {missingByFont[f.id]?.length > 0 && (
               <span className="order-last basis-full sm:basis-auto sm:order-none flex items-center gap-1 min-w-0 text-[11px] text-amber-700 dark:text-amber-300" title={`Not in this font: ${missingByFont[f.id].join(' ')}`}>
