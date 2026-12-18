@@ -123,7 +123,7 @@ export default function GlyphScopeX() {
   const [isDragging, setIsDragging] = useState(false);
   // all | block | errors | tester | overview …; the Type Tester has its own address (utils/route)
   const [viewMode, setViewMode] = useState(() => (typeof window !== 'undefined' && pageOfLocation(window.location)) || 'all');
-  const [compareTab, setCompareTab] = useState('fonts');
+  const [compareTab, setCompareTab] = useState('settings');
   const [compareSlot, setCompareSlot] = useState(null);
   // The Type Tester's sidebar tabs: Customize (text, canvas, features) and Export
   const [testerTab, setTesterTab] = useState('customize');
@@ -2624,7 +2624,7 @@ export default function GlyphScopeX() {
               {viewMode === 'compare' && (
                 <ViewErrorBoundary key="compare" onClose={showAll}>
                   <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
-                    <CompareStudio fontList={fontList} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} unicodeBlocks={unicodeData?.blocks} slot={compareSlot} tab={compareTab} onClose={showAll} onOpenFonts={handleFileUpload} onShowSettings={() => setIsSidebarOpen(true)} />
+                    <CompareStudio fontList={fontList} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} unicodeBlocks={unicodeData?.blocks} slot={compareSlot} tab={compareTab} sidebarOpen={isSidebarOpen} onClose={showAll} onOpenFonts={handleFileUpload} onShowSettings={() => setIsSidebarOpen(true)} />
                   </Suspense>
                 </ViewErrorBoundary>
               )}
