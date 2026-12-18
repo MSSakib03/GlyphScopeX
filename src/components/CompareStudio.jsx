@@ -1,0 +1,786 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  GitCompare, Copy, ArrowLeftRight, LayoutDashboard, Type, Grid3x3, Layers, Ruler, Search, X,
+  Download, FileText, FileJson, Image as ImageIcon, Columns2, Rows3, SquareStack, Upload, SlidersHorizontal, Info,
+} from 'lucide-react';
+import { saveAs } from 'file-saver';
+import toast from 'react-hot-toast';
+import { Button, SliderControl, Segmented, Section } from './UIComponents';
+import PaginationControls from './PaginationControls';
+import { cn, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, getVariedGlyph, plural, escapeXml } from '../utils/utils';
+import { featureLabel } from '../utils/typeTester';
+import { getHarfBuzz, layoutLine, linePathData } from '../utils/hb';
+import {
+  codepointsOf, featuresOf, scriptsOf, splitSets, verticalMetrics, matchScales, glyphMeasures, glyphForCodepoint,
+  widthDifferences, averageWidthRatio, coverageByBlock, fontFacts, metricRows, compareReportCsv, compareReportJson,
+  loadComparePrefs, saveComparePrefs, COMPARE_SAMPLES,
+} from '../utils/compare';
+
+// One colour per font: on screen through the theme's text colours, in downloads as fixed colours
+const TONES = [
+  { text: 'text-brand-600 dark:text-brand-400', chip: 'bg-brand-50 text-brand-700 border-brand-200 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-900', hex: '#1e3a5f', label: 'A' },
+  { text: 'text-amber-600 dark:text-amber-400', chip: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900', hex: '#d97706', label: 'B' },
+  { text: 'text-rose-600 dark:text-rose-400', chip: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900', hex: '#e11d48', label: 'C' },
+  { text: 'text-teal-600 dark:text-teal-400', chip: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-900', hex: '#0d9488', label: 'D' },
+  { text: 'text-violet-600 dark:text-violet-400', chip: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900', hex: '#7c3aed', label: 'E' },
+  { text: 'text-lime-700 dark:text-lime-400', chip: 'bg-lime-50 text-lime-700 border-lime-200 dark:bg-lime-950/40 dark:text-lime-300 dark:border-lime-900', hex: '#4d7c0f', label: 'F' },
+];
+const tone = (i) => TONES[i % TONES.length];
+const letter = (i) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
+
+const MODES = [
+  { value: 'overview', label: 'Overview', icon: LayoutDashboard, title: 'Names, numbers and features side by side' },
+  { value: 'text', label: 'Text', icon: Type, title: 'The same text set in each font' },
+  { value: 'glyphs', label: 'Glyphs', icon: Grid3x3, title: 'Every character drawn in both fonts' },
+  { value: 'coverage', label: 'Coverage', icon: Layers, title: 'Characters by Unicode block' },
+  { value: 'metrics', label: 'Metrics', icon: Ruler, title: 'Vertical metrics drawn to scale' },
+];
+const GLYPHS_PER_PAGE = 120;
+const hex = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+const fmt = (v) => (v === undefined || v === null || v === '' ? '–' : typeof v === 'number' ? v.toLocaleString() : String(v));
+const fieldLabel = 'text-[11px] font-medium text-gray-500 dark:text-gray-400';
+const fieldCls = 'w-full text-xs px-2 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20';
+const checkRow = 'flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none';
+const checkCls = 'rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500';
+const panelCls = 'rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900';
+
+/** Copy characters to the clipboard, with a toast saying how many. */
+const copyChars = async (cps, what) => {
+  try {
+    await navigator.clipboard.writeText(cps.map(c => String.fromCodePoint(c)).join(''));
+    toast.success(`${plural(cps.length, 'character')} ${what} copied.`);
+  } catch { toast.error('Could not access the clipboard.'); }
+};
+
+/** SVG path data of a glyph with its origin at (x, y), drawn at `size` px per em. */
+const glyphD = (font, glyph, x, y, size) => {
+  if (!glyph) return '';
+  try { return pathToD(glyph.getPath(x, y, size), 1); } catch { return ''; }
+};
+
+/** Tags A and B each have, as chips in three groups. */
+const TagDiff = ({ title, a, b, names, explain }) => {
+  const parts = splitSets(a, b);
+  const groups = [[`Only ${names[0]}`, parts.onlyA, tone(0).chip], [`Only ${names[1]}`, parts.onlyB, tone(1).chip], ['Both', parts.both, 'bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-800/60 dark:text-gray-300 dark:border-gray-700']];
+  return (
+    <div className={cn(panelCls, 'p-4 space-y-2.5')}>
+      <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>
+      {groups.map(([label, tags, cls]) => (
+        <div key={label}>
+          <div className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">{label} ({tags.length})</div>
+          <div className="flex flex-wrap gap-1">
+            {tags.length ? tags.map(t => <span key={t} title={explain?.(t)} className={cn('tabular-nums text-[11px] px-2 py-0.5 rounded-full border', cls)}>{t}</span>) : <span className="text-[11px] text-gray-500 dark:text-gray-400">none</span>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const Stat = ({ label, value, className, onClick, title }) => {
+  const Tag = onClick ? 'button' : 'div';
+  return (
+    <Tag type={onClick ? 'button' : undefined} onClick={onClick} title={title} className={cn('rounded-2xl border px-4 py-3 text-left', onClick && 'hover:shadow-sm transition-shadow', className)}>
+      <div className="text-2xl font-semibold tabular-nums">{typeof value === 'number' ? value.toLocaleString() : value}</div>
+      <div className="text-xs mt-0.5 opacity-80">{label}</div>
+    </Tag>
+  );
+};
+
+/**
+ * The Compare page: two fonts (or every open font, for text) side by side. Its settings and
+ * downloads go into the sidebar's Compare tabs (`slot`), like the Type Tester's.
+ */
+const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBlocks, slot = null, tab = 'fonts', onClose, onOpenFonts, onShowSettings }) => {
+  const [prefs, setPrefs] = useState(loadComparePrefs);
+  const set = (patch) => setPrefs(p => ({ ...p, ...patch }));
+  useEffect(() => { saveComparePrefs(prefs); }, [prefs]);
+  const { mode, text, size, lineHeight, layout, match, guides, opacity, allFonts, glyphView, cellSize, glyphFilter, onlyDiffBlocks } = prefs;
+
+  const [aId, setAId] = useState(fontList[0]?.id ?? null);
+  const [bId, setBId] = useState(fontList[1]?.id ?? null);
+  // A font closed while this page is open: fall back to fonts still open, never the same one twice
+  const a = fontList.find(f => f.id === aId) || fontList[0] || null;
+  const b = fontList.find(f => f.id === bId && f.id !== a?.id) || fontList.find(f => f.id !== a?.id) || null;
+  const coordsOf = (f) => (f && isVariableFont(f.fontObj) ? variations[f.id] || null : null);
+  const pickA = (id) => { if (id === b?.id) setBId(a?.id); setAId(id); };
+  const pickB = (id) => { if (id === a?.id) setAId(b?.id); setBId(id); };
+  const swap = () => { setAId(b?.id); setBId(a?.id); };
+
+  // ---------------------------------------------------------------------------
+  // What the two fonts have
+  // ---------------------------------------------------------------------------
+  const data = useMemo(() => {
+    if (!a || !b) return null;
+    const ca = codepointsOf(a.fontObj);
+    const cb = codepointsOf(b.fontObj);
+    const both = [...ca].filter(c => cb.has(c)).sort((x, y) => x - y);
+    const onlyA = [...ca].filter(c => !cb.has(c)).sort((x, y) => x - y);
+    const onlyB = [...cb].filter(c => !ca.has(c)).sort((x, y) => x - y);
+    // Basic Latin and Latin-1 letters say most about how wide one font sets against the other
+    const letters = both.filter(cp => cp < 0x250 && /\p{L}/u.test(String.fromCodePoint(cp)));
+    const widthRatio = averageWidthRatio(widthDifferences(a.fontObj, b.fontObj, letters));
+    return {
+      ca, cb, both, onlyA, onlyB, widthRatio,
+      rows: coverageByBlock(ca, cb, unicodeBlocks),
+      features: [featuresOf(a.fontObj), featuresOf(b.fontObj)],
+      scripts: [scriptsOf(a.fontObj), scriptsOf(b.fontObj)],
+      facts: [fontFacts(a), fontFacts(b)],
+      metrics: [verticalMetrics(a.fontObj), verticalMetrics(b.fontObj)],
+    };
+  }, [a, b, unicodeBlocks]);
+
+  // ---------------------------------------------------------------------------
+  // Text: shaped with HarfBuzz, so the outlines, baselines and widths are exact
+  // ---------------------------------------------------------------------------
+  const textFonts = useMemo(() => {
+    if (!a || !b) return [];
+    return allFonts ? [a, b, ...fontList.filter(f => f !== a && f !== b)] : [a, b];
+  }, [allFonts, a, b, fontList]);
+  const [shaped, setShaped] = useState(null);
+  const lines = useMemo(() => text.split('\n').slice(0, 50), [text]);
+  useEffect(() => {
+    if (mode !== 'text' || textFonts.length < 2) return undefined;
+    let cancelled = false;
+    getHarfBuzz().then((hb) => {
+      if (cancelled) return;
+      const scales = matchScales(textFonts.map(f => f.fontObj), match);
+      const out = textFonts.map((f, i) => {
+        const fontSize = size * scales[i];
+        const coords = coordsOf(f);
+        const m = verticalMetrics(f.fontObj);
+        const k = fontSize / m.upm;
+        let rows;
+        try {
+          rows = lines.map(line => {
+            const lay = layoutLine(hb, f.buffer, line, { fontSize, coords });
+            return { width: lay.width, layout: lay };
+          });
+        } catch (err) {
+          console.error('Could not shape the text', err);
+          rows = null;
+        }
+        return {
+          f, i, fontSize, coords, rows,
+          lines: { ascender: m.ascender * k, descender: m.descender * k, xHeight: (m.xHeight || 0) * k, capHeight: (m.capHeight || 0) * k },
+        };
+      });
+      // Every font gets the same line pitch, so lines of different fonts stay on the same baselines
+      const pitch = size * lineHeight;
+      const top = Math.max(...out.map(o => o.lines.ascender), size * 0.8);
+      const bottom = Math.max(...out.map(o => -o.lines.descender), size * 0.2);
+      out.forEach(o => {
+        o.d = o.rows ? o.rows.map((r, li) => linePathData(hb, o.f.buffer, r.layout, { fontSize: o.fontSize, coords: o.coords, x: 0, baselineY: top + li * pitch })).join('') : '';
+        o.width = o.rows ? Math.max(0, ...o.rows.map(r => r.width)) : 0;
+        o.total = o.rows ? o.rows.reduce((s, r) => s + r.width, 0) : 0;
+      });
+      setShaped({ out, pitch, top, height: top + (lines.length - 1) * pitch + bottom });
+    }).catch((err) => { console.error(err); if (!cancelled) toast.error('The text could not be shaped.'); });
+    return () => { cancelled = true; };
+  }, [mode, textFonts, lines, size, lineHeight, match, variations]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** An SVG of shaped text: one font, or several on top of each other. */
+  const textSvg = (items) => {
+    if (!shaped) return null;
+    const pad = 12;
+    const w = Math.ceil(Math.max(...items.map(o => o.width), 10) + pad * 2);
+    const h = Math.ceil(shaped.height + pad * 2);
+    const overlay = items.length > 1;
+    const guideYs = (o) => [['baseline', 0], ['x-height', o.lines.xHeight], ['cap height', o.lines.capHeight], ['ascender', o.lines.ascender], ['descender', o.lines.descender]].filter(([, v]) => v);
+    const body = (
+      <>
+        {guides && items.map(o => lines.map((_, li) => guideYs(o).map(([name, v]) => {
+          const y = pad + shaped.top + li * shaped.pitch - v;
+          return <line key={`${o.i}-${li}-${name}`} x1={0} x2={w} y1={y} y2={y} stroke="currentColor" className={tone(o.i).text} strokeOpacity={name === 'baseline' ? 0.55 : 0.3} strokeDasharray={name === 'baseline' ? undefined : '4 4'} strokeWidth={1} vectorEffect="non-scaling-stroke"><title>{name}</title></line>;
+        })))}
+        {items.map(o => (
+          <path key={o.i} d={o.d} transform={`translate(${pad} ${pad})`} fill="currentColor" className={tone(o.i).text} fillOpacity={overlay ? opacity : 1} />
+        ))}
+      </>
+    );
+    return <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block" role="img" aria-label={`The text set in ${items.map(o => o.f.name).join(' and ')}`}>{body}</svg>;
+  };
+
+  // ---------------------------------------------------------------------------
+  // Glyphs: every character, drawn in both fonts
+  // ---------------------------------------------------------------------------
+  const [glyphQuery, setGlyphQuery] = useState('');
+  const [glyphBlock, setGlyphBlock] = useState('');
+  const [glyphPage, setGlyphPage] = useState(1);
+  const [detailCp, setDetailCp] = useState(null);
+  const glyphList = useMemo(() => {
+    if (!data || mode !== 'glyphs') return [];
+    let list = glyphFilter === 'onlyA' ? data.onlyA : glyphFilter === 'onlyB' ? data.onlyB : glyphFilter === 'all' ? [...data.both, ...data.onlyA, ...data.onlyB].sort((x, y) => x - y) : data.both;
+    if (glyphBlock) {
+      const bl = data.rows.find(r => r.name === glyphBlock);
+      if (bl) list = list.filter(cp => cp >= bl.start && cp <= bl.end);
+    }
+    const q = glyphQuery.trim();
+    if (q) {
+      const hexQ = q.replace(/^(u\+|0x)/i, '');
+      const chars = new Set(Array.from(q).map(c => c.codePointAt(0)));
+      list = list.filter(cp => chars.has(cp) || (/^[0-9a-f]{2,6}$/i.test(hexQ) && cp.toString(16).toUpperCase().padStart(4, '0').includes(hexQ.toUpperCase())));
+    }
+    if (glyphFilter === 'different') {
+      // Advance widths that differ by more than 2% of the em, biggest difference first
+      list = widthDifferences(a.fontObj, b.fontObj, list).filter(r => r.diff !== null && Math.abs(r.diff) > 20).sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff)).map(r => r.cp);
+    }
+    return list;
+  }, [data, mode, glyphFilter, glyphBlock, glyphQuery, a, b]);
+  const glyphPages = Math.max(1, Math.ceil(glyphList.length / GLYPHS_PER_PAGE));
+  const page = Math.min(glyphPage, glyphPages);
+  const pageCps = glyphList.slice((page - 1) * GLYPHS_PER_PAGE, page * GLYPHS_PER_PAGE);
+  const glyphScales = useMemo(() => (a && b ? matchScales([a.fontObj, b.fontObj], match) : [1, 1]), [a, b, match]);
+  const glyphOf = (f, cp) => { const g = glyphForCodepoint(f.fontObj, cp); return g ? getVariedGlyph(f.fontObj, g, coordsOf(f)) : null; };
+
+  /** One character in both fonts, as SVG content in a box `box` units square (baseline at 72%). */
+  const glyphPair = (cp, box, { side = glyphView === 'side' } = {}) => {
+    const ga = glyphOf(a, cp);
+    const gb = glyphOf(b, cp);
+    const em = box * 0.62;
+    const base = box * 0.72;
+    const draw = (f, g, i, cx) => {
+      if (!g) return null;
+      const s = em * glyphScales[i];
+      const adv = (g.advanceWidth || 0) * s / f.fontObj.unitsPerEm;
+      const d = glyphD(f.fontObj, g, cx - adv / 2, base, s);
+      // Overlaid: A is filled, B is an outline on top, so both shapes stay readable
+      return side || i === 0
+        ? <path d={d} fill="currentColor" className={tone(i).text} fillOpacity={side ? 1 : opacity} />
+        : <path d={d} fill="none" stroke="currentColor" className={tone(i).text} strokeWidth={1.25} vectorEffect="non-scaling-stroke" />;
+    };
+    return (
+      <>
+        <line x1={0} x2={box} y1={base} y2={base} stroke="currentColor" className="text-gray-300 dark:text-gray-700" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        <g key="a">{draw(a, ga, 0, side ? box * 0.27 : box / 2)}</g>
+        <g key="b">{draw(b, gb, 1, side ? box * 0.73 : box / 2)}</g>
+      </>
+    );
+  };
+
+  // ---------------------------------------------------------------------------
+  // Downloads
+  // ---------------------------------------------------------------------------
+  const baseName = a && b ? sanitizeFileName(`${a.name} vs ${b.name}`) : 'Font comparison';
+  const svgDoc = (w, h, inner) => `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`;
+  const exportTextSvg = async (asPng) => {
+    if (!shaped) { toast('Open the Text view first, so the text is set.'); set({ mode: 'text' }); return; }
+    const items = layout === 'overlay' ? shaped.out : null;
+    const pad = 12;
+    const blocks = items ? [items] : shaped.out.map(o => [o]);
+    const parts = blocks.map(group => {
+      const w = Math.ceil(Math.max(...group.map(o => o.width), 10) + pad * 2);
+      const h = Math.ceil(shaped.height + pad * 2);
+      const guideLines = guides ? group.flatMap(o => lines.flatMap((_, li) => [0, o.lines.xHeight, o.lines.capHeight, o.lines.ascender, o.lines.descender].filter((v, k) => k === 0 || v).map((v, k) => {
+        const y = (pad + shaped.top + li * shaped.pitch - v).toFixed(1);
+        return `<line x1="0" x2="${w}" y1="${y}" y2="${y}" stroke="${tone(o.i).hex}" stroke-opacity="${k === 0 ? 0.55 : 0.3}"${k === 0 ? '' : ' stroke-dasharray="4 4"'}/>`;
+      }))).join('') : '';
+      const paths = group.map(o => `<path d="${o.d}" transform="translate(${pad} ${pad})" fill="${tone(o.i).hex}"${group.length > 1 ? ` fill-opacity="${opacity}"` : ''}/>`).join('');
+      const label = group.length === 1 ? `<text x="${pad}" y="${h + 14}" font-family="sans-serif" font-size="12" fill="#6b7280">${escapeXml(group[0].f.name)}</text>` : '';
+      return { w, h: h + (group.length === 1 ? 22 : 0), body: guideLines + paths + label };
+    });
+    // Fonts one under another (side by side would be too wide to read in a file)
+    const W = Math.max(...parts.map(p => p.w));
+    let y = 0;
+    const inner = parts.map(p => { const g = `<g transform="translate(0 ${y})">${p.body}</g>`; y += p.h + 8; return g; }).join('');
+    const svg = svgDoc(W, y, `<rect width="100%" height="100%" fill="#ffffff"/>${inner}`);
+    if (!asPng) { saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${baseName} - text.svg`); return; }
+    try {
+      const img = new Image();
+      const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+      const scale = Math.min(2, 16384 / Math.max(W, y));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(W * scale); canvas.height = Math.round(y * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0);
+      URL.revokeObjectURL(url);
+      canvas.toBlob((blob) => { if (blob) saveAs(blob, `${baseName} - text.png`); else toast.error('The PNG could not be made.'); }, 'image/png');
+    } catch { toast.error('The PNG could not be made.'); }
+  };
+  const exportGlyphSvg = (cp) => {
+    const box = 400;
+    const em = box * 0.62;
+    const base = box * 0.72;
+    const dFor = (f, i) => {
+      const g = glyphOf(f, cp);
+      if (!g) return '';
+      const s = em * glyphScales[i];
+      const adv = (g.advanceWidth || 0) * s / f.fontObj.unitsPerEm;
+      return glyphD(f.fontObj, g, box / 2 - adv / 2, base, s);
+    };
+    const inner = `<rect width="100%" height="100%" fill="#ffffff"/><line x1="0" x2="${box}" y1="${base}" y2="${base}" stroke="#9ca3af"/>`
+      + `<path d="${dFor(a, 0)}" fill="${tone(0).hex}" fill-opacity="${opacity}"/><path d="${dFor(b, 1)}" fill="none" stroke="${tone(1).hex}" stroke-width="2"/>`
+      + `<text x="8" y="18" font-family="sans-serif" font-size="13" fill="${tone(0).hex}">${escapeXml(a.name)}</text><text x="8" y="36" font-family="sans-serif" font-size="13" fill="${tone(1).hex}">${escapeXml(b.name)}</text>`;
+    saveAs(new Blob([svgDoc(box, box, inner)], { type: 'image/svg+xml;charset=utf-8' }), `${baseName} - ${hex(cp)}.svg`);
+  };
+  const exportReport = (kind) => {
+    if (!a || !b) return;
+    const entries = allFonts ? textFonts : [a, b];
+    if (kind === 'csv') saveAs(new Blob([`\uFEFF${compareReportCsv(entries, unicodeBlocks)}`], { type: 'text/csv;charset=utf-8' }), `${baseName} - report.csv`);
+    else saveAs(new Blob([compareReportJson([a, b], unicodeBlocks)], { type: 'application/json' }), `${baseName} - report.json`);
+  };
+  const exportMissing = (which) => {
+    const cps = which === 'A' ? data.onlyA : data.onlyB;
+    const f = which === 'A' ? a : b;
+    const other = which === 'A' ? b : a;
+    if (!cps.length) { toast(`${other.name} has every character ${f.name} has.`); return; }
+    const body = cps.map(cp => `${hex(cp)}\t${String.fromCodePoint(cp)}`).join('\n');
+    saveAs(new Blob([`Characters in ${f.name} that ${other.name} lacks (${cps.length})\n\n${body}\n`], { type: 'text/plain;charset=utf-8' }), sanitizeFileName(`Only in ${f.name}`) + '.txt');
+  };
+
+  // ---------------------------------------------------------------------------
+  // Sidebar panels
+  // ---------------------------------------------------------------------------
+  const fontSelect = (value, onChange, label) => (
+    <select aria-label={label} value={value ?? ''} onChange={(e) => onChange(fontList.find(f => String(f.id) === e.target.value)?.id)} className={fieldCls}>
+      {fontList.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+    </select>
+  );
+  const instancePicker = (f, i) => {
+    if (!f || !isVariableFont(f.fontObj)) return null;
+    const named = getNamedInstances(f.fontObj);
+    const current = getInstanceName(f.fontObj, variations[f.id] || getDefaultCoords(f.fontObj)) || 'Custom instance';
+    if (!named.length) return <p className="text-[10px] text-gray-500 dark:text-gray-400">Variable font: {current}. Set its axes in the Font tab.</p>;
+    return (
+      <select aria-label={`Instance of ${letter(i)}`} value={named.find(n => n.name === current)?.name ?? ''} onChange={(e) => { const n = named.find(x => x.name === e.target.value); if (n) onVariationChange?.(f.id, n.coordinates); }} className={fieldCls}>
+        {!named.some(n => n.name === current) && <option value="" disabled>{current}</option>}
+        {named.map(n => <option key={n.name} value={n.name}>{n.name}</option>)}
+      </select>
+    );
+  };
+  const fontsPanel = (
+    <>
+      <Section id="cmp-fonts" title="Fonts to compare" icon={GitCompare} dense>
+        {fontList.length < 2 ? (
+          <p className="text-xs text-gray-500 dark:text-gray-400">{fontList.length ? 'Open one more font to compare it with this one.' : 'Open two or more fonts to compare them.'}</p>
+        ) : (
+          <>
+            {[[a, pickA, 0], [b, pickB, 1]].map(([f, pick, i]) => (
+              <div key={i} className="space-y-1">
+                <span className={cn('text-[11px] font-semibold', tone(i).text)}>{letter(i)}</span>
+                {fontSelect(f?.id, pick, `Font ${letter(i)}`)}
+                {instancePicker(f, i)}
+              </div>
+            ))}
+            <Button variant="outline" size="xs" onClick={swap} className="w-full"><ArrowLeftRight size={12} /> Swap A and B</Button>
+            <label className={checkRow} title="Set the text in every open font, not only A and B"><input type="checkbox" className={checkCls} checked={allFonts} onChange={(e) => set({ allFonts: e.target.checked })} /> Text and report: every open font ({fontList.length})</label>
+          </>
+        )}
+      </Section>
+      {fontList.length > 2 && (
+        <Section id="cmp-list" title="Open fonts" icon={Layers} badge={fontList.length} dense>
+          <ul className="space-y-1">
+            {fontList.map(f => {
+              const role = f === a ? 0 : f === b ? 1 : null;
+              return (
+                <li key={f.id} className="flex items-center gap-1.5 text-xs">
+                  <span className={cn('w-4 text-center font-semibold', role !== null ? tone(role).text : 'text-gray-400')}>{role !== null ? letter(role) : '·'}</span>
+                  <span className="flex-1 min-w-0 truncate text-gray-700 dark:text-gray-300" title={f.fileName}>{f.name}</span>
+                  <button type="button" onClick={() => pickA(f.id)} disabled={role === 0} className="px-1.5 py-0.5 rounded text-[10px] font-semibold text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-900/30 disabled:opacity-30" title={`Compare ${f.name} as A`}>A</button>
+                  <button type="button" onClick={() => pickB(f.id)} disabled={role === 1} className="px-1.5 py-0.5 rounded text-[10px] font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/30 disabled:opacity-30" title={`Compare ${f.name} as B`}>B</button>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
+    </>
+  );
+  const settingsPanel = (
+    <>
+      <Section id="cmp-text" title="Text" icon={Type} dense>
+        <div className="space-y-1.5">
+          <label htmlFor="cmp-sample" className={fieldLabel}>Sample text</label>
+          <textarea id="cmp-sample" value={text} onChange={(e) => set({ text: e.target.value.slice(0, 2000) })} rows={3} className={cn(fieldCls, 'resize-y')} />
+          <div className="flex flex-wrap gap-1">
+            {COMPARE_SAMPLES.map(s => <button key={s.label} type="button" onClick={() => set({ text: s.text, mode: 'text' })} className="text-[10px] px-2 py-0.5 rounded-full border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300">{s.label}</button>)}
+          </div>
+        </div>
+        <SliderControl label="Size" value={size} min={12} max={240} step={1} onChange={(v) => set({ size: v })} unit="px" />
+        <SliderControl label="Line height" value={lineHeight} min={0.8} max={3} step={0.05} onChange={(v) => set({ lineHeight: v })} unit="×" />
+        <div className="space-y-1.5">
+          <span className={fieldLabel}>Layout</span>
+          <Segmented size="xs" value={layout} onChange={(v) => set({ layout: v })} options={[
+            { value: 'stacked', label: 'Stacked', icon: Rows3, title: 'One font under another' },
+            { value: 'side', label: 'Side', icon: Columns2, title: 'Side by side' },
+            { value: 'overlay', label: 'Overlay', icon: SquareStack, title: 'On top of each other' },
+          ]} />
+        </div>
+      </Section>
+      <Section id="cmp-look" title="Matching and guides" icon={SlidersHorizontal} dense>
+        <div className="space-y-1.5">
+          <span className={fieldLabel}>Match the size by</span>
+          <Segmented size="xs" value={match} onChange={(v) => set({ match: v })} options={[
+            { value: 'em', label: 'Em', title: 'The same font size' },
+            { value: 'x', label: 'x-height', title: 'Scale B so its x-height matches A' },
+            { value: 'cap', label: 'Cap height', title: 'Scale B so its cap height matches A' },
+          ]} />
+        </div>
+        <label className={checkRow}><input type="checkbox" className={checkCls} checked={guides} onChange={(e) => set({ guides: e.target.checked })} /> Guide lines (baseline, x-height, cap height, ascender, descender)</label>
+        <SliderControl label="Overlay opacity" value={Math.round(opacity * 100)} min={10} max={100} step={5} onChange={(v) => set({ opacity: v / 100 })} unit="%" />
+        <div className="space-y-1.5">
+          <span className={fieldLabel}>Glyphs drawn</span>
+          <Segmented size="xs" value={glyphView} onChange={(v) => set({ glyphView: v })} options={[
+            { value: 'overlay', label: 'Overlaid', title: 'A filled, B as an outline on top' },
+            { value: 'side', label: 'Side by side', title: 'A on the left, B on the right' },
+          ]} />
+        </div>
+        <SliderControl label="Glyph box size" value={cellSize} min={64} max={200} step={8} onChange={(v) => set({ cellSize: v })} unit="px" />
+      </Section>
+    </>
+  );
+  const exportPanel = (
+    <Section id="cmp-export" title="Downloads" icon={Download} dense>
+      {!data ? <p className="text-xs text-gray-500 dark:text-gray-400">Open two fonts to download a comparison.</p> : (
+        <div className="space-y-1.5">
+          <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportReport('csv')}><FileText size={14} /> Report (.csv): metrics and coverage</Button>
+          <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportReport('json')}><FileJson size={14} /> Report (.json)</Button>
+          <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportTextSvg(false)}><ImageIcon size={14} /> Text comparison (.svg)</Button>
+          <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportTextSvg(true)}><ImageIcon size={14} /> Text comparison (.png)</Button>
+          <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportMissing('A')}><FileText size={14} /> <span className="truncate">Only in {a.name} (.txt)</span></Button>
+          <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportMissing('B')}><FileText size={14} /> <span className="truncate">Only in {b.name} (.txt)</span></Button>
+          {detailCp !== null && <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportGlyphSvg(detailCp)}><ImageIcon size={14} /> {hex(detailCp)} overlaid (.svg)</Button>}
+          <p className="text-[10px] text-gray-500 dark:text-gray-400 pt-1">The text downloads use the Text view's size, layout and guides{allFonts ? ', with every open font' : ''}.</p>
+        </div>
+      )}
+    </Section>
+  );
+  const sidebarPanel = tab === 'export' ? exportPanel : tab === 'settings' ? settingsPanel : fontsPanel;
+
+  // ---------------------------------------------------------------------------
+  // Page
+  // ---------------------------------------------------------------------------
+  const empty = fontList.length < 2;
+  const names = a && b ? [a.name, b.name] : ['A', 'B'];
+
+  const header = (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><GitCompare size={14} /> Compare fonts</div>
+        <h2 className="text-xl sm:text-2xl font-semibold text-gray-900 dark:text-white mt-1 break-words">
+          <span className={tone(0).text}>{a.name}</span> <span className="text-gray-500 dark:text-gray-400 font-normal">vs</span> <span className={tone(1).text}>{b.name}</span>
+        </h2>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button variant="outline" size="sm" onClick={swap} title="Swap A and B"><ArrowLeftRight size={14} /> <span className="hidden sm:inline">Swap</span></Button>
+        {!slot && onShowSettings && <Button variant="outline" size="sm" onClick={onShowSettings} title="Fonts, settings and downloads"><SlidersHorizontal size={14} /> <span className="hidden sm:inline">Settings</span></Button>}
+      </div>
+    </div>
+  );
+
+  const overview = data && (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Stat label="Characters in both" value={data.both.length} className="border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100 bg-white dark:bg-gray-900" onClick={() => set({ mode: 'glyphs', glyphFilter: 'both' })} title="Show them" />
+        <Stat label={`Only in ${a.name}`} value={data.onlyA.length} className="border-brand-200 dark:border-brand-900 bg-brand-50/60 dark:bg-brand-950/30 text-brand-800 dark:text-brand-200" onClick={() => set({ mode: 'glyphs', glyphFilter: 'onlyA' })} title="Show them" />
+        <Stat label={`Only in ${b.name}`} value={data.onlyB.length} className="border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200" onClick={() => set({ mode: 'glyphs', glyphFilter: 'onlyB' })} title="Show them" />
+        <Stat
+          label={data.widthRatio ? `${b.name} against ${a.name}, shared Latin letters` : 'No shared Latin letters to measure'}
+          value={data.widthRatio ? `${data.widthRatio >= 1 ? '+' : '−'}${Math.abs((data.widthRatio - 1) * 100).toFixed(1)}% width` : '–'}
+          className="border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100 bg-white dark:bg-gray-900"
+          onClick={data.widthRatio ? () => set({ mode: 'glyphs', glyphFilter: 'different' }) : undefined} title="Show the characters whose widths differ most"
+        />
+      </div>
+      <div className={cn(panelCls, 'overflow-x-auto')}>
+        <table className="w-full min-w-[30rem] text-xs">
+          <thead className="bg-gray-50 dark:bg-gray-800/60 text-left">
+            <tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400 w-40"><span className="sr-only">Property</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{letter(i)} · {f.name}</th>)}</tr>
+          </thead>
+          <tbody>
+            {[
+              ['Family', ...data.facts.map(x => x.family)],
+              ['Style', ...data.facts.map(x => x.style)],
+              ['Version', ...data.facts.map(x => x.version)],
+              ['Designer', ...data.facts.map(x => x.designer || x.manufacturer)],
+              ['Format', ...data.facts.map(x => `${x.format} · ${x.outlines} outlines`)],
+              ['File size', ...data.facts.map(x => (x.fileSize ? `${(x.fileSize / 1024).toFixed(1)} KB` : '–'))],
+              ['Glyphs', ...data.facts.map(x => x.glyphs)],
+              ['Characters', data.ca.size, data.cb.size],
+              ['Units per em', ...data.metrics.map(m => m.upm)],
+              ['x-height (per 1000)', ...data.metrics.map(m => (m.xHeight ? Math.round(m.xHeight * 1000 / m.upm) : '–'))],
+              ['Cap height (per 1000)', ...data.metrics.map(m => (m.capHeight ? Math.round(m.capHeight * 1000 / m.upm) : '–'))],
+              ['Weight class', ...data.metrics.map(m => m.weightClass)],
+              ['Italic angle', ...data.metrics.map(m => m.italicAngle)],
+              ['Variable axes', ...data.facts.map(x => x.axes.join(', ') || '–')],
+              ['Named instances', ...data.facts.map(x => x.instances || '–')],
+              ['Licence', ...data.facts.map(x => x.license)],
+            ].map(([label, va, vb]) => {
+              const differs = String(va) !== String(vb);
+              return (
+                <tr key={label} className="border-t border-gray-100 dark:border-gray-800 align-top">
+                  <td className="px-3 py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
+                  {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums break-words', label === 'Licence' && 'line-clamp-3', differs ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')} title={label === 'Licence' ? String(v || '') : undefined}>{fmt(v)}</td>)}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="grid md:grid-cols-2 gap-4">
+        <TagDiff title="OpenType features" a={data.features[0]} b={data.features[1]} names={names} explain={(t) => (featureLabel(t) !== t ? featureLabel(t) : undefined)} />
+        <TagDiff title="Scripts" a={data.scripts[0]} b={data.scripts[1]} names={names} />
+      </div>
+    </div>
+  );
+
+  const textView = (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <textarea aria-label="Sample text" value={text} onChange={(e) => set({ text: e.target.value.slice(0, 2000) })} rows={2} className={cn(fieldCls, 'text-sm flex-1 min-w-[14rem]')} />
+        <div className="w-full sm:w-auto"><Segmented size="xs" value={layout} onChange={(v) => set({ layout: v })} options={[
+          { value: 'stacked', label: 'Stacked', icon: Rows3 },
+          { value: 'side', label: 'Side', icon: Columns2 },
+          { value: 'overlay', label: 'Overlay', icon: SquareStack },
+        ]} /></div>
+      </div>
+      {!shaped ? <div className="py-16 text-center text-sm text-gray-500 dark:text-gray-400">Setting the text…</div> : (
+        <>
+          {layout === 'overlay' ? (
+            <div className={cn(panelCls, 'p-3 overflow-x-auto')}>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] mb-2">{shaped.out.map(o => <span key={o.i} className={cn('font-semibold', tone(o.i).text)}>{letter(o.i)} · {o.f.name}</span>)}</div>
+              {textSvg(shaped.out)}
+            </div>
+          ) : (
+            <div className={cn(layout === 'side' ? 'grid gap-3' : 'space-y-3')} style={layout === 'side' ? { gridTemplateColumns: `repeat(${Math.min(shaped.out.length, 3)}, minmax(0, 1fr))` } : undefined}>
+              {shaped.out.map(o => (
+                <div key={o.i} className={cn(panelCls, 'p-3 overflow-x-auto')}>
+                  <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                    <span className={cn('font-semibold truncate', tone(o.i).text)}>{letter(o.i)} · {o.f.name}{o.coords ? ` · ${getInstanceName(o.f.fontObj, o.coords) || 'custom instance'}` : ''}</span>
+                    <span className="tabular-nums text-gray-500 dark:text-gray-400 shrink-0" title="Width of the widest line, and the font size used">{Math.round(o.width).toLocaleString()} px{o.i > 0 && shaped.out[0].total > 0 ? ` (${o.total >= shaped.out[0].total ? '+' : '−'}${Math.abs((o.total / shaped.out[0].total - 1) * 100).toFixed(1)}%)` : ''}{Math.abs(o.fontSize - size) > 0.05 ? ` · ${o.fontSize.toFixed(1)} px` : ''}</span>
+                  </div>
+                  {o.rows ? textSvg([o]) : <p className="text-xs text-red-600 dark:text-red-400 py-4">This font's text could not be set.</p>}
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-start gap-1.5"><Info size={12} className="shrink-0 mt-0.5" /> Set with HarfBuzz, so ligatures, kerning and complex scripts shape as they will in use. Width differences are against {a.name}{match !== 'em' ? `, with sizes matched by ${match === 'x' ? 'x-height' : 'cap height'}` : ''}.</p>
+        </>
+      )}
+    </div>
+  );
+
+  const detail = detailCp !== null && (() => {
+    const ga = glyphOf(a, detailCp);
+    const gb = glyphOf(b, detailCp);
+    const ma = ga ? glyphMeasures(a.fontObj, ga) : null;
+    const mb = gb ? glyphMeasures(b.fontObj, gb) : null;
+    const rows = [['Advance width', 'advance'], ['Left side bearing', 'lsb'], ['Right side bearing', 'rsb'], ['Ink width', 'width'], ['Ink height', 'height'], ['Top', 'top'], ['Bottom', 'bottom'], ['Contours', 'contours'], ['Points', 'points']];
+    return (
+      <div className="fixed inset-0 z-[70] bg-gray-950/40 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setDetailCp(null)} role="presentation">
+        <div role="dialog" aria-modal="true" aria-label={`${hex(detailCp)} in both fonts`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setDetailCp(null); } }} className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 space-y-4 animate-pop">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{hex(detailCp)}</div>
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{String.fromCodePoint(detailCp)}</h3>
+            </div>
+            <div className="flex items-center gap-1">
+              <Button variant="ghost" size="sm" onClick={() => exportGlyphSvg(detailCp)} title="Download the overlay as SVG"><Download size={14} /> SVG</Button>
+              <Button variant="ghost" size="icon" onClick={() => setDetailCp(null)} title="Close (Esc)" autoFocus><X size={18} /></Button>
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <svg viewBox="0 0 300 300" className={cn(panelCls, 'w-full aspect-square')} role="img" aria-label="Both glyphs overlaid">{glyphPair(detailCp, 300, { side: false })}</svg>
+            <svg viewBox="0 0 300 300" className={cn(panelCls, 'w-full aspect-square')} role="img" aria-label="Both glyphs side by side">{glyphPair(detailCp, 300, { side: true })}</svg>
+          </div>
+          <table className="w-full text-xs">
+            <thead><tr className="text-left"><th className="py-1 font-medium text-gray-500 dark:text-gray-400">Per 1000 units</th><th className={cn('py-1 font-semibold', tone(0).text)}>{a.name}</th><th className={cn('py-1 font-semibold', tone(1).text)}>{b.name}</th><th className="py-1 font-medium text-gray-500 dark:text-gray-400">B − A</th></tr></thead>
+            <tbody>
+              {rows.map(([label, key]) => {
+                const va = ma?.[key]; const vb = mb?.[key];
+                const diff = typeof va === 'number' && typeof vb === 'number' ? vb - va : null;
+                return (
+                  <tr key={key} className="border-t border-gray-100 dark:border-gray-800">
+                    <td className="py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
+                    <td className="py-1.5 tabular-nums">{ma ? fmt(va) : 'missing'}</td>
+                    <td className="py-1.5 tabular-nums">{mb ? fmt(vb) : 'missing'}</td>
+                    <td className={cn('py-1.5 tabular-nums', diff ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400')}>{diff === null ? '–' : diff > 0 ? `+${diff}` : diff}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  })();
+
+  const glyphsView = data && (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[10rem] max-w-xs">
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input type="text" aria-label="Find characters" placeholder="Characters or hex…" value={glyphQuery} onChange={(e) => { setGlyphQuery(e.target.value); setGlyphPage(1); }} className={cn(fieldCls, 'pl-8 text-sm')} />
+        </div>
+        <select aria-label="Unicode block" value={glyphBlock} onChange={(e) => { setGlyphBlock(e.target.value); setGlyphPage(1); }} className={cn(fieldCls, 'w-auto max-w-[14rem]')}>
+          <option value="">All blocks</option>
+          {data.rows.map(r => <option key={r.name} value={r.name}>{r.name}</option>)}
+        </select>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Which characters">
+          {[['all', 'All', data.ca.size + data.onlyB.length], ['both', 'In both', data.both.length], ['different', 'Different widths', null], ['onlyA', `Only ${letter(0)}`, data.onlyA.length], ['onlyB', `Only ${letter(1)}`, data.onlyB.length]].map(([v, label, n]) => (
+            <button key={v} type="button" aria-pressed={glyphFilter === v} onClick={() => { set({ glyphFilter: v }); setGlyphPage(1); }} className={cn('px-2.5 py-1 rounded-full text-[11px] font-medium border whitespace-nowrap', glyphFilter === v ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>{label}{n !== null ? ` · ${n.toLocaleString()}` : ''}</button>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
+        <span className={cn('font-semibold', tone(0).text)}>{glyphView === 'side' ? 'Left' : 'Filled'}: {a.name}</span>
+        <span className={cn('font-semibold', tone(1).text)}>{glyphView === 'side' ? 'Right' : 'Outline'}: {b.name}</span>
+        <span>{plural(glyphList.length, 'character')}{glyphFilter === 'different' ? ' whose widths differ by more than 2% of the em, biggest first' : ''}</span>
+        <span className="ml-auto">Click a character for its measurements</span>
+      </div>
+      {glyphList.length === 0 ? (
+        <div className="py-16 text-center text-sm text-gray-500 dark:text-gray-400">No characters match.</div>
+      ) : (
+        <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${cellSize}px, 1fr))` }}>
+          {pageCps.map(cp => {
+            const inA = data.ca.has(cp); const inB = data.cb.has(cp);
+            return (
+              <button key={cp} type="button" onClick={() => setDetailCp(cp)} className={cn(panelCls, 'group p-1 text-left hover:border-brand-300 dark:hover:border-brand-700 hover:shadow-sm transition')} title={`${hex(cp)}${!inA ? `: not in ${a.name}` : !inB ? `: not in ${b.name}` : ''}`}>
+                <svg viewBox="0 0 100 100" className="w-full aspect-square" aria-hidden="true">{glyphPair(cp, 100)}</svg>
+                <div className="flex items-center justify-between gap-1 px-1 pb-0.5 text-[10px] tabular-nums text-gray-500 dark:text-gray-400">
+                  <span className="truncate">{hex(cp)}</span>
+                  {(!inA || !inB) && <span className={cn('font-semibold', !inA ? tone(1).text : tone(0).text)}>{!inA ? 'B' : 'A'} only</span>}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {glyphPages > 1 && <PaginationControls currentPage={page} totalPages={glyphPages} setCurrentPage={setGlyphPage} />}
+    </div>
+  );
+
+  const coverageView = data && (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-gray-500 dark:text-gray-400">Bars show how much of each block a font covers. Click a block to see its characters; click the characters to copy them.</p>
+        <label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label>
+      </div>
+      <div className={cn(panelCls, 'overflow-x-auto')}>
+        <table className="w-full min-w-[40rem] text-xs">
+          <thead className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 text-left">
+            <tr><th className="px-3 py-2 font-medium">Block</th><th className={cn('px-3 py-2 font-medium w-40', tone(0).text)}>{a.name}</th><th className={cn('px-3 py-2 font-medium w-40', tone(1).text)}>{b.name}</th><th className="px-3 py-2 font-medium">Missing from {letter(1)}</th><th className="px-3 py-2 font-medium">Missing from {letter(0)}</th></tr>
+          </thead>
+          <tbody>
+            {(() => {
+              const rows = onlyDiffBlocks ? data.rows.filter(r => r.onlyA.length || r.onlyB.length) : data.rows;
+              if (!rows.length) return <tr><td colSpan={5} className="px-3 py-6 text-center text-gray-500 dark:text-gray-400">{unicodeBlocks?.length ? 'Both fonts cover exactly the same characters.' : 'The Unicode block list could not be loaded, so coverage by block is not shown.'}</td></tr>;
+              return rows.map(r => (
+                <tr key={r.name} className="border-t border-gray-100 dark:border-gray-800 align-top">
+                  <td className="px-3 py-2"><button type="button" onClick={() => { setGlyphBlock(r.name); set({ mode: 'glyphs', glyphFilter: 'all' }); setGlyphPage(1); }} className="text-left text-gray-800 dark:text-gray-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline">{r.name}</button></td>
+                  {[r.a, r.b].map((n, i) => (
+                    <td key={i} className="px-3 py-2">
+                      <div className="tabular-nums">{n.toLocaleString()}{r.size ? <span className="text-gray-400"> / {r.size.toLocaleString()}</span> : ''}</div>
+                      {r.size > 0 && <div className="mt-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden"><div className={cn('h-full rounded-full', i ? 'bg-amber-500' : 'bg-brand-600 dark:bg-brand-400')} style={{ width: `${Math.min(100, (n / r.size) * 100)}%` }} /></div>}
+                    </td>
+                  ))}
+                  {[[r.onlyA, `missing from ${b.name}`], [r.onlyB, `missing from ${a.name}`]].map(([cps, what], i) => (
+                    <td key={i} className="px-3 py-2">
+                      {cps.length > 0 ? (
+                        <button type="button" onClick={() => copyChars(cps, what)} className="group text-left" title="Copy these characters">
+                          <span className="text-gray-900 dark:text-gray-100 text-sm break-all">{cps.slice(0, 24).map(c => String.fromCodePoint(c)).join(' ')}{cps.length > 24 ? ' …' : ''}</span>
+                          <span className="ml-1 text-[10px] text-gray-500 dark:text-gray-400 group-hover:text-brand-600 whitespace-nowrap"><Copy size={10} className="inline -mt-0.5" /> {cps.length.toLocaleString()}</span>
+                        </button>
+                      ) : <span className="text-gray-300 dark:text-gray-600">–</span>}
+                    </td>
+                  ))}
+                </tr>
+              ));
+            })()}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
+  const metricsView = data && (() => {
+    const H = 260;
+    const em = 170;
+    const sample = 'Hxgp';
+    const panels = [a, b].map((f, i) => {
+      const m = data.metrics[i];
+      const s = em * glyphScales[i] / m.upm;
+      const base = 40 + m.ascender * (em / m.upm);
+      let x = 70;
+      const glyphs = Array.from(sample).map(ch => {
+        const g = glyphOf(f, ch.codePointAt(0));
+        if (!g) return null;
+        const d = glyphD(f.fontObj, g, x, base, em * glyphScales[i]);
+        x += (g.advanceWidth || 0) * s;
+        return d;
+      }).filter(Boolean).join('');
+      const marks = [['Ascender', m.ascender], ['Cap height', m.capHeight], ['x-height', m.xHeight], ['Baseline', 0], ['Descender', m.descender]].filter(([, v]) => v !== undefined && v !== null);
+      return { f, i, m, base, glyphs, marks, k: em * glyphScales[i] / m.upm, w: Math.max(x + 20, 320) };
+    });
+    return (
+      <div className="space-y-4">
+        <p className="text-xs text-gray-500 dark:text-gray-400">Each font drawn at the same size{match !== 'em' ? ` (B scaled to match ${match === 'x' ? 'the x-height' : 'the cap height'})` : ''}, with its own vertical metrics. Numbers are in the font's units.</p>
+        <div className="grid lg:grid-cols-2 gap-3">
+          {panels.map(p => (
+            <div key={p.i} className={cn(panelCls, 'p-3 overflow-x-auto')}>
+              <div className={cn('text-[11px] font-semibold mb-1', tone(p.i).text)}>{letter(p.i)} · {p.f.name}</div>
+              <svg width={p.w} height={H} viewBox={`0 0 ${p.w} ${H}`} className="block" role="img" aria-label={`${p.f.name} vertical metrics`}>
+                {p.marks.map(([name, v]) => {
+                  const y = p.base - v * p.k;
+                  return (
+                    <g key={name}>
+                      <line x1={60} x2={p.w} y1={y} y2={y} stroke="currentColor" className={name === 'Baseline' ? 'text-gray-400 dark:text-gray-500' : 'text-gray-300 dark:text-gray-700'} strokeDasharray={name === 'Baseline' ? undefined : '4 4'} />
+                      <text x={2} y={y - 2} fontSize={9} className="fill-gray-500 dark:fill-gray-400">{name}</text>
+                      <text x={2} y={y + 9} fontSize={9} className="fill-gray-400 dark:fill-gray-500 tabular-nums">{v}</text>
+                    </g>
+                  );
+                })}
+                <path d={p.glyphs} fill="currentColor" className={tone(p.i).text} />
+              </svg>
+            </div>
+          ))}
+        </div>
+        <div className={cn(panelCls, 'overflow-x-auto')}>
+          <table className="w-full min-w-[28rem] text-xs">
+            <thead className="bg-gray-50 dark:bg-gray-800/60 text-left"><tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400"><span className="sr-only">Metric</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{f.name}</th>)}</tr></thead>
+            <tbody>
+              {metricRows([a, b]).filter(([label]) => !['Family', 'Style', 'Version', 'Format', 'Glyphs', 'Characters', 'Variable axes', 'Named instances'].includes(label)).map(([label, va, vb]) => (
+                <tr key={label} className="border-t border-gray-100 dark:border-gray-800">
+                  <td className="px-3 py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
+                  {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums', String(va) !== String(vb) ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{fmt(v)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  })();
+
+  return (
+    <div className="pb-32 max-w-6xl mx-auto space-y-5 animate-fade-in">
+      {slot && createPortal(<div key={`cmp-${tab}`}>{sidebarPanel}</div>, slot)}
+      {empty ? (
+        <div className="max-w-xl mx-auto py-20 text-center space-y-3">
+          <GitCompare size={32} className="mx-auto text-gray-500 dark:text-gray-400" />
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{fontList.length ? 'Open one more font to compare' : 'Open two fonts to compare them'}</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400">See the characters, features, scripts and metrics that differ, the same text set in each, and every glyph drawn on top of its counterpart.</p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700 cursor-pointer relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={16} /> Open fonts<input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={onOpenFonts} /></label>
+            <Button variant="outline" size="md" onClick={onClose}>Back to glyphs</Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {header}
+          <div className="overflow-x-auto -mx-1 px-1"><div className="min-w-[30rem]"><Segmented value={mode} onChange={(v) => set({ mode: v })} options={MODES} /></div></div>
+          {mode === 'overview' && overview}
+          {mode === 'text' && textView}
+          {mode === 'glyphs' && glyphsView}
+          {mode === 'coverage' && coverageView}
+          {mode === 'metrics' && metricsView}
+          {detail}
+        </>
+      )}
+    </div>
+  );
+};
+
+export default CompareStudio;

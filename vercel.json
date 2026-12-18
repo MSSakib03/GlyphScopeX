@@ -1,6 +1,13 @@
 {
   "trailingSlash": false,
   "rewrites": [
-    { "source": "/typetester", "destination": "/index.html" }
+    {
+      "source": "/typetester",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/compare",
+      "destination": "/index.html"
+    }
   ]
 }

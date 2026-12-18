@@ -17,3 +17,27 @@ export const addressFor = (loc, tester) => {
   if (loc.protocol === 'file:') return `${loc.pathname}${search}${tester ? TESTER_HASH : ''}`;
   return `${tester ? TESTER_PATH : '/'}${search}`;
 };
+
+// Pages with an address of their own: the Type Tester and the Compare page
+export const PAGES = Object.freeze({
+  tester: { path: TESTER_PATH, hash: TESTER_HASH },
+  compare: { path: '/compare', hash: '#compare' },
+});
+
+/** Which page a location shows ('tester', 'compare'), or null for the glyphs. */
+export const pageOfLocation = (loc) => {
+  if (!loc) return null;
+  const path = loc.pathname.replace(/\/+$/, '');
+  for (const [page, { path: p, hash }] of Object.entries(PAGES)) {
+    if (loc.protocol === 'file:' ? loc.hash === hash : path === p || loc.hash === hash) return page;
+  }
+  return null;
+};
+
+/** The address of a page (null: the glyphs), keeping the query. */
+export const addressForPage = (loc, page) => {
+  const search = loc.search || '';
+  const target = page ? PAGES[page] : null;
+  if (loc.protocol === 'file:') return `${loc.pathname}${search}${target ? target.hash : ''}`;
+  return `${target ? target.path : '/'}${search}`;
+};

@@ -22,7 +22,7 @@ import { SubsetDialog, SpriteDialog } from './components/ExportDialogs';
 import ViewErrorBoundary from './components/ViewErrorBoundary';
 const KerningView = lazy(() => import('./components/KerningView'));
 const SpecimenView = lazy(() => import('./components/SpecimenView'));
-const CompareView = lazy(() => import('./components/CompareView'));
+const CompareStudio = lazy(() => import('./components/CompareStudio'));
 import { SOURCE_KINDS } from './utils/ligatures';
 import { parseFontFile, decodeFontFile, yieldToBrowser, fileExtension, findBlockIndex } from './utils/fontLoader';
 import { parseSubsetCodePoints, codepointsOfGlyphs, getLicenseProblems, buildSubset, isCffData } from './utils/fontBuild';
@@ -31,7 +31,7 @@ import { initialSidebarWidth } from './utils/sidebarWidth';
 import { setThemeFavicon } from './utils/favicon';
 import { startClipSession, advanceClipSession, addToClipHistory, earlierFixes, withoutIndices } from './utils/clipSession';
 import { loadFontEdits, saveFontEdits, clearFontEdits, fontEditsKey, takeStoredEdits } from './utils/fontEdits';
-import { isTesterLocation, addressFor } from './utils/route';
+import { pageOfLocation, addressForPage, PAGES } from './utils/route';
 
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, codesOf, toHex,
@@ -122,7 +122,9 @@ export default function GlyphScopeX() {
   const [darkMode, setDarkMode] = useState(readInitialDark);
   const [isDragging, setIsDragging] = useState(false);
   // all | block | errors | tester | overview …; the Type Tester has its own address (utils/route)
-  const [viewMode, setViewMode] = useState(() => (typeof window !== 'undefined' && isTesterLocation(window.location) ? 'tester' : 'all'));
+  const [viewMode, setViewMode] = useState(() => (typeof window !== 'undefined' && pageOfLocation(window.location)) || 'all');
+  const [compareTab, setCompareTab] = useState('fonts');
+  const [compareSlot, setCompareSlot] = useState(null);
   // The Type Tester's sidebar tabs: Customize (text, canvas, features) and Export
   const [testerTab, setTesterTab] = useState('customize');
   const [activeBlockName, setActiveBlockName] = useState(null);
@@ -1272,8 +1274,7 @@ export default function GlyphScopeX() {
       if (compareFontIndex === index) setCompareFontIndex(null);
       else if (compareFontIndex !== null && compareFontIndex > index) setCompareFontIndex(compareFontIndex - 1);
     }
-    if (remaining.length === 0) setViewMode(v => (v === 'tester' ? v : 'all'));
-    else if (remaining.length === 1) setViewMode(v => (v === 'compare' ? 'all' : v)); // nothing left to compare with
+    if (remaining.length === 0) setViewMode(v => (v in PAGES ? v : 'all'));
   };
 
   /** Remove a font, asking first when it holds glyph changes that would be lost. */
@@ -1975,16 +1976,17 @@ export default function GlyphScopeX() {
     }
   }, [isToolView, inspectIndex, isSidebarOpen]);
 
-  // The address follows the Type Tester (/typetester), and Back and Forward move in and out of it
-  const isTester = viewMode === 'tester';
+  // The address follows the pages that have one (/typetester, /compare), and Back and Forward
+  // move in and out of them
+  const pageView = viewMode in PAGES ? viewMode : null;
   useEffect(() => {
-    if (isTesterLocation(window.location) === isTester) return;
-    try { window.history.pushState(null, '', addressFor(window.location, isTester)); } catch { /* address can't change here */ }
-  }, [isTester]);
+    if (pageOfLocation(window.location) === pageView) return;
+    try { window.history.pushState(null, '', addressForPage(window.location, pageView)); } catch { /* address can't change here */ }
+  }, [pageView]);
   useEffect(() => {
     const onPop = () => {
-      const tester = isTesterLocation(window.location);
-      setViewMode(v => (tester ? 'tester' : v === 'tester' ? 'all' : v));
+      const p = pageOfLocation(window.location);
+      setViewMode(v => (p || (v in PAGES ? 'all' : v)));
     };
     window.addEventListener('popstate', onPop);
     window.addEventListener('hashchange', onPop);
@@ -1992,8 +1994,8 @@ export default function GlyphScopeX() {
   }, []);
   useEffect(() => {
     const base = 'GlyphScopeX – Explore & Extract Glyphs!';
-    document.title = isTester ? 'Type Tester – GlyphScopeX' : base;
-  }, [isTester]);
+    document.title = pageView === 'tester' ? 'Type Tester – GlyphScopeX' : pageView === 'compare' ? 'Compare fonts – GlyphScopeX' : base;
+  }, [pageView]);
   const changeCardSize = (dir) => setCardSize(cur => CARD_SIZE_ORDER[Math.max(0, Math.min(CARD_SIZE_ORDER.length - 1, CARD_SIZE_ORDER.indexOf(cur) + dir))]);
   const handleInspect = useCallback((idx) => { setInspectIndex(idx); setFocusedGlyphIndex(idx); }, []);
   const viewBlock = (block) => { setActiveBlockName(block.name); goToView('block'); };
@@ -2038,9 +2040,9 @@ export default function GlyphScopeX() {
         if (inspectIndex !== null) { setInspectIndex(null); if (inspectGlyph) return; }
         if (isSidebarOpen && isPhoneLayout()) { setIsSidebarOpen(false); return; }
         // The glyph grid isn't showing in tool views, so don't silently drop a selection there.
-        // A panel over the grid (overview, kerning, specimen, compare) closes, as the shortcut list says;
-        // the Type Tester is a page of its own and stays
-        if (isToolView) { if (viewMode !== 'tester') showAll(); return; }
+        // A panel over the grid (overview, kerning, specimen) closes, as the shortcut list says;
+        // the Type Tester and the Compare page are pages of their own and stay
+        if (isToolView) { if (!pageView) showAll(); return; }
         deselectAllGlyphs();
         setFocusedGlyphIndex(null);
         return;
@@ -2056,14 +2058,14 @@ export default function GlyphScopeX() {
       if (!mod && !isToolView && key === 'g') { e.preventDefault(); setShowGuidelines(v => !v); return; }
       if (!mod && key === 't') { e.preventDefault(); if (viewMode === 'tester') showAll(); else goToView('tester'); return; }
       if (!mod && key === 'o' && font) { e.preventDefault(); if (viewMode === 'overview') showAll(); else goToView('overview'); return; }
-      if (!mod && key === 'c' && font && (fontList.length > 1 || viewMode === 'compare')) { e.preventDefault(); if (viewMode === 'compare') showAll(); else goToView('compare'); return; }
+      if (!mod && key === 'c' && (font || viewMode === 'compare')) { e.preventDefault(); if (viewMode === 'compare') showAll(); else goToView('compare'); return; }
       if (!mod && key === 'k' && font) { e.preventDefault(); if (viewMode === 'kerning') showAll(); else goToView('kerning'); return; }
       if (!mod && key === 'b') { e.preventDefault(); setIsSidebarOpen(v => !v); return; }
 
       // Undo and redo change glyph settings, which tool views don't show
       if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); if (!isToolView) handleUndo(); return; }
       if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); if (!isToolView) handleRedo(); return; }
-      if (mod && key === 'f' && viewMode !== 'tester') { e.preventDefault(); searchInputRef.current?.focus(); return; }
+      if (mod && key === 'f' && !pageView) { e.preventDefault(); searchInputRef.current?.focus(); return; }
       if (isToolView || navGlyphs.length === 0) return;
       if (onControl && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' ', 'Enter', 'Delete', 'Backspace'].includes(e.key)) return;
       // Not the browser's select-all either: with only fixed cards on screen it would select the page text
@@ -2468,7 +2470,7 @@ export default function GlyphScopeX() {
         compareFontIndex={compareFontIndex} setCompareFontIndex={setCompareFontIndex}
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
         onHome={viewMode === 'all' ? undefined : showAll}
-        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
+        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} compareOpen={viewMode === 'compare'} compareTab={compareTab} setCompareTab={setCompareTab} compareSlotRef={setCompareSlot} handleCompare={() => (viewMode === 'compare' ? showAll() : goToView('compare'))} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
         handleIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
         handleKerning={() => (viewMode === 'kerning' ? showAll() : goToView('kerning'))}
         handleSpecimen={() => (viewMode === 'specimen' ? showAll() : goToView('specimen'))}
@@ -2490,12 +2492,12 @@ export default function GlyphScopeX() {
               little room, its buttons and then the buttons on the right move to a second row
               instead of being cut off. */}
           <div className="contents sm:flex sm:flex-wrap items-center gap-x-3 gap-y-2 flex-1 sm:min-w-min">
-            <Button data-menu-button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title={viewMode === 'tester' ? 'Open the sidebar: settings and export' : 'Open the sidebar: fonts, settings, export, blocks'} className="md:hidden"><Menu size={20} /></Button>
+            <Button data-menu-button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title={pageView ? 'Open the sidebar: settings and export' : 'Open the sidebar: fonts, settings, export, blocks'} className="md:hidden"><Menu size={20} /></Button>
             {/* Wider screens show the logo in the collapsed sidebar; in between, it stays here */}
             {!isSidebarOpen && <span className="hidden sm:block md:hidden"><AppLogo compact onHome={viewMode === 'all' ? undefined : showAll} /></span>}
             {/* The Type Tester is a page of its own: glyph search has nothing to find there */}
-            {viewMode === 'tester' ? (
-              <h1 className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100 min-w-0"><TextCursorInput size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> <span className="truncate">Type Tester</span></h1>
+            {pageView ? (
+              <h1 className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100 min-w-0">{pageView === 'tester' ? <TextCursorInput size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> : <GitCompare size={16} className="shrink-0 text-brand-600 dark:text-brand-400" />} <span className="truncate">{pageView === 'tester' ? 'Type Tester' : 'Compare fonts'}</span></h1>
             ) : (
             <div className="relative order-last basis-full sm:order-none sm:basis-36 sm:grow max-w-none sm:max-w-md w-full sm:w-auto sm:min-w-[9rem] flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
@@ -2528,7 +2530,7 @@ export default function GlyphScopeX() {
             {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {isToolView && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {font && !isToolView && (<Button variant="ghost" size="sm" onClick={() => goToView('overview')} title="Font overview: coverage, languages, features (O)"><BarChart3 size={16} /><span className="hidden 2xl:inline">Overview</span></Button>)}
-            {font && !isToolView && fontList.length > 1 && (<Button variant="ghost" size="sm" onClick={() => goToView('compare')} title="Compare two loaded fonts: coverage, features, metrics (C)"><GitCompare size={16} /><span className="hidden 2xl:inline">Compare</span></Button>)}
+            {font && !isToolView && (<Button variant="ghost" size="sm" onClick={() => goToView('compare')} title="Compare fonts: text, glyphs, coverage, features and metrics (C)"><GitCompare size={16} /><span className="hidden 2xl:inline">Compare</span></Button>)}
             {font && errorGlyphs.length > 0 && !isToolView && (
               <button type="button" onClick={() => (viewMode === 'errors' ? showAll() : goToView('errors'))} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap", viewMode === 'errors' ? "bg-red-600 text-white border-red-600" : "bg-red-50 text-red-700 border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900 dark:hover:bg-red-900/50")} title="Show glyphs that are cut off by the canvas" aria-label={plural(errorGlyphs.length, 'clipping glyph')}>
                 <AlertTriangle size={14} /> {errorGlyphs.length.toLocaleString()}<span className="hidden lg:inline"> clipping</span>
@@ -2601,11 +2603,11 @@ export default function GlyphScopeX() {
               <label className="group relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 w-full max-w-xl cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-10 text-center transition-all hover:shadow-md">
                 <div className="mx-auto w-16 h-16 rounded-2xl bg-brand-600 text-white flex items-center justify-center group-hover:scale-105 transition-transform"><Type size={32} /></div>
                 <h2 className="mt-6 text-2xl font-semibold text-gray-900 dark:text-white"><span className="hidden sm:inline">Drop your fonts here</span><span className="sm:hidden">Open your fonts</span></h2>
-                <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">TTF, OTF, WOFF, WOFF2 and TTC/OTC collections — static or variable. Load several to compare them.</p>
+                <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">TTF, OTF, WOFF, WOFF2 and TTC/OTC collections — static or variable. Open two or more to compare them on a page of their own.</p>
                 <span className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold group-hover:bg-brand-700"><FolderOpen size={16} /> Browse files</span>
                 <input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={handleFileUpload} />
                 <div className="mt-8 flex flex-wrap justify-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
-                  {['SVG / PNG export', 'Variable font instances', 'Font subsetting', 'Sprite sheets', 'Webfont CSS', 'Type tester', '100% offline'].map(t => (
+                  {['SVG / PNG export', 'Variable font instances', 'Font subsetting', 'Sprite sheets', 'Webfont CSS', 'Type tester', 'Font comparison', '100% offline'].map(t => (
                     <span key={t} className="px-2.5 py-1 rounded-full bg-gray-100 dark:bg-gray-800">{t}</span>
                   ))}
                 </div>
@@ -2629,13 +2631,19 @@ export default function GlyphScopeX() {
                   onClose={showAll}
                 />
               )}
-              {['kerning', 'specimen', 'compare'].includes(viewMode) && activeFont && (
+              {['kerning', 'specimen'].includes(viewMode) && activeFont && (
                 <ViewErrorBoundary key={`${viewMode}-${activeFont.id}`} onClose={showAll}>
                 <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
                   {viewMode === 'kerning' && <KerningView key={activeFont.id} fontEntry={activeFont} onClose={showAll} />}
                   {viewMode === 'specimen' && <SpecimenView key={activeFont.id} fontEntry={activeFont} onClose={showAll} />}
-                  {viewMode === 'compare' && <CompareView key={activeFont.id} fontList={fontList} activeId={activeFont.id} unicodeBlocks={unicodeData?.blocks} onClose={showAll} />}
                 </Suspense>
+                </ViewErrorBoundary>
+              )}
+              {viewMode === 'compare' && (
+                <ViewErrorBoundary key="compare" onClose={showAll}>
+                  <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
+                    <CompareStudio fontList={fontList} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} unicodeBlocks={unicodeData?.blocks} slot={compareSlot} tab={compareTab} onClose={showAll} onOpenFonts={handleFileUpload} onShowSettings={() => setIsSidebarOpen(true)} />
+                  </Suspense>
                 </ViewErrorBoundary>
               )}
               {viewMode === 'tester' && <ViewErrorBoundary key={`tester-${testerKey}`} onClose={showAll}><TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} settingsSlot={testerSlot} exportSlot={testerExportSlot} onShowSettings={() => { setTesterTab('customize'); setIsSidebarOpen(true); }} /></ViewErrorBoundary>}

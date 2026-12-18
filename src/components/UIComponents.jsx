@@ -350,7 +350,7 @@ const SHORTCUT_GROUPS = [
     [['T'], 'Open / close the Type Tester'],
     [['O'], 'Open / close the font overview'],
     [['K'], 'Open / close the kerning viewer'],
-    [['C'], 'Compare two loaded fonts'],
+    [['C'], 'Compare fonts (a page of its own)'],
     [['B'], 'Show / hide the sidebar'],
     [['?'], 'This list'],
   ]],
