@@ -253,7 +253,7 @@ const ALLOWED = {
   viewMode: ['list', 'overlay', 'waterfall'],
   textCase: ['none', 'upper', 'lower', 'title'],
   svgExportType: ['text', 'outline'],
-  pngScale: [1, 2, 3, 4],
+  pngScale: [1, 2, 4, 8],
   language: TESTER_LANGUAGES.map(([tag]) => tag),
 };
 const RANGES = {

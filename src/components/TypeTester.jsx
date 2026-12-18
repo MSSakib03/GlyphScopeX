@@ -4,7 +4,7 @@ import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, Slider
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, ClampedNumberInput } from './UIComponents';
-import { PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
+import { getVariationAxes, getDefaultCoords, getNamedInstances, isVariableFont, PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
 import { registeredFaces, instanceFaces, dropInstance, forgetClosedFonts } from '../utils/testerFaces';
 import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, missingChars, parseSizes, rowBaselines, TESTER_LANGUAGES } from '../utils/typeTester';
 
@@ -210,7 +210,7 @@ const textAnchorFor = (align) => (align === 'center' ? 'middle' : align === 'rig
  * Note: the parent re-mounts this component (via `key`) whenever the set of loaded
  * fonts changes, so per-font state can safely be initialised from props.
  */
-const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, exportSlot = null, onShowSettings }) => {
+const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, settingsSlot = null, exportSlot = null, onShowSettings }) => {
   const [allFormat, setAllFormat] = useState('png');
   const [zipping, setZipping] = useState(false);
   const coordsOf = (f) => (f ? variations[f.id] || null : null);
@@ -295,7 +295,9 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
     return () => clearTimeout(t);
   }, [text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides]);
 
+  const fontCountRef = useRef(fontList.length);
   useEffect(() => {
+    fontCountRef.current = fontList.length;
     fontList.forEach((f, i) => {
       if (fontStyles[i]) layerMemory.styles[f.id] = fontStyles[i];
       if (selectedFonts.has(i)) layerMemory.hidden.delete(f.id); else layerMemory.hidden.add(f.id);
@@ -303,15 +305,37 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
     layerMemory.order = layerOrder.map(i => fontList[i]?.id).filter(Boolean);
   }, [fontList, fontStyles, selectedFonts, layerOrder]);
 
-  const resetSettings = () => {
-    const d = TESTER_DEFAULTS;
+  // Puts every setting to the values in d, together with which fonts show, their styles and their order
+  const applySettings = (d, fonts) => {
     setText(d.text); setPangramKey(d.pangramKey); setFontSize(d.fontSize); setLineHeight(d.lineHeight); setAlign(d.align);
     setPadH(d.padH); setPadV(d.padV); setFitMode(d.fitMode); setManualCanvasW(d.manualCanvasW); setManualCanvasH(d.manualCanvasH);
     setTextColor(d.textColor); setViewMode(d.viewMode); setExportTransparent(d.exportTransparent); setSvgExportType(d.svgExportType); setPngScale(d.pngScale);
-    setLetterSpacing(d.letterSpacing); setWordSpacing(d.wordSpacing); setLanguage(d.language); setBgColor(d.bgColor); setFeatures({}); setTextCase(d.textCase); setWaterfallSizes(d.waterfallSizes); setWaterfallLabels(d.waterfallLabels); setShowGuides(d.showGuides);
-    setSelectedFonts(new Set(fontList.map((_, i) => i)));
-    setFontStyles(Object.fromEntries(fontList.map((_, i) => [i, { color: getAutoColor(i), opacity: 0.7 }])));
-    setLayerOrder(fontList.map((_, i) => i));
+    setLetterSpacing(d.letterSpacing); setWordSpacing(d.wordSpacing); setLanguage(d.language); setBgColor(d.bgColor); setFeatures(d.features || {}); setTextCase(d.textCase); setWaterfallSizes(d.waterfallSizes); setWaterfallLabels(d.waterfallLabels); setShowGuides(d.showGuides);
+    setSelectedFonts(fonts.selected); setFontStyles(fonts.styles); setLayerOrder(fonts.order);
+  };
+
+  const resetSettings = () => {
+    const before = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides };
+    const beforeFonts = { selected: selectedFonts, styles: fontStyles, order: layerOrder, count: fontList.length };
+    applySettings(TESTER_DEFAULTS, {
+      selected: new Set(fontList.map((_, i) => i)),
+      styles: Object.fromEntries(fontList.map((_, i) => [i, { color: getAutoColor(i), opacity: 0.7 }])),
+      order: fontList.map((_, i) => i),
+    });
+    toast((t) => (
+      <span className="flex items-center gap-3">
+        Type Tester settings reset.
+        <button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => {
+          toast.dismiss(t.id);
+          // Fonts may have been added or closed since: then only the settings come back, not the font layers
+          if (fontCountRef.current === beforeFonts.count) applySettings(before, beforeFonts);
+          else {
+            const all = Array.from({ length: fontCountRef.current }, (_, i) => i);
+            applySettings(before, { selected: new Set(all), styles: Object.fromEntries(all.map(i => [i, { color: getAutoColor(i), opacity: 0.7 }])), order: all });
+          }
+        }}>Undo</button>
+      </span>
+    ), { duration: 10000 });
   };
 
   // Register all fonts with the browser
@@ -476,9 +500,10 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
 
   const sizeFor = (f, exact = false) => (effectiveFitMode === 'separate' ? measureFont(f, exact) : { w: sharedW, h: sharedH });
 
-  const layersFor = (canvasId) => (canvasId === 'overlay'
+  // A file with a see-through background gets black text when no colour was chosen, not the dark theme's white
+  const layersFor = (canvasId, forFile = false) => (canvasId === 'overlay'
     ? layerOrder.filter(i => selectedFonts.has(i)).map(i => ({ f: fontList[i], color: (fontStyles[i] || {}).color || '#000000', opacity: (fontStyles[i] || {}).opacity ?? 1 }))
-    : [{ f: fontList[Number(canvasId.split('-')[1])], color: effectiveTextColor, opacity: 1 }]);
+    : [{ f: fontList[Number(canvasId.split('-')[1])], color: forFile && exportTransparent && !textColor ? '#000000' : effectiveTextColor, opacity: 1 }]);
 
   /** Background when it isn't transparent: the chosen colour, else white, or black when every layer's text is light (white text in dark mode). */
   const backgroundFor = (layers) => bgColor || (layers.length && layers.every(l => isLightColor(l.color)) ? '#000000' : '#FFFFFF');
@@ -655,7 +680,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
     const outline = svgExportType === 'outline';
     let body = '';
     let css = '';
-    const layers = layersFor(canvasId);
+    const layers = layersFor(canvasId, true);
     for (const { f, color, opacity } of layers) {
       if (!f) continue;
       const coords = coordsOf(f);
@@ -724,7 +749,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
 
   // Makes the PNG of one canvas, at the chosen scale or the largest one the browser can make
   const makePng = async (canvasId) => {
-    const layers = layersFor(canvasId);
+    const layers = layersFor(canvasId, true);
     // Without HarfBuzz, the PNG must show the exact instance, not one still being made
     await Promise.allSettled(layers.filter(l => l.f && drawnByBrowser(l.f) && needsInstance(coordsOf(l.f))).map(l => ensureInstanceFace(l.f, coordsOf(l.f))));
     // Measured now, with the instance that is drawn (the preview may still show the one before)
@@ -842,6 +867,8 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
   })();
 
   // The settings live in the sidebar, like the glyph settings, so the page keeps its room for the text
+  const variableFonts = fontList.filter(f => isVariableFont(f.fontObj));
+
   const settingsPanel = (
     <>
       <Section id="tt-text" title="Text" icon={Type} dense>
@@ -941,6 +968,41 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
         )}
       </Section>
 
+      {variableFonts.length > 0 && onVariationChange && (
+        <Section id="tt-axes" title="Variable axes" icon={SlidersHorizontal} dense>
+          {variableFonts.map(f => {
+            const axes = getVariationAxes(f.fontObj);
+            const coords = variations[f.id] || getDefaultCoords(f.fontObj);
+            const named = getNamedInstances(f.fontObj);
+            const current = named.find(n => Object.entries(n.coordinates).every(([k, v]) => Math.abs((coords[k] ?? v) - v) < 1e-6));
+            return (
+              <div key={f.id} className="space-y-2">
+                {variableFonts.length > 1 && <div className="text-[11px] font-semibold text-gray-700 dark:text-gray-200 truncate" title={f.name}>{f.name}</div>}
+                {named.length > 0 && (
+                  <select aria-label={`${f.name} instance`} value={current ? current.index : ''} onChange={(e) => { const n = named.find(x => String(x.index) === e.target.value); if (n) onVariationChange(f.id, { ...getDefaultCoords(f.fontObj), ...n.coordinates }); }} className="w-full text-xs h-7 pl-2 pr-6 rounded-md bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    {!current && <option value="">Custom</option>}
+                    {named.map(n => <option key={n.index} value={n.index}>{n.name}</option>)}
+                  </select>
+                )}
+                {axes.map(axis => {
+                  const range = axis.maxValue - axis.minValue;
+                  const step = range > 50 ? 1 : range > 5 ? 0.1 : 0.01;
+                  return (
+                    <SliderControl key={axis.tag}
+                      ariaLabel={`${f.name} ${axis.name?.en || axis.tag} (${axis.tag})`}
+                      label={<span>{axis.name?.en || axis.tag} <span className="tabular-nums text-gray-500 dark:text-gray-400">{axis.tag}</span></span>}
+                      value={coords[axis.tag] ?? axis.defaultValue}
+                      min={axis.minValue} max={axis.maxValue} step={step}
+                      onChange={(v) => onVariationChange(f.id, { ...coords, [axis.tag]: Math.min(axis.maxValue, Math.max(axis.minValue, v)) })} />
+                  );
+                })}
+              </div>
+            );
+          })}
+          <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">The glyph grid and exports use the same positions.</p>
+        </Section>
+      )}
+
       <Section id="tt-otf" title="OpenType features" icon={Sparkles} defaultOpen={false} badge={changedFeatures > 0 ? changedFeatures : null}
         action={changedFeatures > 0 ? <button type="button" onClick={() => setFeatures({})} title="Back to each font's own defaults" className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><RotateCcw size={11} /> Defaults</button> : null}>
         {featureChips}
@@ -957,7 +1019,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
       <Section id="tt-export" title="Download" icon={Download}>
         <div className="space-y-1.5">
           <span className={fieldLabel}>PNG scale</span>
-          <Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4].map(v => ({ value: v, label: `${v}x` }))} />
+          <Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 4, 8].map(v => ({ value: v, label: `${v}x` }))} />
         </div>
         <div className="space-y-1.5">
           <span className={fieldLabel}>SVG as</span>
@@ -1030,7 +1092,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
         </div>
       </div>
 
-      {!isReady && <div className="text-center py-10 text-gray-500 dark:text-gray-400 animate-pulse">Loading fonts...</div>}
+      {!isReady && <div className="text-center py-10 text-gray-500 dark:text-gray-400 animate-pulse">Loading fonts…</div>}
 
       {isReady && viewMode !== 'overlay' && fontList.map((f, idx) => (
         <div key={f.id} className={`border rounded-xl overflow-hidden ${selectedFonts.has(idx) ? 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900' : 'border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 opacity-60'}`}>

@@ -106,7 +106,7 @@ const TESTER_TABS = [
   { id: 'export', label: 'Export', icon: Download, hint: 'PNG and SVG downloads' },
 ];
 
-const TabBar = ({ tabs = SIDEBAR_TABS, label = 'Sidebar', tab, onChange, badges = {} }) => {
+const TabBar = ({ tabs = SIDEBAR_TABS, label = 'Sidebar', idPrefix = 'sb-tab-', tab, onChange, badges = {} }) => {
   const refs = useRef({});
   const onKeyDown = (e) => {
     const i = tabs.findIndex(t => t.id === tab);
@@ -125,13 +125,17 @@ const TabBar = ({ tabs = SIDEBAR_TABS, label = 'Sidebar', tab, onChange, badges 
         const active = id === tab;
         return (
           <button
-            key={id} ref={(el) => { refs.current[id] = el; }} type="button" role="tab" id={`sb-tab-${id}`}
-            aria-selected={active} aria-controls="sb-panel" tabIndex={active ? 0 : -1} title={hint} onClick={() => onChange(id)}
+            key={id} ref={(el) => { refs.current[id] = el; }} type="button" role="tab" id={`${idPrefix}${id}`}
+            aria-selected={active} aria-controls="sb-panel" tabIndex={active ? 0 : -1} title={hint} aria-label={badges[id] ? `${label} (${badges[id]})` : undefined} onClick={() => onChange(id)}
             className={cn("flex-1 min-w-0 min-h-9 sm:min-h-8 flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors",
               active ? "bg-white dark:bg-gray-700 shadow-sm text-brand-700 dark:text-brand-300" : "text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200")}
           >
-            <Icon size={14} className="shrink-0" /><span className="truncate">{label}</span>
-            {badges[id] ? <span className="min-w-4 h-4 px-1 rounded-full bg-brand-600 text-white text-[10px] leading-4 text-center shrink-0">{badges[id]}</span> : null}
+            {/* The count sits on the icon so it never squeezes the tab's name */}
+            <span className="relative shrink-0 flex">
+              <Icon size={14} />
+              {badges[id] ? <span className="absolute -top-2 left-2.5 min-w-3.5 h-3.5 px-0.5 rounded-full bg-brand-600 text-white text-[9px] leading-[14px] text-center tabular-nums ring-2 ring-gray-100 dark:ring-gray-800">{badges[id]}</span> : null}
+            </span>
+            <span className="truncate">{label}</span>
           </button>
         );
       })}
@@ -312,7 +316,7 @@ const Sidebar = ({
       </div>
 
       {testerOpen
-        ? <TabBar tabs={TESTER_TABS} label="Type Tester" tab={testerTab} onChange={switchTab} />
+        ? <TabBar tabs={TESTER_TABS} label="Type Tester" idPrefix="sb-tab-tester-" tab={testerTab} onChange={switchTab} />
         : <TabBar tab={sidebarTab} onChange={switchTab} badges={{ font: fontList.length > 1 ? fontList.length : null, glyph: selectionCount > 0 ? (selectionCount > 99 ? '99+' : selectionCount) : null }} />}
 
       <div ref={scrollRef} id="sb-panel" role="tabpanel" aria-labelledby={`sb-tab-${tab}`} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
@@ -383,8 +387,8 @@ const Sidebar = ({
                 })}
                 {fontList.length > 1 && (
                   <div className="pt-2 space-y-2">
-                    <label className="text-[11px] font-medium text-gray-500 dark:text-gray-400 flex items-center gap-1.5"><SplitSquareHorizontal size={12} /> Compare with</label>
-                    <select aria-label="Compare with" value={compareFontIndex === null ? -1 : compareFontIndex} onChange={(e) => setCompareFontIndex(e.target.value === '-1' ? null : Number(e.target.value))} className={inputCls}>
+                    <label className="text-[11px] font-medium text-gray-500 dark:text-gray-400 flex items-center gap-1.5"><SplitSquareHorizontal size={12} /> Overlay a font</label>
+                    <select aria-label="Overlay a font" value={compareFontIndex === null ? -1 : compareFontIndex} onChange={(e) => setCompareFontIndex(e.target.value === '-1' ? null : Number(e.target.value))} className={inputCls}>
                       <option value="-1">— None —</option>
                       {fontList.map((f, idx) => (idx !== activeFontIndex && (<option key={f.id} value={idx}>{f.name}</option>)))}
                     </select>
@@ -627,7 +631,7 @@ const Sidebar = ({
               <div className="tool-grid grid grid-cols-3 gap-1.5">
                 <ToolButton onClick={handleTypeTester} icon={Keyboard} label="Type Tester" title="Type Tester: try a font on your own text (T)" className="col-span-3 !flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" />
                 <ToolButton onClick={handleSubsetExport} disabled={!font} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
-                <ToolButton onClick={handleCSSExport} disabled={!font} icon={FileCode} label="Get CSS" title="Get @font-face CSS snippet" />
+                <ToolButton onClick={handleCSSExport} disabled={!font} icon={FileCode} label="CSS snippet" title="Get the @font-face CSS for this font" />
                 <ToolButton onClick={handleSpriteExport} disabled={!font} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />
                 <ToolButton onClick={handleIconPack} disabled={!font} icon={Shapes} label="Icon pack" title="Icon pack: SVGs, <symbol> sprite, React components, CSS classes and a demo page" />
                 <ToolButton onClick={handleKerning} disabled={!font} icon={Columns2} label="Kerning" title="Kerning pairs viewer (K)" />

@@ -44,6 +44,6 @@ describe('removed glyphs are kept with the font', () => {
     const m = new Map();
     const s = { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) };
     saveFontEdits([{ key: 'C.ttf|1|', overrides: {}, history: [], removed: [3, 7, 7, -1] }], s);
-    expect(loadFontEdits(s).get('C.ttf|1|')).toEqual({ overrides: {}, history: [], removed: [3, 7] });
+    expect(loadFontEdits(s).get('C.ttf|1|')).toEqual({ overrides: {}, history: [], removed: [3, 7], variations: {} });
   });
 });

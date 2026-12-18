@@ -51,7 +51,7 @@ const Stat = ({ label, value, sub }) => (
 
 const Bar = ({ pct, tone = 'brand' }) => (
   <div className="h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
-    <div className={cn('h-full rounded-full', pct >= 99.95 ? 'bg-gray-500 dark:bg-gray-400' : tone === 'brand' ? 'bg-brand-500' : 'bg-amber-500')} style={{ width: `${Math.max(pct, pct > 0 ? 2 : 0)}%` }} />
+    <div className={cn('h-full rounded-full', pct >= 99.95 ? 'bg-brand-600 dark:bg-brand-500' : tone === 'amber' ? 'bg-amber-500' : 'bg-brand-300 dark:bg-brand-800')} style={{ width: `${Math.max(pct, pct > 0 ? 2 : 0)}%` }} />
   </div>
 );
 

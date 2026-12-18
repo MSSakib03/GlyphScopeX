@@ -15,7 +15,7 @@ describe('kept font edits', () => {
     ], s);
     const back = loadFontEdits(s);
     expect(back.size).toBe(1);
-    expect(back.get('A.ttf|100|')).toEqual({ overrides: { 5: { scale: 0.7, translateX: 3, dragFrom: { translateX: 0 } } }, history: [5, 9], removed: [] });
+    expect(back.get('A.ttf|100|')).toEqual({ overrides: { 5: { scale: 0.7, translateX: 3, dragFrom: { translateX: 0 } } }, history: [5, 9], removed: [], variations: {} });
   });
 
   it('drops damaged or unknown values', () => {
@@ -25,7 +25,7 @@ describe('kept font edits', () => {
     s.setItem(FONT_EDITS_KEY, '{not json');
     expect(loadFontEdits(s).size).toBe(0);
     s.setItem(FONT_EDITS_KEY, JSON.stringify({ k: { o: [], h: [1, 1, -1, 'a', 2.5, 4] } }));
-    expect(loadFontEdits(s).get('k')).toEqual({ overrides: {}, history: [1, 4], removed: [] });
+    expect(loadFontEdits(s).get('k')).toEqual({ overrides: {}, history: [1, 4], removed: [], variations: {} });
   });
 
   it('keeps at most a set number of fonts and clears the key when nothing is left', () => {
@@ -54,5 +54,16 @@ describe('font edits key', () => {
     const f = { fileName: 'Kalpurush.ttf', fileSize: 12345, sourceFormat: 'woff2' };
     expect(fontEditsKey(f)).toBe(fontKey(f));
     expect(fontEditsKey({ fileName: 'a', fileSize: 1 })).toBe(fontKey({ fileName: 'a', fileSize: 1 }));
+  });
+});
+
+describe('variations in font edits', () => {
+  it('keeps axis positions and drops bad ones', async () => {
+    const { saveFontEdits, loadFontEdits } = await import('../src/utils/fontEdits.js');
+    const mem = new Map();
+    const storage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: k => mem.delete(k) };
+    saveFontEdits([{ key: 'a', variations: { wght: 700, wdth: 'x', toolong: 1 } }], storage);
+    const back = loadFontEdits(storage).get('a');
+    expect(back.variations).toEqual({ wght: 700 });
   });
 });

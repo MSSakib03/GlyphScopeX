@@ -17,7 +17,7 @@ export const PANGRAMS = {
 };
 
 export const PRESETS = {
-  custom: { label: 'Custom Dimensions', w: 100, h: 100 },
+  custom: { label: 'Custom size', w: 100, h: 100 },
   android: { label: 'Android (24x24)', w: 24, h: 24 },
   favicon: { label: 'Favicon (32x32)', w: 32, h: 32 },
   ios: { label: 'iOS (60x60)', w: 60, h: 60 },

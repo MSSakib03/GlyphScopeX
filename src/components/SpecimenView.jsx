@@ -41,11 +41,22 @@ const SpecimenView = ({ fontEntry, onClose }) => {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt only when the font or the (debounced) text changes
   const html = useMemo(() => buildHtml(previewText), [fontEntry, font, previewText]);
 
-  const print = () => {
+  // Printing right after typing waits for the preview to show the new text first
+  const printWhenLoaded = useRef(false);
+  const printNow = () => {
     const w = frameRef.current?.contentWindow;
     if (!w) return;
     w.focus();
     w.print();
+  };
+  const print = () => {
+    if (previewText !== customText) { printWhenLoaded.current = true; setPreviewText(customText); return; }
+    printNow();
+  };
+  const onFrameLoad = () => {
+    if (!printWhenLoaded.current) return;
+    printWhenLoaded.current = false;
+    printNow();
   };
 
   return (
@@ -68,7 +79,7 @@ const SpecimenView = ({ fontEntry, onClose }) => {
       </div>
 
       <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden bg-white shadow-sm">
-        <iframe ref={frameRef} title="Specimen preview" srcDoc={html} className="w-full bg-white" style={{ height: '75vh' }} />
+        <iframe ref={frameRef} onLoad={onFrameLoad} title="Specimen preview" srcDoc={html} className="w-full bg-white" style={{ height: '75vh' }} />
       </div>
     </div>
   );
