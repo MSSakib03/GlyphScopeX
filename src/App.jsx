@@ -2291,7 +2291,9 @@ export default function GlyphScopeX() {
                     <div className="text-center mt-20 space-y-2">
                       <Search size={32} className="mx-auto text-gray-300 dark:text-gray-700" />
                       <p className="text-gray-500 dark:text-gray-400">{searchTerm ? `No glyphs match “${searchTerm}”.` : 'This font has no glyphs to show in this mode.'}</p>
-                      {searchTerm && <p className="text-xs text-gray-500 dark:text-gray-400">Try a code point (U+0995), a range (0041-005A), pasted text, or enable name search in the filter menu.</p>}
+                      {searchTerm && (!searchConfig.unicode && !searchConfig.character && !searchConfig.name
+                        ? <p className="text-xs text-amber-700 dark:text-amber-300">Every search type is switched off in the filter menu, so nothing can match. Turn one back on.</p>
+                        : <p className="text-xs text-gray-500 dark:text-gray-400">Try a code point (U+0995), a range (0041-005A), pasted text, or enable name search in the filter menu.</p>)}
                     </div>
                   )}
                 </div>

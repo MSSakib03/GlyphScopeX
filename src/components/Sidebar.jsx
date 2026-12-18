@@ -10,7 +10,8 @@ import {
 import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_STEP, clampSidebarWidth } from '../utils/sidebarWidth';
 import {
   cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
-  FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName, fileIndexWidth
+  FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName, fileIndexWidth,
+  pngScaleFor,
 } from '../utils/utils';
 import { Button, SliderControl, AppLogo, Section, Segmented, DraftNumberInput } from './UIComponents';
 
@@ -317,7 +318,10 @@ const Sidebar = ({
       <div ref={scrollRef} id="sb-panel" role="tabpanel" aria-labelledby={`sb-tab-${tab}`} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
         {testerOpen && (
           <>
-            {!font && <p className="px-4 py-6 text-xs text-center text-gray-500 dark:text-gray-400">Open a font to try it here.</p>}
+            {!font && <p className="px-4 pt-6 pb-2 text-xs text-center text-gray-500 dark:text-gray-400">Open a font to try it here.</p>}
+            <div className={cn("flex justify-center", font ? "px-3 pt-2" : "px-4 pb-4")}>
+              <label className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 flex items-center gap-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={11} /> {font ? 'Add fonts' : 'Open fonts'}<input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
+            </div>
             {/* The Type Tester puts its own settings and download options here */}
             {testerTab === 'export' ? <div key="tester-export" ref={testerExportSlotRef} /> : <div key="tester-customize" ref={testerSlotRef} />}
           </>
@@ -643,9 +647,16 @@ const Sidebar = ({
                     <div className="w-44"><Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} /></div>
                   </div>
                 )}
-                {(exportFormat === 'png' || exportFormat === 'both') && (
-                  <p className="text-[10px] text-gray-500 dark:text-gray-400">PNG size: {currentSettings.canvasWidth * pngScale} × {currentSettings.canvasHeight * pngScale} px</p>
-                )}
+                {(exportFormat === 'png' || exportFormat === 'both') && (() => {
+                    const w = currentSettings.canvasWidth, h = currentSettings.canvasHeight;
+                    const used = pngScaleFor(w, h, pngScale);
+                    const capped = used < pngScale - 1e-9;
+                    return (
+                      <p className={cn("text-[10px]", capped ? "text-amber-700 dark:text-amber-300" : "text-gray-500 dark:text-gray-400")}>
+                        PNG size: {exportOptions.trim ? 'up to ' : ''}{Math.round(w * used)} × {Math.round(h * used)} px{capped ? ' (made smaller: browsers cannot draw a bigger image)' : ''}
+                      </p>
+                    );
+                })()}
               </div>
 
             </Section>
@@ -711,7 +722,7 @@ const Sidebar = ({
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   {exportOptions.trim && (
                     <label className="text-[10px] text-gray-500 dark:text-gray-400">Trim padding (px)
-                      <input type="number" min={0} max={200} value={exportOptions.trimPadding} onChange={(e) => setExportOptions(o => ({ ...o, trimPadding: Math.max(0, Number(e.target.value) || 0) }))} className="mt-0.5 w-full text-xs px-2 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700" />
+                      <input type="number" min={0} max={200} value={exportOptions.trimPadding} onChange={(e) => setExportOptions(o => ({ ...o, trimPadding: Math.min(200, Math.max(0, Math.round(Number(e.target.value)) || 0)) }))} className="mt-0.5 w-full text-xs px-2 py-1 rounded-md bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700" />
                     </label>
                   )}
                   <label className="text-[10px] text-gray-500 dark:text-gray-400">SVG precision

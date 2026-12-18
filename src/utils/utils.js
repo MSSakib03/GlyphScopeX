@@ -820,7 +820,18 @@ export const moveInside = (g, settings) => {
 // Raster export
 // ---------------------------------------------------------------------------
 
-export const svgToPng = (svgString, width, height, scaleFactor = 1) => {
+// Browsers refuse bigger canvases (Safari on phones stops at about 16.7 million pixels)
+export const PNG_MAX_SIDE = 16384;
+export const PNG_MAX_AREA = 16777216;
+
+/** The PNG scale actually used: the one asked for, made smaller when the image would be too big to draw. */
+export const pngScaleFor = (width, height, wanted) => {
+  const W = Math.max(1, width), H = Math.max(1, height);
+  return Math.max(0.01, Math.min(wanted, PNG_MAX_SIDE / W, PNG_MAX_SIDE / H, Math.sqrt(PNG_MAX_AREA / (W * H))));
+};
+
+export const svgToPng = (svgString, width, height, wantedScale = 1) => {
+  const scaleFactor = pngScaleFor(width, height, wantedScale);
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' }));

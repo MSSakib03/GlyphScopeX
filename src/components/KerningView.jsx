@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Columns2, X, Download, Search } from 'lucide-react';
 import { saveAs } from 'file-saver';
-import { cn, pathToD, toHex } from '../utils/utils';
+import { cn, pathToD, toHex, sanitizeFileName } from '../utils/utils';
 import { extractKerningPairs, MAX_PAIRS } from '../utils/kerning';
 
 const PAGE = 240;
@@ -72,7 +72,7 @@ const KerningView = ({ fontEntry, onClose }) => {
       rows.push([charOf(font, p.left), charOf(font, p.right), `U+${toHex(gl.unicode)}`, `U+${toHex(gr.unicode)}`, gl.name || p.left, gr.name || p.right, p.value]);
     });
     const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    saveAs(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${fontEntry.name} kerning.csv`);
+    saveAs(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${sanitizeFileName(fontEntry.name || 'font')} kerning.csv`);
   };
 
   return (
@@ -93,9 +93,9 @@ const KerningView = ({ fontEntry, onClose }) => {
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-              <input value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(PAGE); }} placeholder="Letters, e.g. A or AV" className="pl-8 pr-3 py-1.5 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 w-52" />
+              <input value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(PAGE); }} aria-label="Filter kerning pairs" placeholder="Letters, e.g. A or AV" className="pl-8 pr-3 py-1.5 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 w-52" />
             </div>
-            <select value={sort} onChange={(e) => setSort(e.target.value)} className="py-1.5 px-2 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+            <select aria-label="Sort kerning pairs" value={sort} onChange={(e) => setSort(e.target.value)} className="py-1.5 px-2 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
               <option value="strongest">Strongest first</option>
               <option value="tightest">Tightest (most negative)</option>
               <option value="loosest">Loosest (positive)</option>

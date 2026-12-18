@@ -1049,11 +1049,12 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
               </span>
             )}
             <div className="flex gap-1.5">
-              <Button variant="outline" size="xs" onClick={() => handleDownload(`list-${idx}`, `${fileLabel(f)}${isWaterfall ? ' waterfall' : ''}`, 'png')} title={`Download PNG (${pngScale}x)`}><Download size={12} /> PNG</Button>
-              <Button variant="outline" size="xs" onClick={() => handleDownload(`list-${idx}`, `${fileLabel(f)}${isWaterfall ? ' waterfall' : ''}`, 'svg')} title="Download SVG"><Download size={12} /> SVG</Button>
+              <Button variant="outline" size="xs" disabled={!selectedFonts.has(idx)} onClick={() => handleDownload(`list-${idx}`, `${fileLabel(f)}${isWaterfall ? ' waterfall' : ''}`, 'png')} title={`Download PNG (${pngScale}x)`}><Download size={12} /> PNG</Button>
+              <Button variant="outline" size="xs" disabled={!selectedFonts.has(idx)} onClick={() => handleDownload(`list-${idx}`, `${fileLabel(f)}${isWaterfall ? ' waterfall' : ''}`, 'svg')} title="Download SVG"><Download size={12} /> SVG</Button>
             </div>
           </div>
-          <div className="p-3 overflow-auto custom-scrollbar" style={CHECKER_STYLE}>
+          {/* A hidden font keeps only its title row, so it can be shown again */}
+          <div className={`p-3 overflow-auto custom-scrollbar ${selectedFonts.has(idx) ? '' : 'hidden'}`} style={CHECKER_STYLE}>
             <canvas ref={el => { canvasRefs.current[`list-${idx}`] = el; }} className="block mx-auto border border-dashed border-gray-200 dark:border-gray-600 bg-transparent" style={canvasStyle} />
           </div>
         </div>
