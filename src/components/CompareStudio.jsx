@@ -105,7 +105,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
   const [prefs, setPrefs] = useState(loadComparePrefs);
   const set = (patch) => setPrefs(p => ({ ...p, ...patch }));
   useEffect(() => { saveComparePrefs(prefs); }, [prefs]);
-  const { mode, text, size, lineHeight, layout, match, guides, opacity, allFonts, glyphView, cellSize, glyphFilter, onlyDiffBlocks, fit } = prefs;
+  const { mode, text, size, lineHeight, layout, match, guides, opacity, allFonts, glyphView, cellSize, glyphFilter, onlyDiffBlocks, blockOrder, fit } = prefs;
   const [factsDiffOnly, setFactsDiffOnly] = useState(false);
   const [licenceOpen, setLicenceOpen] = useState(false);
 
@@ -382,6 +382,12 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
       { value: 'side', label: 'Side by side', icon: Columns2, title: 'A on the left, B on the right' },
     ]} />
   );
+  const orderControl = (
+    <Segmented size="xs" value={blockOrder} onChange={(v) => set({ blockOrder: v })} options={[
+      { value: 'unicode', label: 'Unicode order', title: 'Blocks in Unicode order' },
+      { value: 'gap', label: 'Biggest gap', title: 'Blocks with the most characters missing from one font first' },
+    ]} />
+  );
   const guidesToggle = <label className={checkRow} title="Baseline, x-height, cap height, ascender and descender"><input type="checkbox" className={checkCls} checked={guides} onChange={(e) => set({ guides: e.target.checked })} /> Guide lines</label>;
   const fitToggle = <label className={checkRow} title="Scale the text down so the widest line fits, keeping every font at the same scale"><input type="checkbox" className={checkCls} checked={fit} onChange={(e) => set({ fit: e.target.checked })} /> Fit to width</label>;
   const allFontsToggle = fontList.length > 2 && <label className={checkRow} title="Set the text in every open font, not only A and B"><input type="checkbox" className={checkCls} checked={allFonts} onChange={(e) => set({ allFonts: e.target.checked })} /> Every open font ({fontList.length})</label>;
@@ -451,7 +457,12 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
         </>
       )}
       {mode === 'metrics' && field('Match the size by', matchControl)}
-      {mode === 'coverage' && <label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label>}
+      {mode === 'coverage' && (
+        <>
+          {field('Order', orderControl)}
+          <label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label>
+        </>
+      )}
       {mode === 'overview' && (
         <>
           {field('Match the size by', matchControl)}
@@ -619,7 +630,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
               return (
                 <tr key={label} className="border-t border-gray-100 dark:border-gray-800 align-top">
                   <td className="px-3 py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
-                  {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums break-words align-top', differs ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{label === 'Licence' && String(v || '').length > 120 ? <button type="button" onClick={() => setLicenceOpen(o => !o)} aria-expanded={licenceOpen} className="text-left w-full"><span className={cn('block', !licenceOpen && 'line-clamp-3')}>{fmt(v)}</span><span className="mt-0.5 block text-[11px] font-medium text-brand-700 dark:text-brand-300">{licenceOpen ? 'Show less' : 'Show all'}</span></button> : fmt(v)}</td>)}
+                  {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums break-words align-top', differs ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{label === 'Licence' && String(v || '').length > 120 ? <button type="button" onClick={() => setLicenceOpen(o => !o)} aria-expanded={licenceOpen} className="text-left w-full"><span className={cn('block font-normal', licenceOpen ? 'max-h-64 overflow-y-auto pr-1' : 'line-clamp-3')}>{fmt(v)}</span><span className="mt-0.5 block text-[11px] font-medium text-brand-700 dark:text-brand-300">{licenceOpen ? 'Show less' : 'Show all'}</span></button> : fmt(v)}</td>)}
                 </tr>
               );
             })}
@@ -781,7 +792,9 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
   );
 
   const coverageView = data && (() => {
-    const rows = onlyDiffBlocks ? data.rows.filter(r => r.onlyA.length || r.onlyB.length) : data.rows;
+    const shown = onlyDiffBlocks ? data.rows.filter(r => r.onlyA.length || r.onlyB.length) : data.rows;
+    const gap = (r) => r.onlyA.length + r.onlyB.length;
+    const rows = blockOrder === 'gap' ? [...shown].sort((x, y) => gap(y) - gap(x)) : shown;
     const openBlock = (name) => { setGlyphBlock(name); set({ mode: 'glyphs', glyphFilter: 'all' }); setGlyphPage(1); };
     const bar = (n, total, i) => (
       <div>
@@ -800,7 +813,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-gray-500 dark:text-gray-400">{plural(rows.length, 'block')}</span>
-          {inline && <label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label>}
+          {inline && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{orderControl}<label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label></div>}
         </div>
         {/* Wide screens: one table. Phones: one card per block */}
         <div className={cn(panelCls, 'overflow-x-auto max-md:hidden')}>
@@ -920,7 +933,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
                   <tr key={label} className="border-t border-gray-100 dark:border-gray-800">
                     <td className="px-3 py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
                     {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums', String(va) !== String(vb) ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{fmt(v)}</td>)}
-                    <td className={cn('px-3 py-1.5 tabular-nums', dl ? 'text-gray-800 dark:text-gray-200' : 'text-gray-400 dark:text-gray-600')}>{dl ? <>{dl}{UNIT_ROWS.has(label) && <span className="text-[10px] text-gray-400 dark:text-gray-500"> /1000</span>}</> : '–'}</td>
+                    <td className={cn('px-2 sm:px-3 py-1.5 tabular-nums whitespace-nowrap', dl ? 'text-gray-800 dark:text-gray-200' : 'text-gray-400 dark:text-gray-600')}>{dl ? <>{dl}{UNIT_ROWS.has(label) && <span className="text-[10px] text-gray-400 dark:text-gray-500"> /1000</span>}</> : '–'}</td>
                   </tr>
                 );
               })}
