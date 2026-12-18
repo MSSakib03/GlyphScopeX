@@ -128,8 +128,7 @@ ${cards}
 svg/          one SVG per icon (fill = currentColor, scales with font-size)
 sprite.svg    all icons as <symbol>s:  <svg><use href="sprite.svg#${index[0]?.id || 'icon'}"/></svg>
 icons.jsx     React components:       <${index[0]?.component || 'Icon'} size={24} />
-icons.css     CSS classes for the font itself: <i class="icon-${index[0]?.id || 'name'}"></i>
-icons.json    index of names, glyph ids and code points
+${woff2 && cssRules.length ? `icons.css     CSS classes for the font itself: <i class="icon-${index[0]?.id || 'name'}"></i>\n` : ''}icons.json    index of names, glyph ids and code points
 demo.html     preview of every icon
 
 Check the font's licence before redistributing these icons.

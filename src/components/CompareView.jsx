@@ -124,7 +124,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
   const copyChars = async (cps, label) => {
     try {
       await navigator.clipboard.writeText(cps.map(c => String.fromCodePoint(c)).join(''));
-      toast.success(`${cps.length.toLocaleString()} characters ${label} copied.`);
+      toast.success(`${cps.length.toLocaleString()} character${cps.length === 1 ? '' : 's'} ${label} copied.`);
     } catch { toast.error('Could not access the clipboard.'); }
   };
 
@@ -232,14 +232,14 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
               {rows.map(r => (
                 <tr key={r.name} className="border-t border-gray-100 dark:border-gray-800 align-top">
                   <td className="px-3 py-2 text-gray-700 dark:text-gray-300">{r.name}</td>
-                  <td className="px-3 py-2 tabular-nums">{r.a}</td>
-                  <td className="px-3 py-2 tabular-nums">{r.b}</td>
+                  <td className="px-3 py-2 tabular-nums">{r.a.toLocaleString()}</td>
+                  <td className="px-3 py-2 tabular-nums">{r.b.toLocaleString()}</td>
                   {[[r.onlyA, 'missing from B', famA], [r.onlyB, 'missing from A', famB]].map(([cps, label, fam], i) => (
                     <td key={i} className="px-3 py-2">
                       {cps.length > 0 ? (
                         <button type="button" onClick={() => copyChars(cps, label)} className="group text-left" title="Copy these characters">
                           <span className="text-gray-900 dark:text-gray-100 text-sm break-all" style={{ fontFamily: fam ? `"${fam}"` : undefined }}>{cps.slice(0, 24).map(c => String.fromCodePoint(c)).join(' ')}{cps.length > 24 ? ' …' : ''}</span>
-                          <span className="ml-1 text-[10px] text-gray-500 dark:text-gray-400 group-hover:text-brand-600 whitespace-nowrap"><Copy size={10} className="inline -mt-0.5" /> {cps.length}</span>
+                          <span className="ml-1 text-[10px] text-gray-500 dark:text-gray-400 group-hover:text-brand-600 whitespace-nowrap"><Copy size={10} className="inline -mt-0.5" /> {cps.length.toLocaleString()}</span>
                         </button>
                       ) : <span className="text-gray-300 dark:text-gray-600">–</span>}
                     </td>

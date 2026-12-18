@@ -147,7 +147,8 @@ const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
  */
 export const sanitizeFileName = (s, maxLength = 120) => {
   let out = Array.from(String(s), ch => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 || '/\\?%*:|"<>'.includes(ch) ? '-' : ch)).join('');
-  out = out.replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
+  // A leading dot hides the file on macOS and Linux (glyph names such as .null)
+  out = out.replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').replace(/^\.+/, '');
   // Cut, then strip again: Windows drops a trailing dot or space, which could merge two names
   if (Array.from(out).length > maxLength) out = Array.from(out).slice(0, maxLength).join('').replace(/[. ]+$/, '');
   if (WINDOWS_RESERVED.test(out)) out = `_${out}`;
@@ -1407,3 +1408,6 @@ export const capAndXHeight = (font) => {
   vMetricsCache.set(font, result);
   return result;
 };
+
+/** "1 glyph", "2,048 glyphs": a count with its word in the right number. */
+export const plural = (n, word, many = `${word}s`) => `${Number(n).toLocaleString()} ${n === 1 ? word : many}`;

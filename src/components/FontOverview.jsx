@@ -3,7 +3,7 @@ import { BarChart3, Globe2, Layers, Type, Copy, Check, ChevronRight, X } from 'l
 import toast from 'react-hot-toast';
 import { buildGlyphSources } from '../utils/ligatures';
 import { featureLabel } from '../utils/typeTester';
-import { cn, capAndXHeight, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange } from '../utils/utils';
+import { cn, capAndXHeight, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange, plural } from '../utils/utils';
 
 /** Character sets used for the "language support" check. */
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -143,7 +143,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
       await navigator.clipboard.writeText(text);
       setCopiedMissing(lang.name);
       setTimeout(() => setCopiedMissing(null), 1500);
-      toast.success(`${lang.missing.length} missing characters copied.`);
+      toast.success(`${plural(lang.missing.length, 'missing character')} copied.`);
     } catch { toast.error('Could not access the clipboard.'); }
   };
 
@@ -206,7 +206,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
                         {copiedMissing === lang.name ? <Check size={11} /> : <Copy size={11} />} {lang.missing.length} missing
                       </button>
                     )}
-                    {lang.have}/{lang.cps.length}
+                    {lang.have.toLocaleString()}/{lang.cps.length.toLocaleString()}
                   </span>
                 </div>
                 <Bar pct={lang.pct} tone={lang.pct < 100 ? 'amber' : 'brand'} />
@@ -224,7 +224,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
                 <button type="button" onClick={() => onViewBlock(b.name)} className="w-full text-left rounded-lg px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800/70 group" title={`Open ${b.name}`}>
                   <div className="flex items-center justify-between text-xs mb-1 gap-2">
                     <span className="font-medium text-gray-700 dark:text-gray-300 truncate">{b.name} <span className="tabular-nums text-[10px] text-gray-500 dark:text-gray-400 ml-1">{formatRange(b.start, b.end)}</span></span>
-                    <span className="flex items-center gap-1 text-gray-500 dark:text-gray-400 tabular-nums shrink-0">{b.have}/{b.size}<ChevronRight size={12} className="opacity-0 group-hover:opacity-100" /></span>
+                    <span className="flex items-center gap-1 text-gray-500 dark:text-gray-400 tabular-nums shrink-0">{b.have.toLocaleString()}/{b.size.toLocaleString()}<ChevronRight size={12} className="opacity-0 group-hover:opacity-100" /></span>
                   </div>
                   <Bar pct={b.pct} />
                 </button>
