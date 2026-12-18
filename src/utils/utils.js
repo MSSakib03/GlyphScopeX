@@ -180,6 +180,7 @@ export const FILENAME_PRESETS = [
   { label: 'A (character)', unicode: '{char}', other: '{glyph}' },
   { label: 'Glyph name', unicode: '{glyph}', other: '{glyph}' },
   { label: 'U+0041 Latin Capital Letter A', unicode: 'U+{hex} {uniname}', other: '{glyph}' },
+  { label: 'U+0041 Latin Capital Letter A in XYZ font', unicode: 'U+{hex} {uniname} in {fontName} font', other: '{glyph} in {fontName} font' },
   { label: '0065_U+0041 (sortable)', unicode: '{index}_U+{hex}', other: '{index}_{glyph}' },
 ];
 
