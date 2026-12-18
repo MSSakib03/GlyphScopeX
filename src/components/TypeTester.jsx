@@ -1197,7 +1197,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           </div>
           {/* A hidden font keeps only its title row, so it can be shown again */}
           <div className={`p-3 overflow-auto custom-scrollbar ${selectedFonts.has(idx) ? '' : 'hidden'}`} style={darkMode ? CHECKER_DARK : CHECKER_LIGHT}>
-            <canvas ref={el => { canvasRefs.current[`list-${idx}`] = el; }} className="block mx-auto border border-dashed border-gray-200 dark:border-gray-600 bg-transparent" style={canvasStyle} />
+            <canvas ref={el => { canvasRefs.current[`list-${idx}`] = el; }} className="block mx-auto outline outline-1 outline-dashed outline-gray-200 dark:outline-gray-600 bg-transparent" style={canvasStyle} />
           </div>
         </div>
       ))}
@@ -1255,7 +1255,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           </div>
           <div className="p-3 overflow-auto custom-scrollbar min-h-[160px]" style={darkMode ? CHECKER_DARK : CHECKER_LIGHT}>
             {selectedFonts.size > 0 ? (
-              <canvas ref={el => { canvasRefs.current.overlay = el; }} className="block mx-auto border border-dashed border-brand-300 bg-transparent" style={canvasStyle} />
+              <canvas ref={el => { canvasRefs.current.overlay = el; }} className="block mx-auto outline outline-1 outline-dashed outline-brand-300 bg-transparent" style={canvasStyle} />
             ) : (
               <div className="flex flex-col items-center justify-center text-gray-500 dark:text-gray-400 py-10"><MousePointer2 size={40} className="mb-2 opacity-50" /><p>Select fonts to overlay</p></div>
             )}
