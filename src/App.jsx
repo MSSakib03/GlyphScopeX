@@ -212,6 +212,19 @@ export default function GlyphScopeX() {
   // Effects: static data, theme, outside clicks
   // ---------------------------------------------------------------------------
 
+  // The site was updated while this page was open, so parts of the app that load on demand are gone:
+  // offer one reload instead of a string of unrelated errors
+  useEffect(() => {
+    const onStale = () => toast((t) => (
+      <span className="flex items-center gap-3">
+        <span>A new version of GlyphScopeX is out. Reload to keep working.</span>
+        <button type="button" onClick={() => { toast.dismiss(t.id); window.location.reload(); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700">Reload</button>
+      </span>
+    ), { id: 'new-version', duration: Infinity });
+    window.addEventListener('vite:preloadError', onStale);
+    return () => window.removeEventListener('vite:preloadError', onStale);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     Promise.all([import('./blocks'), import('./unicodeNames')])

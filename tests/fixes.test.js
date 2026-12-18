@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseSubsetCodePoints } from '../src/utils/fontBuild';
 import {
-  parseFontBuffer, renameSfnt, getFontName, generateCSS, webfontFileBase, extractCollectionFaces, isLightColor, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, DEFAULT_SETTINGS,
+  parseFontBuffer, renameSfnt, getFontName, generateCSS, webfontFileBase, extractCollectionFaces, isLightColor, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, DEFAULT_SETTINGS, isStaleChunkError,
 } from '../src/utils/utils';
 import { makeTestFontBuffer } from './fixture';
 
@@ -73,5 +73,15 @@ describe('reset position', () => {
     expect(resetGlyphPatch(dragGlyphPatch({ scale: 2 }, 3, 4))).toEqual({ scale: 2 });
     // dragged back to where it started: nothing to reset
     expect(isMovedOnItsOwn(dragGlyphPatch({}, 20, 0), global)).toBe(false);
+  });
+});
+
+describe('isStaleChunkError', () => {
+  it('spots a part of the app that is gone after an update', () => {
+    expect(isStaleChunkError(new TypeError('Failed to fetch dynamically imported module: https://x/assets/hb-1.js'))).toBe(true);
+    expect(isStaleChunkError(new TypeError('Importing a module script failed.'))).toBe(true);
+    expect(isStaleChunkError(new Error('Unable to preload CSS for /assets/a.css'))).toBe(true);
+    expect(isStaleChunkError(new Error('Glyph 12 has no outline'))).toBe(false);
+    expect(isStaleChunkError(null)).toBe(false);
   });
 });
