@@ -242,6 +242,10 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
     }
     return list;
   }, [data, mode, glyphFilter, glyphBlock, glyphQuery, a, b]);
+  // How many shared characters have different advance widths, for the filter's count
+  const differentCount = useMemo(() => (mode === 'glyphs' && data && a && b
+    ? widthDifferences(a.fontObj, b.fontObj, data.both).filter(r => r.diff !== null && Math.abs(r.diff) > 20).length
+    : null), [mode, data, a, b]);
   const glyphPages = Math.max(1, Math.ceil(glyphList.length / GLYPHS_PER_PAGE));
   const page = Math.min(glyphPage, glyphPages);
   const pageCps = glyphList.slice((page - 1) * GLYPHS_PER_PAGE, page * GLYPHS_PER_PAGE);
@@ -750,7 +754,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
           {data.rows.map(r => <option key={r.name} value={r.name}>{r.name}</option>)}
         </select>
         <div className="flex flex-wrap gap-1" role="group" aria-label="Which characters">
-          {[['all', 'All', data.ca.size + data.onlyB.length], ['both', 'In both', data.both.length], ['different', 'Different widths', null], ['onlyA', `Only ${letter(0)}`, data.onlyA.length], ['onlyB', `Only ${letter(1)}`, data.onlyB.length]].map(([v, label, n]) => (
+          {[['all', 'All', data.ca.size + data.onlyB.length], ['both', 'In both', data.both.length], ['different', 'Different widths', differentCount], ['onlyA', `Only ${letter(0)}`, data.onlyA.length], ['onlyB', `Only ${letter(1)}`, data.onlyB.length]].map(([v, label, n]) => (
             <button key={v} type="button" aria-pressed={glyphFilter === v} onClick={() => { set({ glyphFilter: v }); setGlyphPage(1); }} className={cn('px-2.5 py-1 rounded-full text-[11px] font-medium border whitespace-nowrap', glyphFilter === v ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>{label}{n !== null ? ` · ${n.toLocaleString()}` : ''}</button>
           ))}
         </div>
