@@ -1,0 +1,318 @@
+// The facts the Compare page puts side by side: which characters, features and scripts each
+// font has, its vertical metrics, how its glyphs are spaced, and the reports it can download.
+// Everything here works on opentype.js fonts and plain data, so it can be tested without a page.
+import { capAndXHeight, getFontName } from './utils';
+import { findBlockIndex } from './fontLoader';
+
+/** Characters a font maps (glyph 0, the missing-glyph box, doesn't count). */
+export const codepointsOf = (font) => {
+  const set = new Set();
+  if (!font?.glyphs) return set;
+  for (let i = 1; i < font.glyphs.length; i++) {
+    const g = font.glyphs.get(i);
+    (g.unicodes?.length ? g.unicodes : g.unicode !== undefined ? [g.unicode] : []).forEach(u => set.add(u));
+  }
+  return set;
+};
+
+/** OpenType feature tags in the font's GSUB and GPOS tables. */
+export const featuresOf = (font) => {
+  const tags = new Set();
+  ['gsub', 'gpos'].forEach(t => (font?.tables?.[t]?.features || []).forEach(f => tags.add(f.tag)));
+  return tags;
+};
+
+/** Script tags the font's GSUB and GPOS tables name (e.g. latn, beng). */
+export const scriptsOf = (font) => {
+  const tags = new Set();
+  ['gsub', 'gpos'].forEach(t => (font?.tables?.[t]?.scripts || []).forEach(s => tags.add(s.tag)));
+  return tags;
+};
+
+/** A and B's tags split three ways, each sorted. */
+export const splitSets = (a, b) => ({
+  onlyA: [...a].filter(t => !b.has(t)).sort(),
+  onlyB: [...b].filter(t => !a.has(t)).sort(),
+  both: [...a].filter(t => b.has(t)).sort(),
+});
+
+/** The vertical metrics of a font, in its own units. */
+export const verticalMetrics = (font) => {
+  const os2 = font?.tables?.os2 || {};
+  const hhea = font?.tables?.hhea || {};
+  const post = font?.tables?.post || {};
+  const { xHeight, capHeight } = capAndXHeight(font);
+  return {
+    upm: font?.unitsPerEm || 1000,
+    ascender: font?.ascender ?? hhea.ascender,
+    descender: font?.descender ?? hhea.descender,
+    lineGap: hhea.lineGap ?? 0,
+    typoAscender: os2.sTypoAscender,
+    typoDescender: os2.sTypoDescender,
+    typoLineGap: os2.sTypoLineGap,
+    winAscent: os2.usWinAscent,
+    winDescent: os2.usWinDescent,
+    useTypoMetrics: os2.fsSelection !== undefined ? !!(os2.fsSelection & 0x80) : undefined,
+    xHeight,
+    capHeight,
+    italicAngle: post.italicAngle,
+    underlinePosition: post.underlinePosition,
+    underlineThickness: post.underlineThickness,
+    avgCharWidth: os2.xAvgCharWidth,
+    weightClass: os2.usWeightClass,
+    widthClass: os2.usWidthClass,
+  };
+};
+
+/**
+ * How much bigger to set each font so a chosen measure matches the first font's:
+ * 'em' sets every font at the same size, 'x' matches the x-heights, 'cap' the cap heights.
+ * A font that lacks the measure keeps the same size.
+ */
+export const matchScales = (fonts, mode = 'em') => {
+  if (mode === 'em' || !fonts.length) return fonts.map(() => 1);
+  const key = mode === 'x' ? 'xHeight' : 'capHeight';
+  const ratio = (f) => {
+    const m = verticalMetrics(f);
+    return m[key] > 0 ? m[key] / m.upm : null;
+  };
+  const ref = ratio(fonts[0]);
+  return fonts.map(f => {
+    const r = ratio(f);
+    return ref && r ? ref / r : 1;
+  });
+};
+
+/** A glyph's measurements, scaled to a 1000-unit em so fonts of any size can be compared. */
+export const glyphMeasures = (font, glyph) => {
+  if (!glyph) return null;
+  const k = 1000 / (font.unitsPerEm || 1000);
+  let box = null;
+  try { box = glyph.getBoundingBox(); } catch { box = null; }
+  const hasInk = box && Number.isFinite(box.x1) && (box.x2 - box.x1 > 0 || box.y2 - box.y1 > 0);
+  let contours = 0;
+  let points = 0;
+  try {
+    const cmds = glyph.path?.commands || glyph.getPath(0, 0, font.unitsPerEm).commands;
+    cmds.forEach(c => { if (c.type === 'M') contours += 1; if (c.type !== 'Z') points += 1; });
+  } catch { /* outline can't be read */ }
+  const r = (v) => Math.round(v * k);
+  return {
+    advance: r(glyph.advanceWidth || 0),
+    lsb: hasInk ? r(box.x1) : null,
+    rsb: hasInk ? r((glyph.advanceWidth || 0) - box.x2) : null,
+    width: hasInk ? r(box.x2 - box.x1) : 0,
+    height: hasInk ? r(box.y2 - box.y1) : 0,
+    top: hasInk ? r(box.y2) : null,
+    bottom: hasInk ? r(box.y1) : null,
+    contours,
+    points,
+  };
+};
+
+/** The glyph a font draws for a character, or null when it has none. */
+export const glyphForCodepoint = (font, cp) => {
+  try {
+    const idx = font.charToGlyphIndex(String.fromCodePoint(cp));
+    return idx ? font.glyphs.get(idx) : null;
+  } catch { return null; }
+};
+
+/**
+ * Advance widths of the characters both fonts have, per 1000 units of em, and how far apart
+ * they are (B minus A). Sorted by code point.
+ */
+export const widthDifferences = (a, b, cps) => cps.map(cp => {
+  const ga = glyphForCodepoint(a, cp);
+  const gb = glyphForCodepoint(b, cp);
+  const wa = ga ? Math.round((ga.advanceWidth || 0) * 1000 / a.unitsPerEm) : null;
+  const wb = gb ? Math.round((gb.advanceWidth || 0) * 1000 / b.unitsPerEm) : null;
+  return { cp, a: wa, b: wb, diff: wa !== null && wb !== null ? wb - wa : null };
+});
+
+/** Average of B's advance widths against A's over shared letters (1 = the same, 1.05 = 5% wider). */
+export const averageWidthRatio = (rows) => {
+  const usable = rows.filter(r => r.a > 0 && r.b > 0);
+  if (!usable.length) return null;
+  const sumA = usable.reduce((s, r) => s + r.a, 0);
+  const sumB = usable.reduce((s, r) => s + r.b, 0);
+  return sumB / sumA;
+};
+
+/**
+ * Characters of each font grouped by Unicode block: counts, and what each lacks of the other.
+ * `blocks` is the sorted list of { name, start, end }.
+ */
+export const coverageByBlock = (ca, cb, blocks) => {
+  if (!blocks?.length) return [];
+  const byBlock = new Map();
+  const bump = (cp, key) => {
+    const bl = blocks[findBlockIndex(blocks, cp)];
+    const name = bl ? bl.name : 'Other';
+    if (!byBlock.has(name)) byBlock.set(name, { name, start: bl ? bl.start : Infinity, end: bl ? bl.end : Infinity, size: bl ? bl.end - bl.start + 1 : 0, a: 0, b: 0, onlyA: [], onlyB: [] });
+    const r = byBlock.get(name);
+    r[key] += 1;
+    return r;
+  };
+  ca.forEach(cp => { const r = bump(cp, 'a'); if (!cb.has(cp)) r.onlyA.push(cp); });
+  cb.forEach(cp => { const r = bump(cp, 'b'); if (!ca.has(cp)) r.onlyB.push(cp); });
+  const rows = [...byBlock.values()].sort((x, y) => x.start - y.start);
+  rows.forEach(r => { r.onlyA.sort((x, y) => x - y); r.onlyB.sort((x, y) => x - y); });
+  return rows;
+};
+
+/** Name-table facts for the Overview. */
+export const fontFacts = (entry) => {
+  const f = entry.fontObj;
+  const name = (key) => getFontName(f, key) || '';
+  const fvar = f.tables?.fvar;
+  return {
+    family: name('preferredFamily') || name('fontFamily') || entry.name,
+    style: name('preferredSubfamily') || name('fontSubfamily'),
+    version: name('version').replace(/^Version\s*/i, ''),
+    designer: name('designer'),
+    manufacturer: name('manufacturer'),
+    license: name('license'),
+    format: (entry.sourceFormat || '').toUpperCase() || (f.outlinesFormat === 'cff' ? 'OTF' : 'TTF'),
+    outlines: f.outlinesFormat === 'cff' ? 'CFF' : 'TrueType',
+    fileSize: entry.fileSize,
+    glyphs: f.glyphs?.length || 0,
+    axes: (fvar?.axes || []).map(x => x.tag),
+    instances: (fvar?.instances || []).length,
+  };
+};
+
+const csvCell = (v) => {
+  const s = v === undefined || v === null ? '' : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+export const toCsv = (rows) => rows.map(r => r.map(csvCell).join(',')).join('\n');
+
+/** The rows of the metrics table: [label, value for each font]. */
+export const metricRows = (entries) => {
+  const m = entries.map(e => verticalMetrics(e.fontObj));
+  const facts = entries.map(fontFacts);
+  const cps = entries.map(e => codepointsOf(e.fontObj).size);
+  const row = (label, pick) => [label, ...entries.map((_, i) => pick(i))];
+  const yesNo = (v) => (v === undefined ? '' : v ? 'Yes' : 'No');
+  return [
+    row('Family', i => facts[i].family),
+    row('Style', i => facts[i].style),
+    row('Version', i => facts[i].version),
+    row('Format', i => `${facts[i].format} (${facts[i].outlines})`),
+    row('Glyphs', i => facts[i].glyphs),
+    row('Characters', i => cps[i]),
+    row('Units per em', i => m[i].upm),
+    row('Ascender', i => m[i].ascender),
+    row('Descender', i => m[i].descender),
+    row('Line gap', i => m[i].lineGap),
+    row('Typo ascender', i => m[i].typoAscender),
+    row('Typo descender', i => m[i].typoDescender),
+    row('Typo line gap', i => m[i].typoLineGap),
+    row('Win ascent', i => m[i].winAscent),
+    row('Win descent', i => m[i].winDescent),
+    row('Use typo metrics', i => yesNo(m[i].useTypoMetrics)),
+    row('x-height', i => m[i].xHeight),
+    row('Cap height', i => m[i].capHeight),
+    row('Italic angle', i => m[i].italicAngle),
+    row('Underline position', i => m[i].underlinePosition),
+    row('Underline thickness', i => m[i].underlineThickness),
+    row('Average width', i => m[i].avgCharWidth),
+    row('Weight class', i => m[i].weightClass),
+    row('Width class', i => m[i].widthClass),
+    row('Variable axes', i => facts[i].axes.join(' ')),
+    row('Named instances', i => facts[i].instances || ''),
+  ];
+};
+
+const hex = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+
+/** The comparison as CSV: the metrics, then coverage by Unicode block. */
+export const compareReportCsv = (entries, blocks) => {
+  const [a, b] = entries;
+  const head = ['', ...entries.map(e => e.name)];
+  const metrics = metricRows(entries);
+  const out = [['Metrics'], head, ...metrics, []];
+  if (b) {
+    const rows = coverageByBlock(codepointsOf(a.fontObj), codepointsOf(b.fontObj), blocks);
+    out.push(['Coverage by Unicode block'], ['Block', `${a.name} characters`, `${b.name} characters`, `Only in ${a.name}`, `Only in ${b.name}`]);
+    rows.forEach(r => out.push([r.name, r.a, r.b, r.onlyA.map(hex).join(' '), r.onlyB.map(hex).join(' ')]));
+  }
+  return toCsv(out);
+};
+
+/** The comparison as JSON, for scripts and other tools. */
+export const compareReportJson = (entries, blocks) => {
+  const [a, b] = entries;
+  const ca = codepointsOf(a.fontObj);
+  const cb = b ? codepointsOf(b.fontObj) : new Set();
+  const fa = featuresOf(a.fontObj);
+  const fb = b ? featuresOf(b.fontObj) : new Set();
+  return JSON.stringify({
+    fonts: entries.map(e => ({ name: e.name, file: e.fileName, ...fontFacts(e), metrics: verticalMetrics(e.fontObj) })),
+    ...(b ? {
+      characters: { both: [...ca].filter(c => cb.has(c)).length, onlyA: [...ca].filter(c => !cb.has(c)).sort((x, y) => x - y).map(hex), onlyB: [...cb].filter(c => !ca.has(c)).sort((x, y) => x - y).map(hex) },
+      features: splitSets(fa, fb),
+      scripts: splitSets(scriptsOf(a.fontObj), scriptsOf(b.fontObj)),
+      blocks: coverageByBlock(ca, cb, blocks).map(r => ({ name: r.name, a: r.a, b: r.b, onlyA: r.onlyA.map(hex), onlyB: r.onlyB.map(hex) })),
+    } : {}),
+  }, null, 2);
+};
+
+// ---------------------------------------------------------------------------
+// Settings kept between visits
+// ---------------------------------------------------------------------------
+
+export const COMPARE_PREFS_KEY = 'glyphscopex-compare';
+export const COMPARE_DEFAULTS = Object.freeze({
+  mode: 'overview',
+  text: 'Hamburgefonstiv 0123456789\nThe quick brown fox jumps over the lazy dog',
+  size: 64,
+  lineHeight: 1.3,
+  layout: 'stacked',
+  match: 'em',
+  guides: true,
+  opacity: 0.6,
+  allFonts: false,
+  glyphView: 'overlay',
+  cellSize: 96,
+  glyphFilter: 'all',
+  onlyDiffBlocks: true,
+});
+const CHOICES = {
+  mode: ['overview', 'text', 'glyphs', 'coverage', 'metrics'],
+  layout: ['side', 'stacked', 'overlay'],
+  match: ['em', 'x', 'cap'],
+  glyphView: ['overlay', 'side'],
+  glyphFilter: ['all', 'both', 'different', 'onlyA', 'onlyB'],
+};
+const RANGES = { size: [12, 240], lineHeight: [0.8, 3], opacity: [0.1, 1], cellSize: [64, 200] };
+
+/** Saved settings, checked: anything damaged or unknown falls back to its default. */
+export const cleanComparePrefs = (saved) => {
+  const out = { ...COMPARE_DEFAULTS };
+  if (!saved || typeof saved !== 'object') return out;
+  Object.entries(CHOICES).forEach(([k, list]) => { if (list.includes(saved[k])) out[k] = saved[k]; });
+  Object.entries(RANGES).forEach(([k, [lo, hi]]) => {
+    if (typeof saved[k] === 'number' && Number.isFinite(saved[k])) out[k] = Math.min(hi, Math.max(lo, saved[k]));
+  });
+  ['guides', 'allFonts', 'onlyDiffBlocks'].forEach(k => { if (typeof saved[k] === 'boolean') out[k] = saved[k]; });
+  if (typeof saved.text === 'string') out.text = saved.text.slice(0, 2000);
+  return out;
+};
+export const loadComparePrefs = () => {
+  try { return cleanComparePrefs(JSON.parse(localStorage.getItem(COMPARE_PREFS_KEY) || 'null')); } catch { return { ...COMPARE_DEFAULTS }; }
+};
+export const saveComparePrefs = (prefs) => {
+  try { localStorage.setItem(COMPARE_PREFS_KEY, JSON.stringify(prefs)); } catch { /* storage unavailable */ }
+};
+
+/** Ready-made sample texts. */
+export const COMPARE_SAMPLES = [
+  { label: 'Hamburgefonstiv', text: 'Hamburgefonstiv HAMBURGEFONSTIV' },
+  { label: 'Pangram', text: 'The quick brown fox jumps over the lazy dog' },
+  { label: 'Figures', text: '0123456789 $€£¥ ½ ¼ %‰ +−×÷=' },
+  { label: 'Punctuation', text: '“Quotes,” (brackets) [and] {braces} — dashes – & ! ? @ # *' },
+  { label: 'Spacing', text: 'nnonnoonnnoooHHOHHOOHHHOOO' },
+  { label: 'Bangla', text: 'বাংলা যুক্তাক্ষর: ক্ষ জ্ঞ ন্ত্র স্ত্র' },
+];
