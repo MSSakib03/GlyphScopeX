@@ -1415,6 +1415,7 @@ export default function GlyphScopeX() {
           manifest.push({
             files, index: g.index,
             codepoint: hasUnicode(g) ? `U+${toHex(g.unicode)}` : null,
+            ...(g.alts?.length ? { alsoMappedFrom: g.alts.map(c => `U+${toHex(c)}`) } : {}),
             character: hasUnicode(g) ? String.fromCodePoint(g.unicode) : null,
             unicodeName: hasUnicode(g) ? g.unicodeName : null,
             glyphName: g.name || null,
@@ -2122,7 +2123,7 @@ export default function GlyphScopeX() {
           return `${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex}, ${g.unicodeName}${pos >= 0 ? `, ${(pos + 1).toLocaleString()} of ${visibleGlyphs.length.toLocaleString()}` : ''}${selectedIndices.has(g.index) ? ', selected' : ''}`;
         })()}
       </div>
-      <Toaster position="bottom-right" containerStyle={{ bottom: 64 }} toastOptions={{ className: 'text-sm', style: { borderRadius: '8px', ...(darkMode ? { background: '#292524', color: '#f5f5f4', border: '1px solid #44403c' } : {}) } }} />
+      <Toaster position="bottom-right" containerStyle={{ bottom: hasSelection && !isToolView ? 136 : 64 }} toastOptions={{ className: 'text-sm', style: { borderRadius: '8px', ...(darkMode ? { background: '#292524', color: '#f5f5f4', border: '1px solid #44403c' } : {}) } }} />
 
       <ShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
 
@@ -2311,7 +2312,11 @@ export default function GlyphScopeX() {
                   key={activeFont.id}
                   fontEntry={activeFont}
                   unicodeBlocks={unicodeData?.blocks}
-                  onViewBlock={(name) => { setSearchInput(''); setActiveBlockName(name); goToView('block'); }}
+                  onViewBlock={(name, start, end) => {
+                    // A block reached only through a glyph's other code points has no grid block: search its range
+                    if (!blocks.some(b => b.name === name) && start !== undefined) { setSearchInput(`U+${toHex(start)}-U+${toHex(end)}`); goToView('all'); return; }
+                    setSearchInput(''); setActiveBlockName(name); goToView('block');
+                  }}
                   onClose={showAll}
                 />
               )}

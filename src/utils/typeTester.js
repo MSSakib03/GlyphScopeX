@@ -172,7 +172,7 @@ export const missingChars = (text, hasChar) => {
   const out = [];
   const seen = new Set();
   for (const ch of String(text)) {
-    if (seen.has(ch) || /[\s\p{Cc}\p{Cf}]/u.test(ch)) continue;
+    if (seen.has(ch) || /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(ch)) continue;
     seen.add(ch);
     if (!hasChar(ch)) out.push(ch);
   }
@@ -259,7 +259,7 @@ const ALLOWED = {
   viewMode: ['list', 'overlay', 'waterfall'],
   textCase: ['none', 'upper', 'lower', 'title'],
   svgExportType: ['text', 'outline'],
-  pngScale: [1, 2, 4, 8],
+  pngScale: [1, 2, 3, 4, 8],
   language: TESTER_LANGUAGES.map(([tag]) => tag),
 };
 const RANGES = {

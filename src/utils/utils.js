@@ -262,6 +262,7 @@ export const getGlyphInfo = (g) => {
     rows: [
       ['Character', ch, uni],
       ['Code point', uni ? `U+${toHex(g.unicode)}` : '—', uni],
+      ...(g.alts?.length ? [['Also mapped from', g.alts.map(c => `U+${toHex(c)}`).join(' '), true]] : []),
       ['Decimal', uni ? String(g.unicode) : '—', uni],
       ['Unicode name', uni ? g.unicodeName : '—', uni],
       ...(g.seq ? [

@@ -1,6 +1,8 @@
 // Reverse map of the GSUB table: for glyphs without a Unicode value (ligatures,
 // conjuncts, half forms, alternates…) find the character sequence that produces them.
 
+import { mainCode } from './codepoints';
+
 const coverageGlyphs = (cov) => {
   if (!cov) return [];
   if (cov.format === 1) return cov.glyphs || [];
@@ -70,8 +72,8 @@ export const buildGlyphSources = (font) => {
   const known = new Map();
   for (let i = 0; i < font.glyphs.length; i++) {
     const g = font.glyphs.get(i);
-    const cps = g.unicodes?.length ? g.unicodes : (g.unicode !== undefined ? [g.unicode] : []);
-    if (cps.length) known.set(i, String.fromCodePoint(cps[0]));
+    const cp = i === 0 ? undefined : mainCode(g);
+    if (cp !== undefined) known.set(i, String.fromCodePoint(cp));
   }
 
   const features = lookupFeatures(gsub);
