@@ -8,7 +8,7 @@ import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section } from './UIComponents';
 import PaginationControls from './PaginationControls';
-import { cn, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, getVariedGlyph, plural, escapeXml, isStaleChunkError } from '../utils/utils';
+import { cn, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, getVariedGlyph, plural, escapeXml, isStaleChunkError, withMinus } from '../utils/utils';
 import { featureLabel } from '../utils/typeTester';
 import { getHarfBuzz, layoutLine, linePathData } from '../utils/hb';
 import {
@@ -45,7 +45,7 @@ const MODES = [
 ];
 const GLYPHS_PER_PAGE = 120;
 const hex = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
-const fmt = (v) => (v === undefined || v === null || v === '' ? '–' : typeof v === 'number' ? v.toLocaleString() : String(v));
+const fmt = (v) => (v === undefined || v === null || v === '' ? '–' : withMinus(typeof v === 'number' ? v.toLocaleString() : String(v)));
 const fieldLabel = 'text-[11px] font-medium text-gray-500 dark:text-gray-400';
 const fieldCls = 'w-full text-xs px-2 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20';
 const checkRow = 'flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none';
@@ -904,7 +904,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
                 {p.marks.map(({ name, v, y, ly }) => (
                   <g key={name}>
                     <line x1={left} x2={W} y1={y} y2={y} stroke="currentColor" className={name === 'Baseline' ? 'text-gray-400 dark:text-gray-500' : 'text-gray-300 dark:text-gray-700'} strokeDasharray={name === 'Baseline' ? undefined : '4 4'} vectorEffect="non-scaling-stroke" />
-                    <text x={2} y={ly + 3.5} fontSize={10} className="fill-gray-500 dark:fill-gray-400">{name} <tspan className="fill-gray-400 dark:fill-gray-500 tabular-nums">{v}</tspan></text>
+                    <text x={2} y={ly + 3.5} fontSize={10} className="fill-gray-500 dark:fill-gray-400">{name} <tspan className="fill-gray-400 dark:fill-gray-500 tabular-nums">{withMinus(v)}</tspan></text>
                   </g>
                 ))}
                 <path d={p.glyphs} fill="currentColor" className={tone(p.i).text} />

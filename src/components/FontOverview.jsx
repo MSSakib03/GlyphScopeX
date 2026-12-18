@@ -3,7 +3,7 @@ import { BarChart3, Globe2, Layers, Type, Copy, Check, ChevronRight } from 'luci
 import toast from 'react-hot-toast';
 import { buildGlyphSources } from '../utils/ligatures';
 import { featureLabel } from '../utils/typeTester';
-import { cn, capAndXHeight, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange, plural } from '../utils/utils';
+import { cn, capAndXHeight, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange, plural, withMinus } from '../utils/utils';
 
 /** Character sets used for the "language support" check. */
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -282,7 +282,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock }) => {
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Metrics & names</h3>
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs mb-4">
             {metrics.map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-2 min-w-0"><dt className="text-gray-500 dark:text-gray-400 shrink-0">{k}</dt><dd className="tabular-nums text-gray-800 dark:text-gray-200 min-w-0 truncate" title={String(v)}>{String(v)}</dd></div>
+              <div key={k} className="flex justify-between gap-2 min-w-0"><dt className="text-gray-500 dark:text-gray-400 shrink-0">{k}</dt><dd className="tabular-nums text-gray-800 dark:text-gray-200 min-w-0 truncate" title={String(v)}>{withMinus(v)}</dd></div>
             ))}
           </dl>
           <dl className="space-y-1.5 text-xs border-t border-gray-100 dark:border-gray-800 pt-3">
