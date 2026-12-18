@@ -658,10 +658,10 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
           ))}
         </div>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-3 items-end">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 sm:gap-x-4 gap-y-3 items-end">
         {field('Drawn', glyphViewControl)}
         {field('Match the size by', matchControl)}
-        {cellSlider}
+        <div className="max-sm:col-span-2">{cellSlider}</div>
       </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">

@@ -26,11 +26,11 @@ export const Segmented = ({ options, value, onChange, size = 'sm' }) => (
     {options.map(({ value: v, label, icon: Icon, title }) => (
       <button
         type="button" key={v} onClick={() => onChange(v)} title={title} aria-pressed={value === v}
-        className={cn("flex-1 rounded-md flex items-center justify-center gap-1.5 font-medium transition-all",
+        className={cn("flex-1 min-w-0 px-1 rounded-md flex items-center justify-center gap-1.5 font-medium leading-tight transition-all",
           size === 'xs' ? "text-[11px] py-1" : "text-xs py-1.5",
           value === v ? "bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300" : "text-gray-500 hover:text-gray-800 dark:hover:text-gray-200")}
       >
-        {Icon && <Icon size={13} />}{label}
+        {Icon && <Icon size={13} className="shrink-0 max-[420px]:hidden" />}{label}
       </button>
     ))}
   </div>
