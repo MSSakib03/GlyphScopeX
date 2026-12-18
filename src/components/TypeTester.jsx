@@ -1104,7 +1104,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           <span className={fieldLabel}>SVG as</span>
           <Segmented size="xs" value={svgExportType} onChange={setSvgExportType} options={[
             { value: 'text', label: 'Text', icon: Type, title: 'Live text with the font embedded' },
-            { value: 'outline', label: 'Outlines', icon: SplinePointer, title: 'Outlines: needs no font' },
+            { value: 'outline', label: 'Outlines', icon: SplinePointer, title: 'Outlines: the sample text needs no font (size labels stay as text)' },
           ]} />
           <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">{svgExportType === 'outline' ? (!shaperFailed && !fontList.some(f => colorFonts.has(f.id)) ? 'Shaped with HarfBuzz, so conjuncts, ligatures, marks and kerning match the preview.' : 'Outlines of colour fonts, or of text when shaping didn\'t load, leave out spacing, feature choices and colours.') : 'Editable text. Characters missing from the font show in the viewer\'s own font.'}</p>
         </div>
@@ -1136,6 +1136,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           aria-label="Text to test"
           dir="auto"
           rows={1}
+          maxLength={20000}
           value={text}
           onChange={(e) => { setText(e.target.value); setPangramKey('custom'); }}
           className="block w-full px-4 pt-3 pb-2 bg-transparent outline-none text-base sm:text-lg leading-snug text-gray-900 dark:text-gray-100 resize-none overflow-y-auto custom-scrollbar max-h-64 rounded-t-xl"

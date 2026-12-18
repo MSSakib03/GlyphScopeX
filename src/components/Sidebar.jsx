@@ -50,7 +50,7 @@ const DraftInput = ({ value, parse, onChange, onCommit, ...rest }) => {
   );
 };
 
-/** "#abc", "aabbcc", "#AABBCC" → "#aabbcc"; anything else → null */
+/** "#abc", "aabbcc", "#AABBCC" → "#AABBCC"; anything else → null */
 const parseHex = (raw) => {
   let hex = String(raw).trim().replace(/^#/, '');
   if (/^[0-9a-f]{3}$/i.test(hex)) hex = hex.split('').map(c => c + c).join('');
@@ -176,7 +176,7 @@ const Sidebar = ({
   font, exportFormat, setExportFormat, pngScale, setPngScale, preset,
   currentSettings, globalSettings, selectionCount, updateSettings, commitSettingChange, performAutoFit,
   filenamePattern, setFilenamePattern, ligaturePattern, setLigaturePattern, filterMode, handleModeSwitch,
-  blocks, activeBlock, onViewBlock, errorIndices, onDownloadBlock, onDeleteBlock, selectedIndices, onSelectBlock,
+  blocks, activeBlock, onViewBlock, errorIndices, onDownloadBlock, onDeleteBlock, blocksMatching = false, selectedIndices, onSelectBlock,
   compareFontIndex, setCompareFontIndex,
   showGuidelines, setShowGuidelines,
   handleTypeTester, handleSubsetExport, handleSpriteExport, handleCSSExport, handleIconPack, handleKerning, handleSpecimen,
@@ -493,12 +493,12 @@ const Sidebar = ({
                             under the pointer. On touch screens: small buttons at the end of the row (see index.css) */}
                         <div className="block-row-actions items-center gap-0.5">
                           <button type="button" onClick={() => onViewBlock(block)} title="View only this block" className="block-row-view p-1 hover:bg-brand-100 dark:hover:bg-brand-900/50 rounded text-brand-600 dark:text-brand-400"><Eye size={13} /></button>
-                          <button type="button" onClick={() => onSelectBlock(block, !isAllSelected)} title={isAllSelected ? "Deselect block" : "Select block"} className={cn("p-1 rounded", isAllSelected ? "text-brand-600 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-900/50" : "text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700")}>
+                          <button type="button" onClick={() => onSelectBlock(block, !isAllSelected)} title={blocksMatching ? (isAllSelected ? "Deselect the matching glyphs" : "Select the matching glyphs") : (isAllSelected ? "Deselect block" : "Select block")} className={cn("p-1 rounded", isAllSelected ? "text-brand-600 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-900/50" : "text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700")}>
                             {isAllSelected ? <CheckSquare size={13} /> : <Square size={13} />}
                           </button>
                           <div className="ml-auto flex items-center gap-0.5">
-                            <button type="button" onClick={() => onDownloadBlock(block)} title="Download block" className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded text-gray-500 hover:text-brand-600 dark:hover:text-brand-300"><Download size={13} /></button>
-                            <button type="button" onClick={() => onDeleteBlock(block)} title="Remove block" className="p-1 hover:bg-red-100 dark:hover:bg-red-900/50 rounded text-red-500"><Trash2 size={13} /></button>
+                            <button type="button" onClick={() => onDownloadBlock(block)} title={blocksMatching ? `Download the ${block.count.toLocaleString()} matching glyphs` : "Download block"} className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded text-gray-500 hover:text-brand-600 dark:hover:text-brand-300"><Download size={13} /></button>
+                            <button type="button" onClick={() => onDeleteBlock(block)} title={blocksMatching ? `Remove the ${block.count.toLocaleString()} matching glyphs` : "Remove block"} className="p-1 hover:bg-red-100 dark:hover:bg-red-900/50 rounded text-red-500"><Trash2 size={13} /></button>
                           </div>
                         </div>
                       </div>
