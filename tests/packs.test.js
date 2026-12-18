@@ -49,6 +49,11 @@ describe('specimen', () => {
     const html = buildSpecimenHtml({ fontEntry: { name: 'Latin', buffer, fontObj: { tables: { cmap: { glyphIndexMap: map } }, glyphs: { length: 100 } } } });
     expect(html).toContain('Aa Gg Rr 123');
     expect(html).not.toContain('Ξεσκεπάζω');
+    // A Latin font that also has Arabic (like DejaVu Sans) still leads with Latin
+    for (let c = 0xC0; c < 0x250; c++) map[c] = 1;
+    for (let c = 0x600; c < 0x700; c++) map[c] = 1;
+    const both = buildSpecimenHtml({ fontEntry: { name: 'Both', buffer, fontObj: { tables: { cmap: { glyphIndexMap: map } }, glyphs: { length: 900 } } } });
+    expect(both).toContain('<div class="hero f">Aa Gg Rr 123');
     const heb = {};
     for (const ch of 'דג סקרן שט בים מאוכזב ולפתע מצא חברה.') heb[ch.codePointAt(0)] = 1;
     expect(buildSpecimenHtml({ fontEntry: { name: 'Hebrew', buffer, fontObj: { tables: { cmap: { glyphIndexMap: heb } }, glyphs: { length: 40 } } } })).toContain('class="hero f" dir="rtl"');

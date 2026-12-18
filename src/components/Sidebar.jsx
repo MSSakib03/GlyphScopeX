@@ -3,7 +3,7 @@ import {
   PanelLeftClose, PanelLeftOpen, Upload, FileType, X, Download, Layers,
   Baseline, Maximize, MoveHorizontal, MoveVertical, Palette,
   FileSignature, Grid, LayoutGrid, Eye, Trash2, CheckSquare, Square,
-  Focus, ArrowUpDown, SplitSquareHorizontal, Ruler, Keyboard, FileArchive, ImageIcon,
+  Focus, ArrowUpDown, SplitSquareHorizontal, Ruler, TextCursorInput, FileArchive, ImageIcon,
   FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText, Shapes, Columns2, Printer,
   ChevronDown, Type, Archive, SlidersHorizontal
 } from 'lucide-react';
@@ -284,7 +284,7 @@ const Sidebar = ({
         {testerOpen ? (
           <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Back to glyphs (T)" aria-label="Back to glyphs"><LayoutGrid size={18} /></Button>
         ) : (
-          <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester (T)"><Keyboard size={18} /></Button>
+          <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester (T)"><TextCursorInput size={18} /></Button>
         )}
       </aside>
     );
@@ -515,7 +515,7 @@ const Sidebar = ({
           <>
             <div className="px-4 pt-3">
               <button type="button" onClick={handleTypeTester} className="w-full min-h-9 flex items-center justify-center gap-2 px-3 py-1.5 border rounded-lg font-semibold text-sm transition-colors bg-brand-50 text-brand-700 border-brand-200 hover:bg-brand-100 hover:border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800 dark:hover:bg-brand-900/50 dark:hover:border-brand-700" title="Live Type Tester (T)">
-                <Keyboard size={16} /> Type Tester
+                <TextCursorInput size={16} /> Type Tester
               </button>
             </div>
           {selectionCount > 0 && (
@@ -635,7 +635,7 @@ const Sidebar = ({
           {(
             <Section id="tools" title="Tools" icon={Wrench}>
               <div className="tool-grid grid grid-cols-3 gap-1.5">
-                <ToolButton onClick={handleTypeTester} icon={Keyboard} label="Type Tester" title="Type Tester: try a font on your own text (T)" className="col-span-3 !flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" />
+                <ToolButton onClick={handleTypeTester} icon={TextCursorInput} label="Type Tester" title="Type Tester: try a font on your own text (T)" className="col-span-3 !flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" />
                 <ToolButton onClick={handleSubsetExport} disabled={!font} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
                 <ToolButton onClick={handleCSSExport} disabled={!font} icon={FileCode} label="CSS snippet" title="Get the @font-face CSS for this font" />
                 <ToolButton onClick={handleSpriteExport} disabled={!font} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />

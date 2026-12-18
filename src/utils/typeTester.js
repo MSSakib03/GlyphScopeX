@@ -250,6 +250,7 @@ export const TESTER_DEFAULTS = Object.freeze({
   waterfallSizes: '12, 16, 24, 32, 48, 72',
   waterfallLabels: true,
   showGuides: false,
+  fitPreview: false,
 });
 
 const ALLOWED = {

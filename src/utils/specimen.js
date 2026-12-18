@@ -3,7 +3,8 @@
 
 import { escapeXml } from './utils';
 
-// weight: scripts that fonts carry beside Latin, so a font made for them still picks them as its main script
+// weight: how much one character of the script counts when picking the main script. A font made for an
+// Indic script or Thai carries a short block beside Latin; a Latin font with Arabic or Cyrillic stays Latin
 const SAMPLES = [
   { test: /[ঀ-৿]/, label: 'Bengali', weight: 3, text: 'বাংলা লিপির যুক্তাক্ষর: ক্ষ, জ্ঞ, ন্ত্র, স্ট্র, ঙ্ক্ষ। ঝড়ের পরে নদীর ধারে শান্ত বিকেল নেমে এল, আর মাঝি তার নৌকা ঘাটে বেঁধে রাখল।' },
   { test: /[ऀ-ॿ]/, label: 'Devanagari', weight: 3, text: 'देवनागरी लिपि में संयुक्ताक्षर: क्ष, त्र, ज्ञ, श्र। नदी के किनारे शाम धीरे-धीरे उतर आई।' },
@@ -11,12 +12,12 @@ const SAMPLES = [
   { test: /[\u0A00-\u0A7F]/, label: 'Gurmukhi', weight: 3, text: 'ਗੁਰਮੁਖੀ ਲਿਪੀ ਦਾ ਨਮੂਨਾ: ਨਦੀ ਦੇ ਕੰਢੇ ਸ਼ਾਮ ਹੌਲੀ ਹੌਲੀ ਉਤਰ ਆਈ।' },
   { test: /[\u0B80-\u0BFF]/, label: 'Tamil', weight: 3, text: 'தமிழ் எழுத்துகளின் மாதிரி: ஆற்றங்கரையில் மாலை மெல்ல இறங்கியது.' },
   { test: /[\u0E00-\u0E7F]/, label: 'Thai', weight: 3, text: 'เป็นมนุษย์สุดประเสริฐเลิศคุณค่า กว่าบรรดาฝูงสัตว์เดรัจฉาน' },
-  { test: /[؀-ۿ]/, label: 'Arabic', rtl: true, weight: 3, text: 'نص تجريبي لعرض الحروف العربية وأشكالها المتصلة في بداية الكلمة ووسطها ونهايتها.' },
-  { test: /[\u0590-\u05FF]/, label: 'Hebrew', rtl: true, weight: 3, text: 'דג סקרן שט בים מאוכזב ולפתע מצא חברה.' },
-  { test: /[\u0530-\u058F]/, label: 'Armenian', weight: 3, text: 'Հայերեն գրերի նմուշ. գետի ափին երեկոն կամաց իջավ։' },
-  { test: /[\u10A0-\u10FF]/, label: 'Georgian', weight: 3, text: 'ქართული დამწერლობის ნიმუში. მდინარის ნაპირზე საღამო ნელა დადგა.' },
+  { test: /[؀-ۿ]/, label: 'Arabic', rtl: true, weight: 1, text: 'نص تجريبي لعرض الحروف العربية وأشكالها المتصلة في بداية الكلمة ووسطها ونهايتها.' },
+  { test: /[\u0590-\u05FF]/, label: 'Hebrew', rtl: true, weight: 2, text: 'דג סקרן שט בים מאוכזב ולפתע מצא חברה.' },
+  { test: /[\u0530-\u058F]/, label: 'Armenian', weight: 2, text: 'Հայերեն գրերի նմուշ. գետի ափին երեկոն կամաց իջավ։' },
+  { test: /[\u10A0-\u10FF]/, label: 'Georgian', weight: 2, text: 'ქართული დამწერლობის ნიმუში. მდინარის ნაპირზე საღამო ნელა დადგა.' },
   { test: /[\uAC00-\uD7AF]/, label: 'Korean', weight: 1, text: '다람쥐 헌 쳇바퀴에 타고파.' },
-  { test: /[\u3040-\u30FF]/, label: 'Japanese kana', weight: 3, text: 'いろはにほへと ちりぬるを わかよたれそ つねならむ' },
+  { test: /[\u3040-\u30FF]/, label: 'Japanese kana', weight: 20, text: 'いろはにほへと ちりぬるを わかよたれそ つねならむ' },
   { test: /\p{Script=Han}/u, label: 'Chinese', weight: 1, text: '永和九年，歲在癸丑，暮春之初，會于會稽山陰之蘭亭。' },
   { test: /[Ѐ-ӿ]/, label: 'Cyrillic', weight: 1, text: 'Съешь же ещё этих мягких французских булок, да выпей чаю.' },
   { test: /[Ͱ-Ͽ]/, label: 'Greek', weight: 1, text: 'Ξεσκεπάζω την ψυχοφθόρα βδελυγμία.' },
