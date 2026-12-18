@@ -140,8 +140,17 @@ export const DraftNumberInput = ({ value, onChange, onCommit, ...rest }) => {
   );
 };
 
-export const AppLogo = ({ compact = false }) => (
-  <div className="flex items-center gap-3 shrink-0">
+/**
+ * The app's logo and name. With `onHome` it is a button that goes back to the glyphs; on the
+ * glyphs themselves it is left plain, so clicking it there does nothing.
+ */
+export const AppLogo = ({ compact = false, onHome }) => {
+  const Tag = onHome ? 'button' : 'div';
+  return (
+  <Tag
+    {...(onHome ? { type: 'button', onClick: onHome, title: 'Back to the glyphs', 'aria-label': 'GlyphScopeX: back to the glyphs' } : {})}
+    className={cn("flex items-center gap-3 shrink-0 text-left", onHome && "rounded-xl -m-1 p-1 hover:bg-gray-100 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500")}
+  >
     <svg viewBox="0 0 64 64" className={cn("shrink-0", compact ? "w-8 h-8" : "w-10 h-10")} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <rect x="0" y="0" width="64" height="64" rx="14.08" className="fill-[#1e3a5f] dark:fill-[#6fc3a3]" />
       <rect x="9.6" y="9.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
@@ -177,8 +186,9 @@ export const AppLogo = ({ compact = false }) => (
         <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">Explore &amp; Extract Glyphs!</span>
       </div>
     )}
-  </div>
-);
+  </Tag>
+  );
+};
 
 /** Collapsible sidebar section. Open/closed state is remembered per `id`. */
 export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = true, accent = false, dense = false, children }) => {
@@ -207,7 +217,7 @@ export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = tr
             </span>
           )}
           <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 group-hover:text-gray-800 dark:group-hover:text-gray-200 truncate">{title}</span>
-          {badge !== undefined && badge !== null && <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-1.5 rounded-full">{badge}</span>}
+          {badge !== undefined && badge !== null && <span className="shrink-0 whitespace-nowrap text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-1.5 rounded-full">{badge}</span>}
           <ChevronDown size={14} className={cn("ml-auto text-gray-400 transition-transform shrink-0", !open && "-rotate-90")} />
         </button>
         {action}

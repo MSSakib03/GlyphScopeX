@@ -186,7 +186,7 @@ const Sidebar = ({
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, sampleUnencoded, exportFontName, blockNameOf,
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
-  testerOpen = false, activeView, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
+  testerOpen = false, activeView, onHome, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
   const [blockQuery, setBlockQuery] = useState('');
@@ -273,6 +273,8 @@ const Sidebar = ({
   if (!isSidebarOpen) {
     return (
       <aside className="hidden md:flex w-[60px] bg-white/90 dark:bg-gray-900/90 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex-col items-center py-3 gap-2 shrink-0 z-20">
+        <AppLogo compact onHome={onHome} />
+        <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title="Expand sidebar"><PanelLeftOpen size={20} /></Button>
         <label className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500" title="Add fonts">
           <Upload size={18} /><input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
@@ -313,7 +315,7 @@ const Sidebar = ({
         </div>
       )}
       <div className="h-14 md:h-16 flex items-center border-b border-gray-100 dark:border-gray-800 px-4 justify-between shrink-0">
-        <AppLogo />
+        <AppLogo onHome={onHome} />
         <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(false)} title="Collapse sidebar"><PanelLeftClose size={20} /></Button>
       </div>
 
@@ -685,16 +687,20 @@ const Sidebar = ({
           {(
             <Section id="filenames" title="File names" icon={Type}>
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
                   <FieldLabel>Glyphs with Unicode</FieldLabel>
-                  <select
-                    value="" aria-label="File name presets"
-                    onChange={(e) => { const p = FILENAME_PRESETS[Number(e.target.value)]; if (p) { setFilenamePattern(p.unicode); setLigaturePattern(p.other); } }}
-                    className="text-[11px] bg-transparent text-brand-600 dark:text-brand-400 font-medium cursor-pointer focus:outline-none"
-                  >
-                    <option value="" disabled>Presets…</option>
-                    {FILENAME_PRESETS.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
-                  </select>
+                  {/* A compact label on the right; the native list opens from the invisible select over it */}
+                  <span className="relative ml-auto shrink-0 inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-900/30 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
+                    Presets <ChevronDown size={12} aria-hidden="true" />
+                    <select
+                      value="" aria-label="File name presets"
+                      onChange={(e) => { const p = FILENAME_PRESETS[Number(e.target.value)]; if (p) { setFilenamePattern(p.unicode); setLigaturePattern(p.other); } }}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    >
+                      <option value="" disabled>Choose a preset…</option>
+                      {FILENAME_PRESETS.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
+                    </select>
+                  </span>
                 </div>
                 <PatternInput value={filenamePattern} onChange={setFilenamePattern} placeholder="U+{hex}" />
                 {filterMode === 'all' && (

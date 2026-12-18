@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useR
 import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2,
   RotateCcw, Loader2, Search, CheckSquare, FileImage, FileType, FileJson, Copy,
-  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, BarChart3, Package, GitCompare, Menu,
+  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, ZoomOut, BarChart3, Package, GitCompare, Menu,
   CheckCircle2, Minimize2, History, Move, TextCursorInput, Maximize2, FileDown
 } from 'lucide-react';
 import JSZip from 'jszip';
@@ -2467,6 +2467,7 @@ export default function GlyphScopeX() {
         selectedIndices={selectedIndices} onSelectBlock={selectBlock}
         compareFontIndex={compareFontIndex} setCompareFontIndex={setCompareFontIndex}
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
+        onHome={viewMode === 'all' ? undefined : showAll}
         handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
         handleIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
         handleKerning={() => (viewMode === 'kerning' ? showAll() : goToView('kerning'))}
@@ -2490,7 +2491,8 @@ export default function GlyphScopeX() {
               instead of being cut off. */}
           <div className="contents sm:flex sm:flex-wrap items-center gap-x-3 gap-y-2 flex-1 sm:min-w-min">
             <Button data-menu-button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title={viewMode === 'tester' ? 'Open the sidebar: settings and export' : 'Open the sidebar: fonts, settings, export, blocks'} className="md:hidden"><Menu size={20} /></Button>
-            {!isSidebarOpen && <span className="hidden sm:block"><AppLogo compact /></span>}
+            {/* Wider screens show the logo in the collapsed sidebar; in between, it stays here */}
+            {!isSidebarOpen && <span className="hidden sm:block md:hidden"><AppLogo compact onHome={viewMode === 'all' ? undefined : showAll} /></span>}
             {/* The Type Tester is a page of its own: glyph search has nothing to find there */}
             {viewMode === 'tester' ? (
               <h1 className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100 min-w-0"><TextCursorInput size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> <span className="truncate">Type Tester</span></h1>
@@ -2583,10 +2585,11 @@ export default function GlyphScopeX() {
             {activeFont.removed?.length > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><button type="button" onClick={restoreRemovedGlyphs} className="hover:text-brand-600 dark:hover:text-brand-400 underline decoration-dotted underline-offset-2" title="Put the removed glyphs back">{activeFont.removed.length.toLocaleString()} removed · Restore</button></>)}
             <div className="ml-auto flex items-center gap-3">
               <span className="hidden lg:inline tabular-nums text-[11px]" title="Export format, PNG scale and canvas size">{exportFormat.toUpperCase()}{exportFormat !== 'svg' ? ` @${pngScale}x` : ''} · {exportOptions.trim ? 'trimmed to ink' : `${globalSettings.canvasWidth}×${globalSettings.canvasHeight}`}{exportOptions.currentColor ? ' · currentColor' : ''}</span>
-              <label className="flex items-center gap-1.5" title="Card size (+ / −)">
-                <ZoomIn size={13} />
-                <input type="range" min={0} max={CARD_SIZE_ORDER.length - 1} step={1} value={CARD_SIZE_ORDER.indexOf(cardSize)} onChange={(e) => setCardSize(CARD_SIZE_ORDER[Number(e.target.value)])} className="range-input w-24" aria-label="Card size" />
-              </label>
+              <div className="flex items-center gap-0.5" role="group" aria-label="Card size">
+                <button type="button" onClick={() => changeCardSize(-1)} disabled={CARD_SIZE_ORDER.indexOf(cardSize) === 0} className="p-1 rounded-md hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 disabled:opacity-40 disabled:pointer-events-none" title="Smaller cards (−)" aria-label="Smaller cards"><ZoomOut size={14} /></button>
+                <input type="range" min={0} max={CARD_SIZE_ORDER.length - 1} step={1} value={CARD_SIZE_ORDER.indexOf(cardSize)} onChange={(e) => setCardSize(CARD_SIZE_ORDER[Number(e.target.value)])} className="range-input w-20 sm:w-24 mx-1" aria-label="Card size" title="Card size (+ / −)" />
+                <button type="button" onClick={() => changeCardSize(1)} disabled={CARD_SIZE_ORDER.indexOf(cardSize) === CARD_SIZE_ORDER.length - 1} className="p-1 rounded-md hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 disabled:opacity-40 disabled:pointer-events-none" title="Bigger cards (+)" aria-label="Bigger cards"><ZoomIn size={14} /></button>
+              </div>
             </div>
           </div>
         )}
@@ -2755,12 +2758,12 @@ export default function GlyphScopeX() {
           >
             <span className="flex items-center gap-2 pl-2 pr-3 text-sm font-semibold"><span className="min-w-[1.5rem] text-center bg-brand-600 text-white text-xs px-1.5 py-0.5 rounded-full">{selectedIndices.size.toLocaleString()}</span><span className="hidden sm:inline">selected</span></span>
             <span className="h-6 w-px bg-gray-200 dark:bg-gray-700" />
-            <button type="button" onClick={() => handleDownload('selection')} disabled={isProcessing} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300 disabled:opacity-50" title="Download selected glyphs"><Download size={15} />{barLabels && <span className="hidden md:inline">Download</span>}</button>
-            <button type="button" onClick={copySelectedText} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Copy the selected characters as text"><Type size={15} />{barLabels && <span className="hidden md:inline">Copy text</span>}</button>
+            <button type="button" onClick={() => handleDownload('selection')} disabled={isProcessing} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm whitespace-nowrap shrink-0 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300 disabled:opacity-50" title="Download selected glyphs"><Download size={15} />{barLabels && <span className="hidden md:inline">Download</span>}</button>
+            <button type="button" onClick={copySelectedText} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm whitespace-nowrap shrink-0 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Copy the selected characters as text"><Type size={15} />{barLabels && <span className="hidden md:inline">Copy text</span>}</button>
             {selectedIndices.size === 1 && (
-              <button type="button" onClick={() => handleInspect([...selectedIndices][0])} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Inspect (Enter)"><Maximize2 size={15} />{barLabels && <span className="hidden md:inline">Inspect</span>}</button>
+              <button type="button" onClick={() => handleInspect([...selectedIndices][0])} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm whitespace-nowrap shrink-0 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Inspect (Enter)"><Maximize2 size={15} />{barLabels && <span className="hidden md:inline">Inspect</span>}</button>
             )}
-            <button type="button" onClick={() => requestDeleteGlyphs(selectedIndices)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/30 dark:hover:text-red-400" title="Remove selected from the list (Delete)"><Trash2 size={15} />{barLabels && <span className="hidden md:inline">Remove</span>}</button>
+            <button type="button" onClick={() => requestDeleteGlyphs(selectedIndices)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm whitespace-nowrap shrink-0 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/30 dark:hover:text-red-400" title="Remove selected from the list (Delete)"><Trash2 size={15} />{barLabels && <span className="hidden md:inline">Remove</span>}</button>
             <span className="h-6 w-px bg-gray-200 dark:bg-gray-700" />
             <button type="button" onClick={deselectAllGlyphs} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800" title="Clear selection (Esc)"><X size={15} /></button>
           </div>
