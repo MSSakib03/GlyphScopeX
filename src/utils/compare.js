@@ -278,6 +278,7 @@ export const COMPARE_DEFAULTS = Object.freeze({
   cellSize: 96,
   glyphFilter: 'all',
   onlyDiffBlocks: true,
+  fit: true,
 });
 const CHOICES = {
   mode: ['overview', 'text', 'glyphs', 'coverage', 'metrics'],
@@ -296,7 +297,7 @@ export const cleanComparePrefs = (saved) => {
   Object.entries(RANGES).forEach(([k, [lo, hi]]) => {
     if (typeof saved[k] === 'number' && Number.isFinite(saved[k])) out[k] = Math.min(hi, Math.max(lo, saved[k]));
   });
-  ['guides', 'allFonts', 'onlyDiffBlocks'].forEach(k => { if (typeof saved[k] === 'boolean') out[k] = saved[k]; });
+  ['guides', 'allFonts', 'onlyDiffBlocks', 'fit'].forEach(k => { if (typeof saved[k] === 'boolean') out[k] = saved[k]; });
   if (typeof saved.text === 'string') out.text = saved.text.slice(0, 2000);
   return out;
 };
