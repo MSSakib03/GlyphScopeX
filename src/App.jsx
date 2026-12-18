@@ -488,7 +488,8 @@ export default function GlyphScopeX() {
   // Latest values for stable callbacks (used by memoised glyph cards and async code)
   const latestRef = useRef({});
   useLayoutEffect(() => {
-    latestRef.current = { globalSettings, overrides, glyphs, visibleGlyphs, navGlyphs, lastSelectedIndex, fontCount: fontList.length };
+    // (navGlyphs is set further down, after the loading screen has returned: read it only once data is in)
+    latestRef.current = { globalSettings, overrides, glyphs, visibleGlyphs, navGlyphs: unicodeData ? navGlyphs : [], lastSelectedIndex, fontCount: fontList.length };
   });
 
   // ---------------------------------------------------------------------------
@@ -1911,8 +1912,9 @@ export default function GlyphScopeX() {
   const keyHandlerRef = useRef(null);
   useLayoutEffect(() => {
     keyHandlerRef.current = (e) => {
-      // A control that handled the key itself (sidebar tabs, the width handle) keeps it
-      if (e.defaultPrevented) return;
+      // A control that handled the key itself (sidebar tabs, the width handle) keeps it.
+      // Nothing to do on the loading screen (the values below are set only once the data is in).
+      if (e.defaultPrevented || !unicodeData) return;
       const tag = e.target.tagName;
       // Sliders, checkboxes, colour pickers and buttons don't take typed text, so shortcuts still work there
       const NON_TEXT_INPUTS = ['range', 'checkbox', 'radio', 'color', 'button', 'submit', 'reset', 'file', 'image'];
