@@ -73,7 +73,12 @@ export const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }
     const end = Math.min(start + GLYPH_PARSE_BATCH, total);
     for (let i = start; i < end; i++) {
       const glyph = parsedFont.glyphs.get(i);
-      const unicode = glyph.unicode;
+      // A glyph can be mapped from several code points: show it under one outside the Private Use Area
+      // (fi is both U+F001 and U+FB01), and never show .notdef as a character
+      const codes = i === 0 ? [] : (glyph.unicodes?.length ? glyph.unicodes : glyph.unicode !== undefined ? [glyph.unicode] : []);
+      const isPua = (c) => (c >= 0xE000 && c <= 0xF8FF) || c >= 0xF0000;
+      const unicode = codes.length ? (codes.find(c => !isPua(c)) ?? codes[0]) : undefined;
+      const alts = codes.filter(c => c !== unicode);
       const hexStr = unicode !== undefined ? toHex(unicode) : null;
       const source = hexStr ? null : sources.get(i);
       glyphs.push({
@@ -81,6 +86,7 @@ export const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }
         index: i,
         glyph,
         unicode,
+        ...(alts.length ? { alts } : {}),
         name: glyph.name,
         unicodeName: (hexStr && unicodeNames(hexStr))
           || (source ? `${SOURCE_KINDS[source.kind]} ${source.seq}${source.feature ? ` (${source.feature})` : ''}` : null)

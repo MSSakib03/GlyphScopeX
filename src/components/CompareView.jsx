@@ -7,7 +7,8 @@ import { featureLabel } from '../utils/typeTester';
 
 const codepointsOf = (font) => {
   const set = new Set();
-  for (let i = 0; i < font.glyphs.length; i++) {
+  // Glyph 0 (.notdef) is the missing-glyph box, even where the cmap points characters at it
+  for (let i = 1; i < font.glyphs.length; i++) {
     const g = font.glyphs.get(i);
     (g.unicodes?.length ? g.unicodes : g.unicode !== undefined ? [g.unicode] : []).forEach(u => set.add(u));
   }

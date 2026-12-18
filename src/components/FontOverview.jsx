@@ -68,7 +68,8 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
   const data = useMemo(() => {
     const cps = new Set();
     let ligatureLike = 0;
-    for (let i = 0; i < font.glyphs.length; i++) {
+    // Glyph 0 (.notdef) is the missing-glyph box, even where the cmap points characters at it
+    for (let i = 1; i < font.glyphs.length; i++) {
       const g = font.glyphs.get(i);
       const list = g.unicodes?.length ? g.unicodes : (g.unicode !== undefined ? [g.unicode] : []);
       if (list.length === 0 && i > 0) ligatureLike++;
