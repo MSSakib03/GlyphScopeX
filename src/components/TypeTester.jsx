@@ -266,7 +266,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
     const kept = layerMemory.order.filter(id => indexOf.has(id)).map(id => indexOf.get(id));
     return [...kept, ...fontList.map((_, i) => i).filter(i => !kept.includes(i))];
   });
-  const [fitPreview, setFitPreview] = useState(false);
+  const [fitPreview, setFitPreview] = useState(initial.fitPreview);
   // Width a preview canvas can take on the page, for the "Page width" canvas size
   const pageRef = useRef(null);
   const [pageW, setPageW] = useState(0);
@@ -303,10 +303,10 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
   const canvasRefs = useRef({});
 
   useEffect(() => {
-    savedState = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides };
+    savedState = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides, fitPreview };
     const t = setTimeout(() => saveTesterPrefs(savedState), 400);
     return () => clearTimeout(t);
-  }, [text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides]);
+  }, [text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides, fitPreview]);
 
   const fontCountRef = useRef(fontList.length);
   useEffect(() => {
@@ -323,12 +323,12 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
     setText(d.text); setPangramKey(d.pangramKey); setFontSize(d.fontSize); setLineHeight(d.lineHeight); setAlign(d.align);
     setPadH(d.padH); setPadV(d.padV); setFitMode(d.fitMode); setManualCanvasW(d.manualCanvasW); setManualCanvasH(d.manualCanvasH);
     setTextColor(d.textColor); setViewMode(d.viewMode); setExportTransparent(d.exportTransparent); setSvgExportType(d.svgExportType); setPngScale(d.pngScale);
-    setLetterSpacing(d.letterSpacing); setWordSpacing(d.wordSpacing); setLanguage(d.language); setBgColor(d.bgColor); setFeatures(d.features || {}); setTextCase(d.textCase); setWaterfallSizes(d.waterfallSizes); setWaterfallLabels(d.waterfallLabels); setShowGuides(d.showGuides);
+    setLetterSpacing(d.letterSpacing); setWordSpacing(d.wordSpacing); setLanguage(d.language); setBgColor(d.bgColor); setFeatures(d.features || {}); setTextCase(d.textCase); setWaterfallSizes(d.waterfallSizes); setWaterfallLabels(d.waterfallLabels); setShowGuides(d.showGuides); setFitPreview(!!d.fitPreview);
     setSelectedFonts(fonts.selected); setFontStyles(fonts.styles); setLayerOrder(fonts.order);
   };
 
   const resetSettings = () => {
-    const before = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides };
+    const before = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides, fitPreview };
     const beforeFonts = { selected: selectedFonts, styles: fontStyles, order: layerOrder, count: fontList.length };
     applySettings(TESTER_DEFAULTS, {
       selected: new Set(fontList.map((_, i) => i)),
@@ -538,6 +538,9 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
   const layersFor = (canvasId, forFile = false) => (canvasId === 'overlay'
     ? layerOrder.filter(i => selectedFonts.has(i)).map(i => ({ f: fontList[i], color: (fontStyles[i] || {}).color || '#000000', opacity: (fontStyles[i] || {}).opacity ?? 1 }))
     : [{ f: fontList[Number(canvasId.split('-')[1])], color: forFile && exportTransparent && !textColor ? '#000000' : effectiveTextColor, opacity: 1 }]);
+
+  /** Whether a font drawn on this canvas lacks some of the text's characters. */
+  const lacksChars = (canvasId) => layersFor(canvasId).some(l => missingByFont[l.f?.id]?.length);
 
   /** Background when it isn't transparent: the chosen colour, else white, or black when every layer's text is light (white text in dark mode). */
   const backgroundFor = (layers) => bgColor || (layers.length && layers.every(l => isLightColor(l.color)) ? '#000000' : '#FFFFFF');
@@ -824,7 +827,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
       const svg = await buildSvg(canvasId);
       saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${safeName}${svgExportType === 'outline' ? ' (outlines)' : ''}.svg`);
       // Live text falls back to the viewer's own font where this one has no glyph; outlines keep the boxes the preview shows
-      if (svgExportType === 'text' && [...selectedFonts].some(i => missingByFont[fontList[i]?.id]?.length)) {
+      if (svgExportType === 'text' && lacksChars(canvasId)) {
         toast('Some characters are not in the font, so the SVG shows them in the viewer\'s own font. Choose Outlines to match the preview.', { duration: 6000 });
       }
     } catch (e) {
@@ -848,7 +851,9 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
       const used = new Set();
       const unique = (name) => { let n = name; let i = 2; while (used.has(n.toLowerCase())) n = name.replace(/(\.[a-z]+)$/i, ` (${i++})$1`); used.add(n.toLowerCase()); return n; };
       let smaller = false;
+      let lacking = false;
       for (const [id, label] of items) {
+        if (allFormat !== 'png' && svgExportType === 'text' && lacksChars(id)) lacking = true;
         const safeName = sanitizeFileName(`${label} - type test`);
         if (allFormat !== 'svg') {
           const { blob, shown } = await makePng(id);
@@ -862,6 +867,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
       saveAs(blob, `${sanitizeFileName(viewMode === 'overlay' ? 'Overlay comparison' : fontList.length === 1 ? fileLabel(fontList[0]) : 'Fonts')} - type test.zip`);
       toast.success(`Saved ${items.length === 1 ? 'the canvas' : `${items.length} canvases`} in one ZIP file.`, { id: busy });
       if (smaller) toast('Some images were too large for the chosen scale, so they are saved smaller.');
+      if (lacking) toast('Some characters are not in a font, so its SVG shows them in the viewer\'s own font. Choose Outlines to match the preview.', { duration: 6000 });
     } catch (e) {
       console.error(e);
       toast.error('Could not make the ZIP file. Try a smaller PNG scale.', { id: busy });
@@ -902,6 +908,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
     const shaping = allFeatures.filter(x => isShapingFeature(x.tag));
     return (
       <div className="space-y-2">
+        {fontList.some(f => colorFonts.has(f.id)) && <p className="text-[11px] text-amber-700 dark:text-amber-300">Colour fonts are drawn by the browser, so these choices show for them only in SVG text downloads.</p>}
         {optional.length > 0 ? <div className="flex flex-wrap gap-1.5">{optional.map(chip)}</div> : <p className="text-xs text-gray-500 dark:text-gray-400">No optional features: only the ones the script needs.</p>}
         {shaping.length > 0 && (
           <div>

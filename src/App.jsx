@@ -3,7 +3,7 @@ import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2,
   RotateCcw, Loader2, Search, CheckSquare, FileImage, FileType, FileJson, Copy,
   Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, BarChart3, Package, GitCompare, Menu,
-  CheckCircle2, Minimize2, History, Move
+  CheckCircle2, Minimize2, History, Move, TextCursorInput, Maximize2, FileDown
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
@@ -98,6 +98,7 @@ export default function GlyphScopeX() {
   const [fontList, setFontList] = useState([]);
   const [activeFontIndex, setActiveFontIndex] = useState(0);
   const [compareFontIndex, setCompareFontIndex] = useState(null);
+  const [lastRemoval, setLastRemoval] = useState(null);
   const [filterMode, setFilterMode] = useState(() => pref('filterMode', 'unicode', ['unicode', 'all']));
   const [isBusy, setIsBusy] = useState(false);
   const [rememberFonts, setRememberFonts] = useState(() => pref('rememberFonts', true));
@@ -164,7 +165,7 @@ export default function GlyphScopeX() {
   const [filenamePattern, setFilenamePattern] = useState(() => pref('filenamePattern', 'U+{hex}'));
   const [ligaturePattern, setLigaturePattern] = useState(() => pref('ligaturePattern', '{char}'));
   const [exportOptions, setExportOptions] = useState(() => mergeSaved(DEFAULT_EXPORT_OPTIONS, prefs.exportOptions));
-  const [subsetModal, setSubsetModal] = useState({ isOpen: false, formats: { sfnt: true, woff: false, woff2: true }, source: 'selection', text: '', ranges: '', staticInstance: true, dropHinting: false });
+  const [subsetModal, setSubsetModal] = useState(() => ({ isOpen: false, source: 'selection', text: '', ranges: '', ...mergeSaved({ formats: { sfnt: true, woff: false, woff2: true }, staticInstance: true, dropHinting: false }, prefs.subset) }));
   const [spriteModal, setSpriteModal] = useState(() => ({ ...mergeSaved({ formats: { png: true, svg: true, json: true }, transparent: false, cell: 90, color: '#000000' }, prefs.sprite), isOpen: false }));
   const [cssModalOpen, setCssModalOpen] = useState(false);
 
@@ -228,12 +229,13 @@ export default function GlyphScopeX() {
       filterMode, isSidebarOpen, sidebarWidth, showGuidelines, cardSizeV2: cardSize, searchConfig,
       exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts,
       sprite: { formats: spriteModal.formats, transparent: spriteModal.transparent, cell: spriteModal.cell, color: spriteModal.color },
+      subset: { formats: subsetModal.formats, staticInstance: subsetModal.staticInstance, dropHinting: subsetModal.dropHinting },
     }); };
     const t = setTimeout(save, 300);
     // A change made just before the page closes is saved too
     window.addEventListener('pagehide', save);
     return () => { clearTimeout(t); window.removeEventListener('pagehide', save); };
-  }, [globalSettings, filterMode, isSidebarOpen, sidebarWidth, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color]);
+  }, [globalSettings, filterMode, isSidebarOpen, sidebarWidth, showGuidelines, cardSize, searchConfig, exportFormat, pngScale, zipLayout, includeManifest, filenamePattern, ligaturePattern, exportOptions, rememberFonts, spriteModal.formats, spriteModal.transparent, spriteModal.cell, spriteModal.color, subsetModal.formats, subsetModal.staticInstance, subsetModal.dropHinting]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -505,9 +507,19 @@ export default function GlyphScopeX() {
     const cur = history.stack[history.index];
     return cur && (cur.globalSettings !== globalSettings || cur.overrides !== overrides) ? { globalSettings, overrides } : null;
   };
-  const canUndo = history.index > 0 || !!pendingChange();
+  // The last removal of glyphs, while nothing else was changed after it
+  const removalToUndo = lastRemoval && lastRemoval.fontId === activeFont?.id && lastRemoval.historyIndex === history.index && !pendingChange()
+    && activeFont.removed?.some(g => lastRemoval.back.has(g.index)) ? lastRemoval : null;
+  const canUndo = history.index > 0 || !!pendingChange() || !!removalToUndo;
   const canRedo = history.index < history.stack.length - 1;
   const handleUndo = () => {
+    if (removalToUndo) {
+      toast.dismiss(removalToUndo.toastId);
+      putBackGlyphs(removalToUndo.fontId, removalToUndo.back);
+      setLastRemoval(null);
+      toast.success(`Put back ${plural(removalToUndo.back.size, 'glyph')}.`);
+      return;
+    }
     const pending = pendingChange();
     if (pending) {
       // Undo that change first, and keep it so that redo can bring it back
@@ -1222,24 +1234,30 @@ export default function GlyphScopeX() {
     toast.success(`Put back ${plural(count, 'glyph')}.`);
   };
 
+  const putBackGlyphs = (fontId, back) => setFontList(prev => prev.map(f => (f.id === fontId
+    ? { ...f, glyphs: [...f.glyphs, ...(f.removed || []).filter(g => back.has(g.index))].sort((a, b) => a.index - b.index), removed: (f.removed || []).filter(g => !back.has(g.index)) }
+    : f)));
+
   const executeDeleteGlyphs = (indices) => {
     const taken = activeFont ? activeFont.glyphs.filter(g => indices.has(g.index)) : [];
     if (taken.length === 0) return;
     setFontList(prev => prev.map((f, i) => (i === activeFontIndex
       ? { ...f, glyphs: f.glyphs.filter(g => !indices.has(g.index)), removed: [...(f.removed || []), ...f.glyphs.filter(g => indices.has(g.index))] }
       : f)));
+    const back = new Set(taken.map(g => g.index));
+    const fontId = activeFont.id;
+    // Ctrl+Z puts these back first, before older setting changes
+    setLastRemoval({ fontId, back, historyIndex: history.index, toastId: 'glyphs-removed' });
     toast((t) => (
       <span className="flex items-center gap-3">
-        Removed {taken.length.toLocaleString()} glyph{taken.length > 1 ? 's' : ''}.
+        Removed {plural(taken.length, 'glyph')}.
         <button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => {
           toast.dismiss(t.id);
-          const back = new Set(taken.map(g => g.index));
-          setFontList(prev => prev.map(f => (f.id === activeFont.id
-            ? { ...f, glyphs: [...f.glyphs, ...(f.removed || []).filter(g => back.has(g.index))].sort((a, b) => a.index - b.index), removed: (f.removed || []).filter(g => !back.has(g.index)) }
-            : f)));
+          putBackGlyphs(fontId, back);
+          setLastRemoval(r => (r?.back === back ? null : r));
         }}>Undo</button>
       </span>
-    ), { duration: 10000 });
+    ), { id: 'glyphs-removed', duration: 10000 });
     setSelectedIndices(prev => new Set([...prev].filter(i => !indices.has(i))));
     setErrorIndices(prev => new Set([...prev].filter(i => !indices.has(i))));
     if (focusedGlyphIndex !== null && indices.has(focusedGlyphIndex)) setFocusedGlyphIndex(null);
@@ -1436,7 +1454,8 @@ export default function GlyphScopeX() {
   const handleSubsetClick = () => {
     if (!activeFont) return;
     const isModified = activeFont.glyphs.length < activeFont.originalCount;
-    setSubsetModal(p => ({ ...p, isOpen: true, source: selectedIndices.size > 0 || isModified ? 'selection' : 'text' }));
+    // Typed characters open on their tab; otherwise the glyphs tab, so Export works at once
+    setSubsetModal(p => ({ ...p, isOpen: true, source: selectedIndices.size > 0 || isModified || !(p.text.trim() || p.ranges.trim()) ? 'selection' : 'text' }));
   };
 
   const executeSubsetExport = async () => {
@@ -1792,9 +1811,10 @@ export default function GlyphScopeX() {
       if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button, a[href], summary, [role="button"], [role="link"]')) return;
 
       if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); setShowShortcuts(true); return; }
-      if (!mod && (e.key === '+' || e.key === '=')) { e.preventDefault(); changeCardSize(1); return; }
-      if (!mod && (e.key === '-' || e.key === '_')) { e.preventDefault(); changeCardSize(-1); return; }
-      if (!mod && key === 'g') { e.preventDefault(); setShowGuidelines(v => !v); return; }
+      // Card size and guides belong to the glyph grid, which tool views hide
+      if (!mod && !isToolView && (e.key === '+' || e.key === '=')) { e.preventDefault(); changeCardSize(1); return; }
+      if (!mod && !isToolView && (e.key === '-' || e.key === '_')) { e.preventDefault(); changeCardSize(-1); return; }
+      if (!mod && !isToolView && key === 'g') { e.preventDefault(); setShowGuidelines(v => !v); return; }
       if (!mod && key === 't') { e.preventDefault(); if (viewMode === 'tester') showAll(); else goToView('tester'); return; }
       if (!mod && key === 'o' && font) { e.preventDefault(); if (viewMode === 'overview') showAll(); else goToView('overview'); return; }
       if (!mod && key === 'c' && font && (fontList.length > 1 || viewMode === 'compare')) { e.preventDefault(); if (viewMode === 'compare') showAll(); else goToView('compare'); return; }
@@ -1829,7 +1849,12 @@ export default function GlyphScopeX() {
         setFocusedGlyphIndex(target.index);
         if (inspectGlyph) setInspectIndex(target.index);
         if (e.shiftKey) {
-          setSelectedIndices(prev => new Set(prev).add(target.index));
+          // From the anchor to the glyph reached, like Shift+click; going back shrinks it
+          const from = lastSelectedIndex ?? anchor ?? target.index;
+          const a = visibleGlyphs.findIndex(g => g.index === from);
+          const [lo, hi] = a < 0 ? [clamped, clamped] : [Math.min(a, clamped), Math.max(a, clamped)];
+          setSelectedIndices(new Set(visibleGlyphs.slice(lo, hi + 1).map(g => g.index)));
+          if (lastSelectedIndex === null) setLastSelectedIndex(from);
         } else if (!mod) {
           setSelectedIndices(new Set([target.index]));
           setLastSelectedIndex(target.index);
@@ -2138,7 +2163,7 @@ export default function GlyphScopeX() {
             {!isSidebarOpen && <span className="hidden sm:block"><AppLogo compact /></span>}
             {/* The Type Tester is a page of its own: glyph search has nothing to find there */}
             {viewMode === 'tester' ? (
-              <h1 className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100 min-w-0"><Keyboard size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> <span className="truncate">Type Tester</span></h1>
+              <h1 className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100 min-w-0"><TextCursorInput size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> <span className="truncate">Type Tester</span></h1>
             ) : (
             <div className="relative order-last basis-full sm:order-none sm:basis-36 sm:grow max-w-none sm:max-w-md w-full sm:w-auto sm:min-w-[9rem] flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
@@ -2189,7 +2214,7 @@ export default function GlyphScopeX() {
               <>
                 <Button variant="ghost" size="icon" onClick={handleUndo} disabled={!canUndo} title={`Undo (${MOD_KEY}+Z)`}><Undo2 size={18} /></Button>
                 <Button variant="ghost" size="icon" onClick={handleRedo} disabled={!canRedo} title={`Redo (${MOD_KEY}+Y)`}><Redo2 size={18} /></Button>
-                <Button variant="ghost" size="icon" onClick={handleReset} title="Reset the glyph settings and this font's per-glyph changes"><RotateCcw size={18} /></Button>
+                <Button variant="ghost" size="icon" onClick={handleReset} disabled={!font || (Object.keys(overrides).length === 0 && Object.keys(DEFAULT_SETTINGS).every(k => globalSettings[k] === DEFAULT_SETTINGS[k]))} title="Reset the glyph settings and this font's per-glyph changes"><RotateCcw size={18} /></Button>
                 <div className="hidden md:block w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />
               </>
             )}
@@ -2201,7 +2226,7 @@ export default function GlyphScopeX() {
               <div className="flex items-center gap-2 sm:pl-2 sm:ml-1 sm:border-l border-gray-200 dark:border-gray-700">
                 {/* Small screens: one button that opens every download choice */}
                 <Button variant="primary" size="sm" onClick={() => setIsDownloadSheetOpen(true)} disabled={glyphs.length === 0} title="Download" className="md:hidden">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span>Download</span></Button>
-                <Button variant="secondary" size="sm" onClick={() => handleDownload('view')} disabled={isProcessing || visibleGlyphs.length === 0} title="Download the glyphs on this page" className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden xl:inline">This page</span></Button>
+                <Button variant="secondary" size="sm" onClick={() => handleDownload('view')} disabled={isProcessing || visibleGlyphs.length === 0} title="Download the glyphs on this page" className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />}<span className="hidden xl:inline">This page</span></Button>
                 {isSearching ? (
                   <Button variant="primary" size="sm" onClick={() => handleDownload('results')} disabled={isProcessing || filteredGlyphs.length === 0} title="Download every search result" className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Results ({filteredGlyphs.length.toLocaleString()})</span></Button>
                 ) : (
@@ -2393,9 +2418,9 @@ export default function GlyphScopeX() {
             <span className="flex items-center gap-2 pl-2 pr-3 text-sm font-semibold"><span className="min-w-[1.5rem] text-center bg-brand-600 text-white text-xs px-1.5 py-0.5 rounded-full">{selectedIndices.size.toLocaleString()}</span><span className="hidden sm:inline">selected</span></span>
             <span className="h-6 w-px bg-gray-200 dark:bg-gray-700" />
             <button type="button" onClick={() => handleDownload('selection')} disabled={isProcessing} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300 disabled:opacity-50" title="Download selected glyphs"><Download size={15} />{barLabels && <span className="hidden md:inline">Download</span>}</button>
-            <button type="button" onClick={copySelectedText} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Copy the selected characters as text"><Copy size={15} />{barLabels && <span className="hidden md:inline">Copy text</span>}</button>
+            <button type="button" onClick={copySelectedText} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Copy the selected characters as text"><Type size={15} />{barLabels && <span className="hidden md:inline">Copy text</span>}</button>
             {selectedIndices.size === 1 && (
-              <button type="button" onClick={() => handleInspect([...selectedIndices][0])} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Inspect (Enter)"><Info size={15} />{barLabels && <span className="hidden md:inline">Inspect</span>}</button>
+              <button type="button" onClick={() => handleInspect([...selectedIndices][0])} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Inspect (Enter)"><Maximize2 size={15} />{barLabels && <span className="hidden md:inline">Inspect</span>}</button>
             )}
             <button type="button" onClick={() => requestDeleteGlyphs(selectedIndices)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/30 dark:hover:text-red-400" title="Remove selected from the list (Delete)"><Trash2 size={15} />{barLabels && <span className="hidden md:inline">Remove</span>}</button>
             <span className="h-6 w-px bg-gray-200 dark:bg-gray-700" />

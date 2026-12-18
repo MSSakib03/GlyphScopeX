@@ -85,7 +85,7 @@ const KerningView = ({ fontEntry, onClose }) => {
             {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pair{data.pairs.length === 1 ? '' : 's'} from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}. Values are in font units ({font.unitsPerEm} per em).</> : 'This font has no kerning data for its encoded characters.'}
           </p>
         </div>
-        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
+        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs (K)"><X size={18} /></button>
       </div>
 
       {data.pairs.length > 0 && (

@@ -75,3 +75,12 @@ describe('round 8', () => {
     expect(isRtlParagraph('𞤀𞤣𞤤𞤢𞤥')).toBe(true);
   });
 });
+
+import { cleanTesterPrefs } from '../src/utils/typeTester';
+
+describe('round 9', () => {
+  it('keeps the Type Tester "shrink wide previews" choice', () => {
+    expect(cleanTesterPrefs({ fitPreview: true }).fitPreview).toBe(true);
+    expect(cleanTesterPrefs({}).fitPreview).toBe(false);
+  });
+});
