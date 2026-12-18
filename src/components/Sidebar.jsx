@@ -61,10 +61,10 @@ const parseCanvasSize = (raw) => {
   return String(raw).trim() !== '' && Number.isFinite(n) && n >= 1 ? Math.min(4096, n) : null;
 };
 
-const ToolButton = ({ onClick, icon, label, title, disabled = false, className = '' }) => {
+const ToolButton = ({ onClick, icon, label, title, disabled = false, active, className = '' }) => {
   const Icon = icon;
   return (
-    <button type="button" onClick={onClick} title={disabled ? `${title} (open a font first)` : title} disabled={disabled} className={cn("tool-btn min-w-0 border rounded-lg transition-colors text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800/60 border-gray-200 dark:border-gray-700 enabled:hover:border-brand-300 enabled:hover:text-brand-700 dark:enabled:hover:border-brand-700 dark:enabled:hover:text-brand-300 disabled:opacity-45 disabled:cursor-not-allowed", className)}>
+    <button type="button" onClick={onClick} title={disabled ? `${title} (open a font first)` : title} disabled={disabled} aria-pressed={active} className={cn("tool-btn min-w-0 border rounded-lg transition-colors text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800/60 border-gray-200 dark:border-gray-700 enabled:hover:border-brand-300 enabled:hover:text-brand-700 dark:enabled:hover:border-brand-700 dark:enabled:hover:text-brand-300 disabled:opacity-45 disabled:cursor-not-allowed", active && "border-brand-400 text-brand-700 bg-brand-50 dark:border-brand-600 dark:text-brand-300 dark:bg-brand-950/40", className)}>
       <Icon size={14} className="shrink-0" /> <span className="max-w-full text-[11px] leading-tight font-semibold truncate">{label}</span>
     </button>
   );
@@ -184,7 +184,7 @@ const Sidebar = ({
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, exportFontName, blockNameOf,
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
-  testerOpen = false, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
+  testerOpen = false, activeView, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
   const [blockQuery, setBlockQuery] = useState('');
@@ -362,7 +362,7 @@ const Sidebar = ({
                         <div className="flex-1 min-w-0">
                           <div className={cn("text-xs font-semibold truncate", isActive ? "text-brand-900 dark:text-brand-100" : "text-gray-700 dark:text-gray-300")} title={f.fileName}>{f.name}</div>
                           <div className="text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
-                            <span>{f.glyphs.length}{f.glyphs.length !== f.originalCount ? ` / ${f.originalCount}` : ''} glyphs</span>
+                            <span>{f.glyphs.length.toLocaleString()}{f.glyphs.length !== f.originalCount ? ` / ${f.originalCount.toLocaleString()}` : ''} glyphs</span>
                             {isVar && <span className="px-1 rounded bg-brand-100 dark:bg-brand-900/50 text-brand-600 dark:text-brand-300 font-semibold">VAR</span>}
                           </div>
                         </div>
@@ -634,8 +634,8 @@ const Sidebar = ({
                 <ToolButton onClick={handleCSSExport} disabled={!font} icon={FileCode} label="CSS snippet" title="Get the @font-face CSS for this font" />
                 <ToolButton onClick={handleSpriteExport} disabled={!font} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />
                 <ToolButton onClick={handleIconPack} disabled={!font} icon={Shapes} label="Icon pack" title="Icon pack: SVGs, <symbol> sprite, React components, CSS classes and a demo page" />
-                <ToolButton onClick={handleKerning} disabled={!font} icon={Columns2} label="Kerning" title="Kerning pairs viewer (K)" />
-                <ToolButton onClick={handleSpecimen} disabled={!font} icon={Printer} label="Specimen" title="Printable type specimen (save as PDF)" />
+                <ToolButton onClick={handleKerning} disabled={!font} active={activeView === 'kerning'} icon={Columns2} label="Kerning" title="Kerning pairs viewer (K)" />
+                <ToolButton onClick={handleSpecimen} disabled={!font} active={activeView === 'specimen'} icon={Printer} label="Specimen" title="Printable type specimen (save as PDF)" />
               </div>
             </Section>
           )}

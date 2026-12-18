@@ -4,7 +4,7 @@ import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, Slider
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, ClampedNumberInput } from './UIComponents';
-import { getVariationAxes, getDefaultCoords, getNamedInstances, isVariableFont, PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
+import { capAndXHeight, getVariationAxes, getDefaultCoords, getNamedInstances, isVariableFont, PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
 import { registeredFaces, instanceFaces, dropInstance, forgetClosedFonts } from '../utils/testerFaces';
 import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, missingChars, parseSizes, rowBaselines, TESTER_LANGUAGES } from '../utils/typeTester';
 
@@ -159,16 +159,16 @@ const LABEL_GUTTER = 48;
 const LABEL_FONT = '11px "IBM Plex Sans", system-ui, sans-serif';
 const formatSize = (n) => `${Math.round(n * 10) / 10}px`;
 
-/** Vertical metrics in em: ascent and descent (positive) from hhea, x-height and cap height from OS/2. */
+/** Vertical metrics in em: ascent and descent (positive) from hhea, x-height and cap height from OS/2 (or measured). */
 const vMetrics = (f) => {
   const font = f?.fontObj;
   const upm = font?.unitsPerEm || 1000;
-  const os2 = font?.tables?.os2;
+  const { capHeight, xHeight } = capAndXHeight(font);
   return {
     ascent: font?.ascender > 0 ? font.ascender / upm : 0.8,
     descent: font?.descender <= 0 ? -font.descender / upm : 0.2,
-    xHeight: os2?.sxHeight > 0 ? os2.sxHeight / upm : null,
-    capHeight: os2?.sCapHeight > 0 ? os2.sCapHeight / upm : null,
+    xHeight: xHeight > 0 ? xHeight / upm : null,
+    capHeight: capHeight > 0 ? capHeight / upm : null,
   };
 };
 
@@ -479,6 +479,22 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
   };
   const measureFont = (f, exact = false) => { const b = blockFor(f, exact); return { w: b.w, h: b.h }; };
 
+  /**
+   * Where each layer's text block starts in a canvas h tall. Layers share their first baseline, so an
+   * overlay compares the fonts line on line even when their ascent or their line breaks differ.
+   */
+  const stackOf = (blocks) => {
+    const live = blocks.filter(Boolean);
+    const ref = live.length ? Math.max(...live.map(b => b.baselines[0] ?? 0)) : 0;
+    const below = live.length ? Math.max(...live.map(b => b.blockH - (b.baselines[0] ?? 0))) : 0;
+    return { ref, height: ref + below };
+  };
+  const layerTops = (blocks, h) => {
+    const { ref, height } = stackOf(blocks);
+    const top0 = (h - height) / 2;
+    return blocks.map(b => (b ? top0 + ref - (b.baselines[0] ?? 0) : 0));
+  };
+
   // Shared canvas size for "Fit largest" and "Wrap" (largest of the selected fonts)
   const measureFit = (exact = false) => {
     if (!isReady || fontList.length === 0) return { w: wrapW, h: manualCanvasH };
@@ -489,6 +505,8 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
       w = Math.max(w, dims.w);
       h = Math.max(h, dims.h);
     });
+    // Overlay layers share a baseline, so their stack can be taller than any one of them
+    if (viewMode === 'overlay') h = Math.max(h, Math.ceil(stackOf(indices.map(i => blockFor(fontList[i], exact))).height + padV * 2));
     return { w: wrapping ? wrapW : w, h };
   };
   // Re-measured on every render: shaped lines are cached, so this stays quick.
@@ -552,11 +570,13 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (!exportTransparent) { ctx.fillStyle = backgroundFor(layers); ctx.fillRect(0, 0, w, h); }
+    const blocks = layers.map(({ f }) => (f ? blockFor(f, exact) : null));
+    const tops = layerTops(blocks, h);
     layers.forEach(({ f, color, opacity }, layerIndex) => {
       if (!f) return;
       const coords = coordsOf(f);
-      const { rows, baselines, blockH } = blockFor(f, exact);
-      const top = (h - blockH) / 2;
+      const { rows, baselines } = blocks[layerIndex];
+      const top = tops[layerIndex];
       const upm = f.fontObj?.unitsPerEm || 1000;
       ctx.save();
       ctx.globalAlpha = opacity;
@@ -683,11 +703,13 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
     let body = '';
     let css = '';
     const layers = layersFor(canvasId, true);
-    for (const { f, color, opacity } of layers) {
+    const blocks = layers.map(({ f }) => (f ? blockFor(f) : null));
+    const tops = layerTops(blocks, h);
+    for (const [layerIndex, { f, color, opacity }] of layers.entries()) {
       if (!f) continue;
       const coords = coordsOf(f);
-      const { rows, baselines, blockH } = blockFor(f);
-      const top = (h - blockH) / 2;
+      const { rows, baselines } = blocks[layerIndex];
+      const top = tops[layerIndex];
       const fill = `fill="${escapeXml(color)}" fill-opacity="${opacity}"`;
       rows.forEach((row, i) => {
         if (row.label) {
@@ -928,7 +950,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
       <Section id="tt-canvas" title="Canvas" icon={Frame}>
         <div className="space-y-1.5">
           <span className={fieldLabel}>Size</span>
-          <div className="grid grid-cols-2 gap-1 bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg" role="group" aria-label="Canvas size">
+          <div className="grid grid-cols-2 gap-1 bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg [&>*:last-child:nth-child(odd)]:col-span-2" role="group" aria-label="Canvas size">
             {[
               ['page', 'Page width', 'As wide as the page; long lines wrap'],
               ['together', 'Fit largest', 'Fit the text of the largest selected font; every canvas the same size'],

@@ -1381,3 +1381,29 @@ export const generateCSS = (font, fileName, coords = null) => {
 
 /** The modifier key's name for shortcut hints: ⌘ on Apple devices, Ctrl elsewhere. */
 export const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '') ? '⌘' : 'Ctrl';
+
+const vMetricsCache = new WeakMap();
+/**
+ * Cap height and x-height in font units. They come from OS/2; older fonts leave them out
+ * (or at 0), so then they are measured from the tops of "H" and "x". `measured` says which.
+ */
+export const capAndXHeight = (font) => {
+  if (!font) return { capHeight: undefined, xHeight: undefined, measured: { cap: false, x: false } };
+  if (vMetricsCache.has(font)) return vMetricsCache.get(font);
+  const os2 = font.tables?.os2;
+  const measure = (ch) => {
+    try {
+      const idx = font.charToGlyphIndex(ch);
+      if (!idx) return undefined;
+      const box = font.glyphs.get(idx).getBoundingBox();
+      return box.y2 > 0 ? Math.round(box.y2) : undefined;
+    } catch { return undefined; }
+  };
+  const capOs2 = os2?.sCapHeight > 0 ? os2.sCapHeight : undefined;
+  const xOs2 = os2?.sxHeight > 0 ? os2.sxHeight : undefined;
+  const capHeight = capOs2 ?? measure('H');
+  const xHeight = xOs2 ?? measure('x');
+  const result = { capHeight, xHeight, measured: { cap: capOs2 === undefined && capHeight !== undefined, x: xOs2 === undefined && xHeight !== undefined } };
+  vMetricsCache.set(font, result);
+  return result;
+};

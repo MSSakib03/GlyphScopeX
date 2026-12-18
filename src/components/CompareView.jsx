@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { GitCompare, X, Copy, ArrowLeftRight } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cn } from '../utils/utils';
+import { cn, capAndXHeight } from '../utils/utils';
 import { findBlockIndex } from '../utils/fontLoader';
+import { featureLabel } from '../utils/typeTester';
 
 const codepointsOf = (font) => {
   const set = new Set();
@@ -105,9 +106,10 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
       metric('Units per em', f => f.unitsPerEm),
       metric('Ascender', f => f.ascender),
       metric('Descender', f => f.descender),
-      metric('x-height', f => os2(f).sxHeight ?? '–'),
-      metric('Cap height', f => os2(f).sCapHeight ?? '–'),
-      metric('Weight class', f => os2(f).usWeightClass ?? '–'),
+      // Older fonts leave these out of OS/2: measure x and H, as the overview does
+      metric('x-height', f => { const v = capAndXHeight(f); return v.xHeight === undefined ? '–' : `${v.xHeight}${v.measured.x ? ' (from x)' : ''}`; }),
+      metric('Cap height', f => { const v = capAndXHeight(f); return v.capHeight === undefined ? '–' : `${v.capHeight}${v.measured.cap ? ' (from H)' : ''}`; }),
+      metric('Weight class', f => os2(f).usWeightClass || '–'),
       metric('Outlines', f => (f.outlinesFormat === 'cff' ? 'CFF' : 'TrueType')),
       metric('Variable axes', f => (f.tables.fvar?.axes || []).map(x => x.tag).join(', ') || '–'),
     ];
@@ -122,7 +124,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
   const copyChars = async (cps, label) => {
     try {
       await navigator.clipboard.writeText(cps.map(c => String.fromCodePoint(c)).join(''));
-      toast.success(`${cps.length} characters ${label} copied.`);
+      toast.success(`${cps.length.toLocaleString()} characters ${label} copied.`);
     } catch { toast.error('Could not access the clipboard.'); }
   };
 
@@ -193,8 +195,8 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
               {data.metrics.map(([label, va, vb]) => (
                 <tr key={label} className="border-t border-gray-100 dark:border-gray-800">
                   <td className="py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
-                  <td className={cn('py-1.5 tabular-nums', String(va) !== String(vb) ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{String(va)}</td>
-                  <td className={cn('py-1.5 tabular-nums', String(va) !== String(vb) ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{String(vb)}</td>
+                  <td className={cn('py-1.5 tabular-nums', String(va) !== String(vb) ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{typeof va === 'number' ? va.toLocaleString() : String(va)}</td>
+                  <td className={cn('py-1.5 tabular-nums', String(va) !== String(vb) ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{typeof vb === 'number' ? vb.toLocaleString() : String(vb)}</td>
                 </tr>
               ))}
             </tbody>
@@ -207,7 +209,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
             ['Both', data.featShared, 'bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-800/60 dark:text-gray-300 dark:border-gray-700']].map(([label, tags, tone]) => (
             <div key={label} className="mb-2">
               <div className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">{label} ({tags.length})</div>
-              <div className="flex flex-wrap gap-1">{tags.length ? tags.map(t => <span key={t} className={cn('tabular-nums text-[11px] px-2 py-0.5 rounded-full border', tone)}>{t}</span>) : <span className="text-[11px] text-gray-500 dark:text-gray-400">none</span>}</div>
+              <div className="flex flex-wrap gap-1">{tags.length ? tags.map(t => <span key={t} title={featureLabel(t) !== t ? featureLabel(t) : undefined} className={cn('tabular-nums text-[11px] px-2 py-0.5 rounded-full border', tone)}>{t}</span>) : <span className="text-[11px] text-gray-500 dark:text-gray-400">none</span>}</div>
             </div>
           ))}
         </div>
