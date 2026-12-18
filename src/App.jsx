@@ -282,6 +282,7 @@ export default function GlyphScopeX() {
     const all = instanceGlyphs(activeFont, renderCoordsKey);
     return filterMode === 'unicode' ? all.filter(hasUnicode) : all;
   }, [activeFont, filterMode, renderCoordsKey, instanceGlyphs]);
+  const glyphIdSet = useMemo(() => new Set(glyphs.map(g => g.index)), [glyphs]);
 
   const compareFont = compareFontIndex !== null ? fontList[compareFontIndex] : null;
   const compareCoordsKey = coordsToKey(coordsFor(compareFont));
@@ -508,7 +509,7 @@ export default function GlyphScopeX() {
     return cur && (cur.globalSettings !== globalSettings || cur.overrides !== overrides) ? { globalSettings, overrides } : null;
   };
   // The last removal of glyphs, while nothing else was changed after it
-  const removalToUndo = lastRemoval && lastRemoval.fontId === activeFont?.id && lastRemoval.historyIndex === history.index && !pendingChange()
+  const removalToUndo = lastRemoval && lastRemoval.fontId === activeFont?.id && lastRemoval.entry === history.stack[history.index] && !pendingChange()
     && activeFont.removed?.some(g => lastRemoval.back.has(g.index)) ? lastRemoval : null;
   const canUndo = history.index > 0 || !!pendingChange() || !!removalToUndo;
   const canRedo = history.index < history.stack.length - 1;
@@ -1247,7 +1248,7 @@ export default function GlyphScopeX() {
     const back = new Set(taken.map(g => g.index));
     const fontId = activeFont.id;
     // Ctrl+Z puts these back first, before older setting changes
-    setLastRemoval({ fontId, back, historyIndex: history.index, toastId: 'glyphs-removed' });
+    setLastRemoval({ fontId, back, entry: history.stack[history.index], toastId: 'glyphs-removed' });
     toast((t) => (
       <span className="flex items-center gap-3">
         Removed {plural(taken.length, 'glyph')}.
@@ -1852,8 +1853,11 @@ export default function GlyphScopeX() {
           // From the anchor to the glyph reached, like Shift+click; going back shrinks it
           const from = lastSelectedIndex ?? anchor ?? target.index;
           const a = visibleGlyphs.findIndex(g => g.index === from);
-          const [lo, hi] = a < 0 ? [clamped, clamped] : [Math.min(a, clamped), Math.max(a, clamped)];
-          setSelectedIndices(new Set(visibleGlyphs.slice(lo, hi + 1).map(g => g.index)));
+          const span = (x, y) => visibleGlyphs.slice(Math.min(x, y), Math.max(x, y) + 1).map(g => g.index);
+          const range = a < 0 ? [target.index] : span(a, clamped);
+          // Only the previous Shift range is replaced; other selected glyphs stay
+          const old = a >= 0 && currentIndex >= 0 ? span(a, currentIndex) : [];
+          setSelectedIndices(prev => { const n = new Set(prev); old.forEach(i => n.delete(i)); range.forEach(i => n.add(i)); return n; });
           if (lastSelectedIndex === null) setLastSelectedIndex(from);
         } else if (!mod) {
           setSelectedIndices(new Set([target.index]));
@@ -2045,8 +2049,7 @@ export default function GlyphScopeX() {
   const fixedEarlier = earlierSet.size > 0 ? glyphs.filter(g => earlierSet.has(g.index)) : [];
   // Only fixes of glyphs still in the list, as the Clipping view shows them
   const historyList = activeFontId !== null ? [...(clipHistory.get(activeFontId) || [])] : [];
-  const listedIds = historyList.length ? new Set(glyphs.map(g => g.index)) : null;
-  const historyCount = historyList.filter(i => !errorIndices.has(i) && listedIds.has(i)).length;
+  const historyCount = historyList.filter(i => !errorIndices.has(i) && glyphIdSet.has(i)).length;
   const selectGlyphList = (list) => setSelectedIndices(prev => { const n = new Set(prev); list.forEach(g => n.add(g.index)); return n; });
   const renderFixedSection = (title, hint, list, key) => {
     const shown = showAllFixed ? list : list.slice(0, FIXED_SECTION_LIMIT);

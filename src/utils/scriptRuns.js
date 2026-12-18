@@ -154,14 +154,16 @@ const movableTail = (text) => {
 };
 // A number: digits, with one separator between digits (1,234.5, 12:30, 3-4 or the Arabic ١٢٫٥),
 // and the percent, currency and degree signs that the Unicode bidi rules keep with it (50%, ₪50)
-const NUMBER = /\p{Nd}/u;
-const NUMBERS = /[\p{Sc}%\u066A\u2030\u2031\u00B0#]*\p{Nd}+(?:[.,:/+\-\u2212\u00A0\u066B\u066C]\p{Nd}+)*[\p{Sc}%\u066A\u2030\u2031\u00B0]*/gu;
+// Digits that read left to right; N'Ko and Adlam digits are right-to-left letters in the bidi rules
+const D = '(?![\\u07C0-\\u07C9\\u{1E950}-\\u{1E959}])\\p{Nd}';
+const NUMBER = new RegExp(D, 'u');
+const NUMBERS = new RegExp(`[\\p{Sc}%\\u066A\\u2030\\u2031\\u00B0#]*(?:${D})+(?:[.,:/+\\-\\u2212\\u00A0\\u066B\\u066C](?:${D})+)*[\\p{Sc}%\\u066A\\u2030\\u2031\\u00B0]*`, 'gu');
 // After Arabic-script letters digits are Arabic numbers: only a separator joins them, and
 // signs (%, $, +, -) stay on their own (Unicode bidi rules W2, W4, W5)
 const ARABIC_LETTER_SCRIPTS = new Set(['Arabic', 'Syriac', 'Thaana']);
 // Letters only: the Arabic digits, ٪ and separators (٫ ٬) are Arabic-script characters too
 const ARABIC_LETTER = /(?=\p{L})[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}]/u;
-const ARABIC_NUMBERS = /\p{Nd}+(?:[.,:/\u00A0\u066B\u066C]\p{Nd}+)*/gu;
+const ARABIC_NUMBERS = new RegExp(`(?:${D})+(?:[.,:/\\u00A0\\u066B\\u066C](?:${D})+)*`, 'gu');
 
 /**
  * Put runs in the order they are drawn from left to right, using each run's bidi level

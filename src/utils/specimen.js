@@ -18,7 +18,8 @@ const SAMPLES = [
   { test: /[\u10A0-\u10FF]/, label: 'Georgian', weight: 2, text: 'ქართული დამწერლობის ნიმუში. მდინარის ნაპირზე საღამო ნელა დადგა.' },
   { test: /[\uAC00-\uD7AF]/, label: 'Korean', weight: 1, text: '다람쥐 헌 쳇바퀴에 타고파.' },
   { test: /[\u3040-\u30FF]/, label: 'Japanese kana', weight: 20, text: 'いろはにほへと ちりぬるを わかよたれそ つねならむ' },
-  { test: /\p{Script=Han}/u, label: 'Chinese', weight: 1, text: '永和九年，歲在癸丑，暮春之初，會于會稽山陰之蘭亭。' },
+  // The same characters in Simplified and Traditional Chinese
+  { test: /\p{Script=Han}/u, label: 'Chinese', weight: 1, text: '山高月小，水落石出。日出而作，日入而息。' },
   { test: /[Ѐ-ӿ]/, label: 'Cyrillic', weight: 1, text: 'Съешь же ещё этих мягких французских булок, да выпей чаю.' },
   { test: /[Ͱ-Ͽ]/, label: 'Greek', weight: 1, text: 'Ξεσκεπάζω την ψυχοφθόρα βδελυγμία.' },
   { test: /[A-Za-z\u00C0-\u024F]/, label: 'Latin', weight: 1, text: 'The quick brown fox jumps over the lazy dog. Sphinx of black quartz, judge my vow! 0123456789 & @ ? ! ( ) “ ” ‘ ’ — –' },
@@ -68,9 +69,14 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
     .sort((a, b) => a - b).slice(0, 4000);
   const charText = String.fromCodePoint(...chars);
   // Main script = the one the font covers most (Indic fonts usually also carry Latin)
-  const charList = Array.from(charText);
+  // Counted over every mapped character, not only the 4,000 shown
+  const allChars = [...mapped].filter(u => Number.isInteger(u) && u >= 0 && u <= 0x10FFFF && !(u >= 0xD800 && u <= 0xDFFF)).map(u => String.fromCodePoint(u));
+  // Han with kana or Hangul: the OS/2 code pages say whether the font is Japanese, Chinese or Korean
+  const pages = font.tables?.os2?.ulCodePageRange1 || 0;
+  const cjk = pages & (1 << 17) ? 'Japanese kana' : pages & ((1 << 19) | (1 << 21)) ? 'Korean' : pages & ((1 << 18) | (1 << 20)) ? 'Chinese' : null;
   const samples = SAMPLES
-    .map(s => ({ ...s, count: charList.filter(c => s.test.test(c)).length }))
+    .map(s => ({ ...s, count: allChars.filter(c => s.test.test(c)).length }))
+    .map(s => (cjk && s.label === cjk && s.count > 0 ? { ...s, weight: 1e6 } : s))
     .filter(s => s.count > 0 && coverage(s.text, mapped) >= 0.95)
     .sort((x, y) => y.count * y.weight - x.count * x.weight);
   if (samples.length === 0) samples.push({ label: 'Characters', text: Array.from(charText).slice(0, 120).join(' ') });
