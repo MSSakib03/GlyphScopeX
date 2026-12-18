@@ -730,7 +730,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
                     <td className="py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
                     <td className="py-1.5 tabular-nums">{ma ? fmt(va) : 'missing'}</td>
                     <td className="py-1.5 tabular-nums">{mb ? fmt(vb) : 'missing'}</td>
-                    <td className={cn('py-1.5 tabular-nums', diff ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400')}>{diff === null ? '–' : diff > 0 ? `+${diff}` : diff}</td>
+                    <td className={cn('py-1.5 tabular-nums', diff ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400')}>{diff === null ? '–' : diff > 0 ? `+${diff}` : withMinus(diff)}</td>
                   </tr>
                 );
               })}

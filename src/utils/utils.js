@@ -1478,6 +1478,6 @@ export const capAndXHeight = (font) => {
 export const isStaleChunkError = (err) => /dynamically imported module|Importing a module script failed|error loading dynamically imported|Unable to preload CSS/i.test(String(err?.message || err || ''));
 
 // A negative number shown with a true minus sign, as type is set
-export const withMinus = (v) => String(v).replace(/^-(?=\d)/, '\u2212');
+export const withMinus = (v) => String(v).replace(/(^|[^\w])-(?=\d)/g, '$1\u2212');
 
 export const plural = (n, word, many = `${word}s`) => `${Number(n).toLocaleString()} ${n === 1 ? word : many}`;
