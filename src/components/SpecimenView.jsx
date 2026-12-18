@@ -74,8 +74,11 @@ const SpecimenView = ({ fontEntry, onClose }) => {
         <label className="flex-1 min-w-[240px] text-xs text-gray-500 dark:text-gray-400">Your own text (optional)
           <textarea value={customText} onChange={(e) => setCustomText(e.target.value)} rows={2} placeholder="A headline, a brand name, a sentence…" className="mt-1 w-full text-sm px-3 py-2 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100" />
         </label>
-        <button type="button" onClick={print} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"><Printer size={15} /> Print / Save as PDF</button>
-        <button type="button" onClick={() => saveAs(new Blob([customText === previewText ? html : buildHtml(customText)], { type: 'text/html;charset=utf-8' }), `${sanitizeFileName(fontEntry.name || 'font')} specimen.html`)} className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800"><Download size={15} /> HTML</button>
+        {/* The two buttons wrap as one row, not one under the other */}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={print} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"><Printer size={15} /> Print / Save as PDF</button>
+          <button type="button" onClick={() => saveAs(new Blob([customText === previewText ? html : buildHtml(customText)], { type: 'text/html;charset=utf-8' }), `${sanitizeFileName(fontEntry.name || 'font')} specimen.html`)} className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800"><Download size={15} /> HTML</button>
+        </div>
       </div>
 
       <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden bg-white shadow-sm">

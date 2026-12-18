@@ -5,7 +5,7 @@ import { buildGlyphSources, SOURCE_KINDS } from './ligatures';
 import { isWoff2 } from './woff2';
 import {
   toHex, isWoff, woffToSfnt, isFontCollection, extractCollectionFaces, readColorFont, parseFontBuffer,
-  getFontFamilyName, getFontName, checkSfntStructure,
+  getFontFamilyName, getFontName, checkSfntStructure, capAndXHeight,
 } from './utils';
 
 const GLYPH_PARSE_BATCH = 500;
@@ -52,13 +52,13 @@ export const decodeFontFile = async (raw, ext = '') => {
 /** Parse one font file into the app's font entry structure. */
 export const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }, id, unicodeNames) => {
   const parsedFont = parseFontBuffer(buffer);
-  const os2 = parsedFont.tables.os2;
   const fontMetrics = {
     ascender: parsedFont.ascender,
     descender: parsedFont.descender,
     unitsPerEm: parsedFont.unitsPerEm,
-    capHeight: os2?.sCapHeight || undefined,
-    xHeight: os2?.sxHeight || undefined,
+    // From OS/2, or measured from "H" and "x" when the font leaves them out
+    capHeight: capAndXHeight(parsedFont).capHeight,
+    xHeight: capAndXHeight(parsedFont).xHeight,
   };
 
   // Which characters produce the unencoded glyphs (ligatures, conjuncts, alternates)

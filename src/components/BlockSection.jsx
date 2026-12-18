@@ -31,7 +31,7 @@ const BlockSection = ({
           </span>
         </button>
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          <Button variant="ghost" size="icon" onClick={() => onDeleteBlock(wholeBlock)} className="sm:p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30" title="Remove block"><Trash2 size={16} /></Button>
+          <Button variant="ghost" size="icon" onClick={() => onDeleteBlock(wholeBlock)} className="sm:p-1.5 hover:text-red-600 hover:bg-red-50 dark:hover:text-red-400 dark:hover:bg-red-900/30" title="Remove block"><Trash2 size={16} /></Button>
           <Button variant="ghost" size="icon" className="sm:p-1.5" onClick={() => onSelectBlock(wholeBlock, !isAllSelected)} title={isAllSelected ? "Deselect block" : "Select block"}>{isAllSelected ? <CheckSquare size={18} className="text-brand-600 dark:text-brand-400" /> : <Square size={18} className="text-gray-500 dark:text-gray-400" />}</Button>
           <Button variant="ghost" size="icon" className="sm:p-1.5" onClick={() => onDownloadBlock(wholeBlock)} title="Download block"><Download size={16} /></Button>
         </div>

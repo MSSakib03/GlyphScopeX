@@ -56,12 +56,13 @@ const MetricsPreview = ({ g, showMetrics, showPoints }) => {
     };
   }, [g]);
 
-  const line = (y, color, label, dashed = true) => (
-    <g key={label}>
-      <line x1={data.x1} x2={data.x2} y1={y} y2={y} stroke={color} strokeWidth={data.sw} strokeDasharray={dashed ? `${data.sw * 6} ${data.sw * 4}` : undefined} />
-      <text x={data.x1 + data.sw * 6} y={y - data.sw * 6} fill={color} fontSize={data.sw * 26} fontFamily={"\"IBM Plex Sans\", ui-sans-serif, system-ui"}>{label}</text>
-    </g>
-  );
+  const metricLines = [
+    [-data.m.ascender, '#10b981', 'ascender', true],
+    data.m.capHeight !== undefined && [-data.m.capHeight, '#f97316', 'cap height', true],
+    data.m.xHeight !== undefined && [-data.m.xHeight, '#8b5cf6', 'x-height', true],
+    [0, '#3b82f6', 'baseline', false],
+    [-data.m.descender, '#ef4444', 'descender', true],
+  ].filter(Boolean);
 
   return (
     <svg viewBox={data.viewBox} className="w-full h-full">
@@ -70,11 +71,9 @@ const MetricsPreview = ({ g, showMetrics, showPoints }) => {
           <rect x={0} y={-data.m.ascender} width={data.adv} height={data.m.ascender - data.m.descender} fill="currentColor" className="text-brand-500/5" />
           <line x1={0} x2={0} y1={-data.m.ascender} y2={-data.m.descender} className="stroke-brand-400" strokeWidth={data.sw} />
           <line x1={data.adv} x2={data.adv} y1={-data.m.ascender} y2={-data.m.descender} className="stroke-brand-400" strokeWidth={data.sw} />
-          {line(-data.m.ascender, '#10b981', 'ascender')}
-          {data.m.capHeight !== undefined && line(-data.m.capHeight, '#f97316', 'cap height')}
-          {data.m.xHeight !== undefined && line(-data.m.xHeight, '#8b5cf6', 'x-height')}
-          {line(0, '#3b82f6', 'baseline', false)}
-          {line(-data.m.descender, '#ef4444', 'descender')}
+          {metricLines.map(([y, color, label, dashed]) => (
+            <line key={label} x1={data.x1} x2={data.x2} y1={y} y2={y} stroke={color} strokeWidth={data.sw} strokeDasharray={dashed ? `${data.sw * 6} ${data.sw * 4}` : undefined} />
+          ))}
         </g>
       )}
       <path d={data.d} fill="currentColor" className={showPoints ? 'text-gray-900/15 dark:text-gray-100/15' : 'text-gray-900 dark:text-gray-100'} style={{ stroke: showPoints ? 'rgb(var(--brand-500))' : 'none' }} strokeWidth={data.sw * 1.5} />
@@ -85,6 +84,10 @@ const MetricsPreview = ({ g, showMetrics, showPoints }) => {
           {data.on.map(([x, y], i) => <circle key={`p${i}`} cx={x} cy={y} r={data.sw * 4.5} className="fill-brand-600 dark:fill-brand-300" />)}
         </g>
       )}
+      {/* Labels go on top of the outline, with a halo in the panel colour so they stay readable */}
+      {showMetrics && metricLines.map(([y, color, label]) => (
+        <text key={label} x={data.x1 + data.sw * 6} y={y - data.sw * 6} fill={color} fontSize={data.sw * 26} fontFamily={"\"IBM Plex Sans\", ui-sans-serif, system-ui"} strokeWidth={data.sw * 5} strokeLinejoin="round" paintOrder="stroke" className="stroke-gray-50 dark:stroke-gray-900">{label}</text>
+      ))}
     </svg>
   );
 };
@@ -146,7 +149,7 @@ const GlyphInspector = ({
         <Button variant="ghost" size="icon" onClick={onPrev} disabled={position <= 0} title="Previous glyph (←)"><ChevronLeft size={18} /></Button>
         <div className="flex-1 min-w-0 text-center">
           <div className="text-sm font-semibold tabular-nums text-gray-900 dark:text-white truncate">{g.hex}</div>
-          <div className="text-[10px] text-gray-500 dark:text-gray-400">{position + 1} / {total}</div>
+          <div className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{(position + 1).toLocaleString()} / {total.toLocaleString()}</div>
         </div>
         <Button variant="ghost" size="icon" onClick={onNext} disabled={position >= total - 1} title="Next glyph (→)"><ChevronRight size={18} /></Button>
         <Button variant="ghost" size="icon" onClick={onClose} title="Close (Esc)"><X size={18} /></Button>

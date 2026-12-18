@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, Globe2, Layers, Type, Copy, Check, ChevronRight, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { buildGlyphSources } from '../utils/ligatures';
-import { cn, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange } from '../utils/utils';
+import { featureLabel } from '../utils/typeTester';
+import { cn, capAndXHeight, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange } from '../utils/utils';
 
 /** Character sets used for the "language support" check. */
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -23,16 +24,6 @@ const LANGUAGE_SETS = [
   { name: 'Punctuation & symbols', cps: chars('‘’“”–—…•€£¥©®™°±×÷¶§†‡‰′″') },
 ];
 
-/** Codes of the OpenType features in GSUB / GPOS, with readable names. */
-const FEATURE_NAMES = {
-  aalt: 'Access all alternates', abvf: 'Above-base forms', abvm: 'Above-base mark', abvs: 'Above-base substitutions', akhn: 'Akhand', blwf: 'Below-base forms', blwm: 'Below-base mark', blws: 'Below-base substitutions',
-  c2sc: 'Caps to small caps', calt: 'Contextual alternates', case: 'Case-sensitive forms', ccmp: 'Glyph composition', cjct: 'Conjunct forms', clig: 'Contextual ligatures', cpsp: 'Capital spacing',
-  curs: 'Cursive positioning', dlig: 'Discretionary ligatures', dnom: 'Denominators', frac: 'Fractions', fina: 'Final forms', half: 'Half forms', haln: 'Halant forms', init: 'Initial forms', isol: 'Isolated forms',
-  kern: 'Kerning', liga: 'Standard ligatures', lnum: 'Lining figures', locl: 'Localized forms', mark: 'Mark positioning', medi: 'Medial forms', mkmk: 'Mark-to-mark', nukt: 'Nukta forms', numr: 'Numerators',
-  onum: 'Oldstyle figures', ordn: 'Ordinals', pnum: 'Proportional figures', pref: 'Pre-base forms', pres: 'Pre-base substitutions', pstf: 'Post-base forms', psts: 'Post-base substitutions', rlig: 'Required ligatures',
-  rphf: 'Reph form', salt: 'Stylistic alternates', sinf: 'Scientific inferiors', smcp: 'Small capitals', ss01: 'Stylistic set 1', ss02: 'Stylistic set 2', ss03: 'Stylistic set 3', ss04: 'Stylistic set 4', ss05: 'Stylistic set 5',
-  subs: 'Subscript', sups: 'Superscript', swsh: 'Swash', tnum: 'Tabular figures', vatu: 'Vattu variants', zero: 'Slashed zero',
-};
 
 const featureTags = (table) => {
   const list = table?.features || [];
@@ -45,7 +36,7 @@ const Stat = ({ label, value, sub }) => (
   <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3">
     <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{label}</div>
     <div className="text-2xl font-semibold text-gray-900 dark:text-white mt-0.5 tabular-nums">{value}</div>
-    {sub && <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{sub}</div>}
+    {sub && <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2" title={typeof sub === 'string' ? sub : undefined}>{sub}</div>}
   </div>
 );
 
@@ -157,12 +148,13 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
   };
 
   const m = font.tables.os2 || {};
+  const vm = capAndXHeight(font);
   const metrics = [
     ['Units per em', font.unitsPerEm],
     ['Ascender', font.ascender],
     ['Descender', font.descender],
-    ['Cap height', m.sCapHeight ?? '—'],
-    ['x-height', m.sxHeight ?? '—'],
+    ['Cap height', vm.capHeight === undefined ? '—' : `${vm.capHeight}${vm.measured.cap ? ' (from H)' : ''}`],
+    ['x-height', vm.xHeight === undefined ? '—' : `${vm.xHeight}${vm.measured.x ? ' (from x)' : ''}`],
     ['Line gap', font.tables.hhea?.lineGap ?? '—'],
     ['Weight class', m.usWeightClass ?? '—'],
     ['Width class', m.usWidthClass ?? '—'],
@@ -253,8 +245,8 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
           {data.features.length === 0 ? <p className="text-xs text-gray-500 dark:text-gray-400">This font has no GSUB/GPOS features.</p> : (
             <div className="flex flex-wrap gap-1.5">
               {data.features.map(tag => (
-                <span key={tag} title={`${FEATURE_NAMES[tag] || 'Feature'}${data.gsub.includes(tag) ? ' · substitution' : ''}${data.gpos.includes(tag) ? ' · positioning' : ''}`} className="px-2 py-1 rounded-md text-[11px] tabular-nums bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 cursor-help">
-                  {tag}{FEATURE_NAMES[tag] && <span className="font-sans text-gray-500 dark:text-gray-400 ml-1">{FEATURE_NAMES[tag]}</span>}
+                <span key={tag} title={`${featureLabel(tag)}${data.gsub.includes(tag) ? ' · substitution' : ''}${data.gpos.includes(tag) ? ' · positioning' : ''}`} className="px-2 py-1 rounded-md text-[11px] tabular-nums bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 cursor-help">
+                  {tag}{featureLabel(tag) !== tag && <span className="font-sans text-gray-500 dark:text-gray-400 ml-1">{featureLabel(tag)}</span>}
                 </span>
               ))}
             </div>

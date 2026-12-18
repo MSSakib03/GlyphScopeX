@@ -1234,7 +1234,7 @@ export default function GlyphScopeX() {
       : f)));
     toast((t) => (
       <span className="flex items-center gap-3">
-        Removed {taken.length} glyph{taken.length > 1 ? 's' : ''}.
+        Removed {taken.length.toLocaleString()} glyph{taken.length > 1 ? 's' : ''}.
         <button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => {
           toast.dismiss(t.id);
           const back = new Set(taken.map(g => g.index));
@@ -1612,7 +1612,7 @@ export default function GlyphScopeX() {
 
       if (pngBlob) saveAs(pngBlob, `${baseName}.png`);
       if (pngError) toast.error(`${pngError} The ${[formats.svg && 'SVG', formats.json && 'JSON'].filter(Boolean).join(' and ')} ${formats.svg && formats.json ? 'were' : 'was'} saved.`, { id: toastId, duration: 6000 });
-      else toast.success(`Sprite sheet with ${targets.length} glyphs created.`, { id: toastId });
+      else toast.success(`Sprite sheet with ${targets.length.toLocaleString()} glyphs created.`, { id: toastId });
     } catch (e) {
       console.error(e);
       toast.error(e?.message || 'Font too large or browser memory limit reached.', { id: toastId });
@@ -2099,7 +2099,7 @@ export default function GlyphScopeX() {
         selectedIndices={selectedIndices} onSelectBlock={selectBlock}
         compareFontIndex={compareFontIndex} setCompareFontIndex={setCompareFontIndex}
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
-        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
+        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
         handleIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
         handleKerning={() => goToView('kerning')}
         handleSpecimen={() => goToView('specimen')}
@@ -2121,7 +2121,7 @@ export default function GlyphScopeX() {
               little room, its buttons and then the buttons on the right move to a second row
               instead of being cut off. */}
           <div className="contents sm:flex sm:flex-wrap items-center gap-x-3 gap-y-2 flex-1 sm:min-w-min">
-            <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title="Open the sidebar: fonts, settings, export, blocks" className="md:hidden"><Menu size={20} /></Button>
+            <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title={viewMode === 'tester' ? 'Open the sidebar: settings and export' : 'Open the sidebar: fonts, settings, export, blocks'} className="md:hidden"><Menu size={20} /></Button>
             {!isSidebarOpen && <span className="hidden sm:block"><AppLogo compact /></span>}
             {/* The Type Tester is a page of its own: glyph search has nothing to find there */}
             {viewMode === 'tester' ? (
@@ -2192,7 +2192,7 @@ export default function GlyphScopeX() {
                 {isSearching ? (
                   <Button variant="primary" size="sm" onClick={() => handleDownload('results')} disabled={isProcessing || filteredGlyphs.length === 0} title="Download every search result" className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Results ({filteredGlyphs.length})</span></Button>
                 ) : (
-                  <Button variant="primary" size="sm" onClick={() => handleDownload('all')} disabled={isProcessing || glyphs.length === 0} title={`Download all ${glyphs.length} glyphs`} className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Download all</span></Button>
+                  <Button variant="primary" size="sm" onClick={() => handleDownload('all')} disabled={isProcessing || glyphs.length === 0} title={`Download all ${glyphs.length.toLocaleString()} glyphs`} className="hidden md:flex">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="hidden sm:inline">Download all</span></Button>
                 )}
               </div>
             )}
