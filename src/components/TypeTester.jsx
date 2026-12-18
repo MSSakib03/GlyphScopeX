@@ -950,7 +950,8 @@ const TypeTester = ({ fontList, darkMode, variations = {}, settingsSlot = null, 
   );
 
   // Download options live in the Type Tester's own Export tab
-  const canvasCount = isReady ? shownCanvases().length : 0;
+  // Counted from what is shown, not from the canvases, which exist only after this render
+  const canvasCount = !isReady ? 0 : viewMode === 'overlay' ? (selectedFonts.size > 0 ? 1 : 0) : fontList.filter((_, idx) => selectedFonts.has(idx)).length;
   const exportPanel = (
     <>
       <Section id="tt-export" title="Download" icon={Download}>

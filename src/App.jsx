@@ -2011,6 +2011,10 @@ export default function GlyphScopeX() {
           <div className="contents sm:flex sm:flex-wrap items-center gap-x-3 gap-y-2 flex-1 sm:min-w-min">
             <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title="Open the sidebar: fonts, settings, export, blocks" className="md:hidden"><Menu size={20} /></Button>
             {!isSidebarOpen && <span className="hidden sm:block"><AppLogo compact /></span>}
+            {/* The Type Tester is a page of its own: glyph search has nothing to find there */}
+            {viewMode === 'tester' ? (
+              <h1 className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100 min-w-0"><Keyboard size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> <span className="truncate">Type Tester</span></h1>
+            ) : (
             <div className="relative order-last basis-full sm:order-none sm:basis-36 sm:grow max-w-none sm:max-w-md w-full sm:w-auto sm:min-w-[9rem] flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" size={16} />
@@ -2038,6 +2042,7 @@ export default function GlyphScopeX() {
                 )}
               </div>
             </div>
+            )}
             {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to all</span></Button>)}
             {isToolView && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {font && !isToolView && (<Button variant="ghost" size="sm" onClick={() => goToView('overview')} title="Font overview: coverage, languages, features (O)"><BarChart3 size={16} /><span className="hidden 2xl:inline">Overview</span></Button>)}
