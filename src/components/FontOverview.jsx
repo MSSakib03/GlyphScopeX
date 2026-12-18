@@ -113,7 +113,10 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
     // Only what the font itself draws: no fallback font stands in for missing characters
     const drawable = [...cps].filter(c => c > 0x20 && !(c >= 0x7F && c <= 0xA0) && !(c >= 0xD800 && c <= 0xDFFF) && !/[\p{Cc}\p{Cf}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}]/u.test(String.fromCodePoint(c))).sort((a, b) => a - b);
     const latinHero = [...'AaGgRr0123'].every(ch => cps.has(ch.codePointAt(0)));
-    const hero = latinHero ? 'Aa Gg Rr 0123' : String.fromCodePoint(...drawable.slice(0, 10));
+    // Letters first, so a Bengali font doesn't lead with the ASCII punctuation it also has
+    const letters = drawable.filter(c => /\p{L}/u.test(String.fromCodePoint(c)));
+    const heroCodes = [...letters, ...drawable.filter(c => !letters.includes(c))].slice(0, 10);
+    const hero = latinHero ? 'Aa Gg Rr 0123' : String.fromCodePoint(...heroCodes);
     const specimens = languages.filter(l => l.sample && l.pct >= 95).slice(0, 3).map(l => l.sample);
     if (specimens.length === 0 && drawable.length > 10) specimens.push(String.fromCodePoint(...drawable.slice(10, 50)));
 

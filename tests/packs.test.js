@@ -66,5 +66,8 @@ describe('specimen', () => {
     const cjk = (pages) => buildSpecimenHtml({ fontEntry: { name: 'CJK', buffer, fontObj: { tables: { cmap: { glyphIndexMap: map }, os2: { ulCodePageRange1: pages } }, glyphs: { length: 30000 } } } });
     expect(cjk(1 << 17)).toContain('<div class="hero f">いろはにほへと');
     expect(cjk(1 << 18)).toContain('<div class="hero f">山高月小');
+    // A pan-CJK font names every language, so the character counts decide as with none named
+    const all = (1 << 17) | (1 << 18) | (1 << 19);
+    expect(cjk(all).match(/<div class="hero f">[^<]*/)[0]).toBe(cjk(0).match(/<div class="hero f">[^<]*/)[0]);
   });
 });

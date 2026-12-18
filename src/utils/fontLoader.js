@@ -77,7 +77,7 @@ export const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }
       // A glyph can be mapped from several code points: show it under one outside the Private Use Area
       // (fi is both U+F001 and U+FB01), and never show .notdef as a character
       const codes = i === 0 ? [] : glyphCodes(glyph);
-      const unicode = i === 0 ? undefined : mainCode(glyph);
+      const unicode = i === 0 ? undefined : mainCode(glyph, parsedFont);
       const alts = codes.filter(c => c !== unicode);
       const hexStr = unicode !== undefined ? toHex(unicode) : null;
       const source = hexStr ? null : sources.get(i);

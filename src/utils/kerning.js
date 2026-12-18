@@ -233,7 +233,7 @@ export const extractKerningPairs = (font, buffer) => {
 
   let source = '';
   try {
-    if (buffer && readGposPairs(buffer, encodedSet, (g) => mainCode(font.glyphs.get(g)), add)) source = 'GPOS';
+    if (buffer && readGposPairs(buffer, encodedSet, (g) => mainCode(font.glyphs.get(g), font), add)) source = 'GPOS';
   } catch (e) {
     console.warn('GPOS kerning read failed', e);
   }
