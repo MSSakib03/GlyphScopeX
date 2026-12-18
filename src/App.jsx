@@ -1198,11 +1198,14 @@ export default function GlyphScopeX() {
     const edits = index === activeFontIndex ? overrides : overridesByFontRef.current.get(f.id);
     const changed = Object.keys(edits || {}).length;
     const removedCount = f.removed?.length || 0;
-    if (changed === 0 && removedCount === 0) { removeFont(index); return; }
-    const lost = [
+    const fixCount = clipHistory.get(f.id)?.size || 0;
+    if (changed === 0 && removedCount === 0 && fixCount === 0) { removeFont(index); return; }
+    const parts = [
       changed > 0 && `your changes to ${plural(changed, 'glyph')}`,
       removedCount > 0 && `the list of ${plural(removedCount, 'removed glyph')}`,
-    ].filter(Boolean).join(' and ');
+      fixCount > 0 && `the record of ${plural(fixCount, 'clipping fix', 'clipping fixes')}`,
+    ].filter(Boolean);
+    const lost = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
     setConfirmState({
       isOpen: true, title: 'Remove font', confirmText: 'Remove', isDangerous: true,
       message: `Remove "${f.name || f.fileName}"? ${lost.charAt(0).toUpperCase() + lost.slice(1)} in this font will be lost. (The font file itself is not modified.)`,
@@ -1381,9 +1384,11 @@ export default function GlyphScopeX() {
       const fi = findBlockIndex(unicodeData.blocks, g.seq.codePointAt(0));
       if (fi !== -1) return `${unicodeData.blocks[fi].name} - Ligatures & forms`;
     }
-    if (!unicodeData || !hasUnicode(g)) return filterMode === 'all' ? 'Other - Ligatures' : 'Other';
+    // The grid's "Other / …" heading, with "/" (a folder separator) written as "-"
+    const other = filterMode === 'all' ? 'Other - Ligatures' : 'Other - Unassigned';
+    if (!unicodeData || !hasUnicode(g)) return other;
     const bi = findBlockIndex(unicodeData.blocks, g.unicode);
-    return bi === -1 ? 'Other' : unicodeData.blocks[bi].name;
+    return bi === -1 ? other : unicodeData.blocks[bi].name;
   }, [unicodeData, filterMode]);
 
   /** e.g. "Bahnschrift" or "Bahnschrift Bold Condensed" (variable instance) */
@@ -1599,7 +1604,7 @@ export default function GlyphScopeX() {
       const kb = sizes.join(', ');
       const message = engine === 'HarfBuzz'
         ? `Subset created (${kb}). Shaping, ligatures and kerning are kept.`
-        : `Subset created (${kb}) without layout features: the full-featured subsetter could not read this font.`;
+        : `Subset created (${kb}) without layout features${isVariable && !pin ? ' or variable axes (it keeps the instance shown now)' : ''}: the full-featured subsetter could not read this font.`;
       toast.success(message, { id: toastId, duration: 5000 });
     } catch (e) {
       console.error(e);
@@ -2373,7 +2378,7 @@ export default function GlyphScopeX() {
         filenamePattern={filenamePattern} setFilenamePattern={setFilenamePattern} ligaturePattern={ligaturePattern} setLigaturePattern={setLigaturePattern}
         filterMode={filterMode} handleModeSwitch={handleModeSwitch}
         blocks={blocks} activeBlock={viewMode === 'block' ? activeBlock : null} onViewBlock={viewBlock}
-        errorIndices={errorIndices} onDownloadBlock={(b) => handleDownload('block', b)} onDeleteBlock={requestDeleteBlock}
+        errorIndices={errorIndices} onDownloadBlock={(b) => handleDownload('block', b)} onDeleteBlock={requestDeleteBlock} blocksMatching={!!searchTerm.trim()}
         selectedIndices={selectedIndices} onSelectBlock={selectBlock}
         compareFontIndex={compareFontIndex} setCompareFontIndex={setCompareFontIndex}
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
@@ -2545,7 +2550,7 @@ export default function GlyphScopeX() {
                 </Suspense>
                 </ViewErrorBoundary>
               )}
-              {viewMode === 'tester' && <TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} settingsSlot={testerSlot} exportSlot={testerExportSlot} onShowSettings={() => { setTesterTab('customize'); setIsSidebarOpen(true); }} />}
+              {viewMode === 'tester' && <ViewErrorBoundary key={`tester-${testerKey}`} onClose={showAll}><TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} settingsSlot={testerSlot} exportSlot={testerExportSlot} onShowSettings={() => { setTesterTab('customize'); setIsSidebarOpen(true); }} /></ViewErrorBoundary>}
 
               {(viewMode === 'block' || viewMode === 'errors') && (
                 <div>
@@ -2610,6 +2615,7 @@ export default function GlyphScopeX() {
                         onSelectBlock={selectBlock}
                         onDeleteBlock={requestDeleteBlock}
                         onDownloadBlock={(b) => handleDownload('block', b)}
+                        matching={!!searchTerm.trim()}
                         getSettingsForGlyph={getSettingsForGlyph}
                         hasOwnPosition={hasOwnPosition}
                         getComparisonGlyph={getComparisonGlyph}
@@ -2681,7 +2687,7 @@ export default function GlyphScopeX() {
         onClose={closeDownloadSheet}
         isProcessing={isProcessing}
         exportFormat={exportFormat} setExportFormat={setExportFormat} pngScale={pngScale} setPngScale={setPngScale}
-        sizeLabel={`${exportFormat === 'svg' ? 'SVG' : exportFormat === 'png' ? `PNG at ${pngScale}x` : `SVG + PNG at ${pngScale}x`} · ${exportOptions.trim ? 'trimmed to the ink' : `${globalSettings.canvasWidth} × ${globalSettings.canvasHeight} canvas`}`}
+        sizeLabel={`${exportFormat === 'svg' ? 'SVG' : exportFormat === 'png' ? `PNG at ${pngScale}x` : `SVG + PNG at ${pngScale}x`} · ${exportOptions.trim ? 'trimmed to the ink' : `${globalSettings.canvasWidth} × ${globalSettings.canvasHeight} canvas${Object.values(overrides).some(o => o.canvasWidth !== undefined || o.canvasHeight !== undefined) ? ', or a glyph’s own size' : ''}`}`}
         counts={{
           all: glyphs.length, page: visibleGlyphs.length, selection: selectedIndices.size, errors: errorGlyphs.length,
           results: isSearching ? filteredGlyphs.length : null,

@@ -66,8 +66,9 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
       (g.unicodes?.length ? g.unicodes : g.unicode !== undefined ? [g.unicode] : []).forEach(u => mapped.add(u));
     }
   }
-  const chars = [...mapped].filter(u => Number.isInteger(u) && u > 32 && !(u >= 0x7F && u <= 0xA0) && u <= 0x10FFFF && !(u >= 0xD800 && u <= 0xDFFF))
-    .sort((a, b) => a - b).slice(0, 4000);
+  const shown = [...mapped].filter(u => Number.isInteger(u) && u > 32 && !(u >= 0x7F && u <= 0xA0) && u <= 0x10FFFF && !(u >= 0xD800 && u <= 0xDFFF))
+    .sort((a, b) => a - b);
+  const chars = shown.slice(0, 4000);
   const charText = String.fromCodePoint(...chars);
   // Main script = the one the font covers most (Indic fonts usually also carry Latin)
   // Counted over every mapped character, not only the 4,000 shown
@@ -142,7 +143,7 @@ ${section('Waterfall', `<div class="wf f"${isRtl ? ' dir="rtl"' : ''}>${SIZES.ma
 ${section('Text', `<div class="para">${[11, 14, 18].map(s => `<div class="f" style="font-size:${s}px"${isRtl ? ' dir="rtl"' : ''}><small>${s}px</small>${esc(samples.map(x => x.text).join(' '))}</div>`).join('')}</div>`)}
 ${samples.length > 1 ? section('Scripts', samples.map(s => `<div style="margin-bottom:12px"><small style="font:10px system-ui;color:#999">${esc(s.label)}</small><div class="f" style="font-size:24px"${s.rtl ? ' dir="rtl"' : ''}>${esc(s.text)}</div></div>`).join('')) : ''}
 ${instances.length > 1 ? section(`Instances (${instances.length})`, `<div class="inst">${instances.map(i => `<small>${esc(i.name)}</small><div class="f"${isRtl ? ' dir="rtl"' : ''} style="font-variation-settings:${esc(vs(i.coordinates))}">${esc(main.text)}</div>`).join('')}</div>`) : ''}
-${section(`Character set (${new Set(chars).size}${chars.length >= 4000 ? '+' : ''})`, `<div class="chars f">${Array.from(new Set(chars)).map(u => `<span title="U+${u.toString(16).toUpperCase().padStart(4, '0')}">${esc(String.fromCodePoint(u))}</span>`).join('')}</div>`)}
+${section(`Character set (${new Set(chars).size}${shown.length > chars.length ? '+' : ''})`, `<div class="chars f">${Array.from(new Set(chars)).map(u => `<span title="U+${u.toString(16).toUpperCase().padStart(4, '0')}">${esc(String.fromCodePoint(u))}</span>`).join('')}</div>`)}
 ${features.length ? section('OpenType features', `<div class="tags">${features.map(t => `<span>${esc(t)}</span>`).join('')}</div>`) : ''}
 ${meta.length ? section('About this font', `<table class="meta">${meta.filter(r => r[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(String(v))}</td></tr>`).join('')}</table>`) : ''}
 <footer>Made with GlyphScopeX</footer>
