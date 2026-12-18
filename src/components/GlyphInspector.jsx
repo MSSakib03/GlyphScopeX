@@ -158,7 +158,7 @@ const GlyphInspector = ({
             <MetricsPreview g={g} showMetrics={showMetrics} showPoints={showPoints} />
             <div className="absolute top-2 right-2 flex gap-1">
               {[['Metrics', showMetrics, setShowMetrics, 'Metric lines (ascender, baseline…)'], ['Points', showPoints, setShowPoints, 'Outline points and curve handles']].map(([label, on, set, title]) => (
-                <button key={label} type="button" title={title} onClick={() => set(v => !v)} className={cn("text-[10px] font-semibold px-2.5 py-1.5 rounded-md border transition", on ? "bg-brand-600 text-white border-brand-600" : "bg-white dark:bg-gray-800 text-gray-500 border-gray-200 dark:border-gray-700")}>{label}</button>
+                <button key={label} type="button" title={title} aria-pressed={on} onClick={() => set(v => !v)} className={cn("text-[10px] font-semibold px-2.5 py-1.5 rounded-md border transition", on ? "bg-brand-600 text-white border-brand-600" : "bg-white dark:bg-gray-800 text-gray-500 border-gray-200 dark:border-gray-700")}>{label}</button>
               ))}
             </div>
           </div>

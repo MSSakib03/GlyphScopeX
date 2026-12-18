@@ -21,7 +21,9 @@ export default class ErrorBoundary extends React.Component {
   resetAndReload = async () => {
     this.setState({ resetting: true });
     try {
-      localStorage.removeItem('glyphscopex-prefs-v1');
+      // Everything this app keeps on the device: settings, kept glyph edits, the Type Tester's text
+      // and which panels were open
+      Object.keys(localStorage).filter(k => k.startsWith('glyphscopex')).forEach(k => localStorage.removeItem(k));
       const { clearStoredFonts } = await import('../utils/fontStore');
       await clearStoredFonts();
     } catch { /* storage unavailable: reload anyway */ }

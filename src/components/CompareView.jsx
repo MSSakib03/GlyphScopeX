@@ -136,6 +136,7 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
     );
   }
 
+  // Picking the font the other side shows swaps the two, so A and B are never the same font
   const select = (value, onChange) => (
     <select value={value} onChange={(e) => onChange(fontList.find(f => String(f.id) === e.target.value)?.id)} className="w-full py-1.5 px-2 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100">
       {fontList.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
@@ -154,9 +155,9 @@ const CompareView = ({ fontList, activeId, unicodeBlocks, onClose }) => {
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3">
-        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-brand-600 dark:text-brand-400">A</span>{select(aId, setAId)}</label>
+        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-brand-600 dark:text-brand-400">A</span>{select(aId, (id) => { if (id === bId) setBId(aId); setAId(id); })}</label>
         <button type="button" onClick={() => { setAId(bId); setBId(aId); }} className="p-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400" title="Swap"><ArrowLeftRight size={15} /></button>
-        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-amber-600">B</span>{select(bId, setBId)}</label>
+        <label className="text-xs text-gray-500 dark:text-gray-400"><span className="font-semibold text-amber-600">B</span>{select(bId, (id) => { if (id === aId) setAId(bId); setBId(id); })}</label>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

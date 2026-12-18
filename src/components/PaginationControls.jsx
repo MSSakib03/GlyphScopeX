@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight } from 'lucide-react';
 import { Button } from './UIComponents';
 
 const PaginationControls = ({ currentPage, setCurrentPage, totalPages }) => {
   const [draft, setDraft] = useState(null);
+  const cancelRef = useRef(false);
   if (totalPages <= 1) return null;
 
   const go = (p) => setCurrentPage(Math.max(1, Math.min(totalPages, Math.round(p) || 1)));
   const commitDraft = () => {
+    // Escape leaves the box without jumping to the typed page
+    if (cancelRef.current) { cancelRef.current = false; setDraft(null); return; }
     if (draft !== null && draft !== '') go(Number(draft) || 1);
     setDraft(null);
   };
@@ -23,7 +26,7 @@ const PaginationControls = ({ currentPage, setCurrentPage, totalPages }) => {
           value={draft ?? currentPage}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commitDraft}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          onKeyDown={(e) => { if (e.key === 'Escape') cancelRef.current = true; if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}
           className="w-14 text-center tabular-nums font-semibold text-brand-600 dark:text-brand-300 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md py-0.5"
           aria-label="Page number"
         />
