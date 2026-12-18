@@ -182,7 +182,7 @@ const Sidebar = ({
   isSidebarOpen, setIsSidebarOpen,
   fontList, activeFontIndex, switchFont, removeFont, handleFileUpload,
   font, exportFormat, setExportFormat, pngScale, setPngScale, preset,
-  currentSettings, globalSettings, selectionCount, ownSettingsCount = 0, onUseSharedSettings, updateSettings, commitSettingChange, performAutoFit,
+  currentSettings, globalSettings, selectionCount, updateSettings, commitSettingChange, performAutoFit,
   filenamePattern, setFilenamePattern, ligaturePattern, setLigaturePattern, filterMode, handleModeSwitch,
   blocks, activeBlock, onViewBlock, errorIndices, onDownloadBlock, onDeleteBlock, blocksMatching = false, selectedIndices, onSelectBlock,
   compareFontIndex, setCompareFontIndex,
@@ -486,7 +486,6 @@ const Sidebar = ({
                   );
                 })}
               </div>
-              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">Glyph previews, PNG/SVG exports, sprites and subsets use this instance. So does the Type Tester.</p>
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="outline" size="xs" onClick={onExportInstance} disabled={isProcessing} title="Save the current instance as a static font (features kept)"><Download size={12} /> This instance</Button>
                 <Button variant="outline" size="xs" onClick={onExportAllInstances} disabled={isProcessing || namedInstances.length === 0} title={namedInstances.length > 1 ? 'Save every named instance as a static font (ZIP)' : 'Save the named instance as a static font'}><Package size={12} /> {namedInstances.length === 1 ? 'Named instance' : `All ${namedInstances.length || ''}`}{namedInstances.length > 1 ? ' (.zip)' : ''}</Button>
@@ -556,16 +555,6 @@ const Sidebar = ({
             <div className="mx-4 mt-3 flex items-center gap-2 text-[11px] text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 border border-brand-100 dark:border-brand-900 rounded-lg p-2">
               <MousePointerClick size={14} className="shrink-0" />
               <span>Changes below apply only to the <b>{selectionCount.toLocaleString()}</b> selected glyph{selectionCount > 1 ? 's' : ''}.</span>
-            </div>
-          )}
-          {ownSettingsCount > 0 && onUseSharedSettings && (
-            <div className="mx-4 mt-2 flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 rounded-lg p-2">
-              <span className="flex-1 min-w-0">
-                {selectionCount > 0
-                  ? `${ownSettingsCount === selectionCount ? (selectionCount === 1 ? 'It has' : 'They have') : `${ownSettingsCount.toLocaleString()} of them ${ownSettingsCount === 1 ? 'has' : 'have'}`} settings of ${ownSettingsCount === 1 ? 'its' : 'their'} own.`
-                  : `${plural(ownSettingsCount, 'glyph')} ${ownSettingsCount === 1 ? 'keeps' : 'keep'} some settings of ${ownSettingsCount === 1 ? 'its' : 'their'} own (a move, a fit or a fix), which changes here don't reach.`}
-              </span>
-              <button type="button" onClick={onUseSharedSettings} className="shrink-0 font-semibold text-brand-700 dark:text-brand-300 hover:underline" title={`Clear the own settings of ${selectionCount > 0 ? 'the selected glyphs' : 'every glyph in the list'}, moves and clipping fixes included (Undo brings them back)`}>Use shared</button>
             </div>
           )}
 

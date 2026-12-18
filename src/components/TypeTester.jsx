@@ -1078,7 +1078,6 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
               </div>
             );
           })}
-          <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">The glyph grid and exports use the same positions.</p>
         </Section>
       )}
 
@@ -1106,9 +1105,8 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
             { value: 'text', label: 'Text', icon: Type, title: 'Live text with the font embedded' },
             { value: 'outline', label: 'Outlines', icon: SplinePointer, title: 'Outlines: the sample text needs no font (size labels stay as text)' },
           ]} />
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">{svgExportType === 'outline' ? (!shaperFailed && !fontList.some(f => colorFonts.has(f.id)) ? 'Shaped with HarfBuzz, so conjuncts, ligatures, marks and kerning match the preview.' : 'Outlines of colour fonts, or of text when shaping didn\'t load, leave out spacing, feature choices and colours.') : 'Editable text. Characters missing from the font show in the viewer\'s own font.'}</p>
+          {svgExportType === 'outline' && (shaperFailed || fontList.some(f => colorFonts.has(f.id))) && <p className="text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed">Outlines of colour fonts, or of text when shaping didn't load, leave out spacing, feature choices and colours.</p>}
         </div>
-        <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">Each canvas also has its own PNG and SVG buttons.</p>
       </Section>
 
       <Section id="tt-all" title="Download all" icon={Archive}>
@@ -1119,7 +1117,6 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
         <Button className="w-full" onClick={handleDownloadAll} disabled={canvasCount === 0 || zipping}>
           <Archive size={14} /> {zipping ? 'Making the ZIP…' : canvasCount > 0 ? `Download ${canvasCount === 1 ? 'the canvas' : `${canvasCount} canvases`} as ZIP` : 'Nothing to download yet'}
         </Button>
-        <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">{viewMode === 'overlay' ? 'The overlay, with the settings above.' : 'Every font that is shown, with the settings above.'}</p>
       </Section>
     </>
   );
@@ -1215,7 +1212,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-800">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <span className={sectionLabel}>Layers</span>
-              {fontList.length > 1 && <span className="text-[10px] text-gray-500 dark:text-gray-400 text-right">Drag or use the arrows to reorder (top of list = top layer)</span>}
+              {fontList.length > 1 && <span className="text-[10px] text-gray-500 dark:text-gray-400 text-right">Drag to reorder; the top one is drawn on top</span>}
             </div>
             <div className="flex flex-col gap-1 max-h-44 overflow-y-auto pr-1 custom-scrollbar">
               {[...layerOrder].reverse().map((originalIndex) => {
