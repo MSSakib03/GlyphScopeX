@@ -55,3 +55,23 @@ describe('webfont names per style', () => {
     expect(cls).toMatch(/font-style: (normal|italic);/);
   });
 });
+
+import { applyCase } from '../src/utils/typeTester';
+import { splitScriptRuns, isRtlParagraph } from '../src/utils/scriptRuns';
+
+describe('round 8', () => {
+  it('uses the language rules for case', () => {
+    expect(applyCase('istanbul', 'upper', 'tr')).toBe('İSTANBUL');
+    expect(applyCase('IŞIK', 'lower', 'tr')).toBe('ışık');
+    expect(applyCase('istanbul', 'upper', '')).toBe('ISTANBUL');
+  });
+  it('keeps a wrapped line in its paragraph direction', () => {
+    expect(isRtlParagraph('مرحبا iPhone')).toBe(true);
+    expect(isRtlParagraph('iPhone مرحبا')).toBe(false);
+    const runs = splitScriptRuns('iPhone جديد', true);
+    expect(runs.find(r => /iPhone/.test(r.text)).level).toBe(2);
+  });
+  it('knows right-to-left Adlam', () => {
+    expect(isRtlParagraph('𞤀𞤣𞤤𞤢𞤥')).toBe(true);
+  });
+});

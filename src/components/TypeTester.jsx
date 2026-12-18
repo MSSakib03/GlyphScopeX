@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, ClampedNumberInput } from './UIComponents';
 import { capAndXHeight, getVariationAxes, getDefaultCoords, getNamedInstances, isVariableFont, PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor } from '../utils/utils';
 import { registeredFaces, instanceFaces, dropInstance, forgetClosedFonts } from '../utils/testerFaces';
+import { isRtlParagraph } from '../utils/scriptRuns';
 import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, missingChars, parseSizes, rowBaselines, TESTER_LANGUAGES } from '../utils/typeTester';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
@@ -206,7 +207,8 @@ const textToPath = (font, text, fontSize, x, baselineY, align, coords) => {
   }
 };
 
-const textAnchorFor = (align) => (align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start');
+// In a right-to-left line, start is the right edge
+const textAnchorFor = (align, rtl = false) => (align === 'center' ? 'middle' : (align === 'right') !== rtl ? 'end' : 'start');
 
 /**
  * Note: the parent re-mounts this component (via `key`) whenever the set of loaded
@@ -249,7 +251,16 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
   const [showGuides, setShowGuides] = useState(initial.showGuides);
   const [showShapingFeatures, setShowShapingFeatures] = useState(false);
   const [selectedFonts, setSelectedFonts] = useState(() => new Set(fontList.map((_, i) => i).filter(i => !layerMemory.hidden.has(fontList[i].id))));
-  const [fontStyles, setFontStyles] = useState(() => Object.fromEntries(fontList.map((f, i) => [i, layerMemory.styles[f.id] || { color: getAutoColor(i), opacity: 0.7 }])));
+  const [fontStyles, setFontStyles] = useState(() => {
+    // A new font gets a colour that no remembered layer uses, so two layers never look the same
+    const used = new Set(fontList.map(f => layerMemory.styles[f.id]?.color?.toLowerCase()).filter(Boolean));
+    return Object.fromEntries(fontList.map((f, i) => {
+      if (layerMemory.styles[f.id]) return [i, layerMemory.styles[f.id]];
+      const color = AUTO_COLORS.find(c => !used.has(c.toLowerCase())) || getAutoColor(i);
+      used.add(color.toLowerCase());
+      return [i, { color, opacity: 0.7 }];
+    }));
+  });
   const [layerOrder, setLayerOrder] = useState(() => {
     const indexOf = new Map(fontList.map((f, i) => [f.id, i]));
     const kept = layerMemory.order.filter(id => indexOf.has(id)).map(id => indexOf.get(id));
@@ -422,7 +433,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
   }, [fontList, fontFeatureMap]);
   const toggleFeature = (tag) => setFeatures(prev => ({ ...prev, [tag]: featureOn(tag, prev) ? 0 : 1 }));
 
-  const shownText = applyCase(text, textCase);
+  const shownText = applyCase(text, textCase, language);
   const isWaterfall = viewMode === 'waterfall';
   const waterfallList = useMemo(() => { const l = parseSizes(waterfallSizes); return l.length ? l : [fontSize]; }, [waterfallSizes, fontSize]);
   const gutter = isWaterfall && waterfallLabels ? LABEL_GUTTER : 0;
@@ -432,14 +443,14 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
   const wrapW = fitMode === 'page' ? (pageW || manualCanvasW) : manualCanvasW;
 
   /** A line placed at one size: { width, glyphs } (glyphs is null when the browser draws it). */
-  const layoutOf = (f, str, size, exact = false) => {
+  const layoutOf = (f, str, size, exact = false, rtl = undefined) => {
     const coords = coordsOf(f);
     if (shaper && !drawnByBrowser(f)) {
       const feats = featsFor(f);
       const ls = spacingPx(size);
       const ws = wordPx(size);
-      const key = `${f.id}|${coords ? coordsKey(coords) : ''}|${feats}|${ls}|${ws}|${language}|${size}|${str}`;
-      return cached(layoutCache, key, () => shaper.mod.layoutLine(shaper.hb, f.buffer, str, { fontSize: size, coords, features: feats, letterSpacing: ls, wordSpacing: ws, language }), 4000);
+      const key = `${f.id}|${coords ? coordsKey(coords) : ''}|${feats}|${ls}|${ws}|${language}|${size}|${rtl}|${str}`;
+      return cached(layoutCache, key, () => shaper.mod.layoutLine(shaper.hb, f.buffer, str, { fontSize: size, coords, features: feats, letterSpacing: ls, wordSpacing: ws, language, rtl }), 4000);
     }
     const ctx = getMeasureCtx();
     ctx.font = cssFontFor(f, coords, size, exact);
@@ -457,10 +468,13 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
     const source = isWaterfall ? shownText.replace(/\s*\r?\n\s*/g, ' ') : shownText;
     const rows = [];
     sizes.forEach((size) => {
-      const lines = wrapping
-        ? wrapLines(source, wrapW - padH * 2 - gutter, (str) => layoutOf(f, str, size, exact).width)
-        : splitLines(source);
-      lines.forEach((t, k) => rows.push({ text: t, size, label: isWaterfall && waterfallLabels && k === 0 ? formatSize(size) : null }));
+      let k = 0;
+      // Every line keeps its paragraph's direction, also a wrapped line that starts with a Latin word
+      splitLines(source).forEach((para) => {
+        const rtl = isRtlParagraph(para);
+        const lines = wrapping ? wrapLines(para, wrapW - padH * 2 - gutter, (str) => layoutOf(f, str, size, exact, rtl).width) : [para];
+        lines.forEach((t) => { rows.push({ text: t, size, rtl, label: isWaterfall && waterfallLabels && k === 0 ? formatSize(size) : null }); k++; });
+      });
     });
     return rows;
   };
@@ -470,7 +484,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
     const rows = rowsFor(f, exact);
     const { baselines, height } = rowBaselines(rows.map(r => r.size), lineHeight, vMetrics(f));
     let widest = 0;
-    rows.forEach((r) => { if (r.text) widest = Math.max(widest, layoutOf(f, r.text, r.size, exact).width); });
+    rows.forEach((r) => { if (r.text) widest = Math.max(widest, layoutOf(f, r.text, r.size, exact, r.rtl).width); });
     return {
       rows, baselines, blockH: height,
       w: Math.max(1, Math.ceil(widest + gutter + padH * 2)),
@@ -594,7 +608,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           ctx.restore();
         }
         if (!row.text) return;
-        const layout = layoutOf(f, row.text, row.size, exact);
+        const layout = layoutOf(f, row.text, row.size, exact, row.rtl);
         const x0 = startX(layout.width, w);
         if (layout.glyphs) {
           const k = row.size / upm;
@@ -611,7 +625,9 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           setCanvasWords(ctx, wordPx(row.size), language);
           ctx.textAlign = 'left';
           ctx.textBaseline = 'alphabetic';
+          ctx.direction = row.rtl ? 'rtl' : 'ltr';
           ctx.fillText(row.text, x0, y);
+          ctx.direction = 'ltr';
         }
       });
       ctx.restore();
@@ -723,7 +739,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
         rows.forEach((row, i) => {
           if (!row.text) return;
           const y = top + baselines[i];
-          const layout = layoutOf(f, row.text, row.size);
+          const layout = layoutOf(f, row.text, row.size, false, row.rtl);
           const x0 = startX(layout.width, w);
           if (layout.glyphs) {
             parts.push(shaper.mod.linePathData(shaper.hb, f.buffer, layout, { fontSize: row.size, coords, x: x0, baselineY: y }));
@@ -755,7 +771,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           const left = padH + gutter;
           const right = w - padH;
           const x = align === 'center' ? (left + right) / 2 + ls / 2 : align === 'right' ? right + ls : left;
-          body += `<text${style ? ` style="${escapeXml(style)}"` : ''} x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" font-family="'${family}'" font-size="${row.size}px" ${fill} text-anchor="${textAnchorFor(align)}"${language ? ` xml:lang="${escapeXml(language)}"` : ''} xml:space="preserve">${escapeXml(row.text)}</text>`;
+          body += `<text${style ? ` style="${escapeXml(style)}"` : ''} x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" font-family="'${family}'" font-size="${row.size}px" ${fill} text-anchor="${textAnchorFor(align, row.rtl)}"${row.rtl ? ' direction="rtl"' : ''}${language ? ` xml:lang="${escapeXml(language)}"` : ''} xml:space="preserve">${escapeXml(row.text)}</text>`;
         });
       }
     }
@@ -807,6 +823,10 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
     try {
       const svg = await buildSvg(canvasId);
       saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${safeName}${svgExportType === 'outline' ? ' (outlines)' : ''}.svg`);
+      // Live text falls back to the viewer's own font where this one has no glyph; outlines keep the boxes the preview shows
+      if (svgExportType === 'text' && [...selectedFonts].some(i => missingByFont[fontList[i]?.id]?.length)) {
+        toast('Some characters are not in the font, so the SVG shows them in the viewer\'s own font. Choose Outlines to match the preview.', { duration: 6000 });
+      }
     } catch (e) {
       console.error(e);
       toast.error('SVG export failed.');
@@ -1056,7 +1076,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
             { value: 'text', label: 'Text', icon: Type, title: 'Live text with the font embedded' },
             { value: 'outline', label: 'Outlines', icon: SplinePointer, title: 'Outlines: needs no font' },
           ]} />
-          {svgExportType === 'outline' && <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">Shaped with HarfBuzz, so conjuncts, ligatures, marks and kerning match the preview.</p>}
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">{svgExportType === 'outline' ? 'Shaped with HarfBuzz, so conjuncts, ligatures, marks and kerning match the preview.' : 'Editable text. Characters missing from the font show in the viewer\'s own font.'}</p>
         </div>
         <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">Each canvas also has its own PNG and SVG buttons.</p>
       </Section>
@@ -1084,6 +1104,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           ref={textRef}
           id="tt-text"
           aria-label="Text to test"
+          dir="auto"
           rows={1}
           value={text}
           onChange={(e) => { setText(e.target.value); setPangramKey('custom'); }}

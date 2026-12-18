@@ -12,6 +12,11 @@ const SCRIPTS = [
   ['Syriac', /\p{Script=Syriac}/u, true],
   ['Thaana', /\p{Script=Thaana}/u, true],
   ['Nko', /\p{Script=Nko}/u, true],
+  ['Samaritan', /\p{Script=Samaritan}/u, true],
+  ['Mandaic', /\p{Script=Mandaic}/u, true],
+  ['Adlam', /\p{Script=Adlam}/u, true],
+  ['HanifiRohingya', /\p{Script=Hanifi_Rohingya}/u, true],
+  ['MendeKikakui', /\p{Script=Mende_Kikakui}/u, true],
   ['Devanagari', /\p{Script=Devanagari}/u],
   ['Bengali', /\p{Script=Bengali}/u],
   ['Gurmukhi', /\p{Script=Gurmukhi}/u],
@@ -31,6 +36,14 @@ const SCRIPTS = [
   ['Ethiopic', /\p{Script=Ethiopic}/u],
   ['Khmer', /\p{Script=Khmer}/u],
   ['Mongolian', /\p{Script=Mongolian}/u],
+  ['Javanese', /\p{Script=Javanese}/u],
+  ['Balinese', /\p{Script=Balinese}/u],
+  ['Sundanese', /\p{Script=Sundanese}/u],
+  ['Chakma', /\p{Script=Chakma}/u],
+  ['TaiTham', /\p{Script=Tai_Tham}/u],
+  ['Cherokee', /\p{Script=Cherokee}/u],
+  ['CanadianAboriginal', /\p{Script=Canadian_Aboriginal}/u],
+  ['Tifinagh', /\p{Script=Tifinagh}/u],
   // Chinese and Japanese mix Han with kana in one run
   ['CJK', /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}]/u],
 ];
@@ -44,7 +57,14 @@ export const scriptOf = (ch) => {
  * @returns {{ text: string, start: number, rtl: boolean, level: number }[]} runs in logical
  *          order; `start` is the UTF-16 offset of the run in `text` and `level` its bidi level.
  */
-export const splitScriptRuns = (text) => {
+/** A paragraph's direction: that of its first letter with a direction, as in the Unicode bidi rules. */
+export const isRtlParagraph = (text) => {
+  for (const ch of String(text)) { const s = scriptOf(ch); if (s) return s.rtl; }
+  return false;
+};
+
+/** `paragraphRtl`: the direction of the whole paragraph, for a line that wrapping cut out of it. */
+export const splitScriptRuns = (text, paragraphRtl) => {
   const runs = [];
   let current = null;
   let offset = 0;
@@ -65,7 +85,7 @@ export const splitScriptRuns = (text) => {
 
   // Spaces and punctuation between a left-to-right and a right-to-left run follow the line's
   // own direction (the direction of its first script), as in the Unicode bidi rules
-  const baseRtl = runs.find(r => r.script)?.rtl ?? false;
+  const baseRtl = typeof paragraphRtl === 'boolean' ? paragraphRtl : (runs.find(r => r.script)?.rtl ?? false);
   for (let i = 0; i < runs.length - 1; i++) {
     const a = runs[i];
     const b = runs[i + 1];

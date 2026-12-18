@@ -38,7 +38,19 @@ describe('specimen', () => {
     const html = buildSpecimenHtml({ fontEntry: { name: 'Test Sans', buffer, fontObj: font }, meta: [['Family', 'Test Sans']], features: ['liga'] });
     expect(html).toContain('format(\'opentype\')');
     expect(html).toContain('Character set (5)');
-    expect(html).toContain('Aa Gg Rr 123');
+    // Five characters don't make a Latin font: no pangram drawn in a fallback font
+    expect(html).not.toContain('The quick brown fox');
     expect(html).toContain('<span>liga</span>');
+  });
+  it('shows only the scripts the font really covers', () => {
+    const map = {};
+    for (let c = 0x20; c < 0x7F; c++) map[c] = 1;
+    map[0x3C0] = 1; // a stray π
+    const html = buildSpecimenHtml({ fontEntry: { name: 'Latin', buffer, fontObj: { tables: { cmap: { glyphIndexMap: map } }, glyphs: { length: 100 } } } });
+    expect(html).toContain('Aa Gg Rr 123');
+    expect(html).not.toContain('Ξεσκεπάζω');
+    const heb = {};
+    for (const ch of 'דג סקרן שט בים מאוכזב ולפתע מצא חברה.') heb[ch.codePointAt(0)] = 1;
+    expect(buildSpecimenHtml({ fontEntry: { name: 'Hebrew', buffer, fontObj: { tables: { cmap: { glyphIndexMap: heb } }, glyphs: { length: 40 } } } })).toContain('class="hero f" dir="rtl"');
   });
 });

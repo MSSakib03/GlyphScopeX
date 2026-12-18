@@ -2018,7 +2018,10 @@ export default function GlyphScopeX() {
   const fixedThisTime = viewMode === 'errors' && clipSession ? [...clipSession.fixed].reverse().map(i => glyphByIndex.get(i)).filter(Boolean) : [];
   const earlierSet = viewMode === 'errors' && activeFontId !== null ? new Set(earlierFixes(clipHistory, activeFontId, clipSession, errorIndices)) : new Set();
   const fixedEarlier = earlierSet.size > 0 ? glyphs.filter(g => earlierSet.has(g.index)) : [];
-  const historyCount = activeFontId !== null ? [...(clipHistory.get(activeFontId) || [])].filter(i => !errorIndices.has(i)).length : 0;
+  // Only fixes of glyphs still in the list, as the Clipping view shows them
+  const historyList = activeFontId !== null ? [...(clipHistory.get(activeFontId) || [])] : [];
+  const listedIds = historyList.length ? new Set(glyphs.map(g => g.index)) : null;
+  const historyCount = historyList.filter(i => !errorIndices.has(i) && listedIds.has(i)).length;
   const selectGlyphList = (list) => setSelectedIndices(prev => { const n = new Set(prev); list.forEach(g => n.add(g.index)); return n; });
   const renderFixedSection = (title, hint, list, key) => {
     const shown = showAllFixed ? list : list.slice(0, FIXED_SECTION_LIMIT);

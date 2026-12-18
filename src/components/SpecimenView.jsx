@@ -50,7 +50,8 @@ const SpecimenView = ({ fontEntry, onClose }) => {
     w.print();
   };
   const print = () => {
-    if (previewText !== customText) { printWhenLoaded.current = true; setPreviewText(customText); return; }
+    // The page only reloads when its HTML changes (spaces alone add nothing), so print at once otherwise
+    if (previewText !== customText && buildHtml(customText) !== html) { printWhenLoaded.current = true; setPreviewText(customText); return; }
     printNow();
   };
   const onFrameLoad = () => {
@@ -72,7 +73,7 @@ const SpecimenView = ({ fontEntry, onClose }) => {
 
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex-1 min-w-[240px] text-xs text-gray-500 dark:text-gray-400">Your own text (optional)
-          <textarea value={customText} onChange={(e) => setCustomText(e.target.value)} rows={2} placeholder="A headline, a brand name, a sentence…" className="mt-1 w-full text-sm px-3 py-2 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100" />
+          <textarea value={customText} onChange={(e) => setCustomText(e.target.value)} rows={2} dir="auto" placeholder="A headline, a brand name, a sentence…" className="mt-1 w-full text-sm px-3 py-2 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100" />
         </label>
         {/* The two buttons wrap as one row, not one under the other */}
         <div className="flex flex-wrap gap-2">

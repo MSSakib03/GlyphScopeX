@@ -154,11 +154,16 @@ export const isColorFont = (buffer) => {
 // ---------------------------------------------------------------------------
 
 /** The text in the case chosen: 'none' (as typed), 'upper', 'lower' or 'title'. */
-export const applyCase = (text, mode) => {
+export const applyCase = (text, mode, language = '') => {
   const t = String(text);
-  if (mode === 'upper') return t.toUpperCase();
-  if (mode === 'lower') return t.toLowerCase();
-  if (mode === 'title') return t.toLowerCase().replace(/(^|[^\p{L}\p{M}\p{N}'’])(\p{L})/gu, (m, before, ch) => before + ch.toUpperCase());
+  // The chosen language's rules, so Turkish i becomes İ, not I
+  let lang;
+  try { lang = language ? Intl.getCanonicalLocales(language)[0] : undefined; } catch { lang = undefined; }
+  const up = (x) => x.toLocaleUpperCase(lang);
+  const low = (x) => x.toLocaleLowerCase(lang);
+  if (mode === 'upper') return up(t);
+  if (mode === 'lower') return low(t);
+  if (mode === 'title') return low(t).replace(/(^|[^\p{L}\p{M}\p{N}'’])(\p{L})/gu, (m, before, ch) => before + up(ch));
   return t;
 };
 
