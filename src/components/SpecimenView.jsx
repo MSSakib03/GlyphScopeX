@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Printer, X, Download } from 'lucide-react';
+import { Printer, Download } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { getFontName, getNamedInstances, isVariableFont, sanitizeFileName } from '../utils/utils';
 import { buildSpecimenHtml } from '../utils/specimen';
@@ -10,7 +10,7 @@ const featureTags = (font) => {
   return [...tags].sort();
 };
 
-const SpecimenView = ({ fontEntry, onClose }) => {
+const SpecimenView = ({ fontEntry }) => {
   const font = fontEntry.fontObj;
   const frameRef = useRef(null);
   const [customText, setCustomText] = useState('');
@@ -68,7 +68,6 @@ const SpecimenView = ({ fontEntry, onClose }) => {
           <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">A printable specimen sheet. Print it, choose "Save as PDF", or download it as a single HTML file with the font embedded.</p>
         </div>
-        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs"><X size={18} /></button>
       </div>
 
       <div className="flex flex-wrap items-end gap-3">

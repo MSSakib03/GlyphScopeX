@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Globe2, Layers, Type, Copy, Check, ChevronRight, X } from 'lucide-react';
+import { BarChart3, Globe2, Layers, Type, Copy, Check, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { buildGlyphSources } from '../utils/ligatures';
 import { featureLabel } from '../utils/typeTester';
@@ -46,9 +46,10 @@ const Bar = ({ pct, tone = 'brand' }) => (
   </div>
 );
 
-const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
+const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock }) => {
   const font = fontEntry.fontObj;
   const [showAllBlocks, setShowAllBlocks] = useState(false);
+  const [openNames, setOpenNames] = useState({});
   const [copiedMissing, setCopiedMissing] = useState(null);
   const [faceFamily, setFaceFamily] = useState(null);
 
@@ -182,7 +183,6 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
           <h2 className="text-2xl md:text-3xl font-semibold text-gray-900 dark:text-white mt-1 truncate">{fontEntry.name}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 truncate">{fontEntry.fileName} · {formatBytes(fontEntry.fileSize)} · {data.format}</p>
         </div>
-        <button type="button" onClick={onClose} className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200" title="Back to glyphs (O)"><X size={18} /></button>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -287,7 +287,12 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, onClose }) => {
           </dl>
           <dl className="space-y-1.5 text-xs border-t border-gray-100 dark:border-gray-800 pt-3">
             {names.map(([k, v]) => (
-              <div key={k} className="flex gap-3"><dt className="w-24 shrink-0 text-gray-500 dark:text-gray-400">{k}</dt><dd className="flex-1 text-gray-800 dark:text-gray-200 break-words line-clamp-3" title={v}>{v}</dd></div>
+              <div key={k} className="flex gap-3"><dt className="w-24 shrink-0 text-gray-500 dark:text-gray-400">{k}</dt><dd className="flex-1 min-w-0 text-gray-800 dark:text-gray-200 break-words">{String(v || '').length > 160 ? (
+                <button type="button" onClick={() => setOpenNames(o => ({ ...o, [k]: !o[k] }))} aria-expanded={!!openNames[k]} className="text-left w-full">
+                  <span className={cn('block', openNames[k] ? 'max-h-64 overflow-y-auto pr-1' : 'line-clamp-3')}>{v}</span>
+                  <span className="mt-0.5 block text-[11px] font-medium text-brand-700 dark:text-brand-300">{openNames[k] ? 'Show less' : 'Show all'}</span>
+                </button>
+              ) : v}</dd></div>
             ))}
           </dl>
         </section>
