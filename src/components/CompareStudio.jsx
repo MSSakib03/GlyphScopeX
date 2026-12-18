@@ -17,6 +17,13 @@ import {
   loadComparePrefs, saveComparePrefs, COMPARE_SAMPLES,
 } from '../utils/compare';
 
+// A combining mark on its own sits on a dotted circle; controls and spaces read as nothing
+const shownChar = (cp) => {
+  const ch = String.fromCodePoint(cp);
+  if (/\p{M}/u.test(ch)) return `\u25CC${ch}`;
+  if (/[\p{C}\p{Z}]/u.test(ch)) return '\u2423';
+  return ch;
+};
 // One colour per font: on screen through the theme's text colours, in downloads as fixed colours
 const TONES = [
   { text: 'text-brand-600 dark:text-brand-400', chip: 'bg-brand-50 text-brand-700 border-brand-200 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-900', hex: '#1e3a5f', label: 'A' },
@@ -97,6 +104,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
   const set = (patch) => setPrefs(p => ({ ...p, ...patch }));
   useEffect(() => { saveComparePrefs(prefs); }, [prefs]);
   const { mode, text, size, lineHeight, layout, match, guides, opacity, allFonts, glyphView, cellSize, glyphFilter, onlyDiffBlocks } = prefs;
+  const [factsDiffOnly, setFactsDiffOnly] = useState(false);
 
   const [aId, setAId] = useState(fontList[0]?.id ?? null);
   const [bId, setBId] = useState(fontList[1]?.id ?? null);
@@ -351,6 +359,40 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
       </select>
     );
   };
+  // Controls used both on the page (above the view they change) and in the sidebar
+  const layoutControl = (
+    <Segmented size="xs" value={layout} onChange={(v) => set({ layout: v })} options={[
+      { value: 'stacked', label: 'Stacked', icon: Rows3, title: 'One font under another' },
+      { value: 'side', label: 'Side', icon: Columns2, title: 'Side by side' },
+      { value: 'overlay', label: 'Overlay', icon: SquareStack, title: 'On top of each other' },
+    ]} />
+  );
+  const matchControl = (
+    <Segmented size="xs" value={match} onChange={(v) => set({ match: v })} options={[
+      { value: 'em', label: 'Em', title: 'The same font size' },
+      { value: 'x', label: 'x-height', title: 'Scale B so its x-height matches A' },
+      { value: 'cap', label: 'Cap height', title: 'Scale B so its cap height matches A' },
+    ]} />
+  );
+  const glyphViewControl = (
+    <Segmented size="xs" value={glyphView} onChange={(v) => set({ glyphView: v })} options={[
+      { value: 'overlay', label: 'Overlaid', icon: SquareStack, title: 'A filled, B as an outline on top' },
+      { value: 'side', label: 'Side by side', icon: Columns2, title: 'A on the left, B on the right' },
+    ]} />
+  );
+  const guidesToggle = <label className={checkRow} title="Baseline, x-height, cap height, ascender and descender"><input type="checkbox" className={checkCls} checked={guides} onChange={(e) => set({ guides: e.target.checked })} /> Guide lines</label>;
+  const allFontsToggle = fontList.length > 2 && <label className={checkRow} title="Set the text in every open font, not only A and B"><input type="checkbox" className={checkCls} checked={allFonts} onChange={(e) => set({ allFonts: e.target.checked })} /> Every open font ({fontList.length})</label>;
+  const sizeSlider = <SliderControl label="Size" value={size} min={12} max={240} step={1} onChange={(v) => set({ size: v })} unit="px" />;
+  const lineHeightSlider = <SliderControl label="Line height" value={lineHeight} min={0.8} max={3} step={0.05} onChange={(v) => set({ lineHeight: v })} unit="×" />;
+  const opacitySlider = <SliderControl label="Overlay opacity" value={Math.round(opacity * 100)} min={10} max={100} step={5} onChange={(v) => set({ opacity: v / 100 })} unit="%" />;
+  const cellSlider = <SliderControl label="Box size" value={cellSize} min={64} max={200} step={8} onChange={(v) => set({ cellSize: v })} unit="px" />;
+  const field = (label, control) => <div className="space-y-1.5 min-w-0"><span className={cn(fieldLabel, 'block')}>{label}</span>{control}</div>;
+  const sampleChips = (
+    <div className="flex flex-wrap gap-1">
+      {COMPARE_SAMPLES.map(s => <button key={s.label} type="button" aria-pressed={text === s.text} onClick={() => set({ text: s.text, mode: 'text' })} className={cn('text-[11px] px-2 py-0.5 rounded-full border', text === s.text ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300')}>{s.label}</button>)}
+    </div>
+  );
+
   const fontsPanel = (
     <>
       <Section id="cmp-fonts" title="Fonts to compare" icon={GitCompare} dense>
@@ -366,7 +408,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
               </div>
             ))}
             <Button variant="outline" size="xs" onClick={swap} className="w-full"><ArrowLeftRight size={12} /> Swap A and B</Button>
-            <label className={checkRow} title="Set the text in every open font, not only A and B"><input type="checkbox" className={checkCls} checked={allFonts} onChange={(e) => set({ allFonts: e.target.checked })} /> Text and report: every open font ({fontList.length})</label>
+            {fontList.length > 2 && <label className={checkRow} title="Set the text, and fill the report, in every open font, not only A and B"><input type="checkbox" className={checkCls} checked={allFonts} onChange={(e) => set({ allFonts: e.target.checked })} /> Text and report: every open font ({fontList.length})</label>}
           </>
         )}
       </Section>
@@ -389,48 +431,36 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
       )}
     </>
   );
+  const modeLabel = MODES.find(m => m.value === mode)?.label || 'Overview';
   const settingsPanel = (
-    <>
-      <Section id="cmp-text" title="Text" icon={Type} dense>
-        <div className="space-y-1.5">
-          <label htmlFor="cmp-sample" className={fieldLabel}>Sample text</label>
-          <textarea id="cmp-sample" value={text} onChange={(e) => set({ text: e.target.value.slice(0, 2000) })} rows={3} className={cn(fieldCls, 'resize-y')} />
-          <div className="flex flex-wrap gap-1">
-            {COMPARE_SAMPLES.map(s => <button key={s.label} type="button" onClick={() => set({ text: s.text, mode: 'text' })} className="text-[10px] px-2 py-0.5 rounded-full border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300">{s.label}</button>)}
+    <Section id={`cmp-set-${mode}`} title={`${modeLabel} settings`} icon={SlidersHorizontal} dense>
+      {mode === 'text' && (
+        <>
+          <div className="space-y-1.5">
+            <label htmlFor="cmp-sample" className={fieldLabel}>Sample text</label>
+            <textarea id="cmp-sample" value={text} onChange={(e) => set({ text: e.target.value.slice(0, 2000) })} rows={3} className={cn(fieldCls, 'resize-y')} />
+            {sampleChips}
           </div>
-        </div>
-        <SliderControl label="Size" value={size} min={12} max={240} step={1} onChange={(v) => set({ size: v })} unit="px" />
-        <SliderControl label="Line height" value={lineHeight} min={0.8} max={3} step={0.05} onChange={(v) => set({ lineHeight: v })} unit="×" />
-        <div className="space-y-1.5">
-          <span className={fieldLabel}>Layout</span>
-          <Segmented size="xs" value={layout} onChange={(v) => set({ layout: v })} options={[
-            { value: 'stacked', label: 'Stacked', icon: Rows3, title: 'One font under another' },
-            { value: 'side', label: 'Side', icon: Columns2, title: 'Side by side' },
-            { value: 'overlay', label: 'Overlay', icon: SquareStack, title: 'On top of each other' },
-          ]} />
-        </div>
-      </Section>
-      <Section id="cmp-look" title="Matching and guides" icon={SlidersHorizontal} dense>
-        <div className="space-y-1.5">
-          <span className={fieldLabel}>Match the size by</span>
-          <Segmented size="xs" value={match} onChange={(v) => set({ match: v })} options={[
-            { value: 'em', label: 'Em', title: 'The same font size' },
-            { value: 'x', label: 'x-height', title: 'Scale B so its x-height matches A' },
-            { value: 'cap', label: 'Cap height', title: 'Scale B so its cap height matches A' },
-          ]} />
-        </div>
-        <label className={checkRow}><input type="checkbox" className={checkCls} checked={guides} onChange={(e) => set({ guides: e.target.checked })} /> Guide lines (baseline, x-height, cap height, ascender, descender)</label>
-        <SliderControl label="Overlay opacity" value={Math.round(opacity * 100)} min={10} max={100} step={5} onChange={(v) => set({ opacity: v / 100 })} unit="%" />
-        <div className="space-y-1.5">
-          <span className={fieldLabel}>Glyphs drawn</span>
-          <Segmented size="xs" value={glyphView} onChange={(v) => set({ glyphView: v })} options={[
-            { value: 'overlay', label: 'Overlaid', title: 'A filled, B as an outline on top' },
-            { value: 'side', label: 'Side by side', title: 'A on the left, B on the right' },
-          ]} />
-        </div>
-        <SliderControl label="Glyph box size" value={cellSize} min={64} max={200} step={8} onChange={(v) => set({ cellSize: v })} unit="px" />
-      </Section>
-    </>
+          {sizeSlider}
+          {lineHeightSlider}
+          {field('Layout', layoutControl)}
+          {field('Match the size by', matchControl)}
+          {guidesToggle}
+          {layout === 'overlay' && opacitySlider}
+        </>
+      )}
+      {mode === 'glyphs' && (
+        <>
+          {field('Drawn', glyphViewControl)}
+          {cellSlider}
+          {field('Match the size by', matchControl)}
+          {glyphView === 'overlay' && opacitySlider}
+        </>
+      )}
+      {mode === 'metrics' && field('Match the size by', matchControl)}
+      {mode === 'coverage' && <label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label>}
+      {mode === 'overview' && <label className={checkRow}><input type="checkbox" className={checkCls} checked={factsDiffOnly} onChange={(e) => setFactsDiffOnly(e.target.checked)} /> Only rows that differ</label>}
+    </Section>
   );
   const exportPanel = (
     <Section id="cmp-export" title="Downloads" icon={Download} dense>
@@ -455,20 +485,28 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
   const empty = fontList.length < 2;
   const names = a && b ? [a.name, b.name] : ['A', 'B'];
 
-  const header = (
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
-        <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><GitCompare size={14} /> Compare fonts</div>
-        <h2 className="text-xl sm:text-2xl font-semibold text-gray-900 dark:text-white mt-1 break-words">
-          <span className={tone(0).text}>{a.name}</span> <span className="text-gray-500 dark:text-gray-400 font-normal">vs</span> <span className={tone(1).text}>{b.name}</span>
-        </h2>
-      </div>
-      <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" onClick={swap} title="Swap A and B"><ArrowLeftRight size={14} /> <span className="hidden sm:inline">Swap</span></Button>
-        {!slot && onShowSettings && <Button variant="outline" size="sm" onClick={onShowSettings} title="Fonts, settings and downloads"><SlidersHorizontal size={14} /> <span className="hidden sm:inline">Settings</span></Button>}
-      </div>
+  const fontChip = (f, pick, i) => (
+    <div className={cn('flex items-center gap-2 min-w-0 flex-1 rounded-xl border pl-2.5 pr-1 py-1', tone(i).chip)}>
+      <span className="text-xs font-bold shrink-0" aria-hidden="true">{letter(i)}</span>
+      <select aria-label={`Font ${letter(i)}`} value={f?.id ?? ''} onChange={(e) => pick(fontList.find(x => String(x.id) === e.target.value)?.id)} className="flex-1 min-w-0 w-full truncate bg-transparent text-sm font-semibold py-1 pr-6 rounded-md border-0 focus:outline-none focus:ring-2 focus:ring-brand-500/30 cursor-pointer [&>option]:text-gray-900 dark:[&>option]:text-gray-100 dark:[&>option]:bg-gray-900" title={f?.fileName}>
+        {fontList.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>
     </div>
   );
+  const header = (
+    <div className="space-y-2">
+      <div className="flex items-center gap-1.5 sm:gap-2">
+        {fontChip(a, pickA, 0)}
+        <Button variant="outline" size="icon" onClick={swap} title="Swap A and B" aria-label="Swap A and B" className="shrink-0"><ArrowLeftRight size={16} /></Button>
+        {fontChip(b, pickB, 1)}
+        {!slot && onShowSettings && <Button variant="outline" size="icon" onClick={onShowSettings} title="Fonts, settings and downloads" aria-label="Fonts, settings and downloads" className="shrink-0"><SlidersHorizontal size={16} /></Button>}
+      </div>
+      {(instancePicker(a, 0) || instancePicker(b, 1)) && (
+        <div className="grid grid-cols-2 gap-2 sm:pr-12">{[instancePicker(a, 0), instancePicker(b, 1)].map((el, i) => <div key={i} className="min-w-0">{el}</div>)}</div>
+      )}
+    </div>
+  );
+  const toolbar = (children) => <div className={cn(panelCls, 'p-3 flex flex-wrap items-end gap-x-4 gap-y-3')}>{children}</div>;
 
   const overview = data && (
     <div className="space-y-5">
@@ -484,9 +522,13 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
         />
       </div>
       <div className={cn(panelCls, 'overflow-x-auto')}>
-        <table className="w-full min-w-[30rem] text-xs">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-gray-100 dark:border-gray-800">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Details</h3>
+          <label className={checkRow}><input type="checkbox" className={checkCls} checked={factsDiffOnly} onChange={(e) => setFactsDiffOnly(e.target.checked)} /> Only rows that differ</label>
+        </div>
+        <table className="w-full min-w-[30rem] table-fixed text-xs">
           <thead className="bg-gray-50 dark:bg-gray-800/60 text-left">
-            <tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400 w-40"><span className="sr-only">Property</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{letter(i)} · {f.name}</th>)}</tr>
+            <tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400 w-36"><span className="sr-only">Property</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{letter(i)} · {f.name}</th>)}</tr>
           </thead>
           <tbody>
             {[
@@ -506,12 +548,12 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
               ['Variable axes', ...data.facts.map(x => x.axes.join(', ') || '–')],
               ['Named instances', ...data.facts.map(x => x.instances || '–')],
               ['Licence', ...data.facts.map(x => x.license)],
-            ].map(([label, va, vb]) => {
+            ].filter(([, va, vb]) => !factsDiffOnly || String(va) !== String(vb)).map(([label, va, vb]) => {
               const differs = String(va) !== String(vb);
               return (
                 <tr key={label} className="border-t border-gray-100 dark:border-gray-800 align-top">
                   <td className="px-3 py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
-                  {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums break-words', label === 'Licence' && 'line-clamp-3', differs ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')} title={label === 'Licence' ? String(v || '') : undefined}>{fmt(v)}</td>)}
+                  {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums break-words align-top', differs ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')} title={label === 'Licence' ? String(v || '') : undefined}>{label === 'Licence' ? <span className="line-clamp-3">{fmt(v)}</span> : fmt(v)}</td>)}
                 </tr>
               );
             })}
@@ -527,13 +569,17 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
 
   const textView = (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <textarea aria-label="Sample text" value={text} onChange={(e) => set({ text: e.target.value.slice(0, 2000) })} rows={2} className={cn(fieldCls, 'text-sm flex-1 min-w-[14rem]')} />
-        <div className="w-full sm:w-auto"><Segmented size="xs" value={layout} onChange={(v) => set({ layout: v })} options={[
-          { value: 'stacked', label: 'Stacked', icon: Rows3 },
-          { value: 'side', label: 'Side', icon: Columns2 },
-          { value: 'overlay', label: 'Overlay', icon: SquareStack },
-        ]} /></div>
+      <div className={cn(panelCls, 'p-3 space-y-3')}>
+        <div className="space-y-1.5">
+          <textarea aria-label="Sample text" value={text} onChange={(e) => set({ text: e.target.value.slice(0, 2000) })} rows={2} className={cn(fieldCls, 'text-sm resize-y')} />
+          {sampleChips}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-x-4 gap-y-3 items-end">
+          {sizeSlider}
+          {field('Layout', layoutControl)}
+          {field('Match the size by', matchControl)}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-1">{guidesToggle}{allFontsToggle}</div>
+        </div>
       </div>
       {!shaped ? <div className="py-16 text-center text-sm text-gray-500 dark:text-gray-400">Setting the text…</div> : (
         <>
@@ -555,7 +601,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
               ))}
             </div>
           )}
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-start gap-1.5"><Info size={12} className="shrink-0 mt-0.5" /> Widths are compared with {a.name}{match !== 'em' ? `, with sizes matched by ${match === 'x' ? 'x-height' : 'cap height'}` : ''}.</p>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-start gap-1.5"><Info size={12} className="shrink-0 mt-0.5" /> Widths are compared with {a.name}.</p>
         </>
       )}
     </div>
@@ -573,7 +619,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{hex(detailCp)}</div>
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{String.fromCodePoint(detailCp)}</h3>
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{shownChar(detailCp)}</h3>
             </div>
             <div className="flex items-center gap-1">
               <Button variant="ghost" size="sm" onClick={() => exportGlyphSvg(detailCp)} title="Download the overlay as SVG"><Download size={14} /> SVG</Button>
@@ -608,6 +654,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
 
   const glyphsView = data && (
     <div className="space-y-3">
+      <div className={cn(panelCls, 'p-3 space-y-3')}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[10rem] max-w-xs">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -623,11 +670,17 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
           ))}
         </div>
       </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-3 items-end">
+        {field('Drawn', glyphViewControl)}
+        {field('Match the size by', matchControl)}
+        {cellSlider}
+      </div>
+      </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
         <span className={cn('font-semibold', tone(0).text)}>{glyphView === 'side' ? 'Left' : 'Filled'}: {a.name}</span>
         <span className={cn('font-semibold', tone(1).text)}>{glyphView === 'side' ? 'Right' : 'Outline'}: {b.name}</span>
         <span>{plural(glyphList.length, 'character')}{glyphFilter === 'different' ? ' whose widths differ by more than 2% of the em, biggest first' : ''}</span>
-        <span className="ml-auto">Click a character for its measurements</span>
+        <span className="ml-auto max-sm:hidden">Click a character for its measurements</span>
       </div>
       {glyphList.length === 0 ? (
         <div className="py-16 text-center text-sm text-gray-500 dark:text-gray-400">No characters match.</div>
@@ -678,7 +731,7 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
                     <td key={i} className="px-3 py-2">
                       {cps.length > 0 ? (
                         <button type="button" onClick={() => copyChars(cps, what)} className="group text-left" title="Copy these characters">
-                          <span className="text-gray-900 dark:text-gray-100 text-sm break-all">{cps.slice(0, 24).map(c => String.fromCodePoint(c)).join(' ')}{cps.length > 24 ? ' …' : ''}</span>
+                          <span dir="ltr" className="text-gray-900 dark:text-gray-100 text-sm">{cps.slice(0, 24).map(c => <span key={c} className="inline-block min-w-[1.1em] text-center">{shownChar(c)}</span>)}{cps.length > 24 ? ' …' : ''}</span>
                           <span className="ml-1 text-[10px] text-gray-500 dark:text-gray-400 group-hover:text-brand-600 whitespace-nowrap"><Copy size={10} className="inline -mt-0.5" /> {cps.length.toLocaleString()}</span>
                         </button>
                       ) : <span className="text-gray-300 dark:text-gray-600">–</span>}
@@ -694,42 +747,47 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
   );
 
   const metricsView = data && (() => {
-    const H = 260;
     const em = 170;
     const sample = 'Hxgp';
+    const left = 92;
+    const k = [0, 1].map(i => em * glyphScales[i] / data.metrics[i].upm);
+    // One scale and one baseline for both, so the drawings can be compared line for line
+    const top = Math.max(...data.metrics.map((m, i) => Math.max(m.ascender || 0, m.capHeight || 0) * k[i]));
+    const bottom = Math.max(...data.metrics.map((m, i) => Math.abs(Math.min(m.descender || 0, 0)) * k[i]));
+    const base = 18 + top;
+    const H = Math.ceil(base + bottom + 18);
     const panels = [a, b].map((f, i) => {
       const m = data.metrics[i];
-      const s = em * glyphScales[i] / m.upm;
-      const base = 40 + m.ascender * (em / m.upm);
-      let x = 70;
+      let x = left + 8;
       const glyphs = Array.from(sample).map(ch => {
         const g = glyphOf(f, ch.codePointAt(0));
         if (!g) return null;
         const d = glyphD(f.fontObj, g, x, base, em * glyphScales[i]);
-        x += (g.advanceWidth || 0) * s;
+        x += (g.advanceWidth || 0) * k[i];
         return d;
       }).filter(Boolean).join('');
-      const marks = [['Ascender', m.ascender], ['Cap height', m.capHeight], ['x-height', m.xHeight], ['Baseline', 0], ['Descender', m.descender]].filter(([, v]) => v !== undefined && v !== null);
-      return { f, i, m, base, glyphs, marks, k: em * glyphScales[i] / m.upm, w: Math.max(x + 20, 320) };
+      const marks = [['Ascender', m.ascender], ['Cap height', m.capHeight], ['x-height', m.xHeight], ['Baseline', 0], ['Descender', m.descender]]
+        .filter(([name, v]) => typeof v === 'number' && (name === 'Baseline' || v !== 0)).map(([name, v]) => ({ name, v, y: base - v * k[i] }));
+      // Labels a little apart, even where two lines nearly meet
+      const sorted = [...marks].sort((p, q) => p.y - q.y);
+      sorted.forEach((mk, j) => { mk.ly = j ? Math.max(mk.y, sorted[j - 1].ly + 11) : mk.y; });
+      return { f, i, glyphs, marks, w: Math.max(x + 16, 300) };
     });
+    const W = Math.max(...panels.map(p => p.w));
     return (
       <div className="space-y-4">
-        {match !== 'em' && <p className="text-xs text-gray-500 dark:text-gray-400">B is scaled to match {match === 'x' ? 'the x-height' : 'the cap height'}.</p>}
+        {toolbar(<div className="w-full sm:w-72">{field('Match the size by', matchControl)}</div>)}
         <div className="grid lg:grid-cols-2 gap-3">
           {panels.map(p => (
-            <div key={p.i} className={cn(panelCls, 'p-3 overflow-x-auto')}>
-              <div className={cn('text-[11px] font-semibold mb-1', tone(p.i).text)}>{letter(p.i)} · {p.f.name}</div>
-              <svg width={p.w} height={H} viewBox={`0 0 ${p.w} ${H}`} className="block" role="img" aria-label={`${p.f.name} vertical metrics`}>
-                {p.marks.map(([name, v]) => {
-                  const y = p.base - v * p.k;
-                  return (
-                    <g key={name}>
-                      <line x1={60} x2={p.w} y1={y} y2={y} stroke="currentColor" className={name === 'Baseline' ? 'text-gray-400 dark:text-gray-500' : 'text-gray-300 dark:text-gray-700'} strokeDasharray={name === 'Baseline' ? undefined : '4 4'} />
-                      <text x={2} y={y - 2} fontSize={9} className="fill-gray-500 dark:fill-gray-400">{name}</text>
-                      <text x={2} y={y + 9} fontSize={9} className="fill-gray-400 dark:fill-gray-500 tabular-nums">{v}</text>
-                    </g>
-                  );
-                })}
+            <div key={p.i} className={cn(panelCls, 'p-3')}>
+              <div className={cn('text-[11px] font-semibold mb-1 truncate', tone(p.i).text)}>{letter(p.i)} · {p.f.name}</div>
+              <svg viewBox={`0 0 ${W} ${H}`} className="block w-full h-auto" role="img" aria-label={`${p.f.name} vertical metrics`}>
+                {p.marks.map(({ name, v, y, ly }) => (
+                  <g key={name}>
+                    <line x1={left} x2={W} y1={y} y2={y} stroke="currentColor" className={name === 'Baseline' ? 'text-gray-400 dark:text-gray-500' : 'text-gray-300 dark:text-gray-700'} strokeDasharray={name === 'Baseline' ? undefined : '4 4'} vectorEffect="non-scaling-stroke" />
+                    <text x={2} y={ly + 3.5} fontSize={10} className="fill-gray-500 dark:fill-gray-400">{name} <tspan className="fill-gray-400 dark:fill-gray-500 tabular-nums">{v}</tspan></text>
+                  </g>
+                ))}
                 <path d={p.glyphs} fill="currentColor" className={tone(p.i).text} />
               </svg>
             </div>
@@ -768,7 +826,9 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
       ) : (
         <>
           {header}
-          <div className="overflow-x-auto -mx-1 px-1"><div className="min-w-[30rem]"><Segmented value={mode} onChange={(v) => set({ mode: v })} options={MODES} /></div></div>
+          <div className="sticky -top-3 sm:-top-4 lg:-top-6 z-20 py-2 -my-2 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur-sm">
+            <div className="overflow-x-auto -mx-1 px-1"><div className="min-w-[30rem]"><Segmented value={mode} onChange={(v) => set({ mode: v })} options={MODES} /></div></div>
+          </div>
           {mode === 'overview' && overview}
           {mode === 'text' && textView}
           {mode === 'glyphs' && glyphsView}

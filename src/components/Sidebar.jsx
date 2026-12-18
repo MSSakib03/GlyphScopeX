@@ -544,8 +544,8 @@ const Sidebar = ({
                 {[{ onClick: handleTypeTester, icon: TextCursorInput, label: 'Type Tester', title: 'Live Type Tester (T)' }, { onClick: handleCompare, icon: GitCompare, label: 'Compare', title: 'Compare fonts side by side (C)' }].map(({ onClick, icon, label, title }) => {
                   const Icon = icon;
                   return (
-                  <button key={label} type="button" onClick={onClick} className="min-w-0 min-h-9 flex items-center justify-center gap-1.5 px-2 py-1.5 border rounded-lg font-semibold text-sm whitespace-nowrap transition-colors bg-brand-50 text-brand-700 border-brand-200 hover:bg-brand-100 hover:border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800 dark:hover:bg-brand-900/50 dark:hover:border-brand-700" title={title}>
-                    <Icon size={16} className="shrink-0" /> <span className="truncate">{label}</span>
+                  <button key={label} type="button" onClick={onClick} className="min-w-0 min-h-9 flex items-center justify-center gap-1 px-1.5 py-1.5 border rounded-lg font-semibold text-xs whitespace-nowrap transition-colors bg-brand-50 text-brand-700 border-brand-200 hover:bg-brand-100 hover:border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800 dark:hover:bg-brand-900/50 dark:hover:border-brand-700" title={title}>
+                    <Icon size={15} className="shrink-0" /> <span className="truncate">{label}</span>
                   </button>
                   );
                 })}
