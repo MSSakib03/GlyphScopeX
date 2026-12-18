@@ -96,7 +96,7 @@ const GlyphInspector = ({
   const [showPoints, setShowPoints] = useState(false);
   const info = useMemo(() => getGlyphInfo(g), [g]);
   const exported = useMemo(() => buildGlyphExport(g, settings, exportOptions), [g, settings, exportOptions]);
-  const exportPreview = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(exported.svg)}`;
+  const exportPreview = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(exported.rasterSvg)}`;
 
   const copyText = async (text, what) => {
     try { await navigator.clipboard.writeText(text); toast.success(`${what} copied.`); }
@@ -108,7 +108,7 @@ const GlyphInspector = ({
     try {
       // Hand the clipboard a promise: Safari only allows the write while the click is
       // still "active", which an await before clipboard.write() would end.
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': svgToPng(exported.svg, exported.width, exported.height, 2) })]);
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': svgToPng(exported.rasterSvg, exported.width, exported.height, 2) })]);
       toast.success('PNG image copied (2x).');
     } catch {
       toast.error('This browser cannot copy images. Use Download instead.');

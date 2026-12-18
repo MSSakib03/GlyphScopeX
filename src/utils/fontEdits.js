@@ -45,7 +45,7 @@ export const cleanOverrides = (raw) => {
 /** A font's clipping fixes: glyph indices, checked and without repeats. */
 export const cleanHistory = (raw) => (Array.isArray(raw) ? [...new Set(raw.filter(isIndex))] : []);
 
-/** Everything stored: font key → { overrides, history }. */
+/** Everything stored: font key → { overrides, history, removed } (removed: glyph indices taken out of the working set). */
 export const loadFontEdits = (storage = globalThis.localStorage) => {
   const out = new Map();
   try {
@@ -55,7 +55,8 @@ export const loadFontEdits = (storage = globalThis.localStorage) => {
       if (!entry || typeof entry !== 'object') continue;
       const overrides = cleanOverrides(entry.o);
       const history = cleanHistory(entry.h);
-      if (Object.keys(overrides).length || history.length) out.set(key, { overrides, history });
+      const removed = cleanHistory(entry.r);
+      if (Object.keys(overrides).length || history.length || removed.length) out.set(key, { overrides, history, removed });
     }
   } catch { /* nothing usable stored */ }
   return out;
@@ -68,12 +69,13 @@ export const loadFontEdits = (storage = globalThis.localStorage) => {
 export const saveFontEdits = (entries, storage = globalThis.localStorage) => {
   const data = {};
   let count = 0;
-  for (const { key, overrides, history } of entries) {
+  for (const { key, overrides, history, removed } of entries) {
     if (count >= MAX_FONTS_KEPT) break;
     const o = overrides && Object.keys(overrides).length ? overrides : undefined;
     const h = history && history.length ? [...history] : undefined;
-    if (!o && !h) continue;
-    data[key] = { ...(o ? { o } : {}), ...(h ? { h } : {}) };
+    const r = removed && removed.length ? [...removed] : undefined;
+    if (!o && !h && !r) continue;
+    data[key] = { ...(o ? { o } : {}), ...(h ? { h } : {}), ...(r ? { r } : {}) };
     count += 1;
   }
   try {
