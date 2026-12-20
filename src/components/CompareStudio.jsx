@@ -99,7 +99,7 @@ const Stat = ({ label, value, className, onClick, title }) => {
  * The Compare page: two fonts (or every open font, for text) side by side. Its settings and
  * downloads go into the sidebar's Compare tabs (`slot`), like the Type Tester's.
  */
-const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBlocks, slot = null, tab = 'fonts', sidebarOpen = false, onClose, onOpenFonts, onShowSettings }) => {
+const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariationChange, unicodeBlocks, slot = null, tab = 'fonts', sidebarOpen = false, onClose, onOpenFonts, onShowSettings }) => {
   // With the sidebar open its Compare tabs hold the settings, so the page doesn't repeat them
   const inline = !(sidebarOpen && slot);
   const [prefs, setPrefs] = useState(loadComparePrefs);
@@ -111,6 +111,12 @@ const CompareStudio = ({ fontList, variations = {}, onVariationChange, unicodeBl
 
   const [aId, setAId] = useState(fontList[0]?.id ?? null);
   const [bId, setBId] = useState(fontList[1]?.id ?? null);
+  // Another page (the Font Lab) asked to compare two particular fonts
+  useEffect(() => {
+    if (!initialPair) return;
+    setAId(initialPair.a);
+    setBId(initialPair.b);
+  }, [initialPair]);
   // A font closed while this page is open: fall back to fonts still open, never the same one twice
   const a = fontList.find(f => f.id === aId) || fontList[0] || null;
   const b = fontList.find(f => f.id === bId && f.id !== a?.id) || fontList.find(f => f.id !== a?.id) || null;

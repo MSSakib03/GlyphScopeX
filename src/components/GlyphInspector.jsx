@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { X, ChevronLeft, ChevronRight, Copy, Check, Download, CheckSquare, Square, Type, Image as ImageIcon, Code2, Link2 } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Copy, Check, Download, CheckSquare, Square, Type, Image as ImageIcon, Code2, Link2, FlaskConical } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode, glyphPathAt, isLightColor, withMinus } from '../utils/utils';
 import { Button } from './UIComponents';
@@ -93,7 +93,7 @@ const MetricsPreview = ({ g, showMetrics, showPoints }) => {
 };
 
 const GlyphInspector = ({
-  g, settings, position, total, isSelected, onClose, onPrev, onNext, onToggleSelect, onDownload, exportOptions,
+  g, settings, position, total, isSelected, onClose, onPrev, onNext, onToggleSelect, onDownload, exportOptions, onEditInLab,
 }) => {
   const [showMetrics, setShowMetrics] = useState(true);
   const [showPoints, setShowPoints] = useState(false);
@@ -179,6 +179,7 @@ const GlyphInspector = ({
             <Button variant="outline" size="sm" onClick={copyPng} title="Copy the PNG image to the clipboard"><ImageIcon size={13} /> Copy PNG</Button>
             <Button variant="outline" size="sm" onClick={() => copyText(svgDataUri(), 'Data URI')} title="SVG as a data: URI for CSS or HTML"><Link2 size={13} /> Data URI</Button>
             <Button variant="outline" size="sm" className="col-span-2" onClick={() => copyText(reactComponent(), 'React component')} title="Inline SVG wrapped in a React component"><Code2 size={13} /> Copy as React component</Button>
+            {onEditInLab && <Button variant="outline" size="sm" className="col-span-2" onClick={onEditInLab} title="Change this glyph in the font file itself: move, resize, respace (Font Lab)"><FlaskConical size={13} /> Edit in Font Lab</Button>}
           </div>
           <Button variant={isSelected ? 'primary' : 'secondary'} size="sm" className="w-full" onClick={onToggleSelect}>
             {isSelected ? <CheckSquare size={14} /> : <Square size={14} />} {isSelected ? 'Selected' : 'Add to selection'}

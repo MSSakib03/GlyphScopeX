@@ -1,0 +1,91 @@
+// Small helpers shared by the Font Lab views.
+
+import { useEffect, useRef, useState } from 'react';
+import { resolveContours, compileProject } from './engine/project';
+import { contoursToPath } from './engine/outline';
+
+export const hex = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+
+/** What a glyph shows as text: its character, or nothing for unencoded glyphs. */
+export const charOf = (g) => {
+  const cp = g.unicodes?.[0];
+  if (cp === undefined) return '';
+  const ch = String.fromCodePoint(cp);
+  if (/\p{M}/u.test(ch)) return `\u25CC${ch}`;
+  if (/[\p{C}\p{Z}]/u.test(ch)) return '';
+  return ch;
+};
+
+/** SVG path data of a glyph (font units, y up), memoised per glyph object. */
+const pathCache = new WeakMap();
+export const glyphPath = (p, gid) => {
+  const g = p.glyphs[gid];
+  if (!g) return '';
+  // composites depend on other glyphs, so they aren't cached
+  if (!g.components?.length && pathCache.has(g)) return pathCache.get(g);
+  const d = contoursToPath(resolveContours(p, gid), 0);
+  if (!g.components?.length) pathCache.set(g, d);
+  return d;
+};
+
+/** Vertical frame for drawing glyphs: from the top of the tallest limit to the bottom of the lowest. */
+export const verticalFrame = (p) => {
+  const top = Math.max(p.hhea.ascender, p.os2.sTypoAscender || 0, p.os2.usWinAscent || 0, p.head.yMax || 0);
+  const bottom = Math.min(p.hhea.descender, p.os2.sTypoDescender || 0, -(p.os2.usWinDescent || 0), p.head.yMin || 0);
+  return { top, bottom };
+};
+
+let faceCounter = 0;
+/**
+ * Compile the project in the background (after a short pause) and register it as a FontFace.
+ * @returns {{ family: string|null, buffer: ArrayBuffer|null, error: string|null }}
+ */
+export const useCompiledFont = (project, delay = 250) => {
+  const [state, setState] = useState({ family: null, buffer: null, error: null });
+  const faceRef = useRef(null);
+  useEffect(() => {
+    if (!project) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const buffer = compileProject(project);
+        const family = `GSXLab${++faceCounter}`;
+        const face = new FontFace(family, buffer);
+        await face.load();
+        if (cancelled) return;
+        document.fonts.add(face);
+        const old = faceRef.current;
+        faceRef.current = face;
+        setState({ family, buffer, error: null });
+        if (old) setTimeout(() => document.fonts.delete(old), 1000);
+      } catch (err) {
+        if (!cancelled) setState(s => ({ ...s, error: err?.message || String(err) }));
+      }
+    }, delay);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [project, delay]);
+  useEffect(() => () => { if (faceRef.current) document.fonts.delete(faceRef.current); }, []);
+  return state;
+};
+
+/** A FontFace for fixed bytes (the original font). */
+export const useFontFace = (buffer) => {
+  const [family, setFamily] = useState(null);
+  useEffect(() => {
+    if (!buffer) { setFamily(null); return undefined; }
+    let face = null; let cancelled = false;
+    const name = `GSXLabOrig${++faceCounter}`;
+    try {
+      face = new FontFace(name, buffer.slice(0));
+      face.load().then(() => { if (!cancelled) { document.fonts.add(face); setFamily(name); } }).catch(() => {});
+    } catch { /* unreadable */ }
+    return () => { cancelled = true; if (face) document.fonts.delete(face); };
+  }, [buffer]);
+  return family;
+};
+
+export const fieldCls = 'w-full text-xs px-2 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20';
+export const labelCls = 'text-[11px] font-medium text-gray-500 dark:text-gray-400';
+export const panelCls = 'rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900';
+export const checkRow = 'flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none';
+export const checkCls = 'rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500';

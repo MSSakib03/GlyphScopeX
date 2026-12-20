@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useR
 import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2,
   RotateCcw, Loader2, Search, CheckSquare, FileImage, FileType, FileJson, Copy,
-  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, ZoomOut, BarChart3, Package, GitCompare, Menu,
+  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, ZoomOut, BarChart3, Package, GitCompare, Menu, FlaskConical,
   CheckCircle2, Minimize2, History, Move, TextCursorInput, Maximize2, FileDown
 } from 'lucide-react';
 import JSZip from 'jszip';
@@ -23,6 +23,7 @@ import ViewErrorBoundary from './components/ViewErrorBoundary';
 const KerningView = lazy(() => import('./components/KerningView'));
 const SpecimenView = lazy(() => import('./components/SpecimenView'));
 const CompareStudio = lazy(() => import('./components/CompareStudio'));
+const FontLab = lazy(() => import('./fontlab/FontLab'));
 import { SOURCE_KINDS } from './utils/ligatures';
 import { parseFontFile, decodeFontFile, yieldToBrowser, fileExtension, findBlockIndex } from './utils/fontLoader';
 import { parseSubsetCodePoints, codepointsOfGlyphs, getLicenseProblems, buildSubset, isCffData } from './utils/fontBuild';
@@ -83,7 +84,7 @@ const readInitialDark = () => {
 
 // Settings that change where a glyph sits on its canvas (and so whether it is clipped)
 // One shared empty set of overrides: the undo history compares states by identity
-const TOOL_VIEWS = ['tester', 'overview', 'kerning', 'specimen', 'compare'];
+const TOOL_VIEWS = ['tester', 'overview', 'kerning', 'specimen', 'compare', 'lab'];
 const NO_OVERRIDES = Object.freeze({});
 const FIXED_SECTION_LIMIT = 120; // cards a "Fixed" section shows before "Show all"
 const FONT_WIDE_SETTINGS = ['comparisonColor', 'comparisonOpacity'];
@@ -125,6 +126,12 @@ export default function GlyphScopeX() {
   const [viewMode, setViewMode] = useState(() => (typeof window !== 'undefined' && pageOfLocation(window.location)) || 'all');
   const [compareTab, setCompareTab] = useState('settings');
   const [compareSlot, setCompareSlot] = useState(null);
+  // The Font Lab's sidebar tabs (Project, Glyph, Export), where its tools go, and requests to it
+  const [labTab, setLabTab] = useState('project');
+  const [labSlot, setLabSlot] = useState(null);
+  const [labRequest, setLabRequest] = useState(null);
+  // Fonts the Compare page opens with (from the Font Lab's "Compare with the original")
+  const [comparePair, setComparePair] = useState(null);
   // The Type Tester's sidebar tabs: Customize (text, canvas, features) and Export
   const [testerTab, setTesterTab] = useState('customize');
   const [activeBlockName, setActiveBlockName] = useState(null);
@@ -1085,6 +1092,35 @@ export default function GlyphScopeX() {
     }
   };
 
+  /**
+   * A font built by the Font Lab joins the open fonts; a newer build of the same project
+   * takes the place of the older one. Resolves with the new entry's id.
+   */
+  const addLabFont = async ({ buffer, fileName, projectId, name }) => {
+    if (!unicodeData) throw new Error('still loading');
+    const entry = await parseFontFile({ buffer, fileName, fileSize: buffer.byteLength, sourceFormat: 'ttf' }, nextFontIdRef.current++, unicodeData.names);
+    entry.projectId = projectId;
+    if (name) entry.name = name;
+    const prev = fontListRef.current;
+    const at = prev.findIndex(f => f.projectId === projectId);
+    const next = at >= 0 ? prev.map((f, i) => (i === at ? entry : f)) : [...prev, entry];
+    fontListRef.current = next;
+    setFontList(next);
+    if (prev.length === 0) { setActiveFontIndex(0); resetHistory(latestRef.current.globalSettings, NO_OVERRIDES); resetGlyphState(); }
+    return entry.id;
+  };
+  /** Compare a Lab font with the font it came from (opened again from the project if it was closed). */
+  const compareLabFont = async ({ editedId, originalBuffer, originalName, sourceKey }) => {
+    let original = fontListRef.current.find(f => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}` === sourceKey && !f.projectId);
+    if (!original && originalBuffer) {
+      original = await parseFontFile({ buffer: originalBuffer.slice(0), fileName: originalName || 'original.ttf', fileSize: originalBuffer.byteLength, sourceFormat: 'ttf' }, nextFontIdRef.current++, unicodeData.names);
+      fontListRef.current = [...fontListRef.current, original];
+      setFontList(fontListRef.current);
+    }
+    if (original) setComparePair({ a: original.id, b: editedId, at: Date.now() });
+    goToView('compare');
+  };
+
   // A removed font's Type Tester faces are let go at once, even when the Type Tester is closed
   useEffect(() => { forgetClosedFonts(fontList.map(f => f.id)); }, [fontList]);
 
@@ -1990,7 +2026,7 @@ export default function GlyphScopeX() {
   }, []);
   useEffect(() => {
     const base = 'GlyphScopeX – Explore & Extract Glyphs!';
-    document.title = pageView === 'tester' ? 'Type Tester – GlyphScopeX' : pageView === 'compare' ? 'Compare fonts – GlyphScopeX' : base;
+    document.title = pageView === 'tester' ? 'Type Tester – GlyphScopeX' : pageView === 'compare' ? 'Compare fonts – GlyphScopeX' : pageView === 'lab' ? 'Font Lab – GlyphScopeX' : base;
   }, [pageView]);
   const changeCardSize = (dir) => setCardSize(cur => CARD_SIZE_ORDER[Math.max(0, Math.min(CARD_SIZE_ORDER.length - 1, CARD_SIZE_ORDER.indexOf(cur) + dir))]);
   const handleInspect = useCallback((idx) => { setInspectIndex(idx); setFocusedGlyphIndex(idx); }, []);
@@ -2055,6 +2091,7 @@ export default function GlyphScopeX() {
       if (!mod && key === 't') { e.preventDefault(); if (viewMode === 'tester') showAll(); else goToView('tester'); return; }
       if (!mod && key === 'o' && font) { e.preventDefault(); if (viewMode === 'overview') showAll(); else goToView('overview'); return; }
       if (!mod && key === 'c' && (font || viewMode === 'compare')) { e.preventDefault(); if (viewMode === 'compare') showAll(); else goToView('compare'); return; }
+      if (!mod && key === 'l') { e.preventDefault(); if (viewMode === 'lab') showAll(); else goToView('lab'); return; }
       if (!mod && key === 'k' && font) { e.preventDefault(); if (viewMode === 'kerning') showAll(); else goToView('kerning'); return; }
       if (!mod && key === 'b') { e.preventDefault(); setIsSidebarOpen(v => !v); return; }
 
@@ -2464,7 +2501,7 @@ export default function GlyphScopeX() {
         compareFontIndex={compareFontIndex} setCompareFontIndex={setCompareFontIndex}
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
         onHome={viewMode === 'all' ? undefined : showAll}
-        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} compareOpen={viewMode === 'compare'} compareTab={compareTab} setCompareTab={setCompareTab} compareSlotRef={setCompareSlot} handleCompare={() => (viewMode === 'compare' ? showAll() : goToView('compare'))} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
+        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} compareOpen={viewMode === 'compare'} compareTab={compareTab} setCompareTab={setCompareTab} compareSlotRef={setCompareSlot} handleCompare={() => (viewMode === 'compare' ? showAll() : goToView('compare'))} labOpen={viewMode === 'lab'} labTab={labTab} setLabTab={setLabTab} labSlotRef={setLabSlot} handleLab={() => (viewMode === 'lab' ? showAll() : goToView('lab'))} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
         handleIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
         handleKerning={() => (viewMode === 'kerning' ? showAll() : goToView('kerning'))}
         handleSpecimen={() => (viewMode === 'specimen' ? showAll() : goToView('specimen'))}
@@ -2491,7 +2528,7 @@ export default function GlyphScopeX() {
             {!isSidebarOpen && <span className="hidden sm:block md:hidden"><AppLogo compact onHome={viewMode === 'all' ? undefined : showAll} /></span>}
             {/* The Type Tester is a page of its own: glyph search has nothing to find there */}
             {pageView ? (
-              <h1 className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100 min-w-0">{pageView === 'tester' ? <TextCursorInput size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> : <GitCompare size={16} className="shrink-0 text-brand-600 dark:text-brand-400" />} <span className="truncate">{pageView === 'tester' ? 'Type Tester' : 'Compare fonts'}</span></h1>
+              <h1 className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100 min-w-0">{pageView === 'tester' ? <TextCursorInput size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> : pageView === 'lab' ? <FlaskConical size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> : <GitCompare size={16} className="shrink-0 text-brand-600 dark:text-brand-400" />} <span className="truncate">{pageView === 'tester' ? 'Type Tester' : pageView === 'lab' ? 'Font Lab' : 'Compare fonts'}</span></h1>
             ) : (
             <div className="relative order-last basis-full sm:order-none sm:basis-36 sm:grow max-w-none sm:max-w-md w-full sm:w-auto sm:min-w-[9rem] flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
@@ -2585,8 +2622,8 @@ export default function GlyphScopeX() {
         )}
 
         {/* Re-mount the scroll area when the font changes so the scroll position resets */}
-        <div ref={contentScrollRef} className={`flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={activeFont?.id ?? 'empty'} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
-          {!font ? (
+        <div ref={contentScrollRef} className={`flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={viewMode === 'lab' ? 'lab' : activeFont?.id ?? 'empty'} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
+          {!font && viewMode !== 'lab' ? (
             <div className="h-full flex items-center justify-center">
               <label className="group relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 w-full max-w-xl cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-10 text-center transition-all hover:shadow-md">
                 <div className="mx-auto w-16 h-16 rounded-2xl bg-brand-600 text-white flex items-center justify-center group-hover:scale-105 transition-transform"><Type size={32} /></div>
@@ -2629,7 +2666,14 @@ export default function GlyphScopeX() {
               {viewMode === 'compare' && (
                 <ViewErrorBoundary key="compare" onClose={showAll}>
                   <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
-                    <CompareStudio fontList={fontList} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} unicodeBlocks={unicodeData?.blocks} slot={compareSlot} tab={compareTab} sidebarOpen={isSidebarOpen} onClose={showAll} onOpenFonts={handleFileUpload} onShowSettings={() => setIsSidebarOpen(true)} />
+                    <CompareStudio initialPair={comparePair} fontList={fontList} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} unicodeBlocks={unicodeData?.blocks} slot={compareSlot} tab={compareTab} sidebarOpen={isSidebarOpen} onClose={showAll} onOpenFonts={handleFileUpload} onShowSettings={() => setIsSidebarOpen(true)} />
+                  </Suspense>
+                </ViewErrorBoundary>
+              )}
+              {viewMode === 'lab' && (
+                <ViewErrorBoundary key="lab" onClose={showAll}>
+                  <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
+                    <FontLab fontList={fontList} slot={labSlot} tab={labTab} setTab={setLabTab} sidebarOpen={isSidebarOpen} onShowSidebar={() => setIsSidebarOpen(true)} onOpenFonts={handleFileUpload} onAddFont={addLabFont} onCompare={compareLabFont} onTester={() => goToView('tester')} request={labRequest} onRequestDone={() => setLabRequest(null)} />
                   </Suspense>
                 </ViewErrorBoundary>
               )}
@@ -2799,6 +2843,7 @@ export default function GlyphScopeX() {
           onToggleSelect={() => toggleSelectOne(inspectGlyph.index)}
           onDownload={downloadSingleGlyph}
           exportOptions={exportOptions}
+          onEditInLab={activeFont ? () => { setLabRequest({ fontId: activeFont.id, glyphs: [inspectGlyph.index], mode: 'glyphs' }); setInspectIndex(null); goToView('lab'); } : undefined}
         />
       )}
     </div>
