@@ -1,7 +1,7 @@
 import React from 'react';
 import { LayoutGrid, TextCursorInput, GitCompare, FlaskConical, Sparkles, Combine, Layers, FolderOpen, Type } from 'lucide-react';
 import { cn } from '../utils/utils';
-import { NAV_LABELS } from '../utils/nav';
+import { navItem } from '../utils/nav';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
 
@@ -44,7 +44,7 @@ const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
   return (
     <div className="max-w-5xl mx-auto py-2 sm:py-6 space-y-5 animate-fade-in">
       {needsFont && (
-        <p className="rounded-xl border border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950/40 px-3 py-2 text-xs text-brand-800 dark:text-brand-200">Open a font first to use {view === 'compare' ? 'Compare (two or more fonts)' : NAV_LABELS[view] || 'this page'}.</p>
+        <p className="rounded-xl border border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950/40 px-3 py-2 text-xs text-brand-800 dark:text-brand-200">Open a font first to use {view === 'compare' ? 'Compare (two or more fonts)' : navItem(view).title}.</p>
       )}
       <label className="group relative block cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-8 text-center transition-all hover:shadow-md has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
         <div className="mx-auto w-14 h-14 rounded-2xl bg-brand-600 text-white flex items-center justify-center group-hover:scale-105 transition-transform"><Type size={28} /></div>

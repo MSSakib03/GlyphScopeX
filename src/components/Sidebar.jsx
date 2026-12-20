@@ -90,7 +90,7 @@ const PatternInput = ({ value, onChange, placeholder }) => {
 
 /** The sidebar's three tabs: what the font holds, how each glyph is drawn, and what goes out */
 const SIDEBAR_TABS = [
-  { id: 'font', label: 'Font', icon: FileType, hint: 'Fonts, variable axes and Unicode blocks' },
+  { id: 'font', label: 'Font', icon: FileType, hint: 'Variable axes, Unicode blocks and font options' },
   { id: 'glyph', label: 'Glyph', icon: Palette, hint: 'Canvas, position and look of the glyphs' },
   { id: 'export', label: 'Export', icon: Download, hint: 'Tools, download format and file names' },
 ];
@@ -103,8 +103,7 @@ const TESTER_TABS = [
 
 /** The Compare page's own tabs: which fonts, how they are shown, and the downloads */
 const COMPARE_TABS = [
-  { id: 'fonts', label: 'Fonts', icon: FileType, hint: 'The two fonts to compare, and their instances' },
-  { id: 'settings', label: 'Settings', icon: SlidersHorizontal, hint: 'Sample text, layout, size matching and guides' },
+  { id: 'settings', label: 'Settings', icon: SlidersHorizontal, hint: 'Instances of A and B, sample text, layout, size matching and guides' },
   { id: 'export', label: 'Export', icon: Download, hint: 'Reports, text images and missing characters' },
 ];
 
@@ -114,6 +113,68 @@ const LAB_TABS = [
   { id: 'glyph', label: 'Glyph', icon: PenTool, hint: 'Move, resize and respace the selected glyphs' },
   { id: 'export', label: 'Export', icon: Download, hint: 'Download the font or open it with the other fonts' },
 ];
+
+/**
+ * The open fonts, at the top of the side panel in every part of the app: pick the active one,
+ * add or remove fonts. Fold it to a single line to give the tabs more room.
+ */
+const FontStrip = ({ fontList, activeFontIndex, switchFont, removeFont, handleFileUpload }) => {
+  const [folded, setFolded] = useState(false);
+  const [info, setInfo] = useState(false);
+  const active = fontList[activeFontIndex] || null;
+  const upload = (label) => (
+    <label className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 flex items-center gap-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={11} /> {label}<input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
+  );
+  return (
+    <div className="shrink-0 border-b border-gray-100 dark:border-gray-800 px-3 pt-2.5 pb-2 space-y-1.5" role="region" aria-label="Open fonts">
+      <div className="flex items-center gap-1">
+        <button type="button" onClick={() => setFolded(f => !f)} aria-expanded={!folded} disabled={!fontList.length} className="flex-1 min-w-0 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 text-left rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+          <FileType size={13} /> Fonts{fontList.length > 0 && <span className="px-1.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[10px] normal-case tracking-normal">{fontList.length}</span>}
+          {fontList.length > 0 && <ChevronDown size={13} className={cn('ml-auto transition-transform', folded && '-rotate-90')} />}
+        </button>
+        {upload(fontList.length ? 'Add' : 'Open fonts')}
+      </div>
+      {fontList.length === 0 ? (
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">TTF, OTF, WOFF, WOFF2 and TTC, static or variable. Every part of the app works with the fonts you open here.</p>
+      ) : folded ? (
+        active && <div className="text-xs font-semibold text-gray-800 dark:text-gray-100 truncate" title={active.fileName}>{active.name}</div>
+      ) : (
+        <div className="space-y-1 max-h-[28vh] overflow-y-auto custom-scrollbar -mx-1 px-1">
+          {fontList.map((f, idx) => {
+            const isActive = activeFontIndex === idx;
+            const isVar = getVariationAxes(f.fontObj).length > 0;
+            const meta = isActive && info ? Object.fromEntries(['fullName', 'version', 'designer', 'license', 'copyright'].map(k => [k, getFontName(f.fontObj, k)])) : null;
+            return (
+              <div key={f.id} className={cn('group rounded-lg border transition-colors', isActive ? 'bg-brand-50 border-brand-200 dark:bg-brand-950/40 dark:border-brand-800' : 'bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-brand-200 dark:hover:border-brand-900')}>
+                <div className="flex items-center gap-1.5 p-1">
+                  <button type="button" onClick={() => switchFont(idx)} aria-current={isActive ? 'true' : undefined} aria-label={`${f.name}${isActive ? ' (active font)' : ''}`} className="flex-1 min-w-0 flex items-center gap-2 text-left rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                    <span className={cn('w-7 h-7 rounded-md flex items-center justify-center text-[11px] font-semibold shrink-0', isActive ? 'bg-brand-600 text-white' : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300')}>Aa</span>
+                    <span className="flex-1 min-w-0">
+                      <span className={cn('block text-xs font-semibold truncate', isActive ? 'text-brand-900 dark:text-brand-100' : 'text-gray-700 dark:text-gray-300')} title={f.fileName}>{f.name}</span>
+                      <span className="block text-[10px] text-gray-500 dark:text-gray-400">{f.glyphs.length.toLocaleString()}{f.glyphs.length !== f.originalCount ? ` / ${f.originalCount.toLocaleString()}` : ''} glyphs{isVar ? ' · variable' : ''}</span>
+                    </span>
+                  </button>
+                  {isActive && <button type="button" onClick={() => setInfo(v => !v)} className={cn('p-1 max-sm:p-1.5 rounded-md hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-400', info && 'text-brand-700 bg-brand-100 dark:text-brand-300 dark:bg-brand-900/50')} title="Font info" aria-label="Font info" aria-expanded={info}><Info size={13} /></button>}
+                  <button type="button" onClick={() => removeFont(idx)} className="hover-reveal p-1 max-sm:p-1.5 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-400 rounded-md" title="Remove font" aria-label={`Remove ${f.name}`}><X size={13} /></button>
+                </div>
+                {meta && (
+                  <div className="mx-2 mb-2 pt-2 border-t border-brand-100 dark:border-brand-900 text-[10px] space-y-1 text-gray-500 dark:text-gray-400 tabular-nums">
+                    {meta.fullName && <div><span className="font-semibold">Name:</span> {meta.fullName}</div>}
+                    {meta.version && <div><span className="font-semibold">Ver:</span> {meta.version}</div>}
+                    {meta.designer && <div><span className="font-semibold">By:</span> {meta.designer}</div>}
+                    <div><span className="font-semibold">UPM:</span> {f.fontObj.unitsPerEm.toLocaleString()} · <span className="font-semibold">Glyphs:</span> {f.originalCount.toLocaleString()}</div>
+                    {meta.license && <div className="opacity-70 whitespace-normal break-words line-clamp-3" title={meta.license}><span className="font-semibold">License:</span> {meta.license}</div>}
+                    {meta.copyright && <div className="opacity-70 whitespace-normal break-words" title={meta.copyright}>© {meta.copyright}</div>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const TabBar = ({ tabs = SIDEBAR_TABS, label = 'Sidebar', idPrefix = 'sb-tab-', tab, onChange, badges = {} }) => {
   const refs = useRef({});
@@ -194,9 +255,8 @@ const Sidebar = ({
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
   testerOpen = false, compareOpen = false, compareTab = 'fonts', setCompareTab, compareSlotRef, activeView, onHome, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
-  labOpen = false, labTab = 'project', setLabTab, labSlotRef, handleLab, placeLabel = '',
+  labOpen = false, labTab = 'project', setLabTab, labSlotRef, handleLab,
 }) => {
-  const [showMetadata, setShowMetadata] = useState(false);
   const [blockQuery, setBlockQuery] = useState('');
   const scrollRef = useRef(null);
   // Each tab keeps its own scroll position
@@ -301,11 +361,13 @@ const Sidebar = ({
           <span aria-hidden="true" className={cn("absolute inset-y-0 left-1/2 -translate-x-1/2 w-0.5 rounded-full transition-colors group-hover:bg-brand-400 group-focus-visible:bg-brand-500 dark:group-hover:bg-brand-600 dark:group-focus-visible:bg-brand-500", resizing ? "bg-brand-500" : "bg-transparent")} />
         </div>
       )}
-      <div className="h-14 md:h-16 flex items-center border-b border-gray-100 dark:border-gray-800 px-4 justify-between shrink-0">
-        <span className="md:hidden"><AppLogo onHome={onHome} /></span>
-        <h2 className="hidden md:block text-sm font-semibold text-gray-900 dark:text-white truncate">{placeLabel}</h2>
-        <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(false)} title="Hide the side panel" aria-label="Hide the side panel"><PanelLeftClose size={20} /></Button>
+      {/* Phones: the panel floats over the page and needs its own close button; wider, the main menu has it */}
+      <div className="md:hidden h-14 flex items-center border-b border-gray-100 dark:border-gray-800 px-4 justify-between shrink-0">
+        <AppLogo onHome={onHome} />
+        <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(false)} title="Close the side panel" aria-label="Close the side panel"><PanelLeftClose size={20} /></Button>
       </div>
+
+      <FontStrip fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={removeFont} handleFileUpload={handleFileUpload} />
 
       {testerOpen
         ? <TabBar tabs={TESTER_TABS} label="Type Tester" idPrefix="sb-tab-tester-" tab={testerTab} onChange={switchTab} />
@@ -313,24 +375,18 @@ const Sidebar = ({
         ? <TabBar tabs={COMPARE_TABS} label="Compare fonts" idPrefix="sb-tab-compare-" tab={compareTab} onChange={switchTab} />
         : labOpen
         ? <TabBar tabs={LAB_TABS} label="Font Lab" idPrefix="sb-tab-lab-" tab={labTab} onChange={switchTab} />
-        : <TabBar tab={sidebarTab} onChange={switchTab} badges={{ font: fontList.length > 1 ? fontList.length : null, glyph: selectionCount > 0 ? (selectionCount > 99 ? '99+' : selectionCount) : null }} />}
+        : <TabBar tab={sidebarTab} onChange={switchTab} badges={{ glyph: selectionCount > 0 ? (selectionCount > 99 ? '99+' : selectionCount) : null }} />}
 
       <div ref={scrollRef} id="sb-panel" role="tabpanel" aria-labelledby={`sb-tab-${tab}`} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
         {testerOpen && (
           <>
             {!font && <p className="px-4 pt-6 pb-2 text-xs text-center text-gray-500 dark:text-gray-400">Open a font to try it here.</p>}
-            <div className={cn("flex justify-center", font ? "px-3 pt-2" : "px-4 pb-4")}>
-              <label className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 flex items-center gap-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={11} /> {font ? 'Add fonts' : 'Open fonts'}<input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
-            </div>
             {/* The Type Tester puts its own settings and download options here */}
             {testerTab === 'export' ? <div key="tester-export" ref={testerExportSlotRef} /> : <div key="tester-customize" ref={testerSlotRef} />}
           </>
         )}
         {compareOpen && (
           <>
-            <div className="flex justify-center px-3 pt-2">
-              <label className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 flex items-center gap-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={11} /> {font ? 'Add fonts' : 'Open fonts'}<input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
-            </div>
             {/* The Compare page puts this tab's settings here */}
             <div key={`compare-${compareTab}`} ref={compareSlotRef} />
           </>
@@ -343,62 +399,12 @@ const Sidebar = ({
 
         {!pageOpen && tab === 'font' && (
           <>
-          {/* ---------------- Fonts ---------------- */}
-          <Section
-            id="fonts" title="Fonts" icon={FileType} badge={fontList.length || null}
-            action={fontList.length > 0 && (
-              <label className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 flex items-center gap-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={11} /> Add fonts<input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} /></label>
-            )}
-          >
-            {fontList.length === 0 ? (
-              <label className="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-brand-400 hover:bg-brand-50/50 dark:hover:bg-brand-900/20 transition-all relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
-                <Upload className="text-brand-500 dark:text-brand-400 mb-2" size={20} />
-                <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Open fonts</span>
-                <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 text-center">TTF, OTF, WOFF, WOFF2, TTC · static or variable</p>
-                <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
-              </label>
-            ) : (
+          {/* ---------------- Fonts: the list itself is at the top of the panel, in every part of the app ---------------- */}
+          {fontList.length > 0 && (
+          <Section id="fonts" title="Font options" icon={FileType}>
               <div className="space-y-1.5">
-                {fontList.map((f, idx) => {
-                  const isActive = activeFontIndex === idx;
-                  const meta = Object.fromEntries(['fullName', 'version', 'designer', 'license', 'copyright'].map(k => [k, getFontName(f.fontObj, k)]));
-                  const isVar = getVariationAxes(f.fontObj).length > 0;
-                  return (
-                    <div key={f.id} onClick={() => switchFont(idx)}
-                      className={cn("group flex flex-col p-2 rounded-xl border cursor-pointer transition-all", isActive ? "bg-brand-50 border-brand-200 dark:bg-brand-950/40 dark:border-brand-800 shadow-sm" : "bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-brand-200 dark:hover:border-brand-900")}>
-                      <div className="flex items-center gap-2">
-                        {/* A real button for the keyboard; the Info and Remove buttons sit beside it, not inside it */}
-                        <button type="button" onClick={(e) => { e.stopPropagation(); switchFont(idx); }} aria-current={isActive ? 'true' : undefined} aria-label={`${f.name}${isActive ? ' (active font)' : ''}`} className="flex-1 min-w-0 flex items-center gap-2 text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-                        <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center text-sm font-semibold shrink-0", isActive ? "bg-brand-600 text-white" : "bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300")}>Aa</div>
-                        <div className="flex-1 min-w-0">
-                          <div className={cn("text-xs font-semibold truncate", isActive ? "text-brand-900 dark:text-brand-100" : "text-gray-700 dark:text-gray-300")} title={f.fileName}>{f.name}</div>
-                          <div className="text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
-                            <span>{f.glyphs.length.toLocaleString()}{f.glyphs.length !== f.originalCount ? ` / ${f.originalCount.toLocaleString()}` : ''} glyphs</span>
-                            {isVar && <span className="px-1 rounded bg-brand-100 dark:bg-brand-900/50 text-brand-600 dark:text-brand-300 font-semibold">VAR</span>}
-                          </div>
-                        </div>
-                        </button>
-                        {isActive && (
-                          <button type="button" onClick={(e) => { e.stopPropagation(); setShowMetadata(!showMetadata); }} className={cn("p-1 max-sm:p-1.5 rounded-md hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-400", showMetadata && "text-brand-700 bg-brand-100 dark:text-brand-300 dark:bg-brand-900/50")} title="Font info" aria-label="Font info" aria-expanded={showMetadata}><Info size={13} /></button>
-                        )}
-                        <button type="button" onClick={(e) => { e.stopPropagation(); removeFont(idx); }} className="hover-reveal p-1 max-sm:p-1.5 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-400 rounded-md" title="Remove font" aria-label={`Remove ${f.name}`}><X size={13} /></button>
-                      </div>
-
-                      {isActive && showMetadata && (
-                        <div className="mt-2 pt-2 border-t border-brand-100 dark:border-brand-900 text-[10px] space-y-1 text-gray-500 dark:text-gray-400 tabular-nums">
-                          {meta.fullName && <div><span className="font-semibold">Name:</span> {meta.fullName}</div>}
-                          {meta.version && <div><span className="font-semibold">Ver:</span> {meta.version}</div>}
-                          {meta.designer && <div><span className="font-semibold">By:</span> {meta.designer}</div>}
-                          <div><span className="font-semibold">UPM:</span> {f.fontObj.unitsPerEm.toLocaleString()} · <span className="font-semibold">Glyphs:</span> {f.originalCount.toLocaleString()}</div>
-                          {meta.license && <div className="opacity-70 whitespace-normal break-words line-clamp-3" title={meta.license}><span className="font-semibold">License:</span> {meta.license}</div>}
-                          {meta.copyright && <div className="opacity-70 whitespace-normal break-words" title={meta.copyright}>© {meta.copyright}</div>}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
                 {fontList.length > 1 && (
-                  <div className="pt-2 space-y-2">
+                  <div className="space-y-2">
                     <label className="text-[11px] font-medium text-gray-500 dark:text-gray-400 flex items-center gap-1.5"><SplitSquareHorizontal size={12} /> Overlay a font</label>
                     <select aria-label="Overlay a font" value={compareFontIndex === null ? -1 : compareFontIndex} onChange={(e) => setCompareFontIndex(e.target.value === '-1' ? null : Number(e.target.value))} className={inputCls}>
                       <option value="-1">— None —</option>
@@ -417,8 +423,8 @@ const Sidebar = ({
                   Keep these fonts and their edits after closing (this device only)
                 </label>
               </div>
-            )}
           </Section>
+          )}
 
           {/* ---------------- Variable font ---------------- */}
           {variableAxes.length > 0 && variationCoords && (

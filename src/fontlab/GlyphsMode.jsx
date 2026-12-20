@@ -1,15 +1,17 @@
 import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Search, X, CheckSquare, Square, Plus, Copy, Trash2, PenTool, FileUp } from 'lucide-react';
+import { Search, X, CheckSquare, Square, Plus, Copy, Trash2, PenTool, FileUp, FolderUp, Ligature } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { glyphBounds, inkBounds } from './engine/project';
 import { charOf, glyphPath, hex, verticalFrame, fieldCls, labelCls, panelCls } from './labUtils';
-import { addGlyph, clearGlyphs, duplicateGlyphs, importDrawing } from './engine/edits';
-import { svgToContours } from './engine/svgImport';
+import { addGlyph, clearGlyphs, duplicateGlyphs } from './engine/edits';
+import { importSvgSet, planLigatures, makeLigatures, COMMON_BANGLA_CONJUNCTS, COMMON_LATIN_LIGATURES } from './engine/ligature';
 import GlyphEditor from './GlyphEditor';
 
 const PAGE = 300;
+const uploadCls = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 shadow-sm cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500';
+const SVG_NAMES = 'Each file goes to the glyph its name stands for: A.svg, ক.svg, U+0995.svg, uni0995.svg or 0995.svg for a character, ক্ষ.svg for a conjunct or ligature (made with its rule), or a glyph name. Characters the font lacks are added.';
 
 /** One glyph drawn in font units, with the baseline, its advance and the Windows limits. */
 export const GlyphCell = React.memo(({ project, gid, frame, size, selected, flagged, onPointer, onDoubleClick }) => {
@@ -63,6 +65,7 @@ const matches = (g, q) => {
 /** The project's glyphs: pick some, then change them from the sidebar's Glyph tab. */
 const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, setFilter, onShowTools, edited, editing, setEditing, closeEditor, refOptions, refId, setRefId, refProject, family, loadFont }) => {
   const [adding, setAdding] = useState(false);
+  const [ligating, setLigating] = useState(false);
   const [query, setQuery] = useState('');
   const [size, setSize] = useState(88);
   const [shown, setShown] = useState(PAGE);
@@ -104,43 +107,32 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
   }
 
   const ids = [...selection].filter(i => project.glyphs[i]);
-  const importSvgs = async (files) => {
-    const byName = new Map(project.glyphs.map((g, i) => [g.name, i]));
-    const byCp = new Map(); project.glyphs.forEach((g, i) => g.unicodes.forEach(c => byCp.set(c, i)));
-    let q = project; let done = 0; const skipped = [];
-    for (const file of files) {
-      const stem = file.name.replace(/\.svg$/i, '');
-      const m = /^(?:u\+|uni|u)([0-9a-f]{4,6})$/i.exec(stem);
-      const cp = m ? parseInt(m[1], 16) : [...stem].length === 1 ? stem.codePointAt(0) : null;
-      let gid = cp !== null && byCp.has(cp) ? byCp.get(cp) : byName.get(stem);
-      try {
-        const { contours, viewBox } = svgToContours(await file.text());
-        if (!contours.length) { skipped.push(file.name); continue; }
-        if (gid === undefined) {
-          q = addGlyph(q, cp !== null ? { unicodes: [cp] } : { name: stem });
-          gid = q.glyphs.length - 1;
-          if (cp !== null) byCp.set(cp, gid); else byName.set(stem, gid);
-        }
-        q = importDrawing(q, gid, contours, { fit: viewBox ? 'em' : 'cap', viewBox });
-        done++;
-      } catch { skipped.push(file.name); }
-    }
-    if (done) apply(() => q, `Imported ${plural(done, 'SVG drawing')}`);
-    if (skipped.length) toast.error(`Nothing to draw in ${skipped.join(', ')}.`);
-    else if (done) toast.success(`Imported ${plural(done, 'drawing')}, matched to glyphs by file name.`);
+  const importSvgs = async (picked) => {
+    const files = picked.filter(f => /\.svg$/i.test(f.name) || f.type === 'image/svg+xml');
+    if (!files.length) { toast.error('No SVG files there.'); return; }
+    const entries = await Promise.all(files.map(async f => ({ name: f.name, text: await f.text() })));
+    const res = importSvgSet(project, entries);
+    if (res.done) apply(() => res.project, `Imported ${plural(res.done, 'SVG drawing')}`);
+    if (res.skipped.length) toast.error(`Nothing to draw in ${res.skipped.slice(0, 5).join(', ')}${res.skipped.length > 5 ? ` and ${res.skipped.length - 5} more` : ''}.`);
+    if (res.done) toast.success(`Imported ${plural(res.done, 'drawing')}, placed by file name${res.added ? `; ${plural(res.added, 'new glyph')} added` : ''}.`);
   };
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-1.5">
         <Button variant="secondary" size="sm" onClick={() => setAdding(a => !a)} aria-expanded={adding}><Plus size={14} /> Add glyphs</Button>
-        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 shadow-sm cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500" title="Name the files after their characters: A.svg, U+0995.svg or ক.svg; other names match glyph names">
+        <Button variant="secondary" size="sm" onClick={() => setLigating(a => !a)} aria-expanded={ligating} title="Make conjuncts and ligatures from the letters they join, with their rules"><Ligature size={14} /> New ligatures</Button>
+        <label className={uploadCls} title={SVG_NAMES}>
           <FileUp size={14} /> Import SVGs<input type="file" accept=".svg,image/svg+xml" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />
+        </label>
+        <label className={uploadCls} title={`A whole folder of SVGs. ${SVG_NAMES}`}>
+          <FolderUp size={14} /> <span className="hidden sm:inline">SVG folder</span><input type="file" webkitdirectory="" directory="" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />
         </label>
         {ids.length === 1 && <Button variant="secondary" size="sm" onClick={() => setEditing(ids[0])}><PenTool size={14} /> Edit outline</Button>}
         {ids.length > 0 && <Button variant="secondary" size="sm" onClick={() => apply((p) => duplicateGlyphs(p, ids), `Copied ${plural(ids.length, 'glyph')}`)}><Copy size={14} /> Duplicate</Button>}
         {ids.length > 0 && <Button variant="danger" size="sm" disabled={ids.includes(0)} title={ids.includes(0) ? 'The .notdef glyph has to stay' : 'Take these glyphs out of the font (undo brings them back)'} onClick={() => { apply((p) => clearGlyphs(p, ids), `Removed ${plural(ids.length, 'glyph')}`); setSelection(new Set()); toast(`Removed ${plural(ids.length, 'glyph')}. Undo brings ${ids.length === 1 ? 'it' : 'them'} back.`); }}><Trash2 size={14} /> Remove</Button>}
       </div>
+      {ligating && <LigaturePanel project={project} apply={apply} onDone={(gids) => { setLigating(false); if (gids.length === 1) setEditing(gids[0]); else if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected' }); } }} />}
       {adding && <AddGlyphs project={project} apply={apply} onDone={(gids) => { setAdding(false); if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected' }); } }} />}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[180px]">
@@ -167,6 +159,58 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
         </div>
       )}
       {list.length > shown && <div className="text-center"><Button variant="secondary" size="sm" onClick={() => setShown(s => s + PAGE)}>Show {Math.min(PAGE, list.length - shown)} more</Button></div>}
+    </div>
+  );
+};
+
+/** Make conjuncts and ligatures from typed sequences: a glyph started from its letters, and its rule. */
+const LigaturePanel = ({ project, apply, onDone }) => {
+  const [text, setText] = useState('');
+  const [fromParts, setFromParts] = useState(true);
+  const [addMissing, setAddMissing] = useState(true);
+  const plan = useMemo(() => planLigatures(project, text), [project, text]);
+  const missing = [...new Set(plan.flatMap(x => x.missing))];
+  const ready = plan.filter(x => !x.exists && (!x.missing.length || addMissing));
+  const make = () => {
+    const before = project.glyphs.length;
+    let count = 0;
+    apply((p) => {
+      let q = p;
+      if (addMissing) missing.forEach(ch => { if (!q.glyphs.some(g => !g.removed && g.unicodes.includes(ch.codePointAt(0)))) q = addGlyph(q, { unicodes: [ch.codePointAt(0)] }); });
+      const made = makeLigatures(q, planLigatures(q, text), { fromParts });
+      count = made.gids.length;
+      return made.project;
+    }, `Made ${plural(ready.length, 'ligature')}`);
+    // the new glyphs come after the missing letters (if any were added)
+    const added = (addMissing ? missing.length : 0);
+    onDone(Array.from({ length: ready.length }, (_, k) => before + added + k));
+    toast.success(`Made ${plural(count || ready.length, 'glyph')} with ${ready.length === 1 ? 'its rule' : 'their rules'}. Draw ${ready.length === 1 ? 'it' : 'them'} in the editor; the rules are in Rules.`);
+  };
+  return (
+    <div className={cn(panelCls, 'p-3 space-y-2')}>
+      <div>
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">New conjuncts and ligatures</h3>
+        <p className="text-xs text-gray-500 dark:text-gray-400">Type what each one joins, with spaces between them: ক্ষ ন্ত র্ক for Bangla, क्ष न्त for Hindi, fi ffl for English. Each gets a glyph and the rule that puts it in place of the letters; the kind of rule is worked out from the letters.</p>
+      </div>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="ক্ষ ন্ত স্ত্র fi" className={cn(fieldCls, 'text-base')} aria-label="Conjuncts and ligatures to make" />
+      <div className="flex flex-wrap gap-1.5">
+        <Button variant="ghost" size="xs" onClick={() => setText(t => `${t.trim()} ${COMMON_BANGLA_CONJUNCTS}`.trim())}>+ Common Bangla conjuncts</Button>
+        <Button variant="ghost" size="xs" onClick={() => setText(t => `${t.trim()} ${COMMON_LATIN_LIGATURES}`.trim())}>+ fi fl ff ffi ffl</Button>
+      </div>
+      {plan.length > 0 && (
+        <div className="flex flex-wrap gap-1 max-h-40 overflow-y-auto">
+          {plan.map(x => (
+            <span key={x.text} title={x.exists ? 'Already in the font' : x.missing.length ? `Not in the font yet: ${x.missing.join(' ')}` : `${x.label} (${x.feature}) · ${x.name}`} className={cn('rounded-md border px-1.5 py-0.5 text-xs', x.exists ? 'border-gray-200 dark:border-gray-700 text-gray-400 line-through' : x.missing.length ? 'border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300' : 'border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-100')}>
+              {x.text} <span className="text-[10px] text-gray-400">{x.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-700 dark:text-gray-200">
+        <label className="flex items-center gap-1.5"><input type="checkbox" className="rounded text-brand-600" checked={fromParts} onChange={(e) => setFromParts(e.target.checked)} /> Start each drawing from its letters</label>
+        {missing.length > 0 && <label className="flex items-center gap-1.5"><input type="checkbox" className="rounded text-brand-600" checked={addMissing} onChange={(e) => setAddMissing(e.target.checked)} /> Add the missing letters too ({missing.join(' ')})</label>}
+      </div>
+      <Button size="sm" disabled={!ready.length} onClick={make}><Ligature size={14} /> Make {ready.length || ''}</Button>
     </div>
   );
 };

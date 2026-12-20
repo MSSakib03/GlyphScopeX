@@ -59,8 +59,9 @@ Every push and pull request runs lint, the tests and a production build on GitHu
 
 ### 🧭 Finding your way
 
-* **Main menu:** a rail down the left (a bar along the bottom on phones) with the five places of the app: **Glyphs**, **Overview** (with Kerning and Specimen), **Type Tester**, **Compare** and **Font Lab**. It also opens fonts, shows or hides the side panel, and switches the theme.
-* **Side panel:** the settings and exports of the place you are in. Hide it for more room.
+* **Title bar:** the logo and name, the place you are in, and that place's own controls (search, downloads, *Edit font*).
+* **Main menu:** a rail down the left (a bar along the bottom on phones) with the six places of the app: **Glyphs**, **Overview** (with Kerning and Specimen), **Type Tester**, **Compare**, **Font Lab** and **Create font**. Its first button shows or hides the side panel; at the bottom it opens fonts, lists the shortcuts and switches the theme.
+* **Side panel:** the open fonts at the top, the same in every place (pick the active font, add or remove fonts), then the settings and exports of the place you are in.
 * **Start page:** before any font is open, it shows what each part of the app does, with buttons to start a new font, join two fonts or make a variable font straight away.
 
 ### 💎 Glyphs
@@ -85,23 +86,25 @@ Every push and pull request runs lint, the tests and a production build on GitHu
 
 ### 🧪 Font Lab
 
-Open it from the main menu, with *Edit font* on any font, or at [`/lab`](https://glyphscopex.vercel.app/lab). Each font you edit becomes a project, saved on this device as you work, with undo and redo, until you download it as TTF or WOFF2 or open it with your other fonts.
+Open it from the main menu, with *Edit font* on any font, or at [`/lab`](https://glyphscopex.vercel.app/lab). Making a font rather than changing one starts in **Create font**. Each font you edit becomes a project, saved on this device as you work, with undo and redo, until you download it as TTF or WOFF2 or open it with your other fonts.
 
 * **Check and fix:** a health check lists clipped glyphs, line heights that cut accents or Bangla vowel signs, missing characters and wrong contour directions, with a fix for each.
-* **Glyphs:** move, resize, rotate, slant (a quick italic), flip, line up and space many glyphs at once; add, duplicate, remove and rename glyphs; import SVGs named after the characters.
+* **Glyphs:** move, resize, rotate, slant (a quick italic), flip, line up and space many glyphs at once; add, duplicate, remove and rename glyphs.
+* **SVG drawings in bulk:** pick many SVG files or a whole folder. Each goes to the glyph its name stands for (`A.svg`, `ক.svg`, `U+0995.svg`, `uni0995.svg`, `0995.svg`, a glyph name), and a name like `ক্ষ.svg` or `uni0995_uni09CD_uni09B7.svg` makes that conjunct with its rule. Missing characters are added.
+* **Conjuncts and ligatures:** type what each joins (`ক্ষ ন্ত স্ত্র`, `क्ष`, `fi ffl`), one at a time or a common set at once. Each gets a glyph, its drawing started from its letters, and the rule that puts it in place (conjunct, reph, ra-phala, ya-phala, half form or ligature, worked out from the letters) for Bangla, the other Indic scripts and Latin.
 * **Glyph editor:** pen, rectangle and ellipse tools; move, add and delete points; make points smooth; turn lines into curves and back; flip, turn, size or slant the selected points; copy and paste contours between glyphs and fonts; zoom and pan with the mouse or two fingers.
 * **Build glyphs from parts:** type characters (`ক ষ`) or glyph names to put other glyphs in, from this font or another open font, copied or kept linked. Useful for Bangla conjuncts.
 * **Draw over a picture:** put a PNG or JPG behind the glyph, fade it, size it and move it, then trace it. A glyph from another open font can show behind as a dashed outline.
 * **Replace a drawing:** take a glyph from another open font (sized to the em, the capitals or the x-height), from an SVG file or from SVG on the clipboard.
 * **Metrics and names:** ascender, descender, line gap, Windows limits, x-height and cap height with a live preview; family, style and every name record.
 * **Joining rules:** add ligatures, conjuncts (`ক্ষ`), ya-phala and other GSUB rules, and kerning pairs, with Bangla quick starts and a live shaping test.
-* **New font:** start from nothing with the characters you pick, or from an open font: its measures, its characters and, if you want, its drawings to change.
+* **Create font:** start from nothing with the characters you pick, or from an open font (its measures, its characters and, if you want, its drawings to change); type the conjuncts and ligatures it needs; and bring in SVG drawings or a folder of them in the same step.
 * **Join two fonts:** take characters from one font into another (English letters into a Bangla font, for example), with their shaping rules and kerning, sized to match. Where both fonts have a character, pick which one wins.
 * **Variable fonts:** join static styles of one family (Light, Regular, Bold) into one variable font, or save named styles and narrowed axis ranges from a variable font.
 
 ### ✍️ Type Tester
 
-Open it from the sidebar or at [`/typetester`](https://glyphscopex.vercel.app/typetester).
+Open it from the main menu or at [`/typetester`](https://glyphscopex.vercel.app/typetester).
 
 * Several fonts in **list**, **overlay** or **waterfall** view, each line labelled with its font.
 * Text presets, line height, letter and word spacing, alignment, case, language and colour.
@@ -140,7 +143,7 @@ Arrow keys move between glyphs (`Shift` extends the selection), `Space` selects,
 
 ### 📱 Phones and themes
 
-The whole app works on a phone: the main menu sits along the bottom, the side panel becomes a sheet, the grid and canvas get smaller, and downloads open in a bottom sheet. Light theme in ink blue, dark theme in deep green.
+The whole app works on a phone, every feature included: the main menu sits along the bottom, the side panel becomes a sheet, the glyph editor takes touch and two-finger zoom, the grid and canvas get smaller, and downloads open in a bottom sheet. Light theme in ink blue, dark theme in deep green.
 
 ---
 

@@ -26,9 +26,10 @@ The active view is the `viewMode` state in `src/App.jsx`.
 | `compare` | Compare page at `/compare` | `components/CompareStudio.jsx` |
 | `lab` | Font Lab at `/lab`: edit, join and make fonts (see §10) | `fontlab/FontLab.jsx` |
 
-The main menu (`components/AppNav.jsx`) groups these into five places: Glyphs (`all`, `block`,
-`errors`), Overview (`overview`, `kerning`, `specimen`), Type Tester, Compare and Font Lab
-(`utils/nav.js` maps a view to its place). Before any font is open, the glyph views show
+The main menu (`components/AppNav.jsx`) groups these into six places: Glyphs (`all`, `block`,
+`errors`), Overview (`overview`, `kerning`, `specimen`), Type Tester, Compare, Font Lab and
+Create font (`utils/nav.js` maps a view to its place; Create font is the `lab` view showing one
+of the Lab's own pages, which the Lab reports through `onScreenChange`). Before any font is open, the glyph views show
 `components/StartPage.jsx` instead.
 
 Beside the views: a glyph inspector (`GlyphInspector`), a floating selection toolbar, a phone
@@ -220,27 +221,32 @@ Only the Type Tester, the Compare page and the Font Lab have addresses. `utils/r
 ## 5. Layout and UI shell
 
 ```text
-┌ AppNav ┬ Sidebar (aside) ─┬ main ──────────────────────────────────────────────┐
-│ logo   │ place / hide     │ header: menu · search + filters (or page title,    │
-│ Glyphs │ tab bar          │         Overview tabs) · clipping badge ·          │
-│ Overv. │ tab panel        │         undo/redo/reset · Edit font · downloads    │
-│ Tester │  (or portal slot)│ font info bar: name, instance, counts, card size   │
-│ Compare│                  │ scroll area: start page | grid | tool view         │
-│ Lab    │ resize handle ►  │ pagination · scan progress · floating selection bar│
-│ open · panel · keys · theme                                                   │
-└────────┴──────────────────┴────────────────────────────────────────────────────┘
+┌ title bar: logo + name · place · search + filters / Overview tabs · clipping · undo · Edit font · downloads ┐
+├ AppNav ┬ Sidebar (aside) ──┬ main ─────────────────────────────────────────────┤
+│ panel  │ open fonts (all   │ font info bar: name, instance, counts, card size  │
+│ Glyphs │   places)         │ scroll area: start page | grid | tool view        │
+│ Overv. │ tab bar           │ pagination · scan progress · floating selection   │
+│ Tester │ tab panel         │                                                   │
+│ Compare│  (or portal slot) │                                                   │
+│ Lab    │ resize handle ►   │                                                   │
+│ Create │                   │                                                   │
+│ open · keys · theme        │                                                   │
+└────────┴───────────────────┴───────────────────────────────────────────────────┘
         + GlyphInspector panel, DownloadSheet, dialogs, Toaster
 ```
 
-- **Main menu** (`AppNav.jsx`): always shown. From `md` up it is a 72 px rail on the left with the
-  five places, then Open fonts, the side panel toggle, shortcuts and theme. Below `md` it is a bar
+- **Title bar**: spans the window above the rail; its logo sits over the rail, and the name of the
+  current place always shows.
+- **Main menu** (`AppNav.jsx`): always shown. From `md` up it is a 72 px rail on the left: the side
+  panel toggle first, the six places, then Open fonts, shortcuts and theme. Below `md` it is a bar
   along the bottom with the five places; `main` gets bottom padding for it.
 - **Header**: search with a filter menu (the page title on tool pages, Summary / Kerning /
   Specimen tabs on the Overview pages), the clipping badge (or a fix-history button),
   undo/redo/reset, *Edit font* (opens the active font in the Font Lab), and downloads. On phones
   it also holds the theme button.
-- **Sidebar** (`Sidebar.jsx`): the side panel of the current place, titled with its name; hidden
-  entirely when collapsed (the main menu shows it again). Three tabs (Font, Glyph, Export) with
+- **Sidebar** (`Sidebar.jsx`): the side panel of the current place; hidden entirely when collapsed
+  (the main menu shows it again). The open fonts (`FontStrip`) sit at its top in every place, so
+  the Type Tester and Compare need no font list of their own. Three tabs (Font, Glyph, Export) with
   arrow-key navigation.
   On the Type Tester it shows Customize and Export tabs; on Compare, Fonts, Settings and Export.
   Those pages render their own controls into the sidebar with `createPortal` into slot elements
@@ -411,6 +417,10 @@ The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.
   (`engine/newFont.js`), `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`) and
   `VariableBuilder` (`engine/variable.js`). The rest of the app opens them through a request
   (`labRequest` in `App.jsx`): a font and glyphs to edit, or a builder page.
+- **Conjuncts, ligatures and SVG sets** (`engine/ligature.js`): typed sequences become a glyph
+  (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
+  blwf, pstf, half, pres or liga); SVG file names are read as code points, sequences or glyph
+  names, so a folder of drawings lands in the right glyphs in one step.
 - **Glyph editor**: points, pen and shape tools, smooth points, line/curve toggle, transforms of
   the selection, copy and paste across glyphs and fonts, parts from other glyphs (copied or as
   components), a tracing picture and another font's glyph shown behind. Every finished action is

@@ -351,8 +351,18 @@ const SHORTCUT_GROUPS = [
     [['O'], 'Open / close the font overview'],
     [['K'], 'Open / close the kerning viewer'],
     [['C'], 'Compare fonts (a page of its own)'],
-    [['B'], 'Show / hide the sidebar'],
+    [['L'], 'Open / close the Font Lab'],
+    [['B'], 'Show / hide the side panel'],
     [['?'], 'This list'],
+  ]],
+  ['Glyph editor (Font Lab)', [
+    [['←→↑↓'], 'Move the selected points (Shift: 10 units)'],
+    [[MOD_KEY, 'C'], 'Copy the selected contours'],
+    [[MOD_KEY, 'X'], 'Cut them'],
+    [[MOD_KEY, 'V'], 'Paste contours, in any glyph of any font'],
+    [[MOD_KEY, 'A'], 'Select every point'],
+    [['Delete'], 'Delete the selected points'],
+    [['Enter', 'Esc'], 'Stop drawing with the pen'],
   ]],
 ];
 
