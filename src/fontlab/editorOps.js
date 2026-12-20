@@ -129,3 +129,118 @@ export const deletePoints = (contours, sel) => {
 };
 
 export const allKeys = (contours) => new Set(contours.flatMap((c, ci) => c.map((_, pi) => keyOf(ci, pi))));
+
+/** Indices of contours that hold a selected point (every contour when nothing is selected). */
+export const contoursOfSelection = (contours, sel) => {
+  if (!sel.size) return contours.map((_, i) => i);
+  return [...new Set([...sel].map(k => parseKey(k)[0]))].filter(i => contours[i]).sort((a, b) => a - b);
+};
+
+/** Bounds of the given points, as { xMin, yMin, xMax, yMax }. */
+export const boundsOfKeys = (contours, keys) => {
+  let b = null;
+  keys.forEach(k => {
+    const [ci, pi] = parseKey(k); const p = contours[ci]?.[pi];
+    if (!p) return;
+    if (!b) b = { xMin: p.x, xMax: p.x, yMin: p.y, yMax: p.y };
+    else { b.xMin = Math.min(b.xMin, p.x); b.xMax = Math.max(b.xMax, p.x); b.yMin = Math.min(b.yMin, p.y); b.yMax = Math.max(b.yMax, p.y); }
+  });
+  return b;
+};
+
+/** Apply a matrix [a, b, c, d, e, f] to some points (rounded to whole units). */
+export const transformPoints = (contours, keys, m) => contours.map((c, ci) => c.map((p, pi) => {
+  if (!keys.has(keyOf(ci, pi))) return p;
+  return { ...p, x: Math.round(m[0] * p.x + m[2] * p.y + m[4]), y: Math.round(m[1] * p.x + m[3] * p.y + m[5]) };
+}));
+
+/** Whole contours flipped by a matrix that mirrors them keep the right direction: reverse them. */
+export const mirrorFix = (contours, indices, m) => {
+  if (m[0] * m[3] - m[1] * m[2] >= 0) return contours;
+  const set = new Set(indices);
+  return contours.map((c, i) => (set.has(i) ? [c[0], ...c.slice(1).reverse()] : c));
+};
+
+/**
+ * Make selected on-curve points smooth: the handles on both sides line up through the point
+ * (each keeps its length). Next to a straight line, the handle follows the line.
+ */
+export const smoothPoints = (contours, sel) => contours.map((c, ci) => {
+  const n = c.length;
+  if (n < 3) return c;
+  const out = c.slice();
+  c.forEach((p, pi) => {
+    if (!p.on || !sel.has(keyOf(ci, pi))) return;
+    const a = c[(pi - 1 + n) % n]; const b = c[(pi + 1) % n];
+    const ia = (pi - 1 + n) % n; const ib = (pi + 1) % n;
+    const la = Math.hypot(a.x - p.x, a.y - p.y); const lb = Math.hypot(b.x - p.x, b.y - p.y);
+    if (!la || !lb) return;
+    let dx; let dy;
+    if (!a.on && !b.on) { dx = (b.x - p.x) / lb - (a.x - p.x) / la; dy = (b.y - p.y) / lb - (a.y - p.y) / la; }
+    else if (a.on && !b.on) { dx = (p.x - a.x) / la; dy = (p.y - a.y) / la; }
+    else if (!a.on && b.on) { dx = (b.x - p.x) / lb; dy = (b.y - p.y) / lb; }
+    else return;
+    const len = Math.hypot(dx, dy);
+    if (!len) return;
+    dx /= len; dy /= len;
+    if (!a.on) out[ia] = { ...a, x: Math.round(p.x - dx * la), y: Math.round(p.y - dy * la) };
+    if (!b.on) out[ib] = { ...b, x: Math.round(p.x + dx * lb), y: Math.round(p.y + dy * lb) };
+  });
+  return out;
+});
+
+/**
+ * Between two selected on-curve points that follow each other: a straight line becomes a curve
+ * (handles a third of the way along), and a curve becomes a straight line.
+ * @returns {{ contours, changed: number }}
+ */
+export const toggleCurves = (contours, sel, want = 'auto') => {
+  let changed = 0;
+  const next = contours.map((raw, ci) => {
+    const c = explicitImplied(raw);
+    const n = c.length;
+    const ons = c.map((p, i) => (p.on && sel.has(keyOf(ci, raw.indexOf(p))) ? i : -1)).filter(i => i >= 0);
+    if (ons.length < 2) return raw;
+    const picked = new Set(ons);
+    const segs = segmentsOf(c).filter(s => picked.has(s.pts[0]) && picked.has(s.pts[s.pts.length - 1]));
+    if (!segs.length) return raw;
+    const drop = new Set(); const add = new Map();
+    segs.forEach(s => {
+      const [i, j] = [s.pts[0], s.pts[s.pts.length - 1]];
+      if (s.kind === 'line' && want !== 'line') {
+        const a = c[i]; const b = c[j];
+        add.set(i, [{ x: Math.round(a.x + (b.x - a.x) / 3), y: Math.round(a.y + (b.y - a.y) / 3), on: false, cubic: true }, { x: Math.round(a.x + (2 * (b.x - a.x)) / 3), y: Math.round(a.y + (2 * (b.y - a.y)) / 3), on: false, cubic: true }]);
+        changed += 1;
+      } else if (s.kind !== 'line' && want !== 'curve') {
+        s.pts.slice(1, -1).forEach(k => drop.add(k));
+        changed += 1;
+      }
+    });
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      if (!drop.has(i)) out.push(c[i]);
+      if (add.has(i)) out.push(...add.get(i));
+    }
+    return out;
+  });
+  return { contours: next, changed };
+};
+
+/** Find glyphs from typed text: glyph names separated by spaces, or characters. */
+export const findParts = (src, text) => {
+  const t = text.trim();
+  if (!t) return [];
+  const byName = new Map(src.glyphs.map((g, i) => [g.name, i]));
+  const byCp = new Map(); src.glyphs.forEach((g, i) => g.unicodes.forEach(c => { if (!byCp.has(c)) byCp.set(c, i); }));
+  const out = [];
+  t.split(/\s+/).forEach(tok => {
+    if (byName.has(tok) && !(tok.length === 1 && byCp.has(tok.codePointAt(0)))) { out.push({ gid: byName.get(tok), label: tok }); return; }
+    [...tok].forEach(ch => { const gid = byCp.get(ch.codePointAt(0)); out.push(gid === undefined ? { gid: -1, label: ch } : { gid, label: ch }); });
+  });
+  return out;
+};
+
+// Copied contours, kept while the page is open so they can be pasted into any glyph of any font.
+let copied = null; // { contours, upm }
+export const setCopied = (value) => { copied = value; };
+export const getCopied = () => copied;

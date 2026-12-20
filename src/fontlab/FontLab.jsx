@@ -250,7 +250,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
     <div className="pb-32 max-w-6xl mx-auto space-y-4 animate-fade-in">
       {slot && createPortal(<div key={`lab-${tab}-${doc?.id || 'none'}`}>{sidebarPanel}</div>, slot)}
       {!doc && screen === 'new' ? (
-        <NewFont onCreated={openBuilt} onBack={() => setScreen(null)} />
+        <NewFont onCreated={openBuilt} onBack={() => setScreen(null)} fontList={fontList} openSource={openSource} />
       ) : !doc && screen === 'merge' ? (
         <MergeBuilder fontList={fontList} openSource={openSource} onBuilt={openBuilt} onBack={() => setScreen(null)} />
       ) : !doc && screen === 'variable' ? (
@@ -281,7 +281,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
             </div>
           </div>
           {mode === 'check' && <CheckMode project={doc.project} apply={apply} onShowGlyphs={showGlyphs} family={compiled.family} originalFamily={originalFamily} />}
-          {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => { setTab?.('glyph'); onShowSidebar?.(); }} editing={editing} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} />}
+          {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => { setTab?.('glyph'); onShowSidebar?.(); }} editing={editing} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} loadFont={openSource} />}
           {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
           {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}
           {mode === 'rules' && <RulesMode project={doc.project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = doc.project.glyphs.findIndex(g => g.name === name); if (gid >= 0) editGlyph(gid); }} />}

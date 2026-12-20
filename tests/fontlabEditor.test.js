@@ -94,3 +94,58 @@ describe('Font Lab: point editing', () => {
     expect(moved[0][2]).toMatchObject({ x: 105, y: 95 });
   });
 });
+
+describe('Font Lab: editing tools', () => {
+  it('flips, turns and slants selected points, keeping whole contours facing the right way', async () => {
+    const { transformPoints, mirrorFix, allKeys: all } = await import('../src/fontlab/editorOps.js');
+    const { makeMatrix } = await import('../src/fontlab/engine/outline.js');
+    const c = square();
+    const m = makeMatrix({ sx: -1, ox: 50, oy: 50 });
+    const flipped = mirrorFix(transformPoints(c, all(c), m), [0], m);
+    expect(boundsOfContours(flipped)).toEqual(boundsOfContours(c));
+    expect(Math.sign(signedArea(flipped[0]))).toBe(Math.sign(signedArea(c[0])));
+    const slanted = transformPoints(c, all(c), makeMatrix({ skewX: 45 }));
+    expect(slanted[0][2]).toMatchObject({ x: 200, y: 100 });
+    // only the top two points move
+    const top = new Set([keyOf(0, 2), keyOf(0, 3)]);
+    expect(transformPoints(c, top, makeMatrix({ dx: 10 }))[0].map(p => p.x)).toEqual([0, 100, 110, 10]);
+  });
+  it('turns a line into a curve and back, and lines up handles', async () => {
+    const { toggleCurves, smoothPoints } = await import('../src/fontlab/editorOps.js');
+    const c = square();
+    const sel = new Set([keyOf(0, 0), keyOf(0, 1)]);
+    const curved = toggleCurves(c, sel);
+    expect(curved.changed).toBe(1);
+    expect(curved.contours[0]).toHaveLength(6);
+    expect(curved.contours[0].filter(p => p.cubic)).toHaveLength(2);
+    const back = toggleCurves(curved.contours, new Set([keyOf(0, 0), keyOf(0, 3)]));
+    expect(back.contours[0]).toEqual(c[0]);
+    // a corner with handles at a right angle becomes smooth: the handles end up opposite each other
+    const corner = [[{ x: 0, y: 100, on: false, cubic: true }, { x: 0, y: 0, on: true }, { x: 100, y: 0, on: false, cubic: true }, { x: 200, y: 200, on: true }]];
+    const smooth = smoothPoints(corner, new Set([keyOf(0, 1)]))[0];
+    const [a, p, b] = smooth;
+    expect((a.x - p.x) * (b.y - p.y) - (a.y - p.y) * (b.x - p.x)).toBeCloseTo(0, -1);
+    expect(Math.hypot(a.x, a.y)).toBeCloseTo(100, -1);
+  });
+  it('builds a glyph from other glyphs, copied or linked', async () => {
+    const { findParts } = await import('../src/fontlab/editorOps.js');
+    const { addParts } = await import('../src/fontlab/engine/edits.js');
+    let p = await open(makeTestFontBuffer());
+    p = addGlyph(p, { name: 'A_B.new', advance: 0 });
+    const gid = p.glyphs.length - 1;
+    const parts = findParts(p, 'AB');
+    expect(parts.map(x => x.gid)).toEqual([gidOf(p, 'A'), gidOf(p, 'B')]);
+    expect(findParts(p, 'AB')[0].label).toBe('A');
+    expect(findParts(p, 'A ∞ A_B.new').map(x => x.gid)).toEqual([gidOf(p, 'A'), -1, p.glyphs.length - 1]);
+    const copied = addParts(p, gid, parts.map(x => ({ src: p, gid: x.gid })));
+    const g = copied.project.glyphs[gid];
+    const wA = p.glyphs[gidOf(p, 'A')].advance; const wB = p.glyphs[gidOf(p, 'B')].advance;
+    expect(g.advance).toBe(wA + wB);
+    expect(copied.added).toBe(p.glyphs[gidOf(p, 'A')].contours.length + p.glyphs[gidOf(p, 'B')].contours.length);
+    const linked = addParts(p, gid, parts.map(x => ({ src: p, gid: x.gid })), { linked: true });
+    const lg = linked.project.glyphs[gid];
+    expect(lg.components.map(c => [c.glyph, c.dx])).toEqual([[gidOf(p, 'A'), 0], [gidOf(p, 'B'), wA]]);
+    const back = await open(compileProject(linked.project));
+    expect(inkBounds(back, gid)).toEqual(inkBounds(copied.project, gid));
+  });
+});

@@ -5,7 +5,8 @@ import { ChevronLeft, Sparkles } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { compileProject } from './engine/project';
-import { createFont, CHARACTER_SETS, METRIC_PRESETS } from './engine/newFont';
+import { createFont, CHARACTER_SETS, METRIC_PRESETS, metricsOf, charactersOf, copyDrawingsFrom } from './engine/newFont';
+import { familyName } from './engine/project';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 
 const parseCff = (b) => opentype.parse(b);
@@ -15,7 +16,7 @@ const METRIC_FIELDS = [['ascender', 'Ascender'], ['descender', 'Descender'], ['x
  * Start a font from nothing: name it, pick the characters and the vertical measures, and get
  * a project with empty glyphs to draw, import SVGs into, or copy from other fonts.
  */
-const NewFont = ({ onCreated, onBack }) => {
+const NewFont = ({ onCreated, onBack, fontList = [], openSource }) => {
   const [family, setFamily] = useState('');
   const [style, setStyle] = useState('Regular');
   const [upm, setUpm] = useState(1000);
@@ -24,15 +25,33 @@ const NewFont = ({ onCreated, onBack }) => {
   const [sets, setSets] = useState(() => new Set(['latin', 'bangla']));
   const [extra, setExtra] = useState('');
   const [busy, setBusy] = useState(false);
-  const cps = [...new Set([...CHARACTER_SETS.filter(s => sets.has(s.id)).flatMap(s => s.cps), ...[...extra].filter(ch => !/\s/.test(ch)).map(ch => ch.codePointAt(0))])];
+  // an open font to start from: its measures, its characters and, if wanted, its drawings
+  const [baseId, setBaseId] = useState('');
+  const [base, setBase] = useState(null); // { id, project }
+  const [take, setTake] = useState({ measures: true, characters: true, drawings: false });
+  const src = base && base.id === baseId ? base.project : null;
+  const pickBase = (id) => {
+    setBaseId(id);
+    if (!id || !openSource) return;
+    openSource(id).then(p => {
+      if (!p) return;
+      setBase({ id, project: p });
+      if (take.measures) { setMetrics(metricsOf(p)); if (p.upm === 1000 || p.upm === 2048) setUpm(p.upm); }
+      if (!family.trim()) setFamily(`${familyName(p)} New`);
+    });
+  };
+  const baseCps = src && take.characters ? charactersOf(src) : [];
+  const cps = [...new Set([...CHARACTER_SETS.filter(s => sets.has(s.id)).flatMap(s => s.cps), ...baseCps, ...[...extra].filter(ch => !/\s/.test(ch)).map(ch => ch.codePointAt(0))])];
 
   const create = async () => {
     setBusy(true);
     try {
       const fam = family.trim() || 'Untitled';
-      const p = await createFont({ family: fam, style: style.trim() || 'Regular', upm, metrics, cps, opentype, parseCff });
+      let p = await createFont({ family: fam, style: style.trim() || 'Regular', upm, metrics, cps, opentype, parseCff });
+      let copied = 0;
+      if (src && take.drawings) ({ project: p, copied } = copyDrawingsFrom(p, src));
       await onCreated(compileProject(p), { name: `${fam} ${style}`.replace(/ Regular$/, ''), mode: 'glyphs' });
-      toast.success(`${fam} is ready to draw: ${plural(p.glyphs.length, 'glyph')}.`);
+      toast.success(copied ? `${fam} is ready: ${plural(p.glyphs.length, 'glyph')}, ${copied.toLocaleString()} with drawings to change.` : `${fam} is ready to draw: ${plural(p.glyphs.length, 'glyph')}.`);
     } catch (err) { console.error(err); toast.error(`Could not make the font: ${err?.message || err}`); }
     finally { setBusy(false); }
   };
@@ -46,6 +65,26 @@ const NewFont = ({ onCreated, onBack }) => {
           <p className="text-[11px] text-gray-500 dark:text-gray-400">An empty font with the characters you pick. Draw them, import SVGs named after them, or copy them from fonts you have open.</p>
         </div>
       </div>
+
+      {fontList.length > 0 && (
+        <div className={cn(panelCls, 'p-4 space-y-2')}>
+          <label className="block"><span className={labelCls}>Start from</span>
+            <select value={baseId} onChange={(e) => pickBase(e.target.value)} className={cn(fieldCls, 'mt-0.5 text-sm')}>
+              <option value="">Nothing: a blank font</option>
+              {fontList.map(f => <option key={f.id} value={String(f.id)}>{f.name}{fontList.filter(o => o.name === f.name).length > 1 ? ` (${f.fileName})` : ''}</option>)}
+            </select>
+          </label>
+          {baseId && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <label className={checkRow}><input type="checkbox" className={checkCls} checked={take.measures} onChange={(e) => { setTake(t => ({ ...t, measures: e.target.checked })); if (e.target.checked && src) setMetrics(metricsOf(src)); }} /> Its line heights and measures</label>
+              <label className={checkRow}><input type="checkbox" className={checkCls} checked={take.characters} onChange={(e) => setTake(t => ({ ...t, characters: e.target.checked }))} /> Its characters{src ? ` (${charactersOf(src).length.toLocaleString()})` : ''}</label>
+              <label className={checkRow}><input type="checkbox" className={checkCls} checked={take.drawings} onChange={(e) => setTake(t => ({ ...t, drawings: e.target.checked }))} /> Its drawings, to change</label>
+            </div>
+          )}
+          {baseId && take.drawings && <p className="text-[11px] text-amber-700 dark:text-amber-300">Copies only the outlines and widths, not its joining rules or spacing pairs. Check that the font’s licence lets you make a new font from it.</p>}
+          {baseId && !src && <p className="text-[11px] text-gray-500 dark:text-gray-400">Reading the font…</p>}
+        </div>
+      )}
 
       <div className={cn(panelCls, 'p-4 space-y-3')}>
         <div className="grid sm:grid-cols-[1fr_180px] gap-2">

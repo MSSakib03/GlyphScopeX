@@ -305,3 +305,34 @@ export const renameFamily = (p, fam, sty) => {
   return setHead(q, { macStyle: (bold ? 1 : 0) | (italic ? 2 : 0) });
 };
 
+
+/**
+ * Put other glyphs into a glyph as parts, side by side like typed text, starting at its width
+ * (or at 0 when it is empty). `parts` are { src, gid } with `src` this project or another font.
+ * Linked parts (same font only, glyph without its own contours) become components, so later
+ * changes to the original glyph show up here too; otherwise the outlines are copied.
+ * @returns {{ project, added: number }} added = contours (or components) appended
+ */
+export const addParts = (p, gid, parts, { linked = false } = {}) => {
+  const g = p.glyphs[gid];
+  const empty = !g.contours.length && !g.components?.length;
+  let x = empty ? 0 : g.advance;
+  if (linked && !g.contours.length) {
+    const components = [...(g.components || [])];
+    parts.forEach(({ gid: sg }) => {
+      components.push({ glyph: sg, dx: Math.round(x), dy: 0, a: 1, b: 0, c: 0, d: 1, flags: 0x0004, match: null });
+      x += p.glyphs[sg].advance;
+    });
+    const next = { ...g, contours: [], components, advance: empty ? Math.round(x) : Math.max(g.advance, Math.round(x)), edited: true, instructions: null, vars: null };
+    return { project: replaceGlyphs(p, new Map([[gid, next]])), added: parts.length };
+  }
+  const own = g.components?.length ? resolveContours(p, gid) : g.contours;
+  const contours = own.slice();
+  parts.forEach(({ src, gid: sg }) => {
+    const k = p.upm / src.upm;
+    transformContours(resolveContours(src, sg), [k, 0, 0, k, x, 0]).forEach(c => contours.push(c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y) }))));
+    x += src.glyphs[sg].advance * k;
+  });
+  const next = { ...g, contours: roundContours(contours), components: [], advance: empty ? Math.round(x) : Math.max(g.advance, Math.round(x)), edited: true, instructions: null, vars: null };
+  return { project: replaceGlyphs(p, new Map([[gid, next]])), added: contours.length - own.length };
+};

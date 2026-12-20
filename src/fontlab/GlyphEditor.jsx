@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X } from 'lucide-react';
+import { MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { glyphBounds, resolveContours } from './engine/project';
-import { setOutline, setSpacing, decompose } from './engine/edits';
-import { contoursToPath, reverseContour, transformContours } from './engine/outline';
+import { setOutline, setSpacing, decompose, addParts } from './engine/edits';
+import { contoursToPath, reverseContour, transformContours, makeMatrix } from './engine/outline';
 import { circle as circleContour } from './engine/shapes';
-import { keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, deletePoints, allKeys } from './editorOps';
-import { charOf, hex, fieldCls, labelCls } from './labUtils';
+import { findParts, getCopied, setCopied, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, deletePoints, allKeys, contoursOfSelection, boundsOfKeys, transformPoints, mirrorFix, smoothPoints, toggleCurves } from './editorOps';
+import { charOf, hex, fieldCls, labelCls, panelCls } from './labUtils';
 
 const TOOLS = [
   { id: 'select', label: 'Select and move points', icon: MousePointer2 },
@@ -16,6 +16,10 @@ const TOOLS = [
   { id: 'ellipse', label: 'Ellipse', icon: Circle },
   { id: 'hand', label: 'Move the view', icon: Hand },
 ];
+const IMAGE_TOOL = { id: 'image', label: 'Move the tracing picture', icon: Move };
+
+// Tracing pictures, per font and glyph, while the page is open (they are not part of the font).
+const tracePictures = new Map();
 
 const rectContour = (x0, y0, x1, y1) => {
   const [a, b] = [Math.min(x0, x1), Math.max(x0, x1)]; const [c, d] = [Math.min(y0, y1), Math.max(y0, y1)];
@@ -31,7 +35,7 @@ const ellipseContour = (x0, y0, x1, y1) => {
  * Draw and change one glyph's outline: points, curves, contours, width.
  * Every finished action is one undo step (through `apply`).
  */
-const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, refName = '', refOptions = [], refId = '', setRefId, family }) => {
+const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, refName = '', refOptions = [], refId = '', setRefId, family, loadFont }) => {
   const g = project.glyphs[gid];
   const isComposite = !!g.components?.length;
   const contours = g.contours;
@@ -44,6 +48,13 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   const [pen, setPen] = useState(null); // { ci, handle: {x,y}|null }
   const [showFill, setShowFill] = useState(true);
   const [sample, setSample] = useState('');
+  const [panel, setPanel] = useState(null); // 'parts' | null
+  const pictureKey = `${project.upm}:${g.name}`;
+  const [picture, setPictureState] = useState(() => tracePictures.get(pictureKey) || null);
+  const setPicture = (next) => { setPictureState(next); if (next) tracePictures.set(pictureKey, next); else tracePictures.delete(pictureKey); };
+  const [hasClip, setHasClip] = useState(() => !!getCopied());
+  const cursorRef = useRef(null);
+  const fileRef = useRef(null);
   const svgRef = useRef(null);
   const wrapRef = useRef(null);
   const dragRef = useRef(null);
@@ -116,6 +127,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     const p = toFont(e);
     if (pointers.current.size === 2) { dragRef.current = { kind: 'pinch', vb, dist: null }; setMarquee(null); setDraft(null); return; }
     if (tool === 'hand' || e.button === 1) { dragRef.current = { kind: 'pan', start: { x: e.clientX, y: e.clientY }, vb }; return; }
+    if (tool === 'image' && picture) { dragRef.current = { kind: 'picture', start: p, from: picture }; return; }
     if (isComposite) return;
     if (tool === 'select') {
       const hit = pointAt(p.x, p.y);
@@ -155,6 +167,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   };
   const onPointerMove = (e) => {
     if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (cursorRef.current && e.pointerType !== 'touch') { const q = toFont(e); cursorRef.current.textContent = `${Math.round(q.x)}, ${Math.round(q.y)}`; }
     const d = dragRef.current;
     if (!d) return;
     if (d.kind === 'pinch' && pointers.current.size === 2) {
@@ -175,6 +188,11 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       return;
     }
     const p = toFont(e);
+    if (d.kind === 'picture') {
+      d.next = { ...d.from, x: Math.round(d.from.x + p.x - d.start.x), y: Math.round(d.from.y + p.y - d.start.y) };
+      setPictureState(d.next);
+      return;
+    }
     if (d.kind === 'move') {
       const dx = Math.round(p.x - d.start.x); const dy = Math.round(p.y - d.start.y);
       if (!d.moved && Math.hypot(dx, dy) * px < 3) return;
@@ -210,6 +228,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     const d = dragRef.current;
     dragRef.current = null;
     if (!d) return;
+    if (d.kind === 'picture') { if (d.next) setPicture(d.next); return; }
     if (d.kind === 'move') { if (d.moved && d.next) commit(d.next, 'Moved points'); setDraft(null); }
     else if (d.kind === 'marquee') {
       const box = d.box || { x0: d.start.x, y0: d.start.y, x1: d.start.x, y1: d.start.y };
@@ -244,6 +263,57 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     setSel(new Set([res.key]));
   };
 
+  // ---- selection actions ---------------------------------------------------------------------
+  const copySel = () => {
+    if (isComposite) return false;
+    const idx = contoursOfSelection(contours, sel);
+    if (!idx.length) return false;
+    setCopied({ contours: idx.map(i => contours[i]), upm: project.upm });
+    setHasClip(true);
+    return idx;
+  };
+  const cutSel = () => {
+    const idx = copySel();
+    if (!idx) return;
+    const gone = new Set(idx);
+    commit(contours.filter((_, i) => !gone.has(i)), `Cut ${idx.length === 1 ? 'a contour' : `${idx.length} contours`}`);
+    setSel(new Set());
+  };
+  const paste = () => {
+    const clip = getCopied();
+    if (!clip || isComposite) return;
+    const k = project.upm / clip.upm;
+    const pasted = clip.contours.map(c => c.map(p => ({ ...p, x: Math.round(p.x * k), y: Math.round(p.y * k) })));
+    const next = [...contours, ...pasted];
+    commit(next, `Pasted ${pasted.length === 1 ? 'a contour' : `${pasted.length} contours`}`);
+    setSel(new Set(pasted.flatMap((c, i) => c.map((_, pi) => keyOf(contours.length + i, pi)))));
+  };
+  /** Scale, rotate, slant or flip the selected points (or the whole outline) about their centre. */
+  const transformSel = (spec, label) => {
+    if (isComposite || !contours.length) return;
+    const keys = sel.size ? movingSet(contours, sel) : allKeys(contours);
+    const b = boundsOfKeys(contours, keys);
+    if (!b) return;
+    const m = makeMatrix({ ...spec, ox: (b.xMin + b.xMax) / 2, oy: (b.yMin + b.yMax) / 2 });
+    const whole = contours.map((c, ci) => c.every((_, pi) => keys.has(keyOf(ci, pi)))).map((v, i) => (v ? i : -1)).filter(i => i >= 0);
+    const next = mirrorFix(transformPoints(contours, keys, m), whole, m);
+    commit(next, label, keys.size === allKeys(contours).size ? m : null);
+  };
+  const onPictureFile = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const h = project.hhea.ascender - project.hhea.descender;
+        setPicture({ url: reader.result, ratio: img.naturalWidth / Math.max(1, img.naturalHeight), x: 0, y: project.hhea.descender, h, opacity: 0.35 });
+        setTool('image');
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
   // ---- keys -------------------------------------------------------------------------------
   const onKeyDown = (e) => {
     const t = e.target;
@@ -257,6 +327,11 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size) { e.preventDefault(); e.stopPropagation(); commit(deletePoints(contours, sel), 'Deleted points'); setSel(new Set()); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); e.stopPropagation(); setSel(allKeys(contours)); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && ['c', 'x', 'v'].includes(e.key.toLowerCase())) {
+      e.preventDefault(); e.stopPropagation();
+      ({ c: copySel, x: cutSel, v: paste })[e.key.toLowerCase()]();
+      return;
+    }
     if (e.key === 'Escape') { e.stopPropagation(); if (pen) setPen(null); else setSel(new Set()); return; }
     if (e.key === 'Enter' && pen) { e.stopPropagation(); setPen(null); }
   };
@@ -302,19 +377,19 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <div role="toolbar" aria-label="Drawing tools" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
-          {TOOLS.map(({ id, label, icon }) => { const Icon = icon; return (
-            <button key={id} type="button" onClick={() => setTool(id)} aria-pressed={tool === id} title={label} aria-label={label} disabled={isComposite && id !== 'hand' && id !== 'select'} className={cn('p-1.5 rounded-md disabled:opacity-40', tool === id ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}><Icon size={16} /></button>
+          {(picture ? [...TOOLS, IMAGE_TOOL] : TOOLS).map(({ id, label, icon }) => { const Icon = icon; return (
+            <button key={id} type="button" onClick={() => setTool(id)} aria-pressed={tool === id} title={label} aria-label={label} disabled={isComposite && !['hand', 'select', 'image'].includes(id)} className={cn('p-1.5 rounded-md disabled:opacity-40', tool === id ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}><Icon size={16} /></button>
           ); })}
         </div>
         <Button variant="ghost" size="icon" onClick={() => setVb(v => ({ x: v.x + v.w * 0.1, y: v.y + v.h * 0.1, w: v.w * 0.8, h: v.h * 0.8 }))} title="Zoom in" aria-label="Zoom in"><ZoomIn size={16} /></Button>
         <Button variant="ghost" size="icon" onClick={() => setVb(v => ({ x: v.x - v.w * 0.125, y: v.y - v.h * 0.125, w: v.w * 1.25, h: v.h * 1.25 }))} title="Zoom out" aria-label="Zoom out"><ZoomOut size={16} /></Button>
         <Button variant="ghost" size="icon" onClick={() => setVb(fitView())} title="Fit the glyph" aria-label="Fit the glyph"><Maximize size={16} /></Button>
         <span className="w-px h-5 bg-gray-200 dark:bg-gray-700 mx-0.5" />
-        <Button variant="ghost" size="sm" disabled={isComposite || !contours.length} onClick={() => {
-          const which = new Set(sel.size ? [...sel].map(k => parseKey(k)[0]) : contours.map((_, i) => i));
-          commit(contours.map((c, i) => (which.has(i) ? reverseContour(c) : c)), 'Reversed contour direction'); setSel(new Set());
-        }} title="Reverse the direction of the selected contours (or all)"><ArrowLeftRight size={15} /> <span className="hidden sm:inline">Reverse</span></Button>
-        <Button variant="ghost" size="sm" disabled={!sel.size} onClick={() => { commit(deletePoints(contours, sel), 'Deleted points'); setSel(new Set()); }} title="Delete the selected points (Delete)"><Trash2 size={15} /> <span className="hidden sm:inline">Delete</span></Button>
+        <Button variant={panel === 'parts' ? 'secondary' : 'ghost'} size="sm" onClick={() => setPanel(v => (v === 'parts' ? null : 'parts'))} aria-pressed={panel === 'parts'} title="Build this glyph from other glyphs, of this font or another open font"><Puzzle size={15} /> <span className="hidden sm:inline">Add parts</span></Button>
+        <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()} title="Put a picture (PNG or JPG) behind the glyph to draw over it"><ImagePlus size={15} /> <span className="hidden sm:inline">Picture</span></Button>
+        <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => { onPictureFile(e.target.files?.[0]); e.target.value = ''; }} />
+        <Button variant="ghost" size="icon" disabled={isComposite || !contours.length} onClick={() => copySel()} title="Copy the selected contours, or all (Ctrl+C). Paste them into any glyph, in any open font." aria-label="Copy contours"><Copy size={15} /></Button>
+        <Button variant="ghost" size="icon" disabled={isComposite || !hasClip} onClick={paste} title="Paste copied contours (Ctrl+V)" aria-label="Paste contours"><ClipboardPaste size={15} /></Button>
         <label className="ml-auto flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer"><input type="checkbox" className="rounded text-brand-600" checked={showFill} onChange={(e) => setShowFill(e.target.checked)} /> Fill</label>
         {refOptions.length > 0 && (
           <select aria-label="Background glyph from another font" value={refId} onChange={(e) => setRefId(e.target.value)} className={cn(fieldCls, 'w-auto max-w-[180px] py-1')}>
@@ -330,6 +405,19 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
           <Button size="xs" onClick={() => apply((p) => decompose(p, gid), `Separated ${g.name} from its parts`)}>Make it a plain outline</Button>
         </div>
       )}
+      {isComposite && <ComponentList project={project} gid={gid} apply={apply} />}
+      {panel === 'parts' && <PartsPanel project={project} gid={gid} apply={apply} refOptions={refOptions} loadFont={loadFont} onClose={() => setPanel(null)}
+        onAdded={(from, list) => { setSel(new Set(list.flatMap((c, i) => c.map((_, pi) => keyOf(from + i, pi))))); setTool('select'); }} />}
+      {picture && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/60 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-300">
+          <span className="font-medium text-gray-800 dark:text-gray-100">Tracing picture</span>
+          <label className="flex items-center gap-1.5">Fade <input type="range" min={5} max={100} value={Math.round(picture.opacity * 100)} onChange={(e) => setPicture({ ...picture, opacity: Number(e.target.value) / 100 })} className="w-24 accent-brand-600" aria-label="Picture strength" /></label>
+          <label className="flex items-center gap-1.5">Height <input type="number" value={picture.h} onChange={(e) => { const h = Number(e.target.value); if (h > 0) setPicture({ ...picture, h }); }} className={cn(fieldCls, 'w-20 py-0.5')} aria-label="Picture height in font units" /></label>
+          <Button variant={tool === 'image' ? 'secondary' : 'ghost'} size="xs" onClick={() => setTool('image')}><Move size={13} /> Move it</Button>
+          <Button variant="ghost" size="xs" onClick={() => { setPicture(null); if (tool === 'image') setTool('select'); }}><X size={13} /> Remove</Button>
+          <span className="text-[11px] text-gray-500 dark:text-gray-400">Only shown here to draw over; it is not saved in the font.</span>
+        </div>
+      )}
       {!isComposite && g.vars && (
         <p className="flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-300"><Info size={13} className="shrink-0 mt-px" /> This glyph changes along the font’s axes. Moving points keeps that; adding or removing points makes it stay the same at every axis value.</p>
       )}
@@ -338,6 +426,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
         <svg ref={svgRef} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} className={cn('block w-full h-[56vh] min-h-[320px] touch-none select-none', tool === 'hand' ? 'cursor-grab' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair')}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick}>
           <rect x={0} y={-frame.top - project.upm} width={Math.max(1, g.advance)} height={frame.top - frame.bottom + 2 * project.upm} className="fill-gray-50 dark:fill-gray-800/40" />
+          {picture && <image href={picture.url} x={picture.x} y={-(picture.y + picture.h)} width={picture.h * picture.ratio} height={picture.h} opacity={picture.opacity} preserveAspectRatio="none" className="pointer-events-none" />}
           {lines.map(([y, label, cls]) => (
             <g key={label}>
               <line x1={vb.x - vb.w * 10} x2={vb.x + vb.w * 10} y1={-y} y2={-y} className={cls} strokeWidth={1 / px} />
@@ -381,14 +470,26 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
           )}
         </svg>
         <div className="absolute left-2 bottom-2 text-[10px] text-gray-500 dark:text-gray-400 bg-white/80 dark:bg-gray-900/80 rounded px-1.5 py-0.5 pointer-events-none">
-          {tool === 'pen' ? (pen ? 'Click to add, drag for a curve, click the green point to close, Enter to stop' : 'Click to start a contour') : tool === 'select' ? 'Double-click the outline to add a point' : tool === 'hand' ? 'Drag to move the view' : 'Drag to draw'}
+          {tool === 'pen' ? (pen ? 'Click to add, drag for a curve, click the green point to close, Enter to stop' : 'Click to start a contour') : tool === 'select' ? 'Double-click the outline to add a point' : tool === 'hand' ? 'Drag to move the view' : tool === 'image' ? 'Drag to move the picture' : 'Drag to draw'}
         </div>
+        <div ref={cursorRef} aria-hidden="true" className="absolute right-2 bottom-2 text-[10px] tabular-nums text-gray-500 dark:text-gray-400 bg-white/80 dark:bg-gray-900/80 rounded px-1.5 py-0.5 pointer-events-none empty:hidden" />
       </div>
+
+      {!isComposite && contours.length > 0 && (
+        <SelectionBar count={[...sel].filter(k => { const [ci, pi] = parseKey(k); return !!contours[ci]?.[pi]; }).length} onTransform={transformSel}
+          onSmooth={() => commit(smoothPoints(contours, sel), 'Made points smooth')}
+          onCurve={() => { const r2 = toggleCurves(contours, sel); if (r2.changed) { commit(r2.contours, 'Changed lines and curves'); setSel(new Set()); } }}
+          onReverse={() => {
+            const which = new Set(contoursOfSelection(contours, sel));
+            commit(contours.map((c, i) => (which.has(i) ? reverseContour(c) : c)), 'Reversed contour direction'); setSel(new Set());
+          }}
+          onCut={cutSel}
+          onDelete={() => { commit(deletePoints(contours, sel), 'Deleted points'); setSel(new Set()); }} />
+      )}
 
       <div className="flex flex-wrap items-end gap-3">
         <SpacingFields key={`${gid}-${g.advance}-${ink?.xMin}-${ink?.xMax}`} project={project} gid={gid} apply={apply} />
         {selPoint && <PointFields key={`${[...sel][0]}-${selPoint.p.x}-${selPoint.p.y}`} point={selPoint} onSet={(x, y) => commit(contours.map((c, ci) => (ci === selPoint.ci ? c.map((p, pi) => (pi === selPoint.pi ? { ...p, x, y } : p)) : c)), 'Moved a point')} />}
-        {sel.size > 1 && <span className="text-xs text-gray-500 dark:text-gray-400">{sel.size} points selected</span>}
       </div>
 
       {family && sampleText && (
@@ -403,6 +504,147 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       {refName && <p className="text-[10px] text-gray-500 dark:text-gray-400">Shown behind: the same character in {refName}.</p>}
     </div>
   );
+};
+
+/** What can be done to the selected points (or the whole outline when nothing is selected). */
+const SelectionBar = ({ count, onTransform, onSmooth, onCurve, onReverse, onCut, onDelete }) => {
+  const [v, setV] = useState({ scale: '100', rotate: '0', slant: '0' });
+  const num = (x, d) => { const n = Number(x); return Number.isFinite(n) ? n : d; };
+  const scale = num(v.scale, 100); const rotate = num(v.rotate, 0); const slant = num(v.slant, 0);
+  const changed = scale !== 100 || rotate !== 0 || slant !== 0;
+  const run = () => {
+    if (!changed || scale <= 0 || Math.abs(slant) >= 80) return;
+    onTransform({ sx: scale / 100, sy: scale / 100, rotate: -rotate, skewX: slant }, 'Transformed points');
+    setV({ scale: '100', rotate: '0', slant: '0' });
+  };
+  const iconBtn = (label, Icon, onClick, disabled = false) => <Button variant="ghost" size="icon" onClick={onClick} disabled={disabled} title={label} aria-label={label}><Icon size={15} /></Button>;
+  const field = (k, label, unit) => (
+    <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">{label}
+      <input type="number" value={v[k]} onChange={(e) => setV(s => ({ ...s, [k]: e.target.value }))} onKeyDown={(e) => { if (e.key === 'Enter') run(); }} className={cn(fieldCls, 'w-16 py-0.5')} aria-label={`${label} (${unit})`} />
+      <span className="text-gray-400">{unit}</span>
+    </label>
+  );
+  return (
+    <div role="toolbar" aria-label="Change the selection" className="flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/60 px-2 py-1">
+      <span className="text-xs font-medium text-gray-700 dark:text-gray-200 pr-1 min-w-[88px]">{count ? `${count} ${count === 1 ? 'point' : 'points'}` : 'Whole outline'}</span>
+      {iconBtn('Flip left to right', FlipHorizontal2, () => onTransform({ sx: -1 }, 'Flipped left to right'))}
+      {iconBtn('Flip upside down', FlipVertical2, () => onTransform({ sy: -1 }, 'Flipped upside down'))}
+      {iconBtn('Turn 90° to the left', RotateCcw, () => onTransform({ rotate: 90 }, 'Turned left'))}
+      {iconBtn('Turn 90° to the right', RotateCw, () => onTransform({ rotate: -90 }, 'Turned right'))}
+      <span className="w-px h-5 bg-gray-200 dark:bg-gray-700 mx-0.5" />
+      {field('scale', 'Size', '%')}
+      {field('rotate', 'Turn', '°')}
+      {field('slant', 'Slant', '°')}
+      <Button size="xs" disabled={!changed} onClick={run}>Apply</Button>
+      <span className="w-px h-5 bg-gray-200 dark:bg-gray-700 mx-0.5" />
+      {iconBtn('Make the selected points smooth: their handles line up', Waves, onSmooth, !count)}
+      {iconBtn('Between two selected points: turn a straight line into a curve, or a curve into a line', Spline, onCurve, count < 2)}
+      {iconBtn('Reverse the direction of the selected contours (or all)', ArrowLeftRight, onReverse)}
+      {iconBtn('Cut the selected contours (Ctrl+X)', Scissors, onCut, !count)}
+      {iconBtn('Delete the selected points (Delete)', Trash2, onDelete, !count)}
+    </div>
+  );
+};
+
+/** Build a glyph from other glyphs: typed characters or names, from this font or another open one. */
+const PartsPanel = ({ project, gid, apply, refOptions, loadFont, onClose, onAdded }) => {
+  const g = project.glyphs[gid];
+  const [from, setFrom] = useState('');
+  const [text, setText] = useState('');
+  const [loaded, setLoaded] = useState(null); // { id, project }
+  const [linked, setLinked] = useState(!g.contours.length);
+  useEffect(() => {
+    let live = true;
+    if (!from || !loadFont) return undefined;
+    loadFont(from).then(p => { if (live) setLoaded({ id: from, project: p }); });
+    return () => { live = false; };
+  }, [from, loadFont]);
+  const src = from ? (loaded?.id === from ? loaded.project : null) : project;
+  const found = src ? findParts(src, text) : [];
+  const ok = found.filter(f => f.gid >= 0);
+  const canLink = !from && !g.contours.length;
+  const add = () => {
+    if (!ok.length || !src) return;
+    const useLink = linked && canLink;
+    const parts = (p) => ok.map(f => ({ src: from ? src : p, gid: f.gid }));
+    // worked out once here for the selection; the change itself runs on the latest project
+    const res = addParts(project, gid, parts(project), { linked: useLink });
+    apply((p) => addParts(p, gid, parts(p), { linked: useLink }).project, `Added ${ok.length === 1 ? 'a part' : `${ok.length} parts`} to ${g.name}`);
+    const now = res.project.glyphs[gid].contours;
+    if (!useLink && res.added) onAdded(now.length - res.added, now.slice(now.length - res.added));
+    setText('');
+  };
+  return (
+    <div className={cn(panelCls, 'p-3 space-y-2')}>
+      <div className="flex items-center gap-2">
+        <Puzzle size={15} className="text-brand-600 dark:text-brand-300 shrink-0" />
+        <div className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">Add parts</div>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close"><X size={14} /></Button>
+      </div>
+      <p className="text-xs text-gray-500 dark:text-gray-400">Type characters, or glyph names with spaces between them. The parts go side by side; then move, size or turn them with the tools below the drawing.</p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-[150px] flex-1"><span className={labelCls}>From</span>
+          <select value={from} onChange={(e) => setFrom(e.target.value)} className={cn(fieldCls, 'mt-0.5')}>
+            <option value="">This font</option>
+            {refOptions.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+        </label>
+        <label className="min-w-[150px] flex-[2]"><span className={labelCls}>Characters or names</span>
+          <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="ক ষ" className={cn(fieldCls, 'mt-0.5')} />
+        </label>
+        <Button size="sm" disabled={!ok.length} onClick={add}>Add {ok.length > 1 ? `${ok.length} parts` : 'part'}</Button>
+      </div>
+      {found.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {found.map((f, i) => (
+            <span key={i} className={cn('rounded-md border px-1.5 py-0.5 text-[11px]', f.gid >= 0 ? 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200' : 'border-red-200 dark:border-red-900 text-red-600 dark:text-red-300')}>
+              {f.label}{f.gid >= 0 ? ` · ${src.glyphs[f.gid].name}` : ' · not in this font'}
+            </span>
+          ))}
+        </div>
+      )}
+      <label className={cn('flex items-start gap-2 text-xs', canLink ? 'text-gray-700 dark:text-gray-200' : 'text-gray-400 dark:text-gray-500')}>
+        <input type="checkbox" className="rounded text-brand-600 mt-0.5" checked={linked && canLink} disabled={!canLink} onChange={(e) => setLinked(e.target.checked)} />
+        <span>Keep them linked: later changes to those glyphs show up here too. {canLink ? '' : from ? 'Only for parts from this font.' : 'Only for a glyph without its own drawing.'}</span>
+      </label>
+    </div>
+  );
+};
+
+/** The parts of a glyph built from other glyphs: move or remove each. */
+const ComponentList = ({ project, gid, apply }) => {
+  const g = project.glyphs[gid];
+  const setComp = (i, patch, label) => apply((p) => {
+    const cur = p.glyphs[gid];
+    const components = cur.components.map((c, k) => (k === i ? { ...c, ...patch } : c));
+    return setOutline(p, gid, { components });
+  }, label);
+  const remove = (i) => apply((p) => setOutline(p, gid, { components: p.glyphs[gid].components.filter((_, k) => k !== i) }), 'Removed a part');
+  return (
+    <div className="flex flex-wrap gap-2">
+      {g.components.map((c, i) => {
+        const part = project.glyphs[c.glyph];
+        return (
+          <div key={`${i}-${c.glyph}-${c.dx}-${c.dy}`} className="flex items-end gap-1.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-2 py-1.5">
+            <div className="text-xs text-gray-800 dark:text-gray-100 pb-1 max-w-[110px] truncate" title={part?.name}>{(part && charOf(part)) || part?.name || `#${c.glyph}`}</div>
+            {c.match ? <span className="text-[11px] text-gray-500 pb-1">placed by points</span> : (
+              <>
+                <NumberCell label="x" value={Math.round(c.dx)} onSet={(n) => setComp(i, { dx: n }, 'Moved a part')} />
+                <NumberCell label="y" value={Math.round(c.dy)} onSet={(n) => setComp(i, { dy: n }, 'Moved a part')} />
+              </>
+            )}
+            <Button variant="ghost" size="icon" onClick={() => remove(i)} disabled={g.components.length < 2} title="Remove this part" aria-label="Remove this part"><X size={13} /></Button>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const NumberCell = ({ label, value, onSet }) => {
+  const [v, setV] = useState(value);
+  const go = () => { const n = Math.round(Number(v)); if (Number.isFinite(n) && n !== value) onSet(n); };
+  return <label className="w-16"><span className={labelCls}>{label}</span><input type="number" value={v} onChange={(e) => setV(e.target.value)} onBlur={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }} className={cn(fieldCls, 'mt-0.5 py-0.5')} /></label>;
 };
 
 const SpacingFields = ({ project, gid, apply }) => {
