@@ -2035,7 +2035,7 @@ export default function GlyphScopeX() {
   // The main menu: one place per item; the glyph views all belong to Glyphs
   const place = navOf(viewMode, labScreen);
   const goToPlace = (id) => {
-    if (id === 'create') { if (place !== 'create') openLabScreen('create'); return; }
+    if (id === 'create') { if (place !== 'create' || labScreen !== 'create') openLabScreen('create'); return; }
     if (id === 'lab') { if (viewMode === 'lab' && place === 'create') setLabRequest({ home: true }); else if (viewMode !== 'lab') goToView('lab'); return; }
     if (id === 'glyphs') { if (navOf(viewMode) !== 'glyphs' || viewMode !== 'all') { setActiveBlockName(null); goToView('all'); } return; }
     if (id === 'overview') { if (navOf(viewMode) !== 'overview') goToView('overview'); return; }
@@ -2588,7 +2588,8 @@ export default function GlyphScopeX() {
 
       <div className="flex-1 min-h-0 flex relative">
       <AppNav current={place} onGo={goToPlace} hasFont={!!font} onOpenFonts={handleFileUpload}
-        panelOpen={isSidebarOpen} onTogglePanel={() => setIsSidebarOpen(o => !o)} onShortcuts={() => setShowShortcuts(true)} darkMode={darkMode} onToggleDark={() => setDarkMode(d => !d)} />
+        panelOpen={isSidebarOpen} onTogglePanel={() => setIsSidebarOpen(o => !o)} onShortcuts={() => setShowShortcuts(true)} darkMode={darkMode} onToggleDark={() => setDarkMode(d => !d)}
+        fonts={{ fontList, activeFontIndex, switchFont, removeFont: requestRemoveFont, handleFileUpload }} />
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
       {isSidebarOpen && <div className="md:hidden fixed inset-0 z-[45] bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
       <Sidebar
@@ -2685,7 +2686,7 @@ export default function GlyphScopeX() {
               {viewMode === 'lab' && (
                 <ViewErrorBoundary key="lab" onClose={showAll}>
                   <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
-                    <FontLab fontList={fontList} slot={labSlot} tab={labTab} setTab={setLabTab} sidebarOpen={isSidebarOpen} onShowSidebar={() => setIsSidebarOpen(true)} onOpenFonts={handleFileUpload} onAddFont={addLabFont} onCompare={compareLabFont} onTester={() => goToView('tester')} request={labRequest} onRequestDone={() => setLabRequest(null)} onScreenChange={setLabScreen} />
+                    <FontLab fontList={fontList} activeFontId={fontList[activeFontIndex]?.id ?? null} slot={labSlot} tab={labTab} setTab={setLabTab} sidebarOpen={isSidebarOpen} onShowSidebar={() => setIsSidebarOpen(true)} onOpenFonts={handleFileUpload} onAddFont={addLabFont} onCompare={compareLabFont} onTester={() => goToView('tester')} request={labRequest} onRequestDone={() => setLabRequest(null)} onScreenChange={setLabScreen} />
                   </Suspense>
                 </ViewErrorBoundary>
               )}

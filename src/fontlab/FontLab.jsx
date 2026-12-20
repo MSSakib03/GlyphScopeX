@@ -39,7 +39,7 @@ const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`
  * The Font Lab page (/lab): edit a font as a project. Its Project, Glyph and Export tabs go
  * into the sidebar (`slot`), like the Compare page's.
  */
-const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen = false, onShowSidebar, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone, onScreenChange }) => {
+const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', setTab, sidebarOpen = false, onShowSidebar, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone, onScreenChange }) => {
   const [projects, setProjects] = useState([]);
   // coming back to the Lab: the project that was open, where it was left
   const [resumed] = useState(() => takeLabSession());
@@ -283,7 +283,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
       ) : !doc && screen === 'create' ? (
         <CreateHome onNew={() => setScreen('new')} onJoin={() => setScreen('merge')} onMakeVariable={() => setScreen('variable')} projects={projects} onOpenProject={(id) => { parked.current = null; openSaved(id); }} />
       ) : !doc ? (
-        <LabHome fontList={fontList} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onCreate={() => setScreen('create')} busy={busy} />
+        <LabHome fontList={fontList} activeFontId={activeFontId} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onCreate={() => setScreen('create')} busy={busy} />
       ) : (
         <>
           <div className="flex items-center gap-2 flex-wrap">

@@ -60,8 +60,8 @@ Every push and pull request runs lint, the tests and a production build on GitHu
 ### 🧭 Finding your way
 
 * **Title bar:** the logo and name, the place you are in, and that place's own controls (search, downloads, *Edit font*).
-* **Main menu:** a rail down the left (a bar along the bottom on phones) with the six places of the app: **Glyphs**, **Overview** (with Kerning and Specimen), **Type Tester**, **Compare**, **Font Lab** and **Create font**. Its first button shows or hides the side panel; at the bottom it opens fonts, lists the shortcuts and switches the theme.
-* **Side panel:** the open fonts at the top, the same in every place (pick the active font, add or remove fonts), then the settings and exports of the place you are in.
+* **Main menu:** a rail down the left (a bar along the bottom on phones) with the six places of the app: **Glyphs**, **Overview** (with Kerning and Specimen), **Type Tester**, **Compare**, **Font Lab** and **Create font**. Its first button, **Fonts**, lists the open fonts, the same in every place: pick the active font, add or remove fonts. Under it, **Panel** shows the side panel while it is hidden. At the bottom it opens fonts, lists the shortcuts and switches the theme.
+* **Side panel:** the settings and exports of the place you are in, with a button beside its tabs to hide it. On phones the open fonts sit at its top.
 * **Start page:** before any font is open, it shows what each part of the app does, with buttons to start a new font, join two fonts or make a variable font straight away.
 
 ### 💎 Glyphs
