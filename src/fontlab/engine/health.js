@@ -4,7 +4,7 @@ import { glyphBounds, inkBounds, resolveContours } from './project';
 import { setVerticalMetrics, setSpacing, addGlyph, setOS2, setNames, setGlyphProps } from './edits';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
-import { signedArea } from './outline';
+import { wrongDirection } from './outline';
 import { dottedCircle, rect, notdefBox } from './shapes';
 import { getName } from './tables/name';
 import { FS } from './tables/os2';
@@ -22,31 +22,6 @@ export const lineHeightOneBox = (p) => {
   const asc = p.hhea.ascender; const desc = p.hhea.descender;
   const half = (asc - desc - p.upm) / 2;
   return { top: asc - half, bottom: desc + half };
-};
-
-const pointInPolygon = (x, y, poly) => {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i]; const b = poly[j];
-    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-};
-
-/** Contours drawn the wrong way round (TrueType: outer clockwise, holes counter-clockwise). */
-export const wrongDirection = (contours) => {
-  const wrong = [];
-  contours.forEach((c, i) => {
-    if (c.length < 3) return;
-    const area = signedArea(c);
-    if (Math.abs(area) < 1) return;
-    const probe = c.find(pt => pt.on) || c[0];
-    let depth = 0;
-    contours.forEach((o, k) => { if (k !== i && o.length >= 3 && Math.abs(signedArea(o)) > Math.abs(area) && pointInPolygon(probe.x, probe.y, o)) depth++; });
-    const shouldBeClockwise = depth % 2 === 0;
-    if ((area < 0) !== shouldBeClockwise) wrong.push(i);
-  });
-  return wrong;
 };
 
 const glyphFor = (p, cp) => p.glyphs.findIndex(g => g.unicodes.includes(cp));
@@ -254,5 +229,6 @@ export const checkProject = (p) => {
   return issues;
 };
 
+export { wrongDirection };
 export const SEVERITY_ORDER = { error: 0, warning: 1, info: 2 };
 export { resolveContours };

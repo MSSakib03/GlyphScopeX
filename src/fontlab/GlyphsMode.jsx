@@ -1,9 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Search, X, CheckSquare, Square } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { Search, X, CheckSquare, Square, Plus, Copy, Trash2, PenTool, FileUp } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { glyphBounds, inkBounds } from './engine/project';
-import { charOf, glyphPath, hex, verticalFrame, fieldCls } from './labUtils';
+import { charOf, glyphPath, hex, verticalFrame, fieldCls, labelCls, panelCls } from './labUtils';
+import { addGlyph, clearGlyphs, duplicateGlyphs, importDrawing } from './engine/edits';
+import { svgToContours } from './engine/svgImport';
+import GlyphEditor from './GlyphEditor';
 
 const PAGE = 300;
 
@@ -55,7 +59,8 @@ const matches = (g, q) => {
 };
 
 /** The project's glyphs: pick some, then change them from the sidebar's Glyph tab. */
-const GlyphsMode = ({ project, selection, setSelection, flagged, filter, setFilter, onEditGlyph, onShowTools, edited }) => {
+const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, setFilter, onShowTools, edited, editing, setEditing, closeEditor, refOptions, refId, setRefId, refProject, family }) => {
+  const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
   const [size, setSize] = useState(88);
   const [shown, setShown] = useState(PAGE);
@@ -89,8 +94,52 @@ const GlyphsMode = ({ project, selection, setSelection, flagged, filter, setFilt
     { value: 'selected', label: 'Selected' },
   ];
 
+  if (editing !== null && project.glyphs[editing]) {
+    const order = list.includes(editing) ? list : project.glyphs.map((_, i) => i);
+    const step = (d) => { const at = order.indexOf(editing); const next = order[(at + d + order.length) % order.length]; if (next !== undefined) setEditing(next); };
+    const refEntry = refOptions.find(o => o.id === refId);
+    return <GlyphEditor key={editing} project={project} gid={editing} apply={apply} onClose={closeEditor} onStep={step} refProject={refProject} refName={refEntry?.name || ''} refOptions={refOptions} refId={refId} setRefId={setRefId} family={family} />;
+  }
+
+  const ids = [...selection].filter(i => project.glyphs[i]);
+  const importSvgs = async (files) => {
+    const byName = new Map(project.glyphs.map((g, i) => [g.name, i]));
+    const byCp = new Map(); project.glyphs.forEach((g, i) => g.unicodes.forEach(c => byCp.set(c, i)));
+    let q = project; let done = 0; const skipped = [];
+    for (const file of files) {
+      const stem = file.name.replace(/\.svg$/i, '');
+      const m = /^(?:u\+|uni|u)([0-9a-f]{4,6})$/i.exec(stem);
+      const cp = m ? parseInt(m[1], 16) : [...stem].length === 1 ? stem.codePointAt(0) : null;
+      let gid = cp !== null && byCp.has(cp) ? byCp.get(cp) : byName.get(stem);
+      try {
+        const { contours, viewBox } = svgToContours(await file.text());
+        if (!contours.length) { skipped.push(file.name); continue; }
+        if (gid === undefined) {
+          q = addGlyph(q, cp !== null ? { unicodes: [cp] } : { name: stem });
+          gid = q.glyphs.length - 1;
+          if (cp !== null) byCp.set(cp, gid); else byName.set(stem, gid);
+        }
+        q = importDrawing(q, gid, contours, { fit: viewBox ? 'em' : 'cap', viewBox });
+        done++;
+      } catch { skipped.push(file.name); }
+    }
+    if (done) apply(() => q, `Imported ${plural(done, 'SVG drawing')}`);
+    if (skipped.length) toast.error(`Nothing to draw in ${skipped.join(', ')}.`);
+    else if (done) toast.success(`Imported ${plural(done, 'drawing')}, matched to glyphs by file name.`);
+  };
+
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button variant="secondary" size="sm" onClick={() => setAdding(a => !a)} aria-expanded={adding}><Plus size={14} /> Add glyphs</Button>
+        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 shadow-sm cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500" title="Name the files after their characters: A.svg, U+0995.svg or ক.svg; other names match glyph names">
+          <FileUp size={14} /> Import SVGs<input type="file" accept=".svg,image/svg+xml" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />
+        </label>
+        {ids.length === 1 && <Button variant="secondary" size="sm" onClick={() => setEditing(ids[0])}><PenTool size={14} /> Edit outline</Button>}
+        {ids.length > 0 && <Button variant="secondary" size="sm" onClick={() => apply((p) => duplicateGlyphs(p, ids), `Copied ${plural(ids.length, 'glyph')}`)}><Copy size={14} /> Duplicate</Button>}
+        {ids.length > 0 && <Button variant="danger" size="sm" disabled={ids.includes(0)} title={ids.includes(0) ? 'The .notdef glyph has to stay' : 'Take these glyphs out of the font (undo brings them back)'} onClick={() => { apply((p) => clearGlyphs(p, ids), `Removed ${plural(ids.length, 'glyph')}`); setSelection(new Set()); toast(`Removed ${plural(ids.length, 'glyph')}. Undo brings ${ids.length === 1 ? 'it' : 'them'} back.`); }}><Trash2 size={14} /> Remove</Button>}
+      </div>
+      {adding && <AddGlyphs project={project} apply={apply} onDone={(gids) => { setAdding(false); if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected' }); } }} />}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[180px]">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -111,11 +160,41 @@ const GlyphsMode = ({ project, selection, setSelection, flagged, filter, setFilt
       ) : (
         <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}>
           {list.slice(0, shown).map(gid => (
-            <GlyphCell key={gid} project={project} gid={gid} frame={frame} size={size} selected={selection.has(gid)} flagged={flaggedSet.has(gid)} onPointer={onPointer} onDoubleClick={() => onEditGlyph?.(gid)} />
+            <GlyphCell key={gid} project={project} gid={gid} frame={frame} size={size} selected={selection.has(gid)} flagged={flaggedSet.has(gid)} onPointer={onPointer} onDoubleClick={() => setEditing(gid)} />
           ))}
         </div>
       )}
       {list.length > shown && <div className="text-center"><Button variant="secondary" size="sm" onClick={() => setShown(s => s + PAGE)}>Show {Math.min(PAGE, list.length - shown)} more</Button></div>}
+    </div>
+  );
+};
+
+const AddGlyphs = ({ project, apply, onDone }) => {
+  const [chars, setChars] = useState('');
+  const [name, setName] = useState('');
+  const have = new Set(project.glyphs.flatMap(g => g.unicodes));
+  const cps = [...new Set([...chars].map(ch => ch.codePointAt(0)).filter(cp => !/\s/.test(String.fromCodePoint(cp))))];
+  const fresh = cps.filter(cp => !have.has(cp));
+  const add = () => {
+    const before = project.glyphs.length;
+    apply((p) => {
+      let q = fresh.reduce((acc, cp) => addGlyph(acc, { unicodes: [cp] }), p);
+      if (name.trim()) q = addGlyph(q, { name: name.trim().replace(/\s+/g, '_') });
+      return q;
+    }, `Added ${plural(fresh.length + (name.trim() ? 1 : 0), 'glyph')}`);
+    onDone(Array.from({ length: fresh.length + (name.trim() ? 1 : 0) }, (_, k) => before + k));
+  };
+  return (
+    <div className={cn(panelCls, 'p-3 space-y-2')}>
+      <div className="grid sm:grid-cols-2 gap-2">
+        <label className="block"><span className={labelCls}>Characters to add (type or paste)</span><input value={chars} onChange={(e) => setChars(e.target.value)} placeholder="ৎ ৳ ₹" className={cn(fieldCls, 'mt-0.5 text-sm')} /></label>
+        <label className="block"><span className={labelCls}>Or a glyph with no character (for ligatures and alternates)</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="ka_ssa" className={cn(fieldCls, 'mt-0.5 text-sm')} /></label>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+        <Button size="sm" disabled={!fresh.length && !name.trim()} onClick={add}><Plus size={14} /> Add {fresh.length + (name.trim() ? 1 : 0) || ''}</Button>
+        {cps.length > fresh.length && <span>{plural(cps.length - fresh.length, 'character')} already in the font.</span>}
+        <span>New glyphs start empty: draw them, import an SVG, or copy them from another font.</span>
+      </div>
     </div>
   );
 };

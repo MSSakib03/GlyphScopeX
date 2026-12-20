@@ -38,6 +38,10 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
   const [mode, setMode] = useState('check');
   const [selection, setSelection] = useState(() => new Set());
   const [filter, setFilter] = useState({ type: 'all' });
+  const [editing, setEditing] = useState(null); // glyph open in the editor
+  const [refId, setRefId] = useState(''); // open font shown behind the edited glyph
+  const [refProject, setRefProject] = useState(null);
+  const sourceCache = useRef(new Map());
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(true);
   const docRef = useRef(doc);
@@ -72,7 +76,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
   // ---------------------------------------------------------------------------
   // Opening and closing projects
   // ---------------------------------------------------------------------------
-  const begin = (d, firstMode = 'check') => { setDoc(d); setSelection(new Set()); setFilter({ type: 'all' }); setMode(firstMode); setTab?.('project'); };
+  const begin = (d, firstMode = 'check') => { setDoc(d); setSelection(new Set()); setFilter({ type: 'all' }); setMode(firstMode); setEditing(null); setTab?.('project'); };
   const editFont = async (entry, { glyphs = null, mode: firstMode } = {}) => {
     if (entry.projectId) {
       const rec = await loadProject(entry.projectId).catch(() => null);
@@ -190,6 +194,21 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
       onCompare?.({ editedId, originalBuffer: docRef.current.original, originalName: docRef.current.sourceName, sourceKey: docRef.current.sourceKey });
     } catch (err) { toast.error(`Could not compare: ${err?.message || err}`); }
   };
+  /** Another open font as a project (for copying glyphs and the editor's background), read once. */
+  const openSource = useCallback(async (fontId) => {
+    const entry = fontList.find(f => String(f.id) === String(fontId));
+    if (!entry) return null;
+    if (!sourceCache.current.has(entry.id)) sourceCache.current.set(entry.id, openProject(entry.buffer, { parseCff }).catch(() => null));
+    return sourceCache.current.get(entry.id);
+  }, [fontList]);
+  useEffect(() => {
+    let live = true;
+    if (!refId) { setRefProject(null); return undefined; }
+    openSource(refId).then(p => { if (live) setRefProject(p); });
+    return () => { live = false; };
+  }, [refId, openSource]);
+  const otherFonts = doc ? fontList.filter(f => f.projectId !== doc.id) : [];
+  const editGlyph = (gid) => { setEditing(gid); setSelection(new Set([gid])); setMode('glyphs'); };
   const showGlyphs = (ids, label) => { setSelection(new Set()); setFilter({ type: 'issue', ids, label: label.length > 28 ? 'From a check' : label }); setMode('glyphs'); };
 
   // ---------------------------------------------------------------------------
@@ -198,7 +217,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
   const sidebarPanel = !doc ? (
     <div className="px-4 py-6 text-center text-xs text-gray-500 dark:text-gray-400">Open a project to see its tools here.</div>
   ) : tab === 'glyph' ? (
-    <GlyphPanel project={doc.project} selection={selection} apply={apply} onSelectAll={() => { setSelection(new Set(doc.project.glyphs.map((_, i) => i))); setMode('glyphs'); }} />
+    <GlyphPanel project={doc.project} selection={selection} apply={apply} onSelectAll={() => { setSelection(new Set(doc.project.glyphs.map((_, i) => i))); setMode('glyphs'); }} sources={otherFonts} openSource={openSource} onEdit={editGlyph} />
   ) : tab === 'export' ? (
     <ExportPanel doc={doc} onOpenInApp={openInApp} onCompare={toCompare} onTester={toTester} />
   ) : (
@@ -235,7 +254,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
             </div>
           </div>
           {mode === 'check' && <CheckMode project={doc.project} apply={apply} onShowGlyphs={showGlyphs} family={compiled.family} originalFamily={originalFamily} />}
-          {mode === 'glyphs' && <GlyphsMode project={doc.project} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => { setTab?.('glyph'); onShowSidebar?.(); }} />}
+          {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => { setTab?.('glyph'); onShowSidebar?.(); }} editing={editing} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} />}
           {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
           {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}
         </>

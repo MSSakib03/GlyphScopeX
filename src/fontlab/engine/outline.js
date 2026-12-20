@@ -185,3 +185,35 @@ export const pointCount = (outline) => (outline.components?.length ? outline.com
 
 /** "3:4,12,5" — contour lengths, to tell whether variation deltas still fit an edited outline. */
 export const structureKey = (outline) => (outline.components?.length ? `c${outline.components.length}` : outline.contours.map(c => c.length).join(','));
+
+const pointInPolygon = (x, y, poly) => {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]; const b = poly[j];
+    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+};
+
+/** Contours drawn the wrong way round (TrueType: outer clockwise, holes counter-clockwise). */
+export const wrongDirection = (contours) => {
+  const wrong = [];
+  contours.forEach((c, i) => {
+    if (c.length < 3) return;
+    const area = signedArea(c);
+    if (Math.abs(area) < 1) return;
+    const probe = c.find(pt => pt.on) || c[0];
+    let depth = 0;
+    contours.forEach((o, k) => { if (k !== i && o.length >= 3 && Math.abs(signedArea(o)) > Math.abs(area) && pointInPolygon(probe.x, probe.y, o)) depth++; });
+    const shouldBeClockwise = depth % 2 === 0;
+    if ((area < 0) !== shouldBeClockwise) wrong.push(i);
+  });
+  return wrong;
+};
+
+
+/** The same contours, each turned to the TrueType direction (outer clockwise, holes counter-clockwise). */
+export const correctDirections = (contours) => {
+  const bad = new Set(wrongDirection(contours));
+  return bad.size ? contours.map((c, i) => (bad.has(i) ? reverseContour(c) : c)) : contours;
+};
