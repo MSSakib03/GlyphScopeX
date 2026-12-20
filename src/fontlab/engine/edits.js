@@ -1,7 +1,7 @@
 // Changes to a project. Every function returns a new project (the old one is left as it was,
 // so it can serve as an undo step); glyphs that don't change keep their objects.
 
-import { makeMatrix, multiply, transformContours, structureKey, boundsOfContours, applyPoint, isIdentity } from './outline';
+import { makeMatrix, multiply, transformContours, structureKey, boundsOfContours, applyPoint, isIdentity, correctDirections } from './outline';
 import { expandGlyphVariations, encodeGlyphVariations } from './gvar';
 import { resolveContours, glyphBounds, inkBounds, uniName } from './project';
 import { setName } from './tables/name';
@@ -212,3 +212,71 @@ export const alignGlyphs = (p, gids, edge, value) => {
   });
   return q;
 };
+
+// ---------------------------------------------------------------------------
+// Bringing outlines in: from SVG drawings and from other fonts
+// ---------------------------------------------------------------------------
+
+const roundContours = (contours) => contours.map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y) })));
+
+/** Where an imported drawing goes, as a bottom and a height in font units. */
+export const fitTarget = (p, gid, fit) => {
+  const ink = gid !== null && gid !== undefined ? inkBounds(p, gid) : null;
+  const cap = p.os2.sCapHeight || Math.round(p.upm * 0.7);
+  if (fit === 'glyph' && ink && ink.yMax > ink.yMin) return { bottom: ink.yMin, height: ink.yMax - ink.yMin, left: ink.xMin };
+  if (fit === 'x') return { bottom: 0, height: p.os2.sxHeight || Math.round(p.upm * 0.5) };
+  if (fit === 'em') {
+    // the drawing's page becomes one em, split around the baseline like the font's line
+    const line = (p.hhea.ascender - p.hhea.descender) || p.upm;
+    return { bottom: Math.round((p.hhea.descender * p.upm) / line), height: p.upm, useViewBox: true };
+  }
+  return { bottom: 0, height: cap };
+};
+
+/**
+ * Put drawn contours (in a drawing's own units, y down as in SVG) into a glyph.
+ * @param {{ fit?: 'glyph'|'cap'|'x'|'em', keepWidth?: boolean, viewBox?: {x,y,w,h}|null }} opts
+ */
+export const importDrawing = (p, gid, contours, { fit = 'glyph', keepWidth = false, viewBox = null } = {}) => {
+  if (!contours.length) return p;
+  const g = p.glyphs[gid];
+  const up = contours.map(c => c.map(pt => ({ ...pt, y: -pt.y })));
+  const ink = boundsOfContours(up);
+  const target = fitTarget(p, gid, fit);
+  const src = target.useViewBox && viewBox ? { xMin: viewBox.x, xMax: viewBox.x + viewBox.w, yMin: -(viewBox.y + viewBox.h), yMax: -viewBox.y } : ink;
+  const h = src.yMax - src.yMin || 1;
+  const s = target.height / h;
+  const sb = Math.round(p.upm * 0.06);
+  const left = target.left ?? (target.useViewBox ? 0 : sb);
+  const m = [s, 0, 0, s, left - src.xMin * s, target.bottom - src.yMin * s];
+  const placed = roundContours(correctDirections(transformContours(up, m)));
+  const nb = boundsOfContours(placed);
+  const width = target.useViewBox && viewBox ? Math.round(viewBox.w * s) : Math.round(nb.xMax + sb);
+  const oldInk = inkBounds(p, gid);
+  const advance = keepWidth ? g.advance : (fit === 'glyph' && oldInk ? Math.round(nb.xMax + (g.advance - oldInk.xMax)) : width);
+  const next = { ...g, contours: placed, components: [], advance: Math.max(0, advance), edited: true, instructions: null };
+  next.vars = null;
+  const glyphs = p.glyphs.slice(); glyphs[gid] = next;
+  return { ...p, glyphs };
+};
+
+/**
+ * Copy a glyph from another project (another font), scaled to this font's units per em.
+ * @param {{ keepWidth?: boolean, dx?: number, dy?: number, scale?: number }} opts
+ */
+export const copyGlyphFrom = (p, gid, src, srcGid, { keepWidth = false, scale = 1, dx = 0, dy = 0 } = {}) => {
+  const g = p.glyphs[gid];
+  const k = (p.upm / src.upm) * scale;
+  const contours = roundContours(transformContours(resolveContours(src, srcGid), [k, 0, 0, k, dx, dy]).map(c => c.map(pt => ({ ...pt }))));
+  const advance = keepWidth ? g.advance : Math.round(src.glyphs[srcGid].advance * k);
+  const next = { ...g, contours, components: [], advance, edited: true, instructions: null };
+  next.vars = structureKey(g) === structureKey(next) ? g.vars : null;
+  const glyphs = p.glyphs.slice(); glyphs[gid] = next;
+  return { ...p, glyphs };
+};
+
+/** Copies of glyphs, added at the end without code points. */
+export const duplicateGlyphs = (p, gids) => gids.reduce((acc, gid) => {
+  const g = acc.glyphs[gid];
+  return addGlyph(acc, { name: `${g.name}.copy`, advance: g.advance, contours: g.contours, components: g.components });
+}, p);

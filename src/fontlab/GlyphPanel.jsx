@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Move, Maximize2, FlipHorizontal2, FlipVertical2, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Shrink, MoveHorizontal, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Tag, Layers } from 'lucide-react';
+import { Replace, PenTool, Move, Maximize2, FlipHorizontal2, FlipVertical2, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Shrink, MoveHorizontal, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Tag, Layers } from 'lucide-react';
 import { Button, Segmented, Section } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { glyphBounds, inkBounds } from './engine/project';
-import { transformGlyphs, fitInside, alignGlyphs, setSpacing, setGlyphProps, setUnicodes, decompose } from './engine/edits';
+import toast from 'react-hot-toast';
+import { transformGlyphs, fitInside, alignGlyphs, setSpacing, setGlyphProps, setUnicodes, decompose, copyGlyphFrom, importDrawing } from './engine/edits';
+import { svgToContours } from './engine/svgImport';
 import { charOf, glyphPath, hex, verticalFrame, fieldCls, labelCls, checkRow, checkCls } from './labUtils';
 
 const num = (v, fallback = 0) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
@@ -31,7 +33,7 @@ const originOf = (kind, b) => {
 };
 
 /** The sidebar's Glyph tab: change the selected glyphs, in font units. */
-const GlyphPanel = ({ project, selection, apply, onSelectAll }) => {
+const GlyphPanel = ({ project, selection, apply, onSelectAll, sources = [], openSource, onEdit }) => {
   const ids = [...selection].filter(i => project.glyphs[i]).sort((a, b) => a - b);
   const one = ids.length === 1 ? ids[0] : null;
   const [move, setMove] = useState({ dx: 0, dy: 0 });
@@ -148,6 +150,13 @@ const GlyphPanel = ({ project, selection, apply, onSelectAll }) => {
       </Section>
 
       {g && (
+        <Section id="lab-replace" title="Replace the drawing" icon={Replace} dense defaultOpen={false}>
+          <ReplaceFields key={one} project={project} gid={one} apply={apply} sources={sources} openSource={openSource} what={what} />
+          {onEdit && <Button variant="outline" size="sm" className="w-full" onClick={() => onEdit(one)}><PenTool size={14} /> Draw it point by point</Button>}
+        </Section>
+      )}
+
+      {g && (
         <Section id="lab-identity" title="Name and code point" icon={Tag} dense defaultOpen={false}>
           <IdentityFields key={one} project={project} gid={one} apply={apply} />
           {g.components?.length > 0 && (
@@ -157,6 +166,94 @@ const GlyphPanel = ({ project, selection, apply, onSelectAll }) => {
             </div>
           )}
         </Section>
+      )}
+    </div>
+  );
+};
+
+const FITS = [
+  { value: 'glyph', label: 'Same size and place as now' },
+  { value: 'cap', label: 'Capital height, on the baseline' },
+  { value: 'x', label: 'x-height, on the baseline' },
+  { value: 'em', label: "The drawing's page as one em" },
+];
+const SIZES = [
+  { value: 'em', label: 'Same size on the em' },
+  { value: 'cap', label: 'Match capital heights' },
+  { value: 'x', label: 'Match x-heights' },
+];
+
+/** Replace one glyph's drawing with another font's glyph, an SVG file or SVG code from the clipboard. */
+const ReplaceFields = ({ project, gid, apply, sources, openSource, what }) => {
+  const g = project.glyphs[gid];
+  const [from, setFrom] = useState(sources[0] ? String(sources[0].id) : 'svg');
+  const [char, setChar] = useState(charOf(g) || '');
+  const [size, setSize] = useState('em');
+  const [fit, setFit] = useState('glyph');
+  const [keepWidth, setKeepWidth] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const fromFont = from !== 'svg';
+
+  const fromSvg = (text) => {
+    let drawing;
+    try { drawing = svgToContours(text); } catch { drawing = null; }
+    if (!drawing?.contours.length) { toast.error('No shapes found in that SVG. Text and pictures inside it are skipped, so turn them into outlines first.'); return; }
+    apply((p) => importDrawing(p, gid, drawing.contours, { fit, keepWidth, viewBox: drawing.viewBox }), `Drew ${what} from an SVG`);
+  };
+  const copyFromFont = async () => {
+    setBusy(true);
+    try {
+      const src = await openSource(from);
+      if (!src) { toast.error('That font could not be read.'); return; }
+      const cp = [...char][0]?.codePointAt(0);
+      let sg = cp !== undefined ? src.glyphs.findIndex(x => x.unicodes.includes(cp)) : -1;
+      if (sg < 0 && char) sg = src.glyphs.findIndex(x => x.name === char.trim());
+      if (sg < 0) { toast.error(`${sources.find(f => String(f.id) === from)?.name || 'That font'} has no "${char}".`); return; }
+      const ratio = (a, b) => (a && b ? a / b : 1);
+      const k = size === 'cap' ? ratio(project.os2.sCapHeight / project.upm, src.os2.sCapHeight / src.upm)
+        : size === 'x' ? ratio(project.os2.sxHeight / project.upm, src.os2.sxHeight / src.upm) : 1;
+      apply((p) => copyGlyphFrom(p, gid, src, sg, { keepWidth, scale: k }), `Copied ${what} from another font`);
+    } finally { setBusy(false); }
+  };
+  const paste = async () => {
+    let text = '';
+    try { text = await navigator.clipboard.readText(); } catch { /* clipboard blocked */ }
+    if (!/<svg[\s>]/i.test(text)) { toast.error('Copy SVG code first (from Figma, Illustrator or Inkscape: Copy as SVG).'); return; }
+    fromSvg(text);
+  };
+
+  return (
+    <div className="space-y-2">
+      <label className="block"><span className={labelCls}>Take it from</span>
+        <select value={from} onChange={(e) => setFrom(e.target.value)} className={cn(fieldCls, 'mt-0.5')}>
+          {sources.map(f => <option key={f.id} value={String(f.id)}>{f.name}</option>)}
+          <option value="svg">An SVG drawing</option>
+        </select>
+      </label>
+      {fromFont ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block"><span className={labelCls}>Its character</span><input value={char} onChange={(e) => setChar(e.target.value)} className={cn(fieldCls, 'mt-0.5')} placeholder={g.name} /></label>
+            <label className="block"><span className={labelCls}>Size</span>
+              <select value={size} onChange={(e) => setSize(e.target.value)} className={cn(fieldCls, 'mt-0.5')}>{SIZES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+            </label>
+          </div>
+        </>
+      ) : (
+        <label className="block"><span className={labelCls}>Fit it to</span>
+          <select value={fit} onChange={(e) => setFit(e.target.value)} className={cn(fieldCls, 'mt-0.5')}>{FITS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        </label>
+      )}
+      <label className={checkRow}><input type="checkbox" className={checkCls} checked={keepWidth} onChange={(e) => setKeepWidth(e.target.checked)} /> Keep this glyph's width</label>
+      {fromFont ? (
+        <Button size="sm" className="w-full" disabled={busy || !char} onClick={copyFromFont}>Copy it in</Button>
+      ) : (
+        <div className="grid grid-cols-2 gap-1.5">
+          <label className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-brand-600 hover:bg-brand-700 text-white shadow-sm cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
+            Choose SVG file<input type="file" accept=".svg,image/svg+xml" className="sr-only" onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) fromSvg(await f.text()); }} />
+          </label>
+          <Button variant="outline" size="sm" onClick={paste}>Paste SVG code</Button>
+        </div>
       )}
     </div>
   );
