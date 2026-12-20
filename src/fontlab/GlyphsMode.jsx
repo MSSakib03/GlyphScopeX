@@ -39,6 +39,8 @@ export const GlyphCell = React.memo(({ project, gid, frame, size, selected, flag
         <line x1={left - pad} x2={right + pad} y1={-winBottom} y2={-winBottom} className="stroke-red-400/60" strokeWidth={w / 200} strokeDasharray={`${w / 40} ${w / 60}`} />
         <path d={glyphPath(project, gid)} transform="scale(1 -1)" className={cut ? 'fill-red-600 dark:fill-red-400' : 'fill-gray-900 dark:fill-gray-100'} />
       </svg>
+      {/* an empty glyph shows its character faintly, as a guide to draw it */}
+      {!b && label && !/\s/.test(label) && <span aria-hidden="true" className="absolute inset-x-0 top-0 flex items-center justify-center text-gray-300 dark:text-gray-600 pointer-events-none select-none" style={{ height: size, fontSize: size * 0.45 }}>{label}</span>}
       <div className="absolute bottom-0 inset-x-0 h-[22px] px-1.5 flex items-center justify-between gap-1 border-t border-gray-100 dark:border-gray-800 text-[10px] text-gray-500 dark:text-gray-400">
         <span className="truncate">{label ? <span className="text-gray-800 dark:text-gray-200">{label}</span> : g.name}</span>
         {g.edited && <span className="w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0" title="Changed" />}

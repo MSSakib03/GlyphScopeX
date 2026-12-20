@@ -1,0 +1,91 @@
+// Rules a person writes for a font: ligatures, conjuncts and other replacements (GSUB), and
+// kerning pairs (GPOS). They are kept with the project as data and joined to the font's own
+// layout each time the font is built, so they can be changed or removed later.
+
+import { writeLayout, ligatureSubtable, singleSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
+
+/** Features a rule can go in, with what they are for. Indic forms only act in Indic text. */
+export const RULE_FEATURES = [
+  { tag: 'liga', label: 'Ligature (on by default)', kind: 'sub' },
+  { tag: 'dlig', label: 'Optional ligature (off unless asked for)', kind: 'sub' },
+  { tag: 'salt', label: 'Alternate (off unless asked for)', kind: 'sub' },
+  { tag: 'ss01', label: 'Style set 1 (off unless asked for)', kind: 'sub' },
+  { tag: 'ss02', label: 'Style set 2 (off unless asked for)', kind: 'sub' },
+  { tag: 'akhn', label: 'Bangla conjunct (যুক্তাক্ষর), such as ক্ষ', kind: 'sub', indic: true },
+  { tag: 'rphf', label: 'Bangla reph (র্ above the letter)', kind: 'sub', indic: true },
+  { tag: 'blwf', label: 'Bangla below form, such as ra-phala (্র)', kind: 'sub', indic: true },
+  { tag: 'pstf', label: 'Bangla after form, such as ya-phala (্য)', kind: 'sub', indic: true },
+  { tag: 'half', label: 'Bangla half form (a letter with hasanta before another)', kind: 'sub', indic: true },
+  { tag: 'pres', label: 'Bangla presentation form, such as রু or ক্র', kind: 'sub', indic: true },
+  { tag: 'kern', label: 'Kerning pair', kind: 'kern' },
+];
+export const RULE_SCRIPTS = ['DFLT', 'latn', 'beng', 'bng2', 'deva', 'dev2'];
+
+/** Glyph ids for names (first match), or null where a name isn't in the font. */
+const idsOf = (p, names) => {
+  const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); });
+  return names.map(n => (at.has(n) ? at.get(n) : null));
+};
+
+/**
+ * Lookups for a project's rules.
+ * @returns {{ GSUB: Uint8Array|null, GPOS: Uint8Array|null, problems: { index: number, message: string }[] }}
+ */
+export const buildRuleTables = (p, rules = p.rules || []) => {
+  const problems = [];
+  const sub = new Map(); // feature → { ligs: [], singles: Map }
+  const pairs = new Map(); // left → [[right, value]]
+  rules.forEach((r, index) => {
+    const ids = idsOf(p, [...r.input, ...(r.kind === 'sub' ? [r.output] : [])]);
+    const missing = [...r.input, ...(r.kind === 'sub' ? [r.output] : [])].filter((_, i) => ids[i] === null);
+    if (missing.length) { problems.push({ index, message: `Not in the font: ${missing.join(', ')}` }); return; }
+    if (r.kind === 'kern') {
+      if (r.input.length !== 2 || !Number.isFinite(r.value)) { problems.push({ index, message: 'A kerning pair needs two glyphs and a number.' }); return; }
+      const [l, rt] = ids;
+      (pairs.get(l) || pairs.set(l, []).get(l)).push([rt, Math.round(r.value)]);
+      return;
+    }
+    const input = ids.slice(0, r.input.length); const out = ids[ids.length - 1];
+    if (!input.length) { problems.push({ index, message: 'Nothing to replace.' }); return; }
+    if (!sub.has(r.feature)) sub.set(r.feature, { ligs: [], singles: new Map() });
+    const f = sub.get(r.feature);
+    if (input.length === 1) {
+      if (f.singles.has(input[0])) { problems.push({ index, message: 'An earlier rule in this feature already replaces that glyph.' }); return; }
+      f.singles.set(input[0], out);
+    } else {
+      if (f.ligs.some(l => l.input.join() === input.join())) { problems.push({ index, message: 'An earlier rule in this feature already replaces those glyphs.' }); return; }
+      f.ligs.push({ input, out });
+    }
+  });
+
+  let GSUB = null;
+  if (sub.size) {
+    const lookups = []; const features = [];
+    [...sub.keys()].sort().forEach(tag => {
+      const f = sub.get(tag); const idx = [];
+      if (f.ligs.length) { idx.push(lookups.length); lookups.push({ type: 4, subtables: [ligatureSubtable(f.ligs)] }); }
+      if (f.singles.size) { idx.push(lookups.length); lookups.push({ type: 1, subtables: [singleSubtable(f.singles)] }); }
+      features.push({ tag, lookups: idx });
+    });
+    GSUB = writeLayout('GSUB', RULE_SCRIPTS, features, lookups);
+  }
+  const GPOS = pairs.size ? writeLayout('GPOS', RULE_SCRIPTS, [{ tag: 'kern', lookups: [0] }], [{ type: 2, subtables: pairPosSubtables(pairs) }]) : null;
+  return { GSUB, GPOS, problems };
+};
+
+/** The font's own GSUB and GPOS with the rules joined in (glyph ids already match). */
+export const withRules = (p, tables) => {
+  if (!p.rules?.length) return tables;
+  const { GSUB, GPOS } = buildRuleTables(p);
+  const out = { ...tables };
+  if (GSUB) out.GSUB = mergeLayout('GSUB', tables.GSUB || null, GSUB, { glyphOffset: 0 });
+  if (GPOS) out.GPOS = mergeLayout('GPOS', tables.GPOS || null, GPOS, { glyphOffset: 0 });
+  return out;
+};
+
+// Rules travel inside the saved project as a private table, never in a downloaded font.
+export const RULES_TAG = 'GSXr';
+export const encodeRules = (rules) => new TextEncoder().encode(JSON.stringify({ v: 1, rules }));
+export const decodeRules = (bytes) => {
+  try { const d = JSON.parse(new TextDecoder().decode(bytes)); return Array.isArray(d.rules) ? d.rules : []; } catch { return []; }
+};
