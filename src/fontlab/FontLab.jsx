@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, SlidersHorizontal, FlaskConical, Download, ChevronLeft, Spline } from 'lucide-react';
+import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, SlidersHorizontal, FlaskConical, Download, ChevronLeft, Spline, Replace } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { Button } from '../components/UIComponents';
@@ -17,6 +17,8 @@ import InfoMode from './InfoMode';
 import VariableMode from './VariableMode';
 import VariableBuilder from './VariableBuilder';
 import MergeBuilder from './MergeBuilder';
+import NewFont from './NewFont';
+import RulesMode from './RulesMode';
 import GlyphPanel from './GlyphPanel';
 import { ExportPanel, ProjectPanel } from './LabPanels';
 import { buildFontFile, defaultFileStem } from './labExport';
@@ -26,6 +28,7 @@ const MODES = [
   { value: 'glyphs', label: 'Glyphs', icon: Grid3x3, title: 'Move, resize and respace glyphs' },
   { value: 'metrics', label: 'Metrics', icon: Ruler, title: 'Line spacing and clipping limits' },
   { value: 'info', label: 'Info', icon: FileText, title: 'Names, style and licence' },
+  { value: 'rules', label: 'Rules', icon: Replace, title: 'Ligatures, conjuncts and kerning you add' },
   { value: 'axes', label: 'Axes', icon: Spline, title: 'Variable axes, named styles and static fonts', variable: true },
 ];
 const HISTORY_LIMIT = 100;
@@ -61,7 +64,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
   const save = useCallback(async (d) => {
     if (!d) return;
     try {
-      const bytes = compileProject(d.project);
+      const bytes = compileProject(d.project, { forStorage: true });
       await saveProject({ id: d.id, name: d.name, sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, bytes, original: d.original, glyphCount: d.project.glyphs.length });
       if (docRef.current?.project === d.project) setSaved(true);
       refreshList();
@@ -246,12 +249,14 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
   return (
     <div className="pb-32 max-w-6xl mx-auto space-y-4 animate-fade-in">
       {slot && createPortal(<div key={`lab-${tab}-${doc?.id || 'none'}`}>{sidebarPanel}</div>, slot)}
-      {!doc && screen === 'merge' ? (
+      {!doc && screen === 'new' ? (
+        <NewFont onCreated={openBuilt} onBack={() => setScreen(null)} />
+      ) : !doc && screen === 'merge' ? (
         <MergeBuilder fontList={fontList} openSource={openSource} onBuilt={openBuilt} onBack={() => setScreen(null)} />
       ) : !doc && screen === 'variable' ? (
         <VariableBuilder fontList={fontList} openSource={openSource} onBuilt={(bytes, o) => openBuilt(bytes, { ...o, mode: 'axes' })} onBack={() => setScreen(null)} />
       ) : !doc ? (
-        <LabHome fontList={fontList} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onMakeVariable={() => setScreen('variable')} onJoin={() => setScreen('merge')} busy={busy} />
+        <LabHome fontList={fontList} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onMakeVariable={() => setScreen('variable')} onJoin={() => setScreen('merge')} onNew={() => setScreen('new')} busy={busy} />
       ) : (
         <>
           <div className="flex items-center gap-2 flex-wrap">
@@ -279,6 +284,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
           {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => { setTab?.('glyph'); onShowSidebar?.(); }} editing={editing} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} />}
           {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
           {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}
+          {mode === 'rules' && <RulesMode project={doc.project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = doc.project.glyphs.findIndex(g => g.name === name); if (gid >= 0) editGlyph(gid); }} />}
           {mode === 'axes' && isVariable(doc.project) && <VariableMode project={doc.project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={openBuilt} onAddFonts={addFonts} />}
         </>
       )}

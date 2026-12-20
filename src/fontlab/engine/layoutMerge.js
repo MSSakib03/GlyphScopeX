@@ -252,12 +252,23 @@ export const readLayout = (bytes, tag) => {
 // --- writing -------------------------------------------------------------------------------
 const tagCmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** Indic scripts have an old and a new OpenType tag; a shaper uses the new one when a font has it. */
+export const INDIC_TAGS = [['beng', 'bng2', 'Bengali'], ['deva', 'dev2', 'Devanagari'], ['gujr', 'gjr2', 'Gujarati'], ['guru', 'gur2', 'Gurmukhi'], ['knda', 'knd2', 'Kannada'], ['mlym', 'mlm2', 'Malayalam'], ['orya', 'ory2', 'Oriya'], ['taml', 'tml2', 'Tamil'], ['telu', 'tel2', 'Telugu'], ['mymr', 'mym2', 'Myanmar']];
+const pairOf = (tag) => INDIC_TAGS.find(p => p[0] === tag || p[1] === tag);
+/** The script a shaper would use in a font for text tagged `tag`: the tag, its old/new twin, then the defaults. */
+const pickScript = (scripts, tag) => {
+  const pair = pairOf(tag);
+  const order = [tag, ...(pair ? pair.slice(0, 2).filter(t => t !== tag) : []), 'DFLT', 'dflt', 'latn'];
+  for (const t of order) { const s = scripts.find(x => x.tag === t); if (s) return s; }
+  return null;
+};
+
 /**
  * Join two GSUB or GPOS tables. `b` is the second font's table as it is in its own font.
  * @param {'GSUB'|'GPOS'} tag
  * @param {{ glyphOffset: number, scale?: number, markClassOffset?: number, markSetOffset?: number }} opts
  */
-export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset = 0, markSetOffset = 0 }) => {
+export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset = 0, markSetOffset = 0, owners = {} }) => {
   if (!b) return a || null;
   const A = readLayout(a, tag);
   const bCopy = b.slice();
@@ -295,9 +306,17 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
     else if (lb && lb.required !== 0xFFFF) required = req(B0, lb, A.lookups.length);
     return { required, features: idx };
   };
-  const scriptTags = [...new Set([...A.scripts, ...B0.scripts].map(s => s.tag))].sort(tagCmp);
+  // For an Indic script, the font that draws its letters decides whether the old or new tags
+  // stay: a font made for the old shaping must not be read with the new one.
+  let scriptTags = [...new Set([...A.scripts, ...B0.scripts].map(s => s.tag))];
+  INDIC_TAGS.forEach(([v1, v2, name]) => {
+    const owner = owners[name] === 'b' ? B0 : A;
+    const own = owner.scripts.map(s => s.tag).filter(t => t === v1 || t === v2);
+    if (own.length) scriptTags = scriptTags.filter(t => (t !== v1 && t !== v2) || own.includes(t));
+  });
+  scriptTags.sort(tagCmp);
   const scripts = scriptTags.map(st => {
-    const sa = A.scripts.find(s => s.tag === st); const sb = B0.scripts.find(s => s.tag === st);
+    const sa = pickScript(A.scripts, st); const sb = pickScript(B0.scripts, st);
     const langTags = [...new Set([...(sa ? sa.langs.keys() : []), ...(sb ? sb.langs.keys() : [])])].sort(tagCmp);
     return {
       tag: st,
@@ -441,43 +460,96 @@ export const readKernPairs = (bytes) => {
   return pairs;
 };
 
-/** A GPOS table with one 'kern' feature holding the pairs of an old 'kern' table. */
-export const kernToGpos = (kernBytes, scriptTags = ['DFLT', 'latn']) => {
-  const pairs = readKernPairs(kernBytes);
-  if (!pairs.size) return null;
-  const byLeft = new Map();
-  pairs.forEach((val, key) => { if (!val) return; const l = key >>> 16; const r = key & 0xFFFF; (byLeft.get(l) || byLeft.set(l, []).get(l)).push([r, val]); });
+/** PairPos format 1 subtables (XAdvance on the first glyph), split to stay under 64 KB. */
+export const pairPosSubtables = (byLeft) => {
   const lefts = [...byLeft.keys()].sort((x, y) => x - y);
-  // split into subtables that stay under 64 KB
   const chunks = []; let cur = []; let size = 0;
   lefts.forEach(l => { const s = 2 + 2 + byLeft.get(l).length * 4 + 4; if (size + s > 60000 && cur.length) { chunks.push(cur); cur = []; size = 0; } cur.push(l); size += s; });
   if (cur.length) chunks.push(cur);
-  const subtables = chunks.map(ls => {
+  return chunks.map(ls => {
     const w = new Writer(1024);
     w.u16(1).u16(0).u16(4).u16(0).u16(ls.length);
     const setRec = ls.map(() => { const at = w.pos; w.u16(0); return at; });
     w.setU16(2, w.pos); w.u16(1).u16(ls.length); ls.forEach(l => w.u16(l));
     ls.forEach((l, i) => {
       w.setU16(setRec[i], w.pos);
-      const recs = byLeft.get(l).sort((x, y) => x[0] - y[0]);
+      const recs = byLeft.get(l).slice().sort((x, y) => x[0] - y[0]);
       w.u16(recs.length); recs.forEach(([r, val]) => w.u16(r).i16(val));
     });
     return w.toBytes();
   });
-  const w = new Writer(2048);
+};
+
+/** LigatureSubst format 1 from [{ input: gids, out: gid }]; longer ligatures are tried first. */
+export const ligatureSubtable = (ligs) => {
+  const byFirst = new Map();
+  ligs.forEach(l => (byFirst.get(l.input[0]) || byFirst.set(l.input[0], []).get(l.input[0])).push(l));
+  const firsts = [...byFirst.keys()].sort((x, y) => x - y);
+  const w = new Writer(512);
+  w.u16(1).u16(0).u16(firsts.length);
+  const setRec = firsts.map(() => { const at = w.pos; w.u16(0); return at; });
+  w.setU16(2, w.pos); w.u16(1).u16(firsts.length); firsts.forEach(g => w.u16(g));
+  firsts.forEach((f, i) => {
+    const set = w.pos; w.setU16(setRec[i], set - 0);
+    const list = byFirst.get(f).slice().sort((x, y) => y.input.length - x.input.length);
+    w.u16(list.length);
+    const ligRec = list.map(() => { const at = w.pos; w.u16(0); return at; });
+    list.forEach((l, j) => { w.setU16(ligRec[j], w.pos - set); w.u16(l.out).u16(l.input.length); l.input.slice(1).forEach(g => w.u16(g)); });
+  });
+  return w.toBytes();
+};
+
+/** SingleSubst format 2 from a Map(from gid → to gid). */
+export const singleSubtable = (map) => {
+  const from = [...map.keys()].sort((x, y) => x - y);
+  const w = new Writer(256);
+  w.u16(2).u16(0).u16(from.length); from.forEach(g => w.u16(map.get(g)));
+  w.setU16(2, w.pos); w.u16(1).u16(from.length); from.forEach(g => w.u16(g));
+  return w.toBytes();
+};
+
+/**
+ * A whole GSUB or GPOS table: every script's default language system lists every feature;
+ * every lookup is an Extension lookup.
+ * @param {{ tag: string, lookups: number[] }[]} features
+ * @param {{ type: number, flag?: number, subtables: Uint8Array[] }[]} lookups
+ */
+export const writeLayout = (tag, scriptTags, features, lookups) => {
+  const feats = features.slice().sort((a, b) => tagCmp(a.tag, b.tag));
   const tags = [...new Set(scriptTags)].sort(tagCmp);
+  const w = new Writer(2048);
   w.u16(1).u16(0).u16(10).u16(0).u16(0);
   const sl = w.pos; w.u16(tags.length);
   const rec = tags.map(t => { w.tag(t); const at = w.pos; w.u16(0); return at; });
-  tags.forEach((t, i) => { const s = w.pos; w.setU16(rec[i], s - sl); w.u16(4).u16(0).u16(0).u16(0xFFFF).u16(1).u16(0); });
+  tags.forEach((t, i) => {
+    const s = w.pos; w.setU16(rec[i], s - sl);
+    w.u16(4).u16(0).u16(0).u16(0xFFFF).u16(feats.length);
+    feats.forEach((_, k) => w.u16(k));
+  });
   const fl = w.pos; w.setU16(6, fl);
-  w.u16(1).tag('kern').u16(8).u16(0).u16(1).u16(0);
+  w.u16(feats.length);
+  const fRec = feats.map(f => { w.tag(f.tag); const at = w.pos; w.u16(0); return at; });
+  feats.forEach((f, i) => { w.setU16(fRec[i], w.pos - fl); w.u16(0).u16(f.lookups.length); f.lookups.forEach(x => w.u16(x)); });
   const ll = w.pos; w.setU16(8, ll);
-  w.u16(1).u16(4);
-  const L = w.pos;
-  w.u16(9).u16(0).u16(subtables.length);
-  const subRec = subtables.map(() => { const at = w.pos; w.u16(0); return at; });
-  const ext = subtables.map((_, i) => { const e = w.pos; w.setU16(subRec[i], e - L); w.u16(1).u16(2); const at = w.pos; w.u32(0); return { e, at }; });
-  subtables.forEach((s, i) => { w.pad(2); w.setU32(ext[i].at, w.pos - ext[i].e); w.bytes(s); });
+  w.u16(lookups.length);
+  const lRec = lookups.map(() => { const at = w.pos; w.u16(0); return at; });
+  const ext = [];
+  lookups.forEach((l, i) => {
+    const L = w.pos; w.setU16(lRec[i], L - ll);
+    w.u16(EXT[tag]).u16(l.flag || 0).u16(l.subtables.length);
+    const subRec = l.subtables.map(() => { const at = w.pos; w.u16(0); return at; });
+    l.subtables.forEach((sub, j) => { const e = w.pos; w.setU16(subRec[j], e - L); w.u16(1).u16(l.type); ext.push({ e, at: w.pos, sub }); w.u32(0); });
+  });
+  ext.forEach(x => { w.pad(2); w.setU32(x.at, w.pos - x.e); w.bytes(x.sub); });
   return w.toBytes();
+};
+
+/** A GPOS table with one 'kern' feature holding the pairs of an old 'kern' table. */
+export const kernToGpos = (kernBytes, scriptTags = ['DFLT', 'latn']) => {
+  const pairs = readKernPairs(kernBytes);
+  if (!pairs.size) return null;
+  const byLeft = new Map();
+  pairs.forEach((val, key) => { if (!val) return; const l = key >>> 16; const r = key & 0xFFFF; (byLeft.get(l) || byLeft.set(l, []).get(l)).push([r, val]); });
+  if (!byLeft.size) return null;
+  return writeLayout('GPOS', scriptTags, [{ tag: 'kern', lookups: [0] }], [{ type: 2, subtables: pairPosSubtables(byLeft) }]);
 };

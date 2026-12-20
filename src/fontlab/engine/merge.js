@@ -2,11 +2,11 @@
 // font into a Bangla font), with their shaping and positioning rules, scaled and placed to fit.
 
 import { readSfnt, writeSfnt } from './sfnt';
-import { openProject, isVariable, uniName, inkBounds } from './project';
+import { openProject, compileProject, isVariable, uniName, inkBounds } from './project';
 import { transformContours } from './outline';
 import { setOS2, renameFamily } from './edits';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
-import { mergeLayout, mergeGdef, kernToGpos } from './layoutMerge';
+import { mergeLayout, mergeGdef, kernToGpos, INDIC_TAGS } from './layoutMerge';
 import { readLayoutSummary } from './layout';
 import { scriptOf } from '../../utils/scriptRuns';
 
@@ -116,7 +116,8 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
   if (!unicodes.length) throw new Error('The second font has none of the picked characters.');
 
   // the second font cut down to what is taken, with the glyphs its shaping reaches
-  const sub = await subsetFont(kernAsGposFile(bBuffer), { unicodes, glyphIds: [0], dropHinting: true });
+  // (rebuilt first: some fonts carry several character maps that disagree, and HarfBuzz may read the wrong one)
+  const sub = await subsetFont(kernAsGposFile(compileProject(bFull)), { unicodes, glyphIds: [0], dropHinting: true });
   const b = await openProject(sub, { parseCff });
   const go = a.glyphs.length;
   if (go + b.glyphs.length > 0xFFFF) throw new Error('The joined font would have more than 65,535 glyphs.');
@@ -142,7 +143,10 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
   // layout
   const rawA = kernAsGpos(a.raw);
   const gdef = mergeGdef(rawA.GDEF || null, b.raw.GDEF || null, go);
-  const opts = { glyphOffset: go, scale: k, markClassOffset: gdef.markClassOffset, markSetOffset: gdef.markSetOffset };
+  // who draws each Indic script's letters in the joined font
+  const owners = {};
+  INDIC_TAGS.forEach(([, , name]) => { if (unicodes.some(cp => scriptOf(String.fromCodePoint(cp))?.name === name)) owners[name] = 'b'; });
+  const opts = { glyphOffset: go, scale: k, markClassOffset: gdef.markClassOffset, markSetOffset: gdef.markSetOffset, owners };
   const raw = { ...rawA };
   ['GSUB', 'GPOS'].forEach(t => { const merged = mergeLayout(t, rawA[t] || null, b.raw[t] || null, opts); if (merged) raw[t] = merged; else delete raw[t]; });
   if (gdef.bytes) raw.GDEF = gdef.bytes; else delete raw.GDEF;
