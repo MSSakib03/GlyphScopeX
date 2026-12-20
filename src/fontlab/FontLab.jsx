@@ -7,7 +7,7 @@ import { Button } from '../components/UIComponents';
 import { cn, plural, MOD_KEY } from '../utils/utils';
 import { openProject, compileProject, familyName, styleName, newProjectId, isVariable } from './engine/project';
 import { checkProject } from './engine/health';
-import { listProjects, loadProject, saveProject, deleteProject } from './projectStore';
+import { listProjects, loadProject, saveProject, deleteProject, keepLabSession, takeLabSession } from './projectStore';
 import { useCompiledFont, useFontFace } from './labUtils';
 import LabHome from './LabHome';
 import CheckMode from './CheckMode';
@@ -41,12 +41,14 @@ const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`
  */
 const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen = false, onShowSidebar, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone }) => {
   const [projects, setProjects] = useState([]);
-  const [doc, setDoc] = useState(null);
-  const [mode, setMode] = useState('check');
+  // coming back to the Lab: the project that was open, where it was left
+  const [resumed] = useState(() => takeLabSession());
+  const [doc, setDoc] = useState(resumed?.doc || null);
+  const [mode, setMode] = useState(resumed?.mode || 'check');
   const [screen, setScreen] = useState(null); // a Lab page that isn't a project: 'variable'
   const [selection, setSelection] = useState(() => new Set());
   const [filter, setFilter] = useState({ type: 'all' });
-  const [editing, setEditing] = useState(null); // glyph open in the editor
+  const [editing, setEditing] = useState(resumed?.editing ?? null); // glyph open in the editor
   const [refId, setRefId] = useState(''); // open font shown behind the edited glyph
   const [refProject, setRefProject] = useState(null);
   const sourceCache = useRef(new Map());
@@ -80,6 +82,9 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
     return () => clearTimeout(t);
   }, [doc?.project, doc?.name]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (docRef.current) save(docRef.current); }, [save]);
+  const modeRef = useRef(mode); modeRef.current = mode;
+  const editingRef = useRef(editing); editingRef.current = editing;
+  useEffect(() => () => keepLabSession(docRef.current ? { doc: docRef.current, mode: modeRef.current, editing: editingRef.current } : null), []);
 
   // ---------------------------------------------------------------------------
   // Opening and closing projects
@@ -140,6 +145,12 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
   // A request from the rest of the app: edit this font, perhaps these glyphs
   useEffect(() => {
     if (!request) return;
+    // one of the Lab's own pages: a new font, joining fonts, a variable font
+    if (request.screen) {
+      onRequestDone?.();
+      (async () => { if (docRef.current) await closeProject(); setScreen(request.screen); })();
+      return;
+    }
     const entry = fontList.find(f => f.id === request.fontId);
     onRequestDone?.();
     if (!entry) return;

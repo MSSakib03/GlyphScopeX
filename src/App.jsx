@@ -1,15 +1,15 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, lazy, Suspense } from 'react';
 import {
-  Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2,
-  RotateCcw, Loader2, Search, CheckSquare, FileImage, FileType, FileJson, Copy,
-  Filter, Settings2, FolderOpen, Sparkles, Keyboard, Info, ZoomIn, ZoomOut, BarChart3, Package, GitCompare, Menu, FlaskConical,
-  CheckCircle2, Minimize2, History, Move, TextCursorInput, Maximize2, FileDown
+  Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2, RotateCcw, Loader2, Search, CheckSquare, Copy, Filter, Settings2, Sparkles, Keyboard, ZoomIn, ZoomOut, Package, GitCompare, Menu, FlaskConical, CheckCircle2, Minimize2, History, Move, TextCursorInput, Maximize2, FileDown,
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import toast, { Toaster } from 'react-hot-toast';
 
 import Sidebar from './components/Sidebar';
+import AppNav from './components/AppNav';
+import StartPage from './components/StartPage';
+import { navOf, NAV_LABELS } from './utils/nav';
 import GlyphCard from './components/GlyphCard';
 import BlockSection from './components/BlockSection';
 import PaginationControls from './components/PaginationControls';
@@ -2025,12 +2025,20 @@ export default function GlyphScopeX() {
     return () => { window.removeEventListener('popstate', onPop); window.removeEventListener('hashchange', onPop); };
   }, []);
   useEffect(() => {
-    const base = 'GlyphScopeX – Explore & Extract Glyphs!';
+    const base = 'GlyphScopeX – Explore, edit & make fonts';
     document.title = pageView === 'tester' ? 'Type Tester – GlyphScopeX' : pageView === 'compare' ? 'Compare fonts – GlyphScopeX' : pageView === 'lab' ? 'Font Lab – GlyphScopeX' : base;
   }, [pageView]);
   const changeCardSize = (dir) => setCardSize(cur => CARD_SIZE_ORDER[Math.max(0, Math.min(CARD_SIZE_ORDER.length - 1, CARD_SIZE_ORDER.indexOf(cur) + dir))]);
   const handleInspect = useCallback((idx) => { setInspectIndex(idx); setFocusedGlyphIndex(idx); }, []);
   const viewBlock = (block) => { setActiveBlockName(block.name); goToView('block'); };
+  // The main menu: one place per item; the glyph views all belong to Glyphs
+  const goToPlace = (id) => {
+    if (id === 'glyphs') { if (navOf(viewMode) !== 'glyphs' || viewMode !== 'all') { setActiveBlockName(null); goToView('all'); } return; }
+    if (id === 'overview') { if (navOf(viewMode) !== 'overview') goToView('overview'); return; }
+    if (viewMode !== id) goToView(id);
+  };
+  const openLabScreen = (screen) => { setLabRequest({ screen }); goToView('lab'); };
+  const editActiveInLab = (mode = 'check') => { if (!activeFont) { goToView('lab'); return; } setLabRequest({ fontId: activeFont.id, mode }); goToView('lab'); };
   const showAll = () => { setActiveBlockName(null); goToView('all'); };
   // Searching from a tool view (overview, kerning…) goes back to the glyphs, where the results are
   // In the Clipping view, which ignores the search, typing goes back to all glyphs so the results show
@@ -2486,6 +2494,8 @@ export default function GlyphScopeX() {
       {isBusy && (<div className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-brand-600 dark:text-brand-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading fonts…</span></div></div>)}
       {isDragging && (<div className="absolute inset-0 z-50 bg-brand-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop fonts here</h2><p className="text-brand-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
+      <AppNav view={viewMode} onGo={goToPlace} hasFont={!!font} onHome={viewMode === 'all' ? undefined : showAll} onOpenFonts={handleFileUpload}
+        panelOpen={isSidebarOpen} onTogglePanel={() => setIsSidebarOpen(o => !o)} onShortcuts={() => setShowShortcuts(true)} darkMode={darkMode} onToggleDark={() => setDarkMode(d => !d)} />
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
       {isSidebarOpen && <div className="md:hidden fixed inset-0 z-[45] bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
       <Sidebar
@@ -2501,7 +2511,7 @@ export default function GlyphScopeX() {
         compareFontIndex={compareFontIndex} setCompareFontIndex={setCompareFontIndex}
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
         onHome={viewMode === 'all' ? undefined : showAll}
-        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} compareOpen={viewMode === 'compare'} compareTab={compareTab} setCompareTab={setCompareTab} compareSlotRef={setCompareSlot} handleCompare={() => (viewMode === 'compare' ? showAll() : goToView('compare'))} labOpen={viewMode === 'lab'} labTab={labTab} setLabTab={setLabTab} labSlotRef={setLabSlot} handleLab={() => (viewMode === 'lab' ? showAll() : goToView('lab'))} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
+        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} compareOpen={viewMode === 'compare'} compareTab={compareTab} setCompareTab={setCompareTab} compareSlotRef={setCompareSlot} handleCompare={() => (viewMode === 'compare' ? showAll() : goToView('compare'))} labOpen={viewMode === 'lab'} labTab={labTab} setLabTab={setLabTab} labSlotRef={setLabSlot} handleLab={() => editActiveInLab('check')} placeLabel={NAV_LABELS[navOf(viewMode)]} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
         handleIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
         handleKerning={() => (viewMode === 'kerning' ? showAll() : goToView('kerning'))}
         handleSpecimen={() => (viewMode === 'specimen' ? showAll() : goToView('specimen'))}
@@ -2516,7 +2526,7 @@ export default function GlyphScopeX() {
         sampleGlyph={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => hasUnicode(g) && /\p{L}/u.test(String.fromCodePoint(g.unicode))) || glyphs[0] || null} sampleUnencoded={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => !hasUnicode(g) && g.index > 0) || glyphs.find(g => !hasUnicode(g) && g.index > 0) || null} exportFontName={font ? exportFontName() : 'font'} blockNameOf={blockNameOf}
       />
 
-      <main ref={mainRef} className="flex-1 flex flex-col h-full overflow-hidden relative min-w-0">
+      <main ref={mainRef} className="flex-1 flex flex-col h-full overflow-hidden relative min-w-0 pb-[calc(3.6rem+env(safe-area-inset-bottom))] md:pb-0">
         <header className="sm:min-h-16 py-2 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex flex-wrap items-center justify-between px-3 sm:px-4 lg:px-6 shrink-0 z-30 gap-x-2 sm:gap-x-3 gap-y-2">
           {/* On phones this group is "display: contents", so the search box can take its own row.
               Wider, it never shrinks below its content: when the sidebar and the inspector leave
@@ -2524,12 +2534,12 @@ export default function GlyphScopeX() {
               instead of being cut off. */}
           <div className="contents sm:flex sm:flex-wrap items-center gap-x-3 gap-y-2 flex-1 sm:min-w-min">
             <Button data-menu-button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title={pageView ? 'Open the sidebar: settings and export' : 'Open the sidebar: fonts, settings, export, blocks'} className="md:hidden"><Menu size={20} /></Button>
-            {/* Wider screens show the logo in the collapsed sidebar; in between, it stays here */}
-            {!isSidebarOpen && <span className="hidden sm:block md:hidden"><AppLogo compact onHome={viewMode === 'all' ? undefined : showAll} /></span>}
+            {/* Wider screens show the logo in the main menu; in between, it stays here */}
+            <span className="hidden sm:block md:hidden"><AppLogo compact onHome={viewMode === 'all' ? undefined : showAll} /></span>
             {/* The Type Tester is a page of its own: glyph search has nothing to find there */}
             {pageView ? (
               <h1 className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100 min-w-0">{pageView === 'tester' ? <TextCursorInput size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> : pageView === 'lab' ? <FlaskConical size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> : <GitCompare size={16} className="shrink-0 text-brand-600 dark:text-brand-400" />} <span className="truncate">{pageView === 'tester' ? 'Type Tester' : pageView === 'lab' ? 'Font Lab' : 'Compare fonts'}</span></h1>
-            ) : (
+            ) : font && (
             <div className="relative order-last basis-full sm:order-none sm:basis-36 sm:grow max-w-none sm:max-w-md w-full sm:w-auto sm:min-w-[9rem] flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" size={16} />
@@ -2559,8 +2569,13 @@ export default function GlyphScopeX() {
             </div>
             )}
             {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
-            {isToolView && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
-            {font && !isToolView && (<Button variant="ghost" size="sm" onClick={() => goToView('overview')} title="Font overview: coverage, languages, features (O)"><BarChart3 size={16} /><span className="hidden 2xl:inline">Overview</span></Button>)}
+            {navOf(viewMode) === 'overview' && font && (
+              <div role="tablist" aria-label="Overview pages" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+                {[['overview', 'Summary'], ['kerning', 'Kerning'], ['specimen', 'Specimen']].map(([id, label]) => (
+                  <button key={id} type="button" role="tab" aria-selected={viewMode === id} onClick={() => { if (viewMode !== id) goToView(id); }} className={cn('px-2.5 py-1 rounded-md text-xs font-medium', viewMode === id ? 'bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200')}>{label}</button>
+                ))}
+              </div>
+            )}
             {font && errorGlyphs.length > 0 && !isToolView && (
               <button type="button" onClick={() => (viewMode === 'errors' ? showAll() : goToView('errors'))} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap", viewMode === 'errors' ? "bg-red-600 text-white border-red-600" : "bg-red-50 text-red-700 border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900 dark:hover:bg-red-900/50")} title="Show glyphs that are cut off by the canvas" aria-label={plural(errorGlyphs.length, 'clipping glyph')}>
                 <AlertTriangle size={14} /> {errorGlyphs.length.toLocaleString()}<span className="hidden lg:inline"> clipping</span>
@@ -2569,7 +2584,7 @@ export default function GlyphScopeX() {
           </div>
           <div className="flex items-center gap-1 sm:gap-1.5 ml-auto">
             {/* Undo, redo and reset change glyph settings, which the tool views don't show */}
-            {!isToolView && (
+            {!isToolView && font && (
               <>
                 <Button variant="ghost" size="icon" onClick={handleUndo} disabled={!canUndo} title={`Undo (${MOD_KEY}+Z)`}><Undo2 size={18} /></Button>
                 <Button variant="ghost" size="icon" onClick={handleRedo} disabled={!canRedo} title={`Redo (${MOD_KEY}+Y)`}><Redo2 size={18} /></Button>
@@ -2577,8 +2592,8 @@ export default function GlyphScopeX() {
                 <div className="hidden md:block w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />
               </>
             )}
-            <Button variant="ghost" size="icon" onClick={() => setShowShortcuts(true)} title="Keyboard shortcuts (?)" className="hidden md:flex"><Keyboard size={18} /></Button>
-            <Button variant="ghost" size="icon" onClick={() => setDarkMode(d => !d)} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}>
+            {font && !isToolView && <Button variant="ghost" size="sm" onClick={() => editActiveInLab('check')} title="Fix or change this font in the Font Lab: clipping, line heights, glyphs, names (L)" className="text-brand-700 dark:text-brand-300"><FlaskConical size={16} /><span className="hidden lg:inline">Edit font</span></Button>}
+            <Button variant="ghost" size="icon" onClick={() => setDarkMode(d => !d)} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} className="md:hidden">
               {darkMode ? <Sun size={18} /> : <Moon size={18} />}
             </Button>
             {font && !isToolView && (
@@ -2624,20 +2639,7 @@ export default function GlyphScopeX() {
         {/* Re-mount the scroll area when the font changes so the scroll position resets */}
         <div ref={contentScrollRef} className={`flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={viewMode === 'lab' ? 'lab' : activeFont?.id ?? 'empty'} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
           {!font && viewMode !== 'lab' ? (
-            <div className="h-full flex items-center justify-center">
-              <label className="group relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 w-full max-w-xl cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-10 text-center transition-all hover:shadow-md">
-                <div className="mx-auto w-16 h-16 rounded-2xl bg-brand-600 text-white flex items-center justify-center group-hover:scale-105 transition-transform"><Type size={32} /></div>
-                <h2 className="mt-6 text-2xl font-semibold text-gray-900 dark:text-white"><span className="hidden sm:inline">Drop your fonts here</span><span className="sm:hidden">Open your fonts</span></h2>
-                <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">TTF, OTF, WOFF, WOFF2 and TTC/OTC collections — static or variable. Open two or more to compare them on a page of their own.</p>
-                <span className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold group-hover:bg-brand-700"><FolderOpen size={16} /> Browse files</span>
-                <input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={handleFileUpload} />
-                <div className="mt-8 flex flex-wrap justify-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
-                  {['SVG / PNG export', 'Variable font instances', 'Font subsetting', 'Sprite sheets', 'Webfont CSS', 'Type tester', 'Font comparison', '100% offline'].map(t => (
-                    <span key={t} className="px-2.5 py-1 rounded-full bg-gray-100 dark:bg-gray-800">{t}</span>
-                  ))}
-                </div>
-              </label>
-            </div>
+            <StartPage view={viewMode} onOpenFonts={handleFileUpload} onGo={goToPlace} onLab={openLabScreen} />
           ) : (
             <>
               {viewMode === 'overview' && activeFont && (

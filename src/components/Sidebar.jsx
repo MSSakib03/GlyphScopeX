@@ -1,13 +1,5 @@
 import React, { useState, useMemo, useRef, useLayoutEffect } from 'react';
-import {
-  PanelLeftClose, PanelLeftOpen, Upload, FileType, X, Download, Layers,
-  Baseline, Maximize, MoveHorizontal, MoveVertical, Palette,
-  FileSignature, Grid, LayoutGrid, Eye, Trash2, CheckSquare, Square,
-  Focus, ArrowUpDown, SplitSquareHorizontal, Ruler, TextCursorInput, FileArchive, ImageIcon,
-  FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText, Shapes, Columns2, Printer,
-  ChevronDown, Type, Archive, SlidersHorizontal, GitCompare,
-  FlaskConical, FolderOpen, PenTool,
-} from 'lucide-react';
+import { PanelLeftClose, Upload, FileType, X, Download, Layers, Baseline, Maximize, MoveHorizontal, MoveVertical, Palette, Grid, LayoutGrid, Eye, Trash2, CheckSquare, Square, Focus, ArrowUpDown, SplitSquareHorizontal, Ruler, FileArchive, ImageIcon, FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText, Shapes, Columns2, Printer, ChevronDown, Type, Archive, SlidersHorizontal, FlaskConical, FolderOpen, PenTool } from 'lucide-react';
 import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_STEP, clampSidebarWidth } from '../utils/sidebarWidth';
 import {
   cn, PRESETS, formatRange, isHexColor, getFontName, getVariationAxes, getNamedInstances, coordsToKey, getDefaultCoords,
@@ -195,14 +187,14 @@ const Sidebar = ({
   blocks, activeBlock, onViewBlock, errorIndices, onDownloadBlock, onDeleteBlock, blocksMatching = false, selectedIndices, onSelectBlock,
   compareFontIndex, setCompareFontIndex,
   showGuidelines, setShowGuidelines,
-  handleTypeTester, handleSubsetExport, handleSpriteExport, handleCSSExport, handleIconPack, handleKerning, handleSpecimen,
+  handleSubsetExport, handleSpriteExport, handleCSSExport, handleIconPack, handleKerning, handleSpecimen,
   handleAutoCanvasResize,
   variationCoords, instanceName, onVariationChange, onExportInstance, onExportAllInstances, isProcessing,
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, sampleUnencoded, exportFontName, blockNameOf,
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
-  testerOpen = false, compareOpen = false, compareTab = 'fonts', setCompareTab, compareSlotRef, handleCompare, activeView, onHome, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
-  labOpen = false, labTab = 'project', setLabTab, labSlotRef, handleLab,
+  testerOpen = false, compareOpen = false, compareTab = 'fonts', setCompareTab, compareSlotRef, activeView, onHome, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
+  labOpen = false, labTab = 'project', setLabTab, labSlotRef, handleLab, placeLabel = '',
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
   const [blockQuery, setBlockQuery] = useState('');
@@ -220,8 +212,6 @@ const Sidebar = ({
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollPos.current[tab] || 0;
   }, [tab]);
-  const openAt = (id) => { setTab(id); setIsSidebarOpen(true); };
-  const railTabs = testerOpen ? TESTER_TABS : compareOpen ? COMPARE_TABS : labOpen ? LAB_TABS : SIDEBAR_TABS;
 
   // Drag the right edge to make the sidebar wider or narrower (wider screens only).
   // While dragging only the CSS variable changes; the width is saved when the drag ends.
@@ -288,32 +278,8 @@ const Sidebar = ({
     || currentSettings.rotate % 360 !== 0 || currentSettings.flipH || currentSettings.flipV;
   const outputOn = [exportOptions.trim, exportOptions.currentColor, exportOptions.optimize, includeManifest, zipLayout === 'blocks'].filter(Boolean).length;
 
-  if (!isSidebarOpen) {
-    return (
-      <aside className="hidden md:flex w-[60px] bg-white/90 dark:bg-gray-900/90 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex-col items-center py-3 gap-2 shrink-0 z-20">
-        <AppLogo compact onHome={onHome} />
-        <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
-        <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title="Expand sidebar"><PanelLeftOpen size={20} /></Button>
-        <label className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500" title="Add fonts">
-          <Upload size={18} /><input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
-        </label>
-        <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
-            {railTabs.map(({ id, label, icon, hint }) => {
-              const Icon = icon;
-              return <Button key={id} variant="ghost" size="icon" onClick={() => openAt(id)} title={`${label}: ${hint}`} aria-label={`Open the ${label} tab`}><Icon size={18} /></Button>;
-            })}
-        <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
-        {pageOpen ? (
-          <Button variant="ghost" size="icon" onClick={testerOpen ? handleTypeTester : labOpen ? handleLab : handleCompare} title={`Back to glyphs (${testerOpen ? 'T' : labOpen ? 'L' : 'C'})`} aria-label="Back to glyphs"><LayoutGrid size={18} /></Button>
-        ) : (
-          <>
-            <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester (T)"><TextCursorInput size={18} /></Button>
-            <Button variant="ghost" size="icon" onClick={handleCompare} title="Compare fonts (C)"><GitCompare size={18} /></Button>
-          </>
-        )}
-      </aside>
-    );
-  }
+  // Hidden: the main menu has the button that shows it again
+  if (!isSidebarOpen) return null;
 
   return (
     <aside ref={asideRef} data-sidebar tabIndex={-1} style={{ '--sb-w': `${sidebarWidth}px` }} className="outline-none w-80 md:w-[var(--sb-w)] max-w-[88vw] md:max-w-[50vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm">
@@ -336,8 +302,9 @@ const Sidebar = ({
         </div>
       )}
       <div className="h-14 md:h-16 flex items-center border-b border-gray-100 dark:border-gray-800 px-4 justify-between shrink-0">
-        <AppLogo onHome={onHome} />
-        <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(false)} title="Collapse sidebar"><PanelLeftClose size={20} /></Button>
+        <span className="md:hidden"><AppLogo onHome={onHome} /></span>
+        <h2 className="hidden md:block text-sm font-semibold text-gray-900 dark:text-white truncate">{placeLabel}</h2>
+        <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(false)} title="Hide the side panel" aria-label="Hide the side panel"><PanelLeftClose size={20} /></Button>
       </div>
 
       {testerOpen
@@ -555,18 +522,6 @@ const Sidebar = ({
 
         {!pageOpen && tab === 'glyph' && (
           <>
-            <div className="px-4 pt-3">
-              <div className="grid grid-cols-2 gap-2">
-                {[{ onClick: handleTypeTester, icon: TextCursorInput, label: 'Type Tester', title: 'Live Type Tester (T)' }, { onClick: handleCompare, icon: GitCompare, label: 'Compare', title: 'Compare fonts side by side (C)' }].map(({ onClick, icon, label, title }) => {
-                  const Icon = icon;
-                  return (
-                  <button key={label} type="button" onClick={onClick} className="min-w-0 min-h-9 flex items-center justify-center gap-1 px-1.5 py-1.5 border rounded-lg font-semibold text-xs whitespace-nowrap transition-colors bg-brand-50 text-brand-700 border-brand-200 hover:bg-brand-100 hover:border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800 dark:hover:bg-brand-900/50 dark:hover:border-brand-700" title={title}>
-                    <Icon size={15} className="shrink-0" /> <span className="truncate">{label}</span>
-                  </button>
-                  );
-                })}
-              </div>
-            </div>
           {selectionCount > 0 && (
             <div className="mx-4 mt-3 flex items-center gap-2 text-[11px] text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 border border-brand-100 dark:border-brand-900 rounded-lg p-2">
               <MousePointerClick size={14} className="shrink-0" />
@@ -681,11 +636,7 @@ const Sidebar = ({
           {(
             <Section id="tools" title="Tools" icon={Wrench}>
               <div className="tool-grid grid grid-cols-3 gap-1.5">
-                <div className="col-span-3 grid grid-cols-2 gap-1.5">
-                  <ToolButton onClick={handleLab} icon={FlaskConical} label="Font Lab" title="Font Lab: fix and change the font itself: clipping, metrics, names, glyphs (L)" className="col-span-2 !flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" />
-                  <ToolButton onClick={handleTypeTester} icon={TextCursorInput} label="Type Tester" title="Type Tester: try a font on your own text (T)" className="!flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" />
-                  <ToolButton onClick={handleCompare} icon={GitCompare} label="Compare" title="Compare fonts: text, glyphs, coverage, features and metrics (C)" className="!flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" />
-                </div>
+                <ToolButton onClick={handleLab} icon={FlaskConical} label="Edit the font" title="Open this font in the Font Lab to fix or change it: glyphs, metrics, names (L)" className="col-span-3 !flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" disabled={!font} />
                 <ToolButton onClick={handleSubsetExport} disabled={!font} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
                 <ToolButton onClick={handleCSSExport} disabled={!font} icon={FileCode} label="CSS snippet" title="Get the @font-face CSS for this font" />
                 <ToolButton onClick={handleSpriteExport} disabled={!font} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />

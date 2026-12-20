@@ -24,10 +24,16 @@ The active view is the `viewMode` state in `src/App.jsx`.
 | `specimen` | Printable HTML type specimen in an `<iframe>`, print or download as HTML | `components/SpecimenView.jsx`, `utils/specimen.js` |
 | `tester` | Type Tester page at `/typetester` | `components/TypeTester.jsx` |
 | `compare` | Compare page at `/compare` | `components/CompareStudio.jsx` |
+| `lab` | Font Lab at `/lab`: edit, join and make fonts (see §10) | `fontlab/FontLab.jsx` |
+
+The main menu (`components/AppNav.jsx`) groups these into five places: Glyphs (`all`, `block`,
+`errors`), Overview (`overview`, `kerning`, `specimen`), Type Tester, Compare and Font Lab
+(`utils/nav.js` maps a view to its place). Before any font is open, the glyph views show
+`components/StartPage.jsx` instead.
 
 Beside the views: a glyph inspector (`GlyphInspector`), a floating selection toolbar, a phone
 download sheet (`DownloadSheet`), and dialogs for subsets, sprites, CSS, confirmations and
-shortcuts. The last five views are "tool views" (`TOOL_VIEWS`): they hide the grid, undo/redo/reset
+shortcuts. The last six views are "tool views" (`TOOL_VIEWS`): they hide the grid, undo/redo/reset
 and grid-only shortcuts.
 
 ### Tech stack
@@ -67,7 +73,9 @@ and grid-only shortcuts.
 
 | File | Role |
 |---|---|
-| `components/Sidebar.jsx` | Sidebar with Font, Glyph and Export tabs, resize handle, tool buttons, and portal slots |
+| `components/AppNav.jsx` | Main menu: left rail on wider screens, bottom bar on phones |
+| `components/StartPage.jsx` | What shows before a font is open: drop zone and every part of the app |
+| `components/Sidebar.jsx` | Side panel with Font, Glyph and Export tabs, resize handle, tool buttons, and portal slots |
 | `components/GlyphCard.jsx` | One memoised glyph preview: selection, drag to move, clipping marks |
 | `components/BlockSection.jsx` | A (possibly partial) Unicode block of cards with block actions |
 | `components/GlyphInspector.jsx` | Details, metrics preview with points, copy as SVG, data URI or React component, single download |
@@ -188,13 +196,14 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
 
 ## 4. Routing
 
-Only the Type Tester and Compare page have addresses. `utils/route.js` defines them:
+Only the Type Tester, the Compare page and the Font Lab have addresses. `utils/route.js` defines them:
 
 | Page | Web path | Hash (file:// build) |
 |---|---|---|
 | Glyphs (default) | `/` | none |
 | Type Tester | `/typetester` | `#typetester` |
 | Compare | `/compare` | `#compare` |
+| Font Lab | `/lab` | `#lab` |
 
 - `pageOfLocation(location)` reads the page. Under `file:` only the hash counts, because changing
   the path of a local file would break a reload; on the web both the path and the hash are accepted.
@@ -204,27 +213,35 @@ Only the Type Tester and Compare page have addresses. `utils/route.js` defines t
   `document.title`.
 - `isTesterLocation` and `addressFor` are older Type Tester-only helpers still covered by
   `tests/route.test.js`.
-- `vercel.json` rewrites `/typetester` and `/compare` to `/index.html` (with `trailingSlash: false`)
+- `vercel.json` rewrites `/typetester`, `/compare` and `/lab` to `/index.html` (with `trailingSlash: false`)
   so deep links load the app. Vite uses `base: './'` so the same build works from a server and
   from `file://` in Electron.
 
 ## 5. Layout and UI shell
 
 ```text
-┌ Sidebar (aside) ─┬ main ──────────────────────────────────────────────┐
-│ logo / collapse  │ header: menu · search + filters · view buttons ·   │
-│ tab bar          │         clipping badge · undo/redo/reset · theme · │
-│ tab panel        │         downloads                                  │
-│  (or portal slot)│ font info bar: name, instance, counts, card size   │
-│                  │ scroll area: drop zone | grid | tool view          │
-│ resize handle ►  │ pagination · scan progress · floating selection bar│
-└──────────────────┴────────────────────────────────────────────────────┘
+┌ AppNav ┬ Sidebar (aside) ─┬ main ──────────────────────────────────────────────┐
+│ logo   │ place / hide     │ header: menu · search + filters (or page title,    │
+│ Glyphs │ tab bar          │         Overview tabs) · clipping badge ·          │
+│ Overv. │ tab panel        │         undo/redo/reset · Edit font · downloads    │
+│ Tester │  (or portal slot)│ font info bar: name, instance, counts, card size   │
+│ Compare│                  │ scroll area: start page | grid | tool view         │
+│ Lab    │ resize handle ►  │ pagination · scan progress · floating selection bar│
+│ open · panel · keys · theme                                                   │
+└────────┴──────────────────┴────────────────────────────────────────────────────┘
         + GlyphInspector panel, DownloadSheet, dialogs, Toaster
 ```
 
-- **Header**: search with a filter menu (the page title on tool pages), Overview and Compare,
-  the clipping badge (or a fix-history button), undo/redo/reset, theme and downloads.
-- **Sidebar** (`Sidebar.jsx`): three tabs (Font, Glyph, Export) with arrow-key navigation.
+- **Main menu** (`AppNav.jsx`): always shown. From `md` up it is a 72 px rail on the left with the
+  five places, then Open fonts, the side panel toggle, shortcuts and theme. Below `md` it is a bar
+  along the bottom with the five places; `main` gets bottom padding for it.
+- **Header**: search with a filter menu (the page title on tool pages, Summary / Kerning /
+  Specimen tabs on the Overview pages), the clipping badge (or a fix-history button),
+  undo/redo/reset, *Edit font* (opens the active font in the Font Lab), and downloads. On phones
+  it also holds the theme button.
+- **Sidebar** (`Sidebar.jsx`): the side panel of the current place, titled with its name; hidden
+  entirely when collapsed (the main menu shows it again). Three tabs (Font, Glyph, Export) with
+  arrow-key navigation.
   On the Type Tester it shows Customize and Export tabs; on Compare, Fonts, Settings and Export.
   Those pages render their own controls into the sidebar with `createPortal` into slot elements
   that the sidebar exposes through ref callbacks (`testerSlotRef`, `testerExportSlotRef`,
@@ -232,13 +249,12 @@ Only the Type Tester and Compare page have addresses. `utils/route.js` defines t
 - **Resizable width**: on `md` and up the sidebar is dragged by a `role="separator"` handle
   (keyboard: arrows, Shift for larger steps, Home/End; double-click resets). Width is clamped to
   232 to 480 px (default 264) by `utils/sidebarWidth.js` and saved in preferences.
-  Collapsed, it shrinks to a 60 px icon rail.
 - **Phones**: below `md` (768 px) the sidebar is a fixed drawer over a dimmed backdrop, starts
   closed, and closes after a choice. Downloads move into `DownloadSheet`. Below `lg` (1024 px)
   the inspector floats over the page with its own backdrop.
 - **Focus and keys**: focus follows tool views, the inspector and the drawer; a live region
   announces the focused glyph. One `keydown` handler covers search, undo/redo, card size (+/−),
-  guides (G), sidebar (B), views (T, O, C, K), select all, arrows, Delete and Escape.
+  guides (G), sidebar (B), views (T, O, C, K, L), select all, arrows, Delete and Escape.
 - **Theming**: `darkMode` toggles the `dark` class and `color-scheme` on `<html>` and swaps the
   favicon (`utils/favicon.js`). `public/theme-init.js` applies the same rule before first paint to
   avoid a flash. Brand colours are CSS variables (`--brand-50`…`--brand-950`) mapped in
@@ -373,7 +389,41 @@ auto-fit/auto-canvas tools also change clipping.
 Separately, the glyph grid can overlay a second open font on each card (`compareFontIndex`,
 matched by code point or glyph name) using the font-wide overlay colour and opacity.
 
-## 10. Unicode data
+## 10. Font Lab
+
+The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.js to write fonts:
+`fontlab/engine/` reads and writes the sfnt tables it needs and passes every other table through.
+
+- **Projects**: opening a font makes a project (`engine/project.js`): glyphs with contours or
+  components, metrics, names, raw tables and, for variable fonts, per-glyph `gvar` data. Glyph IDs
+  never change while editing (removed glyphs are cleared and dropped by hb-subset on export), so
+  the layout tables stay valid. Each change is a pure function in `engine/edits.js` that returns a
+  new project; `FontLab.jsx` keeps the past and future projects for undo and redo, saves the
+  project to IndexedDB (`fontlab/projectStore.js`) a moment after each change, and keeps the open
+  project in memory when you leave the Lab so it is there when you come back.
+- **Output**: `compileProject` writes TrueType outlines (CFF fonts are converted with cu2qu), new
+  `glyf`/`loca`/`hmtx`/`maxp`/`name`/`OS/2`/`post`, and `gvar` when glyphs vary. Projects saved on
+  the device keep their own joining rules in a private `GSXr` table; a normal build bakes them
+  into GSUB and GPOS.
+- **Pages** (`FontLab.jsx`): Lab home (`LabHome`), a project with modes Check (`engine/health.js`),
+  Glyphs (`GlyphsMode`, `GlyphEditor`, `editorOps.js`), Metrics, Info, Rules (`engine/rules.js`)
+  and Axes (variable fonts), and three builders that make a new project: `NewFont`
+  (`engine/newFont.js`), `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`) and
+  `VariableBuilder` (`engine/variable.js`). The rest of the app opens them through a request
+  (`labRequest` in `App.jsx`): a font and glyphs to edit, or a builder page.
+- **Glyph editor**: points, pen and shape tools, smooth points, line/curve toggle, transforms of
+  the selection, copy and paste across glyphs and fonts, parts from other glyphs (copied or as
+  components), a tracing picture and another font's glyph shown behind. Every finished action is
+  one undo step.
+- **Joining fonts**: the glyphs taken from font B are appended to font A; B's GSUB, GPOS and GDEF
+  lookups are moved to the new glyph IDs (and scaled), wrapped in Extension lookups and merged
+  feature by feature into A's script and language lists.
+- **Variable fonts**: masters are matched glyph by glyph, deltas come from a port of fontTools'
+  `VariationModel`, and `fvar`, `STAT` and `gvar` are written (width changes travel in the
+  phantom points of `gvar`); statics and
+  narrowed ranges are made with hb-subset's instancer.
+
+## 11. Unicode data
 
 - `src/blocks.js` exports `UNICODE_BLOCKS`, a sorted table of `{ start, end, name }`.
   `findBlockIndex` (binary search) assigns glyphs to blocks; unencoded glyphs follow the block of
@@ -383,7 +433,7 @@ matched by code point or glyph name) using the font-wide overlay colour and opac
   `src/unicodeNames.js` decodes it once and computes Hangul syllable names.
 - Both are dynamically imported at start-up; if they fail, the app runs without names (with a toast).
 
-## 11. Electron
+## 12. Electron
 
 `main.js`:
 
@@ -403,7 +453,7 @@ Scripts in `package.json`:
 | `npm run electron:dev` | Run Electron against the dev server (start `npm run dev` first) |
 | `npm run electron:build` | `vite build`, then electron-builder: Windows NSIS installer and portable exe into `dist_electron/`, packed in asar with `LICENSE.md` as an extra resource |
 
-## 12. Testing and quality
+## 13. Testing and quality
 
 - **Vitest** (`npm test`, `npm run test:watch`) runs `tests/` in Node with the Vite config. The
   suites cover the pure modules: clipping, export SVG and names, PNG scaling, metrics, subsets,
@@ -420,7 +470,7 @@ Scripts in `package.json`:
   `npm ci` (with `ELECTRON_SKIP_BINARY_DOWNLOAD=1`), then lint, test and build. Newer runs on
   the same ref cancel older ones.
 
-## 13. Key workflows
+## 14. Key workflows
 
 ### Opening a font
 

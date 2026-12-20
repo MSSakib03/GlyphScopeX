@@ -1,0 +1,79 @@
+import React from 'react';
+import { LayoutGrid, TextCursorInput, GitCompare, FlaskConical, Sparkles, Combine, Layers, FolderOpen, Type } from 'lucide-react';
+import { cn } from '../utils/utils';
+import { NAV_LABELS } from '../utils/nav';
+
+const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
+
+const Action = ({ icon, label, onClick, file, onFiles }) => {
+  const Icon = icon;
+  const cls = 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 hover:bg-brand-100 dark:hover:bg-brand-900/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500';
+  if (file) {
+    return (
+      <label className={cn(cls, 'cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500')}>
+        <Icon size={14} /> {label}
+        <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={onFiles} />
+      </label>
+    );
+  }
+  return <button type="button" onClick={onClick} className={cls}><Icon size={14} /> {label}</button>;
+};
+
+const Card = ({ icon, title, text, children, accent }) => {
+  const Icon = icon;
+  return (
+  <div className={cn('rounded-2xl border p-4 flex flex-col gap-3 bg-white/80 dark:bg-gray-900/70', accent ? 'border-brand-300 dark:border-brand-800 ring-1 ring-brand-500/10' : 'border-gray-200 dark:border-gray-800')}>
+    <div className="flex items-start gap-3">
+      <span className={cn('w-9 h-9 shrink-0 rounded-xl flex items-center justify-center', accent ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200')}><Icon size={18} /></span>
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>
+        <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{text}</p>
+      </div>
+    </div>
+    <div className="mt-auto flex flex-wrap gap-1.5">{children}</div>
+  </div>
+  );
+};
+
+/**
+ * What shows before any font is open: a place to drop fonts, and every part of the app with
+ * what it does, so the Font Lab and the other tools are easy to find from the start.
+ */
+const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
+  const needsFont = ['tester', 'compare', 'overview'].includes(view);
+  return (
+    <div className="max-w-5xl mx-auto py-2 sm:py-6 space-y-5 animate-fade-in">
+      {needsFont && (
+        <p className="rounded-xl border border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950/40 px-3 py-2 text-xs text-brand-800 dark:text-brand-200">Open a font first to use {view === 'compare' ? 'Compare (two or more fonts)' : NAV_LABELS[view] || 'this page'}.</p>
+      )}
+      <label className="group relative block cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-8 text-center transition-all hover:shadow-md has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
+        <div className="mx-auto w-14 h-14 rounded-2xl bg-brand-600 text-white flex items-center justify-center group-hover:scale-105 transition-transform"><Type size={28} /></div>
+        <h1 className="mt-4 text-2xl sm:text-3xl font-semibold text-gray-900 dark:text-white">See, test, fix and make fonts</h1>
+        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400"><span className="hidden sm:inline">Drop fonts here, or browse. </span>TTF, OTF, WOFF, WOFF2 and TTC collections, static or variable. Everything happens on your device.</p>
+        <span className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold group-hover:bg-brand-700"><FolderOpen size={16} /> Open fonts</span>
+        <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={onOpenFonts} />
+      </label>
+
+      <div className="grid sm:grid-cols-2 gap-3">
+        <Card icon={LayoutGrid} title="Explore and export glyphs" text="Every glyph of a font, searchable, with SVG and PNG downloads, sprite sheets, icon packs, subsets and webfont CSS.">
+          <Action icon={FolderOpen} label="Open fonts" file onFiles={onOpenFonts} />
+        </Card>
+        <Card icon={TextCursorInput} title="Test and compare" text="Try fonts on your own text, check coverage, features and kerning, and compare fonts side by side.">
+          <Action icon={TextCursorInput} label="Type Tester" onClick={() => onGo('tester')} />
+          <Action icon={GitCompare} label="Compare" onClick={() => onGo('compare')} />
+        </Card>
+        <Card accent icon={FlaskConical} title="Fix and edit a font in the Font Lab" text="Fix clipped glyphs and line heights, redraw or replace glyphs, change names and metrics, add joining rules, then download the font.">
+          <Action icon={FlaskConical} label="Open the Font Lab" onClick={() => onGo('lab')} />
+        </Card>
+        <Card accent icon={Sparkles} title="Make fonts" text="Start a font from nothing, join a Bangla and an English font with their shaping rules, or turn static styles into one variable font.">
+          <Action icon={Sparkles} label="Start a new font" onClick={() => onLab('new')} />
+          <Action icon={Combine} label="Join two fonts" onClick={() => onLab('merge')} />
+          <Action icon={Layers} label="Make a variable font" onClick={() => onLab('variable')} />
+        </Card>
+      </div>
+      <p className="text-center text-[11px] text-gray-500 dark:text-gray-400">Your fonts stay on this device. Nothing is uploaded.</p>
+    </div>
+  );
+};
+
+export default StartPage;

@@ -183,7 +183,7 @@ export const AppLogo = ({ compact = false, onHome }) => {
     {!compact && (
       <div className="font-semibold text-lg tracking-tight text-gray-900 dark:text-white leading-tight whitespace-nowrap">
         <span className="block">Glyph<span className="text-brand-600 dark:text-brand-400">ScopeX</span></span>
-        <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">Explore &amp; Extract Glyphs!</span>
+        <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">Explore, edit &amp; make fonts</span>
       </div>
     )}
   </Tag>
