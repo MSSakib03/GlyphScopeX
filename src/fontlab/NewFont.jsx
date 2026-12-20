@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
-import { ChevronLeft, Sparkles } from 'lucide-react';
+import { ChevronLeft, Sparkles, FileUp, FolderUp, Ligature } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { compileProject } from './engine/project';
 import { createFont, CHARACTER_SETS, METRIC_PRESETS, metricsOf, charactersOf, copyDrawingsFrom } from './engine/newFont';
 import { familyName } from './engine/project';
+import { addGlyph } from './engine/edits';
+import { importSvgSet, planLigatures, makeLigatures, COMMON_BANGLA_CONJUNCTS, COMMON_LATIN_LIGATURES } from './engine/ligature';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 
 const parseCff = (b) => opentype.parse(b);
+const readSvgs = (files) => Promise.all(files.filter(f => /\.svg$/i.test(f.name)).map(async f => ({ name: f.name, text: await f.text() })));
 const METRIC_FIELDS = [['ascender', 'Ascender'], ['descender', 'Descender'], ['xHeight', 'x-height (Bangla: the headline)'], ['capHeight', 'Capital height'], ['lineGap', 'Line gap']];
 
 /**
@@ -25,6 +28,8 @@ const NewFont = ({ onCreated, onBack, fontList = [], openSource }) => {
   const [sets, setSets] = useState(() => new Set(['latin', 'bangla']));
   const [extra, setExtra] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ligs, setLigs] = useState('');
+  const [svgs, setSvgs] = useState([]); // drawings to put in: { name, text }
   // an open font to start from: its measures, its characters and, if wanted, its drawings
   const [baseId, setBaseId] = useState('');
   const [base, setBase] = useState(null); // { id, project }
@@ -50,8 +55,18 @@ const NewFont = ({ onCreated, onBack, fontList = [], openSource }) => {
       let p = await createFont({ family: fam, style: style.trim() || 'Regular', upm, metrics, cps, opentype, parseCff });
       let copied = 0;
       if (src && take.drawings) ({ project: p, copied } = copyDrawingsFrom(p, src));
-      await onCreated(compileProject(p), { name: `${fam} ${style}`.replace(/ Regular$/, ''), mode: 'glyphs' });
-      toast.success(copied ? `${fam} is ready: ${plural(p.glyphs.length, 'glyph')}, ${copied.toLocaleString()} with drawings to change.` : `${fam} is ready to draw: ${plural(p.glyphs.length, 'glyph')}.`);
+      // conjuncts and ligatures: their letters are added if missing, then a glyph and a rule each
+      let made = 0;
+      if (ligs.trim()) {
+        planLigatures(p, ligs).flatMap(x => x.missing).forEach(ch => { if (!p.glyphs.some(g => g.unicodes.includes(ch.codePointAt(0)))) p = addGlyph(p, { unicodes: [ch.codePointAt(0)] }); });
+        const res = makeLigatures(p, planLigatures(p, ligs), { fromParts: !!(src && take.drawings) });
+        p = res.project; made = res.gids.length;
+      }
+      let drawn = 0;
+      if (svgs.length) { const res = importSvgSet(p, svgs); p = res.project; drawn = res.done; }
+      await onCreated(compileProject(p, { forStorage: true }), { name: `${fam} ${style}`.replace(/ Regular$/, ''), mode: 'glyphs' });
+      const extra = [copied && `${copied.toLocaleString()} drawings copied`, drawn && `${plural(drawn, 'SVG drawing')} placed`, made && `${plural(made, 'ligature')} with rules`].filter(Boolean).join(', ');
+      toast.success(`${fam} is ready: ${plural(p.glyphs.length, 'glyph')}${extra ? `, ${extra}` : ''}.`);
     } catch (err) { console.error(err); toast.error(`Could not make the font: ${err?.message || err}`); }
     finally { setBusy(false); }
   };
@@ -115,6 +130,27 @@ const NewFont = ({ onCreated, onBack, fontList = [], openSource }) => {
         ))}
         <label className="block pt-1"><span className={labelCls}>And these (type or paste)</span><input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="৳ ₹ ©" className={cn(fieldCls, 'mt-0.5 text-sm')} /></label>
         <p className="text-[11px] text-gray-500 dark:text-gray-400">The missing-glyph box, spaces, and for Bangla the joiners, dotted circle and dandas are made for you. Vowel signs that sit on a letter start with no width.</p>
+      </div>
+
+      <div className={cn(panelCls, 'p-4 space-y-2')}>
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-1.5"><Ligature size={15} /> Conjuncts and ligatures (optional)</h3>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">Type what each one joins, with spaces between them. Each gets a glyph and the rule that puts it in place of its letters, for Bangla, Hindi and other Indic scripts as well as English.</p>
+        <textarea value={ligs} onChange={(e) => setLigs(e.target.value)} rows={2} placeholder="ক্ষ ন্ত স্ত্র fi fl" className={cn(fieldCls, 'text-sm')} aria-label="Conjuncts and ligatures" />
+        <div className="flex flex-wrap gap-1.5">
+          <Button variant="ghost" size="xs" onClick={() => setLigs(t => `${t.trim()} ${COMMON_BANGLA_CONJUNCTS}`.trim())}>+ Common Bangla conjuncts</Button>
+          <Button variant="ghost" size="xs" onClick={() => setLigs(t => `${t.trim()} ${COMMON_LATIN_LIGATURES}`.trim())}>+ fi fl ff ffi ffl</Button>
+          {ligs.trim() && <span className="text-[11px] text-gray-500 dark:text-gray-400 self-center">{plural(planLigatures({ glyphs: [], rules: [] }, ligs).length, 'ligature')}</span>}
+        </div>
+      </div>
+
+      <div className={cn(panelCls, 'p-4 space-y-2')}>
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-1.5"><FileUp size={15} /> Drawings from SVG files (optional)</h3>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">Each file goes to the glyph its name stands for: A.svg, ক.svg, U+0995.svg, uni0995.svg or 0995.svg for a character, ক্ষ.svg for a conjunct or ligature. Characters that aren’t picked above are added.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><FileUp size={14} /> Pick SVG files<input type="file" accept=".svg,image/svg+xml" multiple className="sr-only" onChange={async (e) => { const f = [...e.target.files]; e.target.value = ''; setSvgs(await readSvgs(f)); }} /></label>
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><FolderUp size={14} /> Pick a folder<input type="file" webkitdirectory="" directory="" multiple className="sr-only" onChange={async (e) => { const f = [...e.target.files]; e.target.value = ''; setSvgs(await readSvgs(f)); }} /></label>
+          {svgs.length > 0 && <span className="text-xs text-gray-600 dark:text-gray-300">{plural(svgs.length, 'SVG file')} ready <button type="button" className="underline text-gray-500" onClick={() => setSvgs([])}>clear</button></span>}
+        </div>
       </div>
 
       <Button disabled={busy || !cps.length} onClick={create}><Sparkles size={15} /> {busy ? 'Making…' : `Make the font (${cps.length.toLocaleString()} characters)`}</Button>

@@ -9,7 +9,7 @@ import { openProject, compileProject, familyName, styleName, newProjectId, isVar
 import { checkProject } from './engine/health';
 import { listProjects, loadProject, saveProject, deleteProject, keepLabSession, takeLabSession } from './projectStore';
 import { useCompiledFont, useFontFace } from './labUtils';
-import LabHome from './LabHome';
+import LabHome, { CreateHome } from './LabHome';
 import CheckMode from './CheckMode';
 import GlyphsMode from './GlyphsMode';
 import MetricsMode from './MetricsMode';
@@ -39,7 +39,7 @@ const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`
  * The Font Lab page (/lab): edit a font as a project. Its Project, Glyph and Export tabs go
  * into the sidebar (`slot`), like the Compare page's.
  */
-const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen = false, onShowSidebar, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone }) => {
+const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen = false, onShowSidebar, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone, onScreenChange }) => {
   const [projects, setProjects] = useState([]);
   // coming back to the Lab: the project that was open, where it was left
   const [resumed] = useState(() => takeLabSession());
@@ -52,6 +52,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
   const [refId, setRefId] = useState(''); // open font shown behind the edited glyph
   const [refProject, setRefProject] = useState(null);
   const sourceCache = useRef(new Map());
+  const parked = useRef(null); // a project set aside while Create font is shown
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(true);
   const docRef = useRef(doc);
@@ -84,7 +85,9 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
   useEffect(() => () => { if (docRef.current) save(docRef.current); }, [save]);
   const modeRef = useRef(mode); modeRef.current = mode;
   const editingRef = useRef(editing); editingRef.current = editing;
-  useEffect(() => () => keepLabSession(docRef.current ? { doc: docRef.current, mode: modeRef.current, editing: editingRef.current } : null), []);
+  useEffect(() => () => keepLabSession(docRef.current ? { doc: docRef.current, mode: modeRef.current, editing: editingRef.current } : parked.current), []);
+  // the rest of the app shows Create font in its menu while one of its pages is open
+  useEffect(() => { onScreenChange?.(doc ? null : screen); }, [doc, screen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------------------
   // Opening and closing projects
@@ -148,7 +151,18 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
     // one of the Lab's own pages: a new font, joining fonts, a variable font
     if (request.screen) {
       onRequestDone?.();
-      (async () => { if (docRef.current) await closeProject(); setScreen(request.screen); })();
+      // Create font: an open project waits aside and is back when the Font Lab is picked again
+      (async () => {
+        if (docRef.current) { await save(docRef.current); parked.current = { doc: docRef.current, mode, editing }; setDoc(null); }
+        setScreen(request.screen);
+      })();
+      return;
+    }
+    if (request.home) {
+      onRequestDone?.();
+      const back = parked.current; parked.current = null;
+      setScreen(null);
+      if (back && !docRef.current) { setDoc(back.doc); setMode(back.mode); setEditing(back.editing); }
       return;
     }
     const entry = fontList.find(f => f.id === request.fontId);
@@ -261,13 +275,15 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
     <div className="pb-32 max-w-6xl mx-auto space-y-4 animate-fade-in">
       {slot && createPortal(<div key={`lab-${tab}-${doc?.id || 'none'}`}>{sidebarPanel}</div>, slot)}
       {!doc && screen === 'new' ? (
-        <NewFont onCreated={openBuilt} onBack={() => setScreen(null)} fontList={fontList} openSource={openSource} />
+        <NewFont onCreated={openBuilt} onBack={() => setScreen('create')} fontList={fontList} openSource={openSource} />
       ) : !doc && screen === 'merge' ? (
-        <MergeBuilder fontList={fontList} openSource={openSource} onBuilt={openBuilt} onBack={() => setScreen(null)} />
+        <MergeBuilder fontList={fontList} openSource={openSource} onBuilt={openBuilt} onBack={() => setScreen('create')} />
       ) : !doc && screen === 'variable' ? (
-        <VariableBuilder fontList={fontList} openSource={openSource} onBuilt={(bytes, o) => openBuilt(bytes, { ...o, mode: 'axes' })} onBack={() => setScreen(null)} />
+        <VariableBuilder fontList={fontList} openSource={openSource} onBuilt={(bytes, o) => openBuilt(bytes, { ...o, mode: 'axes' })} onBack={() => setScreen('create')} />
+      ) : !doc && screen === 'create' ? (
+        <CreateHome onNew={() => setScreen('new')} onJoin={() => setScreen('merge')} onMakeVariable={() => setScreen('variable')} projects={projects} onOpenProject={(id) => { parked.current = null; openSaved(id); }} />
       ) : !doc ? (
-        <LabHome fontList={fontList} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onMakeVariable={() => setScreen('variable')} onJoin={() => setScreen('merge')} onNew={() => setScreen('new')} busy={busy} />
+        <LabHome fontList={fontList} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onCreate={() => setScreen('create')} busy={busy} />
       ) : (
         <>
           <div className="flex items-center gap-2 flex-wrap">

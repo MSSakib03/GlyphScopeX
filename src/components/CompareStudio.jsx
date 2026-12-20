@@ -99,7 +99,7 @@ const Stat = ({ label, value, className, onClick, title }) => {
  * The Compare page: two fonts (or every open font, for text) side by side. Its settings and
  * downloads go into the sidebar's Compare tabs (`slot`), like the Type Tester's.
  */
-const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariationChange, unicodeBlocks, slot = null, tab = 'fonts', sidebarOpen = false, onClose, onOpenFonts, onShowSettings }) => {
+const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariationChange, unicodeBlocks, slot = null, tab = 'settings', sidebarOpen = false, onClose, onOpenFonts, onShowSettings }) => {
   // With the sidebar open its Compare tabs hold the settings, so the page doesn't repeat them
   const inline = !(sidebarOpen && slot);
   const [prefs, setPrefs] = useState(loadComparePrefs);
@@ -412,33 +412,15 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     </div>
   );
 
-  const fontsPanel = (
-    <Section id="cmp-fonts" title="Fonts to compare" icon={GitCompare} badge={fontList.length || undefined} dense>
-      {fontList.length < 2 ? (
-        <p className="text-xs text-gray-500 dark:text-gray-400">{fontList.length ? 'Open one more font to compare it with this one.' : 'Open two or more fonts to compare them.'}</p>
-      ) : (
-        <>
-          <ul className="space-y-1">
-            {fontList.map(f => {
-              const role = f === a ? 0 : f === b ? 1 : null;
-              return (
-                <li key={f.id} className={cn('flex items-center gap-1.5 text-xs rounded-lg px-1.5 py-1', role !== null && tone(role).chip, role !== null && 'border')}>
-                  <span className={cn('w-4 text-center font-semibold', role !== null ? '' : 'text-gray-400')}>{role !== null ? letter(role) : '·'}</span>
-                  <span className="flex-1 min-w-0 truncate" title={f.fileName}>{f.name}</span>
-                  {role === null && <>
-                    <button type="button" onClick={() => pickA(f.id)} className="px-1.5 py-0.5 rounded text-[10px] font-semibold text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-900/30" title={`Compare ${f.name} as A`}>A</button>
-                    <button type="button" onClick={() => pickB(f.id)} className="px-1.5 py-0.5 rounded text-[10px] font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/30" title={`Compare ${f.name} as B`}>B</button>
-                  </>}
-                </li>
-              );
-            })}
-          </ul>
-          {[a, b].map((f, i) => { const el = instancePicker(f, i); return el && <div key={f.id} className="space-y-1">{field(`Instance of ${letter(i)}`, el)}</div>; })}
-          {fontList.length > 2 && <label className={checkRow} title="Set the text, and fill the report, in every open font, not only A and B"><input type="checkbox" className={checkCls} checked={allFonts} onChange={(e) => set({ allFonts: e.target.checked })} /> Text and report: every open font</label>}
-        </>
-      )}
+  // A and B are picked above the comparison; the open fonts are listed at the top of the panel.
+  // Only what is particular to comparing stays here: the instance of each and the text scope.
+  const instancePickers = [a, b].map((f, i) => (f ? { f, i, el: instancePicker(f, i) } : null)).filter(x => x && x.el);
+  const fontsPanel = (instancePickers.length > 0 || fontList.length > 2) ? (
+    <Section id="cmp-fonts" title="A and B" icon={GitCompare} dense>
+      {instancePickers.map(({ f, i, el }) => <div key={f.id} className="space-y-1">{field(`Instance of ${letter(i)}`, el)}</div>)}
+      {fontList.length > 2 && <label className={checkRow} title="Set the text, and fill the report, in every open font, not only A and B"><input type="checkbox" className={checkCls} checked={allFonts} onChange={(e) => set({ allFonts: e.target.checked })} /> Text and report: every open font</label>}
     </Section>
-  );
+  ) : null;
   const modeLabel = MODES.find(m => m.value === mode)?.label || 'Overview';
   const settingsPanel = (
     <Section id={`cmp-set-${mode}`} title={`${modeLabel} settings`} icon={SlidersHorizontal} dense>
@@ -496,7 +478,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       )}
     </Section>
   );
-  const sidebarPanel = tab === 'export' ? exportPanel : tab === 'settings' ? settingsPanel : fontsPanel;
+  const sidebarPanel = tab === 'export' ? exportPanel : <>{fontsPanel}{settingsPanel}</>;
 
   // ---------------------------------------------------------------------------
   // Page

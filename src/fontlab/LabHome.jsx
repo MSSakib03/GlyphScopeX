@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlaskConical, FilePen, Upload, Trash2, FolderOpen, Clock, Spline, Combine, Sparkles } from 'lucide-react';
+import { FlaskConical, FilePen, Upload, Trash2, FolderOpen, Clock, Spline, Combine, Sparkles, PencilRuler, ArrowRight } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { panelCls } from './labUtils';
@@ -11,7 +11,7 @@ const when = (t) => {
 };
 
 /** The Lab's start page: ways to begin, and the projects kept on this device. */
-const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, onMakeVariable, onJoin, onNew, busy }) => {
+const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, onCreate, busy }) => {
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList[fontList.length - 1] || null;
   return (
@@ -44,11 +44,11 @@ const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProjec
         </label>
       </div>
 
-      <div className="grid sm:grid-cols-3 gap-3">
-        <MakeCard icon={Sparkles} title="Start a new font" text="From nothing: name it, pick the characters, then draw them or import SVGs." onClick={onNew} />
-        <MakeCard icon={Combine} title="Join two fonts" text="Take characters from one font into another, such as English letters into a Bangla font, with their shaping rules." onClick={onJoin} />
-        <MakeCard icon={Spline} title="Make a variable font" text="Join static fonts of one family, such as Light, Regular and Bold, into one variable font." onClick={onMakeVariable} />
-      </div>
+      <button type="button" onClick={onCreate} className={cn(panelCls, 'w-full p-3 flex items-center gap-3 text-left hover:border-brand-300 dark:hover:border-brand-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500')}>
+        <PencilRuler size={18} className="shrink-0 text-brand-600 dark:text-brand-400" />
+        <span className="flex-1 min-w-0 text-sm text-gray-700 dark:text-gray-200">Making a font rather than changing one? A new font, two fonts joined or a variable font are in <b>Create font</b>.</span>
+        <ArrowRight size={16} className="shrink-0 text-gray-400" />
+      </button>
 
       <div className="space-y-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1.5"><Clock size={12} /> Projects on this device</h3>
@@ -85,5 +85,34 @@ const MakeCard = ({ icon, title, text, onClick }) => {
   </button>
   );
 };
+
+/** Create font: the ways to make a font, each opening its own page. */
+export const CreateHome = ({ onNew, onJoin, onMakeVariable, projects = [], onOpenProject }) => (
+  <div className="max-w-4xl mx-auto py-4 sm:py-8 space-y-6 animate-fade-in">
+    <div className="text-center space-y-2">
+      <PencilRuler size={30} className="mx-auto text-brand-600 dark:text-brand-400" />
+      <h2 className="text-lg sm:text-xl font-semibold text-gray-900 dark:text-white">Create font</h2>
+      <p className="text-sm text-gray-500 dark:text-gray-400 max-w-xl mx-auto">Make a font from nothing or from fonts you have. What you make opens in the Font Lab to draw and change, and is kept on this device until you download it.</p>
+    </div>
+    <div className="grid sm:grid-cols-3 gap-3">
+      <MakeCard icon={Sparkles} title="Start a new font" text="Name it, pick the characters, conjuncts and ligatures, and bring in SVG drawings or start from an open font." onClick={onNew} />
+      <MakeCard icon={Combine} title="Join two fonts" text="Take characters from one font into another, such as English letters into a Bangla font, with their shaping rules." onClick={onJoin} />
+      <MakeCard icon={Spline} title="Make a variable font" text="Join static fonts of one family, such as Light, Regular and Bold, into one variable font." onClick={onMakeVariable} />
+    </div>
+    {projects.length > 0 && onOpenProject && (
+      <div className="space-y-2">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1.5"><Clock size={12} /> Carry on with</h3>
+        <div className="flex flex-wrap gap-2">
+          {projects.slice(0, 4).map(pr => (
+            <button key={pr.id} type="button" onClick={() => onOpenProject(pr.id)} className={cn(panelCls, 'px-3 py-2 text-left hover:border-brand-300 dark:hover:border-brand-700 min-w-0 max-w-[220px]')}>
+              <span className="block text-sm font-medium text-gray-900 dark:text-white truncate">{pr.name}</span>
+              <span className="block text-[11px] text-gray-500 dark:text-gray-400">{when(pr.updatedAt)}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    )}
+  </div>
+);
 
 export default LabHome;

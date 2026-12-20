@@ -4,22 +4,23 @@
 
 import { writeLayout, ligatureSubtable, singleSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
 
-/** Features a rule can go in, with what they are for. Indic forms only act in Indic text. */
+/** Features a rule can go in, with what they are for. Indic forms (Bangla, Hindi and the other Indic scripts) only act in Indic text. */
 export const RULE_FEATURES = [
   { tag: 'liga', label: 'Ligature (on by default)', kind: 'sub' },
   { tag: 'dlig', label: 'Optional ligature (off unless asked for)', kind: 'sub' },
   { tag: 'salt', label: 'Alternate (off unless asked for)', kind: 'sub' },
   { tag: 'ss01', label: 'Style set 1 (off unless asked for)', kind: 'sub' },
   { tag: 'ss02', label: 'Style set 2 (off unless asked for)', kind: 'sub' },
-  { tag: 'akhn', label: 'Bangla conjunct (যুক্তাক্ষর), such as ক্ষ', kind: 'sub', indic: true },
-  { tag: 'rphf', label: 'Bangla reph (র্ above the letter)', kind: 'sub', indic: true },
-  { tag: 'blwf', label: 'Bangla below form, such as ra-phala (্র)', kind: 'sub', indic: true },
-  { tag: 'pstf', label: 'Bangla after form, such as ya-phala (্য)', kind: 'sub', indic: true },
-  { tag: 'half', label: 'Bangla half form (a letter with hasanta before another)', kind: 'sub', indic: true },
-  { tag: 'pres', label: 'Bangla presentation form, such as রু or ক্র', kind: 'sub', indic: true },
+  { tag: 'akhn', label: 'Conjunct (যুক্তাক্ষর), such as ক্ষ or न्त', kind: 'sub', indic: true },
+  { tag: 'rphf', label: 'Reph (র্ or र् above the letter)', kind: 'sub', indic: true },
+  { tag: 'blwf', label: 'Below form, such as ra-phala (্র)', kind: 'sub', indic: true },
+  { tag: 'pstf', label: 'After form, such as ya-phala (্য)', kind: 'sub', indic: true },
+  { tag: 'half', label: 'Half form (a letter with hasanta before another)', kind: 'sub', indic: true },
+  { tag: 'pres', label: 'Presentation form, such as রু or ক্র', kind: 'sub', indic: true },
   { tag: 'kern', label: 'Kerning pair', kind: 'kern' },
 ];
-export const RULE_SCRIPTS = ['DFLT', 'latn', 'beng', 'bng2', 'deva', 'dev2'];
+// Every script a rule may be for: Latin, Greek and Cyrillic, and the Indic scripts (old and new tags)
+export const RULE_SCRIPTS = ['DFLT', 'latn', 'grek', 'cyrl', 'beng', 'bng2', 'deva', 'dev2', 'guru', 'gur2', 'gujr', 'gjr2', 'orya', 'ory2', 'taml', 'tml2', 'telu', 'tel2', 'knda', 'knd2', 'mlym', 'mlm2'];
 
 /** Glyph ids for names (first match), or null where a name isn't in the font. */
 const idsOf = (p, names) => {
