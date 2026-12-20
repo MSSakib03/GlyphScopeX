@@ -1,6 +1,6 @@
-# GlyphScopeX — Explore & Extract Glyphs!
+# GlyphScopeX — Explore, edit & make fonts
 
-**GlyphScopeX** opens a font and shows every glyph as its own card. You can inspect each one, fix glyphs that get cut off, and export them as SVG or PNG one at a time or in bulk. It also tests type, compares fonts, subsets fonts and builds webfont kits, sprite sheets and icon packs.
+**GlyphScopeX** is a font workshop in the browser. It opens a font and shows every glyph as its own card to inspect and export as SVG or PNG, one at a time or in bulk. It tests type, compares fonts, subsets fonts and builds webfont kits, sprite sheets and icon packs. Its **Font Lab** fixes and edits the font itself, draws glyphs, joins two fonts (such as Bangla and English) with their shaping rules, turns static styles into a variable font and starts new fonts from nothing.
 
 🌐 **Available as:** a web app and a Windows desktop app.
 📂 **Formats:** `.ttf`, `.otf`, `.woff`, `.woff2`, and collections `.ttc` / `.otc` (every face is loaded).
@@ -57,6 +57,12 @@ Every push and pull request runs lint, the tests and a production build on GitHu
 
 ## ✨ Features
 
+### 🧭 Finding your way
+
+* **Main menu:** a rail down the left (a bar along the bottom on phones) with the five places of the app: **Glyphs**, **Overview** (with Kerning and Specimen), **Type Tester**, **Compare** and **Font Lab**. It also opens fonts, shows or hides the side panel, and switches the theme.
+* **Side panel:** the settings and exports of the place you are in. Hide it for more room.
+* **Start page:** before any font is open, it shows what each part of the app does, with buttons to start a new font, join two fonts or make a variable font straight away.
+
 ### 💎 Glyphs
 
 * **Glyph cards:** every character is drawn from the font's outlines as an SVG card.
@@ -76,6 +82,22 @@ Every push and pull request runs lint, the tests and a production build on GitHu
 * ✂️ **Clipping check:** red marks show which edge a glyph is cut off at. *Shrink to fit* makes clipping glyphs just small enough. Fixed glyphs move to a *Fixed this time* section, and the History button lists the fixes made in each font.
 * 🌈 **Colour fonts:** COLR/CPAL glyphs are shown and exported in colour, with a palette picker.
 * 📐 **Export quality:** trim to ink with padding, SVG precision (0–4 decimals), optimised markup and `currentColor` fills.
+
+### 🧪 Font Lab
+
+Open it from the main menu, with *Edit font* on any font, or at [`/lab`](https://glyphscopex.vercel.app/lab). Each font you edit becomes a project, saved on this device as you work, with undo and redo, until you download it as TTF or WOFF2 or open it with your other fonts.
+
+* **Check and fix:** a health check lists clipped glyphs, line heights that cut accents or Bangla vowel signs, missing characters and wrong contour directions, with a fix for each.
+* **Glyphs:** move, resize, rotate, slant (a quick italic), flip, line up and space many glyphs at once; add, duplicate, remove and rename glyphs; import SVGs named after the characters.
+* **Glyph editor:** pen, rectangle and ellipse tools; move, add and delete points; make points smooth; turn lines into curves and back; flip, turn, size or slant the selected points; copy and paste contours between glyphs and fonts; zoom and pan with the mouse or two fingers.
+* **Build glyphs from parts:** type characters (`ক ষ`) or glyph names to put other glyphs in, from this font or another open font, copied or kept linked. Useful for Bangla conjuncts.
+* **Draw over a picture:** put a PNG or JPG behind the glyph, fade it, size it and move it, then trace it. A glyph from another open font can show behind as a dashed outline.
+* **Replace a drawing:** take a glyph from another open font (sized to the em, the capitals or the x-height), from an SVG file or from SVG on the clipboard.
+* **Metrics and names:** ascender, descender, line gap, Windows limits, x-height and cap height with a live preview; family, style and every name record.
+* **Joining rules:** add ligatures, conjuncts (`ক্ষ`), ya-phala and other GSUB rules, and kerning pairs, with Bangla quick starts and a live shaping test.
+* **New font:** start from nothing with the characters you pick, or from an open font: its measures, its characters and, if you want, its drawings to change.
+* **Join two fonts:** take characters from one font into another (English letters into a Bangla font, for example), with their shaping rules and kerning, sized to match. Where both fonts have a character, pick which one wins.
+* **Variable fonts:** join static styles of one family (Light, Regular, Bold) into one variable font, or save named styles and narrowed axis ranges from a variable font.
 
 ### ✍️ Type Tester
 
@@ -114,11 +136,11 @@ Press `C` with two or more fonts loaded and pick the pair to compare.
 
 ### ⌨️ Keyboard
 
-Arrow keys move between glyphs (`Shift` extends the selection), `Space` selects, `Ctrl+A` selects the view, `Delete` removes, `Esc` deselects, `Ctrl+F` search, `Ctrl+Z` / `Ctrl+Y` undo and redo, `G` metric guides, `T` Type Tester, `O` overview, `K` kerning, `C` compare, `B` sidebar. Press `?` in the app for the full list.
+Arrow keys move between glyphs (`Shift` extends the selection), `Space` selects, `Ctrl+A` selects the view, `Delete` removes, `Esc` deselects, `Ctrl+F` search, `Ctrl+Z` / `Ctrl+Y` undo and redo, `G` metric guides, `T` Type Tester, `O` overview, `K` kerning, `C` compare, `L` Font Lab, `B` side panel. In the glyph editor: `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy, cut and paste contours, arrows nudge points (`Shift` for 10 units). Press `?` in the app for the full list.
 
 ### 📱 Phones and themes
 
-The whole app works on a phone: the sidebar becomes a sheet, the grid and canvas get smaller, and downloads open in a bottom sheet. Light theme in ink blue, dark theme in deep green.
+The whole app works on a phone: the main menu sits along the bottom, the side panel becomes a sheet, the grid and canvas get smaller, and downloads open in a bottom sheet. Light theme in ink blue, dark theme in deep green.
 
 ---
 
@@ -140,6 +162,7 @@ The whole app works on a phone: the sidebar becomes a sheet, the grid and canvas
 ```text
 src/
 ├── components/
+│   ├── AppNav.jsx             # Main menu: left rail, bottom bar on phones
 │   ├── BlockSection.jsx       # One Unicode block of glyph cards
 │   ├── CompareStudio.jsx      # Compare: overview, text, glyphs, coverage, metrics
 │   ├── DownloadSheet.jsx      # Download options (bottom sheet on phones)
@@ -151,9 +174,14 @@ src/
 │   ├── PaginationControls.jsx
 │   ├── Sidebar.jsx            # Fonts, glyph settings, Type Tester settings, export
 │   ├── SpecimenView.jsx
+│   ├── StartPage.jsx          # What shows before a font is open
 │   ├── TypeTester.jsx
 │   ├── UIComponents.jsx       # Shared controls
 │   └── ErrorBoundary.jsx, ViewErrorBoundary.jsx
+├── fontlab/                   # Font Lab: pages (FontLab, LabHome, GlyphsMode, GlyphEditor,
+│   │                          # MetricsMode, InfoMode, RulesMode, VariableMode, builders)
+│   └── engine/                # Font engine: reads and writes sfnt tables, outlines, gvar,
+│                              # variable fonts, joining layout tables, new fonts, rules
 ├── utils/                     # Rendering and export, HarfBuzz (hb.js), WOFF2, font loading,
 │                              # font building, IndexedDB store, kerning, ligatures, compare,
 │                              # type tester layout, clipping sessions, routing

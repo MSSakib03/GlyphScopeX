@@ -54,3 +54,9 @@ export const renameProject = async (id, name) => {
   const rec = await loadProject(id);
   if (rec) await saveProject({ ...rec, name });
 };
+
+// The project open in the Lab, kept while the page is open, so leaving the Lab for another part
+// of the app and coming back finds it as it was, with its undo history.
+let kept = null;
+export const keepLabSession = (session) => { kept = session; };
+export const takeLabSession = () => { const s = kept; kept = null; return s; };
