@@ -5,7 +5,8 @@ import {
   FileSignature, Grid, LayoutGrid, Eye, Trash2, CheckSquare, Square,
   Focus, ArrowUpDown, SplitSquareHorizontal, Ruler, TextCursorInput, FileArchive, ImageIcon,
   FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText, Shapes, Columns2, Printer,
-  ChevronDown, Type, Archive, SlidersHorizontal, GitCompare
+  ChevronDown, Type, Archive, SlidersHorizontal, GitCompare,
+  FlaskConical, FolderOpen, PenTool,
 } from 'lucide-react';
 import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_STEP, clampSidebarWidth } from '../utils/sidebarWidth';
 import {
@@ -115,6 +116,13 @@ const COMPARE_TABS = [
   { id: 'export', label: 'Export', icon: Download, hint: 'Reports, text images and missing characters' },
 ];
 
+/** The Font Lab's own tabs: the project, the selected glyphs, and the download */
+const LAB_TABS = [
+  { id: 'project', label: 'Project', icon: FolderOpen, hint: 'This project, its changes and other projects' },
+  { id: 'glyph', label: 'Glyph', icon: PenTool, hint: 'Move, resize and respace the selected glyphs' },
+  { id: 'export', label: 'Export', icon: Download, hint: 'Download the font or open it with the other fonts' },
+];
+
 const TabBar = ({ tabs = SIDEBAR_TABS, label = 'Sidebar', idPrefix = 'sb-tab-', tab, onChange, badges = {} }) => {
   const refs = useRef({});
   const onKeyDown = (e) => {
@@ -194,6 +202,7 @@ const Sidebar = ({
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
   testerOpen = false, compareOpen = false, compareTab = 'fonts', setCompareTab, compareSlotRef, handleCompare, activeView, onHome, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
+  labOpen = false, labTab = 'project', setLabTab, labSlotRef, handleLab,
 }) => {
   const [showMetadata, setShowMetadata] = useState(false);
   const [blockQuery, setBlockQuery] = useState('');
@@ -201,9 +210,9 @@ const Sidebar = ({
   // Each tab keeps its own scroll position
   const scrollPos = useRef({});
   // The Type Tester and the Compare page have their own tabs; the scroll positions are kept apart
-  const pageOpen = testerOpen || compareOpen;
-  const tab = testerOpen ? `tester-${testerTab}` : compareOpen ? `compare-${compareTab}` : sidebarTab;
-  const setTab = (id) => { if (testerOpen) setTesterTab?.(id); else if (compareOpen) setCompareTab?.(id); else setSidebarTab(id); };
+  const pageOpen = testerOpen || compareOpen || labOpen;
+  const tab = testerOpen ? `tester-${testerTab}` : compareOpen ? `compare-${compareTab}` : labOpen ? `lab-${labTab}` : sidebarTab;
+  const setTab = (id) => { if (testerOpen) setTesterTab?.(id); else if (compareOpen) setCompareTab?.(id); else if (labOpen) setLabTab?.(id); else setSidebarTab(id); };
   const switchTab = (id) => {
     if (scrollRef.current) scrollPos.current[tab] = scrollRef.current.scrollTop;
     setTab(id);
@@ -212,7 +221,7 @@ const Sidebar = ({
     if (scrollRef.current) scrollRef.current.scrollTop = scrollPos.current[tab] || 0;
   }, [tab]);
   const openAt = (id) => { setTab(id); setIsSidebarOpen(true); };
-  const railTabs = testerOpen ? TESTER_TABS : compareOpen ? COMPARE_TABS : SIDEBAR_TABS;
+  const railTabs = testerOpen ? TESTER_TABS : compareOpen ? COMPARE_TABS : labOpen ? LAB_TABS : SIDEBAR_TABS;
 
   // Drag the right edge to make the sidebar wider or narrower (wider screens only).
   // While dragging only the CSS variable changes; the width is saved when the drag ends.
@@ -295,7 +304,7 @@ const Sidebar = ({
             })}
         <div className="w-6 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
         {pageOpen ? (
-          <Button variant="ghost" size="icon" onClick={testerOpen ? handleTypeTester : handleCompare} title={`Back to glyphs (${testerOpen ? 'T' : 'C'})`} aria-label="Back to glyphs"><LayoutGrid size={18} /></Button>
+          <Button variant="ghost" size="icon" onClick={testerOpen ? handleTypeTester : labOpen ? handleLab : handleCompare} title={`Back to glyphs (${testerOpen ? 'T' : labOpen ? 'L' : 'C'})`} aria-label="Back to glyphs"><LayoutGrid size={18} /></Button>
         ) : (
           <>
             <Button variant="ghost" size="icon" onClick={handleTypeTester} title="Type Tester (T)"><TextCursorInput size={18} /></Button>
@@ -335,6 +344,8 @@ const Sidebar = ({
         ? <TabBar tabs={TESTER_TABS} label="Type Tester" idPrefix="sb-tab-tester-" tab={testerTab} onChange={switchTab} />
         : compareOpen
         ? <TabBar tabs={COMPARE_TABS} label="Compare fonts" idPrefix="sb-tab-compare-" tab={compareTab} onChange={switchTab} />
+        : labOpen
+        ? <TabBar tabs={LAB_TABS} label="Font Lab" idPrefix="sb-tab-lab-" tab={labTab} onChange={switchTab} />
         : <TabBar tab={sidebarTab} onChange={switchTab} badges={{ font: fontList.length > 1 ? fontList.length : null, glyph: selectionCount > 0 ? (selectionCount > 99 ? '99+' : selectionCount) : null }} />}
 
       <div ref={scrollRef} id="sb-panel" role="tabpanel" aria-labelledby={`sb-tab-${tab}`} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
@@ -356,6 +367,11 @@ const Sidebar = ({
             {/* The Compare page puts this tab's settings here */}
             <div key={`compare-${compareTab}`} ref={compareSlotRef} />
           </>
+        )}
+
+        {labOpen && (
+          // The Font Lab puts this tab's tools here
+          <div key={`lab-${labTab}`} ref={labSlotRef} />
         )}
 
         {!pageOpen && tab === 'font' && (
@@ -666,6 +682,7 @@ const Sidebar = ({
             <Section id="tools" title="Tools" icon={Wrench}>
               <div className="tool-grid grid grid-cols-3 gap-1.5">
                 <div className="col-span-3 grid grid-cols-2 gap-1.5">
+                  <ToolButton onClick={handleLab} icon={FlaskConical} label="Font Lab" title="Font Lab: fix and change the font itself: clipping, metrics, names, glyphs (L)" className="col-span-2 !flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" />
                   <ToolButton onClick={handleTypeTester} icon={TextCursorInput} label="Type Tester" title="Type Tester: try a font on your own text (T)" className="!flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" />
                   <ToolButton onClick={handleCompare} icon={GitCompare} label="Compare" title="Compare fonts: text, glyphs, coverage, features and metrics (C)" className="!flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" />
                 </div>

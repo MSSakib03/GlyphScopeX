@@ -1,0 +1,122 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { Search, X, CheckSquare, Square } from 'lucide-react';
+import { Button, Segmented } from '../components/UIComponents';
+import { cn, plural } from '../utils/utils';
+import { glyphBounds } from './engine/project';
+import { charOf, glyphPath, hex, verticalFrame, fieldCls } from './labUtils';
+
+const PAGE = 300;
+
+/** One glyph drawn in font units, with the baseline, its advance and the Windows limits. */
+export const GlyphCell = React.memo(({ project, gid, frame, size, selected, flagged, onPointer, onDoubleClick }) => {
+  const g = project.glyphs[gid];
+  const b = glyphBounds(project, gid);
+  const left = Math.min(0, b ? b.xMin : 0);
+  const right = Math.max(g.advance, b ? b.xMax : 0, project.upm * 0.25);
+  const pad = project.upm * 0.06;
+  const w = right - left + 2 * pad;
+  const h = frame.top - frame.bottom + 2 * pad;
+  const winTop = project.os2.usWinAscent; const winBottom = -project.os2.usWinDescent;
+  const cut = b && (b.yMax > winTop + 1 || b.yMin < winBottom - 1);
+  const label = charOf(g);
+  return (
+    <button
+      type="button" data-gid={gid} onClick={onPointer} onDoubleClick={onDoubleClick} aria-pressed={selected}
+      title={`${g.name}${g.unicodes.length ? ` · ${g.unicodes.map(hex).join(', ')}` : ''} · width ${g.advance}`}
+      className={cn('group relative rounded-xl border bg-white dark:bg-gray-900 overflow-hidden text-left transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+        selected ? 'border-brand-500 ring-2 ring-brand-500/30' : cut || flagged ? 'border-red-300 dark:border-red-900' : 'border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700')}
+      style={{ width: size, height: size + 22 }}
+    >
+      <svg viewBox={`${left - pad} ${-frame.top - pad} ${w} ${h}`} width={size} height={size} className="block" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
+        <rect x={0} y={-frame.top - pad} width={Math.max(1, g.advance)} height={h} className="fill-gray-50 dark:fill-gray-800/50" />
+        <line x1={left - pad} x2={right + pad} y1={0} y2={0} className="stroke-gray-300 dark:stroke-gray-600" strokeWidth={w / 160} />
+        <line x1={left - pad} x2={right + pad} y1={-winTop} y2={-winTop} className="stroke-red-400/60" strokeWidth={w / 200} strokeDasharray={`${w / 40} ${w / 60}`} />
+        <line x1={left - pad} x2={right + pad} y1={-winBottom} y2={-winBottom} className="stroke-red-400/60" strokeWidth={w / 200} strokeDasharray={`${w / 40} ${w / 60}`} />
+        <path d={glyphPath(project, gid)} transform="scale(1 -1)" className={cut ? 'fill-red-600 dark:fill-red-400' : 'fill-gray-900 dark:fill-gray-100'} />
+      </svg>
+      <div className="absolute bottom-0 inset-x-0 h-[22px] px-1.5 flex items-center justify-between gap-1 border-t border-gray-100 dark:border-gray-800 text-[10px] text-gray-500 dark:text-gray-400">
+        <span className="truncate">{label ? <span className="text-gray-800 dark:text-gray-200">{label}</span> : g.name}</span>
+        {g.edited && <span className="w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0" title="Changed" />}
+      </div>
+    </button>
+  );
+});
+GlyphCell.displayName = 'GlyphCell';
+
+const matches = (g, q) => {
+  if (!q) return true;
+  const s = q.trim();
+  const u = /^(?:u\+|0x)?([0-9a-f]{4,6})$/i.exec(s);
+  if (u && g.unicodes.includes(parseInt(u[1], 16))) return true;
+  if ([...s].length === 1 && g.unicodes.includes(s.codePointAt(0))) return true;
+  if ([...s].length > 1 && g.unicodes.some(cp => s.includes(String.fromCodePoint(cp)))) return true;
+  return g.name.toLowerCase().includes(s.toLowerCase());
+};
+
+/** The project's glyphs: pick some, then change them from the sidebar's Glyph tab. */
+const GlyphsMode = ({ project, selection, setSelection, flagged, filter, setFilter, onEditGlyph, onShowTools, edited }) => {
+  const [query, setQuery] = useState('');
+  const [size, setSize] = useState(88);
+  const [shown, setShown] = useState(PAGE);
+  const lastRef = useRef(null);
+  const frame = useMemo(() => verticalFrame(project), [project]);
+  const list = useMemo(() => {
+    let ids = project.glyphs.map((_, i) => i).filter(i => !project.glyphs[i].removed);
+    if (filter.type === 'issue') ids = ids.filter(i => filter.ids?.includes(i));
+    if (filter.type === 'edited') ids = ids.filter(i => project.glyphs[i].edited);
+    if (filter.type === 'selected') ids = ids.filter(i => selection.has(i));
+    if (query.trim()) ids = ids.filter(i => matches(project.glyphs[i], query));
+    return ids;
+  }, [project, filter, query, selection]);
+
+  const onPointer = (e) => {
+    const gid = Number(e.currentTarget.dataset.gid);
+    const next = new Set(e.ctrlKey || e.metaKey || e.shiftKey ? selection : []);
+    if (e.shiftKey && lastRef.current !== null) {
+      const a = list.indexOf(lastRef.current); const b = list.indexOf(gid);
+      if (a >= 0 && b >= 0) for (let k = Math.min(a, b); k <= Math.max(a, b); k++) next.add(list[k]);
+    } else if ((e.ctrlKey || e.metaKey) && next.has(gid)) next.delete(gid);
+    else next.add(gid);
+    lastRef.current = gid;
+    setSelection(next);
+  };
+  const flaggedSet = useMemo(() => new Set(flagged || []), [flagged]);
+  const filterOptions = [
+    { value: 'all', label: 'All' },
+    ...(filter.type === 'issue' ? [{ value: 'issue', label: filter.label || 'From a check' }] : []),
+    { value: 'edited', label: `Changed${edited ? ` (${edited})` : ''}` },
+    { value: 'selected', label: 'Selected' },
+  ];
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[180px]">
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE); }} placeholder="Find by character, U+0995 or name" aria-label="Find glyphs" className={cn(fieldCls, 'pl-8 py-2 text-sm')} />
+          {query && <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700" aria-label="Clear search"><X size={14} /></button>}
+        </div>
+        <div className="w-full sm:w-auto sm:min-w-[260px]"><Segmented value={filter.type} onChange={(v) => { setFilter(v === 'issue' ? filter : { type: v }); setShown(PAGE); }} options={filterOptions} /></div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+        <span>{plural(list.length, 'glyph')}{selection.size ? ` · ${selection.size} selected` : ''}</span>
+        <Button variant="ghost" size="xs" onClick={() => setSelection(new Set(list))} disabled={!list.length}><CheckSquare size={13} /> Select all shown</Button>
+        {selection.size > 0 && <Button variant="ghost" size="xs" onClick={() => setSelection(new Set())}><Square size={13} /> Clear</Button>}
+        {selection.size > 0 && onShowTools && <Button variant="secondary" size="xs" onClick={onShowTools}>Change {selection.size === 1 ? 'this glyph' : 'these glyphs'}</Button>}
+        <label className="ml-auto flex items-center gap-1.5">Size <input type="range" min={56} max={200} step={8} value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Glyph size" className="w-24 accent-brand-600" /></label>
+      </div>
+      {list.length === 0 ? (
+        <p className="py-16 text-center text-sm text-gray-500 dark:text-gray-400">No glyphs match.</p>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {list.slice(0, shown).map(gid => (
+            <GlyphCell key={gid} project={project} gid={gid} frame={frame} size={size} selected={selection.has(gid)} flagged={flaggedSet.has(gid)} onPointer={onPointer} onDoubleClick={() => onEditGlyph?.(gid)} />
+          ))}
+        </div>
+      )}
+      {list.length > shown && <div className="text-center"><Button variant="secondary" size="sm" onClick={() => setShown(s => s + PAGE)}>Show {Math.min(PAGE, list.length - shown)} more</Button></div>}
+    </div>
+  );
+};
+
+export default GlyphsMode;

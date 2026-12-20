@@ -1,0 +1,70 @@
+import React, { useState } from 'react';
+import { FlaskConical, FilePen, Upload, Trash2, FolderOpen, Clock } from 'lucide-react';
+import { Button } from '../components/UIComponents';
+import { cn, plural } from '../utils/utils';
+import { panelCls } from './labUtils';
+
+const when = (t) => {
+  const d = new Date(t);
+  const today = new Date();
+  return d.toDateString() === today.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+};
+
+/** The Lab's start page: ways to begin, and the projects kept on this device. */
+const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, busy }) => {
+  const [pick, setPick] = useState('');
+  const chosen = fontList.find(f => String(f.id) === pick) || fontList[fontList.length - 1] || null;
+  return (
+    <div className="max-w-4xl mx-auto py-4 sm:py-8 space-y-6 animate-fade-in">
+      <div className="text-center space-y-2">
+        <FlaskConical size={30} className="mx-auto text-brand-600 dark:text-brand-400" />
+        <h2 className="text-lg sm:text-xl font-semibold text-gray-900 dark:text-white">Font Lab</h2>
+        <p className="text-sm text-gray-500 dark:text-gray-400 max-w-xl mx-auto">Fix and change fonts: cut-off glyphs, line spacing, missing characters, names, and the glyphs themselves. Your changes are kept on this device as a project until you download the font.</p>
+      </div>
+
+      <div className={cn(panelCls, 'p-4 sm:p-5 space-y-3')}>
+        <div className="flex items-start gap-3">
+          <span className="w-9 h-9 rounded-xl bg-brand-50 dark:bg-brand-950/50 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0"><FilePen size={18} /></span>
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Edit a font</h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Check it for problems and fix them, change metrics and names, move, resize and reshape glyphs.</p>
+          </div>
+        </div>
+        {fontList.length ? (
+          <div className="flex flex-col sm:flex-row gap-2">
+            <select aria-label="Font to edit" value={chosen ? String(chosen.id) : ''} onChange={(e) => setPick(e.target.value)} className="flex-1 min-w-0 text-sm px-3 py-2 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+              {fontList.map(f => <option key={f.id} value={f.id}>{f.name}{f.projectId ? ' (edited)' : ''}</option>)}
+            </select>
+            <Button onClick={() => chosen && onEditFont(chosen)} disabled={!chosen || busy}><FilePen size={15} /> Edit this font</Button>
+          </div>
+        ) : null}
+        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
+          <Upload size={13} /> {fontList.length ? 'Open another font' : 'Open a font'}
+          <input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={onOpenFonts} />
+        </label>
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1.5"><Clock size={12} /> Projects on this device</h3>
+        {projects.length === 0 ? (
+          <p className="text-xs text-gray-500 dark:text-gray-400">None yet. A project starts when you edit a font.</p>
+        ) : (
+          <ul className={cn(panelCls, 'divide-y divide-gray-100 dark:divide-gray-800 overflow-hidden')}>
+            {projects.map(pr => (
+              <li key={pr.id} className="flex items-center gap-2 px-3 py-2.5">
+                <button type="button" onClick={() => onOpenProject(pr.id)} disabled={busy} className="flex-1 min-w-0 text-left group">
+                  <div className="text-sm font-medium text-gray-900 dark:text-white truncate group-hover:text-brand-600 dark:group-hover:text-brand-400">{pr.name}</div>
+                  <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{pr.sourceName ? `From ${pr.sourceName} · ` : ''}{when(pr.updatedAt)}{pr.glyphCount ? ` · ${plural(pr.glyphCount, 'glyph')}` : ''}</div>
+                </button>
+                <Button variant="ghost" size="sm" onClick={() => onOpenProject(pr.id)} disabled={busy} title="Open this project"><FolderOpen size={15} /><span className="hidden sm:inline">Open</span></Button>
+                <Button variant="ghost" size="icon" onClick={() => onDeleteProject(pr)} title="Delete this project" aria-label={`Delete ${pr.name}`}><Trash2 size={15} /></Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default LabHome;

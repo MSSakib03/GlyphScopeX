@@ -1,0 +1,247 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, SlidersHorizontal, FlaskConical, Download, ChevronLeft } from 'lucide-react';
+import toast from 'react-hot-toast';
+import * as opentype from 'opentype.js';
+import { Button } from '../components/UIComponents';
+import { cn, plural, MOD_KEY } from '../utils/utils';
+import { openProject, compileProject, familyName, styleName, newProjectId } from './engine/project';
+import { checkProject } from './engine/health';
+import { listProjects, loadProject, saveProject, deleteProject } from './projectStore';
+import { useCompiledFont, useFontFace } from './labUtils';
+import LabHome from './LabHome';
+import CheckMode from './CheckMode';
+import GlyphsMode from './GlyphsMode';
+import MetricsMode from './MetricsMode';
+import InfoMode from './InfoMode';
+import GlyphPanel from './GlyphPanel';
+import { ExportPanel, ProjectPanel } from './LabPanels';
+import { buildFontFile, defaultFileStem } from './labExport';
+
+const MODES = [
+  { value: 'check', label: 'Check', icon: ShieldCheck, title: 'Problems in the font and how to fix them' },
+  { value: 'glyphs', label: 'Glyphs', icon: Grid3x3, title: 'Move, resize and respace glyphs' },
+  { value: 'metrics', label: 'Metrics', icon: Ruler, title: 'Line spacing and clipping limits' },
+  { value: 'info', label: 'Info', icon: FileText, title: 'Names, style and licence' },
+];
+const HISTORY_LIMIT = 100;
+const parseCff = (buf) => opentype.parse(buf);
+const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
+
+/**
+ * The Font Lab page (/lab): edit a font as a project. Its Project, Glyph and Export tabs go
+ * into the sidebar (`slot`), like the Compare page's.
+ */
+const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen = false, onShowSidebar, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone }) => {
+  const [projects, setProjects] = useState([]);
+  const [doc, setDoc] = useState(null);
+  const [mode, setMode] = useState('check');
+  const [selection, setSelection] = useState(() => new Set());
+  const [filter, setFilter] = useState({ type: 'all' });
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(true);
+  const docRef = useRef(doc);
+  docRef.current = doc;
+
+  const refreshList = useCallback(() => listProjects().then(setProjects).catch(() => setProjects([])), []);
+  useEffect(() => { refreshList(); }, [refreshList]);
+
+  // ---------------------------------------------------------------------------
+  // Saving: a moment after each change, and when the page closes
+  // ---------------------------------------------------------------------------
+  const save = useCallback(async (d) => {
+    if (!d) return;
+    try {
+      const bytes = compileProject(d.project);
+      await saveProject({ id: d.id, name: d.name, sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, bytes, original: d.original, glyphCount: d.project.glyphs.length });
+      if (docRef.current?.project === d.project) setSaved(true);
+      refreshList();
+    } catch (err) {
+      console.error('Project not saved', err);
+      toast.error(`The project could not be saved on this device: ${err?.message || err}`, { id: 'lab-save' });
+    }
+  }, [refreshList]);
+  useEffect(() => {
+    if (!doc) return undefined;
+    setSaved(false);
+    const t = setTimeout(() => save(doc), 1200);
+    return () => clearTimeout(t);
+  }, [doc?.project, doc?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (docRef.current) save(docRef.current); }, [save]);
+
+  // ---------------------------------------------------------------------------
+  // Opening and closing projects
+  // ---------------------------------------------------------------------------
+  const begin = (d, firstMode = 'check') => { setDoc(d); setSelection(new Set()); setFilter({ type: 'all' }); setMode(firstMode); setTab?.('project'); };
+  const editFont = async (entry, { glyphs = null, mode: firstMode } = {}) => {
+    if (entry.projectId) {
+      const rec = await loadProject(entry.projectId).catch(() => null);
+      if (rec) { await openSaved(rec.id, { glyphs, mode: firstMode }); return; }
+    }
+    setBusy(true);
+    try {
+      const project = await openProject(entry.buffer, { parseCff, fileName: entry.fileName });
+      const name = `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '');
+      const d = { id: newProjectId(), name, sourceName: entry.fileName, sourceKey: sourceKeyOf(entry), createdAt: Date.now(), original: entry.buffer.slice(0), project, past: [], future: [] };
+      begin(d, firstMode || (glyphs?.length ? 'glyphs' : 'check'));
+      if (glyphs?.length) { setSelection(new Set(glyphs)); setFilter(glyphs.length > 1 ? { type: 'issue', ids: glyphs, label: 'From the grid' } : { type: 'all' }); }
+      save(d);
+    } catch (err) {
+      console.error(err);
+      toast.error(`${entry.name} can’t be edited: ${err?.message || err}`);
+    } finally { setBusy(false); }
+  };
+  const openSaved = async (id, { glyphs = null, mode: firstMode } = {}) => {
+    if (docRef.current?.id === id) { if (glyphs?.length) { setSelection(new Set(glyphs)); setMode('glyphs'); } return; }
+    setBusy(true);
+    try {
+      if (docRef.current) await save(docRef.current);
+      const rec = await loadProject(id);
+      if (!rec) throw new Error('it is no longer on this device');
+      const project = { ...(await openProject(rec.bytes, { parseCff })), id: rec.id };
+      begin({ id: rec.id, name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, original: rec.original || null, project, past: [], future: [] }, firstMode || (glyphs?.length ? 'glyphs' : 'check'));
+      if (glyphs?.length) setSelection(new Set(glyphs));
+    } catch (err) { toast.error(`Could not open the project: ${err?.message || err}`); }
+    finally { setBusy(false); }
+  };
+  const closeProject = async () => { if (docRef.current) await save(docRef.current); setDoc(null); setSelection(new Set()); };
+  const removeProject = async (pr) => {
+    if (!window.confirm(`Delete the project “${pr.name}” from this device? Fonts you downloaded are not affected.`)) return;
+    await deleteProject(pr.id).catch(() => {});
+    if (docRef.current?.id === pr.id) setDoc(null);
+    refreshList();
+  };
+
+  // A request from the rest of the app: edit this font, perhaps these glyphs
+  useEffect(() => {
+    if (!request) return;
+    const entry = fontList.find(f => f.id === request.fontId);
+    onRequestDone?.();
+    if (!entry) return;
+    const current = docRef.current;
+    if (current && (current.id === entry.projectId || current.sourceKey === sourceKeyOf(entry))) {
+      if (request.glyphs?.length) { setSelection(new Set(request.glyphs)); setFilter(request.glyphs.length > 1 ? { type: 'issue', ids: request.glyphs, label: 'From the grid' } : { type: 'all' }); setMode(request.mode || 'glyphs'); }
+      return;
+    }
+    editFont(entry, { glyphs: request.glyphs, mode: request.mode });
+  }, [request]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------------------------------------------------------------------------
+  // Changes and undo
+  // ---------------------------------------------------------------------------
+  const apply = useCallback((fn, label = 'Change') => {
+    setDoc(d => {
+      if (!d) return d;
+      let next;
+      try { next = fn(d.project); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return d; }
+      if (!next || next === d.project) return d;
+      return { ...d, project: next, past: [...d.past.slice(-(HISTORY_LIMIT - 1)), { project: d.project, label }], future: [] };
+    });
+  }, []);
+  const undo = useCallback(() => setDoc(d => (d && d.past.length ? { ...d, project: d.past[d.past.length - 1].project, past: d.past.slice(0, -1), future: [{ project: d.project, label: d.past[d.past.length - 1].label }, ...d.future] } : d)), []);
+  const redo = useCallback(() => setDoc(d => (d && d.future.length ? { ...d, project: d.future[0].project, past: [...d.past, { project: d.project, label: d.future[0].label }], future: d.future.slice(1) } : d)), []);
+  // Go back to the state before change i; the changes after it can be redone in order
+  const jump = (i) => setDoc(d => {
+    if (!d || i < 0 || i >= d.past.length) return d;
+    const n = d.past.length;
+    const future = d.past.slice(i).map((e, k) => ({ project: i + k + 1 < n ? d.past[i + k + 1].project : d.project, label: e.label }));
+    return { ...d, project: d.past[i].project, past: d.past.slice(0, i), future: [...future, ...d.future] };
+  });
+  const revert = async () => {
+    if (!doc?.original || !window.confirm('Go back to the original font? Every change in this project is undone (you can still redo them one by one).')) return;
+    try {
+      const fresh = await openProject(doc.original, { parseCff });
+      apply(() => fresh, 'Started over from the original');
+    } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
+  };
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!docRef.current) return;
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
+
+  // ---------------------------------------------------------------------------
+  // Previews and hand-offs
+  // ---------------------------------------------------------------------------
+  const compiled = useCompiledFont(doc?.project || null);
+  const originalFamily = useFontFace(doc?.original || null);
+  const issues = useMemo(() => (doc ? checkProject(doc.project) : []), [doc?.project]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flagged = useMemo(() => [...new Set(issues.filter(i => i.severity === 'error').flatMap(i => i.glyphs || []))], [issues]);
+  const edited = doc ? doc.project.glyphs.filter(g => g.edited).length : 0;
+  const editedName = doc ? `${familyName(doc.project)} (edited)` : '';
+  const handOff = async () => {
+    const d = docRef.current;
+    const buffer = await buildFontFile(d.project);
+    return onAddFont({ buffer, fileName: `${defaultFileStem(d.project)}.ttf`, projectId: d.id, name: editedName });
+  };
+  const openInApp = async () => { try { await handOff(); toast.success(`${editedName} is open with your other fonts.`); } catch (err) { toast.error(`Could not open it: ${err?.message || err}`); } };
+  const toTester = async () => { try { await handOff(); onTester?.(); } catch (err) { toast.error(`Could not open it: ${err?.message || err}`); } };
+  const toCompare = async () => {
+    try {
+      const editedId = await handOff();
+      onCompare?.({ editedId, originalBuffer: docRef.current.original, originalName: docRef.current.sourceName, sourceKey: docRef.current.sourceKey });
+    } catch (err) { toast.error(`Could not compare: ${err?.message || err}`); }
+  };
+  const showGlyphs = (ids, label) => { setSelection(new Set()); setFilter({ type: 'issue', ids, label: label.length > 28 ? 'From a check' : label }); setMode('glyphs'); };
+
+  // ---------------------------------------------------------------------------
+  // Sidebar tabs
+  // ---------------------------------------------------------------------------
+  const sidebarPanel = !doc ? (
+    <div className="px-4 py-6 text-center text-xs text-gray-500 dark:text-gray-400">Open a project to see its tools here.</div>
+  ) : tab === 'glyph' ? (
+    <GlyphPanel project={doc.project} selection={selection} apply={apply} onSelectAll={() => { setSelection(new Set(doc.project.glyphs.map((_, i) => i))); setMode('glyphs'); }} />
+  ) : tab === 'export' ? (
+    <ExportPanel doc={doc} onOpenInApp={openInApp} onCompare={toCompare} onTester={toTester} />
+  ) : (
+    <ProjectPanel doc={doc} projects={projects} onRename={(name) => setDoc(d => ({ ...d, name }))} onClose={closeProject} onRevert={revert} onOpenProject={(id) => openSaved(id)} onUndo={undo} onRedo={redo} onJump={jump} />
+  );
+  const inline = !(sidebarOpen && slot);
+
+  return (
+    <div className="pb-32 max-w-6xl mx-auto space-y-4 animate-fade-in">
+      {slot && createPortal(<div key={`lab-${tab}-${doc?.id || 'none'}`}>{sidebarPanel}</div>, slot)}
+      {!doc ? (
+        <LabHome fontList={fontList} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} busy={busy} />
+      ) : (
+        <>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button variant="ghost" size="icon" onClick={closeProject} title="All projects" aria-label="All projects"><ChevronLeft size={18} /></Button>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base font-semibold text-gray-900 dark:text-white truncate flex items-center gap-2"><FlaskConical size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> {doc.name}</h2>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{plural(doc.project.glyphs.length, 'glyph')}{edited ? ` · ${edited.toLocaleString()} changed` : ''} · {saved ? 'Saved on this device' : 'Saving…'}{compiled.error ? ` · Preview failed: ${compiled.error}` : ''}</p>
+            </div>
+            <Button variant="ghost" size="icon" onClick={undo} disabled={!doc.past.length} title={`Undo${doc.past.length ? `: ${doc.past[doc.past.length - 1].label}` : ''} (${MOD_KEY}+Z)`} aria-label="Undo"><Undo2 size={17} /></Button>
+            <Button variant="ghost" size="icon" onClick={redo} disabled={!doc.future.length} title={`Redo (${MOD_KEY}+Shift+Z)`} aria-label="Redo"><Redo2 size={17} /></Button>
+            {inline && onShowSidebar && <Button variant="outline" size="sm" onClick={() => { setTab?.(mode === 'glyphs' ? 'glyph' : 'project'); onShowSidebar(); }} title="Project, glyph tools and download"><SlidersHorizontal size={15} /> Tools</Button>}
+            <Button size="sm" onClick={() => { setTab?.('export'); onShowSidebar?.(); }}><Download size={15} /> <span className="hidden sm:inline">Download</span></Button>
+          </div>
+          <div className="sticky -top-3 sm:-top-4 lg:-top-6 z-20 py-2 -my-2 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur-sm">
+            <div role="tablist" aria-label="Font Lab views" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+              {MODES.map(({ value: v, label, icon, title }) => { const Icon = icon; return (
+                <button key={v} type="button" role="tab" aria-selected={mode === v} onClick={() => setMode(v)} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
+                  <Icon size={13} className="shrink-0 max-[420px]:hidden" /><span className="truncate">{label}</span>
+                  {v === 'check' && issues.some(i => i.severity === 'error') && <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" aria-label="has problems" />}
+                </button>
+              ); })}
+            </div>
+          </div>
+          {mode === 'check' && <CheckMode project={doc.project} apply={apply} onShowGlyphs={showGlyphs} family={compiled.family} originalFamily={originalFamily} />}
+          {mode === 'glyphs' && <GlyphsMode project={doc.project} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => { setTab?.('glyph'); onShowSidebar?.(); }} />}
+          {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
+          {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}
+        </>
+      )}
+    </div>
+  );
+};
+
+export default FontLab;

@@ -22,9 +22,10 @@ export const addressFor = (loc, tester) => {
 export const PAGES = Object.freeze({
   tester: { path: TESTER_PATH, hash: TESTER_HASH },
   compare: { path: '/compare', hash: '#compare' },
+  lab: { path: '/lab', hash: '#lab' },
 });
 
-/** Which page a location shows ('tester', 'compare'), or null for the glyphs. */
+/** Which page a location shows ('tester', 'compare', 'lab'), or null for the glyphs. */
 export const pageOfLocation = (loc) => {
   if (!loc) return null;
   const path = loc.pathname.replace(/\/+$/, '');

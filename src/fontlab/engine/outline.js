@@ -1,0 +1,143 @@
+// Outline helpers: bounds, transforms, direction, cubic → quadratic, SVG paths.
+// A contour is [{ x, y, on, cubic? }]; off-curve points of a cubic segment carry cubic: true.
+
+import { cubicToQuadratic } from './cu2qu';
+
+export const IDENTITY = [1, 0, 0, 1, 0, 0]; // [a, b, c, d, e, f]: x' = a·x + c·y + e, y' = b·x + d·y + f
+
+export const multiply = (m, n) => [
+  m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+];
+
+export const applyPoint = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+
+/** A matrix for: scale (sx, sy) and rotate (degrees) about (ox, oy), then move (dx, dy). */
+export const makeMatrix = ({ sx = 1, sy = 1, rotate = 0, skewX = 0, ox = 0, oy = 0, dx = 0, dy = 0 } = {}) => {
+  const r = (rotate * Math.PI) / 180;
+  const cos = Math.cos(r); const sin = Math.sin(r);
+  const k = Math.tan((skewX * Math.PI) / 180);
+  let m = [1, 0, 0, 1, -ox, -oy];
+  m = multiply([sx, 0, 0, sy, 0, 0], m);
+  m = multiply([1, 0, k, 1, 0, 0], m);
+  m = multiply([cos, sin, -sin, cos, 0, 0], m);
+  m = multiply([1, 0, 0, 1, ox + dx, oy + dy], m);
+  return m.map(v => (Math.abs(v) < 1e-12 ? 0 : v));
+};
+
+export const isIdentity = (m) => m.every((v, i) => Math.abs(v - IDENTITY[i]) < 1e-9);
+export const flipsOrientation = (m) => m[0] * m[3] - m[1] * m[2] < 0;
+
+export const transformContours = (contours, m) => {
+  const out = contours.map(c => c.map(p => { const [x, y] = applyPoint(m, p.x, p.y); return { ...p, x, y }; }));
+  return flipsOrientation(m) ? out.map(reverseContour) : out;
+};
+
+/** Reverse a contour's direction, keeping the first point first. */
+export const reverseContour = (c) => (c.length < 2 ? c : [c[0], ...c.slice(1).reverse()]);
+
+/** Signed area (positive = counter-clockwise in a y-up system), using on- and off-curve points. */
+export const signedArea = (c) => {
+  let a = 0;
+  for (let i = 0; i < c.length; i++) { const p = c[i]; const q = c[(i + 1) % c.length]; a += p.x * q.y - q.x * p.y; }
+  return a / 2;
+};
+
+export const boundsOfContours = (contours) => {
+  let xMin = Infinity; let yMin = Infinity; let xMax = -Infinity; let yMax = -Infinity;
+  contours.forEach(c => c.forEach(p => {
+    if (p.x < xMin) xMin = p.x; if (p.x > xMax) xMax = p.x;
+    if (p.y < yMin) yMin = p.y; if (p.y > yMax) yMax = p.y;
+  }));
+  return Number.isFinite(xMin) ? { xMin, yMin, xMax, yMax } : null;
+};
+
+export const hasCubic = (contours) => contours.some(c => c.some(p => p.cubic));
+
+/** Replace cubic segments with quadratic splines (TrueType can only store quadratics). */
+export const toQuadratic = (contours, tolerance = 1) => contours.map(c => {
+  if (!c.some(p => p.cubic)) return c;
+  // Start from an on-curve point
+  const start = c.findIndex(p => p.on);
+  if (start < 0) return c.map(p => ({ x: p.x, y: p.y, on: false }));
+  const pts = [...c.slice(start), ...c.slice(0, start)];
+  const out = [];
+  const n = pts.length;
+  for (let i = 0; i < n;) {
+    const p = pts[i];
+    out.push({ x: p.x, y: p.y, on: true });
+    let j = i + 1;
+    const offs = [];
+    while (j < i + n + 1 && !pts[j % n].on) { offs.push(pts[j % n]); j++; }
+    const end = pts[j % n];
+    if (offs.length === 2 && offs.every(o => o.cubic)) {
+      const spline = cubicToQuadratic([[p.x, p.y], [offs[0].x, offs[0].y], [offs[1].x, offs[1].y], [end.x, end.y]], tolerance);
+      spline.slice(1, -1).forEach(([x, y]) => out.push({ x, y, on: false }));
+    } else offs.forEach(o => out.push({ x: o.x, y: o.y, on: false }));
+    i = j;
+  }
+  return out;
+});
+
+/** SVG path data (y up, as in the font; flip with a transform when drawing). */
+export const contoursToPath = (contours, digits = 1) => {
+  const f = (v) => +v.toFixed(digits);
+  let d = '';
+  contours.forEach(c => {
+    if (!c.length) return;
+    let start = c.findIndex(p => p.on);
+    let pts;
+    if (start < 0) {
+      // every point is off-curve: start between the first two
+      const a = c[0]; const b = c[1 % c.length];
+      pts = [{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, on: true }, ...c.slice(1), c[0]];
+      start = 0;
+    } else pts = [...c.slice(start), ...c.slice(0, start)];
+    const first = pts[0];
+    d += `M${f(first.x)} ${f(first.y)}`;
+    const n = pts.length;
+    for (let i = 1; i <= n;) {
+      const p = pts[i % n];
+      if (p.on) { if (i < n) d += `L${f(p.x)} ${f(p.y)}`; i++; continue; }
+      if (p.cubic) {
+        const q = pts[(i + 1) % n]; const e = pts[(i + 2) % n];
+        d += `C${f(p.x)} ${f(p.y)} ${f(q.x)} ${f(q.y)} ${f(e.x)} ${f(e.y)}`;
+        i += 3; continue;
+      }
+      const next = pts[(i + 1) % n];
+      if (next.on) { d += `Q${f(p.x)} ${f(p.y)} ${f(next.x)} ${f(next.y)}`; i += 2; }
+      else { d += `Q${f(p.x)} ${f(p.y)} ${f((p.x + next.x) / 2)} ${f((p.y + next.y) / 2)}`; i++; }
+    }
+    d += 'Z';
+  });
+  return d;
+};
+
+/** opentype.js path commands → contours (CFF outlines are cubic). */
+export const commandsToContours = (commands) => {
+  const contours = [];
+  let cur = null;
+  const close = () => {
+    if (cur && cur.length) {
+      const a = cur[0]; const b = cur[cur.length - 1];
+      if (cur.length > 1 && b.on && Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9) cur.pop();
+      contours.push(cur);
+    }
+    cur = null;
+  };
+  commands.forEach(cmd => {
+    if (cmd.type === 'M') { close(); cur = [{ x: cmd.x, y: cmd.y, on: true }]; }
+    else if (cmd.type === 'L') cur?.push({ x: cmd.x, y: cmd.y, on: true });
+    else if (cmd.type === 'C') cur?.push({ x: cmd.x1, y: cmd.y1, on: false, cubic: true }, { x: cmd.x2, y: cmd.y2, on: false, cubic: true }, { x: cmd.x, y: cmd.y, on: true });
+    else if (cmd.type === 'Q') cur?.push({ x: cmd.x1, y: cmd.y1, on: false }, { x: cmd.x, y: cmd.y, on: true });
+    else if (cmd.type === 'Z') close();
+  });
+  close();
+  return contours;
+};
+
+export const pointCount = (outline) => (outline.components?.length ? outline.components.length : outline.contours.reduce((s, c) => s + c.length, 0));
+
+/** "3:4,12,5" — contour lengths, to tell whether variation deltas still fit an edited outline. */
+export const structureKey = (outline) => (outline.components?.length ? `c${outline.components.length}` : outline.contours.map(c => c.length).join(','));

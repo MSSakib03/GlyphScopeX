@@ -8,6 +8,10 @@
     {
       "source": "/compare",
       "destination": "/index.html"
+    },
+    {
+      "source": "/lab",
+      "destination": "/index.html"
     }
   ]
 }

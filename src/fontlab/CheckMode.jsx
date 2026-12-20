@@ -1,0 +1,83 @@
+import React, { useMemo, useState } from 'react';
+import { AlertOctagon, AlertTriangle, Info, CheckCircle2, Wand2, Eye } from 'lucide-react';
+import { Button } from '../components/UIComponents';
+import { cn, plural } from '../utils/utils';
+import { checkProject, SEVERITY_ORDER } from './engine/health';
+import { charOf, panelCls } from './labUtils';
+import WebPreview from './WebPreview';
+
+const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
+const TONE = {
+  error: 'text-red-600 dark:text-red-400',
+  warning: 'text-amber-600 dark:text-amber-400',
+  info: 'text-brand-600 dark:text-brand-400',
+};
+
+/** Problems in the font, each with what it means and a way to fix it. */
+const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily }) => {
+  const issues = useMemo(() => checkProject(project).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [project]);
+  const [showInfo, setShowInfo] = useState(true);
+  const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
+  const fixAll = () => apply((p) => recommended.reduce((acc, issue) => {
+    // run the check again on the changed font: an earlier fix may have solved this one
+    const now = checkProject(acc).find(x => x.id === issue.id);
+    return now?.fixes?.[0] ? now.fixes[0].apply(acc) : acc;
+  }, p), `Fixed ${plural(recommended.length, 'problem')}`);
+  const counts = { error: 0, warning: 0, info: 0 };
+  issues.forEach(i => { counts[i.severity]++; });
+  const shown = showInfo ? issues : issues.filter(i => i.severity !== 'info');
+  return (
+    <div className="space-y-4">
+      <div className={cn(panelCls, 'p-4 flex flex-wrap items-center gap-3')}>
+        {issues.length === 0 ? (
+          <div className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"><CheckCircle2 size={18} className="text-green-600" /> No problems found.</div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            {counts.error > 0 && <span className={cn('font-semibold', TONE.error)}>{plural(counts.error, 'problem')}</span>}
+            {counts.warning > 0 && <span className={cn('font-semibold', TONE.warning)}>{plural(counts.warning, 'warning')}</span>}
+            {counts.info > 0 && <span className={TONE.info}>{plural(counts.info, 'note')}</span>}
+          </div>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          {counts.info > 0 && <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer"><input type="checkbox" className="rounded text-brand-600" checked={showInfo} onChange={(e) => setShowInfo(e.target.checked)} /> Show notes</label>}
+          {recommended.length > 0 && <Button size="sm" onClick={fixAll}><Wand2 size={14} /> Fix {recommended.length === 1 ? 'it' : `all ${recommended.length}`}</Button>}
+        </div>
+      </div>
+
+      <ul className="space-y-2">
+        {shown.map(issue => {
+          const Icon = ICON[issue.severity];
+          return (
+            <li key={issue.id} className={cn(panelCls, 'p-4 space-y-2')}>
+              <div className="flex items-start gap-2.5">
+                <Icon size={18} className={cn('shrink-0 mt-0.5', TONE[issue.severity])} />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{issue.title}</h3>
+                  <p className="text-xs text-gray-600 dark:text-gray-400">{issue.detail}</p>
+                  {issue.glyphs?.length > 0 && (
+                    <p className="text-sm text-gray-800 dark:text-gray-200 break-words" style={{ fontFamily: family ? `"${family}"` : undefined }}>
+                      {issue.glyphs.slice(0, 40).map(i => charOf(project.glyphs[i]) || '').filter(Boolean).join(' ')}{issue.glyphs.length > 40 ? ' …' : ''}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {(issue.fixes?.length || issue.glyphs?.length) ? (
+                <div className="flex flex-wrap gap-1.5 pl-7">
+                  {issue.fixes?.map(fix => <Button key={fix.label} size="sm" variant={issue.severity === 'info' ? 'outline' : 'primary'} onClick={() => apply(fix.apply, fix.label)}><Wand2 size={13} /> {fix.label}</Button>)}
+                  {issue.glyphs?.length > 0 && <Button variant="outline" size="sm" onClick={() => onShowGlyphs(issue.glyphs, issue.title)}><Eye size={13} /> Show {issue.glyphs.length === 1 ? 'the glyph' : `the ${issue.glyphs.length} glyphs`}</Button>}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="space-y-2">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">On a web page</h3>
+        <WebPreview family={family} originalFamily={originalFamily} />
+      </div>
+    </div>
+  );
+};
+
+export default CheckMode;
