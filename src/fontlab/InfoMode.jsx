@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
-import { setNames, setOS2, setHead, setPost } from './engine/edits';
+import { setNames, setOS2, setHead, setPost, renameFamily } from './engine/edits';
 import { getName } from './engine/tables/name';
 import { FS } from './engine/tables/os2';
 import { familyName, styleName } from './engine/project';
@@ -14,7 +14,6 @@ const NAME_FIELDS = [
 const WEIGHTS = [[100, 'Thin'], [200, 'ExtraLight'], [300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'SemiBold'], [700, 'Bold'], [800, 'ExtraBold'], [900, 'Black']];
 const WIDTHS = ['', 'UltraCondensed', 'ExtraCondensed', 'Condensed', 'SemiCondensed', 'Normal', 'SemiExpanded', 'Expanded', 'ExtraExpanded', 'UltraExpanded'];
 const EMBEDDING = [[0, 'Installable: no restrictions'], [8, 'Editable: may be embedded and edited'], [4, 'Preview & print only'], [2, 'Restricted: may not be embedded']];
-const psSafe = (s) => s.replace(/[^\x21-\x7E]|[[\](){}<>/%\s]/g, '').slice(0, 63);
 const RIBBI = ['Regular', 'Italic', 'Bold', 'Bold Italic'];
 
 // Keyed by its value by the caller, so a change from elsewhere (undo) shows at once
@@ -37,24 +36,7 @@ const InfoForm = ({ project, apply }) => {
   const [fam, setFam] = useState(familyName(project));
   const [sty, setSty] = useState(styleName(project));
   const n = (id) => getName(project.names, id);
-  const renameAll = () => apply((p) => {
-    const ribbi = RIBBI.includes(sty);
-    const italic = /italic|oblique/i.test(sty);
-    // older apps see four styles per family: the rest get their own family name, keeping Italic
-    const legacyFamily = ribbi ? fam : `${fam} ${sty.replace(/\s*(italic|oblique)\s*/i, ' ').trim()}`;
-    const legacyStyle = ribbi ? sty : italic ? 'Italic' : 'Regular';
-    const bold = /bold/i.test(sty) && !/semi|demi|extra|ultra/i.test(sty);
-    let q = setNames(p, {
-      1: legacyFamily, 2: legacyStyle, 4: sty === 'Regular' ? fam : `${fam} ${sty}`, 6: psSafe(`${fam}-${sty}`),
-      3: `${(p.head.fontRevision || 1).toFixed(3)};${psSafe(p.os2.achVendID || 'NONE')};${psSafe(`${fam}-${sty}`)}`,
-      16: ribbi ? '' : fam, 17: ribbi ? '' : sty,
-    });
-    let sel = q.os2.fsSelection & ~(FS.BOLD | FS.ITALIC | FS.REGULAR);
-    if (bold) sel |= FS.BOLD; if (italic) sel |= FS.ITALIC; if (!bold && !italic) sel |= FS.REGULAR;
-    q = setOS2(q, { fsSelection: sel });
-    q = setHead(q, { macStyle: (bold ? 1 : 0) | (italic ? 2 : 0) });
-    return q;
-  }, `Renamed the font to ${fam} ${sty}`);
+  const renameAll = () => apply((p) => renameFamily(p, fam, sty), `Renamed the font to ${fam} ${sty}`);
 
   return (
     <div className="space-y-4">

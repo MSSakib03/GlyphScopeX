@@ -280,3 +280,28 @@ export const duplicateGlyphs = (p, gids) => gids.reduce((acc, gid) => {
   const g = acc.glyphs[gid];
   return addGlyph(acc, { name: `${g.name}.copy`, advance: g.advance, contours: g.contours, components: g.components });
 }, p);
+
+const psSafe = (s) => s.replace(/[^\x21-\x7E]|[[\](){}<>/%\s]/g, '').slice(0, 63);
+const FS_ITALIC = 1; const FS_BOLD = 32; const FS_REGULAR = 64;
+/**
+ * Rename a font everywhere it matters: family and style names (with the four-style legacy names
+ * older apps use), full and PostScript names, and the style flags that go with the style.
+ */
+export const renameFamily = (p, fam, sty) => {
+  const RIBBI = ['Regular', 'Italic', 'Bold', 'Bold Italic'];
+  const ribbi = RIBBI.includes(sty);
+  const italic = /italic|oblique/i.test(sty);
+  const legacyFamily = ribbi ? fam : `${fam} ${sty.replace(/\s*(italic|oblique)\s*/i, ' ').trim()}`;
+  const legacyStyle = ribbi ? sty : italic ? 'Italic' : 'Regular';
+  const bold = /bold/i.test(sty) && !/semi|demi|extra|ultra/i.test(sty);
+  let q = setNames(p, {
+    1: legacyFamily, 2: legacyStyle, 4: sty === 'Regular' ? fam : `${fam} ${sty}`, 6: psSafe(`${fam}-${sty.replace(/\s+/g, '')}`),
+    3: `${(p.head.fontRevision || 1).toFixed(3)};${psSafe(p.os2.achVendID || 'NONE')};${psSafe(`${fam}-${sty.replace(/\s+/g, '')}`)}`,
+    16: ribbi ? '' : fam, 17: ribbi ? '' : sty,
+  });
+  let sel = q.os2.fsSelection & ~(FS_BOLD | FS_ITALIC | FS_REGULAR);
+  if (bold) sel |= FS_BOLD; if (italic) sel |= FS_ITALIC; if (!bold && !italic) sel |= FS_REGULAR;
+  q = setOS2(q, { fsSelection: sel });
+  return setHead(q, { macStyle: (bold ? 1 : 0) | (italic ? 2 : 0) });
+};
+
