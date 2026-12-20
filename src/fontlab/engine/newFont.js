@@ -1,7 +1,8 @@
 // A new, empty font to draw into: names, metrics and a set of empty glyphs for the characters
 // picked, plus the few glyphs every font needs drawn for you (.notdef, spaces, joiners, ◌).
 
-import { openProject, uniName } from './project';
+import { openProject, uniName, resolveContours } from './project';
+import { transformContours } from './outline';
 import { setOS2, setHead, setVerticalMetrics, setGlyphProps, renameFamily } from './edits';
 import { dottedCircle, notdefBox } from './shapes';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
@@ -77,4 +78,40 @@ export const createFont = async ({ family, style = 'Regular', upm = 1000, metric
   const all = new Set(list);
   p = setOS2(p, { ulUnicodeRange: unicodeRangeWords(all), ulCodePageRange: codePageWords(all, [0, 0]) });
   return { ...p, rules: [] };
+};
+
+/** Another font's vertical measures, at 1000 units per em (the form createFont takes). */
+export const metricsOf = (src) => {
+  const k = 1000 / src.upm;
+  const r = (v) => Math.round((v || 0) * k);
+  const typo = src.os2.sTypoAscender ? { a: src.os2.sTypoAscender, d: src.os2.sTypoDescender, g: src.os2.sTypoLineGap } : { a: src.hhea.ascender, d: src.hhea.descender, g: src.hhea.lineGap };
+  return {
+    ascender: r(typo.a), descender: r(typo.d), lineGap: r(typo.g),
+    xHeight: r(src.os2.sxHeight) || 500, capHeight: r(src.os2.sCapHeight) || 700,
+    winAscent: r(src.os2.usWinAscent) || r(typo.a), winDescent: r(src.os2.usWinDescent) || -r(typo.d),
+  };
+};
+
+/** The characters a font has (without controls and the spaces every new font gets anyway). */
+export const charactersOf = (src) => [...new Set(src.glyphs.flatMap(g => g.unicodes))].filter(cp => cp >= 0x20 && !(cp >= 0x7F && cp < 0xA0)).sort((a, b) => a - b);
+
+/**
+ * Copy another font's drawings and widths into a new font, character by character
+ * (scaled to the new font's units per em). Glyphs the other font lacks stay empty.
+ * @returns {{ project, copied: number }}
+ */
+export const copyDrawingsFrom = (p, src) => {
+  const k = p.upm / src.upm;
+  const byCp = new Map(); src.glyphs.forEach((g, i) => g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }));
+  const glyphs = p.glyphs.slice();
+  let copied = 0;
+  glyphs.forEach((g, i) => {
+    if (i === 0) return;
+    const sg = g.unicodes.map(cp => byCp.get(cp)).find(x => x !== undefined);
+    if (sg === undefined) return;
+    const contours = transformContours(resolveContours(src, sg), [k, 0, 0, k, 0, 0]).map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y) })));
+    glyphs[i] = { ...g, contours, components: [], advance: Math.round(src.glyphs[sg].advance * k), edited: true, instructions: null, vars: null };
+    copied += 1;
+  });
+  return { project: { ...p, glyphs }, copied };
 };

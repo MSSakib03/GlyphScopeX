@@ -39,6 +39,7 @@ const GlyphPanel = ({ project, selection, apply, onSelectAll, sources = [], open
   const [move, setMove] = useState({ dx: 0, dy: 0 });
   const [scale, setScale] = useState({ x: 100, y: 100, lock: true });
   const [rotate, setRotate] = useState(0);
+  const [slant, setSlant] = useState(0);
   const [origin, setOrigin] = useState('base');
   const [keepSpacing, setKeepSpacing] = useState(true);
   const [edge, setEdge] = useState({ bottom: 0, top: project.os2.sCapHeight || Math.round(project.upm * 0.7) });
@@ -98,16 +99,20 @@ const GlyphPanel = ({ project, selection, apply, onSelectAll, sources = [], open
         <p className="text-[10px] text-gray-500 dark:text-gray-400">Units are the font’s own ({project.upm} to the em). Moving across also moves the glyph within its width.</p>
       </Section>
 
-      <Section id="lab-size" title="Size and rotation" icon={Maximize2} dense>
+      <Section id="lab-size" title="Size, rotation and slant" icon={Maximize2} dense>
         <div className="grid grid-cols-2 gap-2">
           <NumberField label="Width" unit="%" value={scale.x} onChange={(v) => setScale(s => ({ ...s, x: v, y: s.lock ? v : s.y }))} />
           <NumberField label="Height" unit="%" value={scale.y} onChange={(v) => setScale(s => ({ ...s, y: v, x: s.lock ? v : s.x }))} />
         </div>
         <label className={checkRow}><input type="checkbox" className={checkCls} checked={scale.lock} onChange={(e) => setScale(s => ({ ...s, lock: e.target.checked, y: e.target.checked ? s.x : s.y }))} /> Keep proportions</label>
-        <NumberField label="Rotate (clockwise)" unit="°" value={rotate} onChange={setRotate} />
+        <div className="grid grid-cols-2 gap-2">
+          <NumberField label="Rotate (clockwise)" unit="°" value={rotate} onChange={setRotate} />
+          <NumberField label="Slant (to the right)" unit="°" value={slant} onChange={setSlant} />
+        </div>
         <div><span className={labelCls}>About</span><div className="mt-0.5"><Segmented size="xs" value={origin} onChange={setOrigin} options={ORIGINS} /></div></div>
         <label className={checkRow}><input type="checkbox" className={checkCls} checked={keepSpacing} onChange={(e) => setKeepSpacing(e.target.checked)} /> Keep the space on each side</label>
-        <Button size="sm" className="w-full" disabled={num(scale.x, 100) === 100 && num(scale.y, 100) === 100 && !num(rotate)} onClick={() => run('Resized', (p) => transformGlyphs(p, ids, xf({ sx: num(scale.x, 100) / 100, sy: num(scale.y, 100) / 100, rotate: -num(rotate) }), { keepSidebearings: keepSpacing }))}>Apply</Button>
+        <Button size="sm" className="w-full" disabled={(num(scale.x, 100) === 100 && num(scale.y, 100) === 100 && !num(rotate) && !num(slant)) || Math.abs(num(slant)) >= 80} onClick={() => run(num(slant) ? 'Slanted' : 'Resized', (p) => transformGlyphs(p, ids, xf({ sx: num(scale.x, 100) / 100, sy: num(scale.y, 100) / 100, rotate: -num(rotate), skewX: num(slant) }), { keepSidebearings: keepSpacing }))}>Apply</Button>
+        <p className="text-[10px] text-gray-500 dark:text-gray-400">To make a quick italic, pick all glyphs (Select all) and slant them about 10°.</p>
         <div className="grid grid-cols-2 gap-1.5">
           <Button variant="outline" size="sm" onClick={() => run('Flipped', (p) => transformGlyphs(p, ids, (bb) => ({ sx: -1, ox: bb ? (bb.xMin + bb.xMax) / 2 : 0 })))}><FlipHorizontal2 size={14} /> Flip across</Button>
           <Button variant="outline" size="sm" onClick={() => run('Flipped', (p) => transformGlyphs(p, ids, (bb) => ({ sy: -1, oy: bb ? (bb.yMin + bb.yMax) / 2 : 0 })))}><FlipVertical2 size={14} /> Flip up-down</Button>

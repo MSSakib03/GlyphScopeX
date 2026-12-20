@@ -61,7 +61,7 @@ const matches = (g, q) => {
 };
 
 /** The project's glyphs: pick some, then change them from the sidebar's Glyph tab. */
-const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, setFilter, onShowTools, edited, editing, setEditing, closeEditor, refOptions, refId, setRefId, refProject, family }) => {
+const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, setFilter, onShowTools, edited, editing, setEditing, closeEditor, refOptions, refId, setRefId, refProject, family, loadFont }) => {
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
   const [size, setSize] = useState(88);
@@ -100,7 +100,7 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
     const order = list.includes(editing) ? list : project.glyphs.map((_, i) => i);
     const step = (d) => { const at = order.indexOf(editing); const next = order[(at + d + order.length) % order.length]; if (next !== undefined) setEditing(next); };
     const refEntry = refOptions.find(o => o.id === refId);
-    return <GlyphEditor key={editing} project={project} gid={editing} apply={apply} onClose={closeEditor} onStep={step} refProject={refProject} refName={refEntry?.name || ''} refOptions={refOptions} refId={refId} setRefId={setRefId} family={family} />;
+    return <GlyphEditor key={editing} project={project} gid={editing} apply={apply} onClose={closeEditor} onStep={step} refProject={refProject} refName={refEntry?.name || ''} refOptions={refOptions} refId={refId} setRefId={setRefId} family={family} loadFont={loadFont} />;
   }
 
   const ids = [...selection].filter(i => project.glyphs[i]);
