@@ -1102,7 +1102,7 @@ export default function GlyphScopeX() {
     entry.projectId = projectId;
     if (name) entry.name = name;
     const prev = fontListRef.current;
-    const at = prev.findIndex(f => f.projectId === projectId);
+    const at = projectId ? prev.findIndex(f => f.projectId === projectId) : -1;
     const next = at >= 0 ? prev.map((f, i) => (i === at ? entry : f)) : [...prev, entry];
     fontListRef.current = next;
     setFontList(next);

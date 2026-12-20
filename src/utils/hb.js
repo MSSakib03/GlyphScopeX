@@ -221,6 +221,8 @@ const FLAG_GLYPH_NAMES = 0x80;
  * @param {Iterable<number>} [opts.unicodes]  code points to keep
  * @param {Iterable<number>} [opts.glyphIds]  glyph ids to keep (e.g. ligatures)
  * @param {object|null} [opts.pin]            pin variation axes: { wght: 700 } → static instance
+ * @param {object|null} [opts.ranges]         limit axes and keep them: { wght: [300, 700] }
+ * @param {boolean} [opts.all]                keep every glyph, table and name
  * @param {boolean} [opts.dropHinting]
  * @returns {Promise<ArrayBuffer>} sfnt (TTF/OTF) data
  */
@@ -236,7 +238,7 @@ const sfntTables = (bytes) => {
   return tags;
 };
 
-export const subsetFont = async (buffer, { unicodes = [], glyphIds = [], pin = null, dropHinting = false } = {}) => {
+export const subsetFont = async (buffer, { unicodes = [], glyphIds = [], pin = null, ranges = null, all = false, dropHinting = false } = {}) => {
   const ex = await loadSubsetter();
   const bytes = new Uint8Array(buffer);
   const ptr = ex.malloc(bytes.byteLength);
@@ -253,6 +255,8 @@ export const subsetFont = async (buffer, { unicodes = [], glyphIds = [], pin = n
     throw new Error('HarfBuzz could not create a subset input.');
   }
   try {
+    // every glyph, table and name, as when making instances of a whole font
+    if (all) ex.hb_subset_input_keep_everything(input);
     const uset = ex.hb_subset_input_unicode_set(input);
     for (const cp of unicodes) ex.hb_set_add(uset, cp);
     const gset = ex.hb_subset_input_glyph_set(input);
@@ -280,6 +284,12 @@ export const subsetFont = async (buffer, { unicodes = [], glyphIds = [], pin = n
     if (pin) {
       for (const [tag, value] of Object.entries(pin)) {
         if (tag.length === 4) ex.hb_subset_input_pin_axis_location(input, face, hbTag(tag), value);
+      }
+    }
+    // narrow an axis and keep it variable: { wght: [300, 700] } or [min, max, default]
+    if (ranges) {
+      for (const [tag, [min, max, def = NaN]] of Object.entries(ranges)) {
+        if (tag.length === 4) ex.hb_subset_input_set_axis_range(input, face, hbTag(tag), min, max, def);
       }
     }
 

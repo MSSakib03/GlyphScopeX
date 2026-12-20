@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, SlidersHorizontal, FlaskConical, Download, ChevronLeft } from 'lucide-react';
+import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, SlidersHorizontal, FlaskConical, Download, ChevronLeft, Spline } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { Button } from '../components/UIComponents';
 import { cn, plural, MOD_KEY } from '../utils/utils';
-import { openProject, compileProject, familyName, styleName, newProjectId } from './engine/project';
+import { openProject, compileProject, familyName, styleName, newProjectId, isVariable } from './engine/project';
 import { checkProject } from './engine/health';
 import { listProjects, loadProject, saveProject, deleteProject } from './projectStore';
 import { useCompiledFont, useFontFace } from './labUtils';
@@ -14,6 +14,8 @@ import CheckMode from './CheckMode';
 import GlyphsMode from './GlyphsMode';
 import MetricsMode from './MetricsMode';
 import InfoMode from './InfoMode';
+import VariableMode from './VariableMode';
+import VariableBuilder from './VariableBuilder';
 import GlyphPanel from './GlyphPanel';
 import { ExportPanel, ProjectPanel } from './LabPanels';
 import { buildFontFile, defaultFileStem } from './labExport';
@@ -23,6 +25,7 @@ const MODES = [
   { value: 'glyphs', label: 'Glyphs', icon: Grid3x3, title: 'Move, resize and respace glyphs' },
   { value: 'metrics', label: 'Metrics', icon: Ruler, title: 'Line spacing and clipping limits' },
   { value: 'info', label: 'Info', icon: FileText, title: 'Names, style and licence' },
+  { value: 'axes', label: 'Axes', icon: Spline, title: 'Variable axes, named styles and static fonts', variable: true },
 ];
 const HISTORY_LIMIT = 100;
 const parseCff = (buf) => opentype.parse(buf);
@@ -36,6 +39,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
   const [projects, setProjects] = useState([]);
   const [doc, setDoc] = useState(null);
   const [mode, setMode] = useState('check');
+  const [screen, setScreen] = useState(null); // a Lab page that isn't a project: 'variable'
   const [selection, setSelection] = useState(() => new Set());
   const [filter, setFilter] = useState({ type: 'all' });
   const [editing, setEditing] = useState(null); // glyph open in the editor
@@ -108,6 +112,18 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
     } catch (err) { toast.error(`Could not open the project: ${err?.message || err}`); }
     finally { setBusy(false); }
   };
+  /** A font the Lab made (a variable font, a smaller one) opens as a new project. */
+  const openBuilt = async (bytes, { name, sourceName = '', mode: firstMode = 'check' } = {}) => {
+    if (docRef.current) await save(docRef.current);
+    const buffer = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const project = await openProject(buffer, { parseCff });
+    const d = { id: newProjectId(), name: name || `${familyName(project)} ${styleName(project)}`, sourceName, sourceKey: '', createdAt: Date.now(), original: buffer.slice(0), project, past: [], future: [] };
+    setScreen(null);
+    begin(d, firstMode === 'axes' && !isVariable(project) ? 'check' : firstMode);
+    save(d);
+  };
+  /** Fonts the Lab made join the open fonts. */
+  const addFonts = async (files) => { for (const f of files) await onAddFont({ buffer: f.buffer, fileName: f.fileName, projectId: null, name: f.name }); };
   const closeProject = async () => { if (docRef.current) await save(docRef.current); setDoc(null); setSelection(new Set()); };
   const removeProject = async (pr) => {
     if (!window.confirm(`Delete the project “${pr.name}” from this device? Fonts you downloaded are not affected.`)) return;
@@ -228,8 +244,10 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
   return (
     <div className="pb-32 max-w-6xl mx-auto space-y-4 animate-fade-in">
       {slot && createPortal(<div key={`lab-${tab}-${doc?.id || 'none'}`}>{sidebarPanel}</div>, slot)}
-      {!doc ? (
-        <LabHome fontList={fontList} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} busy={busy} />
+      {!doc && screen === 'variable' ? (
+        <VariableBuilder fontList={fontList} openSource={openSource} onBuilt={(bytes, o) => openBuilt(bytes, { ...o, mode: 'axes' })} onBack={() => setScreen(null)} />
+      ) : !doc ? (
+        <LabHome fontList={fontList} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onMakeVariable={() => setScreen('variable')} busy={busy} />
       ) : (
         <>
           <div className="flex items-center gap-2 flex-wrap">
@@ -245,7 +263,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
           </div>
           <div className="sticky -top-3 sm:-top-4 lg:-top-6 z-20 py-2 -my-2 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur-sm">
             <div role="tablist" aria-label="Font Lab views" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
-              {MODES.map(({ value: v, label, icon, title }) => { const Icon = icon; return (
+              {MODES.filter(m => !m.variable || isVariable(doc.project)).map(({ value: v, label, icon, title }) => { const Icon = icon; return (
                 <button key={v} type="button" role="tab" aria-selected={mode === v} onClick={() => setMode(v)} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
                   <Icon size={13} className="shrink-0 max-[420px]:hidden" /><span className="truncate">{label}</span>
                   {v === 'check' && issues.some(i => i.severity === 'error') && <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" aria-label="has problems" />}
@@ -257,6 +275,7 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
           {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => { setTab?.('glyph'); onShowSidebar?.(); }} editing={editing} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} />}
           {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
           {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}
+          {mode === 'axes' && isVariable(doc.project) && <VariableMode project={doc.project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={openBuilt} onAddFonts={addFonts} />}
         </>
       )}
     </div>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlaskConical, FilePen, Upload, Trash2, FolderOpen, Clock } from 'lucide-react';
+import { FlaskConical, FilePen, Upload, Trash2, FolderOpen, Clock, Spline } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { panelCls } from './labUtils';
@@ -11,7 +11,7 @@ const when = (t) => {
 };
 
 /** The Lab's start page: ways to begin, and the projects kept on this device. */
-const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, busy }) => {
+const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, onMakeVariable, busy }) => {
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList[fontList.length - 1] || null;
   return (
@@ -44,6 +44,10 @@ const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProjec
         </label>
       </div>
 
+      <div className="grid sm:grid-cols-2 gap-3">
+        <MakeCard icon={Spline} title="Make a variable font" text="Join static fonts of one family, such as Light, Regular and Bold, into one variable font." onClick={onMakeVariable} />
+      </div>
+
       <div className="space-y-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1.5"><Clock size={12} /> Projects on this device</h3>
         {projects.length === 0 ? (
@@ -64,6 +68,19 @@ const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProjec
         )}
       </div>
     </div>
+  );
+};
+
+const MakeCard = ({ icon, title, text, onClick }) => {
+  const Icon = icon;
+  return (
+  <button type="button" onClick={onClick} className={cn(panelCls, 'p-4 text-left flex items-start gap-3 hover:border-brand-300 dark:hover:border-brand-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500')}>
+    <span className="w-9 h-9 rounded-xl bg-brand-50 dark:bg-brand-950/50 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0"><Icon size={18} /></span>
+    <span className="min-w-0">
+      <span className="block text-sm font-semibold text-gray-900 dark:text-white">{title}</span>
+      <span className="block text-xs text-gray-500 dark:text-gray-400">{text}</span>
+    </span>
+  </button>
   );
 };
 
