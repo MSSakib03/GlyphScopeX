@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Search, X, CheckSquare, Square } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { glyphBounds } from './engine/project';
+import { glyphBounds, inkBounds } from './engine/project';
 import { charOf, glyphPath, hex, verticalFrame, fieldCls } from './labUtils';
 
 const PAGE = 300;
@@ -17,7 +17,8 @@ export const GlyphCell = React.memo(({ project, gid, frame, size, selected, flag
   const w = right - left + 2 * pad;
   const h = frame.top - frame.bottom + 2 * pad;
   const winTop = project.os2.usWinAscent; const winBottom = -project.os2.usWinDescent;
-  const cut = b && (b.yMax > winTop + 1 || b.yMin < winBottom - 1);
+  const ink = inkBounds(project, gid);
+  const cut = ink && (ink.yMax > winTop + 1 || ink.yMin < winBottom - 1);
   const label = charOf(g);
   return (
     <button
@@ -25,9 +26,9 @@ export const GlyphCell = React.memo(({ project, gid, frame, size, selected, flag
       title={`${g.name}${g.unicodes.length ? ` · ${g.unicodes.map(hex).join(', ')}` : ''} · width ${g.advance}`}
       className={cn('group relative rounded-xl border bg-white dark:bg-gray-900 overflow-hidden text-left transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
         selected ? 'border-brand-500 ring-2 ring-brand-500/30' : cut || flagged ? 'border-red-300 dark:border-red-900' : 'border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700')}
-      style={{ width: size, height: size + 22 }}
+      style={{ height: size + 22 }}
     >
-      <svg viewBox={`${left - pad} ${-frame.top - pad} ${w} ${h}`} width={size} height={size} className="block" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
+      <svg viewBox={`${left - pad} ${-frame.top - pad} ${w} ${h}`} width="100%" height={size} className="block" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
         <rect x={0} y={-frame.top - pad} width={Math.max(1, g.advance)} height={h} className="fill-gray-50 dark:fill-gray-800/50" />
         <line x1={left - pad} x2={right + pad} y1={0} y2={0} className="stroke-gray-300 dark:stroke-gray-600" strokeWidth={w / 160} />
         <line x1={left - pad} x2={right + pad} y1={-winTop} y2={-winTop} className="stroke-red-400/60" strokeWidth={w / 200} strokeDasharray={`${w / 40} ${w / 60}`} />
@@ -108,7 +109,7 @@ const GlyphsMode = ({ project, selection, setSelection, flagged, filter, setFilt
       {list.length === 0 ? (
         <p className="py-16 text-center text-sm text-gray-500 dark:text-gray-400">No glyphs match.</p>
       ) : (
-        <div className="flex flex-wrap gap-2">
+        <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}>
           {list.slice(0, shown).map(gid => (
             <GlyphCell key={gid} project={project} gid={gid} frame={frame} size={size} selected={selection.has(gid)} flagged={flaggedSet.has(gid)} onPointer={onPointer} onDoubleClick={() => onEditGlyph?.(gid)} />
           ))}

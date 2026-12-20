@@ -12,7 +12,7 @@ import { readName, writeName, getName } from './tables/name';
 import { readCmap, writeCmap } from './tables/cmap';
 import { readLoca, parseGlyph, writeGlyph, writeGlyfLoca, emptyGlyph } from './tables/glyf';
 import { readGvar, writeGvar } from './gvar';
-import { toQuadratic, boundsOfContours, commandsToContours, reverseContour, applyPoint } from './outline';
+import { toQuadratic, boundsOfContours, exactBounds, commandsToContours, reverseContour, applyPoint } from './outline';
 import { Reader } from './binary';
 
 // Tables that are rebuilt from the project
@@ -165,6 +165,8 @@ export const resolveContours = (p, gid, depth = 0, cache = null) => {
 };
 
 export const glyphBounds = (p, gid, cache = null) => boundsOfContours(resolveContours(p, gid, 0, cache));
+/** Bounds of the ink (curve extremes), for showing and checking glyphs. */
+export const inkBounds = (p, gid, cache = null) => exactBounds(resolveContours(p, gid, 0, cache));
 
 const safeName = (n, i) => (n || `glyph${i}`).replace(/[^\x21-\x7E]/g, '').replace(/[[\](){}<>/%]/g, '').slice(0, 63) || `glyph${i}`;
 

@@ -6,8 +6,8 @@ export const DEFAULT_SAMPLE = '১২৩ ৪৫৬ ৭৮৯০ ক্ষ ক্
 
 const BOXES = [
   { id: 'normal', label: 'line-height: normal', style: { lineHeight: 'normal' } },
-  { id: 'one', label: 'line-height: 1', style: { lineHeight: 1 } },
-  { id: 'clip', label: 'One line, overflow hidden (a button)', style: { lineHeight: 1, overflow: 'hidden', whiteSpace: 'nowrap', height: '1em' } },
+  { id: 'one', label: 'line-height: 1 (lines may overlap)', style: { lineHeight: 1 } },
+  { id: 'clip', label: 'One line at line-height: 1 that hides overflow, like a button or badge', style: { lineHeight: 1, overflow: 'hidden', whiteSpace: 'nowrap', height: '1em' } },
 ];
 
 /**
@@ -32,8 +32,8 @@ const WebPreview = ({ family, originalFamily, sample: initial = DEFAULT_SAMPLE }
               {fonts.map(([label, fam]) => (
                 <div key={label} className="min-w-0">
                   {fonts.length > 1 && <div className="text-[10px] text-gray-400 mb-0.5">{label}</div>}
-                  <div className="overflow-x-auto">
-                    <div className="inline-block align-top outline outline-1 outline-dashed outline-brand-400/70 text-gray-900 dark:text-gray-100" style={{ fontFamily: fam ? `"${fam}"` : undefined, fontSize: size, ...box.style }}>
+                  <div className="py-3">
+                    <div className="break-words bg-brand-50/60 dark:bg-brand-950/30 shadow-[inset_0_0_0_1px] shadow-brand-400/60 text-gray-900 dark:text-gray-100" style={{ fontFamily: fam ? `"${fam}"` : undefined, fontSize: size, ...box.style }}>
                       {fam ? text : '…'}
                     </div>
                   </div>
@@ -43,7 +43,7 @@ const WebPreview = ({ family, originalFamily, sample: initial = DEFAULT_SAMPLE }
           </div>
         ))}
       </div>
-      <p className="text-[11px] text-gray-500 dark:text-gray-400">Drawn by this browser, as on a web page. Line spacing can differ a little on other systems.</p>
+      <p className="text-[11px] text-gray-500 dark:text-gray-400">Drawn by this browser, as on a web page. The tinted area is the text’s box; in the last row anything outside it is cut off. Line spacing can differ a little on other systems.</p>
     </div>
   );
 };

@@ -1,6 +1,6 @@
 // Font checks: what's wrong, which glyphs, and how to fix it.
 
-import { glyphBounds, resolveContours } from './project';
+import { glyphBounds, inkBounds, resolveContours } from './project';
 import { setVerticalMetrics, setSpacing, addGlyph, setOS2, setNames, setGlyphProps } from './edits';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
@@ -14,7 +14,7 @@ const isFormat = (cp) => /[\p{Cf}\p{Zs}\p{Cc}]/u.test(String.fromCodePoint(cp));
 /** Every glyph's resolved bounds (null for empty glyphs). */
 export const allBounds = (p) => {
   const cache = new Map();
-  return p.glyphs.map((_, i) => glyphBounds(p, i, cache));
+  return p.glyphs.map((_, i) => inkBounds(p, i, cache));
 };
 
 /** Where browsers cut a line with `line-height: 1`: the em box centred on hhea's ascent and descent. */

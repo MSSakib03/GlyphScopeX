@@ -2622,8 +2622,8 @@ export default function GlyphScopeX() {
         )}
 
         {/* Re-mount the scroll area when the font changes so the scroll position resets */}
-        <div ref={contentScrollRef} className={`flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={activeFont?.id ?? 'empty'} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
-          {!font ? (
+        <div ref={contentScrollRef} className={`flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={viewMode === 'lab' ? 'lab' : activeFont?.id ?? 'empty'} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
+          {!font && viewMode !== 'lab' ? (
             <div className="h-full flex items-center justify-center">
               <label className="group relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 w-full max-w-xl cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-10 text-center transition-all hover:shadow-md">
                 <div className="mx-auto w-16 h-16 rounded-2xl bg-brand-600 text-white flex items-center justify-center group-hover:scale-105 transition-transform"><Type size={32} /></div>

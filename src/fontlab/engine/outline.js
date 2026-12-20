@@ -53,6 +53,50 @@ export const boundsOfContours = (contours) => {
   return Number.isFinite(xMin) ? { xMin, yMin, xMax, yMax } : null;
 };
 
+/** Bounds of the drawn curves (tighter than the control points when curves bulge less). */
+export const exactBounds = (contours) => {
+  let xMin = Infinity; let yMin = Infinity; let xMax = -Infinity; let yMax = -Infinity;
+  const add = (x, y) => { if (x < xMin) xMin = x; if (x > xMax) xMax = x; if (y < yMin) yMin = y; if (y > yMax) yMax = y; };
+  const quadExt = (a, b, c, axis) => {
+    const den = a[axis] - 2 * b[axis] + c[axis];
+    if (Math.abs(den) < 1e-9) return;
+    const t = (a[axis] - b[axis]) / den;
+    if (t > 0 && t < 1) { const u = 1 - t; add(u * u * a.x + 2 * u * t * b.x + t * t * c.x, u * u * a.y + 2 * u * t * b.y + t * t * c.y); }
+  };
+  const cubicExt = (p0, p1, p2, p3, axis) => {
+    const a = -p0[axis] + 3 * p1[axis] - 3 * p2[axis] + p3[axis];
+    const b = 2 * (p0[axis] - 2 * p1[axis] + p2[axis]);
+    const c = p1[axis] - p0[axis];
+    const roots = Math.abs(a) < 1e-9 ? (Math.abs(b) < 1e-9 ? [] : [-c / b]) : (() => { const d = b * b - 4 * a * c; if (d < 0) return []; const s = Math.sqrt(d); return [(-b + s) / (2 * a), (-b - s) / (2 * a)]; })();
+    roots.forEach(t => { if (t > 0 && t < 1) { const u = 1 - t; add(u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x, u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y); } });
+  };
+  contours.forEach(c => {
+    const n = c.length;
+    if (!n) return;
+    const start = c.findIndex(p => p.on);
+    if (start < 0) { c.forEach(p => add(p.x, p.y)); return; }
+    const pts = [...c.slice(start), ...c.slice(0, start)];
+    for (let i = 0; i < n;) {
+      const p = pts[i];
+      add(p.x, p.y);
+      const q = pts[(i + 1) % n];
+      if (q.on) { i++; continue; }
+      if (q.cubic) { const r = pts[(i + 2) % n]; const e = pts[(i + 3) % n]; ['x', 'y'].forEach(ax => cubicExt(p, q, r, e, ax)); i += 3; continue; }
+      // run of quadratic off-curve points with implied on-curve points between them
+      let j = i + 1; let prev = p;
+      while (j < i + n && !pts[j % n].on) {
+        const off = pts[j % n]; const nx = pts[(j + 1) % n];
+        const end = nx.on ? nx : { x: (off.x + nx.x) / 2, y: (off.y + nx.y) / 2 };
+        ['x', 'y'].forEach(ax => quadExt(prev, off, end, ax));
+        add(end.x, end.y);
+        prev = end; j++;
+      }
+      i = j;
+    }
+  });
+  return Number.isFinite(xMin) ? { xMin, yMin, xMax, yMax } : null;
+};
+
 export const hasCubic = (contours) => contours.some(c => c.some(p => p.cubic));
 
 /** Replace cubic segments with quadratic splines (TrueType can only store quadratics). */

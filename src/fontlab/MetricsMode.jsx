@@ -53,7 +53,7 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
   const samples = useMemo(() => {
     const pick = (cp) => project.glyphs.findIndex(g => g.unicodes.includes(cp));
     const ids = [0x48, 0x78, 0x67, 0x0995, 0x09B0, 0x09E7].map(pick).filter(i => i >= 0);
-    return [...new Set([tallest, ...ids, deepest].filter(i => i >= 0))].slice(0, 7);
+    return [...new Set([tallest, deepest, ...ids].filter(i => i >= 0))].slice(0, 7);
   }, [project, tallest, deepest]);
 
   const top = Math.max(yMax, ...LINES.map(([, f]) => f(project) || 0));
@@ -62,6 +62,14 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
   const placed = samples.map(gid => { const at = x; x += Math.max(project.glyphs[gid].advance, project.upm * 0.3); return [gid, at]; });
   const width = Math.max(x, project.upm);
   const pad = project.upm * 0.08;
+
+  // Lines at the same height share one label; labels that would touch are pushed apart
+  const byY = new Map();
+  LINES.forEach(([key, f, label]) => { const y = f(project); if (!y && key !== 'usWinDescent') return; byY.set(y, [...(byY.get(y) || []), label]); });
+  const labels = [...byY.keys()].sort((a, b) => b - a).reduce((acc, y) => {
+    const prev = acc.length ? acc[acc.length - 1].at : Infinity;
+    return [...acc, { y, at: Math.min(y, prev - project.upm * 0.045), text: byY.get(y).join(', ') }];
+  }, []);
 
   const presets = [
     {
@@ -90,16 +98,12 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
         <p className="text-[11px] text-gray-500 dark:text-gray-400">Tallest glyph reaches {yMax}, lowest {yMin}. {project.upm} units to the em.</p>
       </div>
       <div className={cn(panelCls, 'p-3 overflow-x-auto')}>
-        <svg viewBox={`${-pad} ${-top - pad} ${width + pad * 2 + project.upm * 0.9} ${top - bottom + pad * 2}`} className="w-full min-w-[520px] max-h-[360px]" role="img" aria-label="Glyphs against the line metrics">
-          {LINES.map(([key, f, label, cls]) => {
+        <svg viewBox={`${-pad} ${-top - pad} ${width + pad * 2 + project.upm * 1.6} ${top - bottom + pad * 2}`} className="w-full min-w-[520px] max-h-[360px]" role="img" aria-label="Glyphs against the line metrics">
+          {LINES.map(([key, f, , cls]) => {
             const y = f(project); if (!y && key !== 'usWinDescent') return null;
-            return (
-              <g key={key}>
-                <line x1={-pad} x2={width + pad} y1={-y} y2={-y} className={cls} strokeWidth={project.upm / 300} strokeDasharray={key.startsWith('usWin') ? `${project.upm / 40} ${project.upm / 60}` : undefined} />
-                <text x={width + pad * 1.5} y={-y + project.upm * 0.012} fontSize={project.upm * 0.035} className="fill-gray-500 dark:fill-gray-400">{label} {y}</text>
-              </g>
-            );
+            return <line key={key} x1={-pad} x2={width + pad} y1={-y} y2={-y} className={cls} strokeWidth={project.upm / 300} strokeDasharray={key.startsWith('usWin') ? `${project.upm / 40} ${project.upm / 60}` : undefined} />;
           })}
+          {labels.map(({ y, at, text }) => <text key={y} x={width + pad * 1.5} y={-at + project.upm * 0.012} fontSize={project.upm * 0.035} className="fill-gray-500 dark:fill-gray-400">{text} {y}</text>)}
           <line x1={-pad} x2={width + pad} y1={0} y2={0} className="stroke-gray-500" strokeWidth={project.upm / 250} />
           {placed.map(([gid, at]) => <path key={gid} d={glyphPath(project, gid)} transform={`translate(${at} 0) scale(1 -1)`} className="fill-gray-900/85 dark:fill-gray-100/85" />)}
         </svg>

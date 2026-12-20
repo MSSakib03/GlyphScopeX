@@ -3,7 +3,7 @@
 
 import { makeMatrix, multiply, transformContours, structureKey, boundsOfContours, applyPoint, isIdentity } from './outline';
 import { expandGlyphVariations, encodeGlyphVariations } from './gvar';
-import { resolveContours, glyphBounds, uniName } from './project';
+import { resolveContours, glyphBounds, inkBounds, uniName } from './project';
 import { setName } from './tables/name';
 
 const replaceGlyphs = (p, changes) => {
@@ -187,7 +187,7 @@ const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined
 export const fitInside = (p, gids, top, bottom) => {
   let q = p;
   gids.forEach(gid => {
-    const b = glyphBounds(q, gid);
+    const b = inkBounds(q, gid);
     if (!b || (b.yMax <= top && b.yMin >= bottom)) return;
     const h = b.yMax - b.yMin; const room = top - bottom;
     if (h <= room) {
@@ -205,7 +205,7 @@ export const fitInside = (p, gids, top, bottom) => {
 export const alignGlyphs = (p, gids, edge, value) => {
   let q = p;
   gids.forEach(gid => {
-    const b = glyphBounds(q, gid);
+    const b = inkBounds(q, gid);
     if (!b) return;
     const dy = Math.round(value - (edge === 'top' ? b.yMax : edge === 'middle' ? (b.yMin + b.yMax) / 2 : b.yMin));
     if (dy) q = transformGlyphs(q, [gid], { dy });

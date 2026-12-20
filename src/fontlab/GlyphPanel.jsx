@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Move, Maximize2, FlipHorizontal2, FlipVertical2, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Shrink, MoveHorizontal, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Tag, Layers } from 'lucide-react';
 import { Button, Segmented, Section } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { glyphBounds } from './engine/project';
+import { glyphBounds, inkBounds } from './engine/project';
 import { transformGlyphs, fitInside, alignGlyphs, setSpacing, setGlyphProps, setUnicodes, decompose } from './engine/edits';
 import { charOf, glyphPath, hex, verticalFrame, fieldCls, labelCls, checkRow, checkCls } from './labUtils';
 
@@ -54,6 +54,7 @@ const GlyphPanel = ({ project, selection, apply, onSelectAll }) => {
   }
   const g = one !== null ? project.glyphs[one] : null;
   const b = one !== null ? glyphBounds(project, one) : null;
+  const ink = one !== null ? inkBounds(project, one) : null;
   const frame = verticalFrame(project);
   const what = ids.length === 1 ? (charOf(g) || g.name) : plural(ids.length, 'glyph');
   const run = (label, fn) => apply(fn, `${label} ${what}`);
@@ -73,7 +74,7 @@ const GlyphPanel = ({ project, selection, apply, onSelectAll }) => {
               <div className="text-sm font-semibold text-gray-900 dark:text-white truncate">{charOf(g) || g.name}</div>
               <div className="truncate">{g.name}{g.unicodes.length ? ` · ${g.unicodes.map(hex).join(', ')}` : ' · no code point'}</div>
               <div>Width {g.advance}{b ? ` · left ${Math.round(b.xMin)} · right ${Math.round(g.advance - b.xMax)}` : ''}</div>
-              {b && <div>Bottom {Math.round(b.yMin)} · top {Math.round(b.yMax)}</div>}
+              {ink && <div>Bottom {Math.round(ink.yMin)} · top {Math.round(ink.yMax)}</div>}
             </div>
           </div>
         ) : (
@@ -121,7 +122,7 @@ const GlyphPanel = ({ project, selection, apply, onSelectAll }) => {
         {ids.length > 1 && ids.length <= 60 && (
           <label className="block">
             <span className={labelCls}>Or match one of them</span>
-            <select value="" onChange={(e) => { const bb = glyphBounds(project, Number(e.target.value)); if (bb) setEdge({ bottom: Math.round(bb.yMin), top: Math.round(bb.yMax) }); }} className={cn(fieldCls, 'mt-0.5')}>
+            <select value="" onChange={(e) => { const bb = inkBounds(project, Number(e.target.value)); if (bb) setEdge({ bottom: Math.round(bb.yMin), top: Math.round(bb.yMax) }); }} className={cn(fieldCls, 'mt-0.5')}>
               <option value="">Pick a glyph to copy its bottom and top</option>
               {ids.filter(i => glyphBounds(project, i)).map(i => <option key={i} value={i}>{charOf(project.glyphs[i]) || project.glyphs[i].name}</option>)}
             </select>
