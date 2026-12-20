@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlaskConical, FilePen, Upload, Trash2, FolderOpen, Clock, Spline } from 'lucide-react';
+import { FlaskConical, FilePen, Upload, Trash2, FolderOpen, Clock, Spline, Combine } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { panelCls } from './labUtils';
@@ -11,7 +11,7 @@ const when = (t) => {
 };
 
 /** The Lab's start page: ways to begin, and the projects kept on this device. */
-const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, onMakeVariable, busy }) => {
+const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, onMakeVariable, onJoin, busy }) => {
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList[fontList.length - 1] || null;
   return (
@@ -45,6 +45,7 @@ const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProjec
       </div>
 
       <div className="grid sm:grid-cols-2 gap-3">
+        <MakeCard icon={Combine} title="Join two fonts" text="Take characters from one font into another, such as English letters into a Bangla font, with their shaping rules." onClick={onJoin} />
         <MakeCard icon={Spline} title="Make a variable font" text="Join static fonts of one family, such as Light, Regular and Bold, into one variable font." onClick={onMakeVariable} />
       </div>
 

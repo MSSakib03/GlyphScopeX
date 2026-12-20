@@ -16,6 +16,7 @@ import MetricsMode from './MetricsMode';
 import InfoMode from './InfoMode';
 import VariableMode from './VariableMode';
 import VariableBuilder from './VariableBuilder';
+import MergeBuilder from './MergeBuilder';
 import GlyphPanel from './GlyphPanel';
 import { ExportPanel, ProjectPanel } from './LabPanels';
 import { buildFontFile, defaultFileStem } from './labExport';
@@ -113,13 +114,14 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
     finally { setBusy(false); }
   };
   /** A font the Lab made (a variable font, a smaller one) opens as a new project. */
-  const openBuilt = async (bytes, { name, sourceName = '', mode: firstMode = 'check' } = {}) => {
+  const openBuilt = async (bytes, { name, sourceName = '', mode: firstMode = 'check', glyphs = null } = {}) => {
     if (docRef.current) await save(docRef.current);
     const buffer = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const project = await openProject(buffer, { parseCff });
     const d = { id: newProjectId(), name: name || `${familyName(project)} ${styleName(project)}`, sourceName, sourceKey: '', createdAt: Date.now(), original: buffer.slice(0), project, past: [], future: [] };
     setScreen(null);
-    begin(d, firstMode === 'axes' && !isVariable(project) ? 'check' : firstMode);
+    begin(d, glyphs?.length ? 'glyphs' : firstMode === 'axes' && !isVariable(project) ? 'check' : firstMode);
+    if (glyphs?.length) setFilter({ type: 'issue', ids: glyphs, label: 'In both' });
     save(d);
   };
   /** Fonts the Lab made join the open fonts. */
@@ -244,10 +246,12 @@ const FontLab = ({ fontList, slot = null, tab = 'project', setTab, sidebarOpen =
   return (
     <div className="pb-32 max-w-6xl mx-auto space-y-4 animate-fade-in">
       {slot && createPortal(<div key={`lab-${tab}-${doc?.id || 'none'}`}>{sidebarPanel}</div>, slot)}
-      {!doc && screen === 'variable' ? (
+      {!doc && screen === 'merge' ? (
+        <MergeBuilder fontList={fontList} openSource={openSource} onBuilt={openBuilt} onBack={() => setScreen(null)} />
+      ) : !doc && screen === 'variable' ? (
         <VariableBuilder fontList={fontList} openSource={openSource} onBuilt={(bytes, o) => openBuilt(bytes, { ...o, mode: 'axes' })} onBack={() => setScreen(null)} />
       ) : !doc ? (
-        <LabHome fontList={fontList} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onMakeVariable={() => setScreen('variable')} busy={busy} />
+        <LabHome fontList={fontList} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onMakeVariable={() => setScreen('variable')} onJoin={() => setScreen('merge')} busy={busy} />
       ) : (
         <>
           <div className="flex items-center gap-2 flex-wrap">
