@@ -11,9 +11,9 @@ const when = (t) => {
 };
 
 /** The Lab's start page: ways to begin, and the projects kept on this device. */
-const LabHome = ({ fontList, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, onCreate, busy }) => {
+const LabHome = ({ fontList, activeFontId = null, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, onCreate, busy }) => {
   const [pick, setPick] = useState('');
-  const chosen = fontList.find(f => String(f.id) === pick) || fontList[fontList.length - 1] || null;
+  const chosen = fontList.find(f => String(f.id) === pick) || fontList.find(f => f.id === activeFontId) || fontList[fontList.length - 1] || null;
   return (
     <div className="max-w-4xl mx-auto py-4 sm:py-8 space-y-6 animate-fade-in">
       <div className="text-center space-y-2">
