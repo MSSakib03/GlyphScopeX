@@ -39,10 +39,11 @@ const InfoForm = ({ project, apply }) => {
   const n = (id) => getName(project.names, id);
   const renameAll = () => apply((p) => {
     const ribbi = RIBBI.includes(sty);
-    const legacyFamily = ribbi ? fam : `${fam} ${sty}`;
-    const legacyStyle = ribbi ? sty : 'Regular';
-    const bold = /bold/i.test(sty) && !/semi|demi|extra|ultra/i.test(sty);
     const italic = /italic|oblique/i.test(sty);
+    // older apps see four styles per family: the rest get their own family name, keeping Italic
+    const legacyFamily = ribbi ? fam : `${fam} ${sty.replace(/\s*(italic|oblique)\s*/i, ' ').trim()}`;
+    const legacyStyle = ribbi ? sty : italic ? 'Italic' : 'Regular';
+    const bold = /bold/i.test(sty) && !/semi|demi|extra|ultra/i.test(sty);
     let q = setNames(p, {
       1: legacyFamily, 2: legacyStyle, 4: sty === 'Regular' ? fam : `${fam} ${sty}`, 6: psSafe(`${fam}-${sty}`),
       3: `${(p.head.fontRevision || 1).toFixed(3)};${psSafe(p.os2.achVendID || 'NONE')};${psSafe(`${fam}-${sty}`)}`,
