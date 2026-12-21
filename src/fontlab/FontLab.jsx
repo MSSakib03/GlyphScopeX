@@ -87,7 +87,7 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
   const editingRef = useRef(editing); editingRef.current = editing;
   useEffect(() => () => keepLabSession(docRef.current ? { doc: docRef.current, mode: modeRef.current, editing: editingRef.current } : parked.current), []);
   // the rest of the app shows Create font in its menu while one of its pages is open
-  useEffect(() => { onScreenChange?.(doc ? null : screen); }, [doc, screen]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onScreenChange?.(doc ? 'project' : (screen || 'home')); }, [doc, screen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------------------
   // Opening and closing projects

@@ -8,7 +8,7 @@ const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
  * The open fonts: pick the active one, add or remove fonts. Opened from the main menu on wider
  * screens, at the top of the side panel on phones (where it folds to one line).
  */
-const FontList = ({ fontList, activeFontIndex, switchFont, removeFont, handleFileUpload, foldable = true, className = '' }) => {
+const FontList = ({ fontList, activeFontIndex, switchFont, removeFont, handleFileUpload, rememberFonts, setRememberFonts, foldable = true, className = '' }) => {
   const [folded, setFolded] = useState(false);
   const [info, setInfo] = useState(false);
   const active = fontList[activeFontIndex] || null;
@@ -25,7 +25,12 @@ const FontList = ({ fontList, activeFontIndex, switchFont, removeFont, handleFil
         {upload(fontList.length ? 'Add' : 'Open fonts')}
       </div>
       {fontList.length === 0 ? (
-        <p className="text-[11px] text-gray-500 dark:text-gray-400">TTF, OTF, WOFF, WOFF2 and TTC, static or variable. Every part of the app works with the fonts you open here.</p>
+        <label className="flex flex-col items-center gap-1.5 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 px-3 py-4 text-center cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
+          <Upload size={18} className="text-brand-600 dark:text-brand-400" />
+          <span className="text-xs font-semibold text-gray-800 dark:text-gray-100">Open fonts</span>
+          <span className="text-[11px] text-gray-500 dark:text-gray-400">TTF, OTF, WOFF, WOFF2 and TTC, static or variable. Every part of the app works with the fonts you open here.</span>
+          <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={handleFileUpload} />
+        </label>
       ) : folded ? (
         active && <div className="text-xs font-semibold text-gray-800 dark:text-gray-100 truncate" title={active.fileName}>{active.name}</div>
       ) : (
@@ -61,6 +66,12 @@ const FontList = ({ fontList, activeFontIndex, switchFont, removeFont, handleFil
             );
           })}
         </div>
+      )}
+      {setRememberFonts && fontList.length > 0 && !folded && (
+        <label className="flex items-start gap-2 pt-1.5 text-[11px] text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="The fonts, their per-glyph adjustments and clipping fixes are stored in this browser only and are never uploaded">
+          <input type="checkbox" checked={!!rememberFonts} onChange={(e) => setRememberFonts(e.target.checked)} className="mt-0.5 rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
+          Keep these fonts and their edits after closing (this device only)
+        </label>
       )}
     </div>
   );

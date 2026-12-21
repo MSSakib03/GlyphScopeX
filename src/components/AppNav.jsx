@@ -1,11 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Upload, PanelLeftOpen, Keyboard, Sun, Moon, FileType } from 'lucide-react';
+import { PanelLeftOpen, Keyboard, FileType } from 'lucide-react';
 import FontList from './FontList';
 import { cn } from '../utils/utils';
 import { NAV_ITEMS } from '../utils/nav';
-
-const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
 
 const Item = ({ item, active, disabled, onClick, compact }) => {
   const Icon = item.icon;
@@ -14,11 +12,11 @@ const Item = ({ item, active, disabled, onClick, compact }) => {
       type="button" onClick={onClick} disabled={disabled} aria-current={active ? 'page' : undefined} title={item.hint}
       className={cn(
         'group relative flex flex-col items-center justify-center gap-1 rounded-xl font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-40 disabled:pointer-events-none',
-        compact ? 'flex-1 min-w-0 py-1.5 text-[10px]' : 'w-14 py-1.5 text-[10px] leading-tight',
+        compact ? 'flex-1 min-w-0 py-1.5 text-[10px]' : 'w-14 py-1.5 [@media(max-height:720px)]:py-0.5 text-[10px] leading-tight',
         active ? 'text-brand-700 dark:text-brand-200' : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100',
       )}
     >
-      <span className={cn('flex items-center justify-center rounded-xl transition-colors', compact ? 'w-11 h-7' : 'w-10 h-8', active ? 'bg-brand-100 dark:bg-brand-900/60' : 'group-hover:bg-gray-100 dark:group-hover:bg-gray-800')}>
+      <span className={cn('flex items-center justify-center rounded-xl transition-colors', compact ? 'w-11 h-7' : 'w-10 h-8 [@media(max-height:720px)]:h-7', active ? 'bg-brand-100 dark:bg-brand-900/60' : 'group-hover:bg-gray-100 dark:group-hover:bg-gray-800')}>
         <Icon size={compact ? 18 : 19} strokeWidth={active ? 2.25 : 2} />
       </span>
       <span className="truncate max-w-full">{item.label}</span>
@@ -46,10 +44,12 @@ const RailButton = ({ icon, label, title, onClick, active, pressed, badge, ...re
 
 /**
  * The main menu: a rail down the left on wider screens (under the logo in the title bar),
- * a bar along the bottom on phones. At its top: the open fonts, the same in every place, and
- * the side panel's button while the panel is hidden.
+ * a bar along the bottom on phones. At its top: the side panel's button while the panel is
+ * hidden (only in places that have a panel), then the open fonts, the same in every place.
+ * Opening and adding fonts happens in the Fonts pop-up. The theme switch is in the title bar,
+ * so it shows at every window height.
  */
-const AppNav = ({ current, onGo, hasFont, onOpenFonts, panelOpen, onTogglePanel, onShortcuts, darkMode, onToggleDark, fonts }) => {
+const AppNav = ({ current, onGo, hasFont, panelOpen, hasPanel = true, onTogglePanel, onShortcuts, fonts }) => {
   const [fontsOpen, setFontsOpen] = useState(false);
   const [at, setAt] = useState({ top: 72, left: 80 });
   const popRef = useRef(null);
@@ -62,24 +62,33 @@ const AppNav = ({ current, onGo, hasFont, onOpenFonts, panelOpen, onTogglePanel,
     document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
   }, [fontsOpen]);
+  // Keep the pop-up inside the window when the rail button sits low (short windows)
+  useLayoutEffect(() => {
+    if (!fontsOpen || !popRef.current) return;
+    const h = popRef.current.getBoundingClientRect().height;
+    const top = Math.max(8, Math.min(at.top, window.innerHeight - h - 8));
+    if (top !== at.top) setAt(a => ({ ...a, top }));
+  }, [fontsOpen, at.top, fonts?.fontList?.length]);
   const count = fonts?.fontList?.length || 0;
+  const openFonts = () => { const r = btnRef.current?.getBoundingClientRect(); if (r) setAt({ top: r.top, left: r.right + 10 }); setFontsOpen(o => !o); };
   return (
   <>
-    <nav aria-label="Main" className="hidden md:flex w-[72px] shrink-0 flex-col items-center gap-1 pt-2 pb-3 border-r border-gray-200 dark:border-gray-800 bg-white/90 dark:bg-gray-900/90 backdrop-blur z-30 relative">
-      <span ref={btnRef}>
-        <RailButton icon={FileType} label="Fonts" title="The open fonts: pick one, add or remove fonts" onClick={() => { const r = btnRef.current?.getBoundingClientRect(); if (r) setAt({ top: r.top, left: r.right + 10 }); setFontsOpen(o => !o); }} active={fontsOpen} aria-expanded={fontsOpen} aria-haspopup="dialog" badge={count > 1 ? count : null} />
-      </span>
-      {!panelOpen && <RailButton icon={PanelLeftOpen} label="Panel" title="Show the side panel: settings and export (B)" onClick={onTogglePanel} />}
-      <div className="w-8 border-t border-gray-200 dark:border-gray-800 my-1.5" aria-hidden="true" />
-      {NAV_ITEMS.map(item => (
-        <Item key={item.id} item={item} active={current === item.id} disabled={item.needsFont && !hasFont} onClick={() => onGo(item.id)} />
-      ))}
-      <div className="mt-auto flex flex-col items-center gap-1">
-        <label className={cn(railBtn, 'cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500')} title="Open fonts">
-          <Upload size={18} /><input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={onOpenFonts} aria-label="Open fonts" />
-        </label>
+    <nav aria-label="Main" className="hidden md:flex w-[72px] shrink-0 flex-col items-center pt-2 pb-2 border-r border-gray-200 dark:border-gray-800 bg-white/90 dark:bg-gray-900/90 backdrop-blur z-30 relative">
+      <div className="flex flex-col items-center gap-1 shrink-0">
+        {hasPanel && !panelOpen && <RailButton icon={PanelLeftOpen} label="Panel" title="Show the side panel: settings and export (B)" onClick={onTogglePanel} />}
+        <span ref={btnRef}>
+          <RailButton icon={FileType} label="Fonts" title="The open fonts: open, pick, add or remove fonts" onClick={openFonts} active={fontsOpen} aria-expanded={fontsOpen} aria-haspopup="dialog" badge={count > 1 ? count : null} />
+        </span>
+        <div className="w-8 border-t border-gray-200 dark:border-gray-800 my-1" aria-hidden="true" />
+      </div>
+      {/* The places scroll on their own in a short window, so nothing below them is cut off */}
+      <div className="flex-1 min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center gap-1 pb-1">
+        {NAV_ITEMS.map(item => (
+          <Item key={item.id} item={item} active={current === item.id} disabled={item.needsFont && !hasFont} onClick={() => onGo(item.id)} />
+        ))}
+      </div>
+      <div className="shrink-0 pt-1 flex flex-col items-center">
         <button type="button" onClick={onShortcuts} className={railBtn} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><Keyboard size={18} /></button>
-        <button type="button" onClick={onToggleDark} className={railBtn} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}>{darkMode ? <Sun size={18} /> : <Moon size={18} />}</button>
       </div>
       {fontsOpen && fonts && createPortal(
         <div ref={popRef} role="dialog" aria-label="Open fonts" style={{ top: at.top, left: at.left }}

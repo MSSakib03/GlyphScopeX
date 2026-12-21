@@ -1,9 +1,12 @@
 import React from 'react';
-import { LayoutGrid, TextCursorInput, GitCompare, FlaskConical, Sparkles, Combine, Layers, FolderOpen, Type } from 'lucide-react';
+import { LayoutGrid, TextCursorInput, GitCompare, FlaskConical, Sparkles, Combine, Layers, FolderOpen } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { navItem } from '../utils/nav';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
+
+/** Characters for the glyph cards at the top: Latin, Bangla, a symbol, a conjunct. */
+const SAMPLE_GLYPHS = [['A', 'U+0041'], ['g', 'U+0067'], ['অ', 'U+0985'], ['&', 'U+0026'], ['ক্ষ', 'liga'], ['€', 'U+20AC']];
 
 const Action = ({ icon, label, onClick, file, onFiles }) => {
   const Icon = icon;
@@ -47,25 +50,34 @@ const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
         <p className="rounded-xl border border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950/40 px-3 py-2 text-xs text-brand-800 dark:text-brand-200">Open a font first to use {view === 'compare' ? 'Compare (two or more fonts)' : navItem(view).title}.</p>
       )}
       <label className="group relative block cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-8 text-center transition-all hover:shadow-md has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
-        <div className="mx-auto w-14 h-14 rounded-2xl bg-brand-600 text-white flex items-center justify-center group-hover:scale-105 transition-transform"><Type size={28} /></div>
-        <h1 className="mt-4 text-2xl sm:text-3xl font-semibold text-gray-900 dark:text-white">See, test, fix and make fonts</h1>
-        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400"><span className="hidden sm:inline">Drop fonts here, or browse. </span>TTF, OTF, WOFF, WOFF2 and TTC collections, static or variable. Everything happens on your device.</p>
+        {/* A few glyph cards, as the Glyphs view shows them: what the app is first of all for */}
+        <div className="mx-auto flex justify-center gap-1.5 sm:gap-2" aria-hidden="true">
+          {SAMPLE_GLYPHS.map(([ch, code], i) => (
+            <span key={code} className={cn('w-12 sm:w-14 rounded-xl border bg-white dark:bg-gray-900 flex flex-col items-center pt-1.5 pb-1 transition-transform group-hover:-translate-y-0.5', i === 2 ? 'border-brand-400 dark:border-brand-600 ring-2 ring-brand-500/15' : 'border-gray-200 dark:border-gray-700', i > 4 && 'hidden sm:flex')}>
+              <span className="text-xl sm:text-2xl leading-8 text-gray-900 dark:text-gray-100">{ch}</span>
+              <span className="text-[8px] sm:text-[9px] tabular-nums text-gray-500 dark:text-gray-400">{code}</span>
+            </span>
+          ))}
+        </div>
+        <h1 className="mt-5 text-2xl sm:text-3xl font-semibold text-gray-900 dark:text-white">See every glyph of a font</h1>
+        <p className="mt-1.5 text-sm sm:text-base text-gray-600 dark:text-gray-300">Search and download glyphs, then test, compare, fix and make fonts.</p>
+        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400"><span className="hidden sm:inline">Drop fonts here, or browse. </span>TTF, OTF, WOFF, WOFF2 and TTC collections, static or variable.</p>
         <span className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold group-hover:bg-brand-700"><FolderOpen size={16} /> Open fonts</span>
         <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={onOpenFonts} />
       </label>
 
       <div className="grid sm:grid-cols-2 gap-3">
-        <Card icon={LayoutGrid} title="Explore and export glyphs" text="Every glyph of a font, searchable, with SVG and PNG downloads, sprite sheets, icon packs, subsets and webfont CSS.">
+        <Card accent icon={LayoutGrid} title="See and download glyphs" text="Every glyph of a font in a grid, by Unicode block. Search by character, code or name, look at one up close, and download SVG or PNG, sprite sheets, icon packs, subsets and webfont CSS.">
           <Action icon={FolderOpen} label="Open fonts" file onFiles={onOpenFonts} />
         </Card>
-        <Card icon={TextCursorInput} title="Test and compare" text="Try fonts on your own text, check coverage, features and kerning, and compare fonts side by side.">
+        <Card icon={TextCursorInput} title="Test and compare" text="Try fonts on your own text, see coverage, languages, features and kerning in the Overview, and compare fonts side by side.">
           <Action icon={TextCursorInput} label="Type Tester" onClick={() => onGo('tester')} />
           <Action icon={GitCompare} label="Compare" onClick={() => onGo('compare')} />
         </Card>
-        <Card accent icon={FlaskConical} title="Fix and edit a font in the Font Lab" text="Fix clipped glyphs and line heights, redraw or replace glyphs, change names and metrics, add joining rules, then download the font.">
+        <Card icon={FlaskConical} title="Fix and edit a font in the Font Lab" text="Fix clipped glyphs and line heights, redraw or replace glyphs, change names and metrics, add joining rules, then download the font.">
           <Action icon={FlaskConical} label="Open the Font Lab" onClick={() => onGo('lab')} />
         </Card>
-        <Card accent icon={Sparkles} title="Make fonts" text="Start a font from nothing, join a Bangla and an English font with their shaping rules, or turn static styles into one variable font.">
+        <Card icon={Sparkles} title="Make fonts" text="Start a font from nothing, join a Bangla and an English font with their shaping rules, or turn static styles into one variable font.">
           <Action icon={Sparkles} label="Start a new font" onClick={() => onLab('new')} />
           <Action icon={Combine} label="Join two fonts" onClick={() => onLab('merge')} />
           <Action icon={Layers} label="Make a variable font" onClick={() => onLab('variable')} />

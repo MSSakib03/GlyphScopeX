@@ -222,34 +222,38 @@ Only the Type Tester, the Compare page and the Font Lab have addresses. `utils/r
 ## 5. Layout and UI shell
 
 ```text
-┌ title bar: logo + name · place · search + filters / Overview tabs · clipping · undo · Edit font · downloads ┐
+┌ title bar: logo + name · place · search + filters / Overview tabs · clipping · undo · Edit font · theme · downloads ┐
 ├ AppNav ┬ Sidebar (aside) ──┬ main ─────────────────────────────────────────────┤
-│ Fonts  │ tab bar · hide ◄  │ font info bar: name, instance, counts, card size  │
-│ (panel)│ tab panel         │ scroll area: start page | grid | tool view        │
+│ (panel)│ tab bar · hide ◄  │ font info bar: name, instance, counts, card size  │
+│ Fonts  │ tab panel         │ scroll area: start page | grid | tool view        │
 │ Glyphs │  (or portal slot) │ pagination · scan progress · floating selection   │
 │ Overv. │                   │                                                   │
 │ Tester │                   │                                                   │
 │ Compare│                   │                                                   │
 │ Lab    │ resize handle ►   │                                                   │
 │ Create │                   │                                                   │
-│ open · keys · theme        │                                                   │
+│ keys   │                   │                                                   │
 └────────┴───────────────────┴───────────────────────────────────────────────────┘
         + GlyphInspector panel, DownloadSheet, dialogs, Toaster
 ```
 
 - **Title bar**: spans the window above the rail; its logo sits over the rail, and the name of the
   current place always shows.
-- **Main menu** (`AppNav.jsx`): always shown. From `md` up it is a 72 px rail on the left: the side
-  **Fonts** first (a pop-over with the open fonts, `FontList.jsx`: pick the active font, add or
-  remove fonts; the same list in every place), then **Panel** only while the side panel is hidden,
-  the six places, then Open fonts, shortcuts and theme. Below `md` it is a bar
+- **Main menu** (`AppNav.jsx`): always shown. From `md` up it is a 72 px rail on the left:
+  **Panel** first, only while the side panel is hidden and the place has a panel, then **Fonts**
+  (a pop-over with the open fonts, `FontList.jsx`: open, pick, add or remove fonts, and keep them
+  after closing; the same list in every place), the six places (they scroll on their own in a
+  short window), then the shortcuts button pinned at the bottom. Below `md` it is a bar
   along the bottom with the five places; `main` gets bottom padding for it.
 - **Header**: search with a filter menu (the page title on tool pages, Summary / Kerning /
   Specimen tabs on the Overview pages), the clipping badge (or a fix-history button),
-  undo/redo/reset, *Edit font* (opens the active font in the Font Lab), and downloads. On phones
-  it also holds the theme button.
+  undo/redo/reset, *Edit font* (opens the active font in the Font Lab), the theme button (at every
+  size, so it never falls off the bottom of a short window), and downloads.
 - **Sidebar** (`Sidebar.jsx`): the side panel of the current place; a button beside its tab bar
-  hides it, and the main menu's Panel button shows it again. The open fonts live in the main menu,
+  hides it, and the main menu's Panel button shows it again. Only places with panel settings have
+  it (`hasPanel` in `App.jsx`: Glyphs, Type Tester and Compare with a font open, and an open Lab
+  project); Overview, the Lab's start page, Create font and the start page fill the window, and on
+  phones the panel sheet there holds just the open fonts (`fontsOnly`). The open fonts live in the main menu,
   so the Type Tester and Compare need no font list of their own; on phones, where the menu is a
   bottom bar, the same `FontList` sits at the top of the panel sheet. Three tabs (Font, Glyph, Export) with
   arrow-key navigation.
