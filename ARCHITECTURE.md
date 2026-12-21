@@ -430,6 +430,12 @@ The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.
   (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
   blwf, pstf, half, pres or liga); SVG file names are read as code points, sequences or glyph
   names, so a folder of drawings lands in the right glyphs in one step.
+- **Hinting** (`engine/autohint.js`): vertical-only hinting written as TrueType bytecode. Zones
+  (baseline, descender, x-height, cap height, ascender, Bangla headline) are measured from the
+  font's letters into the cvt table; each glyph gets SVTCA[y], MIAP (rounded) for points on a
+  zone, MIRP (minimum distance) for the other side of a horizontal stroke with the measured
+  stroke as cvt, then IUP[y]. Overshoots use the flat zone, so the cut-in snaps them only at
+  small sizes. prep sets drop-out control, gasp asks for smoothing. Static fonts only.
 - **Outline operations** (`engine/pathops.js`): Skia PathKit (WebAssembly, its source and WASM
   in a lazy chunk) for union, difference, intersection and simplify under the non-zero rule.
   Results are rounded to units, slivers from rounding dropped, and directions set for TrueType.

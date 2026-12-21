@@ -6,13 +6,14 @@ import { Button, Segmented, Section } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
 import { familyName, isVariable } from './engine/project';
 import { buildFontFile, defaultFileStem } from './labExport';
+import { hasHinting } from './engine/autohint';
 import { fieldCls, labelCls, checkRow, checkCls } from './labUtils';
 
 /** Export tab: download the font, or send it to the rest of GlyphScopeX. */
 export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester }) => {
   const { project } = doc;
   const [format, setFormat] = useState('ttf');
-  const [dropHinting, setDropHinting] = useState(false);
+  const [hinting, setHinting] = useState('keep');
   const removed = project.glyphs.filter(g => g.removed).length;
   const [compact, setCompact] = useState(true);
   const [stem, setStem] = useState(() => defaultFileStem(project));
@@ -20,7 +21,7 @@ export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester }) => {
   const download = async () => {
     setBusy(true);
     try {
-      const buf = await buildFontFile(project, { format, dropHinting, compact });
+      const buf = await buildFontFile(project, { format, hinting, compact });
       saveAs(new Blob([buf], { type: 'font/' + format }), `${sanitizeFileName(stem) || 'font'}.${format}`);
     } catch (err) { console.error(err); toast.error(`Could not build the font: ${err?.message || err}`); }
     finally { setBusy(false); }
@@ -34,7 +35,14 @@ export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester }) => {
         <label className="block"><span className={labelCls}>File name</span>
           <div className="relative mt-0.5"><input value={stem} onChange={(e) => setStem(e.target.value)} className={cn(fieldCls, 'pr-12')} /><span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-gray-400">.{format}</span></div>
         </label>
-        <label className={checkRow}><input type="checkbox" className={checkCls} checked={dropHinting} onChange={(e) => setDropHinting(e.target.checked)} /> Remove hinting (smaller file)</label>
+        <label className="block"><span className={labelCls}>Hinting (small text on screens)</span>
+          <select value={hinting} onChange={(e) => setHinting(e.target.value)} className={cn(fieldCls, 'mt-0.5')}>
+            <option value="keep">{hasHinting(project) ? 'Keep the font’s own' : 'None (as now)'}</option>
+            {!isVariable(project) && <option value="auto">Add hinting (sharper small text)</option>}
+            {hasHinting(project) && <option value="none">Remove it (smaller file)</option>}
+          </select>
+        </label>
+        {hinting === 'auto' && <p className="text-[10px] text-gray-500 dark:text-gray-400">Heights such as the baseline, x-height and the Bangla headline land on whole pixels at small sizes, and strokes stay at least a pixel thick. Any hinting the font had is replaced.</p>}
         {removed > 0 && <label className={checkRow}><input type="checkbox" className={checkCls} checked={compact} onChange={(e) => setCompact(e.target.checked)} /> Leave out the {plural(removed, 'removed glyph')}</label>}
         <Button className="w-full" onClick={download} disabled={busy}><Download size={15} /> {busy ? 'Building…' : 'Download'}</Button>
         {project.source === 'cff' && <p className="text-[10px] text-gray-500 dark:text-gray-400 flex gap-1"><Info size={11} className="shrink-0 mt-0.5" /> This font had PostScript (CFF) outlines; the edited font has TrueType outlines.</p>}

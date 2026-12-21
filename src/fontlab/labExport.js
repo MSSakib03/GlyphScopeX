@@ -5,9 +5,15 @@ import { nameInstance } from './engine/variable';
 import { getName } from './engine/tables/name';
 import { sanitizeFileName } from '../utils/utils';
 
-/** The font file for a project, in a format. */
-export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, compact = false } = {}) => {
-  let buffer = compileProject(project, { dropHinting });
+/**
+ * The font file for a project, in a format. `hinting`: 'keep' the font's own, 'auto' for simple
+ * hinting made here (static fonts), or 'none'. `dropHinting` is the older way to say 'none'.
+ */
+export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false } = {}) => {
+  let source = project;
+  if (hinting === 'auto') { const { autohint } = await import('./engine/autohint'); source = autohint(project).project; }
+  dropHinting = hinting === 'none';
+  let buffer = compileProject(source, { dropHinting });
   if (compact && project.glyphs.some(g => g.removed)) {
     const { subsetFont } = await import('../utils/hb');
     const unicodes = new Set(project.glyphs.flatMap(g => g.unicodes));
