@@ -177,3 +177,41 @@ const glyphAction = (p, gid, id, s) => {
   return p;
 };
 
+
+// ---- action sets (FontLab "Actions" sets, saved and shared as JSON) ------------------------------
+
+/** Run several actions one after the other, as one change. Steps are { id, settings }. */
+export const runActionSet = (p, steps, gids) => {
+  let q = p; const changed = new Set(); const failed = new Set(); const skipped = [];
+  steps.forEach((step) => {
+    const a = actionById(step.id);
+    if (!a || !actionReady(a)) { skipped.push(step.id); return; }
+    const res = runAction(q, a, { ...defaultsOf(a), ...(step.settings || {}) }, gids);
+    q = res.project; res.changed.forEach(g => changed.add(g)); res.failed.forEach(g => failed.add(g));
+  });
+  return { project: q, changed: [...changed], failed: [...failed], skipped };
+};
+
+const SETS_KEY = 'gsx.lab.actionSets';
+const store0 = () => { try { return globalThis.localStorage || null; } catch { return null; } };
+const cleanSteps = (steps) => (Array.isArray(steps) ? steps : []).filter(s => s && actionById(s.id)).map(s => ({ id: s.id, settings: s.settings && typeof s.settings === 'object' ? { ...s.settings } : {} }));
+
+export const listActionSets = (store = store0()) => {
+  try { const v = JSON.parse(store?.getItem(SETS_KEY) || '[]'); return Array.isArray(v) ? v.filter(x => x?.name).map(x => ({ name: String(x.name), steps: cleanSteps(x.steps) })) : []; } catch { return []; }
+};
+const writeSets = (list, store) => { try { store?.setItem(SETS_KEY, JSON.stringify(list)); } catch { /* keep what is there */ } return list; };
+export const saveActionSet = (name, steps, store = store0()) => {
+  const n = String(name || '').trim();
+  if (!n || !steps?.length) return listActionSets(store);
+  return writeSets([{ name: n, steps: cleanSteps(steps) }, ...listActionSets(store).filter(s => s.name !== n)], store);
+};
+export const removeActionSet = (name, store = store0()) => writeSets(listActionSets(store).filter(s => s.name !== name), store);
+
+/** A set as a file to share, and back. Unknown actions are dropped. */
+export const actionSetToJson = (set) => JSON.stringify({ glyphscopeActionSet: 1, name: set.name, steps: cleanSteps(set.steps) }, null, 2);
+export const actionSetFromJson = (text) => {
+  const v = JSON.parse(text);
+  const steps = cleanSteps(v?.steps);
+  if (!steps.length) throw new Error('This file has no actions this app knows.');
+  return { name: String(v.name || 'Imported set'), steps };
+};

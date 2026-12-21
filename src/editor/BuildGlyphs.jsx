@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Hammer, Puzzle, X } from 'lucide-react';
+import { Hammer, Puzzle, Superscript, CaseUpper, X } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { panelCls } from '../fontlab/labUtils';
 import { addGlyph } from '../fontlab/engine/edits';
+import { loadPathOps } from '../fontlab/engine/pathops';
+import { makeSmallCaps, makeFigures } from '../fontlab/engine/generators';
 import { buildableCharacters, suggestRecipe, buildFromRecipe, detectComposites, toComponents } from '../fontlab/engine/recipes';
 
 /**
@@ -21,6 +23,23 @@ const BuildGlyphs = ({ project, apply, onDone, onClose, family }) => {
   const composites = useMemo(() => detectComposites(project), [project]);
   const [off, setOff] = useState(() => new Set());
   const [linked, setLinked] = useState(true);
+  const [weight, setWeight] = useState(85);
+  const [busy, setBusy] = useState('');
+  const hasCaps = useMemo(() => project.glyphs.some(g => !g.removed && g.unicodes?.some(u => u >= 65 && u <= 90) && !project.glyphs.some(h => h.name === `${String.fromCharCode(g.unicodes.find(x => x >= 65 && x <= 90) + 32)}.sc`)), [project]);
+  const hasDigits = useMemo(() => project.glyphs.some(g => !g.removed && g.unicodes?.some(u => u >= 48 && u <= 57) && !project.glyphs.some(h => h.name === `${g.name}.sups`)), [project]);
+
+  const generate = async (kind) => {
+    setBusy(kind);
+    try {
+      await loadPathOps();
+      const opts = { compensate: weight / 100 };
+      const r = kind === 'sc' ? makeSmallCaps(project, opts) : makeFigures(project, opts);
+      if (!r.made.length) { toast('Nothing new to make.'); return; }
+      apply(() => r.project, kind === 'sc' ? `Made ${plural(r.made.length, 'small capital')}` : `Made ${plural(r.made.length, 'figure')}`);
+      toast.success(kind === 'sc' ? `Made ${plural(r.made.length, 'small capital')} with smcp and c2sc.` : `Made ${plural(r.made.length, 'figure')} with sups and subs.`);
+      onDone?.(r.made.map(n => r.project.glyphs.findIndex(g => g.name === n)));
+    } catch (e) { toast.error(`Couldn’t make them: ${e.message}`); } finally { setBusy(''); }
+  };
   const items = [...missing.map(m => ({ key: `c${m.cp}`, label: String.fromCodePoint(m.cp), recipe: m.recipe, cp: m.cp })), ...empties.map(e => ({ key: `g${e.gid}`, label: project.glyphs[e.gid].name, recipe: e.recipe, gid: e.gid }))];
   const chosen = items.filter(x => !off.has(x.key));
 
@@ -66,6 +85,16 @@ const BuildGlyphs = ({ project, apply, onDone, onClose, family }) => {
           </div>
         </>
       )}
+      <div className="space-y-2 border-t border-gray-100 dark:border-gray-800 pt-3">
+        <p className="text-xs font-medium text-gray-700 dark:text-gray-300">Generate</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">Scaled copies that keep the font’s stem weight, with the features that use them.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={!hasCaps || !!busy} onClick={() => generate('sc')}><CaseUpper size={14} /> {busy === 'sc' ? 'Making…' : 'Small capitals'}</Button>
+          <Button size="sm" variant="outline" disabled={!hasDigits || !!busy} onClick={() => generate('fig')}><Superscript size={14} /> {busy === 'fig' ? 'Making…' : 'Superscript and subscript figures'}</Button>
+          <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">Weight kept
+            <input type="range" min="0" max="100" step="5" value={weight} onChange={(e) => setWeight(+e.target.value)} className="w-24 accent-brand-600" /> {weight}%</label>
+        </div>
+      </div>
       {composites.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 dark:border-gray-800 pt-3">
           <Puzzle size={14} className="text-gray-500" />

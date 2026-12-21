@@ -10,6 +10,7 @@ import { findParts, getCopied, setCopied, keyOf, parseKey, movingSet, movePoints
 import { charOf, hex, fieldCls, labelCls, panelCls } from './labUtils';
 import { loadPathOps, combineContours, strokePolyline } from './engine/pathops';
 import { traceToContours } from './engine/autotrace';
+import { listParts, saveCurrentPart, removePart, placePart, partPreviewPath } from './engine/partsLibrary';
 import toast from 'react-hot-toast';
 import PointCommands from '../editor/PointCommands';
 import { lineHits } from './engine/contourOps';
@@ -629,6 +630,8 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       )}
       {isComposite && <ComponentList project={project} gid={gid} apply={apply} />}
       {panel === 'parts' && <PartsPanel project={project} gid={gid} apply={apply} refOptions={refOptions} loadFont={loadFont} onClose={() => setPanel(null)}
+        selection={isComposite ? [] : (sel.size ? contoursOfSelection(contours, sel) : contours.map((_, i) => i)).map(i => contours[i])}
+        onInsert={(list, name) => { commit([...contours, ...list], `Added the saved part ${name}`); setSel(new Set(list.flatMap((c, i) => c.map((_, pi) => keyOf(contours.length + i, pi))))); setTool('select'); }}
         onAdded={(from, list) => { setSel(new Set(list.flatMap((c, i) => c.map((_, pi) => keyOf(from + i, pi))))); setTool('select'); }} />}
       {showProblems && problemKinds.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 text-xs text-amber-900 dark:text-amber-200">
@@ -839,7 +842,7 @@ const SelectionBar = ({ count, shapes = 0, onTransform, onSmooth, onCurve, onRev
 };
 
 /** Build a glyph from other glyphs: typed characters or names, from this font or another open one. */
-const PartsPanel = ({ project, gid, apply, refOptions, loadFont, onClose, onAdded }) => {
+const PartsPanel = ({ project, gid, apply, refOptions, loadFont, onClose, onAdded, selection, onInsert }) => {
   const g = project.glyphs[gid];
   const [from, setFrom] = useState('');
   const [text, setText] = useState('');
@@ -895,10 +898,56 @@ const PartsPanel = ({ project, gid, apply, refOptions, loadFont, onClose, onAdde
           ))}
         </div>
       )}
+      <SavedParts upm={project.upm} advance={g.advance} selection={selection} disabled={!!g.components?.length} onInsert={onInsert} />
       <label className={cn('flex items-start gap-2 text-xs', canLink ? 'text-gray-700 dark:text-gray-200' : 'text-gray-400 dark:text-gray-500')}>
         <input type="checkbox" className="rounded text-brand-600 mt-0.5" checked={linked && canLink} disabled={!canLink} onChange={(e) => setLinked(e.target.checked)} />
         <span>Keep them linked: later changes to those glyphs show up here too. {canLink ? '' : from ? 'Only for parts from this font.' : 'Only for a glyph without its own drawing.'}</span>
       </label>
+    </div>
+  );
+};
+
+/** Shapes saved in this browser under a name: save the selection, drop one into this glyph. */
+const SavedParts = ({ upm, advance, selection, disabled, onInsert }) => {
+  const [parts, setParts] = useState(() => listParts());
+  const [name, setName] = useState('');
+  const save = () => {
+    if (!name.trim() || !selection.length) return;
+    setParts(saveCurrentPart(name, selection, upm));
+    toast.success(`Saved ${name.trim()} to your parts.`); setName('');
+  };
+  const insert = (part) => {
+    const at = placePart(part, upm);
+    let w = 0; at.forEach(c => c.forEach(p => { w = Math.max(w, p.x); }));
+    onInsert(placePart(part, upm, Math.round((advance - w) / 2), 0), part.name);
+  };
+  return (
+    <div className="space-y-2 border-t border-gray-100 dark:border-gray-800 pt-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-[150px] flex-1"><span className={labelCls}>Save {selection.length === 1 ? 'the selected contour' : `the ${selection.length} selected contours`} as a part</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} placeholder="Name, for example ball terminal" className={cn(fieldCls, 'mt-0.5')} disabled={!selection.length} />
+        </label>
+        <Button size="sm" variant="outline" disabled={!name.trim() || !selection.length} onClick={save}>Save part</Button>
+      </div>
+      {parts.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {parts.map(part => {
+            let w = 1; let h = 1; part.contours.forEach(c => c.forEach(p => { w = Math.max(w, p.x); h = Math.max(h, p.y); }));
+            const m = Math.max(w, h) * 0.08;
+            return (
+              <span key={part.name} className="group relative">
+                <button type="button" disabled={disabled} onClick={() => insert(part)} title={`Add ${part.name} to this glyph`}
+                  className="flex h-14 w-16 flex-col items-center justify-center gap-0.5 rounded-md border border-gray-200 dark:border-gray-700 hover:border-brand-400 disabled:opacity-40">
+                  <svg viewBox={`${-m} ${-h - m} ${w + 2 * m} ${h + 2 * m}`} className="h-8 w-10 text-gray-800 dark:text-gray-100" aria-hidden="true"><path d={partPreviewPath(part)} fill="currentColor" fillRule="nonzero" /></svg>
+                  <span className="max-w-[3.6rem] truncate text-[10px] text-gray-500 dark:text-gray-400">{part.name}</span>
+                </button>
+                <button type="button" onClick={() => setParts(removePart(part.name))} aria-label={`Remove ${part.name} from your parts`} title="Remove from your parts"
+                  className="absolute -right-1 -top-1 hidden h-4 w-4 items-center justify-center rounded-full bg-gray-700 text-white group-hover:flex"><X size={10} /></button>
+              </span>
+            );
+          })}
+        </div>
+      ) : <p className="text-xs text-gray-500 dark:text-gray-400">Parts you save, like a serif, a dot or a stroke ending, stay in this browser and can go into any glyph of any font.</p>}
     </div>
   );
 };

@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Wand2, X, Search, Loader2 } from 'lucide-react';
+import { Wand2, X, Search, Loader2, ListPlus, Download, Upload, Play } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { fieldCls, labelCls, glyphPath, verticalFrame } from '../fontlab/labUtils';
-import { ACTIONS, defaultsOf, runAction, actionReady } from '../fontlab/engine/effects';
+import { ACTIONS, defaultsOf, runAction, actionReady, actionById, runActionSet, listActionSets, saveActionSet, removeActionSet, actionSetToJson, actionSetFromJson } from '../fontlab/engine/effects';
 import { loadPathOps } from '../fontlab/engine/pathops';
 
 const Thumb = ({ project, gid, frame }) => {
@@ -28,6 +28,9 @@ const ActionsDialog = ({ project, apply, selection, onClose, initial = 'weight' 
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState(selection.size ? 'selected' : 'all');
   const [ready, setReady] = useState(false);
+  const [steps, setSteps] = useState([]);
+  const [sets, setSets] = useState(() => listActionSets());
+  const [setName, setSetName] = useState('');
   const action = ACTIONS.find(a => a.id === id);
   const s = settings[id];
   const frame = useMemo(() => verticalFrame(project), [project]);
@@ -57,6 +60,24 @@ const ActionsDialog = ({ project, apply, selection, onClose, initial = 'weight' 
     apply(() => res.project, `${action.label}: ${plural(res.changed.length, 'glyph')}`);
     toast.success(`${action.label}: ${plural(res.changed.length, 'glyph')} changed${res.failed.length ? `, ${res.failed.length} couldn’t be` : ''}. Undo puts them back.`);
     onClose();
+  };
+
+  const runSet = () => {
+    const res = runActionSet(project, steps, gids);
+    if (res.skipped.length) toast.error(`Skipped ${res.skipped.length} step${res.skipped.length === 1 ? '' : 's'} that couldn’t run yet.`);
+    if (!res.changed.length) { toast('Nothing changed.'); return; }
+    apply(() => res.project, `Action set: ${plural(res.changed.length, 'glyph')}`);
+    toast.success(`Ran ${plural(steps.length, 'action')} on ${plural(res.changed.length, 'glyph')}. Undo puts them back.`);
+    onClose();
+  };
+  const exportSet = (set) => {
+    const url = URL.createObjectURL(new Blob([actionSetToJson(set)], { type: 'application/json' }));
+    const a = document.createElement('a'); a.href = url; a.download = `${set.name.replace(/[^\w-]+/g, '-') || 'actions'}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const importSet = async (file) => {
+    if (!file) return;
+    try { const set = actionSetFromJson(await file.text()); setSets(saveActionSet(set.name, set.steps)); setSteps(set.steps); toast.success(`Added the set ${set.name}.`); } catch (e) { toast.error(`Couldn’t read that file: ${e.message}`); }
   };
 
   const shown = ACTIONS.filter(a => !query || `${a.label} ${a.group} ${a.help || ''}`.toLowerCase().includes(query.toLowerCase()));
@@ -107,6 +128,42 @@ const ActionsDialog = ({ project, apply, selection, onClose, initial = 'weight' 
                 )))}
               </div>
             )}
+            <div className="space-y-2 rounded-xl border border-gray-200 dark:border-gray-800 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Action set</span>
+                <Button size="xs" variant="outline" onClick={() => setSteps(list => [...list, { id, settings: { ...s } }])}><ListPlus size={13} /> Add this action</Button>
+                <label className="inline-flex cursor-pointer items-center gap-1 text-xs text-brand-700 dark:text-brand-300 hover:underline"><Upload size={12} /> Open a set file<input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => { importSet(e.target.files?.[0]); e.target.value = ''; }} /></label>
+              </div>
+              {steps.length > 0 ? (
+                <>
+                  <ol className="flex flex-wrap gap-1.5">
+                    {steps.map((st, i) => (
+                      <li key={`${i}-${st.id}`} className="flex items-center gap-1 rounded-md border border-gray-200 dark:border-gray-700 px-1.5 py-0.5 text-xs text-gray-700 dark:text-gray-200">
+                        <span className="tabular-nums text-gray-400">{i + 1}.</span> {actionById(st.id)?.label || st.id}
+                        <button type="button" onClick={() => setSteps(list => list.filter((_, k) => k !== i))} aria-label={`Take ${actionById(st.id)?.label || st.id} out of the set`} className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={11} /></button>
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input value={setName} onChange={(e) => setSetName(e.target.value)} placeholder="Name the set to keep it" aria-label="Name of the set" className={cn(fieldCls, 'w-48 py-1 text-xs')} />
+                    <Button size="xs" variant="outline" disabled={!setName.trim()} onClick={() => { setSets(saveActionSet(setName, steps)); toast.success(`Saved the set ${setName.trim()}.`); setSetName(''); }}>Save set</Button>
+                    <Button size="xs" variant="ghost" onClick={() => setSteps([])}>Clear</Button>
+                  </div>
+                </>
+              ) : <p className="text-xs text-gray-500 dark:text-gray-400">Collect several actions, with their settings, to run them together in order and keep them for later.</p>}
+              {sets.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 border-t border-gray-100 dark:border-gray-800 pt-2">
+                  {sets.map(set => (
+                    <span key={set.name} className="flex items-center gap-1 rounded-md bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 text-xs text-gray-700 dark:text-gray-200">
+                      <button type="button" onClick={() => setSteps(set.steps)} title={set.steps.map(x => actionById(x.id)?.label).join(', ')} className="hover:underline">{set.name}</button>
+                      <span className="text-gray-400">({set.steps.length})</span>
+                      <button type="button" onClick={() => exportSet(set)} aria-label={`Save ${set.name} as a file`} title="Save as a file to share" className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><Download size={11} /></button>
+                      <button type="button" onClick={() => setSets(removeActionSet(set.name))} aria-label={`Delete the set ${set.name}`} className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={11} /></button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="space-y-1.5">
               <div className="text-[11px] font-medium text-gray-500 dark:text-gray-400">{sample.length ? `Before and after, ${sample.length === gids.length ? '' : `the first ${sample.length} of `}${plural(gids.length, 'glyph')}` : 'No glyphs with a drawing here.'}</div>
               {!canRun && <p className="flex items-center gap-1.5 text-xs text-gray-500"><Loader2 size={13} className="animate-spin" /> Loading the outline tools…</p>}
@@ -126,6 +183,7 @@ const ActionsDialog = ({ project, apply, selection, onClose, initial = 'weight' 
         <div className="flex items-center justify-end gap-2 border-t border-gray-200 dark:border-gray-800 px-4 py-2.5">
           <span className="mr-auto text-[11px] text-gray-500 dark:text-gray-400">One undo step puts every glyph back.</span>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+          {steps.length > 0 && <Button size="sm" variant="outline" disabled={!gids.length} onClick={runSet}><Play size={14} /> Run the set ({steps.length})</Button>}
           <Button size="sm" disabled={!canRun || !gids.length} onClick={go}><Wand2 size={14} /> Run on {plural(gids.length, 'glyph')}</Button>
         </div>
       </div>
