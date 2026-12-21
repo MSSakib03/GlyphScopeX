@@ -62,5 +62,6 @@ const BN = {
   'Curves that are straight': 'সোজা হয়ে যাওয়া বাঁক', 'Smooth points with a slight bend': 'সামান্য বাঁকা মসৃণ পয়েন্ট', 'Contours too small to see': 'দেখা যায় না এমন ছোট কনট্যুর', 'Glyphs with very many points': 'অনেক বেশি পয়েন্টের গ্লিফ',
   'Unclosed or open contours': 'খোলা কনট্যুর',
   Close: 'বন্ধ', Cancel: 'বাতিল',
+  'Point numbers': 'পয়েন্টের নম্বর', 'Contour direction': 'কনট্যুরের দিক', 'Curvature comb': 'বাঁকের কম্ব', Inflections: 'বাঁক বদলের জায়গা', Grid: 'গ্রিড', 'Other masters behind': 'পেছনে অন্য মাস্টার', 'Grid step': 'গ্রিডের ঘর', 'Comb length': 'কম্বের দৈর্ঘ্য',
 };
 export default BN;

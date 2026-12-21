@@ -45,7 +45,7 @@ const cubicExtremaT = (p0, p1, p2, p3) => {
 const quadExtremaT = (p0, p1, p2) => { const d = p0 - 2 * p1 + p2; if (Math.abs(d) < 1e-9) return []; const t = (p0 - p1) / d; return t > 0.02 && t < 0.98 ? [t] : []; };
 
 /** Inflection points of a cubic (where the curve turns the other way), inside (0, 1). */
-const cubicInflectionsT = (P) => {
+export const cubicInflectionsT = (P) => {
   const [p0, p1, p2, p3] = P;
   const ax = p1.x - p0.x; const ay = p1.y - p0.y;
   const bx = p2.x - p1.x - ax; const by = p2.y - p1.y - ay;
@@ -59,7 +59,7 @@ const cubicInflectionsT = (P) => {
 };
 
 /** A contour as on-curve-starting segments, and back. */
-const toSegments = (c) => {
+export const toSegments = (c) => {
   const e = explicitImplied(c);
   const segs = segmentsOf(e);
   return segs.map(s => ({ kind: s.kind, P: s.pts.map(i => e[i]) }));

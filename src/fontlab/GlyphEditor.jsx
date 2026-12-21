@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect, TriangleAlert, Wand2, Layers2, Slice, Pencil, Magnet, Crosshair, Brush, ScanLine } from 'lucide-react';
+import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect, TriangleAlert, Wand2, Layers2, Slice, Pencil, Magnet, Crosshair, Brush, ScanLine, Eye, Lock, LockOpen } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { glyphBounds, resolveContours } from './engine/project';
@@ -12,6 +12,7 @@ import { loadPathOps, combineContours, strokePolyline } from './engine/pathops';
 import { traceToContours } from './engine/autotrace';
 import { usePref } from './labPrefs';
 import { useT } from './i18n';
+import { curvatureComb, directionMarks, inflectionMarks, gridLines } from './engine/viewAids';
 import { hasMasters, mastersOf, masterGlyph, setMasterGlyph, carryEdit, sameShape, glyphMasterStatus, matchMasterGlyph, interpolateGlyph } from './engine/masters';
 import { listParts, saveCurrentPart, removePart, placePart, partPreviewPath } from './engine/partsLibrary';
 import toast from 'react-hot-toast';
@@ -87,6 +88,10 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   const [pen, setPen] = useState(null); // { ci, handle: {x,y}|null }
   const [measure, setMeasure] = useState(null); // the ruler, kept after the drag until the tool changes
   const [showFill, setShowFill] = useState(true);
+  const [viewPref, setViewPref] = usePref('gsx.lab.view', {});
+  const view = viewPref && typeof viewPref === 'object' ? viewPref : {};
+  const setView = (k, v) => setViewPref({ ...view, [k]: v });
+  const [viewOpen, setViewOpen] = useState(false);
   const [sample, setSample] = useState('');
   const [panel, setPanel] = useState(null); // 'parts' | null
   const pictureKey = `${project.upm}:${g.name}`;
@@ -156,7 +161,8 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   });
 
   // ---- committing ---------------------------------------------------------------------------
-  const commit = (next, label, matrix = null, each = null) => apply((p) => {
+  const locked = !!mainG.meta?.locked;
+  const commit = (next, label, matrix = null, each = null) => (locked ? toast(`${mainG.name} is locked. Unlock it above the drawing to change it.`) : apply((p) => {
     const before = (master ? masterGlyph(p, gid, master) : p.glyphs[gid]).contours;
     let q = master ? setMasterGlyph(p, gid, master, { contours: next, advance: masterGlyph(p, gid, master).advance }) : setOutline(p, gid, { contours: next }, { matrix });
     if (together) {
@@ -172,7 +178,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       });
     }
     return q;
-  }, master ? `${label} (${master})` : label);
+  }, master ? `${label} (${master})` : label));
   const shown = draft || contours;
   const [problemsPref, setProblemsPref] = usePref(SHOW_PROBLEMS_KEY, 1);
   const showProblems = String(problemsPref) !== '0';
@@ -645,6 +651,19 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
             <TriangleAlert size={15} /> <span className="tabular-nums">{problems.length}</span>
           </Button>
         )}
+        {!isComposite && <Button variant={locked ? 'secondary' : 'ghost'} size="icon" aria-pressed={locked} onClick={() => apply((p) => setMeta(p, [gid], { locked: !locked || undefined }), locked ? `Unlocked ${g.name}` : `Locked ${g.name}`)} title={locked ? 'Locked: the outline can’t be changed. Click to unlock.' : 'Lock the outline so it can’t be changed by mistake'} aria-label={locked ? 'Unlock the outline' : 'Lock the outline'}>{locked ? <Lock size={15} /> : <LockOpen size={15} />}</Button>}
+        <div className="relative">
+          <Button variant={viewOpen ? 'secondary' : 'ghost'} size="icon" onClick={() => setViewOpen(v => !v)} aria-expanded={viewOpen} title="What to show: point numbers, direction, curvature comb, grid, other masters" aria-label="What to show"><Eye size={15} /></Button>
+          {viewOpen && (
+            <div role="menu" className="absolute left-0 top-full z-20 mt-1 w-64 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg p-2 space-y-1 text-xs">
+              {[['numbers', 'Point numbers'], ['direction', 'Contour direction'], ['comb', 'Curvature comb'], ['inflections', 'Inflections'], ['grid', 'Grid'], ...(masterInfo ? [['masters', 'Other masters behind']] : [])].map(([k, label]) => (
+                <label key={k} className="flex items-center gap-2 px-1.5 py-1 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer text-gray-800 dark:text-gray-100"><input type="checkbox" className="rounded text-brand-600" checked={!!view[k]} onChange={(e) => setView(k, e.target.checked)} /> {t(label)}</label>
+              ))}
+              {view.grid && <label className="flex items-center gap-2 px-1.5 text-gray-600 dark:text-gray-300">{t('Grid step')} <input type="number" min={2} value={view.gridStep || 50} onChange={(e) => setView('gridStep', Math.max(2, Number(e.target.value) || 50))} className={cn(fieldCls, 'w-20 py-0.5')} /></label>}
+              {view.comb && <label className="flex items-center gap-2 px-1.5 text-gray-600 dark:text-gray-300">{t('Comb length')} <input type="range" min={500} max={20000} step={500} value={view.combScale || 4000} onChange={(e) => setView('combScale', Number(e.target.value))} className="w-24 accent-brand-600" /></label>}
+            </div>
+          )}
+        </div>
         <label className="ml-auto flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer"><input type="checkbox" className="rounded text-brand-600" checked={showFill} onChange={(e) => setShowFill(e.target.checked)} /> {t('Fill')}</label>
         {refOptions.length > 0 && (
           <select aria-label="Background glyph from another font" value={refId} onChange={(e) => setRefId(e.target.value)} className={cn(fieldCls, 'w-auto max-w-[180px] py-1')}>
@@ -706,6 +725,11 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
             </g>
           ))}
           {picture && <image href={picture.url} x={picture.x} y={-(picture.y + picture.h)} width={picture.h * picture.ratio} height={picture.h} opacity={picture.opacity} preserveAspectRatio="none" className="pointer-events-none" />}
+          {view.grid && (
+            <g transform="scale(1 -1)" className="pointer-events-none">
+              {gridLines({ x: vb.x, y: -(vb.y + vb.h), w: vb.w, h: vb.h }, view.gridStep || 50, -(project.post?.italicAngle || 0)).map((l, i) => <line key={`gr${i}`} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} className="stroke-gray-200 dark:stroke-gray-800" strokeWidth={1 / px} />)}
+            </g>
+          )}
           {lines.map(([y, label, cls]) => (
             <g key={label}>
               <line x1={vb.x - vb.w * 10} x2={vb.x + vb.w * 10} y1={-y} y2={-y} className={cls} strokeWidth={1 / px} />
@@ -720,6 +744,19 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
           {!isComposite && (
             <g transform="scale(1 -1)">
               {showFill && <path d={fillPath} className="fill-none stroke-brand-500/70" strokeWidth={1 / px} />}
+              {view.masters && masterInfo && masterInfo.all.filter(m => (m.main ? !!master : m.name !== master)).map((m, i) => {
+                const other = m.main ? mainG : masterGlyph(project, gid, m.name);
+                return <path key={`ms${m.name}`} d={contoursToPath(other.contours)} className={cn('fill-none pointer-events-none', ['stroke-violet-500/70', 'stroke-sky-500/70', 'stroke-rose-500/70'][i % 3])} strokeWidth={1.2 / px} strokeDasharray={`${5 / px} ${3 / px}`} />;
+              })}
+              {view.comb && (() => { const cb = curvatureComb(shown, { scale: view.combScale || 4000 }); return (
+                <g className="pointer-events-none">
+                  {cb.teeth.map((l, i) => <line key={`cb${i}`} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} className="stroke-pink-400/60" strokeWidth={1 / px} />)}
+                  {cb.tips.map((run, i) => <polyline key={`ct${i}`} points={run.map(q => `${q.x},${q.y}`).join(' ')} className="fill-none stroke-pink-500" strokeWidth={1 / px} />)}
+                </g>
+              ); })()}
+              {view.inflections && inflectionMarks(shown).map((q, i) => <circle key={`in${i}`} cx={q.x} cy={q.y} r={r * 0.9} className="fill-none stroke-orange-500 pointer-events-none" strokeWidth={1.5 / px} />)}
+              {view.direction && directionMarks(shown).map((d, i) => <path key={`dr${i}`} d={`M ${-6 / px} ${-5 / px} L ${6 / px} 0 L ${-6 / px} ${5 / px} Z`} transform={`translate(${d.x} ${d.y}) rotate(${d.angle})`} className="fill-emerald-600 dark:fill-emerald-400 pointer-events-none" />)}
+              {view.numbers && shown.map((c, ci) => c.map((pt, pi) => <text key={`n${ci}-${pi}`} x={pt.x + 6 / px} y={-(pt.y + 6 / px)} transform="scale(1 -1)" fontSize={9 / px} className="fill-gray-500 dark:fill-gray-400 select-none pointer-events-none">{ci}:{pi}</text>))}
               {shown.map((c, ci) => {
                 const n = c.length;
                 return (
