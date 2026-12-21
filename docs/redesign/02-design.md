@@ -121,12 +121,12 @@ One list: commands (with keys), glyphs (by character, name, U+, Bangla text), se
 | V | Select | contours, components, anchors as wholes; box select; frame handles move/scale/rotate |
 | A | Points | points and handles; drag segment bends it keeping handle directions; Alt-drag = handles only; Shift constrains 45°; double-click point = smooth/corner; double-click segment = select contour |
 | P | Pen | click corner, drag smooth, Alt-drag one-sided handle, click start to close, click an open end to continue, click segment adds point |
-| R | Rapid | click corner, double-click smooth; handles computed automatically (Hobby splines) |
+| Shift+P | Rapid pen | click a corner, Alt/Shift-click a smooth point; handles worked out through the points; click the first point or Enter closes, Esc cancels |
 | N | Pencil | freehand → fitted curves with extremes (`fitFreehand`) |
-| B | Brush | pressure/nib stroke → outline (`strokeContours`) |
 | K | Knife | drag across contours to cut; Alt = slice into closed shapes |
-| E | Eraser | drag over points to remove them, curve refitted |
+| Shift+E | Eraser | rub across the outline: a round band of the set width is cut away (`eraseAlong`) |
 | M | Measure | drag: distance, angle, crossings; hover gap = thickness; hold G anywhere = stems and counters |
+| W | Mesh warp | a 4×4 grid over the selected points (or the whole glyph); drag its nodes to bend the outline (`meshWarp`) |
 | U | Shapes | rectangle / rounded / ellipse / polygon / star (long-press to pick); Shift square, Alt from centre; click = numeric box |
 | H / Space | Hand | pan |
 | Z | Zoom | click in, Alt-click out; Ctrl+wheel zooms at the pointer; Ctrl+0 fit, Ctrl+1 100% |
@@ -141,10 +141,10 @@ Point type (corner/smooth/tangent, S / Shift+S), Add extremes, Add inflections, 
 - **Selection**: points: X, Y (relative/absolute), type; handles: length/angle; contours: count, direction, start; component: glyph, x/y/scale/rotation, decompose, open; anchor: name, x, y; guide: position, angle, name, colour, lock.
 - **Transform** panel: move x/y, scale x/y (% or units, keep stems), rotate, slant, flip H/V, origin picker (9 points + baseline), round; applies to points, contours, the glyph, or all glyphs selected in the Font tab.
 
-### 7.4 Space mode (M)
+### 7.4 Space mode (2)
 Edge handles at each glyph's left/right; drag them, or drag the glyph inside its width; numbers under every glyph (W, L, R) editable inline with links. Keys: Ctrl+←/→ LSB, Alt+←/→ RSB, Shift ×10, `;` auto-space current glyph, `=` centre. Metric links resolve live; glyphs whose link is out of date get an amber number. Menu Metrics: Auto space (selection/all, method: optical; reference pair per script `n o` / `ক ব`), Link similar glyphs, Set width/sides (batch), Monospace, Tracking.
 
-### 7.5 Kern mode (K)
+### 7.5 Kern mode (3)
 A badge between each pair (blue negative, amber positive); drag the right glyph or ←/→ ±1 (Shift ±10, Ctrl ±100) on the pair at the cursor; edits go to the group pair; Alt makes an exception (lock icon); `W` swaps the pair; group members as a faint cloud (toggle). Menu Kerning: Autokern (selection, list), Generate groups, Audit (collisions/too close), Pair lists (Latin, Bangla, numbers), Clean/Compress/Flatten.
 
 ## 8. Kerning tab
@@ -207,6 +207,10 @@ JSON: `{ format: 'gsx', version: 1, project fields, glyphs (contours, components
 | Masters | Info › Axes & masters, Inspector › Layers & masters | title bar picker |
 | Export | Export dialog | title bar button only |
 | History | Inspector › History | undo/redo buttons |
+
+## 12a. Keys as built
+
+Modes: `1` Draw, `2` Space, `3` Kern. Tabs: `Alt+1` all glyphs (Font tab), `Alt+T` new text tab, `Alt+I` font info, `Ctrl+K` palette. Knife moved to `K` and Measure to `M`, because the modes took the number keys. The interface language (English / Bangla) is switched on the Studio home page or in View.
 
 ## 13. Build order (stage 3)
 

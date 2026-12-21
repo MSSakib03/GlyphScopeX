@@ -1,6 +1,6 @@
 # GlyphScopeX — Explore, edit & make fonts
 
-**GlyphScopeX** is a font workshop in the browser. It opens a font and shows every glyph as its own card to inspect and export as SVG or PNG, one at a time or in bulk. It tests type, compares fonts, subsets fonts and builds webfont kits, sprite sheets and icon packs. Its **Font Lab** fixes and edits the font itself, draws glyphs, joins two fonts (such as Bangla and English) with their shaping rules, turns static styles into a variable font and starts new fonts from nothing.
+**GlyphScopeX** is a font workshop in the browser. It opens a font and shows every glyph as its own card to inspect and export as SVG or PNG, one at a time or in bulk. It tests type, compares fonts, subsets fonts and builds webfont kits, sprite sheets and icon packs. Its **Studio** fixes and edits the font itself, draws glyphs, joins two fonts (such as Bangla and English) with their shaping rules, turns static styles into a variable font and starts new fonts from nothing.
 
 🌐 **Available as:** a web app and a Windows desktop app.
 📂 **Formats:** `.ttf`, `.otf`, `.woff`, `.woff2`, and collections `.ttc` / `.otc` (every face is loaded).
@@ -62,7 +62,7 @@ Every push and pull request runs lint, the tests and a production build on GitHu
 ### 🧭 Finding your way
 
 * **Title bar:** the logo and name, the place you are in, and that place's own controls (search, downloads, *Edit font*).
-* **Main menu:** a rail down the left (a bar along the bottom on phones) with the six places of the app: **Glyphs**, **Overview** (with Kerning and Specimen), **Type Tester**, **Compare**, **Font Lab** and **Create font**. Its **Fonts** button lists the open fonts, the same in every place: open, pick, add or remove fonts, and keep them after closing. Above it, **Panel** shows the side panel while it is hidden, in the places that have one (Overview, the Font Lab's start page and Create font use the whole window). The theme button is in the title bar.
+* **Main menu:** a rail down the left (a bar along the bottom on phones) with the six places of the app: **Glyphs**, **Overview** (with Kerning and Specimen), **Type Tester**, **Compare** and **Studio**. Its **Fonts** button lists the open fonts, the same in every place: open, pick, add or remove fonts, and keep them after closing. Above it, **Panel** shows the side panel while it is hidden, in the places that have one (Overview and the Studio use the whole window). The theme button is in the title bar.
 * **Side panel:** the settings and exports of the place you are in, with a button beside its tabs to hide it. On phones the open fonts sit at its top.
 * **Start page:** before any font is open, it shows what each part of the app does, with buttons to start a new font, join two fonts or make a variable font straight away.
 
@@ -86,9 +86,17 @@ Every push and pull request runs lint, the tests and a production build on GitHu
 * 🌈 **Colour fonts:** COLR/CPAL glyphs are shown and exported in colour, with a palette picker.
 * 📐 **Export quality:** trim to ink with padding, SVG precision (0–4 decimals), optimised markup and `currentColor` fills.
 
-### 🧪 Font Lab
+### 🧪 Studio
 
-Open it from the main menu, with *Edit font* on any font, or at [`/lab`](https://glyphscopex.vercel.app/lab). Making a font rather than changing one starts in **Create font**. Each font you edit becomes a project, saved on this device as you work, with undo and redo, until you download it as TTF or WOFF2 or open it with your other fonts.
+Open it from the main menu, with *Edit in Studio* on any font, or at [`/studio`](https://glyphscopex.vercel.app/studio) (old `/lab` links still work). Its home page starts a new font, edits an open font or opens a file (a font, a UFO or a `.gsx` project). Each font becomes a project, saved on this device as you work, with undo and redo, until you export it or open it with your other fonts. The whole Studio can be shown in Bangla (on its home page, or in View).
+
+* **One window:** menus (File, Edit, Glyph, Contour, Metrics, Features, Font, View), a command palette (`Ctrl+K`) that finds every command and glyph, tabs (Progress, Font, Kerning, Features, Info and any number of text tabs) and an inspector.
+* **New font:** three steps on one page with a live preview: what you are making (Bangla, Latin, both, handwriting, monospace, display, icons), names and proportions (or copied from an open font), then the characters, conjuncts and how to begin.
+* **Drawing:** in a text tab, any glyph of the line is drawn in place. Tools: select, points, pen, rapid pen, pencil, eraser, rectangle, ellipse, knife, measure and mesh warp; three modes for drawing (`1`), spacing (`2`) and kerning (`3`), right-to-left text included. Saved point selections, a transform panel and the Contour menu (extremes, inflections, points where contours cross, simplify, harmonize, balance handles and more).
+* **Kerning:** a pair list and kerning groups, made by hand or for accented letters from their base letters.
+* **Features:** rules, feature code, glyph classes, mark positions, GDEF glyph classes and ligature carets, a shaping trace and the conjunct test.
+* **Info:** names and licence, line spacing, PANOSE and the IBM family class, masters (for a variable font), design notes and a font log.
+* **Recipes:** build accented letters from their parts, and find glyphs that are copies of others.
 
 * **Check and fix:** a health check lists clipped glyphs, line heights that cut accents or Bangla vowel signs, missing characters and wrong contour directions, with a fix for each.
 * **Glyphs:** move, resize, rotate, slant (a quick italic), flip, line up and space many glyphs at once; add, duplicate, remove and rename glyphs.
@@ -147,7 +155,7 @@ Press `C` with two or more fonts loaded and pick the pair to compare.
 
 ### ⌨️ Keyboard
 
-Arrow keys move between glyphs (`Shift` extends the selection), `Space` selects, `Ctrl+A` selects the view, `Delete` removes, `Esc` deselects, `Ctrl+F` search, `Ctrl+Z` / `Ctrl+Y` undo and redo, `G` metric guides, `T` Type Tester, `O` overview, `K` kerning, `C` compare, `L` Font Lab, `B` side panel. In the glyph editor: `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy, cut and paste contours, arrows nudge points (`Shift` for 10 units). Press `?` in the app for the full list.
+Arrow keys move between glyphs (`Shift` extends the selection), `Space` selects, `Ctrl+A` selects the view, `Delete` removes, `Esc` deselects, `Ctrl+F` search, `Ctrl+Z` / `Ctrl+Y` undo and redo, `G` metric guides, `T` Type Tester, `O` overview, `K` kerning, `C` compare, `L` Studio, `B` side panel. In the glyph editor: `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy, cut and paste contours, arrows nudge points (`Shift` for 10 units). Press `?` in the app for the full list.
 
 ### 📱 Phones and themes
 
@@ -189,8 +197,9 @@ src/
 │   ├── TypeTester.jsx
 │   ├── UIComponents.jsx       # Shared controls
 │   └── ErrorBoundary.jsx, ViewErrorBoundary.jsx
-├── fontlab/                   # Font Lab: pages (FontLab, LabHome, GlyphsMode, GlyphEditor,
-│   │                          # MetricsMode, InfoMode, RulesMode, VariableMode, builders)
+├── studio/                    # Studio: home, new font, editor window, tabs, commands, Bangla strings
+├── fontlab/                   # Pages the Studio reuses (MetricsMode, InfoMode, RulesMode,
+│   │                          # VariableMode, builders)
 │   └── engine/                # Font engine: reads and writes sfnt tables, outlines, gvar,
 │                              # variable fonts, joining layout tables, new fonts, rules
 ├── utils/                     # Rendering and export, HarfBuzz (hb.js), WOFF2, font loading,
