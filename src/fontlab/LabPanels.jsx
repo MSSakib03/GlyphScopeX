@@ -17,6 +17,7 @@ export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester, onShowProbl
   const [hinting, setHinting] = useState('keep');
   const removed = project.glyphs.filter(g => g.removed).length;
   const [compact, setCompact] = useState(true);
+  const [joinOverlaps, setJoinOverlaps] = useState(false);
   const [stem, setStem] = useState(() => defaultFileStem(project));
   const [busy, setBusy] = useState(false);
   const [lastSize, setLastSize] = useState(null);
@@ -25,7 +26,7 @@ export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester, onShowProbl
   const download = async () => {
     setBusy(true);
     try {
-      const buf = await buildFontFile(project, { format, hinting: format === 'otf' ? 'none' : hinting, compact });
+      const buf = await buildFontFile(project, { format, hinting: format === 'otf' ? 'none' : hinting, compact, removeOverlaps: joinOverlaps });
       saveAs(new Blob([buf], { type: 'font/' + format }), `${sanitizeFileName(stem) || 'font'}.${format}`);
       setLastSize({ format, bytes: buf.byteLength });
     } catch (err) { console.error(err); toast.error(`Could not build the font: ${err?.message || err}`); }
@@ -66,6 +67,7 @@ export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester, onShowProbl
           </select>
         </label>}
         {hinting === 'auto' && <p className="text-[10px] text-gray-500 dark:text-gray-400">Heights such as the baseline, x-height and the Bangla headline land on whole pixels at small sizes, and strokes stay at least a pixel thick. Any hinting the font had is replaced.</p>}
+        {!isVariable(project) && <label className={checkRow} title="The project keeps its overlapping shapes to edit; only the downloaded font has them joined"><input type="checkbox" className={checkCls} checked={joinOverlaps} onChange={(e) => setJoinOverlaps(e.target.checked)} /> Join overlapping shapes in the download</label>}
         {removed > 0 && <label className={checkRow}><input type="checkbox" className={checkCls} checked={compact} onChange={(e) => setCompact(e.target.checked)} /> Leave out the {plural(removed, 'removed glyph')}</label>}
         <Button className="w-full" onClick={download} disabled={busy}><Download size={15} /> {busy ? 'Building…' : 'Download'}</Button>
         {lastSize && <p className="text-[10px] text-gray-500 dark:text-gray-400">Last download: {lastSize.format.toUpperCase()}, {(lastSize.bytes / 1024).toFixed(lastSize.bytes < 102400 ? 1 : 0)} KB.</p>}

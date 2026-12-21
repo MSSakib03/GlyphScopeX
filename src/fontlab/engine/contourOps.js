@@ -330,3 +330,54 @@ export const lineHits = (contours, a, b, steps = 32) => {
   });
   return hits.sort((x, y) => x.t - y.t).filter((h, i, arr) => i === 0 || Math.hypot(h.x - arr[i - 1].x, h.y - arr[i - 1].y) > 0.5);
 };
+
+// ---- points where contours cross (FontLab "Find intersections") --------------------------------
+
+const ptAt = (s, t) => {
+  const P = s.P; const u = 1 - t;
+  if (s.kind === 'cubic') return { x: u * u * u * P[0].x + 3 * u * u * t * P[1].x + 3 * u * t * t * P[2].x + t * t * t * P[3].x, y: u * u * u * P[0].y + 3 * u * u * t * P[1].y + 3 * u * t * t * P[2].y + t * t * t * P[3].y };
+  if (s.kind === 'quad') return { x: u * u * P[0].x + 2 * u * t * P[1].x + t * t * P[2].x, y: u * u * P[0].y + 2 * u * t * P[1].y + t * t * P[2].y };
+  return { x: P[0].x + (P[1].x - P[0].x) * t, y: P[0].y + (P[1].y - P[0].y) * t };
+};
+const splitAny = (s, ts) => {
+  if (s.kind !== 'line') return splitAt(s, ts);
+  const sorted = [...new Set(ts.map(t => +t.toFixed(4)))].sort((a, b) => a - b);
+  const pts = [s.P[0], ...sorted.map(t => ({ ...ptAt(s, t), smooth: undefined })), s.P[1]];
+  return pts.slice(0, -1).map((p, i) => ({ kind: 'line', P: [p, pts[i + 1]] }));
+};
+
+/**
+ * Add a point on each contour wherever two contours (or a contour and itself) cross, so they
+ * can be cut apart or joined by hand there. Returns { contours, added }.
+ */
+export const addIntersections = (contours, { steps = 24 } = {}) => {
+  const segs = contours.map(c => (c.length < 2 ? [] : toSegments(c)));
+  const polys = [];
+  segs.forEach((list, ci) => list.forEach((s, si) => {
+    const n = s.kind === 'line' ? 1 : steps;
+    for (let k = 0; k < n; k++) polys.push({ ci, si, t0: k / n, t1: (k + 1) / n, a: ptAt(s, k / n), b: ptAt(s, (k + 1) / n) });
+  }));
+  const cuts = new Map(); // "ci:si" -> [t]
+  const add = (ci, si, t) => { if (t < 0.01 || t > 0.99) return; const k = `${ci}:${si}`; if (!cuts.has(k)) cuts.set(k, []); if (!cuts.get(k).some(x => Math.abs(x - t) < 0.01)) cuts.get(k).push(t); };
+  for (let i = 0; i < polys.length; i++) {
+    const A = polys[i];
+    for (let j = i + 1; j < polys.length; j++) {
+      const B = polys[j];
+      if (A.ci === B.ci && (A.si === B.si || Math.abs(A.si - B.si) === 1 || Math.abs(A.si - B.si) === segs[A.ci].length - 1)) continue;
+      const d = (A.b.x - A.a.x) * (B.b.y - B.a.y) - (A.b.y - A.a.y) * (B.b.x - B.a.x);
+      if (Math.abs(d) < 1e-9) continue;
+      const u = ((B.a.x - A.a.x) * (B.b.y - B.a.y) - (B.a.y - A.a.y) * (B.b.x - B.a.x)) / d;
+      const v = ((B.a.x - A.a.x) * (A.b.y - A.a.y) - (B.a.y - A.a.y) * (A.b.x - A.a.x)) / d;
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+      add(A.ci, A.si, A.t0 + (A.t1 - A.t0) * u);
+      add(B.ci, B.si, B.t0 + (B.t1 - B.t0) * v);
+    }
+  }
+  let added = 0;
+  const next = contours.map((c, ci) => {
+    if (![...cuts.keys()].some(k => k.startsWith(`${ci}:`))) return c;
+    const out = segs[ci].flatMap((s, si) => { const ts = cuts.get(`${ci}:${si}`); if (!ts) return [s]; added += ts.length; return splitAny(s, ts); });
+    return fromSegments(out);
+  });
+  return { contours: next, added };
+};

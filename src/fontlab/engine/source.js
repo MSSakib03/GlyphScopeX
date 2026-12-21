@@ -20,7 +20,7 @@ export const emptySource = () => ({
 });
 
 /** Per-glyph fields, all optional. */
-export const META_KEYS = ['flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters'];
+export const META_KEYS = ['flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections'];
 
 /** Keep only known, non-empty fields. */
 export const cleanMeta = (m) => {

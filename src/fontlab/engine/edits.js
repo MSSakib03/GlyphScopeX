@@ -356,3 +356,26 @@ export const addParts = (p, gid, parts, { linked = false } = {}) => {
   const next = { ...g, contours: roundContours(contours), components: [], advance: empty ? Math.round(x) : Math.max(g.advance, Math.round(x)), edited: true, instructions: null, vars: null };
   return { project: replaceGlyphs(p, new Map([[gid, next]])), added: contours.length - own.length };
 };
+
+/**
+ * Turn some contours of a glyph into a component (FontLab "Element › Make component", FontForge
+ * "Copy reference"): the picked contours become a new glyph, the rest another one, and the glyph
+ * is built from the two, so the part can be reused in other glyphs. Returns { project, part }.
+ */
+export const contoursToComponent = (p, gid, picked, { name } = {}) => {
+  const g = p.glyphs[gid];
+  const set = new Set(picked);
+  const part = g.contours.filter((_, i) => set.has(i));
+  const rest = g.contours.filter((_, i) => !set.has(i));
+  if (!part.length) return { project: p, part: -1 };
+  let q = addGlyph(p, { name: name || `${g.name}.part`, advance: g.advance, contours: part.map(c => c.map(pt => ({ ...pt }))) });
+  const partGid = q.glyphs.length - 1;
+  const comps = [];
+  if (rest.length) {
+    q = addGlyph(q, { name: `${g.name}.base`, advance: g.advance, contours: rest.map(c => c.map(pt => ({ ...pt }))) });
+    comps.push({ glyph: q.glyphs.length - 1, dx: 0, dy: 0, a: 1, b: 0, c: 0, d: 1, flags: 0x0004, match: null });
+  }
+  comps.push({ glyph: partGid, dx: 0, dy: 0, a: 1, b: 0, c: 0, d: 1, flags: 0x0004, match: null });
+  q = setOutline(q, gid, { contours: [], components: comps });
+  return { project: q, part: partGid };
+};

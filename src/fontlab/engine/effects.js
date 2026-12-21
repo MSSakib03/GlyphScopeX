@@ -114,8 +114,22 @@ export const ACTIONS = [
     settings: [{ key: 'x', label: 'Across (%)', value: 100 }, { key: 'y', label: 'Up (%)', value: 100 }] },
   { id: 'width', group: 'Metrics', label: 'Set the width', kind: 'glyph',
     settings: [{ key: 'width', label: 'Width (units)', value: 600 }, { key: 'centre', label: 'Centre the drawing in it', value: true, type: 'bool' }] },
+  { id: 'xheight', group: 'Metrics', label: 'Change the x-height', help: 'Moves everything above half the old x-height up or down so its top sits at the new one; the lower half and the baseline stay. Stems keep their width. Use it on lowercase letters.',
+    settings: [{ key: 'from', label: 'Now (units)', value: 500 }, { key: 'to', label: 'New (units)', value: 520 }],
+    run: (cs, s) => moveHeight(cs, Number(s.from) || 0, Number(s.to) || 0) },
   { id: 'sides', group: 'Metrics', label: 'Set the side bearings', kind: 'glyph', settings: [{ key: 'lsb', label: 'Left (units, empty keeps it)', value: '' }, { key: 'rsb', label: 'Right (units, empty keeps it)', value: '' }] },
 ];
+
+/** Stretch only the upper part of an outline: points above half of `from` move by up to to−from. */
+export const moveHeight = (contours, from, to) => {
+  if (!(from > 0) || from === to) return contours;
+  const d = to - from; const half = from / 2;
+  return contours.map(c => c.map((pt) => {
+    if (pt.y <= half) return pt;
+    const k = Math.min(1, (pt.y - half) / (from - half));
+    return { ...pt, y: Math.round(pt.y + d * k) };
+  }));
+};
 
 export const actionById = (id) => ACTIONS.find(a => a.id === id);
 export const defaultsOf = (a) => Object.fromEntries((a.settings || []).map(s => [s.key, s.value]));

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Wand2, ChevronDown } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
-import { addExtrema, addInflections, harmonize, balance, cleanUp, setStartPoint, roundPoints, alignPoints, distributePoints, sortContours, offsetContours } from '../fontlab/engine/contourOps';
+import { addExtrema, addInflections, addIntersections, harmonize, balance, cleanUp, setStartPoint, roundPoints, alignPoints, distributePoints, sortContours, offsetContours } from '../fontlab/engine/contourOps';
 import { correctDirections } from '../fontlab/engine/outline';
 import { cornerPoints } from '../fontlab/engine/drawTools';
 import { useT } from '../fontlab/i18n';
@@ -19,6 +19,7 @@ const GROUPS = [
     title: 'Clean up',
     items: [
       { id: 'extrema', label: 'Add points at extremes', help: 'A point where each curve is highest, lowest, leftmost and rightmost. Fonts render and hint better.', run: (c, s) => { const r = addExtrema(c, s); return r.added ? { contours: r.contours, note: `${r.added} added` } : null; } },
+      { id: 'intersections', label: 'Add points where contours cross', help: 'A point on each contour where it crosses another, so you can cut or join them there by hand.', run: (c) => { const r = addIntersections(c); return r.added ? { contours: r.contours, note: `${r.added} added` } : null; } },
       { id: 'inflections', label: 'Add points where curves change direction', help: 'Helps converting to TrueType curves.', run: (c, s) => { const r = addInflections(c, s); return r.added ? { contours: r.contours, note: `${r.added} added` } : null; } },
       { id: 'cleanup', label: 'Remove points that change nothing', help: 'Points in the middle of straight lines, doubled points, curves that are straight.', run: (c) => { const r = cleanUp(c); return r.removed ? { contours: r.contours, note: `${r.removed} removed` } : null; } },
       { id: 'harmonize', label: 'Harmonize smooth points', help: 'Slides each smooth point so the curve bends the same on both sides (G2), for even, flowing curves.', run: (c, s) => { const r = harmonize(c, s); return r.moved ? { contours: r.contours, note: `${r.moved} moved` } : null; } },

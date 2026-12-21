@@ -19,8 +19,15 @@ export const withoutHidden = (project) => {
  * The font file for a project, in a format. `hinting`: 'keep' the font's own, 'auto' for simple
  * hinting made here (static fonts), or 'none'. `dropHinting` is the older way to say 'none'.
  */
-export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false } = {}) => {
+export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false, removeOverlaps = false } = {}) => {
   let source = withoutHidden(project);
+  if (removeOverlaps) {
+    // FontLab "Remove overlaps on export": the project keeps its overlapping shapes
+    const { loadPathOps, removeOverlapsIn, glyphsWithOverlaps } = await import('./engine/pathops');
+    await loadPathOps();
+    const gids = glyphsWithOverlaps(source);
+    if (gids.length && !source.gvarInfo) source = removeOverlapsIn(source, gids).project;
+  }
   if (source !== project) compact = true;
   if (hinting === 'auto') { const { autohint } = await import('./engine/autohint'); source = autohint(project).project; }
   dropHinting = hinting === 'none';

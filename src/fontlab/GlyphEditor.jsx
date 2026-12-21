@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect, TriangleAlert, Wand2, Layers2, Slice, Pencil, Magnet, Crosshair, Brush, ScanLine, Eye, Lock, LockOpen } from 'lucide-react';
+import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect, TriangleAlert, Wand2, Layers2, Slice, Pencil, Magnet, Crosshair, Brush, ScanLine, Eye, Lock, LockOpen, Eraser, Component } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { glyphBounds, resolveContours } from './engine/project';
-import { setOutline, setSpacing, decompose, addParts } from './engine/edits';
+import { setOutline, setSpacing, decompose, addParts, contoursToComponent } from './engine/edits';
 import { contoursToPath, reverseContour, transformContours, makeMatrix } from './engine/outline';
 import { circle as circleContour } from './engine/shapes';
 import { findParts, getCopied, setCopied, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, deletePoints, allKeys, contoursOfSelection, boundsOfKeys, transformPoints, mirrorFix, smoothPoints, toggleCurves } from './editorOps';
 import { charOf, hex, fieldCls, labelCls, panelCls } from './labUtils';
-import { loadPathOps, combineContours, strokePolyline } from './engine/pathops';
+import { loadPathOps, combineContours, strokePolyline, combine } from './engine/pathops';
 import { traceToContours } from './engine/autotrace';
 import { usePref } from './labPrefs';
 import { useT } from './i18n';
@@ -30,6 +30,7 @@ const TOOLS = [
   { id: 'pen', label: 'Pen: click for corners, drag for curves, click the first point to close', icon: PenTool },
   { id: 'pencil', label: 'Pencil: draw a shape freehand; it closes and smooths itself', icon: Pencil },
   { id: 'brush', label: 'Brush: paint a stroke of the width set beside the tools', icon: Brush },
+  { id: 'eraser', label: 'Eraser: rub out the outline under a stroke of the width set beside the tools', icon: Eraser },
   { id: 'knife', label: 'Knife: drag across contours to cut them in two', icon: Slice },
   { id: 'rect', label: 'Rectangle', icon: Square },
   { id: 'ellipse', label: 'Ellipse', icon: Circle },
@@ -265,7 +266,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     }
     if (tool === 'measure') { dragRef.current = { kind: 'measure', start: p }; setMeasure({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); return; }
     if (tool === 'knife') { dragRef.current = { kind: 'knife', start: p }; setCut({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); loadPathOps().catch(() => {}); return; }
-    if (tool === 'pencil' || tool === 'brush') { dragRef.current = { kind: tool, pts: [p] }; setStroke([p]); if (tool === 'brush') loadPathOps().catch(() => {}); return; }
+    if (tool === 'pencil' || tool === 'brush' || tool === 'eraser') { dragRef.current = { kind: tool, pts: [p] }; setStroke([p]); if (tool !== 'pencil') loadPathOps().catch(() => {}); return; }
     if (tool === 'rect' || tool === 'ellipse') { dragRef.current = { kind: 'shape', start: p }; setShape({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); return; }
     if (tool === 'pen') {
       const x = Math.round(p.x); const y = Math.round(p.y);
@@ -324,7 +325,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       return;
     }
     if (d.kind === 'knife') { let x1 = p.x; let y1 = p.y; if (e.shiftKey) { if (Math.abs(x1 - d.start.x) > Math.abs(y1 - d.start.y)) y1 = d.start.y; else x1 = d.start.x; } d.end = { x: x1, y: y1 }; setCut({ x0: d.start.x, y0: d.start.y, x1, y1 }); return; }
-    if (d.kind === 'pencil' || d.kind === 'brush') { d.pts.push(p); setStroke(d.pts.slice()); return; }
+    if (d.kind === 'pencil' || d.kind === 'brush' || d.kind === 'eraser') { d.pts.push(p); setStroke(d.pts.slice()); return; }
     if (d.kind === 'guide') { const at = Math.round(d.guide.a === 'h' ? p.y : p.x); d.at = at; setGuideDraft({ scope: d.guide.scope, index: d.guide.index, at }); return; }
     if (d.kind === 'tunni') {
       const c = contours[d.ci]; const P = d.idx.map(i => c[i]);
@@ -386,6 +387,19 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       setStroke(null);
       const c = fitFreehand(d.pts, { tolerance: Math.max(2, 3 / px) });
       if (c) commit([...contours, c], 'Drew with the pencil');
+      return;
+    }
+    if (d.kind === 'eraser') {
+      setStroke(null);
+      const pts = simplifyLine(d.pts, Math.max(1, 2 / px));
+      if (pts.length < 2 || !contours.length) return;
+      loadPathOps().then(() => {
+        try {
+          const cut = strokePolyline(pts.map(q => ({ x: Math.round(q.x), y: Math.round(q.y) })), brushW);
+          const next = combine(contours, cut, 'difference');
+          if (JSON.stringify(next) === JSON.stringify(contours)) toast('Nothing to rub out there.'); else commit(next, 'Rubbed out with the eraser');
+        } catch (err) { toast.error(err.message); }
+      }).catch(() => toast.error('The outline tools did not load.'));
       return;
     }
     if (d.kind === 'brush') {
@@ -595,7 +609,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
             <button key={id} type="button" onClick={() => setTool(id)} aria-pressed={tool === id} title={t(label)} aria-label={t(label)} disabled={isComposite && !['hand', 'select', 'image'].includes(id)} className={cn('p-1.5 rounded-md disabled:opacity-40', tool === id ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}><Icon size={16} /></button>
           ); })}
         </div>
-        {tool === 'brush' && <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">Width <input type="number" min={2} value={brushW} onChange={(e) => setBrushW(Math.max(2, Number(e.target.value) || 2))} className={cn(fieldCls, 'w-16 py-0.5')} aria-label="Brush width in units" /></label>}
+        {(tool === 'brush' || tool === 'eraser') && <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">Width <input type="number" min={2} value={brushW} onChange={(e) => setBrushW(Math.max(2, Number(e.target.value) || 2))} className={cn(fieldCls, 'w-16 py-0.5')} aria-label="Brush width in units" /></label>}
         <Button variant="ghost" size="icon" onClick={() => setVb(v => ({ x: v.x + v.w * 0.1, y: v.y + v.h * 0.1, w: v.w * 0.8, h: v.h * 0.8 }))} title={t('Zoom in')} aria-label={t('Zoom in')}><ZoomIn size={16} /></Button>
         <Button variant="ghost" size="icon" onClick={() => setVb(v => ({ x: v.x - v.w * 0.125, y: v.y - v.h * 0.125, w: v.w * 1.25, h: v.h * 1.25 }))} title={t('Zoom out')} aria-label={t('Zoom out')}><ZoomOut size={16} /></Button>
         <Button variant="ghost" size="icon" onClick={() => setVb(fitView())} title={t('Fit the glyph')} aria-label={t('Fit the glyph')}><Maximize size={16} /></Button>
@@ -807,7 +821,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
                 : <line key={`${gd.scope}${gd.index}`} y1={-vb.y + vb.h * 10} y2={-vb.y - vb.h * 10} x1={gd.at} x2={gd.at} className="stroke-fuchsia-500/80" strokeWidth={1 / px} strokeDasharray={gd.scope === 'font' ? `${6 / px} ${3 / px}` : undefined} />))}
               {tunnis.map((t, i) => <rect key={`tn${i}`} x={t.T.x - r * 0.8} y={t.T.y - r * 0.8} width={r * 1.6} height={r * 1.6} transform={`rotate(45 ${t.T.x} ${t.T.y})`} className="fill-white dark:fill-gray-900 stroke-violet-500" strokeWidth={1.2 / px} />)}
               {cut && <line x1={cut.x0} y1={cut.y0} x2={cut.x1} y2={cut.y1} className="stroke-rose-500" strokeWidth={1.5 / px} strokeDasharray={`${5 / px} ${3 / px}`} />}
-              {stroke && stroke.length > 1 && <polyline points={stroke.map(q => `${q.x},${q.y}`).join(' ')} className="fill-none stroke-brand-500" strokeWidth={2 / px} />}
+              {stroke && stroke.length > 1 && <polyline points={stroke.map(q => `${q.x},${q.y}`).join(' ')} className={cn('fill-none', tool === 'eraser' ? 'stroke-red-400/40' : tool === 'brush' ? 'stroke-brand-500/40' : 'stroke-brand-500')} strokeWidth={tool === 'eraser' || tool === 'brush' ? brushW : 2 / px} strokeLinecap="round" strokeLinejoin="round" />}
               {showProblems && problems.map((x, i) => (
                 <g key={`pb${i}`} className="pointer-events-none">
                   <circle cx={x.x} cy={x.y} r={9 / px} className="fill-red-500/15 stroke-red-500" strokeWidth={1.5 / px} />
@@ -845,7 +859,24 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
               setSel(new Set());
             } catch (err) { toast.error(err?.message || String(err)); }
           }}
-          onDelete={() => { commit(deletePoints(contours, sel), 'Deleted points', null, (cs) => deletePoints(cs, sel)); setSel(new Set()); }} />
+          onDelete={() => { commit(deletePoints(contours, sel), 'Deleted points', null, (cs) => deletePoints(cs, sel)); setSel(new Set()); }}
+          onComponent={() => {
+            if (master) { toast('Switch to the main master to make a component.'); return; }
+            const picked = contoursOfSelection(contours, sel);
+            const res = contoursToComponent(project, gid, picked);
+            if (res.part < 0) return;
+            apply(() => res.project, `Made a component of ${g.name}`);
+            setSel(new Set());
+            toast.success(`${res.project.glyphs[res.part].name} is now a glyph of its own, used here as a part. Add it to other glyphs with Add parts.`);
+          }}
+          saved={mainG.meta?.selections || {}}
+          onRemember={() => {
+            const have = mainG.meta?.selections || {};
+            let n = 1; while (have[`Selection ${n}`]) n++;
+            apply((p) => setMeta(p, [gid], { selections: { ...have, [`Selection ${n}`]: [...sel] } }), `Remembered a selection in ${g.name}`);
+            toast.success(`Remembered as Selection ${n}.`);
+          }}
+          onRecall={(name) => { const keys = (mainG.meta?.selections || {})[name] || []; setSel(new Set(keys.filter(k => { const [ci, pi] = parseKey(k); return !!contours[ci]?.[pi]; }))); }} />
       )}
 
       <div className="flex flex-wrap items-end gap-3">
@@ -869,7 +900,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
 };
 
 /** What can be done to the selected points (or the whole outline when nothing is selected). */
-const SelectionBar = ({ count, shapes = 0, onTransform, onSmooth, onCurve, onReverse, onCut, onCombine, onDelete }) => {
+const SelectionBar = ({ count, shapes = 0, onTransform, onSmooth, onCurve, onReverse, onCut, onCombine, onDelete, onComponent, saved = {}, onRemember, onRecall }) => {
   const [v, setV] = useState({ scale: '100', rotate: '0', slant: '0' });
   const num = (x, d) => { const n = Number(x); return Number.isFinite(n) ? n : d; };
   const scale = num(v.scale, 100); const rotate = num(v.rotate, 0); const slant = num(v.slant, 0);
@@ -908,6 +939,13 @@ const SelectionBar = ({ count, shapes = 0, onTransform, onSmooth, onCurve, onRev
       {iconBtn('Cut the selected contour drawn last (the one on top) out of the other selected ones', SquaresSubtract, () => onCombine('difference'), !count || shapes < 2)}
       {iconBtn('Keep only where the selected contour drawn last overlaps the other selected ones', SquaresIntersect, () => onCombine('intersect'), !count || shapes < 2)}
       {iconBtn('Delete the selected points (Delete)', Trash2, onDelete, !count)}
+      <span className="w-px h-5 bg-gray-200 dark:bg-gray-700 mx-0.5" />
+      {iconBtn('Make the selected contours a component: a glyph of their own that other glyphs can use', Component, onComponent, !count)}
+      <select aria-label="Saved selections" value="" onChange={(e) => { const v = e.target.value; if (v === '+') onRemember(); else if (v) onRecall(v); }} className="text-xs rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 py-0.5 pl-1 pr-6">
+        <option value="">Selections…</option>
+        <option value="+" disabled={!count}>Remember this selection</option>
+        {Object.keys(saved).map(n => <option key={n} value={n}>Select: {n}</option>)}
+      </select>
     </div>
   );
 };
