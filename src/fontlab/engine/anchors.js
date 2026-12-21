@@ -190,6 +190,35 @@ export const spreadAnchor = (p, id, refName, names, inkOf) => {
   return setAnchors(p, id, 'bases', entries);
 };
 
+/**
+ * Every anchor of a group placed from the outlines: marks above attach at the bottom centre of
+ * their ink to the top centre of each letter (a small gap between), marks below the other way
+ * round. Glyphs not drawn yet get the centre of their width at the cap height or the baseline.
+ * @param {(name: string) => ({xMin, yMin, xMax, yMax}|null)} inkOf
+ */
+export const autoPlaceAnchors = (p, id, inkOf) => {
+  const c = (p.anchors || []).find(x => x.id === id);
+  if (!c) return p;
+  const gid = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !gid.has(g.name)) gid.set(g.name, i); });
+  const marks = Object.keys(c.marks);
+  const sides = marks.map(n => (gid.has(n) ? markSide(p, gid.get(n)) : 'above'));
+  const below = sides.filter(x => x === 'below').length > sides.length / 2;
+  const gap = Math.round(p.upm * 0.02);
+  const top = p.os2?.sCapHeight || Math.round(p.upm * 0.7);
+  const place = (n, role) => {
+    const b = inkOf(n);
+    const g = p.glyphs[gid.get(n)];
+    if (!b) return [n, [Math.round((g?.advance || 0) / 2), role === 'bases' ? (below ? 0 : top) : 0]];
+    const x = Math.round((b.xMin + b.xMax) / 2);
+    // a letter offers its top (or bottom); a mark hangs from its bottom (or sits from its top)
+    if (role === 'bases') return [n, [x, below ? Math.round(b.yMin - gap) : Math.round(b.yMax + gap)]];
+    return [n, [x, below ? Math.round(b.yMax) : Math.round(b.yMin)]];
+  };
+  let q = setAnchors(p, id, 'marks', marks.map(n => place(n, 'marks')));
+  q = setAnchors(q, id, 'bases', Object.keys(c.bases).map(n => place(n, 'bases')));
+  return q;
+};
+
 // ---------------------------------------------------------------------------
 // Building the lookups
 // ---------------------------------------------------------------------------

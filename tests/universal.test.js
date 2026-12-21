@@ -80,3 +80,30 @@ describe('half and below forms', () => {
     expect(r[0].status).toBe('ok');
   });
 });
+
+describe('anchors for any script', () => {
+  it('finds marks of a script and places them from the outlines', async () => {
+    const { scriptMarksAndBases, autoPlaceAnchors, newAnchorClass, addAnchorClass, setAnchors, markSide } = await import('../src/fontlab/engine/anchors.js');
+    const { scriptOf } = await import('../src/fontlab/engine/scripts.js');
+    const { inkBounds } = await import('../src/fontlab/engine/project.js');
+    let p = await createFont({ family: 'A', upm: 1000, metrics: METRIC_PRESETS.latin, cps: [0x0628, 0x064E, 0x0650], opentype, parseCff });
+    // beh a box, fatha high, kasra low
+    const sq = (y0, y1) => [[{ x: 0, y: y0, on: true }, { x: 0, y: y1, on: true }, { x: 200, y: y1, on: true }, { x: 200, y: y0, on: true }]];
+    p = { ...p, glyphs: p.glyphs.map(g => (g.unicodes[0] === 0x0628 ? { ...g, contours: sq(0, 400) } : g.unicodes[0] === 0x064E ? { ...g, contours: sq(600, 700), advance: 0 } : g.unicodes[0] === 0x0650 ? { ...g, contours: sq(-200, -100), advance: 0 } : g)) };
+    const gid = (cp) => p.glyphs.findIndex(g => g.unicodes.includes(cp));
+    expect(markSide(p, gid(0x064E))).toBe('above');
+    expect(markSide(p, gid(0x0650))).toBe('below');
+    const st = scriptMarksAndBases(p, 'Arab', scriptOf);
+    expect(st.above).toEqual([p.glyphs[gid(0x064E)].name]);
+    expect(st.below).toEqual([p.glyphs[gid(0x0650)].name]);
+    const c = newAnchorClass('Above Arabic', 'base');
+    let q = addAnchorClass(p, c);
+    q = setAnchors(q, c.id, 'marks', [[st.above[0], [0, 0]]]);
+    q = setAnchors(q, c.id, 'bases', [[st.bases[0], [0, 0]]]);
+    const inkOf = (n) => inkBounds(q, q.glyphs.findIndex(g => g.name === n));
+    q = autoPlaceAnchors(q, c.id, inkOf);
+    const cls = q.anchors.find(x => x.id === c.id);
+    expect(cls.marks[st.above[0]]).toEqual([100, 600]);
+    expect(cls.bases[st.bases[0]]).toEqual([100, 420]);
+  });
+});

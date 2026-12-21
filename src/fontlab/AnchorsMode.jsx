@@ -1,10 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Plus, Trash2, X, Copy, RotateCcw, Anchor, Download } from 'lucide-react';
+import { Plus, Trash2, X, Copy, RotateCcw, Anchor, Download, Wand2 } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { inkBounds, glyphBounds } from './engine/project';
-import { newAnchorClass, addAnchorClass, removeAnchorClass, renameAnchorClass, setAnchors, spreadAnchor, readFontAnchors, fontPlacement, anchorsFromFont, scriptMarksAndBases } from './engine/anchors';
+import { newAnchorClass, addAnchorClass, removeAnchorClass, renameAnchorClass, setAnchors, spreadAnchor, autoPlaceAnchors, readFontAnchors, fontPlacement, anchorsFromFont, scriptMarksAndBases } from './engine/anchors';
 import { scriptOf, SCRIPT_BY_ID, mainScriptOf } from './engine/scripts';
 import { buildRuleTables } from './engine/rules';
 import { charOf, glyphPath, verticalFrame, fieldCls, labelCls, panelCls, namesFrom } from './labUtils';
@@ -229,6 +229,7 @@ const AnchorsMode = ({ project, apply, family }) => {
         <div className={cn(panelCls, 'p-4 space-y-3')}>
           <div className="flex items-center gap-2 flex-wrap">
             <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex-1 min-w-0 truncate">{label(project, mark)} on {label(project, base)}</h3>
+            <Button size="sm" variant="outline" onClick={() => apply(p => autoPlaceAnchors(p, cls.id, inkOf), `Placed every point of “${cls.name}” from the outlines`)} title="Each mark’s point at the bottom (or top) centre of its ink, each letter’s at its top (or bottom) centre"><Wand2 size={14} /> Place all from the outlines</Button>
             <Button size="sm" variant="outline" onClick={() => apply(p => spreadAnchor(p, cls.id, base, baseNames, inkOf), `Used ${label(project, base)}'s place on every letter`)} title="Every other letter in the group gets its point at the same distance from its ink"><Copy size={14} /> Same place on every letter</Button>
             <Button size="sm" variant="ghost" onClick={() => apply(p => setAnchors(p, cls.id, 'bases', [[base, add(currentOrigin(base, mark), markAt)]]), `Reset ${label(project, base)}`)} title="Back to where the font puts it"><RotateCcw size={14} /> Reset</Button>
           </div>
