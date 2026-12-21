@@ -24,18 +24,20 @@ import GlyphPanel from './GlyphPanel';
 import { ExportPanel, ProjectPanel } from './LabPanels';
 import { buildFontFile, defaultFileStem, readUfo } from './labExport';
 import CommandPalette from '../editor/CommandPalette';
+import TextView from '../editor/TextView';
 import GlyphProps from '../editor/GlyphProps';
 import { resolveMetrics } from './engine/metricsExpr';
 import { charOf, hex } from './labUtils';
 
 // The editor's views (FontLab's Font window, Features, Font Info…), in the order work usually goes
 const MODES = [
-  { value: 'glyphs', label: 'Glyphs', icon: Grid3x3, title: 'Every glyph: pick, draw, add, import', keys: 'Alt+1' },
-  { value: 'rules', label: 'Features', icon: Replace, title: 'Ligatures, conjuncts, substitutions and kerning', keys: 'Alt+2' },
-  { value: 'marks', label: 'Marks', icon: Anchor, title: 'Where vowel signs, chandrabindu and hasanta sit on each letter', keys: 'Alt+3' },
-  { value: 'metrics', label: 'Line spacing', icon: Ruler, title: 'Ascender, descender, line gap and clipping limits', keys: 'Alt+4' },
-  { value: 'info', label: 'Font info', icon: FileText, title: 'Names, style and licence', keys: 'Alt+5' },
-  { value: 'axes', label: 'Axes', icon: Spline, title: 'Variable axes, named styles and static fonts', variable: true, keys: 'Alt+6' },
+  { value: 'glyphs', label: 'Glyphs', icon: Grid3x3, title: 'Every glyph: pick, add, import', keys: 'Alt+1' },
+  { value: 'text', label: 'Draw', icon: Type, title: 'Draw and space glyphs inside a line of text', keys: 'Alt+2' },
+  { value: 'rules', label: 'Features', icon: Replace, title: 'Ligatures, conjuncts, substitutions and kerning', keys: 'Alt+3' },
+  { value: 'marks', label: 'Marks', icon: Anchor, title: 'Where vowel signs, chandrabindu and hasanta sit on each letter', keys: 'Alt+4' },
+  { value: 'metrics', label: 'Line spacing', icon: Ruler, title: 'Ascender, descender, line gap and clipping limits', keys: 'Alt+5' },
+  { value: 'info', label: 'Font info', icon: FileText, title: 'Names, style and licence', keys: 'Alt+6' },
+  { value: 'axes', label: 'Axes', icon: Spline, title: 'Variable axes, named styles and static fonts', variable: true, keys: 'Alt+8' },
   { value: 'check', label: 'Problems', icon: ShieldCheck, title: 'Problems in the font and how to fix them', keys: 'Alt+7' },
 ];
 const INSPECTOR_TABS = [{ value: 'glyph', label: 'Glyph' }, { value: 'project', label: 'Project' }, { value: 'export', label: 'Download' }];
@@ -285,7 +287,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
     return () => { live = false; };
   }, [refId, openSource]);
   const otherFonts = doc ? fontList.filter(f => f.projectId !== doc.id) : [];
-  const editGlyph = (gid) => { setEditing(gid); setSelection(new Set([gid])); setMode('glyphs'); };
+  const editGlyph = (gid) => { if (gid === undefined || gid === null) return; setEditing(gid); setSelection(new Set([gid])); setMode('text'); };
   const showGlyphs = (ids, label) => { setSelection(new Set()); setFilter({ type: 'issue', ids, label: label.length > 28 ? 'From a check' : label }); setMode('glyphs'); };
 
   // ---------------------------------------------------------------------------
@@ -304,7 +306,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
     if (!doc) return [];
     const list = [];
     const views = MODES.filter(m => !m.variable || isVariable(doc.project));
-    views.forEach(m => list.push({ id: `view-${m.value}`, group: 'Go to', label: `${m.label}: ${m.title}`, keys: m.keys, icon: m.icon, run: () => { setEditing(null); setMode(m.value); } }));
+    views.forEach(m => list.push({ id: `view-${m.value}`, group: 'Go to', label: `${m.label}: ${m.title}`, keys: m.keys, icon: m.icon, run: () => setMode(m.value) }));
     const sel = [...selection].filter(i => doc.project.glyphs[i]);
     list.push(
       { id: 'undo', group: 'Edit', label: 'Undo', keys: `${MOD_KEY}+Z`, icon: Undo2, run: undo, disabled: doc.past.length ? '' : 'Nothing to undo yet' },
@@ -349,10 +351,9 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
         return;
       }
       if (mod && key === 'i') { e.preventDefault(); setInspOpen(o => !o); return; }
-      if (e.altKey && !mod && /^[1-7]$/.test(e.key)) {
-        const views = MODES.filter(m => !m.variable || isVariable(docRef.current.project));
-        const m = views[Number(e.key) - 1];
-        if (m) { e.preventDefault(); setEditing(null); setMode(m.value); }
+      if (e.altKey && !mod && /^[1-8]$/.test(e.key)) {
+        const m = MODES.find(x => x.keys === `Alt+${e.key}` && (!x.variable || isVariable(docRef.current.project)));
+        if (m) { e.preventDefault(); setMode(m.value); }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -363,7 +364,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
   // Inspector
   // ---------------------------------------------------------------------------
   const selIds = doc ? [...selection].filter(i => doc.project.glyphs[i] && !doc.project.glyphs[i].removed) : [];
-  const focusGid = editing !== null && doc?.project.glyphs[editing] ? editing : selIds.length === 1 ? selIds[0] : null;
+  const focusGid = mode === 'text' && editing !== null && doc?.project.glyphs[editing] ? editing : selIds.length === 1 ? selIds[0] : null;
   const inspectorBody = !doc ? null : inspTab === 'glyph' ? (
     <div>
       {focusGid !== null && (
@@ -417,8 +418,8 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
           <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{saved ? 'Saved on this device' : 'Saving…'}{compiled.error ? ' · preview failed' : ''}</p>
         </div>
         <div role="tablist" aria-label="Editor views" onKeyDown={tabKeys} className="order-last basis-full md:order-none md:basis-auto md:flex-1 min-w-0 flex gap-0.5 overflow-x-auto no-scrollbar">
-          {views.map(({ value: v, label, icon, title, keys }) => { const Icon = icon; const active = mode === v && (v !== 'glyphs' || editing === null || true); return (
-            <button key={v} type="button" role="tab" aria-selected={active && mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => { setMode(v); if (v !== 'glyphs') setEditing(null); }} title={`${title} (${keys})`}
+          {views.map(({ value: v, label, icon, title, keys }) => { const Icon = icon; return (
+            <button key={v} type="button" role="tab" aria-selected={mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => setMode(v)} title={`${title} (${keys})`}
               className={cn('shrink-0 rounded-lg flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium transition-colors', mode === v ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200' : 'text-gray-500 hover:text-gray-800 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-800')}>
               <Icon size={13} className="shrink-0" /><span>{label}</span>
               {v === 'check' && errors > 0 && <span className="min-w-[1.1rem] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center tabular-nums">{errors}</span>}
@@ -441,7 +442,8 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
         <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-3 sm:p-4 lg:p-5">
           <div className="max-w-6xl mx-auto pb-24">
             {mode === 'check' && <CheckMode project={doc.project} apply={apply} onShowGlyphs={showGlyphs} family={compiled.family} originalFamily={originalFamily} buffer={compiled.buffer} onEditGlyph={editGlyph} />}
-            {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => showInspector('glyph')} editing={editing} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} loadFont={openSource} />}
+            {mode === 'text' && <TextView project={doc.project} apply={apply} buffer={compiled.buffer} current={editing} setCurrent={(gid) => { setEditing(gid); setSelection(new Set([gid])); }} refProject={refProject} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} family={compiled.family} loadFont={openSource} />}
+            {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => showInspector('glyph')} editing={null} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} loadFont={openSource} />}
             {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
             {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}
             {mode === 'rules' && <RulesMode project={doc.project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = doc.project.glyphs.findIndex(g => g.name === name); if (gid >= 0) editGlyph(gid); }} />}

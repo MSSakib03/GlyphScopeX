@@ -37,7 +37,7 @@ const ellipseContour = (x0, y0, x1, y1) => {
  * Draw and change one glyph's outline: points, curves, contours, width.
  * Every finished action is one undo step (through `apply`).
  */
-const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, refName = '', refOptions = [], refId = '', setRefId, family, loadFont }) => {
+const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, refName = '', refOptions = [], refId = '', setRefId, family, loadFont, neighbors = null, compact = false, onPickNeighbor }) => {
   const g = project.glyphs[gid];
   const isComposite = !!g.components?.length;
   const contours = g.contours;
@@ -63,13 +63,19 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   const pointers = useRef(new Map());
 
   // ---- view ------------------------------------------------------------------------------
+  // in the text view, show a little of the glyphs on each side
+  const near = project.upm * 0.6;
+  const nbLeft = neighbors?.length ? Math.max(-near, ...neighbors.filter(n => n.x < 0).map(n => n.x)) : 0;
+  const nbRight = neighbors?.length ? Math.min(g.advance + near, ...neighbors.filter(n => n.x >= g.advance).map(n => n.x + n.advance)) : 0;
   const frame = useMemo(() => {
     const b = glyphBounds(project, gid);
     const top = Math.max(project.hhea.ascender, project.os2.usWinAscent || 0, b?.yMax ?? 0);
     const bottom = Math.min(project.hhea.descender, -(project.os2.usWinDescent || 0), b?.yMin ?? 0);
-    const left = Math.min(0, b?.xMin ?? 0); const right = Math.max(g.advance, b?.xMax ?? 0, project.upm * 0.3);
+    let left = Math.min(0, b?.xMin ?? 0); let right = Math.max(g.advance, b?.xMax ?? 0, project.upm * 0.3);
+    left = Math.min(left, nbLeft);
+    right = Math.max(right, nbRight);
     return { top, bottom, left, right };
-  }, [project, gid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project, gid, nbLeft, nbRight]); // eslint-disable-line react-hooks/exhaustive-deps
   const fitView = useCallback(() => {
     const pad = project.upm * 0.15;
     return { x: frame.left - pad, y: -frame.top - pad, w: frame.right - frame.left + 2 * pad, h: frame.top - frame.bottom + 2 * pad };
@@ -374,12 +380,12 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-1.5">
+      {!compact && <div className="flex flex-wrap items-center gap-1.5">
         <Button variant="ghost" size="sm" onClick={onClose}><ChevronLeft size={15} /> All glyphs</Button>
         <div className="min-w-0 flex-1 text-sm font-semibold text-gray-900 dark:text-white truncate">{char || g.name} <span className="text-xs font-normal text-gray-500 dark:text-gray-400">{g.name}{g.unicodes.length ? ` · ${g.unicodes.map(hex).join(', ')}` : ''}</span></div>
         <Button variant="ghost" size="icon" onClick={() => onStep(-1)} title="Previous glyph" aria-label="Previous glyph"><ChevronLeft size={16} /></Button>
         <Button variant="ghost" size="icon" onClick={() => onStep(1)} title="Next glyph" aria-label="Next glyph"><ChevronRight size={16} /></Button>
-      </div>
+      </div>}
       <div className="flex flex-wrap items-center gap-1.5">
         <div role="toolbar" aria-label="Drawing tools" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
           {(picture ? [...TOOLS, IMAGE_TOOL] : TOOLS).map(({ id, label, icon }) => { const Icon = icon; return (
@@ -431,6 +437,12 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
         <svg ref={svgRef} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} className={cn('block w-full h-[56vh] min-h-[320px] touch-none select-none', tool === 'hand' ? 'cursor-grab' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair')}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick}>
           <rect x={0} y={-frame.top - project.upm} width={Math.max(1, g.advance)} height={frame.top - frame.bottom + 2 * project.upm} className="fill-gray-50 dark:fill-gray-800/40" />
+          {neighbors?.map((nb, i) => (
+            <g key={`nb${i}`} transform={`translate(${nb.x} 0)`} onDoubleClick={onPickNeighbor ? (e) => { e.stopPropagation(); onPickNeighbor(nb.gid); } : undefined}>
+              <rect x={0} y={-frame.top - project.upm} width={Math.max(1, nb.advance)} height={frame.top - frame.bottom + 2 * project.upm} className="fill-gray-50/40 dark:fill-gray-800/20" />
+              <path d={nb.path} transform="scale(1 -1)" className="fill-gray-300 dark:fill-gray-600" />
+            </g>
+          ))}
           {picture && <image href={picture.url} x={picture.x} y={-(picture.y + picture.h)} width={picture.h * picture.ratio} height={picture.h} opacity={picture.opacity} preserveAspectRatio="none" className="pointer-events-none" />}
           {lines.map(([y, label, cls]) => (
             <g key={label}>
@@ -508,7 +520,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
         {selPoint && <PointFields key={`${[...sel][0]}-${selPoint.p.x}-${selPoint.p.y}`} point={selPoint} onSet={(x, y) => commit(contours.map((c, ci) => (ci === selPoint.ci ? c.map((p, pi) => (pi === selPoint.pi ? { ...p, x, y } : p)) : c)), 'Moved a point')} />}
       </div>
 
-      {family && sampleText && (
+      {!compact && family && sampleText && (
         <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 space-y-1">
           <div className="flex items-center gap-2">
             <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder={sampleText} aria-label="Preview text" className={cn(fieldCls, 'py-1')} />
