@@ -416,6 +416,36 @@ matched by code point or glyph name) using the font-wide overlay colour and opac
 The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.js to write fonts:
 `fontlab/engine/` reads and writes the sfnt tables it needs and passes every other table through.
 
+- **Editor v2** (`src/editor/`, from the FontLab and FontForge study in the project notes):
+  the project screen is a title row of views, the view, an inspector (`GlyphProps`,
+  `KerningPanel`, the project and download panels) and a status bar. `CommandPalette` (Ctrl+K)
+  lists the commands built in `FontLab.jsx` and every glyph. Design data that a font file has no
+  place for lives in `project.design` (`engine/source.js`: groups, kerning, guides, notes, text
+  history) and `glyph.meta` (flag, tags, note, metric links, recipe, background, noExport);
+  saved projects keep both in the private `GSXr` table (version 3). `p.source` stays the outline
+  format.
+  - Metric links: `engine/metricsExpr.js` resolves `n`, `o+10`, `|`, `=lsb("H")` after each change,
+    with cycle detection.
+  - Draw view: `TextView` lays out the edit text with HarfBuzz and opens `GlyphEditor` in place
+    (compact, with neighbours). Kerning: `engine/kerning.js` (UFO-style `@kern1.` / `@kern2.`
+    groups, glyph–glyph > glyph–group > group–glyph > group–group), flattened into a PairPos
+    lookup by `rules.js`; `engine/spacing.js` measures side profiles for auto spacing and
+    optical kerning.
+  - Outline checks: `engine/outlineChecks.js` (per glyph, cached by glyph object) feeds
+    `health.checkProject(p, { off })`, the red markers in `GlyphEditor` and the inspector;
+    `fixOutline` fixes each kind.
+  - Features: `engine/fea.js` writes the project's rules and kerning as feature code, reads the
+    font's own GSUB (via `ufo.gsubToFea`) and kerning, and parses code back into rules (single,
+    ligature, multiple, alternate) and kerning; `engine/trace.js` uses HarfBuzz's
+    `shapeWithTrace` for the step-by-step view; `engine/autoFeatures.js` makes rules from names.
+  - Building: `engine/recipes.js` (recipes, Unicode decomposition, anchors or centring, detect
+    composites, dependents). Masters: `engine/matchmaker.js` reorders, reverses and rotates
+    contours to match the default master before `buildVariable`.
+  - Actions: `engine/effects.js` (each action maps contours to contours and keeps the side
+    bearings; PathKit `stroke` for weight, outline and shadow). Scripts: `engine/scriptApi.js`
+    run in `editor/scriptWorker.js` on a structured-clone copy; unchanged glyph objects are kept.
+  - OTF: `engine/otf.js` swaps glyf/loca for a CFF table that opentype.js writes from the same
+    outlines (cubic, reversed to the PostScript direction), with maxp 0.5 and post 3.
 - **Projects**: opening a font makes a project (`engine/project.js`): glyphs with contours or
   components, metrics, names, raw tables and, for variable fonts, per-glyph `gvar` data. Glyph IDs
   never change while editing (removed glyphs are cleared and dropped by hb-subset on export), so

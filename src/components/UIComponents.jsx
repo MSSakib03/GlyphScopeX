@@ -355,6 +355,14 @@ const SHORTCUT_GROUPS = [
     [['B'], 'Show / hide the side panel'],
     [['?'], 'This list'],
   ]],
+  ['Font Lab project', [
+    [[MOD_KEY, 'K'], 'Commands and glyphs: find anything'],
+    [[MOD_KEY, 'Shift', 'R'], 'Do the last command again'],
+    [[MOD_KEY, 'I'], 'Show / hide the inspector'],
+    [['Alt', '1–8'], 'Glyphs, Draw, Features, Marks, Line spacing, Font info, Problems, Axes'],
+    [[MOD_KEY, '←→'], 'Draw view: left side of the open glyph (kerning in kerning mode)'],
+    [['Alt', '←→'], 'Draw view: right side of the open glyph'],
+  ]],
   ['Glyph editor (Font Lab)', [
     [['←→↑↓'], 'Move the selected points (Shift: 10 units)'],
     [[MOD_KEY, 'C'], 'Copy the selected contours'],
