@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { ChevronLeft, Combine, ArrowLeftRight } from 'lucide-react';
-import { Button, Segmented } from '../components/UIComponents';
+import { Button, Segmented, OpenFontsButton } from '../components/UIComponents';
 import { cn, plural, isVariableFont } from '../utils/utils';
 import { compileProject, familyName, styleName, isVariable } from './engine/project';
 import { groupCharacters, matchScale, mergeFonts } from './engine/merge';
@@ -39,7 +39,7 @@ const Pair = ({ cp, a, b, gidA, gidB, useB, onToggle }) => {
  * Join two fonts: take characters from a second font into a first one (Latin into a Bangla font,
  * Bangla into a Latin font), sized to fit, with the rules that shape and position them.
  */
-const MergeBuilder = ({ fontList, openSource, onBuilt, onBack }) => {
+const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) => {
   const statics = fontList.filter(f => !isVariableFont(f.fontObj));
   const [aId, setAId] = useState(statics[0] ? String(statics[0].id) : '');
   const [bId, setBId] = useState(statics[1] ? String(statics[1].id) : '');
@@ -136,7 +136,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack }) => {
   return (
     <div className="max-w-4xl mx-auto py-2 sm:py-4 space-y-4 animate-fade-in">
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={onBack} title="Back to the Font Lab" aria-label="Back to the Font Lab"><ChevronLeft size={18} /></Button>
+        <Button variant="ghost" size="icon" onClick={onBack} title="Back to Create font" aria-label="Back to Create font"><ChevronLeft size={18} /></Button>
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Combine size={16} className="text-brand-600 dark:text-brand-400" /> Join two fonts</h2>
           <p className="text-[11px] text-gray-500 dark:text-gray-400">Take characters from a second font into a first one, with the rules that shape and position them.</p>
@@ -144,7 +144,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack }) => {
       </div>
 
       <div className={cn(panelCls, 'p-4 space-y-3')}>
-        {statics.length < 2 ? <p className="text-xs text-gray-500 dark:text-gray-400">Open at least two static fonts first.</p> : (
+        {statics.length < 2 ? <div className="flex flex-wrap items-center gap-2"><p className="text-xs text-gray-500 dark:text-gray-400">Open at least two static fonts first.</p>{onOpenFonts && <OpenFontsButton onFiles={onOpenFonts} />}</div> : (
           <div className="grid sm:grid-cols-[1fr_auto_1fr] gap-2 items-end">
             {fontSelect(aId, setAId, 'First font: keeps its names, line spacing and its own characters')}
             <Button variant="ghost" size="icon" onClick={() => { setAId(bId); setBId(aId); }} title="Swap the fonts" aria-label="Swap the fonts" className="justify-self-center"><ArrowLeftRight size={16} /></Button>

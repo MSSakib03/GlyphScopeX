@@ -59,7 +59,7 @@ const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
             </span>
           ))}
         </div>
-        <h1 className="mt-5 text-2xl sm:text-3xl font-semibold text-gray-900 dark:text-white">See every glyph of a font</h1>
+        <h2 className="mt-5 text-2xl sm:text-3xl font-semibold text-gray-900 dark:text-white">See every glyph of a font</h2>
         <p className="mt-1.5 text-sm sm:text-base text-gray-600 dark:text-gray-300">Search and download glyphs, then test, compare, fix and make fonts.</p>
         <p className="mt-2 text-xs text-gray-500 dark:text-gray-400"><span className="hidden sm:inline">Drop fonts here, or browse. </span>TTF, OTF, WOFF, WOFF2 and TTC collections, static or variable.</p>
         <span className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold group-hover:bg-brand-700"><FolderOpen size={16} /> Open fonts</span>

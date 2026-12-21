@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, SlidersHorizontal, FlaskConical, Download, ChevronLeft, Spline, Replace } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
-import { Button } from '../components/UIComponents';
+import { Button, ConfirmationModal } from '../components/UIComponents';
 import { cn, plural, MOD_KEY } from '../utils/utils';
 import { openProject, compileProject, familyName, styleName, newProjectId, isVariable } from './engine/project';
 import { checkProject } from './engine/health';
@@ -46,6 +46,10 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
   const [doc, setDoc] = useState(resumed?.doc || null);
   const [mode, setMode] = useState(resumed?.mode || 'check');
   const [screen, setScreen] = useState(null); // a Lab page that isn't a project: 'variable'
+  // A question before a step that can't be taken back, in the app's own dialog
+  const [ask, setAsk] = useState(null);
+  const confirmAsk = (o) => new Promise(res => setAsk({ ...o, res }));
+  const answer = (yes) => { ask?.res(yes); setAsk(null); };
   const [selection, setSelection] = useState(() => new Set());
   const [filter, setFilter] = useState({ type: 'all' });
   const [editing, setEditing] = useState(resumed?.editing ?? null); // glyph open in the editor
@@ -139,7 +143,7 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
   const addFonts = async (files) => { for (const f of files) await onAddFont({ buffer: f.buffer, fileName: f.fileName, projectId: null, name: f.name }); };
   const closeProject = async () => { if (docRef.current) await save(docRef.current); setDoc(null); setSelection(new Set()); };
   const removeProject = async (pr) => {
-    if (!window.confirm(`Delete the project “${pr.name}” from this device? Fonts you downloaded are not affected.`)) return;
+    if (!await confirmAsk({ title: 'Delete this project?', message: `“${pr.name}” is removed from this device. Fonts you downloaded are not affected.`, confirmText: 'Delete' })) return;
     await deleteProject(pr.id).catch(() => {});
     if (docRef.current?.id === pr.id) setDoc(null);
     refreshList();
@@ -198,7 +202,7 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
     return { ...d, project: d.past[i].project, past: d.past.slice(0, i), future: [...future, ...d.future] };
   });
   const revert = async () => {
-    if (!doc?.original || !window.confirm('Go back to the original font? Every change in this project is undone (you can still redo them one by one).')) return;
+    if (!doc?.original || !await confirmAsk({ title: 'Start over from the original?', message: 'Every change in this project is undone. You can still redo them one by one.', confirmText: 'Start over' })) return;
     try {
       const fresh = await openProject(doc.original, { parseCff });
       apply(() => fresh, 'Started over from the original');
@@ -274,12 +278,13 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
   return (
     <div className="pb-32 max-w-6xl mx-auto space-y-4 animate-fade-in">
       {slot && createPortal(<div key={`lab-${tab}-${doc?.id || 'none'}`}>{sidebarPanel}</div>, slot)}
+      <ConfirmationModal isOpen={!!ask} title={ask?.title} message={ask?.message} confirmText={ask?.confirmText} isDangerous onConfirm={() => answer(true)} onCancel={() => answer(false)} />
       {!doc && screen === 'new' ? (
         <NewFont onCreated={openBuilt} onBack={() => setScreen('create')} fontList={fontList} openSource={openSource} />
       ) : !doc && screen === 'merge' ? (
-        <MergeBuilder fontList={fontList} openSource={openSource} onBuilt={openBuilt} onBack={() => setScreen('create')} />
+        <MergeBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={openBuilt} onBack={() => setScreen('create')} />
       ) : !doc && screen === 'variable' ? (
-        <VariableBuilder fontList={fontList} openSource={openSource} onBuilt={(bytes, o) => openBuilt(bytes, { ...o, mode: 'axes' })} onBack={() => setScreen('create')} />
+        <VariableBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBuilt(bytes, { ...o, mode: 'axes' })} onBack={() => setScreen('create')} />
       ) : !doc && screen === 'create' ? (
         <CreateHome onNew={() => setScreen('new')} onJoin={() => setScreen('merge')} onMakeVariable={() => setScreen('variable')} projects={projects} onOpenProject={(id) => { parked.current = null; openSaved(id); }} />
       ) : !doc ? (
@@ -295,14 +300,14 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
             <Button variant="ghost" size="icon" onClick={undo} disabled={!doc.past.length} title={`Undo${doc.past.length ? `: ${doc.past[doc.past.length - 1].label}` : ''} (${MOD_KEY}+Z)`} aria-label="Undo"><Undo2 size={17} /></Button>
             <Button variant="ghost" size="icon" onClick={redo} disabled={!doc.future.length} title={`Redo (${MOD_KEY}+Shift+Z)`} aria-label="Redo"><Redo2 size={17} /></Button>
             {inline && onShowSidebar && <Button variant="outline" size="sm" onClick={() => { setTab?.(mode === 'glyphs' ? 'glyph' : 'project'); onShowSidebar(); }} title="Project, glyph tools and download"><SlidersHorizontal size={15} /> Tools</Button>}
-            <Button size="sm" onClick={() => { setTab?.('export'); onShowSidebar?.(); }}><Download size={15} /> <span className="hidden sm:inline">Download</span></Button>
+            <Button size="sm" onClick={() => { setTab?.('export'); onShowSidebar?.(); }} title="Download the font" aria-label="Download the font"><Download size={15} /> <span className="hidden sm:inline">Download</span></Button>
           </div>
           <div className="sticky -top-3 sm:-top-4 lg:-top-6 z-20 py-2 -my-2 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur-sm">
             <div role="tablist" aria-label="Font Lab views" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
               {MODES.filter(m => !m.variable || isVariable(doc.project)).map(({ value: v, label, icon, title }) => { const Icon = icon; return (
                 <button key={v} type="button" role="tab" aria-selected={mode === v} onClick={() => setMode(v)} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
                   <Icon size={13} className="shrink-0 max-[420px]:hidden" /><span className="truncate">{label}</span>
-                  {v === 'check' && issues.some(i => i.severity === 'error') && <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" aria-label="has problems" />}
+                  {v === 'check' && issues.some(i => i.severity === 'error') && <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" aria-hidden="true" />}{v === 'check' && issues.some(i => i.severity === 'error') && <span className="sr-only">, has problems</span>}
                 </button>
               ); })}
             </div>

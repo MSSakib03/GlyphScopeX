@@ -74,7 +74,7 @@ const NewFont = ({ onCreated, onBack, fontList = [], openSource }) => {
   return (
     <div className="max-w-3xl mx-auto py-2 sm:py-4 space-y-4 animate-fade-in">
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={onBack} title="Back to the Font Lab" aria-label="Back to the Font Lab"><ChevronLeft size={18} /></Button>
+        <Button variant="ghost" size="icon" onClick={onBack} title="Back to Create font" aria-label="Back to Create font"><ChevronLeft size={18} /></Button>
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Sparkles size={16} className="text-brand-600 dark:text-brand-400" /> Start a new font</h2>
           <p className="text-[11px] text-gray-500 dark:text-gray-400">An empty font with the characters you pick. Draw them, import SVGs named after them, or copy them from fonts you have open.</p>

@@ -25,6 +25,8 @@ export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester }) => {
     } catch (err) { console.error(err); toast.error(`Could not build the font: ${err?.message || err}`); }
     finally { setBusy(false); }
   };
+  // Each of these builds the whole font first: one at a time, and not twice
+  const withBusy = (fn) => async () => { if (!fn || busy) return; setBusy(true); try { await fn(); } finally { setBusy(false); } };
   return (
     <div>
       <Section id="lab-download" title="Download" icon={Download} dense>
@@ -38,9 +40,9 @@ export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester }) => {
         {project.source === 'cff' && <p className="text-[10px] text-gray-500 dark:text-gray-400 flex gap-1"><Info size={11} className="shrink-0 mt-0.5" /> This font had PostScript (CFF) outlines; the edited font has TrueType outlines.</p>}
       </Section>
       <Section id="lab-use" title="Use in GlyphScopeX" icon={FileType} dense>
-        <Button variant="secondary" size="sm" className="w-full" onClick={onOpenInApp}><LayoutGrid size={14} /> Open with the other fonts</Button>
-        <Button variant="secondary" size="sm" className="w-full" onClick={onTester}><TextCursorInput size={14} /> Try it in the Type Tester</Button>
-        <Button variant="secondary" size="sm" className="w-full" onClick={onCompare} disabled={!doc.original}><GitCompare size={14} /> Compare with the original</Button>
+        <Button variant="secondary" size="sm" className="w-full" onClick={withBusy(onOpenInApp)} disabled={busy}><LayoutGrid size={14} /> Open with the other fonts</Button>
+        <Button variant="secondary" size="sm" className="w-full" onClick={withBusy(onTester)} disabled={busy}><TextCursorInput size={14} /> Try it in the Type Tester</Button>
+        <Button variant="secondary" size="sm" className="w-full" onClick={withBusy(onCompare)} disabled={busy || !doc.original}><GitCompare size={14} /> Compare with the original</Button>
         <p className="text-[10px] text-gray-500 dark:text-gray-400">The edited font joins your open fonts as “{familyName(project)} (edited)” and stays up to date while you work.</p>
       </Section>
     </div>

@@ -57,10 +57,11 @@ const AppNav = ({ current, onGo, hasFont, panelOpen, hasPanel = true, onTogglePa
   useEffect(() => {
     if (!fontsOpen) return undefined;
     const away = (e) => { if (!popRef.current?.contains(e.target) && !btnRef.current?.contains(e.target)) setFontsOpen(false); };
-    const esc = (e) => { if (e.key === 'Escape') { setFontsOpen(false); btnRef.current?.focus(); } };
+    // Escape closes only the pop-up: the app's own Escape (back to the grid, clear the selection) stays out of it
+    const esc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setFontsOpen(false); btnRef.current?.focus(); } };
     document.addEventListener('pointerdown', away);
-    document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
+    document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc, true); };
   }, [fontsOpen]);
   // Keep the pop-up inside the window when the rail button sits low (short windows)
   useLayoutEffect(() => {

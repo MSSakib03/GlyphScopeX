@@ -193,7 +193,7 @@ const Sidebar = ({
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, sampleUnencoded, exportFontName, blockNameOf,
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
-  testerOpen = false, compareOpen = false, compareTab = 'fonts', setCompareTab, compareSlotRef, activeView, onHome, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
+  testerOpen = false, compareOpen = false, compareTab = 'settings', setCompareTab, compareSlotRef, activeView, onHome, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
   labOpen = false, labTab = 'project', setLabTab, labSlotRef, handleLab,
 }) => {
   const [blockQuery, setBlockQuery] = useState('');
@@ -329,7 +329,7 @@ const Sidebar = ({
       <div ref={scrollRef} id="sb-panel" role="tabpanel" aria-labelledby={`sb-tab-${tab}`} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
         {testerOpen && (
           <>
-            {!font && <p className="px-4 pt-6 pb-2 text-xs text-center text-gray-500 dark:text-gray-400">Open a font to try it here.</p>}
+            {!font && <p className="px-4 pt-4 pb-1 text-[11px] text-center text-gray-500 dark:text-gray-400">These settings apply as soon as you open a font.</p>}
             {/* The Type Tester puts its own settings and download options here */}
             {testerTab === 'export' ? <div key="tester-export" ref={testerExportSlotRef} /> : <div key="tester-customize" ref={testerSlotRef} />}
           </>
@@ -510,7 +510,7 @@ const Sidebar = ({
               value={currentSettings.positioning}
               // Each glyph's Move Y follows the new mode's default only where it still holds the old one (see updateSettings)
               onChange={(v) => setAndCommit({ positioning: v })}
-              options={[{ value: 'baseline', label: 'Base', icon: Baseline }, { value: 'center', label: 'Center', icon: Focus }, { value: 'metrics', label: 'Metrics', icon: ArrowUpDown }]}
+              options={[{ value: 'baseline', label: 'Base', icon: Baseline }, { value: 'center', label: 'Centre', icon: Focus }, { value: 'metrics', label: 'Metrics', icon: ArrowUpDown }]}
             />
             <Button variant="outline" size="sm" onClick={performAutoFit} disabled={!font} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title={!font ? 'Open a font first' : selectedIndices.size > 0 ? "Scale and centre each selected glyph to fill its canvas" : "Scale and centre each glyph on this page to fill its canvas"}><Maximize size={14} /> Auto fit &amp; center</Button>
             <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} typedMin={0.01} typedMax={50} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
@@ -587,7 +587,7 @@ const Sidebar = ({
           {(
             <Section id="tools" title="Tools" icon={Wrench}>
               <div className="tool-grid grid grid-cols-3 gap-1.5">
-                <ToolButton onClick={handleLab} icon={FlaskConical} label="Edit the font" title="Open this font in the Font Lab to fix or change it: glyphs, metrics, names (L)" className="col-span-3 !flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" disabled={!font} />
+                <ToolButton onClick={handleLab} icon={FlaskConical} label="Edit font" title="Open this font in the Font Lab to fix or change it: glyphs, metrics, names (L)" className="col-span-3 !flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" disabled={!font} />
                 <ToolButton onClick={handleSubsetExport} disabled={!font} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
                 <ToolButton onClick={handleCSSExport} disabled={!font} icon={FileCode} label="CSS snippet" title="Get the @font-face CSS for this font" />
                 <ToolButton onClick={handleSpriteExport} disabled={!font} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />

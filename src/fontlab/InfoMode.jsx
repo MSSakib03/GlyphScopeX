@@ -17,12 +17,12 @@ const EMBEDDING = [[0, 'Installable: no restrictions'], [8, 'Editable: may be em
 const RIBBI = ['Regular', 'Italic', 'Bold', 'Bold Italic'];
 
 // Keyed by its value by the caller, so a change from elsewhere (undo) shows at once
-const FieldInner = ({ label, value, onCommit, multiline = false, type = 'text' }) => {
+const FieldInner = ({ label, value, onCommit, multiline = false, type = 'text', maxLength }) => {
   const [v, setV] = useState(value ?? '');
   const Tag = multiline ? 'textarea' : 'input';
   return (
     <label className="block min-w-0"><span className={labelCls}>{label}</span>
-      <Tag type={multiline ? undefined : type} rows={multiline ? 3 : undefined} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { if (String(v) !== String(value ?? '')) onCommit(v); }} onKeyDown={(e) => { if (e.key === 'Enter' && !multiline) e.currentTarget.blur(); }} className={cn(fieldCls, 'mt-0.5', multiline && 'resize-y')} />
+      <Tag type={multiline ? undefined : type} rows={multiline ? 3 : undefined} maxLength={maxLength} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { if (String(v) !== String(value ?? '')) onCommit(v); }} onKeyDown={(e) => { if (e.key === 'Enter' && !multiline) e.currentTarget.blur(); }} className={cn(fieldCls, 'mt-0.5', multiline && 'resize-y')} />
     </label>
   );
 };
@@ -37,16 +37,18 @@ const InfoForm = ({ project, apply }) => {
   const [sty, setSty] = useState(styleName(project));
   const n = (id) => getName(project.names, id);
   const renameAll = () => apply((p) => renameFamily(p, fam, sty), `Renamed the font to ${fam} ${sty}`);
+  const pending = fam !== familyName(project) || sty !== styleName(project);
 
   return (
     <div className="space-y-4">
       <div className={cn(panelCls, 'p-4 space-y-3')}>
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Name</h3>
         <div className="grid sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
-          <label className="block"><span className={labelCls}>Family</span><input value={fam} onChange={(e) => setFam(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
-          <label className="block"><span className={labelCls}>Style</span><input value={sty} onChange={(e) => setSty(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
-          <Button size="sm" onClick={renameAll} disabled={!fam.trim() || !sty.trim() || (fam === familyName(project) && sty === styleName(project))}>Rename</Button>
+          <label className="block"><span className={labelCls}>Family</span><input value={fam} onChange={(e) => setFam(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pending && fam.trim() && sty.trim()) renameAll(); }} className={cn(fieldCls, 'mt-0.5')} /></label>
+          <label className="block"><span className={labelCls}>Style</span><input value={sty} onChange={(e) => setSty(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pending && fam.trim() && sty.trim()) renameAll(); }} className={cn(fieldCls, 'mt-0.5')} /></label>
+          <Button size="sm" onClick={renameAll} disabled={!fam.trim() || !sty.trim() || !pending}>Rename</Button>
         </div>
+        {pending && <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">Not changed yet: press Rename (or Enter) to give the font this name.</p>}
         <p className="text-[11px] text-gray-500 dark:text-gray-400">Sets every name apps use (family, style, full name, PostScript name, and the style bits) so they agree. Rename an edited copy so it can be installed next to the original.</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]">
           {[[4, 'Full name'], [6, 'PostScript name'], [3, 'Unique ID'], [1, 'Family (old apps)'], [2, 'Style (old apps)']].map(([id, label]) => (
@@ -78,7 +80,7 @@ const InfoForm = ({ project, apply }) => {
           ))}
         </div>
         <div className="grid sm:grid-cols-2 gap-2">
-          <Field label="Vendor ID (4 letters)" value={project.os2.achVendID?.trim()} onCommit={(v) => apply((p) => setOS2(p, { achVendID: (v || 'NONE').slice(0, 4).padEnd(4, ' ') }), 'Changed the vendor ID')} />
+          <Field label="Vendor ID (4 letters)" maxLength={4} value={project.os2.achVendID?.trim()} onCommit={(v) => apply((p) => setOS2(p, { achVendID: (v || 'NONE').slice(0, 4).padEnd(4, ' ') }), 'Changed the vendor ID')} />
           <label className="block"><span className={labelCls}>Embedding</span>
             <select value={project.os2.fsType & 0xE} onChange={(e) => apply((p) => setOS2(p, { fsType: (p.os2.fsType & ~0xE) | Number(e.target.value) }), 'Changed the embedding permission')} className={cn(fieldCls, 'mt-0.5')}>
               {EMBEDDING.map(([v, l]) => <option key={v} value={v}>{l}</option>)}

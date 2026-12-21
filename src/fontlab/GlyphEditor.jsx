@@ -114,13 +114,16 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   const shown = draft || contours;
 
   // ---- pointer handling ---------------------------------------------------------------------
-  const hitR = 7 / px;
+  // A finger needs a bigger target than a mouse: the last pointer type sets how near a point must be
+  const touchRef = useRef(false);
+  const hitR = () => (touchRef.current ? 18 : 7) / px;
   const pointAt = (x, y) => {
     let best = null;
-    shown.forEach((c, ci) => c.forEach((p, pi) => { const d = Math.hypot(p.x - x, p.y - y); if (d < hitR && (!best || d < best.d)) best = { d, key: keyOf(ci, pi) }; }));
+    shown.forEach((c, ci) => c.forEach((p, pi) => { const d = Math.hypot(p.x - x, p.y - y); if (d < hitR() && (!best || d < best.d)) best = { d, key: keyOf(ci, pi) }; }));
     return best?.key || null;
   };
   const onPointerDown = (e) => {
+    touchRef.current = e.pointerType === 'touch';
     svgRef.current.setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     wrapRef.current?.focus({ preventScroll: true });
@@ -148,7 +151,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       const x = Math.round(p.x); const y = Math.round(p.y);
       if (pen) {
         const c = contours[pen.ci];
-        if (c && c.length > 1 && Math.hypot(c[0].x - x, c[0].y - y) < hitR) {
+        if (c && c.length > 1 && Math.hypot(c[0].x - x, c[0].y - y) < hitR()) {
           // close: finish the curve into the first point
           if (pen.handle) commit(contours.map((cc, i) => (i === pen.ci ? [...cc, { ...pen.handle, on: false, cubic: true }, { x: c[0].x, y: c[0].y, on: false, cubic: true }] : cc)), 'Closed a contour');
           setPen(null);
@@ -257,7 +260,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     const p = toFont(e);
     if (pointAt(p.x, p.y)) return;
     const near = nearestSegment(contours, p.x, p.y);
-    if (!near || near.dist > hitR * 1.5) return;
+    if (!near || near.dist > hitR() * 1.5) return;
     const res = insertPoint(contours, near.ci, near.seg, near.t);
     commit(res.contours, 'Added a point');
     setSel(new Set([res.key]));
