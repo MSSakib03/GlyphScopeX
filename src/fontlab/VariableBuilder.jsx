@@ -5,6 +5,7 @@ import { Button, OpenFontsButton } from '../components/UIComponents';
 import { cn, plural, isVariableFont, getFontFamilyName } from '../utils/utils';
 import { compileProject, familyName, styleName, isVariable } from './engine/project';
 import { guessDesignSpace, checkMasters, buildVariable, styleForLocation, WEIGHT_NAMES, AXIS_NAMES } from './engine/variable';
+import { matchMasters } from './engine/matchmaker';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 
 const PROBLEM_TEXT = {
@@ -38,6 +39,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
   const [instancePick, setInstancePick] = useState(null); // Set of keys, null = all suggested
   const [maps, setMaps] = useState({}); // avar: axis tag → [[style value, design value], …]
   const [perMaster, setPerMaster] = useState(true); // kerning and mark positions from every master
+  const [autoMatch, setAutoMatch] = useState(true); // reorder, reverse and rotate contours to match the default
 
   useEffect(() => {
     let live = true;
@@ -74,11 +76,12 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
     const w = axes.find(a => a.tag === 'wght');
     if (w) WEIGHT_NAMES.forEach(([v]) => { if (v > w.min && v < w.max) add({ ...Object.fromEntries(axes.map(a => [a.tag, a.default])), wght: v }, styleForLocation({ ...Object.fromEntries(axes.map(a => [a.tag, a.default])), wght: v }, axes)); });
     suggestions.sort((a, b) => axes.reduce((d, ax) => d || a.location[ax.tag] - b.location[ax.tag], 0));
-    const report = checkMasters(masters.map(m => m.project), defaultIndex);
+    const match = autoMatch ? matchMasters(masters.map(m => m.project), defaultIndex) : { projects: masters.map(m => m.project), fixed: [] };
+    const report = checkMasters(match.projects, defaultIndex);
     const sameSpot = locations.some((l, i) => locations.some((o, j) => j > i && axes.every(a => l[a.tag] === o[a.tag])));
     const badTag = axes.find(a => !/^[\x20-\x7E]{1,4}$/.test(a.tag));
-    return { axes, defaultIndex, locations, suggestions, report, sameSpot, badTag };
-  }, [ready, space, mastersKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { axes, defaultIndex, locations, suggestions, report, sameSpot, badTag, projects: match.projects, matched: match.fixed };
+  }, [ready, space, mastersKey, autoMatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const picked = design ? design.suggestions.filter(s => !instancePick || instancePick.has(s.key)) : [];
   const setLoc = (id, tag, v) => setSpace(s => ({ ...s, locations: { ...s.locations, [id]: { ...s.locations[id], [tag]: v } } }));
@@ -98,7 +101,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
     try {
       const fam = family.trim() || familyName(masters[design.defaultIndex].project);
       const avar = Object.fromEntries(Object.entries(maps).map(([tag, rows]) => [tag, rows.map(([u, d]) => [Number(u), Number(d)]).filter(([u, d]) => u !== '' && d !== '' && Number.isFinite(u) && Number.isFinite(d))]));
-      const { project, report } = buildVariable(masters.map(m => m.project), { axes: design.axes, locations: design.locations, defaultIndex: design.defaultIndex, instances: picked.map(s => ({ name: s.name, location: s.location })), family: fam, avar, layout: perMaster });
+      const { project, report } = buildVariable(design.projects, { axes: design.axes, locations: design.locations, defaultIndex: design.defaultIndex, instances: picked.map(s => ({ name: s.name, location: s.location })), family: fam, avar, layout: perMaster });
       const bytes = compileProject(project);
       await onBuilt(bytes, { name: `${fam} Variable`, sourceName: masters.map(m => m.entry.fileName).join(', ') });
       const lay = report.layout || {};
@@ -193,6 +196,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
                 </ul>
               </>
             )}
+            <label className={checkRow}><input type="checkbox" className={checkCls} checked={autoMatch} onChange={(e) => setAutoMatch(e.target.checked)} /> Match contours automatically (order, direction and start point){autoMatch && design.matched.length > 0 ? `: ${plural(design.matched.length, 'glyph')} matched` : ''}</label>
             <label className={checkRow}><input type="checkbox" className={checkCls} checked={perMaster} onChange={(e) => setPerMaster(e.target.checked)} /> Kerning and mark positions from every font (they change with the style)</label>
             <p className="text-[11px] text-gray-500 dark:text-gray-400">Advance widths and line spacing follow every font too. Substitution rules (ligatures, conjuncts) come from the default font.</p>
           </div>

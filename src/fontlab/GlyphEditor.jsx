@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect, TriangleAlert, Wand2 } from 'lucide-react';
+import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect, TriangleAlert, Wand2, Layers2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { glyphBounds, resolveContours } from './engine/project';
@@ -13,6 +13,7 @@ import toast from 'react-hot-toast';
 import PointCommands from '../editor/PointCommands';
 import { lineHits } from './engine/contourOps';
 import { OUTLINE_CHECKS, glyphOutlineProblems, fixOutline } from './engine/outlineChecks';
+import { setMeta } from './engine/source';
 
 const SHOW_PROBLEMS_KEY = 'gsx.lab.showProblems';
 const CHECK_LABEL = Object.fromEntries(OUTLINE_CHECKS.map(c => [c.id, c]));
@@ -132,6 +133,12 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   const setShowProblems = (v) => { setShowProblemsState(v); try { localStorage.setItem(SHOW_PROBLEMS_KEY, v ? '1' : '0'); } catch { /* private mode */ } };
   const problems = isComposite || draft ? [] : glyphOutlineProblems(g, checksOff);
   const problemKinds = [...new Set(problems.map(x => x.kind))];
+  // the background layer: a copy of an outline kept with the glyph to draw against (not in the font)
+  const background = g.meta?.background || null;
+  const [layersOpen, setLayersOpen] = useState(false);
+  const bgPath = useMemo(() => (background?.length ? contoursToPath(background) : ''), [background]);
+  const setBackground = (contours, label) => apply((p) => setMeta(p, [gid], { background: contours?.length ? contours.map(c => c.map(pt => ({ ...pt }))) : undefined }), label);
+  const swapBackground = () => apply((p) => setMeta(setOutline(p, gid, { contours: background.map(c => c.map(pt => ({ ...pt }))) }), [gid], { background: contours.length ? contours.map(c => c.map(pt => ({ ...pt }))) : undefined }), `Swapped ${g.name} with its background`);
 
   // ---- pointer handling ---------------------------------------------------------------------
   // A finger needs a bigger target than a mouse: the last pointer type sets how near a point must be
@@ -425,6 +432,21 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
           if (res.note) toast.success(`${label}: ${res.note}.`);
           setSel(new Set());
         }} />
+        <div className="relative">
+          <Button variant={background ? 'secondary' : 'ghost'} size="icon" disabled={isComposite} onClick={() => setLayersOpen(v => !v)} aria-expanded={layersOpen} title="Background layer: keep a copy of the outline to draw against" aria-label="Background layer"><Layers2 size={15} /></Button>
+          {layersOpen && (
+            <div className="absolute z-20 left-0 top-full mt-1 w-60 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg p-1 text-xs" onMouseLeave={() => setLayersOpen(false)}>
+              <p className="px-2 py-1 text-[11px] text-gray-500 dark:text-gray-400">The background is kept with the glyph in your project, shown dashed, and never goes into the font.</p>
+              {[
+                ['Copy the outline to the background', !contours.length, () => setBackground(contours, `Copied ${g.name} to its background`)],
+                ['Swap outline and background', !background, swapBackground],
+                ['Clear the background', !background, () => setBackground(null, `Cleared the background of ${g.name}`)],
+              ].map(([label, off, run]) => (
+                <button key={label} type="button" disabled={off} onClick={() => { run(); setLayersOpen(false); }} className="block w-full text-left px-2 py-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-40 disabled:hover:bg-transparent text-gray-800 dark:text-gray-100">{label}</button>
+              ))}
+            </div>
+          )}
+        </div>
         <Button variant="ghost" size="icon" disabled={isComposite || !contours.length} onClick={() => copySel()} title="Copy the selected contours, or all (Ctrl+C). Paste them into any glyph, in any open font." aria-label="Copy contours"><Copy size={15} /></Button>
         <Button variant="ghost" size="icon" disabled={isComposite || !hasClip} onClick={paste} title="Paste copied contours (Ctrl+V)" aria-label="Paste contours"><ClipboardPaste size={15} /></Button>
         {!isComposite && contours.length > 0 && (
@@ -499,6 +521,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
           <line x1={0} x2={0} y1={vb.y - vb.h} y2={vb.y + vb.h * 2} className="stroke-gray-300 dark:stroke-gray-700" strokeWidth={1 / px} />
           <line x1={g.advance} x2={g.advance} y1={vb.y - vb.h} y2={vb.y + vb.h * 2} className="stroke-brand-400" strokeWidth={1.5 / px} />
           <path d={fillPath} transform="scale(1 -1)" className={cn(showFill ? 'fill-gray-900/85 dark:fill-gray-100/85' : 'fill-none', 'stroke-brand-600 dark:stroke-brand-400')} strokeWidth={showFill ? 0 : 1.2 / px} />
+          {bgPath && <path d={bgPath} transform="scale(1 -1)" className="fill-sky-400/10 stroke-sky-500 dark:stroke-sky-300 pointer-events-none" strokeWidth={1.2 / px} strokeDasharray={`${4 / px} ${3 / px}`} />}
           {refPath && <path d={refPath} transform="scale(1 -1)" className="fill-amber-400/15 stroke-amber-500 dark:stroke-amber-300 pointer-events-none" strokeWidth={1.5 / px} strokeDasharray={`${6 / px} ${4 / px}`} />}
           {!isComposite && (
             <g transform="scale(1 -1)">
