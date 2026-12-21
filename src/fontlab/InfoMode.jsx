@@ -29,6 +29,14 @@ const FieldInner = ({ label, value, onCommit, multiline = false, type = 'text', 
 
 const Field = (props) => <FieldInner key={String(props.value ?? '')} {...props} />;
 
+// Common open licences: the text apps show as the licence (name 13) and its address (name 14)
+const LICENCES = [
+  { id: 'ofl', label: 'SIL Open Font License 1.1', text: 'This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org', url: 'https://openfontlicense.org' },
+  { id: 'apache', label: 'Apache License 2.0', text: 'Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0', url: 'http://www.apache.org/licenses/LICENSE-2.0' },
+  { id: 'cc-by', label: 'Creative Commons Attribution 4.0', text: 'This font is licensed under the Creative Commons Attribution 4.0 International License.', url: 'https://creativecommons.org/licenses/by/4.0/' },
+  { id: 'ubuntu', label: 'Ubuntu Font Licence 1.0', text: 'This Font Software is licensed under the Ubuntu Font Licence, Version 1.0.', url: 'https://ubuntu.com/legal/font-licence' },
+];
+
 /** Names, style and licence fields. */
 const InfoMode = ({ project, apply }) => <InfoForm key={`${familyName(project)}|${styleName(project)}`} project={project} apply={apply} />;
 
@@ -91,7 +99,13 @@ const InfoForm = ({ project, apply }) => {
       </div>
 
       <div className={cn(panelCls, 'p-4 space-y-2')}>
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Credits and licence</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex-1">Credits and licence</h3>
+          <select aria-label="Fill in a licence" value="" onChange={(e) => { const l = LICENCES.find(x => x.id === e.target.value); if (l) apply((p) => setNames(p, { 13: l.text, 14: l.url }), `Licence: ${l.label}`); }} className={cn(fieldCls, 'w-auto py-1 text-xs')}>
+            <option value="">Fill in a licence…</option>
+            {LICENCES.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}
+          </select>
+        </div>
         <div className="grid sm:grid-cols-2 gap-2">
           {NAME_FIELDS.map(([id, label]) => <Field key={id} label={label} value={n(id)} multiline={id === 0 || id === 13 || id === 10} onCommit={(v) => apply((p) => setNames(p, { [id]: v }), `Changed the ${label.toLowerCase()}`)} />)}
         </div>

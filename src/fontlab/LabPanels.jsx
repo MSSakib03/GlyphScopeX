@@ -1,16 +1,17 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Download, FileType, GitCompare, TextCursorInput, LayoutGrid, FolderOpen, X, RotateCcw, Undo2, Redo2, History, Info, FileArchive } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, Segmented, Section } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
 import { familyName, isVariable } from './engine/project';
-import { buildFontFile, buildUfoZip, defaultFileStem } from './labExport';
+import { buildFontFile, buildUfoZip, buildWebKit, defaultFileStem } from './labExport';
+import { checkProject } from './engine/health';
 import { hasHinting } from './engine/autohint';
 import { fieldCls, labelCls, checkRow, checkCls } from './labUtils';
 
 /** Export tab: download the font, or send it to the rest of GlyphScopeX. */
-export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester }) => {
+export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester, onShowProblems }) => {
   const { project } = doc;
   const [format, setFormat] = useState('ttf');
   const [hinting, setHinting] = useState('keep');
@@ -18,13 +19,22 @@ export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester }) => {
   const [compact, setCompact] = useState(true);
   const [stem, setStem] = useState(() => defaultFileStem(project));
   const [busy, setBusy] = useState(false);
+  const [lastSize, setLastSize] = useState(null);
+  const issues = useMemo(() => checkProject(project), [project]);
+  const errors = issues.filter(i => i.severity === 'error').length; const warnings = issues.filter(i => i.severity === 'warning').length;
   const download = async () => {
     setBusy(true);
     try {
-      const buf = await buildFontFile(project, { format, hinting, compact });
+      const buf = await buildFontFile(project, { format, hinting: format === 'otf' ? 'none' : hinting, compact });
       saveAs(new Blob([buf], { type: 'font/' + format }), `${sanitizeFileName(stem) || 'font'}.${format}`);
+      setLastSize({ format, bytes: buf.byteLength });
     } catch (err) { console.error(err); toast.error(`Could not build the font: ${err?.message || err}`); }
     finally { setBusy(false); }
+  };
+  const downloadKit = async () => {
+    const { blob, fileName } = await buildWebKit(project, { stem: sanitizeFileName(stem) || 'font', hinting });
+    saveAs(blob, fileName);
+    toast.success('The web kit has WOFF2, WOFF, a CSS file and a page that shows the font.');
   };
   const downloadUfo = async () => {
     try {
@@ -38,20 +48,28 @@ export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester }) => {
   return (
     <div>
       <Section id="lab-download" title="Download" icon={Download} dense>
-        <Segmented value={format} onChange={setFormat} options={[{ value: 'ttf', label: 'TTF' }, { value: 'woff2', label: 'WOFF2' }, { value: 'woff', label: 'WOFF' }]} />
+        {(errors > 0 || warnings > 0) && (
+          <button type="button" onClick={onShowProblems} className="w-full flex items-start gap-1.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-2 py-1.5 text-left text-[11px] text-amber-800 dark:text-amber-200 hover:underline">
+            <Info size={12} className="shrink-0 mt-0.5" /> {errors ? plural(errors, 'problem') : ''}{errors && warnings ? ' and ' : ''}{warnings ? plural(warnings, 'warning') : ''} before you download. Open Problems to fix {errors + warnings === 1 ? 'it' : 'them'}.
+          </button>
+        )}
+        <Segmented value={format} onChange={setFormat} options={[{ value: 'ttf', label: 'TTF' }, ...(isVariable(project) ? [] : [{ value: 'otf', label: 'OTF' }]), { value: 'woff2', label: 'WOFF2' }, { value: 'woff', label: 'WOFF' }]} />
+        {format === 'otf' && <p className="text-[10px] text-gray-500 dark:text-gray-400">OTF has PostScript (CFF) outlines, the kind print and design apps prefer. Curves become cubic; apps hint these fonts themselves, so no hinting is added.</p>}
         <label className="block"><span className={labelCls}>File name</span>
           <div className="relative mt-0.5"><input value={stem} onChange={(e) => setStem(e.target.value)} className={cn(fieldCls, 'pr-12')} /><span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-gray-400">.{format}</span></div>
         </label>
-        <label className="block"><span className={labelCls}>Hinting (small text on screens)</span>
+        {format !== 'otf' && <label className="block"><span className={labelCls}>Hinting (small text on screens)</span>
           <select value={hinting} onChange={(e) => setHinting(e.target.value)} className={cn(fieldCls, 'mt-0.5')}>
             <option value="keep">{hasHinting(project) ? 'Keep the font’s own' : 'None (as now)'}</option>
             {!isVariable(project) && <option value="auto">Add hinting (sharper small text)</option>}
             {hasHinting(project) && <option value="none">Remove it (smaller file)</option>}
           </select>
-        </label>
+        </label>}
         {hinting === 'auto' && <p className="text-[10px] text-gray-500 dark:text-gray-400">Heights such as the baseline, x-height and the Bangla headline land on whole pixels at small sizes, and strokes stay at least a pixel thick. Any hinting the font had is replaced.</p>}
         {removed > 0 && <label className={checkRow}><input type="checkbox" className={checkCls} checked={compact} onChange={(e) => setCompact(e.target.checked)} /> Leave out the {plural(removed, 'removed glyph')}</label>}
         <Button className="w-full" onClick={download} disabled={busy}><Download size={15} /> {busy ? 'Building…' : 'Download'}</Button>
+        {lastSize && <p className="text-[10px] text-gray-500 dark:text-gray-400">Last download: {lastSize.format.toUpperCase()}, {(lastSize.bytes / 1024).toFixed(lastSize.bytes < 102400 ? 1 : 0)} KB.</p>}
+        <Button variant="secondary" size="sm" className="w-full" onClick={withBusy(downloadKit)} disabled={busy} title="WOFF2 and WOFF, a CSS @font-face file and a page that shows the font, in one ZIP"><FileArchive size={14} /> Web font kit (ZIP)</Button>
         {project.source === 'cff' && <p className="text-[10px] text-gray-500 dark:text-gray-400 flex gap-1"><Info size={11} className="shrink-0 mt-0.5" /> This font had PostScript (CFF) outlines; the edited font has TrueType outlines.</p>}
       </Section>
       <Section id="lab-ufo" title="For other font apps" icon={FileArchive} dense>

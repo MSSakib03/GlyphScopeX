@@ -24,6 +24,11 @@ export const buildFontFile = async (project, { format = 'ttf', dropHinting = fal
   if (source !== project) compact = true;
   if (hinting === 'auto') { const { autohint } = await import('./engine/autohint'); source = autohint(project).project; }
   dropHinting = hinting === 'none';
+  if (format === 'otf') {
+    // PostScript (CFF) outlines; removed glyphs stay as empty slots so glyph ids don't move
+    const [{ buildOtf }, opentype] = await Promise.all([import('./engine/otf'), import('opentype.js')]);
+    return buildOtf(source, opentype.default || opentype);
+  }
   let buffer = compileProject(source, { dropHinting });
   if (compact && source.glyphs.some(g => g.removed)) {
     const { subsetFont } = await import('../utils/hb');
@@ -55,6 +60,26 @@ export const makeStaticFont = async (variableBuffer, { location, name, family },
 export const limitAxes = async (variableBuffer, { ranges = {}, pin = {} }) => {
   const { subsetFont } = await import('../utils/hb');
   return subsetFont(variableBuffer, { all: true, ranges, pin });
+};
+
+/**
+ * A web font kit: WOFF2 and WOFF, a CSS file with the @font-face rule, and a page that shows it.
+ * @returns {Promise<{ blob: Blob, fileName: string }>}
+ */
+export const buildWebKit = async (project, { stem = defaultFileStem(project), hinting = 'keep' } = {}) => {
+  const [woff2, woff] = [await buildFontFile(project, { format: 'woff2', hinting }), await buildFontFile(project, { format: 'woff', hinting })];
+  const family = familyName(project);
+  const weight = project.os2.usWeightClass || 400;
+  const italic = !!(project.os2.fsSelection & 1) || /italic|oblique/i.test(styleName(project));
+  const css = `/* ${family} ${styleName(project)}: made with GlyphScopeX */\n@font-face {\n  font-family: "${family}";\n  src: url("${stem}.woff2") format("woff2"),\n       url("${stem}.woff") format("woff");\n  font-weight: ${weight};\n  font-style: ${italic ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
+  const bangla = project.glyphs.some(g => g.unicodes.includes(0x0995));
+  const esc = (t) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const html = `<!doctype html>\n<html lang="${bangla ? 'bn' : 'en'}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(family)}</title>\n<link rel="stylesheet" href="${stem}.css">\n<style>body{font-family:"${esc(family)}",sans-serif;max-width:46rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#111}h1{font-size:3rem;margin:0 0 1rem}p.big{font-size:2rem}code{font-family:monospace;background:#f3f3f3;padding:.1rem .3rem}</style>\n</head>\n<body>\n<h1>${esc(family)}</h1>\n<p class="big">${bangla ? 'আমার সোনার বাংলা, আমি তোমায় ভালোবাসি।' : 'The quick brown fox jumps over the lazy dog.'}</p>\n<p>${bangla ? 'ক্ষ জ্ঞ ন্ত্র স্ত্র শ্রী রু কৃ র্ক ক্র ১২৩৪৫৬৭৮৯০ ' : ''}ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</p>\n<p>To use it, copy <code>${stem}.woff2</code>, <code>${stem}.woff</code> and <code>${stem}.css</code> to your site, link the CSS and set <code>font-family: "${esc(family)}"</code>.</p>\n</body>\n</html>\n`;
+  const blob = await zipFiles([
+    { fileName: `${stem}.woff2`, buffer: woff2 }, { fileName: `${stem}.woff`, buffer: woff },
+    { fileName: `${stem}.css`, buffer: new TextEncoder().encode(css) }, { fileName: 'index.html', buffer: new TextEncoder().encode(html) },
+  ]);
+  return { blob, fileName: `${stem}-webfont.zip` };
 };
 
 /** Several files in one ZIP. */

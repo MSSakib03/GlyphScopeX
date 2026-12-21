@@ -384,7 +384,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
   ) : inspTab === 'kerning' ? (
     <KerningPanel project={doc.project} apply={apply} />
   ) : inspTab === 'export' ? (
-    <ExportPanel doc={doc} onOpenInApp={openInApp} onCompare={toCompare} onTester={toTester} />
+    <ExportPanel doc={doc} onOpenInApp={openInApp} onCompare={toCompare} onTester={toTester} onShowProblems={() => { setEditing(null); setMode('check'); }} />
   ) : (
     <ProjectPanel doc={doc} projects={projects} onRename={(name) => setDoc(d => ({ ...d, name }))} onClose={closeProject} onRevert={revert} onOpenProject={(id) => openSaved(id)} onUndo={undo} onRedo={redo} onJump={jump} />
   );
