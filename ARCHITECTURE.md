@@ -462,8 +462,28 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   in a lazy chunk) for union, difference, intersection and simplify under the non-zero rule.
   Results are rounded to units, slivers from rounding dropped, and directions set for TrueType.
   An outline overlaps when simplify changes its contours. Refused for variable fonts.
-- **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in Check): each conjunct is shaped
-  with HarfBuzz; a visible hasanta, a dotted circle or .notdef marks it broken. The fix makes a
+- **Every script** (`engine/scripts.js`): a table of 60 scripts by ISO 15924 id with their
+  OpenType tags, direction, shaping model (simple, arabic, hebrew, indic, use, thai, hangul, cjk,
+  mongolian), virama, vowel and consonant ranges, default proportions, a sample and the letters
+  spacing is measured against. `scriptOf(cp)` reads a character's script from the JS regex
+  property `\p{Script=…}` (no data file), `scriptOfName` from a glyph name; `mainScriptOf(p)` is
+  the first chosen script that isn't Latin. Languages come from `data/languages.json`, the CLDR
+  exemplar characters of 296 languages with their names (`tools/build-languages.mjs`), read by
+  `studio/glyphSets.js` as target sets (`lang:xx`, `lang+:xx` with auxiliary letters,
+  `script:Xxxx`) and for the coverage report (`languageCoverage`).
+- **Joining scripts** (`engine/joining.js`): joining types (D, R, U) of Arabic, Syriac, N'Ko,
+  Mandaic, Mongolian and Adlam; `makeJoiningForms` adds `.init/.medi/.fina` copies with their rules,
+  and `testJoining` checks each letter in each position with HarfBuzz.
+- **Half and below forms** (`makeClusterForms` in `engine/conjuncts.js`): `CLUSTER_FORM` says how a
+  script writes consonant + virama + consonant without a conjunct glyph (half form, below form, or
+  a visible virama for Tamil); one call makes the forms of every consonant (and the reph and the
+  ra below for half-form scripts), so every pair shapes.
+- **East Asia**: `engine/hangul.js` builds Hangul syllables from jamo as components (layout by the
+  vowel's shape and whether there is a final); `engine/vertical.js` writes vhea and vmtx (in
+  `compileProject` for East Asian fonts) and makes vertical forms with `vert` rules.
+- **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in Check, the shaping test in Features):
+  each cluster of any virama script is shaped with HarfBuzz; a visible virama, a dotted circle or
+  .notdef marks it broken. The fix makes a
   glyph from the glyphs the font leaves (hasanta left out) and a `pres` rule on those glyphs, so
   it also covers conjuncts the font half joins; a dotted circle gets a rule on the typed letters.
 - **Mark positions** (`engine/anchors.js`): anchor groups kept by glyph name in the project

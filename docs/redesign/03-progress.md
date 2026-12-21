@@ -1,19 +1,23 @@
 # 3. Progress: where the Studio stands
 
-Branch `feat/studio`. Each line is a commit; lint, tests (67 files, 368 tests) and the build pass at each.
+Branch `feat/studio`. Each line is a commit; lint, tests (70 files, 384 tests) and the build pass at each.
 
 ## Done
 
 | Part | What works |
 |---|---|
 | Shell | `/studio` (old `/lab` and `#lab` links still open it); home page with projects; one editor window: menus, Ctrl+K palette, tabs, inspector, status bar, undo history with labels |
-| New font | 3 steps on one page with a live preview of the metric lines: kind (Bangla, Latin, both, handwriting, mono, display, icons) → names, units per em, proportions (or copied from an open font) → characters, conjuncts and how to begin (empty, a font's shapes, SVG) |
+| New font | 3 steps on one page with a live preview: languages (296 from CLDR, searchable by name, own name, code or script) or whole scripts, and the kind → names and proportions worked out from the scripts → characters, joining forms, conjuncts and how to begin (empty, a font's shapes, SVG) |
+| Every script | `engine/scripts.js` (60 scripts: OpenType tags, direction, shaping model, virama, metrics, samples, spacing letters), `engine/joining.js` (joining types and forms), `data/languages.json` (built by `tools/build-languages.mjs`); research notes in `research/universal-scripts.md` |
+| Shaping | shaping test for every virama script (half forms, below forms, reph) and joining script; cluster checks in Problems; automatic features from glyph names for all scripts; rule and mark quick starts per script; marks placed from the outlines |
+| East Asia | Hangul syllables from jamo (`engine/hangul.js`), vhea and vmtx, vertical forms with vert rules (`engine/vertical.js`), em box guides, full-width ideographs |
+| Coverage | Progress: languages written in full, nearly there (add the missing letters), aim for another |
 | Font tab | glyph grid with missing characters as ghosts, groups by script and section, flags, tags, notes, search, list view |
 | Text tab | Draw (select, points, pen, rapid pen, pencil, eraser, shapes, knife, measure, mesh warp, hand, zoom), Space and Kern modes, right-to-left pairs |
 | Contour | extremes, inflections, points at crossings, simplify, harmonize, balance, start point, reverse, directions, align, round, overlap, background |
 | Kerning tab | pair list, group making (left side / right side), accented letters into their base's groups |
-| Features tab | rules, feature code, classes, marks, glyph classes and ligature carets (GDEF), shaping trace, conjunct test |
-| Info tab | names and licence, line spacing, PANOSE and IBM family class, masters, notes and font log, axes |
+| Features tab | rules, feature code, classes, marks, glyph classes and ligature carets (GDEF), shaping trace, shaping test |
+| Info tab | names and licence, scripts and guides, line spacing, PANOSE and IBM family class, masters, notes and font log, axes |
 | Recipes | build accented letters from parts, rebuild from recipes, find glyphs made of copies |
 | Masters | add a master from a font file or a copy, match points, draw any master in the text tabs, make the variable font |
 | Selections | save and recall point selections per glyph |
@@ -27,6 +31,10 @@ Branch `feat/studio`. Each line is a commit; lint, tests (67 files, 368 tests) a
 - Brush tool (pressure stroke to outline).
 - More of the Bangla dictionary: problem messages, toasts and some dialogs are still English.
 - Docs: README and ARCHITECTURE still describe the Font Lab in places.
+- Colour fonts (COLR/CPAL layers) drawn in the Studio, not only shown.
+- Opening `.designspace` and `.glyphs` sources.
+- Kerning groups for non-Latin letters (accented letters into their base's groups is Latin-only).
+- A vertical text mode in the text tab for East Asian and Mongolian fonts.
 
 ## Resuming
 
