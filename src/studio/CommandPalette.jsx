@@ -9,7 +9,7 @@ import { charOf, hex } from '../fontlab/labUtils';
 
 // A word like "extremes" means a command, not its letters: glyphs match by one character, a
 // code point, a /name, text in a non-Latin script, or a name containing the word
-const glyphWanted = (g, q) => [...q].length === 1 || /^(u\+|\/)/i.test(q) || /[^\u0000-\u024F\s]/.test(q) || g.name.toLowerCase().includes(q.toLowerCase().replace(/^\//, ''));
+const glyphWanted = (g, q) => [...q].length === 1 || /^(u\+|\/)/i.test(q) || /[^\u0020-\u024F\s]/.test(q) || g.name.toLowerCase().includes(q.toLowerCase().replace(/^\//, ''));
 
 const CommandPalette = ({ commands, ctx, project, onGlyph, onClose }) => {
   const [q, setQ] = useState('');
