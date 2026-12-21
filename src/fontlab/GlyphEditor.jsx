@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect, TriangleAlert, Wand2, Layers2 } from 'lucide-react';
+import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect, TriangleAlert, Wand2, Layers2, Slice, Pencil, Magnet, Crosshair } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { glyphBounds, resolveContours } from './engine/project';
@@ -13,7 +13,8 @@ import toast from 'react-hot-toast';
 import PointCommands from '../editor/PointCommands';
 import { lineHits } from './engine/contourOps';
 import { OUTLINE_CHECKS, glyphOutlineProblems, fixOutline } from './engine/outlineChecks';
-import { setMeta } from './engine/source';
+import { setMeta, sourceOf, setSource } from './engine/source';
+import { knifeCut, fitFreehand, snapTo, tunniPoint, dragTunni, setPointType } from './engine/drawTools';
 
 const SHOW_PROBLEMS_KEY = 'gsx.lab.showProblems';
 const CHECK_LABEL = Object.fromEntries(OUTLINE_CHECKS.map(c => [c.id, c]));
@@ -21,6 +22,8 @@ const CHECK_LABEL = Object.fromEntries(OUTLINE_CHECKS.map(c => [c.id, c]));
 const TOOLS = [
   { id: 'select', label: 'Select and move points', icon: MousePointer2 },
   { id: 'pen', label: 'Pen: click for corners, drag for curves, click the first point to close', icon: PenTool },
+  { id: 'pencil', label: 'Pencil: draw a shape freehand; it closes and smooths itself', icon: Pencil },
+  { id: 'knife', label: 'Knife: drag across contours to cut them in two', icon: Slice },
   { id: 'rect', label: 'Rectangle', icon: Square },
   { id: 'ellipse', label: 'Ellipse', icon: Circle },
   { id: 'measure', label: 'Measure: drag across the outline to see distances, stem widths and the angle', icon: Ruler },
@@ -50,7 +53,13 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   const isComposite = !!g.components?.length;
   const contours = g.contours;
   const [tool, setToolState] = useState('select');
-  const setTool = (t) => { setToolState(t); if (t !== 'pen') setPen(null); if (t !== 'measure') setMeasure(null); };
+  const setTool = (t) => { setToolState(t); if (t !== 'pen') setPen(null); if (t !== 'measure') setMeasure(null); setCut(null); setStroke(null); };
+  const [cut, setCut] = useState(null); // knife line while dragging
+  const [stroke, setStroke] = useState(null); // pencil points while drawing
+  const [snap, setSnapState] = useState(() => { try { return localStorage.getItem('gsx.lab.snap') !== '0'; } catch { return true; } });
+  const setSnap = (v) => { setSnapState(v); try { localStorage.setItem('gsx.lab.snap', v ? '1' : '0'); } catch { /* private mode */ } };
+  const [guideDraft, setGuideDraft] = useState(null); // { scope, index, at } while dragging a guide
+  const [guidesOpen, setGuidesOpen] = useState(false);
   const [sel, setSel] = useState(() => new Set());
   const [draft, setDraft] = useState(null); // contours while dragging
   const [marquee, setMarquee] = useState(null);
@@ -133,6 +142,17 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   const setShowProblems = (v) => { setShowProblemsState(v); try { localStorage.setItem(SHOW_PROBLEMS_KEY, v ? '1' : '0'); } catch { /* private mode */ } };
   const problems = isComposite || draft ? [] : glyphOutlineProblems(g, checksOff);
   const problemKinds = [...new Set(problems.map(x => x.kind))];
+  // guides: this glyph's (meta.guides) and the font's (design.guides), as { a: 'h'|'v', at }
+  const glyphGuides = g.meta?.guides || [];
+  const fontGuides = sourceOf(project).guides || [];
+  const guideList = [...glyphGuides.map((x, index) => ({ ...x, scope: 'glyph', index })), ...fontGuides.map((x, index) => ({ ...x, scope: 'font', index }))]
+    .map(x => (guideDraft && guideDraft.scope === x.scope && guideDraft.index === x.index ? { ...x, at: guideDraft.at } : x));
+  const setGuides = (scope, list, label) => apply((p) => (scope === 'glyph' ? setMeta(p, [gid], { guides: list.length ? list : undefined }) : setSource(p, { guides: list })), label);
+  const snapTargets = (skip = new Set()) => ({
+    xs: [0, g.advance, ...guideList.filter(x => x.a === 'v').map(x => x.at)],
+    ys: [0, project.os2.sxHeight, project.os2.sCapHeight, project.hhea.ascender, project.hhea.descender, ...guideList.filter(x => x.a === 'h').map(x => x.at)].filter(v => Number.isFinite(v)),
+    points: contours.flatMap((c, ci) => c.filter((p, pi) => p.on && !skip.has(keyOf(ci, pi)))),
+  });
   // the background layer: a copy of an outline kept with the glyph to draw against (not in the font)
   const background = g.meta?.background || null;
   const [layersOpen, setLayersOpen] = useState(false);
@@ -149,6 +169,25 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     shown.forEach((c, ci) => c.forEach((p, pi) => { const d = Math.hypot(p.x - x, p.y - y); if (d < hitR() && (!best || d < best.d)) best = { d, key: keyOf(ci, pi) }; }));
     return best?.key || null;
   };
+  // Tunni points of cubic curves that touch a selected point
+  const tunnis = useMemo(() => {
+    if (!sel.size || isComposite) return [];
+    const out = [];
+    contours.forEach((c, ci) => {
+      const n = c.length;
+      c.forEach((p, i) => {
+        const a = c[(i + 1) % n]; const b = c[(i + 2) % n]; const q = c[(i + 3) % n];
+        if (!p.on || !a.cubic || !b.cubic || !q.on) return;
+        const idx = [i, (i + 1) % n, (i + 2) % n, (i + 3) % n];
+        if (!idx.some(k => sel.has(keyOf(ci, k)))) return;
+        const T = tunniPoint(p, a, b, q);
+        if (T) out.push({ ci, idx, T });
+      });
+    });
+    return out;
+  }, [contours, sel, isComposite]);
+  const tunniAt = (x, y) => tunnis.find(t => Math.hypot(t.T.x - x, t.T.y - y) < hitR()) || null;
+  const guideAt = (x, y) => guideList.find(gd => Math.abs((gd.a === 'h' ? y : x) - gd.at) < hitR() * 0.8) || null;
   const onPointerDown = (e) => {
     touchRef.current = e.pointerType === 'touch';
     svgRef.current.setPointerCapture?.(e.pointerId);
@@ -160,13 +199,21 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     if (tool === 'image' && picture) { dragRef.current = { kind: 'picture', start: p, from: picture }; return; }
     if (isComposite) return;
     if (tool === 'select') {
+      // a Tunni point of a selected cubic curve
+      const tn = tunniAt(p.x, p.y);
+      if (tn) { dragRef.current = { kind: 'tunni', ...tn }; return; }
       const hit = pointAt(p.x, p.y);
+      if (!hit) {
+        const gd = guideAt(p.x, p.y);
+        if (gd) { dragRef.current = { kind: 'guide', guide: gd }; return; }
+      }
       if (hit) {
         let next = sel;
         if (e.shiftKey) { next = new Set(sel); if (next.has(hit)) next.delete(hit); else next.add(hit); }
         else if (!sel.has(hit)) next = new Set([hit]);
         setSel(next);
-        dragRef.current = { kind: 'move', start: p, moving: movingSet(contours, next), moved: false };
+        const [hci, hpi] = parseKey(hit);
+        dragRef.current = { kind: 'move', start: p, moving: movingSet(contours, next), moved: false, anchor: contours[hci][hpi], skip: next };
         return;
       }
       dragRef.current = { kind: 'marquee', start: p, add: e.shiftKey };
@@ -174,6 +221,8 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       return;
     }
     if (tool === 'measure') { dragRef.current = { kind: 'measure', start: p }; setMeasure({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); return; }
+    if (tool === 'knife') { dragRef.current = { kind: 'knife', start: p }; setCut({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); loadPathOps().catch(() => {}); return; }
+    if (tool === 'pencil') { dragRef.current = { kind: 'pencil', pts: [p] }; setStroke([p]); return; }
     if (tool === 'rect' || tool === 'ellipse') { dragRef.current = { kind: 'shape', start: p }; setShape({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); return; }
     if (tool === 'pen') {
       const x = Math.round(p.x); const y = Math.round(p.y);
@@ -231,8 +280,23 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       setMeasure({ x0: d.start.x, y0: d.start.y, x1, y1 });
       return;
     }
+    if (d.kind === 'knife') { let x1 = p.x; let y1 = p.y; if (e.shiftKey) { if (Math.abs(x1 - d.start.x) > Math.abs(y1 - d.start.y)) y1 = d.start.y; else x1 = d.start.x; } d.end = { x: x1, y: y1 }; setCut({ x0: d.start.x, y0: d.start.y, x1, y1 }); return; }
+    if (d.kind === 'pencil') { d.pts.push(p); setStroke(d.pts.slice()); return; }
+    if (d.kind === 'guide') { const at = Math.round(d.guide.a === 'h' ? p.y : p.x); d.at = at; setGuideDraft({ scope: d.guide.scope, index: d.guide.index, at }); return; }
+    if (d.kind === 'tunni') {
+      const c = contours[d.ci]; const P = d.idx.map(i => c[i]);
+      const res = dragTunni(P[0], P[1], P[2], P[3], p);
+      if (!res) return;
+      d.next = contours.map((cc, i) => (i !== d.ci ? cc : cc.map((pt, k) => (k === d.idx[1] ? res[0] : k === d.idx[2] ? res[1] : pt))));
+      setDraft(d.next);
+      return;
+    }
     if (d.kind === 'move') {
-      const dx = Math.round(p.x - d.start.x); const dy = Math.round(p.y - d.start.y);
+      let dx = Math.round(p.x - d.start.x); let dy = Math.round(p.y - d.start.y);
+      if (snap && !e.altKey && d.anchor) {
+        const s = snapTo(d.anchor.x + dx, d.anchor.y + dy, snapTargets(d.skip), 6 / px);
+        dx = Math.round(s.x - d.anchor.x); dy = Math.round(s.y - d.anchor.y);
+      }
       if (!d.moved && Math.hypot(dx, dy) * px < 3) return;
       d.moved = true;
       d.next = movePoints(contours, d.moving, dx, dy);
@@ -267,6 +331,31 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     dragRef.current = null;
     if (!d) return;
     if (d.kind === 'picture') { if (d.next) setPicture(d.next); return; }
+    if (d.kind === 'knife') {
+      setCut(null);
+      if (!d.end) return;
+      loadPathOps().then(() => {
+        try { const next = knifeCut(contours, d.start, d.end); if (next === contours) toast('Drag right across a contour to cut it.'); else commit(next, 'Cut with the knife'); } catch (err) { toast.error(err.message); }
+      }).catch(() => toast.error('The outline tools did not load.'));
+      return;
+    }
+    if (d.kind === 'pencil') {
+      setStroke(null);
+      const c = fitFreehand(d.pts, { tolerance: Math.max(2, 3 / px) });
+      if (c) commit([...contours, c], 'Drew with the pencil');
+      return;
+    }
+    if (d.kind === 'guide') {
+      setGuideDraft(null);
+      if (d.at === undefined) return;
+      const list = (d.guide.scope === 'glyph' ? glyphGuides : fontGuides).slice();
+      // dragged off the drawing area: removed
+      const out = d.guide.a === 'h' ? (d.at > -vb.y || d.at < -(vb.y + vb.h)) : (d.at < vb.x || d.at > vb.x + vb.w);
+      list[d.guide.index] = { a: d.guide.a, at: d.at };
+      setGuides(d.guide.scope, out ? list.filter((_, i) => i !== d.guide.index) : list, 'Moved a guide');
+      return;
+    }
+    if (d.kind === 'tunni') { if (d.next) commit(d.next, 'Changed the curve'); setDraft(null); return; }
     if (d.kind === 'move') { if (d.moved && d.next) commit(d.next, 'Moved points'); setDraft(null); }
     else if (d.kind === 'marquee') {
       const box = d.box || { x0: d.start.x, y0: d.start.y, x1: d.start.x, y1: d.start.y };
@@ -371,6 +460,12 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       return;
     }
     if (e.key === 'Escape') { e.stopPropagation(); if (pen) setPen(null); else setSel(new Set()); return; }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 's' && sel.size) {
+      // S: smooth points (FontLab: Alt-click), Shift+S: corners
+      e.preventDefault(); e.stopPropagation();
+      commit(setPointType(contours, sel, !e.shiftKey), e.shiftKey ? 'Made corner points' : 'Made smooth points');
+      return;
+    }
     if (e.key === 'Enter' && pen) { e.stopPropagation(); setPen(null); }
   };
 
@@ -432,6 +527,24 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
           if (res.note) toast.success(`${label}: ${res.note}.`);
           setSel(new Set());
         }} />
+        <Button variant={snap ? 'secondary' : 'ghost'} size="icon" disabled={isComposite} onClick={() => setSnap(!snap)} aria-pressed={snap} title="Snap moving points to guides, metric lines and other points (hold Alt to move freely)" aria-label="Snap"><Magnet size={15} /></Button>
+        <div className="relative">
+          <Button variant={guideList.length ? 'secondary' : 'ghost'} size="icon" onClick={() => setGuidesOpen(v => !v)} aria-expanded={guidesOpen} title="Guides: lines to line points up against; drag them to move" aria-label="Guides"><Crosshair size={15} /></Button>
+          {guidesOpen && (
+            <div className="absolute z-20 left-0 top-full mt-1 w-64 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg p-1 text-xs" onMouseLeave={() => setGuidesOpen(false)}>
+              {[
+                ['Add a horizontal guide here', false, () => setGuides('glyph', [...glyphGuides, { a: 'h', at: Math.round(-(vb.y + vb.h / 2)) }], 'Added a guide')],
+                ['Add a vertical guide here', false, () => setGuides('glyph', [...glyphGuides, { a: 'v', at: Math.round(g.advance / 2) }], 'Added a guide')],
+                ['Make this glyph’s guides font-wide', !glyphGuides.length, () => apply((p) => setMeta(setSource(p, { guides: [...fontGuides, ...glyphGuides] }), [gid], { guides: undefined }), 'Made guides font-wide')],
+                ['Remove this glyph’s guides', !glyphGuides.length, () => setGuides('glyph', [], 'Removed guides')],
+                ['Remove the font-wide guides', !fontGuides.length, () => setGuides('font', [], 'Removed font guides')],
+              ].map(([label, off, run]) => (
+                <button key={label} type="button" disabled={off} onClick={() => { run(); setGuidesOpen(false); }} className="block w-full text-left px-2 py-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-40 text-gray-800 dark:text-gray-100">{label}</button>
+              ))}
+              <p className="px-2 py-1 text-[11px] text-gray-500 dark:text-gray-400">Drag a guide with the select tool to move it, or off the drawing to remove it. Font-wide guides show dashed in every glyph.</p>
+            </div>
+          )}
+        </div>
         <div className="relative">
           <Button variant={background ? 'secondary' : 'ghost'} size="icon" disabled={isComposite} onClick={() => setLayersOpen(v => !v)} aria-expanded={layersOpen} title="Background layer: keep a copy of the outline to draw against" aria-label="Background layer"><Layers2 size={15} /></Button>
           {layersOpen && (
@@ -571,6 +684,12 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
                   </g>
                 );
               })()}
+              {guideList.map((gd) => (gd.a === 'h'
+                ? <line key={`${gd.scope}${gd.index}`} x1={vb.x - vb.w * 10} x2={vb.x + vb.w * 10} y1={gd.at} y2={gd.at} className="stroke-fuchsia-500/80" strokeWidth={1 / px} strokeDasharray={gd.scope === 'font' ? `${6 / px} ${3 / px}` : undefined} />
+                : <line key={`${gd.scope}${gd.index}`} y1={-vb.y + vb.h * 10} y2={-vb.y - vb.h * 10} x1={gd.at} x2={gd.at} className="stroke-fuchsia-500/80" strokeWidth={1 / px} strokeDasharray={gd.scope === 'font' ? `${6 / px} ${3 / px}` : undefined} />))}
+              {tunnis.map((t, i) => <rect key={`tn${i}`} x={t.T.x - r * 0.8} y={t.T.y - r * 0.8} width={r * 1.6} height={r * 1.6} transform={`rotate(45 ${t.T.x} ${t.T.y})`} className="fill-white dark:fill-gray-900 stroke-violet-500" strokeWidth={1.2 / px} />)}
+              {cut && <line x1={cut.x0} y1={cut.y0} x2={cut.x1} y2={cut.y1} className="stroke-rose-500" strokeWidth={1.5 / px} strokeDasharray={`${5 / px} ${3 / px}`} />}
+              {stroke && stroke.length > 1 && <polyline points={stroke.map(q => `${q.x},${q.y}`).join(' ')} className="fill-none stroke-brand-500" strokeWidth={2 / px} />}
               {showProblems && problems.map((x, i) => (
                 <g key={`pb${i}`} className="pointer-events-none">
                   <circle cx={x.x} cy={x.y} r={9 / px} className="fill-red-500/15 stroke-red-500" strokeWidth={1.5 / px} />

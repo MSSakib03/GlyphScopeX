@@ -1,0 +1,145 @@
+// Geometry for the editor's drawing tools: knife, pencil (freehand), snapping, Tunni points,
+// and point types. Contours are the editor's: points { x, y, on, cubic? }.
+
+import { combine } from './pathops';
+import { lineHits } from './contourOps';
+
+const r = Math.round;
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/**
+ * Cut the contours that the line a→b crosses into two pieces each (FontLab Knife, FontForge
+ * Knife). Needs PathKit loaded. Returns the new contours, or the same ones when nothing is cut.
+ */
+export const knifeCut = (contours, a, b) => {
+  const len = dist(a, b);
+  if (len < 1) return contours;
+  const hitIdx = contours.map((c, i) => (lineHits([c], a, b).length >= 2 ? i : -1)).filter(i => i >= 0);
+  if (!hitIdx.length) return contours;
+  const ux = (b.x - a.x) / len; const uy = (b.y - a.y) / len;
+  const nx = -uy; const ny = ux; const big = 1e5;
+  const half = (s) => [[
+    { x: r(a.x - ux * big), y: r(a.y - uy * big), on: true },
+    { x: r(a.x + ux * big), y: r(a.y + uy * big), on: true },
+    { x: r(a.x + ux * big + s * nx * big), y: r(a.y + uy * big + s * ny * big), on: true },
+    { x: r(a.x - ux * big + s * nx * big), y: r(a.y - uy * big + s * ny * big), on: true },
+  ]];
+  const hit = hitIdx.map(i => contours[i]);
+  // holes inside a cut contour go with it, so the pieces keep their counters
+  const inside = contours.map((c, i) => (hitIdx.includes(i) ? -1 : i)).filter(i => i >= 0 && hit.some(h => contains(h, contours[i][0])));
+  const shape = [...hit, ...inside.map(i => contours[i])];
+  const pieces = [...combine(shape, half(1), 'intersect'), ...combine(shape, half(-1), 'intersect')];
+  const used = new Set([...hitIdx, ...inside]);
+  return [...contours.filter((_, i) => !used.has(i)), ...pieces];
+};
+
+/** Whether point p is inside the polygon of a contour's points (even-odd). */
+const contains = (c, p) => {
+  let inside = false;
+  for (let i = 0, j = c.length - 1; i < c.length; j = i++) {
+    const a = c[i]; const b = c[j];
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+};
+
+/** Ramer–Douglas–Peucker: the fewest points that keep a line within `tol` of the original. */
+export const simplifyLine = (pts, tol) => {
+  if (pts.length < 3) return pts.slice();
+  const keep = new Array(pts.length).fill(false); keep[0] = true; keep[pts.length - 1] = true;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [s, e] = stack.pop();
+    let best = -1; let bd = 0;
+    const A = pts[s]; const B = pts[e]; const L = dist(A, B) || 1;
+    for (let i = s + 1; i < e; i++) {
+      const d = Math.abs((B.x - A.x) * (A.y - pts[i].y) - (A.x - pts[i].x) * (B.y - A.y)) / L;
+      if (d > bd) { bd = d; best = i; }
+    }
+    if (bd > tol && best > 0) { keep[best] = true; stack.push([s, best], [best, e]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+};
+
+/**
+ * A freehand line as a smooth closed contour (FontLab Pencil): the drawn points are thinned,
+ * then joined with cubic curves through them (Catmull–Rom). Corners sharper than 60° stay corners.
+ */
+export const fitFreehand = (points, { tolerance = 6, closed = true } = {}) => {
+  const raw = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) >= 1);
+  let pts = simplifyLine(raw, tolerance);
+  if (closed && pts.length > 2 && dist(pts[0], pts[pts.length - 1]) < tolerance * 3) pts = pts.slice(0, -1);
+  if (pts.length < 3) return null;
+  const n = pts.length;
+  const at = (i) => pts[(i + n) % n];
+  const corner = (i) => {
+    const a = at(i - 1); const p = at(i); const b = at(i + 1);
+    const v1 = { x: p.x - a.x, y: p.y - a.y }; const v2 = { x: b.x - p.x, y: b.y - p.y };
+    const cos = (v1.x * v2.x + v1.y * v2.y) / ((Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y)) || 1);
+    return cos < 0.5;
+  };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = at(i - 1); const p1 = at(i); const p2 = at(i + 1); const p3 = at(i + 2);
+    out.push({ x: r(p1.x), y: r(p1.y), on: true, ...(corner(i) ? {} : { smooth: true }) });
+    const t1 = corner(i) ? { x: 0, y: 0 } : { x: (p2.x - p0.x) / 6, y: (p2.y - p0.y) / 6 };
+    const t2 = corner(i + 1) ? { x: 0, y: 0 } : { x: (p3.x - p1.x) / 6, y: (p3.y - p1.y) / 6 };
+    if (!t1.x && !t1.y && !t2.x && !t2.y) continue; // a straight line between two corners
+    out.push({ x: r(p1.x + t1.x), y: r(p1.y + t1.y), on: false, cubic: true });
+    out.push({ x: r(p2.x - t2.x), y: r(p2.y - t2.y), on: false, cubic: true });
+  }
+  return out;
+};
+
+/**
+ * The nearest snap target within `tol` units, per axis: x to vertical lines and points, y to
+ * horizontal lines and points. Returns { x, y, sx, sy } with sx/sy what each snapped to.
+ */
+export const snapTo = (x, y, { xs = [], ys = [], points = [] }, tol) => {
+  let bx = null; let by = null;
+  const tryX = (v, what) => { const d = Math.abs(v - x); if (d <= tol && (!bx || d < bx.d)) bx = { v, d, what }; };
+  const tryY = (v, what) => { const d = Math.abs(v - y); if (d <= tol && (!by || d < by.d)) by = { v, d, what }; };
+  xs.forEach(v => tryX(v, 'guide')); ys.forEach(v => tryY(v, 'line'));
+  points.forEach(p => { tryX(p.x, 'point'); tryY(p.y, 'point'); });
+  return { x: bx ? bx.v : x, y: by ? by.v : y, sx: bx?.what || null, sy: by?.what || null };
+};
+
+/** Where the two handle lines of a cubic meet (FontLab's Tunni point), or null when they are parallel. */
+export const tunniPoint = (P0, P1, P2, P3) => {
+  // P0 + t·(P1−P0) = P3 + s·(P2−P3)
+  const cross = (a, b) => a.x * b.y - a.y * b.x;
+  const d1 = { x: P1.x - P0.x, y: P1.y - P0.y }; const d2 = { x: P2.x - P3.x, y: P2.y - P3.y }; const w = { x: P3.x - P0.x, y: P3.y - P0.y };
+  const d = cross(d1, d2);
+  if (Math.abs(d) < 1e-9) return null;
+  const t = cross(w, d2) / d; const s = cross(w, d1) / d;
+  if (t <= 0 || s <= 0) return null;
+  return { x: P0.x + t * d1.x, y: P0.y + t * d1.y };
+};
+
+/**
+ * Move the Tunni point toward `to`: both handles get the same tension (share of the way to the
+ * Tunni point), as far as `to` is along the line from the curve's middle to the Tunni point.
+ */
+export const dragTunni = (P0, P1, P2, P3, to) => {
+  const T = tunniPoint(P0, P1, P2, P3);
+  if (!T) return null;
+  const k1 = dist(P0, P1) / (dist(P0, T) || 1); const k2 = dist(P3, P2) / (dist(P3, T) || 1);
+  const base = (k1 + k2) / 2;
+  // project `to` on the line P0+P3 midpoint → T
+  const M = { x: (P0.x + P3.x) / 2, y: (P0.y + P3.y) / 2 };
+  const L = dist(M, T) || 1;
+  const along = ((to.x - M.x) * (T.x - M.x) + (to.y - M.y) * (T.y - M.y)) / (L * L);
+  const k = Math.max(0.05, Math.min(1.2, base * along));
+  return [
+    { ...P1, x: r(P0.x + (T.x - P0.x) * k), y: r(P0.y + (T.y - P0.y) * k) },
+    { ...P2, x: r(P3.x + (T.x - P3.x) * k), y: r(P3.y + (T.y - P3.y) * k) },
+  ];
+};
+
+/** Make the selected on-curve points corners (no smooth flag) or smooth. */
+export const setPointType = (contours, keys, smooth) => contours.map((c, ci) => c.map((p, pi) => {
+  if (!p.on || !keys.has(`${ci}:${pi}`)) return p;
+  const q = { ...p };
+  if (smooth) q.smooth = true; else delete q.smooth;
+  return q;
+}));
