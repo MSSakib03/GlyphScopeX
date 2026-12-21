@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves } from 'lucide-react';
+import { MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { glyphBounds, resolveContours } from './engine/project';
@@ -8,6 +8,8 @@ import { contoursToPath, reverseContour, transformContours, makeMatrix } from '.
 import { circle as circleContour } from './engine/shapes';
 import { findParts, getCopied, setCopied, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, deletePoints, allKeys, contoursOfSelection, boundsOfKeys, transformPoints, mirrorFix, smoothPoints, toggleCurves } from './editorOps';
 import { charOf, hex, fieldCls, labelCls, panelCls } from './labUtils';
+import { loadPathOps, combineContours } from './engine/pathops';
+import toast from 'react-hot-toast';
 
 const TOOLS = [
   { id: 'select', label: 'Select and move points', icon: MousePointer2 },
@@ -487,6 +489,17 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
             commit(contours.map((c, i) => (which.has(i) ? reverseContour(c) : c)), 'Reversed contour direction'); setSel(new Set());
           }}
           onCut={cutSel}
+          shapes={contoursOfSelection(contours, sel).length}
+          onCombine={async (op) => {
+            try {
+              await loadPathOps();
+              const picked = contoursOfSelection(contours, sel);
+              const next = combineContours(contours, picked, op);
+              if (!next) return;
+              commit(next, { union: 'Joined contours', difference: 'Cut a shape out', intersect: 'Kept where shapes overlap' }[op]);
+              setSel(new Set());
+            } catch (err) { toast.error(err?.message || String(err)); }
+          }}
           onDelete={() => { commit(deletePoints(contours, sel), 'Deleted points'); setSel(new Set()); }} />
       )}
 
@@ -510,7 +523,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
 };
 
 /** What can be done to the selected points (or the whole outline when nothing is selected). */
-const SelectionBar = ({ count, onTransform, onSmooth, onCurve, onReverse, onCut, onDelete }) => {
+const SelectionBar = ({ count, shapes = 0, onTransform, onSmooth, onCurve, onReverse, onCut, onCombine, onDelete }) => {
   const [v, setV] = useState({ scale: '100', rotate: '0', slant: '0' });
   const num = (x, d) => { const n = Number(x); return Number.isFinite(n) ? n : d; };
   const scale = num(v.scale, 100); const rotate = num(v.rotate, 0); const slant = num(v.slant, 0);
@@ -544,6 +557,10 @@ const SelectionBar = ({ count, onTransform, onSmooth, onCurve, onReverse, onCut,
       {iconBtn('Between two selected points: turn a straight line into a curve, or a curve into a line', Spline, onCurve, count < 2)}
       {iconBtn('Reverse the direction of the selected contours (or all)', ArrowLeftRight, onReverse)}
       {iconBtn('Cut the selected contours (Ctrl+X)', Scissors, onCut, !count)}
+      <span className="w-px h-5 bg-gray-200 dark:bg-gray-700 mx-0.5" />
+      {iconBtn('Join the selected contours into one outline (or remove every overlap when nothing is selected)', SquaresUnite, () => onCombine('union'), shapes < 1)}
+      {iconBtn('Cut the selected contour drawn last (the one on top) out of the other selected ones', SquaresSubtract, () => onCombine('difference'), !count || shapes < 2)}
+      {iconBtn('Keep only where the selected contour drawn last overlaps the other selected ones', SquaresIntersect, () => onCombine('intersect'), !count || shapes < 2)}
       {iconBtn('Delete the selected points (Delete)', Trash2, onDelete, !count)}
     </div>
   );

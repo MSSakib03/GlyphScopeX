@@ -1,0 +1,177 @@
+// Joining, cutting and cleaning outlines with Skia's path operations (PathKit, WebAssembly):
+// union, difference, intersection, and removing overlaps (simplify, non-zero fill).
+//
+// PathKit is loaded on first use (about 320 KB). Once it has loaded, the functions below run
+// synchronously, so they can be used inside an undo step. Results come back as contours with
+// TrueType directions (outer clockwise, holes counter-clockwise) and whole-unit coordinates.
+
+import { contoursToPath, correctDirections } from './outline';
+
+let PK = null;
+let loading = null;
+
+const base64ToBytes = (b64) => {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+
+/** Load PathKit (once). The module is run from its bundled source with the WASM handed over, so no fetch is needed. */
+export const loadPathOps = () => {
+  if (PK) return Promise.resolve(PK);
+  if (!loading) {
+    loading = (async () => {
+      // the module's source and WASM come in their own chunk, only when first needed
+      const [{ default: pathkitSource }, { default: pathkitWasm }] = await Promise.all([import('pathkit-wasm/bin/pathkit.js?raw'), import('pathkit-wasm/bin/pathkit.wasm?base64')]);
+      // `module`, `exports`, `define` and `process` are hidden so the file takes its plain-script path
+      const init = new Function('module', 'exports', 'define', 'process', `${pathkitSource}\n;return PathKitInit;`)(undefined, undefined, undefined, undefined);
+      PK = await init({ wasmBinary: base64ToBytes(pathkitWasm), locateFile: (f) => f });
+      return PK;
+    })().catch((err) => { loading = null; throw err; });
+  }
+  return loading;
+};
+/** Whether PathKit has loaded (the synchronous functions need it). */
+export const pathOpsReady = () => !!PK;
+const need = () => { if (!PK) throw new Error('The outline tools are still loading. Try again in a moment.'); return PK; };
+
+const toSk = (contours) => {
+  const p = need().FromSVGString(contoursToPath(contours, 3) || 'M0 0Z');
+  p.setFillType(PK.FillType.WINDING);
+  return p;
+};
+
+const isSliver = (c) => {
+  let xMin = Infinity; let yMin = Infinity; let xMax = -Infinity; let yMax = -Infinity; let a = 0;
+  c.forEach((p, i) => { const q = c[(i + 1) % c.length]; a += p.x * q.y - q.x * p.y; xMin = Math.min(xMin, p.x); yMin = Math.min(yMin, p.y); xMax = Math.max(xMax, p.x); yMax = Math.max(yMax, p.y); });
+  return Math.abs(a / 2) < 16 && (xMax - xMin <= 6 || yMax - yMin <= 6);
+};
+
+/** Skia path → contours (quadratic and cubic segments kept as they are). */
+const fromSk = (path) => {
+  const cmds = path.toCmds();
+  const contours = [];
+  let cur = null;
+  let last = null;
+  const r = (v) => Math.round(v);
+  const close = () => {
+    if (cur && cur.length > 2) {
+      const a = cur[0]; const b = cur[cur.length - 1];
+      if (b.on && a.x === b.x && a.y === b.y) cur.pop();
+      // drop points that repeat the one before (rounding can make them)
+      const clean = cur.filter((p, i) => { const q = cur[(i - 1 + cur.length) % cur.length]; return !(p.on && q.on && p.x === q.x && p.y === q.y); });
+      // a sliver of a few units left by rounding is dropped
+      if (clean.length > 2 && !isSliver(clean)) contours.push(clean);
+    }
+    cur = null;
+  };
+  cmds.forEach(c => {
+    const v = c[0];
+    if (v === PK.MOVE_VERB) { close(); cur = [{ x: r(c[1]), y: r(c[2]), on: true }]; last = [c[1], c[2]]; }
+    else if (!cur) return;
+    else if (v === PK.LINE_VERB) { cur.push({ x: r(c[1]), y: r(c[2]), on: true }); last = [c[1], c[2]]; }
+    else if (v === PK.QUAD_VERB) { cur.push({ x: r(c[1]), y: r(c[2]), on: false }, { x: r(c[3]), y: r(c[4]), on: true }); last = [c[3], c[4]]; }
+    else if (v === PK.CONIC_VERB) {
+      // a conic as a cubic with the same ends and a close shape (w is its weight)
+      const w = c[5]; const k = (4 * w) / (3 * (1 + w));
+      const [x0, y0] = last;
+      cur.push({ x: r(x0 + k * (c[1] - x0)), y: r(y0 + k * (c[2] - y0)), on: false, cubic: true }, { x: r(c[3] + k * (c[1] - c[3])), y: r(c[4] + k * (c[2] - c[4])), on: false, cubic: true }, { x: r(c[3]), y: r(c[4]), on: true });
+      last = [c[3], c[4]];
+    } else if (v === PK.CUBIC_VERB) { cur.push({ x: r(c[1]), y: r(c[2]), on: false, cubic: true }, { x: r(c[3]), y: r(c[4]), on: false, cubic: true }, { x: r(c[5]), y: r(c[6]), on: true }); last = [c[5], c[6]]; }
+    else if (v === PK.CLOSE_VERB) close();
+  });
+  close();
+  return correctDirections(contours);
+};
+
+const run = (fn) => {
+  const made = [];
+  try { return fn((p) => { made.push(p); return p; }); } finally { made.forEach(p => p.delete()); }
+};
+
+/** The outline with overlapping contours merged into one (holes kept). */
+export const removeOverlaps = (contours) => {
+  if (!contours.length) return contours;
+  return run(keep => {
+    const p = keep(toSk(contours));
+    if (!p.simplify()) throw new Error('These contours could not be joined.');
+    return fromSk(p);
+  });
+};
+
+/**
+ * Join, cut or intersect: `a` and `b` are sets of contours.
+ * @param {'union'|'difference'|'intersect'|'xor'} op  difference is a minus b
+ */
+export const combine = (a, b, op) => run(keep => {
+  const pa = keep(toSk(a)); const pb = keep(toSk(b));
+  const OP = { union: PK.PathOp.UNION, difference: PK.PathOp.DIFFERENCE, intersect: PK.PathOp.INTERSECT, xor: PK.PathOp.XOR }[op];
+  if (OP === undefined) throw new Error(`Unknown operation ${op}`);
+  // each side on its own first, so a shape's own overlaps don't count as the other side
+  pa.simplify(); pb.simplify();
+  if (!pa.op(pb, OP)) throw new Error('These shapes could not be combined.');
+  return fromSk(pa);
+});
+
+// --- telling whether an outline overlaps itself --------------------------------------------
+
+const boxOf = (c) => {
+  let xMin = Infinity; let yMin = Infinity; let xMax = -Infinity; let yMax = -Infinity;
+  c.forEach(p => { xMin = Math.min(xMin, p.x); yMin = Math.min(yMin, p.y); xMax = Math.max(xMax, p.x); yMax = Math.max(yMax, p.y); });
+  return [xMin, yMin, xMax, yMax];
+};
+const polyArea = (c) => { let a = 0; for (let i = 0; i < c.length; i++) { const p = c[i]; const q = c[(i + 1) % c.length]; a += p.x * q.y - q.x * p.y; } return a / 2; };
+
+/**
+ * Whether contours overlap each other. Skia joins overlapping contours and leaves others as
+ * they are, so the outline overlaps when joining changes its contours (how many there are, or
+ * where they reach; a contour can't have moved more than the rounding).
+ */
+export const hasOverlaps = (contours) => {
+  const real = contours.filter(c => c.length > 2 && Math.abs(polyArea(c)) > 1 && !isSliver(c));
+  if (real.length < 2) return false;
+  const joined = run(keep => { const p = keep(toSk(real)); p.simplify(); return fromSk(p); });
+  if (joined.length !== real.length) return true;
+  const key = (b) => b.map(v => Math.round(v / 2)).join(',');
+  const before = real.map(c => boxOf(c)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const after = joined.map(c => boxOf(c)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return before.some((b, i) => b.some((v, k) => Math.abs(v - after[i][k]) > 2)) && before.map(key).join() !== after.map(key).join();
+};
+
+// --- whole glyphs ------------------------------------------------------------------------------
+
+/**
+ * Remove overlaps in glyphs (contour glyphs only; composites keep their parts). In a variable
+ * font the outlines of the other masters can't follow, so it is refused there.
+ * @returns {{ project, changed: number[] }}
+ */
+export const removeOverlapsIn = (p, gids) => {
+  if (p.gvarInfo) throw new Error('Overlaps can’t be removed in a variable font: its other styles would no longer match.');
+  const glyphs = p.glyphs.slice(); const changed = [];
+  gids.forEach(gid => {
+    const g = glyphs[gid];
+    if (!g || g.removed || g.components?.length || g.contours.length < 2 || !hasOverlaps(g.contours)) return;
+    glyphs[gid] = { ...g, contours: removeOverlaps(g.contours), overlap: false, edited: true, instructions: null, vars: null };
+    changed.push(gid);
+  });
+  return { project: changed.length ? { ...p, glyphs } : p, changed };
+};
+
+/** Glyphs whose contours overlap each other. */
+export const glyphsWithOverlaps = (p) => p.glyphs.map((g, i) => (!g.removed && !g.components?.length && g.contours.length > 1 && hasOverlaps(g.contours) ? i : -1)).filter(i => i >= 0);
+
+/**
+ * Combine contours of one outline. `picked` are contour indices; for difference and intersect
+ * the last one picked is the shape that cuts (or is kept where it overlaps) the others.
+ * @returns {number[][]|null} the new contours, or null when there is nothing to do
+ */
+export const combineContours = (contours, picked, op) => {
+  const idx = [...new Set(picked)].filter(i => contours[i]).sort((a, b) => a - b);
+  if (op === 'union' ? idx.length < 1 : idx.length < 2) return null;
+  const rest = contours.filter((_, i) => !idx.includes(i));
+  if (op === 'union') return [...rest, ...removeOverlaps(idx.map(i => contours[i]))];
+  const tool = idx[idx.length - 1];
+  const shapes = idx.slice(0, -1).map(i => contours[i]);
+  return [...rest, ...combine(shapes, [contours[tool]], op)];
+};
