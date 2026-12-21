@@ -1,4 +1,6 @@
 const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const { defineConfig } = require('vite');
 const react = require('@vitejs/plugin-react');
 
@@ -60,8 +62,26 @@ const wasmBase64 = () => ({
   },
 });
 
+/**
+ * Offline use: sw.js keeps every file of this build (the app is all client-side, about 7 MB),
+ * so the app opens and works without a connection once it has been opened online. A new build
+ * gets a new list and a new cache name; src/pwa.js offers the reload.
+ */
+const serviceWorker = () => ({
+  name: 'service-worker',
+  apply: 'build',
+  generateBundle(_, bundle) {
+    const pub = path.join(__dirname, 'public');
+    const fromPublic = fs.readdirSync(pub).filter(f => fs.statSync(path.join(pub, f)).isFile());
+    const files = ['./', ...Object.keys(bundle).filter(f => f !== 'index.html'), ...fromPublic.filter(f => f !== 'sw.js')].sort();
+    const version = crypto.createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
+    const template = fs.readFileSync(path.join(__dirname, 'src', 'sw-template.js'), 'utf8');
+    this.emitFile({ type: 'asset', fileName: 'sw.js', source: template.replace('__VERSION__', version).replace('[/* __FILES__ */]', JSON.stringify(files)) });
+  },
+});
+
 module.exports = defineConfig({
-  plugins: [wasmBase64(), harfbuzzEmbeddedWasm(), contentSecurityPolicy(), themeInit(), react()],
+  plugins: [wasmBase64(), harfbuzzEmbeddedWasm(), contentSecurityPolicy(), themeInit(), serviceWorker(), react()],
   base: './',
   // Pre-bundling would skip the transform above
   optimizeDeps: { exclude: ['harfbuzzjs'] },

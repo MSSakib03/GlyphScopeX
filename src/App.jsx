@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, lazy, Suspense } from 'react';
 import {
-  Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2, RotateCcw, Loader2, Search, CheckSquare, Copy, Filter, Settings2, Sparkles, Keyboard, ZoomIn, ZoomOut, Package, Menu, FlaskConical, CheckCircle2, Minimize2, History, Move, Maximize2, FileDown,
+  Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2, RotateCcw, Loader2, Search, CheckSquare, Copy, Filter, Settings2, Sparkles, Keyboard, ZoomIn, ZoomOut, Package, Menu, FlaskConical, CheckCircle2, Minimize2, History, Move, Maximize2, FileDown, MonitorDown,
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import toast, { Toaster } from 'react-hot-toast';
+import { onInstallChange, installApp } from './pwa';
 
 import Sidebar from './components/Sidebar';
 import AppNav from './components/AppNav';
@@ -220,6 +221,10 @@ export default function GlyphScopeX() {
   // ---------------------------------------------------------------------------
   // Effects: static data, theme, outside clicks
   // ---------------------------------------------------------------------------
+
+  // The browser offers to install the app (it then opens in its own window and works offline)
+  const [canInstall, setCanInstall] = useState(false);
+  useEffect(() => onInstallChange(setCanInstall), []);
 
   // The site was updated while this page was open, so parts of the app that load on demand are gone:
   // offer one reload instead of a string of unrelated errors
@@ -2574,6 +2579,7 @@ export default function GlyphScopeX() {
               </>
             )}
             {font && !isToolView && <Button variant="ghost" size="sm" onClick={() => editActiveInLab('check')} title="Fix or change this font in the Font Lab: clipping, line heights, glyphs, names (L)" className="text-brand-700 dark:text-brand-300"><FlaskConical size={16} /><span className="hidden lg:inline">Edit font</span></Button>}
+            {canInstall && <Button variant="ghost" size="icon" onClick={() => installApp()} title="Install GlyphScopeX as an app: its own window, and it works offline" aria-label="Install GlyphScopeX as an app"><MonitorDown size={18} /></Button>}
             <Button variant="ghost" size="icon" onClick={() => setDarkMode(d => !d)} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}>
               {darkMode ? <Sun size={18} /> : <Moon size={18} />}
             </Button>

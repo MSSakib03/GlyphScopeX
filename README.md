@@ -18,6 +18,8 @@ No installation, always up to date.
 
 👉 **[Launch GlyphScopeX](https://glyphscopex.vercel.app/)**
 
+Once opened, the web app also works without a connection. Browsers that can install it (Chrome, Edge, Android) show an install button in the top bar, and it then opens in its own window.
+
 ### 🖥️ Desktop app (offline)
 
 Download the Windows app (**v1.2.0**) from the **[latest release](https://github.com/MSSakib03/GlyphScopeX/releases/latest)**:
