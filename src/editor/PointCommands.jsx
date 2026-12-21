@@ -4,6 +4,9 @@ import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { addExtrema, addInflections, harmonize, balance, cleanUp, setStartPoint, roundPoints, alignPoints, distributePoints, sortContours, offsetContours } from '../fontlab/engine/contourOps';
 import { correctDirections } from '../fontlab/engine/outline';
+import { cornerPoints } from '../fontlab/engine/drawTools';
+
+const cornerSize = { value: 20 };
 
 /**
  * FontLab's Contour menu and FontForge's Element ▸ Simplify / Add Extrema / Align: clean-up and
@@ -33,6 +36,16 @@ const GROUPS = [
     ],
   },
   {
+    title: 'Corners',
+    needs: 1,
+    corner: true,
+    items: [
+      { id: 'c-round', label: 'Round the selected corners', help: 'A curve of the size below in each selected corner.', run: (c, s) => ({ contours: cornerPoints(c, s, cornerSize.value, 'round') }) },
+      { id: 'c-chamfer', label: 'Cut the corners straight', run: (c, s) => ({ contours: cornerPoints(c, s, cornerSize.value, 'chamfer') }) },
+      { id: 'c-trap', label: 'Cut ink traps', help: 'A notch into each selected corner, so ink doesn’t fill it at small sizes or in print.', run: (c, s) => ({ contours: cornerPoints(c, s, cornerSize.value, 'trap') }) },
+    ],
+  },
+  {
     title: 'Selected points',
     needs: 2,
     items: [
@@ -59,6 +72,7 @@ const PointCommands = ({ contours, sel, onApply, disabled = false }) => {
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', esc); };
   }, [open]);
   const count = sel?.size || 0;
+  const [size, setSize] = useState(cornerSize.value);
   const run = (item) => {
     setOpen(false);
     const res = item.run(contours, sel);
@@ -72,7 +86,9 @@ const PointCommands = ({ contours, sel, onApply, disabled = false }) => {
           <p className="px-3 pt-1 pb-2 text-[11px] text-gray-500 dark:text-gray-400">{count ? `Acts on the ${count} selected point${count === 1 ? '' : 's'} and their contours.` : 'Acts on the whole glyph. Select points to act on fewer.'}</p>
           {GROUPS.map(gr => (
             <div key={gr.title} className="py-1 border-t border-gray-100 dark:border-gray-800 first:border-t-0">
-              <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">{gr.title}</div>
+              <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400 flex items-center gap-2">{gr.title}
+                {gr.corner && <label className="ml-auto flex items-center gap-1 normal-case font-normal tracking-normal">Size <input type="number" min={1} value={size} onChange={(e) => { const v = Math.max(1, Number(e.target.value) || 1); setSize(v); cornerSize.value = v; }} className="w-14 rounded border border-gray-200 dark:border-gray-700 bg-transparent px-1 py-0.5 text-[11px] text-gray-800 dark:text-gray-100" aria-label="Corner size in units" /></label>}
+              </div>
               {gr.items.map(it => {
                 const need = it.needs || gr.needs || 0;
                 const off = count < need;

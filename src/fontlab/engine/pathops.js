@@ -198,3 +198,27 @@ export const offsetOutline = (contours, d, { join = 'miter' } = {}) => {
   const band = strokeContours(contours, 2 * Math.abs(d), { join });
   return combine(contours, band, d > 0 ? 'union' : 'difference');
 };
+
+/**
+ * A brush stroke: the line through `points` (smoothed), drawn `width` wide with round ends and
+ * joins, as filled contours.
+ */
+export const strokePolyline = (points, width, { cap = 'round' } = {}) => {
+  if (points.length < 2 || width <= 0) return [];
+  return run(keep => {
+    const P = need();
+    const p = keep(P.NewPath());
+    p.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length - 1; i++) {
+      const a = points[i]; const b = points[i + 1];
+      p.quadTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    }
+    const last = points[points.length - 1];
+    p.lineTo(last.x, last.y);
+    const ok = p.stroke({ width, join: P.StrokeJoin.ROUND, cap: cap === 'butt' ? P.StrokeCap.BUTT : cap === 'square' ? P.StrokeCap.SQUARE : P.StrokeCap.ROUND, miter_limit: 4 });
+    if (!ok) throw new Error('This stroke could not be drawn.');
+    p.setFillType(P.FillType.WINDING);
+    if (!p.simplify()) throw new Error('This stroke could not be drawn.');
+    return fromSk(p);
+  });
+};

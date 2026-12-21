@@ -4,7 +4,7 @@
 
 import { boundsOfContours, correctDirections, transformContours, makeMatrix } from './outline';
 import { offsetOutline, strokeContours, combine, removeOverlaps, pathOpsReady } from './pathops';
-import { addExtrema, cleanUp, harmonize, roundPoints } from './contourOps';
+import { addExtrema, cleanUp, harmonize, roundPoints, lineHits } from './contourOps';
 import { fixOutline, OUTLINE_CHECK_IDS } from './outlineChecks';
 import { setOutline, replaceGlyphs, decompose, transformGlyphs, setSpacing } from './edits';
 import { glyphBounds } from './project';
@@ -31,6 +31,20 @@ export const roundCorners = (contours, radius) => contours.map((c) => {
   });
   return out;
 });
+
+/** The usual thickness of the upright strokes: crossings of a line across the middle, in pairs. */
+export const stemWidth = (contours, b = boundsOfContours(contours)) => {
+  if (!b) return 0;
+  const ws = [];
+  [0.35, 0.5, 0.65].forEach((f) => {
+    const y = b.yMin + (b.yMax - b.yMin) * f;
+    const hits = lineHits(contours, { x: b.xMin - 10, y }, { x: b.xMax + 10, y }).map(h => h.x).sort((a, c) => a - c);
+    for (let i = 0; i + 1 < hits.length; i += 2) ws.push(hits[i + 1] - hits[i]);
+  });
+  if (!ws.length) return 0;
+  ws.sort((a, c) => a - c);
+  return ws[Math.floor(ws.length / 2)];
+};
 
 /** A seeded random number, so the same settings give the same result. */
 const rng = (seed) => { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; }; };
@@ -64,6 +78,21 @@ export const ACTIONS = [
       let acc = cs;
       for (let k = 1; k <= steps; k++) acc = combine(acc, transformContours(cs, makeMatrix({ dx: (dx * k) / steps, dy: (dy * k) / steps })).map(c => c.map(p => ({ ...p, x: r(p.x), y: r(p.y) }))), 'union');
       return acc;
+    } },
+  { id: 'condense', group: 'Effects', label: 'Condense or extend, keeping stems', help: 'Makes the glyphs narrower or wider and then puts back the weight of their upright strokes, which plain scaling thins or thickens.', needsPathOps: true,
+    settings: [{ key: 'width', label: 'Width (%)', value: 90 }, { key: 'keepStems', label: 'Keep the stems as thick as they were', value: true, type: 'bool' }],
+    run: (cs, s) => {
+      const k = (Number(s.width) || 100) / 100;
+      const b = boundsOfContours(cs);
+      if (!b || k === 1) return cs;
+      let out = transformContours(cs, [k, 0, 0, 1, b.xMin * (1 - k), 0]).map(c => c.map(p => ({ ...p, x: r(p.x), y: r(p.y) })));
+      if (!s.keepStems) return out;
+      const stem = stemWidth(cs, b);
+      if (!stem) return out;
+      out = offsetOutline(out, (stem * (1 - k)) / 2);
+      const nb = boundsOfContours(out);
+      const ky = (b.yMax - b.yMin) / ((nb.yMax - nb.yMin) || 1);
+      return transformContours(out, [1, 0, 0, ky, 0, b.yMin - nb.yMin * ky]).map(c => c.map(p => ({ ...p, x: r(p.x), y: r(p.y) })));
     } },
   { id: 'round', group: 'Effects', label: 'Round corners', help: 'Rounds every corner where two straight lines meet. Curves stay as they are.',
     settings: [{ key: 'radius', label: 'Radius (units)', value: 20 }],

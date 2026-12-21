@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
-import { knifeCut, fitFreehand, simplifyLine, snapTo, tunniPoint, dragTunni, setPointType } from '../src/fontlab/engine/drawTools.js';
+import { knifeCut, fitFreehand, simplifyLine, snapTo, tunniPoint, dragTunni, setPointType, cornerPoints } from '../src/fontlab/engine/drawTools.js';
 import { boundsOfContours } from '../src/fontlab/engine/outline.js';
 
 const on = (x, y) => ({ x, y, on: true });
@@ -53,5 +53,17 @@ describe('drawing tools', () => {
     const cs = [square(0, 0, 10)];
     expect(setPointType(cs, new Set(['0:1']), true)[0][1].smooth).toBe(true);
     expect(setPointType(setPointType(cs, new Set(['0:1']), true), new Set(['0:1']), false)[0][1].smooth).toBeUndefined();
+  });
+});
+
+describe('corners', () => {
+  it('rounds, chamfers and traps selected corners', () => {
+    const sq = [[on(0, 0), on(0, 100), on(100, 100), on(100, 0)]];
+    const keys = new Set(['0:1']);
+    const round = cornerPoints(sq, keys, 20, 'round')[0];
+    expect(round.slice(1, 4)).toEqual([on(0, 80), { x: 0, y: 100, on: false }, on(20, 100)]);
+    expect(cornerPoints(sq, keys, 20, 'chamfer')[0].length).toBe(5);
+    const trap = cornerPoints(sq, keys, 20, 'trap')[0];
+    expect(trap[2].x).toBeGreaterThan(0); expect(trap[2].y).toBeLessThan(100);
   });
 });

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect, TriangleAlert, Wand2, Layers2, Slice, Pencil, Magnet, Crosshair } from 'lucide-react';
+import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect, TriangleAlert, Wand2, Layers2, Slice, Pencil, Magnet, Crosshair, Brush, ScanLine } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { glyphBounds, resolveContours } from './engine/project';
@@ -8,13 +8,14 @@ import { contoursToPath, reverseContour, transformContours, makeMatrix } from '.
 import { circle as circleContour } from './engine/shapes';
 import { findParts, getCopied, setCopied, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, deletePoints, allKeys, contoursOfSelection, boundsOfKeys, transformPoints, mirrorFix, smoothPoints, toggleCurves } from './editorOps';
 import { charOf, hex, fieldCls, labelCls, panelCls } from './labUtils';
-import { loadPathOps, combineContours } from './engine/pathops';
+import { loadPathOps, combineContours, strokePolyline } from './engine/pathops';
+import { traceToContours } from './engine/autotrace';
 import toast from 'react-hot-toast';
 import PointCommands from '../editor/PointCommands';
 import { lineHits } from './engine/contourOps';
 import { OUTLINE_CHECKS, glyphOutlineProblems, fixOutline } from './engine/outlineChecks';
 import { setMeta, sourceOf, setSource } from './engine/source';
-import { knifeCut, fitFreehand, snapTo, tunniPoint, dragTunni, setPointType } from './engine/drawTools';
+import { knifeCut, fitFreehand, snapTo, tunniPoint, dragTunni, setPointType, simplifyLine } from './engine/drawTools';
 
 const SHOW_PROBLEMS_KEY = 'gsx.lab.showProblems';
 const CHECK_LABEL = Object.fromEntries(OUTLINE_CHECKS.map(c => [c.id, c]));
@@ -23,6 +24,7 @@ const TOOLS = [
   { id: 'select', label: 'Select and move points', icon: MousePointer2 },
   { id: 'pen', label: 'Pen: click for corners, drag for curves, click the first point to close', icon: PenTool },
   { id: 'pencil', label: 'Pencil: draw a shape freehand; it closes and smooths itself', icon: Pencil },
+  { id: 'brush', label: 'Brush: paint a stroke of the width set beside the tools', icon: Brush },
   { id: 'knife', label: 'Knife: drag across contours to cut them in two', icon: Slice },
   { id: 'rect', label: 'Rectangle', icon: Square },
   { id: 'ellipse', label: 'Ellipse', icon: Circle },
@@ -60,6 +62,10 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   const setSnap = (v) => { setSnapState(v); try { localStorage.setItem('gsx.lab.snap', v ? '1' : '0'); } catch { /* private mode */ } };
   const [guideDraft, setGuideDraft] = useState(null); // { scope, index, at } while dragging a guide
   const [guidesOpen, setGuidesOpen] = useState(false);
+  const [brushW, setBrushWState] = useState(() => Number(localStorage.getItem('gsx.lab.brush')) || 60);
+  const setBrushW = (v) => { setBrushWState(v); try { localStorage.setItem('gsx.lab.brush', String(v)); } catch { /* private mode */ } };
+  const [traceLevel, setTraceLevel] = useState(50);
+  const [tracing, setTracing] = useState(false);
   const [sel, setSel] = useState(() => new Set());
   const [draft, setDraft] = useState(null); // contours while dragging
   const [marquee, setMarquee] = useState(null);
@@ -222,7 +228,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     }
     if (tool === 'measure') { dragRef.current = { kind: 'measure', start: p }; setMeasure({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); return; }
     if (tool === 'knife') { dragRef.current = { kind: 'knife', start: p }; setCut({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); loadPathOps().catch(() => {}); return; }
-    if (tool === 'pencil') { dragRef.current = { kind: 'pencil', pts: [p] }; setStroke([p]); return; }
+    if (tool === 'pencil' || tool === 'brush') { dragRef.current = { kind: tool, pts: [p] }; setStroke([p]); if (tool === 'brush') loadPathOps().catch(() => {}); return; }
     if (tool === 'rect' || tool === 'ellipse') { dragRef.current = { kind: 'shape', start: p }; setShape({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); return; }
     if (tool === 'pen') {
       const x = Math.round(p.x); const y = Math.round(p.y);
@@ -281,7 +287,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       return;
     }
     if (d.kind === 'knife') { let x1 = p.x; let y1 = p.y; if (e.shiftKey) { if (Math.abs(x1 - d.start.x) > Math.abs(y1 - d.start.y)) y1 = d.start.y; else x1 = d.start.x; } d.end = { x: x1, y: y1 }; setCut({ x0: d.start.x, y0: d.start.y, x1, y1 }); return; }
-    if (d.kind === 'pencil') { d.pts.push(p); setStroke(d.pts.slice()); return; }
+    if (d.kind === 'pencil' || d.kind === 'brush') { d.pts.push(p); setStroke(d.pts.slice()); return; }
     if (d.kind === 'guide') { const at = Math.round(d.guide.a === 'h' ? p.y : p.x); d.at = at; setGuideDraft({ scope: d.guide.scope, index: d.guide.index, at }); return; }
     if (d.kind === 'tunni') {
       const c = contours[d.ci]; const P = d.idx.map(i => c[i]);
@@ -345,6 +351,15 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       if (c) commit([...contours, c], 'Drew with the pencil');
       return;
     }
+    if (d.kind === 'brush') {
+      setStroke(null);
+      const pts = simplifyLine(d.pts, Math.max(1, 2 / px));
+      if (pts.length < 2) return;
+      loadPathOps().then(() => {
+        try { const add = strokePolyline(pts.map(q => ({ x: Math.round(q.x), y: Math.round(q.y) })), brushW); if (add.length) commit([...contours, ...add], 'Painted with the brush'); } catch (err) { toast.error(err.message); }
+      }).catch(() => toast.error('The outline tools did not load.'));
+      return;
+    }
     if (d.kind === 'guide') {
       setGuideDraft(null);
       if (d.at === undefined) return;
@@ -388,6 +403,33 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     const res = insertPoint(contours, near.ci, near.seg, near.t);
     commit(res.contours, 'Added a point');
     setSel(new Set([res.key]));
+  };
+
+  // ---- autotrace: the picture's dark parts become contours -----------------------------------
+  const traceIt = () => {
+    if (!picture) return;
+    setTracing(true);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const hPx = Math.min(900, Math.max(200, img.naturalHeight));
+        const wPx = Math.max(1, Math.round(hPx * picture.ratio));
+        const cv = document.createElement('canvas'); cv.width = wPx; cv.height = hPx;
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, wPx, hPx);
+        ctx.drawImage(img, 0, 0, wPx, hPx);
+        const data = ctx.getImageData(0, 0, wPx, hPx).data;
+        const cut = 255 * (1 - traceLevel / 100);
+        const mask = new Uint8Array(wPx * hPx);
+        for (let i = 0; i < mask.length; i++) mask[i] = (0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]) < cut ? 1 : 0;
+        const traced = traceToContours(mask, wPx, hPx, { x: picture.x, y: picture.y, width: picture.h * picture.ratio, height: picture.h }, { smooth: 1.6, minArea: Math.max(8, wPx * hPx * 0.00005) });
+        if (!traced.length) toast('Nothing dark enough to trace. Try more darkness.');
+        else { commit([...contours, ...traced], 'Traced the picture'); toast.success(`Traced ${traced.length} contour${traced.length === 1 ? '' : 's'}. Fade or remove the picture to see them.`); }
+      } catch (err) { toast.error(`Couldn’t trace it: ${err.message}`); }
+      setTracing(false);
+    };
+    img.onerror = () => { setTracing(false); toast.error('The picture could not be read.'); };
+    img.src = picture.url;
   };
 
   // ---- selection actions ---------------------------------------------------------------------
@@ -514,6 +556,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
             <button key={id} type="button" onClick={() => setTool(id)} aria-pressed={tool === id} title={label} aria-label={label} disabled={isComposite && !['hand', 'select', 'image'].includes(id)} className={cn('p-1.5 rounded-md disabled:opacity-40', tool === id ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}><Icon size={16} /></button>
           ); })}
         </div>
+        {tool === 'brush' && <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">Width <input type="number" min={2} value={brushW} onChange={(e) => setBrushW(Math.max(2, Number(e.target.value) || 2))} className={cn(fieldCls, 'w-16 py-0.5')} aria-label="Brush width in units" /></label>}
         <Button variant="ghost" size="icon" onClick={() => setVb(v => ({ x: v.x + v.w * 0.1, y: v.y + v.h * 0.1, w: v.w * 0.8, h: v.h * 0.8 }))} title="Zoom in" aria-label="Zoom in"><ZoomIn size={16} /></Button>
         <Button variant="ghost" size="icon" onClick={() => setVb(v => ({ x: v.x - v.w * 0.125, y: v.y - v.h * 0.125, w: v.w * 1.25, h: v.h * 1.25 }))} title="Zoom out" aria-label="Zoom out"><ZoomOut size={16} /></Button>
         <Button variant="ghost" size="icon" onClick={() => setVb(fitView())} title="Fit the glyph" aria-label="Fit the glyph"><Maximize size={16} /></Button>
@@ -606,6 +649,8 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
           <label className="flex items-center gap-1.5">Fade <input type="range" min={5} max={100} value={Math.round(picture.opacity * 100)} onChange={(e) => setPicture({ ...picture, opacity: Number(e.target.value) / 100 })} className="w-24 accent-brand-600" aria-label="Picture strength" /></label>
           <label className="flex items-center gap-1.5">Height <input type="number" value={picture.h} onChange={(e) => { const h = Number(e.target.value); if (h > 0) setPicture({ ...picture, h }); }} className={cn(fieldCls, 'w-20 py-0.5')} aria-label="Picture height in font units" /></label>
           <Button variant={tool === 'image' ? 'secondary' : 'ghost'} size="xs" onClick={() => setTool('image')}><Move size={13} /> Move it</Button>
+          <label className="flex items-center gap-1.5" title="How dark a pixel must be to count as ink">Darkness <input type="range" min={10} max={90} value={traceLevel} onChange={(e) => setTraceLevel(Number(e.target.value))} className="w-20 accent-brand-600" aria-label="Darkness that counts as ink" /></label>
+          <Button variant="secondary" size="xs" disabled={tracing || isComposite} onClick={traceIt} title="Turn the dark parts of the picture into contours"><ScanLine size={13} /> {tracing ? 'Tracing…' : 'Trace it'}</Button>
           <Button variant="ghost" size="xs" onClick={() => { setPicture(null); if (tool === 'image') setTool('select'); }}><X size={13} /> Remove</Button>
           <span className="text-[11px] text-gray-500 dark:text-gray-400">Only shown here to draw over; it is not saved in the font.</span>
         </div>
@@ -702,7 +747,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
           )}
         </svg>
         <div className="absolute left-2 bottom-2 text-[10px] text-gray-500 dark:text-gray-400 bg-white/80 dark:bg-gray-900/80 rounded px-1.5 py-0.5 pointer-events-none">
-          {tool === 'pen' ? (pen ? 'Click to add, drag for a curve, click the green point to close, Enter to stop' : 'Click to start a contour') : tool === 'select' ? 'Double-click the outline to add a point' : tool === 'hand' ? 'Drag to move the view' : tool === 'measure' ? 'Drag across the outline: red numbers are the distances between crossings (stem widths). Shift keeps it straight.' : tool === 'image' ? 'Drag to move the picture' : 'Drag to draw'}
+          {tool === 'pen' ? (pen ? 'Click to add, drag for a curve, click the green point to close, Enter to stop' : 'Click to start a contour') : tool === 'select' ? 'Double-click the outline to add a point' : tool === 'hand' ? 'Drag to move the view' : tool === 'measure' ? 'Drag across the outline: red numbers are the distances between crossings (stem widths). Shift keeps it straight.' : tool === 'image' ? 'Drag to move the picture' : tool === 'knife' ? 'Drag across contours to cut them. Shift keeps the cut straight.' : tool === 'pencil' ? 'Draw a shape; it closes and smooths itself' : tool === 'brush' ? 'Paint a stroke; set its width beside the tools' : 'Drag to draw'}
         </div>
         <div ref={cursorRef} aria-hidden="true" className="absolute right-2 bottom-2 text-[10px] tabular-nums text-gray-500 dark:text-gray-400 bg-white/80 dark:bg-gray-900/80 rounded px-1.5 py-0.5 pointer-events-none empty:hidden" />
       </div>

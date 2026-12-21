@@ -61,6 +61,16 @@ export const simplifyLine = (pts, tol) => {
   return pts.filter((_, i) => keep[i]);
 };
 
+/** simplifyLine for a closed loop (no repeated end point): split at the point farthest from the start. */
+export const simplifyLoop = (pts, tol) => {
+  if (pts.length < 4) return pts.slice();
+  let m = 0; let md = -1;
+  pts.forEach((p, i) => { const d = dist(p, pts[0]); if (d > md) { md = d; m = i; } });
+  const a = simplifyLine(pts.slice(0, m + 1), tol);
+  const b = simplifyLine([...pts.slice(m), pts[0]], tol);
+  return [...a, ...b.slice(1, -1)];
+};
+
 /**
  * A freehand line as a smooth closed contour (FontLab Pencil): the drawn points are thinned,
  * then joined with cubic curves through them (Catmull–Rom). Corners sharper than 60° stay corners.
@@ -143,3 +153,40 @@ export const setPointType = (contours, keys, smooth) => contours.map((c, ci) => 
   if (smooth) q.smooth = true; else delete q.smooth;
   return q;
 }));
+
+/**
+ * Corners at the selected on-curve points (FontLab smart corners, applied): 'round' puts a curve
+ * of the radius in the corner, 'chamfer' cuts it straight, 'trap' cuts an ink trap (a notch into
+ * the corner) of that depth. Works next to lines and curves (along the handle direction).
+ */
+export const cornerPoints = (contours, keys, radius, mode = 'round') => contours.map((c, ci) => {
+  const n = c.length;
+  if (n < 3 || radius <= 0) return c;
+  let area = 0; c.forEach((p, i) => { const q = c[(i + 1) % n]; area += p.x * q.y - q.x * p.y; });
+  const out = [];
+  c.forEach((p, i) => {
+    if (!p.on || !keys.has(`${ci}:${i}`)) { out.push(p); return; }
+    const a = c[(i - 1 + n) % n]; const b = c[(i + 1) % n];
+    const la = dist(a, p); const lb = dist(b, p);
+    if (la < 1 || lb < 1) { out.push(p); return; }
+    const ua = { x: (a.x - p.x) / la, y: (a.y - p.y) / la }; const ub = { x: (b.x - p.x) / lb, y: (b.y - p.y) / lb };
+    const cos = ua.x * ub.x + ua.y * ub.y;
+    if (cos < -0.98) { out.push(p); return; } // smooth: no corner here
+    // next to a curve, stay within 40% of its handle; next to a line, within half of it
+    const ka = Math.min(radius, la * (a.on ? 0.5 : 0.4)); const kb = Math.min(radius, lb * (b.on ? 0.5 : 0.4));
+    const pa = { x: r(p.x + ua.x * ka), y: r(p.y + ua.y * ka), on: true };
+    const pb = { x: r(p.x + ub.x * kb), y: r(p.y + ub.y * kb), on: true };
+    if (mode === 'chamfer') { out.push(pa, pb); return; }
+    if (mode === 'trap') {
+      // into the ink along the bisector: inside the angle at a convex corner, away from it at a concave one
+      const bx = ua.x + ub.x; const by = ua.y + ub.y; const bl = Math.hypot(bx, by) || 1;
+      const turn = (p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x);
+      const convex = Math.sign(turn) === Math.sign(area);
+      const k = (convex ? 1 : -1) * radius * 0.8;
+      out.push(pa, { x: r(p.x + (bx / bl) * k), y: r(p.y + (by / bl) * k), on: true }, pb);
+      return;
+    }
+    out.push(pa, { x: p.x, y: p.y, on: false }, pb);
+  });
+  return out;
+});
