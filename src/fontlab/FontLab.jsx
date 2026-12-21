@@ -4,7 +4,7 @@ import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, SlidersHorizontal,
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { Button, ConfirmationModal } from '../components/UIComponents';
-import { cn, plural, MOD_KEY } from '../utils/utils';
+import { cn, plural, MOD_KEY, tabKeys } from '../utils/utils';
 import { openProject, compileProject, familyName, styleName, newProjectId, isVariable } from './engine/project';
 import { checkProject } from './engine/health';
 import { listProjects, loadProject, saveProject, deleteProject, keepLabSession, takeLabSession } from './projectStore';
@@ -303,9 +303,9 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
             <Button size="sm" onClick={() => { setTab?.('export'); onShowSidebar?.(); }} title="Download the font" aria-label="Download the font"><Download size={15} /> <span className="hidden sm:inline">Download</span></Button>
           </div>
           <div className="sticky -top-3 sm:-top-4 lg:-top-6 z-20 py-2 -my-2 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur-sm">
-            <div role="tablist" aria-label="Font Lab views" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+            <div role="tablist" aria-label="Font Lab views" onKeyDown={tabKeys} className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
               {MODES.filter(m => !m.variable || isVariable(doc.project)).map(({ value: v, label, icon, title }) => { const Icon = icon; return (
-                <button key={v} type="button" role="tab" aria-selected={mode === v} onClick={() => setMode(v)} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
+                <button key={v} type="button" role="tab" aria-selected={mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => setMode(v)} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
                   <Icon size={13} className="shrink-0 max-[420px]:hidden" /><span className="truncate">{label}</span>
                   {v === 'check' && issues.some(i => i.severity === 'error') && <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" aria-hidden="true" />}{v === 'check' && issues.some(i => i.severity === 'error') && <span className="sr-only">, has problems</span>}
                 </button>

@@ -43,6 +43,7 @@ import {
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
   buildGlyphFileName, fileIndexWidth, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, loadPrefs, savePrefs, mergeSaved, PRESETS, plural,
   positionOffset, applyPositioning,
+  tabKeys,
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
@@ -2550,9 +2551,9 @@ export default function GlyphScopeX() {
             )}
             {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {place === 'overview' && font && (
-              <div role="tablist" aria-label="Overview pages" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+              <div role="tablist" aria-label="Overview pages" onKeyDown={tabKeys} className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
                 {[['overview', 'Summary'], ['kerning', 'Kerning'], ['specimen', 'Specimen']].map(([id, label]) => (
-                  <button key={id} type="button" role="tab" aria-selected={viewMode === id} onClick={() => { if (viewMode !== id) goToView(id); }} className={cn('px-2.5 py-1 rounded-md text-xs font-medium', viewMode === id ? 'bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200')}>{label}</button>
+                  <button key={id} type="button" role="tab" aria-selected={viewMode === id} tabIndex={viewMode === id ? 0 : -1} onClick={() => { if (viewMode !== id) goToView(id); }} className={cn('px-2.5 py-1 rounded-md text-xs font-medium', viewMode === id ? 'bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200')}>{label}</button>
                 ))}
               </div>
             )}

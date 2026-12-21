@@ -99,7 +99,7 @@ const KerningView = ({ fontEntry }) => {
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
               <input value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(PAGE); }} aria-label="Filter kerning pairs" placeholder="Letters, e.g. A or AV" className="pl-8 pr-3 py-1.5 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 w-full sm:w-52" />
             </div>
-            <select aria-label="Sort kerning pairs" value={sort} onChange={(e) => { setSort(e.target.value); setLimit(PAGE); }} className="flex-1 sm:flex-none min-w-0 py-1.5 px-2 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+            <select aria-label="Sort kerning pairs" value={sort} onChange={(e) => { setSort(e.target.value); setLimit(PAGE); }} className="flex-1 sm:flex-none min-w-[9rem] py-1.5 px-2 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
               <option value="strongest">Strongest first</option>
               <option value="tightest">Tightest (most negative)</option>
               <option value="loosest">Loosest (positive)</option>

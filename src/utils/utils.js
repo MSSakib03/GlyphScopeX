@@ -1481,3 +1481,16 @@ export const isStaleChunkError = (err) => /dynamically imported module|Importing
 export const withMinus = (v) => String(v).replace(/(^|[^\w])-(?=\d)/g, '$1\u2212');
 
 export const plural = (n, word, many = `${word}s`) => `${Number(n).toLocaleString()} ${n === 1 ? word : many}`;
+
+/** Arrow keys, Home and End move between the tabs of a role="tablist" row and pick the tab. */
+export const tabKeys = (e) => {
+  const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]:not([disabled])')];
+  const at = tabs.indexOf(document.activeElement);
+  if (at < 0) return;
+  const next = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  const tab = tabs[(next + tabs.length) % tabs.length];
+  tab.focus();
+  tab.click();
+};

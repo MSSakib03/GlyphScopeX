@@ -395,3 +395,4 @@ export const OpenFontsButton = ({ onFiles, label = 'Open fonts', className }) =>
     <input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={onFiles} />
   </label>
 );
+
