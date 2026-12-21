@@ -83,7 +83,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
   const [ui, setUi] = useState(() => resumedUi || {
     tabs: [...FIXED_TABS, { id: 'text1', type: 'text', text: defaultText(project), mode: 'draw' }],
     active: project.glyphs.some(g => g.contours?.length || g.components?.length) ? 'font' : 'progress',
-    current: null, tool: 'points', inspector: true,
+    current: null, tool: 'points', inspector: typeof window === 'undefined' || window.innerWidth >= 768, // on phones it slides over the page, so it starts closed
     display: { fill: true, points: true, metrics: true, kerning: true }, snap: true,
   });
   uiRef.current = ui;
@@ -431,7 +431,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
 
   const edited = project.glyphs.filter(x => x.edited).length;
   return (
-    <div className="h-full flex flex-col min-h-0 bg-gray-50 dark:bg-gray-950">
+    <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       {/* title bar */}
       <div className="flex items-center gap-1 px-1.5 h-11 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <IconBtn icon={ChevronLeft} label="All projects" onClick={onHome} />
