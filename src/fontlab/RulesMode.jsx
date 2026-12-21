@@ -1,13 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Plus, Trash2, PenTool, ArrowRight } from 'lucide-react';
+import { Plus, Trash2, PenTool, ArrowRight, Sparkles, ListTree, Code2, Activity } from 'lucide-react';
 import { Button } from '../components/UIComponents';
-import { cn } from '../utils/utils';
+import { cn, plural } from '../utils/utils';
 import { addGlyph } from './engine/edits';
 import { uniName } from './engine/project';
 import { RULE_FEATURES, buildRuleTables } from './engine/rules';
 import { readLayoutSummary } from './engine/layout';
 import { fieldCls, labelCls, panelCls, namesFrom } from './labUtils';
+import { autoFeatureRules, AUTO_FEATURE_LABELS } from './engine/autoFeatures';
+import FeaturesCode from '../editor/FeaturesCode';
+import FeatureTrace from '../editor/FeatureTrace';
+
+const TABS = [
+  { id: 'rules', label: 'Rules', icon: ListTree },
+  { id: 'code', label: 'Code', icon: Code2 },
+  { id: 'trace', label: 'Step by step', icon: Activity },
+];
 
 const featureOf = (tag) => RULE_FEATURES.find(f => f.tag === tag);
 /** Quick starts for Bangla: the feature and what to type. */
@@ -24,7 +33,44 @@ const BANGLA = [
  * The Rules view: replacements (ligatures, conjuncts, alternates) and kerning pairs written for
  * this font, kept with the project and joined to the font's own rules when it is built.
  */
-const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
+const RulesMode = (props) => {
+  const [tab, setTab] = useState(() => { try { return localStorage.getItem('gsx.lab.featuresTab') || 'rules'; } catch { return 'rules'; } });
+  const pick = (t) => { setTab(t); try { localStorage.setItem('gsx.lab.featuresTab', t); } catch { /* private mode */ } };
+  const { project, apply, buffer, onEditGlyph, onEditGid } = props;
+  return (
+    <div className="space-y-4">
+      <div role="tablist" aria-label="Features" className="flex w-fit bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+        {TABS.map(({ id, label, icon }) => { const Icon = icon; return (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => pick(id)}
+            className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium', tab === id ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900')}>
+            <Icon size={14} /> {label}
+          </button>
+        ); })}
+      </div>
+      {tab === 'rules' && <RulesList {...props} />}
+      {tab === 'code' && <FeaturesCode project={project} apply={apply} />}
+      {tab === 'trace' && <FeatureTrace project={project} buffer={buffer} onEditGlyph={(gid) => (onEditGid ? onEditGid(gid) : onEditGlyph?.(project.glyphs[gid]?.name))} />}
+    </div>
+  );
+};
+
+/** Make features from glyph names: a.ss01 → ss01, f_i → liga, B.sc → smcp. */
+const AutoFeatures = ({ project, apply }) => {
+  const { rules, byFeature } = useMemo(() => autoFeatureRules(project), [project]);
+  if (!rules.length) return null;
+  return (
+    <div className={cn(panelCls, 'p-4 flex flex-wrap items-center gap-3')}>
+      <Sparkles size={16} className="text-brand-600 dark:text-brand-400" />
+      <div className="min-w-0 flex-1">
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Features from glyph names</h3>
+        <p className="text-xs text-gray-500 dark:text-gray-400">{Object.entries(byFeature).map(([t, n]) => `${AUTO_FEATURE_LABELS[t] || t} (${t}): ${n}`).join(' · ')}</p>
+      </div>
+      <Button size="sm" onClick={() => apply((p) => ({ ...p, rules: [...(p.rules || []), ...autoFeatureRules(p).rules] }), `Added ${plural(rules.length, 'rule')} from glyph names`)}><Plus size={14} /> Add {plural(rules.length, 'rule')}</Button>
+    </div>
+  );
+};
+
+const RulesList = ({ project, apply, family, buffer, onEditGlyph }) => {
   const [feature, setFeature] = useState('liga');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -77,6 +123,7 @@ const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
 
   return (
     <div className="space-y-4">
+      <AutoFeatures project={project} apply={apply} />
       <div className={cn(panelCls, 'p-4 space-y-3')}>
         <div>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Add a rule</h3>
@@ -120,7 +167,7 @@ const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
                 <li key={i} className="py-2 flex items-center gap-2 text-xs">
                   <span className="w-12 shrink-0 font-mono text-gray-400">{r.feature}</span>
                   <span className="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">
-                    <span className="font-mono" title={r.input.join(' ')}>{shown(r.input)}</span> <ArrowRight size={11} className="inline text-gray-400" /> <span className="font-mono">{r.kind === 'kern' ? `${r.value > 0 ? '+' : ''}${r.value}` : r.output}</span>
+                    <span className="font-mono" title={r.input.join(' ')}>{shown(r.input)}</span> <ArrowRight size={11} className="inline text-gray-400" /> <span className="font-mono">{r.kind === 'kern' ? `${r.value > 0 ? '+' : ''}${r.value}` : r.kind === 'alt' ? `one of ${(r.alternates || []).join(', ')}` : r.outputs?.length > 1 ? r.outputs.join(' ') : r.output}</span>
                     {problem && <span className="block text-[11px] text-amber-600 dark:text-amber-400">{problem.message}</span>}
                   </span>
                   {r.kind === 'sub' && onEditGlyph && <Button variant="ghost" size="sm" onClick={() => onEditGlyph(r.output)} title={`Draw ${r.output}`}><PenTool size={13} /><span className="hidden sm:inline">Draw</span></Button>}

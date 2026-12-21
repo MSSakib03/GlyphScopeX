@@ -508,6 +508,19 @@ export const singleSubtable = (map) => {
   return w.toBytes();
 };
 
+/** MultipleSubst (one glyph → several) or AlternateSubst (one glyph → a choice), format 1, from Map(from gid → [gids]). */
+const sequenceSubtable = (map) => {
+  const from = [...map.keys()].sort((x, y) => x - y);
+  const w = new Writer(256);
+  w.u16(1).u16(0).u16(from.length);
+  const rec = from.map(() => { const at = w.pos; w.u16(0); return at; });
+  from.forEach((g, i) => { w.setU16(rec[i], w.pos); const list = map.get(g); w.u16(list.length); list.forEach(x => w.u16(x)); });
+  w.setU16(2, w.pos); w.u16(1).u16(from.length); from.forEach(g => w.u16(g));
+  return w.toBytes();
+};
+export const multipleSubtable = sequenceSubtable;
+export const alternateSubtable = sequenceSubtable;
+
 /**
  * A whole GSUB or GPOS table: every script's default language system lists every feature;
  * every lookup is an Extension lookup.

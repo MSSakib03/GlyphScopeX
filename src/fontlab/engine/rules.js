@@ -2,7 +2,7 @@
 // kerning pairs (GPOS). They are kept with the project as data and joined to the font's own
 // layout each time the font is built, so they can be changed or removed later.
 
-import { writeLayout, ligatureSubtable, singleSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
+import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
 import { buildAnchorLookups, gdefWithMarks } from './anchors';
 import { flattenKerning, hasKerning } from './kerning';
 
@@ -40,9 +40,19 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
   // kerning from the source data (groups expanded), then pairs written as rules
   const pairs = flattenKerning(p); // left → [[right, value]]
   rules.forEach((r, index) => {
-    const ids = idsOf(p, [...r.input, ...(r.kind === 'sub' ? [r.output] : [])]);
-    const missing = [...r.input, ...(r.kind === 'sub' ? [r.output] : [])].filter((_, i) => ids[i] === null);
+    const outs = r.kind === 'alt' ? (r.alternates || []) : r.kind === 'sub' ? (r.outputs?.length ? r.outputs : [r.output]) : [];
+    const ids = idsOf(p, [...r.input, ...outs]);
+    const missing = [...r.input, ...outs].filter((_, i) => ids[i] === null);
     if (missing.length) { problems.push({ index, message: `Not in the font: ${missing.join(', ')}` }); return; }
+    if (r.kind === 'alt' || (r.kind === 'sub' && r.outputs?.length > 1)) {
+      if (r.input.length !== 1 || !outs.length) { problems.push({ index, message: r.kind === 'alt' ? 'Alternates replace one glyph.' : 'Only one glyph can become several.' }); return; }
+      if (!sub.has(r.feature)) sub.set(r.feature, { ligs: [], singles: new Map(), multi: new Map(), alts: new Map() });
+      const f = sub.get(r.feature); const key = r.kind === 'alt' ? 'alts' : 'multi';
+      f[key] ||= new Map();
+      if (f[key].has(ids[0])) { problems.push({ index, message: 'An earlier rule in this feature already replaces that glyph.' }); return; }
+      f[key].set(ids[0], ids.slice(1));
+      return;
+    }
     if (r.kind === 'kern') {
       if (r.input.length !== 2 || !Number.isFinite(r.value)) { problems.push({ index, message: 'A kerning pair needs two glyphs and a number.' }); return; }
       const [l, rt] = ids;
@@ -53,7 +63,7 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
     }
     const input = ids.slice(0, r.input.length); const out = ids[ids.length - 1];
     if (!input.length) { problems.push({ index, message: 'Nothing to replace.' }); return; }
-    if (!sub.has(r.feature)) sub.set(r.feature, { ligs: [], singles: new Map() });
+    if (!sub.has(r.feature)) sub.set(r.feature, { ligs: [], singles: new Map(), multi: new Map(), alts: new Map() });
     const f = sub.get(r.feature);
     if (input.length === 1) {
       if (f.singles.has(input[0])) { problems.push({ index, message: 'An earlier rule in this feature already replaces that glyph.' }); return; }
@@ -71,6 +81,8 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
       const f = sub.get(tag); const idx = [];
       if (f.ligs.length) { idx.push(lookups.length); lookups.push({ type: 4, subtables: [ligatureSubtable(f.ligs)] }); }
       if (f.singles.size) { idx.push(lookups.length); lookups.push({ type: 1, subtables: [singleSubtable(f.singles)] }); }
+      if (f.multi?.size) { idx.push(lookups.length); lookups.push({ type: 2, subtables: [multipleSubtable(f.multi)] }); }
+      if (f.alts?.size) { idx.push(lookups.length); lookups.push({ type: 3, subtables: [alternateSubtable(f.alts)] }); }
       features.push({ tag, lookups: idx });
     });
     GSUB = writeLayout('GSUB', RULE_SCRIPTS, features, lookups);

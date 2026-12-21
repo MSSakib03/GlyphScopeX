@@ -183,11 +183,11 @@ const x0name = (contour) => contour.children.find(x => x.name === 'point')?.attr
 
 const FEA_NAME = /^[A-Za-z_.][A-Za-z0-9_.-]{0,62}$/;
 const KEYWORDS = new Set(['anchor', 'anonymous', 'by', 'contour', 'cursive', 'device', 'enum', 'exclude_dflt', 'feature', 'from', 'ignore', 'include', 'include_dflt', 'language', 'languagesystem', 'lookup', 'lookupflag', 'mark', 'nameid', 'parameters', 'position', 'pos', 'required', 'script', 'substitute', 'sub', 'subtable', 'table', 'useExtension', 'valueRecordDef']);
-const feaGlyph = (n) => (n === '.notdef' ? n : FEA_NAME.test(n) && !/^\./.test(n) ? (KEYWORDS.has(n) ? `\\${n}` : n) : null);
+export const feaGlyph = (n) => (n === '.notdef' ? n : FEA_NAME.test(n) && !/^\./.test(n) ? (KEYWORDS.has(n) ? `\\${n}` : n) : null);
 const feaClass = (names) => (names.length === 1 ? names[0] : `[${names.join(' ')}]`);
 
 /** The font's substitutions (GSUB lookup types 1–4 and chained contexts of format 3) as feature code. */
-const gsubToFea = (p) => {
+export const gsubToFea = (p) => {
   const bytes = p.raw.GSUB;
   if (!bytes) return { text: '', skipped: 0, systems: [] };
   const L = readLayout(bytes, 'GSUB');
@@ -278,13 +278,14 @@ const gsubToFea = (p) => {
 
 /** The project's own substitution rules as feature code (applied after the font's). */
 const rulesToFea = (p) => {
-  const subs = (p.rules || []).filter(r => r.kind === 'sub');
+  const subs = (p.rules || []).filter(r => r.kind === 'sub' || r.kind === 'alt');
   if (!subs.length) return '';
   const byFeature = new Map();
   subs.forEach(r => {
-    const input = r.input.map(feaGlyph); const out = feaGlyph(r.output);
-    if (input.some(x => !x) || !out) return;
-    (byFeature.get(r.feature) || byFeature.set(r.feature, []).get(r.feature)).push(`sub ${input.join(' ')} by ${out};`);
+    const input = r.input.map(feaGlyph);
+    const outs = (r.kind === 'alt' ? r.alternates : r.outputs?.length ? r.outputs : [r.output]).map(feaGlyph);
+    if (input.some(x => !x) || !outs.length || outs.some(x => !x)) return;
+    (byFeature.get(r.feature) || byFeature.set(r.feature, []).get(r.feature)).push(r.kind === 'alt' ? `sub ${input[0]} from [${outs.join(' ')}];` : `sub ${input.join(' ')} by ${outs.join(' ')};`);
   });
   return [...byFeature].map(([tag, lines]) => `feature ${tag} {\n  # added in GlyphScopeX\n${lines.map(l => `  ${l}\n`).join('')}} ${tag};\n`).join('\n');
 };
