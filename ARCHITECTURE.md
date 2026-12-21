@@ -430,6 +430,10 @@ The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.
   (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
   blwf, pstf, half, pres or liga); SVG file names are read as code points, sequences or glyph
   names, so a folder of drawings lands in the right glyphs in one step.
+- **Many fonts at once** (`BatchBuilder`, `engine/batch.js`): `applyBatch` runs the chosen
+  changes on each project (Check's recommended fixes, shared line spacing from `familyExtent`,
+  `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the
+  formats are applied while each file is built, and the files go out in one ZIP.
 - **Hinting** (`engine/autohint.js`): vertical-only hinting written as TrueType bytecode. Zones
   (baseline, descender, x-height, cap height, ascender, Bangla headline) are measured from the
   font's letters into the cvt table; each glyph gets SVTCA[y], MIAP (rounded) for points on a

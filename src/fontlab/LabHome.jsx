@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlaskConical, FilePen, Upload, Trash2, FolderOpen, Clock, Spline, Combine, Sparkles, PencilRuler, ArrowRight } from 'lucide-react';
+import { FlaskConical, FilePen, Upload, Trash2, FolderOpen, Clock, Spline, Combine, Sparkles, PencilRuler, ArrowRight, Layers } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { panelCls } from './labUtils';
@@ -11,7 +11,7 @@ const when = (t) => {
 };
 
 /** The Lab's start page: ways to begin, and the projects kept on this device. */
-const LabHome = ({ fontList, activeFontId = null, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, onCreate, busy }) => {
+const LabHome = ({ fontList, activeFontId = null, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, onCreate, onBatch, busy }) => {
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList.find(f => f.id === activeFontId) || fontList[fontList.length - 1] || null;
   return (
@@ -43,6 +43,14 @@ const LabHome = ({ fontList, activeFontId = null, projects, onEditFont, onOpenPr
           <input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={onOpenFonts} />
         </label>
       </div>
+
+      {onBatch && (
+        <button type="button" onClick={onBatch} className={cn(panelCls, 'w-full p-3 flex items-center gap-3 text-left hover:border-brand-300 dark:hover:border-brand-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500')}>
+          <Layers size={18} className="shrink-0 text-brand-600 dark:text-brand-400" />
+          <span className="flex-1 min-w-0 text-sm text-gray-700 dark:text-gray-200">Changing a whole family? <b>Fix many fonts at once</b>: the same line spacing, names, licence, hinting and fixes for every style, in one download.</span>
+          <ArrowRight size={16} className="shrink-0 text-gray-400" />
+        </button>
+      )}
 
       <button type="button" onClick={onCreate} className={cn(panelCls, 'w-full p-3 flex items-center gap-3 text-left hover:border-brand-300 dark:hover:border-brand-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500')}>
         <PencilRuler size={18} className="shrink-0 text-brand-600 dark:text-brand-400" />

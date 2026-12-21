@@ -18,6 +18,7 @@ import VariableMode from './VariableMode';
 import VariableBuilder from './VariableBuilder';
 import MergeBuilder from './MergeBuilder';
 import NewFont from './NewFont';
+import BatchBuilder from './BatchBuilder';
 import RulesMode from './RulesMode';
 import AnchorsMode from './AnchorsMode';
 import GlyphPanel from './GlyphPanel';
@@ -287,10 +288,12 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
         <MergeBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={openBuilt} onBack={() => setScreen('create')} />
       ) : !doc && screen === 'variable' ? (
         <VariableBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBuilt(bytes, { ...o, mode: 'axes' })} onBack={() => setScreen('create')} />
+      ) : !doc && screen === 'batch' ? (
+        <BatchBuilder fontList={fontList} openSource={openSource} onOpenFonts={onOpenFonts} onAddFont={onAddFont} onBack={() => setScreen(null)} />
       ) : !doc && screen === 'create' ? (
         <CreateHome onNew={() => setScreen('new')} onJoin={() => setScreen('merge')} onMakeVariable={() => setScreen('variable')} projects={projects} onOpenProject={(id) => { parked.current = null; openSaved(id); }} />
       ) : !doc ? (
-        <LabHome fontList={fontList} activeFontId={activeFontId} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onCreate={() => setScreen('create')} busy={busy} />
+        <LabHome fontList={fontList} activeFontId={activeFontId} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onCreate={() => setScreen('create')} onBatch={() => setScreen('batch')} busy={busy} />
       ) : (
         <>
           <div className="flex items-center gap-2 flex-wrap">
