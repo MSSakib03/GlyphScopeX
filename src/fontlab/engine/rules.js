@@ -3,6 +3,7 @@
 // layout each time the font is built, so they can be changed or removed later.
 
 import { writeLayout, ligatureSubtable, singleSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
+import { buildAnchorLookups, gdefWithMarks } from './anchors';
 
 /** Features a rule can go in, with what they are for. Indic forms (Bangla, Hindi and the other Indic scripts) only act in Indic text. */
 export const RULE_FEATURES = [
@@ -70,23 +71,34 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
     });
     GSUB = writeLayout('GSUB', RULE_SCRIPTS, features, lookups);
   }
-  const GPOS = pairs.size ? writeLayout('GPOS', RULE_SCRIPTS, [{ tag: 'kern', lookups: [0] }], [{ type: 2, subtables: pairPosSubtables(pairs) }]) : null;
-  return { GSUB, GPOS, problems };
+  // GPOS: kerning, then the mark anchors (each anchor group is a lookup)
+  const posLookups = pairs.size ? [{ type: 2, subtables: pairPosSubtables(pairs) }] : [];
+  const posFeatures = pairs.size ? [{ tag: 'kern', lookups: [0] }] : [];
+  const anchors = buildAnchorLookups(p, p.anchors || [], posLookups.length);
+  posLookups.push(...anchors.lookups);
+  anchors.features.forEach(f => posFeatures.push(f));
+  const GPOS = posLookups.length ? writeLayout('GPOS', RULE_SCRIPTS, posFeatures, posLookups) : null;
+  return { GSUB, GPOS, problems, anchorProblems: anchors.problems, marks: anchors.marks, bases: anchors.bases };
 };
 
 /** The font's own GSUB and GPOS with the rules joined in (glyph ids already match). */
 export const withRules = (p, tables) => {
-  if (!p.rules?.length) return tables;
-  const { GSUB, GPOS } = buildRuleTables(p);
+  if (!hasUserLayout(p)) return tables;
+  const { GSUB, GPOS, marks, bases } = buildRuleTables(p);
   const out = { ...tables };
   if (GSUB) out.GSUB = mergeLayout('GSUB', tables.GSUB || null, GSUB, { glyphOffset: 0 });
   if (GPOS) out.GPOS = mergeLayout('GPOS', tables.GPOS || null, GPOS, { glyphOffset: 0 });
+  const gdef = gdefWithMarks(p, tables.GDEF || null, marks, bases);
+  if (gdef) out.GDEF = gdef;
   return out;
 };
 
+/** Whether the project has rules or anchors of its own to join to the font's. */
+export const hasUserLayout = (p) => !!(p.rules?.length || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
+
 // Rules travel inside the saved project as a private table, never in a downloaded font.
 export const RULES_TAG = 'GSXr';
-export const encodeRules = (rules) => new TextEncoder().encode(JSON.stringify({ v: 1, rules }));
-export const decodeRules = (bytes) => {
-  try { const d = JSON.parse(new TextDecoder().decode(bytes)); return Array.isArray(d.rules) ? d.rules : []; } catch { return []; }
-};
+export const encodeRules = (rules, anchors = []) => new TextEncoder().encode(JSON.stringify(anchors.length ? { v: 2, rules, anchors } : { v: 1, rules }));
+const decoded = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes)) || {}; } catch { return {}; } };
+export const decodeRules = (bytes) => { const d = decoded(bytes); return Array.isArray(d.rules) ? d.rules : []; };
+export const decodeAnchors = (bytes) => { const d = decoded(bytes); return Array.isArray(d.anchors) ? d.anchors : []; };

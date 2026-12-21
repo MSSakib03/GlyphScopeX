@@ -14,7 +14,7 @@ import { readLoca, parseGlyph, writeGlyph, writeGlyfLoca, emptyGlyph } from './t
 import { readGvar, writeGvar } from './gvar';
 import { toQuadratic, boundsOfContours, exactBounds, commandsToContours, reverseContour, applyPoint } from './outline';
 import { Reader } from './binary';
-import { withRules, RULES_TAG, encodeRules, decodeRules } from './rules';
+import { withRules, hasUserLayout, RULES_TAG, encodeRules, decodeRules, decodeAnchors } from './rules';
 
 // Tables that are rebuilt from the project
 const REBUILT = new Set(['head', 'hhea', 'maxp', 'OS/2', 'hmtx', 'cmap', 'glyf', 'loca', 'post', 'name', 'gvar', 'CFF ', 'VORG', 'DSIG', RULES_TAG]);
@@ -132,6 +132,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
     gvarInfo: gvar ? { axisCount: gvar.axisCount, shared: gvar.shared } : null,
     raw,
     rules: tables.has(RULES_TAG) ? decodeRules(tables.get(RULES_TAG)) : [],
+    anchors: tables.has(RULES_TAG) ? decodeAnchors(tables.get(RULES_TAG)) : [],
     glyphs,
     originalGlyphCount: numGlyphs,
     dirtyCaches: false,
@@ -288,11 +289,11 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     tables.set(tag, bytes);
   });
   if (dropHinting && tables.has('gasp')) tables.delete('gasp');
-  if (p.rules?.length) {
-    if (forStorage) tables.set(RULES_TAG, encodeRules(p.rules));
-    else {
-      const joined = withRules(p, { GSUB: tables.get('GSUB') || null, GPOS: tables.get('GPOS') || null });
-      ['GSUB', 'GPOS'].forEach(t => { if (joined[t]) tables.set(t, joined[t]); });
+  if (p.rules?.length || p.anchors?.length) {
+    if (forStorage) tables.set(RULES_TAG, encodeRules(p.rules || [], p.anchors || []));
+    else if (hasUserLayout(p)) {
+      const joined = withRules(p, { GSUB: tables.get('GSUB') || null, GPOS: tables.get('GPOS') || null, GDEF: tables.get('GDEF') || null });
+      ['GSUB', 'GPOS', 'GDEF'].forEach(t => { if (joined[t]) tables.set(t, joined[t]); });
     }
   }
   return writeSfnt(tables, 0x00010000);

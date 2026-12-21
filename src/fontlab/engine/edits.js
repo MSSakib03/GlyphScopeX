@@ -122,6 +122,20 @@ export const setSpacing = (p, gid, { advance, lsb, rsb }) => {
 
 export const setGlyphProps = (p, gid, patch) => replaceGlyphs(p, new Map([[gid, { ...p.glyphs[gid], ...patch }]]));
 
+/** Rename a glyph; the project's own rules and mark positions follow the new name. */
+export const renameGlyph = (p, gid, name) => {
+  const old = p.glyphs[gid]?.name;
+  if (!old || !name || old === name) return p;
+  const q = setGlyphProps(p, gid, { name });
+  const swap = (n) => (n === old ? name : n);
+  const keys = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [swap(k), v]));
+  return {
+    ...q,
+    rules: (q.rules || []).map(r => ({ ...r, input: r.input.map(swap), ...(r.output ? { output: swap(r.output) } : {}) })),
+    anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases) })),
+  };
+};
+
 /** Give code points to a glyph; they are taken away from any other glyph. */
 export const setUnicodes = (p, gid, unicodes) => {
   const set = new Set(unicodes);

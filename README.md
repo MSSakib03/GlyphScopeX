@@ -97,6 +97,7 @@ Open it from the main menu, with *Edit font* on any font, or at [`/lab`](https:/
 * **Draw over a picture:** put a PNG or JPG behind the glyph, fade it, size it and move it, then trace it. A glyph from another open font can show behind as a dashed outline.
 * **Replace a drawing:** take a glyph from another open font (sized to the em, the capitals or the x-height), from an SVG file or from SVG on the clipboard.
 * **Metrics and names:** ascender, descender, line gap, Windows limits, x-height and cap height with a live preview; family, style and every name record.
+* **Mark positions:** drag vowel signs (ু ূ ৃ), chandrabindu, hasanta and accents into place on each letter (GPOS mark-to-base and mark-to-mark), copy one place to every letter, or start from the font's own positions.
 * **Joining rules:** add ligatures, conjuncts (`ক্ষ`), ya-phala and other GSUB rules, and kerning pairs, with Bangla quick starts and a live shaping test.
 * **Create font:** start from nothing with the characters you pick, or from an open font (its measures, its characters and, if you want, its drawings to change); type the conjuncts and ligatures it needs; and bring in SVG drawings or a folder of them in the same step.
 * **Join two fonts:** take characters from one font into another (English letters into a Bangla font, for example), with their shaping rules and kerning, sized to match. Where both fonts have a character, pick which one wins.
