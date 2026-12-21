@@ -28,7 +28,22 @@ export const projectToFea = (p) => {
   const byFeature = new Map();
   const push = (tag, line) => (byFeature.get(tag) || byFeature.set(tag, []).get(tag)).push(line);
   const skipped = [];
+  const FLAG_NAMES = [[1, 'RightToLeft'], [2, 'IgnoreBaseGlyphs'], [4, 'IgnoreLigatures'], [8, 'IgnoreMarks']];
+  const flagLine = (f) => `lookupflag ${f ? FLAG_NAMES.filter(([b]) => f & b).map(([, n]) => n).join(' ') : '0'};`;
+  const lastFlag = new Map();
+  const pushRule = (tag, flag, line) => {
+    if ((lastFlag.get(tag) || 0) !== (flag || 0)) { push(tag, flagLine(flag || 0)); lastFlag.set(tag, flag || 0); }
+    push(tag, line);
+  };
+  const setText = (names) => { const g = names.map(feaGlyph); if (g.some(x => !x)) return null; return g.length === 1 ? g[0] : `[${g.join(' ')}]`; };
   (p.rules || []).forEach((r) => {
+    if (r.kind === 'ctx') {
+      const parts = [...(r.backtrack || []).map(setText), ...r.input.map(x => { const t = setText(x); return t && `${t}'`; }), ...(r.lookahead || []).map(setText)];
+      const out = setText([].concat(r.output));
+      if (parts.some(x => !x) || !out) { skipped.push('a rule in context'); return; }
+      pushRule(r.feature, r.flag, `sub ${parts.join(' ')} by ${out};`);
+      return;
+    }
     const input = r.input.map(feaGlyph);
     if (r.kind === 'kern') {
       if (input.some(x => !x)) { skipped.push(r.input.join(' ')); return; }
@@ -37,7 +52,7 @@ export const projectToFea = (p) => {
     }
     const outs = (r.kind === 'alt' ? r.alternates || [] : r.outputs?.length ? r.outputs : [r.output]).map(feaGlyph);
     if (input.some(x => !x) || !outs.length || outs.some(x => !x)) { skipped.push(r.input.join(' ')); return; }
-    push(r.feature, r.kind === 'alt' ? `sub ${input[0]} from [${outs.join(' ')}];` : `sub ${input.join(' ')} by ${outs.join(' ')};`);
+    pushRule(r.feature, r.flag, r.kind === 'alt' ? `sub ${input[0]} from [${outs.join(' ')}];` : `sub ${input.join(' ')} by ${outs.join(' ')};`);
   });
   // kerning: exceptions (glyph pairs) first, so they win over group pairs as in AFDKO
   const ref = (n) => (n.startsWith('@') ? feaClassName(n) : feaGlyph(n));
@@ -130,25 +145,48 @@ export const parseFea = (text, p) => {
     return { names: [glyphName(t)] };
   };
 
+  let flag = 0;
+  const FLAG_BITS = { RightToLeft: 1, IgnoreBaseGlyphs: 2, IgnoreLigatures: 4, IgnoreMarks: 8 };
   const statement = (feature, sink) => {
     const at = line();
     const kw = peek();
+    if (kw === 'lookupflag') {
+      next();
+      let f = 0; let bad = null;
+      while (i < tokens.length && peek() !== ';') {
+        const t = next().t;
+        if (/^\d+$/.test(t)) f |= Number(t);
+        else if (FLAG_BITS[t] !== undefined) f |= FLAG_BITS[t];
+        else bad = t;
+      }
+      next();
+      if (bad) problems.push({ line: at, message: `Only RightToLeft, IgnoreBaseGlyphs, IgnoreLigatures and IgnoreMarks are supported (not ${bad}).` });
+      flag = f & 15;
+      return;
+    }
     if (kw === 'sub' || kw === 'substitute' || kw === 'rsub' || kw === 'reversesub' || kw === 'ignore') {
       if (kw !== 'sub' && kw !== 'substitute') { problems.push({ line: at, message: `${kw} rules aren’t supported here.` }); skipStatement(); return; }
       next();
       const lhs = [];
       while (i < tokens.length && !['by', 'from', ';'].includes(peek())) {
-        if (peek() === "'" || peek() === 'lookup') { problems.push({ line: at, message: 'Contextual rules (with \u2019) aren’t supported in the rules yet; the line was skipped.' }); skipStatement(); return; }
+        if (peek() === 'lookup') { problems.push({ line: at, message: 'Calling a lookup from a rule isn’t supported; write the replacement with “by”.' }); skipStatement(); return; }
         const s = readSet(); if (s.error) { problems.push({ line: at, message: s.error }); skipStatement(); return; }
-        if (peek() === "'") { problems.push({ line: at, message: 'Contextual rules (with \u2019) aren’t supported in the rules yet; the line was skipped.' }); skipStatement(); return; }
+        if (peek() === "'") { next(); s.marked = true; }
         lhs.push(s);
       }
+      const marked = lhs.map((s, k) => (s.marked ? k : -1)).filter(k => k >= 0);
       const how = next()?.t;
       if (how === ';') { problems.push({ line: at, message: 'A substitution needs “by” or “from”.' }); return; }
       const rhs = [];
       while (i < tokens.length && peek() !== ';') { const s = readSet(); if (s.error) { problems.push({ line: at, message: s.error }); skipStatement(); return; } rhs.push(s); }
       next();
       if (!lhs.length || !rhs.length) { problems.push({ line: at, message: 'Something is missing on one side.' }); return; }
+      if (marked.length) {
+        if (how !== 'by' || marked.length !== 1 || rhs.length !== 1 || marked.some((k, n) => n && k !== marked[n - 1] + 1)) { problems.push({ line: at, message: 'In context, mark one glyph (or class) with \u2019 and give one replacement: sub a b\u2019 c by d;' }); return; }
+        const m = marked[0];
+        sink.push({ kind: 'ctx', feature, backtrack: lhs.slice(0, m).map(s => s.names), input: [lhs[m].names], lookahead: lhs.slice(m + 1).map(s => s.names), output: rhs[0].names.length === 1 ? rhs[0].names[0] : rhs[0].names, line: at });
+        return;
+      }
       if (how === 'from') {
         if (lhs.length !== 1 || lhs[0].names.length !== 1 || rhs.length !== 1) { problems.push({ line: at, message: 'Write alternates as: sub a from [a.alt1 a.alt2];' }); return; }
         sink.push({ kind: 'alt', feature, input: lhs[0].names, alternates: rhs[0].names, line: at });
@@ -205,8 +243,10 @@ export const parseFea = (text, p) => {
       if (peek() === 'useExtension') next();
       if (peek() !== '{') { problems.push({ line: at, message: 'Expected { after the lookup name.' }); skipStatement(); return; }
       next();
-      const body = [];
-      while (i < tokens.length && peek() !== '}') statement(feature, body);
+      const body = []; const outer = flag; flag = 0;
+      const own = { push: (r) => body.push(r.kind === 'kernpair' || r.flag !== undefined ? r : { ...r, flag }) };
+      while (i < tokens.length && peek() !== '}') statement(feature, own);
+      flag = outer;
       next(); if (peek() === name) next(); if (peek() === ';') next();
       lookups.set(name, body);
       if (feature) body.forEach(st => sink.push(st));
@@ -219,6 +259,8 @@ export const parseFea = (text, p) => {
   };
 
   const top = [];
+  // every rule takes the lookup flag in force where it is written
+  const withFlag = (sink) => ({ push: (r) => sink.push(flag && r.kind !== 'kernpair' && r.flag === undefined ? { ...r, flag } : r) });
   while (i < tokens.length) {
     const t = peek(); const at = line();
     if (t === 'languagesystem') { skipStatement(); continue; }
@@ -236,8 +278,10 @@ export const parseFea = (text, p) => {
       if (!/^[A-Za-z0-9 ]{4}$/.test(tag || '') || peek() !== '{') { problems.push({ line: at, message: 'Expected: feature tag { … } tag;' }); skipStatement(); continue; }
       if (tag === 'aalt' || tag === 'size') { problems.push({ line: at, message: `The ${tag} feature is made by the compiler; skipped.` }); skipBlock(); continue; }
       next();
-      while (i < tokens.length && peek() !== '}') statement(tag, top);
+      flag = 0;
+      while (i < tokens.length && peek() !== '}') statement(tag, withFlag(top));
       next(); if (peek() === tag) next(); if (peek() === ';') next();
+      flag = 0;
       continue;
     }
     if (t === 'lookup') { statement(null, []); continue; }
@@ -249,11 +293,19 @@ export const parseFea = (text, p) => {
 
   // kerning: classes named kern1./kern2. become kerning groups; other classes become pairs of their glyphs
   top.forEach((st) => {
+    if (st.kind === 'ctx') {
+      const all = [...st.backtrack, ...st.input, ...st.lookahead, [].concat(st.output)].flat();
+      const missing = all.filter(n => !names.has(n));
+      if (missing.length) { problems.push({ line: st.line, message: `Not in the font: ${[...new Set(missing)].join(', ')}` }); return; }
+      const rule = { ...st }; delete rule.line; if (!rule.flag) delete rule.flag;
+      rules.push(rule);
+      return;
+    }
     if (st.kind !== 'kernpair') {
       const all = [...st.input, ...(st.kind === 'alt' ? st.alternates : st.outputs || [st.output])];
       const missing = all.filter(n => !names.has(n));
       if (missing.length) { problems.push({ line: st.line, message: `Not in the font: ${[...new Set(missing)].join(', ')}` }); return; }
-      const rule = { ...st }; delete rule.line;
+      const rule = { ...st }; delete rule.line; if (!rule.flag) delete rule.flag;
       if (!rule.outputs || rule.outputs.length < 2) delete rule.outputs;
       rules.push(rule);
       return;

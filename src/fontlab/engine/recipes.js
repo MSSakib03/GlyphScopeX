@@ -234,7 +234,7 @@ export const toComponents = (p, found) => replaceGlyphs(p, new Map(found.map(({ 
 export const dependentsOf = (p, gid) => {
   const name = p.glyphs[gid]?.name;
   const components = p.glyphs.map((g, i) => (g.components?.some(c => c.glyph === gid) ? i : -1)).filter(i => i >= 0);
-  const rules = (p.rules || []).filter(r => r.input.includes(name) || r.output === name || r.outputs?.includes(name) || r.alternates?.includes(name)).length;
+  const rules = (p.rules || []).filter(r => [r.input, r.output, r.outputs, r.alternates, r.backtrack, r.lookahead].flat(3).includes(name)).length;
   const design = p.design || {};
   const groups = Object.entries(design.groups || {}).filter(([, m]) => m.includes(name)).map(([n]) => n);
   const kerning = Object.keys(design.kerning || {}).filter(k => k.split('|').includes(name)).length;

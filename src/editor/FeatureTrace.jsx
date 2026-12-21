@@ -26,8 +26,8 @@ const Chip = ({ project, gid, changed, onClick, frame }) => {
  * What HarfBuzz does to a piece of text, step by step: the glyphs after each lookup that
  * changed them, with the feature it belongs to. The quickest way to see why a conjunct breaks.
  */
-const FeatureTrace = ({ project, buffer, onEditGlyph }) => {
-  const [text, setText] = useState(() => (hasBangla(project) ? 'ক্ষ্ম র্ক ক্র শ্রী' : 'office fi'));
+const FeatureTrace = ({ project, buffer, onEditGlyph, initialText = null }) => {
+  const [text, setText] = useState(() => initialText || (hasBangla(project) ? 'ক্ষ্ম র্ক ক্র শ্রী' : 'office fi'));
   const [features, setFeatures] = useState('');
   const [result, setResult] = useState(null); // { key, steps, final, error }
   const [onlyChanged, setOnlyChanged] = useState(true);

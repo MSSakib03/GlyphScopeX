@@ -43,10 +43,11 @@ feature kern { pos @kern1.A V -50; pos B V -10; pos A missing 5; } kern;`;
       { kind: 'sub', feature: 'dlig', input: ['A', 'V'], output: 'B' },
       { kind: 'sub', feature: 'ss02', input: ['B'], output: 'A', outputs: ['A', 'V'] },
       { kind: 'alt', feature: 'salt', input: ['A'], alternates: ['B', 'V'] },
+      { kind: 'ctx', feature: 'calt', backtrack: [], input: [['A']], lookahead: [['V']], output: 'B' },
     ]);
     expect(r.kerning).toEqual({ '@kern1.A|V': -50, 'B|V': -10 });
     expect(r.groups).toEqual({ '@kern1.A': ['A', 'B'] });
-    expect(r.problems.map(x => x.line)).toEqual([8, 9]);
+    expect(r.problems.map(x => x.line)).toEqual([9]);
   });
 
   it('builds multiple and alternate substitutions into the font', async () => {
@@ -98,5 +99,24 @@ describe('shaping trace', () => {
     expect(names(liga)).toEqual(['f_i', 'A', 'V']);
     expect(steps.some(s => s.feature === 'kern' && s.table === 'GPOS')).toBe(true);
     expect(final.map(x => p.glyphs[x.g].name)).toEqual(['f_i', 'A', 'V']);
+  });
+});
+
+describe('rules in context and lookup flags', () => {
+  it('parses, builds and writes back a rule in context', async () => {
+    let p = await open(makeTestFontBuffer({ kerning: false }));
+    const r = parseFea("feature calt {\n  lookupflag IgnoreMarks;\n  sub A' V by B;\n  sub [A B] V' by A;\n} calt;", p);
+    expect(r.problems).toEqual([]);
+    expect(r.rules).toEqual([
+      { kind: 'ctx', feature: 'calt', backtrack: [], input: [['A']], lookahead: [['V']], output: 'B', flag: 8 },
+      { kind: 'ctx', feature: 'calt', backtrack: [['A', 'B']], input: [['V']], lookahead: [], output: 'A', flag: 8 },
+    ]);
+    p = applyFea(p, r);
+    expect(await shapeNames(p, 'AV')).toEqual(['B', 'A']);
+    expect(await shapeNames(p, 'AB')).toEqual(['A', 'B']);
+    expect(await shapeNames(p, 'BV')).toEqual(['B', 'A']);
+    const again = parseFea(projectToFea(p), p);
+    expect(again.problems).toEqual([]);
+    expect(again.rules).toEqual(p.rules);
   });
 });

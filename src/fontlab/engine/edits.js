@@ -132,7 +132,12 @@ export const renameGlyph = (p, gid, name) => {
   const keys = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [swap(k), v]));
   return renameInSource({
     ...q,
-    rules: (q.rules || []).map(r => ({ ...r, input: r.input.map(swap), ...(r.output ? { output: swap(r.output) } : {}) })),
+    rules: (q.rules || []).map((r) => {
+      const deep = (v) => (Array.isArray(v) ? v.map(deep) : swap(v));
+      const next = { ...r, input: deep(r.input) };
+      ['output', 'outputs', 'alternates', 'backtrack', 'lookahead'].forEach((k) => { if (r[k] !== undefined) next[k] = deep(r[k]); });
+      return next;
+    }),
     anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases) })),
   }, old, name);
 };

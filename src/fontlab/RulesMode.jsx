@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Plus, Trash2, PenTool, ArrowRight, Sparkles, ListTree, Code2, Activity } from 'lucide-react';
+import { Plus, Trash2, PenTool, ArrowRight, Sparkles, ListTree, Code2, Activity, Grid3x3 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { addGlyph } from './engine/edits';
@@ -11,11 +11,14 @@ import { fieldCls, labelCls, panelCls, namesFrom } from './labUtils';
 import { autoFeatureRules, AUTO_FEATURE_LABELS } from './engine/autoFeatures';
 import FeaturesCode from '../editor/FeaturesCode';
 import FeatureTrace from '../editor/FeatureTrace';
+import ConjunctMatrix from '../editor/ConjunctMatrix';
+import { hasBangla } from './engine/conjuncts';
 
 const TABS = [
   { id: 'rules', label: 'Rules', icon: ListTree },
   { id: 'code', label: 'Code', icon: Code2 },
   { id: 'trace', label: 'Step by step', icon: Activity },
+  { id: 'conjuncts', label: 'Conjuncts', icon: Grid3x3, bangla: true },
 ];
 
 const featureOf = (tag) => RULE_FEATURES.find(f => f.tag === tag);
@@ -36,11 +39,13 @@ const BANGLA = [
 const RulesMode = (props) => {
   const [tab, setTab] = useState(() => { try { return localStorage.getItem('gsx.lab.featuresTab') || 'rules'; } catch { return 'rules'; } });
   const pick = (t) => { setTab(t); try { localStorage.setItem('gsx.lab.featuresTab', t); } catch { /* private mode */ } };
-  const { project, apply, buffer, onEditGlyph, onEditGid } = props;
+  const { project, apply, buffer, onEditGlyph, onEditGid, family } = props;
+  const [traceText, setTraceText] = useState(null);
+  const editGid = (gid) => (onEditGid ? onEditGid(gid) : onEditGlyph?.(project.glyphs[gid]?.name));
   return (
     <div className="space-y-4">
       <div role="tablist" aria-label="Features" className="flex w-fit bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
-        {TABS.map(({ id, label, icon }) => { const Icon = icon; return (
+        {TABS.filter(t => !t.bangla || hasBangla(project)).map(({ id, label, icon }) => { const Icon = icon; return (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => pick(id)}
             className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium', tab === id ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900')}>
             <Icon size={14} /> {label}
@@ -49,7 +54,8 @@ const RulesMode = (props) => {
       </div>
       {tab === 'rules' && <RulesList {...props} />}
       {tab === 'code' && <FeaturesCode project={project} apply={apply} />}
-      {tab === 'trace' && <FeatureTrace project={project} buffer={buffer} onEditGlyph={(gid) => (onEditGid ? onEditGid(gid) : onEditGlyph?.(project.glyphs[gid]?.name))} />}
+      {tab === 'trace' && <FeatureTrace key={traceText || ''} initialText={traceText} project={project} buffer={buffer} onEditGlyph={editGid} />}
+      {tab === 'conjuncts' && hasBangla(project) && <ConjunctMatrix project={project} buffer={buffer} apply={apply} family={family} onEditGlyph={editGid} onTrace={(t) => { setTraceText(t); pick('trace'); }} />}
     </div>
   );
 };
@@ -167,7 +173,10 @@ const RulesList = ({ project, apply, family, buffer, onEditGlyph }) => {
                 <li key={i} className="py-2 flex items-center gap-2 text-xs">
                   <span className="w-12 shrink-0 font-mono text-gray-400">{r.feature}</span>
                   <span className="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">
-                    <span className="font-mono" title={r.input.join(' ')}>{shown(r.input)}</span> <ArrowRight size={11} className="inline text-gray-400" /> <span className="font-mono">{r.kind === 'kern' ? `${r.value > 0 ? '+' : ''}${r.value}` : r.kind === 'alt' ? `one of ${(r.alternates || []).join(', ')}` : r.outputs?.length > 1 ? r.outputs.join(' ') : r.output}</span>
+                    {r.kind === 'ctx'
+                      ? <span className="font-mono" title="Replaced only between these glyphs">{[...(r.backtrack || []).map(x => shown(x)), ...r.input.map(x => `${shown(x)}’`), ...(r.lookahead || []).map(x => shown(x))].join(' ')}</span>
+                      : <span className="font-mono" title={r.input.join(' ')}>{shown(r.input)}</span>} <ArrowRight size={11} className="inline text-gray-400" /> <span className="font-mono">{r.kind === 'kern' ? `${r.value > 0 ? '+' : ''}${r.value}` : r.kind === 'alt' ? `one of ${(r.alternates || []).join(', ')}` : r.kind === 'ctx' ? [].concat(r.output).join(' ') : r.outputs?.length > 1 ? r.outputs.join(' ') : r.output}</span>
+                    {r.flag ? <span className="ml-1 text-[10px] text-gray-400">{r.flag & 8 ? 'skips marks' : r.flag & 4 ? 'skips ligatures' : 'with flags'}</span> : null}
                     {problem && <span className="block text-[11px] text-amber-600 dark:text-amber-400">{problem.message}</span>}
                   </span>
                   {r.kind === 'sub' && onEditGlyph && <Button variant="ghost" size="sm" onClick={() => onEditGlyph(r.output)} title={`Draw ${r.output}`}><PenTool size={13} /><span className="hidden sm:inline">Draw</span></Button>}
