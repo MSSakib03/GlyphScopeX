@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Search, X, CheckSquare, Square, Plus, Copy, Trash2, PenTool, FileUp, FolderUp, Ligature, LayoutGrid, List, StickyNote, EyeOff, Puzzle, Link2, SlidersHorizontal, Check } from 'lucide-react';
+import { Search, X, CheckSquare, Square, Plus, Copy, Trash2, PenTool, FileUp, FolderUp, Ligature, LayoutGrid, List, StickyNote, EyeOff, Puzzle, Link2, SlidersHorizontal, Check, Hammer } from 'lucide-react';
+import BuildGlyphs from '../editor/BuildGlyphs';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { glyphBounds, inkBounds } from './engine/project';
@@ -93,6 +94,7 @@ const KINDS = [
 const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, setFilter, onShowTools, edited, editing, setEditing, closeEditor, refOptions, refId, setRefId, refProject, family, loadFont }) => {
   const [adding, setAdding] = useState(false);
   const [ligating, setLigating] = useState(false);
+  const [building, setBuilding] = useState(false);
   const [query, setQuery] = useState('');
   const [size, setSize] = useState(88);
   const [kind, setKind] = useState('all');
@@ -164,6 +166,7 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
       <div className="flex flex-wrap items-center gap-1.5">
         <Button variant="secondary" size="sm" onClick={() => setAdding(a => !a)} aria-expanded={adding}><Plus size={14} /> Add glyphs</Button>
         <Button variant="secondary" size="sm" onClick={() => setLigating(a => !a)} aria-expanded={ligating} title="Make conjuncts and ligatures from the letters they join, with their rules"><Ligature size={14} /> New ligatures</Button>
+        <Button variant="secondary" size="sm" onClick={() => setBuilding(a => !a)} aria-expanded={building} title="Accented letters from a letter and an accent, glyphs from their recipes, and copies turned into components"><Hammer size={14} /> Build glyphs</Button>
         <label className={uploadCls} title={SVG_NAMES}>
           <FileUp size={14} /> Import SVGs<input type="file" accept=".svg,image/svg+xml" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />
         </label>
@@ -174,6 +177,7 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
         {ids.length > 0 && <Button variant="secondary" size="sm" onClick={() => apply((p) => duplicateGlyphs(p, ids), `Copied ${plural(ids.length, 'glyph')}`)}><Copy size={14} /> Duplicate</Button>}
         {ids.length > 0 && <Button variant="danger" size="sm" disabled={ids.includes(0)} title={ids.includes(0) ? 'The .notdef glyph has to stay' : 'Take these glyphs out of the font (undo brings them back)'} onClick={() => { apply((p) => clearGlyphs(p, ids), `Removed ${plural(ids.length, 'glyph')}`); setSelection(new Set()); toast(`Removed ${plural(ids.length, 'glyph')}. Undo brings ${ids.length === 1 ? 'it' : 'them'} back.`); }}><Trash2 size={14} /> Remove</Button>}
       </div>
+      {building && <BuildGlyphs project={project} apply={apply} family={family} onClose={() => setBuilding(false)} onDone={(gids) => { setBuilding(false); if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected', ids: gids }); } }} />}
       {ligating && <LigaturePanel project={project} apply={apply} onDone={(gids) => { setLigating(false); if (gids.length === 1) setEditing(gids[0]); else if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected', ids: gids }); } }} />}
       {adding && <AddGlyphs project={project} apply={apply} onDone={(gids) => { setAdding(false); if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected', ids: gids }); } }} />}
       <div className="flex flex-wrap items-center gap-2">

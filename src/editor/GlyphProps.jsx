@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Link2, Flag, Tag, StickyNote, EyeOff, TriangleAlert } from 'lucide-react';
+import { Link2, Flag, Tag, StickyNote, EyeOff, TriangleAlert, Hammer } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { cn } from '../utils/utils';
 import NumberField from './NumberField';
 import { glyphBounds } from '../fontlab/engine/project';
@@ -10,6 +11,7 @@ import { fieldCls, labelCls, hex } from '../fontlab/labUtils';
 import { FLAGS } from './editorUtils';
 import { OUTLINE_CHECKS, glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { fixOutlineIn } from '../fontlab/engine/health';
+import { suggestRecipe, buildFromRecipe, dependentsOf } from '../fontlab/engine/recipes';
 
 const TextField = ({ label, value, onCommit, placeholder, ariaLabel, mono = false, multiline = false }) => {
   const [v, setV] = useState(value || '');
@@ -94,9 +96,58 @@ const GlyphProps = ({ project, gid, apply, checksOff = null }) => {
         <input type="checkbox" className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" checked={!meta.noExport} onChange={(e) => apply((p) => setMeta(p, [gid], { noExport: !e.target.checked || undefined }), e.target.checked ? `${what} goes into downloads` : `${what} stays out of downloads`)} />
         <EyeOff size={12} className="text-gray-400" /> Include in downloaded fonts
       </label>
+      <RecipeField project={project} gid={gid} apply={apply} />
+      <UsedIn project={project} gid={gid} />
       <GlyphProblems project={project} gid={gid} apply={apply} checksOff={checksOff} />
     </div>
   );
+};
+
+/** How the glyph is built from others: = A + acute, = f & i. */
+const RecipeField = ({ project, gid, apply }) => {
+  const g = project.glyphs[gid];
+  const own = g.meta?.recipe || '';
+  const suggested = own ? null : suggestRecipe(project, gid);
+  const [v, setV] = useState(own);
+  const [was, setWas] = useState(own);
+  if (was !== own) { setWas(own); setV(own); }
+  const text = v.trim() || suggested || '';
+  const build = (linked) => {
+    const r = buildFromRecipe(project, gid, text, { linked });
+    if (r.error) { toast.error(r.error); return; }
+    apply(() => r.project, `Built ${g.name} from ${text.replace(/^=\s*/, '')}`);
+  };
+  return (
+    <div className="space-y-1">
+      <label className="block">
+        <span className={cn(labelCls, 'flex items-center gap-1')}><Hammer size={11} /> Recipe</span>
+        <input value={v} onChange={(e) => setV(e.target.value)} placeholder={suggested || '= A + acute, = f & i'} aria-label="Recipe: how this glyph is built from others"
+          onKeyDown={(e) => { if (e.key === 'Enter' && text) { e.preventDefault(); build(true); } }}
+          className={cn(fieldCls, 'mt-0.5 py-1 text-sm')} title="Parts joined by + (a mark on the base, placed by anchors) or & (side by side). Add @x,y to move a part and ^width at the end." />
+      </label>
+      {text && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+          <button type="button" className="font-medium text-brand-700 dark:text-brand-300 hover:underline" onClick={() => build(true)} title="Use the parts as components: this glyph follows them when they change">Build, linked</button>
+          <button type="button" className="text-gray-600 dark:text-gray-300 hover:underline" onClick={() => build(false)} title="Copy the parts' outlines in, to edit freely">Build as outlines</button>
+          {v.trim() && v.trim() !== own && <button type="button" className="text-gray-600 dark:text-gray-300 hover:underline" onClick={() => apply((p) => setMeta(p, [gid], { recipe: v.trim() }), `Recipe for ${g.name}`)}>Save the recipe only</button>}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** Where this glyph is used, so a change here doesn't surprise. */
+const UsedIn = ({ project, gid }) => {
+  const d = dependentsOf(project, gid);
+  const parts = [
+    d.components.length && `${d.components.length} glyph${d.components.length === 1 ? '' : 's'} as a part (${d.components.slice(0, 4).map(i => project.glyphs[i].name).join(', ')}${d.components.length > 4 ? ', …' : ''})`,
+    d.rules && `${d.rules} rule${d.rules === 1 ? '' : 's'}`,
+    d.kerning && `${d.kerning} kerning pair${d.kerning === 1 ? '' : 's'}`,
+    d.groups.length && `group${d.groups.length === 1 ? '' : 's'} ${d.groups.join(', ')}`,
+    d.anchors.length && `mark group${d.anchors.length === 1 ? '' : 's'} ${d.anchors.join(', ')}`,
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return <p className="text-[11px] text-gray-500 dark:text-gray-400"><span className="font-medium text-gray-600 dark:text-gray-300">Used in:</span> {parts.join(' · ')}</p>;
 };
 
 /** Outline problems in this glyph, each kind with its fix. */

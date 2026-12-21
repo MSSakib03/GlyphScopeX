@@ -7,7 +7,7 @@ import { expandGlyphVariations, encodeGlyphVariations } from './gvar';
 import { resolveContours, glyphBounds, inkBounds, uniName } from './project';
 import { setName } from './tables/name';
 
-const replaceGlyphs = (p, changes) => {
+export const replaceGlyphs = (p, changes) => {
   const glyphs = p.glyphs.slice();
   changes.forEach((g, i) => { glyphs[i] = g; });
   return { ...p, glyphs };
