@@ -8,17 +8,46 @@ import { uniName } from './engine/project';
 import { RULE_FEATURES, buildRuleTables } from './engine/rules';
 import { readLayoutSummary } from './engine/layout';
 import { fieldCls, labelCls, panelCls, namesFrom } from './labUtils';
+import { mainScriptOf } from './engine/scripts';
 
 const featureOf = (tag) => RULE_FEATURES.find(f => f.tag === tag);
-/** Quick starts for Bangla: the feature and what to type. */
-const BANGLA = [
-  { label: 'Conjunct ক্ষ', feature: 'akhn', text: 'ক্ষ', name: 'ka_ssa' },
-  { label: 'Reph র্', feature: 'rphf', text: 'র্', name: 'reph' },
-  { label: 'Ra-phala ্র', feature: 'blwf', text: '্র', name: 'raphala' },
-  { label: 'Ya-phala ্য', feature: 'pstf', text: '্য', name: 'yaphala' },
-  { label: 'Half form ক্', feature: 'half', text: 'ক্', name: 'ka_half' },
-  { label: 'রু', feature: 'pres', text: 'রু', name: 'ra_u' },
-];
+/** Quick starts per script: the feature and what to type. */
+const QUICK = {
+  Beng: [
+    { label: 'Conjunct ক্ষ', feature: 'akhn', text: 'ক্ষ', name: 'ka_ssa' },
+    { label: 'Reph র্', feature: 'rphf', text: 'র্', name: 'reph' },
+    { label: 'Ra-phala ্র', feature: 'blwf', text: '্র', name: 'raphala' },
+    { label: 'Ya-phala ্য', feature: 'pstf', text: '্য', name: 'yaphala' },
+    { label: 'Half form ক্', feature: 'half', text: 'ক্', name: 'ka_half' },
+    { label: 'রু', feature: 'pres', text: 'রু', name: 'ra_u' },
+  ],
+  Deva: [
+    { label: 'Conjunct क्ष', feature: 'akhn', text: 'क्ष', name: 'k_ssa-deva' },
+    { label: 'Reph र्', feature: 'rphf', text: 'र्', name: 'reph-deva' },
+    { label: 'Rakar ्र', feature: 'blwf', text: '्र', name: 'rakar-deva' },
+    { label: 'Half form क्', feature: 'half', text: 'क्', name: 'k-deva' },
+    { label: 'रु', feature: 'pres', text: 'रु', name: 'ra_u-deva' },
+  ],
+  Arab: [
+    { label: 'Lam-alef لا', feature: 'rlig', text: 'لا', name: 'lam_alef-ar' },
+    { label: 'Initial ب', feature: 'init', text: 'ب', name: 'beh-ar.init' },
+    { label: 'Medial ب', feature: 'medi', text: 'ب', name: 'beh-ar.medi' },
+    { label: 'Final ب', feature: 'fina', text: 'ب', name: 'beh-ar.fina' },
+  ],
+  Khmr: [
+    { label: 'Subscript ្ក', feature: 'blwf', text: '្ក', name: 'coeng_ka-khmer' },
+    { label: 'Coeng-ro ្រ', feature: 'pref', text: '្រ', name: 'coeng_ro-khmer' },
+  ],
+  Mymr: [{ label: 'Stacked ္က', feature: 'blwf', text: '္က', name: 'virama_ka-mymr' }],
+  Latn: [
+    { label: 'fi', feature: 'liga', text: 'fi', name: 'f_i' },
+    { label: 'ffi', feature: 'liga', text: 'ffi', name: 'f_f_i' },
+    { label: 'Small cap a', feature: 'smcp', text: 'a', name: 'a.sc' },
+    { label: 'Slashed zero', feature: 'zero', text: '0', name: 'zero.zero' },
+  ],
+  Hang: [{ label: 'Vertical 「', feature: 'vert', text: '「', name: 'uni300C.vert' }],
+  Hani: [{ label: 'Vertical 、', feature: 'vert', text: '、', name: 'uni3001.vert' }],
+};
 
 /**
  * The Rules view: replacements (ligatures, conjuncts, alternates) and kerning pairs written for
@@ -82,15 +111,15 @@ const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Add a rule</h3>
           <p className="text-xs text-gray-500 dark:text-gray-400">Type the characters to replace (ক্ষ, fi) or glyph names with spaces between them (f i). The result can be a glyph already in the font or a new one to draw.</p>
         </div>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Bangla quick starts">
-          {BANGLA.map(b => (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick starts">
+          {(QUICK[mainScriptOf(project)] || QUICK.Latn).map(b => (
             <button key={b.label} type="button" onClick={() => { setFeature(b.feature); setFrom(b.text); setTo(b.name); }} className="px-2.5 py-1 rounded-full text-xs border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400">{b.label}</button>
           ))}
         </div>
         <div className="grid sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto_minmax(0,1fr)] gap-2 items-end">
           <label className="block"><span className={labelCls}>Kind</span>
             <select value={feature} onChange={(e) => setFeature(e.target.value)} className={cn(fieldCls, 'mt-0.5')}>
-              {RULE_FEATURES.map(x => <option key={x.tag} value={x.tag}>{x.label}</option>)}
+              {[...new Set(RULE_FEATURES.map(x => x.group))].map(gr => <optgroup key={gr} label={gr}>{RULE_FEATURES.filter(x => x.group === gr).map(x => <option key={x.tag} value={x.tag}>{x.label}</option>)}</optgroup>)}
             </select>
           </label>
           <label className="block"><span className={labelCls}>{f.kind === 'kern' ? 'Pair' : 'Replace'}</span>

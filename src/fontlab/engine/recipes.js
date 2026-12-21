@@ -159,11 +159,20 @@ export const suggestRecipe = (p, gid) => {
   return null;
 };
 
-/** Accented characters of Latin-1 and Latin Extended-A that this font could build from its own parts. */
+// Blocks with letters that decompose into a letter and marks (Unicode NFD)
+const BUILDABLE = [
+  [0xC0, 0x24F], [0x1E00, 0x1EFF], // Latin, Latin Extended, Vietnamese
+  [0x0386, 0x03CE], [0x1F00, 0x1FFE], // Greek with tonos and polytonic Greek
+  [0x0400, 0x04FF], [0x0500, 0x052F], // Cyrillic
+  [0x0622, 0x0626], [0x06C0, 0x06D3], // Arabic letters with madda or hamza
+  [0x0929, 0x0934], [0x0958, 0x095F], [0x09DC, 0x09DF], [0x0A33, 0x0A5E], [0x0B5C, 0x0B5D], [0x0B94, 0x0B94], // Indic letters with nukta
+];
+
+/** Letters with accents or marks (Latin, Greek, Cyrillic, Arabic, Indic nukta forms) that this font could build from its own parts. */
 export const buildableCharacters = (p) => {
   const codes = byCodeMap(p);
   const out = [];
-  for (let cp = 0xC0; cp <= 0x17F; cp++) {
+  for (const cp of BUILDABLE.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))) {
     if (codes.has(cp)) continue;
     const nfd = String.fromCodePoint(cp).normalize('NFD');
     if ([...nfd].length < 2) continue;

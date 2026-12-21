@@ -28,6 +28,55 @@ const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 export const BANGLA_BASES = [...range(0x985, 0x98C), 0x98F, 0x990, ...range(0x993, 0x9A8), ...range(0x9AA, 0x9B0), 0x9B2, ...range(0x9B6, 0x9B9), 0x9CE, 0x9DC, 0x9DD, 0x9DF]
   .map(cp => String.fromCodePoint(cp)).join('');
 
+// Which side of the letter a mark goes on when it isn't drawn yet. Indic blocks share one layout
+// (ISCII), so the below signs sit at the same offsets in each block.
+const INDIC_BELOW = [0x3C, 0x41, 0x42, 0x43, 0x44, 0x4D, 0x62, 0x63];
+const BELOW_SETS = [
+  [0x0316, 0x0319], [0x031C, 0x0333], [0x0339, 0x033C], [0x0345, 0x0345], [0x0347, 0x0349], [0x034D, 0x034E], [0x0353, 0x0356], [0x0359, 0x035A], // Latin combining marks
+  [0x064D, 0x064D], [0x0650, 0x0650], [0x0655, 0x0656], [0x065C, 0x065C], [0x065F, 0x065F], // Arabic
+  [0x05B0, 0x05B8], [0x05BB, 0x05BB], [0x05BD, 0x05BD], [0x05C5, 0x05C5], // Hebrew niqqud below
+  [0x0E38, 0x0E3A], [0x0EB8, 0x0EBC], // Thai, Lao
+  [0x0F71, 0x0F71], [0x0F74, 0x0F75], [0x0F90, 0x0FBC], // Tibetan subjoined letters
+  [0x17BB, 0x17BD], [0x102F, 0x1030], [0x1037, 0x1037], // Khmer, Myanmar
+];
+
+/**
+ * Whether a mark sits above or below: from its drawing when it has one (its middle against
+ * half the x-height), else from the tables above.
+ * @returns {'above'|'below'}
+ */
+export const markSide = (p, gid) => {
+  const g = p.glyphs[gid];
+  const pts = (g?.contours || []).flat();
+  if (pts.length) {
+    const ys = pts.map(pt => pt.y);
+    const mid = (Math.min(...ys) + Math.max(...ys)) / 2;
+    return mid < (p.os2?.sxHeight || p.upm * 0.5) / 2 ? 'below' : 'above';
+  }
+  const cp = g?.unicodes?.[0];
+  if (cp === undefined) return 'above';
+  if (cp >= 0x0900 && cp <= 0x0DFF && INDIC_BELOW.includes(cp & 0x7F)) return 'below';
+  return BELOW_SETS.some(([a, b]) => cp >= a && cp <= b) ? 'below' : 'above';
+};
+
+/**
+ * Marks and letters of one script, for a quick start: { above: names[], below: names[], bases: names[] }.
+ * Marks are combining characters of the script (or shared marks for Latin, Greek and Cyrillic);
+ * letters are its encoded letters that aren't marks.
+ */
+export const scriptMarksAndBases = (p, scriptId, scriptOf) => {
+  const above = []; const below = []; const bases = [];
+  const sharedMarks = ['Latn', 'Grek', 'Cyrl'].includes(scriptId);
+  p.glyphs.forEach((g, gid) => {
+    if (g.removed || !g.unicodes.length) return;
+    const cp = g.unicodes[0]; const ch = String.fromCodePoint(cp);
+    const sc = scriptOf(cp);
+    if (/\p{M}/u.test(ch) && (sc === scriptId || (sharedMarks && (sc === 'Zinh' || sc === 'Zyyy')))) (markSide(p, gid) === 'below' ? below : above).push(g.name);
+    else if (sc === scriptId && /\p{L}/u.test(ch)) bases.push(g.name);
+  });
+  return { above, below, bases };
+};
+
 const round = (v) => Math.round(Number(v) || 0);
 
 // ---------------------------------------------------------------------------

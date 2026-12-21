@@ -1,8 +1,9 @@
 // Builds src/data/languages.json, the characters each language needs, from Unicode CLDR's
 // exemplar characters (package cldr-misc-full). Run: node tools/build-languages.mjs <cldr-misc-full folder>
 //
-// Output: { "<lang>": [base, auxiliary, punctuation and digits, sequences] }. The first three are
-// plain strings of characters; sequences are clusters CLDR lists as one letter ("ক্ষ", "ch").
+// Output: { "<lang>": [base, auxiliary, punctuation and digits, sequences, English name, own name] }.
+// The first three are plain strings of characters; sequences are clusters CLDR lists as one letter
+// ("ক্ষ", "ch"). Names come from Node's ICU, which knows more of them than some browsers.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,13 +58,14 @@ for (const loc of fs.readdirSync(main).sort()) {
   const aux = parseSet(ch.auxiliary);
   const punct = parseSet(ch.punctuation); const nums = parseSet(ch.numbers);
   const marks = new Set([...punct.chars, ...nums.chars]);
-  const row = [join(base.chars), join(aux.chars), join(marks), [...base.seqs, ...aux.seqs].join(' ')];
+  const en = new Intl.DisplayNames(['en'], { type: 'language' }).of(loc);
+  let own = '';
+  try { own = new Intl.DisplayNames([loc], { type: 'language' }).of(loc); } catch { own = ''; }
+  const row = [join(base.chars), join(aux.chars), join(marks), [...base.seqs, ...aux.seqs].join(' '), en === loc ? '' : en, own === loc || own === en ? '' : own];
   if (loc.includes('-')) {
     const parent = out[loc.split('-')[0]];
     if (parent && parent[0] === row[0]) continue;
   }
-  // Drop empty trailing fields to keep the file small.
-  while (row.length && !row[row.length - 1]) row.pop();
   out[loc] = row;
 }
 const dest = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'src', 'data', 'languages.json');

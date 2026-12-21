@@ -1,5 +1,6 @@
 // Font checks: what's wrong, which glyphs, and how to fix it.
 
+import { scriptOf, SCRIPT_BY_ID } from './scripts';
 import { glyphBounds, inkBounds, resolveContours } from './project';
 import { setVerticalMetrics, setSpacing, addGlyph, setOS2, setNames, setGlyphProps, setOutline } from './edits';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
@@ -124,31 +125,40 @@ export const checkProject = (p, { off = null } = {}) => {
     });
   }
 
-  // 5. Characters a script needs
-  const bengali = [...cps].filter(c => c >= 0x0980 && c <= 0x09FF).length;
-  const latin = [...cps].filter(c => (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A)).length;
-  const kaBounds = bounds[glyphFor(p, 0x0995)];
+  // 5. Characters a script needs (counted per script: 20 letters make a script "in" the font)
+  const perScript = new Map();
+  cps.forEach(c => { const id = scriptOf(c); if (SCRIPT_BY_ID[id]) perScript.set(id, (perScript.get(id) || 0) + 1); });
+  const inFont = new Set([...perScript].filter(([, n]) => n >= 20).map(([id]) => id));
+  const models = new Set([...inFont].map(id => SCRIPT_BY_ID[id].model));
+  const bengali = perScript.get('Beng') || 0;
+  const headCp = [0x0995, 0x0915, 0x0A15].find(cp => glyphFor(p, cp) >= 0);
+  const kaBounds = headCp ? bounds[glyphFor(p, headCp)] : null;
   const headline = kaBounds ? Math.round(kaBounds.yMax) : Math.round(upm * 0.6);
   const space = p.glyphs[glyphFor(p, 0x20)];
   const needed = [];
-  if (bengali >= 20) {
+  const zero = (cp, label) => [cp, label, (q) => addGlyph(q, { unicodes: [cp], name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`, advance: 0 })];
+  const bar = (cp, label, name, bars = 1) => [cp, label, (q) => { const w = Math.round(upm * 0.075); const sb = Math.round(upm * 0.09); const gap = Math.round(upm * 0.1); return addGlyph(q, { unicodes: [cp], name, advance: bars * w + (bars - 1) * gap + 2 * sb, contours: Array.from({ length: bars }, (_, k) => rect(sb + k * (w + gap), 0, sb + k * (w + gap) + w, headline)) }); }];
+  if (['Deva', 'Beng', 'Guru', 'Gujr', 'Orya'].some(id => inFont.has(id))) needed.push(bar(0x0964, 'Danda (।)', 'danda'), bar(0x0965, 'Double danda (॥)', 'dbldanda', 2));
+  if (['indic', 'use', 'thai', 'arabic', 'hebrew', 'mongolian'].some(m => models.has(m))) {
     needed.push(
-      [0x0964, 'Danda (।)', (q) => { const w = Math.round(upm * 0.075); const sb = Math.round(upm * 0.09); return addGlyph(q, { unicodes: [0x0964], name: 'danda', advance: w + 2 * sb, contours: [rect(sb, 0, sb + w, headline)] }); }],
-      [0x0965, 'Double danda (॥)', (q) => { const w = Math.round(upm * 0.075); const sb = Math.round(upm * 0.09); const gap = Math.round(upm * 0.1); return addGlyph(q, { unicodes: [0x0965], name: 'dbldanda', advance: 2 * w + gap + 2 * sb, contours: [rect(sb, 0, sb + w, headline), rect(sb + w + gap, 0, sb + 2 * w + gap, headline)] }); }],
-      [0x25CC, 'Dotted circle (◌), shown under a lone vowel sign', (q) => { const d = dottedCircle(upm, q.os2.sxHeight || headline * 0.75); return addGlyph(q, { unicodes: [0x25CC], name: 'dottedcircle', advance: d.advance, contours: d.contours }); }],
-      [0x200C, 'Zero width non-joiner', (q) => addGlyph(q, { unicodes: [0x200C], name: 'uni200C', advance: 0 })],
-      [0x200D, 'Zero width joiner', (q) => addGlyph(q, { unicodes: [0x200D], name: 'uni200D', advance: 0 })],
+      [0x25CC, 'Dotted circle (◌), shown under a lone vowel sign or mark', (q) => { const d = dottedCircle(upm, q.os2.sxHeight || headline * 0.75); return addGlyph(q, { unicodes: [0x25CC], name: 'dottedcircle', advance: d.advance, contours: d.contours }); }],
+      zero(0x200C, 'Zero width non-joiner'), zero(0x200D, 'Zero width joiner'),
     );
   }
-  if (bengali >= 20 || latin >= 20) {
+  if (models.has('arabic') || models.has('hebrew')) needed.push(zero(0x200E, 'Left-to-right mark'), zero(0x200F, 'Right-to-left mark'));
+  if (inFont.has('Arab')) needed.push([0x0640, 'Tatweel (kashida)', (q) => addGlyph(q, { unicodes: [0x0640], name: 'uni0640', advance: Math.round(upm * 0.3), contours: [rect(0, Math.round(upm * 0.05), Math.round(upm * 0.3), Math.round(upm * 0.11))] })]);
+  if (inFont.has('Mong')) [0x180B, 0x180C, 0x180D, 0x180E].forEach(cp => needed.push(zero(cp, `Mongolian variation selector U+${cp.toString(16).toUpperCase()}`)));
+  if (inFont.has('Thai') || inFont.has('Laoo') || inFont.has('Khmr') || inFont.has('Mymr')) needed.push(zero(0x200B, 'Zero width space (marks where lines may break)'));
+  if (inFont.size) {
     needed.push([0x20, 'Space', (q) => addGlyph(q, { unicodes: [0x20], name: 'space', advance: Math.round(upm / 4) })]);
     needed.push([0xA0, 'No-break space', (q) => addGlyph(q, { unicodes: [0xA0], name: 'uni00A0', advance: space ? space.advance : Math.round(upm / 4) })]);
   }
+  const scriptLabel = inFont.size === 1 ? SCRIPT_BY_ID[[...inFont][0]].name : 'this';
   const missing = needed.filter(([cp]) => !cps.has(cp));
   if (missing.length) {
     issues.push({
-      id: 'missing-chars', severity: missing.some(([cp]) => cp === 0x0964 || cp === 0x20) ? 'error' : 'warning',
-      title: `${missing.length} character${missing.length === 1 ? '' : 's'} that ${bengali >= 20 ? 'Bangla' : 'this'} text needs ${missing.length === 1 ? 'is' : 'are'} missing`,
+      id: 'missing-chars', severity: missing.some(([cp]) => cp === 0x0964 || cp === 0x20 || cp === 0x25CC) ? 'error' : 'warning',
+      title: `${missing.length} character${missing.length === 1 ? '' : 's'} that ${scriptLabel} text needs ${missing.length === 1 ? 'is' : 'are'} missing`,
       detail: `Missing: ${missing.map(([cp, label]) => `${label} U+${cp.toString(16).toUpperCase().padStart(4, '0')}`).join('; ')}. Without them, text falls back to another font or shows boxes. The fix adds simple versions you can reshape later, or you can bring them in from another font in Glyphs.`,
       fixes: [{ label: `Add ${missing.length === 1 ? 'it' : `all ${missing.length}`}`, apply: (q) => missing.reduce((acc, [, , add]) => add(acc), q) }],
     });
@@ -183,7 +193,10 @@ export const checkProject = (p, { off = null } = {}) => {
   }
 
   // 9. Digits of different widths
-  [[0x30, 'Latin'], [0x09E6, 'Bangla']].forEach(([zero, label]) => {
+  // every set of decimal digits in the font: Latin, Arabic-Indic, Persian, Devanagari, Bangla, Thai…
+  const isDigit = (c) => /\p{Nd}/u.test(String.fromCodePoint(c));
+  const zeros = [...cps].filter(c => isDigit(c) && !isDigit(c - 1));
+  zeros.filter(z => [...Array(10).keys()].every(k => isDigit(z + k))).map(z => [z, z === 0x30 ? 'Latin' : SCRIPT_BY_ID[scriptOf(z)]?.name || 'Other']).forEach(([zero, label]) => {
     const ids = Array.from({ length: 10 }, (_, k) => glyphFor(p, zero + k)).filter(i => i >= 0);
     if (ids.length < 10) return;
     const widths = new Set(ids.map(i => p.glyphs[i].advance));
@@ -216,8 +229,8 @@ export const checkProject = (p, { off = null } = {}) => {
   const missingBits = words.some((w, k) => (w & ~(os2.ulUnicodeRange?.[k] || 0)) !== 0);
   if (missingBits) {
     issues.push({
-      id: 'unicode-ranges', severity: bengali >= 20 ? 'warning' : 'info', title: 'The font doesn’t declare all the scripts it covers',
-      detail: 'Windows and Office read the OS/2 Unicode range bits to decide whether a font supports a script. If the Bengali bit is off, Word may not offer the font for Bangla text.',
+      id: 'unicode-ranges', severity: inFont.size > 1 || bengali >= 20 ? 'warning' : 'info', title: 'The font doesn’t declare all the scripts it covers',
+      detail: 'Windows and Office read the OS/2 Unicode range bits to decide whether a font supports a script. If a script’s bit is off, Word may not offer the font for that script’s text.',
       fixes: [{ label: 'Set them from the characters', apply: (q) => setOS2(q, { ulUnicodeRange: unicodeRangeWords(new Set(q.glyphs.flatMap(g => g.unicodes))), ulCodePageRange: codePageWords(new Set(q.glyphs.flatMap(g => g.unicodes)), q.os2.ulCodePageRange) }) }],
     });
   }

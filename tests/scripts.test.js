@@ -43,3 +43,16 @@ describe('scripts', () => {
     expect(targetSet('script:Thai').cps).toContain(0x0E01);
   });
 });
+
+describe('language coverage', () => {
+  it('counts a language when every letter is there, as itself or letter + mark', async () => {
+    const { languageCoverage } = await import('../src/studio/glyphSets');
+    const cps = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c => c.codePointAt(0));
+    const p = { glyphs: cps.map(cp => ({ name: String.fromCodePoint(cp), unicodes: [cp] })) };
+    const cov = languageCoverage(p);
+    expect(cov.supported.map(l => l.code)).toContain('en');
+    expect(cov.supported.map(l => l.code)).not.toContain('de');
+    const withMarks = { glyphs: [...p.glyphs, { name: 'dieresiscomb', unicodes: [0x308] }, { name: 'germandbls', unicodes: [0xDF] }, { name: 'uni1E9E', unicodes: [0x1E9E] }] };
+    expect(languageCoverage(withMarks).supported.map(l => l.code)).toContain('de');
+  });
+});

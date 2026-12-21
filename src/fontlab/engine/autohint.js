@@ -57,7 +57,13 @@ export const findZones = (p) => {
   add('x-height', median(ys('xzvw', 'top')) ?? (p.os2.sxHeight || null), range(ys('oesc', 'top'))?.[1] ?? null, 'top');
   add('cap height', median(ys('HEFTIZ', 'top')) ?? (p.os2.sCapHeight || null), range(ys('OCSG', 'top'))?.[1] ?? null, 'top');
   add('ascender', median(ys('bdhkl', 'top')), null, 'top');
-  add('Bangla headline', median(ys('কখগঘচজটঠডতদধনপবমযলসহ', 'top')), null, 'top');
+  // zones of other scripts, measured from their own letters
+  add('headline', median(ys('কখগঘচজটঠডতদধনপবমযলসহकगतनपबमलसहਕਗਤਨਪਬਮਲਸਹ', 'top')), null, 'top');
+  add('Greek and Cyrillic x-height', median(ys('νπτυвгкнпт', 'top')), range(ys('οσо', 'top'))?.[1] ?? null, 'top');
+  add('Hebrew top', median(ys('בדהחטכמסעפצ', 'top')), null, 'top');
+  add('Arabic tooth', median(ys('ـبـسـ', 'top')), null, 'top');
+  add('Thai top', median(ys('กคงจนบมรวอ', 'top')), range(ys('อ', 'top'))?.[1] ?? null, 'top');
+  add('Armenian and Georgian top', median(ys('ամնսვაბგ', 'top')), null, 'top');
   return zones.filter(z => z.round === z.flat || Math.abs(z.round - z.flat) < p.upm * 0.04);
 };
 
@@ -157,11 +163,11 @@ export const autohint = (p) => {
   return { project, report: { glyphs: count, zones: zones.map(({ name, flat, round }) => ({ name, flat, round })) } };
 };
 
-/** The usual thickness of horizontal strokes: the bars of H, e, t, f and the Bangla headline. */
+/** The usual thickness of horizontal strokes: the bars of H, e, t, f, the headline of Bangla and Devanagari, Cyrillic, Hebrew and Thai bars. */
 const measureStem = (p) => {
   const byCp = new Map(); p.glyphs.forEach((g, i) => g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }));
   const found = [];
-  [...'HEeftzকগতন'].forEach(ch => {
+  [...'HEeftzকগতনकगतनНнЕеבהทน'].forEach(ch => {
     const g = p.glyphs[byCp.get(ch.codePointAt(0))];
     if (!g || g.components?.length) return;
     // pairs of horizontal edges (flat segments) one above the other

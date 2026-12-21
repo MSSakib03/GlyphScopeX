@@ -88,6 +88,9 @@ export const languageName = (code, ui = 'en') => {
   if (!langNames.has(key)) {
     let name = code;
     try { name = new Intl.DisplayNames([ui], { type: 'language' }).of(code) || code; } catch { /* unknown code */ }
+    // Some browsers know fewer names: fall back to the English and own names stored with the data
+    const row = LANGUAGES_DATA[code];
+    if (name === code && row) name = (ui === code ? row[5] : '') || row[4] || code;
     langNames.set(key, name);
   }
   return langNames.get(key);
@@ -201,4 +204,25 @@ export const parseGlyphList = (text, project) => {
     [...tok].forEach(ch => addCp(ch.codePointAt(0)));
   });
   return out;
+};
+
+/**
+ * Which languages a font writes (in the manner of Hyperglot): a language counts when every letter
+ * of its main set is in the font, either as itself or as its letter and marks (NFD).
+ * @returns {{ supported: { code, name, script }[], near: { code, name, script, missing: number[] }[] }}
+ */
+export const languageCoverage = (p, { nearLimit = 5 } = {}) => {
+  const has = new Set();
+  p.glyphs.forEach(g => { if (!g.removed) g.unicodes.forEach(cp => has.add(cp)); });
+  const ok = (ch) => has.has(ch.codePointAt(0)) || [...ch.normalize('NFD')].every(c => has.has(c.codePointAt(0)));
+  const supported = []; const near = [];
+  LANGUAGES.forEach((l) => {
+    const row = LANGUAGES_DATA[l.code];
+    const letters = new Set([...row[0]].filter(ch => /[\p{L}\p{M}]/u.test(ch)));
+    [...letters].forEach((ch) => { const up = ch.toUpperCase(); if ([...up].length === 1 && up !== ch) letters.add(up); });
+    const missing = [...letters].filter(ch => !ok(ch));
+    if (!missing.length) supported.push(l);
+    else if (missing.length <= nearLimit && missing.length < letters.size / 3) near.push({ ...l, missing: missing.map(ch => ch.codePointAt(0)) });
+  });
+  return { supported, near };
 };

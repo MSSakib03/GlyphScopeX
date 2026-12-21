@@ -4,7 +4,8 @@ import { Plus, Trash2, X, Copy, RotateCcw, Anchor, Download } from 'lucide-react
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { inkBounds, glyphBounds } from './engine/project';
-import { newAnchorClass, addAnchorClass, removeAnchorClass, renameAnchorClass, setAnchors, spreadAnchor, readFontAnchors, fontPlacement, anchorsFromFont, BANGLA_MARKS, BANGLA_BASES } from './engine/anchors';
+import { newAnchorClass, addAnchorClass, removeAnchorClass, renameAnchorClass, setAnchors, spreadAnchor, readFontAnchors, fontPlacement, anchorsFromFont, scriptMarksAndBases } from './engine/anchors';
+import { scriptOf, SCRIPT_BY_ID, mainScriptOf } from './engine/scripts';
 import { buildRuleTables } from './engine/rules';
 import { charOf, glyphPath, verticalFrame, fieldCls, labelCls, panelCls, namesFrom } from './labUtils';
 
@@ -93,12 +94,12 @@ const AnchorsMode = ({ project, apply, family }) => {
     return null;
   };
 
-  const startBangla = (where) => {
-    const marks = namesFrom(project, BANGLA_MARKS[where].join(' ')).names.filter(n => gidOf.has(n));
-    const bases = namesFrom(project, [...BANGLA_BASES].join(' ')).names.filter(n => gidOf.has(n));
-    if (!marks.length || !bases.length) { toast.error('This font has no Bangla letters or marks to start with.'); return; }
-    newGroup(where === 'above' ? 'Above Bangla letters' : 'Below Bangla letters', 'base', marks, bases);
-  };
+  // Quick starts: a group of the above or below marks of each script the font has, with its letters
+  const starts = useMemo(() => {
+    const ids = [...new Set(project.glyphs.filter(g => !g.removed && g.unicodes.length).map(g => scriptOf(g.unicodes[0])))].filter(id => SCRIPT_BY_ID[id] && id !== 'Zsym');
+    return ids.map(id => ({ id, name: SCRIPT_BY_ID[id].name, ...scriptMarksAndBases(project, id, scriptOf) })).filter(x => x.bases.length && (x.above.length || x.below.length));
+  }, [project]);
+  const startScript = (st, where) => newGroup(`${where === 'above' ? 'Above' : 'Below'} ${st.name} letters`, 'base', st[where], st.bases);
   const importFont = () => {
     const groups = anchorsFromFont(project);
     if (!groups.length) { toast.error('The font has no mark positions to bring in.'); return; }
@@ -181,8 +182,9 @@ const AnchorsMode = ({ project, apply, family }) => {
           ))}
         </div>
         <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" variant="outline" onClick={() => startBangla('below')}>Start: Bangla below (◌ু ◌ূ ◌ৃ ◌্)</Button>
-          <Button size="sm" variant="outline" onClick={() => startBangla('above')}>Start: Bangla above (◌ঁ)</Button>
+          {starts.flatMap(st => ['below', 'above'].filter(w => st[w].length).map(w => (
+            <Button key={`${st.id}-${w}`} size="sm" variant="outline" onClick={() => startScript(st, w)} title={`${st[w].length} marks and ${st.bases.length} letters`}>Start: {st.name} {w} ({st[w].slice(0, 3).map(n => { const g = project.glyphs[gidOf.get(n)]; return g?.unicodes?.[0] ? `◌${String.fromCodePoint(g.unicodes[0])}` : n; }).join(' ')})</Button>
+          )))}
           {fontGroups > 0 && <Button size="sm" variant="outline" onClick={importFont} title="Copy the font's own mark positions here to change them"><Download size={14} /> Bring in the font’s positions</Button>}
         </div>
         <div className="flex flex-wrap gap-2 items-end">
@@ -206,7 +208,7 @@ const AnchorsMode = ({ project, apply, family }) => {
               <div key={role} className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   <span className={labelCls}>{title} ({list.length})</span>
-                  {role === 'bases' && cls.kind === 'base' && <button type="button" className="text-[11px] text-brand-600 dark:text-brand-400 hover:underline" onClick={() => { const names = namesFrom(project, [...BANGLA_BASES].join(' ')).names.filter(n => gidOf.has(n)); if (names.length) apply(p => addBases(p, cls, names), 'Added Bangla letters'); else toast.error('This font has no Bangla letters.'); }}>+ All Bangla letters</button>}
+                  {role === 'bases' && cls.kind === 'base' && (() => { const main = mainScriptOf(project); const st = starts.find(x => x.id === main) || starts[0]; return st ? <button type="button" className="text-[11px] text-brand-600 dark:text-brand-400 hover:underline" onClick={() => apply(p => addBases(p, cls, st.bases), `Added ${st.name} letters`)}>+ All {st.name} letters</button> : null; })()}
                 </div>
                 <div className="flex flex-wrap gap-1 max-h-32 overflow-y-auto custom-scrollbar">
                   {list.map(n => (
