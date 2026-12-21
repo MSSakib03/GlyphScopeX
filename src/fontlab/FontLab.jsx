@@ -59,6 +59,8 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
   const [inspTab, setInspTab] = useState('glyph');
   const [inspOpen, setInspOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
   const [palette, setPalette] = useState(false);
+  const [checksOff, setChecksOffState] = useState(() => { try { const v = JSON.parse(localStorage.getItem('gsx.lab.checksOff') || '[]'); return Array.isArray(v) && v.length ? new Set(v) : null; } catch { return null; } });
+  const setChecksOff = (set) => { const next = set?.size ? set : null; setChecksOffState(next); try { localStorage.setItem('gsx.lab.checksOff', JSON.stringify(next ? [...next] : [])); } catch { /* private mode */ } };
   const lastCommand = useRef(null);
   const [screen, setScreen] = useState(null); // a Lab page that isn't a project: 'variable'
   // A question before a step that can't be taken back, in the app's own dialog
@@ -257,7 +259,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
   // ---------------------------------------------------------------------------
   const compiled = useCompiledFont(doc?.project || null);
   const originalFamily = useFontFace(doc?.original || null);
-  const issues = useMemo(() => (doc ? checkProject(doc.project) : []), [doc?.project]); // eslint-disable-line react-hooks/exhaustive-deps
+  const issues = useMemo(() => (doc ? checkProject(doc.project, { off: checksOff }) : []), [doc?.project, checksOff]); // eslint-disable-line react-hooks/exhaustive-deps
   const flagged = useMemo(() => [...new Set(issues.filter(i => i.severity === 'error').flatMap(i => i.glyphs || []))], [issues]);
   const edited = doc ? doc.project.glyphs.filter(g => g.edited).length : 0;
   const editedName = doc ? `${familyName(doc.project)} (edited)` : '';
@@ -371,7 +373,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
     <div>
       {focusGid !== null && (
         <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800/80">
-          <GlyphProps key={focusGid} project={doc.project} gid={focusGid} apply={apply} />
+          <GlyphProps key={focusGid} project={doc.project} gid={focusGid} apply={apply} checksOff={checksOff} />
         </div>
       )}
       <GlyphPanel project={doc.project} selection={selection} apply={apply} onSelectAll={() => { setSelection(new Set(doc.project.glyphs.map((_, i) => i))); setMode('glyphs'); }} sources={otherFonts} openSource={openSource} onEdit={editGlyph} />
@@ -445,8 +447,8 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
       <div className="flex-1 min-h-0 flex relative">
         <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-3 sm:p-4 lg:p-5">
           <div className="max-w-6xl mx-auto pb-24">
-            {mode === 'check' && <CheckMode project={doc.project} apply={apply} onShowGlyphs={showGlyphs} family={compiled.family} originalFamily={originalFamily} buffer={compiled.buffer} onEditGlyph={editGlyph} />}
-            {mode === 'text' && <TextView project={doc.project} apply={apply} buffer={compiled.buffer} current={editing} setCurrent={(gid) => { setEditing(gid); setSelection(new Set([gid])); }} refProject={refProject} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} family={compiled.family} loadFont={openSource} />}
+            {mode === 'check' && <CheckMode project={doc.project} apply={apply} checksOff={checksOff} setChecksOff={setChecksOff} onShowGlyphs={showGlyphs} family={compiled.family} originalFamily={originalFamily} buffer={compiled.buffer} onEditGlyph={editGlyph} />}
+            {mode === 'text' && <TextView project={doc.project} apply={apply} checksOff={checksOff} buffer={compiled.buffer} current={editing} setCurrent={(gid) => { setEditing(gid); setSelection(new Set([gid])); }} refProject={refProject} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} family={compiled.family} loadFont={openSource} />}
             {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => showInspector('glyph')} editing={null} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} loadFont={openSource} />}
             {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
             {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}

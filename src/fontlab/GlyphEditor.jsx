@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect } from 'lucide-react';
+import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect, TriangleAlert, Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { glyphBounds, resolveContours } from './engine/project';
@@ -12,6 +12,10 @@ import { loadPathOps, combineContours } from './engine/pathops';
 import toast from 'react-hot-toast';
 import PointCommands from '../editor/PointCommands';
 import { lineHits } from './engine/contourOps';
+import { OUTLINE_CHECKS, glyphOutlineProblems, fixOutline } from './engine/outlineChecks';
+
+const SHOW_PROBLEMS_KEY = 'gsx.lab.showProblems';
+const CHECK_LABEL = Object.fromEntries(OUTLINE_CHECKS.map(c => [c.id, c]));
 
 const TOOLS = [
   { id: 'select', label: 'Select and move points', icon: MousePointer2 },
@@ -40,7 +44,7 @@ const ellipseContour = (x0, y0, x1, y1) => {
  * Draw and change one glyph's outline: points, curves, contours, width.
  * Every finished action is one undo step (through `apply`).
  */
-const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, refName = '', refOptions = [], refId = '', setRefId, family, loadFont, neighbors = null, compact = false, onPickNeighbor }) => {
+const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, refName = '', refOptions = [], refId = '', setRefId, family, loadFont, neighbors = null, compact = false, onPickNeighbor, checksOff = null }) => {
   const g = project.glyphs[gid];
   const isComposite = !!g.components?.length;
   const contours = g.contours;
@@ -124,6 +128,10 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   // ---- committing ---------------------------------------------------------------------------
   const commit = (next, label, matrix = null) => apply((p) => setOutline(p, gid, { contours: next }, { matrix }), label);
   const shown = draft || contours;
+  const [showProblems, setShowProblemsState] = useState(() => { try { return localStorage.getItem(SHOW_PROBLEMS_KEY) !== '0'; } catch { return true; } });
+  const setShowProblems = (v) => { setShowProblemsState(v); try { localStorage.setItem(SHOW_PROBLEMS_KEY, v ? '1' : '0'); } catch { /* private mode */ } };
+  const problems = isComposite || draft ? [] : glyphOutlineProblems(g, checksOff);
+  const problemKinds = [...new Set(problems.map(x => x.kind))];
 
   // ---- pointer handling ---------------------------------------------------------------------
   // A finger needs a bigger target than a mouse: the last pointer type sets how near a point must be
@@ -419,6 +427,13 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
         }} />
         <Button variant="ghost" size="icon" disabled={isComposite || !contours.length} onClick={() => copySel()} title="Copy the selected contours, or all (Ctrl+C). Paste them into any glyph, in any open font." aria-label="Copy contours"><Copy size={15} /></Button>
         <Button variant="ghost" size="icon" disabled={isComposite || !hasClip} onClick={paste} title="Paste copied contours (Ctrl+V)" aria-label="Paste contours"><ClipboardPaste size={15} /></Button>
+        {!isComposite && contours.length > 0 && (
+          <Button variant={showProblems && problems.length ? 'secondary' : 'ghost'} size="sm" onClick={() => setShowProblems(!showProblems)} aria-pressed={showProblems}
+            title={problems.length ? `${problems.length} spot${problems.length === 1 ? '' : 's'} in this outline may need care. Click to ${showProblems ? 'hide' : 'show'} them.` : 'No problems in this outline'}
+            className={problems.length ? 'text-amber-700 dark:text-amber-300' : 'text-gray-400'}>
+            <TriangleAlert size={15} /> <span className="tabular-nums">{problems.length}</span>
+          </Button>
+        )}
         <label className="ml-auto flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer"><input type="checkbox" className="rounded text-brand-600" checked={showFill} onChange={(e) => setShowFill(e.target.checked)} /> Fill</label>
         {refOptions.length > 0 && (
           <select aria-label="Background glyph from another font" value={refId} onChange={(e) => setRefId(e.target.value)} className={cn(fieldCls, 'w-auto max-w-[180px] py-1')}>
@@ -437,6 +452,19 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       {isComposite && <ComponentList project={project} gid={gid} apply={apply} />}
       {panel === 'parts' && <PartsPanel project={project} gid={gid} apply={apply} refOptions={refOptions} loadFont={loadFont} onClose={() => setPanel(null)}
         onAdded={(from, list) => { setSel(new Set(list.flatMap((c, i) => c.map((_, pi) => keyOf(from + i, pi))))); setTool('select'); }} />}
+      {showProblems && problemKinds.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 text-xs text-amber-900 dark:text-amber-200">
+          {problemKinds.map((k) => {
+            const n = problems.filter(x => x.kind === k).length; const c = CHECK_LABEL[k];
+            return (
+              <span key={k} className="flex items-center gap-1.5" title={c.detail}>
+                <span>{c.label}{n > 1 ? ` (${n})` : ''}</span>
+                {c.fix && <button type="button" className="inline-flex items-center gap-0.5 font-medium text-brand-700 dark:text-brand-300 hover:underline" onClick={() => { const next = fixOutline(contours, k); if (next === contours) toast('Nothing to change there.'); else commit(next, `${c.fix} in ${g.name}`); }}><Wand2 size={12} /> {c.fix}</button>}
+              </span>
+            );
+          })}
+        </div>
+      )}
       {picture && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/60 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-300">
           <span className="font-medium text-gray-800 dark:text-gray-100">Tracing picture</span>
@@ -520,6 +548,12 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
                   </g>
                 );
               })()}
+              {showProblems && problems.map((x, i) => (
+                <g key={`pb${i}`} className="pointer-events-none">
+                  <circle cx={x.x} cy={x.y} r={9 / px} className="fill-red-500/15 stroke-red-500" strokeWidth={1.5 / px} />
+                  <title>{CHECK_LABEL[x.kind]?.label}</title>
+                </g>
+              ))}
               {marquee && <rect x={Math.min(marquee.x0, marquee.x1)} y={Math.min(marquee.y0, marquee.y1)} width={Math.abs(marquee.x1 - marquee.x0)} height={Math.abs(marquee.y1 - marquee.y0)} className="fill-brand-500/10 stroke-brand-500" strokeWidth={1 / px} strokeDasharray={`${4 / px} ${3 / px}`} />}
               {shape && <path d={contoursToPath([tool === 'rect' ? rectContour(shape.x0, shape.y0, shape.x1, shape.y1) : ellipseContour(shape.x0, shape.y0, shape.x1, shape.y1)])} className="fill-brand-500/20 stroke-brand-500" strokeWidth={1 / px} />}
             </g>

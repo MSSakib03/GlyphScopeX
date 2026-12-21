@@ -20,7 +20,7 @@ const hasBangla = (p) => p.glyphs.some(g => g.unicodes.some(cp => cp >= 0x980 &&
  * drawing and its neighbours around it. Spacing is shown under every glyph and can be changed from
  * the keyboard; kerning shows between glyphs.
  */
-const TextView = ({ project, apply, buffer, current, setCurrent, refProject, refOptions, refId, setRefId, family, loadFont }) => {
+const TextView = ({ project, apply, buffer, current, setCurrent, refProject, refOptions, refId, setRefId, family, loadFont, checksOff = null }) => {
   const history = sourceOf(project).textHistory || [];
   const [text, setText] = useState(() => history[0] || (hasBangla(project) ? 'ক/?ক ব/?ব' : 'HH/?HH nn/?nn'));
   const [histAt, setHistAt] = useState(-1);
@@ -218,7 +218,7 @@ const TextView = ({ project, apply, buffer, current, setCurrent, refProject, ref
       {current !== null && project.glyphs[current] && (
         <GlyphEditor
           key={current} compact project={project} gid={current} apply={apply} onClose={() => {}} onStep={step}
-          neighbors={neighbors} onPickNeighbor={(gid) => setCurrent(gid)}
+          neighbors={neighbors} onPickNeighbor={(gid) => setCurrent(gid)} checksOff={checksOff}
           refProject={refProject} refName={refOptions.find(o => o.id === refId)?.name || ''} refOptions={refOptions} refId={refId} setRefId={setRefId} family={family} loadFont={loadFont}
         />
       )}

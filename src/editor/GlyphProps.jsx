@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link2, Flag, Tag, StickyNote, EyeOff } from 'lucide-react';
+import { Link2, Flag, Tag, StickyNote, EyeOff, TriangleAlert } from 'lucide-react';
 import { cn } from '../utils/utils';
 import NumberField from './NumberField';
 import { glyphBounds } from '../fontlab/engine/project';
@@ -8,6 +8,8 @@ import { setMeta, kernGroupOf, setKernGroup } from '../fontlab/engine/source';
 import { isLink, previewLink } from '../fontlab/engine/metricsExpr';
 import { fieldCls, labelCls, hex } from '../fontlab/labUtils';
 import { FLAGS } from './editorUtils';
+import { OUTLINE_CHECKS, glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
+import { fixOutlineIn } from '../fontlab/engine/health';
 
 const TextField = ({ label, value, onCommit, placeholder, ariaLabel, mono = false, multiline = false }) => {
   const [v, setV] = useState(value || '');
@@ -32,7 +34,7 @@ const TextField = ({ label, value, onCommit, placeholder, ariaLabel, mono = fals
  * The selected glyph's own fields, at the top of the inspector: name, code points, spacing with
  * links to other glyphs, kerning groups, flag, tags, note and whether it is exported.
  */
-const GlyphProps = ({ project, gid, apply }) => {
+const GlyphProps = ({ project, gid, apply, checksOff = null }) => {
   const g = project.glyphs[gid];
   if (!g) return null;
   const meta = g.meta || {};
@@ -92,6 +94,31 @@ const GlyphProps = ({ project, gid, apply }) => {
         <input type="checkbox" className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" checked={!meta.noExport} onChange={(e) => apply((p) => setMeta(p, [gid], { noExport: !e.target.checked || undefined }), e.target.checked ? `${what} goes into downloads` : `${what} stays out of downloads`)} />
         <EyeOff size={12} className="text-gray-400" /> Include in downloaded fonts
       </label>
+      <GlyphProblems project={project} gid={gid} apply={apply} checksOff={checksOff} />
+    </div>
+  );
+};
+
+/** Outline problems in this glyph, each kind with its fix. */
+const GlyphProblems = ({ project, gid, apply, checksOff }) => {
+  const g = project.glyphs[gid];
+  const problems = glyphOutlineProblems(g, checksOff);
+  if (!problems.length) return null;
+  const kinds = OUTLINE_CHECKS.filter(c => problems.some(x => x.kind === c.id));
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300"><TriangleAlert size={11} /> In this outline</div>
+      <ul className="space-y-1">
+        {kinds.map((c) => {
+          const n = problems.filter(x => x.kind === c.id).length;
+          return (
+            <li key={c.id} className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300" title={c.detail}>
+              <span className="min-w-0 flex-1">{c.label}{n > 1 ? ` (${n})` : ''}</span>
+              {c.fix && <button type="button" className="shrink-0 font-medium text-brand-700 dark:text-brand-300 hover:underline" onClick={() => apply((p) => fixOutlineIn(p, [gid], c.id), `${c.fix} in ${g.name}`)}>{c.fix}</button>}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 };

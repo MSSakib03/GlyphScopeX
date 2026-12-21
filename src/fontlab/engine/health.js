@@ -1,13 +1,15 @@
 // Font checks: what's wrong, which glyphs, and how to fix it.
 
 import { glyphBounds, inkBounds, resolveContours } from './project';
-import { setVerticalMetrics, setSpacing, addGlyph, setOS2, setNames, setGlyphProps } from './edits';
+import { setVerticalMetrics, setSpacing, addGlyph, setOS2, setNames, setGlyphProps, setOutline } from './edits';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { wrongDirection } from './outline';
 import { dottedCircle, rect, notdefBox } from './shapes';
 import { getName } from './tables/name';
 import { FS } from './tables/os2';
+import { OUTLINE_CHECKS, glyphOutlineProblems, fixOutline } from './outlineChecks';
+import { sourceOf, setSource } from './source';
 
 const isFormat = (cp) => /[\p{Cf}\p{Zs}\p{Cc}]/u.test(String.fromCodePoint(cp));
 
@@ -26,12 +28,29 @@ export const lineHeightOneBox = (p) => {
 
 const glyphFor = (p, cp) => p.glyphs.findIndex(g => g.unicodes.includes(cp));
 const listOf = (gids) => gids.slice().sort((a, b) => a - b);
+const isOff = (off, id) => !!off && off.has(id);
+
+/** Fix one kind of outline problem in the given glyphs. */
+export const fixOutlineIn = (p, gids, kind) => gids.reduce((acc, gid) => {
+  const g = acc.glyphs[gid];
+  if (!g || g.components?.length) return acc;
+  const contours = fixOutline(g.contours, kind);
+  return contours === g.contours ? acc : setOutline(acc, gid, { contours });
+}, p);
+
+/** Checks the user can turn off (outline kinds and a few font-wide groups). */
+export const CHECK_GROUPS = [
+  ...OUTLINE_CHECKS.map(c => ({ id: c.id, label: c.label, group: 'Outlines' })),
+  { id: 'names', label: 'Glyph names', group: 'Glyphs' },
+  { id: 'codes', label: 'Code points used twice', group: 'Glyphs' },
+  { id: 'kerning', label: 'Kerning to missing glyphs', group: 'Spacing' },
+];
 
 /**
  * Run every check.
  * @returns {{ id, severity: 'error'|'warning'|'info', title, detail, glyphs?: number[], fixes?: { label, apply: (p) => p }[] }[]}
  */
-export const checkProject = (p) => {
+export const checkProject = (p, { off = null } = {}) => {
   const issues = [];
   const bounds = allBounds(p);
   const cps = new Set(p.glyphs.flatMap(g => g.unicodes));
@@ -225,7 +244,65 @@ export const checkProject = (p) => {
   if (p.raw.kern && p.raw.GPOS) {
     issues.push({ id: 'kern-gpos', severity: 'info', title: 'Kerning is stored twice', detail: 'The font has an old kern table as well as GPOS kerning. Most apps use only GPOS and ignore the old table; a few old ones use only the old table, so spacing can differ.' });
   }
-  if (p.raw.DSIG === undefined && p.raw.hdmx === undefined) { /* nothing */ }
+  // 14. Outline problems, point by point (FontLab FontAudit, FontForge Find Problems)
+  if (!variable) {
+    const byKind = new Map();
+    p.glyphs.forEach((g, i) => {
+      glyphOutlineProblems(g, off).forEach((x) => { if (!byKind.has(x.kind)) byKind.set(x.kind, new Map()); const m = byKind.get(x.kind); m.set(i, (m.get(i) || 0) + 1); });
+    });
+    OUTLINE_CHECKS.forEach((c) => {
+      const m = byKind.get(c.id);
+      if (!m) return;
+      const gids = listOf([...m.keys()]);
+      const spots = [...m.values()].reduce((a, b) => a + b, 0);
+      issues.push({
+        id: `outline-${c.id}`, severity: 'info', kind: 'outline', outline: c.id,
+        title: `${c.label}: ${spots === gids.length ? '' : `${spots} spots in `}${gids.length} glyph${gids.length === 1 ? '' : 's'}`,
+        detail: c.detail,
+        glyphs: gids,
+        fixes: c.fix ? [{ label: c.fix, apply: (q) => fixOutlineIn(q, gids, c.id) }] : undefined,
+      });
+    });
+  }
+
+  // 15. Glyph names and code points
+  if (!isOff(off, 'names')) {
+    const seenName = new Map(); const dupNames = new Set();
+    p.glyphs.forEach((g, i) => { if (seenName.has(g.name)) { dupNames.add(i); dupNames.add(seenName.get(g.name)); } else seenName.set(g.name, i); });
+    if (dupNames.size) {
+      issues.push({ id: 'dup-names', severity: 'warning', title: `${dupNames.size} glyphs share a name`, detail: 'Each glyph needs its own name. Rules, kerning and apps that copy text by glyph name pick the wrong one.', glyphs: listOf([...dupNames]),
+        fixes: [{ label: 'Number the copies', apply: (q) => { const used = new Set(); return q.glyphs.reduce((acc, g, i) => { if (!used.has(g.name)) { used.add(g.name); return acc; } let k = 1; while (used.has(`${g.name}.${k}`)) k++; used.add(`${g.name}.${k}`); return setGlyphProps(acc, i, { name: `${g.name}.${k}` }); }, q); } }] });
+    }
+    const badNames = p.glyphs.map((g, i) => (i > 0 && g.name && (!/^[A-Za-z_.][A-Za-z0-9_.]*$/.test(g.name) || g.name.length > 63) && g.name !== '.notdef' ? i : -1)).filter(i => i >= 0);
+    if (badNames.length) issues.push({ id: 'bad-names', severity: 'info', title: `${badNames.length} glyph name${badNames.length === 1 ? ' has' : 's have'} characters that aren’t allowed`, detail: 'Glyph names should use only A–Z, a–z, 0–9, dot and underscore, start with a letter, and be at most 63 long. Some tools refuse other names.', glyphs: badNames });
+  }
+  if (!isOff(off, 'codes')) {
+    const seen = new Map(); const dup = new Set();
+    p.glyphs.forEach((g, i) => g.unicodes.forEach((cp) => { if (seen.has(cp) && seen.get(cp) !== i) { dup.add(i); dup.add(seen.get(cp)); } else seen.set(cp, i); }));
+    if (dup.size) issues.push({ id: 'dup-codes', severity: 'warning', title: `${dup.size} glyphs share a code point`, detail: 'Only one of them is used when that character is typed; the other is reachable only through rules.', glyphs: listOf([...dup]) });
+  }
+
+  // 16. Kerning and groups that name glyphs the font doesn't have
+  if (!isOff(off, 'kerning')) {
+    const src = sourceOf(p); const names = new Set(p.glyphs.map(g => g.name));
+    const groups = src.groups || {};
+    const ok = (n) => (n.startsWith('@') ? !!groups[n] : names.has(n));
+    const badPairs = Object.keys(src.kerning || {}).filter((k) => { const [l, r] = k.split('|'); return !ok(l) || !ok(r); });
+    const badMembers = Object.entries(groups).filter(([, m]) => m.some(n => !names.has(n)));
+    if (badPairs.length || badMembers.length) {
+      issues.push({
+        id: 'kern-missing', severity: 'warning', title: `Kerning names ${badPairs.length + badMembers.length === 1 ? 'a glyph' : 'glyphs'} the font doesn’t have`,
+        detail: `${badPairs.length ? `${badPairs.length} pair${badPairs.length === 1 ? '' : 's'}` : ''}${badPairs.length && badMembers.length ? ' and ' : ''}${badMembers.length ? `${badMembers.length} group${badMembers.length === 1 ? '' : 's'}` : ''} point to glyphs that were deleted or renamed outside the editor. They do nothing.`,
+        fixes: [{ label: 'Remove them', apply: (q) => {
+          const s = sourceOf(q); const nm = new Set(q.glyphs.map(g => g.name));
+          const gr = Object.fromEntries(Object.entries(s.groups || {}).map(([k, m]) => [k, m.filter(n => nm.has(n))]).filter(([, m]) => m.length));
+          const good = (n) => (n.startsWith('@') ? !!gr[n] : nm.has(n));
+          const kerning = Object.fromEntries(Object.entries(s.kerning || {}).filter(([k]) => { const [l, r] = k.split('|'); return good(l) && good(r); }));
+          return setSource(q, { groups: gr, kerning });
+        } }],
+      });
+    }
+  }
   return issues;
 };
 

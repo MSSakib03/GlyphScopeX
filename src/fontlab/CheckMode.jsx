@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertOctagon, AlertTriangle, Info, CheckCircle2, Wand2, Eye } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, Info, CheckCircle2, Wand2, Eye, SlidersHorizontal } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { checkProject, SEVERITY_ORDER } from './engine/health';
+import { checkProject, SEVERITY_ORDER, CHECK_GROUPS, fixOutlineIn } from './engine/health';
 import { charOf, panelCls } from './labUtils';
 import WebPreview from './WebPreview';
 import ConjunctCheck from './ConjunctCheck';
@@ -17,9 +17,12 @@ const TONE = {
 };
 
 /** Problems in the font, each with what it means and a way to fix it. */
-const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffer, onEditGlyph }) => {
-  const issues = useMemo(() => checkProject(project).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [project]);
+const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffer, onEditGlyph, checksOff = null, setChecksOff }) => {
+  const issues = useMemo(() => checkProject(project, { off: checksOff }).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || (a.kind === 'outline') - (b.kind === 'outline')), [project, checksOff]);
   const [showInfo, setShowInfo] = useState(true);
+  const [settings, setSettings] = useState(false);
+  const outline = issues.filter(i => i.kind === 'outline' && i.fixes?.length);
+  const fixOutlines = () => apply((p) => outline.reduce((acc, i) => fixOutlineIn(acc, i.glyphs, i.outline), p), 'Fixed the outline problems');
   const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
   const fixAll = () => apply((p) => recommended.reduce((acc, issue) => {
     // run the check again on the changed font: an earlier fix may have solved this one
@@ -43,8 +46,20 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
         )}
         <div className="ml-auto flex items-center gap-2">
           {counts.info > 0 && <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer"><input type="checkbox" className="rounded text-brand-600" checked={showInfo} onChange={(e) => setShowInfo(e.target.checked)} /> Show notes</label>}
+          {outline.length > 1 && <Button size="sm" variant="outline" onClick={fixOutlines} title="Add missing extremes, clean up close points, straighten lines, fix kinks: every outline fix at once"><Wand2 size={14} /> Fix all outlines</Button>}
           {recommended.length > 0 && <Button size="sm" onClick={fixAll}><Wand2 size={14} /> Fix {recommended.length === 1 ? 'it' : `all ${recommended.length}`}</Button>}
+          {setChecksOff && <Button size="sm" variant={settings ? 'secondary' : 'ghost'} onClick={() => setSettings(v => !v)} aria-pressed={settings} title="Choose which checks run"><SlidersHorizontal size={14} /> Checks</Button>}
         </div>
+        {settings && setChecksOff && (
+          <div className="basis-full grid gap-x-6 gap-y-1 sm:grid-cols-2 lg:grid-cols-3 border-t border-gray-100 dark:border-gray-800 pt-3">
+            {CHECK_GROUPS.map(c => (
+              <label key={c.id} className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
+                <input type="checkbox" className="rounded text-brand-600" checked={!checksOff?.has(c.id)} onChange={(e) => { const next = new Set(checksOff || []); if (e.target.checked) next.delete(c.id); else next.add(c.id); setChecksOff(next); }} />
+                <span className="text-gray-400">{c.group}:</span> {c.label}
+              </label>
+            ))}
+          </div>
+        )}
       </div>
 
       <ul className="space-y-2">
@@ -58,9 +73,19 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
                   <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{issue.title}</h3>
                   <p className="text-xs text-gray-600 dark:text-gray-400">{issue.detail}</p>
                   {issue.glyphs?.length > 0 && (
-                    <p className="text-sm text-gray-800 dark:text-gray-200 break-words" style={{ fontFamily: family ? `"${family}"` : undefined }}>
-                      {issue.glyphs.slice(0, 40).map(i => charOf(project.glyphs[i]) || '').filter(Boolean).join(' ')}{issue.glyphs.length > 40 ? ' …' : ''}
-                    </p>
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {issue.glyphs.slice(0, 24).map(i => {
+                        const ch = charOf(project.glyphs[i]);
+                        return (
+                          <button key={i} type="button" onClick={() => onEditGlyph?.(i)} title={`Open ${project.glyphs[i].name}`}
+                            className="min-w-[2rem] h-8 px-1.5 rounded-md border border-gray-200 dark:border-gray-700 hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-brand-950/40 text-base leading-none text-gray-800 dark:text-gray-100 truncate max-w-[8rem]"
+                            style={{ fontFamily: ch && family ? `"${family}"` : undefined }}>
+                            {ch || <span className="text-[10px] font-mono">{project.glyphs[i].name}</span>}
+                          </button>
+                        );
+                      })}
+                      {issue.glyphs.length > 24 && <span className="self-center text-xs text-gray-500">+{issue.glyphs.length - 24} more</span>}
+                    </div>
                   )}
                 </div>
               </div>

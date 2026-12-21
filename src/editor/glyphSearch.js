@@ -1,13 +1,14 @@
+import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { FLAGS } from './editorUtils';
 import { isLink } from '../fontlab/engine/metricsExpr';
 
 // One search box, like FontLab's and Glyphs' smart filters. Plain text finds characters, names
 // and code points; these words narrow it down and can be combined:
-//   is:empty is:drawn is:component is:changed is:unencoded is:hidden is:flagged is:linked
+//   is:empty is:drawn is:component is:changed is:unencoded is:hidden is:flagged is:linked is:problem
 //   has:note has:tags   tag:done   flag:red   width<500 width>=600   *.ss01 (wildcards in names)
 export const SEARCH_WORDS = [
   ['is:empty', 'No drawing yet'], ['is:drawn', 'Has a drawing'], ['is:component', 'Built from other glyphs'], ['is:changed', 'Changed in this project'],
-  ['is:unencoded', 'No code point (ligatures, alternates)'], ['is:flagged', 'Has a colour flag'], ['is:hidden', 'Left out of downloads'], ['is:linked', 'Spacing linked to another glyph'],
+  ['is:unencoded', 'No code point (ligatures, alternates)'], ['is:flagged', 'Has a colour flag'], ['is:hidden', 'Left out of downloads'], ['is:linked', 'Spacing linked to another glyph'], ['is:problem', 'Outline needs care (Problems)'],
   ['has:note', 'Has a note'], ['has:tags', 'Has tags'], ['flag:red', 'Red flag (or amber, green, blue, purple, grey)'], ['tag:', 'Has this tag'], ['width<500', 'Narrower than 500 units'],
 ];
 const plainMatch = (g, s) => {
@@ -28,6 +29,7 @@ const wordMatch = (project, gid, w) => {
     if (v === 'drawn') return !!(g.contours?.length || g.components?.length);
     if (v === 'component' || v === 'composite') return !!g.components?.length;
     if (v === 'changed' || v === 'edited') return !!g.edited;
+    if (v === 'problem' || v === 'problems') return glyphOutlineProblems(g).length > 0;
     if (v === 'unencoded') return !g.unicodes.length;
     if (v === 'flagged') return !!meta.flag;
     if (v === 'hidden') return !!meta.noExport;
