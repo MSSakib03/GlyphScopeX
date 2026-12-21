@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { cn } from '../utils/utils';
 import { fieldCls, labelCls, panelCls } from './labUtils';
 
-export const DEFAULT_SAMPLE = '১২৩ ৪৫৬ ৭৮৯০ ক্ষ ক্ক র্কি শ্রী রূপ ঋণ ঐ ঔ। Hxgjy 1234 Ýy';
+export const DEFAULT_SAMPLE = 'Ýy Ǻǻ Hxgjy 1234';
 
 const BOXES = [
   { id: 'normal', label: 'line-height: normal', style: { lineHeight: 'normal' } },

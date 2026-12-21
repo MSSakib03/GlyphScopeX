@@ -113,9 +113,13 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const langs = LANGUAGES.filter(l => l.name.toLowerCase().includes(q) || l.code.toLowerCase() === q || languageName(l.code, l.code).toLowerCase().includes(q) || scriptName(l.script).toLowerCase().includes(q))
-      .slice(0, 24).map(l => ({ id: `lang:${l.code}`, label: l.name, own: languageName(l.code, l.code), script: scriptName(l.script) }));
+      // the language named first, then those whose name starts so, then the rest (matched by their script)
+      .map(l => { const n = l.name.toLowerCase(); return [n === q || l.code === q ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : 3, l]; })
+      .sort((a, b) => a[0] - b[0]).slice(0, 24)
+      .map(([rank, l]) => ({ rank, id: `lang:${l.code}`, label: l.name, own: languageName(l.code, l.code), script: scriptName(l.script) }));
     const scr = SCRIPTS.filter(s => s.name.toLowerCase().includes(q) || s.id.toLowerCase() === q).map(s => ({ id: `script:${s.id}`, label: `${s.name}: every character`, own: s.sample.split(' ')[0], script: 'Script' }));
-    return [...scr, ...langs];
+    // a whole script after the languages called by name, before those only written in it
+    return [...langs.filter(l => l.rank < 3), ...scr, ...langs.filter(l => l.rank === 3)];
   }, [query]);
 
   const copyFrom = async (id) => {

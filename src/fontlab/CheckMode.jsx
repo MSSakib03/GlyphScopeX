@@ -7,6 +7,7 @@ import { charOf, panelCls } from './labUtils';
 import WebPreview from './WebPreview';
 import ConjunctCheck from './ConjunctCheck';
 import { clusterScriptsOf, everydayClusters } from './engine/conjuncts';
+import { extremesText } from './engine/scripts';
 import { loadPathOps, glyphsWithOverlaps, removeOverlapsIn } from './engine/pathops';
 
 const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
@@ -81,7 +82,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
 
       <div className="space-y-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">On a web page</h3>
-        <WebPreview family={family} originalFamily={originalFamily} />
+        <WebPreview family={family} originalFamily={originalFamily} sample={extremesText(project)} />
       </div>
     </div>
   );

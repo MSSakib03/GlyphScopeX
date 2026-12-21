@@ -245,3 +245,18 @@ export const spacingText = (id) => {
   if (sp.length >= 2) return `${sp[0]}${sp[0]}/?${sp[0]}${sp[0]} ${sp[1]}${sp[1]}/?${sp[1]}${sp[1]}`;
   return '/?';
 };
+
+// Letters that reach highest and lowest in each script: what a line-height check needs to see
+const EXTREMES = {
+  Beng: '১২৩ ক্ষ ক্ক র্কি শ্রী রূপ ঋণ ঐ ঔ।', Deva: 'क्ष र्कि श्री रूप ऋण ऐ औ ॐ।', Arab: 'إلى ﷲ كِتَابٌ لَجٌ ۝١٢٣', Hebr: 'שָׁלוֹם לְךָ ק ך ף',
+  Thai: 'ปฏิบัติ ญี่ปุ่น ฐ ฎ ฤ ๑๒๓', Khmr: 'ស្ត្រី ក្ខ ញ្ញ ៗ', Mymr: 'မြန်မာ ကျွန်ုပ် ဿ', Tibt: 'བོད་ཡིག་ སྒྲ་ ཀྵ', Sinh: 'ශ්‍රී ක්‍ෂ ඥ',
+  Viet: 'Ỡ ỡ Ậ ậ Ể ể', Latn: 'Ýy Ǻǻ Hxgjy 1234',
+};
+
+/** A line for checking line spacing: the tallest and deepest letters of the font's scripts, then Latin. */
+export const extremesText = (p) => {
+  const chosen = (p.design?.settings?.scripts || []).filter(id => SCRIPT_BY_ID[id] && id !== 'Latn');
+  const ids = chosen.length ? chosen : [mainScriptOf(p)].filter(id => id !== 'Latn');
+  const parts = ids.slice(0, 3).map(id => EXTREMES[id] || SCRIPT_BY_ID[id]?.sample).filter(Boolean);
+  return [...parts, EXTREMES.Latn].join(' ');
+};

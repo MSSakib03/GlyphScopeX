@@ -56,3 +56,14 @@ describe('language coverage', () => {
     expect(languageCoverage(withMarks).supported.map(l => l.code)).toContain('de');
   });
 });
+
+describe('Korean sets', () => {
+  it('carry the jamo the syllables are built from', async () => {
+    const { targetSet } = await import('../src/studio/glyphSets');
+    const ko = targetSet('lang:ko').cps;
+    expect(ko).toContain(0x3131);
+    expect(ko).toContain(0x3163);
+    expect(ko).toContain(0xAC00);
+    expect(targetSet('script:Hang').cps).toContain(0x3131);
+  });
+});

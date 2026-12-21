@@ -55,6 +55,8 @@ export const createFont = async ({ family, style = 'Regular', upm = 1000, metric
   if (ids.has('Mong')) [0x180B, 0x180C, 0x180D, 0x180E, 0x180F].forEach(cp => needs.add(cp));
   if (['Hebr', 'Arab', 'Syrc', 'Thaa', 'Nkoo'].some(x => ids.has(x))) [0x200E, 0x200F].forEach(cp => needs.add(cp));
   if (['Hani', 'Hira', 'Kana', 'Hang', 'Bopo'].some(x => ids.has(x))) [0x3000, 0x3001, 0x3002].forEach(cp => needs.add(cp));
+  // scripts written without spaces between words mark line breaks with a zero width space
+  if (['Thai', 'Laoo', 'Khmr', 'Mymr', 'Tibt', 'Bali', 'Java'].some(x => ids.has(x))) needs.add(0x200B);
   const list = [...needs].sort((a, b) => a - b);
   // Ideographs and kana fill the em; other letters start a little over half of it
   const FULL = new Set(['Hani', 'Hira', 'Kana', 'Hang', 'Bopo', 'Yiii']);

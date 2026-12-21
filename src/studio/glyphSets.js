@@ -15,8 +15,16 @@ const CASED = new Set(['Latn', 'Grek', 'Cyrl', 'Armn', 'Geor', 'Copt', 'Cher', '
 // ---------------------------------------------------------------------------
 const KINDS = [
   ['vowels', 'vowels'], ['consonants', 'consonants'], ['upper', 'capitals'], ['lower', 'small letters'],
-  ['letters', 'letters'], ['marks', 'vowel signs and marks'], ['digits', 'digits'], ['other', 'signs and punctuation'],
+  ['letters', 'letters'], ['jamo', 'jamo'], ['syllables', 'syllables'], ['kana', 'kana'], ['ideographs', 'ideographs'],
+  ['marks', 'vowel signs and marks'], ['digits', 'digits'], ['other', 'signs and punctuation'],
 ];
+// Scripts whose letters are better split: Hangul jamo and syllables, Japanese kana, Han ideographs
+const LETTER_KIND = (sc, cp) => {
+  if (sc === 'Hang') return cp >= 0xAC00 && cp <= 0xD7A3 ? 'syllables' : 'jamo';
+  if (sc === 'Hira' || sc === 'Kana') return 'kana';
+  if (sc === 'Hani') return 'ideographs';
+  return 'letters';
+};
 const COMMON = [
   { id: 'digits', label: 'Figures', test: has(/\p{N}/u) },
   { id: 'punct', label: 'Punctuation', test: has(/\p{P}/u) },
@@ -39,7 +47,7 @@ export const sectionOfCp = (cp) => {
     else if (/\p{Nd}/u.test(ch)) kind = 'digits';
     else if (CASED.has(sc) && /\p{Lu}|\p{Lt}/u.test(ch)) kind = 'upper';
     else if (CASED.has(sc) && /\p{Ll}/u.test(ch)) kind = 'lower';
-    else if (/\p{L}/u.test(ch)) kind = 'letters';
+    else if (/\p{L}/u.test(ch)) kind = LETTER_KIND(sc, cp);
     return `${sc}:${kind}`;
   }
   return (COMMON.find(s => s.test(cp)) || COMMON[COMMON.length - 1]).id;
@@ -114,13 +122,17 @@ const langSet = (code, withAux) => {
   [...out].forEach((cp) => { const up = String.fromCodePoint(cp).toUpperCase(); if ([...up].length === 1 && up.codePointAt(0) !== cp) out.add(up.codePointAt(0)); });
   const sc = scriptsOfText(row[0])[0];
   if (NEEDS_CONTROLS.has(SCRIPT_BY_ID[sc]?.model)) [0x200C, 0x200D, 0x25CC].forEach(cp => out.add(cp));
+  // Hangul: the 51 jamo (ㄱ…ㅣ) the syllables are built from
+  if (sc === 'Hang') HANGUL_JAMO.forEach(cp => out.add(cp));
   return [...out].sort((a, b) => a - b);
 };
+const HANGUL_JAMO = Array.from({ length: 0x3163 - 0x3131 + 1 }, (_, i) => 0x3131 + i);
 
 // Blocks a new font never needs (old compatibility encodings, decomposed in modern text)
 const SKIP_BLOCK = /Presentation Forms|Compatibility|Halfwidth|Enclosed|Kangxi|Radicals Supplement|Extension [B-Z]/;
 const scriptSet = (id) => {
   if (id === 'Hani') return langSet('zh', false); // tens of thousands of ideographs: start from everyday Chinese
+  if (id === 'Hang') return [...new Set([...charactersOfScript(id, SKIP_BLOCK), ...HANGUL_JAMO])].sort((a, b) => a - b);
   return charactersOfScript(id, SKIP_BLOCK);
 };
 
