@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Search, X, CheckSquare, Square, Plus, Copy, Trash2, PenTool, FileUp, FolderUp, Ligature, LayoutGrid, List, StickyNote, EyeOff, Puzzle, Link2, SlidersHorizontal, Check, Hammer } from 'lucide-react';
+import { Search, X, CheckSquare, Square, Plus, Copy, Trash2, PenTool, FileUp, FolderUp, Ligature, LayoutGrid, List, StickyNote, EyeOff, Puzzle, Link2, SlidersHorizontal, Check, Hammer, Wand2 } from 'lucide-react';
 import BuildGlyphs from '../editor/BuildGlyphs';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
@@ -91,7 +91,7 @@ const KINDS = [
 ];
 
 /** The project's glyphs: pick some, then change them from the sidebar's Glyph tab. */
-const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, setFilter, onShowTools, edited, editing, setEditing, closeEditor, refOptions, refId, setRefId, refProject, family, loadFont }) => {
+const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, setFilter, onShowTools, onActions, edited, editing, setEditing, closeEditor, refOptions, refId, setRefId, refProject, family, loadFont }) => {
   const [adding, setAdding] = useState(false);
   const [ligating, setLigating] = useState(false);
   const [building, setBuilding] = useState(false);
@@ -166,6 +166,7 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
       <div className="flex flex-wrap items-center gap-1.5">
         <Button variant="secondary" size="sm" onClick={() => setAdding(a => !a)} aria-expanded={adding}><Plus size={14} /> Add glyphs</Button>
         <Button variant="secondary" size="sm" onClick={() => setLigating(a => !a)} aria-expanded={ligating} title="Make conjuncts and ligatures from the letters they join, with their rules"><Ligature size={14} /> New ligatures</Button>
+        {onActions && <Button variant="secondary" size="sm" onClick={onActions} title="Effects and clean-ups for the selected glyphs or the whole font: bolder, outline, shadow, round corners, remove overlaps…"><Wand2 size={14} /> Actions</Button>}
         <Button variant="secondary" size="sm" onClick={() => setBuilding(a => !a)} aria-expanded={building} title="Accented letters from a letter and an accent, glyphs from their recipes, and copies turned into components"><Hammer size={14} /> Build glyphs</Button>
         <label className={uploadCls} title={SVG_NAMES}>
           <FileUp size={14} /> Import SVGs<input type="file" accept=".svg,image/svg+xml" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />

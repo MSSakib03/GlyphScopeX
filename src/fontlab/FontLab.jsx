@@ -23,6 +23,7 @@ import AnchorsMode from './AnchorsMode';
 import GlyphPanel from './GlyphPanel';
 import { ExportPanel, ProjectPanel } from './LabPanels';
 import { buildFontFile, defaultFileStem, readUfo } from './labExport';
+import ActionsDialog from '../editor/ActionsDialog';
 import CommandPalette from '../editor/CommandPalette';
 import TextView from '../editor/TextView';
 import KerningPanel from '../editor/KerningPanel';
@@ -59,6 +60,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
   const [inspTab, setInspTab] = useState('glyph');
   const [inspOpen, setInspOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
   const [palette, setPalette] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [checksOff, setChecksOffState] = useState(() => { try { const v = JSON.parse(localStorage.getItem('gsx.lab.checksOff') || '[]'); return Array.isArray(v) && v.length ? new Set(v) : null; } catch { return null; } });
   const setChecksOff = (set) => { const next = set?.size ? set : null; setChecksOffState(next); try { localStorage.setItem('gsx.lab.checksOff', JSON.stringify(next ? [...next] : [])); } catch { /* private mode */ } };
   const lastCommand = useRef(null);
@@ -320,6 +322,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
       { id: 'select-problems', group: 'Select', label: 'Show glyphs with problems', run: () => showGlyphs(flagged, 'Have problems'), disabled: flagged.length ? '' : 'No glyph has a problem' },
       { id: 'edit-glyph', group: 'Glyph', label: 'Draw the selected glyph', keys: 'Enter', icon: Type, run: () => editGlyph(sel[0]), disabled: sel.length === 1 ? '' : 'Select one glyph first' },
       { id: 'inspector', group: 'View', label: inspOpen ? 'Hide the inspector' : 'Show the inspector', keys: `${MOD_KEY}+I`, icon: PanelRight, run: () => setInspOpen(o => !o) },
+      { id: 'actions', group: 'Glyphs', label: 'Actions: bolder, outline, shadow, round corners, clean up…', run: () => setActionsOpen(true) },
       { id: 'insp-kerning', group: 'Kerning', label: 'Kerning pairs made in this project', run: () => showInspector('kerning') },
       { id: 'insp-project', group: 'Project', label: 'Project: history, versions and other projects', run: () => showInspector('project') },
       { id: 'dl-ttf', group: 'Download', label: 'Download as TTF', icon: Download, run: () => download('ttf') },
@@ -414,6 +417,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
   return (
     <div className="h-full flex flex-col min-h-0 animate-fade-in">
       <ConfirmationModal isOpen={!!ask} title={ask?.title} message={ask?.message} confirmText={ask?.confirmText} isDangerous onConfirm={() => answer(true)} onCancel={() => answer(false)} />
+      {actionsOpen && <ActionsDialog project={doc.project} apply={apply} selection={selection} onClose={() => setActionsOpen(false)} />}
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} glyphs={doc.project.glyphs} onGlyph={(gid) => editGlyph(gid)} />
 
       {/* Title row: the project, its views, search, undo, inspector, download */}
@@ -449,7 +453,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
           <div className="max-w-6xl mx-auto pb-24">
             {mode === 'check' && <CheckMode project={doc.project} apply={apply} checksOff={checksOff} setChecksOff={setChecksOff} onShowGlyphs={showGlyphs} family={compiled.family} originalFamily={originalFamily} buffer={compiled.buffer} onEditGlyph={editGlyph} />}
             {mode === 'text' && <TextView project={doc.project} apply={apply} checksOff={checksOff} buffer={compiled.buffer} current={editing} setCurrent={(gid) => { setEditing(gid); setSelection(new Set([gid])); }} refProject={refProject} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} family={compiled.family} loadFont={openSource} />}
-            {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => showInspector('glyph')} editing={null} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} loadFont={openSource} />}
+            {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => showInspector('glyph')} onActions={() => setActionsOpen(true)} editing={null} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} loadFont={openSource} />}
             {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
             {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}
             {mode === 'rules' && <RulesMode project={doc.project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGid={editGlyph} onEditGlyph={(name) => { const gid = doc.project.glyphs.findIndex(g => g.name === name); if (gid >= 0) editGlyph(gid); }} />}

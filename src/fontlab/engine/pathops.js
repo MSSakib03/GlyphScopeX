@@ -175,3 +175,26 @@ export const combineContours = (contours, picked, op) => {
   const shapes = idx.slice(0, -1).map(i => contours[i]);
   return [...rest, ...combine(shapes, [contours[tool]], op)];
 };
+
+/**
+ * The band of width `width` along the outline (both sides of each contour), as filled contours.
+ * `join` is 'miter' (sharp corners, as type designers expect for weight changes) or 'round'.
+ */
+export const strokeContours = (contours, width, { join = 'miter' } = {}) => {
+  if (!contours.length || width <= 0) return [];
+  return run(keep => {
+    const p = keep(toSk(contours));
+    const J = join === 'round' ? PK.StrokeJoin.ROUND : join === 'bevel' ? PK.StrokeJoin.BEVEL : PK.StrokeJoin.MITER;
+    if (!p.stroke({ width, join: J, cap: PK.StrokeCap.BUTT, miter_limit: 4 })) throw new Error('This outline could not be stroked.');
+    p.setFillType(PK.FillType.WINDING);
+    if (!p.simplify()) throw new Error('This outline could not be stroked.');
+    return fromSk(p);
+  });
+};
+
+/** Make the outline heavier (d > 0) or lighter (d < 0) by d units on every side. */
+export const offsetOutline = (contours, d, { join = 'miter' } = {}) => {
+  if (!d || !contours.length) return contours;
+  const band = strokeContours(contours, 2 * Math.abs(d), { join });
+  return combine(contours, band, d > 0 ? 'union' : 'difference');
+};
