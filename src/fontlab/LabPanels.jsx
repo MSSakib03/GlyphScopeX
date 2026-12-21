@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { Download, FileType, GitCompare, TextCursorInput, LayoutGrid, FolderOpen, X, RotateCcw, Undo2, Redo2, History, Info } from 'lucide-react';
+import { Download, FileType, GitCompare, TextCursorInput, LayoutGrid, FolderOpen, X, RotateCcw, Undo2, Redo2, History, Info, FileArchive } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, Segmented, Section } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
 import { familyName, isVariable } from './engine/project';
-import { buildFontFile, defaultFileStem } from './labExport';
+import { buildFontFile, buildUfoZip, defaultFileStem } from './labExport';
 import { hasHinting } from './engine/autohint';
 import { fieldCls, labelCls, checkRow, checkCls } from './labUtils';
 
@@ -25,6 +25,13 @@ export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester }) => {
       saveAs(new Blob([buf], { type: 'font/' + format }), `${sanitizeFileName(stem) || 'font'}.${format}`);
     } catch (err) { console.error(err); toast.error(`Could not build the font: ${err?.message || err}`); }
     finally { setBusy(false); }
+  };
+  const downloadUfo = async () => {
+    try {
+      const { blob, fileName, notes } = await buildUfoZip(project);
+      saveAs(blob, fileName);
+      if (notes.length) toast(notes.join(' '), { duration: 8000 });
+    } catch (err) { console.error(err); toast.error(`Could not make the UFO: ${err?.message || err}`); }
   };
   // Each of these builds the whole font first: one at a time, and not twice
   const withBusy = (fn) => async () => { if (!fn || busy) return; setBusy(true); try { await fn(); } finally { setBusy(false); } };
@@ -46,6 +53,10 @@ export const ExportPanel = ({ doc, onOpenInApp, onCompare, onTester }) => {
         {removed > 0 && <label className={checkRow}><input type="checkbox" className={checkCls} checked={compact} onChange={(e) => setCompact(e.target.checked)} /> Leave out the {plural(removed, 'removed glyph')}</label>}
         <Button className="w-full" onClick={download} disabled={busy}><Download size={15} /> {busy ? 'Building…' : 'Download'}</Button>
         {project.source === 'cff' && <p className="text-[10px] text-gray-500 dark:text-gray-400 flex gap-1"><Info size={11} className="shrink-0 mt-0.5" /> This font had PostScript (CFF) outlines; the edited font has TrueType outlines.</p>}
+      </Section>
+      <Section id="lab-ufo" title="For other font apps" icon={FileArchive} dense>
+        <Button variant="secondary" size="sm" className="w-full" onClick={withBusy(downloadUfo)} disabled={busy}><FileArchive size={14} /> Download as UFO</Button>
+        <p className="text-[10px] text-gray-500 dark:text-gray-400">A UFO is the source format that Glyphs, FontForge, FontLab and RoboFont open and fontmake builds fonts from: outlines, anchors, kerning and feature code. It comes as a ZIP holding the .ufo folder, and opens here again from the Font Lab’s first page.</p>
       </Section>
       <Section id="lab-use" title="Use in GlyphScopeX" icon={FileType} dense>
         <Button variant="secondary" size="sm" className="w-full" onClick={withBusy(onOpenInApp)} disabled={busy}><LayoutGrid size={14} /> Open with the other fonts</Button>

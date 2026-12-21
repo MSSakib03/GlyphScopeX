@@ -23,7 +23,7 @@ import RulesMode from './RulesMode';
 import AnchorsMode from './AnchorsMode';
 import GlyphPanel from './GlyphPanel';
 import { ExportPanel, ProjectPanel } from './LabPanels';
-import { buildFontFile, defaultFileStem } from './labExport';
+import { buildFontFile, defaultFileStem, readUfo } from './labExport';
 
 const MODES = [
   { value: 'check', label: 'Check', icon: ShieldCheck, title: 'Problems in the font and how to fix them' },
@@ -141,6 +141,19 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
     begin(d, glyphs?.length ? 'glyphs' : firstMode === 'axes' && !isVariable(project) ? 'check' : firstMode);
     if (glyphs?.length) setFilter({ type: 'issue', ids: glyphs, label: 'In both' });
     save(d);
+  };
+  /** A UFO from another font app opens as a new project. */
+  const openUfo = async (files) => {
+    setBusy(true);
+    try {
+      const { createFont } = await import('./engine/newFont');
+      const { project, notes, name } = await readUfo(files, { createFont, opentype, parseCff });
+      const bytes = compileProject(project, { forStorage: true });
+      const top = (files[0].webkitRelativePath || files[0].name).split('/')[0];
+      await openBuilt(bytes, { name, sourceName: top });
+      toast.success(`${name} is open${notes.length ? `. ${notes.join(' ')}` : '.'}`, { duration: notes.length ? 8000 : 4000 });
+    } catch (err) { console.error(err); toast.error(`Could not open the UFO: ${err?.message || err}`); }
+    finally { setBusy(false); }
   };
   /** Fonts the Lab made join the open fonts. */
   const addFonts = async (files) => { for (const f of files) await onAddFont({ buffer: f.buffer, fileName: f.fileName, projectId: null, name: f.name }); };
@@ -293,7 +306,7 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
       ) : !doc && screen === 'create' ? (
         <CreateHome onNew={() => setScreen('new')} onJoin={() => setScreen('merge')} onMakeVariable={() => setScreen('variable')} projects={projects} onOpenProject={(id) => { parked.current = null; openSaved(id); }} />
       ) : !doc ? (
-        <LabHome fontList={fontList} activeFontId={activeFontId} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onCreate={() => setScreen('create')} onBatch={() => setScreen('batch')} busy={busy} />
+        <LabHome fontList={fontList} activeFontId={activeFontId} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onOpenUfo={openUfo} onCreate={() => setScreen('create')} onBatch={() => setScreen('batch')} busy={busy} />
       ) : (
         <>
           <div className="flex items-center gap-2 flex-wrap">
