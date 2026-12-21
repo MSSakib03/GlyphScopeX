@@ -3,7 +3,7 @@
 // layout each time the font is built, so they can be changed or removed later.
 
 import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
-import { buildAnchorLookups, gdefWithMarks } from './anchors';
+import { buildAnchorLookups, gdefWithMarks, gdefWithCarets } from './anchors';
 import { flattenKerning, hasKerning } from './kerning';
 
 /** Features a rule can go in, with what they are for. Indic forms (Bangla, Hindi and the other Indic scripts) only act in Indic text. */
@@ -130,11 +130,16 @@ export const withRules = (p, tables) => {
   if (GPOS) out.GPOS = mergeLayout('GPOS', tables.GPOS || null, GPOS, { glyphOffset: 0 });
   const gdef = gdefWithMarks(p, tables.GDEF || null, marks, bases);
   if (gdef) out.GDEF = gdef;
+  const carets = caretsOf(p);
+  if (carets.size) { const withCarets = gdefWithCarets(p, out.GDEF || null, carets); if (withCarets) out.GDEF = withCarets; }
   return out;
 };
 
+/** Ligature carets set in the project: glyph id → x positions. */
+const caretsOf = (p) => new Map(p.glyphs.map((g, i) => [i, g.removed ? null : g.meta?.carets]).filter(([, c]) => Array.isArray(c) && c.length));
+
 /** Whether the project has rules or anchors of its own to join to the font's. */
-export const hasUserLayout = (p) => !!(p.rules?.length || hasKerning(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
+export const hasUserLayout = (p) => !!(p.rules?.length || hasKerning(p) || p.glyphs.some(g => g.meta?.carets?.length) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
 
 // Rules travel inside the saved project as a private table, never in a downloaded font.
 export const RULES_TAG = 'GSXr';

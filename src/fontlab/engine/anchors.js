@@ -247,6 +247,74 @@ export const gdefWithMarks = (p, gdef, marks, bases) => {
   return out;
 };
 
+/**
+ * GDEF with ligature caret positions (FontLab "Ligature carets", FontForge "Ligature Caret"):
+ * where a text cursor can stop inside a ligature. The glyphs become ligatures (class 2) and a
+ * new LigCaretList, of x positions, replaces the old one; everything else is kept.
+ * @param {Map<number, number[]>} carets  glyph id → caret x positions (font units)
+ * @returns {Uint8Array|null}
+ */
+export const gdefWithCarets = (p, gdef, carets) => {
+  const list = [...carets.entries()].map(([g, xs]) => [g, [...xs].filter(Number.isFinite).map(Math.round).sort((a, b) => a - b)]).filter(([, xs]) => xs.length).sort((a, b) => a[0] - b[0]);
+  if (!list.length) return null;
+  let base = gdef;
+  if (!base) {
+    const map = new Map();
+    p.glyphs.forEach((g, i) => { if (g.unicodes.length) map.set(i, g.unicodes.some(isMarkChar) ? 3 : 1); });
+    const cd = classDefBytes(map);
+    const w = new Writer(12 + cd.length);
+    w.u16(1).u16(0).u16(12).u16(0).u16(0).u16(0).bytes(cd);
+    base = w.toBytes();
+  }
+  const v0 = new DataView(base.buffer, base.byteOffset, base.byteLength);
+  const classes = readClassDef(base, v0.getUint16(4));
+  list.forEach(([g]) => classes.set(g, 2));
+  const cd = classDefBytes(classes);
+  // LigCaretList: coverage, then one LigGlyph (caret count and CaretValue format 1 offsets) each
+  const n = list.length;
+  const head = 4 + 2 * n;
+  const cov = 4 + 2 * n;
+  const ligs = list.map(([, xs]) => 2 + 2 * xs.length + 4 * xs.length);
+  const size = head + cov + ligs.reduce((a, b) => a + b, 0);
+  const lw = new Writer(size);
+  lw.u16(head); lw.u16(n);
+  let at = head + cov;
+  ligs.forEach(len => { lw.u16(at); at += len; });
+  lw.u16(1).u16(n); list.forEach(([g]) => lw.u16(g));
+  list.forEach(([, xs]) => {
+    lw.u16(xs.length);
+    xs.forEach((_, i) => lw.u16(2 + 2 * xs.length + 4 * i));
+    xs.forEach(x => lw.u16(1).i16(x));
+  });
+  const lcl = lw.toBytes();
+  const start = base.length + (base.length % 2);
+  const cdAt = start; const lclAt = cdAt + cd.length + (cd.length % 2);
+  if (lclAt > 0xFFFF) return null;
+  const out = new Uint8Array(lclAt + lcl.length);
+  out.set(base); out.set(cd, cdAt); out.set(lcl, lclAt);
+  const v = new DataView(out.buffer);
+  v.setUint16(4, cdAt); v.setUint16(8, lclAt);
+  return out;
+};
+
+/** Caret positions a GDEF holds (format 1 values only): glyph id → x positions. */
+export const readCarets = (gdef) => {
+  const out = new Map();
+  if (!gdef || gdef.length < 12) return out;
+  const v = new DataView(gdef.buffer, gdef.byteOffset, gdef.byteLength);
+  const at = v.getUint16(8);
+  if (!at) return out;
+  const cov = readCoverage(gdef, at + v.getUint16(at));
+  const n = v.getUint16(at + 2);
+  for (let i = 0; i < n; i++) {
+    const lg = at + v.getUint16(at + 4 + 2 * i);
+    const k = v.getUint16(lg); const xs = [];
+    for (let j = 0; j < k; j++) { const cv = lg + v.getUint16(lg + 2 + 2 * j); if (v.getUint16(cv) !== 2) xs.push(v.getInt16(cv + 2)); }
+    out.set(cov[i], xs);
+  }
+  return out;
+};
+
 /** Glyph ids the font classes as marks (GDEF), or by their characters when it has no GDEF. */
 export const markGlyphs = (p) => {
   const out = new Set();

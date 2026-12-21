@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Plus, Trash2, PenTool, ArrowRight, Sparkles, ListTree, Code2, Activity, Grid3x3 } from 'lucide-react';
+import { Plus, Trash2, PenTool, ArrowRight, Sparkles, ListTree, Code2, Activity, Grid3x3, Boxes } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { addGlyph } from './engine/edits';
@@ -12,6 +12,7 @@ import { autoFeatureRules, AUTO_FEATURE_LABELS } from './engine/autoFeatures';
 import FeaturesCode from '../editor/FeaturesCode';
 import FeatureTrace from '../editor/FeatureTrace';
 import ConjunctMatrix from '../editor/ConjunctMatrix';
+import ClassesPanel from '../editor/ClassesPanel';
 import { hasBangla } from './engine/conjuncts';
 import { usePref } from './labPrefs';
 
@@ -20,6 +21,7 @@ const TABS = [
   { id: 'code', label: 'Code', icon: Code2 },
   { id: 'trace', label: 'Step by step', icon: Activity },
   { id: 'conjuncts', label: 'Conjuncts', icon: Grid3x3, bangla: true },
+  { id: 'classes', label: 'Classes', icon: Boxes },
 ];
 
 const featureOf = (tag) => RULE_FEATURES.find(f => f.tag === tag);
@@ -54,6 +56,7 @@ const RulesMode = (props) => {
       </div>
       {tab === 'rules' && <RulesList {...props} />}
       {tab === 'code' && <FeaturesCode project={project} apply={apply} />}
+      {tab === 'classes' && <ClassesPanel project={project} apply={apply} />}
       {tab === 'trace' && <FeatureTrace key={traceText || ''} initialText={traceText} project={project} buffer={buffer} onEditGlyph={editGid} />}
       {tab === 'conjuncts' && hasBangla(project) && <ConjunctMatrix project={project} buffer={buffer} apply={apply} family={family} onEditGlyph={editGid} onTrace={(t) => { setTraceText(t); pick('trace'); }} />}
     </div>

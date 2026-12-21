@@ -115,6 +115,8 @@ export const parseFea = (text, p) => {
   const tokens = tokenize(text);
   const names = new Set(p.glyphs.filter(g => !g.removed).map(g => g.name));
   const classes = new Map(); // '@name' → names
+  // the project's own classes can be used without defining them again
+  Object.entries(p.design?.groups || {}).forEach(([n, m]) => { if (!n.startsWith('@kern')) classes.set(`@${n}`, m.filter(x => names.has(x))); });
   const lookups = new Map(); // name → statements
   const problems = [];
   const rules = []; const kerning = {}; const groups = {};

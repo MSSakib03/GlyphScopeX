@@ -752,6 +752,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
           ))}
           <line x1={0} x2={0} y1={vb.y - vb.h} y2={vb.y + vb.h * 2} className="stroke-gray-300 dark:stroke-gray-700" strokeWidth={1 / px} />
           <line x1={g.advance} x2={g.advance} y1={vb.y - vb.h} y2={vb.y + vb.h * 2} className="stroke-brand-400" strokeWidth={1.5 / px} />
+          {(mainG.meta?.carets || []).map((x, i) => <line key={`car${i}`} x1={x} x2={x} y1={-frame.top} y2={-frame.bottom} className="stroke-violet-500" strokeWidth={1.5 / px} strokeDasharray={`${6 / px} ${4 / px}`} />)}
           <path d={fillPath} transform="scale(1 -1)" className={cn(showFill ? 'fill-gray-900/85 dark:fill-gray-100/85' : 'fill-none', 'stroke-brand-600 dark:stroke-brand-400')} strokeWidth={showFill ? 0 : 1.2 / px} />
           {bgPath && <path d={bgPath} transform="scale(1 -1)" className="fill-sky-400/10 stroke-sky-500 dark:stroke-sky-300 pointer-events-none" strokeWidth={1.2 / px} strokeDasharray={`${4 / px} ${3 / px}`} />}
           {refPath && <path d={refPath} transform="scale(1 -1)" className="fill-amber-400/15 stroke-amber-500 dark:stroke-amber-300 pointer-events-none" strokeWidth={1.5 / px} strokeDasharray={`${6 / px} ${4 / px}`} />}

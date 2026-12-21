@@ -12,6 +12,7 @@ import { FLAGS } from './editorUtils';
 import { OUTLINE_CHECKS, glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { fixOutlineIn } from '../fontlab/engine/health';
 import { suggestRecipe, buildFromRecipe, dependentsOf } from '../fontlab/engine/recipes';
+import { readCarets } from '../fontlab/engine/anchors';
 
 const TextField = ({ label, value, onCommit, placeholder, ariaLabel, mono = false, multiline = false }) => {
   const [v, setV] = useState(value || '');
@@ -97,6 +98,7 @@ const GlyphProps = ({ project, gid, apply, checksOff = null }) => {
         <EyeOff size={12} className="text-gray-400" /> Include in downloaded fonts
       </label>
       <RecipeField project={project} gid={gid} apply={apply} />
+      <CaretField project={project} gid={gid} apply={apply} />
       <UsedIn project={project} gid={gid} />
       <GlyphProblems project={project} gid={gid} apply={apply} checksOff={checksOff} />
     </div>
@@ -104,6 +106,30 @@ const GlyphProps = ({ project, gid, apply, checksOff = null }) => {
 };
 
 /** How the glyph is built from others: = A + acute, = f & i. */
+/** Ligature carets: where a text cursor stops inside a ligature (GDEF). */
+const CaretField = ({ project, gid, apply }) => {
+  const g = project.glyphs[gid];
+  const own = (g.meta?.carets || []).join(', ');
+  const fromFont = own ? null : readCarets(project.raw?.GDEF)?.get(gid);
+  const looksLigature = /_|\.liga|^f_/.test(g.name) || g.unicodes.length === 0;
+  const [v, setV] = useState(own || (fromFont || []).join(', '));
+  const [was, setWas] = useState(own);
+  if (was !== own) { setWas(own); setV(own); }
+  if (!looksLigature && !own && !fromFont?.length) return null;
+  const save = () => {
+    const xs = v.split(/[\s,]+/).map(Number).filter(Number.isFinite).map(Math.round);
+    if (xs.join(', ') === own) return;
+    apply((p) => setMeta(p, [gid], { carets: xs.length ? xs : undefined }), xs.length ? `Set the ligature carets of ${g.name}` : `Removed the ligature carets of ${g.name}`);
+  };
+  return (
+    <label className="block">
+      <span className={labelCls}>Ligature carets (x positions)</span>
+      <input value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} placeholder={`For example ${Math.round(g.advance / 2)}`} aria-label="Ligature caret positions"
+        className={cn(fieldCls, 'mt-0.5 py-1 text-sm')} title="Where the text cursor can stop inside this ligature, in font units from its left edge, separated by commas. Shown as dashed lines in Draw." />
+    </label>
+  );
+};
+
 const RecipeField = ({ project, gid, apply }) => {
   const g = project.glyphs[gid];
   const own = g.meta?.recipe || '';
