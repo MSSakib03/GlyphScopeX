@@ -75,10 +75,10 @@ export const simplifyLoop = (pts, tol) => {
  * A freehand line as a smooth closed contour (FontLab Pencil): the drawn points are thinned,
  * then joined with cubic curves through them (Catmull–Rom). Corners sharper than 60° stay corners.
  */
-export const fitFreehand = (points, { tolerance = 6, closed = true } = {}) => {
+export const fitFreehand = (points, { tolerance = 6, closed = true, loop = false } = {}) => {
   const raw = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) >= 1);
-  let pts = simplifyLine(raw, tolerance);
-  if (closed && pts.length > 2 && dist(pts[0], pts[pts.length - 1]) < tolerance * 3) pts = pts.slice(0, -1);
+  let pts = loop ? raw : simplifyLine(raw, tolerance);
+  if (closed && !loop && pts.length > 2 && dist(pts[0], pts[pts.length - 1]) < tolerance * 3) pts = pts.slice(0, -1);
   if (pts.length < 3) return null;
   const n = pts.length;
   const at = (i) => pts[(i + n) % n];

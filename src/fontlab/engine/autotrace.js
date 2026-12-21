@@ -64,9 +64,11 @@ export const traceToContours = (mask, w, h, place, { smooth = 1.6, minArea = 12 
   traceMask(mask, w, h).forEach((loop) => {
     let a = 0; loop.forEach((p, i) => { const q = loop[(i + 1) % loop.length]; a += p.x * q.y - q.x * p.y; });
     if (Math.abs(a / 2) < minArea) return;
-    const thin = simplifyLoop(loop, smooth);
+    const xs = loop.map(p => p.x); const ys = loop.map(p => p.y);
+    const small = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    const thin = simplifyLoop(loop, Math.min(smooth, Math.max(0.4, small / 6)));
     const pts = thin.map(p => ({ x: place.x + p.x * sx, y: place.y + place.height - p.y * sy }));
-    const c = fitFreehand(pts, { tolerance: Math.max(1, smooth * sx * 0.5) });
+    const c = fitFreehand(pts, { loop: true });
     if (c) contours.push(c);
   });
   // tidy: no points on top of each other, and points at the extremes as type designers expect
