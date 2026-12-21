@@ -75,18 +75,22 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
     let ids = project.glyphs.map((_, i) => i).filter(i => !project.glyphs[i].removed);
     if (filter.type === 'issue') ids = ids.filter(i => filter.ids?.includes(i));
     if (filter.type === 'edited') ids = ids.filter(i => project.glyphs[i].edited);
-    if (filter.type === 'selected') ids = ids.filter(i => selection.has(i));
+    // The glyphs that were selected when the filter was turned on: picking among them keeps them all in view
+    if (filter.type === 'selected') { const keep = new Set(filter.ids || [...selection]); ids = ids.filter(i => keep.has(i)); }
     if (query.trim()) ids = ids.filter(i => matches(project.glyphs[i], query));
     return ids;
   }, [project, filter, query, selection]);
 
   const onPointer = (e) => {
     const gid = Number(e.currentTarget.dataset.gid);
-    const next = new Set(e.ctrlKey || e.metaKey || e.shiftKey ? selection : []);
+    // A tap on a touch screen adds or removes the glyph, as in the main grid (there is no Ctrl key)
+    const touch = e.nativeEvent?.pointerType === 'touch' || e.nativeEvent?.pointerType === 'pen';
+    const add = e.ctrlKey || e.metaKey || touch;
+    const next = new Set(add || e.shiftKey ? selection : []);
     if (e.shiftKey && lastRef.current !== null) {
       const a = list.indexOf(lastRef.current); const b = list.indexOf(gid);
       if (a >= 0 && b >= 0) for (let k = Math.min(a, b); k <= Math.max(a, b); k++) next.add(list[k]);
-    } else if ((e.ctrlKey || e.metaKey) && next.has(gid)) next.delete(gid);
+    } else if (add && next.has(gid)) next.delete(gid);
     else next.add(gid);
     lastRef.current = gid;
     setSelection(next);
@@ -126,21 +130,21 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
           <FileUp size={14} /> Import SVGs<input type="file" accept=".svg,image/svg+xml" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />
         </label>
         <label className={uploadCls} title={`A whole folder of SVGs. ${SVG_NAMES}`}>
-          <FolderUp size={14} /> <span className="hidden sm:inline">SVG folder</span><input type="file" webkitdirectory="" directory="" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />
+          <FolderUp size={14} /> <span className="hidden sm:inline">SVG folder</span><input type="file" aria-label="Import a folder of SVG files" webkitdirectory="" directory="" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />
         </label>
         {ids.length === 1 && <Button variant="secondary" size="sm" onClick={() => setEditing(ids[0])}><PenTool size={14} /> Edit outline</Button>}
         {ids.length > 0 && <Button variant="secondary" size="sm" onClick={() => apply((p) => duplicateGlyphs(p, ids), `Copied ${plural(ids.length, 'glyph')}`)}><Copy size={14} /> Duplicate</Button>}
         {ids.length > 0 && <Button variant="danger" size="sm" disabled={ids.includes(0)} title={ids.includes(0) ? 'The .notdef glyph has to stay' : 'Take these glyphs out of the font (undo brings them back)'} onClick={() => { apply((p) => clearGlyphs(p, ids), `Removed ${plural(ids.length, 'glyph')}`); setSelection(new Set()); toast(`Removed ${plural(ids.length, 'glyph')}. Undo brings ${ids.length === 1 ? 'it' : 'them'} back.`); }}><Trash2 size={14} /> Remove</Button>}
       </div>
-      {ligating && <LigaturePanel project={project} apply={apply} onDone={(gids) => { setLigating(false); if (gids.length === 1) setEditing(gids[0]); else if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected' }); } }} />}
-      {adding && <AddGlyphs project={project} apply={apply} onDone={(gids) => { setAdding(false); if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected' }); } }} />}
+      {ligating && <LigaturePanel project={project} apply={apply} onDone={(gids) => { setLigating(false); if (gids.length === 1) setEditing(gids[0]); else if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected', ids: gids }); } }} />}
+      {adding && <AddGlyphs project={project} apply={apply} onDone={(gids) => { setAdding(false); if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected', ids: gids }); } }} />}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[180px]">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE); }} placeholder="Find by character, U+0995 or name" aria-label="Find glyphs" className={cn(fieldCls, 'pl-8 py-2 text-sm')} />
-          {query && <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700" aria-label="Clear search"><X size={14} /></button>}
+          {query && <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-200" aria-label="Clear search"><X size={14} /></button>}
         </div>
-        <div className="w-full sm:w-auto sm:min-w-[260px]"><Segmented value={filter.type} onChange={(v) => { setFilter(v === 'issue' ? filter : { type: v }); setShown(PAGE); }} options={filterOptions} /></div>
+        <div className="w-full sm:w-auto sm:min-w-[260px]"><Segmented value={filter.type} onChange={(v) => { setFilter(v === 'issue' ? filter : v === 'selected' ? { type: v, ids: [...selection] } : { type: v }); setShown(PAGE); }} options={filterOptions} /></div>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
         <span>{plural(list.length, 'glyph')}{selection.size ? ` · ${selection.size} selected` : ''}</span>

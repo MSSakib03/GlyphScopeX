@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Download, ChevronUp, ChevronDown, RotateCcw, BarChart3, AlertTriangle, Sparkles, Frame, Archive } from 'lucide-react';
+import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Download, ChevronUp, ChevronDown, RotateCcw, BarChart3, AlertTriangle, Sparkles, Frame, Archive, TextCursorInput, FolderOpen } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, ClampedNumberInput } from './UIComponents';
@@ -214,7 +214,7 @@ const textAnchorFor = (align, rtl = false) => (align === 'center' ? 'middle' : (
  * Note: the parent re-mounts this component (via `key`) whenever the set of loaded
  * fonts changes, so per-font state can safely be initialised from props.
  */
-const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, settingsSlot = null, exportSlot = null, onShowSettings }) => {
+const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, settingsSlot = null, exportSlot = null, onShowSettings, onOpenFonts }) => {
   const [allFormat, setAllFormat] = useState('png');
   const [zipping, setZipping] = useState(false);
   const coordsOf = (f) => (f ? variations[f.id] || null : null);
@@ -967,7 +967,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           <span className={fieldLabel}>Alignment</span>
           <Segmented size="xs" value={align} onChange={setAlign} options={[
             { value: 'left', label: 'Left', icon: AlignLeft, title: 'Align left' },
-            { value: 'center', label: 'Center', icon: AlignCenter, title: 'Align center' },
+            { value: 'center', label: 'Centre', icon: AlignCenter, title: 'Align to the centre' },
             { value: 'right', label: 'Right', icon: AlignRight, title: 'Align right' },
           ]} />
         </div>
@@ -1094,7 +1094,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
   const canvasCount = !isReady ? 0 : viewMode === 'overlay' ? (selectedFonts.size > 0 ? 1 : 0) : fontList.filter((_, idx) => selectedFonts.has(idx)).length;
   const exportPanel = (
     <>
-      <Section id="tt-export" title="Download" icon={Download}>
+      <Section id="tt-export" title="File format" icon={Download}>
         <div className="space-y-1.5">
           <span className={fieldLabel}>PNG scale</span>
           <Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} />
@@ -1170,13 +1170,21 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
         </div>
       </div>
 
-      {!isReady && <div className="text-center py-10 text-gray-500 dark:text-gray-400 animate-pulse">Loading fonts…</div>}
+      {fontList.length === 0 ? (
+        <label className="mt-4 flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 bg-white/70 dark:bg-gray-900/60 px-4 py-10 text-center cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
+          <TextCursorInput size={28} className="text-brand-600 dark:text-brand-400" />
+          <span className="text-base font-semibold text-gray-900 dark:text-white">Open a font to see your text in it</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">Type or pick a sample above and set it up in the side panel; every open font shows here, one under another or on top of each other.</span>
+          <span className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700"><FolderOpen size={16} /> Open fonts</span>
+          {onOpenFonts && <input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={onOpenFonts} />}
+        </label>
+      ) : !isReady && <div className="text-center py-10 text-gray-500 dark:text-gray-400 animate-pulse">Loading fonts…</div>}
 
       {isReady && viewMode !== 'overlay' && fontList.map((f, idx) => (
         <div key={f.id} className={`border rounded-xl overflow-hidden ${selectedFonts.has(idx) ? 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900' : 'border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 opacity-60'}`}>
           <div className="px-3 py-1.5 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center flex-wrap gap-x-3 gap-y-1">
             <button type="button" className="flex items-center gap-2 min-w-0 flex-1 text-left" onClick={() => toggleFontSelection(idx)} aria-pressed={selectedFonts.has(idx)} title={selectedFonts.has(idx) ? 'Hide this font' : 'Show this font'}>
-              <span className={selectedFonts.has(idx) ? "text-brand-600 dark:text-brand-400" : "text-gray-300 hover:text-gray-500"}>
+              <span className={selectedFonts.has(idx) ? "text-brand-600 dark:text-brand-400" : "text-gray-300 hover:text-gray-500 dark:text-gray-600 dark:hover:text-gray-400"}>
                 {selectedFonts.has(idx) ? <CheckSquare size={16} /> : <Square size={16} />}
               </span>
               <span className="font-semibold text-sm text-gray-800 dark:text-gray-200 select-none truncate">{f.name}</span>

@@ -63,7 +63,7 @@ const LabHome = ({ fontList, activeFontId = null, projects, onEditFont, onOpenPr
                   <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{pr.sourceName ? `From ${pr.sourceName} · ` : ''}{when(pr.updatedAt)}{pr.glyphCount ? ` · ${plural(pr.glyphCount, 'glyph')}` : ''}</div>
                 </button>
                 <Button variant="ghost" size="sm" onClick={() => onOpenProject(pr.id)} disabled={busy} title="Open this project"><FolderOpen size={15} /><span className="hidden sm:inline">Open</span></Button>
-                <Button variant="ghost" size="icon" onClick={() => onDeleteProject(pr)} title="Delete this project" aria-label={`Delete ${pr.name}`}><Trash2 size={15} /></Button>
+                <Button variant="ghost" size="icon" onClick={() => onDeleteProject(pr)} disabled={busy} title="Delete this project" aria-label={`Delete ${pr.name}`}><Trash2 size={15} /></Button>
               </li>
             ))}
           </ul>

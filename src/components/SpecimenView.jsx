@@ -34,7 +34,7 @@ const SpecimenView = ({ fontEntry }) => {
       ['Manufacturer', getFontName(font, 'manufacturer')],
       ['Glyphs', font.glyphs.length.toLocaleString()],
       ['Units per em', font.unitsPerEm],
-      ['License', getFontName(font, 'license')],
+      ['Licence', getFontName(font, 'license')],
       ['Copyright', getFontName(font, 'copyright')],
     ],
   });
@@ -80,7 +80,7 @@ const SpecimenView = ({ fontEntry }) => {
     <div className="pb-32 max-w-6xl mx-auto space-y-4 animate-fade-in">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 flex items-center gap-1.5"><Printer size={14} /> Specimen</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><Printer size={14} /> Specimen</div>
           <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">A printable sheet. Print it, save it as a PDF, or download one HTML file with the font inside.</p>
         </div>

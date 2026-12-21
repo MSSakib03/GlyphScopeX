@@ -50,7 +50,7 @@ const GlyphPanel = ({ project, selection, apply, onSelectAll, sources = [], open
   if (!ids.length) {
     return (
       <div className="px-4 py-6 text-center space-y-2">
-        <p className="text-xs text-gray-500 dark:text-gray-400">Pick glyphs in the Glyphs view to move, resize, rotate, line them up or change their spacing. Ctrl or Shift picks more than one.</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">Pick glyphs in the Glyphs view to move, resize, rotate, line them up or change their spacing. Ctrl or Shift picks more than one; on a touch screen each tap adds a glyph.</p>
         {onSelectAll && <Button variant="secondary" size="sm" className="mx-auto" onClick={onSelectAll}>Select every glyph</Button>}
       </div>
     );

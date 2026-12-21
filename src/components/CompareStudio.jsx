@@ -6,9 +6,9 @@ import {
 } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
-import { Button, SliderControl, Segmented, Section } from './UIComponents';
+import { Button, SliderControl, Segmented, Section, DialogPanel } from './UIComponents';
 import PaginationControls from './PaginationControls';
-import { cn, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, getVariedGlyph, plural, escapeXml, isStaleChunkError, withMinus } from '../utils/utils';
+import { cn, tabKeys, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, getVariedGlyph, plural, escapeXml, isStaleChunkError, withMinus } from '../utils/utils';
 import { featureLabel } from '../utils/typeTester';
 import { getHarfBuzz, layoutLine, linePathData } from '../utils/hb';
 import {
@@ -37,7 +37,7 @@ const tone = (i) => TONES[i % TONES.length];
 const letter = (i) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
 
 const MODES = [
-  { value: 'overview', label: 'Overview', icon: LayoutDashboard, title: 'Names, numbers and features side by side' },
+  { value: 'overview', label: 'Summary', icon: LayoutDashboard, title: 'Names, numbers and features side by side' },
   { value: 'text', label: 'Text', icon: Type, title: 'The same text set in each font' },
   { value: 'glyphs', label: 'Glyphs', icon: Grid3x3, title: 'Every character drawn in both fonts' },
   { value: 'coverage', label: 'Coverage', icon: Layers, title: 'Characters by Unicode block' },
@@ -158,7 +158,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const [shaped, setShaped] = useState(null);
   const lines = useMemo(() => text.split('\n').slice(0, 50), [text]);
   useEffect(() => {
-    if (mode !== 'text' || textFonts.length < 2) return undefined;
+    // Set in the Text view, and also while the Export tab is open, so the text downloads work from there
+    if ((mode !== 'text' && tab !== 'export') || textFonts.length < 2) return undefined;
     let cancelled = false;
     getHarfBuzz().then((hb) => {
       if (cancelled) return;
@@ -195,7 +196,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       setShaped({ out, pitch, top, height: top + (lines.length - 1) * pitch + bottom });
     }).catch((err) => { console.error(err); if (!cancelled && !isStaleChunkError(err)) toast.error('The text could not be shaped.'); });
     return () => { cancelled = true; };
-  }, [mode, textFonts, lines, size, lineHeight, match, variations]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, tab, textFonts, lines, size, lineHeight, match, variations]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** An SVG of shaped text: one font, or several on top of each other. */
   const textSvg = (items) => {
@@ -290,7 +291,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const baseName = a && b ? sanitizeFileName(`${a.name} vs ${b.name}`) : 'Font comparison';
   const svgDoc = (w, h, inner) => `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`;
   const exportTextSvg = async (asPng) => {
-    if (!shaped) { toast('Open the Text view first, so the text is set.'); set({ mode: 'text' }); return; }
+    if (!shaped) { toast('The text is still being set. Try again in a moment.'); return; }
     const items = layout === 'overlay' ? shaped.out : null;
     const pad = 12;
     const blocks = items ? [items] : shaped.out.map(o => [o]);
@@ -345,7 +346,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     if (!a || !b) return;
     const entries = allFonts ? textFonts : [a, b];
     if (kind === 'csv') saveAs(new Blob([`\uFEFF${compareReportCsv(entries, unicodeBlocks)}`], { type: 'text/csv;charset=utf-8' }), `${baseName} - report.csv`);
-    else saveAs(new Blob([compareReportJson([a, b], unicodeBlocks)], { type: 'application/json' }), `${baseName} - report.json`);
+    else saveAs(new Blob([compareReportJson(entries, unicodeBlocks)], { type: 'application/json' }), `${baseName} - report.json`);
   };
   const exportMissing = (which) => {
     const cps = which === 'A' ? data.onlyA : data.onlyB;
@@ -421,7 +422,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       {fontList.length > 2 && <label className={checkRow} title="Set the text, and fill the report, in every open font, not only A and B"><input type="checkbox" className={checkCls} checked={allFonts} onChange={(e) => set({ allFonts: e.target.checked })} /> Text and report: every open font</label>}
     </Section>
   ) : null;
-  const modeLabel = MODES.find(m => m.value === mode)?.label || 'Overview';
+  const modeLabel = MODES.find(m => m.value === mode)?.label || 'Summary';
   const settingsPanel = (
     <Section id={`cmp-set-${mode}`} title={`${modeLabel} settings`} icon={SlidersHorizontal} dense>
       {mode === 'text' && (
@@ -687,7 +688,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     const rows = [['Advance width', 'advance'], ['Left side bearing', 'lsb'], ['Right side bearing', 'rsb'], ['Ink width', 'width'], ['Ink height', 'height'], ['Top', 'top'], ['Bottom', 'bottom'], ['Contours', 'contours'], ['Points', 'points']];
     return (
       <div className="fixed inset-0 z-[70] bg-gray-950/40 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setDetailCp(null)} role="presentation">
-        <div role="dialog" aria-modal="true" aria-label={`${hex(detailCp)} in both fonts`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setDetailCp(null); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); step(e.key === 'ArrowLeft' ? -1 : 1); } }} className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 space-y-4 animate-pop">
+        <DialogPanel role="dialog" aria-modal="true" aria-label={`${hex(detailCp)} in both fonts`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setDetailCp(null); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); step(e.key === 'ArrowLeft' ? -1 : 1); } }} className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 space-y-4 animate-pop">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{hex(detailCp)}</div>
@@ -724,7 +725,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
               })}
             </tbody>
           </table>
-        </div>
+        </DialogPanel>
       </div>
     );
   })();
@@ -953,9 +954,9 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         <>
           {header}
           <div className="sticky -top-3 sm:-top-4 lg:-top-6 z-20 py-2 -my-2 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur-sm">
-            <div role="tablist" aria-label="Comparison views" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+            <div role="tablist" aria-label="Comparison views" onKeyDown={tabKeys} className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
               {MODES.map(({ value: v, label, icon, title }) => { const Icon = icon; return (
-                <button key={v} type="button" role="tab" aria-selected={mode === v} onClick={() => set({ mode: v })} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
+                <button key={v} type="button" role="tab" aria-selected={mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => set({ mode: v })} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
                   <Icon size={13} className="shrink-0 max-[420px]:hidden" /><span className="truncate">{label}</span>
                 </button>
               ); })}

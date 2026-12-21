@@ -142,7 +142,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock }) => {
     ['Version', getFontName(font, 'version')],
     ['Designer', getFontName(font, 'designer')],
     ['Manufacturer', getFontName(font, 'manufacturer')],
-    ['License', getFontName(font, 'license')],
+    ['Licence', getFontName(font, 'license')],
     ['Copyright', getFontName(font, 'copyright')],
   ].filter(([, v]) => v);
 
@@ -198,7 +198,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock }) => {
         {faceFamily ? (
           <div style={{ fontFamily: `"${faceFamily}", "Adobe NotDef"` }} className="text-gray-900 dark:text-white space-y-2">
             {data.hero ? <div className="text-4xl sm:text-6xl md:text-7xl leading-tight truncate">{data.hero}</div> : <div className="text-sm text-gray-500 dark:text-gray-400">This font maps no characters to show.</div>}
-            {data.specimens.map(t => <div key={t} className="text-3xl leading-snug truncate">{t}</div>)}
+            {data.specimens.map(t => <div key={t} className="text-2xl sm:text-3xl leading-snug break-words">{t}</div>)}
           </div>
         ) : faceFamily === false
           ? <div className="text-sm text-gray-500 dark:text-gray-400">This browser can't display the font as text. Its glyphs still show in the grid.</div>

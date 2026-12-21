@@ -19,10 +19,10 @@ const Choice = ({ label, hint, count, onClick, disabled, primary }) => (
   </button>
 );
 
-const Tool = ({ icon, label, onClick }) => {
+const Tool = ({ icon, label, onClick, disabled }) => {
   const Icon = icon;
   return (
-    <button type="button" onClick={onClick} className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[11px] font-medium text-gray-700 dark:text-gray-200 active:bg-gray-50 dark:active:bg-gray-700">
+    <button type="button" onClick={onClick} disabled={disabled} className="disabled:opacity-40 disabled:pointer-events-none flex flex-col items-center justify-center gap-1 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[11px] font-medium text-gray-700 dark:text-gray-200 active:bg-gray-50 dark:active:bg-gray-700">
       <Icon size={18} className="text-brand-600 dark:text-brand-400" />{label}
     </button>
   );
@@ -83,10 +83,10 @@ const DownloadSheet = ({
           <div className="space-y-2">
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Font files &amp; packs</h3>
             <div className="grid grid-cols-4 gap-2">
-              <Tool icon={FileArchive} label="Subset" onClick={run(onSubset)} />
-              <Tool icon={ImageIcon} label="Sprite" onClick={run(onSprite)} />
-              <Tool icon={Shapes} label="Icon pack" onClick={run(onIconPack)} />
-              <Tool icon={FileCode} label="CSS snippet" onClick={run(onCss)} />
+              <Tool icon={FileArchive} label="Subset" onClick={run(onSubset)} disabled={isProcessing} />
+              <Tool icon={ImageIcon} label="Sprite" onClick={run(onSprite)} disabled={isProcessing} />
+              <Tool icon={Shapes} label="Icon pack" onClick={run(onIconPack)} disabled={isProcessing} />
+              <Tool icon={FileCode} label="CSS snippet" onClick={run(onCss)} disabled={isProcessing} />
             </div>
           </div>
 

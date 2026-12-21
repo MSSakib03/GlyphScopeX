@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { cn, MOD_KEY } from '../utils/utils';
-import { AlertTriangle, X, ChevronDown } from 'lucide-react';
+import { AlertTriangle, X, ChevronDown, Upload } from 'lucide-react';
 
 export const Button = ({ children, onClick, variant = 'primary', className, disabled, size = 'md', title, autoFocus, ...rest }) => {
   const base = "font-medium transition-all flex items-center justify-center gap-1.5 rounded-lg active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap";
@@ -261,16 +261,16 @@ const useDialogFocus = () => {
 };
 
 /** Inner part of a dialog, mounted only while it is open so the focus hook runs on open and close. */
-export const DialogPanel = ({ className, children }) => {
+export const DialogPanel = ({ className, children, ...rest }) => {
   const ref = useDialogFocus();
-  return <div ref={ref} tabIndex={-1} className={cn(className, "focus:outline-none")}>{children}</div>;
+  return <div ref={ref} tabIndex={-1} {...rest} className={cn(className, "focus:outline-none")}>{children}</div>;
 };
 
 export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel, confirmText = "Confirm", isDangerous = false }) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-950/50 backdrop-blur-sm animate-fade-in overflow-y-auto" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-950/50 backdrop-blur-sm animate-fade-in overflow-y-auto" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
       <DialogPanel className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl max-w-sm w-full p-6 relative animate-pop my-auto">
         <button type="button" onClick={onCancel} className="absolute top-4 right-4 text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" aria-label="Close">
           <X size={20} />
@@ -387,3 +387,12 @@ export const ShortcutsModal = ({ isOpen, onClose }) => (
     </div>
   </ExportOptionsModal>
 );
+
+/** A small "Open fonts" file button, for empty states that need more fonts. */
+export const OpenFontsButton = ({ onFiles, label = 'Open fonts', className }) => (
+  <label className={cn('inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 hover:bg-brand-100 dark:hover:bg-brand-900/50 cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500', className)}>
+    <Upload size={13} /> {label}
+    <input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={onFiles} />
+  </label>
+);
+

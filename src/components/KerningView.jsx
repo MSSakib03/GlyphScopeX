@@ -99,7 +99,7 @@ const KerningView = ({ fontEntry }) => {
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
               <input value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(PAGE); }} aria-label="Filter kerning pairs" placeholder="Letters, e.g. A or AV" className="pl-8 pr-3 py-1.5 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 w-full sm:w-52" />
             </div>
-            <select aria-label="Sort kerning pairs" value={sort} onChange={(e) => { setSort(e.target.value); setLimit(PAGE); }} className="flex-1 sm:flex-none min-w-0 py-1.5 px-2 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+            <select aria-label="Sort kerning pairs" value={sort} onChange={(e) => { setSort(e.target.value); setLimit(PAGE); }} className="flex-1 sm:flex-none min-w-[9rem] py-1.5 px-2 rounded-lg text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
               <option value="strongest">Strongest first</option>
               <option value="tightest">Tightest (most negative)</option>
               <option value="loosest">Loosest (positive)</option>
@@ -119,7 +119,7 @@ const KerningView = ({ fontEntry }) => {
                 <div className="h-20 p-2 text-gray-900 dark:text-gray-100"><PairPreview font={font} left={p.left} right={p.right} value={p.value} showGhost={showGhost} rtl={isRtlLetter(p.a) && isRtlLetter(p.b)} /></div>
                 <div className="px-2 py-1 border-t border-gray-100 dark:border-gray-800 flex justify-between text-[11px]">
                   <span className="font-medium text-gray-700 dark:text-gray-300">{charOf(font, p.left)}{charOf(font, p.right)}</span>
-                  <span className={cn('tabular-nums', p.value < 0 ? 'text-brand-600 dark:text-brand-400' : 'text-amber-600')}>{p.value > 0 ? '+' : ''}{p.value}</span>
+                  <span className={cn('tabular-nums', p.value < 0 ? 'text-brand-600 dark:text-brand-400' : 'text-amber-600 dark:text-amber-400')}>{p.value > 0 ? '+' : p.value < 0 ? '\u2212' : ''}{Math.abs(p.value)}</span>
                 </div>
               </div>
             ))}

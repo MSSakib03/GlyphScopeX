@@ -43,6 +43,7 @@ import {
   getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
   buildGlyphFileName, fileIndexWidth, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, loadPrefs, savePrefs, mergeSaved, PRESETS, plural,
   positionOffset, applyPositioning,
+  tabKeys,
 } from './utils/utils';
 
 const HISTORY_LIMIT = 50;
@@ -2035,10 +2036,10 @@ export default function GlyphScopeX() {
   // The main menu: one place per item; the glyph views all belong to Glyphs
   const place = navOf(viewMode, labScreen);
   // The side panel only shows where it has something to hold: the glyph settings, the Type Tester's
-  // and Compare's settings, and an open Lab project. Overview, the Lab's start page and Create font
-  // fill the window instead (on phones the panel there holds just the open fonts), and so does the
-  // start page before any font is open.
-  const hasPanel = (place === 'lab' && labScreen === 'project') || (!!font && ['glyphs', 'tester', 'compare'].includes(place));
+  // settings (even before a font is open), Compare's once two fonts are open, and an open Lab
+  // project. Overview, the Lab's start page and Create font fill the window instead (on phones the
+  // panel there holds just the open fonts), and so does the start page before any font is open.
+  const hasPanel = (place === 'lab' && labScreen === 'project') || place === 'tester' || (place === 'glyphs' && !!font) || (place === 'compare' && fontList.length > 1);
   const goToPlace = (id) => {
     if (id === 'create') { if (place !== 'create' || labScreen !== 'create') openLabScreen('create'); return; }
     if (id === 'lab') { if (viewMode === 'lab' && place === 'create') setLabRequest({ home: true }); else if (viewMode !== 'lab') goToView('lab'); return; }
@@ -2550,9 +2551,9 @@ export default function GlyphScopeX() {
             )}
             {(viewMode === 'block' || viewMode === 'errors') && (<Button variant="secondary" size="sm" onClick={showAll} title="Back to glyphs"><ChevronLeft size={14} /> <span className="hidden md:inline">Back to glyphs</span></Button>)}
             {place === 'overview' && font && (
-              <div role="tablist" aria-label="Overview pages" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+              <div role="tablist" aria-label="Overview pages" onKeyDown={tabKeys} className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
                 {[['overview', 'Summary'], ['kerning', 'Kerning'], ['specimen', 'Specimen']].map(([id, label]) => (
-                  <button key={id} type="button" role="tab" aria-selected={viewMode === id} onClick={() => { if (viewMode !== id) goToView(id); }} className={cn('px-2.5 py-1 rounded-md text-xs font-medium', viewMode === id ? 'bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200')}>{label}</button>
+                  <button key={id} type="button" role="tab" aria-selected={viewMode === id} tabIndex={viewMode === id ? 0 : -1} onClick={() => { if (viewMode !== id) goToView(id); }} className={cn('px-2.5 py-1 rounded-md text-xs font-medium', viewMode === id ? 'bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200')}>{label}</button>
                 ))}
               </div>
             )}
@@ -2654,7 +2655,7 @@ export default function GlyphScopeX() {
 
         {/* Re-mount the scroll area when the font changes so the scroll position resets */}
         <div ref={contentScrollRef} className={`flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={viewMode === 'lab' ? 'lab' : activeFont?.id ?? 'empty'} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
-          {!font && viewMode !== 'lab' ? (
+          {!font && viewMode !== 'lab' && viewMode !== 'tester' ? (
             <StartPage view={viewMode} onOpenFonts={handleFileUpload} onGo={goToPlace} onLab={openLabScreen} />
           ) : (
             <>
@@ -2695,7 +2696,7 @@ export default function GlyphScopeX() {
                   </Suspense>
                 </ViewErrorBoundary>
               )}
-              {viewMode === 'tester' && <ViewErrorBoundary key={`tester-${testerKey}`} onClose={showAll}><TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} settingsSlot={testerSlot} exportSlot={testerExportSlot} onShowSettings={() => { setTesterTab('customize'); setIsSidebarOpen(true); }} /></ViewErrorBoundary>}
+              {viewMode === 'tester' && <ViewErrorBoundary key={`tester-${testerKey}`} onClose={showAll}><TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} settingsSlot={testerSlot} exportSlot={testerExportSlot} onOpenFonts={handleFileUpload} onShowSettings={() => { setTesterTab('customize'); setIsSidebarOpen(true); }} /></ViewErrorBoundary>}
 
               {(viewMode === 'block' || viewMode === 'errors') && (
                 <div>
