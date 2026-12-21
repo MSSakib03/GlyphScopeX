@@ -103,7 +103,7 @@ Open it from the main menu, with *Edit font* on any font, or at [`/lab`](https:/
 * **Joining rules:** add ligatures, conjuncts (`ক্ষ`), ya-phala and other GSUB rules, and kerning pairs, with Bangla quick starts and a live shaping test.
 * **Create font:** start from nothing with the characters you pick, or from an open font (its measures, its characters and, if you want, its drawings to change); type the conjuncts and ligatures it needs; and bring in SVG drawings or a folder of them in the same step.
 * **Join two fonts:** take characters from one font into another (English letters into a Bangla font, for example), with their shaping rules and kerning, sized to match. Where both fonts have a character, pick which one wins.
-* **Variable fonts:** join static styles of one family (Light, Regular, Bold) into one variable font, or save named styles and narrowed axis ranges from a variable font.
+* **Variable fonts:** join static styles of one family (Light, Regular, Bold) into one variable font, with each style's advance widths (HVAR), line spacing (MVAR), kerning and mark positions, and optional control over the styles in between (avar); or save named styles and narrowed axis ranges from a variable font.
 
 ### ✍️ Type Tester
 

@@ -7,6 +7,8 @@ import { getName, setName } from './tables/name';
 import { encodeGlyphVariations } from './gvar';
 import { cubicsToQuadratic } from './cu2qu';
 import { familyName, styleName } from './project';
+import { buildMvar, buildAvar } from './varStore';
+import { buildVariableLayout } from './varLayout';
 
 // --- names for axis values ----------------------------------------------------------------
 export const WEIGHT_NAMES = [[100, 'Thin'], [200, 'ExtraLight'], [300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'SemiBold'], [700, 'Bold'], [800, 'ExtraBold'], [900, 'Black']];
@@ -292,9 +294,11 @@ const nextNameID = (names) => Math.max(255, ...names.map(r => r.nameID)) + 1;
  * @param {number} spec.defaultIndex
  * @param {{name: string, location: Object<string, number>}[]} spec.instances
  * @param {string} [spec.family]
+ * @param {Object<string, number[][]>} [spec.avar]  per axis, [style value, design value] pairs
+ * @param {boolean} [spec.layout]  vary kerning and mark positions between masters (default true)
  * @returns {{ project, report }}
  */
-export const buildVariable = (projects, { axes, locations, defaultIndex, instances, family }) => {
+export const buildVariable = (projects, { axes, locations, defaultIndex, instances, family, avar = {}, layout = true }) => {
   const base = projects[defaultIndex];
   const tags = axes.map(a => a.tag);
   locations.forEach((l, m) => {
@@ -356,6 +360,20 @@ export const buildVariable = (projects, { axes, locations, defaultIndex, instanc
   ['fvar', 'gvar', 'avar', 'STAT', 'HVAR', 'MVAR', 'cvar', 'hdmx', 'LTSH', 'VDMX', 'DSIG'].forEach(t => delete raw[t]);
   raw.fvar = writeFvar(fvarAxes, fvarInstances);
   raw.STAT = writeStat(statAxes);
+  // line spacing and other font-wide metrics that differ between masters
+  const mvar = buildMvar(projects, model, tags);
+  if (mvar) raw.MVAR = mvar;
+  // how style values map to the design (HVAR comes from the outlines when the font is written)
+  const avarBytes = buildAvar(axes, avar, normalize);
+  if (avarBytes) raw.avar = avarBytes;
+  // kerning and mark positions per master
+  report.layout = { kerning: 0, anchors: 0, skipped: [] };
+  if (layout && projects.length > 1) {
+    const lay = buildVariableLayout(projects, defaultIndex, model, tags);
+    if (lay.GPOS) raw.GPOS = lay.GPOS;
+    if (lay.GDEF) raw.GDEF = lay.GDEF;
+    report.layout = lay.report;
+  }
 
   const project = { ...base, glyphs, names, raw, gvarInfo: { axisCount: axes.length, shared: [] }, source: 'glyf' };
   return { project, report };

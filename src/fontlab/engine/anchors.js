@@ -48,7 +48,7 @@ export const readFontAnchors = (gpos) => {
   const u16 = (p) => v.getUint16(p);
   L.lookups.forEach((look, li) => {
     if (look.type !== 4 && look.type !== 6) return;
-    look.subtables.forEach(p => {
+    look.subtables.forEach((p, si) => {
       if (u16(p) !== 1) return;
       const markCov = readCoverage(gpos, p + u16(p + 2));
       const baseCov = readCoverage(gpos, p + u16(p + 4));
@@ -63,7 +63,7 @@ export const readFontAnchors = (gpos) => {
         for (let c = 0; c < cc; c++) { const off = u16(ba + 2 + (i * cc + c) * 2); list.push(off ? anchorAt(v, ba + off) : null); }
         bases.set(g, list);
       });
-      out.push({ kind: look.type === 4 ? 'base' : 'mark', lookup: li, marks, bases });
+      out.push({ kind: look.type === 4 ? 'base' : 'mark', lookup: li, sub: si, classCount: cc, flag: look.flag, marks, bases });
     });
   });
   return out;

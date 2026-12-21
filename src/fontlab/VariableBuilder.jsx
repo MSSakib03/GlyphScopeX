@@ -36,6 +36,8 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
   const [space, setSpace] = useState(null); // { axes: [{tag,name}], locations: {id: {tag: v}}, defaultId }
   const [family, setFamily] = useState('');
   const [instancePick, setInstancePick] = useState(null); // Set of keys, null = all suggested
+  const [maps, setMaps] = useState({}); // avar: axis tag → [[style value, design value], …]
+  const [perMaster, setPerMaster] = useState(true); // kerning and mark positions from every master
 
   useEffect(() => {
     let live = true;
@@ -95,10 +97,13 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
     setBusy(true);
     try {
       const fam = family.trim() || familyName(masters[design.defaultIndex].project);
-      const { project, report } = buildVariable(masters.map(m => m.project), { axes: design.axes, locations: design.locations, defaultIndex: design.defaultIndex, instances: picked.map(s => ({ name: s.name, location: s.location })), family: fam });
+      const avar = Object.fromEntries(Object.entries(maps).map(([tag, rows]) => [tag, rows.map(([u, d]) => [Number(u), Number(d)]).filter(([u, d]) => u !== '' && d !== '' && Number.isFinite(u) && Number.isFinite(d))]));
+      const { project, report } = buildVariable(masters.map(m => m.project), { axes: design.axes, locations: design.locations, defaultIndex: design.defaultIndex, instances: picked.map(s => ({ name: s.name, location: s.location })), family: fam, avar, layout: perMaster });
       const bytes = compileProject(project);
       await onBuilt(bytes, { name: `${fam} Variable`, sourceName: masters.map(m => m.entry.fileName).join(', ') });
-      toast.success(report.problems.length ? `Built. ${plural(report.problems.length, 'glyph')} stay fixed at the default style.` : 'Built the variable font.');
+      const lay = report.layout || {};
+      const parts = [lay.kerning ? `${plural(lay.kerning, 'kerning pair')} and ` : '', lay.anchors ? `${plural(lay.anchors, 'mark group')} ` : ''].join('');
+      toast.success(`${report.problems.length ? `Built. ${plural(report.problems.length, 'glyph')} stay fixed at the default style.` : 'Built the variable font.'}${parts ? ` ${parts.replace(/ and $/, ' ')}change with the style.` : ''}`);
     } catch (err) { console.error(err); toast.error(`Could not build it: ${err?.message || err}`); }
     finally { setBusy(false); }
   };
@@ -188,7 +193,8 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
                 </ul>
               </>
             )}
-            <p className="text-[11px] text-gray-500 dark:text-gray-400">Kerning, mark positions and other layout come from the default font.</p>
+            <label className={checkRow}><input type="checkbox" className={checkCls} checked={perMaster} onChange={(e) => setPerMaster(e.target.checked)} /> Kerning and mark positions from every font (they change with the style)</label>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">Advance widths and line spacing follow every font too. Substitution rules (ligatures, conjuncts) come from the default font.</p>
           </div>
 
           <div className={cn(panelCls, 'p-4 space-y-3')}>
@@ -201,6 +207,26 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
                 </label>
               ))}
             </div>
+            <details className="rounded-xl border border-gray-200 dark:border-gray-800 px-3 py-2">
+              <summary className="text-xs font-medium text-gray-700 dark:text-gray-200 cursor-pointer">Styles in between (optional)</summary>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">By default a value halfway between two fonts looks halfway between them. To change that, say what a style value should look like: for example, Bold (700) looking like 650 when the fonts are far apart. The lowest, default and highest values stay as they are.</p>
+              <div className="mt-2 space-y-2">
+                {design.axes.map(a => (
+                  <div key={a.tag} className="space-y-1">
+                    <span className={labelCls}>{a.name} ({a.min} to {a.max})</span>
+                    {(maps[a.tag] || []).map(([u, d], i) => (
+                      <div key={i} className="flex items-center gap-1.5 text-xs">
+                        <input type="number" value={u} onChange={(e) => setMaps(m => ({ ...m, [a.tag]: m[a.tag].map((r, k) => (k === i ? [e.target.value, r[1]] : r)) }))} aria-label={`${a.name}: style value`} className={cn(fieldCls, 'w-24 py-0.5')} />
+                        <span className="text-gray-500 dark:text-gray-400">looks like</span>
+                        <input type="number" value={d} onChange={(e) => setMaps(m => ({ ...m, [a.tag]: m[a.tag].map((r, k) => (k === i ? [r[0], e.target.value] : r)) }))} aria-label={`${a.name}: looks like`} className={cn(fieldCls, 'w-24 py-0.5')} />
+                        <button type="button" onClick={() => setMaps(m => ({ ...m, [a.tag]: m[a.tag].filter((_, k) => k !== i) }))} aria-label="Remove" className="text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
+                      </div>
+                    ))}
+                    <Button variant="ghost" size="xs" onClick={() => setMaps(m => ({ ...m, [a.tag]: [...(m[a.tag] || []), [Math.round((a.default + a.max) / 2), Math.round((a.default + a.max) / 2)]] }))}><Plus size={12} /> Add a value</Button>
+                  </div>
+                ))}
+              </div>
+            </details>
             <label className="block max-w-sm"><span className={labelCls}>Family name</span><input value={family} onChange={(e) => setFamily(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
             <Button disabled={busy || design.sameSpot || !!design.badTag || !picked.length} onClick={build}><Spline size={15} /> {busy ? 'Building…' : 'Build the variable font'}</Button>
           </div>
