@@ -179,7 +179,7 @@ const FieldLabel = ({ children }) => <div className="text-[11px] font-medium tex
 const inputCls = "w-full px-2 py-1.5 text-xs bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20";
 
 const Sidebar = ({
-  isSidebarOpen, setIsSidebarOpen,
+  isSidebarOpen, setIsSidebarOpen, fontsOnly = false,
   fontList, activeFontIndex, switchFont, removeFont, handleFileUpload,
   font, exportFormat, setExportFormat, pngScale, setPngScale, preset,
   currentSettings, globalSettings, selectionCount, updateSettings, commitSettingChange, performAutoFit,
@@ -281,8 +281,8 @@ const Sidebar = ({
   if (!isSidebarOpen) return null;
 
   return (
-    <aside ref={asideRef} data-sidebar tabIndex={-1} style={{ '--sb-w': `${sidebarWidth}px` }} className="outline-none w-80 md:w-[var(--sb-w)] max-w-[88vw] md:max-w-[50vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm">
-      {setSidebarWidth && (
+    <aside ref={asideRef} data-sidebar tabIndex={-1} style={{ '--sb-w': `${sidebarWidth}px` }} className={cn("outline-none w-80 md:w-[var(--sb-w)] max-w-[88vw] md:max-w-[50vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm", fontsOnly && 'md:hidden')}>
+      {setSidebarWidth && !fontsOnly && (
         <div
           role="separator"
           aria-orientation="vertical"
@@ -307,7 +307,10 @@ const Sidebar = ({
       </div>
 
       {/* Wider screens open the font list from the main menu; on phones it heads this sheet */}
-      <div className="md:hidden"><FontList fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={removeFont} handleFileUpload={handleFileUpload} /></div>
+      <div className="md:hidden"><FontList fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={removeFont} handleFileUpload={handleFileUpload} rememberFonts={rememberFonts} setRememberFonts={setRememberFonts} foldable={!fontsOnly} /></div>
+
+      {/* Places without panel settings (Overview, the Lab's start page, Create font): the open fonts only */}
+      {!fontsOnly && (<>
 
       <div className="flex items-center shrink-0">
       <div className="flex-1 min-w-0">
@@ -346,12 +349,12 @@ const Sidebar = ({
         {!pageOpen && tab === 'font' && (
           <>
           {/* ---------------- Fonts: the list itself is at the top of the panel, in every part of the app ---------------- */}
-          {fontList.length > 0 && (
-          <Section id="fonts" title="Font options" icon={FileType}>
+          {fontList.length > 1 && (
+          <Section id="fonts" title="Overlay a font" icon={SplitSquareHorizontal}>
               <div className="space-y-1.5">
-                {fontList.length > 1 && (
+                {(
                   <div className="space-y-2">
-                    <label className="text-[11px] font-medium text-gray-500 dark:text-gray-400 flex items-center gap-1.5"><SplitSquareHorizontal size={12} /> Overlay a font</label>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400">Draw another open font over each glyph, to compare shapes.</p>
                     <select aria-label="Overlay a font" value={compareFontIndex === null ? -1 : compareFontIndex} onChange={(e) => setCompareFontIndex(e.target.value === '-1' ? null : Number(e.target.value))} className={inputCls}>
                       <option value="-1">— None —</option>
                       {fontList.map((f, idx) => (idx !== activeFontIndex && (<option key={f.id} value={idx}>{f.name}</option>)))}
@@ -364,10 +367,6 @@ const Sidebar = ({
                     )}
                   </div>
                 )}
-                <label className="flex items-center gap-2 pt-2 text-[11px] text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="The fonts, their per-glyph adjustments and clipping fixes are stored in this browser only and are never uploaded">
-                  <input type="checkbox" checked={rememberFonts} onChange={(e) => setRememberFonts(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
-                  Keep these fonts and their edits after closing (this device only)
-                </label>
               </div>
           </Section>
           )}
@@ -710,6 +709,7 @@ const Sidebar = ({
           </>
         )}
       </div>
+      </>)}
     </aside>
   );
 };

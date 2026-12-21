@@ -2034,6 +2034,11 @@ export default function GlyphScopeX() {
   const viewBlock = (block) => { setActiveBlockName(block.name); goToView('block'); };
   // The main menu: one place per item; the glyph views all belong to Glyphs
   const place = navOf(viewMode, labScreen);
+  // The side panel only shows where it has something to hold: the glyph settings, the Type Tester's
+  // and Compare's settings, and an open Lab project. Overview, the Lab's start page and Create font
+  // fill the window instead (on phones the panel there holds just the open fonts), and so does the
+  // start page before any font is open.
+  const hasPanel = (place === 'lab' && labScreen === 'project') || (!!font && ['glyphs', 'tester', 'compare'].includes(place));
   const goToPlace = (id) => {
     if (id === 'create') { if (place !== 'create' || labScreen !== 'create') openLabScreen('create'); return; }
     if (id === 'lab') { if (viewMode === 'lab' && place === 'create') setLabRequest({ home: true }); else if (viewMode !== 'lab') goToView('lab'); return; }
@@ -2105,7 +2110,7 @@ export default function GlyphScopeX() {
       if (!mod && key === 'c' && (font || viewMode === 'compare')) { e.preventDefault(); if (viewMode === 'compare') showAll(); else goToView('compare'); return; }
       if (!mod && key === 'l') { e.preventDefault(); if (viewMode === 'lab') showAll(); else goToView('lab'); return; }
       if (!mod && key === 'k' && font) { e.preventDefault(); if (viewMode === 'kerning') showAll(); else goToView('kerning'); return; }
-      if (!mod && key === 'b') { e.preventDefault(); setIsSidebarOpen(v => !v); return; }
+      if (!mod && key === 'b') { e.preventDefault(); if (hasPanel || isPhoneLayout()) setIsSidebarOpen(v => !v); return; }
 
       // Undo and redo change glyph settings, which tool views don't show
       if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); if (!isToolView) handleUndo(); return; }
@@ -2505,7 +2510,7 @@ export default function GlyphScopeX() {
               instead of being cut off. */}
           <div className="contents sm:flex sm:flex-wrap items-center gap-x-3 gap-y-2 flex-1 sm:min-w-min">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-              <Button data-menu-button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title={pageView ? 'Open the sidebar: settings and export' : 'Open the sidebar: fonts, settings, export, blocks'} className="md:hidden"><Menu size={20} /></Button>
+              <Button data-menu-button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title={!hasPanel ? 'Show the open fonts' : pageView ? 'Open the side panel: fonts, settings and export' : 'Open the side panel: fonts, settings, export, blocks'} aria-label={!hasPanel ? 'Show the open fonts' : 'Open the side panel'} className="md:hidden"><Menu size={20} /></Button>
               {/* The logo sits above the main menu's rail; the name of the place you are in always shows */}
               <span className="shrink-0 md:pl-5 lg:pl-4"><span className="lg:hidden"><AppLogo compact onHome={viewMode === 'all' ? undefined : showAll} /></span><span className="hidden lg:block"><AppLogo onHome={viewMode === 'all' ? undefined : showAll} /></span></span>
               <span className="hidden sm:block w-px h-7 bg-gray-200 dark:bg-gray-700" aria-hidden="true" />
@@ -2568,7 +2573,7 @@ export default function GlyphScopeX() {
               </>
             )}
             {font && !isToolView && <Button variant="ghost" size="sm" onClick={() => editActiveInLab('check')} title="Fix or change this font in the Font Lab: clipping, line heights, glyphs, names (L)" className="text-brand-700 dark:text-brand-300"><FlaskConical size={16} /><span className="hidden lg:inline">Edit font</span></Button>}
-            <Button variant="ghost" size="icon" onClick={() => setDarkMode(d => !d)} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} className="md:hidden">
+            <Button variant="ghost" size="icon" onClick={() => setDarkMode(d => !d)} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}>
               {darkMode ? <Sun size={18} /> : <Moon size={18} />}
             </Button>
             {font && !isToolView && (
@@ -2587,13 +2592,13 @@ export default function GlyphScopeX() {
         </header>
 
       <div className="flex-1 min-h-0 flex relative">
-      <AppNav current={place} onGo={goToPlace} hasFont={!!font} onOpenFonts={handleFileUpload}
-        panelOpen={isSidebarOpen} onTogglePanel={() => setIsSidebarOpen(o => !o)} onShortcuts={() => setShowShortcuts(true)} darkMode={darkMode} onToggleDark={() => setDarkMode(d => !d)}
-        fonts={{ fontList, activeFontIndex, switchFont, removeFont: requestRemoveFont, handleFileUpload }} />
+      <AppNav current={place} onGo={goToPlace} hasFont={!!font}
+        panelOpen={isSidebarOpen} hasPanel={hasPanel} onTogglePanel={() => setIsSidebarOpen(o => !o)} onShortcuts={() => setShowShortcuts(true)}
+        fonts={{ fontList, activeFontIndex, switchFont, removeFont: requestRemoveFont, handleFileUpload, rememberFonts, setRememberFonts }} />
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
       {isSidebarOpen && <div className="md:hidden fixed inset-0 z-[45] bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
       <Sidebar
-        isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} sidebarTab={sidebarTab} setSidebarTab={setSidebarTab} sidebarWidth={sidebarWidth} setSidebarWidth={setSidebarWidth}
+        isSidebarOpen={isSidebarOpen} fontsOnly={!hasPanel} setIsSidebarOpen={setIsSidebarOpen} sidebarTab={sidebarTab} setSidebarTab={setSidebarTab} sidebarWidth={sidebarWidth} setSidebarWidth={setSidebarWidth}
         fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={requestRemoveFont} handleFileUpload={handleFileUpload}
         font={font} exportFormat={exportFormat} setExportFormat={setExportFormat} pngScale={pngScale} setPngScale={setPngScale} preset={preset}
         currentSettings={currentSettings} globalSettings={globalSettings} selectionCount={selectedIndices.size} updateSettings={updateSettings} commitSettingChange={commitSettingChange} performAutoFit={performAutoFit}
