@@ -1,7 +1,7 @@
 // Font info, in pages like FontLab's Font Info: names and licence, line spacing, classification
 // (PANOSE and the IBM family class), notes, and axes for a variable font.
 
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, Suspense, useMemo, useState } from 'react';
 import { Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
@@ -9,6 +9,7 @@ import { setOS2 } from '../fontlab/engine/edits';
 import { sourceOf, setSource } from '../fontlab/engine/source';
 import { guessPanose } from '../fontlab/engine/panose';
 import { useT } from '../fontlab/i18n';
+import { SCRIPTS, SCRIPT_BY_ID, scriptOf, mainScriptOf } from '../fontlab/engine/scripts';
 import { fieldCls, labelCls } from './styles';
 
 const InfoMode = lazy(() => import('../fontlab/InfoMode'));
@@ -96,8 +97,64 @@ const NotesPage = ({ project, apply }) => {
   );
 };
 
+// The scripts a font is for and the lines to draw against: they decide the first text, the
+// spacing letters, the shaping tests and the guides in the drawing view.
+const ScriptsPage = ({ project, apply }) => {
+  const src = sourceOf(project);
+  const settings = src.settings || {};
+  const chosen = (settings.scripts || []).filter(id => SCRIPT_BY_ID[id]);
+  const inFont = useMemo(() => {
+    const n = new Map();
+    project.glyphs.forEach(g => { if (!g.removed && g.unicodes.length) { const id = scriptOf(g.unicodes[0]); if (SCRIPT_BY_ID[id]) n.set(id, (n.get(id) || 0) + 1); } });
+    return [...n.entries()].sort((a, b) => b[1] - a[1]);
+  }, [project]);
+  const [guide, setGuide] = useState({ y: '', label: '' });
+  const save = (patch, label) => apply(p => setSource(p, { settings: { ...(sourceOf(p).settings || {}), ...patch } }), label);
+  const setScripts = (ids) => save({ scripts: ids }, 'Changed the font’s scripts');
+  const guides = settings.guides || [];
+  return (
+    <div className="space-y-4">
+      <Card title="Scripts" text="What the font is for. The first one that isn’t Latin is the main script: it sets the first text, the letters spacing is measured against, and the shaping tests.">
+        <div className="flex flex-wrap gap-1.5">
+          {chosen.map((id, i) => (
+            <span key={id} className={cn('inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full border text-xs', id === mainScriptOf(project) ? 'border-brand-400 bg-brand-50 dark:bg-brand-950/50 text-brand-800 dark:text-brand-200' : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200')}>
+              {SCRIPT_BY_ID[id].name}
+              {i > 0 && <button type="button" onClick={() => setScripts([id, ...chosen.filter(x => x !== id)])} className="px-1 text-[10px] text-gray-500 hover:text-brand-700" title="Make it the first">↑</button>}
+              <button type="button" onClick={() => setScripts(chosen.filter(x => x !== id))} aria-label={`Remove ${SCRIPT_BY_ID[id].name}`} className="px-1 text-gray-400 hover:text-red-600">×</button>
+            </span>
+          ))}
+          <select value="" onChange={(e) => e.target.value && setScripts([...chosen, e.target.value])} aria-label="Add a script" className={cn(fieldCls, 'w-auto text-xs py-0.5')}>
+            <option value="">+ Add a script</option>
+            {SCRIPTS.filter(sc => !chosen.includes(sc.id)).map(sc => <option key={sc.id} value={sc.id}>{sc.name}</option>)}
+          </select>
+        </div>
+        {inFont.length > 0 && <p className="text-xs text-gray-500">In the font: {inFont.map(([id, n]) => `${SCRIPT_BY_ID[id].name} ${n}`).join(' · ')}{inFont.some(([id]) => !chosen.includes(id)) && <> · <button type="button" className="text-brand-700 dark:text-brand-300 hover:underline" onClick={() => setScripts([...chosen, ...inFont.map(([id]) => id).filter(id => !chosen.includes(id) && id !== 'Zsym')])}>add them all</button></>}</p>}
+      </Card>
+      <Card title="Guides" text="Lines in the drawing view that points snap to. The headline is the top bar of Devanagari, Bangla and Gurmukhi letters; East Asian fonts get the em box on their own.">
+        <label className="flex items-center gap-2 text-xs"><span className={cn(labelCls, 'w-24')}>Headline</span>
+          <input type="number" value={settings.headline ?? ''} placeholder="none" onChange={(e) => save({ headline: e.target.value === '' ? undefined : Math.round(Number(e.target.value)) }, 'Changed the headline')} className={cn(fieldCls, 'w-28')} />
+        </label>
+        {guides.length > 0 && (
+          <ul className="space-y-1">
+            {guides.map((gd, i) => (
+              <li key={i} className="flex items-center gap-2 text-xs"><span className="w-24 truncate text-gray-700 dark:text-gray-200">{gd.label || 'Guide'}</span><span className="tabular-nums text-gray-500">{gd.y}</span>
+                <button type="button" onClick={() => save({ guides: guides.filter((_, k) => k !== i) }, 'Removed a guide')} className="ml-auto text-gray-400 hover:text-red-600">Remove</button></li>
+            ))}
+          </ul>
+        )}
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); const y = Number(guide.y); if (guide.y === '' || !Number.isFinite(y)) return; save({ guides: [...guides, { y: Math.round(y), label: guide.label.trim() || 'Guide' }].sort((a, b) => b.y - a.y) }, 'Added a guide'); setGuide({ y: '', label: '' }); }}>
+          <label><span className={labelCls}>Height</span><input type="number" value={guide.y} onChange={(e) => setGuide(g => ({ ...g, y: e.target.value }))} className={cn(fieldCls, 'w-24 mt-0.5')} /></label>
+          <label><span className={labelCls}>Name</span><input value={guide.label} onChange={(e) => setGuide(g => ({ ...g, label: e.target.value }))} placeholder="Overshoot, tooth, accent top…" className={cn(fieldCls, 'w-56 mt-0.5')} /></label>
+          <Button size="sm" type="submit" disabled={guide.y === ''}>Add a guide</Button>
+        </form>
+      </Card>
+    </div>
+  );
+};
+
 const PAGES = [
   { id: 'names', label: 'Names and licence', hint: 'Family, style, credits' },
+  { id: 'scripts', label: 'Scripts and guides', hint: 'Main script, headline, lines' },
   { id: 'metrics', label: 'Line spacing', hint: 'Ascender, descender, gaps' },
   { id: 'class', label: 'Classification', hint: 'PANOSE, family class' },
   { id: 'masters', label: 'Masters', hint: 'Weights and widths' },
@@ -129,6 +186,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
           <Suspense fallback={<p className="p-6 text-sm text-gray-500">Loading…</p>}>
             {page === 'names' && <InfoMode project={project} apply={apply} />}
             {page === 'metrics' && <MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} />}
+            {page === 'scripts' && <ScriptsPage project={project} apply={apply} />}
             {page === 'class' && <ClassificationPage project={project} apply={apply} />}
             {page === 'masters' && <MastersPage project={project} apply={apply} onOpenProject={onOpenProject} onShowGlyphs={onShowGlyphs} />}
             {page === 'notes' && <NotesPage project={project} apply={apply} />}

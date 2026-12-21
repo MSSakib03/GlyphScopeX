@@ -37,8 +37,17 @@ const metricLines = (p) => {
   ];
   if (p.os2.sxHeight) lines.push({ y: p.os2.sxHeight, label: 'x-height' });
   if (p.os2.sCapHeight) lines.push({ y: p.os2.sCapHeight, label: 'Cap height' });
-  const hl = sourceOf(p).settings?.headline;
+  const settings = sourceOf(p).settings || {};
+  const hl = settings.headline;
   if (hl) lines.push({ y: hl, label: 'Headline (matra)', headline: true });
+  // East Asian fonts draw in an em box (ideographic top 0.88 em, bottom -0.12 em) and keep the
+  // character face inside it
+  if ((settings.scripts || []).some(id => ['Hani', 'Hira', 'Kana', 'Hang', 'Bopo', 'Yiii'].includes(id))) {
+    const u = p.upm;
+    lines.push({ y: r(u * 0.88), label: 'Em box top' }, { y: r(-u * 0.12), label: 'Em box bottom' }, { y: r(u * 0.835), label: 'Character face top', faint: true }, { y: r(-u * 0.075), label: 'Character face bottom', faint: true });
+  }
+  // guides of the user's own, kept with the font's source
+  (settings.guides || []).forEach(gd => { if (Number.isFinite(gd?.y)) lines.push({ y: gd.y, label: gd.label || 'Guide', guide: true }); });
   return lines;
 };
 

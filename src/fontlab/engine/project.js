@@ -5,6 +5,7 @@
 // tables and anything unknown survive. Glyph ids never move: new glyphs go at the end, and
 // glyphs are removed only when exporting (through HarfBuzz, which renumbers the layout tables).
 
+import { isVerticalFont, writeVertical } from './vertical';
 import { readSfnt, writeSfnt } from './sfnt';
 import { readHead, writeHead, readHhea, writeHhea, readMaxp, writeMaxp, readPost, writePost } from './tables/basic';
 import { readOS2, writeOS2 } from './tables/os2';
@@ -293,6 +294,12 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     tables.set(tag, bytes);
   });
   if (dropHinting && tables.has('gasp')) tables.delete('gasp');
+  // vertical metrics of an East Asian font, from the glyphs as they are now
+  if (isVerticalFont(p) && (changedMetrics || !tables.has('vhea'))) {
+    const { vhea, vmtx } = writeVertical(p, bounds);
+    tables.set('vhea', vhea); tables.set('vmtx', vmtx);
+    tables.delete('VVAR');
+  }
   // advance widths of a variable font, from the outlines as they are now
   if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }
   const keepSource = forStorage && hasSourceData(p);

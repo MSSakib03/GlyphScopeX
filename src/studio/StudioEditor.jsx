@@ -1,6 +1,8 @@
 // The Studio's editor window (FontLab-like, one window): title bar with menus, document tabs,
 // a tool strip, the canvas or grid, the inspector, and a status bar with the problems count.
 
+import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
+import { makeVerticalForms } from '../fontlab/engine/vertical';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, Undo2, Redo2, Search, Download, Play, AlertTriangle, CheckCircle2, PanelRight, X, Plus, MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Grid3x3, Type, ListChecks, Replace, Columns2, FileText, Magnet, Eraser, Grid2x2, Waypoints } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -34,7 +36,7 @@ import ProgressTab from './ProgressTab';
 import KerningTab from './KerningTab';
 import AddGlyphsDialog from './AddGlyphsDialog';
 import ExportDialog from './ExportDialog';
-import { parseGlyphList } from './glyphSets';
+import { parseGlyphList, targetChars } from './glyphSets';
 
 // Pages from the earlier Font Lab that still do their job inside Studio tabs
 const InfoTab = lazy(() => import('./InfoTab'));
@@ -251,6 +253,19 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
     add('glyph', [
       { id: 'add-glyphs', label: 'Add glyphs…', keys: 'Alt+N', hint: 'Characters, code points, names', run: () => setDialog('add') },
       { id: 'duplicate', label: 'Duplicate', keys: 'Ctrl+D', when: () => (targets().length ? true : 'Select a glyph'), run: () => { const ids = targets(); apply((p) => duplicateGlyphs(p, ids), `Duplicated ${plural(ids.length, 'glyph')}`); } },
+      { id: 'build-hangul', label: 'Build Hangul syllables from jamo', hint: '가 각 … 힣 made of the initial, vowel and final the font has', run: () => {
+        const miss = missingJamo(project);
+        const need = [...miss.l, ...miss.v, ...miss.t];
+        if (need.length) { toast.error(`Draw these jamo first: ${[...new Set(need)].map(cp => String.fromCodePoint(cp)).join(' ')}`); return; }
+        // the syllables the font aims for or has, else all 11,172
+        const aim = targetChars(project.design?.targets).filter(cp => cp >= 0xAC00 && cp <= 0xD7A3);
+        const has = project.glyphs.flatMap(g => g.unicodes).filter(cp => cp >= 0xAC00 && cp <= 0xD7A3);
+        const cps = [...new Set([...aim, ...has])];
+        const res = buildHangul(project, { cps: cps.length ? cps : null });
+        if (!res.built) { toast.error('Every syllable is drawn by hand already.'); return; }
+        apply(() => res.project, `Built ${plural(res.built, 'Hangul syllable')}`);
+        toast.success(`${plural(res.built, 'syllable')} built from jamo${res.skipped ? `; ${res.skipped} drawn by hand were left alone` : ''}. Redraw a jamo and every syllable with it follows.`);
+      } },
       { id: 'build-accents', label: 'Add accented letters from parts…', hint: 'À Á Â … built from the letters and accents the font has', run: () => {
         const list = buildableCharacters(project);
         if (!list.length) { toast('Every accented letter the font could build is there already.'); return; }
@@ -324,6 +339,13 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
     add('features', [
       { id: 'tab-features', label: 'Features and conjuncts', run: () => openTab('features') },
       { id: 'tab-kerning', label: 'Kerning list', run: () => openTab('kerning') },
+      '-',
+      { id: 'vert-forms', label: 'Make vertical forms (Chinese, Japanese, Korean)', hint: '、。「」ー… turned or moved for vertical text, with their vert rules', run: () => {
+        const res = makeVerticalForms(project);
+        if (!res.rules) { toast.error('No East Asian punctuation, brackets or small kana without a vertical form.'); return; }
+        apply(() => res.project, `Made ${plural(res.rules, 'vertical form')}`);
+        toast.success(`${plural(res.rules, 'vertical form')}: ${res.added} new glyphs (turned or moved copies to redraw), the rest use the font’s presentation forms.`);
+      } },
     ]);
     add('font', [
       { id: 'tab-progress', label: 'Progress', run: () => patchUi({ active: 'progress' }) },
