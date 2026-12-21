@@ -1,0 +1,332 @@
+// Outline clean-up and point commands from FontLab and FontForge, on the editor's contours
+// (points { x, y, on, cubic? }; cubic handles carry cubic: true, TrueType handles don't).
+//
+// Most commands work on whole contours or on the selected points (`keys`, "ci:pi" strings);
+// an empty selection means the whole glyph.
+
+import { explicitImplied, segmentsOf, keyOf, parseKey } from '../editorOps';
+
+const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const r = (v) => Math.round(v);
+const rp = (p) => ({ ...p, x: r(p.x), y: r(p.y) });
+const all = (keys) => !keys || !keys.size;
+
+/** Where two lines (a1→a2 and b1→b2) cross, or null when they are parallel. */
+export const intersect = (a1, a2, b1, b2) => {
+  const d = (a2.x - a1.x) * (b2.y - b1.y) - (a2.y - a1.y) * (b2.x - b1.x);
+  if (Math.abs(d) < 1e-9) return null;
+  const t = ((b1.x - a1.x) * (b2.y - b1.y) - (b1.y - a1.y) * (b2.x - b1.x)) / d;
+  return { x: a1.x + (a2.x - a1.x) * t, y: a1.y + (a2.y - a1.y) * t };
+};
+
+/** Distance of p from the line through a and b. */
+const lineDist = (p, a, b) => { const L = dist(a, b); return L < 1e-9 ? dist(p, a) : Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / L; };
+
+/** Split a cubic at t (de Casteljau): [left 4 points, right 4 points]. */
+export const splitCubic = (P, t) => {
+  const a = lerp(P[0], P[1], t); const b = lerp(P[1], P[2], t); const c = lerp(P[2], P[3], t);
+  const d = lerp(a, b, t); const e = lerp(b, c, t); const f = lerp(d, e, t);
+  return [[P[0], a, d, f], [f, e, c, P[3]]];
+};
+export const splitQuad = (P, t) => {
+  const a = lerp(P[0], P[1], t); const b = lerp(P[1], P[2], t); const m = lerp(a, b, t);
+  return [[P[0], a, m], [m, b, P[2]]];
+};
+
+// Roots of the derivative of one coordinate of a cubic (extrema), inside (0, 1)
+const cubicExtremaT = (p0, p1, p2, p3) => {
+  const a = -p0 + 3 * p1 - 3 * p2 + p3; const b = 2 * (p0 - 2 * p1 + p2); const c = p1 - p0;
+  const out = [];
+  if (Math.abs(a) < 1e-9) { if (Math.abs(b) > 1e-9) out.push(-c / b); }
+  else { const disc = b * b - 4 * a * c; if (disc >= 0) { const s = Math.sqrt(disc); out.push((-b + s) / (2 * a), (-b - s) / (2 * a)); } }
+  return out.filter(t => t > 0.02 && t < 0.98);
+};
+const quadExtremaT = (p0, p1, p2) => { const d = p0 - 2 * p1 + p2; if (Math.abs(d) < 1e-9) return []; const t = (p0 - p1) / d; return t > 0.02 && t < 0.98 ? [t] : []; };
+
+/** Inflection points of a cubic (where the curve turns the other way), inside (0, 1). */
+const cubicInflectionsT = (P) => {
+  const [p0, p1, p2, p3] = P;
+  const ax = p1.x - p0.x; const ay = p1.y - p0.y;
+  const bx = p2.x - p1.x - ax; const by = p2.y - p1.y - ay;
+  const cx = p3.x - p2.x - ax - 2 * bx; const cy = p3.y - p2.y - ay - 2 * by;
+  // cross(B'(t), B''(t)) = 0 → quadratic in t
+  const qa = bx * cy - by * cx; const qb = ax * cy - ay * cx; const qc = ax * by - ay * bx;
+  const out = [];
+  if (Math.abs(qa) < 1e-9) { if (Math.abs(qb) > 1e-9) out.push(-qc / qb); }
+  else { const disc = qb * qb - 4 * qa * qc; if (disc >= 0) { const s = Math.sqrt(disc); out.push((-qb + s) / (2 * qa), (-qb - s) / (2 * qa)); } }
+  return out.filter(t => t > 0.05 && t < 0.95);
+};
+
+/** A contour as on-curve-starting segments, and back. */
+const toSegments = (c) => {
+  const e = explicitImplied(c);
+  const segs = segmentsOf(e);
+  return segs.map(s => ({ kind: s.kind, P: s.pts.map(i => e[i]) }));
+};
+const fromSegments = (segs) => {
+  const out = [];
+  segs.forEach((s) => {
+    out.push({ ...rp(s.P[0]), on: true, cubic: undefined, smooth: s.P[0].smooth });
+    if (s.kind === 'cubic') { out.push({ ...rp(s.P[1]), on: false, cubic: true }); out.push({ ...rp(s.P[2]), on: false, cubic: true }); }
+    if (s.kind === 'quad') out.push({ ...rp(s.P[1]), on: false });
+  });
+  return out.map(p => { const q = { ...p }; if (q.cubic === undefined) delete q.cubic; if (q.smooth === undefined) delete q.smooth; return q; });
+};
+
+const splitAt = (s, ts) => {
+  if (!ts.length) return [s];
+  const sorted = [...new Set(ts.map(t => +t.toFixed(4)))].sort((a, b) => a - b);
+  const out = [];
+  let cur = s; let done = 0;
+  sorted.forEach((t) => {
+    const local = (t - done) / (1 - done);
+    const [a, b] = cur.kind === 'cubic' ? splitCubic(cur.P, local) : splitQuad(cur.P, local);
+    out.push({ kind: cur.kind, P: a });
+    cur = { kind: cur.kind, P: b };
+    done = t;
+  });
+  out.push(cur);
+  // a point made at an extremum or inflection is smooth
+  out.forEach((x, i) => { if (i > 0) x.P[0] = { ...x.P[0], smooth: true }; });
+  return out;
+};
+
+/** Add points at horizontal and vertical extremes (FontLab "Nodes at Extremes", FontForge "Add Extrema"). */
+export const addExtrema = (contours, keys = null) => {
+  const pick = contoursPicked(contours, keys);
+  let added = 0;
+  const next = contours.map((c, ci) => {
+    if (!pick.has(ci) || c.length < 3) return c;
+    const segs = toSegments(c).flatMap((s) => {
+      if (s.kind === 'line') return [s];
+      const ts = s.kind === 'cubic'
+        ? [...cubicExtremaT(s.P[0].x, s.P[1].x, s.P[2].x, s.P[3].x), ...cubicExtremaT(s.P[0].y, s.P[1].y, s.P[2].y, s.P[3].y)]
+        : [...quadExtremaT(s.P[0].x, s.P[1].x, s.P[2].x), ...quadExtremaT(s.P[0].y, s.P[1].y, s.P[2].y)];
+      const parts = splitAt(s, ts);
+      added += parts.length - 1;
+      return parts;
+    });
+    return fromSegments(segs);
+  });
+  return { contours: next, added };
+};
+
+/** Add points where curves change direction (FontForge "Add Points of Inflection"). */
+export const addInflections = (contours, keys = null) => {
+  const pick = contoursPicked(contours, keys);
+  let added = 0;
+  const next = contours.map((c, ci) => {
+    if (!pick.has(ci)) return c;
+    const segs = toSegments(c).flatMap((s) => {
+      if (s.kind !== 'cubic') return [s];
+      const parts = splitAt(s, cubicInflectionsT(s.P));
+      added += parts.length - 1;
+      return parts;
+    });
+    return fromSegments(segs);
+  });
+  return { contours: next, added };
+};
+
+/** Contour indices touched by a selection (all when nothing is selected). */
+export const contoursPicked = (contours, keys) => new Set(all(keys) ? contours.map((_, i) => i) : [...keys].map(k => parseKey(k)[0]));
+
+/** Make the selected point (or each contour's leftmost-lowest point) the contour's first point. */
+export const setStartPoint = (contours, keys = null) => contours.map((c, ci) => {
+  if (c.length < 2) return c;
+  let at = -1;
+  if (!all(keys)) {
+    const mine = [...keys].map(parseKey).filter(([k]) => k === ci).map(([, pi]) => pi).filter(pi => c[pi]?.on);
+    if (!mine.length) return c;
+    at = mine[0];
+  } else {
+    // FontForge's canonical start point: leftmost, then lowest, on-curve point
+    c.forEach((p, i) => { if (p.on && (at < 0 || p.x < c[at].x || (p.x === c[at].x && p.y < c[at].y))) at = i; });
+  }
+  return at <= 0 ? c : [...c.slice(at), ...c.slice(0, at)];
+});
+
+/** Round every point to whole units. */
+export const roundPoints = (contours) => contours.map(c => c.map(rp));
+
+/** Remove points that change nothing: on-curve points in the middle of a straight line, zero-length segments, handles lying on their point. */
+export const cleanUp = (contours, { tolerance = 0.5 } = {}) => {
+  let removed = 0;
+  const next = contours.map((c) => {
+    if (c.length < 3) return c;
+    let pts = c.map(p => ({ ...p }));
+    // handles sitting on their own point make a line
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const n = pts.length;
+      for (let i = 0; i < n && pts.length > 3; i++) {
+        const p = pts[i]; const a = pts[(i - 1 + n) % n]; const b = pts[(i + 1) % n];
+        // duplicate consecutive on-curve points
+        if (p.on && b.on && dist(p, b) < tolerance) { pts.splice(i, 1); removed++; changed = true; break; }
+        // an on-curve point between two lines, on the line
+        if (p.on && a.on && b.on && lineDist(p, a, b) < tolerance && dist(a, b) > 1e-6
+          && (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y) >= 0) { pts.splice(i, 1); removed++; changed = true; break; }
+      }
+    }
+    // a cubic whose handles both lie on the chord is a line
+    const n = pts.length;
+    const drop = new Set();
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[i]; const h1 = pts[(i + 1) % n]; const h2 = pts[(i + 2) % n]; const p3 = pts[(i + 3) % n];
+      if (p0.on && h1.cubic && h2.cubic && p3.on && lineDist(h1, p0, p3) < tolerance && lineDist(h2, p0, p3) < tolerance) { drop.add((i + 1) % n); drop.add((i + 2) % n); }
+    }
+    if (drop.size) { removed += drop.size; pts = pts.filter((_, i) => !drop.has(i)); }
+    return pts;
+  });
+  return { contours: next, removed };
+};
+
+/**
+ * Harmonize smooth points (FontLab "Harmonize", G2): each smooth on-curve point between two
+ * cubics slides along its handle line to where the curvature on both sides matches.
+ * With h1, h2 the distances of the outer handles from the tangent line, the point divides its
+ * handles in the ratio √h1 : √h2.
+ */
+export const harmonize = (contours, keys = null) => {
+  let moved = 0;
+  const next = contours.map((c, ci) => {
+    const n = c.length;
+    if (n < 7) return c;
+    const out = c.map(p => ({ ...p }));
+    c.forEach((p, i) => {
+      if (!p.on || (!all(keys) && !keys.has(keyOf(ci, i)))) return;
+      const c1 = c[(i - 1 + n) % n]; const c0 = c[(i - 2 + n) % n]; const c2 = c[(i + 1) % n]; const c3 = c[(i + 2) % n];
+      if (!(c1.cubic && c0.cubic && c2.cubic && c3.cubic)) return;
+      // only smooth points: handles in line with the point
+      if (lineDist(p, c1, c2) > 1.5 || dist(c1, c2) < 1) return;
+      const h1 = lineDist(c0, c1, c2); const h2 = lineDist(c3, c1, c2);
+      if (h1 < 1e-6 && h2 < 1e-6) return;
+      const k = Math.sqrt(h1) / (Math.sqrt(h1) + Math.sqrt(h2));
+      const np = lerp(c1, c2, k);
+      if (dist(np, p) >= 0.5) { out[i] = { ...p, x: r(np.x), y: r(np.y) }; moved++; }
+    });
+    return out;
+  });
+  return { contours: next, moved };
+};
+
+/**
+ * Balance curves (FontLab "Balance", FontForge "Balance"): both handles of a cubic get the same
+ * tension, the share of the way to where the handle lines cross, keeping their directions.
+ */
+export const balance = (contours, keys = null) => {
+  let changed = 0;
+  const next = contours.map((c, ci) => {
+    const n = c.length;
+    const out = c.map(p => ({ ...p }));
+    for (let i = 0; i < n; i++) {
+      const p0 = c[i]; const a = c[(i + 1) % n]; const b = c[(i + 2) % n]; const p3 = c[(i + 3) % n];
+      if (!(p0.on && a.cubic && b.cubic && p3.on)) continue;
+      if (!all(keys) && ![i, (i + 1) % n, (i + 2) % n, (i + 3) % n].some(j => keys.has(keyOf(ci, j)))) continue;
+      const x = intersect(p0, a, p3, b);
+      if (!x) continue;
+      const d0 = dist(p0, x); const d3 = dist(p3, x);
+      if (d0 < 1e-6 || d3 < 1e-6) continue;
+      // the handles must point towards the crossing
+      if ((a.x - p0.x) * (x.x - p0.x) + (a.y - p0.y) * (x.y - p0.y) <= 0 || (b.x - p3.x) * (x.x - p3.x) + (b.y - p3.y) * (x.y - p3.y) <= 0) continue;
+      const t = (dist(p0, a) / d0 + dist(p3, b) / d3) / 2;
+      const na = lerp(p0, x, t); const nb = lerp(p3, x, t);
+      out[(i + 1) % n] = { ...a, x: r(na.x), y: r(na.y) };
+      out[(i + 2) % n] = { ...b, x: r(nb.x), y: r(nb.y) };
+      changed++;
+    }
+    return out;
+  });
+  return { contours: next, changed };
+};
+
+/** Tunni tension of each cubic segment, for display: { ci, i, t1, t2, x } (handle share of the way to the crossing). */
+export const tensions = (contours) => {
+  const out = [];
+  contours.forEach((c, ci) => {
+    const n = c.length;
+    for (let i = 0; i < n; i++) {
+      const p0 = c[i]; const a = c[(i + 1) % n]; const b = c[(i + 2) % n]; const p3 = c[(i + 3) % n];
+      if (!(p0.on && a.cubic && b.cubic && p3.on)) continue;
+      const x = intersect(p0, a, p3, b);
+      if (!x) continue;
+      const d0 = dist(p0, x); const d3 = dist(p3, x);
+      if (d0 < 1e-6 || d3 < 1e-6) continue;
+      out.push({ ci, i, t1: dist(p0, a) / d0, t2: dist(p3, b) / d3, x, a, b });
+    }
+  });
+  return out;
+};
+
+/** Line the selected points up (FontLab "Align Points", FontForge "Average Points"). edge: left|right|top|bottom|hcenter|vcenter */
+export const alignPoints = (contours, keys, edge) => {
+  const pts = [...keys].map(parseKey).map(([ci, pi]) => contours[ci]?.[pi]).filter(Boolean);
+  if (pts.length < 2) return contours;
+  const xs = pts.map(p => p.x); const ys = pts.map(p => p.y);
+  const v = { left: Math.min(...xs), right: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys), hcenter: (Math.min(...xs) + Math.max(...xs)) / 2, vcenter: (Math.min(...ys) + Math.max(...ys)) / 2 }[edge];
+  const horiz = ['left', 'right', 'hcenter'].includes(edge);
+  return contours.map((c, ci) => c.map((p, pi) => {
+    if (!keys.has(keyOf(ci, pi))) return p;
+    return horiz ? { ...p, x: r(v) } : { ...p, y: r(v) };
+  }));
+};
+
+/** Space three or more selected points evenly (FontForge "Space Points"), along the direction they spread most. */
+export const distributePoints = (contours, keys) => {
+  const list = [...keys].map(parseKey).filter(([ci, pi]) => contours[ci]?.[pi]);
+  if (list.length < 3) return contours;
+  const pts = list.map(([ci, pi]) => ({ ci, pi, p: contours[ci][pi] }));
+  const xs = pts.map(o => o.p.x); const ys = pts.map(o => o.p.y);
+  const horiz = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
+  const ax = horiz ? 'x' : 'y';
+  pts.sort((a, b) => a.p[ax] - b.p[ax]);
+  const lo = pts[0].p[ax]; const hi = pts[pts.length - 1].p[ax];
+  const want = new Map(pts.map((o, i) => [keyOf(o.ci, o.pi), lo + ((hi - lo) * i) / (pts.length - 1)]));
+  return contours.map((c, ci) => c.map((p, pi) => { const v = want.get(keyOf(ci, pi)); return v === undefined ? p : { ...p, [ax]: r(v) }; }));
+};
+
+/** Sort contours: outer shapes by their left edge, then top to bottom (FontForge "Canonical Contour Order"). */
+export const sortContours = (contours) => {
+  const box = (c) => ({ x: Math.min(...c.map(p => p.x)), y: Math.max(...c.map(p => p.y)) });
+  return contours.slice().sort((a, b) => { const A = box(a); const B = box(b); return A.x - B.x || B.y - A.y; });
+};
+
+/** Copy of contours moved outwards (positive) or inwards along their normals, a simple offset (FontLab "Create Parallel Contour"). */
+export const offsetContours = (contours, d) => contours.map((c) => {
+  const n = c.length;
+  if (n < 3) return c;
+  const area = c.reduce((s, p, i) => { const q = c[(i + 1) % n]; return s + (p.x * q.y - q.x * p.y); }, 0);
+  const sign = area < 0 ? 1 : -1; // TrueType outer contours run clockwise
+  return c.map((p, i) => {
+    const a = c[(i - 1 + n) % n]; const b = c[(i + 1) % n];
+    let tx = b.x - a.x; let ty = b.y - a.y; const L = Math.hypot(tx, ty) || 1; tx /= L; ty /= L;
+    return { ...p, x: r(p.x - ty * d * sign), y: r(p.y + tx * d * sign) };
+  });
+});
+
+/** Where the line a→b crosses the outline, nearest a first: [{ x, y, t }] (FontForge's ruler). Curves are flattened finely. */
+export const lineHits = (contours, a, b, steps = 32) => {
+  const hits = [];
+  const segHit = (p, q) => {
+    const d = (b.x - a.x) * (q.y - p.y) - (b.y - a.y) * (q.x - p.x);
+    if (Math.abs(d) < 1e-9) return;
+    const t = ((p.x - a.x) * (q.y - p.y) - (p.y - a.y) * (q.x - p.x)) / d;
+    const u = ((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / d;
+    if (t >= 0 && t <= 1 && u >= 0 && u < 1) hits.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, t });
+  };
+  contours.forEach((c) => {
+    toSegments(c).forEach((s) => {
+      const pts = [];
+      if (s.kind === 'line') pts.push(s.P[0], s.P[1]);
+      else for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        if (s.kind === 'quad') { const q1 = lerp(s.P[0], s.P[1], t); const q2 = lerp(s.P[1], s.P[2], t); pts.push(lerp(q1, q2, t)); }
+        else { const [l] = splitCubic(s.P, t); pts.push(l[3]); }
+      }
+      for (let k = 0; k < pts.length - 1; k++) segHit(pts[k], pts[k + 1]);
+    });
+  });
+  return hits.sort((x, y) => x.t - y.t).filter((h, i, arr) => i === 0 || Math.hypot(h.x - arr[i - 1].x, h.y - arr[i - 1].y) > 0.5);
+};

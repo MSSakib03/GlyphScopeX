@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect } from 'lucide-react';
+import { Ruler, MousePointer2, PenTool, Square, Circle, Hand, ZoomIn, ZoomOut, Maximize, ChevronLeft, ChevronRight, ArrowLeftRight, Trash2, Layers, Info, X, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Spline, Copy, ClipboardPaste, Scissors, Puzzle, ImagePlus, Move, Waves, SquaresUnite, SquaresSubtract, SquaresIntersect } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { glyphBounds, resolveContours } from './engine/project';
@@ -10,12 +10,15 @@ import { findParts, getCopied, setCopied, keyOf, parseKey, movingSet, movePoints
 import { charOf, hex, fieldCls, labelCls, panelCls } from './labUtils';
 import { loadPathOps, combineContours } from './engine/pathops';
 import toast from 'react-hot-toast';
+import PointCommands from '../editor/PointCommands';
+import { lineHits } from './engine/contourOps';
 
 const TOOLS = [
   { id: 'select', label: 'Select and move points', icon: MousePointer2 },
   { id: 'pen', label: 'Pen: click for corners, drag for curves, click the first point to close', icon: PenTool },
   { id: 'rect', label: 'Rectangle', icon: Square },
   { id: 'ellipse', label: 'Ellipse', icon: Circle },
+  { id: 'measure', label: 'Measure: drag across the outline to see distances, stem widths and the angle', icon: Ruler },
   { id: 'hand', label: 'Move the view', icon: Hand },
 ];
 const IMAGE_TOOL = { id: 'image', label: 'Move the tracing picture', icon: Move };
@@ -42,12 +45,13 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   const isComposite = !!g.components?.length;
   const contours = g.contours;
   const [tool, setToolState] = useState('select');
-  const setTool = (t) => { setToolState(t); if (t !== 'pen') setPen(null); };
+  const setTool = (t) => { setToolState(t); if (t !== 'pen') setPen(null); if (t !== 'measure') setMeasure(null); };
   const [sel, setSel] = useState(() => new Set());
   const [draft, setDraft] = useState(null); // contours while dragging
   const [marquee, setMarquee] = useState(null);
   const [shape, setShape] = useState(null); // rectangle / ellipse being drawn
   const [pen, setPen] = useState(null); // { ci, handle: {x,y}|null }
+  const [measure, setMeasure] = useState(null); // the ruler, kept after the drag until the tool changes
   const [showFill, setShowFill] = useState(true);
   const [sample, setSample] = useState('');
   const [panel, setPanel] = useState(null); // 'parts' | null
@@ -154,6 +158,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       setMarquee({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
       return;
     }
+    if (tool === 'measure') { dragRef.current = { kind: 'measure', start: p }; setMeasure({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); return; }
     if (tool === 'rect' || tool === 'ellipse') { dragRef.current = { kind: 'shape', start: p }; setShape({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); return; }
     if (tool === 'pen') {
       const x = Math.round(p.x); const y = Math.round(p.y);
@@ -202,6 +207,13 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     if (d.kind === 'picture') {
       d.next = { ...d.from, x: Math.round(d.from.x + p.x - d.start.x), y: Math.round(d.from.y + p.y - d.start.y) };
       setPictureState(d.next);
+      return;
+    }
+    if (d.kind === 'measure') {
+      let x1 = p.x; let y1 = p.y;
+      // Shift keeps the ruler level, upright or at 45°
+      if (e.shiftKey) { const dx = x1 - d.start.x; const dy = y1 - d.start.y; const ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4); const L = Math.hypot(dx, dy); x1 = d.start.x + L * Math.cos(ang); y1 = d.start.y + L * Math.sin(ang); }
+      setMeasure({ x0: d.start.x, y0: d.start.y, x1, y1 });
       return;
     }
     if (d.kind === 'move') {
@@ -399,6 +411,12 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
         <Button variant={panel === 'parts' ? 'secondary' : 'ghost'} size="sm" onClick={() => setPanel(v => (v === 'parts' ? null : 'parts'))} aria-pressed={panel === 'parts'} title="Build this glyph from other glyphs, of this font or another open font"><Puzzle size={15} /> <span className="hidden sm:inline">Add parts</span></Button>
         <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()} title="Put a picture (PNG or JPG) behind the glyph to draw over it"><ImagePlus size={15} /> <span className="hidden sm:inline">Picture</span></Button>
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => { onPictureFile(e.target.files?.[0]); e.target.value = ''; }} />
+        <PointCommands contours={contours} sel={sel} disabled={isComposite || !contours.length} onApply={(res, label) => {
+          if (!res) { toast('Nothing to change there.'); return; }
+          commit(res.contours, label);
+          if (res.note) toast.success(`${label}: ${res.note}.`);
+          setSel(new Set());
+        }} />
         <Button variant="ghost" size="icon" disabled={isComposite || !contours.length} onClick={() => copySel()} title="Copy the selected contours, or all (Ctrl+C). Paste them into any glyph, in any open font." aria-label="Copy contours"><Copy size={15} /></Button>
         <Button variant="ghost" size="icon" disabled={isComposite || !hasClip} onClick={paste} title="Paste copied contours (Ctrl+V)" aria-label="Paste contours"><ClipboardPaste size={15} /></Button>
         <label className="ml-auto flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer"><input type="checkbox" className="rounded text-brand-600" checked={showFill} onChange={(e) => setShowFill(e.target.checked)} /> Fill</label>
@@ -474,20 +492,41 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
                     {c.map((p, pi) => {
                       const k = keyOf(ci, pi); const on = sel.has(k);
                       const first = pi === 0;
+                      // smooth points (handles in a line) are round, corners square, as in FontLab and FontForge
+                      const pa = c[(pi - 1 + n) % n]; const pb = c[(pi + 1) % n];
+                      const smooth = p.on && !pa.on && !pb.on && Math.abs((pa.x - p.x) * (pb.y - p.y) - (pa.y - p.y) * (pb.x - p.x)) <= 2 * Math.hypot(pa.x - p.x, pa.y - p.y, 1) * Math.max(1, Math.hypot(pb.x - p.x, pb.y - p.y)) * 0.02;
+                      const cls = on ? 'fill-brand-600 stroke-white dark:stroke-gray-900' : first ? 'fill-white dark:fill-gray-900 stroke-emerald-600' : 'fill-white dark:fill-gray-900 stroke-brand-600';
+                      if (p.on && smooth) return <circle key={k} cx={p.x} cy={p.y} r={r * 1.15} className={cls} strokeWidth={1.5 / px} />;
                       return p.on
-                        ? <rect key={k} x={p.x - r} y={p.y - r} width={2 * r} height={2 * r} className={on ? 'fill-brand-600 stroke-white dark:stroke-gray-900' : first ? 'fill-white dark:fill-gray-900 stroke-emerald-600' : 'fill-white dark:fill-gray-900 stroke-brand-600'} strokeWidth={1.5 / px} />
+                        ? <rect key={k} x={p.x - r} y={p.y - r} width={2 * r} height={2 * r} className={cls} strokeWidth={1.5 / px} />
                         : <circle key={k} cx={p.x} cy={p.y} r={r * 0.85} className={on ? 'fill-brand-600 stroke-white dark:stroke-gray-900' : 'fill-white dark:fill-gray-900 stroke-gray-500'} strokeWidth={1.2 / px} />;
                     })}
                   </g>
                 );
               })}
+              {measure && (() => {
+                const a = { x: measure.x0, y: measure.y0 }; const b = { x: measure.x1, y: measure.y1 };
+                const len = Math.hypot(b.x - a.x, b.y - a.y);
+                const hits = len > 1 ? lineHits(isComposite ? resolveContours(project, gid) : shown, a, b) : [];
+                const ang = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+                const fs = 11 / px;
+                const label = (x, y, text, cls = 'fill-gray-900 dark:fill-white') => <text x={x} y={-y} transform="scale(1 -1)" fontSize={fs} textAnchor="middle" className={cn(cls, 'select-none')} paintOrder="stroke" stroke="currentColor" strokeWidth={0}>{text}</text>;
+                return (
+                  <g className="pointer-events-none">
+                    <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="stroke-rose-500" strokeWidth={1.5 / px} />
+                    {hits.map((h, i) => <circle key={i} cx={h.x} cy={h.y} r={3.5 / px} className="fill-rose-500" />)}
+                    {hits.slice(1).map((h, i) => { const q = hits[i]; return <g key={`d${i}`}>{label((h.x + q.x) / 2 + 10 / px, (h.y + q.y) / 2 + 10 / px, Math.round(Math.hypot(h.x - q.x, h.y - q.y)), 'fill-rose-600 dark:fill-rose-300 font-semibold')}</g>; })}
+                    {label(b.x, b.y + 16 / px, `${Math.round(len)} · ${Math.round(Math.abs(b.x - a.x))}×${Math.round(Math.abs(b.y - a.y))} · ${ang.toFixed(1)}°`, 'fill-gray-700 dark:fill-gray-200')}
+                  </g>
+                );
+              })()}
               {marquee && <rect x={Math.min(marquee.x0, marquee.x1)} y={Math.min(marquee.y0, marquee.y1)} width={Math.abs(marquee.x1 - marquee.x0)} height={Math.abs(marquee.y1 - marquee.y0)} className="fill-brand-500/10 stroke-brand-500" strokeWidth={1 / px} strokeDasharray={`${4 / px} ${3 / px}`} />}
               {shape && <path d={contoursToPath([tool === 'rect' ? rectContour(shape.x0, shape.y0, shape.x1, shape.y1) : ellipseContour(shape.x0, shape.y0, shape.x1, shape.y1)])} className="fill-brand-500/20 stroke-brand-500" strokeWidth={1 / px} />}
             </g>
           )}
         </svg>
         <div className="absolute left-2 bottom-2 text-[10px] text-gray-500 dark:text-gray-400 bg-white/80 dark:bg-gray-900/80 rounded px-1.5 py-0.5 pointer-events-none">
-          {tool === 'pen' ? (pen ? 'Click to add, drag for a curve, click the green point to close, Enter to stop' : 'Click to start a contour') : tool === 'select' ? 'Double-click the outline to add a point' : tool === 'hand' ? 'Drag to move the view' : tool === 'image' ? 'Drag to move the picture' : 'Drag to draw'}
+          {tool === 'pen' ? (pen ? 'Click to add, drag for a curve, click the green point to close, Enter to stop' : 'Click to start a contour') : tool === 'select' ? 'Double-click the outline to add a point' : tool === 'hand' ? 'Drag to move the view' : tool === 'measure' ? 'Drag across the outline: red numbers are the distances between crossings (stem widths). Shift keeps it straight.' : tool === 'image' ? 'Drag to move the picture' : 'Drag to draw'}
         </div>
         <div ref={cursorRef} aria-hidden="true" className="absolute right-2 bottom-2 text-[10px] tabular-nums text-gray-500 dark:text-gray-400 bg-white/80 dark:bg-gray-900/80 rounded px-1.5 py-0.5 pointer-events-none empty:hidden" />
       </div>
