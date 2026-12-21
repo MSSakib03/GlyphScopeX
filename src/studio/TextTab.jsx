@@ -666,7 +666,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         <Type size={14} className="text-gray-400 ml-1 hidden sm:block" />
         <input
           value={textDraft} onChange={(e) => setTextDraft(e.target.value)} aria-label="Text to edit in"
-          onBlur={() => { if (textDraft !== tab.text) { setTab({ text: textDraft, activeIdx: undefined }); apply(p => pushTextHistory(p, textDraft), 'Remembered the text'); } }}
+          onBlur={() => { if (textDraft !== tab.text) { setTab({ text: textDraft, activeIdx: undefined }); apply(p => pushTextHistory(p, textDraft), 'Remembered the text', { record: false }); } }}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } if (e.key === 'Escape') { setTextDraft(tab.text || ''); e.currentTarget.blur(); } }}
           placeholder="Type text; /name for a glyph, /? for the current one"
           className={cn(fieldCls, 'flex-1 min-w-[10rem] font-normal text-sm')}

@@ -115,8 +115,8 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
   const shown = useMemo(() => (master ? masterAsProject(project, master) : project), [project, master]);
   const masterCompiled = useCompiledFont(master ? shown : null); // compiled only when a master is shown
   const shownCompiled = master ? masterCompiled : compiled;
-  const applyShown = useCallback((fn, label) => {
-    if (!master) { apply(fn, label); return; }
+  const applyShown = useCallback((fn, label, opts) => {
+    if (!master) { apply(fn, label, opts); return; }
     apply((p) => {
       const mp = masterAsProject(p, master);
       const next = fn(mp);
@@ -127,7 +127,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
         if (now && now !== was && (now.contours !== was.contours || now.advance !== was.advance)) out = setMasterGlyph(out, gid, master, { contours: now.contours, advance: now.advance });
       });
       return out;
-    }, `${label} (${master})`);
+    }, `${label} (${master})`, opts);
   }, [apply, master]);
   const issues = useMemo(() => checkProject(project), [project]);
   const outlineIssues = useMemo(() => project.glyphs.reduce((n, g) => n + (!g.removed && g.contours?.length && glyphOutlineProblems(g).length ? 1 : 0), 0), [project]);

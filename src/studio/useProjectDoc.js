@@ -148,12 +148,14 @@ export default function useProjectDoc() {
   // Changes, undo and history
   // ---------------------------------------------------------------------------
   /** Change the project; `fn(project)` returns the new project (or the same one: no step). */
-  const apply = useCallback((fn, label = 'Change') => {
+  // { record: false } keeps a change out of the undo history (remembered texts and the like)
+  const apply = useCallback((fn, label = 'Change', { record = true } = {}) => {
     setDoc(d => {
       if (!d) return d;
       let next;
       try { next = fn(d.project); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return d; }
       if (!next || next === d.project) return d;
+      if (!record) return { ...d, project: next };
       const step = { project: d.project, label, at: Date.now(), sel: selectionRef.current };
       return { ...d, project: next, past: [...d.past.slice(-(HISTORY_LIMIT - 1)), step], future: [] };
     });
