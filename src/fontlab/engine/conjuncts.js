@@ -1,6 +1,8 @@
 // Testing Bangla conjuncts (যুক্তাক্ষর): shape each one with HarfBuzz and see whether the font
 // joins it, or shows it broken (the hasanta still visible, a dotted circle, or a missing glyph).
 
+import { SCRIPTS, SCRIPT_BY_ID, scriptOf, isConsonant, consonantsOf } from './scripts';
+import { joiningType, joiningSamples } from './joining';
 import { planLigatures, makeLigatures, nameFor } from './ligature';
 import { addGlyph, addParts } from './edits';
 
@@ -44,6 +46,36 @@ export const BANGLA_CONJUNCTS = [
 const HASANTA = 0x09CD;
 const DOTTED_CIRCLE = 0x25CC;
 
+/** The virama (hasanta, halant, coeng) of the script a text is in, or null. */
+export const viramaOf = (text) => {
+  for (const ch of text) { const sc = SCRIPT_BY_ID[scriptOf(ch.codePointAt(0))]; if (sc?.virama) return sc.virama; }
+  return null;
+};
+
+/** Scripts of a font that join letters through a virama: [{ id, name, virama }]. */
+export const clusterScriptsOf = (project) => {
+  const ids = new Set();
+  project.glyphs.forEach(g => { if (!g.removed) g.unicodes.forEach(cp => { const sc = SCRIPT_BY_ID[scriptOf(cp)]; if (sc?.virama && isConsonant(sc.id, cp)) ids.add(sc.id); }); });
+  return SCRIPTS.filter(sc => ids.has(sc.id));
+};
+
+/**
+ * Clusters to test for a script: the everyday Bangla list, or every pair of the font's
+ * consonants joined by the virama (and the font's own consonant + virama + ra / ya, for reph and
+ * the below and after forms).
+ */
+export const clusterList = (project, script) => {
+  if (script === 'Beng') return BANGLA_CONJUNCTS;
+  const sc = SCRIPT_BY_ID[script];
+  if (!sc?.virama) return [];
+  const has = new Set(project.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes));
+  const cons = consonantsOf(script).filter(cp => has.has(cp));
+  const v = String.fromCodePoint(sc.virama);
+  const out = [];
+  cons.forEach(a => cons.forEach(b => out.push(String.fromCodePoint(a) + v + String.fromCodePoint(b))));
+  return out;
+};
+
 /**
  * Shape each conjunct and say how it came out.
  * @param {object} hb  the harfbuzzjs API
@@ -55,7 +87,6 @@ const DOTTED_CIRCLE = 0x25CC;
 export const testConjuncts = (hb, buffer, project, list = BANGLA_CONJUNCTS) => {
   const cmap = new Map();
   project.glyphs.forEach((g, i) => { if (!g.removed) g.unicodes.forEach(cp => { if (!cmap.has(cp)) cmap.set(cp, i); }); });
-  const hasanta = cmap.get(HASANTA);
   const dotted = cmap.get(DOTTED_CIRCLE);
   const font = new hb.Font(new hb.Face(new hb.Blob(buffer)));
   const results = list.map(text => {
@@ -69,14 +100,51 @@ export const testConjuncts = (hb, buffer, project, list = BANGLA_CONJUNCTS) => {
     if (missingChars.length) return { text, status: 'missing', reason: `The font has no ${missingChars.join(' ')}`, glyphs };
     if (ids.includes(0)) return { text, status: 'missing', reason: 'A glyph is missing (.notdef)', glyphs };
     if (dotted !== undefined && ids.includes(dotted)) return { text, status: 'broken', reason: 'Shows a dotted circle', glyphs };
-    if (hasanta !== undefined && ids.includes(hasanta)) return { text, status: 'broken', reason: 'The hasanta shows: the letters don’t join', glyphs };
+    const virama = cmap.get(viramaOf(text) ?? HASANTA);
+    if (virama !== undefined && ids.includes(virama)) return { text, status: 'broken', reason: 'The virama shows: the letters don’t join', glyphs };
     return { text, status: 'ok', reason: '', glyphs };
   });
   return results;
 };
 
-/** Whether a project draws Bangla letters (the test is offered only then). */
+/** Whether a project draws Bangla letters. */
 export const hasBangla = (project) => project.glyphs.some(g => g.unicodes.includes(0x0995));
+
+/**
+ * Test the joining forms of every joining letter (Arabic, Syriac, N'Ko, Mongolian…): shaped
+ * first, middle and last, a form that comes out as the lone letter is missing.
+ * @returns {{ text: string, cp: number, status: 'ok'|'broken', missing: string[], glyphs: string[] }[]}
+ */
+export const testJoining = (hb, buffer, project) => {
+  const font = new hb.Font(new hb.Face(new hb.Blob(buffer)));
+  const quiet = new Set([0]);
+  project.glyphs.forEach((g, i) => { if (g.unicodes.some(cp => cp === 0x20 || cp === 0x200D || cp === 0x200C)) quiet.add(i); });
+  // The glyph the letter became (the joiners around it are left out by their position)
+  const letterGlyph = (text, cp) => {
+    const at = text.indexOf(String.fromCodePoint(cp));
+    const buf = new hb.Buffer(); buf.addText(text); buf.guessSegmentProperties(); hb.shape(font, buf);
+    // HarfBuzz merges the joiner into the letter's cluster and draws it with the space glyph
+    const info = buf.getGlyphInfos().find(i => i.cluster === at && !quiet.has(i.codepoint));
+    return info ? info.codepoint : 0;
+  };
+  const out = [];
+  project.glyphs.forEach((g) => {
+    if (g.removed) return;
+    const cp = g.unicodes.find(c => joiningType(c) !== 'U');
+    if (cp === undefined) return;
+    const forms = joiningSamples(cp);
+    const lone = letterGlyph(forms.isol, cp);
+    const missing = []; const glyphs = [];
+    ['init', 'medi', 'fina'].forEach((f) => {
+      if (!forms[f]) return;
+      const id = letterGlyph(forms[f], cp);
+      glyphs.push(project.glyphs[id]?.name || `#${id}`);
+      if (id === lone) missing.push(f);
+    });
+    out.push({ text: String.fromCodePoint(cp), cp, status: missing.length ? 'broken' : 'ok', missing, glyphs });
+  });
+  return out;
+};
 
 /**
  * Make a glyph for a conjunct that breaks, and the rule that puts it in place.
@@ -89,7 +157,8 @@ export const hasBangla = (project) => project.glyphs.some(g => g.unicodes.includ
 export const makeConjunct = (p, result) => {
   if (result.status !== 'broken') return null;
   const byName = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, i); });
-  const hasanta = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(HASANTA));
+  const v = viramaOf(result.text) ?? HASANTA;
+  const hasanta = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(v));
   const ids = result.glyphs.map(n => byName.get(n));
   if (!ids.includes(hasanta) || ids.some(g => g === undefined)) {
     const plan = planLigatures(p, result.text).filter(x => !x.missing.length && !x.exists);

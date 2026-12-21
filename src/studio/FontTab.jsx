@@ -9,7 +9,7 @@ import { matches, SEARCH_WORDS } from '../editor/glyphSearch';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { glyphBounds } from '../fontlab/engine/project';
 import { FLAGS } from '../editor/editorUtils';
-import { SECTIONS, OTHER_SECTION, sectionOf, scriptOf, targetChars, nameForChar } from './glyphSets';
+import { sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
 import { IconBtn } from './ui';
 import { useT } from '../fontlab/i18n';
 import { fieldCls } from './styles';
@@ -95,7 +95,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
         { id: 'problems', label: 'Outline problems', count: problems.size },
       ],
       scripts: scripts.map(s => ({ id: `script:${s}`, label: s, count: count(i => i.script === s) })),
-      sections: [...SECTIONS, OTHER_SECTION].map(s => ({ id: `section:${s.id}`, label: s.label, count: count(i => i.section === s.id) })).filter(s => s.count),
+      sections: [...new Set(live.map(i => i.section))].map(id => ({ id: `section:${id}`, ...sectionInfo(id), count: count(i => i.section === id) })).sort((x, y) => x.order - y.order),
       tags: tags.map(t => ({ id: `tag:${t}`, label: t, count: count(i => (project.glyphs[i.gid].meta?.tags || []).includes(t)) })),
       flags: FLAGS.map(f => ({ id: `flag:${f.value}`, label: f.label, swatch: f.value, count: count(i => project.glyphs[i.gid].meta?.flag === f.value) })).filter(f => f.count),
     };
@@ -214,7 +214,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           </select>
           <div className="relative flex-1 min-w-0 max-w-md">
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input value={q} onChange={(e) => set({ query: e.target.value })} placeholder="Search: ক, a, U+0995, *.ss01, is:empty…" aria-label="Search glyphs" list="studio-search-words"
+            <input value={q} onChange={(e) => set({ query: e.target.value })} placeholder="Search: a, ক, ب, U+0995, *.ss01, is:empty…" aria-label="Search glyphs" list="studio-search-words"
               className={cn(fieldCls, 'pl-7 pr-7')} />
             <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
             {q && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-400 hover:text-gray-700"><X size={13} /></button>}

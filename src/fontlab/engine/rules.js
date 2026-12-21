@@ -6,24 +6,74 @@ import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, altern
 import { buildAnchorLookups, gdefWithMarks } from './anchors';
 import { gdefWithDesign, hasGdefEdits } from './gdef';
 import { flattenKerning, hasKerning } from './kerning';
+import { scriptOf, SCRIPT_BY_ID } from './scripts';
 
-/** Features a rule can go in, with what they are for. Indic forms (Bangla, Hindi and the other Indic scripts) only act in Indic text. */
+/** Features a rule can go in, grouped by what they are for. `indic` marks forms that act only in Indic (and similar) text. */
 export const RULE_FEATURES = [
-  { tag: 'liga', label: 'Ligature (on by default)', kind: 'sub' },
-  { tag: 'dlig', label: 'Optional ligature (off unless asked for)', kind: 'sub' },
-  { tag: 'salt', label: 'Alternate (off unless asked for)', kind: 'sub' },
-  { tag: 'ss01', label: 'Style set 1 (off unless asked for)', kind: 'sub' },
-  { tag: 'ss02', label: 'Style set 2 (off unless asked for)', kind: 'sub' },
-  { tag: 'akhn', label: 'Conjunct (যুক্তাক্ষর), such as ক্ষ or न्त', kind: 'sub', indic: true },
-  { tag: 'rphf', label: 'Reph (র্ or र् above the letter)', kind: 'sub', indic: true },
-  { tag: 'blwf', label: 'Below form, such as ra-phala (্র)', kind: 'sub', indic: true },
-  { tag: 'pstf', label: 'After form, such as ya-phala (্য)', kind: 'sub', indic: true },
-  { tag: 'half', label: 'Half form (a letter with hasanta before another)', kind: 'sub', indic: true },
-  { tag: 'pres', label: 'Presentation form, such as রু or ক্র', kind: 'sub', indic: true },
-  { tag: 'kern', label: 'Kerning pair', kind: 'kern' },
+  { tag: 'liga', label: 'Ligature (on by default)', kind: 'sub', group: 'Common' },
+  { tag: 'dlig', label: 'Optional ligature (off unless asked for)', kind: 'sub', group: 'Common' },
+  { tag: 'calt', label: 'Contextual alternate (on)', kind: 'sub', group: 'Common' },
+  { tag: 'ccmp', label: 'Compose or decompose (on, runs first)', kind: 'sub', group: 'Common' },
+  { tag: 'locl', label: 'Local form for a language', kind: 'sub', group: 'Common' },
+  { tag: 'salt', label: 'Alternate (off unless asked for)', kind: 'sub', group: 'Common' },
+  ...Array.from({ length: 20 }, (_, i) => ({ tag: `ss${String(i + 1).padStart(2, '0')}`, label: `Style set ${i + 1}`, kind: 'sub', group: 'Style sets' })),
+  { tag: 'cv01', label: 'Character variant 1', kind: 'sub', group: 'Style sets' },
+  { tag: 'cv02', label: 'Character variant 2', kind: 'sub', group: 'Style sets' },
+  { tag: 'swsh', label: 'Swash', kind: 'sub', group: 'Style sets' },
+  { tag: 'smcp', label: 'Small capitals', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'c2sc', label: 'Capitals to small capitals', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'case', label: 'Forms for capitals', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'onum', label: 'Old-style figures', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'lnum', label: 'Lining figures', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'tnum', label: 'Tabular figures', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'pnum', label: 'Proportional figures', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'zero', label: 'Slashed zero', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'frac', label: 'Fractions', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'sups', label: 'Superscript', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'subs', label: 'Subscript', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'ordn', label: 'Ordinals', kind: 'sub', group: 'Letters and figures' },
+  { tag: 'isol', label: 'Isolated form (joining scripts)', kind: 'sub', group: 'Arabic and other joining scripts' },
+  { tag: 'init', label: 'Initial form (start of a word)', kind: 'sub', group: 'Arabic and other joining scripts' },
+  { tag: 'medi', label: 'Medial form (middle of a word)', kind: 'sub', group: 'Arabic and other joining scripts' },
+  { tag: 'fina', label: 'Final form (end of a word)', kind: 'sub', group: 'Arabic and other joining scripts' },
+  { tag: 'rlig', label: 'Required ligature, such as lam-alef', kind: 'sub', group: 'Arabic and other joining scripts' },
+  { tag: 'akhn', label: 'Conjunct (akhand), such as ক্ষ or क्ष', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'nukt', label: 'Nukta form', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'rphf', label: 'Reph (ra above the letter)', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'pref', label: 'Pre-base form (Khmer, Myanmar, Malayalam)', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'blwf', label: 'Below form, such as ra-phala or a subscript', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'abvf', label: 'Above form (Khmer)', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'half', label: 'Half form (a letter with virama before another)', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'pstf', label: 'After form, such as ya-phala', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'vatu', label: 'Vattu (ra below joined to the letter)', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'cjct', label: 'Conjunct form after half forms', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'pres', label: 'Presentation form, such as রু or क्र', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'abvs', label: 'Above-base presentation form', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'blws', label: 'Below-base presentation form', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'psts', label: 'Post-base presentation form', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'haln', label: 'Halant (virama) form', kind: 'sub', indic: true, group: 'Indic and Brahmic' },
+  { tag: 'ljmo', label: 'Leading jamo (Hangul)', kind: 'sub', group: 'East Asian' },
+  { tag: 'vjmo', label: 'Vowel jamo (Hangul)', kind: 'sub', group: 'East Asian' },
+  { tag: 'tjmo', label: 'Trailing jamo (Hangul)', kind: 'sub', group: 'East Asian' },
+  { tag: 'vert', label: 'Vertical form (vertical writing)', kind: 'sub', group: 'East Asian' },
+  { tag: 'vrt2', label: 'Vertical rotation', kind: 'sub', group: 'East Asian' },
+  { tag: 'fwid', label: 'Full width', kind: 'sub', group: 'East Asian' },
+  { tag: 'hwid', label: 'Half width', kind: 'sub', group: 'East Asian' },
+  { tag: 'kern', label: 'Kerning pair', kind: 'kern', group: 'Spacing' },
 ];
-// Every script a rule may be for: Latin, Greek and Cyrillic, and the Indic scripts (old and new tags)
+// Scripts a rule is always registered for; scripts the font has letters of are added when it is built
 export const RULE_SCRIPTS = ['DFLT', 'latn', 'grek', 'cyrl', 'beng', 'bng2', 'deva', 'dev2', 'guru', 'gur2', 'gujr', 'gjr2', 'orya', 'ory2', 'taml', 'tml2', 'telu', 'tel2', 'knda', 'knd2', 'mlym', 'mlm2', 'arab', 'hebr', 'syrc', 'thaa', 'nko '];
+
+/** The script tags a font's rules are registered for: the usual ones plus every script it has letters of. */
+export const ruleScriptsOf = (p) => {
+  const tags = new Set(RULE_SCRIPTS);
+  const seen = new Set();
+  p.glyphs.forEach((g) => {
+    if (g.removed) return;
+    g.unicodes.forEach((cp) => { const id = scriptOf(cp); if (!seen.has(id)) { seen.add(id); (SCRIPT_BY_ID[id]?.ot || []).forEach(t => { if (t !== 'DFLT') tags.add(t); }); } });
+  });
+  return [...tags];
+};
 
 /** Glyph ids for names (first match), or null where a name isn't in the font. */
 const idsOf = (p, names) => {
@@ -110,7 +160,7 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
     });
     lookups.push(...nested);
     const features = [...byTag].map(([tag, ls]) => ({ tag, lookups: ls }));
-    GSUB = writeLayout('GSUB', RULE_SCRIPTS, features, lookups);
+    GSUB = writeLayout('GSUB', ruleScriptsOf(p), features, lookups);
   }
   // GPOS: kerning, then the mark anchors (each anchor group is a lookup)
   const posLookups = pairs.size ? [{ type: 2, subtables: pairPosSubtables(pairs) }] : [];
@@ -118,7 +168,7 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
   const anchors = buildAnchorLookups(p, p.anchors || [], posLookups.length);
   posLookups.push(...anchors.lookups);
   anchors.features.forEach(f => posFeatures.push(f));
-  const GPOS = posLookups.length ? writeLayout('GPOS', RULE_SCRIPTS, posFeatures, posLookups) : null;
+  const GPOS = posLookups.length ? writeLayout('GPOS', ruleScriptsOf(p), posFeatures, posLookups) : null;
   return { GSUB, GPOS, problems, anchorProblems: anchors.problems, marks: anchors.marks, bases: anchors.bases };
 };
 

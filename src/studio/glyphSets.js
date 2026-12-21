@@ -2,73 +2,155 @@
 // sections, and the character sets a font can aim for (its targets).
 
 import { uniName } from '../fontlab/engine/project';
+import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript } from '../fontlab/engine/scripts';
+import LANGUAGES_DATA from '../data/languages.json';
 
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const has = (re) => (cp) => re.test(String.fromCodePoint(cp));
-const isBengali = has(/\p{Script=Bengali}/u);
-const isLatin = has(/\p{Script=Latin}/u);
+const CASED = new Set(['Latn', 'Grek', 'Cyrl', 'Armn', 'Geor', 'Copt', 'Cher', 'Osge', 'Adlm']);
 
-// Bangla, in the order a Bangla speaker learns it
-const BN_VOWELS = range(0x985, 0x994).filter(has(/\p{L}/u));
-const BN_CONSONANTS = [...range(0x995, 0x9B9).filter(has(/\p{L}/u)), 0x9CE, 0x9DC, 0x9DD, 0x9DF];
-const BN_VOWEL_SIGNS = [...range(0x9BE, 0x9CC).filter(has(/\p{M}/u)), 0x9D7, 0x9E2, 0x9E3];
-const BN_SIGNS = [0x981, 0x982, 0x983, 0x9BC, 0x9CD, 0x9BD, 0x9FA, 0x9FB, 0x9F2, 0x9F3, 0x964, 0x965];
-const BN_DIGITS = range(0x9E6, 0x9EF);
-
-/** The section a glyph goes in (Font tab, sections view). */
-export const SECTIONS = [
-  { id: 'bn-vowels', label: 'Bangla vowels', test: (cp) => BN_VOWELS.includes(cp) },
-  { id: 'bn-consonants', label: 'Bangla consonants', test: (cp) => BN_CONSONANTS.includes(cp) },
-  { id: 'bn-signs', label: 'Bangla vowel signs and marks', test: (cp) => BN_VOWEL_SIGNS.includes(cp) || BN_SIGNS.includes(cp) },
-  { id: 'bn-digits', label: 'Bangla digits', test: (cp) => BN_DIGITS.includes(cp) },
-  { id: 'bn-other', label: 'Other Bangla', test: (cp) => isBengali(cp) },
-  { id: 'upper', label: 'Capitals', test: has(/\p{Lu}/u) },
-  { id: 'lower', label: 'Small letters', test: has(/\p{Ll}/u) },
-  { id: 'letters', label: 'Other letters', test: has(/\p{L}/u) },
+// ---------------------------------------------------------------------------
+// Sections: each script gets its own (vowels, consonants, capitals, signs, digits…),
+// then the shared ones (figures, punctuation, symbols, marks, spaces)
+// ---------------------------------------------------------------------------
+const KINDS = [
+  ['vowels', 'vowels'], ['consonants', 'consonants'], ['upper', 'capitals'], ['lower', 'small letters'],
+  ['letters', 'letters'], ['marks', 'vowel signs and marks'], ['digits', 'digits'], ['other', 'signs and punctuation'],
+];
+const COMMON = [
   { id: 'digits', label: 'Figures', test: has(/\p{N}/u) },
   { id: 'punct', label: 'Punctuation', test: has(/\p{P}/u) },
   { id: 'symbols', label: 'Symbols and currency', test: has(/\p{S}/u) },
   { id: 'marks', label: 'Marks and accents', test: has(/\p{M}/u) },
   { id: 'spaces', label: 'Spaces and controls', test: has(/[\p{Z}\p{C}]/u) },
+  { id: 'letters', label: 'Other letters', test: () => true },
 ];
 export const OTHER_SECTION = { id: 'unencoded', label: 'Other glyphs (conjuncts, ligatures, alternates)' };
 
+/** The section a character goes in: 'Deva:consonants', 'Latn:upper', or a shared one ('punct'). */
+export const sectionOfCp = (cp) => {
+  const sc = scriptOfCp(cp);
+  if (SCRIPT_BY_ID[sc] && sc !== 'Zsym') {
+    const ch = String.fromCodePoint(cp);
+    let kind = 'other';
+    if (isIndependentVowel(sc, cp)) kind = 'vowels';
+    else if (isConsonant(sc, cp)) kind = 'consonants';
+    else if (/\p{M}/u.test(ch)) kind = 'marks';
+    else if (/\p{Nd}/u.test(ch)) kind = 'digits';
+    else if (CASED.has(sc) && /\p{Lu}|\p{Lt}/u.test(ch)) kind = 'upper';
+    else if (CASED.has(sc) && /\p{Ll}/u.test(ch)) kind = 'lower';
+    else if (/\p{L}/u.test(ch)) kind = 'letters';
+    return `${sc}:${kind}`;
+  }
+  return (COMMON.find(s => s.test(cp)) || COMMON[COMMON.length - 1]).id;
+};
+
 export const sectionOf = (g) => {
   const cp = g.unicodes?.[0];
-  if (cp === undefined) return OTHER_SECTION.id;
-  return (SECTIONS.find(s => s.test(cp)) || SECTIONS[SECTIONS.length - 1]).id;
+  return cp === undefined ? OTHER_SECTION.id : sectionOfCp(cp);
 };
 
-/** Script of a glyph, for the sidebar. */
-export const scriptOf = (g) => {
-  const cp = g.unicodes?.[0];
-  if (cp === undefined) {
-    if (/^(?:uni09|u09|bn|beng)|[\u0980-\u09FF]/i.test(g.name) || /_(?:uni09|u09)/i.test(g.name)) return 'Bangla';
-    return 'No character';
+const SCRIPT_ORDER = new Map(SCRIPTS.map((s, i) => [s.id, i]));
+/** Sort key and label of a section id, for the sidebar. */
+export const sectionInfo = (id) => {
+  const [sc, kind] = id.split(':');
+  if (kind) {
+    const k = KINDS.findIndex(([x]) => x === kind);
+    return { label: `${scriptName(sc)} ${KINDS[k]?.[1] || kind}`, order: (SCRIPT_ORDER.get(sc) ?? 99) * 10 + k };
   }
-  if (isBengali(cp)) return 'Bangla';
-  if (isLatin(cp)) return 'Latin';
-  if (has(/\p{Script=Common}|\p{Script=Inherited}/u)(cp)) return 'Common';
-  try { return new Intl.DisplayNames(['en'], { type: 'script' }).of(scriptCode(cp)) || 'Other'; } catch { return 'Other'; }
+  if (id === OTHER_SECTION.id) return { label: OTHER_SECTION.label, order: 100000 };
+  const c = COMMON.findIndex(s => s.id === id);
+  return { label: COMMON[c]?.label || id, order: 90000 + c };
 };
-const SCRIPT_TESTS = [['Grek', /\p{Script=Greek}/u], ['Cyrl', /\p{Script=Cyrillic}/u], ['Arab', /\p{Script=Arabic}/u], ['Deva', /\p{Script=Devanagari}/u], ['Hebr', /\p{Script=Hebrew}/u]];
-const scriptCode = (cp) => (SCRIPT_TESTS.find(([, re]) => re.test(String.fromCodePoint(cp))) || ['Zyyy'])[0];
+
+/** Script of a glyph, as a display name, for the sidebar. */
+export const scriptOf = (g) => scriptName(scriptIdOf(g));
+/** Script of a glyph as an ISO 15924 id (from its code point, else its name). */
+export const scriptIdOf = (g) => {
+  const cp = g.unicodes?.[0];
+  if (cp === undefined) return scriptOfName(g.name) || 'Zzzz';
+  const id = scriptOfCp(cp);
+  return id === 'Zinh' ? 'Zyyy' : id;
+};
 
 // ---------------------------------------------------------------------------
-// Character sets a font aims for (Progress, ghosts of missing glyphs)
+// Character sets a font aims for (Progress, ghosts of missing glyphs):
+// fixed Latin sets, every CLDR language ('lang:bn') and every script ('script:Arab')
 // ---------------------------------------------------------------------------
 const LATIN_KERNEL = range(0x20, 0x7E);
 const LATIN_CORE = [...LATIN_KERNEL, ...range(0xA0, 0xFF), 0x131, 0x152, 0x153, 0x160, 0x161, 0x178, 0x17D, 0x17E, 0x192, 0x2C6, 0x2DC, 0x2013, 0x2014, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2020, 0x2021, 0x2022, 0x2026, 0x2030, 0x2039, 0x203A, 0x20AC, 0x2122, 0x2212];
 const LATIN_PLUS = [...LATIN_CORE, ...range(0x100, 0x17F), 0x218, 0x219, 0x21A, 0x21B, 0x1E9E, 0x2044, 0x2070, 0x2074, 0x2075, 0x2076, 0x2077, 0x2078, 0x2079, 0x2080, 0x2081, 0x2082, 0x2083, 0x2084, 0x20B9, 0x2116, 0x2190, 0x2191, 0x2192, 0x2193, 0x2215, 0x2260, 0x2264, 0x2265, 0x25CA, 0x2248, 0x221E];
-const BANGLA_LETTERS = [...BN_VOWELS, ...BN_CONSONANTS, ...BN_VOWEL_SIGNS, ...BN_SIGNS, ...BN_DIGITS, 0x200C, 0x200D, 0x25CC];
 
-export const TARGET_SETS = [
-  { id: 'latin-kernel', label: 'Latin: basic (English)', script: 'Latin', cps: LATIN_KERNEL },
-  { id: 'latin-core', label: 'Latin: Western Europe', script: 'Latin', cps: LATIN_CORE },
-  { id: 'latin-plus', label: 'Latin: most of Europe', script: 'Latin', cps: LATIN_PLUS },
-  { id: 'bangla', label: 'Bangla letters, signs and digits', script: 'Bangla', cps: BANGLA_LETTERS },
+const langNames = new Map();
+/** A language's name ('bn' → 'Bangla'), in English or in the interface language. */
+export const languageName = (code, ui = 'en') => {
+  const key = `${ui}|${code}`;
+  if (!langNames.has(key)) {
+    let name = code;
+    try { name = new Intl.DisplayNames([ui], { type: 'language' }).of(code) || code; } catch { /* unknown code */ }
+    langNames.set(key, name);
+  }
+  return langNames.get(key);
+};
+
+// Scripts whose text needs the joiners and the dotted circle (shown under a lone mark)
+const NEEDS_CONTROLS = new Set(['indic', 'use', 'arabic', 'mongolian', 'thai']);
+const cpsOf = (str) => [...(str || '')].map(ch => ch.codePointAt(0)).filter(cp => cp > 0x20);
+
+/** Every language with its main script, sorted by name: { code, name, script, count }. */
+export const LANGUAGES = Object.entries(LANGUAGES_DATA).map(([code, row]) => ({
+  code, name: languageName(code), script: scriptsOfText(row[0])[0] || 'Zyyy', count: [...row[0]].length,
+})).sort((a, b) => a.name.localeCompare(b.name));
+
+const langSet = (code, withAux) => {
+  const row = LANGUAGES_DATA[code];
+  if (!row) return null;
+  const out = new Set([0x20, ...cpsOf(row[0]), ...cpsOf(row[2])]);
+  if (withAux) cpsOf(row[1]).forEach(cp => out.add(cp));
+  // Capitals of a cased alphabet (CLDR lists small letters only)
+  [...out].forEach((cp) => { const up = String.fromCodePoint(cp).toUpperCase(); if ([...up].length === 1 && up.codePointAt(0) !== cp) out.add(up.codePointAt(0)); });
+  const sc = scriptsOfText(row[0])[0];
+  if (NEEDS_CONTROLS.has(SCRIPT_BY_ID[sc]?.model)) [0x200C, 0x200D, 0x25CC].forEach(cp => out.add(cp));
+  return [...out].sort((a, b) => a - b);
+};
+
+// Blocks a new font never needs (old compatibility encodings, decomposed in modern text)
+const SKIP_BLOCK = /Presentation Forms|Compatibility|Halfwidth|Enclosed|Kangxi|Radicals Supplement|Extension [B-Z]/;
+const scriptSet = (id) => {
+  if (id === 'Hani') return langSet('zh', false); // tens of thousands of ideographs: start from everyday Chinese
+  return charactersOfScript(id, SKIP_BLOCK);
+};
+
+const FIXED_SETS = [
+  { id: 'latin-kernel', label: 'Latin: basic (English)', script: 'Latn', cps: LATIN_KERNEL },
+  { id: 'latin-core', label: 'Latin: Western Europe', script: 'Latn', cps: LATIN_CORE },
+  { id: 'latin-plus', label: 'Latin: most of Europe', script: 'Latn', cps: LATIN_PLUS },
 ];
-export const targetSet = (id) => TARGET_SETS.find(t => t.id === id) || null;
+/** The sets offered as quick picks (the dialogs search every language and script besides). */
+export const TARGET_SETS = FIXED_SETS;
+
+const setCache = new Map();
+/** A target set by id: 'latin-core', 'lang:bn', 'lang+:bn' (with less common letters), 'script:Arab'. */
+export const targetSet = (id) => {
+  if (setCache.has(id)) return setCache.get(id);
+  let set = FIXED_SETS.find(t => t.id === id) || null;
+  if (!set && id === 'bangla') set = { ...targetSet('lang:bn'), id };
+  const m = /^(lang\+?|script):(.+)$/.exec(id || '');
+  if (!set && m && m[1] !== 'script') {
+    const cps = langSet(m[2], m[1] === 'lang+');
+    if (cps) set = { id, label: `${languageName(m[2])}${m[1] === 'lang+' ? ' (all letters)' : ''}`, script: scriptsOfText(LANGUAGES_DATA[m[2]][0])[0], lang: m[2], cps };
+  }
+  if (!set && m && m[1] === 'script' && SCRIPT_BY_ID[m[2]]) set = { id, label: `${scriptName(m[2])}: every character`, script: m[2], cps: scriptSet(m[2]) };
+  setCache.set(id, set);
+  return set;
+};
+
+/** A friendly label for a set id in the interface language. */
+export const targetLabel = (id, ui = 'en') => {
+  const m = /^(lang\+?):(.+)$/.exec(id || '');
+  if (m) return languageName(m[2], ui);
+  return targetSet(id)?.label || id;
+};
 
 /** Every character the font aims for (its target sets plus extra characters). */
 export const targetChars = (targets) => {
