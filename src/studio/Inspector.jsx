@@ -12,10 +12,47 @@ import { isLink, resolveMetrics, previewLink } from '../fontlab/engine/metricsEx
 import { boundsOfKeys, transformPoints, parseKey } from '../fontlab/editorOps';
 import { alignPoints } from '../fontlab/engine/contourOps';
 import { FLAGS } from '../editor/editorUtils';
+import toast from 'react-hot-toast';
+import { suggestRecipe, layoutRecipe, buildFromRecipe } from '../fontlab/engine/recipes';
 import { hex } from '../fontlab/labUtils';
 import NumberField from './NumberField';
 import { Panel, IconBtn } from './ui';
 import { fieldCls, labelCls } from './styles';
+
+/** How the glyph is built from others (FontLab's glyph recipe): = A + acutecomb, = f & i. */
+const RecipeField = ({ project, apply, current }) => {
+  const g = project.glyphs[current];
+  const own = g.meta?.recipe || '';
+  const suggested = useMemo(() => (own ? null : suggestRecipe(project, current)), [project, current, own]);
+  const [text, setText] = useState(own);
+  const [was, setWas] = useState(own);
+  if (was !== own) { setWas(own); setText(own); }
+  const parsed = text.trim() ? layoutRecipe(project, text) : null;
+  const build = (linked) => {
+    let err = null;
+    apply((p) => {
+      const withRecipe = setMeta(p, [current], { recipe: text.trim() || undefined });
+      const res = buildFromRecipe(withRecipe, current, text, { linked });
+      err = res.error; return res.error ? p : res.project;
+    }, `Built ${g.name} from its recipe`);
+    setTimeout(() => err && toast.error(err), 0);
+  };
+  return (
+    <div className="space-y-1">
+      <label className="block min-w-0"><span className={labelCls}>Recipe</span>
+        <input value={text} placeholder={suggested || '= A + acutecomb, = f & i'} onChange={(e) => setText(e.target.value)}
+          onBlur={() => { if (text !== own) apply((p) => setMeta(p, [current], { recipe: text.trim() || undefined }), `Recipe of ${g.name}`); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') build(true); }} className={cn(fieldCls, 'mt-0.5 py-1 font-mono')} />
+      </label>
+      {parsed?.error && <p className="text-[11px] text-amber-700 dark:text-amber-300">{parsed.error}</p>}
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+        {!text && suggested && <button type="button" onClick={() => setText(suggested)} className="text-brand-700 dark:text-brand-300 hover:underline">Use {suggested}</button>}
+        {text.trim() && !parsed?.error && <button type="button" onClick={() => build(true)} className="text-brand-700 dark:text-brand-300 hover:underline">Build from parts</button>}
+        {text.trim() && !parsed?.error && <button type="button" onClick={() => build(false)} className="text-gray-500 hover:underline">Build as outlines</button>}
+      </div>
+    </div>
+  );
+};
 
 const TextField = ({ label, value, onCommit, placeholder, mono }) => {
   const [v, setV] = useState(value);
@@ -126,6 +163,7 @@ const GlyphSection = ({ project, apply, current }) => {
         </div>
       </div>
       <TextField label="Tags" value={(g.meta?.tags || []).join(', ')} placeholder="done, check" onCommit={(v) => apply((p) => setMeta(p, [current], { tags: v.split(',').map(x => x.trim()).filter(Boolean) }), `Tags of ${g.name}`)} />
+      <RecipeField project={project} apply={apply} current={current} />
       <TextField label="Note" value={g.meta?.note || ''} onCommit={(v) => apply((p) => setMeta(p, [current], { note: v }), `Note on ${g.name}`)} />
       <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
         <input type="checkbox" checked={!g.meta?.noExport} onChange={(e) => apply((p) => setMeta(p, [current], { noExport: !e.target.checked }), e.target.checked ? `${g.name} goes into downloads` : `${g.name} left out of downloads`)} className="rounded text-brand-600" />

@@ -18,6 +18,7 @@ import { autoSpace } from '../fontlab/engine/spacing';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { deletePoints, allKeys, contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
 import { mastersOf, masterAsProject, setMasterGlyph } from '../fontlab/engine/masters';
+import { buildableCharacters, buildFromRecipe, detectComposites, toComponents } from '../fontlab/engine/recipes';
 import { useCompiledFont } from '../fontlab/labUtils';
 import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
 import { MENUS, commandForKey, canRun } from './commands';
@@ -246,6 +247,22 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
     add('glyph', [
       { id: 'add-glyphs', label: 'Add glyphs…', keys: 'Alt+N', hint: 'Characters, code points, names', run: () => setDialog('add') },
       { id: 'duplicate', label: 'Duplicate', keys: 'Ctrl+D', when: () => (targets().length ? true : 'Select a glyph'), run: () => { const ids = targets(); apply((p) => duplicateGlyphs(p, ids), `Duplicated ${plural(ids.length, 'glyph')}`); } },
+      { id: 'build-accents', label: 'Add accented letters from parts…', hint: 'À Á Â … built from the letters and accents the font has', run: () => {
+        const list = buildableCharacters(project);
+        if (!list.length) { toast('Every accented letter the font could build is there already.'); return; }
+        apply((p) => list.reduce((acc, { cp, recipe }) => { const q = addGlyph(acc, { unicodes: [cp] }); const gid = q.glyphs.length - 1; const res = buildFromRecipe(setMeta(q, [gid], { recipe }), gid, recipe, { linked: true }); return res.error ? q : res.project; }, p), `Added ${plural(list.length, 'accented letter')}`);
+        toast.success(`${plural(list.length, 'accented letter')} built from parts.`);
+      } },
+      { id: 'build-recipes', label: 'Rebuild from recipes', hint: 'The selected glyphs that have a recipe', when: () => (targets().some(i => project.glyphs[i].meta?.recipe) ? true : 'No selected glyph has a recipe'), run: () => {
+        const ids = targets().filter(i => project.glyphs[i].meta?.recipe);
+        apply((p) => ids.reduce((acc, i) => { const res = buildFromRecipe(acc, i, acc.glyphs[i].meta.recipe, { linked: true }); return res.error ? acc : res.project; }, p), `Rebuilt ${plural(ids.length, 'glyph')} from recipes`);
+      } },
+      { id: 'find-composites', label: 'Find glyphs made of copies', hint: 'Outlines that repeat other glyphs become parts', run: () => {
+        const found = detectComposites(project);
+        if (!found.length) { toast('No glyph is made of copies of others.'); return; }
+        apply((p) => toComponents(p, found), `Made ${plural(found.length, 'glyph')} from parts`);
+        toast.success(`${plural(found.length, 'glyph')} now built from parts.`);
+      } },
       { id: 'decompose', label: 'Decompose parts', hint: 'Turn components into contours', when: () => (targets().some(i => project.glyphs[i].components?.length) ? true : 'No glyph built from parts is selected'), run: () => { const ids = targets().filter(i => project.glyphs[i].components?.length); apply((p) => ids.reduce((acc, i) => decompose(acc, i), p), 'Decomposed'); } },
       { id: 'open-glyph', label: 'Draw the glyph', keys: 'Enter', when: () => (onFontTab && current !== null ? true : 'Pick a glyph in the Font tab'), run: () => openGlyph(current) },
       { id: 'next-glyph', label: 'Next glyph in the font', keys: 'Ctrl+]', when: () => (current !== null ? true : noGlyph), run: () => { let n = current + 1; while (project.glyphs[n]?.removed) n++; if (project.glyphs[n]) { setCurrent(n); setGridSelState(new Set([n])); if (tab.type === 'text') setTab(tab.id, { text: (tab.text || '').includes('/?') ? tab.text : defaultText(project), activeIdx: undefined }); } } },
