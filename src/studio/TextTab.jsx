@@ -18,6 +18,7 @@ import { pushTextHistory, sourceOf } from '../fontlab/engine/source';
 import { parseEditText, layoutEditText, TEXT_PRESETS } from '../editor/textLine';
 import { glyphPath, verticalFrame } from '../fontlab/labUtils';
 import { fieldCls } from './styles';
+import { useT } from '../fontlab/i18n';
 
 const MODES = [
   { id: 'draw', label: 'Draw', key: '1' },
@@ -83,6 +84,7 @@ const keepSmooth = (contours, keys) => {
 };
 
 const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active }) => {
+  const tr = useT();
   const g = current !== null ? project.glyphs[current] : null;
   const mode = tab.mode || 'draw';
   const frame = useMemo(() => verticalFrame(project), [project]);
@@ -659,8 +661,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 border-b border-gray-200 dark:border-gray-800">
         <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg" role="tablist" aria-label="Mode">
           {MODES.map(m => (
-            <button key={m.id} type="button" role="tab" aria-selected={mode === m.id} title={`${m.label} (${m.key})`} onClick={() => setTab({ mode: m.id })}
-              className={cn('px-2.5 py-1 rounded-md text-xs font-medium', mode === m.id ? 'bg-white dark:bg-gray-950 text-brand-700 dark:text-brand-300 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200')}>{m.label}</button>
+            <button key={m.id} type="button" role="tab" aria-selected={mode === m.id} title={`${tr(m.label)} (${m.key})`} onClick={() => setTab({ mode: m.id })}
+              className={cn('px-2.5 py-1 rounded-md text-xs font-medium', mode === m.id ? 'bg-white dark:bg-gray-950 text-brand-700 dark:text-brand-300 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200')}>{tr(m.label)}</button>
           ))}
         </div>
         <Type size={14} className="text-gray-400 ml-1 hidden sm:block" />

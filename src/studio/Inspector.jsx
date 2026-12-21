@@ -12,6 +12,7 @@ import { isLink, resolveMetrics, previewLink } from '../fontlab/engine/metricsEx
 import { boundsOfKeys, transformPoints, parseKey } from '../fontlab/editorOps';
 import { alignPoints } from '../fontlab/engine/contourOps';
 import { FLAGS } from '../editor/editorUtils';
+import { useT } from '../fontlab/i18n';
 import toast from 'react-hot-toast';
 import { suggestRecipe, layoutRecipe, buildFromRecipe } from '../fontlab/engine/recipes';
 import { hex } from '../fontlab/labUtils';
@@ -55,12 +56,13 @@ const RecipeField = ({ project, apply, current }) => {
 };
 
 const TextField = ({ label, value, onCommit, placeholder, mono }) => {
+  const tr = useT();
   const [v, setV] = useState(value);
   const [was, setWas] = useState(value);
   if (was !== value) { setWas(value); setV(value); }
   return (
     <label className="block min-w-0">
-      <span className={labelCls}>{label}</span>
+      <span className={labelCls}>{tr(label)}</span>
       <input value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)}
         onBlur={() => { if (v !== value) onCommit(v); }}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setV(value); e.currentTarget.blur(); } }}

@@ -1,3 +1,4 @@
+import { useT } from '../fontlab/i18n';
 import React, { useRef, useState } from 'react';
 import { cn } from '../utils/utils';
 import { readNumber } from '../editor/numberMath';
@@ -12,6 +13,7 @@ import { fieldCls, labelCls } from '../fontlab/labUtils';
  * instead, and `linkHint` shows what it works out to.
  */
 const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, round = true, disabled = false, allowLink = false, link = '', onLink, linkHint = null, title, className, inputClassName, ariaLabel, suffix }) => {
+  const tr = useT();
   const shown = allowLink && link ? link : (value === null || value === undefined || Number.isNaN(value) ? '' : String(round ? Math.round(value) : +(+value).toFixed(2)));
   const [text, setText] = useState(shown);
   const [focused, setFocused] = useState(false);
@@ -57,7 +59,7 @@ const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = 
         <span
           className={cn(labelCls, 'flex items-center gap-1 select-none', !disabled && 'cursor-ew-resize')}
           onPointerDown={onLabelDown} onPointerMove={onLabelMove} onPointerUp={onLabelUp} onPointerCancel={onLabelUp}
-        >{label}{allowLink && link && linkHint && <span className={cn('ml-auto tabular-nums', linkHint.error ? 'text-red-600 dark:text-red-400' : 'text-brand-600 dark:text-brand-400')} title={linkHint.error || 'What the link works out to'}>{linkHint.error ? '!' : linkHint.value}</span>}</span>
+        >{tr(label)}{allowLink && link && linkHint && <span className={cn('ml-auto tabular-nums', linkHint.error ? 'text-red-600 dark:text-red-400' : 'text-brand-600 dark:text-brand-400')} title={linkHint.error || 'What the link works out to'}>{linkHint.error ? '!' : linkHint.value}</span>}</span>
       )}
       <span className="relative block">
         <input

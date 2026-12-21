@@ -15,6 +15,7 @@ import { importSvgSet, planLigatures, makeLigatures, COMMON_BANGLA_CONJUNCTS } f
 import { TARGET_SETS, targetSet } from './glyphSets';
 import NumberField from './NumberField';
 import { fieldCls, labelCls } from './styles';
+import { useT } from '../fontlab/i18n';
 
 const parseCff = (b) => opentype.parse(b);
 const readSvgs = (files) => Promise.all(files.filter(f => /\.svg$/i.test(f.name)).map(async f => ({ name: f.name, text: await f.text() })));
@@ -60,6 +61,7 @@ const Preview = ({ metrics, upm, sample, bangla }) => {
 };
 
 const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
+  const t = useT();
   const [step, setStep] = useState(0);
   const [tpl, setTpl] = useState(TEMPLATES[0]);
   const [family, setFamily] = useState('');
@@ -129,12 +131,12 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
     <div className="animate-fade-in">
       <div className="flex items-center gap-2 mb-5">
         <button type="button" onClick={onBack} aria-label="Back to the Studio" className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
-        <h1 className="text-lg font-semibold text-gray-900 dark:text-white">New font</h1>
+        <h1 className="text-lg font-semibold text-gray-900 dark:text-white">{t('New font')}</h1>
         <ol className="ml-auto hidden sm:flex items-center gap-1 text-xs">
           {STEPS.map((s, i) => (
             <li key={s} className="flex items-center gap-1">
               <button type="button" onClick={() => setStep(i)} className={cn('flex items-center gap-1.5 px-2 py-1 rounded-full', i === step ? 'bg-brand-600 text-white' : i < step ? 'text-brand-700 dark:text-brand-300' : 'text-gray-400')}>
-                <span className={cn('w-4 h-4 rounded-full flex items-center justify-center text-[10px]', i === step ? 'bg-white/25' : 'bg-gray-100 dark:bg-gray-800')}>{i < step ? <Check size={10} /> : i + 1}</span>{s}
+                <span className={cn('w-4 h-4 rounded-full flex items-center justify-center text-[10px]', i === step ? 'bg-white/25' : 'bg-gray-100 dark:bg-gray-800')}>{i < step ? <Check size={10} /> : i + 1}</span>{t(s)}
               </button>
               {i < STEPS.length - 1 && <ChevronRight size={12} className="text-gray-300" />}
             </li>
@@ -144,15 +146,15 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
 
       <div className="grid lg:grid-cols-[1fr,22rem] gap-6">
         <div className="min-w-0 space-y-5">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-white sm:hidden">{step + 1}. {STEPS[step]}</h2>
+          <h2 className="text-base font-semibold text-gray-900 dark:text-white sm:hidden">{step + 1}. {t(STEPS[step])}</h2>
           {step === 0 && (
             <div className="grid sm:grid-cols-2 gap-3">
-              {TEMPLATES.map(t => (
-                <button key={t.id} type="button" onClick={() => pickTemplate(t)} aria-pressed={tpl.id === t.id}
-                  className={cn('text-left p-4 rounded-xl border transition-colors', tpl.id === t.id ? 'border-brand-500 ring-2 ring-brand-500/25 bg-brand-50/60 dark:bg-brand-950/40' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300')}>
-                  <t.icon size={20} className="text-brand-600 dark:text-brand-400" />
-                  <span className="block mt-2 text-sm font-semibold text-gray-900 dark:text-white">{t.label}</span>
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">{t.text}</span>
+              {TEMPLATES.map(x => (
+                <button key={x.id} type="button" onClick={() => pickTemplate(x)} aria-pressed={tpl.id === x.id}
+                  className={cn('text-left p-4 rounded-xl border transition-colors', tpl.id === x.id ? 'border-brand-500 ring-2 ring-brand-500/25 bg-brand-50/60 dark:bg-brand-950/40' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300')}>
+                  <x.icon size={20} className="text-brand-600 dark:text-brand-400" />
+                  <span className="block mt-2 text-sm font-semibold text-gray-900 dark:text-white">{t(x.label)}</span>
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">{t(x.text)}</span>
                 </button>
               ))}
             </div>
@@ -160,15 +162,15 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
           {step === 1 && (
             <div className="space-y-4">
               <div className="grid sm:grid-cols-3 gap-3">
-                <label className="block sm:col-span-2"><span className={labelCls}>Family name</span><input autoFocus value={family} onChange={(e) => setFamily(e.target.value)} placeholder="My Font" className={cn(fieldCls, 'mt-0.5 text-sm py-2')} /></label>
-                <label className="block"><span className={labelCls}>Style</span><input value={style} onChange={(e) => setStyle(e.target.value)} placeholder="Regular" className={cn(fieldCls, 'mt-0.5 text-sm py-2')} /></label>
-                <label className="block sm:col-span-2"><span className={labelCls}>Designer (optional)</span><input value={designer} onChange={(e) => setDesigner(e.target.value)} className={cn(fieldCls, 'mt-0.5 text-sm py-2')} /></label>
-                <label className="block"><span className={labelCls}>Units per em</span>
+                <label className="block sm:col-span-2"><span className={labelCls}>{t('Family name')}</span><input autoFocus value={family} onChange={(e) => setFamily(e.target.value)} placeholder="My Font" className={cn(fieldCls, 'mt-0.5 text-sm py-2')} /></label>
+                <label className="block"><span className={labelCls}>{t('Style')}</span><input value={style} onChange={(e) => setStyle(e.target.value)} placeholder="Regular" className={cn(fieldCls, 'mt-0.5 text-sm py-2')} /></label>
+                <label className="block sm:col-span-2"><span className={labelCls}>{t('Designer (optional)')}</span><input value={designer} onChange={(e) => setDesigner(e.target.value)} className={cn(fieldCls, 'mt-0.5 text-sm py-2')} /></label>
+                <label className="block"><span className={labelCls}>{t('Units per em')}</span>
                   <select value={upm} onChange={(e) => setUpm(+e.target.value)} className={cn(fieldCls, 'mt-0.5 text-sm py-2')}><option value={1000}>1000 (usual)</option><option value={2048}>2048 (TrueType habit)</option></select>
                 </label>
               </div>
               <div>
-                <div className="flex items-center justify-between"><span className={labelCls}>Proportions, in units of 1000</span>
+                <div className="flex items-center justify-between"><span className={labelCls}>{t('Proportions, in units of 1000')}</span>
                   {fontList.length > 0 && <select value="" onChange={(e) => e.target.value && copyFrom(e.target.value)} aria-label="Copy proportions from an open font" className={cn(fieldCls, 'w-56')}><option value="">Copy from an open font…</option>{fontList.map(f => <option key={f.id} value={String(f.id)}>{f.name}</option>)}</select>}
                 </div>
                 <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -182,7 +184,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
           {step === 2 && (
             <div className="space-y-5">
               <div>
-                <span className={labelCls}>Characters the font covers</span>
+                <span className={labelCls}>{t('Characters the font covers')}</span>
                 <div className="mt-2 grid sm:grid-cols-2 gap-2">
                   {TARGET_SETS.map(t => {
                     const on = sets.includes(t.id);
@@ -195,7 +197,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
                   })}
                 </div>
                 {tpl.icons && <div className="mt-3 w-40"><NumberField label="Icons (private use)" value={iconCount} min={1} max={2000} onChange={setIconCount} /></div>}
-                <label className="block mt-3"><span className={labelCls}>Other characters (type or paste them)</span><input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="৳ € ₹ …" className={cn(fieldCls, 'mt-0.5 text-sm py-2')} /></label>
+                <label className="block mt-3"><span className={labelCls}>{t('Other characters (type or paste them)')}</span><input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="৳ € ₹ …" className={cn(fieldCls, 'mt-0.5 text-sm py-2')} /></label>
               </div>
               {bangla && (
                 <label className="block"><span className={labelCls}>Conjuncts to start with (each gets a glyph and its rule; more later in Features)</span>
@@ -203,12 +205,12 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
                 </label>
               )}
               <div>
-                <span className={labelCls}>Begin with</span>
+                <span className={labelCls}>{t('Begin with')}</span>
                 <div className="mt-2 grid sm:grid-cols-3 gap-2">
                   {[['empty', 'Empty glyphs', 'Draw every letter yourself.'], ['copy', 'Shapes from a font', 'Change a font you have (check its licence).'], ['svg', 'SVG drawings', 'Files named after their letter: ক.svg, a.svg.']].map(([id, title, text]) => (
                     <button key={id} type="button" onClick={() => setBegin(id)} disabled={id === 'copy' && !fontList.length} aria-pressed={begin === id}
                       className={cn('text-left p-3 rounded-lg border disabled:opacity-40', begin === id ? 'border-brand-500 bg-brand-50/60 dark:bg-brand-950/40' : 'border-gray-200 dark:border-gray-800 hover:border-brand-300')}>
-                      <span className="block text-sm font-medium text-gray-900 dark:text-white">{title}</span><span className="block text-[11px] text-gray-500">{text}</span>
+                      <span className="block text-sm font-medium text-gray-900 dark:text-white">{t(title)}</span><span className="block text-[11px] text-gray-500">{t(text)}</span>
                     </button>
                   ))}
                 </div>
@@ -226,7 +228,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
         <aside className="lg:sticky lg:top-4 self-start rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
           <div className="aspect-[5/4] rounded-lg bg-gray-50 dark:bg-gray-950 p-2"><Preview metrics={metrics} upm={upm} sample={tpl.sample} bangla={bangla && /[\u0980-\u09FF]/.test(tpl.sample)} /></div>
           <dl className="text-xs grid grid-cols-[auto,1fr] gap-x-3 gap-y-1">
-            <dt className="text-gray-500">Kind</dt><dd className="text-gray-800 dark:text-gray-200">{tpl.label}</dd>
+            <dt className="text-gray-500">{t('Kind')}</dt><dd className="text-gray-800 dark:text-gray-200">{t(tpl.label)}</dd>
             <dt className="text-gray-500">Name</dt><dd className="text-gray-800 dark:text-gray-200 truncate">{family.trim() || 'Untitled'} {style}</dd>
             <dt className="text-gray-500">Glyphs</dt><dd className="text-gray-800 dark:text-gray-200">{cps.length.toLocaleString()} characters{bangla && conjuncts.trim() ? ` + ${conjuncts.trim().split(/\s+/).length} conjuncts` : ''}</dd>
           </dl>
@@ -234,10 +236,10 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
       </div>
 
       <div className="mt-6 pt-4 border-t border-gray-200 dark:border-gray-800 flex items-center gap-2">
-        <Button variant="secondary" onClick={() => (step ? setStep(step - 1) : onBack())}><ChevronLeft size={15} /> {step ? 'Back' : 'Cancel'}</Button>
+        <Button variant="secondary" onClick={() => (step ? setStep(step - 1) : onBack())}><ChevronLeft size={15} /> {t(step ? 'Back' : 'Cancel')}</Button>
         <div className="flex-1" />
-        {step < 2 ? <Button onClick={() => setStep(step + 1)}>Next <ChevronRight size={15} /></Button>
-          : <Button onClick={create} disabled={busy || !cps.length}>{busy ? 'Making the font…' : 'Create the font'}</Button>}
+        {step < 2 ? <Button onClick={() => setStep(step + 1)}>{t('Next')} <ChevronRight size={15} /></Button>
+          : <Button onClick={create} disabled={busy || !cps.length}>{t(busy ? 'Making the font…' : 'Create the font')}</Button>}
       </div>
     </div>
   );

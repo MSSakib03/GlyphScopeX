@@ -2574,7 +2574,7 @@ export default function GlyphScopeX() {
                 <div className="hidden md:block w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" />
               </>
             )}
-            {font && !isToolView && <Button variant="ghost" size="sm" onClick={() => editActiveInLab('check')} title="Fix or change this font in the Font Lab: clipping, line heights, glyphs, names (L)" className="text-brand-700 dark:text-brand-300"><FlaskConical size={16} /><span className="hidden lg:inline">Edit font</span></Button>}
+            {font && !isToolView && <Button variant="ghost" size="sm" onClick={() => editActiveInLab('check')} title="Change this font in the Studio: glyphs, spacing, kerning, features, names" className="text-brand-700 dark:text-brand-300"><FlaskConical size={16} /><span className="hidden lg:inline">Edit in Studio</span></Button>}
             {canInstall && <Button variant="ghost" size="icon" onClick={() => installApp()} title="Install GlyphScopeX as an app: its own window, and it works offline" aria-label="Install GlyphScopeX as an app"><MonitorDown size={18} /></Button>}
             <Button variant="ghost" size="icon" onClick={() => setDarkMode(d => !d)} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}>
               {darkMode ? <Sun size={18} /> : <Moon size={18} />}
@@ -2613,7 +2613,7 @@ export default function GlyphScopeX() {
         compareFontIndex={compareFontIndex} setCompareFontIndex={setCompareFontIndex}
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
         onHome={viewMode === 'all' ? undefined : showAll}
-        handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} compareOpen={viewMode === 'compare'} compareTab={compareTab} setCompareTab={setCompareTab} compareSlotRef={setCompareSlot} handleCompare={() => (viewMode === 'compare' ? showAll() : goToView('compare'))} handleLab={() => editActiveInLab('check')} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
+        handleLab={() => editActiveInLab()} handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} compareOpen={viewMode === 'compare'} compareTab={compareTab} setCompareTab={setCompareTab} compareSlotRef={setCompareSlot} handleCompare={() => (viewMode === 'compare' ? showAll() : goToView('compare'))} handleLab={() => editActiveInLab('check')} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
         handleIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
         handleKerning={() => (viewMode === 'kerning' ? showAll() : goToView('kerning'))}
         handleSpecimen={() => (viewMode === 'specimen' ? showAll() : goToView('specimen'))}

@@ -2,7 +2,10 @@
 // text, so a string with no Bangla yet simply stays English.
 
 import { usePref } from './labPrefs';
-import BN from './i18n.bn';
+import LAB from './i18n.bn';
+import STUDIO from '../studio/strings.bn';
+
+const BN = { ...LAB, ...STUDIO };
 
 export const LANG_PREF = 'gsx.lang';
 export const LANGS = [{ value: 'en', label: 'English' }, { value: 'bn', label: 'বাংলা' }];

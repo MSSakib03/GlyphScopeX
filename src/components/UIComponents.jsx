@@ -351,18 +351,18 @@ const SHORTCUT_GROUPS = [
     [['O'], 'Open / close the font overview'],
     [['K'], 'Open / close the kerning viewer'],
     [['C'], 'Compare fonts (a page of its own)'],
-    [['L'], 'Open / close the Font Lab'],
+    [['L'], 'Open / close the Studio'],
     [['B'], 'Show / hide the side panel'],
     [['?'], 'This list'],
   ]],
-  ['Glyph editor (Font Lab)', [
-    [['←→↑↓'], 'Move the selected points (Shift: 10 units)'],
-    [[MOD_KEY, 'C'], 'Copy the selected contours'],
-    [[MOD_KEY, 'X'], 'Cut them'],
-    [[MOD_KEY, 'V'], 'Paste contours, in any glyph of any font'],
-    [[MOD_KEY, 'A'], 'Select every point'],
-    [['Delete'], 'Delete the selected points'],
-    [['Enter', 'Esc'], 'Stop drawing with the pen'],
+  ['Studio (all its commands: ' + MOD_KEY + '+K)', [
+    [['V', 'A', 'P', 'N'], 'Select, points, pen, pencil'],
+    [['Shift+P', 'Shift+E', 'W'], 'Rapid pen, eraser, mesh warp'],
+    [['1', '2', '3'], 'Draw, space and kern modes'],
+    [['←→↑↓'], 'Nudge points (Shift 10, ' + MOD_KEY + ' 100); in Space and Kern modes, change the spacing'],
+    [[MOD_KEY, 'Z'], 'Undo (the History panel goes back further)'],
+    [['Alt', 'T'], 'A new text tab'],
+    [['Enter', 'Esc'], 'Close a contour, stop drawing'],
   ]],
 ];
 

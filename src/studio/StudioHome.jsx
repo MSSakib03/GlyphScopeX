@@ -1,6 +1,8 @@
 // The Studio's start page: make a new font, edit an open one, open a file, or carry on with a
 // project kept on this device.
 
+import { useT, LANG_PREF } from '../fontlab/i18n';
+import { usePref } from '../fontlab/labPrefs';
 import React, { useRef, useState } from 'react';
 import { Plus, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Pencil, PenTool } from 'lucide-react';
 import { Button } from '../components/UIComponents';
@@ -41,6 +43,8 @@ const ProjectCard = ({ pr, onOpen, onRename, onDuplicate, onDelete }) => {
 };
 
 const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDelete, onJoin, onVariable, onBatch }) => {
+  const t = useT();
+  const [, setLang] = usePref(LANG_PREF, 'en');
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList.find(f => f.id === activeFontId) || fontList[fontList.length - 1] || null;
   const fileRef = useRef(null);
@@ -57,56 +61,57 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont,
         <header className="flex items-center gap-3">
           <span className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center"><PenTool size={20} /></span>
           <div>
-            <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Studio</h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Make a font from nothing, or change one you have. Everything stays on this device.</p>
+            <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{t('Studio')}</h1>
+            <p className="text-sm text-gray-500 dark:text-gray-400">{t('Make a font from nothing, or change one you have. Everything stays on this device.')}</p>
+            <button type="button" onClick={() => setLang(t.lang === 'bn' ? 'en' : 'bn')} className="mt-1 text-xs font-medium text-brand-700 dark:text-brand-300 hover:underline">{t.lang === 'bn' ? 'English' : 'বাংলায় দেখুন'}</button>
           </div>
         </header>
 
         <div className="grid sm:grid-cols-3 gap-3">
           <button type="button" onClick={onNew} className="text-left p-5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white transition-colors shadow-sm">
             <Plus size={22} />
-            <span className="block mt-3 text-base font-semibold">New font</span>
-            <span className="block text-sm text-white/80">Bangla, Latin, both, handwriting or icons: pick a start and draw.</span>
+            <span className="block mt-3 text-base font-semibold">{t('New font')}</span>
+            <span className="block text-sm text-white/80">{t('Bangla, Latin, both, handwriting or icons: pick a start and draw.')}</span>
           </button>
           <div className="p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
             <FilePen size={22} className="text-brand-600 dark:text-brand-400" />
-            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">Edit an open font</span>
+            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Edit an open font')}</span>
             {fontList.length ? (
               <div className="mt-2 flex gap-2">
                 <select aria-label="Font to edit" value={chosen ? String(chosen.id) : ''} onChange={(e) => setPick(e.target.value)} className="flex-1 min-w-0 text-sm px-2 py-1.5 rounded-lg bg-white dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100">
                   {fontList.map(f => <option key={f.id} value={f.id}>{f.name}{f.projectId ? ' (edited)' : ''}</option>)}
                 </select>
-                <Button size="sm" onClick={() => chosen && onEditFont(chosen)} disabled={!chosen || busy}>Edit</Button>
+                <Button size="sm" onClick={() => chosen && onEditFont(chosen)} disabled={!chosen || busy}>{t('Edit')}</Button>
               </div>
             ) : <span className="block text-sm text-gray-500 dark:text-gray-400">No font is open yet. Open one with the button beside this.</span>}
           </div>
           <button type="button" onClick={() => fileRef.current?.click()} className="text-left p-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 bg-white/50 dark:bg-gray-900/50 transition-colors">
             <FolderOpen size={22} className="text-brand-600 dark:text-brand-400" />
-            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">Open a file</span>
-            <span className="block text-sm text-gray-500 dark:text-gray-400">A font (TTF, OTF, WOFF, WOFF2), a UFO zip or a Studio project (.gsx). Or drop it here.</span>
+            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Open a file')}</span>
+            <span className="block text-sm text-gray-500 dark:text-gray-400">{t('A font (TTF, OTF, WOFF, WOFF2), a UFO zip or a Studio project (.gsx). Or drop it here.')}</span>
           </button>
           <input ref={fileRef} type="file" multiple hidden accept=".ttf,.otf,.woff,.woff2,.ttc,.otc,.zip,.gsx,.json" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) onOpenFiles(f); }} />
         </div>
 
         <section>
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Continue</h2>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">{t('Continue')}</h2>
           {projects.length ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {projects.map(pr => (
                 <ProjectCard key={pr.id} pr={pr} onOpen={() => onOpenProject(pr.id)} onRename={() => onRename(pr)} onDuplicate={() => onDuplicate(pr.id)} onDelete={() => onDelete(pr)} />
               ))}
             </div>
-          ) : <p className="text-sm text-gray-500 dark:text-gray-400">Fonts you make or edit appear here, saved as you work.</p>}
+          ) : <p className="text-sm text-gray-500 dark:text-gray-400">{t('Fonts you make or edit appear here, saved as you work.')}</p>}
         </section>
 
         <section>
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">More ways to make a font</h2>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">{t('More ways to make a font')}</h2>
           <div className="grid sm:grid-cols-3 gap-3">
             {[[Combine, 'Join two fonts', 'Bangla from one font and Latin from another, as one font.', onJoin], [Spline, 'Variable font from fonts', 'Light and Bold become one font with a weight slider.', onVariable], [Layers, 'Fix many fonts at once', 'Line spacing, names and licence for a whole family.', onBatch]].map(([wayIcon, title, text, fn]) => { const WayIcon = wayIcon; return (
               <button key={title} type="button" onClick={fn} className="text-left p-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors">
                 <WayIcon size={18} className="text-brand-600 dark:text-brand-400" />
-                <span className="block mt-2 text-sm font-semibold text-gray-900 dark:text-white">{title}</span>
-                <span className="block text-xs text-gray-500 dark:text-gray-400">{text}</span>
+                <span className="block mt-2 text-sm font-semibold text-gray-900 dark:text-white">{t(title)}</span>
+                <span className="block text-xs text-gray-500 dark:text-gray-400">{t(text)}</span>
               </button>
             )})}
           </div>

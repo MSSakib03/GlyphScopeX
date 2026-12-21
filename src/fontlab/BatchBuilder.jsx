@@ -114,7 +114,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
   return (
     <div className="max-w-4xl mx-auto py-2 sm:py-4 space-y-4 animate-fade-in">
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={onBack} title="Back to the Font Lab" aria-label="Back to the Font Lab"><ChevronLeft size={18} /></Button>
+        <Button variant="ghost" size="icon" onClick={onBack} title="Back to the Studio" aria-label="Back to the Studio"><ChevronLeft size={18} /></Button>
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Layers size={16} className="text-brand-600 dark:text-brand-400" /> Fix many fonts at once</h2>
           <p className="text-[11px] text-gray-500 dark:text-gray-400">The same changes to every font you pick, such as all the styles of a family, downloaded together.</p>

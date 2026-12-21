@@ -24,6 +24,7 @@ const Thumb = ({ project, gid, size, title }) => (gid < 0 ? null : (
     <GlyphThumb project={project} gid={gid} frame={verticalFrame(project)} className="w-full h-full p-0.5" />
   </span>
 ));
+import { useT } from '../fontlab/i18n';
 import { fieldCls, labelCls } from './styles';
 
 const RulesMode = lazy(() => import('../fontlab/RulesMode'));
@@ -300,6 +301,7 @@ const PAGES = [
 ];
 
 const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onEditGlyph, fileBase }) => {
+  const t = useT();
   const bangla = hasBangla(project);
   const page = tab.page || 'rules';
   return (
@@ -308,14 +310,14 @@ const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], on
         {PAGES.filter(p => !p.bangla || bangla).map(p => (
           <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
             className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
-            <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{p.label}</span>
-            <span className="block text-[10px] text-gray-500">{p.hint}</span>
+            <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span>
+            <span className="block text-[10px] text-gray-500">{t(p.hint)}</span>
           </button>
         ))}
       </nav>
       <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
         <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Features page" className={cn(fieldCls, 'sm:hidden mb-3')}>
-          {PAGES.filter(p => !p.bangla || bangla).map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+          {PAGES.filter(p => !p.bangla || bangla).map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
         </select>
         <div className="max-w-5xl">
           <Suspense fallback={<Loading />}>

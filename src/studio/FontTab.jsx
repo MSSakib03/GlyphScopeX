@@ -11,6 +11,7 @@ import { glyphBounds } from '../fontlab/engine/project';
 import { FLAGS } from '../editor/editorUtils';
 import { SECTIONS, OTHER_SECTION, sectionOf, scriptOf, targetChars, nameForChar } from './glyphSets';
 import { IconBtn } from './ui';
+import { useT } from '../fontlab/i18n';
 import { fieldCls } from './styles';
 
 const CAPTIONS = [
@@ -50,6 +51,7 @@ const SidebarRow = ({ label, count, active, onClick, swatch, indent = false }) =
 );
 
 const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars }) => {
+  const tr = useT();
   const frame = useMemo(() => verticalFrame(project), [project]);
   const q = tab.query || '';
   const group = tab.group || 'all';
@@ -187,8 +189,8 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
 
   const sideGroup = (title, rows, indent = false) => (rows.length ? (
     <div className="mb-3" key={title || 'main'}>
-      {title && <div className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">{title}</div>}
-      {rows.map(r => <SidebarRow key={r.id} {...r} indent={indent} active={group === r.id} onClick={() => set({ group: r.id })} />)}
+      {title && <div className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">{tr(title)}</div>}
+      {rows.map(r => <SidebarRow key={r.id} {...r} label={tr(r.label)} indent={indent} active={group === r.id} onClick={() => set({ group: r.id })} />)}
     </div>
   ) : null);
 

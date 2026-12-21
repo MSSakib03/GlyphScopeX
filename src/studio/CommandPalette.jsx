@@ -1,5 +1,6 @@
 // Ctrl+K: one box for every command, glyph and Studio page.
 
+import { useT } from '../fontlab/i18n';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, CornerDownLeft } from 'lucide-react';
 import { cn } from '../utils/utils';
@@ -12,6 +13,7 @@ import { charOf, hex } from '../fontlab/labUtils';
 const glyphWanted = (g, q) => [...q].length === 1 || /^(u\+|\/)/i.test(q) || /[^\u0020-\u024F\s]/.test(q) || g.name.toLowerCase().includes(q.toLowerCase().replace(/^\//, ''));
 
 const CommandPalette = ({ commands, ctx, project, onGlyph, onClose }) => {
+  const t = useT();
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
   const inputRef = useRef(null);
@@ -19,7 +21,7 @@ const CommandPalette = ({ commands, ctx, project, onGlyph, onClose }) => {
   useEffect(() => { inputRef.current?.focus(); }, []);
 
   const results = useMemo(() => {
-    const cmds = searchCommands(commands, q).slice(0, 40).map(c => ({ kind: 'cmd', c, ok: canRun(c, ctx) }));
+    const cmds = searchCommands(commands.map(c => (c.label ? { ...c, hint: `${c.hint || ''} ${t(c.label)}` } : c)), q).slice(0, 40).map(c => ({ kind: 'cmd', c, ok: canRun(c, ctx) }));
     const glyphs = [];
     if (project && q.trim()) {
       for (let i = 0; i < project.glyphs.length && glyphs.length < 30; i++) {
@@ -29,7 +31,7 @@ const CommandPalette = ({ commands, ctx, project, onGlyph, onClose }) => {
     // a lone character or glyph name: glyphs first
     const glyphFirst = q.trim() && ([...q.trim()].length === 1 || /^[/\\]|^u\+/i.test(q.trim()));
     return glyphFirst ? [...glyphs, ...cmds] : [...cmds, ...glyphs];
-  }, [commands, ctx, project, q]);
+  }, [commands, ctx, project, q, t]);
   useEffect(() => { listRef.current?.querySelector(`[data-i="${at}"]`)?.scrollIntoView({ block: 'nearest' }); }, [at]);
 
   const choose = (r) => {
@@ -75,9 +77,9 @@ const CommandPalette = ({ commands, ctx, project, onGlyph, onClose }) => {
               <button key={c.id || `c${i}`} data-i={i} type="button" onClick={() => choose(r)} onPointerMove={() => setAt(i)} disabled={ok !== true}
                 title={typeof ok === 'string' ? ok : c.hint}
                 className={cn('w-full flex items-center gap-3 px-3 py-1.5 text-left text-sm disabled:opacity-45', i === at ? 'bg-brand-50 dark:bg-gray-800' : '')}>
-                <span className="w-16 shrink-0 text-[11px] text-gray-400 truncate">{c.menuLabel}</span>
+                <span className="w-16 shrink-0 text-[11px] text-gray-400 truncate">{t(c.menuLabel || '')}</span>
                 <span className="flex-1 min-w-0">
-                  <span className="block truncate text-gray-800 dark:text-gray-100">{c.label}</span>
+                  <span className="block truncate text-gray-800 dark:text-gray-100">{t(c.label)}</span>
                   {typeof ok === 'string' && i === at && <span className="block text-[11px] text-amber-600 dark:text-amber-400 truncate">{ok}</span>}
                 </span>
                 {c.keys && <span className="text-[11px] text-gray-400">{showKeys([].concat(c.keys)[0])}</span>}

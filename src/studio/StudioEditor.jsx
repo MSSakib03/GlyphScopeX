@@ -19,6 +19,8 @@ import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { deletePoints, allKeys, contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
 import { mastersOf, masterAsProject, setMasterGlyph } from '../fontlab/engine/masters';
 import { buildableCharacters, buildFromRecipe, detectComposites, toComponents } from '../fontlab/engine/recipes';
+import { useT, LANG_PREF } from '../fontlab/i18n';
+import { usePref } from '../fontlab/labPrefs';
 import { useCompiledFont } from '../fontlab/labUtils';
 import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
 import { MENUS, commandForKey, canRun } from './commands';
@@ -70,6 +72,8 @@ let tabSeq = 1;
 const Loading = () => <div className="p-10 text-center text-sm text-gray-500">Loading…</div>;
 
 const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCompare }) => {
+  const tr = useT();
+  const [, setLang] = usePref(LANG_PREF, 'en');
   const { doc, apply, undo, redo, jump, saved, revert, selectionRef, uiRef, resumedUi } = docApi;
   const project = doc.project;
 
@@ -338,6 +342,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
       { id: 'show-metrics', label: 'Show metric lines', checked: ui.display.metrics, run: () => patchUi(u => ({ display: { ...u.display, metrics: !u.display.metrics } })), noRepeat: true },
       { id: 'show-kerning', label: 'Show kerning values', checked: ui.display.kerning, run: () => patchUi(u => ({ display: { ...u.display, kerning: !u.display.kerning } })), noRepeat: true },
       { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
+      { id: 'lang', label: tr.lang === 'bn' ? 'English interface' : 'Bangla interface', hint: 'বাংলা / English', run: () => setLang(tr.lang === 'bn' ? 'en' : 'bn'), noRepeat: true },
       { id: 'inspector', label: 'Show the inspector', keys: 'Alt+]', checked: ui.inspector, run: () => patchUi(u => ({ inspector: !u.inspector })), noRepeat: true },
     ]);
     add('help', [
@@ -388,7 +393,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
       const s = (t.text || '').replace(/\/\?/g, g ? (String.fromCodePoint(g.unicodes[0] ?? 0x25CC)) : '·');
       return s.length > 14 ? `${s.slice(0, 14)}…` : s || 'Text';
     }
-    return FIXED_TABS.find(f => f.id === t.id)?.label || PAGE_TABS[t.type]?.label || t.type;
+    return tr(FIXED_TABS.find(f => f.id === t.id)?.label || PAGE_TABS[t.type]?.label || t.type);
   };
   const tabIcon = (t) => (t.type === 'text' ? Type : FIXED_TABS.find(f => f.id === t.id)?.icon || PAGE_TABS[t.type]?.icon || FileText);
 
@@ -432,21 +437,21 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
         <IconBtn icon={ChevronLeft} label="All projects" onClick={onHome} />
         <div className="min-w-0 max-w-[14rem] mr-1">
           <div className="text-[13px] font-semibold text-gray-900 dark:text-white truncate" title={doc.name}>{doc.name}</div>
-          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{saved ? 'Saved on this device' : 'Saving…'}{compiled.error ? ' · preview failed' : ''}</div>
+          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{tr(saved ? 'Saved on this device' : 'Saving…')}{compiled.error ? ' · preview failed' : ''}</div>
         </div>
         <MenuBar menuItems={menuItems} ctx={ctx} />
         <div className="flex-1" />
         <IconBtn icon={Undo2} label={doc.past.length ? `Undo ${doc.past[doc.past.length - 1].label}` : 'Undo'} keys="Ctrl+Z" disabled={!doc.past.length} onClick={undo} />
         <IconBtn icon={Redo2} label={doc.future.length ? `Redo ${doc.future[0].label}` : 'Redo'} keys="Ctrl+Shift+Z" disabled={!doc.future.length} onClick={redo} />
         <button type="button" onClick={() => setPalette(true)} className="hidden sm:flex items-center gap-2 h-8 px-2.5 mx-1 rounded-md border border-gray-200 dark:border-gray-700 text-xs text-gray-500 hover:border-brand-300 hover:text-gray-800 dark:hover:text-gray-200">
-          <Search size={14} /> <span className="hidden md:inline">Commands, glyphs…</span> <span className="text-[10px] text-gray-400">Ctrl K</span>
+          <Search size={14} /> <span className="hidden md:inline">{tr('Commands, glyphs…')}</span> <span className="text-[10px] text-gray-400">Ctrl K</span>
         </button>
         <IconBtn icon={Search} label="Commands and glyphs" onClick={() => setPalette(true)} className="sm:hidden" />
         <button type="button" onClick={() => setProblemsOpen(o => !o)} title="Problems" className={cn('flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium', problemCount ? 'text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800')}>
           {problemCount ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}<span className="hidden sm:inline">{problemCount || 'No'} problem{problemCount === 1 ? '' : 's'}</span>
         </button>
-        <button type="button" onClick={() => commands.find(c => c.id === 'tester')?.run(ctx)} title="Try the font in the Type Tester" className="hidden md:flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Play size={14} /> Type Tester</button>
-        <button type="button" onClick={() => setDialog('export')} className="flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700"><Download size={14} /> <span className="hidden sm:inline">Export</span></button>
+        <button type="button" onClick={() => commands.find(c => c.id === 'tester')?.run(ctx)} title="Try the font in the Type Tester" className="hidden md:flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Play size={14} /> {tr('Type Tester')}</button>
+        <button type="button" onClick={() => setDialog('export')} className="flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700"><Download size={14} /> <span className="hidden sm:inline">{tr('Export')}</span></button>
         <Popover align="right" button={({ toggle }) => <IconBtn icon={MoreMenuIcon} label="Menu" onClick={toggle} className="lg:hidden" />} className="w-72 max-h-[70vh] overflow-y-auto">
           {({ close }) => <CommandList items={MENUS.flatMap(m => (menuItems[m.id]?.length ? [{ heading: m.label }, ...menuItems[m.id]] : []))} ctx={ctx} onDone={close} />}
         </Popover>

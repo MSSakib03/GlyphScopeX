@@ -5,11 +5,14 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useDismiss } from './useDismiss';
 import { MENUS, canRun, showKeys } from './commands';
+import { useT } from '../fontlab/i18n';
 
 
 /** A square icon button with a tooltip; `active` shows it pressed. */
-export const IconBtn = ({ icon, label, keys, active = false, disabled = false, onClick, className, size = 16, ...rest }) => {
+export const IconBtn = ({ icon, label: rawLabel, keys, active = false, disabled = false, onClick, className, size = 16, ...rest }) => {
   const Icon = icon;
+  const t = useT();
+  const label = t(rawLabel);
   return (
   <button
     type="button" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={active || undefined}
@@ -30,6 +33,7 @@ export const Kbd = ({ children }) => (
 /** A folding section of the inspector. Its open state is remembered by `id`. */
 const folded = (() => { try { return new Set(JSON.parse(localStorage.getItem('gsx-studio-folded') || '[]')); } catch { return new Set(); } })();
 export const Panel = ({ id, title, summary, children, actions, defaultOpen = true }) => {
+  const t = useT();
   const [open, setOpen] = useState(() => (folded.has(id) ? false : folded.has(`+${id}`) ? true : defaultOpen));
   const toggle = () => {
     setOpen(o => !o);
@@ -42,7 +46,7 @@ export const Panel = ({ id, title, summary, children, actions, defaultOpen = tru
       <div className="flex items-center gap-1 pl-2 pr-1.5 h-8">
         <button type="button" onClick={toggle} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-1 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200">
           {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          <span className="truncate">{title}</span>
+          <span className="truncate">{t(title)}</span>
           {!open && summary && <span className="ml-1 normal-case tracking-normal font-normal text-gray-400 truncate">{summary}</span>}
         </button>
         {open && actions}
@@ -53,7 +57,9 @@ export const Panel = ({ id, title, summary, children, actions, defaultOpen = tru
 };
 
 /** A list of commands as menu items; disabled ones say why. */
-export const CommandList = ({ items, ctx, onDone }) => (
+export const CommandList = ({ items, ctx, onDone }) => {
+  const t = useT();
+  return (
   <div role="menu" className="py-1">
     {items.map((c, i) => {
       if (c === '-') return <div key={`s${i}`} className="my-1 border-t border-gray-100 dark:border-gray-800" />;
@@ -66,18 +72,20 @@ export const CommandList = ({ items, ctx, onDone }) => (
           onClick={() => { onDone?.(); c.run(ctx); }}
           className="w-full flex items-center gap-3 px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:hover:bg-transparent"
         >
-          <span className="flex-1 truncate">{c.label}{c.checked && <span className="ml-1 text-brand-600 dark:text-brand-300">✓</span>}</span>
+          <span className="flex-1 truncate">{t(c.label)}{c.checked && <span className="ml-1 text-brand-600 dark:text-brand-300">✓</span>}</span>
           {c.keys && <span className="text-[11px] text-gray-400 tabular-nums">{showKeys([].concat(c.keys)[0])}</span>}
         </button>
       );
     })}
   </div>
-);
+  );
+};
 
 /** The menu bar: File, Edit, Glyph… Each menu lists its commands (`menuItems[id]`). */
 export const MenuBar = ({ menuItems, ctx }) => {
   const [open, setOpen] = useState(null);
   const ref = useRef(null);
+  const t = useT();
   useDismiss(!!open, () => setOpen(null), ref);
   return (
     <nav ref={ref} className="hidden lg:flex items-center" aria-label="Menus">
@@ -88,7 +96,7 @@ export const MenuBar = ({ menuItems, ctx }) => {
             onClick={() => setOpen(o => (o === m.id ? null : m.id))}
             onPointerEnter={() => { if (open && open !== m.id) setOpen(m.id); }}
             className={cn('px-2 h-7 rounded-md text-[13px] text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', open === m.id && 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white')}
-          >{m.label}</button>
+          >{t(m.label)}</button>
           {open === m.id && (
             <div className="absolute left-0 top-full mt-1 z-50 w-72 max-h-[75vh] overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
               <CommandList items={menuItems[m.id]} ctx={ctx} onDone={() => setOpen(null)} />

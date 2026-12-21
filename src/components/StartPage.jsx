@@ -40,7 +40,7 @@ const Card = ({ icon, title, text, children, accent }) => {
 
 /**
  * What shows before any font is open: a place to drop fonts, and every part of the app with
- * what it does, so the Font Lab and the other tools are easy to find from the start.
+ * what it does, so the Studio and the other tools are easy to find from the start.
  */
 const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
   const needsFont = ['tester', 'compare', 'overview'].includes(view);
@@ -74,8 +74,8 @@ const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
           <Action icon={TextCursorInput} label="Type Tester" onClick={() => onGo('tester')} />
           <Action icon={GitCompare} label="Compare" onClick={() => onGo('compare')} />
         </Card>
-        <Card icon={FlaskConical} title="Fix and edit a font in the Font Lab" text="Fix clipped glyphs and line heights, redraw or replace glyphs, change names and metrics, add joining rules, then download the font.">
-          <Action icon={FlaskConical} label="Open the Font Lab" onClick={() => onGo('lab')} />
+        <Card icon={FlaskConical} title="Edit a font in the Studio" text="Draw and fix glyphs, space and kern them, add conjuncts and other features, change names and line spacing, then download the font.">
+          <Action icon={FlaskConical} label="Open the Studio" onClick={() => onGo('lab')} />
         </Card>
         <Card icon={Sparkles} title="Make fonts" text="Start a font from nothing, join a Bangla and an English font with their shaping rules, or turn static styles into one variable font.">
           <Action icon={Sparkles} label="Start a new font" onClick={() => onLab('new')} />

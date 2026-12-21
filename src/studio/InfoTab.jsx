@@ -8,6 +8,7 @@ import { cn } from '../utils/utils';
 import { setOS2 } from '../fontlab/engine/edits';
 import { sourceOf, setSource } from '../fontlab/engine/source';
 import { guessPanose } from '../fontlab/engine/panose';
+import { useT } from '../fontlab/i18n';
 import { fieldCls, labelCls } from './styles';
 
 const InfoMode = lazy(() => import('../fontlab/InfoMode'));
@@ -105,6 +106,7 @@ const PAGES = [
 ];
 
 const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowGlyphs }) => {
+  const t = useT();
   const variable = !!project.raw.fvar;
   const pages = PAGES.filter(p => !p.variable || variable);
   const page = tab.page || 'names';
@@ -114,14 +116,14 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
         {pages.map(p => (
           <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
             className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
-            <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{p.label}</span>
-            <span className="block text-[10px] text-gray-500">{p.hint}</span>
+            <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span>
+            <span className="block text-[10px] text-gray-500">{t(p.hint)}</span>
           </button>
         ))}
       </nav>
       <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
         <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Font info page" className={cn(fieldCls, 'sm:hidden mb-3')}>
-          {pages.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+          {pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
         </select>
         <div className="max-w-4xl">
           <Suspense fallback={<p className="p-6 text-sm text-gray-500">Loading…</p>}>
