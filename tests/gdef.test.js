@@ -38,3 +38,15 @@ describe('kerning groups for accented letters', () => {
     expect(kernGroupOf(res.project, name(0x42), 'left')).toBe('');
   });
 });
+
+describe('PANOSE from the font', () => {
+  it('reads the weight and a monospaced font', async () => {
+    const { guessPanose } = await import('../src/fontlab/engine/panose.js');
+    const p = await createFont({ family: 'P', upm: 1000, metrics: METRIC_PRESETS.latin, cps: [0x41, 0x42], opentype, parseCff });
+    const bold = { ...p, os2: { ...p.os2, usWeightClass: 700 }, glyphs: p.glyphs.map(g => ({ ...g, advance: 600 })) };
+    const pan = guessPanose(bold);
+    expect(pan[0]).toBe(2);
+    expect(pan[2]).toBe(8);
+    expect(pan[3]).toBe(9);
+  });
+});

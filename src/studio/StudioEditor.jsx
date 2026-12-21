@@ -32,10 +32,8 @@ import ExportDialog from './ExportDialog';
 import { parseGlyphList } from './glyphSets';
 
 // Pages from the earlier Font Lab that still do their job inside Studio tabs
-const InfoMode = lazy(() => import('../fontlab/InfoMode'));
-const MetricsMode = lazy(() => import('../fontlab/MetricsMode'));
+const InfoTab = lazy(() => import('./InfoTab'));
 const FeaturesTab = lazy(() => import('./FeaturesTab'));
-const VariableMode = lazy(() => import('../fontlab/VariableMode'));
 const CheckMode = lazy(() => import('../fontlab/CheckMode'));
 
 const TOOLS = [
@@ -380,16 +378,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
       </Suspense>
     );
   } else if (tab.type === 'info') {
-    body = (
-      <Suspense fallback={<Loading />}>
-        <div className="h-full overflow-y-auto custom-scrollbar p-4 space-y-6 max-w-5xl">
-          <InfoMode project={project} apply={apply} />
-          <h2 className="pt-2 text-sm font-semibold text-gray-900 dark:text-white">Line spacing and limits</h2>
-          <MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} />
-          {project.raw.fvar && <><h2 className="pt-2 text-sm font-semibold text-gray-900 dark:text-white">Axes and named styles</h2><VariableMode project={project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={() => {}} onAddFonts={async () => {}} /></>}
-        </div>
-      </Suspense>
-    );
+    body = <Suspense fallback={<Loading />}><InfoTab project={project} apply={apply} compiled={compiled} tab={tab} setTab={(patch) => setTab(tab.id, patch)} /></Suspense>;
   }
 
   const edited = project.glyphs.filter(x => x.edited).length;

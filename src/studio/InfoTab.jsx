@@ -1,0 +1,138 @@
+// Font info, in pages like FontLab's Font Info: names and licence, line spacing, classification
+// (PANOSE and the IBM family class), notes, and axes for a variable font.
+
+import React, { lazy, Suspense, useState } from 'react';
+import { Wand2 } from 'lucide-react';
+import { Button } from '../components/UIComponents';
+import { cn } from '../utils/utils';
+import { setOS2 } from '../fontlab/engine/edits';
+import { sourceOf, setSource } from '../fontlab/engine/source';
+import { guessPanose } from '../fontlab/engine/panose';
+import { fieldCls, labelCls } from './styles';
+
+const InfoMode = lazy(() => import('../fontlab/InfoMode'));
+const MetricsMode = lazy(() => import('../fontlab/MetricsMode'));
+const VariableMode = lazy(() => import('../fontlab/VariableMode'));
+
+// PANOSE for Latin text (family kind 2): the names of each digit's values, from 2 up (0 any, 1 no fit)
+const PANOSE_LATIN = [
+  ['Family kind', ['Latin text', 'Latin handwritten', 'Latin decorative', 'Latin symbol']],
+  ['Serif style', ['Cove', 'Obtuse cove', 'Square cove', 'Obtuse square cove', 'Square', 'Thin', 'Oval', 'Exaggerated', 'Triangle', 'Normal sans', 'Obtuse sans', 'Perpendicular sans', 'Flared', 'Rounded']],
+  ['Weight', ['Very light', 'Light', 'Thin', 'Book', 'Medium', 'Demi', 'Bold', 'Heavy', 'Black', 'Extra black']],
+  ['Proportion', ['Old style', 'Modern', 'Even width', 'Extended', 'Condensed', 'Very extended', 'Very condensed', 'Monospaced']],
+  ['Contrast', ['None', 'Very low', 'Low', 'Medium low', 'Medium', 'Medium high', 'High', 'Very high']],
+  ['Stroke variation', ['No variation', 'Gradual, diagonal', 'Gradual, transitional', 'Gradual, vertical', 'Gradual, horizontal', 'Rapid, vertical', 'Rapid, horizontal', 'Instant, vertical', 'Instant, horizontal']],
+  ['Arm style', ['Straight, horizontal', 'Straight, wedge', 'Straight, vertical', 'Straight, single serif', 'Straight, double serif', 'Curved, horizontal', 'Curved, wedge', 'Curved, vertical', 'Curved, single serif', 'Curved, double serif']],
+  ['Letterform', ['Normal, contact', 'Normal, weighted', 'Normal, boxed', 'Normal, flattened', 'Normal, rounded', 'Normal, off centre', 'Normal, square', 'Oblique, contact', 'Oblique, weighted', 'Oblique, boxed', 'Oblique, flattened', 'Oblique, rounded', 'Oblique, off centre', 'Oblique, square']],
+  ['Midline', ['Standard, trimmed', 'Standard, pointed', 'Standard, serifed', 'High, trimmed', 'High, pointed', 'High, serifed', 'Constant, trimmed', 'Constant, pointed', 'Constant, serifed', 'Low, trimmed', 'Low, pointed', 'Low, serifed']],
+  ['x-height', ['Constant, small', 'Constant, standard', 'Constant, large', 'Ducking, small', 'Ducking, standard', 'Ducking, large']],
+];
+const IBM_CLASSES = [[0, 'No classification'], [1, 'Old style serif'], [2, 'Transitional serif'], [3, 'Modern serif'], [4, 'Clarendon serif'], [5, 'Slab serif'], [7, 'Freeform serif'], [8, 'Sans serif'], [9, 'Ornamental'], [10, 'Script'], [12, 'Symbol']];
+
+const Card = ({ title, text, children, actions }) => (
+  <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
+    <div className="flex flex-wrap items-start gap-2"><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>{text && <p className="text-xs text-gray-500 dark:text-gray-400">{text}</p>}</div>{actions}</div>
+    {children}
+  </section>
+);
+
+
+const ClassificationPage = ({ project, apply }) => {
+  const pan = project.os2.panose || new Array(10).fill(0);
+  const latin = pan[0] === 2 || pan[0] === 0;
+  const setDigit = (i, v) => apply(p => { const next = [...(p.os2.panose || new Array(10).fill(0))]; next[i] = v; return setOS2(p, { panose: next }); }, `PANOSE: ${PANOSE_LATIN[i][0]}`);
+  const fc = project.os2.sFamilyClass || 0;
+  return (
+    <div className="space-y-4">
+      <Card title="PANOSE" text="Ten numbers that describe how the letters look, so apps can find a similar font when this one is missing. 0 means “any”. Mostly used for Latin fonts."
+        actions={<Button size="sm" variant="outline" onClick={() => apply(p => setOS2(p, { panose: guessPanose(p) }), 'PANOSE from the font')}><Wand2 size={14} /> From the font</Button>}>
+        <div className="grid sm:grid-cols-2 gap-x-4 gap-y-2">
+          {PANOSE_LATIN.map(([label, values], i) => (
+            <label key={label} className="block"><span className={labelCls}>{i + 1}. {label}</span>
+              {latin || i === 0 ? (
+                <select value={pan[i] || 0} onChange={(e) => setDigit(i, Number(e.target.value))} className={cn(fieldCls, 'mt-0.5')}>
+                  <option value={0}>0 Any</option><option value={1}>1 No fit</option>
+                  {values.map((v, j) => <option key={v} value={j + 2}>{j + 2} {v}</option>)}
+                  {(pan[i] || 0) > values.length + 1 && <option value={pan[i]}>{pan[i]}</option>}
+                </select>
+              ) : <input type="number" min={0} max={15} value={pan[i] || 0} onChange={(e) => setDigit(i, Math.max(0, Math.min(15, Number(e.target.value) || 0)))} className={cn(fieldCls, 'mt-0.5')} />}
+            </label>
+          ))}
+        </div>
+        <p className="text-[11px] text-gray-500 tabular-nums">As numbers: {pan.join(' ')}</p>
+      </Card>
+      <Card title="Family class" text="An older, coarser classification some apps still read (OS/2 sFamilyClass).">
+        <div className="grid sm:grid-cols-2 gap-3">
+          <label className="block"><span className={labelCls}>Class</span>
+            <select value={fc >> 8} onChange={(e) => apply(p => setOS2(p, { sFamilyClass: Number(e.target.value) << 8 }), 'Changed the family class')} className={cn(fieldCls, 'mt-0.5')}>
+              {IBM_CLASSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <label className="block"><span className={labelCls}>Subclass (0–15)</span>
+            <input type="number" min={0} max={15} value={fc & 0xFF} onChange={(e) => apply(p => setOS2(p, { sFamilyClass: ((p.os2.sFamilyClass || 0) & 0xFF00) | Math.max(0, Math.min(15, Number(e.target.value) || 0)) }), 'Changed the family subclass')} className={cn(fieldCls, 'mt-0.5')} />
+          </label>
+        </div>
+      </Card>
+    </div>
+  );
+};
+
+const NotesPage = ({ project, apply }) => {
+  const src = sourceOf(project);
+  const [notes, setNotes] = useState(src.notes || '');
+  const [log, setLog] = useState(src.fontlog || '');
+  const save = (patch, label) => apply(p => setSource(p, patch), label);
+  return (
+    <div className="space-y-4">
+      <Card title="Design notes" text="For you and the people you work with: decisions, to-dos, sources. Kept in the project, never in the downloaded font.">
+        <textarea rows={8} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (src.notes || '') && save({ notes }, 'Changed the notes')} className={cn(fieldCls, 'text-sm')} />
+      </Card>
+      <Card title="Font log" text="What changed in each version (FONTLOG). Exported with the UFO and the web kit.">
+        <textarea rows={8} value={log} onChange={(e) => setLog(e.target.value)} onBlur={() => log !== (src.fontlog || '') && save({ fontlog: log }, 'Changed the font log')} className={cn(fieldCls, 'text-sm')} placeholder={'1.001 – 2027-01-10\n- Added ক্ষ and জ্ঞ\n- Fixed the spacing of digits'} />
+      </Card>
+    </div>
+  );
+};
+
+const PAGES = [
+  { id: 'names', label: 'Names and licence', hint: 'Family, style, credits' },
+  { id: 'metrics', label: 'Line spacing', hint: 'Ascender, descender, gaps' },
+  { id: 'class', label: 'Classification', hint: 'PANOSE, family class' },
+  { id: 'notes', label: 'Notes', hint: 'Design notes, font log' },
+  { id: 'axes', label: 'Axes', hint: 'Variable font', variable: true },
+];
+
+const InfoTab = ({ project, apply, compiled, tab, setTab }) => {
+  const variable = !!project.raw.fvar;
+  const pages = PAGES.filter(p => !p.variable || variable);
+  const page = tab.page || 'names';
+  return (
+    <div className="h-full flex min-h-0">
+      <nav aria-label="Font info pages" className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block">
+        {pages.map(p => (
+          <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
+            className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
+            <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{p.label}</span>
+            <span className="block text-[10px] text-gray-500">{p.hint}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
+        <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Font info page" className={cn(fieldCls, 'sm:hidden mb-3')}>
+          {pages.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select>
+        <div className="max-w-4xl">
+          <Suspense fallback={<p className="p-6 text-sm text-gray-500">Loading…</p>}>
+            {page === 'names' && <InfoMode project={project} apply={apply} />}
+            {page === 'metrics' && <MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} />}
+            {page === 'class' && <ClassificationPage project={project} apply={apply} />}
+            {page === 'notes' && <NotesPage project={project} apply={apply} />}
+            {page === 'axes' && variable && <VariableMode project={project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={() => {}} onAddFonts={async () => {}} />}
+          </Suspense>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default InfoTab;
