@@ -430,6 +430,10 @@ The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.
   (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
   blwf, pstf, half, pres or liga); SVG file names are read as code points, sequences or glyph
   names, so a folder of drawings lands in the right glyphs in one step.
+- **Outline operations** (`engine/pathops.js`): Skia PathKit (WebAssembly, its source and WASM
+  in a lazy chunk) for union, difference, intersection and simplify under the non-zero rule.
+  Results are rounded to units, slivers from rounding dropped, and directions set for TrueType.
+  An outline overlaps when simplify changes its contours. Refused for variable fonts.
 - **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in Check): each conjunct is shaped
   with HarfBuzz; a visible hasanta, a dotted circle or .notdef marks it broken. The fix makes a
   glyph from the glyphs the font leaves (hasanta left out) and a `pres` rule on those glyphs, so

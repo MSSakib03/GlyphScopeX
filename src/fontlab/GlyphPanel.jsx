@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Replace, PenTool, Move, Maximize2, FlipHorizontal2, FlipVertical2, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Shrink, MoveHorizontal, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Tag, Layers } from 'lucide-react';
+import { Replace, PenTool, Move, Maximize2, FlipHorizontal2, FlipVertical2, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Shrink, MoveHorizontal, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Tag, Layers, SquaresUnite } from 'lucide-react';
 import { Button, Segmented, Section } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { glyphBounds, inkBounds } from './engine/project';
 import toast from 'react-hot-toast';
 import { transformGlyphs, fitInside, alignGlyphs, setSpacing, renameGlyph, setUnicodes, decompose, copyGlyphFrom, importDrawing } from './engine/edits';
 import { svgToContours } from './engine/svgImport';
+import { loadPathOps, removeOverlapsIn } from './engine/pathops';
 import { charOf, glyphPath, hex, verticalFrame, fieldCls, labelCls, checkRow, checkCls } from './labUtils';
 
 const num = (v, fallback = 0) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
@@ -152,6 +153,20 @@ const GlyphPanel = ({ project, selection, apply, onSelectAll, sources = [], open
           <Button size="sm" disabled={bearings.lsb === '' && bearings.rsb === ''} onClick={() => run('Respaced', (p) => ids.reduce((acc, gid) => setSpacing(acc, gid, { ...(bearings.lsb !== '' ? { lsb: num(bearings.lsb) } : {}), ...(bearings.rsb !== '' ? { rsb: num(bearings.rsb) } : {}) }), p))}>Set spacing</Button>
           <Button variant="outline" size="sm" onClick={() => run('Centred', (p) => ids.reduce((acc, gid) => { const bb = glyphBounds(acc, gid); if (!bb) return acc; const w = acc.glyphs[gid].advance; return setSpacing(acc, gid, { lsb: Math.round((w - (bb.xMax - bb.xMin)) / 2), advance: w }); }, p))}>Centre</Button>
         </div>
+      </Section>
+
+      <Section id="lab-overlaps" title="Overlapping contours" icon={SquaresUnite} dense defaultOpen={false}>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">Join contours that cover each other into one clean outline, as many apps and older printers expect. Holes stay holes; glyphs built from parts are left as they are.</p>
+        <Button variant="outline" size="sm" className="w-full" disabled={!!project.gvarInfo} onClick={async () => {
+          try {
+            await loadPathOps();
+            const r = removeOverlapsIn(project, ids);
+            if (!r.changed.length) { toast('No overlapping contours in the selected glyphs.'); return; }
+            apply(() => r.project, `Removed overlaps in ${what}`);
+            toast.success(`Overlaps removed in ${plural(r.changed.length, 'glyph')}.`);
+          } catch (err) { toast.error(err?.message || String(err)); }
+        }}><SquaresUnite size={14} /> Remove overlaps</Button>
+        {project.gvarInfo && <p className="text-[10px] text-gray-500 dark:text-gray-400">Not in a variable font: its other styles would no longer match.</p>}
       </Section>
 
       {g && (

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertOctagon, AlertTriangle, Info, CheckCircle2, Wand2, Eye } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
@@ -7,6 +7,7 @@ import { charOf, panelCls } from './labUtils';
 import WebPreview from './WebPreview';
 import ConjunctCheck from './ConjunctCheck';
 import { hasBangla } from './engine/conjuncts';
+import { loadPathOps, glyphsWithOverlaps, removeOverlapsIn } from './engine/pathops';
 
 const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
 const TONE = {
@@ -74,11 +75,44 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
         })}
       </ul>
 
+      <OverlapNote project={project} apply={apply} onShowGlyphs={onShowGlyphs} family={family} />
+
       {hasBangla(project) && <ConjunctCheck project={project} apply={apply} buffer={buffer} family={family} onEditGlyph={onEditGlyph} onShowGlyphs={onShowGlyphs} />}
 
       <div className="space-y-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">On a web page</h3>
         <WebPreview family={family} originalFamily={originalFamily} />
+      </div>
+    </div>
+  );
+};
+
+/** Glyphs whose contours overlap: fine for most apps, but some tools and older printers draw them wrongly. */
+const OverlapNote = ({ project, apply, onShowGlyphs, family }) => {
+  const [found, setFound] = useState(null); // { project, gids }
+  useEffect(() => {
+    let live = true;
+    if (project.gvarInfo) return undefined;
+    const t = setTimeout(() => {
+      loadPathOps().then(() => { if (live) setFound({ project, gids: glyphsWithOverlaps(project) }); }).catch(() => {});
+    }, 400);
+    return () => { live = false; clearTimeout(t); };
+  }, [project]);
+  if (project.gvarInfo || !found || found.project !== project || !found.gids.length) return null;
+  const { gids } = found;
+  return (
+    <div className={cn(panelCls, 'p-4 space-y-2')}>
+      <div className="flex items-start gap-2.5">
+        <Info size={18} className={cn('shrink-0 mt-0.5', TONE.info)} />
+        <div className="min-w-0 flex-1 space-y-1">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{plural(gids.length, 'glyph')} {gids.length === 1 ? 'has' : 'have'} overlapping contours</h3>
+          <p className="text-xs text-gray-600 dark:text-gray-400">Shapes drawn over each other are fine in most apps, but some editors, cutting machines and older printers show the overlap as a hole or a dark patch. Removing overlaps joins them into one outline and keeps the look.</p>
+          <p className="text-sm text-gray-800 dark:text-gray-200 break-words" style={{ fontFamily: family ? `"${family}"` : undefined }}>{gids.slice(0, 40).map(i => charOf(project.glyphs[i]) || '').filter(Boolean).join(' ')}{gids.length > 40 ? ' …' : ''}</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-1.5 pl-7">
+        <Button size="sm" variant="outline" onClick={() => { const r = removeOverlapsIn(project, gids); if (r.changed.length) apply(() => r.project, `Removed overlaps in ${plural(r.changed.length, 'glyph')}`); }}><Wand2 size={13} /> Remove overlaps</Button>
+        <Button size="sm" variant="outline" onClick={() => onShowGlyphs(gids, 'Overlapping contours')}><Eye size={13} /> Show the {gids.length === 1 ? 'glyph' : `${gids.length} glyphs`}</Button>
       </div>
     </div>
   );
