@@ -334,6 +334,13 @@ lazily loads wawoff2's compress or decompress binding as raw source, runs it wit
 - `content-security-policy`: injects a CSP `<meta>` into the built page (self only, with
   `unsafe-eval` and `wasm-unsafe-eval` for the WASM modules).
 - `theme-init`: adds `public/theme-init.js` to the page head.
+- `service-worker`: writes `sw.js` from `src/sw-template.js` with every file of the build and of
+  `public/` and a cache name from a hash of that list. The worker keeps them all on install,
+  answers pages network first (the kept start page offline) and other files from the cache, and
+  drops older caches when it takes over. `src/pwa.js` registers it (built site over https or
+  localhost only, never the desktop app's `file://`), says once that the app works offline, offers
+  a reload when a new version is waiting, and keeps the browser's install prompt for the install
+  button in the top bar. `public/manifest.webmanifest` and the 192/512 icons make it installable.
 The large chunks (Unicode names, HarfBuzz, WOFF2) load on demand, so `chunkSizeWarningLimit` is raised.
 
 ## 7. Text shaping
