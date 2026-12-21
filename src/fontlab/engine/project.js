@@ -296,7 +296,7 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   // advance widths of a variable font, from the outlines as they are now
   if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }
   const keepSource = forStorage && hasSourceData(p);
-  if (p.rules?.length || p.anchors?.length || keepSource) {
+  if (p.rules?.length || p.anchors?.length || keepSource || hasUserLayout(p)) {
     if (forStorage) tables.set(RULES_TAG, encodeRules(p.rules || [], p.anchors || [], keepSource ? encodeSourceData(p) : null));
     else if (hasUserLayout(p)) {
       const joined = withRules(p, { GSUB: tables.get('GSUB') || null, GPOS: tables.get('GPOS') || null, GDEF: tables.get('GDEF') || null });

@@ -16,6 +16,7 @@ export const emptySource = () => ({
   settings: {},        // { curveTension, cornerRadius, inkTrap, snap… }
   lib: {},             // free key/values, kept through UFO
   textHistory: [],     // edit-view texts, newest first
+  kerning: {},         // { 'left|right': value }, names or @groups; see kerning.js
 });
 
 /** Per-glyph fields, all optional. */
@@ -41,7 +42,7 @@ export const metaOf = (g) => g?.meta || {};
 /** Is there anything worth saving? */
 export const hasSourceData = (p) => {
   const s = p.design;
-  const font = s && (s.guides?.length || Object.keys(s.groups || {}).length || s.notes || s.fontlog || Object.keys(s.settings || {}).length || Object.keys(s.lib || {}).length || s.textHistory?.length);
+  const font = s && (s.guides?.length || Object.keys(s.groups || {}).length || Object.keys(s.kerning || {}).length || s.notes || s.fontlog || Object.keys(s.settings || {}).length || Object.keys(s.lib || {}).length || s.textHistory?.length);
   return !!(font || p.glyphs.some(g => cleanMeta(g.meta)));
 };
 
@@ -105,6 +106,7 @@ export const renameInSource = (p, oldName, newName) => {
   const swap = (n) => (n === oldName ? newName : n);
   const s = p.design;
   const groups = s ? Object.fromEntries(Object.entries(s.groups || {}).map(([k, v]) => [k, v.map(swap)])) : null;
+  const kerning = s?.kerning ? Object.fromEntries(Object.entries(s.kerning).map(([k, v]) => [k.split('|').map(swap).join('|'), v])) : undefined;
   const ref = new RegExp(`(^|[^\\w.])${oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.])`, 'g');
   const fixExpr = (e) => (typeof e === 'string' ? e.replace(ref, `$1${newName}`) : e);
   const glyphs = p.glyphs.map((g) => {
@@ -115,7 +117,7 @@ export const renameInSource = (p, oldName, newName) => {
     if (metrics === m.metrics && recipe === m.recipe) return g;
     return { ...g, meta: { ...m, metrics, recipe } };
   });
-  return { ...p, glyphs, ...(s ? { design: { ...s, groups } } : {}) };
+  return { ...p, glyphs, ...(s ? { design: { ...s, groups, ...(kerning ? { kerning } : {}) } } : {}) };
 };
 
 /** Kerning group of a glyph on one side ('left' = the glyph is on the left of the pair). */

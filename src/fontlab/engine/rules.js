@@ -4,6 +4,7 @@
 
 import { writeLayout, ligatureSubtable, singleSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
 import { buildAnchorLookups, gdefWithMarks } from './anchors';
+import { flattenKerning, hasKerning } from './kerning';
 
 /** Features a rule can go in, with what they are for. Indic forms (Bangla, Hindi and the other Indic scripts) only act in Indic text. */
 export const RULE_FEATURES = [
@@ -36,7 +37,8 @@ const idsOf = (p, names) => {
 export const buildRuleTables = (p, rules = p.rules || []) => {
   const problems = [];
   const sub = new Map(); // feature → { ligs: [], singles: Map }
-  const pairs = new Map(); // left → [[right, value]]
+  // kerning from the source data (groups expanded), then pairs written as rules
+  const pairs = flattenKerning(p); // left → [[right, value]]
   rules.forEach((r, index) => {
     const ids = idsOf(p, [...r.input, ...(r.kind === 'sub' ? [r.output] : [])]);
     const missing = [...r.input, ...(r.kind === 'sub' ? [r.output] : [])].filter((_, i) => ids[i] === null);
@@ -44,7 +46,9 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
     if (r.kind === 'kern') {
       if (r.input.length !== 2 || !Number.isFinite(r.value)) { problems.push({ index, message: 'A kerning pair needs two glyphs and a number.' }); return; }
       const [l, rt] = ids;
-      (pairs.get(l) || pairs.set(l, []).get(l)).push([rt, Math.round(r.value)]);
+      const list = pairs.get(l) || pairs.set(l, []).get(l);
+      const at = list.findIndex(([x]) => x === rt);
+      if (at >= 0) list[at] = [rt, Math.round(r.value)]; else list.push([rt, Math.round(r.value)]);
       return;
     }
     const input = ids.slice(0, r.input.length); const out = ids[ids.length - 1];
@@ -94,7 +98,7 @@ export const withRules = (p, tables) => {
 };
 
 /** Whether the project has rules or anchors of its own to join to the font's. */
-export const hasUserLayout = (p) => !!(p.rules?.length || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
+export const hasUserLayout = (p) => !!(p.rules?.length || hasKerning(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
 
 // Rules travel inside the saved project as a private table, never in a downloaded font.
 export const RULES_TAG = 'GSXr';

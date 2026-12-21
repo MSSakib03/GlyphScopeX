@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ListPlus, Ruler, MoveHorizontal } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ListPlus, Ruler, MoveHorizontal, Columns2, Sparkles } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { glyphBounds } from '../fontlab/engine/project';
@@ -8,6 +8,10 @@ import { pushTextHistory, sourceOf } from '../fontlab/engine/source';
 import { glyphPath, verticalFrame, fieldCls, charOf } from '../fontlab/labUtils';
 import GlyphEditor from '../fontlab/GlyphEditor';
 import { parseEditText, layoutEditText, TEXT_PRESETS } from './textLine';
+import { kernFor, setKern } from '../fontlab/engine/kerning';
+import { autoSpace, opticalKern } from '../fontlab/engine/spacing';
+import NumberField from './NumberField';
+import toast from 'react-hot-toast';
 
 const hasBangla = (p) => p.glyphs.some(g => g.unicodes.some(cp => cp >= 0x980 && cp <= 0x9FF));
 
@@ -21,6 +25,9 @@ const TextView = ({ project, apply, buffer, current, setCurrent, refProject, ref
   const [text, setText] = useState(() => history[0] || (hasBangla(project) ? 'ক/?ক ব/?ব' : 'HH/?HH nn/?nn'));
   const [histAt, setHistAt] = useState(-1);
   const [showMetrics, setShowMetrics] = useState(true);
+  const [kerning, setKerning] = useState(false);
+  const [exception, setException] = useState(false);
+  const [spaceOpen, setSpaceOpen] = useState(false);
   const [shaper, setShaper] = useState(null); // { hb, layoutLine } once HarfBuzz has loaded
   const stripRef = useRef(null);
   useEffect(() => {
@@ -62,12 +69,44 @@ const TextView = ({ project, apply, buffer, current, setCurrent, refProject, ref
     else if (side === 'r') apply((p) => setSpacing(p, gid, { lsb, rsb: rsb + delta }), `Changed the right side of ${g.name}`);
     else apply((p) => setSpacing(p, gid, { lsb: lsb + delta, rsb: rsb - delta }), `Moved ${g.name} inside its width`);
   };
+  // the pair after the open glyph, for kerning
+  const pairAt = items[curIndex] && items[curIndex].gid === current && items[curIndex + 1] && items[curIndex + 1].line === items[curIndex].line ? curIndex : -1;
+  const pair = pairAt >= 0 ? { left: project.glyphs[items[pairAt].gid], right: project.glyphs[items[pairAt + 1].gid], shown: items[pairAt].kern } : null;
+  const own = pair ? kernFor(project, pair.left.name, pair.right.name) : null;
+  const kernBy = (delta) => { if (!pair) return; apply((p) => setKern(p, pair.left.name, pair.right.name, kernFor(p, pair.left.name, pair.right.name).value + delta, { exception }), `Kerned ${pair.left.name} ${pair.right.name}`); };
+  const kernTo = (v) => { if (!pair) return; apply((p) => setKern(p, pair.left.name, pair.right.name, v, { exception }), `Kerned ${pair.left.name} ${pair.right.name}`); };
+  const refName = hasBangla(project) && project.glyphs.some(g => g.unicodes.includes(0x995)) ? 0x995 : 0x6E;
+  const refGid = Math.max(0, project.glyphs.findIndex(g => g.unicodes.includes(refName)) >= 0 ? project.glyphs.findIndex(g => g.unicodes.includes(refName)) : project.glyphs.findIndex(g => g.unicodes.includes(0x48)));
+  const autoKernLine = () => {
+    const pairs = [];
+    for (let i = 0; i < items.length - 1; i++) if (items[i].line === items[i + 1].line && items[i].gid > 0 && items[i + 1].gid > 0) pairs.push([items[i].gid, items[i + 1].gid]);
+    if (!pairs.length || refGid <= 0) { toast('Nothing to kern here.'); return; }
+    apply((p) => {
+      const target = -opticalKern(p, refGid, refGid, { target: 0 }) ;
+      let q = p;
+      pairs.forEach(([a, b]) => {
+        const base = kernFor(q, q.glyphs[a].name, q.glyphs[b].name).value;
+        const k = opticalKern(q, a, b, { target }) + base;
+        if (Math.abs(k) >= 5) q = setKern(q, q.glyphs[a].name, q.glyphs[b].name, k);
+      });
+      return q;
+    }, 'Kerned the text automatically');
+  };
+  const autoSpaceGlyphs = (which, factor) => {
+    const gids = which === 'one' ? [current] : [...new Set(items.map(it => it.gid))].filter(g => g > 0);
+    if (refGid <= 0) { toast.error('The font needs an n, H or ক to space against.'); return; }
+    try {
+      apply((p) => autoSpace(p, gids, { ref: refGid, factor }).project, which === 'one' ? `Spaced ${project.glyphs[current].name} automatically` : 'Spaced the text automatically');
+    } catch (err) { toast.error(err.message); }
+    setSpaceOpen(false);
+  };
   const onStripKey = (e) => {
     if (current === null) return;
     const k = e.shiftKey ? 10 : 1;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const d = e.key === 'ArrowLeft' ? -1 : 1;
-      if ((e.ctrlKey || e.metaKey) && e.altKey) { e.preventDefault(); space(current, 'shift', d * k); }
+      if (kerning && (e.ctrlKey || e.metaKey) && pair) { e.preventDefault(); kernBy(d * k); }
+      else if ((e.ctrlKey || e.metaKey) && e.altKey) { e.preventDefault(); space(current, 'shift', d * k); }
       else if (e.ctrlKey || e.metaKey) { e.preventDefault(); space(current, 'l', d * k); }
       else if (e.altKey) { e.preventDefault(); space(current, 'r', d * k); }
       else { e.preventDefault(); step(d); }
@@ -111,7 +150,36 @@ const TextView = ({ project, apply, buffer, current, setCurrent, refProject, ref
         </select>
         {current !== null && <Button variant="ghost" size="sm" onClick={() => { const n = project.glyphs[current]; const add = charOf(n) || `/${n.name} `; setText(t => `${t}${add}`); }} title="Add the open glyph to the text"><ListPlus size={15} /> <span className="hidden md:inline">Add glyph</span></Button>}
         <Button variant={showMetrics ? 'secondary' : 'ghost'} size="sm" aria-pressed={showMetrics} onClick={() => setShowMetrics(v => !v)} title="Show the spacing under each glyph"><Ruler size={15} /> <span className="hidden md:inline">Spacing</span></Button>
+        <Button variant={kerning ? 'secondary' : 'ghost'} size="sm" aria-pressed={kerning} onClick={() => setKerning(v => !v)} title="Kerning: change the space between the open glyph and the next"><Columns2 size={15} /> <span className="hidden md:inline">Kerning</span></Button>
+        <div className="relative">
+          <Button variant={spaceOpen ? 'secondary' : 'ghost'} size="sm" aria-expanded={spaceOpen} onClick={() => setSpaceOpen(v => !v)} title="Space or kern automatically, by the white space around each glyph"><Sparkles size={15} /> <span className="hidden md:inline">Auto</span></Button>
+          {spaceOpen && (
+            <div className="absolute right-0 z-40 mt-1 w-72 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl p-3 space-y-2 text-xs">
+              <p className="text-gray-500 dark:text-gray-400">Measures the white space beside each glyph and matches it to <b className="text-gray-800 dark:text-gray-100">{refGid > 0 ? (charOf(project.glyphs[refGid]) || project.glyphs[refGid].name) : '—'}</b>. Undo puts it back.</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <Button size="xs" variant="secondary" disabled={current === null} onClick={() => autoSpaceGlyphs('one', 1)}>Space the open glyph</Button>
+                <Button size="xs" variant="secondary" onClick={() => autoSpaceGlyphs('all', 1)}>Space the text</Button>
+                <Button size="xs" variant="ghost" onClick={() => autoSpaceGlyphs('all', 0.85)}>Tighter</Button>
+                <Button size="xs" variant="ghost" onClick={() => autoSpaceGlyphs('all', 1.15)}>Looser</Button>
+              </div>
+              <Button size="xs" className="w-full" onClick={() => { setSpaceOpen(false); autoKernLine(); }}>Kern the pairs in the text</Button>
+            </div>
+          )}
+        </div>
       </div>
+      {kerning && (
+        <div className="flex flex-wrap items-end gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/60 px-3 py-2 text-xs">
+          {pair ? (
+            <>
+              <span className="self-center text-base text-gray-900 dark:text-gray-100">{charOf(pair.left) || pair.left.name}{charOf(pair.right) || pair.right.name}</span>
+              <NumberField className="w-24" label="Kerning" value={own.value} onChange={kernTo} title="Type a value; Ctrl+arrows in the text change it by 1, with Shift by 10" />
+              <span className="self-center text-gray-500 dark:text-gray-400">{own.key ? `set on ${own.key.replace(/@kern[12]\./g, 'group ').replace('|', ' + ')}` : 'not kerned yet'}{pair.shown !== own.value ? ` · ${pair.shown} with the font's own kerning` : ''}</span>
+              <label className="self-center flex items-center gap-1.5 cursor-pointer"><input type="checkbox" className="rounded text-brand-600" checked={exception} onChange={(e) => setException(e.target.checked)} /> Only these two glyphs (not their groups)</label>
+              <Button size="xs" variant="ghost" onClick={() => kernTo(0)} disabled={!own.value}>Remove</Button>
+            </>
+          ) : <span className="text-gray-500 dark:text-gray-400">Open a glyph that has another glyph after it in the text to kern that pair.</span>}
+        </div>
+      )}
 
       {/* the line, shaped by HarfBuzz; click a glyph to open it */}
       <div

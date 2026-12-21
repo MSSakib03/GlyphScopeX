@@ -25,6 +25,7 @@ import { ExportPanel, ProjectPanel } from './LabPanels';
 import { buildFontFile, defaultFileStem, readUfo } from './labExport';
 import CommandPalette from '../editor/CommandPalette';
 import TextView from '../editor/TextView';
+import KerningPanel from '../editor/KerningPanel';
 import GlyphProps from '../editor/GlyphProps';
 import { resolveMetrics } from './engine/metricsExpr';
 import { charOf, hex } from './labUtils';
@@ -40,7 +41,7 @@ const MODES = [
   { value: 'axes', label: 'Axes', icon: Spline, title: 'Variable axes, named styles and static fonts', variable: true, keys: 'Alt+8' },
   { value: 'check', label: 'Problems', icon: ShieldCheck, title: 'Problems in the font and how to fix them', keys: 'Alt+7' },
 ];
-const INSPECTOR_TABS = [{ value: 'glyph', label: 'Glyph' }, { value: 'project', label: 'Project' }, { value: 'export', label: 'Download' }];
+const INSPECTOR_TABS = [{ value: 'glyph', label: 'Glyph' }, { value: 'kerning', label: 'Kerning' }, { value: 'project', label: 'Project' }, { value: 'export', label: 'Download' }];
 const HISTORY_LIMIT = 100;
 const parseCff = (buf) => opentype.parse(buf);
 const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
@@ -317,6 +318,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
       { id: 'select-problems', group: 'Select', label: 'Show glyphs with problems', run: () => showGlyphs(flagged, 'Have problems'), disabled: flagged.length ? '' : 'No glyph has a problem' },
       { id: 'edit-glyph', group: 'Glyph', label: 'Draw the selected glyph', keys: 'Enter', icon: Type, run: () => editGlyph(sel[0]), disabled: sel.length === 1 ? '' : 'Select one glyph first' },
       { id: 'inspector', group: 'View', label: inspOpen ? 'Hide the inspector' : 'Show the inspector', keys: `${MOD_KEY}+I`, icon: PanelRight, run: () => setInspOpen(o => !o) },
+      { id: 'insp-kerning', group: 'Kerning', label: 'Kerning pairs made in this project', run: () => showInspector('kerning') },
       { id: 'insp-project', group: 'Project', label: 'Project: history, versions and other projects', run: () => showInspector('project') },
       { id: 'dl-ttf', group: 'Download', label: 'Download as TTF', icon: Download, run: () => download('ttf') },
       { id: 'dl-woff2', group: 'Download', label: 'Download as WOFF2 (for the web)', icon: Download, run: () => download('woff2') },
@@ -374,6 +376,8 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
       )}
       <GlyphPanel project={doc.project} selection={selection} apply={apply} onSelectAll={() => { setSelection(new Set(doc.project.glyphs.map((_, i) => i))); setMode('glyphs'); }} sources={otherFonts} openSource={openSource} onEdit={editGlyph} />
     </div>
+  ) : inspTab === 'kerning' ? (
+    <KerningPanel project={doc.project} apply={apply} />
   ) : inspTab === 'export' ? (
     <ExportPanel doc={doc} onOpenInApp={openInApp} onCompare={toCompare} onTester={toTester} />
   ) : (
