@@ -2,8 +2,9 @@
 // kerning pairs (GPOS). They are kept with the project as data and joined to the font's own
 // layout each time the font is built, so they can be changed or removed later.
 
-import { writeLayout, ligatureSubtable, singleSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
+import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
 import { buildAnchorLookups, gdefWithMarks } from './anchors';
+import { flattenKerning, hasKerning } from './kerning';
 
 /** Features a rule can go in, with what they are for. Indic forms (Bangla, Hindi and the other Indic scripts) only act in Indic text. */
 export const RULE_FEATURES = [
@@ -35,22 +36,47 @@ const idsOf = (p, names) => {
  */
 export const buildRuleTables = (p, rules = p.rules || []) => {
   const problems = [];
-  const sub = new Map(); // feature → { ligs: [], singles: Map }
-  const pairs = new Map(); // left → [[right, value]]
+  const sub = new Map(); // feature|flag → { ligs: [], singles: Map, multi, alts, ctx: [] }
+  const slot = (r) => { const k = `${r.feature}|${r.flag || 0}`; if (!sub.has(k)) sub.set(k, { tag: r.feature, flag: r.flag || 0, ligs: [], singles: new Map(), multi: new Map(), alts: new Map(), ctx: [] }); return sub.get(k); };
+  // kerning from the source data (groups expanded), then pairs written as rules
+  const pairs = flattenKerning(p); // left → [[right, value]]
   rules.forEach((r, index) => {
-    const ids = idsOf(p, [...r.input, ...(r.kind === 'sub' ? [r.output] : [])]);
-    const missing = [...r.input, ...(r.kind === 'sub' ? [r.output] : [])].filter((_, i) => ids[i] === null);
+    if (r.kind === 'ctx') {
+      const sets = (list) => (list || []).map(names => idsOf(p, names));
+      const all = [...(r.backtrack || []), ...r.input, ...(r.lookahead || [])].flat();
+      const outNames = [].concat(r.output);
+      const missing = [...all, ...outNames].filter(n => idsOf(p, [n])[0] === null);
+      if (missing.length) { problems.push({ index, message: `Not in the font: ${[...new Set(missing)].join(', ')}` }); return; }
+      if (r.input.length !== 1) { problems.push({ index, message: 'A rule in context replaces one marked glyph (or class).' }); return; }
+      const from = idsOf(p, r.input[0]); const to = idsOf(p, outNames);
+      if (to.length !== 1 && to.length !== from.length) { problems.push({ index, message: 'The marked class and the result need the same number of glyphs.' }); return; }
+      const map = new Map(from.map((g, k) => [g, to.length === 1 ? to[0] : to[k]]));
+      slot(r).ctx.push({ backtrack: sets(r.backtrack), input: [from], lookahead: sets(r.lookahead), map });
+      return;
+    }
+    const outs = r.kind === 'alt' ? (r.alternates || []) : r.kind === 'sub' ? (r.outputs?.length ? r.outputs : [r.output]) : [];
+    const ids = idsOf(p, [...r.input, ...outs]);
+    const missing = [...r.input, ...outs].filter((_, i) => ids[i] === null);
     if (missing.length) { problems.push({ index, message: `Not in the font: ${missing.join(', ')}` }); return; }
+    if (r.kind === 'alt' || (r.kind === 'sub' && r.outputs?.length > 1)) {
+      if (r.input.length !== 1 || !outs.length) { problems.push({ index, message: r.kind === 'alt' ? 'Alternates replace one glyph.' : 'Only one glyph can become several.' }); return; }
+      const f = slot(r); const key = r.kind === 'alt' ? 'alts' : 'multi';
+      f[key] ||= new Map();
+      if (f[key].has(ids[0])) { problems.push({ index, message: 'An earlier rule in this feature already replaces that glyph.' }); return; }
+      f[key].set(ids[0], ids.slice(1));
+      return;
+    }
     if (r.kind === 'kern') {
       if (r.input.length !== 2 || !Number.isFinite(r.value)) { problems.push({ index, message: 'A kerning pair needs two glyphs and a number.' }); return; }
       const [l, rt] = ids;
-      (pairs.get(l) || pairs.set(l, []).get(l)).push([rt, Math.round(r.value)]);
+      const list = pairs.get(l) || pairs.set(l, []).get(l);
+      const at = list.findIndex(([x]) => x === rt);
+      if (at >= 0) list[at] = [rt, Math.round(r.value)]; else list.push([rt, Math.round(r.value)]);
       return;
     }
     const input = ids.slice(0, r.input.length); const out = ids[ids.length - 1];
     if (!input.length) { problems.push({ index, message: 'Nothing to replace.' }); return; }
-    if (!sub.has(r.feature)) sub.set(r.feature, { ligs: [], singles: new Map() });
-    const f = sub.get(r.feature);
+    const f = slot(r);
     if (input.length === 1) {
       if (f.singles.has(input[0])) { problems.push({ index, message: 'An earlier rule in this feature already replaces that glyph.' }); return; }
       f.singles.set(input[0], out);
@@ -62,13 +88,27 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
 
   let GSUB = null;
   if (sub.size) {
-    const lookups = []; const features = [];
-    [...sub.keys()].sort().forEach(tag => {
-      const f = sub.get(tag); const idx = [];
-      if (f.ligs.length) { idx.push(lookups.length); lookups.push({ type: 4, subtables: [ligatureSubtable(f.ligs)] }); }
-      if (f.singles.size) { idx.push(lookups.length); lookups.push({ type: 1, subtables: [singleSubtable(f.singles)] }); }
-      features.push({ tag, lookups: idx });
+    const lookups = []; const byTag = new Map(); const nested = [];
+    [...sub.keys()].sort().forEach(k => {
+      const f = sub.get(k); const idx = byTag.get(f.tag) || byTag.set(f.tag, []).get(f.tag);
+      const flag = f.flag;
+      // rules in context first: they look at the glyphs before the plain rules change them
+      f.ctx.forEach((c) => { idx.push(lookups.length); lookups.push({ type: 6, flag, ctx: c }); });
+      if (f.ligs.length) { idx.push(lookups.length); lookups.push({ type: 4, flag, subtables: [ligatureSubtable(f.ligs)] }); }
+      if (f.singles.size) { idx.push(lookups.length); lookups.push({ type: 1, flag, subtables: [singleSubtable(f.singles)] }); }
+      if (f.multi?.size) { idx.push(lookups.length); lookups.push({ type: 2, flag, subtables: [multipleSubtable(f.multi)] }); }
+      if (f.alts?.size) { idx.push(lookups.length); lookups.push({ type: 3, flag, subtables: [alternateSubtable(f.alts)] }); }
     });
+    // the single substitutions that rules in context call go after every feature's lookups
+    lookups.forEach((l) => {
+      if (!l.ctx) return;
+      const at = lookups.length + nested.length;
+      nested.push({ type: 1, flag: 0, subtables: [singleSubtable(l.ctx.map)] });
+      l.subtables = [chainSubtable({ backtrack: l.ctx.backtrack, input: l.ctx.input, lookahead: l.ctx.lookahead, records: [{ seq: 0, lookup: at }] })];
+      delete l.ctx;
+    });
+    lookups.push(...nested);
+    const features = [...byTag].map(([tag, ls]) => ({ tag, lookups: ls }));
     GSUB = writeLayout('GSUB', RULE_SCRIPTS, features, lookups);
   }
   // GPOS: kerning, then the mark anchors (each anchor group is a lookup)
@@ -94,11 +134,15 @@ export const withRules = (p, tables) => {
 };
 
 /** Whether the project has rules or anchors of its own to join to the font's. */
-export const hasUserLayout = (p) => !!(p.rules?.length || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
+export const hasUserLayout = (p) => !!(p.rules?.length || hasKerning(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
 
 // Rules travel inside the saved project as a private table, never in a downloaded font.
 export const RULES_TAG = 'GSXr';
-export const encodeRules = (rules, anchors = []) => new TextEncoder().encode(JSON.stringify(anchors.length ? { v: 2, rules, anchors } : { v: 1, rules }));
+export const encodeRules = (rules, anchors = [], extra = null) => new TextEncoder().encode(JSON.stringify(
+  extra && (extra.design || extra.meta) ? { v: 3, rules, anchors, ...extra } : anchors.length ? { v: 2, rules, anchors } : { v: 1, rules },
+));
 const decoded = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes)) || {}; } catch { return {}; } };
 export const decodeRules = (bytes) => { const d = decoded(bytes); return Array.isArray(d.rules) ? d.rules : []; };
 export const decodeAnchors = (bytes) => { const d = decoded(bytes); return Array.isArray(d.anchors) ? d.anchors : []; };
+/** Source data (version 3): font-wide `design` and per-glyph `meta` by glyph name. */
+export const decodeSourceData = (bytes) => { const d = decoded(bytes); return { design: d.design || null, meta: d.meta || null }; };

@@ -15,7 +15,8 @@ import { readGvar, writeGvar } from './gvar';
 import { toQuadratic, boundsOfContours, exactBounds, commandsToContours, reverseContour, applyPoint } from './outline';
 import { Reader } from './binary';
 import { buildHvar } from './varStore';
-import { withRules, hasUserLayout, RULES_TAG, encodeRules, decodeRules, decodeAnchors } from './rules';
+import { withRules, hasUserLayout, RULES_TAG, encodeRules, decodeRules, decodeAnchors, decodeSourceData } from './rules';
+import { applySourceData, encodeSourceData, hasSourceData } from './source';
 
 // Tables that are rebuilt from the project
 const REBUILT = new Set(['head', 'hhea', 'maxp', 'OS/2', 'hmtx', 'cmap', 'glyf', 'loca', 'post', 'name', 'gvar', 'CFF ', 'VORG', 'DSIG', RULES_TAG]);
@@ -123,7 +124,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
   const raw = {};
   tables.forEach((bytes, tag) => { if (!REBUILT.has(tag)) raw[tag] = bytes.slice(); });
 
-  return {
+  const opened = {
     id: newProjectId(),
     source, flavor, fileName,
     upm: head.unitsPerEm,
@@ -138,6 +139,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
     originalGlyphCount: numGlyphs,
     dirtyCaches: false,
   };
+  return tables.has(RULES_TAG) ? applySourceData(opened, decodeSourceData(tables.get(RULES_TAG))) : opened;
 };
 
 export const uniName = (cp) => (cp <= 0xFFFF ? `uni${cp.toString(16).toUpperCase().padStart(4, '0')}` : `u${cp.toString(16).toUpperCase().padStart(5, '0')}`);
@@ -293,8 +295,9 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   if (dropHinting && tables.has('gasp')) tables.delete('gasp');
   // advance widths of a variable font, from the outlines as they are now
   if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }
-  if (p.rules?.length || p.anchors?.length) {
-    if (forStorage) tables.set(RULES_TAG, encodeRules(p.rules || [], p.anchors || []));
+  const keepSource = forStorage && hasSourceData(p);
+  if (p.rules?.length || p.anchors?.length || keepSource || hasUserLayout(p)) {
+    if (forStorage) tables.set(RULES_TAG, encodeRules(p.rules || [], p.anchors || [], keepSource ? encodeSourceData(p) : null));
     else if (hasUserLayout(p)) {
       const joined = withRules(p, { GSUB: tables.get('GSUB') || null, GPOS: tables.get('GPOS') || null, GDEF: tables.get('GDEF') || null });
       ['GSUB', 'GPOS', 'GDEF'].forEach(t => { if (joined[t]) tables.set(t, joined[t]); });

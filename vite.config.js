@@ -85,6 +85,8 @@ module.exports = defineConfig({
   base: './',
   // Pre-bundling would skip the transform above
   optimizeDeps: { exclude: ['harfbuzzjs'] },
+  // the script runner's worker (src/editor/scriptWorker.js) imports the same engine modules
+  worker: { format: 'es', plugins: () => [wasmBase64(), harfbuzzEmbeddedWasm()] },
   build: {
     // unicodeNamesData.js (~1.8 MB of Unicode character names) is lazy-loaded on start-up,
     // and the HarfBuzz / WOFF2 chunks embed their WASM; their sizes are expected.

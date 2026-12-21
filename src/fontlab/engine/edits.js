@@ -1,12 +1,13 @@
 // Changes to a project. Every function returns a new project (the old one is left as it was,
 // so it can serve as an undo step); glyphs that don't change keep their objects.
 
+import { renameInSource } from './source';
 import { makeMatrix, multiply, transformContours, structureKey, boundsOfContours, applyPoint, isIdentity, correctDirections } from './outline';
 import { expandGlyphVariations, encodeGlyphVariations } from './gvar';
 import { resolveContours, glyphBounds, inkBounds, uniName } from './project';
 import { setName } from './tables/name';
 
-const replaceGlyphs = (p, changes) => {
+export const replaceGlyphs = (p, changes) => {
   const glyphs = p.glyphs.slice();
   changes.forEach((g, i) => { glyphs[i] = g; });
   return { ...p, glyphs };
@@ -129,11 +130,16 @@ export const renameGlyph = (p, gid, name) => {
   const q = setGlyphProps(p, gid, { name });
   const swap = (n) => (n === old ? name : n);
   const keys = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [swap(k), v]));
-  return {
+  return renameInSource({
     ...q,
-    rules: (q.rules || []).map(r => ({ ...r, input: r.input.map(swap), ...(r.output ? { output: swap(r.output) } : {}) })),
+    rules: (q.rules || []).map((r) => {
+      const deep = (v) => (Array.isArray(v) ? v.map(deep) : swap(v));
+      const next = { ...r, input: deep(r.input) };
+      ['output', 'outputs', 'alternates', 'backtrack', 'lookahead'].forEach((k) => { if (r[k] !== undefined) next[k] = deep(r[k]); });
+      return next;
+    }),
     anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases) })),
-  };
+  }, old, name);
 };
 
 /** Give code points to a glyph; they are taken away from any other glyph. */
@@ -349,4 +355,27 @@ export const addParts = (p, gid, parts, { linked = false } = {}) => {
   });
   const next = { ...g, contours: roundContours(contours), components: [], advance: empty ? Math.round(x) : Math.max(g.advance, Math.round(x)), edited: true, instructions: null, vars: null };
   return { project: replaceGlyphs(p, new Map([[gid, next]])), added: contours.length - own.length };
+};
+
+/**
+ * Turn some contours of a glyph into a component (FontLab "Element › Make component", FontForge
+ * "Copy reference"): the picked contours become a new glyph, the rest another one, and the glyph
+ * is built from the two, so the part can be reused in other glyphs. Returns { project, part }.
+ */
+export const contoursToComponent = (p, gid, picked, { name } = {}) => {
+  const g = p.glyphs[gid];
+  const set = new Set(picked);
+  const part = g.contours.filter((_, i) => set.has(i));
+  const rest = g.contours.filter((_, i) => !set.has(i));
+  if (!part.length) return { project: p, part: -1 };
+  let q = addGlyph(p, { name: name || `${g.name}.part`, advance: g.advance, contours: part.map(c => c.map(pt => ({ ...pt }))) });
+  const partGid = q.glyphs.length - 1;
+  const comps = [];
+  if (rest.length) {
+    q = addGlyph(q, { name: `${g.name}.base`, advance: g.advance, contours: rest.map(c => c.map(pt => ({ ...pt }))) });
+    comps.push({ glyph: q.glyphs.length - 1, dx: 0, dy: 0, a: 1, b: 0, c: 0, d: 1, flags: 0x0004, match: null });
+  }
+  comps.push({ glyph: partGid, dx: 0, dy: 0, a: 1, b: 0, c: 0, d: 1, flags: 0x0004, match: null });
+  q = setOutline(q, gid, { contours: [], components: comps });
+  return { project: q, part: partGid };
 };
