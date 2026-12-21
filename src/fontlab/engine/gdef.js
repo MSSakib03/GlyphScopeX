@@ -1,0 +1,105 @@
+// The glyph classes and ligature carets the designer sets (FontLab's Glyph classes and caret
+// anchors, FontForge's Glyph Info › Ligatures): glyph.meta.gdef is 'base'|'ligature'|'mark'|'component'
+// (a class of the designer's own, over the one the font or the characters give) and
+// glyph.meta.carets is a list of x positions where a text cursor may stop inside a ligature.
+
+import { Writer } from './binary';
+import { readClassDef } from './layout';
+
+export const GDEF_CLASSES = [
+  { id: 'base', label: 'Letter (base)', value: 1 },
+  { id: 'ligature', label: 'Ligature', value: 2 },
+  { id: 'mark', label: 'Mark', value: 3 },
+  { id: 'component', label: 'Part of a glyph', value: 4 },
+];
+const VALUE = Object.fromEntries(GDEF_CLASSES.map(c => [c.id, c.value]));
+
+/** Whether any glyph has a class or carets of the designer's own. */
+export const hasGdefEdits = (p) => p.glyphs.some(g => !g.removed && (g.meta?.gdef || g.meta?.carets?.length));
+
+/** The glyph's class as the font will have it: the designer's, the font's, or none. */
+export const glyphClassOf = (p, gid, fontClasses) => {
+  const own = p.glyphs[gid]?.meta?.gdef;
+  if (own) return own;
+  const v = fontClasses?.get(gid);
+  return GDEF_CLASSES.find(c => c.value === v)?.id || null;
+};
+
+const classDefBytes = (map) => {
+  const gids = [...map.keys()].filter(g => map.get(g)).sort((x, y) => x - y);
+  const ranges = [];
+  gids.forEach(g => { const c = map.get(g); const r = ranges[ranges.length - 1]; if (r && r.end === g - 1 && r.c === c) r.end = g; else ranges.push({ start: g, end: g, c }); });
+  const w = new Writer(8 + ranges.length * 6);
+  w.u16(2).u16(ranges.length); ranges.forEach(r => w.u16(r.start).u16(r.end).u16(r.c));
+  return w.toBytes();
+};
+
+/** LigCaretList: coverage of the ligatures, then each one's carets as plain x coordinates. */
+const caretListBytes = (entries) => {
+  const n = entries.length;
+  const head = 4 + n * 2;
+  const ligs = entries.map(e => 2 + e.carets.length * 2 + e.carets.length * 4);
+  const covAt = head + ligs.reduce((a, b) => a + b, 0);
+  const w = new Writer(covAt + 4 + n * 2);
+  w.u16(covAt).u16(n);
+  let at = head;
+  ligs.forEach(len => { w.u16(at); at += len; });
+  entries.forEach(e => {
+    const k = e.carets.length;
+    w.u16(k);
+    for (let i = 0; i < k; i++) w.u16(2 + k * 2 + i * 4);
+    e.carets.forEach(x => w.u16(1).i16(x));
+  });
+  w.u16(1).u16(n); entries.forEach(e => w.u16(e.gid));
+  return w.toBytes();
+};
+
+/**
+ * GDEF with the designer's glyph classes and ligature carets. Everything else in the table is
+ * kept: the new class list and caret list go at its end.
+ * @returns {Uint8Array|null} the new table, or null to keep the old one
+ */
+export const gdefWithDesign = (p, gdef) => {
+  if (!hasGdefEdits(p)) return null;
+  let base = gdef;
+  if (!base || base.length < 12) { const w = new Writer(12); w.u16(1).u16(0).u16(0).u16(0).u16(0).u16(0); base = w.toBytes(); }
+  const v = new DataView(base.buffer, base.byteOffset, base.byteLength);
+  const classes = v.getUint16(4) ? readClassDef(base, v.getUint16(4)) : new Map();
+  p.glyphs.forEach((g, i) => { if (!g.removed && g.meta?.gdef && VALUE[g.meta.gdef]) classes.set(i, VALUE[g.meta.gdef]); });
+  const carets = p.glyphs.map((g, gid) => ({ gid, carets: (g.removed ? [] : g.meta?.carets || []).filter(Number.isFinite).map(Math.round).sort((a, b) => a - b) })).filter(e => e.carets.length);
+  carets.forEach(e => { if (!classes.has(e.gid)) classes.set(e.gid, 2); });
+  const cd = classDefBytes(classes);
+  const cl = carets.length ? caretListBytes(carets) : null;
+  const start = base.length + (base.length % 2);
+  const clAt = start + cd.length + (cd.length % 2);
+  if ((cl ? clAt : start) > 0xFFFF) return null; // offsets are 16-bit
+  const out = new Uint8Array(cl ? clAt + cl.length : start + cd.length);
+  out.set(base); out.set(cd, start);
+  const dv = new DataView(out.buffer);
+  dv.setUint16(4, start);
+  if (cl) { out.set(cl, clAt); dv.setUint16(8, clAt); }
+  return out;
+};
+
+/** Read a GDEF's ligature carets: gid → x positions (format 1 values only; others are skipped). */
+export const readCarets = (gdef) => {
+  const out = new Map();
+  if (!gdef || gdef.length < 12) return out;
+  const v = new DataView(gdef.buffer, gdef.byteOffset, gdef.byteLength);
+  const at = v.getUint16(8);
+  if (!at) return out;
+  const cov = at + v.getUint16(at);
+  const n = v.getUint16(at + 2);
+  const fmt = v.getUint16(cov);
+  const gids = [];
+  if (fmt === 1) { const k = v.getUint16(cov + 2); for (let i = 0; i < k; i++) gids.push(v.getUint16(cov + 4 + i * 2)); }
+  else { const k = v.getUint16(cov + 2); for (let i = 0; i < k; i++) { const s = v.getUint16(cov + 4 + i * 6); const e = v.getUint16(cov + 6 + i * 6); for (let g = s; g <= e; g++) gids.push(g); } }
+  for (let i = 0; i < n && i < gids.length; i++) {
+    const lg = at + v.getUint16(at + 4 + i * 2);
+    const k = v.getUint16(lg);
+    const xs = [];
+    for (let j = 0; j < k; j++) { const cv = lg + v.getUint16(lg + 2 + j * 2); if (v.getUint16(cv) === 1) xs.push(v.getInt16(cv + 2)); }
+    out.set(gids[i], xs);
+  }
+  return out;
+};

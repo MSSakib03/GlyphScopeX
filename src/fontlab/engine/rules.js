@@ -4,6 +4,7 @@
 
 import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
 import { buildAnchorLookups, gdefWithMarks } from './anchors';
+import { gdefWithDesign, hasGdefEdits } from './gdef';
 import { flattenKerning, hasKerning } from './kerning';
 
 /** Features a rule can go in, with what they are for. Indic forms (Bangla, Hindi and the other Indic scripts) only act in Indic text. */
@@ -124,17 +125,20 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
 /** The font's own GSUB and GPOS with the rules joined in (glyph ids already match). */
 export const withRules = (p, tables) => {
   if (!hasUserLayout(p)) return tables;
+  if (!(p.rules?.length || hasKerning(p) || p.anchors?.length)) { const own = gdefWithDesign(p, tables.GDEF || null); return own ? { ...tables, GDEF: own } : tables; }
   const { GSUB, GPOS, marks, bases } = buildRuleTables(p);
   const out = { ...tables };
   if (GSUB) out.GSUB = mergeLayout('GSUB', tables.GSUB || null, GSUB, { glyphOffset: 0 });
   if (GPOS) out.GPOS = mergeLayout('GPOS', tables.GPOS || null, GPOS, { glyphOffset: 0 });
   const gdef = gdefWithMarks(p, tables.GDEF || null, marks, bases);
   if (gdef) out.GDEF = gdef;
+  const own = gdefWithDesign(p, out.GDEF || null);
+  if (own) out.GDEF = own;
   return out;
 };
 
 /** Whether the project has rules or anchors of its own to join to the font's. */
-export const hasUserLayout = (p) => !!(p.rules?.length || hasKerning(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
+export const hasUserLayout = (p) => !!(hasGdefEdits(p) || p.rules?.length || hasKerning(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
 
 // Rules travel inside the saved project as a private table, never in a downloaded font.
 export const RULES_TAG = 'GSXr';

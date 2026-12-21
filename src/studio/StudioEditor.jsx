@@ -34,8 +34,7 @@ import { parseGlyphList } from './glyphSets';
 // Pages from the earlier Font Lab that still do their job inside Studio tabs
 const InfoMode = lazy(() => import('../fontlab/InfoMode'));
 const MetricsMode = lazy(() => import('../fontlab/MetricsMode'));
-const RulesMode = lazy(() => import('../fontlab/RulesMode'));
-const AnchorsMode = lazy(() => import('../fontlab/AnchorsMode'));
+const FeaturesTab = lazy(() => import('./FeaturesTab'));
 const VariableMode = lazy(() => import('../fontlab/VariableMode'));
 const CheckMode = lazy(() => import('../fontlab/CheckMode'));
 
@@ -376,12 +375,8 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
   } else if (tab.type === 'features') {
     body = (
       <Suspense fallback={<Loading />}>
-        <div className="h-full overflow-y-auto custom-scrollbar p-4 space-y-4 max-w-6xl">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Rules: conjuncts, ligatures and alternates</h2>
-          <RulesMode project={project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = project.glyphs.findIndex(x => x.name === name); if (gid >= 0) openGlyph(gid); }} />
-          <h2 className="pt-4 text-sm font-semibold text-gray-900 dark:text-white">Marks: where vowel signs and other marks sit</h2>
-          <AnchorsMode project={project} apply={apply} family={compiled.family} />
-        </div>
+        <FeaturesTab project={project} apply={apply} compiled={compiled} tab={tab} setTab={(patch) => setTab(tab.id, patch)} fileBase={doc.name || 'features'}
+          gridNames={[...gridSel].map(g => project.glyphs[g]?.name).filter(Boolean)} onEditGlyph={openGlyph} />
       </Suspense>
     );
   } else if (tab.type === 'info') {
@@ -418,7 +413,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
         <button type="button" onClick={() => setProblemsOpen(o => !o)} title="Problems" className={cn('flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium', problemCount ? 'text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800')}>
           {problemCount ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}<span className="hidden sm:inline">{problemCount || 'No'} problem{problemCount === 1 ? '' : 's'}</span>
         </button>
-        <button type="button" onClick={() => commands.find(c => c.id === 'tester')?.run(ctx)} title="Try the font in the Type Tester" className="hidden md:flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Play size={14} /> Test</button>
+        <button type="button" onClick={() => commands.find(c => c.id === 'tester')?.run(ctx)} title="Try the font in the Type Tester" className="hidden md:flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Play size={14} /> Type Tester</button>
         <button type="button" onClick={() => setDialog('export')} className="flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700"><Download size={14} /> <span className="hidden sm:inline">Export</span></button>
         <Popover align="right" button={({ toggle }) => <IconBtn icon={MoreMenuIcon} label="Menu" onClick={toggle} className="lg:hidden" />} className="w-72 max-h-[70vh] overflow-y-auto">
           {({ close }) => <CommandList items={MENUS.flatMap(m => (menuItems[m.id]?.length ? [{ heading: m.label }, ...menuItems[m.id]] : []))} ctx={ctx} onDone={close} />}
@@ -457,7 +452,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
           </div>
         )}
         <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950">{body}</main>
-        {ui.inspector && (
+        {ui.inspector && ['font', 'text', 'progress'].includes(tab.type) && (
           <aside className="w-[300px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 max-md:absolute max-md:right-0 max-md:inset-y-0 max-md:z-30 max-md:shadow-2xl" aria-label="Inspector">
             <Inspector doc={doc} apply={apply} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} />
           </aside>
