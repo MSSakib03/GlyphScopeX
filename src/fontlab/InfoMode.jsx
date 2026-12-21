@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Layers3 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { setNames, setOS2, setHead, setPost, renameFamily } from './engine/edits';
@@ -6,6 +7,7 @@ import { getName } from './engine/tables/name';
 import { FS } from './engine/tables/os2';
 import { familyName, styleName } from './engine/project';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
+import { mastersOf } from './engine/masters';
 
 const NAME_FIELDS = [
   [5, 'Version text'], [0, 'Copyright'], [7, 'Trademark'], [8, 'Maker (foundry)'], [9, 'Designer'],
@@ -38,9 +40,10 @@ const LICENCES = [
 ];
 
 /** Names, style and licence fields. */
-const InfoMode = ({ project, apply }) => <InfoForm key={`${familyName(project)}|${styleName(project)}`} project={project} apply={apply} />;
+const InfoMode = ({ project, apply, onMasters }) => <InfoForm key={`${familyName(project)}|${styleName(project)}`} project={project} apply={apply} onMasters={onMasters} />;
 
-const InfoForm = ({ project, apply }) => {
+const InfoForm = ({ project, apply, onMasters }) => {
+  const masters = mastersOf(project);
   const [fam, setFam] = useState(familyName(project));
   const [sty, setSty] = useState(styleName(project));
   const n = (id) => getName(project.names, id);
@@ -49,6 +52,16 @@ const InfoForm = ({ project, apply }) => {
 
   return (
     <div className="space-y-4">
+      {onMasters && (
+        <div className={cn(panelCls, 'p-4 flex flex-wrap items-center gap-3')}>
+          <Layers3 size={16} className="text-brand-600 dark:text-brand-400" />
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Masters</h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{masters.masters.length ? `${masters.all.map(m => m.name).join(', ')}, on ${masters.axes.map(a => a.name).join(' and ')}.` : 'One style. Add a Bold or Light master here to draw both in this project and build a variable font.'}</p>
+          </div>
+          <Button size="sm" variant="outline" onClick={onMasters}>{masters.masters.length ? 'Masters' : 'Add a master'}</Button>
+        </div>
+      )}
       <div className={cn(panelCls, 'p-4 space-y-3')}>
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Name</h3>
         <div className="grid sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">

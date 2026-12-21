@@ -11,6 +11,7 @@ import { charOf, hex, fieldCls, labelCls, panelCls } from './labUtils';
 import { loadPathOps, combineContours, strokePolyline } from './engine/pathops';
 import { traceToContours } from './engine/autotrace';
 import { usePref } from './labPrefs';
+import { hasMasters, mastersOf, masterGlyph, setMasterGlyph, carryEdit, sameShape, glyphMasterStatus, matchMasterGlyph, interpolateGlyph } from './engine/masters';
 import { listParts, saveCurrentPart, removePart, placePart, partPreviewPath } from './engine/partsLibrary';
 import toast from 'react-hot-toast';
 import PointCommands from '../editor/PointCommands';
@@ -53,7 +54,14 @@ const ellipseContour = (x0, y0, x1, y1) => {
  * Every finished action is one undo step (through `apply`).
  */
 const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, refName = '', refOptions = [], refId = '', setRefId, family, loadFont, neighbors = null, compact = false, onPickNeighbor, checksOff = null }) => {
-  const g = project.glyphs[gid];
+  const mainG = project.glyphs[gid];
+  const masterInfo = hasMasters(project) ? mastersOf(project) : null;
+  const [masterPref, setMasterPref] = usePref('gsx.lab.master', '');
+  const master = masterInfo?.masters.some(m => m.name === masterPref) ? masterPref : null;
+  const [togetherPref, setTogetherPref] = usePref('gsx.lab.moveTogether', 1);
+  const together = !!masterInfo && String(togetherPref) !== '0';
+  const mg = master ? masterGlyph(project, gid, master) : null;
+  const g = mg ? { ...mainG, contours: mg.contours, advance: mg.advance } : mainG;
   const isComposite = !!g.components?.length;
   const contours = g.contours;
   const [tool, setToolState] = useState('select');
@@ -146,7 +154,23 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   });
 
   // ---- committing ---------------------------------------------------------------------------
-  const commit = (next, label, matrix = null) => apply((p) => setOutline(p, gid, { contours: next }, { matrix }), label);
+  const commit = (next, label, matrix = null, each = null) => apply((p) => {
+    const before = (master ? masterGlyph(p, gid, master) : p.glyphs[gid]).contours;
+    let q = master ? setMasterGlyph(p, gid, master, { contours: next, advance: masterGlyph(p, gid, master).advance }) : setOutline(p, gid, { contours: next }, { matrix });
+    if (together) {
+      // the same move in the other masters, where their points match (FontLab "match edits")
+      mastersOf(p).all.forEach((m) => {
+        if ((m.main && !master) || m.name === master) return;
+        const other = m.main ? p.glyphs[gid].contours : masterGlyph(p, gid, m.name);
+        if (!m.main && !other.own) return;
+        const theirs = m.main ? other : other.contours;
+        const carried = each && sameShape(before, theirs) ? each(theirs) : carryEdit(before, next, theirs);
+        if (!carried) return;
+        q = m.main ? setOutline(q, gid, { contours: carried }) : setMasterGlyph(q, gid, m.name, { contours: carried, advance: other.advance });
+      });
+    }
+    return q;
+  }, master ? `${label} (${master})` : label);
   const shown = draft || contours;
   const [problemsPref, setProblemsPref] = usePref(SHOW_PROBLEMS_KEY, 1);
   const showProblems = String(problemsPref) !== '0';
@@ -406,7 +430,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     const near = nearestSegment(contours, p.x, p.y);
     if (!near || near.dist > hitR() * 1.5) return;
     const res = insertPoint(contours, near.ci, near.seg, near.t);
-    commit(res.contours, 'Added a point');
+    commit(res.contours, 'Added a point', null, (cs) => insertPoint(cs, near.ci, near.seg, near.t).contours);
     setSel(new Set([res.key]));
   };
 
@@ -471,7 +495,9 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     const m = makeMatrix({ ...spec, ox: (b.xMin + b.xMax) / 2, oy: (b.yMin + b.yMax) / 2 });
     const whole = contours.map((c, ci) => c.every((_, pi) => keys.has(keyOf(ci, pi)))).map((v, i) => (v ? i : -1)).filter(i => i >= 0);
     const next = mirrorFix(transformPoints(contours, keys, m), whole, m);
-    commit(next, label, keys.size === allKeys(contours).size ? m : null);
+    // in the other masters: the same turn or flip about their own centre of the same points
+    const each = (cs) => { const bb = boundsOfKeys(cs, keys); if (!bb) return null; const mm = makeMatrix({ ...spec, ox: (bb.xMin + bb.xMax) / 2, oy: (bb.yMin + bb.yMax) / 2 }); return mirrorFix(transformPoints(cs, keys, mm), whole, mm); };
+    commit(next, label, keys.size === allKeys(contours).size ? m : null, each);
   };
   const onPictureFile = (file) => {
     if (!file) return;
@@ -499,7 +525,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       commit(movePoints(contours, movingSet(contours, sel), ...arrows[e.key]), 'Moved points');
       return;
     }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size) { e.preventDefault(); e.stopPropagation(); commit(deletePoints(contours, sel), 'Deleted points'); setSel(new Set()); return; }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size) { e.preventDefault(); e.stopPropagation(); commit(deletePoints(contours, sel), 'Deleted points', null, (cs) => deletePoints(cs, sel)); setSel(new Set()); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); e.stopPropagation(); setSel(allKeys(contours)); return; }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && ['c', 'x', 'v'].includes(e.key.toLowerCase())) {
       e.preventDefault(); e.stopPropagation();
@@ -510,7 +536,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
     if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 's' && sel.size) {
       // S: smooth points (FontLab: Alt-click), Shift+S: corners
       e.preventDefault(); e.stopPropagation();
-      commit(setPointType(contours, sel, !e.shiftKey), e.shiftKey ? 'Made corner points' : 'Made smooth points');
+      commit(setPointType(contours, sel, !e.shiftKey), e.shiftKey ? 'Made corner points' : 'Made smooth points', null, (cs) => setPointType(cs, sel, !e.shiftKey));
       return;
     }
     if (e.key === 'Enter' && pen) { e.stopPropagation(); setPen(null); }
@@ -520,12 +546,12 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   const fillPath = useMemo(() => contoursToPath(isComposite ? resolveContours(project, gid) : shown, 1), [project, gid, shown, isComposite]);
   const refPath = useMemo(() => {
     if (!refProject) return '';
-    const cp = g.unicodes[0];
-    const rid = cp !== undefined ? refProject.glyphs.findIndex(x => x.unicodes.includes(cp)) : refProject.glyphs.findIndex(x => x.name === g.name);
+    const cp = mainG.unicodes[0];
+    const rid = cp !== undefined ? refProject.glyphs.findIndex(x => x.unicodes.includes(cp)) : refProject.glyphs.findIndex(x => x.name === mainG.name);
     if (rid < 0) return '';
     const k = project.upm / refProject.upm;
     return contoursToPath(transformContours(resolveContours(refProject, rid), [k, 0, 0, k, 0, 0]), 0);
-  }, [refProject, project.upm, g]);
+  }, [refProject, project.upm, mainG]);
   const r = 4.5 / px;
   const selPoint = sel.size === 1 ? (() => { const [ci, pi] = parseKey([...sel][0]); return shown[ci]?.[pi] ? { ci, pi, p: shown[ci][pi] } : null; })() : null;
   const lines = [
@@ -633,6 +659,7 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
         </div>
       )}
       {isComposite && <ComponentList project={project} gid={gid} apply={apply} />}
+      {masterInfo && !isComposite && <MasterBar project={project} gid={gid} apply={apply} info={masterInfo} master={master} setMaster={(n) => setMasterPref(n || '')} together={together} setTogether={(v) => setTogetherPref(v ? '1' : '0')} />}
       {panel === 'parts' && <PartsPanel project={project} gid={gid} apply={apply} refOptions={refOptions} loadFont={loadFont} onClose={() => setPanel(null)}
         selection={isComposite ? [] : (sel.size ? contoursOfSelection(contours, sel) : contours.map((_, i) => i)).map(i => contours[i])}
         onInsert={(list, name) => { commit([...contours, ...list], `Added the saved part ${name}`); setSel(new Set(list.flatMap((c, i) => c.map((_, pi) => keyOf(contours.length + i, pi))))); setTool('select'); }}
@@ -762,10 +789,10 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       {!isComposite && contours.length > 0 && (
         <SelectionBar count={[...sel].filter(k => { const [ci, pi] = parseKey(k); return !!contours[ci]?.[pi]; }).length} onTransform={transformSel}
           onSmooth={() => commit(smoothPoints(contours, sel), 'Made points smooth')}
-          onCurve={() => { const r2 = toggleCurves(contours, sel); if (r2.changed) { commit(r2.contours, 'Changed lines and curves'); setSel(new Set()); } }}
+          onCurve={() => { const r2 = toggleCurves(contours, sel); if (r2.changed) { commit(r2.contours, 'Changed lines and curves', null, (cs) => toggleCurves(cs, sel).contours); setSel(new Set()); } }}
           onReverse={() => {
             const which = new Set(contoursOfSelection(contours, sel));
-            commit(contours.map((c, i) => (which.has(i) ? reverseContour(c) : c)), 'Reversed contour direction'); setSel(new Set());
+            commit(contours.map((c, i) => (which.has(i) ? reverseContour(c) : c)), 'Reversed contour direction', null, (cs) => cs.map((c, i) => (which.has(i) ? reverseContour(c) : c))); setSel(new Set());
           }}
           onCut={cutSel}
           shapes={contoursOfSelection(contours, sel).length}
@@ -779,11 +806,12 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
               setSel(new Set());
             } catch (err) { toast.error(err?.message || String(err)); }
           }}
-          onDelete={() => { commit(deletePoints(contours, sel), 'Deleted points'); setSel(new Set()); }} />
+          onDelete={() => { commit(deletePoints(contours, sel), 'Deleted points', null, (cs) => deletePoints(cs, sel)); setSel(new Set()); }} />
       )}
 
       <div className="flex flex-wrap items-end gap-3">
-        <SpacingFields key={`${gid}-${g.advance}-${ink?.xMin}-${ink?.xMax}`} project={project} gid={gid} apply={apply} />
+        {master ? <NumberCell key={`${gid}-${master}-${g.advance}`} label={`Width (${master})`} value={g.advance} onSet={(n) => apply((p) => setMasterGlyph(p, gid, master, { contours: masterGlyph(p, gid, master).contours, advance: Math.max(0, n) }), `Set the width of ${g.name} (${master})`)} />
+          : <SpacingFields key={`${gid}-${g.advance}-${ink?.xMin}-${ink?.xMax}`} project={project} gid={gid} apply={apply} />}
         {selPoint && <PointFields key={`${[...sel][0]}-${selPoint.p.x}-${selPoint.p.y}`} point={selPoint} onSet={(x, y) => commit(contours.map((c, ci) => (ci === selPoint.ci ? c.map((p, pi) => (pi === selPoint.pi ? { ...p, x, y } : p)) : c)), 'Moved a point')} />}
       </div>
 
@@ -907,6 +935,49 @@ const PartsPanel = ({ project, gid, apply, refOptions, loadFont, onClose, onAdde
         <input type="checkbox" className="rounded text-brand-600 mt-0.5" checked={linked && canLink} disabled={!canLink} onChange={(e) => setLinked(e.target.checked)} />
         <span>Keep them linked: later changes to those glyphs show up here too. {canLink ? '' : from ? 'Only for parts from this font.' : 'Only for a glyph without its own drawing.'}</span>
       </label>
+    </div>
+  );
+};
+
+/** Which master is being drawn, how each fits the main one, and a preview anywhere between them. */
+const MasterBar = ({ project, gid, apply, info, master, setMaster, together, setTogether }) => {
+  const g = project.glyphs[gid];
+  const status = glyphMasterStatus(project, gid);
+  const [loc, setLoc] = useState(() => Object.fromEntries(info.axes.map(a => [a.tag, a.default])));
+  const mid = interpolateGlyph(project, gid, loc);
+  const frame = { top: project.upm * 0.9, bottom: -project.upm * 0.25 };
+  const DOT = { same: 'bg-green-500', differs: 'bg-amber-500', none: 'bg-gray-400' };
+  const TIP = { same: 'Fits the main master: it can vary', differs: 'Its points don’t match the main master', none: 'Not drawn in this master yet' };
+  const st = master ? status[master] : null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/60 px-3 py-2 text-xs">
+      <div role="radiogroup" aria-label="Master to draw" className="flex flex-wrap bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+        {info.all.map(m => (
+          <button key={m.name} type="button" role="radio" aria-checked={(master || info.mainName) === m.name} onClick={() => setMaster(m.main ? null : m.name)} title={m.main ? 'The main master' : TIP[status[m.name]]}
+            className={cn('flex items-center gap-1.5 px-2.5 py-1 rounded-md', (master || info.mainName) === m.name ? 'bg-white dark:bg-gray-900 shadow-sm text-gray-900 dark:text-white font-medium' : 'text-gray-500 dark:text-gray-400')}>
+            {!m.main && <span className={cn('h-1.5 w-1.5 rounded-full', DOT[status[m.name]])} />}{m.name}
+          </button>
+        ))}
+      </div>
+      <label className="flex items-center gap-1.5 text-gray-700 dark:text-gray-300 cursor-pointer" title="Moving points in one master moves the same points in the others, where they match">
+        <input type="checkbox" className="rounded text-brand-600" checked={together} onChange={(e) => setTogether(e.target.checked)} /> Edit masters together
+      </label>
+      {master && st === 'differs' && <Button size="xs" variant="outline" onClick={() => { const r2 = matchMasterGlyph(project, gid, master); if (r2.ok && r2.project !== project) apply(() => r2.project, `Matched ${g.name} in ${master}`); else toast('These points can’t be matched by reordering. Redraw with the same number of points.'); }}>Match points</Button>}
+      {master && st !== 'same' && <Button size="xs" variant="ghost" onClick={() => apply((p) => setMasterGlyph(p, gid, master, { contours: p.glyphs[gid].contours, advance: p.glyphs[gid].advance }), `Copied ${g.name} into ${master}`)}>Start from the main outline</Button>}
+      <div className="ml-auto flex items-center gap-2">
+        {info.axes.map(a => (
+          <label key={a.tag} className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300" title={`Preview between the masters on ${a.name}`}>
+            {a.name}
+            <input type="range" min={a.min} max={a.max} step={1} value={loc[a.tag]} onChange={(e) => setLoc(l => ({ ...l, [a.tag]: Number(e.target.value) }))} className="w-24 accent-brand-600" aria-label={`${a.name} preview`} />
+            <span className="w-9 tabular-nums">{loc[a.tag]}</span>
+          </label>
+        ))}
+        {mid ? (
+          <svg viewBox={`0 ${-frame.top} ${Math.max(mid.advance, project.upm * 0.3)} ${frame.top - frame.bottom}`} className="h-10 w-auto text-gray-900 dark:text-gray-100" aria-label="Preview between the masters">
+            <path d={contoursToPath(mid.contours)} transform="scale(1 -1)" fill="currentColor" />
+          </svg>
+        ) : <span className="text-amber-700 dark:text-amber-300">The masters don’t fit, so it can’t vary yet</span>}
+      </div>
     </div>
   );
 };

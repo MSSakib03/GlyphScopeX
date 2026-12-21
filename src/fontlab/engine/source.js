@@ -20,7 +20,7 @@ export const emptySource = () => ({
 });
 
 /** Per-glyph fields, all optional. */
-export const META_KEYS = ['flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets'];
+export const META_KEYS = ['flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters'];
 
 /** Keep only known, non-empty fields. */
 export const cleanMeta = (m) => {
@@ -42,7 +42,7 @@ export const metaOf = (g) => g?.meta || {};
 /** Is there anything worth saving? */
 export const hasSourceData = (p) => {
   const s = p.design;
-  const font = s && (s.guides?.length || Object.keys(s.groups || {}).length || Object.keys(s.kerning || {}).length || s.notes || s.fontlog || Object.keys(s.settings || {}).length || Object.keys(s.lib || {}).length || s.textHistory?.length);
+  const font = s && (s.guides?.length || Object.keys(s.groups || {}).length || Object.keys(s.kerning || {}).length || s.notes || s.fontlog || Object.keys(s.settings || {}).length || Object.keys(s.lib || {}).length || s.textHistory?.length || s.masters?.length);
   return !!(font || p.glyphs.some(g => cleanMeta(g.meta)));
 };
 

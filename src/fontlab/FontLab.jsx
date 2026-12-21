@@ -27,6 +27,7 @@ import ActionsDialog from '../editor/ActionsDialog';
 import ScriptPanel from '../editor/ScriptPanel';
 import CommandPalette from '../editor/CommandPalette';
 import LabSettings from '../editor/LabSettings';
+import MastersDialog from '../editor/MastersDialog';
 import { getPref, setPref, usePref, KEYS_PREF, comboOf, keyIndex, BUILT_IN_WORKSPACES, WORKSPACES_PREF } from './labPrefs';
 import TextView from '../editor/TextView';
 import KerningPanel from '../editor/KerningPanel';
@@ -65,6 +66,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
   const [palette, setPalette] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mastersOpen, setMastersOpen] = useState(false);
   const [keyMap] = usePref(KEYS_PREF, {});
   const [ownWorkspaces] = usePref(WORKSPACES_PREF, []);
   const [scriptOpen, setScriptOpen] = useState(false);
@@ -338,6 +340,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
       { id: 'inspector', group: 'View', label: inspOpen ? 'Hide the inspector' : 'Show the inspector', keys: `${MOD_KEY}+I`, icon: PanelRight, run: () => setInspOpen(o => !o) },
       { id: 'settings', group: 'View', label: 'Settings: shortcuts, workspaces, drawing and checks', keys: `${MOD_KEY}+,`, icon: SettingsIcon, run: () => setSettingsOpen(true) },
       ...[...BUILT_IN_WORKSPACES, ...(Array.isArray(ownWorkspaces) ? ownWorkspaces : [])].map(w => ({ id: `ws-${w.name}`, group: 'Workspace', label: `Workspace: ${w.name}`, icon: LayoutPanelLeft, run: () => openWorkspace(w) })),
+      { id: 'masters', group: 'Glyphs', label: 'Masters: draw Regular and Bold in one project, build a variable font', icon: Layers3, run: () => setMastersOpen(true) },
       { id: 'actions', group: 'Glyphs', label: 'Actions: bolder, outline, shadow, round corners, clean up…', run: () => setActionsOpen(true) },
       { id: 'script', group: 'Glyphs', label: 'Run a script (JavaScript)…', run: () => setScriptOpen(true) },
       { id: 'insp-kerning', group: 'Kerning', label: 'Kerning pairs made in this project', run: () => showInspector('kerning') },
@@ -443,6 +446,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
     <div className="h-full flex flex-col min-h-0 animate-fade-in">
       <ConfirmationModal isOpen={!!ask} title={ask?.title} message={ask?.message} confirmText={ask?.confirmText} isDangerous onConfirm={() => answer(true)} onCancel={() => answer(false)} />
       {scriptOpen && <ScriptPanel project={doc.project} apply={apply} selection={selection} onClose={() => setScriptOpen(false)} />}
+      {mastersOpen && <MastersDialog project={doc.project} apply={apply} fonts={otherFonts.map(f => ({ id: String(f.id), name: f.name || f.fileName }))} openSource={openSource} onBuilt={async (bytes, o) => { await openBuilt(bytes, o); }} onClose={() => setMastersOpen(false)} />}
       {settingsOpen && <LabSettings commands={commands.filter(c => !c.id.startsWith('ws-'))} current={workspaceNow} onWorkspace={openWorkspace} checksOff={checksOff} setChecksOff={setChecksOff} onClose={() => setSettingsOpen(false)} />}
       {actionsOpen && <ActionsDialog project={doc.project} apply={apply} selection={selection} onClose={() => setActionsOpen(false)} />}
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} glyphs={doc.project.glyphs} onGlyph={(gid) => editGlyph(gid)} />
@@ -483,7 +487,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
             {mode === 'text' && <TextView project={doc.project} apply={apply} checksOff={checksOff} buffer={compiled.buffer} current={editing} setCurrent={(gid) => { setEditing(gid); setSelection(new Set([gid])); }} refProject={refProject} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} family={compiled.family} loadFont={openSource} />}
             {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => showInspector('glyph')} onActions={() => setActionsOpen(true)} editing={null} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} loadFont={openSource} />}
             {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
-            {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}
+            {mode === 'info' && <InfoMode project={doc.project} apply={apply} onMasters={() => setMastersOpen(true)} />}
             {mode === 'rules' && <RulesMode project={doc.project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGid={editGlyph} onEditGlyph={(name) => { const gid = doc.project.glyphs.findIndex(g => g.name === name); if (gid >= 0) editGlyph(gid); }} />}
             {mode === 'marks' && <AnchorsMode project={doc.project} apply={apply} family={compiled.family} />}
             {mode === 'axes' && isVariable(doc.project) && <VariableMode project={doc.project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={openBuilt} onAddFonts={addFonts} />}
