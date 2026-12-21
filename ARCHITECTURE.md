@@ -455,6 +455,13 @@ The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.
   `VariationModel`, and `fvar`, `STAT` and `gvar` are written (width changes travel in the
   phantom points of `gvar`); statics and
   narrowed ranges are made with hb-subset's instancer.
+- **Variation tables** (`engine/varStore.js`, `engine/varLayout.js`): an ItemVariationStore
+  writer; HVAR is rebuilt from the gvar phantom points every time a variable project is written
+  (so it never goes stale after edits); MVAR holds font-wide metrics that differ between
+  masters; avar maps style values to design values. Kerning is read per master by glyph name
+  (PairPos 1 and 2 in 'kern', or an old 'kern' table) and added as one more pair lookup whose
+  values are 0 plus a VariationIndex device (in GDEF 1.3's store); each mark lookup whose anchors
+  differ gets a copy with format 3 anchors placed after it, so it wins.
 
 ## 11. Unicode data
 

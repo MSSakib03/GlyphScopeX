@@ -14,6 +14,7 @@ import { readLoca, parseGlyph, writeGlyph, writeGlyfLoca, emptyGlyph } from './t
 import { readGvar, writeGvar } from './gvar';
 import { toQuadratic, boundsOfContours, exactBounds, commandsToContours, reverseContour, applyPoint } from './outline';
 import { Reader } from './binary';
+import { buildHvar } from './varStore';
 import { withRules, hasUserLayout, RULES_TAG, encodeRules, decodeRules, decodeAnchors } from './rules';
 
 // Tables that are rebuilt from the project
@@ -285,10 +286,13 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   Object.entries(p.raw).forEach(([tag, bytes]) => {
     if (dropHinting && HINTING.includes(tag)) return;
     if (changedMetrics && CACHES.includes(tag)) return;
-    if (glyphsChanged && (tag === 'vhea' || tag === 'vmtx' || tag === 'HVAR' || tag === 'VVAR')) return;
+    if (glyphsChanged && (tag === 'vhea' || tag === 'vmtx' || tag === 'VVAR')) return;
+    if (tag === 'HVAR' && p.gvarInfo) return; // rebuilt from the outlines below
     tables.set(tag, bytes);
   });
   if (dropHinting && tables.has('gasp')) tables.delete('gasp');
+  // advance widths of a variable font, from the outlines as they are now
+  if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }
   if (p.rules?.length || p.anchors?.length) {
     if (forStorage) tables.set(RULES_TAG, encodeRules(p.rules || [], p.anchors || []));
     else if (hasUserLayout(p)) {
