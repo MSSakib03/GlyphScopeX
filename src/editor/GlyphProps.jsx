@@ -1,0 +1,99 @@
+import React, { useState } from 'react';
+import { Link2, Flag, Tag, StickyNote, EyeOff } from 'lucide-react';
+import { cn } from '../utils/utils';
+import NumberField from './NumberField';
+import { glyphBounds } from '../fontlab/engine/project';
+import { setSpacing, renameGlyph, setUnicodes } from '../fontlab/engine/edits';
+import { setMeta, kernGroupOf, setKernGroup } from '../fontlab/engine/source';
+import { isLink, previewLink } from '../fontlab/engine/metricsExpr';
+import { fieldCls, labelCls, hex } from '../fontlab/labUtils';
+import { FLAGS } from './editorUtils';
+
+const TextField = ({ label, value, onCommit, placeholder, ariaLabel, mono = false, multiline = false }) => {
+  const [v, setV] = useState(value || '');
+  const [was, setWas] = useState(value);
+  if (was !== value) { setWas(value); setV(value || ''); }
+  const go = () => { if ((v || '') !== (value || '')) onCommit(v); };
+  const Comp = multiline ? 'textarea' : 'input';
+  return (
+    <label className="block min-w-0">
+      {label && <span className={labelCls}>{label}</span>}
+      <Comp
+        value={v} placeholder={placeholder} aria-label={ariaLabel || label} rows={multiline ? 2 : undefined}
+        onChange={(e) => setV(e.target.value)} onBlur={go}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !(multiline && e.shiftKey)) { e.preventDefault(); go(); e.currentTarget.blur(); } else if (e.key === 'Escape') { setV(value || ''); e.currentTarget.blur(); } }}
+        className={cn(fieldCls, 'mt-0.5 py-1', mono && 'font-mono', multiline && 'resize-y min-h-[2.5rem]')}
+      />
+    </label>
+  );
+};
+
+/**
+ * The selected glyph's own fields, at the top of the inspector: name, code points, spacing with
+ * links to other glyphs, kerning groups, flag, tags, note and whether it is exported.
+ */
+const GlyphProps = ({ project, gid, apply }) => {
+  const g = project.glyphs[gid];
+  if (!g) return null;
+  const meta = g.meta || {};
+  const links = meta.metrics || {};
+  const b = glyphBounds(project, gid);
+  const lsb = b ? Math.round(b.xMin) : 0;
+  const rsb = b ? Math.round(g.advance - b.xMax) : g.advance;
+  const what = g.name;
+
+  const setLink = (field, text) => apply((p) => setMeta(p, [gid], { metrics: { ...(p.glyphs[gid].meta?.metrics || {}), [field]: text || undefined } }), text ? `Linked the ${field === 'l' ? 'left side' : field === 'r' ? 'right side' : 'width'} of ${what} to ${text}` : `Unlinked ${what}`);
+  const setNum = (field, v) => apply((p) => {
+    let q = p;
+    if (isLink(q.glyphs[gid].meta?.metrics?.[field])) q = setMeta(q, [gid], { metrics: { ...q.glyphs[gid].meta.metrics, [field]: undefined } });
+    return setSpacing(q, gid, field === 'l' ? { lsb: v } : field === 'r' ? { rsb: v } : { advance: v });
+  }, `Changed the ${field === 'l' ? 'left side' : field === 'r' ? 'right side' : 'width'} of ${what}`);
+
+  const unicodeText = g.unicodes.map(cp => hex(cp).slice(2)).join(' ');
+  const setCodes = (t) => {
+    const cps = t.split(/[\s,]+/).filter(Boolean).map(s => parseInt(s.replace(/^(u\+|0x|uni)/i, ''), 16)).filter(n => Number.isFinite(n) && n >= 0 && n <= 0x10FFFF);
+    apply((p) => setUnicodes(p, gid, cps), `Changed the code points of ${what}`);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2">
+        <TextField label="Name" value={g.name} mono onCommit={(v) => { const n = v.trim(); if (n && n !== g.name && !project.glyphs.some((x, i) => i !== gid && x.name === n)) apply((p) => renameGlyph(p, gid, n), `Renamed ${what} to ${n}`); }} />
+        <TextField label="Code points (hex)" value={unicodeText} placeholder="none" mono onCommit={setCodes} />
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {[['l', 'Left', lsb], ['w', 'Width', g.advance], ['r', 'Right', rsb]].map(([k, label, v]) => (
+          <NumberField
+            key={k} label={label} value={v} allowLink link={isLink(links[k]) ? links[k] : ''}
+            linkHint={isLink(links[k]) ? previewLink(project, gid, k, links[k]) : null}
+            onChange={(n) => setNum(k, n)} onLink={(t) => setLink(k, t)}
+            min={k === 'w' ? 0 : -Infinity}
+            title={`${label}: type a number, arithmetic such as 40+5, or a link to another glyph: n, o+10, | (this glyph's other side), =lsb("H")`}
+          />
+        ))}
+      </div>
+      {(isLink(links.l) || isLink(links.r) || isLink(links.w)) && <p className="text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1"><Link2 size={11} /> Linked fields follow the other glyph whenever it changes. Clear a field to unlink it.</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <TextField label="Kerning group, left side" value={kernGroupOf(project, g.name, 'right')} placeholder="none" onCommit={(v) => apply((p) => setKernGroup(p, g.name, 'right', v), `Kerning group of ${what}`)} ariaLabel="Kerning group used when this glyph is on the right of a pair (its left side)" />
+        <TextField label="Kerning group, right side" value={kernGroupOf(project, g.name, 'left')} placeholder="none" onCommit={(v) => apply((p) => setKernGroup(p, g.name, 'left', v), `Kerning group of ${what}`)} ariaLabel="Kerning group used when this glyph is on the left of a pair (its right side)" />
+      </div>
+      <div>
+        <span className={cn(labelCls, 'flex items-center gap-1')}><Flag size={11} /> Flag</span>
+        <div className="mt-1 flex items-center gap-1.5 flex-wrap" role="radiogroup" aria-label="Flag colour">
+          <button type="button" role="radio" aria-checked={!meta.flag} onClick={() => apply((p) => setMeta(p, [gid], { flag: undefined }), `Removed the flag of ${what}`)} className={cn('w-6 h-6 rounded-full border border-dashed border-gray-300 dark:border-gray-600 text-[10px] text-gray-400', !meta.flag && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} title="No flag">–</button>
+          {FLAGS.map(f => (
+            <button key={f.value} type="button" role="radio" aria-checked={meta.flag === f.value} aria-label={f.label} title={f.label} onClick={() => apply((p) => setMeta(p, [gid], { flag: f.value }), `Flagged ${what} ${f.label.toLowerCase()}`)} className={cn('w-6 h-6 rounded-full', meta.flag === f.value && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} style={{ background: f.value }} />
+          ))}
+        </div>
+      </div>
+      <TextField label={<span className="flex items-center gap-1"><Tag size={11} /> Tags</span>} ariaLabel="Tags, separated by spaces or commas" value={(meta.tags || []).join(', ')} placeholder="such as: done, check, conjunct" onCommit={(v) => apply((p) => setMeta(p, [gid], { tags: [...new Set(v.split(/[\s,]+/).filter(Boolean))] }), `Tags of ${what}`)} />
+      <TextField label={<span className="flex items-center gap-1"><StickyNote size={11} /> Note</span>} ariaLabel="Note" multiline value={meta.note || ''} placeholder="A note to yourself about this glyph" onCommit={(v) => apply((p) => setMeta(p, [gid], { note: v.trim() || undefined }), `Note on ${what}`)} />
+      <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none">
+        <input type="checkbox" className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" checked={!meta.noExport} onChange={(e) => apply((p) => setMeta(p, [gid], { noExport: !e.target.checked || undefined }), e.target.checked ? `${what} goes into downloads` : `${what} stays out of downloads`)} />
+        <EyeOff size={12} className="text-gray-400" /> Include in downloaded fonts
+      </label>
+    </div>
+  );
+};
+
+export default GlyphProps;

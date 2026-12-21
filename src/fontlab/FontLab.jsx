@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, SlidersHorizontal, FlaskConical, Download, ChevronLeft, Spline, Replace, Anchor } from 'lucide-react';
+import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, Download, ChevronLeft, Spline, Replace, Anchor, Search, PanelRight, X, AlertTriangle, CheckCircle2, Copy, Type, Repeat, ExternalLink, GitCompare, FolderOpen, PlusSquare, SquaresUnite, Layers3 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { Button, ConfirmationModal } from '../components/UIComponents';
@@ -24,16 +23,22 @@ import AnchorsMode from './AnchorsMode';
 import GlyphPanel from './GlyphPanel';
 import { ExportPanel, ProjectPanel } from './LabPanels';
 import { buildFontFile, defaultFileStem, readUfo } from './labExport';
+import CommandPalette from '../editor/CommandPalette';
+import GlyphProps from '../editor/GlyphProps';
+import { resolveMetrics } from './engine/metricsExpr';
+import { charOf, hex } from './labUtils';
 
+// The editor's views (FontLab's Font window, Features, Font Info…), in the order work usually goes
 const MODES = [
-  { value: 'check', label: 'Check', icon: ShieldCheck, title: 'Problems in the font and how to fix them' },
-  { value: 'glyphs', label: 'Glyphs', icon: Grid3x3, title: 'Move, resize and respace glyphs' },
-  { value: 'metrics', label: 'Metrics', icon: Ruler, title: 'Line spacing and clipping limits' },
-  { value: 'info', label: 'Info', icon: FileText, title: 'Names, style and licence' },
-  { value: 'rules', label: 'Rules', icon: Replace, title: 'Ligatures, conjuncts and kerning you add' },
-  { value: 'marks', label: 'Marks', icon: Anchor, title: 'Where vowel signs, chandrabindu and hasanta sit on each letter' },
-  { value: 'axes', label: 'Axes', icon: Spline, title: 'Variable axes, named styles and static fonts', variable: true },
+  { value: 'glyphs', label: 'Glyphs', icon: Grid3x3, title: 'Every glyph: pick, draw, add, import', keys: 'Alt+1' },
+  { value: 'rules', label: 'Features', icon: Replace, title: 'Ligatures, conjuncts, substitutions and kerning', keys: 'Alt+2' },
+  { value: 'marks', label: 'Marks', icon: Anchor, title: 'Where vowel signs, chandrabindu and hasanta sit on each letter', keys: 'Alt+3' },
+  { value: 'metrics', label: 'Line spacing', icon: Ruler, title: 'Ascender, descender, line gap and clipping limits', keys: 'Alt+4' },
+  { value: 'info', label: 'Font info', icon: FileText, title: 'Names, style and licence', keys: 'Alt+5' },
+  { value: 'axes', label: 'Axes', icon: Spline, title: 'Variable axes, named styles and static fonts', variable: true, keys: 'Alt+6' },
+  { value: 'check', label: 'Problems', icon: ShieldCheck, title: 'Problems in the font and how to fix them', keys: 'Alt+7' },
 ];
+const INSPECTOR_TABS = [{ value: 'glyph', label: 'Glyph' }, { value: 'project', label: 'Project' }, { value: 'export', label: 'Download' }];
 const HISTORY_LIMIT = 100;
 const parseCff = (buf) => opentype.parse(buf);
 const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
@@ -42,12 +47,16 @@ const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`
  * The Font Lab page (/lab): edit a font as a project. Its Project, Glyph and Export tabs go
  * into the sidebar (`slot`), like the Compare page's.
  */
-const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', setTab, sidebarOpen = false, onShowSidebar, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone, onScreenChange }) => {
+const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone, onScreenChange }) => {
   const [projects, setProjects] = useState([]);
   // coming back to the Lab: the project that was open, where it was left
   const [resumed] = useState(() => takeLabSession());
   const [doc, setDoc] = useState(resumed?.doc || null);
-  const [mode, setMode] = useState(resumed?.mode || 'check');
+  const [mode, setMode] = useState(resumed?.mode || 'glyphs');
+  const [inspTab, setInspTab] = useState('glyph');
+  const [inspOpen, setInspOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
+  const [palette, setPalette] = useState(false);
+  const lastCommand = useRef(null);
   const [screen, setScreen] = useState(null); // a Lab page that isn't a project: 'variable'
   // A question before a step that can't be taken back, in the app's own dialog
   const [ask, setAsk] = useState(null);
@@ -99,7 +108,7 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
   // ---------------------------------------------------------------------------
   // Opening and closing projects
   // ---------------------------------------------------------------------------
-  const begin = (d, firstMode = 'check') => { setDoc(d); setSelection(new Set()); setFilter({ type: 'all' }); setMode(firstMode); setEditing(null); setTab?.('project'); };
+  const begin = (d, firstMode = 'glyphs') => { setDoc(d); setSelection(new Set()); setFilter({ type: 'all' }); setMode(firstMode); setEditing(null); setInspTab('glyph'); if (d.project.design?.notes?.startsWith('!!!')) toast(d.project.design.notes.replace(/^!!!\s*/, ''), { icon: '📌', duration: 8000 }); };
   const editFont = async (entry, { glyphs = null, mode: firstMode } = {}) => {
     if (entry.projectId) {
       const rec = await loadProject(entry.projectId).catch(() => null);
@@ -110,7 +119,7 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
       const project = await openProject(entry.buffer, { parseCff, fileName: entry.fileName });
       const name = `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '');
       const d = { id: newProjectId(), name, sourceName: entry.fileName, sourceKey: sourceKeyOf(entry), createdAt: Date.now(), original: entry.buffer.slice(0), project, past: [], future: [] };
-      begin(d, firstMode || (glyphs?.length ? 'glyphs' : 'check'));
+      begin(d, firstMode || 'glyphs');
       if (glyphs?.length) { setSelection(new Set(glyphs)); setFilter(glyphs.length > 1 ? { type: 'issue', ids: glyphs, label: 'From the grid' } : { type: 'all' }); }
       save(d);
     } catch (err) {
@@ -126,19 +135,19 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
       const rec = await loadProject(id);
       if (!rec) throw new Error('it is no longer on this device');
       const project = { ...(await openProject(rec.bytes, { parseCff })), id: rec.id };
-      begin({ id: rec.id, name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, original: rec.original || null, project, past: [], future: [] }, firstMode || (glyphs?.length ? 'glyphs' : 'check'));
+      begin({ id: rec.id, name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, original: rec.original || null, project, past: [], future: [] }, firstMode || 'glyphs');
       if (glyphs?.length) setSelection(new Set(glyphs));
     } catch (err) { toast.error(`Could not open the project: ${err?.message || err}`); }
     finally { setBusy(false); }
   };
   /** A font the Lab made (a variable font, a smaller one) opens as a new project. */
-  const openBuilt = async (bytes, { name, sourceName = '', mode: firstMode = 'check', glyphs = null } = {}) => {
+  const openBuilt = async (bytes, { name, sourceName = '', mode: firstMode = 'glyphs', glyphs = null } = {}) => {
     if (docRef.current) await save(docRef.current);
     const buffer = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const project = await openProject(buffer, { parseCff });
     const d = { id: newProjectId(), name: name || `${familyName(project)} ${styleName(project)}`, sourceName, sourceKey: '', createdAt: Date.now(), original: buffer.slice(0), project, past: [], future: [] };
     setScreen(null);
-    begin(d, glyphs?.length ? 'glyphs' : firstMode === 'axes' && !isVariable(project) ? 'check' : firstMode);
+    begin(d, glyphs?.length ? 'glyphs' : firstMode === 'axes' && !isVariable(project) ? 'glyphs' : firstMode);
     if (glyphs?.length) setFilter({ type: 'issue', ids: glyphs, label: 'In both' });
     save(d);
   };
@@ -205,6 +214,8 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
       let next;
       try { next = fn(d.project); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return d; }
       if (!next || next === d.project) return d;
+      // Glyphs whose spacing follows another glyph move with it (FontLab's metric links)
+      try { if (next.glyphs.some(g => g.meta?.metrics)) next = resolveMetrics(next).project; } catch (err) { console.error(err); }
       return { ...d, project: next, past: [...d.past.slice(-(HISTORY_LIMIT - 1)), { project: d.project, label }], future: [] };
     });
   }, []);
@@ -278,67 +289,196 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
   const showGlyphs = (ids, label) => { setSelection(new Set()); setFilter({ type: 'issue', ids, label: label.length > 28 ? 'From a check' : label }); setMode('glyphs'); };
 
   // ---------------------------------------------------------------------------
-  // Sidebar tabs
+  // Commands (Ctrl+K palette, Repeat with Ctrl+Shift+R)
   // ---------------------------------------------------------------------------
-  const sidebarPanel = !doc ? (
-    <div className="px-4 py-6 text-center text-xs text-gray-500 dark:text-gray-400">Open a project to see its tools here.</div>
-  ) : tab === 'glyph' ? (
-    <GlyphPanel project={doc.project} selection={selection} apply={apply} onSelectAll={() => { setSelection(new Set(doc.project.glyphs.map((_, i) => i))); setMode('glyphs'); }} sources={otherFonts} openSource={openSource} onEdit={editGlyph} />
-  ) : tab === 'export' ? (
+  const download = async (format) => {
+    const d = docRef.current;
+    try {
+      const buffer = await buildFontFile(d.project, { format });
+      const { saveAs } = await import('file-saver');
+      saveAs(new Blob([buffer], { type: `font/${format}` }), `${defaultFileStem(d.project)}.${format}`);
+    } catch (err) { toast.error(`Could not build the font: ${err?.message || err}`); }
+  };
+  const showInspector = (t) => { if (t) setInspTab(t); setInspOpen(true); };
+  const commands = useMemo(() => {
+    if (!doc) return [];
+    const list = [];
+    const views = MODES.filter(m => !m.variable || isVariable(doc.project));
+    views.forEach(m => list.push({ id: `view-${m.value}`, group: 'Go to', label: `${m.label}: ${m.title}`, keys: m.keys, icon: m.icon, run: () => { setEditing(null); setMode(m.value); } }));
+    const sel = [...selection].filter(i => doc.project.glyphs[i]);
+    list.push(
+      { id: 'undo', group: 'Edit', label: 'Undo', keys: `${MOD_KEY}+Z`, icon: Undo2, run: undo, disabled: doc.past.length ? '' : 'Nothing to undo yet' },
+      { id: 'redo', group: 'Edit', label: 'Redo', keys: `${MOD_KEY}+Shift+Z`, icon: Redo2, run: redo, disabled: doc.future.length ? '' : 'Nothing to redo' },
+      { id: 'select-all', group: 'Select', label: 'Select every glyph', keys: `${MOD_KEY}+A`, run: () => { setSelection(new Set(doc.project.glyphs.map((_, i) => i).filter(i => !doc.project.glyphs[i].removed))); setMode('glyphs'); setEditing(null); } },
+      { id: 'select-none', group: 'Select', label: 'Deselect all', keys: 'Esc', run: () => setSelection(new Set()), disabled: sel.length ? '' : 'Nothing is selected' },
+      { id: 'select-changed', group: 'Select', label: 'Show changed glyphs', run: () => { setFilter({ type: 'edited' }); setMode('glyphs'); setEditing(null); } },
+      { id: 'select-problems', group: 'Select', label: 'Show glyphs with problems', run: () => showGlyphs(flagged, 'Have problems'), disabled: flagged.length ? '' : 'No glyph has a problem' },
+      { id: 'edit-glyph', group: 'Glyph', label: 'Draw the selected glyph', keys: 'Enter', icon: Type, run: () => editGlyph(sel[0]), disabled: sel.length === 1 ? '' : 'Select one glyph first' },
+      { id: 'inspector', group: 'View', label: inspOpen ? 'Hide the inspector' : 'Show the inspector', keys: `${MOD_KEY}+I`, icon: PanelRight, run: () => setInspOpen(o => !o) },
+      { id: 'insp-project', group: 'Project', label: 'Project: history, versions and other projects', run: () => showInspector('project') },
+      { id: 'dl-ttf', group: 'Download', label: 'Download as TTF', icon: Download, run: () => download('ttf') },
+      { id: 'dl-woff2', group: 'Download', label: 'Download as WOFF2 (for the web)', icon: Download, run: () => download('woff2') },
+      { id: 'dl-options', group: 'Download', label: 'Download options: formats, hinting, UFO', icon: Download, run: () => showInspector('export') },
+      { id: 'open-app', group: 'Test', label: 'Open the edited font with your other fonts', icon: ExternalLink, run: openInApp },
+      { id: 'tester', group: 'Test', label: 'Try the edited font in the Type Tester', icon: Type, run: toTester },
+      { id: 'compare', group: 'Test', label: 'Compare with the original font', icon: GitCompare, run: toCompare, disabled: doc.original ? '' : 'This project has no original font' },
+      { id: 'revert', group: 'Project', label: 'Start over from the original', run: revert, disabled: doc.original ? '' : 'This project has no original font' },
+      { id: 'projects', group: 'Project', label: 'All projects', icon: FolderOpen, run: closeProject },
+      { id: 'new-font', group: 'Create', label: 'Start a new font', icon: PlusSquare, run: async () => { await closeProject(); setScreen('new'); } },
+      { id: 'join', group: 'Create', label: 'Join two fonts (such as Bangla and English)', icon: SquaresUnite, run: async () => { await closeProject(); setScreen('merge'); } },
+      { id: 'variable', group: 'Create', label: 'Make a variable font from static styles', icon: Layers3, run: async () => { await closeProject(); setScreen('variable'); } },
+      { id: 'copy-names', group: 'Glyph', label: 'Copy the names of the selected glyphs', icon: Copy, run: () => navigator.clipboard?.writeText(sel.map(i => doc.project.glyphs[i].name).join(' ')).then(() => toast.success('Names copied.')), disabled: sel.length ? '' : 'Select glyphs first' },
+      { id: 'copy-text', group: 'Glyph', label: 'Copy the characters of the selected glyphs', icon: Copy, run: () => navigator.clipboard?.writeText(sel.map(i => charOf(doc.project.glyphs[i])).join('')).then(() => toast.success('Characters copied.')), disabled: sel.some(i => doc.project.glyphs[i].unicodes.length) ? '' : 'Select glyphs with code points first' },
+    );
+    return list.map(c => ({ ...c, run: () => { lastCommand.current = c.id; c.run(); } }));
+  }, [doc, selection, inspOpen, flagged]); // eslint-disable-line react-hooks/exhaustive-deps
+  const commandsRef = useRef(commands);
+  commandsRef.current = commands;
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!docRef.current) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === 'k') { e.preventDefault(); setPalette(true); return; }
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (mod && e.shiftKey && key === 'r') {
+        e.preventDefault();
+        const c = commandsRef.current.find(x => x.id === lastCommand.current);
+        if (c && !c.disabled) c.run(); else toast('Nothing to repeat yet.');
+        return;
+      }
+      if (mod && key === 'i') { e.preventDefault(); setInspOpen(o => !o); return; }
+      if (e.altKey && !mod && /^[1-7]$/.test(e.key)) {
+        const views = MODES.filter(m => !m.variable || isVariable(docRef.current.project));
+        const m = views[Number(e.key) - 1];
+        if (m) { e.preventDefault(); setEditing(null); setMode(m.value); }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // Inspector
+  // ---------------------------------------------------------------------------
+  const selIds = doc ? [...selection].filter(i => doc.project.glyphs[i] && !doc.project.glyphs[i].removed) : [];
+  const focusGid = editing !== null && doc?.project.glyphs[editing] ? editing : selIds.length === 1 ? selIds[0] : null;
+  const inspectorBody = !doc ? null : inspTab === 'glyph' ? (
+    <div>
+      {focusGid !== null && (
+        <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800/80">
+          <GlyphProps key={focusGid} project={doc.project} gid={focusGid} apply={apply} />
+        </div>
+      )}
+      <GlyphPanel project={doc.project} selection={selection} apply={apply} onSelectAll={() => { setSelection(new Set(doc.project.glyphs.map((_, i) => i))); setMode('glyphs'); }} sources={otherFonts} openSource={openSource} onEdit={editGlyph} />
+    </div>
+  ) : inspTab === 'export' ? (
     <ExportPanel doc={doc} onOpenInApp={openInApp} onCompare={toCompare} onTester={toTester} />
   ) : (
     <ProjectPanel doc={doc} projects={projects} onRename={(name) => setDoc(d => ({ ...d, name }))} onClose={closeProject} onRevert={revert} onOpenProject={(id) => openSaved(id)} onUndo={undo} onRedo={redo} onJump={jump} />
   );
-  const inline = !(sidebarOpen && slot);
+  const errors = issues.filter(i => i.severity === 'error').length;
+  const warnings = issues.length - errors;
+  const views = doc ? MODES.filter(m => !m.variable || isVariable(doc.project)) : [];
+  const focusG = focusGid !== null ? doc.project.glyphs[focusGid] : null;
+
+  if (!doc) {
+    return (
+      <div className="pb-32 max-w-6xl mx-auto space-y-4 animate-fade-in">
+        <ConfirmationModal isOpen={!!ask} title={ask?.title} message={ask?.message} confirmText={ask?.confirmText} isDangerous onConfirm={() => answer(true)} onCancel={() => answer(false)} />
+        {screen === 'new' ? (
+          <NewFont onCreated={openBuilt} onBack={() => setScreen('create')} fontList={fontList} openSource={openSource} />
+        ) : screen === 'merge' ? (
+          <MergeBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={openBuilt} onBack={() => setScreen('create')} />
+        ) : screen === 'variable' ? (
+          <VariableBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBuilt(bytes, { ...o, mode: 'axes' })} onBack={() => setScreen('create')} />
+        ) : screen === 'batch' ? (
+          <BatchBuilder fontList={fontList} openSource={openSource} onOpenFonts={onOpenFonts} onAddFont={onAddFont} onBack={() => setScreen(null)} />
+        ) : screen === 'create' ? (
+          <CreateHome onNew={() => setScreen('new')} onJoin={() => setScreen('merge')} onMakeVariable={() => setScreen('variable')} projects={projects} onOpenProject={(id) => { parked.current = null; openSaved(id); }} />
+        ) : (
+          <LabHome fontList={fontList} activeFontId={activeFontId} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onOpenUfo={openUfo} onCreate={() => setScreen('create')} onBatch={() => setScreen('batch')} busy={busy} />
+        )}
+      </div>
+    );
+  }
 
   return (
-    <div className="pb-32 max-w-6xl mx-auto space-y-4 animate-fade-in">
-      {slot && createPortal(<div key={`lab-${tab}-${doc?.id || 'none'}`}>{sidebarPanel}</div>, slot)}
+    <div className="h-full flex flex-col min-h-0 animate-fade-in">
       <ConfirmationModal isOpen={!!ask} title={ask?.title} message={ask?.message} confirmText={ask?.confirmText} isDangerous onConfirm={() => answer(true)} onCancel={() => answer(false)} />
-      {!doc && screen === 'new' ? (
-        <NewFont onCreated={openBuilt} onBack={() => setScreen('create')} fontList={fontList} openSource={openSource} />
-      ) : !doc && screen === 'merge' ? (
-        <MergeBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={openBuilt} onBack={() => setScreen('create')} />
-      ) : !doc && screen === 'variable' ? (
-        <VariableBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBuilt(bytes, { ...o, mode: 'axes' })} onBack={() => setScreen('create')} />
-      ) : !doc && screen === 'batch' ? (
-        <BatchBuilder fontList={fontList} openSource={openSource} onOpenFonts={onOpenFonts} onAddFont={onAddFont} onBack={() => setScreen(null)} />
-      ) : !doc && screen === 'create' ? (
-        <CreateHome onNew={() => setScreen('new')} onJoin={() => setScreen('merge')} onMakeVariable={() => setScreen('variable')} projects={projects} onOpenProject={(id) => { parked.current = null; openSaved(id); }} />
-      ) : !doc ? (
-        <LabHome fontList={fontList} activeFontId={activeFontId} projects={projects} onEditFont={(f) => editFont(f)} onOpenProject={(id) => openSaved(id)} onDeleteProject={removeProject} onOpenFonts={onOpenFonts} onOpenUfo={openUfo} onCreate={() => setScreen('create')} onBatch={() => setScreen('batch')} busy={busy} />
-      ) : (
-        <>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button variant="ghost" size="icon" onClick={closeProject} title="All projects" aria-label="All projects"><ChevronLeft size={18} /></Button>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-base font-semibold text-gray-900 dark:text-white truncate flex items-center gap-2"><FlaskConical size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /> {doc.name}</h2>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{plural(doc.project.glyphs.length, 'glyph')}{edited ? ` · ${edited.toLocaleString()} changed` : ''} · {saved ? 'Saved on this device' : 'Saving…'}{compiled.error ? ` · Preview failed: ${compiled.error}` : ''}</p>
-            </div>
-            <Button variant="ghost" size="icon" onClick={undo} disabled={!doc.past.length} title={`Undo${doc.past.length ? `: ${doc.past[doc.past.length - 1].label}` : ''} (${MOD_KEY}+Z)`} aria-label="Undo"><Undo2 size={17} /></Button>
-            <Button variant="ghost" size="icon" onClick={redo} disabled={!doc.future.length} title={`Redo (${MOD_KEY}+Shift+Z)`} aria-label="Redo"><Redo2 size={17} /></Button>
-            {inline && onShowSidebar && <Button variant="outline" size="sm" onClick={() => { setTab?.(mode === 'glyphs' ? 'glyph' : 'project'); onShowSidebar(); }} title="Project, glyph tools and download"><SlidersHorizontal size={15} /> Tools</Button>}
-            <Button size="sm" onClick={() => { setTab?.('export'); onShowSidebar?.(); }} title="Download the font" aria-label="Download the font"><Download size={15} /> <span className="hidden sm:inline">Download</span></Button>
+      <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} glyphs={doc.project.glyphs} onGlyph={(gid) => editGlyph(gid)} />
+
+      {/* Title row: the project, its views, search, undo, inspector, download */}
+      <div className="shrink-0 border-b border-gray-200 dark:border-gray-800 bg-white/70 dark:bg-gray-900/50 px-2 sm:px-3 py-1.5 flex items-center gap-1.5 flex-wrap">
+        <Button variant="ghost" size="icon" onClick={closeProject} title="All projects" aria-label="All projects"><ChevronLeft size={18} /></Button>
+        <div className="min-w-0 max-w-[14rem] mr-1">
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white truncate" title={doc.name}>{doc.name}</h2>
+          <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{saved ? 'Saved on this device' : 'Saving…'}{compiled.error ? ' · preview failed' : ''}</p>
+        </div>
+        <div role="tablist" aria-label="Editor views" onKeyDown={tabKeys} className="order-last basis-full md:order-none md:basis-auto md:flex-1 min-w-0 flex gap-0.5 overflow-x-auto no-scrollbar">
+          {views.map(({ value: v, label, icon, title, keys }) => { const Icon = icon; const active = mode === v && (v !== 'glyphs' || editing === null || true); return (
+            <button key={v} type="button" role="tab" aria-selected={active && mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => { setMode(v); if (v !== 'glyphs') setEditing(null); }} title={`${title} (${keys})`}
+              className={cn('shrink-0 rounded-lg flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium transition-colors', mode === v ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200' : 'text-gray-500 hover:text-gray-800 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-800')}>
+              <Icon size={13} className="shrink-0" /><span>{label}</span>
+              {v === 'check' && errors > 0 && <span className="min-w-[1.1rem] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center tabular-nums">{errors}</span>}
+            </button>
+          ); })}
+        </div>
+        <div className="ml-auto flex items-center gap-1">
+          <button type="button" onClick={() => setPalette(true)} className="hidden sm:flex items-center gap-2 h-8 pl-2.5 pr-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs text-gray-500 dark:text-gray-400 hover:border-brand-300 dark:hover:border-brand-700" title="Find any command or glyph">
+            <Search size={14} /> <span className="hidden lg:inline">Commands and glyphs</span> <kbd className="text-[10px] border border-gray-200 dark:border-gray-700 rounded px-1">{MOD_KEY}+K</kbd>
+          </button>
+          <Button variant="ghost" size="icon" className="sm:hidden" onClick={() => setPalette(true)} aria-label="Find a command or glyph"><Search size={17} /></Button>
+          <Button variant="ghost" size="icon" onClick={undo} disabled={!doc.past.length} title={`Undo${doc.past.length ? `: ${doc.past[doc.past.length - 1].label}` : ''} (${MOD_KEY}+Z)`} aria-label="Undo"><Undo2 size={17} /></Button>
+          <Button variant="ghost" size="icon" onClick={redo} disabled={!doc.future.length} title={`Redo (${MOD_KEY}+Shift+Z)`} aria-label="Redo"><Redo2 size={17} /></Button>
+          <Button variant={inspOpen ? 'secondary' : 'ghost'} size="icon" onClick={() => setInspOpen(o => !o)} aria-pressed={inspOpen} title={`Inspector: the selected glyph, the project and downloads (${MOD_KEY}+I)`} aria-label="Inspector"><PanelRight size={17} /></Button>
+          <Button size="sm" onClick={() => showInspector('export')} title="Download the font" aria-label="Download the font"><Download size={15} /> <span className="hidden sm:inline">Download</span></Button>
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0 flex relative">
+        <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-3 sm:p-4 lg:p-5">
+          <div className="max-w-6xl mx-auto pb-24">
+            {mode === 'check' && <CheckMode project={doc.project} apply={apply} onShowGlyphs={showGlyphs} family={compiled.family} originalFamily={originalFamily} buffer={compiled.buffer} onEditGlyph={editGlyph} />}
+            {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => showInspector('glyph')} editing={editing} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} loadFont={openSource} />}
+            {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
+            {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}
+            {mode === 'rules' && <RulesMode project={doc.project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = doc.project.glyphs.findIndex(g => g.name === name); if (gid >= 0) editGlyph(gid); }} />}
+            {mode === 'marks' && <AnchorsMode project={doc.project} apply={apply} family={compiled.family} />}
+            {mode === 'axes' && isVariable(doc.project) && <VariableMode project={doc.project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={openBuilt} onAddFonts={addFonts} />}
           </div>
-          <div className="sticky -top-3 sm:-top-4 lg:-top-6 z-20 py-2 -my-2 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur-sm">
-            <div role="tablist" aria-label="Font Lab views" onKeyDown={tabKeys} className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
-              {MODES.filter(m => !m.variable || isVariable(doc.project)).map(({ value: v, label, icon, title }) => { const Icon = icon; return (
-                <button key={v} type="button" role="tab" aria-selected={mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => setMode(v)} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
-                  <Icon size={13} className="shrink-0 max-[420px]:hidden" /><span className="truncate">{label}</span>
-                  {v === 'check' && issues.some(i => i.severity === 'error') && <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" aria-hidden="true" />}{v === 'check' && issues.some(i => i.severity === 'error') && <span className="sr-only">, has problems</span>}
-                </button>
-              ); })}
+        </div>
+
+        {/* Inspector: docked on wide screens, a sheet over the canvas on narrow ones */}
+        {inspOpen && <div className="lg:hidden absolute inset-0 z-20 bg-gray-950/30" onClick={() => setInspOpen(false)} aria-hidden="true" />}
+        {inspOpen && (
+          <aside aria-label="Inspector" className="absolute lg:static right-0 top-0 bottom-0 z-30 w-[min(22rem,92vw)] lg:w-[20rem] xl:w-[22rem] shrink-0 flex flex-col border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-xl lg:shadow-none">
+            <div className="shrink-0 flex items-center gap-1 px-2 py-1.5 border-b border-gray-100 dark:border-gray-800">
+              <div role="tablist" aria-label="Inspector" onKeyDown={tabKeys} className="flex-1 flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+                {INSPECTOR_TABS.map(t => (
+                  <button key={t.value} type="button" role="tab" aria-selected={inspTab === t.value} tabIndex={inspTab === t.value ? 0 : -1} onClick={() => setInspTab(t.value)} className={cn('flex-1 rounded-md px-2 py-1 text-xs font-medium', inspTab === t.value ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>{t.label}</button>
+                ))}
+              </div>
+              <Button variant="ghost" size="icon" onClick={() => setInspOpen(false)} aria-label="Hide the inspector" title={`Hide (${MOD_KEY}+I)`}><X size={16} /></Button>
             </div>
-          </div>
-          {mode === 'check' && <CheckMode project={doc.project} apply={apply} onShowGlyphs={showGlyphs} family={compiled.family} originalFamily={originalFamily} buffer={compiled.buffer} onEditGlyph={editGlyph} />}
-          {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => { setTab?.('glyph'); onShowSidebar?.(); }} editing={editing} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} loadFont={openSource} />}
-          {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
-          {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}
-          {mode === 'rules' && <RulesMode project={doc.project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = doc.project.glyphs.findIndex(g => g.name === name); if (gid >= 0) editGlyph(gid); }} />}
-          {mode === 'marks' && <AnchorsMode project={doc.project} apply={apply} family={compiled.family} />}
-          {mode === 'axes' && isVariable(doc.project) && <VariableMode project={doc.project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={openBuilt} onAddFonts={addFonts} />}
-        </>
-      )}
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar" key={`${inspTab}-${doc.id}`}>{inspectorBody}</div>
+          </aside>
+        )}
+      </div>
+
+      {/* Status bar */}
+      <div className="shrink-0 h-7 px-3 border-t border-gray-200 dark:border-gray-800 bg-white/70 dark:bg-gray-900/50 flex items-center gap-3 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums overflow-hidden">
+        <span className="shrink-0">{plural(doc.project.glyphs.filter(g => !g.removed).length, 'glyph')}</span>
+        {edited > 0 && <span className="shrink-0 hidden sm:inline">{edited.toLocaleString()} changed</span>}
+        {selIds.length > 1 && <span className="shrink-0 text-brand-600 dark:text-brand-400">{selIds.length.toLocaleString()} selected</span>}
+        {focusG && <span className="min-w-0 truncate"><span className="text-gray-800 dark:text-gray-200">{charOf(focusG) || focusG.name}</span> {focusG.name}{focusG.unicodes.length ? ` · ${focusG.unicodes.map(hex).join(' ')}` : ''} · width {focusG.advance}</span>}
+        <button type="button" onClick={() => { setEditing(null); setMode('check'); }} className={cn('ml-auto shrink-0 flex items-center gap-1 hover:underline', errors ? 'text-red-600 dark:text-red-400' : warnings ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400')} title="Open the list of problems">
+          {errors || warnings ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />}
+          {errors || warnings ? `${errors ? plural(errors, 'problem') : ''}${errors && warnings ? ', ' : ''}${warnings ? plural(warnings, 'note') : ''}` : 'No problems'}
+        </button>
+        <span className="shrink-0 hidden md:flex items-center gap-1" title={`Repeat the last command (${MOD_KEY}+Shift+R)`}><Repeat size={11} /> {MOD_KEY}+K</span>
+      </div>
     </div>
   );
 };

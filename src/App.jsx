@@ -2044,7 +2044,8 @@ export default function GlyphScopeX() {
   // settings (even before a font is open), Compare's once two fonts are open, and an open Lab
   // project. Overview, the Lab's start page and Create font fill the window instead (on phones the
   // panel there holds just the open fonts), and so does the start page before any font is open.
-  const hasPanel = (place === 'lab' && labScreen === 'project') || place === 'tester' || (place === 'glyphs' && !!font) || (place === 'compare' && fontList.length > 1);
+  // the font editor (a Lab project) has its own inspector
+  const hasPanel = place === 'tester' || (place === 'glyphs' && !!font) || (place === 'compare' && fontList.length > 1);
   const goToPlace = (id) => {
     if (id === 'create') { if (place !== 'create' || labScreen !== 'create') openLabScreen('create'); return; }
     if (id === 'lab') { if (viewMode === 'lab' && place === 'create') setLabRequest({ home: true }); else if (viewMode !== 'lab') goToView('lab'); return; }
@@ -2660,7 +2661,7 @@ export default function GlyphScopeX() {
         )}
 
         {/* Re-mount the scroll area when the font changes so the scroll position resets */}
-        <div ref={contentScrollRef} className={`flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={viewMode === 'lab' ? 'lab' : activeFont?.id ?? 'empty'} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
+        <div ref={contentScrollRef} className={`flex-1 relative ${viewMode === 'lab' && labScreen === 'project' ? 'overflow-hidden' : 'overflow-y-auto p-3 sm:p-4 lg:p-6 custom-scrollbar'} ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={viewMode === 'lab' ? 'lab' : activeFont?.id ?? 'empty'} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
           {!font && viewMode !== 'lab' && viewMode !== 'tester' ? (
             <StartPage view={viewMode} onOpenFonts={handleFileUpload} onGo={goToPlace} onLab={openLabScreen} />
           ) : (

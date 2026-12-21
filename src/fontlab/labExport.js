@@ -4,19 +4,30 @@ import { compileProject, openProject, familyName, styleName } from './engine/pro
 import { nameInstance } from './engine/variable';
 import { getName } from './engine/tables/name';
 import { sanitizeFileName } from '../utils/utils';
+import { clearGlyphs, decompose } from './engine/edits';
+
+/** Glyphs marked "not in downloads" are left out; glyphs built from them get their outlines instead. */
+export const withoutHidden = (project) => {
+  const hidden = new Set(project.glyphs.map((g, i) => (g.meta?.noExport && i > 0 && !g.removed ? i : -1)).filter(i => i > 0));
+  if (!hidden.size) return project;
+  let p = project;
+  p.glyphs.forEach((g, i) => { if (!hidden.has(i) && g.components?.some(c => hidden.has(c.glyph))) p = decompose(p, i); });
+  return clearGlyphs(p, [...hidden]);
+};
 
 /**
  * The font file for a project, in a format. `hinting`: 'keep' the font's own, 'auto' for simple
  * hinting made here (static fonts), or 'none'. `dropHinting` is the older way to say 'none'.
  */
 export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false } = {}) => {
-  let source = project;
+  let source = withoutHidden(project);
+  if (source !== project) compact = true;
   if (hinting === 'auto') { const { autohint } = await import('./engine/autohint'); source = autohint(project).project; }
   dropHinting = hinting === 'none';
   let buffer = compileProject(source, { dropHinting });
-  if (compact && project.glyphs.some(g => g.removed)) {
+  if (compact && source.glyphs.some(g => g.removed)) {
     const { subsetFont } = await import('../utils/hb');
-    const unicodes = new Set(project.glyphs.flatMap(g => g.unicodes));
+    const unicodes = new Set(source.glyphs.flatMap(g => g.unicodes));
     buffer = await subsetFont(buffer, { unicodes, glyphIds: [0], dropHinting });
   }
   if (format === 'woff') { const { sfntToWoff } = await import('../utils/utils'); buffer = await sfntToWoff(buffer); }

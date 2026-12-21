@@ -1,0 +1,87 @@
+import React, { useRef, useState } from 'react';
+import { cn } from '../utils/utils';
+import { readNumber } from './numberMath';
+import { fieldCls, labelCls } from '../fontlab/labUtils';
+
+/**
+ * A number field for font units, as in FontLab: type arithmetic (300*1.2, +=20, 120%), drag the
+ * label sideways to change the value (Shift ×10, Alt ×0.1), arrows ±1 (Shift ±10). Enter or
+ * leaving the field applies; Esc puts the old value back.
+ *
+ * With `allowLink`, text that is not a number (such as "n" or "o+10") is handed to `onLink`
+ * instead, and `linkHint` shows what it works out to.
+ */
+const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, round = true, disabled = false, allowLink = false, link = '', onLink, linkHint = null, title, className, inputClassName, ariaLabel, suffix }) => {
+  const shown = allowLink && link ? link : (value === null || value === undefined || Number.isNaN(value) ? '' : String(round ? Math.round(value) : +(+value).toFixed(2)));
+  const [text, setText] = useState(shown);
+  const [focused, setFocused] = useState(false);
+  const [was, setWas] = useState(shown);
+  if (was !== shown && !focused) { setWas(shown); setText(shown); }
+  const clamp = (v) => Math.max(min, Math.min(max, round ? Math.round(v) : v));
+  const commit = () => {
+    const t = text.trim();
+    if (t === shown) return;
+    if (allowLink && onLink && t !== '' && !Number.isFinite(readNumber(t, value || 0))) { onLink(t); return; }
+    if (allowLink && onLink && link && t === '') { onLink(''); return; }
+    const v = readNumber(t, value || 0);
+    if (Number.isFinite(v)) { if (allowLink && link) onLink?.(''); onChange(clamp(v)); } else setText(shown);
+  };
+
+  // drag the label to change the value
+  const drag = useRef(null);
+  const onLabelDown = (e) => {
+    if (disabled || e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    drag.current = { x: e.clientX, start: Number(value) || 0, moved: false };
+  };
+  const onLabelMove = (e) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = e.clientX - d.x;
+    if (Math.abs(dx) < 2 && !d.moved) return;
+    d.moved = true;
+    const k = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+    setText(String(clamp(d.start + Math.round(dx / 2) * step * k)));
+  };
+  const onLabelUp = () => {
+    const d = drag.current; drag.current = null;
+    if (!d?.moved) return;
+    const v = readNumber(text, d.start);
+    if (Number.isFinite(v) && v !== d.start) onChange(clamp(v));
+  };
+
+  return (
+    <label className={cn('block min-w-0', className)} title={title}>
+      {label && (
+        <span
+          className={cn(labelCls, 'flex items-center gap-1 select-none', !disabled && 'cursor-ew-resize')}
+          onPointerDown={onLabelDown} onPointerMove={onLabelMove} onPointerUp={onLabelUp} onPointerCancel={onLabelUp}
+        >{label}{allowLink && link && linkHint && <span className={cn('ml-auto tabular-nums', linkHint.error ? 'text-red-600 dark:text-red-400' : 'text-brand-600 dark:text-brand-400')} title={linkHint.error || 'What the link works out to'}>{linkHint.error ? '!' : linkHint.value}</span>}</span>
+      )}
+      <span className="relative block">
+        <input
+          type="text" inputMode={allowLink ? 'text' : 'decimal'} value={text} disabled={disabled} aria-label={ariaLabel || label}
+          onFocus={(e) => { setFocused(true); e.target.select(); }}
+          onBlur={() => { setFocused(false); commit(); }}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); commit(); e.currentTarget.blur(); }
+            else if (e.key === 'Escape') { e.preventDefault(); setText(shown); e.currentTarget.blur(); }
+            else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !(allowLink && link)) {
+              e.preventDefault();
+              const cur = readNumber(text, value || 0);
+              const base = Number.isFinite(cur) ? cur : (value || 0);
+              const v = clamp(base + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1));
+              setText(String(v)); onChange(v);
+            }
+          }}
+          className={cn(fieldCls, 'mt-0.5 py-1 tabular-nums', allowLink && link && 'text-brand-700 dark:text-brand-300', suffix && 'pr-7', inputClassName)}
+        />
+        {suffix && <span className="absolute right-2 top-1/2 -translate-y-1/2 mt-px text-[10px] text-gray-400 pointer-events-none">{suffix}</span>}
+      </span>
+    </label>
+  );
+};
+
+export default NumberField;
