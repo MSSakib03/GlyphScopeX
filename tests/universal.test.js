@@ -55,3 +55,28 @@ describe('clusters in any virama script', () => {
     expect(r[0].status).toBe('broken');
   });
 });
+
+describe('half and below forms', () => {
+  it('half forms make every Devanagari pair shape without the virama', async () => {
+    const { makeClusterForms } = await import('../src/fontlab/engine/conjuncts.js');
+    let p = await createFont({ family: 'H', upm: 1000, metrics: METRIC_PRESETS.latin, cps: [0x0915, 0x0916, 0x0930, 0x094D, 0x25CC], opentype, parseCff });
+    p = box(p);
+    const res = makeClusterForms(p, 'Deva');
+    expect(res.kind).toBe('half');
+    expect(res.rules).toBe(4); // ka, kha half forms; ra's reph and below form
+    const hb = await getHarfBuzz();
+    const r = testConjuncts(hb, compileProject(res.project), res.project, ['क्ख', 'ख्क', 'र्क', 'क्र']);
+    expect(r.map(x => x.status)).toEqual(['ok', 'ok', 'ok', 'ok']);
+    expect(r[0].glyphs.join(' ')).toMatch(/\.half/);
+  });
+  it('below forms make Khmer pairs stack', async () => {
+    const { makeClusterForms } = await import('../src/fontlab/engine/conjuncts.js');
+    let p = await createFont({ family: 'K', upm: 1000, metrics: METRIC_PRESETS.latin, cps: [0x1780, 0x1781, 0x17D2, 0x25CC], opentype, parseCff });
+    p = box(p);
+    const res = makeClusterForms(p, 'Khmr');
+    expect(res.kind).toBe('below');
+    const hb = await getHarfBuzz();
+    const r = testConjuncts(hb, compileProject(res.project), res.project, ['ក្ខ']);
+    expect(r[0].status).toBe('ok');
+  });
+});

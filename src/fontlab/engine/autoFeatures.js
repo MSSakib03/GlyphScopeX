@@ -11,10 +11,15 @@ const SUFFIX = {
   sups: 'sups', sup: 'sups', superior: 'sups', subs: 'subs', inferior: 'sinf', sinf: 'sinf',
   numr: 'numr', numerator: 'numr', dnom: 'dnom', denominator: 'dnom', case: 'case', titl: 'titl',
   zero: 'zero', hist: 'hist', ornm: 'ornm', locl: null,
+  // joining scripts (Arabic, Syriac, N'Ko, Mongolian…), vertical CJK, Indic forms
+  init: 'init', medi: 'medi', fina: 'fina', isol: 'isol', vert: 'vert', vrt2: 'vert',
+  half: 'half', haln: 'haln', blwf: 'blwf', abvs: 'abvs', blws: 'blws', pstf: 'pstf', pref: 'pref', rphf: 'rphf', nukt: 'nukt',
+  hwid: 'hwid', fwid: 'fwid', pwid: 'pwid', halt: 'halt', jp78: 'jp78', jp83: 'jp83', trad: 'trad', smpl: 'smpl', ruby: 'ruby',
 };
 const featureFor = (suffix) => {
   if (/^ss(0[1-9]|1\d|20)$/.test(suffix)) return suffix;
   if (/^cv\d\d$/.test(suffix)) return suffix;
+  if (/^locl[A-Z]{3}$/.test(suffix)) return 'locl';
   return SUFFIX[suffix] ?? null;
 };
 export const AUTO_FEATURE_LABELS = {
@@ -22,7 +27,11 @@ export const AUTO_FEATURE_LABELS = {
   onum: 'Old-style figures', lnum: 'Lining figures', tnum: 'Tabular figures', pnum: 'Proportional figures',
   sups: 'Superscript', subs: 'Subscript', sinf: 'Scientific inferiors', numr: 'Numerators', dnom: 'Denominators',
   case: 'Case-sensitive forms', titl: 'Titling', zero: 'Slashed zero', hist: 'Historical forms', ornm: 'Ornaments',
-  liga: 'Ligatures', dlig: 'Optional ligatures',
+  liga: 'Ligatures', dlig: 'Optional ligatures', rlig: 'Required ligatures', locl: 'Local forms',
+  init: 'Initial forms', medi: 'Medial forms', fina: 'Final forms', isol: 'Isolated forms', vert: 'Vertical forms',
+  half: 'Half forms', haln: 'Halant forms', blwf: 'Below-base forms', abvs: 'Above-base substitutions', blws: 'Below-base substitutions',
+  pstf: 'Post-base forms', pref: 'Pre-base forms', rphf: 'Reph', nukt: 'Nukta forms', hwid: 'Half widths', fwid: 'Full widths',
+  pwid: 'Proportional widths', halt: 'Alternate half widths', jp78: 'JIS78 forms', jp83: 'JIS83 forms', trad: 'Traditional forms', smpl: 'Simplified forms', ruby: 'Ruby forms',
 };
 
 /** What the font's own GSUB already does: Set of "feature|input names|output". */
@@ -51,6 +60,8 @@ const ownSubs = (p) => {
 };
 
 const LATIN = /^[A-Za-z]+$/;
+// a name of letters of any script: Glyphs-style lam-ar, alef-ar; uni0915; or a character name
+const PART = /^(?:[A-Za-z][A-Za-z0-9]*(?:-[a-z]{2,4})?|uni[0-9A-F]{4,6}|u[0-9A-F]{5,6})$/;
 // ligatures most fonts turn on by default; others go in optional ligatures (dlig)
 const COMMON_LIGA = new Set(['ff', 'fi', 'fl', 'ffi', 'ffl', 'fj', 'ffj', 'ft', 'fft', 'fb', 'ffb', 'fh', 'ffh', 'fk', 'ffk']);
 
@@ -83,6 +94,8 @@ export const autoFeatureRules = (p) => {
     if (n.includes('_')) {
       const parts = n.split('_');
       if (parts.length >= 2 && parts.every(x => names.has(x) && LATIN.test(x))) add(COMMON_LIGA.has(parts.join('')) ? 'liga' : 'dlig', parts, n);
+      // lam_alef-ar and other non-Latin pairs: required in joining scripts, else optional
+      else if (parts.length >= 2 && parts.every(x => names.has(x) && PART.test(x))) add(/-(ar|syr|nko|mong)$/.test(n) || /^lam/.test(n) ? 'rlig' : 'dlig', parts, n);
     }
   });
   const byFeature = {};

@@ -1,7 +1,7 @@
 // Testing Bangla conjuncts (যুক্তাক্ষর): shape each one with HarfBuzz and see whether the font
 // joins it, or shows it broken (the hasanta still visible, a dotted circle, or a missing glyph).
 
-import { SCRIPTS, SCRIPT_BY_ID, scriptOf, isConsonant, consonantsOf } from './scripts';
+import { SCRIPTS, SCRIPT_BY_ID, scriptOf, isConsonant, consonantsOf, CLUSTER_SEEDS } from './scripts';
 import { joiningType, joiningSamples } from './joining';
 import { planLigatures, makeLigatures, nameFor } from './ligature';
 import { addGlyph, addParts } from './edits';
@@ -59,6 +59,9 @@ export const clusterScriptsOf = (project) => {
   return SCRIPTS.filter(sc => ids.has(sc.id));
 };
 
+/** Everyday clusters of a script, for the Problems check: Bangla's long list, others' common ones. */
+export const everydayClusters = (script) => (script === 'Beng' ? BANGLA_CONJUNCTS : (CLUSTER_SEEDS[script] || '').split(/\s+/).filter(Boolean));
+
 /**
  * Clusters to test for a script: the everyday Bangla list, or every pair of the font's
  * consonants joined by the virama (and the font's own consonant + virama + ra / ya, for reph and
@@ -66,6 +69,8 @@ export const clusterScriptsOf = (project) => {
  */
 export const clusterList = (project, script) => {
   if (script === 'Beng') return BANGLA_CONJUNCTS;
+  // Tamil writes most clusters with a visible pulli: only its few real conjuncts are tested
+  if (CLUSTER_FORM[script] === 'visible') return everydayClusters(script);
   const sc = SCRIPT_BY_ID[script];
   if (!sc?.virama) return [];
   const has = new Set(project.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes));
@@ -175,4 +180,72 @@ export const makeConjunct = (p, result) => {
   if (!q.glyphs[gid].advance) q = { ...q, glyphs: q.glyphs.map((g, i) => (i === gid ? { ...g, advance: Math.round(q.upm * 0.6) } : g)) };
   q = { ...q, rules: [...(q.rules || []), { kind: 'sub', feature: 'pres', input: result.glyphs, output: name }] };
   return { project: q, gid };
+};
+
+/**
+ * How a script writes consonant + virama + consonant when there is no conjunct glyph:
+ * 'half' (the first letter's half form, Devanagari, Gujarati…), 'below' (the second letter
+ * under the first, Khmer, Myanmar, Kannada, Telugu, Sinhala, Javanese…) or 'visible' (Tamil).
+ */
+export const CLUSTER_FORM = {
+  Deva: 'half', Gujr: 'half', Beng: 'half', Guru: 'half', Orya: 'half', Tirh: 'half', Kthi: 'half', Mahj: 'half', Shrd: 'half', Sidd: 'half', Modi: 'half', Nand: 'half', Gong: 'half',
+  Taml: 'visible',
+};
+const RA_OFFSET = 0x30; // ra sits at the same offset in each ISCII-based block; its half form is the reph
+
+/**
+ * Half forms (consonant + virama → consonant.half, feature half) or below forms (virama +
+ * consonant → consonant.below, feature blwf) for every consonant of a script in the font: with
+ * them, every pair of consonants shapes without a glyph of its own. The new glyphs are copies of
+ * the letter, ready to redraw.
+ * @returns {{ project, added: number, rules: number, kind: 'half'|'below' }}
+ */
+export const makeClusterForms = (p, script) => {
+  const sc = SCRIPT_BY_ID[script];
+  const kind = CLUSTER_FORM[script] === 'half' ? 'half' : 'below';
+  if (!sc?.virama || CLUSTER_FORM[script] === 'visible') return { project: p, added: 0, rules: 0, kind };
+  const byCp = new Map(); const byName = new Map();
+  p.glyphs.forEach((g, i) => { if (!g.removed) { if (!byName.has(g.name)) byName.set(g.name, i); g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); } });
+  const vg = byCp.get(sc.virama);
+  if (vg === undefined) return { project: p, added: 0, rules: 0, kind };
+  const virama = p.glyphs[vg].name;
+  const feature = kind === 'half' ? 'half' : 'blwf';
+  const ruled = new Set((p.rules || []).filter(r => r.kind === 'sub' && r.feature === feature).map(r => r.input.join(' ')));
+  let q = p; let added = 0; const rules = [];
+  consonantsOf(script).forEach((cp) => {
+    const gid = byCp.get(cp);
+    if (gid === undefined) return;
+    if (kind === 'half' && script !== 'Guru' && (cp & 0x7F) === RA_OFFSET) return; // ra + virama is the reph
+    const base = q.glyphs[gid];
+    const input = kind === 'half' ? [base.name, virama] : [virama, base.name];
+    if (ruled.has(input.join(' '))) return;
+    const name = `${base.name}.${kind}`;
+    let fid = byName.get(name);
+    if (fid === undefined) {
+      const m = kind === 'half'
+        ? { glyph: gid, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }
+        : { glyph: gid, a: 0.6, b: 0, c: 0, d: 0.6, dx: Math.round(-base.advance * 0.8), dy: Math.round(-q.upm * 0.45) };
+      q = addGlyph(q, { name, advance: kind === 'half' ? Math.round(base.advance * 0.7) : 0, components: [m] });
+      fid = q.glyphs.length - 1; byName.set(name, fid); added++;
+    }
+    rules.push({ kind: 'sub', feature, input, output: name });
+  });
+  // half-form scripts: ra + virama is the reph above the next letter, virama + ra the stroke below
+  const raCp = (sc.virama & ~0x7F) | RA_OFFSET;
+  const ra = byCp.get(raCp);
+  if (kind === 'half' && script !== 'Guru' && ra !== undefined && /\p{L}/u.test(String.fromCodePoint(raCp))) {
+    const raName = q.glyphs[ra].name; const adv = q.glyphs[ra].advance;
+    const extra = [
+      ['rphf', [raName, virama], `${raName}.reph`, { glyph: ra, a: 0.45, b: 0, c: 0, d: 0.45, dx: Math.round(-adv * 0.3), dy: Math.round(q.upm * 0.55) }],
+      ['blwf', [virama, raName], `${raName}.below`, { glyph: ra, a: 0.45, b: 0, c: 0, d: 0.45, dx: Math.round(-adv * 0.6), dy: Math.round(-q.upm * 0.25) }],
+    ];
+    const ruledAny = new Set((q.rules || []).filter(r => r.kind === 'sub').map(r => `${r.feature}|${r.input.join(' ')}`));
+    extra.forEach(([feat, input, name, comp]) => {
+      if (ruledAny.has(`${feat}|${input.join(' ')}`)) return;
+      if (!byName.has(name)) { q = addGlyph(q, { name, advance: 0, components: [comp] }); byName.set(name, q.glyphs.length - 1); added++; }
+      rules.push({ kind: 'sub', feature: feat, input, output: name });
+    });
+  }
+  if (rules.length) q = { ...q, rules: [...(q.rules || []), ...rules] };
+  return { project: q, added, rules: rules.length, kind };
 };

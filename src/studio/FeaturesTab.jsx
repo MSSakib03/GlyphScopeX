@@ -10,7 +10,7 @@ import { cn, plural } from '../utils/utils';
 import { getHarfBuzz } from '../utils/hb';
 import { projectToFea, fontToFea, parseFea, applyFea } from '../fontlab/engine/fea';
 import { traceShape } from '../fontlab/engine/trace';
-import { testConjuncts, testJoining, makeConjunct, clusterScriptsOf, clusterList } from '../fontlab/engine/conjuncts';
+import { testConjuncts, testJoining, makeConjunct, clusterScriptsOf, clusterList, makeClusterForms, CLUSTER_FORM } from '../fontlab/engine/conjuncts';
 import { hasJoiningLetters, makeJoiningForms } from '../fontlab/engine/joining';
 import { SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
 import { sourceOf, setGroup, setMeta } from '../fontlab/engine/source';
@@ -272,6 +272,13 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph }) => {
     setTimeout(() => { if (gid !== null) onEditGlyph(gid); }, 0);
   };
   const makeAll = () => apply(p => makeJoiningForms(p, results.filter(r => r.status === 'broken').map(r => r.cp)).project, 'Made the missing joining forms');
+  const formKind = mode && mode !== 'joining' ? (CLUSTER_FORM[mode] || 'below') : null;
+  const makeForms = () => {
+    const res = makeClusterForms(project, mode);
+    if (!res.rules) { toast.error('Every consonant has its form already.'); return; }
+    apply(() => res.project, `Made ${res.kind} forms of ${plural(res.rules, 'consonant')}`);
+    toast.success(`${plural(res.added, 'glyph')} made, each a copy of its letter: redraw them in Glyphs, then test again.`);
+  };
   if (!options.length) {
     return <Card title="Shaping test" text="This font has no letters that join through a virama (Devanagari, Bangla, Tamil, Khmer, Myanmar, Sinhala, Javanese…) or into joining forms (Arabic, Syriac, N’Ko, Mongolian…). Add some, and their test appears here." />;
   }
@@ -291,6 +298,7 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph }) => {
             <span className="text-amber-700 dark:text-amber-300">{counts.broken} {mode === 'joining' ? 'lack forms' : 'don’t join'}</span>
             {mode !== 'joining' && <span className="text-gray-500">{counts.missing} need letters</span>}
             {mode === 'joining' && counts.broken > 0 && <Button size="sm" variant="secondary" onClick={makeAll}>Make all missing forms</Button>}
+            {formKind && formKind !== 'visible' && counts.broken > 0 && <Button size="sm" variant="secondary" onClick={makeForms} title={formKind === 'half' ? 'A half form for each consonant (with the rule that uses it before another consonant), so every pair shapes' : 'A form under the line for each consonant (with its rule), so every pair stacks'}>Make {formKind} forms for every consonant</Button>}
             <label className="ml-auto flex items-center gap-1.5 text-gray-600 dark:text-gray-300"><input type="checkbox" checked={show === 'all'} onChange={(e) => setShow(e.target.checked ? 'all' : 'problems')} className="rounded text-brand-600" /> Show all</label>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">

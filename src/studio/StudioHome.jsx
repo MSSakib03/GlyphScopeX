@@ -71,7 +71,7 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont,
           <button type="button" onClick={onNew} className="text-left p-5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white transition-colors shadow-sm">
             <Plus size={22} />
             <span className="block mt-3 text-base font-semibold">{t('New font')}</span>
-            <span className="block text-sm text-white/80">{t('Bangla, Latin, both, handwriting or icons: pick a start and draw.')}</span>
+            <span className="block text-sm text-white/80">{t('Any language or script: pick the languages, and the Studio sets up the letters, proportions and rules.')}</span>
           </button>
           <div className="p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
             <FilePen size={22} className="text-brand-600 dark:text-brand-400" />
@@ -107,7 +107,7 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont,
         <section>
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">{t('More ways to make a font')}</h2>
           <div className="grid sm:grid-cols-3 gap-3">
-            {[[Combine, 'Join two fonts', 'Bangla from one font and Latin from another, as one font.', onJoin], [Spline, 'Variable font from fonts', 'Light and Bold become one font with a weight slider.', onVariable], [Layers, 'Fix many fonts at once', 'Line spacing, names and licence for a whole family.', onBatch]].map(([wayIcon, title, text, fn]) => { const WayIcon = wayIcon; return (
+            {[[Combine, 'Join two fonts', 'Arabic, Devanagari or Bangla from one font and Latin from another, as one font.', onJoin], [Spline, 'Variable font from fonts', 'Light and Bold become one font with a weight slider.', onVariable], [Layers, 'Fix many fonts at once', 'Line spacing, names and licence for a whole family.', onBatch]].map(([wayIcon, title, text, fn]) => { const WayIcon = wayIcon; return (
               <button key={title} type="button" onClick={fn} className="text-left p-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors">
                 <WayIcon size={18} className="text-brand-600 dark:text-brand-400" />
                 <span className="block mt-2 text-sm font-semibold text-gray-900 dark:text-white">{t(title)}</span>

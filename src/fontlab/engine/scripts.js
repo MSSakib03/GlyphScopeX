@@ -230,8 +230,9 @@ export const metricsForScripts = (ids) => {
 
 /** The main script of a project: the one it was made for, else the one most of its letters are in. */
 export const mainScriptOf = (p) => {
-  const chosen = p.design?.settings?.scripts?.[0];
-  if (SCRIPT_BY_ID[chosen]) return chosen;
+  // the first chosen script that isn't Latin (Latin is usually the companion), else Latin
+  const chosen = (p.design?.settings?.scripts || []).filter(id => SCRIPT_BY_ID[id]);
+  if (chosen.length) return chosen.find(id => id !== 'Latn') || chosen[0];
   const n = new Map();
   p.glyphs.forEach(g => { if (!g.removed && g.unicodes.length) { const id = scriptOf(g.unicodes[0]); if (SCRIPT_BY_ID[id] && id !== 'Zsym') n.set(id, (n.get(id) || 0) + (id === 'Latn' ? 0.5 : 1)); } });
   return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'Latn';

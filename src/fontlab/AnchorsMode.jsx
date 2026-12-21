@@ -292,7 +292,7 @@ const AnchorsMode = ({ project, apply, family }) => {
       {cls && (
         <div className={cn(panelCls, 'p-4 space-y-2')}>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Try it</h3>
-          <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder={text || 'Type Bangla with marks, such as কু খু গৃ'} aria-label="Text to try" className={fieldCls} />
+          <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder={text || 'Type letters with marks: কু गृ é بِ'} aria-label="Text to try" className={fieldCls} />
           {text && <div className="text-gray-900 dark:text-gray-100 break-words" style={{ fontFamily: family ? `"${family}"` : undefined, fontSize: 48, lineHeight: 1.6 }}>{text}</div>}
           <p className="text-[11px] text-gray-500 dark:text-gray-400">Shown with the font as it is now, your positions included.</p>
         </div>
