@@ -1,20 +1,40 @@
 // The Kerning tab: every pair in a table (filter, change, delete) and the kerning groups.
 
 import React, { useMemo, useState } from 'react';
-import { Trash2, Eye, Search } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { Trash2, Eye, Search, Plus, Wand2 } from 'lucide-react';
+import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { sourceOf, setSource } from '../fontlab/engine/source';
+import { sourceOf, setSource, setKernGroup } from '../fontlab/engine/source';
+import { groupAccented } from '../fontlab/engine/kernGroups';
+import { parseGlyphList } from './glyphSets';
 import NumberField from './NumberField';
 import { fieldCls } from './styles';
 
 const show = (name) => (name.startsWith('@kern1.') || name.startsWith('@kern2.') ? `@${name.slice(7)}` : name);
 
-const KerningTab = ({ project, apply, onShowPair }) => {
+const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
   const src = sourceOf(project);
   const kerning = useMemo(() => src.kerning || {}, [src.kerning]);
   const groups = useMemo(() => src.groups || {}, [src.groups]);
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('pair');
+  const [gName, setGName] = useState('');
+  const [gText, setGText] = useState('');
+  const [sides, setSides] = useState({ left: true, right: true });
+  const makeGroup = () => {
+    const name = gName.trim().replace(/^@/, '').replace(/\s+/g, '_');
+    const members = [...new Set([...parseGlyphList(gText, project).filter(x => x.gid !== undefined).map(x => project.glyphs[x.gid].name), ...(gText.trim() ? [] : gridNames)])];
+    if (!name || !members.length) { toast.error(!name ? 'Give the group a name.' : 'Type the glyphs, or select them in the Font tab.'); return; }
+    const on = ['left', 'right'].filter(k => sides[k]);
+    apply(p => on.reduce((acc, side) => members.reduce((a, n) => setKernGroup(a, n, side, name), acc), p), `Kerning group ${name}`);
+    setGName(''); setGText('');
+  };
+  const autoGroups = () => {
+    let done = null;
+    apply((p) => { const r = groupAccented(p); done = r; return r.project; }, 'Grouped accented letters');
+    setTimeout(() => (done?.glyphs ? toast.success(`${plural(done.glyphs, 'glyph side')} put in ${plural(done.groups, 'group')}.`) : toast('No accented letters to group.')), 0);
+  };
   const charOfName = useMemo(() => {
     const m = new Map();
     project.glyphs.forEach(g => { if (!g.removed && g.unicodes[0] !== undefined) m.set(g.name, String.fromCodePoint(g.unicodes[0])); });
@@ -37,7 +57,7 @@ const KerningTab = ({ project, apply, onShowPair }) => {
 
   const setValue = (key, value) => apply((p) => { const k = { ...sourceOf(p).kerning }; if (value) k[key] = value; else delete k[key]; return setSource(p, { kerning: k }); }, 'Changed a kerning pair');
   const remove = (key) => apply((p) => { const k = { ...sourceOf(p).kerning }; delete k[key]; return setSource(p, { kerning: k }); }, 'Removed a kerning pair');
-  const groupRows = Object.entries(groups).filter(([k]) => k.startsWith('@kern'));
+  const groupRows = Object.entries(groups).filter(([k]) => k.startsWith('@kern')).sort(([a], [b]) => a.slice(7).localeCompare(b.slice(7)) || a.localeCompare(b));
 
   return (
     <div className="h-full flex min-h-0">
@@ -74,11 +94,23 @@ const KerningTab = ({ project, apply, onShowPair }) => {
       </div>
       <aside className="hidden lg:block w-72 shrink-0 border-l border-gray-200 dark:border-gray-800 overflow-y-auto custom-scrollbar p-3" aria-label="Kerning groups">
         <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-2">Groups</h3>
+        <div className="mb-4 space-y-2 rounded-lg border border-gray-200 dark:border-gray-800 p-2">
+          <input value={gName} onChange={(e) => setGName(e.target.value)} placeholder="Group name, e.g. O" aria-label="Group name" className={fieldCls} />
+          <input value={gText} onChange={(e) => setGText(e.target.value)} placeholder={gridNames.length ? `${gridNames.length} selected in the Font tab, or type: O C G Q` : 'Glyphs: O C G Q'} aria-label="Glyphs in the group" className={fieldCls} />
+          <div className="flex items-center gap-3 text-xs text-gray-600 dark:text-gray-300">
+            {[['right', 'Left side'], ['left', 'Right side']].map(([k, label]) => <label key={k} className="flex items-center gap-1"><input type="checkbox" checked={sides[k]} onChange={(e) => setSides(x => ({ ...x, [k]: e.target.checked }))} className="rounded text-brand-600" />{label}</label>)}
+          </div>
+          <div className="flex gap-1.5">
+            <Button size="sm" onClick={makeGroup} disabled={!sides.left && !sides.right}><Plus size={14} /> Make</Button>
+            <Button size="sm" variant="outline" onClick={autoGroups} title="À Á Â … kern like A"><Wand2 size={14} /> Accented letters</Button>
+          </div>
+          <p className="text-[10px] text-gray-500">Group glyphs whose sides have the same shape: the left sides of O C G Q, the right sides of O D Q.</p>
+        </div>
         {!groupRows.length && <p className="text-xs text-gray-500">Glyphs with the same shape on one side kern alike. Put them in a group from the inspector (Kern group fields), and kerning one kerns them all.</p>}
         <ul className="space-y-2">
           {groupRows.map(([name, members]) => (
             <li key={name} className="text-xs">
-              <div className="font-medium text-gray-800 dark:text-gray-200">{show(name)} <span className="text-gray-400 font-normal">{name.startsWith('@kern1.') ? 'left of a pair' : 'right of a pair'}</span></div>
+              <div className="font-medium text-gray-800 dark:text-gray-200">{show(name)} <span className="text-gray-400 font-normal">{name.startsWith('@kern1.') ? 'right side' : 'left side'}</span></div>
               <div className="text-gray-500 break-words">{members.map(n => charOfName.get(n) || n).join(' ')}</div>
             </li>
           ))}

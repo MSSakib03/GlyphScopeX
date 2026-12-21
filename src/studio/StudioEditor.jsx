@@ -371,7 +371,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
       else openTab(where);
     }} onAddChars={addChars} />;
   } else if (tab.type === 'kerning') {
-    body = <KerningTab project={project} apply={apply} onShowPair={(text) => newTextTab(text)} />;
+    body = <KerningTab project={project} apply={apply} onShowPair={(text) => newTextTab(text)} gridNames={[...gridSel].map(g => project.glyphs[g]?.name).filter(Boolean)} />;
   } else if (tab.type === 'features') {
     body = (
       <Suspense fallback={<Loading />}>

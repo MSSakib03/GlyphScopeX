@@ -23,7 +23,7 @@ export const RULE_FEATURES = [
   { tag: 'kern', label: 'Kerning pair', kind: 'kern' },
 ];
 // Every script a rule may be for: Latin, Greek and Cyrillic, and the Indic scripts (old and new tags)
-export const RULE_SCRIPTS = ['DFLT', 'latn', 'grek', 'cyrl', 'beng', 'bng2', 'deva', 'dev2', 'guru', 'gur2', 'gujr', 'gjr2', 'orya', 'ory2', 'taml', 'tml2', 'telu', 'tel2', 'knda', 'knd2', 'mlym', 'mlm2'];
+export const RULE_SCRIPTS = ['DFLT', 'latn', 'grek', 'cyrl', 'beng', 'bng2', 'deva', 'dev2', 'guru', 'gur2', 'gujr', 'gjr2', 'orya', 'ory2', 'taml', 'tml2', 'telu', 'tel2', 'knda', 'knd2', 'mlym', 'mlm2', 'arab', 'hebr', 'syrc', 'thaa', 'nko '];
 
 /** Glyph ids for names (first match), or null where a name isn't in the font. */
 const idsOf = (p, names) => {

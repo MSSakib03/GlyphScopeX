@@ -495,8 +495,15 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     setTab({ activeIdx: i });
     if (it.gid !== current) { setCurrent(it.gid); setPointSel(new Set()); }
   };
+  // The pair as the font stores it: in reading order, so in right-to-left text (clusters going
+  // down from left to right) the glyph on the right comes first
+  const pairAt = (idx) => {
+    const a = layout[idx - 1]; const b = layout[idx];
+    const rtl = a.cluster !== undefined && b.cluster !== undefined && a.cluster > b.cluster;
+    return rtl ? [project.glyphs[b.gid], project.glyphs[a.gid]] : [project.glyphs[a.gid], project.glyphs[b.gid]];
+  };
   const kernPair = (idx, fn, exception = false) => {
-    const L = project.glyphs[layout[idx - 1].gid]; const R = project.glyphs[layout[idx].gid];
+    const [L, R] = pairAt(idx);
     apply((p) => setKern(p, L.name, R.name, r(fn(kernFor(p, L.name, R.name).value)), { exception }), `Kerned ${L.name} ${R.name}`);
   };
 
@@ -583,7 +590,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   if (display.kerning !== false && (mode === 'kern' || mode === 'space')) {
     layout.forEach((it, i) => {
       if (i === 0 || layout[i - 1].line !== it.line) return;
-      const v = kernDraft && kernDraft.idx === i ? kernFor(project, project.glyphs[layout[i - 1].gid].name, project.glyphs[it.gid].name).value + kernDraft.d : kernFor(project, project.glyphs[layout[i - 1].gid].name, project.glyphs[it.gid].name).value;
+      const [PL, PR] = pairAt(i);
+      const v = kernFor(project, PL.name, PR.name).value + (kernDraft && kernDraft.idx === i ? kernDraft.d : 0);
       if (!v && mode !== 'kern') return;
       if (!v && i !== activeIdx) return;
       kernBadges.push(
