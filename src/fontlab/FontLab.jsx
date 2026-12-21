@@ -24,6 +24,7 @@ import GlyphPanel from './GlyphPanel';
 import { ExportPanel, ProjectPanel } from './LabPanels';
 import { buildFontFile, defaultFileStem, readUfo } from './labExport';
 import ActionsDialog from '../editor/ActionsDialog';
+import ScriptPanel from '../editor/ScriptPanel';
 import CommandPalette from '../editor/CommandPalette';
 import TextView from '../editor/TextView';
 import KerningPanel from '../editor/KerningPanel';
@@ -61,6 +62,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
   const [inspOpen, setInspOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
   const [palette, setPalette] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [scriptOpen, setScriptOpen] = useState(false);
   const [checksOff, setChecksOffState] = useState(() => { try { const v = JSON.parse(localStorage.getItem('gsx.lab.checksOff') || '[]'); return Array.isArray(v) && v.length ? new Set(v) : null; } catch { return null; } });
   const setChecksOff = (set) => { const next = set?.size ? set : null; setChecksOffState(next); try { localStorage.setItem('gsx.lab.checksOff', JSON.stringify(next ? [...next] : [])); } catch { /* private mode */ } };
   const lastCommand = useRef(null);
@@ -323,6 +325,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
       { id: 'edit-glyph', group: 'Glyph', label: 'Draw the selected glyph', keys: 'Enter', icon: Type, run: () => editGlyph(sel[0]), disabled: sel.length === 1 ? '' : 'Select one glyph first' },
       { id: 'inspector', group: 'View', label: inspOpen ? 'Hide the inspector' : 'Show the inspector', keys: `${MOD_KEY}+I`, icon: PanelRight, run: () => setInspOpen(o => !o) },
       { id: 'actions', group: 'Glyphs', label: 'Actions: bolder, outline, shadow, round corners, clean up…', run: () => setActionsOpen(true) },
+      { id: 'script', group: 'Glyphs', label: 'Run a script (JavaScript)…', run: () => setScriptOpen(true) },
       { id: 'insp-kerning', group: 'Kerning', label: 'Kerning pairs made in this project', run: () => showInspector('kerning') },
       { id: 'insp-project', group: 'Project', label: 'Project: history, versions and other projects', run: () => showInspector('project') },
       { id: 'dl-ttf', group: 'Download', label: 'Download as TTF', icon: Download, run: () => download('ttf') },
@@ -417,6 +420,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
   return (
     <div className="h-full flex flex-col min-h-0 animate-fade-in">
       <ConfirmationModal isOpen={!!ask} title={ask?.title} message={ask?.message} confirmText={ask?.confirmText} isDangerous onConfirm={() => answer(true)} onCancel={() => answer(false)} />
+      {scriptOpen && <ScriptPanel project={doc.project} apply={apply} selection={selection} onClose={() => setScriptOpen(false)} />}
       {actionsOpen && <ActionsDialog project={doc.project} apply={apply} selection={selection} onClose={() => setActionsOpen(false)} />}
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} glyphs={doc.project.glyphs} onGlyph={(gid) => editGlyph(gid)} />
 
