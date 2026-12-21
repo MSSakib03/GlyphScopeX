@@ -50,3 +50,24 @@ describe('PANOSE from the font', () => {
     expect(pan[3]).toBe(9);
   });
 });
+
+describe('drawing helpers', () => {
+  it('rapid contour: corners make lines, smooth points make curves', async () => {
+    const { rapidContour } = await import('../src/fontlab/engine/drawTools.js');
+    const square = rapidContour([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]);
+    expect(square.every(p => p.on)).toBe(true);
+    const round = rapidContour([{ x: 0, y: 0, smooth: true }, { x: 100, y: 0, smooth: true }, { x: 100, y: 100, smooth: true }]);
+    expect(round.some(p => !p.on)).toBe(true);
+  });
+  it('mesh warp moves points with their nodes and leaves an unbent mesh alone', async () => {
+    const { meshWarp, meshNodes } = await import('../src/fontlab/engine/drawTools.js');
+    const box = { x0: 0, y0: 0, x1: 100, y1: 100 };
+    const cs = [[{ x: 0, y: 0, on: true }, { x: 100, y: 100, on: true }, { x: 50, y: 50, on: true }]];
+    expect(meshWarp(cs, null, box, meshNodes(box))).toEqual(cs);
+    const nodes = meshNodes(box); nodes[8] = { x: 120, y: 100 };
+    const out = meshWarp(cs, null, box, nodes);
+    expect(out[0][1].x).toBe(120);
+    expect(out[0][0].x).toBe(0);
+    expect(out[0][2].x).toBe(50);
+  });
+});

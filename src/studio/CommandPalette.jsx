@@ -72,7 +72,7 @@ const CommandPalette = ({ commands, ctx, project, onGlyph, onClose }) => {
             }
             const { c, ok } = r;
             return (
-              <button key={c.id} data-i={i} type="button" onClick={() => choose(r)} onPointerMove={() => setAt(i)} disabled={ok !== true}
+              <button key={c.id || `c${i}`} data-i={i} type="button" onClick={() => choose(r)} onPointerMove={() => setAt(i)} disabled={ok !== true}
                 title={typeof ok === 'string' ? ok : c.hint}
                 className={cn('w-full flex items-center gap-3 px-3 py-1.5 text-left text-sm disabled:opacity-45', i === at ? 'bg-brand-50 dark:bg-gray-800' : '')}>
                 <span className="w-16 shrink-0 text-[11px] text-gray-400 truncate">{c.menuLabel}</span>

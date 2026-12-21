@@ -88,6 +88,22 @@ export const fitFreehand = (points, { tolerance = 6, closed = true, loop = false
     const cos = (v1.x * v2.x + v1.y * v2.y) / ((Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y)) || 1);
     return cos < 0.5;
   };
+  return throughPoints(pts, corner);
+};
+
+/**
+ * A closed contour through the clicked points (FontLab's Rapid tool): a click is a corner, a
+ * smooth click (pts[i].smooth) a point the curve flows through; corners join with straight
+ * lines, and the curves around smooth points follow their neighbours (Catmull–Rom).
+ */
+export const rapidContour = (pts) => {
+  if (pts.length < 3) return null;
+  return throughPoints(pts, (i) => !pts[((i % pts.length) + pts.length) % pts.length].smooth);
+};
+
+const throughPoints = (pts, corner) => {
+  const n = pts.length;
+  const at = (i) => pts[(i + n) % n];
   const out = [];
   for (let i = 0; i < n; i++) {
     const p0 = at(i - 1); const p1 = at(i); const p2 = at(i + 1); const p3 = at(i + 2);
@@ -190,3 +206,38 @@ export const cornerPoints = (contours, keys, radius, mode = 'round') => contours
   });
   return out;
 });
+
+/**
+ * Mesh warp (FontLab's Mesh transformation): a 3×3 grid of nodes over `box`; moving nodes bends
+ * the points inside the box with them (bilinear within each of the four cells).
+ * @param {object[][]} contours
+ * @param {Set<string>|null} keys  'ci:pi' points to move; null for every point
+ * @param {{x0:number,y0:number,x1:number,y1:number}} box
+ * @param {{x:number,y:number}[]} nodes  9 nodes, row by row from the bottom left
+ */
+export const meshWarp = (contours, keys, box, nodes) => {
+  const w = box.x1 - box.x0 || 1; const h = box.y1 - box.y0 || 1;
+  const at = (i, j) => nodes[j * 3 + i];
+  const map = (x, y) => {
+    const u = Math.max(0, Math.min(1, (x - box.x0) / w)) * 2; const v = Math.max(0, Math.min(1, (y - box.y0) / h)) * 2;
+    const i = Math.min(1, Math.floor(u)); const j = Math.min(1, Math.floor(v));
+    const s = u - i; const t = v - j;
+    const a = at(i, j); const b = at(i + 1, j); const c = at(i, j + 1); const d = at(i + 1, j + 1);
+    return {
+      x: (1 - s) * (1 - t) * a.x + s * (1 - t) * b.x + (1 - s) * t * c.x + s * t * d.x,
+      y: (1 - s) * (1 - t) * a.y + s * (1 - t) * b.y + (1 - s) * t * c.y + s * t * d.y,
+    };
+  };
+  return contours.map((c, ci) => c.map((p, pi) => {
+    if (keys && !keys.has(`${ci}:${pi}`)) return p;
+    const q = map(p.x, p.y);
+    return { ...p, x: Math.round(q.x), y: Math.round(q.y) };
+  }));
+};
+
+/** The 3×3 nodes of an unbent mesh over a box. */
+export const meshNodes = (box) => {
+  const out = [];
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) out.push({ x: box.x0 + (box.x1 - box.x0) * i / 2, y: box.y0 + (box.y1 - box.y0) * j / 2 });
+  return out;
+};

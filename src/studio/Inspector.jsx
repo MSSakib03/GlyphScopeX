@@ -183,7 +183,45 @@ const HistoryPanel = ({ doc, undo, redo, jump }) => {
   );
 };
 
-const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, gridSel, onFontTab, extraPanels }) => {
+/** Saved point selections of a glyph (FontLab's saved selections): name a selection, get it back later. */
+const SelectionsPanel = ({ project, apply, current, pointSel, setPointSel }) => {
+  const g = project.glyphs[current];
+  const saved = g.meta?.selections || {};
+  const [name, setName] = useState('');
+  const names = Object.keys(saved);
+  const save = () => {
+    const n = name.trim() || `Selection ${names.length + 1}`;
+    apply(p => setMeta(p, [current], { selections: { ...(p.glyphs[current].meta?.selections || {}), [n]: [...pointSel] } }), `Saved the selection “${n}”`);
+    setName('');
+  };
+  const remove = (n) => apply(p => { const next = { ...(p.glyphs[current].meta?.selections || {}) }; delete next[n]; return setMeta(p, [current], { selections: Object.keys(next).length ? next : undefined }); }, `Removed the selection “${n}”`);
+  const count = g.contours.reduce((a, c) => a + c.length, 0);
+  return (
+    <Panel id="selections" title="Saved selections" summary={names.length ? String(names.length) : ''} defaultOpen={false}>
+      <div className="space-y-2">
+        {pointSel.size > 0 && (
+          <div className="flex gap-1.5">
+            <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} placeholder={`Name the ${pointSel.size} points`} aria-label="Selection name" className={fieldCls} />
+            <button type="button" onClick={save} className="shrink-0 px-2 rounded-md text-xs font-medium bg-brand-600 text-white hover:bg-brand-700">Save</button>
+          </div>
+        )}
+        {!names.length && <p className="text-[11px] text-gray-500">Select points (a stem, a serif) and save them, to pick the same points again in one click.</p>}
+        {names.map(n => {
+          const keys = saved[n].filter(k => { const [ci, pi] = parseKey(k); return g.contours[ci]?.[pi]; });
+          return (
+            <div key={n} className="flex items-center gap-2 text-xs">
+              <button type="button" onClick={() => setPointSel(new Set(keys))} className="flex-1 text-left truncate text-brand-700 dark:text-brand-300 hover:underline" title={`${keys.length} of ${count} points`}>{n}</button>
+              <span className="text-[10px] text-gray-400 tabular-nums">{keys.length}</span>
+              <button type="button" onClick={() => remove(n)} aria-label={`Remove the selection ${n}`} className="text-gray-400 hover:text-red-600">×</button>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+};
+
+const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSel, gridSel, onFontTab, extraPanels }) => {
   const project = doc.project;
   const g = current !== null ? project.glyphs[current] : null;
   const many = onFontTab && gridSel.size > 1;
@@ -211,6 +249,7 @@ const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, gridSel, o
         ) : <p className="text-xs text-gray-500">Pick a glyph in the grid or in the text.</p>}
       </Panel>
       <TransformPanel project={project} apply={apply} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} />
+      {!onFontTab && g && !g.components?.length && setPointSel && <SelectionsPanel project={project} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
       {extraPanels}
       <HistoryPanel doc={doc} undo={undo} redo={redo} jump={jump} />
     </div>

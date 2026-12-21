@@ -222,3 +222,15 @@ export const strokePolyline = (points, width, { cap = 'round' } = {}) => {
     return fromSk(p);
   });
 };
+
+/**
+ * Rub out the outline along a dragged line (FontLab's Eraser): a round band `width` units wide
+ * is cut from the contours.
+ */
+export const eraseAlong = (contours, points, width) => {
+  if (!contours.length || points.length < 1 || width <= 0) return contours;
+  const pts = points.length === 1 ? [points[0], { x: points[0].x + 0.5, y: points[0].y }] : points;
+  const path = [...pts, ...pts.slice(1, -1).reverse()].map(p => ({ x: p.x, y: p.y, on: true }));
+  const band = strokeContours([path], width, { join: 'round' });
+  return band.length ? combine(contours, band, 'difference') : contours;
+};

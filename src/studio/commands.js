@@ -64,8 +64,9 @@ export const commandForKey = (cmds, e) => {
 /** Search the commands for the palette: every word must match the label, menu or hint. */
 export const searchCommands = (cmds, q) => {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return cmds;
-  return cmds.filter((c) => {
+  const real = cmds.filter(c => c.id && c.label); // not the menus' separators
+  if (!words.length) return real;
+  return real.filter((c) => {
     const hay = `${c.label} ${c.menuLabel || ''} ${c.hint || ''} ${c.id}`.toLowerCase();
     return words.every(w => hay.includes(w));
   });

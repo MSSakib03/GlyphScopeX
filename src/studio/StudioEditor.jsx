@@ -2,7 +2,7 @@
 // a tool strip, the canvas or grid, the inspector, and a status bar with the problems count.
 
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, Undo2, Redo2, Search, Download, Play, AlertTriangle, CheckCircle2, PanelRight, X, Plus, MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Grid3x3, Type, ListChecks, Replace, Columns2, FileText, Magnet } from 'lucide-react';
+import { ChevronLeft, Undo2, Redo2, Search, Download, Play, AlertTriangle, CheckCircle2, PanelRight, X, Plus, MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Grid3x3, Type, ListChecks, Replace, Columns2, FileText, Magnet, Eraser, Grid2x2, Waypoints } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn, plural } from '../utils/utils';
 import { familyName, glyphBounds } from '../fontlab/engine/project';
@@ -40,11 +40,14 @@ const TOOLS = [
   { id: 'select', label: 'Select contours', icon: MousePointer2, keys: 'V' },
   { id: 'points', label: 'Points and handles', icon: Spline, keys: 'A' },
   { id: 'pen', label: 'Pen', icon: PenTool, keys: 'P' },
+  { id: 'rapid', label: 'Rapid pen (click corners; Alt-click smooth points; Enter closes)', icon: Waypoints, keys: 'Shift+P' },
   { id: 'pencil', label: 'Pencil (freehand)', icon: Pencil, keys: 'N' },
+  { id: 'eraser', label: 'Eraser (rub out part of the outline)', icon: Eraser, keys: 'Shift+E' },
   { id: 'rect', label: 'Rectangle', icon: Square, keys: 'U' },
   { id: 'ellipse', label: 'Ellipse', icon: Circle, keys: 'Shift+U' },
   { id: 'knife', label: 'Knife (cut contours)', icon: Scissors, keys: 'K' },
-  { id: 'measure', label: 'Measure', icon: Ruler, keys: 'M' },
+  { id: 'measure', label: 'Measure (stems and distances)', icon: Ruler, keys: 'M' },
+  { id: 'warp', label: 'Mesh warp (bend the selection or the whole glyph)', icon: Grid2x2, keys: 'W' },
   { id: 'hand', label: 'Move the view (or hold Space)', icon: Hand, keys: 'H' },
   { id: 'zoom', label: 'Zoom (Alt to zoom out)', icon: ZoomIn, keys: 'Z' },
 ];
@@ -443,7 +446,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
         <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950">{body}</main>
         {ui.inspector && ['font', 'text', 'progress'].includes(tab.type) && (
           <aside className="w-[300px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 max-md:absolute max-md:right-0 max-md:inset-y-0 max-md:z-30 max-md:shadow-2xl" aria-label="Inspector">
-            <Inspector doc={doc} apply={apply} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} />
+            <Inspector doc={doc} apply={apply} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} />
           </aside>
         )}
       </div>

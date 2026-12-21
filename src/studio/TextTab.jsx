@@ -9,11 +9,11 @@ import { cn } from '../utils/utils';
 import { resolveContours, glyphBounds } from '../fontlab/engine/project';
 import { setOutline, setSpacing } from '../fontlab/engine/edits';
 import { contoursToPath } from '../fontlab/engine/outline';
-import { keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, explicitImplied } from '../fontlab/editorOps';
-import { knifeCut, fitFreehand, snapTo } from '../fontlab/engine/drawTools';
+import { allKeys, boundsOfKeys, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, explicitImplied } from '../fontlab/editorOps';
+import { knifeCut, fitFreehand, snapTo, rapidContour, meshWarp, meshNodes } from '../fontlab/engine/drawTools';
 import { lineHits } from '../fontlab/engine/contourOps';
 import { kernFor, setKern } from '../fontlab/engine/kerning';
-import { loadPathOps } from '../fontlab/engine/pathops';
+import { loadPathOps, eraseAlong } from '../fontlab/engine/pathops';
 import { pushTextHistory, sourceOf } from '../fontlab/engine/source';
 import { parseEditText, layoutEditText, TEXT_PRESETS } from '../editor/textLine';
 import { glyphPath, verticalFrame } from '../fontlab/labUtils';
@@ -126,10 +126,21 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const [line, setLine] = useState(null); // knife / measure: { a, b } glyph units
   const [stroke, setStroke] = useState(null); // pencil points
   const [pen, setPen] = useState(null); // { ci, handle }
+  const [rapid, setRapid] = useState(null); // Rapid tool: clicked points [{ x, y, smooth }]
+  const [warpNodes, setWarpNodes] = useState(null); // mesh nodes while one is dragged
   const [snapGuide, setSnapGuide] = useState(null);
-  useEffect(() => { setDraft(null); setPen(null); }, [current]);
+  useEffect(() => { setDraft(null); setPen(null); setRapid(null); }, [current]);
 
   const contours = useMemo(() => draft || g?.contours || [], [draft, g]);
+  // the mesh covers the selected points, or the whole outline
+  const warpBox = useMemo(() => {
+    if (tool !== 'warp' || !g?.contours.length) return null;
+    const base = g.contours; // a drag changes only the draft, so the mesh stays where it started
+    const b = boundsOfKeys(base, pointSel.size > 1 ? pointSel : new Set(allKeys(base)));
+    if (!b) return null;
+    const box = { x0: b.xMin, y0: b.yMin, x1: b.xMax, y1: b.yMax };
+    return box.x1 > box.x0 && box.y1 > box.y0 ? box : null;
+  }, [tool, g, pointSel]);
   const layout = useMemo(() => {
     // items with live spacing and kerning drafts applied
     const extra = new Map(); // per line, running shift
@@ -309,7 +320,18 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (tool === 'pen') { penDown(e, L); return; }
     if (tool === 'rect' || tool === 'ellipse') { drag.current = { kind: 'shape', a: snapPoint(L.gx, L.gy) }; setShape({ kind: tool, a: drag.current.a, b: drag.current.a }); return; }
     if (tool === 'knife' || tool === 'measure') { const a = { x: L.gx, y: L.gy }; drag.current = { kind: tool, a }; setLine({ a, b: a }); return; }
-    if (tool === 'pencil') { drag.current = { kind: 'pencil', pts: [{ x: L.gx, y: L.gy }] }; setStroke([{ x: L.gx, y: L.gy }]); }
+    if (tool === 'pencil' || tool === 'eraser') { drag.current = { kind: tool, pts: [{ x: L.gx, y: L.gy }] }; setStroke([{ x: L.gx, y: L.gy }]); return; }
+    if (tool === 'rapid') {
+      const pt = snapPoint(L.gx, L.gy);
+      if (rapid?.length >= 3 && Math.hypot(rapid[0].x - pt.x, rapid[0].y - pt.y) * s < 9) { closeRapid(rapid); return; }
+      setRapid([...(rapid || []), { x: pt.x, y: pt.y, smooth: e.altKey || e.shiftKey }]);
+      return;
+    }
+    if (tool === 'warp' && warpBox) {
+      const nodes = meshNodes(warpBox);
+      const ni = nodes.findIndex(n => Math.hypot(n.x - L.gx, n.y - L.gy) * s < 9);
+      if (ni >= 0) { drag.current = { kind: 'warp', ni, nodes, start: L, base: contours }; setWarpNodes(nodes); }
+    }
   };
 
   const startPan = (e) => {
@@ -346,7 +368,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       setLine({ a: d.a, b });
       return;
     }
-    if (d.kind === 'pencil') { d.pts.push({ x: L.gx, y: L.gy }); setStroke([...d.pts]); return; }
+    if (d.kind === 'pencil' || d.kind === 'eraser') { d.pts.push({ x: L.gx, y: L.gy }); setStroke([...d.pts]); return; }
+    if (d.kind === 'warp') {
+      const nodes = d.nodes.map((n, i) => (i === d.ni ? { x: r(n.x + L.gx - d.start.gx), y: r(n.y + L.gy - d.start.gy) } : n));
+      setWarpNodes(nodes);
+      setDraft(meshWarp(d.base, pointSel.size ? pointSel : null, warpBox, nodes));
+      return;
+    }
     if (d.kind === 'pen') {
       const h = { x: r(L.gx), y: r(L.gy) };
       d.handle = h;
@@ -421,6 +449,20 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       return;
     }
     if (d.kind === 'pen') { if (draft) commitOutline(draft, 'Drew with the pen'); }
+    if (d.kind === 'warp') { setWarpNodes(null); if (draft) commitOutline(draft, 'Bent with the mesh'); }
+    if (d.kind === 'eraser') {
+      setStroke(null);
+      const width = Math.max(4, tab.eraser || 40);
+      loadPathOps().then(() => {
+        const next = eraseAlong(g.contours, d.pts, width);
+        if (next !== g.contours) { setPointSel(new Set()); commitOutline(next, 'Erased'); }
+      }).catch(() => toast.error('The shape tools could not load.'));
+    }
+  };
+  const closeRapid = (pts) => {
+    setRapid(null);
+    const c = pts && rapidContour(pts);
+    if (c) commitOutline([...g.contours, c], 'Drew with the rapid pen');
   };
 
   // Pen: click for a corner, drag for a smooth point, click the first point to close
@@ -525,7 +567,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         selectItem(at);
         return;
       }
-      if (e.key === 'Escape') { if (pen) { endPen(); return; } if (line) { setLine(null); return; } setPointSel(new Set()); return; }
+      if (e.key === 'Escape') { if (rapid) { setRapid(null); return; } if (pen) { endPen(); return; } if (line) { setLine(null); return; } setPointSel(new Set()); return; }
+      if (e.key === 'Enter' && rapid) { e.preventDefault(); closeRapid(rapid); return; }
       const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
       if (!arrows || !g) return;
       e.preventDefault();
@@ -633,6 +676,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {TEXT_PRESETS.map(pr => <option key={pr.label} value={pr.text}>{pr.label}</option>)}
           {(sourceOf(project).textHistory || []).slice(0, 8).map(t => <option key={`h:${t}`} value={t}>Recent: {t.slice(0, 30)}</option>)}
         </select>
+        {tool === 'eraser' && mode === 'draw' && (
+          <label className="flex items-center gap-1 text-[11px] text-gray-500">Eraser
+            <input type="number" min={4} max={400} value={tab.eraser || 40} onChange={(e) => setTab({ eraser: Math.max(4, Math.min(400, Number(e.target.value) || 40)) })} aria-label="Eraser width" className={cn(fieldCls, 'w-16')} />
+          </label>
+        )}
+        {tool === 'rapid' && mode === 'draw' && <span className="hidden 2xl:inline text-[11px] text-gray-500">Click corners, Alt-click smooth points; click the first point or press Enter to close</span>}
+        {tool === 'warp' && mode === 'draw' && <span className="hidden 2xl:inline text-[11px] text-gray-500">Drag the mesh nodes; select points first to bend only them</span>}
         <input value={tab.features || ''} onChange={(e) => setTab({ features: e.target.value })} placeholder="Features: ss01 -liga" aria-label="OpenType features" className={cn(fieldCls, 'w-36 hidden md:block')} />
         <button type="button" title="Previous glyph in the line (Shift+Tab)" aria-label="Previous glyph" onClick={() => layout.length && selectItem((Math.max(0, activeIdx) - 1 + layout.length) % layout.length)} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={16} /></button>
         <button type="button" title="Next glyph in the line (Tab)" aria-label="Next glyph" onClick={() => layout.length && selectItem((activeIdx + 1) % layout.length)} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronRight size={16} /></button>
@@ -697,7 +747,29 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             </g>
           )}
           {shape && act && (() => { const c = shape.kind === 'rect' ? rectContour(shape.a, shape.b) : ellipseContour(shape.a, shape.b); return <path d={contoursToPath([c], 1)} transform={tf(act)} className="fill-brand-500/20 stroke-brand-600" strokeWidth={1} vectorEffect="non-scaling-stroke" />; })()}
-          {stroke && act && <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-brand-600" strokeWidth={2} />}
+          {stroke && act && (tool === 'eraser'
+            ? <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-red-500/40" strokeWidth={Math.max(4, tab.eraser || 40) * s} strokeLinecap="round" strokeLinejoin="round" />
+            : <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-brand-600" strokeWidth={2} />)}
+          {rapid && act && (
+            <g>
+              <polyline points={rapid.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-brand-600" strokeWidth={1.5} strokeDasharray="5 3" />
+              {rapid.map((p, i) => (p.smooth ? <circle key={i} cx={SX(act.ox + p.x)} cy={SY(act.by + p.y)} r={4.5} className="fill-white stroke-brand-600" strokeWidth={1.5} />
+                : <rect key={i} x={SX(act.ox + p.x) - 4} y={SY(act.by + p.y) - 4} width={8} height={8} className={i === 0 && rapid.length >= 3 ? 'fill-brand-600' : 'fill-white stroke-brand-600'} strokeWidth={1.5} />))}
+            </g>
+          )}
+          {tool === 'warp' && warpBox && act && (() => {
+            const nodes = warpNodes || meshNodes(warpBox);
+            const P = (n) => [SX(act.ox + n.x), SY(act.by + n.y)];
+            const lines = [];
+            for (let j = 0; j < 3; j++) lines.push([nodes[j * 3], nodes[j * 3 + 1], nodes[j * 3 + 2]]);
+            for (let i = 0; i < 3; i++) lines.push([nodes[i], nodes[3 + i], nodes[6 + i]]);
+            return (
+              <g>
+                {lines.map((l, k) => <polyline key={k} points={l.map(n => P(n).join(',')).join(' ')} fill="none" className="stroke-violet-500" strokeWidth={1} />)}
+                {nodes.map((n, k) => { const [x, y] = P(n); return <rect key={`n${k}`} x={x - 5} y={y - 5} width={10} height={10} className="fill-white stroke-violet-600" strokeWidth={1.5} />; })}
+              </g>
+            );
+          })()}
           {line && act && (
             <g>
               <line x1={SX(act.ox + line.a.x)} y1={SY(act.by + line.a.y)} x2={SX(act.ox + line.b.x)} y2={SY(act.by + line.b.y)} className={tool === 'knife' ? 'stroke-red-500' : 'stroke-pink-500'} strokeWidth={1.5} strokeDasharray={tool === 'knife' ? '6 3' : undefined} />
