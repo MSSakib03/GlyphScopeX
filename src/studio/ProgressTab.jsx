@@ -1,0 +1,111 @@
+// The Progress tab: how far the font is, and what to do next. The character sets the font aims
+// for (its targets) show as bars; a checklist walks from drawing to download.
+
+import React, { useMemo } from 'react';
+import { PenTool, MoveHorizontal, Columns2, Replace, ShieldCheck, Download, Check, ChevronRight, Target } from 'lucide-react';
+import { cn, plural } from '../utils/utils';
+import { sourceOf, setSource } from '../fontlab/engine/source';
+import { TARGET_SETS, targetProgress } from './glyphSets';
+
+const Bar = ({ done, total }) => (
+  <div className="h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
+    <div className={cn('h-full rounded-full', done >= total ? 'bg-emerald-500' : 'bg-brand-500')} style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} />
+  </div>
+);
+
+const ProgressTab = ({ project, apply, doc, issues, onGo, onAddChars }) => {
+  const src = sourceOf(project);
+  const targets = project.design?.targets || null;
+  const rows = useMemo(() => targetProgress(project, targets), [project, targets]);
+  const live = project.glyphs.filter(g => !g.removed);
+  const drawn = live.filter(g => g.contours?.length || g.components?.length).length;
+  const empty = live.filter(g => !g.contours?.length && !g.components?.length && g.unicodes.length && !/[\p{Z}\p{Cf}\p{Cc}]/u.test(String.fromCodePoint(g.unicodes[0]))).length;
+  const pairs = Object.keys(src.kerning || {}).length;
+  const rules = (project.rules || []).length;
+  const problems = issues.filter(i => i.severity === 'error').length;
+  const linked = live.filter(g => g.meta?.metrics && Object.values(g.meta.metrics).some(Boolean)).length;
+
+  const steps = [
+    { id: 'draw', icon: PenTool, title: 'Draw the glyphs', text: empty ? `${plural(empty, 'character')} not drawn yet.` : 'Every character has a drawing.', done: !empty, action: 'Draw', go: () => onGo('font', 'empty') },
+    { id: 'space', icon: MoveHorizontal, title: 'Space them', text: linked ? `${plural(linked, 'glyph')} follow others through spacing links.` : 'Set the side bearings in Space mode, or let the Studio space them (Metrics menu).', done: false, action: 'Space', go: () => onGo('space') },
+    { id: 'kern', icon: Columns2, title: 'Kern the pairs that need it', text: pairs ? `${plural(pairs, 'pair')} kerned.` : 'No kerning yet.', done: pairs > 0, action: 'Kerning', go: () => onGo('kerning') },
+    { id: 'features', icon: Replace, title: 'Conjuncts, ligatures and marks', text: rules ? `${plural(rules, 'rule')} in the font.` : 'Rules make conjuncts, ligatures and alternates appear while typing.', done: rules > 0, action: 'Features', go: () => onGo('features') },
+    { id: 'check', icon: ShieldCheck, title: 'Fix problems', text: problems ? `${plural(problems, 'problem')} to fix.` : 'Nothing serious found.', done: !problems, action: 'Problems', go: () => onGo('problems') },
+    { id: 'export', icon: Download, title: 'Download the font', text: 'As TTF, OTF, WOFF2 or a web kit.', done: false, action: 'Export', go: () => onGo('export') },
+  ];
+  const next = steps.find(s => !s.done) || steps[steps.length - 1];
+
+  const toggleSet = (id) => apply((p) => {
+    const t = p.design?.targets || { sets: [], extra: '' };
+    const sets = t.sets.includes(id) ? t.sets.filter(x => x !== id) : [...t.sets, id];
+    return setSource(p, { targets: { ...t, sets } });
+  }, 'Changed the character sets');
+
+  return (
+    <div className="h-full overflow-y-auto custom-scrollbar">
+      <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
+        <header>
+          <h1 className="text-lg font-semibold text-gray-900 dark:text-white">{doc.name}</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400">{plural(drawn, 'glyph')} drawn of {live.length.toLocaleString()} · {project.upm} units per em{doc.sourceName ? ` · from ${doc.sourceName}` : ''}</p>
+        </header>
+
+        <section className="rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50/60 dark:bg-brand-950/40 p-4 flex items-center gap-4">
+          <span className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shrink-0"><next.icon size={20} /></span>
+          <div className="flex-1 min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">Next</div>
+            <div className="text-sm font-semibold text-gray-900 dark:text-white">{next.title}</div>
+            <div className="text-xs text-gray-600 dark:text-gray-300">{next.text}</div>
+          </div>
+          <button type="button" onClick={next.go} className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">{next.action}</button>
+        </section>
+
+        <section>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2 flex items-center gap-2"><Target size={15} /> Character sets</h2>
+          {rows.length ? (
+            <div className="space-y-3">
+              {rows.map(r => (
+                <div key={r.id} className="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3">
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <span className="flex-1 text-sm text-gray-800 dark:text-gray-100">{r.label}</span>
+                    <span className="text-xs tabular-nums text-gray-500">{r.done} / {r.total}</span>
+                    {r.done >= r.total && <Check size={14} className="text-emerald-600" />}
+                  </div>
+                  <Bar done={r.done} total={r.total} />
+                  {(r.missing.length > 0 || r.empty.length > 0) && (
+                    <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                      {r.empty.length > 0 && <button type="button" onClick={() => onGo('font', 'empty')} className="text-brand-700 dark:text-brand-300 hover:underline">{plural(r.empty.length, 'glyph')} to draw</button>}
+                      {r.missing.length > 0 && <button type="button" onClick={() => onAddChars(r.missing)} className="text-brand-700 dark:text-brand-300 hover:underline">Add the {plural(r.missing.length, 'missing character')}</button>}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : <p className="text-sm text-gray-500 dark:text-gray-400">Pick what the font should cover; the Studio then shows what is missing.</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {TARGET_SETS.map(t => {
+              const on = !!targets?.sets?.includes(t.id);
+              return <button key={t.id} type="button" onClick={() => toggleSet(t.id)} aria-pressed={on} className={cn('px-2.5 py-1 rounded-full border text-xs', on ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>{on ? '✓ ' : '+ '}{t.label}</button>;
+            })}
+          </div>
+        </section>
+
+        <section>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">Steps</h2>
+          <ol className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
+            {steps.map((st, i) => (
+              <li key={st.id}>
+                <button type="button" onClick={st.go} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                  <span className={cn('w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0', st.done ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300')}>{st.done ? <Check size={14} /> : i + 1}</span>
+                  <span className="flex-1 min-w-0"><span className="block text-sm font-medium text-gray-900 dark:text-white">{st.title}</span><span className="block text-xs text-gray-500 dark:text-gray-400">{st.text}</span></span>
+                  <ChevronRight size={16} className="text-gray-400" />
+                </button>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
+    </div>
+  );
+};
+
+export default ProgressTab;

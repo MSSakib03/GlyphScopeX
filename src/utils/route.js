@@ -22,15 +22,15 @@ export const addressFor = (loc, tester) => {
 export const PAGES = Object.freeze({
   tester: { path: TESTER_PATH, hash: TESTER_HASH },
   compare: { path: '/compare', hash: '#compare' },
-  lab: { path: '/lab', hash: '#lab' },
+  lab: { path: '/studio', hash: '#studio', legacy: ['/lab', '#lab'] },
 });
 
 /** Which page a location shows ('tester', 'compare', 'lab'), or null for the glyphs. */
 export const pageOfLocation = (loc) => {
   if (!loc) return null;
   const path = loc.pathname.replace(/\/+$/, '');
-  for (const [page, { path: p, hash }] of Object.entries(PAGES)) {
-    if (loc.protocol === 'file:' ? loc.hash === hash : path === p || loc.hash === hash) return page;
+  for (const [page, { path: p, hash, legacy = [] }] of Object.entries(PAGES)) {
+    if (loc.protocol === 'file:' ? loc.hash === hash || legacy.includes(loc.hash) : path === p || loc.hash === hash || legacy.includes(path) || legacy.includes(loc.hash)) return page;
   }
   return null;
 };

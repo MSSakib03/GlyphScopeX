@@ -1,0 +1,118 @@
+// Small building blocks of the Studio window, in the app's own look (brand colours, stone greys).
+
+import React, { useRef, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { cn } from '../utils/utils';
+import { useDismiss } from './useDismiss';
+import { MENUS, canRun, showKeys } from './commands';
+
+
+/** A square icon button with a tooltip; `active` shows it pressed. */
+export const IconBtn = ({ icon, label, keys, active = false, disabled = false, onClick, className, size = 16, ...rest }) => {
+  const Icon = icon;
+  return (
+  <button
+    type="button" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={active || undefined}
+    title={keys ? `${label} (${showKeys(keys)})` : label}
+    className={cn('shrink-0 inline-flex items-center justify-center rounded-md transition-colors disabled:opacity-35 disabled:pointer-events-none',
+      'w-8 h-8 text-gray-600 dark:text-gray-300 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-gray-800 dark:hover:text-white',
+      active && 'bg-brand-100 text-brand-800 hover:bg-brand-100 dark:bg-brand-800 dark:text-white dark:hover:bg-brand-700', className)}
+    {...rest}
+  ><Icon size={size} /></button>
+  );
+};
+
+/** A keyboard key as text. */
+export const Kbd = ({ children }) => (
+  <kbd className="px-1 py-px rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[10px] font-sans text-gray-500 dark:text-gray-400">{children}</kbd>
+);
+
+/** A folding section of the inspector. Its open state is remembered by `id`. */
+const folded = (() => { try { return new Set(JSON.parse(localStorage.getItem('gsx-studio-folded') || '[]')); } catch { return new Set(); } })();
+export const Panel = ({ id, title, summary, children, actions, defaultOpen = true }) => {
+  const [open, setOpen] = useState(() => (folded.has(id) ? false : folded.has(`+${id}`) ? true : defaultOpen));
+  const toggle = () => {
+    setOpen(o => !o);
+    folded.delete(id); folded.delete(`+${id}`);
+    if (open) folded.add(id); else if (!defaultOpen) folded.add(`+${id}`);
+    try { localStorage.setItem('gsx-studio-folded', JSON.stringify([...folded])); } catch { /* private mode */ }
+  };
+  return (
+    <section className="border-b border-gray-200 dark:border-gray-800">
+      <div className="flex items-center gap-1 pl-2 pr-1.5 h-8">
+        <button type="button" onClick={toggle} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-1 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200">
+          {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          <span className="truncate">{title}</span>
+          {!open && summary && <span className="ml-1 normal-case tracking-normal font-normal text-gray-400 truncate">{summary}</span>}
+        </button>
+        {open && actions}
+      </div>
+      {open && <div className="px-3 pb-3">{children}</div>}
+    </section>
+  );
+};
+
+/** A list of commands as menu items; disabled ones say why. */
+export const CommandList = ({ items, ctx, onDone }) => (
+  <div role="menu" className="py-1">
+    {items.map((c, i) => {
+      if (c === '-') return <div key={`s${i}`} className="my-1 border-t border-gray-100 dark:border-gray-800" />;
+      if (c.heading) return <div key={`h${i}`} className="px-3 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-400">{c.heading}</div>;
+      const ok = canRun(c, ctx);
+      return (
+        <button
+          key={c.id} type="button" role="menuitem" disabled={ok !== true}
+          title={ok === true ? c.hint : typeof ok === 'string' ? ok : c.hint}
+          onClick={() => { onDone?.(); c.run(ctx); }}
+          className="w-full flex items-center gap-3 px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:hover:bg-transparent"
+        >
+          <span className="flex-1 truncate">{c.label}{c.checked && <span className="ml-1 text-brand-600 dark:text-brand-300">✓</span>}</span>
+          {c.keys && <span className="text-[11px] text-gray-400 tabular-nums">{showKeys([].concat(c.keys)[0])}</span>}
+        </button>
+      );
+    })}
+  </div>
+);
+
+/** The menu bar: File, Edit, Glyph… Each menu lists its commands (`menuItems[id]`). */
+export const MenuBar = ({ menuItems, ctx }) => {
+  const [open, setOpen] = useState(null);
+  const ref = useRef(null);
+  useDismiss(!!open, () => setOpen(null), ref);
+  return (
+    <nav ref={ref} className="hidden lg:flex items-center" aria-label="Menus">
+      {MENUS.filter(m => menuItems[m.id]?.length).map(m => (
+        <div key={m.id} className="relative">
+          <button
+            type="button" aria-haspopup="menu" aria-expanded={open === m.id}
+            onClick={() => setOpen(o => (o === m.id ? null : m.id))}
+            onPointerEnter={() => { if (open && open !== m.id) setOpen(m.id); }}
+            className={cn('px-2 h-7 rounded-md text-[13px] text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', open === m.id && 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white')}
+          >{m.label}</button>
+          {open === m.id && (
+            <div className="absolute left-0 top-full mt-1 z-50 w-72 max-h-[75vh] overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
+              <CommandList items={menuItems[m.id]} ctx={ctx} onDone={() => setOpen(null)} />
+            </div>
+          )}
+        </div>
+      ))}
+    </nav>
+  );
+};
+
+/** A small pop-over attached to a button. */
+export const Popover = ({ button, children, align = 'left', className }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useDismiss(open, () => setOpen(false), ref);
+  return (
+    <div ref={ref} className="relative">
+      {button({ open, toggle: () => setOpen(o => !o) })}
+      {open && (
+        <div className={cn('absolute top-full mt-1 z-50 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl', align === 'right' ? 'right-0' : 'left-0', className)}>
+          {typeof children === 'function' ? children({ close: () => setOpen(false) }) : children}
+        </div>
+      )}
+    </div>
+  );
+};

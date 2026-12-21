@@ -1,0 +1,503 @@
+// The Studio's editor window (FontLab-like, one window): title bar with menus, document tabs,
+// a tool strip, the canvas or grid, the inspector, and a status bar with the problems count.
+
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, Undo2, Redo2, Search, Download, Play, AlertTriangle, CheckCircle2, PanelRight, X, Plus, MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Grid3x3, Type, ListChecks, Replace, Columns2, FileText, Magnet } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { cn, plural } from '../utils/utils';
+import { familyName, glyphBounds } from '../fontlab/engine/project';
+import { setOutline, clearGlyphs, duplicateGlyphs, decompose, addGlyph, setSpacing } from '../fontlab/engine/edits';
+import { correctDirections, reverseContour } from '../fontlab/engine/outline';
+import { setMeta } from '../fontlab/engine/source';
+import { checkProject } from '../fontlab/engine/health';
+import { addExtrema, addInflections, setStartPoint, roundPoints, cleanUp, harmonize, balance, alignPoints, distributePoints, sortContours, addIntersections } from '../fontlab/engine/contourOps';
+import { setPointType } from '../fontlab/engine/drawTools';
+import { loadPathOps, removeOverlaps, combineContours } from '../fontlab/engine/pathops';
+import { resolveMetrics } from '../fontlab/engine/metricsExpr';
+import { autoSpace } from '../fontlab/engine/spacing';
+import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
+import { deletePoints, allKeys, contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
+import { useCompiledFont } from '../fontlab/labUtils';
+import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
+import { MENUS, commandForKey, canRun } from './commands';
+import { MenuBar, IconBtn, Popover, CommandList } from './ui';
+import CommandPalette from './CommandPalette';
+import FontTab from './FontTab';
+import TextTab from './TextTab';
+import Inspector from './Inspector';
+import ProgressTab from './ProgressTab';
+import KerningTab from './KerningTab';
+import AddGlyphsDialog from './AddGlyphsDialog';
+import ExportDialog from './ExportDialog';
+import { parseGlyphList } from './glyphSets';
+
+// Pages from the earlier Font Lab that still do their job inside Studio tabs
+const InfoMode = lazy(() => import('../fontlab/InfoMode'));
+const MetricsMode = lazy(() => import('../fontlab/MetricsMode'));
+const RulesMode = lazy(() => import('../fontlab/RulesMode'));
+const AnchorsMode = lazy(() => import('../fontlab/AnchorsMode'));
+const VariableMode = lazy(() => import('../fontlab/VariableMode'));
+const CheckMode = lazy(() => import('../fontlab/CheckMode'));
+
+const TOOLS = [
+  { id: 'select', label: 'Select contours', icon: MousePointer2, keys: 'V' },
+  { id: 'points', label: 'Points and handles', icon: Spline, keys: 'A' },
+  { id: 'pen', label: 'Pen', icon: PenTool, keys: 'P' },
+  { id: 'pencil', label: 'Pencil (freehand)', icon: Pencil, keys: 'N' },
+  { id: 'rect', label: 'Rectangle', icon: Square, keys: 'U' },
+  { id: 'ellipse', label: 'Ellipse', icon: Circle, keys: 'Shift+U' },
+  { id: 'knife', label: 'Knife (cut contours)', icon: Scissors, keys: 'K' },
+  { id: 'measure', label: 'Measure', icon: Ruler, keys: 'M' },
+  { id: 'hand', label: 'Move the view (or hold Space)', icon: Hand, keys: 'H' },
+  { id: 'zoom', label: 'Zoom (Alt to zoom out)', icon: ZoomIn, keys: 'Z' },
+];
+
+const FIXED_TABS = [
+  { id: 'progress', type: 'progress', label: 'Progress', icon: ListChecks },
+  { id: 'font', type: 'font', label: 'Font', icon: Grid3x3 },
+];
+const PAGE_TABS = {
+  features: { label: 'Features', icon: Replace },
+  kerning: { label: 'Kerning', icon: Columns2 },
+  info: { label: 'Info', icon: FileText },
+};
+const hasBangla = (p) => p.glyphs.some(g => g.unicodes.some(cp => cp >= 0x980 && cp <= 0x9FF));
+const defaultText = (p) => (hasBangla(p) ? 'ক/?ক ব/?ব' : 'HH/?HH nn/?nn');
+let tabSeq = 1;
+
+const Loading = () => <div className="p-10 text-center text-sm text-gray-500">Loading…</div>;
+
+const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCompare }) => {
+  const { doc, apply, undo, redo, jump, saved, revert, selectionRef, uiRef, resumedUi } = docApi;
+  const project = doc.project;
+
+  // ---------------------------------------------------------------------------
+  // Window state (kept when leaving the Studio and coming back)
+  // ---------------------------------------------------------------------------
+  const [ui, setUi] = useState(() => resumedUi || {
+    tabs: [...FIXED_TABS, { id: 'text1', type: 'text', text: defaultText(project), mode: 'draw' }],
+    active: project.glyphs.some(g => g.contours?.length || g.components?.length) ? 'font' : 'progress',
+    current: null, tool: 'points', inspector: true,
+    display: { fill: true, points: true, metrics: true, kerning: true }, snap: true,
+  });
+  uiRef.current = ui;
+  const patchUi = useCallback((patch) => setUi(u => ({ ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
+  const [gridSel, setGridSelState] = useState(() => new Set(ui.current !== null ? [ui.current] : []));
+  const [pointSel, setPointSel] = useState(() => new Set());
+  const [palette, setPalette] = useState(false);
+  const [problemsOpen, setProblemsOpen] = useState(false);
+  const [dialog, setDialog] = useState(null); // 'add' | 'export'
+  const [status, setStatus] = useState(null);
+  const [lastCmd, setLastCmd] = useState(null);
+  const current = ui.current !== null && project.glyphs[ui.current] && !project.glyphs[ui.current].removed ? ui.current : null;
+  const tab = ui.tabs.find(t => t.id === ui.active) || ui.tabs[1];
+  const onFontTab = tab.type === 'font';
+  const setCurrent = useCallback((gid) => patchUi({ current: gid }), [patchUi]);
+  const setGridSel = (s, gid = null) => { setGridSelState(s); if (gid !== null) setCurrent(gid); };
+  const setTab = useCallback((id, patch) => patchUi(u => ({ tabs: u.tabs.map(t => (t.id === id ? { ...t, ...patch } : t)) })), [patchUi]);
+  // undo brings back the point selection it was made with
+  selectionRef.current = { current, points: [...pointSel] };
+  useEffect(() => {
+    if (!doc.restore) return;
+    if (doc.restore.current !== undefined && doc.restore.current !== null) setCurrent(doc.restore.current);
+    setPointSel(new Set(doc.restore.points || []));
+  }, [doc.restore]); // eslint-disable-line react-hooks/exhaustive-deps
+  // points of another glyph are not selected
+  useEffect(() => { setPointSel(new Set()); }, [current]);
+
+  const compiled = useCompiledFont(project);
+  const issues = useMemo(() => checkProject(project), [project]);
+  const outlineIssues = useMemo(() => project.glyphs.reduce((n, g) => n + (!g.removed && g.contours?.length && glyphOutlineProblems(g).length ? 1 : 0), 0), [project]);
+  const problemCount = issues.filter(i => i.severity !== 'info').length + (outlineIssues ? 1 : 0);
+
+  // ---------------------------------------------------------------------------
+  // Tabs
+  // ---------------------------------------------------------------------------
+  const openTab = (type) => {
+    const has = ui.tabs.find(t => t.type === type);
+    if (has) { patchUi({ active: has.id }); return; }
+    const t = { id: type, type };
+    patchUi(u => ({ tabs: [...u.tabs, t], active: t.id }));
+  };
+  const newTextTab = (text) => {
+    const id = `text${++tabSeq}${Date.now().toString(36)}`;
+    patchUi(u => ({ tabs: [...u.tabs, { id, type: 'text', text: text ?? defaultText(project), mode: 'draw' }], active: id }));
+  };
+  const closeTab = (id) => patchUi(u => {
+    const t = u.tabs.find(x => x.id === id);
+    if (!t || FIXED_TABS.some(f => f.id === id)) return {};
+    const tabs = u.tabs.filter(x => x.id !== id);
+    const at = u.tabs.findIndex(x => x.id === id);
+    return { tabs, active: u.active === id ? tabs[Math.max(0, at - 1)].id : u.active };
+  });
+  /** Open a glyph for drawing: in the text tab, with its neighbours. */
+  const openGlyph = (gid) => {
+    setCurrent(gid);
+    setGridSelState(new Set([gid]));
+    const textTab = ui.tabs.find(t => t.id === ui.lastText) || ui.tabs.find(t => t.type === 'text');
+    if (!textTab) { newTextTab(defaultText(project)); return; }
+    const has = (textTab.text || '').includes('/?');
+    patchUi(u => ({ active: textTab.id, lastText: textTab.id, tabs: u.tabs.map(t => (t.id === textTab.id ? { ...t, text: has ? t.text : defaultText(project), activeIdx: undefined } : t)) }));
+  };
+  useEffect(() => { if (tab.type === 'text' && ui.lastText !== tab.id) patchUi({ lastText: tab.id }); }, [tab.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the rest of the app asked for a glyph ("Edit in Studio" in the glyph viewer)
+  useEffect(() => { if (openAt && project.glyphs[openAt.gid]) openGlyph(openAt.gid); }, [openAt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------------------------------------------------------------------------
+  // Editing helpers for commands
+  // ---------------------------------------------------------------------------
+  const g = current !== null ? project.glyphs[current] : null;
+  const editContours = (fn, label) => {
+    if (current === null) return;
+    apply((p) => { const cur = p.glyphs[current]; const next = fn(cur.contours); return next && next !== cur.contours ? setOutline(p, current, { contours: next }) : p; }, label);
+  };
+  const keysOrAll = () => (pointSel.size ? pointSel : null);
+  const pickedContours = () => [...new Set([...pointSel].map(k => parseKey(k)[0]))];
+  const withPathOps = (fn) => loadPathOps().then(fn).catch((err) => toast.error(`The shape tools could not load: ${err?.message || err}`));
+  const targets = () => (onFontTab ? [...gridSel] : current !== null ? [current] : []);
+  const addChars = (cps) => {
+    const list = parseGlyphList(cps.map(cp => String.fromCodePoint(cp)).join(' '), project);
+    if (!list.length) return;
+    apply((p) => list.reduce((acc, it) => addGlyph(acc, { name: it.name, unicodes: it.unicodes }), p), list.length === 1 ? `Added ${list[0].name}` : `Added ${plural(list.length, 'glyph')}`);
+  };
+  const handOff = async () => {
+    const buffer = await buildFontFile(project);
+    return onAddFont({ buffer, fileName: `${defaultFileStem(project)}.ttf`, projectId: doc.id, name: `${familyName(project)} (edited)` });
+  };
+
+  const noGlyph = 'Open a glyph first';
+  const drawOnly = () => (tab.type !== 'text' ? 'Works in a text tab' : !g ? noGlyph : g.components?.length ? 'This glyph is built from parts: decompose it first' : true);
+  const needPoints = (n = 1) => () => { const d = drawOnly(); if (d !== true) return d; return pointSel.size >= n ? true : n === 1 ? 'Select points first' : `Select at least ${n} points`; };
+  const needContour = () => { const d = drawOnly(); if (d !== true) return d; return g.contours.length ? true : 'The glyph has no contours yet'; };
+
+  // ---------------------------------------------------------------------------
+  // Commands (one list for menus, palette and keys)
+  // ---------------------------------------------------------------------------
+  const ctx = { project, current, pointSel, gridSel, tab };
+  const commands = useMemo(() => {
+    const C = [];
+    const add = (menu, list) => list.forEach(c => C.push({ ...c, menu, menuLabel: MENUS.find(m => m.id === menu)?.label }));
+    add('file', [
+      { id: 'home', label: 'All projects', run: onHome },
+      { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => setDialog('export') },
+      { id: 'save-gsx', label: 'Download the project (.gsx)', hint: 'Keep it elsewhere or open it on another computer', run: () => import('./gsxFile').then(m => m.downloadGsx(doc)) },
+      { id: 'use', label: 'Open with the other fonts', hint: 'Use the font in the Glyphs, Overview and Tester', run: async () => { try { await handOff(); toast.success('The edited font is open with your other fonts.'); } catch (e) { toast.error(`Could not open it: ${e?.message || e}`); } } },
+      { id: 'tester', label: 'Try in the Type Tester', run: async () => { try { await handOff(); onTester(); } catch (e) { toast.error(`${e?.message || e}`); } } },
+      { id: 'compare', label: 'Compare with the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: async () => { try { const id = await handOff(); onCompare({ editedId: id, originalBuffer: doc.original, originalName: doc.sourceName, sourceKey: doc.sourceKey }); } catch (e) { toast.error(`${e?.message || e}`); } } },
+      { id: 'revert', label: 'Start over from the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: () => { if (window.confirm('Undo every change in this project? You can still redo them one by one.')) revert(); } },
+    ]);
+    add('edit', [
+      { id: 'undo', label: doc.past.length ? `Undo ${doc.past[doc.past.length - 1].label}` : 'Undo', keys: 'Ctrl+Z', when: () => (doc.past.length ? true : 'Nothing to undo'), run: undo },
+      { id: 'redo', label: doc.future.length ? `Redo ${doc.future[0].label}` : 'Redo', keys: ['Ctrl+Shift+Z', 'Ctrl+Y'], when: () => (doc.future.length ? true : 'Nothing to redo'), run: redo },
+      { id: 'repeat', label: lastCmd ? `Repeat: ${lastCmd.label}` : 'Repeat the last command', keys: 'Ctrl+Alt+R', when: () => (lastCmd ? canRun(lastCmd, ctx) : 'No command yet'), run: () => lastCmd?.run(ctx), noRepeat: true },
+      { id: 'copy', label: 'Copy', keys: 'Ctrl+C', when: () => (onFontTab ? (gridSel.size ? true : 'Select glyphs') : g ? true : noGlyph), run: () => {
+        if (onFontTab) { setCopied({ kind: 'glyphs', glyphs: [...gridSel].map(i => project.glyphs[i]).map(x => ({ contours: x.contours, components: x.components, advance: x.advance })) }); toast(`Copied ${plural(gridSel.size, 'glyph')}`, { id: 'copy' }); return; }
+        const cs = pointSel.size ? contoursOfSelection(g.contours, pointSel).map(i => g.contours[i]) : g.contours;
+        setCopied({ kind: 'contours', contours: cs }); toast(`Copied ${plural(cs.length, 'contour')}`, { id: 'copy' });
+      }, noRepeat: true },
+      { id: 'paste', label: 'Paste', keys: 'Ctrl+V', when: () => (getCopied() ? true : 'Copy something first'), run: () => {
+        const c = getCopied();
+        if (!c) return;
+        if (c.kind === 'glyphs') {
+          const to = targets();
+          if (!to.length) return;
+          apply((p) => to.reduce((acc, gid, i) => { const src = c.glyphs[i % c.glyphs.length]; return setSpacing(setOutline(acc, gid, { contours: src.contours, components: src.components }), gid, { advance: src.advance }); }, p), `Pasted into ${plural(to.length, 'glyph')}`);
+          return;
+        }
+        if (current === null) return;
+        const n0 = project.glyphs[current].contours.length;
+        apply((p) => setOutline(p, current, { contours: [...p.glyphs[current].contours, ...c.contours] }), 'Pasted contours');
+        setPointSel(new Set(c.contours.flatMap((cc, i) => cc.map((_, pi) => `${n0 + i}:${pi}`))));
+      }, noRepeat: true },
+      { id: 'delete', label: onFontTab ? 'Delete glyphs' : 'Delete points', keys: ['Delete', 'Backspace'], when: () => (onFontTab ? (gridSel.size ? true : 'Select glyphs') : pointSel.size ? true : 'Select points'), run: () => {
+        if (onFontTab) {
+          const ids = [...gridSel].filter(i => i > 0);
+          if (!ids.length || !window.confirm(`Delete ${plural(ids.length, 'glyph')}? You can undo this.`)) return;
+          apply((p) => clearGlyphs(p, ids), `Deleted ${plural(ids.length, 'glyph')}`);
+          setGridSelState(new Set());
+          return;
+        }
+        editContours(cs => deletePoints(cs, pointSel), 'Deleted points'); setPointSel(new Set());
+      } },
+      { id: 'select-all', label: 'Select all', keys: 'Ctrl+A', when: () => (onFontTab || g ? true : noGlyph), run: () => { if (onFontTab) setGridSelState(new Set(project.glyphs.map((x, i) => (x.removed ? -1 : i)).filter(i => i >= 0))); else setPointSel(allKeys(g.contours)); }, noRepeat: true },
+    ]);
+    add('glyph', [
+      { id: 'add-glyphs', label: 'Add glyphs…', keys: 'Alt+N', hint: 'Characters, code points, names', run: () => setDialog('add') },
+      { id: 'duplicate', label: 'Duplicate', keys: 'Ctrl+D', when: () => (targets().length ? true : 'Select a glyph'), run: () => { const ids = targets(); apply((p) => duplicateGlyphs(p, ids), `Duplicated ${plural(ids.length, 'glyph')}`); } },
+      { id: 'decompose', label: 'Decompose parts', hint: 'Turn components into contours', when: () => (targets().some(i => project.glyphs[i].components?.length) ? true : 'No glyph built from parts is selected'), run: () => { const ids = targets().filter(i => project.glyphs[i].components?.length); apply((p) => ids.reduce((acc, i) => decompose(acc, i), p), 'Decomposed'); } },
+      { id: 'open-glyph', label: 'Draw the glyph', keys: 'Enter', when: () => (onFontTab && current !== null ? true : 'Pick a glyph in the Font tab'), run: () => openGlyph(current) },
+      { id: 'next-glyph', label: 'Next glyph in the font', keys: 'Ctrl+]', when: () => (current !== null ? true : noGlyph), run: () => { let n = current + 1; while (project.glyphs[n]?.removed) n++; if (project.glyphs[n]) { setCurrent(n); setGridSelState(new Set([n])); if (tab.type === 'text') setTab(tab.id, { text: (tab.text || '').includes('/?') ? tab.text : defaultText(project), activeIdx: undefined }); } } },
+      { id: 'prev-glyph', label: 'Previous glyph in the font', keys: 'Ctrl+[', when: () => (current > 0 ? true : noGlyph), run: () => { let n = current - 1; while (n > 0 && project.glyphs[n]?.removed) n--; setCurrent(n); setGridSelState(new Set([n])); } },
+      { id: 'remove-overlap', label: 'Remove overlap', keys: 'Ctrl+Shift+O', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); withPathOps(() => apply((p) => ids.reduce((acc, i) => (acc.glyphs[i].contours.length ? setOutline(acc, i, { contours: removeOverlaps(acc.glyphs[i].contours) }) : acc), p), 'Removed overlaps')); } },
+      { id: 'directions', label: 'Correct contour directions', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); apply((p) => ids.reduce((acc, i) => (acc.glyphs[i].contours.length ? setOutline(acc, i, { contours: correctDirections(acc.glyphs[i].contours) }) : acc), p), 'Corrected directions'); } },
+      { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (g ? true : noGlyph), run: () => apply((p) => setMeta(p, [current], { background: p.glyphs[current].contours }), 'Copied to the background') },
+      { id: 'clear-background', label: 'Clear the background', when: () => (g?.meta?.background ? true : 'The background is empty'), run: () => apply((p) => setMeta(p, [current], { background: undefined }), 'Cleared the background') },
+    ]);
+    add('contour', [
+      { heading: 'Tools' },
+      ...TOOLS.map(t => ({ id: `tool-${t.id}`, label: t.label, keys: t.keys, checked: ui.tool === t.id, run: () => { patchUi({ tool: t.id }); if (tab.type !== 'text') openGlyph(current ?? 1); }, noRepeat: true })),
+      '-',
+      { id: 'corner', label: 'Make corner points', when: needPoints(), run: () => editContours(cs => setPointType(cs, pointSel, false), 'Made corners') },
+      { id: 'smooth', label: 'Make smooth points', keys: 'Shift+S', when: needPoints(), run: () => editContours(cs => setPointType(cs, pointSel, true), 'Made smooth points') },
+      { id: 'extremes', label: 'Add points at extremes', when: needContour, run: () => editContours(cs => addExtrema(cs, keysOrAll()), 'Added extremes') },
+      { id: 'inflections', label: 'Add points at inflections', when: needContour, run: () => editContours(cs => addInflections(cs, keysOrAll()), 'Added inflections') },
+      { id: 'crossings', label: 'Add points where contours cross', when: needContour, run: () => editContours(cs => addIntersections(cs), 'Added points at crossings') },
+      { id: 'cleanup', label: 'Remove needless points', hint: 'Simplify', when: needContour, run: () => editContours(cs => cleanUp(cs), 'Removed needless points') },
+      { id: 'harmonize', label: 'Harmonize curves', hint: 'Smooth curvature through smooth points', when: needContour, run: () => editContours(cs => harmonize(cs, keysOrAll()), 'Harmonized') },
+      { id: 'balance', label: 'Balance handles', when: needContour, run: () => editContours(cs => balance(cs, keysOrAll()), 'Balanced handles') },
+      { id: 'start', label: 'Set start point', when: needPoints(), run: () => editContours(cs => setStartPoint(cs, pointSel), 'Set the start point') },
+      { id: 'reverse', label: 'Reverse contour direction', when: needContour, run: () => { const pick = pointSel.size ? pickedContours() : g.contours.map((_, i) => i); editContours(cs => cs.map((c, i) => (pick.includes(i) ? reverseContour(c) : c)), 'Reversed'); } },
+      { id: 'sort', label: 'Sort contours', when: needContour, run: () => editContours(cs => sortContours(cs), 'Sorted contours') },
+      { id: 'round', label: 'Round to whole units', when: needContour, run: () => editContours(cs => roundPoints(cs), 'Rounded points') },
+      '-',
+      { id: 'align-left', label: 'Align points: left', when: needPoints(2), run: () => editContours(cs => alignPoints(cs, pointSel, 'left'), 'Aligned') },
+      { id: 'align-right', label: 'Align points: right', when: needPoints(2), run: () => editContours(cs => alignPoints(cs, pointSel, 'right'), 'Aligned') },
+      { id: 'align-top', label: 'Align points: top', when: needPoints(2), run: () => editContours(cs => alignPoints(cs, pointSel, 'top'), 'Aligned') },
+      { id: 'align-bottom', label: 'Align points: bottom', when: needPoints(2), run: () => editContours(cs => alignPoints(cs, pointSel, 'bottom'), 'Aligned') },
+      { id: 'distribute', label: 'Space points evenly', when: needPoints(3), run: () => editContours(cs => distributePoints(cs, pointSel), 'Spaced points') },
+      '-',
+      ...[['union', 'Join selected contours'], ['difference', 'Cut with the last selected contour'], ['intersect', 'Keep where contours overlap'], ['xor', 'Keep where they don’t overlap']].map(([op, label]) => ({
+        id: `bool-${op}`, label, when: () => { const d = drawOnly(); if (d !== true) return d; return pickedContours().length >= (op === 'union' ? 1 : 2) ? true : 'Select points on two or more contours'; },
+        run: () => { const pick = pickedContours(); withPathOps(() => editContours(cs => combineContours(cs, pick, op) || cs, label)); },
+      })),
+    ]);
+    add('metrics', [
+      { id: 'mode-draw', label: 'Draw mode', keys: '1', checked: tab.mode === 'draw', when: () => (tab.type === 'text' ? true : 'Works in a text tab'), run: () => setTab(tab.id, { mode: 'draw' }), noRepeat: true },
+      { id: 'mode-space', label: 'Space mode', keys: '2', checked: tab.mode === 'space', when: () => (tab.type === 'text' ? true : 'Works in a text tab'), run: () => setTab(tab.id, { mode: 'space' }), noRepeat: true },
+      { id: 'mode-kern', label: 'Kern mode', keys: '3', checked: tab.mode === 'kern', when: () => (tab.type === 'text' ? true : 'Works in a text tab'), run: () => setTab(tab.id, { mode: 'kern' }), noRepeat: true },
+      '-',
+      { id: 'center', label: 'Centre in its width', keys: '=', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); apply((p) => ids.reduce((acc, i) => { const gl = acc.glyphs[i]; if (!gl.contours.length && !gl.components?.length) return acc; const b = checkBounds(acc, i); if (!b) return acc; const side = Math.round((gl.advance - (b.xMax - b.xMin)) / 2); return setSpacing(acc, i, { lsb: side, rsb: gl.advance - (b.xMax - b.xMin) - side }); }, p), 'Centred'); } },
+      { id: 'autospace', label: 'Space automatically', hint: 'Optical side bearings from the shapes', when: () => (targets().length ? true : noGlyph), run: () => {
+        const ids = targets();
+        const refCp = hasBangla(project) && ids.some(i => project.glyphs[i].unicodes.some(cp => cp >= 0x980 && cp <= 0x9FF)) ? 0x9AC : 0x6E;
+        const ref = project.glyphs.findIndex(x => x.unicodes.includes(refCp) && (x.contours?.length || x.components?.length));
+        if (ref < 0) { toast.error(`Draw ${String.fromCodePoint(refCp)} first: spacing is measured against it.`); return; }
+        apply((p) => autoSpace(p, ids, { ref }).project, `Spaced ${plural(ids.length, 'glyph')}`);
+      } },
+      { id: 'links', label: 'Update spacing links', hint: 'Glyphs linked to others (n, o+10) follow them', run: () => apply((p) => { const res = resolveMetrics(p); if (res.problems.length) toast.error(res.problems[0].message); return res.project; }, 'Updated spacing links') },
+    ]);
+    add('features', [
+      { id: 'tab-features', label: 'Features and conjuncts', run: () => openTab('features') },
+      { id: 'tab-kerning', label: 'Kerning list', run: () => openTab('kerning') },
+    ]);
+    add('font', [
+      { id: 'tab-progress', label: 'Progress', run: () => patchUi({ active: 'progress' }) },
+      { id: 'tab-font', label: 'All glyphs', keys: 'Alt+1', run: () => patchUi({ active: 'font' }) },
+      { id: 'tab-info', label: 'Font info: names, line spacing, licence', keys: 'Alt+I', run: () => openTab('info') },
+      { id: 'problems', label: 'Problems', keys: 'Alt+P', run: () => setProblemsOpen(o => !o) },
+    ]);
+    add('view', [
+      { id: 'new-text', label: 'New text tab', keys: 'Alt+T', run: () => newTextTab() },
+      { id: 'close-tab', label: 'Close this tab', keys: 'Alt+W', when: () => (FIXED_TABS.some(f => f.id === tab.id) ? 'This tab stays open' : true), run: () => closeTab(tab.id) },
+      '-',
+      { id: 'fit', label: 'Fit in the window', keys: 'Ctrl+0', when: () => (tab.type === 'text' ? true : 'Works in a text tab'), run: () => setTab(tab.id, { view: null }) },
+      { id: 'zoom-in', label: 'Zoom in', keys: 'Ctrl+=', when: () => (tab.type === 'text' && tab.view ? true : 'Works in a text tab'), run: () => setTab(tab.id, { view: { ...tab.view, s: tab.view.s * 1.25 } }) },
+      { id: 'zoom-out', label: 'Zoom out', keys: 'Ctrl+-', when: () => (tab.type === 'text' && tab.view ? true : 'Works in a text tab'), run: () => setTab(tab.id, { view: { ...tab.view, s: tab.view.s / 1.25 } }) },
+      '-',
+      { id: 'show-fill', label: 'Fill the outline', checked: ui.display.fill, run: () => patchUi(u => ({ display: { ...u.display, fill: !u.display.fill } })), noRepeat: true },
+      { id: 'show-points', label: 'Show points', checked: ui.display.points, run: () => patchUi(u => ({ display: { ...u.display, points: !u.display.points } })), noRepeat: true },
+      { id: 'show-metrics', label: 'Show metric lines', checked: ui.display.metrics, run: () => patchUi(u => ({ display: { ...u.display, metrics: !u.display.metrics } })), noRepeat: true },
+      { id: 'show-kerning', label: 'Show kerning values', checked: ui.display.kerning, run: () => patchUi(u => ({ display: { ...u.display, kerning: !u.display.kerning } })), noRepeat: true },
+      { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
+      { id: 'inspector', label: 'Show the inspector', keys: 'Alt+]', checked: ui.inspector, run: () => patchUi(u => ({ inspector: !u.inspector })), noRepeat: true },
+    ]);
+    add('help', [
+      { id: 'palette', label: 'Find a command or glyph', keys: 'Ctrl+K', run: () => setPalette(true), noRepeat: true },
+    ]);
+    return C;
+  }, [project, doc, current, pointSel, gridSel, tab, ui, lastCmd, onFontTab, g]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const runnable = commands.filter(c => c !== '-' && !c.heading);
+  const menuItems = useMemo(() => Object.fromEntries(MENUS.map(m => [m.id, commands.filter(c => c === '-' || c.heading ? false : c.menu === m.id).length ? (() => {
+    // keep separators and headings that sit inside this menu's run in the list
+    const out = []; let inMenu = false;
+    commands.forEach((c) => {
+      if (c === '-' || c.heading) { if (inMenu) out.push(c); return; }
+      inMenu = c.menu === m.id;
+      if (inMenu) out.push(c);
+    });
+    return out.filter((c, i, a) => !(c === '-' && (i === 0 || a[i - 1] === '-' || i === a.length - 1)));
+  })() : []])), [commands]);
+  const run = (c) => { c.run(ctx); if (!c.noRepeat) setLastCmd(c); };
+
+  // keys
+  useEffect(() => {
+    const onKey = (e) => {
+      if (palette || dialog) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(true); return; }
+      // text and font tabs handle arrows, Tab, Space, Esc and 1–3 themselves
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab', ' ', 'Escape'].includes(e.key) && !(e.ctrlKey || e.metaKey)) return;
+      if (/^[123]$/.test(e.key) && !(e.ctrlKey || e.metaKey || e.altKey)) return;
+      if (e.key === 'Enter' && !onFontTab) return;
+      const c = commandForKey(runnable, e);
+      if (!c) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !onFontTab && !pointSel.size) return;
+      const ok = canRun(c, ctx);
+      e.preventDefault();
+      if (ok === true) run(c);
+      else if (typeof ok === 'string') toast(ok, { id: 'cmd-why' });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Layout
+  // ---------------------------------------------------------------------------
+  const tabLabel = (t) => {
+    if (t.type === 'text') {
+      const s = (t.text || '').replace(/\/\?/g, g ? (String.fromCodePoint(g.unicodes[0] ?? 0x25CC)) : '·');
+      return s.length > 14 ? `${s.slice(0, 14)}…` : s || 'Text';
+    }
+    return FIXED_TABS.find(f => f.id === t.id)?.label || PAGE_TABS[t.type]?.label || t.type;
+  };
+  const tabIcon = (t) => (t.type === 'text' ? Type : FIXED_TABS.find(f => f.id === t.id)?.icon || PAGE_TABS[t.type]?.icon || FileText);
+
+  let body = null;
+  if (tab.type === 'font') {
+    body = <FontTab project={project} tab={tab} setTab={(patch) => setTab(tab.id, patch)} sel={gridSel} setSel={setGridSel} current={current} onOpen={openGlyph} onAddGlyphs={() => setDialog('add')} onAddChars={addChars} />;
+  } else if (tab.type === 'text') {
+    body = (
+      <TextTab key={tab.id} project={project} apply={apply} buffer={compiled.buffer} current={current} setCurrent={(gid) => { setCurrent(gid); setGridSelState(new Set([gid])); }}
+        tab={tab} setTab={(patch) => setTab(tab.id, patch)} tool={ui.tool}
+        pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} onStatus={setStatus} active />
+    );
+  } else if (tab.type === 'progress') {
+    body = <ProgressTab project={project} apply={apply} doc={doc} issues={issues} onGo={(where, arg) => {
+      if (where === 'font') { patchUi({ active: 'font' }); setTab('font', { group: arg || 'all', query: '' }); }
+      else if (where === 'text') openGlyph(arg ?? current ?? 1);
+      else if (where === 'space') { const t = ui.tabs.find(x => x.type === 'text'); if (t) { patchUi({ active: t.id }); setTab(t.id, { mode: 'space' }); } }
+      else if (where === 'export') setDialog('export');
+      else if (where === 'problems') setProblemsOpen(true);
+      else openTab(where);
+    }} onAddChars={addChars} />;
+  } else if (tab.type === 'kerning') {
+    body = <KerningTab project={project} apply={apply} onShowPair={(text) => newTextTab(text)} />;
+  } else if (tab.type === 'features') {
+    body = (
+      <Suspense fallback={<Loading />}>
+        <div className="h-full overflow-y-auto custom-scrollbar p-4 space-y-4 max-w-6xl">
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Rules: conjuncts, ligatures and alternates</h2>
+          <RulesMode project={project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = project.glyphs.findIndex(x => x.name === name); if (gid >= 0) openGlyph(gid); }} />
+          <h2 className="pt-4 text-sm font-semibold text-gray-900 dark:text-white">Marks: where vowel signs and other marks sit</h2>
+          <AnchorsMode project={project} apply={apply} family={compiled.family} />
+        </div>
+      </Suspense>
+    );
+  } else if (tab.type === 'info') {
+    body = (
+      <Suspense fallback={<Loading />}>
+        <div className="h-full overflow-y-auto custom-scrollbar p-4 space-y-6 max-w-5xl">
+          <InfoMode project={project} apply={apply} />
+          <h2 className="pt-2 text-sm font-semibold text-gray-900 dark:text-white">Line spacing and limits</h2>
+          <MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} />
+          {project.raw.fvar && <><h2 className="pt-2 text-sm font-semibold text-gray-900 dark:text-white">Axes and named styles</h2><VariableMode project={project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={() => {}} onAddFonts={async () => {}} /></>}
+        </div>
+      </Suspense>
+    );
+  }
+
+  const edited = project.glyphs.filter(x => x.edited).length;
+  return (
+    <div className="h-full flex flex-col min-h-0 bg-gray-50 dark:bg-gray-950">
+      {/* title bar */}
+      <div className="flex items-center gap-1 px-1.5 h-11 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+        <IconBtn icon={ChevronLeft} label="All projects" onClick={onHome} />
+        <div className="min-w-0 max-w-[14rem] mr-1">
+          <div className="text-[13px] font-semibold text-gray-900 dark:text-white truncate" title={doc.name}>{doc.name}</div>
+          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{saved ? 'Saved on this device' : 'Saving…'}{compiled.error ? ' · preview failed' : ''}</div>
+        </div>
+        <MenuBar menuItems={menuItems} ctx={ctx} />
+        <div className="flex-1" />
+        <IconBtn icon={Undo2} label={doc.past.length ? `Undo ${doc.past[doc.past.length - 1].label}` : 'Undo'} keys="Ctrl+Z" disabled={!doc.past.length} onClick={undo} />
+        <IconBtn icon={Redo2} label={doc.future.length ? `Redo ${doc.future[0].label}` : 'Redo'} keys="Ctrl+Shift+Z" disabled={!doc.future.length} onClick={redo} />
+        <button type="button" onClick={() => setPalette(true)} className="hidden sm:flex items-center gap-2 h-8 px-2.5 mx-1 rounded-md border border-gray-200 dark:border-gray-700 text-xs text-gray-500 hover:border-brand-300 hover:text-gray-800 dark:hover:text-gray-200">
+          <Search size={14} /> <span className="hidden md:inline">Commands, glyphs…</span> <span className="text-[10px] text-gray-400">Ctrl K</span>
+        </button>
+        <IconBtn icon={Search} label="Commands and glyphs" onClick={() => setPalette(true)} className="sm:hidden" />
+        <button type="button" onClick={() => setProblemsOpen(o => !o)} title="Problems" className={cn('flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium', problemCount ? 'text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800')}>
+          {problemCount ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}<span className="hidden sm:inline">{problemCount || 'No'} problem{problemCount === 1 ? '' : 's'}</span>
+        </button>
+        <button type="button" onClick={() => commands.find(c => c.id === 'tester')?.run(ctx)} title="Try the font in the Type Tester" className="hidden md:flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Play size={14} /> Test</button>
+        <button type="button" onClick={() => setDialog('export')} className="flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700"><Download size={14} /> <span className="hidden sm:inline">Export</span></button>
+        <Popover align="right" button={({ toggle }) => <IconBtn icon={MoreMenuIcon} label="Menu" onClick={toggle} className="lg:hidden" />} className="w-72 max-h-[70vh] overflow-y-auto">
+          {({ close }) => <CommandList items={MENUS.flatMap(m => (menuItems[m.id]?.length ? [{ heading: m.label }, ...menuItems[m.id]] : []))} ctx={ctx} onDone={close} />}
+        </Popover>
+      </div>
+
+      {/* tabs */}
+      <div className="flex items-end gap-0.5 px-1.5 pt-1 border-b border-gray-200 dark:border-gray-800 bg-gray-100/70 dark:bg-gray-900/60 overflow-x-auto no-scrollbar" role="tablist" aria-label="Open views">
+        {ui.tabs.map(t => {
+          const Icon = tabIcon(t);
+          const on = t.id === tab.id;
+          return (
+            <div key={t.id} className={cn('group flex items-center rounded-t-md border border-b-0 text-xs', on ? 'bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-800 text-gray-900 dark:text-white' : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
+              <button type="button" role="tab" aria-selected={on} onClick={() => patchUi({ active: t.id })} className="flex items-center gap-1.5 pl-2.5 pr-1.5 h-8 max-w-[11rem]">
+                <Icon size={13} className="shrink-0" /><span className="truncate">{tabLabel(t)}</span>
+              </button>
+              {!FIXED_TABS.some(f => f.id === t.id) && <button type="button" aria-label={`Close ${tabLabel(t)}`} onClick={() => closeTab(t.id)} className="mr-1 p-0.5 rounded opacity-50 group-hover:opacity-100 hover:bg-gray-200 dark:hover:bg-gray-800"><X size={12} /></button>}
+            </div>
+          );
+        })}
+        <IconBtn icon={Plus} label="New text tab" keys="Alt+T" onClick={() => newTextTab()} className="w-7 h-7 mb-0.5" size={14} />
+        <div className="flex-1" />
+        {Object.entries(PAGE_TABS).filter(([type]) => !ui.tabs.some(t => t.type === type)).map(([type, p]) => (
+          <button key={type} type="button" onClick={() => openTab(type)} className="hidden md:flex items-center gap-1 h-7 px-2 mb-0.5 rounded-md text-[11px] text-gray-500 hover:bg-white dark:hover:bg-gray-800 hover:text-gray-800 dark:hover:text-gray-200"><p.icon size={12} /> {p.label}</button>
+        ))}
+        <IconBtn icon={PanelRight} label={ui.inspector ? 'Hide the inspector' : 'Show the inspector'} keys="Alt+]" active={ui.inspector} onClick={() => patchUi(u => ({ inspector: !u.inspector }))} className="w-7 h-7 mb-0.5" size={14} />
+      </div>
+
+      <div className="flex-1 min-h-0 flex relative">
+        {/* tool strip (text tabs) */}
+        {tab.type === 'text' && (tab.mode || 'draw') === 'draw' && (
+          <div className="w-11 shrink-0 flex flex-col items-center gap-0.5 py-1.5 border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-y-auto no-scrollbar" role="toolbar" aria-label="Tools" aria-orientation="vertical">
+            {TOOLS.map(t => <IconBtn key={t.id} icon={t.icon} label={t.label} keys={t.keys} active={ui.tool === t.id} onClick={() => patchUi({ tool: t.id })} />)}
+            <div className="my-1 w-6 border-t border-gray-200 dark:border-gray-700" />
+            <IconBtn icon={Magnet} label="Snap to lines and points" keys="Alt+S" active={ui.snap} onClick={() => patchUi(u => ({ snap: !u.snap }))} />
+          </div>
+        )}
+        <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950">{body}</main>
+        {ui.inspector && (
+          <aside className="w-[300px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 max-md:absolute max-md:right-0 max-md:inset-y-0 max-md:z-30 max-md:shadow-2xl" aria-label="Inspector">
+            <Inspector doc={doc} apply={apply} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} />
+          </aside>
+        )}
+      </div>
+
+      {/* problems drawer */}
+      {problemsOpen && (
+        <div className="h-[38vh] shrink-0 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex flex-col">
+          <div className="flex items-center gap-2 px-3 h-9 border-b border-gray-100 dark:border-gray-800">
+            <AlertTriangle size={14} className="text-amber-600" /><span className="text-xs font-semibold text-gray-800 dark:text-gray-100">Problems</span>
+            <div className="flex-1" /><IconBtn icon={X} label="Close" onClick={() => setProblemsOpen(false)} className="w-7 h-7" size={14} />
+          </div>
+          <div className="flex-1 overflow-y-auto custom-scrollbar p-3">
+            <Suspense fallback={<Loading />}>
+              <CheckMode project={project} apply={apply} onShowGlyphs={(ids) => { patchUi({ active: 'font' }); setTab('font', { group: 'all', query: '' }); setGridSelState(new Set(ids)); if (ids[0] !== undefined) setCurrent(ids[0]); }} family={compiled.family} originalFamily={null} buffer={compiled.buffer} onEditGlyph={openGlyph} />
+            </Suspense>
+          </div>
+        </div>
+      )}
+
+      {/* status bar */}
+      <div className="flex items-center gap-3 px-3 h-6 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
+        {g ? <span className="truncate"><span className="text-gray-800 dark:text-gray-200">{g.name}</span>{g.unicodes[0] !== undefined && ` · U+${g.unicodes[0].toString(16).toUpperCase().padStart(4, '0')}`} · width {g.advance}</span> : <span>No glyph open</span>}
+        {pointSel.size > 0 && tab.type === 'text' && <span>{plural(pointSel.size, 'point')} selected</span>}
+        {onFontTab && gridSel.size > 1 && <span>{plural(gridSel.size, 'glyph')} selected</span>}
+        <span className="flex-1" />
+        {tab.type === 'text' && status && <span className="hidden sm:inline">x {status.x} · y {status.y}</span>}
+        <span className="hidden sm:inline">{plural(project.glyphs.filter(x => !x.removed).length, 'glyph')}{edited ? ` · ${edited} changed` : ''}</span>
+      </div>
+
+      {palette && <CommandPalette commands={runnable} ctx={ctx} project={project} onGlyph={(gid) => (onFontTab ? (setGridSelState(new Set([gid])), setCurrent(gid)) : openGlyph(gid))} onClose={() => setPalette(false)} />}
+      {dialog === 'add' && <AddGlyphsDialog project={project} onClose={() => setDialog(null)} onAdd={(list) => apply((p) => list.reduce((acc, it) => addGlyph(acc, { name: it.name, unicodes: it.unicodes }), p), list.length === 1 ? `Added ${list[0].name}` : `Added ${plural(list.length, 'glyph')}`)} />}
+      {dialog === 'export' && <ExportDialog doc={doc} issues={issues} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} />}
+    </div>
+  );
+};
+
+const MoreMenuIcon = (props) => <svg viewBox="0 0 24 24" width={props.size || 16} height={props.size || 16} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>;
+
+const checkBounds = (p, gid) => glyphBounds(p, gid);
+
+export default StudioEditor;
