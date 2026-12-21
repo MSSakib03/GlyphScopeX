@@ -17,6 +17,7 @@ import { resolveMetrics } from '../fontlab/engine/metricsExpr';
 import { autoSpace } from '../fontlab/engine/spacing';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { deletePoints, allKeys, contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
+import { mastersOf, masterAsProject, setMasterGlyph } from '../fontlab/engine/masters';
 import { useCompiledFont } from '../fontlab/labUtils';
 import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
 import { MENUS, commandForKey, canRun } from './commands';
@@ -106,6 +107,27 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
   useEffect(() => { setPointSel(new Set()); }, [current]);
 
   const compiled = useCompiledFont(project);
+  // The master drawn in text tabs: its outlines and widths are shown and edited there; changes to
+  // anything else (kerning, groups) go to the project as usual
+  const masterInfo = useMemo(() => mastersOf(project), [project]);
+  const master = masterInfo.masters.some(m => m.name === ui.master) ? ui.master : null;
+  const shown = useMemo(() => (master ? masterAsProject(project, master) : project), [project, master]);
+  const masterCompiled = useCompiledFont(master ? shown : null); // compiled only when a master is shown
+  const shownCompiled = master ? masterCompiled : compiled;
+  const applyShown = useCallback((fn, label) => {
+    if (!master) { apply(fn, label); return; }
+    apply((p) => {
+      const mp = masterAsProject(p, master);
+      const next = fn(mp);
+      if (next === mp) return p;
+      let out = next.design !== mp.design ? { ...p, design: next.design } : p;
+      mp.glyphs.forEach((was, gid) => {
+        const now = next.glyphs[gid];
+        if (now && now !== was && (now.contours !== was.contours || now.advance !== was.advance)) out = setMasterGlyph(out, gid, master, { contours: now.contours, advance: now.advance });
+      });
+      return out;
+    }, `${label} (${master})`);
+  }, [apply, master]);
   const issues = useMemo(() => checkProject(project), [project]);
   const outlineIssues = useMemo(() => project.glyphs.reduce((n, g) => n + (!g.removed && g.contours?.length && glyphOutlineProblems(g).length ? 1 : 0), 0), [project]);
   const problemCount = issues.filter(i => i.severity !== 'info').length + (outlineIssues ? 1 : 0);
@@ -353,12 +375,13 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
   };
   const tabIcon = (t) => (t.type === 'text' ? Type : FIXED_TABS.find(f => f.id === t.id)?.icon || PAGE_TABS[t.type]?.icon || FileText);
 
+  const showGlyphs = (ids) => { patchUi({ active: 'font' }); setTab('font', { group: 'all', query: '' }); setGridSelState(new Set(ids)); };
   let body = null;
   if (tab.type === 'font') {
     body = <FontTab project={project} tab={tab} setTab={(patch) => setTab(tab.id, patch)} sel={gridSel} setSel={setGridSel} current={current} onOpen={openGlyph} onAddGlyphs={() => setDialog('add')} onAddChars={addChars} />;
   } else if (tab.type === 'text') {
     body = (
-      <TextTab key={tab.id} project={project} apply={apply} buffer={compiled.buffer} current={current} setCurrent={(gid) => { setCurrent(gid); setGridSelState(new Set([gid])); }}
+      <TextTab key={tab.id} project={shown} apply={applyShown} buffer={shownCompiled.buffer} current={current} setCurrent={(gid) => { setCurrent(gid); setGridSelState(new Set([gid])); }}
         tab={tab} setTab={(patch) => setTab(tab.id, patch)} tool={ui.tool}
         pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} onStatus={setStatus} active />
     );
@@ -381,7 +404,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
       </Suspense>
     );
   } else if (tab.type === 'info') {
-    body = <Suspense fallback={<Loading />}><InfoTab project={project} apply={apply} compiled={compiled} tab={tab} setTab={(patch) => setTab(tab.id, patch)} /></Suspense>;
+    body = <Suspense fallback={<Loading />}><InfoTab project={project} apply={apply} compiled={compiled} tab={tab} setTab={(patch) => setTab(tab.id, patch)} onOpenProject={docApi.openProjectObject} onShowGlyphs={showGlyphs} /></Suspense>;
   }
 
   const edited = project.glyphs.filter(x => x.edited).length;
@@ -473,6 +496,13 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
         {onFontTab && gridSel.size > 1 && <span>{plural(gridSel.size, 'glyph')} selected</span>}
         <span className="flex-1" />
         {tab.type === 'text' && status && <span className="hidden sm:inline">x {status.x} · y {status.y}</span>}
+        {masterInfo.masters.length > 0 && (
+          <select value={master || ''} onChange={(e) => patchUi({ master: e.target.value || null })} aria-label="Master shown in text tabs" title="The master you draw in text tabs"
+            className="h-5 text-[11px] rounded border-0 bg-transparent text-brand-700 dark:text-brand-300 font-medium focus:ring-1 focus:ring-brand-400 py-0 pl-1 pr-5">
+            <option value="">{masterInfo.mainName}</option>
+            {masterInfo.masters.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
+          </select>
+        )}
         <span className="hidden sm:inline">{plural(project.glyphs.filter(x => !x.removed).length, 'glyph')}{edited ? ` · ${edited} changed` : ''}</span>
       </div>
 

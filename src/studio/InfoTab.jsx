@@ -13,6 +13,7 @@ import { fieldCls, labelCls } from './styles';
 const InfoMode = lazy(() => import('../fontlab/InfoMode'));
 const MetricsMode = lazy(() => import('../fontlab/MetricsMode'));
 const VariableMode = lazy(() => import('../fontlab/VariableMode'));
+const MastersPage = lazy(() => import('./MastersPage'));
 
 // PANOSE for Latin text (family kind 2): the names of each digit's values, from 2 up (0 any, 1 no fit)
 const PANOSE_LATIN = [
@@ -98,11 +99,12 @@ const PAGES = [
   { id: 'names', label: 'Names and licence', hint: 'Family, style, credits' },
   { id: 'metrics', label: 'Line spacing', hint: 'Ascender, descender, gaps' },
   { id: 'class', label: 'Classification', hint: 'PANOSE, family class' },
+  { id: 'masters', label: 'Masters', hint: 'Weights and widths' },
   { id: 'notes', label: 'Notes', hint: 'Design notes, font log' },
   { id: 'axes', label: 'Axes', hint: 'Variable font', variable: true },
 ];
 
-const InfoTab = ({ project, apply, compiled, tab, setTab }) => {
+const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowGlyphs }) => {
   const variable = !!project.raw.fvar;
   const pages = PAGES.filter(p => !p.variable || variable);
   const page = tab.page || 'names';
@@ -126,6 +128,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab }) => {
             {page === 'names' && <InfoMode project={project} apply={apply} />}
             {page === 'metrics' && <MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} />}
             {page === 'class' && <ClassificationPage project={project} apply={apply} />}
+            {page === 'masters' && <MastersPage project={project} apply={apply} onOpenProject={onOpenProject} onShowGlyphs={onShowGlyphs} />}
             {page === 'notes' && <NotesPage project={project} apply={apply} />}
             {page === 'axes' && variable && <VariableMode project={project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={() => {}} onAddFonts={async () => {}} />}
           </Suspense>
