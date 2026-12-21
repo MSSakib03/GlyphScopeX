@@ -12,6 +12,7 @@ import { kernFor, setKern } from '../fontlab/engine/kerning';
 import { autoSpace, opticalKern } from '../fontlab/engine/spacing';
 import NumberField from './NumberField';
 import toast from 'react-hot-toast';
+import { useT } from '../fontlab/i18n';
 
 const hasBangla = (p) => p.glyphs.some(g => g.unicodes.some(cp => cp >= 0x980 && cp <= 0x9FF));
 
@@ -21,6 +22,7 @@ const hasBangla = (p) => p.glyphs.some(g => g.unicodes.some(cp => cp >= 0x980 &&
  * the keyboard; kerning shows between glyphs.
  */
 const TextView = ({ project, apply, buffer, current, setCurrent, refProject, refOptions, refId, setRefId, family, loadFont, checksOff = null }) => {
+  const tr = useT();
   const history = sourceOf(project).textHistory || [];
   const [text, setText] = useState(() => history[0] || (hasBangla(project) ? 'ক/?ক ব/?ব' : 'HH/?HH nn/?nn'));
   const [histAt, setHistAt] = useState(-1);
@@ -145,14 +147,14 @@ const TextView = ({ project, apply, buffer, current, setCurrent, refProject, ref
         <Button variant="ghost" size="icon" disabled={histAt + 1 >= history.length} onClick={() => { const i = histAt + 1; setHistAt(i); setText(history[i]); }} title="Earlier text" aria-label="Earlier text"><ChevronLeft size={16} /></Button>
         <Button variant="ghost" size="icon" disabled={histAt <= 0} onClick={() => { const i = histAt - 1; setHistAt(i); setText(history[i]); }} title="Later text" aria-label="Later text"><ChevronRight size={16} /></Button>
         <select aria-label="Ready-made texts" value="" onChange={(e) => { if (e.target.value) { setText(e.target.value); commitText(e.target.value); } }} className={cn(fieldCls, 'w-auto max-w-[12rem] py-1.5')}>
-          <option value="">Texts…</option>
+          <option value="">{tr('Texts…')}</option>
           {TEXT_PRESETS.filter(t => t.script !== 'beng' || hasBangla(project)).map(t => <option key={t.label} value={t.text}>{t.label}</option>)}
         </select>
-        {current !== null && <Button variant="ghost" size="sm" onClick={() => { const n = project.glyphs[current]; const add = charOf(n) || `/${n.name} `; setText(t => `${t}${add}`); }} title="Add the open glyph to the text"><ListPlus size={15} /> <span className="hidden md:inline">Add glyph</span></Button>}
-        <Button variant={showMetrics ? 'secondary' : 'ghost'} size="sm" aria-pressed={showMetrics} onClick={() => setShowMetrics(v => !v)} title="Show the spacing under each glyph"><Ruler size={15} /> <span className="hidden md:inline">Spacing</span></Button>
-        <Button variant={kerning ? 'secondary' : 'ghost'} size="sm" aria-pressed={kerning} onClick={() => setKerning(v => !v)} title="Kerning: change the space between the open glyph and the next"><Columns2 size={15} /> <span className="hidden md:inline">Kerning</span></Button>
+        {current !== null && <Button variant="ghost" size="sm" onClick={() => { const n = project.glyphs[current]; const add = charOf(n) || `/${n.name} `; setText(t => `${t}${add}`); }} title="Add the open glyph to the text"><ListPlus size={15} /> <span className="hidden md:inline">{tr('Add glyph')}</span></Button>}
+        <Button variant={showMetrics ? 'secondary' : 'ghost'} size="sm" aria-pressed={showMetrics} onClick={() => setShowMetrics(v => !v)} title="Show the spacing under each glyph"><Ruler size={15} /> <span className="hidden md:inline">{tr('Spacing')}</span></Button>
+        <Button variant={kerning ? 'secondary' : 'ghost'} size="sm" aria-pressed={kerning} onClick={() => setKerning(v => !v)} title="Kerning: change the space between the open glyph and the next"><Columns2 size={15} /> <span className="hidden md:inline">{tr('Kerning')}</span></Button>
         <div className="relative">
-          <Button variant={spaceOpen ? 'secondary' : 'ghost'} size="sm" aria-expanded={spaceOpen} onClick={() => setSpaceOpen(v => !v)} title="Space or kern automatically, by the white space around each glyph"><Sparkles size={15} /> <span className="hidden md:inline">Auto</span></Button>
+          <Button variant={spaceOpen ? 'secondary' : 'ghost'} size="sm" aria-expanded={spaceOpen} onClick={() => setSpaceOpen(v => !v)} title="Space or kern automatically, by the white space around each glyph"><Sparkles size={15} /> <span className="hidden md:inline">{tr('Auto')}</span></Button>
           {spaceOpen && (
             <div className="absolute right-0 z-40 mt-1 w-72 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl p-3 space-y-2 text-xs">
               <p className="text-gray-500 dark:text-gray-400">Measures the white space beside each glyph and matches it to <b className="text-gray-800 dark:text-gray-100">{refGid > 0 ? (charOf(project.glyphs[refGid]) || project.glyphs[refGid].name) : '—'}</b>. Undo puts it back.</p>

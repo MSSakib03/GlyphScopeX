@@ -5,6 +5,7 @@ import { cn } from '../utils/utils';
 import { addExtrema, addInflections, harmonize, balance, cleanUp, setStartPoint, roundPoints, alignPoints, distributePoints, sortContours, offsetContours } from '../fontlab/engine/contourOps';
 import { correctDirections } from '../fontlab/engine/outline';
 import { cornerPoints } from '../fontlab/engine/drawTools';
+import { useT } from '../fontlab/i18n';
 
 const cornerSize = { value: 20 };
 
@@ -61,6 +62,7 @@ const GROUPS = [
 ];
 
 const PointCommands = ({ contours, sel, onApply, disabled = false }) => {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -80,7 +82,7 @@ const PointCommands = ({ contours, sel, onApply, disabled = false }) => {
   };
   return (
     <div className="relative" ref={ref}>
-      <Button variant={open ? 'secondary' : 'ghost'} size="sm" disabled={disabled} onClick={() => setOpen(o => !o)} aria-expanded={open} aria-haspopup="menu" title="Clean up the outline, fix directions, line points up"><Wand2 size={15} /> <span className="hidden sm:inline">Outline</span> <ChevronDown size={13} /></Button>
+      <Button variant={open ? 'secondary' : 'ghost'} size="sm" disabled={disabled} onClick={() => setOpen(o => !o)} aria-expanded={open} aria-haspopup="menu" title="Clean up the outline, fix directions, line points up"><Wand2 size={15} /> <span className="hidden sm:inline">{tr('Outline')}</span> <ChevronDown size={13} /></Button>
       {open && (
         <div role="menu" className="absolute z-40 left-0 mt-1 w-[min(20rem,85vw)] max-h-[60vh] overflow-y-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl py-1 custom-scrollbar">
           <p className="px-3 pt-1 pb-2 text-[11px] text-gray-500 dark:text-gray-400">{count ? `Acts on the ${count} selected point${count === 1 ? '' : 's'} and their contours.` : 'Acts on the whole glyph. Select points to act on fewer.'}</p>

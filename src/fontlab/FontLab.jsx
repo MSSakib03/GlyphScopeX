@@ -28,6 +28,7 @@ import ScriptPanel from '../editor/ScriptPanel';
 import CommandPalette from '../editor/CommandPalette';
 import LabSettings from '../editor/LabSettings';
 import MastersDialog from '../editor/MastersDialog';
+import { useT } from './i18n';
 import { getPref, setPref, usePref, KEYS_PREF, comboOf, keyIndex, BUILT_IN_WORKSPACES, WORKSPACES_PREF } from './labPrefs';
 import TextView from '../editor/TextView';
 import KerningPanel from '../editor/KerningPanel';
@@ -56,6 +57,8 @@ const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`
  * into the sidebar (`slot`), like the Compare page's.
  */
 const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone, onScreenChange }) => {
+  const tx = useT();
+  useEffect(() => { document.documentElement.lang = tx.lang === 'bn' ? 'bn' : 'en'; }, [tx.lang]);
   const [projects, setProjects] = useState([]);
   // coming back to the Lab: the project that was open, where it was left
   const [resumed] = useState(() => takeLabSession());
@@ -327,7 +330,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
     if (!doc) return [];
     const list = [];
     const views = MODES.filter(m => !m.variable || isVariable(doc.project));
-    views.forEach(m => list.push({ id: `view-${m.value}`, group: 'Go to', label: `${m.label}: ${m.title}`, keys: m.keys, icon: m.icon, run: () => setMode(m.value) }));
+    views.forEach(m => list.push({ id: `view-${m.value}`, group: 'Go to', label: `${tx(m.label)}: ${tx(m.title)}`, keys: m.keys, icon: m.icon, run: () => setMode(m.value) }));
     const sel = [...selection].filter(i => doc.project.glyphs[i]);
     list.push(
       { id: 'undo', group: 'Edit', label: 'Undo', keys: `${MOD_KEY}+Z`, icon: Undo2, run: undo, disabled: doc.past.length ? '' : 'Nothing to undo yet' },
@@ -339,7 +342,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
       { id: 'edit-glyph', group: 'Glyph', label: 'Draw the selected glyph', keys: 'Enter', icon: Type, run: () => editGlyph(sel[0]), disabled: sel.length === 1 ? '' : 'Select one glyph first' },
       { id: 'inspector', group: 'View', label: inspOpen ? 'Hide the inspector' : 'Show the inspector', keys: `${MOD_KEY}+I`, icon: PanelRight, run: () => setInspOpen(o => !o) },
       { id: 'settings', group: 'View', label: 'Settings: shortcuts, workspaces, drawing and checks', keys: `${MOD_KEY}+,`, icon: SettingsIcon, run: () => setSettingsOpen(true) },
-      ...[...BUILT_IN_WORKSPACES, ...(Array.isArray(ownWorkspaces) ? ownWorkspaces : [])].map(w => ({ id: `ws-${w.name}`, group: 'Workspace', label: `Workspace: ${w.name}`, icon: LayoutPanelLeft, run: () => openWorkspace(w) })),
+      ...[...BUILT_IN_WORKSPACES, ...(Array.isArray(ownWorkspaces) ? ownWorkspaces : [])].map(w => ({ id: `ws-${w.name}`, group: 'Workspace', label: `${tx('Workspace')}: ${tx(w.name)}`, icon: LayoutPanelLeft, run: () => openWorkspace(w) })),
       { id: 'masters', group: 'Glyphs', label: 'Masters: draw Regular and Bold in one project, build a variable font', icon: Layers3, run: () => setMastersOpen(true) },
       { id: 'actions', group: 'Glyphs', label: 'Actions: bolder, outline, shadow, round corners, clean up…', run: () => setActionsOpen(true) },
       { id: 'script', group: 'Glyphs', label: 'Run a script (JavaScript)…', run: () => setScriptOpen(true) },
@@ -360,8 +363,8 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
       { id: 'copy-text', group: 'Glyph', label: 'Copy the characters of the selected glyphs', icon: Copy, run: () => navigator.clipboard?.writeText(sel.map(i => charOf(doc.project.glyphs[i])).join('')).then(() => toast.success('Characters copied.')), disabled: sel.some(i => doc.project.glyphs[i].unicodes.length) ? '' : 'Select glyphs with code points first' },
     );
     const custom = keyMap || {};
-    return list.map(c => ({ ...c, keys: custom[c.id] || c.keys, run: () => { lastCommand.current = c.id; c.run(); } }));
-  }, [doc, selection, inspOpen, flagged, keyMap, ownWorkspaces]); // eslint-disable-line react-hooks/exhaustive-deps
+    return list.map(c => ({ ...c, label: tx(c.label), group: tx(c.group), disabled: c.disabled ? tx(c.disabled) : c.disabled, keys: custom[c.id] || c.keys, run: () => { lastCommand.current = c.id; c.run(); } }));
+  }, [doc, selection, inspOpen, flagged, keyMap, ownWorkspaces, tx.lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
   useEffect(() => {
@@ -456,27 +459,27 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
         <Button variant="ghost" size="icon" onClick={closeProject} title="All projects" aria-label="All projects"><ChevronLeft size={18} /></Button>
         <div className="min-w-0 max-w-[14rem] mr-1">
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white truncate" title={doc.name}>{doc.name}</h2>
-          <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{saved ? 'Saved on this device' : 'Saving…'}{compiled.error ? ' · preview failed' : ''}</p>
+          <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{saved ? tx('Saved on this device') : tx('Saving…')}{compiled.error ? ' · preview failed' : ''}</p>
         </div>
         <div role="tablist" aria-label="Editor views" onKeyDown={tabKeys} className="order-last basis-full md:order-none md:basis-auto md:flex-1 min-w-0 flex gap-0.5 overflow-x-auto no-scrollbar">
           {views.map(({ value: v, label, icon, title, keys }) => { const Icon = icon; return (
-            <button key={v} type="button" role="tab" aria-selected={mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => setMode(v)} title={`${title} (${keys})`}
+            <button key={v} type="button" role="tab" aria-selected={mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => setMode(v)} title={`${tx(title)} (${keys})`}
               className={cn('shrink-0 rounded-lg flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium transition-colors', mode === v ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200' : 'text-gray-500 hover:text-gray-800 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-800')}>
-              <Icon size={13} className="shrink-0" /><span>{label}</span>
+              <Icon size={13} className="shrink-0" /><span>{tx(label)}</span>
               {v === 'check' && errors > 0 && <span className="min-w-[1.1rem] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center tabular-nums">{errors}</span>}
             </button>
           ); })}
         </div>
         <div className="ml-auto flex items-center gap-1">
           <button type="button" onClick={() => setPalette(true)} className="hidden sm:flex items-center gap-2 h-8 pl-2.5 pr-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs text-gray-500 dark:text-gray-400 hover:border-brand-300 dark:hover:border-brand-700" title="Find any command or glyph">
-            <Search size={14} /> <span className="hidden lg:inline">Commands and glyphs</span> <kbd className="text-[10px] border border-gray-200 dark:border-gray-700 rounded px-1">{MOD_KEY}+K</kbd>
+            <Search size={14} /> <span className="hidden lg:inline">{tx('Commands and glyphs')}</span> <kbd className="text-[10px] border border-gray-200 dark:border-gray-700 rounded px-1">{MOD_KEY}+K</kbd>
           </button>
-          <Button variant="ghost" size="icon" className="sm:hidden" onClick={() => setPalette(true)} aria-label="Find a command or glyph"><Search size={17} /></Button>
+          <Button variant="ghost" size="icon" className="sm:hidden" onClick={() => setPalette(true)} aria-label={tx('Find a command or glyph')}><Search size={17} /></Button>
           <Button variant="ghost" size="icon" onClick={undo} disabled={!doc.past.length} title={`Undo${doc.past.length ? `: ${doc.past[doc.past.length - 1].label}` : ''} (${MOD_KEY}+Z)`} aria-label="Undo"><Undo2 size={17} /></Button>
           <Button variant="ghost" size="icon" onClick={redo} disabled={!doc.future.length} title={`Redo (${MOD_KEY}+Shift+Z)`} aria-label="Redo"><Redo2 size={17} /></Button>
-          <Button variant="ghost" size="icon" onClick={() => setSettingsOpen(true)} title={`Settings: shortcuts, workspaces, drawing and checks (${MOD_KEY}+,)`} aria-label="Settings"><SettingsIcon size={17} /></Button>
+          <Button variant="ghost" size="icon" onClick={() => setSettingsOpen(true)} title={`Settings: shortcuts, workspaces, drawing and checks (${MOD_KEY}+,)`} aria-label={tx('Settings')}><SettingsIcon size={17} /></Button>
           <Button variant={inspOpen ? 'secondary' : 'ghost'} size="icon" onClick={() => setInspOpen(o => !o)} aria-pressed={inspOpen} title={`Inspector: the selected glyph, the project and downloads (${MOD_KEY}+I)`} aria-label="Inspector"><PanelRight size={17} /></Button>
-          <Button size="sm" onClick={() => showInspector('export')} title="Download the font" aria-label="Download the font"><Download size={15} /> <span className="hidden sm:inline">Download</span></Button>
+          <Button size="sm" onClick={() => showInspector('export')} title="Download the font" aria-label="Download the font"><Download size={15} /> <span className="hidden sm:inline">{tx('Download')}</span></Button>
         </div>
       </div>
 
@@ -501,7 +504,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
             <div className="shrink-0 flex items-center gap-1 px-2 py-1.5 border-b border-gray-100 dark:border-gray-800">
               <div role="tablist" aria-label="Inspector" onKeyDown={tabKeys} className="flex-1 flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
                 {INSPECTOR_TABS.map(t => (
-                  <button key={t.value} type="button" role="tab" aria-selected={inspTab === t.value} tabIndex={inspTab === t.value ? 0 : -1} onClick={() => setInspTab(t.value)} className={cn('flex-1 rounded-md px-2 py-1 text-xs font-medium', inspTab === t.value ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>{t.label}</button>
+                  <button key={t.value} type="button" role="tab" aria-selected={inspTab === t.value} tabIndex={inspTab === t.value ? 0 : -1} onClick={() => setInspTab(t.value)} className={cn('flex-1 rounded-md px-2 py-1 text-xs font-medium', inspTab === t.value ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>{tx(t.label)}</button>
                 ))}
               </div>
               <Button variant="ghost" size="icon" onClick={() => setInspOpen(false)} aria-label="Hide the inspector" title={`Hide (${MOD_KEY}+I)`}><X size={16} /></Button>

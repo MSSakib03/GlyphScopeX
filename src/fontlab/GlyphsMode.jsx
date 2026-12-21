@@ -13,6 +13,7 @@ import { FLAGS } from '../editor/editorUtils';
 import { isLink } from './engine/metricsExpr';
 import { SEARCH_WORDS, matches } from '../editor/glyphSearch';
 import { usePref } from './labPrefs';
+import { useT } from './i18n';
 
 /** What the caption under each glyph shows. */
 const CAPTIONS = [
@@ -93,6 +94,7 @@ const KINDS = [
 
 /** The project's glyphs: pick some, then change them from the sidebar's Glyph tab. */
 const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, setFilter, onShowTools, onActions, edited, editing, setEditing, closeEditor, refOptions, refId, setRefId, refProject, family, loadFont }) => {
+  const t = useT();
   const [adding, setAdding] = useState(false);
   const [ligating, setLigating] = useState(false);
   const [building, setBuilding] = useState(false);
@@ -138,10 +140,10 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
   };
   const flaggedSet = useMemo(() => new Set(flagged || []), [flagged]);
   const filterOptions = [
-    { value: 'all', label: 'All' },
+    { value: 'all', label: t('All') },
     ...(filter.type === 'issue' ? [{ value: 'issue', label: filter.label || 'From a check' }] : []),
-    { value: 'edited', label: `Changed${edited ? ` (${edited})` : ''}` },
-    { value: 'selected', label: 'Selected' },
+    { value: 'edited', label: `${t('Changed')}${edited ? ` (${edited})` : ''}` },
+    { value: 'selected', label: t('Selected') },
   ];
 
   if (editing !== null && project.glyphs[editing]) {
@@ -165,19 +167,19 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Button variant="secondary" size="sm" onClick={() => setAdding(a => !a)} aria-expanded={adding}><Plus size={14} /> Add glyphs</Button>
-        <Button variant="secondary" size="sm" onClick={() => setLigating(a => !a)} aria-expanded={ligating} title="Make conjuncts and ligatures from the letters they join, with their rules"><Ligature size={14} /> New ligatures</Button>
-        {onActions && <Button variant="secondary" size="sm" onClick={onActions} title="Effects and clean-ups for the selected glyphs or the whole font: bolder, outline, shadow, round corners, remove overlaps…"><Wand2 size={14} /> Actions</Button>}
-        <Button variant="secondary" size="sm" onClick={() => setBuilding(a => !a)} aria-expanded={building} title="Accented letters from a letter and an accent, glyphs from their recipes, and copies turned into components"><Hammer size={14} /> Build glyphs</Button>
+        <Button variant="secondary" size="sm" onClick={() => setAdding(a => !a)} aria-expanded={adding}><Plus size={14} /> {t('Add glyphs')}</Button>
+        <Button variant="secondary" size="sm" onClick={() => setLigating(a => !a)} aria-expanded={ligating} title="Make conjuncts and ligatures from the letters they join, with their rules"><Ligature size={14} /> {t('New ligatures')}</Button>
+        {onActions && <Button variant="secondary" size="sm" onClick={onActions} title="Effects and clean-ups for the selected glyphs or the whole font: bolder, outline, shadow, round corners, remove overlaps…"><Wand2 size={14} /> {t('Actions')}</Button>}
+        <Button variant="secondary" size="sm" onClick={() => setBuilding(a => !a)} aria-expanded={building} title="Accented letters from a letter and an accent, glyphs from their recipes, and copies turned into components"><Hammer size={14} /> {t('Build glyphs')}</Button>
         <label className={uploadCls} title={SVG_NAMES}>
-          <FileUp size={14} /> Import SVGs<input type="file" accept=".svg,image/svg+xml" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />
+          <FileUp size={14} /> {t('Import SVGs')}<input type="file" accept=".svg,image/svg+xml" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />
         </label>
         <label className={uploadCls} title={`A whole folder of SVGs. ${SVG_NAMES}`}>
-          <FolderUp size={14} /> <span className="hidden sm:inline">SVG folder</span><input type="file" aria-label="Import a folder of SVG files" webkitdirectory="" directory="" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />
+          <FolderUp size={14} /> <span className="hidden sm:inline">{t('SVG folder')}</span><input type="file" aria-label="Import a folder of SVG files" webkitdirectory="" directory="" multiple className="sr-only" onChange={(e) => { importSvgs([...e.target.files]); e.target.value = ''; }} />
         </label>
-        {ids.length === 1 && <Button variant="secondary" size="sm" onClick={() => setEditing(ids[0])}><PenTool size={14} /> Edit outline</Button>}
-        {ids.length > 0 && <Button variant="secondary" size="sm" onClick={() => apply((p) => duplicateGlyphs(p, ids), `Copied ${plural(ids.length, 'glyph')}`)}><Copy size={14} /> Duplicate</Button>}
-        {ids.length > 0 && <Button variant="danger" size="sm" disabled={ids.includes(0)} title={ids.includes(0) ? 'The .notdef glyph has to stay' : 'Take these glyphs out of the font (undo brings them back)'} onClick={() => { apply((p) => clearGlyphs(p, ids), `Removed ${plural(ids.length, 'glyph')}`); setSelection(new Set()); toast(`Removed ${plural(ids.length, 'glyph')}. Undo brings ${ids.length === 1 ? 'it' : 'them'} back.`); }}><Trash2 size={14} /> Remove</Button>}
+        {ids.length === 1 && <Button variant="secondary" size="sm" onClick={() => setEditing(ids[0])}><PenTool size={14} /> {t('Edit outline')}</Button>}
+        {ids.length > 0 && <Button variant="secondary" size="sm" onClick={() => apply((p) => duplicateGlyphs(p, ids), `Copied ${plural(ids.length, 'glyph')}`)}><Copy size={14} /> {t('Duplicate')}</Button>}
+        {ids.length > 0 && <Button variant="danger" size="sm" disabled={ids.includes(0)} title={ids.includes(0) ? 'The .notdef glyph has to stay' : 'Take these glyphs out of the font (undo brings them back)'} onClick={() => { apply((p) => clearGlyphs(p, ids), `Removed ${plural(ids.length, 'glyph')}`); setSelection(new Set()); toast(`Removed ${plural(ids.length, 'glyph')}. Undo brings ${ids.length === 1 ? 'it' : 'them'} back.`); }}><Trash2 size={14} /> {t('Remove')}</Button>}
       </div>
       {building && <BuildGlyphs project={project} apply={apply} family={family} onClose={() => setBuilding(false)} onDone={(gids) => { setBuilding(false); if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected', ids: gids }); } }} />}
       {ligating && <LigaturePanel project={project} apply={apply} onDone={(gids) => { setLigating(false); if (gids.length === 1) setEditing(gids[0]); else if (gids.length) { setSelection(new Set(gids)); setFilter({ type: 'selected', ids: gids }); } }} />}
@@ -185,7 +187,7 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[180px]">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE); }} placeholder="Find by character, U+0995, name, *.ss01, is:empty, tag:done…" aria-label="Find glyphs" className={cn(fieldCls, 'pl-8 pr-14 py-2 text-sm')} />
+          <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE); }} placeholder={t('Find by character, U+0995, name, *.ss01, is:empty, tag:done…')} aria-label="Find glyphs" className={cn(fieldCls, 'pl-8 pr-14 py-2 text-sm')} />
           <span className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
             {query && <button type="button" onClick={() => setQuery('')} className="p-1 text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-200" aria-label="Clear search"><X size={14} /></button>}
             <button type="button" onClick={() => setShowWords(v => !v)} aria-expanded={showWords} className={cn('p-1 rounded', showWords ? 'text-brand-600 dark:text-brand-300' : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200')} title="Search words: empty, flagged, tags, width…" aria-label="Search words"><SlidersHorizontal size={14} /></button>
@@ -204,18 +206,18 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
         {[{ value: 'all', label: 'All' }, ...KINDS].map(k => { const c = kindCounts[k.value]; if (k.value !== 'all' && !c?.n) return null; const complete = c && c.n && !c.empty; return (
           <button key={k.value} type="button" aria-pressed={kind === k.value} onClick={() => { setKind(k.value); setShown(PAGE); }} title={c ? `${c.n - c.empty} of ${c.n} drawn` : undefined}
             className={cn('shrink-0 rounded-full border px-2.5 py-1 text-[11px] flex items-center gap-1 tabular-nums', kind === k.value ? 'border-brand-400 bg-brand-50 text-brand-700 dark:border-brand-700 dark:bg-brand-900/40 dark:text-brand-200' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-gray-300')}>
-            {k.label}{c && <span className="text-gray-400">{c.empty ? `${c.n - c.empty}/${c.n}` : c.n}</span>}{complete ? <Check size={11} className="text-emerald-500" aria-label="all drawn" /> : null}
+            {t(k.label)}{c && <span className="text-gray-400">{c.empty ? `${c.n - c.empty}/${c.n}` : c.n}</span>}{complete ? <Check size={11} className="text-emerald-500" aria-label="all drawn" /> : null}
           </button>
         ); })}
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
         <span>{plural(list.length, 'glyph')}{selection.size ? ` · ${selection.size} selected` : ''}</span>
-        <Button variant="ghost" size="xs" onClick={() => setSelection(new Set(list))} disabled={!list.length}><CheckSquare size={13} /> Select all shown</Button>
-        {selection.size > 0 && <Button variant="ghost" size="xs" onClick={() => setSelection(new Set())}><Square size={13} /> Clear</Button>}
-        {selection.size > 0 && onShowTools && <Button variant="secondary" size="xs" onClick={onShowTools}>Change {selection.size === 1 ? 'this glyph' : 'these glyphs'}</Button>}
+        <Button variant="ghost" size="xs" onClick={() => setSelection(new Set(list))} disabled={!list.length}><CheckSquare size={13} /> {t('Select all shown')}</Button>
+        {selection.size > 0 && <Button variant="ghost" size="xs" onClick={() => setSelection(new Set())}><Square size={13} /> {t('Clear')}</Button>}
+        {selection.size > 0 && onShowTools && <Button variant="secondary" size="xs" onClick={onShowTools}>{t(selection.size === 1 ? 'Change this glyph' : 'Change these glyphs')}</Button>}
         <span className="ml-auto flex items-center gap-2">
-          <label className="flex items-center gap-1">Caption <select value={caption} onChange={(e) => pickCaption(e.target.value)} className="text-xs rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 py-0.5 pl-1 pr-6" aria-label="What shows under each glyph">{CAPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
-          {layout === 'grid' && <label className="hidden sm:flex items-center gap-1.5">Size <input type="range" min={56} max={200} step={8} value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Glyph size" className="w-20 accent-brand-600" /></label>}
+          <label className="flex items-center gap-1">{t('Caption')} <select value={caption} onChange={(e) => pickCaption(e.target.value)} className="text-xs rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 py-0.5 pl-1 pr-6" aria-label="What shows under each glyph">{CAPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
+          {layout === 'grid' && <label className="hidden sm:flex items-center gap-1.5">{t('Size')} <input type="range" min={56} max={200} step={8} value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Glyph size" className="w-20 accent-brand-600" /></label>}
           <span className="flex rounded-md border border-gray-200 dark:border-gray-700 overflow-hidden" role="group" aria-label="Show as">
             <button type="button" aria-pressed={layout === 'grid'} onClick={() => pickLayout('grid')} className={cn('p-1', layout === 'grid' ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200' : 'hover:bg-gray-100 dark:hover:bg-gray-800')} title="Glyph cells" aria-label="Glyph cells"><LayoutGrid size={14} /></button>
             <button type="button" aria-pressed={layout === 'list'} onClick={() => pickLayout('list')} className={cn('p-1', layout === 'list' ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200' : 'hover:bg-gray-100 dark:hover:bg-gray-800')} title="A table you can sort" aria-label="Table"><List size={14} /></button>

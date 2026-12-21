@@ -11,6 +11,7 @@ import { charOf, hex, fieldCls, labelCls, panelCls } from './labUtils';
 import { loadPathOps, combineContours, strokePolyline } from './engine/pathops';
 import { traceToContours } from './engine/autotrace';
 import { usePref } from './labPrefs';
+import { useT } from './i18n';
 import { hasMasters, mastersOf, masterGlyph, setMasterGlyph, carryEdit, sameShape, glyphMasterStatus, matchMasterGlyph, interpolateGlyph } from './engine/masters';
 import { listParts, saveCurrentPart, removePart, placePart, partPreviewPath } from './engine/partsLibrary';
 import toast from 'react-hot-toast';
@@ -54,6 +55,7 @@ const ellipseContour = (x0, y0, x1, y1) => {
  * Every finished action is one undo step (through `apply`).
  */
 const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, refName = '', refOptions = [], refId = '', setRefId, family, loadFont, neighbors = null, compact = false, onPickNeighbor, checksOff = null }) => {
+  const t = useT();
   const mainG = project.glyphs[gid];
   const masterInfo = hasMasters(project) ? mastersOf(project) : null;
   const [masterPref, setMasterPref] = usePref('gsx.lab.master', '');
@@ -584,16 +586,16 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
       <div className="flex flex-wrap items-center gap-1.5">
         <div role="toolbar" aria-label="Drawing tools" className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
           {(picture ? [...TOOLS, IMAGE_TOOL] : TOOLS).map(({ id, label, icon }) => { const Icon = icon; return (
-            <button key={id} type="button" onClick={() => setTool(id)} aria-pressed={tool === id} title={label} aria-label={label} disabled={isComposite && !['hand', 'select', 'image'].includes(id)} className={cn('p-1.5 rounded-md disabled:opacity-40', tool === id ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}><Icon size={16} /></button>
+            <button key={id} type="button" onClick={() => setTool(id)} aria-pressed={tool === id} title={t(label)} aria-label={t(label)} disabled={isComposite && !['hand', 'select', 'image'].includes(id)} className={cn('p-1.5 rounded-md disabled:opacity-40', tool === id ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}><Icon size={16} /></button>
           ); })}
         </div>
         {tool === 'brush' && <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">Width <input type="number" min={2} value={brushW} onChange={(e) => setBrushW(Math.max(2, Number(e.target.value) || 2))} className={cn(fieldCls, 'w-16 py-0.5')} aria-label="Brush width in units" /></label>}
-        <Button variant="ghost" size="icon" onClick={() => setVb(v => ({ x: v.x + v.w * 0.1, y: v.y + v.h * 0.1, w: v.w * 0.8, h: v.h * 0.8 }))} title="Zoom in" aria-label="Zoom in"><ZoomIn size={16} /></Button>
-        <Button variant="ghost" size="icon" onClick={() => setVb(v => ({ x: v.x - v.w * 0.125, y: v.y - v.h * 0.125, w: v.w * 1.25, h: v.h * 1.25 }))} title="Zoom out" aria-label="Zoom out"><ZoomOut size={16} /></Button>
-        <Button variant="ghost" size="icon" onClick={() => setVb(fitView())} title="Fit the glyph" aria-label="Fit the glyph"><Maximize size={16} /></Button>
+        <Button variant="ghost" size="icon" onClick={() => setVb(v => ({ x: v.x + v.w * 0.1, y: v.y + v.h * 0.1, w: v.w * 0.8, h: v.h * 0.8 }))} title={t('Zoom in')} aria-label={t('Zoom in')}><ZoomIn size={16} /></Button>
+        <Button variant="ghost" size="icon" onClick={() => setVb(v => ({ x: v.x - v.w * 0.125, y: v.y - v.h * 0.125, w: v.w * 1.25, h: v.h * 1.25 }))} title={t('Zoom out')} aria-label={t('Zoom out')}><ZoomOut size={16} /></Button>
+        <Button variant="ghost" size="icon" onClick={() => setVb(fitView())} title={t('Fit the glyph')} aria-label={t('Fit the glyph')}><Maximize size={16} /></Button>
         <span className="w-px h-5 bg-gray-200 dark:bg-gray-700 mx-0.5" />
-        <Button variant={panel === 'parts' ? 'secondary' : 'ghost'} size="sm" onClick={() => setPanel(v => (v === 'parts' ? null : 'parts'))} aria-pressed={panel === 'parts'} title="Build this glyph from other glyphs, of this font or another open font"><Puzzle size={15} /> <span className="hidden sm:inline">Add parts</span></Button>
-        <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()} title="Put a picture (PNG or JPG) behind the glyph to draw over it"><ImagePlus size={15} /> <span className="hidden sm:inline">Picture</span></Button>
+        <Button variant={panel === 'parts' ? 'secondary' : 'ghost'} size="sm" onClick={() => setPanel(v => (v === 'parts' ? null : 'parts'))} aria-pressed={panel === 'parts'} title="Build this glyph from other glyphs, of this font or another open font"><Puzzle size={15} /> <span className="hidden sm:inline">{t('Add parts')}</span></Button>
+        <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()} title="Put a picture (PNG or JPG) behind the glyph to draw over it"><ImagePlus size={15} /> <span className="hidden sm:inline">{t('Picture')}</span></Button>
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => { onPictureFile(e.target.files?.[0]); e.target.value = ''; }} />
         <PointCommands contours={contours} sel={sel} disabled={isComposite || !contours.length} onApply={(res, label) => {
           if (!res) { toast('Nothing to change there.'); return; }
@@ -643,10 +645,10 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
             <TriangleAlert size={15} /> <span className="tabular-nums">{problems.length}</span>
           </Button>
         )}
-        <label className="ml-auto flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer"><input type="checkbox" className="rounded text-brand-600" checked={showFill} onChange={(e) => setShowFill(e.target.checked)} /> Fill</label>
+        <label className="ml-auto flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer"><input type="checkbox" className="rounded text-brand-600" checked={showFill} onChange={(e) => setShowFill(e.target.checked)} /> {t('Fill')}</label>
         {refOptions.length > 0 && (
           <select aria-label="Background glyph from another font" value={refId} onChange={(e) => setRefId(e.target.value)} className={cn(fieldCls, 'w-auto max-w-[180px] py-1')}>
-            <option value="">No background</option>
+            <option value="">{t('No background')}</option>
             {refOptions.map(o => <option key={o.id} value={o.id}>Behind: {o.name}</option>)}
           </select>
         )}
@@ -941,6 +943,7 @@ const PartsPanel = ({ project, gid, apply, refOptions, loadFont, onClose, onAdde
 
 /** Which master is being drawn, how each fits the main one, and a preview anywhere between them. */
 const MasterBar = ({ project, gid, apply, info, master, setMaster, together, setTogether }) => {
+  const t = useT();
   const g = project.glyphs[gid];
   const status = glyphMasterStatus(project, gid);
   const [loc, setLoc] = useState(() => Object.fromEntries(info.axes.map(a => [a.tag, a.default])));
@@ -960,14 +963,14 @@ const MasterBar = ({ project, gid, apply, info, master, setMaster, together, set
         ))}
       </div>
       <label className="flex items-center gap-1.5 text-gray-700 dark:text-gray-300 cursor-pointer" title="Moving points in one master moves the same points in the others, where they match">
-        <input type="checkbox" className="rounded text-brand-600" checked={together} onChange={(e) => setTogether(e.target.checked)} /> Edit masters together
+        <input type="checkbox" className="rounded text-brand-600" checked={together} onChange={(e) => setTogether(e.target.checked)} /> {t('Edit masters together')}
       </label>
-      {master && st === 'differs' && <Button size="xs" variant="outline" onClick={() => { const r2 = matchMasterGlyph(project, gid, master); if (r2.ok && r2.project !== project) apply(() => r2.project, `Matched ${g.name} in ${master}`); else toast('These points can’t be matched by reordering. Redraw with the same number of points.'); }}>Match points</Button>}
-      {master && st !== 'same' && <Button size="xs" variant="ghost" onClick={() => apply((p) => setMasterGlyph(p, gid, master, { contours: p.glyphs[gid].contours, advance: p.glyphs[gid].advance }), `Copied ${g.name} into ${master}`)}>Start from the main outline</Button>}
+      {master && st === 'differs' && <Button size="xs" variant="outline" onClick={() => { const r2 = matchMasterGlyph(project, gid, master); if (r2.ok && r2.project !== project) apply(() => r2.project, `Matched ${g.name} in ${master}`); else toast('These points can’t be matched by reordering. Redraw with the same number of points.'); }}>{t('Match points')}</Button>}
+      {master && st !== 'same' && <Button size="xs" variant="ghost" onClick={() => apply((p) => setMasterGlyph(p, gid, master, { contours: p.glyphs[gid].contours, advance: p.glyphs[gid].advance }), `Copied ${g.name} into ${master}`)}>{t('Start from the main outline')}</Button>}
       <div className="ml-auto flex items-center gap-2">
         {info.axes.map(a => (
           <label key={a.tag} className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300" title={`Preview between the masters on ${a.name}`}>
-            {a.name}
+            {t(a.name)}
             <input type="range" min={a.min} max={a.max} step={1} value={loc[a.tag]} onChange={(e) => setLoc(l => ({ ...l, [a.tag]: Number(e.target.value) }))} className="w-24 accent-brand-600" aria-label={`${a.name} preview`} />
             <span className="w-9 tabular-nums">{loc[a.tag]}</span>
           </label>
@@ -976,7 +979,7 @@ const MasterBar = ({ project, gid, apply, info, master, setMaster, together, set
           <svg viewBox={`0 ${-frame.top} ${Math.max(mid.advance, project.upm * 0.3)} ${frame.top - frame.bottom}`} className="h-10 w-auto text-gray-900 dark:text-gray-100" aria-label="Preview between the masters">
             <path d={contoursToPath(mid.contours)} transform="scale(1 -1)" fill="currentColor" />
           </svg>
-        ) : <span className="text-amber-700 dark:text-amber-300">The masters don’t fit, so it can’t vary yet</span>}
+        ) : <span className="text-amber-700 dark:text-amber-300">{t('The masters don’t fit, so it can’t vary yet')}</span>}
       </div>
     </div>
   );
