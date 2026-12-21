@@ -1,6 +1,7 @@
 // Changes to a project. Every function returns a new project (the old one is left as it was,
 // so it can serve as an undo step); glyphs that don't change keep their objects.
 
+import { renameInSource } from './source';
 import { makeMatrix, multiply, transformContours, structureKey, boundsOfContours, applyPoint, isIdentity, correctDirections } from './outline';
 import { expandGlyphVariations, encodeGlyphVariations } from './gvar';
 import { resolveContours, glyphBounds, inkBounds, uniName } from './project';
@@ -129,11 +130,11 @@ export const renameGlyph = (p, gid, name) => {
   const q = setGlyphProps(p, gid, { name });
   const swap = (n) => (n === old ? name : n);
   const keys = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [swap(k), v]));
-  return {
+  return renameInSource({
     ...q,
     rules: (q.rules || []).map(r => ({ ...r, input: r.input.map(swap), ...(r.output ? { output: swap(r.output) } : {}) })),
     anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases) })),
-  };
+  }, old, name);
 };
 
 /** Give code points to a glyph; they are taken away from any other glyph. */

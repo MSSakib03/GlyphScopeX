@@ -98,7 +98,11 @@ export const hasUserLayout = (p) => !!(p.rules?.length || p.anchors?.some(c => O
 
 // Rules travel inside the saved project as a private table, never in a downloaded font.
 export const RULES_TAG = 'GSXr';
-export const encodeRules = (rules, anchors = []) => new TextEncoder().encode(JSON.stringify(anchors.length ? { v: 2, rules, anchors } : { v: 1, rules }));
+export const encodeRules = (rules, anchors = [], extra = null) => new TextEncoder().encode(JSON.stringify(
+  extra && (extra.design || extra.meta) ? { v: 3, rules, anchors, ...extra } : anchors.length ? { v: 2, rules, anchors } : { v: 1, rules },
+));
 const decoded = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes)) || {}; } catch { return {}; } };
 export const decodeRules = (bytes) => { const d = decoded(bytes); return Array.isArray(d.rules) ? d.rules : []; };
 export const decodeAnchors = (bytes) => { const d = decoded(bytes); return Array.isArray(d.anchors) ? d.anchors : []; };
+/** Source data (version 3): font-wide `design` and per-glyph `meta` by glyph name. */
+export const decodeSourceData = (bytes) => { const d = decoded(bytes); return { design: d.design || null, meta: d.meta || null }; };
