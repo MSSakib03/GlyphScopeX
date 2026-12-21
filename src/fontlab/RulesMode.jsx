@@ -7,7 +7,7 @@ import { addGlyph } from './engine/edits';
 import { uniName } from './engine/project';
 import { RULE_FEATURES, buildRuleTables } from './engine/rules';
 import { readLayoutSummary } from './engine/layout';
-import { fieldCls, labelCls, panelCls } from './labUtils';
+import { fieldCls, labelCls, panelCls, namesFrom } from './labUtils';
 
 const featureOf = (tag) => RULE_FEATURES.find(f => f.tag === tag);
 /** Quick starts for Bangla: the feature and what to type. */
@@ -19,22 +19,6 @@ const BANGLA = [
   { label: 'Half form ক্', feature: 'half', text: 'ক্', name: 'ka_half' },
   { label: 'রু', feature: 'pres', text: 'রু', name: 'ra_u' },
 ];
-
-/** What a person typed → glyph names: glyph names split by spaces, or characters. */
-const namesFrom = (project, text) => {
-  const t = text.trim();
-  if (!t) return { names: [], missing: [] };
-  const byName = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
-  const byCp = new Map(); project.glyphs.forEach(g => { if (!g.removed) g.unicodes.forEach(cp => byCp.set(cp, g.name)); });
-  const tokens = /\s/.test(t) ? t.split(/\s+/) : [...t];
-  const names = []; const missing = [];
-  tokens.forEach(tok => {
-    if (byName.has(tok)) names.push(tok);
-    else if ([...tok].length === 1 && byCp.has(tok.codePointAt(0))) names.push(byCp.get(tok.codePointAt(0)));
-    else { names.push(tok); missing.push(tok); }
-  });
-  return { names, missing };
-};
 
 /**
  * The Rules view: replacements (ligatures, conjuncts, alternates) and kerning pairs written for

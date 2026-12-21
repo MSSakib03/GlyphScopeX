@@ -89,3 +89,20 @@ export const labelCls = 'text-[11px] font-medium text-gray-500 dark:text-gray-40
 export const panelCls = 'rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900';
 export const checkRow = 'flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none';
 export const checkCls = 'rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500';
+
+/** What a person typed → glyph names: glyph names split by spaces, or characters. */
+export const namesFrom = (project, text) => {
+  const t = text.trim();
+  if (!t) return { names: [], missing: [] };
+  const byName = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
+  const byCp = new Map(); project.glyphs.forEach(g => { if (!g.removed) g.unicodes.forEach(cp => byCp.set(cp, g.name)); });
+  const tokens = /\s/.test(t) ? t.split(/\s+/) : [...t];
+  const names = []; const missing = [];
+  tokens.forEach(tok => {
+    if (byName.has(tok)) names.push(tok);
+    else if ([...tok].length === 1 && byCp.has(tok.codePointAt(0))) names.push(byCp.get(tok.codePointAt(0)));
+    else { names.push(tok); missing.push(tok); }
+  });
+  return { names, missing };
+};
+

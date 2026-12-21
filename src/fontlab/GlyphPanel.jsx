@@ -4,7 +4,7 @@ import { Button, Segmented, Section } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { glyphBounds, inkBounds } from './engine/project';
 import toast from 'react-hot-toast';
-import { transformGlyphs, fitInside, alignGlyphs, setSpacing, setGlyphProps, setUnicodes, decompose, copyGlyphFrom, importDrawing } from './engine/edits';
+import { transformGlyphs, fitInside, alignGlyphs, setSpacing, renameGlyph, setUnicodes, decompose, copyGlyphFrom, importDrawing } from './engine/edits';
 import { svgToContours } from './engine/svgImport';
 import { charOf, glyphPath, hex, verticalFrame, fieldCls, labelCls, checkRow, checkCls } from './labUtils';
 
@@ -274,7 +274,7 @@ const IdentityFields = ({ project, gid, apply }) => {
   return (
     <div className="space-y-2">
       <label className="block"><span className={labelCls}>Glyph name</span><input value={name} onChange={(e) => setName(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
-      <Button variant="outline" size="sm" className="w-full" disabled={!name.trim() || name === g.name} onClick={() => apply((p) => setGlyphProps(p, gid, { name: name.trim() }), `Renamed ${g.name}`)}>Rename</Button>
+      <Button variant="outline" size="sm" className="w-full" disabled={!name.trim() || name === g.name} onClick={() => apply((p) => renameGlyph(p, gid, name.trim()), `Renamed ${g.name}`)}>Rename</Button>
       <label className="block"><span className={labelCls}>Code points (hex, space between)</span><input value={codes} onChange={(e) => setCodes(e.target.value)} placeholder="0995" className={cn(fieldCls, 'mt-0.5 font-mono')} /></label>
       {taken.length > 0 && <p className="text-[10px] text-amber-700 dark:text-amber-300">{taken.map(hex).join(', ')} {taken.length === 1 ? 'belongs' : 'belong'} to another glyph and will move here.</p>}
       <Button variant="outline" size="sm" className="w-full" disabled={!valid} onClick={() => apply((p) => setUnicodes(p, gid, parsed), `Changed the code points of ${g.name}`)}>Save code points</Button>

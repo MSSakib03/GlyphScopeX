@@ -421,8 +421,8 @@ The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.
   the device keep their own joining rules in a private `GSXr` table; a normal build bakes them
   into GSUB and GPOS.
 - **Pages** (`FontLab.jsx`): Lab home (`LabHome`), a project with modes Check (`engine/health.js`),
-  Glyphs (`GlyphsMode`, `GlyphEditor`, `editorOps.js`), Metrics, Info, Rules (`engine/rules.js`)
-  and Axes (variable fonts), and three builders that make a new project: `NewFont`
+  Glyphs (`GlyphsMode`, `GlyphEditor`, `editorOps.js`), Metrics, Info, Rules (`engine/rules.js`),
+  Marks (`AnchorsMode`, `engine/anchors.js`) and Axes (variable fonts), and three builders that make a new project: `NewFont`
   (`engine/newFont.js`), `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`) and
   `VariableBuilder` (`engine/variable.js`). The rest of the app opens them through a request
   (`labRequest` in `App.jsx`): a font and glyphs to edit, or a builder page.
@@ -430,6 +430,12 @@ The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.
   (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
   blwf, pstf, half, pres or liga); SVG file names are read as code points, sequences or glyph
   names, so a folder of drawings lands in the right glyphs in one step.
+- **Mark positions** (`engine/anchors.js`): anchor groups kept by glyph name in the project
+  (and in `GSXr` when saved). Each group becomes a MarkBasePos or MarkMarkPos lookup in
+  abvm/blwm/mark or abvm/blwm/mkmk, after the font's own lookups, so it wins for the pairs it
+  covers; GDEF gets the marks classed as marks (a new ClassDef appended to the font's GDEF, or a
+  GDEF built from the characters when the font has none). The font's own anchors can be read
+  back into groups to change them.
 - **Glyph editor**: points, pen and shape tools, smooth points, line/curve toggle, transforms of
   the selection, copy and paste across glyphs and fonts, parts from other glyphs (copied or as
   components), a tracing picture and another font's glyph shown behind. Every finished action is

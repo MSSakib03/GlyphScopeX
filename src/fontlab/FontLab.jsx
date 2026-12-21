@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, SlidersHorizontal, FlaskConical, Download, ChevronLeft, Spline, Replace } from 'lucide-react';
+import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, SlidersHorizontal, FlaskConical, Download, ChevronLeft, Spline, Replace, Anchor } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { Button, ConfirmationModal } from '../components/UIComponents';
@@ -19,6 +19,7 @@ import VariableBuilder from './VariableBuilder';
 import MergeBuilder from './MergeBuilder';
 import NewFont from './NewFont';
 import RulesMode from './RulesMode';
+import AnchorsMode from './AnchorsMode';
 import GlyphPanel from './GlyphPanel';
 import { ExportPanel, ProjectPanel } from './LabPanels';
 import { buildFontFile, defaultFileStem } from './labExport';
@@ -29,6 +30,7 @@ const MODES = [
   { value: 'metrics', label: 'Metrics', icon: Ruler, title: 'Line spacing and clipping limits' },
   { value: 'info', label: 'Info', icon: FileText, title: 'Names, style and licence' },
   { value: 'rules', label: 'Rules', icon: Replace, title: 'Ligatures, conjuncts and kerning you add' },
+  { value: 'marks', label: 'Marks', icon: Anchor, title: 'Where vowel signs, chandrabindu and hasanta sit on each letter' },
   { value: 'axes', label: 'Axes', icon: Spline, title: 'Variable axes, named styles and static fonts', variable: true },
 ];
 const HISTORY_LIMIT = 100;
@@ -317,6 +319,7 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
           {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
           {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}
           {mode === 'rules' && <RulesMode project={doc.project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = doc.project.glyphs.findIndex(g => g.name === name); if (gid >= 0) editGlyph(gid); }} />}
+          {mode === 'marks' && <AnchorsMode project={doc.project} apply={apply} family={compiled.family} />}
           {mode === 'axes' && isVariable(doc.project) && <VariableMode project={doc.project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={openBuilt} onAddFonts={addFonts} />}
         </>
       )}
