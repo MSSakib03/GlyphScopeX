@@ -12,6 +12,7 @@ import GlyphEditor from './GlyphEditor';
 import { FLAGS } from '../editor/editorUtils';
 import { isLink } from './engine/metricsExpr';
 import { SEARCH_WORDS, matches } from '../editor/glyphSearch';
+import { usePref } from './labPrefs';
 
 /** What the caption under each glyph shows. */
 const CAPTIONS = [
@@ -98,11 +99,11 @@ const GlyphsMode = ({ project, apply, selection, setSelection, flagged, filter, 
   const [query, setQuery] = useState('');
   const [size, setSize] = useState(88);
   const [kind, setKind] = useState('all');
-  const [caption, setCaption] = useState(() => { try { return localStorage.getItem('gsx.lab.caption') || 'char'; } catch { return 'char'; } });
-  const [layout, setLayout] = useState(() => { try { return localStorage.getItem('gsx.lab.layout') || 'grid'; } catch { return 'grid'; } });
+  const [caption, setCaption] = usePref('gsx.lab.caption', 'char');
+  const [layout, setLayout] = usePref('gsx.lab.layout', 'grid');
   const [showWords, setShowWords] = useState(false);
-  const pickCaption = (v) => { setCaption(v); try { localStorage.setItem('gsx.lab.caption', v); } catch { /* private mode */ } };
-  const pickLayout = (v) => { setLayout(v); try { localStorage.setItem('gsx.lab.layout', v); } catch { /* private mode */ } };
+  const pickCaption = setCaption;
+  const pickLayout = setLayout;
   const kindCounts = useMemo(() => {
     const live = project.glyphs.map((g, i) => [g, i]).filter(([g]) => !g.removed);
     return Object.fromEntries(KINDS.map(k => { const of = live.filter(([g, i]) => k.test(g, i)); return [k.value, { n: of.length, empty: of.filter(([g]) => !g.contours?.length && !g.components?.length).length }]; }));

@@ -13,6 +13,7 @@ import FeaturesCode from '../editor/FeaturesCode';
 import FeatureTrace from '../editor/FeatureTrace';
 import ConjunctMatrix from '../editor/ConjunctMatrix';
 import { hasBangla } from './engine/conjuncts';
+import { usePref } from './labPrefs';
 
 const TABS = [
   { id: 'rules', label: 'Rules', icon: ListTree },
@@ -37,8 +38,7 @@ const BANGLA = [
  * this font, kept with the project and joined to the font's own rules when it is built.
  */
 const RulesMode = (props) => {
-  const [tab, setTab] = useState(() => { try { return localStorage.getItem('gsx.lab.featuresTab') || 'rules'; } catch { return 'rules'; } });
-  const pick = (t) => { setTab(t); try { localStorage.setItem('gsx.lab.featuresTab', t); } catch { /* private mode */ } };
+  const [tab, pick] = usePref('gsx.lab.featuresTab', 'rules');
   const { project, apply, buffer, onEditGlyph, onEditGid, family } = props;
   const [traceText, setTraceText] = useState(null);
   const editGid = (gid) => (onEditGid ? onEditGid(gid) : onEditGlyph?.(project.glyphs[gid]?.name));

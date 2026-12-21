@@ -10,6 +10,7 @@ import { findParts, getCopied, setCopied, keyOf, parseKey, movingSet, movePoints
 import { charOf, hex, fieldCls, labelCls, panelCls } from './labUtils';
 import { loadPathOps, combineContours, strokePolyline } from './engine/pathops';
 import { traceToContours } from './engine/autotrace';
+import { usePref } from './labPrefs';
 import { listParts, saveCurrentPart, removePart, placePart, partPreviewPath } from './engine/partsLibrary';
 import toast from 'react-hot-toast';
 import PointCommands from '../editor/PointCommands';
@@ -59,12 +60,14 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   const setTool = (t) => { setToolState(t); if (t !== 'pen') setPen(null); if (t !== 'measure') setMeasure(null); setCut(null); setStroke(null); };
   const [cut, setCut] = useState(null); // knife line while dragging
   const [stroke, setStroke] = useState(null); // pencil points while drawing
-  const [snap, setSnapState] = useState(() => { try { return localStorage.getItem('gsx.lab.snap') !== '0'; } catch { return true; } });
-  const setSnap = (v) => { setSnapState(v); try { localStorage.setItem('gsx.lab.snap', v ? '1' : '0'); } catch { /* private mode */ } };
+  const [snapPref, setSnapPref] = usePref('gsx.lab.snap', 1);
+  const snap = String(snapPref) !== '0';
+  const setSnap = (v) => setSnapPref(v ? '1' : '0');
   const [guideDraft, setGuideDraft] = useState(null); // { scope, index, at } while dragging a guide
   const [guidesOpen, setGuidesOpen] = useState(false);
-  const [brushW, setBrushWState] = useState(() => Number(localStorage.getItem('gsx.lab.brush')) || 60);
-  const setBrushW = (v) => { setBrushWState(v); try { localStorage.setItem('gsx.lab.brush', String(v)); } catch { /* private mode */ } };
+  const [brushPref, setBrushPref] = usePref('gsx.lab.brush', 60);
+  const brushW = Number(brushPref) || 60;
+  const setBrushW = (v) => setBrushPref(String(v));
   const [traceLevel, setTraceLevel] = useState(50);
   const [tracing, setTracing] = useState(false);
   const [sel, setSel] = useState(() => new Set());
@@ -145,8 +148,9 @@ const GlyphEditor = ({ project, gid, apply, onClose, onStep, refProject = null, 
   // ---- committing ---------------------------------------------------------------------------
   const commit = (next, label, matrix = null) => apply((p) => setOutline(p, gid, { contours: next }, { matrix }), label);
   const shown = draft || contours;
-  const [showProblems, setShowProblemsState] = useState(() => { try { return localStorage.getItem(SHOW_PROBLEMS_KEY) !== '0'; } catch { return true; } });
-  const setShowProblems = (v) => { setShowProblemsState(v); try { localStorage.setItem(SHOW_PROBLEMS_KEY, v ? '1' : '0'); } catch { /* private mode */ } };
+  const [problemsPref, setProblemsPref] = usePref(SHOW_PROBLEMS_KEY, 1);
+  const showProblems = String(problemsPref) !== '0';
+  const setShowProblems = (v) => setProblemsPref(v ? '1' : '0');
   const problems = isComposite || draft ? [] : glyphOutlineProblems(g, checksOff);
   const problemKinds = [...new Set(problems.map(x => x.kind))];
   // guides: this glyph's (meta.guides) and the font's (design.guides), as { a: 'h'|'v', at }

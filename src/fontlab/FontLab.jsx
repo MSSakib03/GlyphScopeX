@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, Download, ChevronLeft, Spline, Replace, Anchor, Search, PanelRight, X, AlertTriangle, CheckCircle2, Copy, Type, Repeat, ExternalLink, GitCompare, FolderOpen, PlusSquare, SquaresUnite, Layers3 } from 'lucide-react';
+import { Settings as SettingsIcon, LayoutPanelLeft, ShieldCheck, Grid3x3, Ruler, FileText, Undo2, Redo2, Download, ChevronLeft, Spline, Replace, Anchor, Search, PanelRight, X, AlertTriangle, CheckCircle2, Copy, Type, Repeat, ExternalLink, GitCompare, FolderOpen, PlusSquare, SquaresUnite, Layers3 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { Button, ConfirmationModal } from '../components/UIComponents';
@@ -26,6 +26,8 @@ import { buildFontFile, defaultFileStem, readUfo } from './labExport';
 import ActionsDialog from '../editor/ActionsDialog';
 import ScriptPanel from '../editor/ScriptPanel';
 import CommandPalette from '../editor/CommandPalette';
+import LabSettings from '../editor/LabSettings';
+import { getPref, setPref, usePref, KEYS_PREF, comboOf, keyIndex, BUILT_IN_WORKSPACES, WORKSPACES_PREF } from './labPrefs';
 import TextView from '../editor/TextView';
 import KerningPanel from '../editor/KerningPanel';
 import GlyphProps from '../editor/GlyphProps';
@@ -62,6 +64,9 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
   const [inspOpen, setInspOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
   const [palette, setPalette] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [keyMap] = usePref(KEYS_PREF, {});
+  const [ownWorkspaces] = usePref(WORKSPACES_PREF, []);
   const [scriptOpen, setScriptOpen] = useState(false);
   const [checksOff, setChecksOffState] = useState(() => { try { const v = JSON.parse(localStorage.getItem('gsx.lab.checksOff') || '[]'); return Array.isArray(v) && v.length ? new Set(v) : null; } catch { return null; } });
   const setChecksOff = (set) => { const next = set?.size ? set : null; setChecksOffState(next); try { localStorage.setItem('gsx.lab.checksOff', JSON.stringify(next ? [...next] : [])); } catch { /* private mode */ } };
@@ -309,6 +314,13 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
     } catch (err) { toast.error(`Could not build the font: ${err?.message || err}`); }
   };
   const showInspector = (t) => { if (t) setInspTab(t); setInspOpen(true); };
+  const openWorkspace = (w) => {
+    ['layout', 'caption', 'featuresTab'].forEach(k => { if (w[k]) setPref(`gsx.lab.${k}`, w[k]); });
+    if (w.mode && (w.mode !== 'axes' || isVariable(docRef.current.project))) { setMode(w.mode); if (w.mode === 'text' && editing === null && selection.size) setEditing([...selection][0]); }
+    if (w.inspTab) setInspTab(w.inspTab);
+    if (typeof w.inspOpen === 'boolean') setInspOpen(w.inspOpen);
+  };
+  const workspaceNow = () => ({ mode, inspOpen, inspTab, featuresTab: getPref('gsx.lab.featuresTab', 'rules') });
   const commands = useMemo(() => {
     if (!doc) return [];
     const list = [];
@@ -324,6 +336,8 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
       { id: 'select-problems', group: 'Select', label: 'Show glyphs with problems', run: () => showGlyphs(flagged, 'Have problems'), disabled: flagged.length ? '' : 'No glyph has a problem' },
       { id: 'edit-glyph', group: 'Glyph', label: 'Draw the selected glyph', keys: 'Enter', icon: Type, run: () => editGlyph(sel[0]), disabled: sel.length === 1 ? '' : 'Select one glyph first' },
       { id: 'inspector', group: 'View', label: inspOpen ? 'Hide the inspector' : 'Show the inspector', keys: `${MOD_KEY}+I`, icon: PanelRight, run: () => setInspOpen(o => !o) },
+      { id: 'settings', group: 'View', label: 'Settings: shortcuts, workspaces, drawing and checks', keys: `${MOD_KEY}+,`, icon: SettingsIcon, run: () => setSettingsOpen(true) },
+      ...[...BUILT_IN_WORKSPACES, ...(Array.isArray(ownWorkspaces) ? ownWorkspaces : [])].map(w => ({ id: `ws-${w.name}`, group: 'Workspace', label: `Workspace: ${w.name}`, icon: LayoutPanelLeft, run: () => openWorkspace(w) })),
       { id: 'actions', group: 'Glyphs', label: 'Actions: bolder, outline, shadow, round corners, clean up…', run: () => setActionsOpen(true) },
       { id: 'script', group: 'Glyphs', label: 'Run a script (JavaScript)…', run: () => setScriptOpen(true) },
       { id: 'insp-kerning', group: 'Kerning', label: 'Kerning pairs made in this project', run: () => showInspector('kerning') },
@@ -342,8 +356,9 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
       { id: 'copy-names', group: 'Glyph', label: 'Copy the names of the selected glyphs', icon: Copy, run: () => navigator.clipboard?.writeText(sel.map(i => doc.project.glyphs[i].name).join(' ')).then(() => toast.success('Names copied.')), disabled: sel.length ? '' : 'Select glyphs first' },
       { id: 'copy-text', group: 'Glyph', label: 'Copy the characters of the selected glyphs', icon: Copy, run: () => navigator.clipboard?.writeText(sel.map(i => charOf(doc.project.glyphs[i])).join('')).then(() => toast.success('Characters copied.')), disabled: sel.some(i => doc.project.glyphs[i].unicodes.length) ? '' : 'Select glyphs with code points first' },
     );
-    return list.map(c => ({ ...c, run: () => { lastCommand.current = c.id; c.run(); } }));
-  }, [doc, selection, inspOpen, flagged]); // eslint-disable-line react-hooks/exhaustive-deps
+    const custom = keyMap || {};
+    return list.map(c => ({ ...c, keys: custom[c.id] || c.keys, run: () => { lastCommand.current = c.id; c.run(); } }));
+  }, [doc, selection, inspOpen, flagged, keyMap, ownWorkspaces]); // eslint-disable-line react-hooks/exhaustive-deps
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
   useEffect(() => {
@@ -361,6 +376,13 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
         return;
       }
       if (mod && key === 'i') { e.preventDefault(); setInspOpen(o => !o); return; }
+      if (mod && key === ',') { e.preventDefault(); setSettingsOpen(true); return; }
+      const combo = comboOf(e);
+      const own = combo && keyIndex(getPref(KEYS_PREF, {})).get(combo);
+      if (own) {
+        const c = commandsRef.current.find(x => x.id === own);
+        if (c) { e.preventDefault(); if (c.disabled) toast(c.disabled); else c.run(); return; }
+      }
       if (e.altKey && !mod && /^[1-8]$/.test(e.key)) {
         const m = MODES.find(x => x.keys === `Alt+${e.key}` && (!x.variable || isVariable(docRef.current.project)));
         if (m) { e.preventDefault(); setMode(m.value); }
@@ -421,6 +443,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
     <div className="h-full flex flex-col min-h-0 animate-fade-in">
       <ConfirmationModal isOpen={!!ask} title={ask?.title} message={ask?.message} confirmText={ask?.confirmText} isDangerous onConfirm={() => answer(true)} onCancel={() => answer(false)} />
       {scriptOpen && <ScriptPanel project={doc.project} apply={apply} selection={selection} onClose={() => setScriptOpen(false)} />}
+      {settingsOpen && <LabSettings commands={commands.filter(c => !c.id.startsWith('ws-'))} current={workspaceNow} onWorkspace={openWorkspace} checksOff={checksOff} setChecksOff={setChecksOff} onClose={() => setSettingsOpen(false)} />}
       {actionsOpen && <ActionsDialog project={doc.project} apply={apply} selection={selection} onClose={() => setActionsOpen(false)} />}
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} glyphs={doc.project.glyphs} onGlyph={(gid) => editGlyph(gid)} />
 
@@ -447,6 +470,7 @@ const FontLab = ({ fontList, activeFontId = null, onOpenFonts, onAddFont, onComp
           <Button variant="ghost" size="icon" className="sm:hidden" onClick={() => setPalette(true)} aria-label="Find a command or glyph"><Search size={17} /></Button>
           <Button variant="ghost" size="icon" onClick={undo} disabled={!doc.past.length} title={`Undo${doc.past.length ? `: ${doc.past[doc.past.length - 1].label}` : ''} (${MOD_KEY}+Z)`} aria-label="Undo"><Undo2 size={17} /></Button>
           <Button variant="ghost" size="icon" onClick={redo} disabled={!doc.future.length} title={`Redo (${MOD_KEY}+Shift+Z)`} aria-label="Redo"><Redo2 size={17} /></Button>
+          <Button variant="ghost" size="icon" onClick={() => setSettingsOpen(true)} title={`Settings: shortcuts, workspaces, drawing and checks (${MOD_KEY}+,)`} aria-label="Settings"><SettingsIcon size={17} /></Button>
           <Button variant={inspOpen ? 'secondary' : 'ghost'} size="icon" onClick={() => setInspOpen(o => !o)} aria-pressed={inspOpen} title={`Inspector: the selected glyph, the project and downloads (${MOD_KEY}+I)`} aria-label="Inspector"><PanelRight size={17} /></Button>
           <Button size="sm" onClick={() => showInspector('export')} title="Download the font" aria-label="Download the font"><Download size={15} /> <span className="hidden sm:inline">Download</span></Button>
         </div>
