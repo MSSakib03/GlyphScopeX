@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlaskConical, FilePen, Upload, Trash2, FolderOpen, Clock, Spline, Combine, Sparkles, PencilRuler, ArrowRight, Layers } from 'lucide-react';
+import { FlaskConical, FilePen, Upload, Trash2, FolderOpen, Clock, Spline, Combine, Sparkles, PencilRuler, ArrowRight, Layers, FileArchive } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { panelCls } from './labUtils';
@@ -11,7 +11,9 @@ const when = (t) => {
 };
 
 /** The Lab's start page: ways to begin, and the projects kept on this device. */
-const LabHome = ({ fontList, activeFontId = null, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, onCreate, onBatch, busy }) => {
+const linkCls = 'inline-flex items-center gap-1.5 text-xs font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500';
+
+const LabHome = ({ fontList, activeFontId = null, projects, onEditFont, onOpenProject, onDeleteProject, onOpenFonts, onOpenUfo, onCreate, onBatch, busy }) => {
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList.find(f => f.id === activeFontId) || fontList[fontList.length - 1] || null;
   return (
@@ -38,10 +40,24 @@ const LabHome = ({ fontList, activeFontId = null, projects, onEditFont, onOpenPr
             <Button onClick={() => chosen && onEditFont(chosen)} disabled={!chosen || busy}><FilePen size={15} /> Edit this font</Button>
           </div>
         ) : null}
-        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-600 dark:text-brand-400 cursor-pointer hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-md px-2 py-1 relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
-          <Upload size={13} /> {fontList.length ? 'Open another font' : 'Open a font'}
-          <input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={onOpenFonts} />
-        </label>
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
+          <label className={linkCls}>
+            <Upload size={13} /> {fontList.length ? 'Open another font' : 'Open a font'}
+            <input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={onOpenFonts} />
+          </label>
+          {onOpenUfo && (
+            <>
+              <label className={linkCls} title="A UFO from Glyphs, FontForge, FontLab, RoboFont or fontmake, as a ZIP">
+                <FileArchive size={13} /> Open a UFO
+                <input type="file" className="sr-only" accept=".zip,.ufoz" disabled={busy} onChange={(e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) onOpenUfo(f); }} />
+              </label>
+              <label className={cn(linkCls, 'hidden sm:inline-flex')} title="Pick the .ufo folder itself">
+                <FolderOpen size={13} /> or its folder
+                <input type="file" className="sr-only" webkitdirectory="" disabled={busy} onChange={(e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) onOpenUfo(f); }} />
+              </label>
+            </>
+          )}
+        </div>
       </div>
 
       {onBatch && (

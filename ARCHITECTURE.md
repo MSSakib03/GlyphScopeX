@@ -434,6 +434,15 @@ The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.
   changes on each project (Check's recommended fixes, shared line spacing from `familyExtent`,
   `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the
   formats are applied while each file is built, and the files go out in one ZIP.
+- **UFO** (`engine/ufo.js`): `projectToUfo` writes UFO 3 (fontinfo, .glif files with anchors
+  from the font's mark attachment and the project's groups, kerning.plist from `readKerning` and
+  kern rules, features.fea with GSUB lookup types 1–4 and chained format 3 written as named
+  lookups per script and language, lib.plist with the glyph order). Contours are reversed both
+  ways, since a UFO runs the PostScript direction; names feature code can't use are renamed
+  first. The font's GSUB, GPOS, GDEF and kern go under data/ with a hash of features.fea and the
+  rules and anchors in lib.plist, so an untouched UFO comes back without loss. `ufoToProject`
+  builds a project from `createFont` and the glyphs; for a UFO from elsewhere, kerning (with
+  groups), `top`/`_top` anchors and plain `sub … by …;` rules become the project's own.
 - **Hinting** (`engine/autohint.js`): vertical-only hinting written as TrueType bytecode. Zones
   (baseline, descender, x-height, cap height, ascender, Bangla headline) are measured from the
   font's letters into the cvt table; each glyph gets SVTCA[y], MIAP (rounded) for points on a

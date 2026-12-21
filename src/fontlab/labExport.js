@@ -53,3 +53,37 @@ export const zipFiles = async (files) => {
   files.forEach(f => zip.file(f.fileName, f.buffer));
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 };
+
+/**
+ * The project as a UFO (the source format of Glyphs, FontForge, FontLab, RoboFont and fontmake),
+ * in a ZIP holding the .ufo folder.
+ * @returns {Promise<{ blob: Blob, fileName: string, notes: string[] }>}
+ */
+export const buildUfoZip = async (project) => {
+  const [{ default: JSZip }, { projectToUfo }] = await Promise.all([import('jszip'), import('./engine/ufo')]);
+  const { folder, files, notes } = projectToUfo(project);
+  const zip = new JSZip();
+  files.forEach(f => zip.file(f.path, f.data));
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  return { blob, fileName: `${folder.replace(/\.ufo$/, '')}.ufo.zip`, notes };
+};
+
+/**
+ * A project from a UFO: a ZIP holding the .ufo folder, or the folder's files (picked as a folder).
+ * @param {File[]} picked
+ * @returns {Promise<{ project, notes: string[], name: string }>}
+ */
+export const readUfo = async (picked, { createFont, opentype, parseCff }) => {
+  const { ufoToProject } = await import('./engine/ufo');
+  const files = new Map();
+  const zips = picked.filter(f => /\.(zip|ufoz)$/i.test(f.name));
+  if (zips.length) {
+    const { default: JSZip } = await import('jszip');
+    const zip = await JSZip.loadAsync(await zips[0].arrayBuffer());
+    await Promise.all(Object.values(zip.files).filter(f => !f.dir && !f.name.startsWith('__MACOSX/')).map(async f => files.set(f.name, await f.async('uint8array'))));
+  } else {
+    await Promise.all(picked.map(async f => files.set(f.webkitRelativePath || f.name, new Uint8Array(await f.arrayBuffer()))));
+  }
+  const { project, notes } = await ufoToProject(files, { createFont, opentype, parseCff });
+  return { project, notes, name: `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '') };
+};
