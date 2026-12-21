@@ -1,6 +1,6 @@
 // Features: everything that changes which glyphs a text gets and where they sit. One page per job,
 // chosen on the left: rules, feature code, classes, marks, glyph classes and carets, the shaping
-// trace and (for Bangla) the conjunct test.
+// trace and the shaping test (clusters of every virama script, joining forms).
 
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -10,7 +10,9 @@ import { cn, plural } from '../utils/utils';
 import { getHarfBuzz } from '../utils/hb';
 import { projectToFea, fontToFea, parseFea, applyFea } from '../fontlab/engine/fea';
 import { traceShape } from '../fontlab/engine/trace';
-import { testConjuncts, hasBangla, makeConjunct, BANGLA_CONJUNCTS } from '../fontlab/engine/conjuncts';
+import { testConjuncts, testJoining, makeConjunct, clusterScriptsOf, clusterList } from '../fontlab/engine/conjuncts';
+import { hasJoiningLetters, makeJoiningForms } from '../fontlab/engine/joining';
+import { SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
 import { sourceOf, setGroup, setMeta } from '../fontlab/engine/source';
 import { GDEF_CLASSES, glyphClassOf, readCarets } from '../fontlab/engine/gdef';
 import { readGdef } from '../fontlab/engine/layoutMerge';
@@ -213,7 +215,7 @@ const GlyphClassesPage = ({ project, apply }) => {
 // Shaping trace
 // ---------------------------------------------------------------------------
 const TracePage = ({ project, buffer, family }) => {
-  const [text, setText] = useState(hasBangla(project) ? 'ক্ষ্ম কি র্ক' : 'office fig');
+  const [text, setText] = useState(() => SCRIPT_BY_ID[mainScriptOf(project)]?.sample || 'office fig');
   const [features, setFeatures] = useState('');
   const [trace, setTrace] = useState(null);
   const [error, setError] = useState(null);
@@ -247,31 +249,48 @@ const TracePage = ({ project, buffer, family }) => {
 };
 
 // ---------------------------------------------------------------------------
-// Conjunct test (Bangla)
+// Shaping test: clusters of every virama script, and joining forms
 // ---------------------------------------------------------------------------
 const ConjunctsPage = ({ project, apply, buffer, onEditGlyph }) => {
-  const [list, setList] = useState(BANGLA_CONJUNCTS.join(' '));
+  const scripts = useMemo(() => clusterScriptsOf(project), [project]);
+  const joins = useMemo(() => hasJoiningLetters(project), [project]);
+  const options = [...scripts.map(sc => ({ id: sc.id, label: `${sc.name} clusters` })), ...(joins ? [{ id: 'joining', label: 'Joining forms (init, medi, fina)' }] : [])];
+  const [which, setWhich] = useState(null);
+  const mode = options.find(o => o.id === which)?.id || options[0]?.id || null;
+  const [lists, setLists] = useState({});
+  const list = lists[mode] ?? (mode && mode !== 'joining' ? clusterList(project, mode).join(' ') : '');
   const [show, setShow] = useState('problems');
-  const [tested, setTested] = useState(null); // { buffer, results }: results go stale when the font changes
-  const run = () => getHarfBuzz().then(hb => setTested({ buffer, results: testConjuncts(hb, buffer, project, list.split(/\s+/).filter(Boolean)) }));
-  const results = tested?.buffer === buffer ? tested.results : null;
+  const [tested, setTested] = useState(null); // { buffer, mode, results }: results go stale when the font changes
+  const run = () => getHarfBuzz().then(hb => setTested({ buffer, mode, results: mode === 'joining' ? testJoining(hb, buffer, project) : testConjuncts(hb, buffer, project, list.split(/\s+/).filter(Boolean)) }));
+  const results = tested?.buffer === buffer && tested.mode === mode ? tested.results : null;
   const shown = (results || []).filter(r => show === 'all' || r.status !== 'ok');
   const counts = results ? { ok: results.filter(r => r.status === 'ok').length, broken: results.filter(r => r.status === 'broken').length, missing: results.filter(r => r.status === 'missing').length } : null;
   const make = (r) => {
+    if (mode === 'joining') { apply(p => makeJoiningForms(p, [r.cp]).project, `Made the joining forms of ${r.text}`); return; }
     let gid = null;
     apply(p => { const res = makeConjunct(p, r); if (!res) return p; gid = res.gid; return res.project; }, `Made the conjunct ${r.text}`);
     setTimeout(() => { if (gid !== null) onEditGlyph(gid); }, 0);
   };
+  const makeAll = () => apply(p => makeJoiningForms(p, results.filter(r => r.status === 'broken').map(r => r.cp)).project, 'Made the missing joining forms');
+  if (!options.length) {
+    return <Card title="Shaping test" text="This font has no letters that join through a virama (Devanagari, Bangla, Tamil, Khmer, Myanmar, Sinhala, Javanese…) or into joining forms (Arabic, Syriac, N’Ko, Mongolian…). Add some, and their test appears here." />;
+  }
   return (
-    <Card title="Conjunct test" text="Types each conjunct with the font and shows the ones that don’t join: a visible hasanta or a dotted circle. Make one to get its glyph and rule at once."
+    <Card title="Shaping test" text={mode === 'joining' ? 'Shapes every joining letter at the start, middle and end of a word and lists the forms that come out as the lone letter. Make them to get the glyphs (copies of the letter, ready to redraw) and their rules.' : 'Types each cluster with the font and shows the ones that don’t join: a visible virama or a dotted circle. Make one to get its glyph and rule at once.'}
       actions={<Button size="sm" onClick={run} disabled={!buffer}><Play size={14} /> Test</Button>}>
-      <textarea rows={2} value={list} onChange={(e) => setList(e.target.value)} aria-label="Conjuncts to test" className={cn(fieldCls, 'text-sm')} />
+      {options.length > 1 && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="What to test">
+          {options.map(o => <button key={o.id} type="button" onClick={() => setWhich(o.id)} aria-pressed={mode === o.id} className={cn('px-2.5 py-1 rounded-full border text-xs', mode === o.id ? 'border-brand-500 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{o.label}</button>)}
+        </div>
+      )}
+      {mode !== 'joining' && <textarea rows={2} value={list} onChange={(e) => setLists(l => ({ ...l, [mode]: e.target.value }))} aria-label="Clusters to test" className={cn(fieldCls, 'text-sm')} />}
       {counts && (
         <>
           <div className="flex flex-wrap items-center gap-3 text-xs">
-            <span className="text-green-700 dark:text-green-400">{counts.ok} join</span>
-            <span className="text-amber-700 dark:text-amber-300">{counts.broken} don’t join</span>
-            <span className="text-gray-500">{counts.missing} need letters</span>
+            <span className="text-green-700 dark:text-green-400">{counts.ok} {mode === 'joining' ? 'join in every position' : 'join'}</span>
+            <span className="text-amber-700 dark:text-amber-300">{counts.broken} {mode === 'joining' ? 'lack forms' : 'don’t join'}</span>
+            {mode !== 'joining' && <span className="text-gray-500">{counts.missing} need letters</span>}
+            {mode === 'joining' && counts.broken > 0 && <Button size="sm" variant="secondary" onClick={makeAll}>Make all missing forms</Button>}
             <label className="ml-auto flex items-center gap-1.5 text-gray-600 dark:text-gray-300"><input type="checkbox" checked={show === 'all'} onChange={(e) => setShow(e.target.checked ? 'all' : 'problems')} className="rounded text-brand-600" /> Show all</label>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
@@ -280,10 +299,11 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph }) => {
                 <div className="flex items-center gap-2"><span className="text-2xl leading-none">{r.text}</span>
                   {r.status === 'broken' && <button type="button" onClick={() => make(r)} className="ml-auto text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:underline">Make it</button>}
                 </div>
-                <p className="mt-1 text-[11px] text-gray-500">{r.reason || r.glyphs.join(' ')}</p>
+                <p className="mt-1 text-[11px] text-gray-500">{mode === 'joining' ? (r.missing.length ? `No ${r.missing.join(', ')} form` : r.glyphs.join(' ')) : (r.reason || r.glyphs.join(' '))}</p>
               </div>
             ))}
           </div>
+          {shown.length > 300 && <p className="text-xs text-gray-500">Showing 300 of {shown.length.toLocaleString()}.</p>}
         </>
       )}
     </Card>
@@ -297,17 +317,16 @@ const PAGES = [
   { id: 'marks', label: 'Marks', hint: 'Where marks sit' },
   { id: 'gdef', label: 'Glyph classes', hint: 'Ligature carets' },
   { id: 'trace', label: 'Shaping trace', hint: 'Why a rule works or not' },
-  { id: 'conjuncts', label: 'Conjunct test', hint: 'Bangla', bangla: true },
+  { id: 'conjuncts', label: 'Shaping test', hint: 'Conjuncts, joining forms' },
 ];
 
 const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onEditGlyph, fileBase }) => {
   const t = useT();
-  const bangla = hasBangla(project);
   const page = tab.page || 'rules';
   return (
     <div className="h-full flex min-h-0">
       <nav aria-label="Features pages" className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block">
-        {PAGES.filter(p => !p.bangla || bangla).map(p => (
+        {PAGES.map(p => (
           <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
             className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
             <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span>
@@ -317,7 +336,7 @@ const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], on
       </nav>
       <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
         <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Features page" className={cn(fieldCls, 'sm:hidden mb-3')}>
-          {PAGES.filter(p => !p.bangla || bangla).map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
+          {PAGES.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
         </select>
         <div className="max-w-5xl">
           <Suspense fallback={<Loading />}>

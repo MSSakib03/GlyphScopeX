@@ -30,7 +30,7 @@ export const SCRIPTS = [
   { id: 'Runr', name: 'Runic', ot: ['runr'], dir: 'ltr', model: 'simple', metrics: M(750, -50, 700, 700), sample: 'ᚠᚢᚦᚨᚱᚲ', space: ['ᛁ', 'ᛟ'] },
   { id: 'Ogam', name: 'Ogham', ot: ['ogam'], dir: 'ltr', model: 'simple', metrics: M(750, -250, 500, 700), sample: '᚛ᚁᚂᚃᚄᚅ᚜', space: ['ᚁ', 'ᚐ'] },
   // Middle East and Africa
-  { id: 'Arab', name: 'Arabic', ot: ['arab'], dir: 'rtl', model: 'arabic', metrics: M(850, -400, 450, 700), sample: 'بسم الله الرحمن الرحيم', space: ['ـ', 'ه'] },
+  { id: 'Arab', name: 'Arabic', ot: ['arab'], dir: 'rtl', model: 'arabic', metrics: M(850, -400, 450, 700), sample: 'بسم الله الرحمن الرحيم', space: ['ه', 'ب'] },
   { id: 'Hebr', name: 'Hebrew', ot: ['hebr'], dir: 'rtl', model: 'hebrew', metrics: M(800, -250, 550, 650), sample: 'שלום עולם, אבגדהוזחט', space: ['ה', 'ס'] },
   { id: 'Syrc', name: 'Syriac', ot: ['syrc'], dir: 'rtl', model: 'arabic', metrics: M(850, -400, 450, 700), sample: 'ܫܠܡܐ ܥܠܡܐ', space: ['ܐ', 'ܘ'] },
   { id: 'Thaa', name: 'Thaana', ot: ['thaa'], dir: 'rtl', model: 'hebrew', metrics: M(850, -350, 450, 650), sample: 'ދިވެހިބަސް', space: ['ހ', 'ނ'] },
@@ -100,6 +100,12 @@ const tester = (id) => {
   return testers.get(id);
 };
 
+const extTesters = new Map();
+const extTester = (id) => {
+  if (!extTesters.has(id)) { let re = null; try { re = new RegExp(`^\\p{Script_Extensions=${id}}$`, 'u'); } catch { re = null; } extTesters.set(id, re); }
+  return extTesters.get(id);
+};
+
 const CHECK_ORDER = SCRIPTS.filter(s => s.id !== 'Zsym').map(s => s.id);
 const scriptCache = new Map();
 
@@ -109,6 +115,12 @@ export const scriptOf = (cp) => {
   const ch = String.fromCodePoint(cp);
   let id = 'Zzzz';
   for (const sid of CHECK_ORDER) { if (tester(sid)?.test(ch)) { id = sid; break; } }
+  if (id === 'Zzzz') {
+    // Marks and signs shared by one or two scripts (Arabic harakat, the Bangla and Assamese
+    // digits) go with the first of them; those many scripts share (dandas, Latin accents) stay common
+    const ext = CHECK_ORDER.filter(sid => extTester(sid)?.test(ch));
+    if (ext.length && ext.length <= 2) id = ext[0];
+  }
   if (id === 'Zzzz') {
     if (/^\p{Script=Zinh}$/u.test(ch)) id = 'Zinh';
     else if (/^\p{Script=Zyyy}$/u.test(ch)) id = 'Zyyy';
@@ -179,4 +191,56 @@ export const scriptOfName = (name) => {
   const base = name.split(/[._]/)[0];
   if (/^[A-Za-z]+$/.test(base) && base.length <= 12) return 'Latn';
   return null;
+};
+
+/** A few everyday clusters per virama script, to start a new font with (the Bangla list is in conjuncts.js). */
+export const CLUSTER_SEEDS = {
+  Deva: 'क्ष ज्ञ त्र श्र द्ध द्व द्य ह्म ह्य क्त न्त स्त प्र क्र',
+  Guru: 'ਪ੍ਰ ਕ੍ਰ ਸ੍ਰ',
+  Gujr: 'ક્ષ જ્ઞ ત્ર શ્ર દ્ધ ક્ર પ્ર',
+  Orya: 'କ୍ଷ ଜ୍ଞ ତ୍ର ଶ୍ର ନ୍ତ ସ୍ତ',
+  Taml: 'க்ஷ ஸ்ரீ',
+  Telu: 'క్ష జ్ఞ త్ర శ్ర న్త',
+  Knda: 'ಕ್ಷ ಜ್ಞ ತ್ರ ಶ್ರ ನ್ತ',
+  Mlym: 'ക്ഷ ജ്ഞ ന്ത ങ്ക ക്ക ത്ത',
+  Sinh: 'ක්‍ෂ ශ්‍ර',
+  Khmr: 'ក្ក ស្ត ន្ត ក្រ',
+  Mymr: 'က္က မ္ဘ',
+};
+
+/**
+ * Proportions for a font that writes several scripts: the tallest ascender and deepest descender
+ * of them, Latin's x-height and capitals where Latin is one of them, and the headline of the
+ * first script that has one.
+ */
+export const metricsForScripts = (ids) => {
+  const list = ids.map(id => SCRIPT_BY_ID[id]).filter(Boolean);
+  if (!list.length) return { ...SCRIPT_BY_ID.Latn.metrics, headline: 0 };
+  const latin = list.find(s => ['Latn', 'Grek', 'Cyrl'].includes(s.id)) || list[0];
+  const head = list.find(s => s.metrics.headline);
+  return {
+    ascender: Math.max(...list.map(s => s.metrics.ascender)),
+    descender: Math.min(...list.map(s => s.metrics.descender)),
+    xHeight: latin.metrics.xHeight,
+    capHeight: latin.metrics.capHeight,
+    lineGap: 0,
+    headline: head ? head.metrics.headline : 0,
+  };
+};
+
+/** The main script of a project: the one it was made for, else the one most of its letters are in. */
+export const mainScriptOf = (p) => {
+  const chosen = p.design?.settings?.scripts?.[0];
+  if (SCRIPT_BY_ID[chosen]) return chosen;
+  const n = new Map();
+  p.glyphs.forEach(g => { if (!g.removed && g.unicodes.length) { const id = scriptOf(g.unicodes[0]); if (SCRIPT_BY_ID[id] && id !== 'Zsym') n.set(id, (n.get(id) || 0) + (id === 'Latn' ? 0.5 : 1)); } });
+  return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'Latn';
+};
+
+/** A first line to draw in: the current glyph between the script's straight and round letters. */
+export const spacingText = (id) => {
+  const sp = SCRIPT_BY_ID[id]?.space || [];
+  if (sp.length >= 4) return `${sp[2]}${sp[2]}/?${sp[2]}${sp[2]} ${sp[0]}${sp[0]}/?${sp[0]}${sp[0]}`;
+  if (sp.length >= 2) return `${sp[0]}${sp[0]}/?${sp[0]}${sp[0]} ${sp[1]}${sp[1]}/?${sp[1]}${sp[1]}`;
+  return '/?';
 };

@@ -20,6 +20,7 @@ import { deletePoints, allKeys, contoursOfSelection, parseKey, getCopied, setCop
 import { mastersOf, masterAsProject, setMasterGlyph } from '../fontlab/engine/masters';
 import { buildableCharacters, buildFromRecipe, detectComposites, toComponents } from '../fontlab/engine/recipes';
 import { useT, LANG_PREF } from '../fontlab/i18n';
+import { SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, mainScriptOf, spacingText } from '../fontlab/engine/scripts';
 import { usePref } from '../fontlab/labPrefs';
 import { useCompiledFont } from '../fontlab/labUtils';
 import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
@@ -65,8 +66,7 @@ const PAGE_TABS = {
   kerning: { label: 'Kerning', icon: Columns2 },
   info: { label: 'Info', icon: FileText },
 };
-const hasBangla = (p) => p.glyphs.some(g => g.unicodes.some(cp => cp >= 0x980 && cp <= 0x9FF));
-const defaultText = (p) => (hasBangla(p) ? 'ক/?ক ব/?ব' : 'HH/?HH nn/?nn');
+const defaultText = (p) => spacingText(mainScriptOf(p));
 let tabSeq = 1;
 
 const Loading = () => <div className="p-10 text-center text-sm text-gray-500">Loading…</div>;
@@ -311,11 +311,13 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
       '-',
       { id: 'center', label: 'Centre in its width', keys: '=', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); apply((p) => ids.reduce((acc, i) => { const gl = acc.glyphs[i]; if (!gl.contours.length && !gl.components?.length) return acc; const b = checkBounds(acc, i); if (!b) return acc; const side = Math.round((gl.advance - (b.xMax - b.xMin)) / 2); return setSpacing(acc, i, { lsb: side, rsb: gl.advance - (b.xMax - b.xMin) - side }); }, p), 'Centred'); } },
       { id: 'autospace', label: 'Space automatically', hint: 'Optical side bearings from the shapes', when: () => (targets().length ? true : noGlyph), run: () => {
+        // Each glyph is spaced against a straight letter of its own script (n, н, ν, न, ক, ه…)
         const ids = targets();
-        const refCp = hasBangla(project) && ids.some(i => project.glyphs[i].unicodes.some(cp => cp >= 0x980 && cp <= 0x9FF)) ? 0x9AC : 0x6E;
-        const ref = project.glyphs.findIndex(x => x.unicodes.includes(refCp) && (x.contours?.length || x.components?.length));
-        if (ref < 0) { toast.error(`Draw ${String.fromCodePoint(refCp)} first: spacing is measured against it.`); return; }
-        apply((p) => autoSpace(p, ids, { ref }).project, `Spaced ${plural(ids.length, 'glyph')}`);
+        const groups = new Map();
+        ids.forEach((i) => { const g = project.glyphs[i]; const sc = SCRIPT_BY_ID[g.unicodes.length ? scriptOfCp(g.unicodes[0]) : scriptOfName(g.name)] || SCRIPT_BY_ID[mainScriptOf(project)]; const refCh = sc?.space?.[0] || 'n'; (groups.get(refCh) || groups.set(refCh, []).get(refCh)).push(i); });
+        const missing = [...groups.keys()].filter(ch => project.glyphs.findIndex(x => x.unicodes.includes(ch.codePointAt(0)) && (x.contours?.length || x.components?.length)) < 0);
+        if (missing.length) { toast.error(`Draw ${missing.join(' ')} first: spacing is measured against it.`); return; }
+        apply((p) => [...groups].reduce((acc, [ch, list]) => autoSpace(acc, list, { ref: acc.glyphs.findIndex(x => x.unicodes.includes(ch.codePointAt(0))) }).project, p), `Spaced ${plural(ids.length, 'glyph')}`);
       } },
       { id: 'links', label: 'Update spacing links', hint: 'Glyphs linked to others (n, o+10) follow them', run: () => apply((p) => { const res = resolveMetrics(p); if (res.problems.length) toast.error(res.problems[0].message); return res.project; }, 'Updated spacing links') },
     ]);
