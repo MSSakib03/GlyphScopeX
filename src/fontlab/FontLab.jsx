@@ -314,7 +314,7 @@ const FontLab = ({ fontList, activeFontId = null, slot = null, tab = 'project', 
               ); })}
             </div>
           </div>
-          {mode === 'check' && <CheckMode project={doc.project} apply={apply} onShowGlyphs={showGlyphs} family={compiled.family} originalFamily={originalFamily} />}
+          {mode === 'check' && <CheckMode project={doc.project} apply={apply} onShowGlyphs={showGlyphs} family={compiled.family} originalFamily={originalFamily} buffer={compiled.buffer} onEditGlyph={editGlyph} />}
           {mode === 'glyphs' && <GlyphsMode project={doc.project} apply={apply} selection={selection} setSelection={setSelection} flagged={flagged} filter={filter} setFilter={setFilter} edited={edited} onShowTools={() => { setTab?.('glyph'); onShowSidebar?.(); }} editing={editing} setEditing={editGlyph} closeEditor={() => setEditing(null)} refOptions={otherFonts.map((f, i, all) => ({ id: String(f.id), name: all.filter(o => o.name === f.name).length > 1 ? `${f.name} (${f.fileName})` : f.name }))} refId={refId} setRefId={setRefId} refProject={refProject} family={compiled.family} loadFont={openSource} />}
           {mode === 'metrics' && <MetricsMode project={doc.project} apply={apply} family={compiled.family} originalFamily={originalFamily} />}
           {mode === 'info' && <InfoMode project={doc.project} apply={apply} />}

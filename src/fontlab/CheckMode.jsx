@@ -5,6 +5,8 @@ import { cn, plural } from '../utils/utils';
 import { checkProject, SEVERITY_ORDER } from './engine/health';
 import { charOf, panelCls } from './labUtils';
 import WebPreview from './WebPreview';
+import ConjunctCheck from './ConjunctCheck';
+import { hasBangla } from './engine/conjuncts';
 
 const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
 const TONE = {
@@ -14,7 +16,7 @@ const TONE = {
 };
 
 /** Problems in the font, each with what it means and a way to fix it. */
-const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily }) => {
+const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffer, onEditGlyph }) => {
   const issues = useMemo(() => checkProject(project).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [project]);
   const [showInfo, setShowInfo] = useState(true);
   const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
@@ -71,6 +73,8 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily }) => 
           );
         })}
       </ul>
+
+      {hasBangla(project) && <ConjunctCheck project={project} apply={apply} buffer={buffer} family={family} onEditGlyph={onEditGlyph} onShowGlyphs={onShowGlyphs} />}
 
       <div className="space-y-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">On a web page</h3>

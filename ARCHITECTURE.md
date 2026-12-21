@@ -430,6 +430,10 @@ The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.
   (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
   blwf, pstf, half, pres or liga); SVG file names are read as code points, sequences or glyph
   names, so a folder of drawings lands in the right glyphs in one step.
+- **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in Check): each conjunct is shaped
+  with HarfBuzz; a visible hasanta, a dotted circle or .notdef marks it broken. The fix makes a
+  glyph from the glyphs the font leaves (hasanta left out) and a `pres` rule on those glyphs, so
+  it also covers conjuncts the font half joins; a dotted circle gets a rule on the typed letters.
 - **Mark positions** (`engine/anchors.js`): anchor groups kept by glyph name in the project
   (and in `GSXr` when saved). Each group becomes a MarkBasePos or MarkMarkPos lookup in
   abvm/blwm/mark or abvm/blwm/mkmk, after the font's own lookups, so it wins for the pairs it
