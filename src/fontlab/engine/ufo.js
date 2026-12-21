@@ -16,6 +16,7 @@ import { getName } from './tables/name';
 import { reverseContour } from './outline';
 import { familyName, styleName, uniName } from './project';
 import { renameGlyph, renameFamily, setNames, setVerticalMetrics, setOS2, setHead, setPost } from './edits';
+import { emptySource } from './source';
 
 // ---------------------------------------------------------------------------
 // XML and property lists
@@ -421,7 +422,9 @@ export const projectToUfo = (project) => {
   // the font's own layout tables, for a UFO that comes back here
   LAYOUT.forEach(t => { if (p.raw[t]) add(`data/com.glyphscopex/${t}.bin`, p.raw[t].slice()); });
   if (p.raw.fvar) notes.push('A UFO holds one style: this one has the variable font\'s default style only.');
+  if (p.design?.fontlog) add('data/FONTLOG.txt', p.design.fontlog);
   add('lib.plist', writePlist({
+    ...Object.fromEntries(Object.entries(p.design?.lib || {}).map(([k, v]) => [k, String(v)])),
     'public.glyphOrder': order,
     'com.glyphscopex.featuresHash': textHash(fea),
     'com.glyphscopex.rules': JSON.stringify(p.rules || []),
@@ -558,6 +561,10 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff }) =>
       return out;
     });
   }
+  // the designer's own lib keys and FONTLOG ride along in the project
+  const own = Object.fromEntries(Object.entries(lib).filter(([k, v]) => !k.startsWith('public.') && !k.startsWith('com.glyphscopex.') && (typeof v === 'string' || typeof v === 'number')));
+  const fontlog = text('data/FONTLOG.txt') || text('FONTLOG.txt');
+  if (Object.keys(own).length || fontlog) p = { ...p, design: { ...(p.design || emptySource()), ...(Object.keys(own).length ? { lib: { ...(p.design?.lib || {}), ...own } } : {}), ...(fontlog ? { fontlog } : {}) } };
   return { project: p, notes };
 };
 

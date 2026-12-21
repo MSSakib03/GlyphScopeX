@@ -8,6 +8,7 @@ import { FS } from './engine/tables/os2';
 import { familyName, styleName } from './engine/project';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 import { mastersOf } from './engine/masters';
+import { sourceOf, setSource } from './engine/source';
 
 const NAME_FIELDS = [
   [5, 'Version text'], [0, 'Copyright'], [7, 'Trademark'], [8, 'Maker (foundry)'], [9, 'Designer'],
@@ -17,6 +18,7 @@ const WEIGHTS = [[100, 'Thin'], [200, 'ExtraLight'], [300, 'Light'], [400, 'Regu
 const WIDTHS = ['', 'UltraCondensed', 'ExtraCondensed', 'Condensed', 'SemiCondensed', 'Normal', 'SemiExpanded', 'Expanded', 'ExtraExpanded', 'UltraExpanded'];
 const EMBEDDING = [[0, 'Installable: no restrictions'], [8, 'Editable: may be embedded and edited'], [4, 'Preview & print only'], [2, 'Restricted: may not be embedded']];
 const RIBBI = ['Regular', 'Italic', 'Bold', 'Bold Italic'];
+const PANOSE = ['Family kind', 'Serif style', 'Weight', 'Proportion', 'Contrast', 'Stroke variation', 'Arm style', 'Letterform', 'Midline', 'x-height'];
 
 // Keyed by its value by the caller, so a change from elsewhere (undo) shows at once
 const FieldInner = ({ label, value, onCommit, multiline = false, type = 'text', maxLength }) => {
@@ -43,6 +45,7 @@ const LICENCES = [
 const InfoMode = ({ project, apply, onMasters }) => <InfoForm key={`${familyName(project)}|${styleName(project)}`} project={project} apply={apply} onMasters={onMasters} />;
 
 const InfoForm = ({ project, apply, onMasters }) => {
+  const design = sourceOf(project);
   const masters = mastersOf(project);
   const [fam, setFam] = useState(familyName(project));
   const [sty, setSty] = useState(styleName(project));
@@ -122,6 +125,47 @@ const InfoForm = ({ project, apply, onMasters }) => {
         <div className="grid sm:grid-cols-2 gap-2">
           {NAME_FIELDS.map(([id, label]) => <Field key={id} label={label} value={n(id)} multiline={id === 0 || id === 13 || id === 10} onCommit={(v) => apply((p) => setNames(p, { [id]: v }), `Changed the ${label.toLowerCase()}`)} />)}
         </div>
+      </div>
+
+      <div className={cn(panelCls, 'p-4 space-y-3')}>
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Notes and FONTLOG</h3>
+        <div className="grid sm:grid-cols-2 gap-2">
+          <Field label="Project note (start with !!! to show it each time the project opens)" value={design.notes || ''} multiline onCommit={(v) => apply((p) => setSource(p, { notes: v }), 'Changed the project note')} />
+          <Field label="FONTLOG: the font's history, goes into UFO downloads" value={design.fontlog || ''} multiline onCommit={(v) => apply((p) => setSource(p, { fontlog: v }), 'Changed the FONTLOG')} />
+        </div>
+        <LibEditor lib={design.lib || {}} onSet={(lib) => apply((p) => setSource(p, { lib }), 'Changed the custom data')} />
+      </div>
+
+      <div className={cn(panelCls, 'p-4 space-y-2')}>
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">PANOSE</h3>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">Ten numbers that describe the look of the font, used by some apps to suggest a similar font when this one is missing. 0 means any; for Latin text faces the first number is 2.</p>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          {PANOSE.map((label, i) => (
+            <Field key={`${i}-${project.os2.panose?.[i] ?? 0}`} label={label} type="number" value={project.os2.panose?.[i] ?? 0} onCommit={(v) => apply((p) => { const pan = [...(p.os2.panose || new Array(10).fill(0))]; pan[i] = Math.max(0, Math.min(255, Math.round(Number(v) || 0))); return setOS2(p, { panose: pan }); }, `Changed PANOSE ${label.toLowerCase()}`)} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** Free key and value pairs kept with the project and written to the UFO lib. */
+const LibEditor = ({ lib, onSet }) => {
+  const [k, setK] = useState(''); const [v, setV] = useState('');
+  const keys = Object.keys(lib);
+  return (
+    <div className="space-y-1.5">
+      <span className={labelCls}>Custom data (key and value, kept in UFO lib)</span>
+      {keys.map(key => (
+        <div key={key} className="flex items-center gap-2 text-xs">
+          <code className="text-gray-700 dark:text-gray-200">{key}</code><span className="min-w-0 flex-1 truncate text-gray-500 dark:text-gray-400">{String(lib[key])}</span>
+          <button type="button" className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200" aria-label={`Remove ${key}`} onClick={() => { const n = { ...lib }; delete n[key]; onSet(n); }}>×</button>
+        </div>
+      ))}
+      <div className="flex items-center gap-2">
+        <input value={k} onChange={(e) => setK(e.target.value)} placeholder="com.example.key" aria-label="Key" className={cn(fieldCls, 'w-48 py-1 text-xs')} />
+        <input value={v} onChange={(e) => setV(e.target.value)} placeholder="value" aria-label="Value" className={cn(fieldCls, 'py-1 text-xs')} />
+        <Button size="xs" variant="outline" disabled={!k.trim()} onClick={() => { onSet({ ...lib, [k.trim()]: v }); setK(''); setV(''); }}>Add</Button>
       </div>
     </div>
   );

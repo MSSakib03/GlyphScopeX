@@ -17,6 +17,7 @@ import { Reader } from './binary';
 import { buildHvar } from './varStore';
 import { withRules, hasUserLayout, RULES_TAG, encodeRules, decodeRules, decodeAnchors, decodeSourceData } from './rules';
 import { applySourceData, encodeSourceData, hasSourceData } from './source';
+import { withFeatureNameRecords, gsubWithFeatureNames } from './featureNames';
 
 // Tables that are rebuilt from the project
 const REBUILT = new Set(['head', 'hhea', 'maxp', 'OS/2', 'hmtx', 'cmap', 'glyf', 'loca', 'post', 'name', 'gvar', 'CFF ', 'VORG', 'DSIG', RULES_TAG]);
@@ -186,7 +187,10 @@ const safeName = (n, i) => (n || `glyph${i}`).replace(/[^\x21-\x7E]/g, '').repla
  * The font file for a project. `forStorage` keeps the person's rules apart (in a private table)
  * so the saved project can be opened and edited again; otherwise they are joined into GSUB/GPOS.
  */
-export const compileProject = (p, { dropHinting = false, forStorage = false } = {}) => {
+export const compileProject = (p0, { dropHinting = false, forStorage = false } = {}) => {
+  // named stylistic sets need their names in the name table (not for a saved project, which keeps them as source data)
+  const named = forStorage ? { project: p0, ids: {} } : withFeatureNameRecords(p0);
+  const p = named.project;
   const n = p.glyphs.length;
   const glyphsChanged = n !== p.originalGlyphCount;
   const cache = new Map();
@@ -303,6 +307,7 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
       ['GSUB', 'GPOS', 'GDEF'].forEach(t => { if (joined[t]) tables.set(t, joined[t]); });
     }
   }
+  if (Object.keys(named.ids).length && tables.get('GSUB')) tables.set('GSUB', gsubWithFeatureNames(tables.get('GSUB'), named.ids));
   return writeSfnt(tables, 0x00010000);
 };
 

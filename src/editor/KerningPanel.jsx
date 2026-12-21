@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Trash2, Search } from 'lucide-react';
+import { Trash2, Search, Download, Upload } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { exportMetrics, importMetrics } from '../fontlab/engine/metricsFile';
+import { familyName } from '../fontlab/engine/project';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import NumberField from './NumberField';
@@ -53,6 +56,25 @@ const KerningPanel = ({ project, apply }) => {
           ))}
         </ul>
       )}
+      <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 dark:border-gray-800 pt-2">
+        <Button size="xs" variant="outline" onClick={() => {
+          const url = URL.createObjectURL(new Blob([JSON.stringify(exportMetrics(project), null, 1)], { type: 'application/json' }));
+          const a = document.createElement('a'); a.href = url; a.download = `${familyName(project).replace(/\s+/g, '-')}-spacing.json`; a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }} title="Widths, side bearings, kerning pairs and groups as a JSON file, to use in another project"><Download size={12} /> Save spacing</Button>
+        <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-gray-200 dark:border-gray-700 px-2 py-1 text-[11px] text-gray-700 dark:text-gray-200 hover:border-brand-300" title="Take widths, side bearings and kerning from a spacing file saved here, by glyph name">
+          <Upload size={12} /> Load spacing
+          <input type="file" accept=".json,application/json" className="sr-only" onChange={async (e) => {
+            const file = e.target.files?.[0]; e.target.value = '';
+            if (!file) return;
+            try {
+              const r = importMetrics(project, JSON.parse(await file.text()));
+              apply(() => r.project, `Loaded spacing from ${file.name}`);
+              toast.success(`Spaced ${plural(r.spaced, 'glyph')} and set ${plural(r.pairs, 'kerning pair')}${r.missing.length ? `; ${r.missing.length} names are not in this font` : ''}.`);
+            } catch (err) { toast.error(err.message); }
+          }} />
+        </label>
+      </div>
       {groupNames.length > 0 && (
         <details className="text-xs">
           <summary className="cursor-pointer text-gray-600 dark:text-gray-300">Kerning groups</summary>

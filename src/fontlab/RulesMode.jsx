@@ -15,6 +15,8 @@ import ConjunctMatrix from '../editor/ConjunctMatrix';
 import ClassesPanel from '../editor/ClassesPanel';
 import { hasBangla } from './engine/conjuncts';
 import { usePref } from './labPrefs';
+import { readFeatureNames } from './engine/featureNames';
+import { setSource } from './engine/source';
 
 const TABS = [
   { id: 'rules', label: 'Rules', icon: ListTree },
@@ -79,6 +81,28 @@ const AutoFeatures = ({ project, apply }) => {
   );
 };
 
+/** Names for stylistic sets (ss01…ss20) that have rules here or in the font. */
+const SetNames = ({ project, apply }) => {
+  const own = project.design?.featureNames || {};
+  const fromFont = useMemo(() => readFeatureNames(project.raw?.GSUB, project.names), [project.raw, project.names]);
+  const tags = [...new Set([...(project.rules || []).map(r => r.feature), ...Object.keys(fromFont), ...readLayoutSummary(project.raw?.GSUB || null)?.features?.map?.(f => f.tag || f) || []])].filter(t => /^ss(0[1-9]|1\d|20)$/.test(t)).sort();
+  if (!tags.length) return null;
+  return (
+    <div className={cn(panelCls, 'p-4 space-y-2')}>
+      <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Names of stylistic sets</h3>
+      <p className="text-xs text-gray-500 dark:text-gray-400">Apps such as Word and InDesign show these names in place of Stylistic Set 1, 2…</p>
+      <div className="grid sm:grid-cols-2 gap-2">
+        {tags.map(tag => (
+          <label key={`${tag}-${own[tag] || ''}`} className="flex items-center gap-2 text-xs"><code className="w-10 text-gray-600 dark:text-gray-300">{tag}</code>
+            <input defaultValue={own[tag] || fromFont[tag] || ''} placeholder="For example Single-storey a" aria-label={`Name of ${tag}`} className={cn(fieldCls, 'py-1 text-xs')}
+              onBlur={(e) => { const v = e.target.value.trim(); if (v === (own[tag] || '')) return; apply((p) => { const n = { ...(p.design?.featureNames || {}) }; if (v) n[tag] = v; else delete n[tag]; return setSource(p, { featureNames: n }); }, `Named ${tag}`); }} />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 const RulesList = ({ project, apply, family, buffer, onEditGlyph }) => {
   const [feature, setFeature] = useState('liga');
   const [from, setFrom] = useState('');
@@ -133,6 +157,7 @@ const RulesList = ({ project, apply, family, buffer, onEditGlyph }) => {
   return (
     <div className="space-y-4">
       <AutoFeatures project={project} apply={apply} />
+      <SetNames project={project} apply={apply} />
       <div className={cn(panelCls, 'p-4 space-y-3')}>
         <div>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Add a rule</h3>
