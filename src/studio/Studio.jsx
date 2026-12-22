@@ -6,7 +6,7 @@ import { ChevronLeft } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { ConfirmationModal } from '../components/UIComponents';
-import { openProject, compileProject } from '../fontlab/engine/project';
+import { openProject, compileProject, newProjectId } from '../fontlab/engine/project';
 import { readUfo } from '../fontlab/labExport';
 import useProjectDoc, { parseCff } from './useProjectDoc';
 import StudioHome from './StudioHome';
@@ -26,6 +26,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   const { doc, projects, busy, setBusy, openFont, openSaved, openBytes, close, remove, rename, duplicate } = api;
   const [screen, setScreen] = useState(null); // 'new' | 'merge' | 'variable' | 'batch'
   const [ask, setAsk] = useState(null);
+  const [startWith, setStartWith] = useState(null); // what a new font opens with: 'pictures' | 'sheet'
   const [openAt, setOpenAt] = useState(null); // a glyph to show once the project is open
   const sourceCache = useRef(new Map());
 
@@ -84,7 +85,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   };
 
   if (doc) {
-    return <StudioEditor key={doc.id} docApi={api} openAt={openAt} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} />;
+    return <StudioEditor key={doc.id} docApi={api} openAt={openAt} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} />;
   }
   const fallback = <div className="p-10 text-center text-sm text-gray-500">Loading…</div>;
   const back = () => setScreen(null);
@@ -94,7 +95,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
           {screen !== 'new' && <Back onClick={back} />}
           <Suspense fallback={fallback}>
-            {screen === 'new' && <NewFontWizard fontList={fontList} openSource={openSource} onBack={back} onCreated={async (project, { name }) => { await api.openProjectObject(project, { name }); setScreen(null); }} />}
+            {screen === 'new' && <NewFontWizard fontList={fontList} openSource={openSource} onBack={back} onCreated={async (project, { name, start }) => { const id = project.id || newProjectId(); setStartWith(start ? { id, what: start } : null); await api.openProjectObject(project, { name, id }); setScreen(null); }} />}
             {screen === 'merge' && <MergeBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
             {screen === 'variable' && <VariableBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
             {screen === 'batch' && <BatchBuilder fontList={fontList} openSource={openSource} onOpenFonts={onOpenFonts} onAddFont={onAddFont} onBack={back} />}

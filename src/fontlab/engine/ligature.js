@@ -127,13 +127,13 @@ export const makeLigatures = (p, plan, { fromParts = true } = {}) => {
 };
 
 /**
- * What an SVG file's name stands for: a code point (A.svg, ক.svg, U+0995.svg, uni0995.svg,
+ * What a drawing's or picture's file name stands for: a code point (A.svg, ক.svg, U+0995.svg, uni0995.svg,
  * 0995.svg, "U+0995 KA.svg"), a sequence for a ligature (ক্ষ.svg, uni0995_uni09CD_uni09B7.svg),
  * or a glyph name.
  * @returns {{ cp?: number, seq?: string, name?: string }}
  */
 export const parseSvgName = (fileName) => {
-  const stem = fileName.replace(/^.*[\\/]/, '').replace(/\.svg$/i, '').trim();
+  const stem = fileName.replace(/^.*[\\/]/, '').replace(/\.(svg|png|jpe?g|webp|gif|bmp|avif)$/i, '').trim();
   const uniSeq = /^uni([0-9a-f]{4}(?:_?(?:uni)?[0-9a-f]{4})+)$/i.exec(stem);
   if (uniSeq) {
     const cps = uniSeq[1].replace(/_|uni/gi, '').match(/.{4}/g).map(h => parseInt(h, 16));
@@ -151,7 +151,7 @@ export const parseSvgName = (fileName) => {
 };
 
 /** The rule (and so the glyph) already made for a typed sequence, if any. */
-const ruleFor = (p, text) => {
+export const ruleFor = (p, text) => {
   const ids = glyphsFor(p, text);
   if (ids.includes(null)) return null;
   const { feature } = kindOf(text);

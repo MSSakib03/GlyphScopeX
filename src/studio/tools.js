@@ -1,0 +1,57 @@
+// The Studio's drawing tools: names, icons and keys (FontLab's where it has the tool), and what
+// each does with the mouse and keys (`how`, for the help panel).
+
+import {
+  MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Eraser, Grid2x2, Waypoints, Brush, Hexagon,
+  RotateCw, Scaling, Anchor, ImagePlus, MoveHorizontal, Columns2, UnfoldHorizontal,
+} from 'lucide-react';
+/** Every tool, with the short name the pill shows and FontLab's keys. */
+export const TOOLS = [
+  { id: 'points', name: 'Contour', label: 'Contour: nodes and handles', icon: Spline, keys: 'A', group: 'pick', about: 'Change the shape point by point.',
+    how: [['Click a point', 'select it'], ['Drag', 'move points, handles or a stretch of outline'], ['Shift-click', 'add to the selection'], ['Alt-click a line', 'bend it into a curve'], ['Double-click a point', 'corner ↔ smooth'], ['Alt-drag on empty space', 'lasso'], ['Arrows', 'nudge by 1, Shift 10, Ctrl 100']] },
+  { id: 'select', name: 'Element', label: 'Element: whole shapes, resize and turn', icon: MousePointer2, keys: 'V', group: 'pick', about: 'Move, resize and turn whole shapes.',
+    how: [['Click a shape', 'select it'], ['Drag a handle', 'resize; Shift keeps proportions, Alt from the centre'], ['Drag outside a corner', 'turn; Shift for 15° steps'], ['Click another letter', 'go to it']] },
+  { id: 'stem', name: 'Stem', label: 'Stem: make strokes thicker, thinner or move them', icon: UnfoldHorizontal, keys: 'G', group: 'pick', about: 'Finds the strokes in the outline. Fix a stroke that is too thin, or make a letter bolder, without touching points.',
+    how: [['Point at a stroke', 'see its thickness'], ['Drag its middle', 'move the stroke'], ['Drag an edge', 'make it thicker or thinner; Alt for both edges'], ['↑ ↓', 'thicker or thinner by 1'], ['Shift+↑ ↓', 'the next stem width used in the font'], ['← →', 'move it by 1, Shift 10']] },
+  { id: 'pen', name: 'Pen', label: 'Pen', icon: PenTool, keys: 'P', group: 'pen', about: 'Draw outlines exactly, point by point.',
+    how: [['Click', 'corner point'], ['Drag', 'curve'], ['Click the first point', 'close the shape'], ['Click an outline', 'add a point to it'], ['Esc', 'stop']] },
+  { id: 'rapid', name: 'Rapid', label: 'Rapid: click corners, Alt-click smooth points', icon: Waypoints, keys: 'Shift+P', group: 'pen', about: 'Click round a shape; the curves are worked out for you.',
+    how: [['Click', 'corner'], ['Alt-click', 'smooth point'], ['Click the first point or Enter', 'finish']] },
+  { id: 'brush', name: 'Brush', label: 'Brush: paint a stroke that becomes outline', icon: Brush, keys: 'B', group: 'paint', about: 'The quickest way to a letter: write it, and each stroke becomes an outline.',
+    how: [['Drag', 'paint a stroke'], ['Width, at the top', 'how thick it is'], ['Remove overlap (Ctrl+Shift+O)', 'join the strokes']] },
+  { id: 'pencil', name: 'Pencil', label: 'Pencil: draw a shape freehand', icon: Pencil, keys: 'N', group: 'paint', about: 'Draw the edge of a shape by hand; it is smoothed into curves.',
+    how: [['Drag round the shape', 'it closes by itself'], ['Smoothing, at the top', 'fewer or more points']] },
+  { id: 'eraser', name: 'Eraser', label: 'Eraser: rub out part of the outline', icon: Eraser, keys: 'Shift+E', group: 'paint', about: 'Rub out ink.', how: [['Drag', 'erase'], ['Width, at the top', 'size of the eraser']] },
+  { id: 'rect', name: 'Rectangle', label: 'Rectangle', icon: Square, keys: 'U', group: 'shape', about: 'Stems and bars. Near a width the font already uses, the rectangle snaps to it.',
+    how: [['Drag', 'draw it'], ['Shift', 'square'], ['Alt', 'from the centre'], ['Corner radius, at the top', 'round corners']] },
+  { id: 'ellipse', name: 'Ellipse', label: 'Ellipse', icon: Circle, keys: 'O', group: 'shape', about: 'Dots and bowls.', how: [['Drag', 'draw it'], ['Shift', 'circle'], ['Alt', 'from the centre']] },
+  { id: 'polygon', name: 'Polygon', label: 'Polygon and star', icon: Hexagon, keys: 'Y', group: 'shape', about: 'Triangles, stars and the like.', how: [['Drag from the centre', 'draw it'], ['Shift', 'upright'], ['Sides and Star, at the top', 'its form']] },
+  { id: 'scale', name: 'Scale', label: 'Scale', icon: Scaling, keys: 'S', group: 'change', about: 'Resize the selected points, or the whole letter.', how: [['Drag away from the centre', 'bigger'], ['Shift', 'keep proportions']] },
+  { id: 'rotate', name: 'Rotate', label: 'Rotate', icon: RotateCw, keys: 'R', group: 'change', about: 'Turn the selected points, or the whole letter.', how: [['Drag round the centre', 'turn'], ['Shift', '15° steps']] },
+  { id: 'warp', name: 'Warp', label: 'Warp: bend with a mesh', icon: Grid2x2, keys: 'W', group: 'change', about: 'Bend the letter like rubber.', how: [['Drag a mesh node', 'the outline follows'], ['Select points first', 'bend only those']] },
+  { id: 'knife', name: 'Knife', label: 'Knife: cut contours', icon: Scissors, keys: 'J', group: 'cut', about: 'Cut a shape in two.', how: [['Drag across the outline', 'cut'], ['Shift', '45° steps']] },
+  { id: 'measure', name: 'Measure', label: 'Measure stems and distances', icon: Ruler, keys: 'D', group: 'cut', about: 'Read any distance.', how: [['Drag', 'length, angle and every crossing'], ['Shift', '45° steps'], ['Esc', 'clear']] },
+  { id: 'anchor', name: 'Anchor', label: 'Anchor: where marks attach', icon: Anchor, keys: 'Shift+A', group: 'cut', about: 'Say where vowel signs and accents sit.', how: [['Click', 'add an anchor'], ['Drag', 'move it'], ['Alt-click', 'remove it']] },
+  { id: 'image', name: 'Picture', label: 'Picture: upload a drawing and trace it', icon: ImagePlus, keys: 'I', group: 'image', about: 'Put a photo or scan behind the letter and turn its ink into an outline.',
+    how: [['Click', 'choose a picture; you can also drop or paste one'], ['Drag', 'move it'], ['Drag a corner', 'resize it'], ['Trace, at the top', 'make the outline']] },
+  { id: 'hand', name: 'Hand', label: 'Move the view (or hold Space)', icon: Hand, keys: 'H', group: 'view', about: 'Move about without changing anything.', how: [['Drag', 'move the view'], ['Space + drag', 'the same, with any tool']] },
+  { id: 'zoom', name: 'Zoom', label: 'Zoom (Alt to zoom out)', icon: ZoomIn, keys: 'Z', group: 'view', about: 'Look closer.', how: [['Click', 'zoom in'], ['Alt-click', 'zoom out'], ['Ctrl + wheel', 'zoom with any tool'], ['Ctrl+0', 'fit in the window']] },
+];
+/** The two ways to work on the line of text. */
+export const LINE_TOOLS = [
+  { id: 'space', name: 'Metrics', label: 'Metrics: side bearings and widths', icon: MoveHorizontal, keys: 'M', about: 'The white on each side of a letter. Even white is what makes a font read well.',
+    how: [[';', 'let the Studio set both sides from the shape'], ['Drag the left or right of a letter', 'change that side'], ['Drag the middle', 'move the letter in its width'], ['← →', 'move by 1, Shift 10; Ctrl left side, Alt right side'], ['Tab', 'next letter in the line']] },
+  { id: 'kern', name: 'Kerning', label: 'Kerning: the space of a pair', icon: Columns2, keys: 'K', about: 'Mend single pairs that still look too open or too tight, after the side bearings are right.',
+    how: [[';', 'let the Studio kern the pair'], ['Drag a letter', 'closer to or further from the one before'], ['← →', 'by 1, Shift 10, Ctrl 100'], ['Alt', 'only this pair, not its whole group'], ['Tab', 'next pair']] },
+];
+/** Help for the pages that have no tool. */
+export const PAGE_HELP = {
+  font: { name: 'All glyphs', about: 'Every letter of the font. Pale letters are waiting to be drawn.', how: [['Double-click or Enter', 'open a letter'], ['Click a dashed cell', 'add that character'], ['Shift / Ctrl-click', 'select several, then use the Glyph menu on all'], ['Type a letter', 'jump to it'], [';', 'space the selected letters']] },
+  progress: { name: 'Progress', about: 'What to do next. Work in small groups: draw a few letters, space them, read them in words, then go on.', how: [['Draw', 'opens the next letter of the group'], ['Space', 'sets the group in a line to space'], ['Steps', 'the whole way to a finished font']] },
+  conjunct: { name: 'Conjuncts', about: 'Build a conjunct from the letters you drew. Both letters stay on screen.', how: [['Type or pick a conjunct', 'it is built at once'], ['Drag a part', 'place it'], ['Drag its corner', 'resize it'], ['Redraw a letter', 'every conjunct made of it follows']] },
+  kerning: { name: 'Kerning', about: 'Every kerned pair. Step through them and judge each one large.', how: [['↑ ↓', 'previous or next pair'], ['← →', 'closer or further by 1, Shift 10'], [';', 'work the value out from the shapes'], ['Type AV in the search', 'find or start a pair']] },
+  features: { name: 'Features', about: 'Rules that swap letters while typing: conjuncts, joining forms, ligatures, alternates.', how: [['Conjuncts', 'test which ones the font makes'], ['Rules', 'add or change one']] },
+  info: { name: 'Font info', about: 'Names, line spacing and licence that go into the font file.', how: [] },
+};
+/** Keys that work with every drawing tool. */
+export const EVERYWHERE = [['Hold a tool’s key', 'use it for a moment; let go to return'], ['Hold Space', 'see the letter solid, drag to move the view'], ['Right-click', 'what you can do here'], [', and .', 'previous and next letter'], ['Ctrl+Z', 'undo, as far back as you like'], ['Ctrl+K', 'find any command']];

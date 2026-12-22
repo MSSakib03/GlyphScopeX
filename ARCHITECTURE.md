@@ -432,9 +432,30 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   text tabs where glyphs are drawn, `TextTab.jsx`, `drawTools.js`), the inspector and the status
   bar. Masters are drawn through `masterAsProject` and written back with `setMasterGlyph`. The
   builders `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`) and `VariableBuilder`
-  (`engine/variable.js`) still make new projects. Interface text is translated at display time
-  (`fontlab/i18n.js`, Bangla strings in `studio/strings.bn.js`). The rest of the app opens them through a request
+  (`engine/variable.js`) still make new projects. The interface is English only;
+  `useT` (`fontlab/i18n.js`) just fills `{name}` places in a string. The rest of the app opens them through a request
   (`labRequest` in `App.jsx`): a font and glyphs to edit, or a builder page.
+- **Editor layout**: `StudioToolbar.jsx` (tools from `tools.js`, grouped), `FontMapPanel.jsx`,
+  `PreviewPanel.jsx`, `ElementsPanel.jsx` (masters and shapes) and `CanvasWidgets.jsx` (what floats
+  over the canvas in `TextTab.jsx`: glyph and side bearings, small preview, variations, sources of
+  a conjunct, the start card of an empty glyph, the right-click menu). `QuickStart.jsx` is the
+  first screen of the wizard.
+- **Stems** (`engine/stems.js`): `stemAt` finds the stroke under a point (the shorter of the two
+  crossings), `moveEdges` moves its edges with their handles, `commonStems` lists the widths the font
+  uses (for the Stem tool and for rectangles that snap to them) and `thicknessMap` measures the
+  thickness all along the outline for the colour view.
+- **Spacing with one key** (`engine/autoSides.js`): `autoSides` spaces glyphs against a straight
+  letter of their own script, `autoPair` kerns one pair to the same aim as kerning the whole font.
+- **Help and what comes next**: each tool carries its own help (`how` in `tools.js`, shown by
+  `HelpPanel.jsx`); `drawingOrder.js` puts letters in small groups for Progress and the Next button;
+  `ghost.js` sizes the pale letter behind an empty glyph; `PairView.jsx` shows a kerning pair large.
+- **Conjuncts from letters** (`engine/conjunctBuilder.js`, `ConjunctTab.jsx`): `meta.conjunct` keeps
+  the text, the preset and each part's place, size, turn, flip and cut. `buildConjunct` makes the
+  contours from it; `followConjuncts` runs inside `apply` and makes a conjunct again when a glyph it
+  uses changed, unless the conjunct was drawn by hand (`live: false`).
+- **Pictures of letters** (`PicturesDialog.jsx`, `engine/pictureFit.js`, `inkMask` in
+  `engine/imageTrace.js`): a threshold that follows the light on the paper, ruled lines and shadows
+  dropped, then the ink scaled to where that letter sits (`letterSpan`; `pageScale` for a page).
 - **Conjuncts, ligatures and SVG sets** (`engine/ligature.js`): typed sequences become a glyph
   (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
   blwf, pstf, half, pres or liga); SVG file names are read as code points, sequences or glyph

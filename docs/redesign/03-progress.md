@@ -31,7 +31,7 @@ Branch `feat/studio`. Each line is a commit; lint, tests (78 files, 426 tests) a
 | Masters | add a master from a font file or a copy, match points, draw any master in the text tabs, make the variable font |
 | Selections | save and recall point selections per glyph |
 | Files | export, `.gsx` project file (save and open) |
-| Bangla | the whole Studio interface in Bangla, switched on the home page or in View |
+| Bangla | the interface was also available in Bangla; taken out in December 2026, the Studio is English only |
 | Phone | the window fits; the inspector slides over and starts closed |
 | Old Lab | removed; side panel and glyph viewer buttons say "Edit in Studio" |
 

@@ -1,0 +1,67 @@
+// Where a traced letter goes: a photo of a letter says nothing about its size, so the ink is
+// scaled to where that letter usually sits (baseline to headline for ক, x-height for n, under
+// the baseline for ু), and gets the side bearings its script uses.
+
+import { sourceOf } from './source';
+
+const LATIN_SHORT = 'aceimnorsuvwxz'; const LATIN_LOW = 'gpqy';
+// Signs of the Indic blocks by their place in the block (the blocks share their layout)
+const INDIC_BELOW = new Set([0x3C, 0x41, 0x42, 0x43, 0x44, 0x4D, 0x62, 0x63]);
+const INDIC_ABOVE = new Set([0x00, 0x01, 0x02]);
+const INDIC_TALL = new Set([0x3F, 0x40, 0x4C, 0x57]); // signs with a flourish above the headline
+const isIndic = (cp) => cp >= 0x900 && cp < 0xD80;
+
+/** The bottom and top (font units) a character's ink usually reaches. */
+export const letterSpan = (p, cp) => {
+  const asc = p.hhea?.ascender ?? p.upm * 0.8; const desc = p.hhea?.descender ?? -p.upm * 0.2;
+  const cap = p.os2?.sCapHeight || asc * 0.85; const xh = p.os2?.sxHeight || cap * 0.7;
+  const head = sourceOf(p).settings?.headline;
+  if (cp === undefined || cp === null) return { bottom: 0, top: head || cap };
+  if (isIndic(cp)) {
+    const top = head || cap; const at = cp & 0x7F;
+    if (INDIC_BELOW.has(at)) return { bottom: desc * 0.85, top: -0.02 * p.upm };
+    if (INDIC_ABOVE.has(at) && !(cp >= 0x980 && cp < 0xA00 && at === 0x02)) return { bottom: top + 0.03 * p.upm, top: Math.max(asc, top + 0.2 * p.upm) };
+    if (INDIC_TALL.has(at)) return { bottom: 0, top: Math.max(asc, top * 1.2) };
+    return { bottom: 0, top };
+  }
+  const ch = String.fromCodePoint(cp);
+  if (LATIN_SHORT.includes(ch) && ch !== 'i') return { bottom: 0, top: xh };
+  if (LATIN_LOW.includes(ch)) return { bottom: desc * 0.9, top: xh };
+  if (ch === 'j') return { bottom: desc * 0.9, top: cap };
+  if (cp === 0x2C || cp === 0x3B) return { bottom: desc * 0.4, top: cp === 0x3B ? xh : p.upm * 0.12 };
+  if (cp === 0x2E) return { bottom: 0, top: p.upm * 0.12 };
+  if (cp === 0x2D || cp === 0x2013 || cp === 0x2014) return { bottom: xh * 0.42, top: xh * 0.56 };
+  if (cp >= 0x300 && cp < 0x370) return { bottom: cap * 1.05, top: cap * 1.25 };
+  return { bottom: 0, top: cap };
+};
+
+/** Side bearings for a traced letter: none where a headline must join its neighbours. */
+export const letterSides = (p, cp) => {
+  const head = sourceOf(p).settings?.headline;
+  if (cp !== undefined && cp !== null && isIndic(cp) && (head || (cp >= 0x900 && cp < 0xA80))) return 0;
+  return Math.round(p.upm * 0.06);
+};
+
+/**
+ * Where a picture goes so that its ink fills the letter's span. `box` is the ink in pixels.
+ * @returns {{ x, y, w, h }} the picture's top-left corner and size in font units
+ */
+export const fitPicture = (p, cp, { width, height }, box) => {
+  if (!box) return null;
+  const { bottom, top } = letterSpan(p, cp);
+  const k = Math.min((top - bottom) / Math.max(1, box.y1 - box.y0), (p.upm * 1.6) / Math.max(1, box.x1 - box.x0));
+  return { x: Math.round(letterSides(p, cp) - box.x0 * k), y: Math.round(bottom + box.y1 * k), w: Math.max(1, Math.round(width * k)), h: Math.max(1, Math.round(height * k)) };
+};
+
+/**
+ * Units per pixel for a page of letters: each letter says how large the page must be for it to
+ * reach its usual height, and the middle answer is used for all, so they keep their proportions.
+ * Only letters whose height is known (Latin and the Indic scripts) are asked; null without any.
+ * @param {{ cp:number, box:{y0:number}, baseline:number|null }[]} items
+ */
+export const pageScale = (p, items) => {
+  const asks = items.filter(it => it.baseline !== null && it.baseline - it.box.y0 > 2 && (isIndic(it.cp) || /[A-Za-z0-9]/.test(String.fromCodePoint(it.cp))))
+    .map(it => ({ up: it.baseline - it.box.y0, ...letterSpan(p, it.cp) }))
+    .filter(a => a.bottom <= 0 && a.top > 0).map(a => a.top / a.up).sort((a, b) => a - b);
+  return asks.length ? asks[asks.length >> 1] : null;
+};

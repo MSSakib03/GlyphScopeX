@@ -1,8 +1,7 @@
 // The Studio's start page: make a new font, edit an open one, open a file, or carry on with a
 // project kept on this device.
 
-import { useT, LANG_PREF } from '../fontlab/i18n';
-import { usePref } from '../fontlab/labPrefs';
+import { useT } from '../fontlab/i18n';
 import React, { useRef, useState } from 'react';
 import { Plus, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Pencil, PenTool } from 'lucide-react';
 import { Button } from '../components/UIComponents';
@@ -44,7 +43,6 @@ const ProjectCard = ({ pr, onOpen, onRename, onDuplicate, onDelete }) => {
 
 const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDelete, onJoin, onVariable, onBatch }) => {
   const t = useT();
-  const [, setLang] = usePref(LANG_PREF, 'en');
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList.find(f => f.id === activeFontId) || fontList[fontList.length - 1] || null;
   const fileRef = useRef(null);
@@ -63,7 +61,6 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont,
           <div>
             <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{t('Studio')}</h1>
             <p className="text-sm text-gray-500 dark:text-gray-400">{t('Make a font from nothing, or change one you have. Everything stays on this device.')}</p>
-            <button type="button" onClick={() => setLang(t.lang === 'bn' ? 'en' : 'bn')} className="mt-1 text-xs font-medium text-brand-700 dark:text-brand-300 hover:underline">{t.lang === 'bn' ? 'English' : 'বাংলায় দেখুন'}</button>
           </div>
         </header>
 

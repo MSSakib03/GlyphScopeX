@@ -1,15 +1,19 @@
 import { describe, it, expect } from 'vitest';
-import { translate } from '../src/fontlab/i18n.js';
-import BN from '../src/fontlab/i18n.bn.js';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fill, useT } from '../src/fontlab/i18n.js';
 
-describe('Font Lab words', () => {
-  it('gives Bangla where there is some and English otherwise', () => {
-    expect(translate('bn', 'Glyphs')).toBe('গ্লিফ');
-    expect(translate('en', 'Glyphs')).toBe('Glyphs');
-    expect(translate('bn', 'Not in the list')).toBe('Not in the list');
-    expect(translate('bn', 'Nothing matches “{q}”.', { q: 'ক' })).toBe('“ক” এর সাথে কিছু মেলেনি।');
+const files = (dir) => readdirSync(dir).flatMap((f) => { const at = join(dir, f); return statSync(at).isDirectory() ? files(at) : /\.jsx?$/.test(f) ? [at] : []; });
+
+describe('Studio texts', () => {
+  it('fills in the parts in braces and leaves the rest as it is', () => {
+    expect(fill('Glyphs')).toBe('Glyphs');
+    expect(useT()('Nothing matches “{q}”.', { q: 'ক' })).toBe('Nothing matches “ক”.');
+    expect(fill('{n} of {total}', { n: 0 })).toBe('0 of {total}');
   });
-  it('has no empty Bangla strings', () => {
-    Object.entries(BN).forEach(([k, v]) => { expect(typeof v).toBe('string'); expect(v.trim().length, k).toBeGreaterThan(0); });
+  it('has no language switch or Bangla dictionary', () => {
+    const all = [...files('src/studio'), ...files('src/fontlab')];
+    expect(all.filter(f => /\.bn\.js$/.test(f))).toEqual([]);
+    expect(all.filter(f => /LANG_PREF|gsx\.lang|বাংলায় দেখুন/.test(readFileSync(f, 'utf8')))).toEqual([]);
   });
 });

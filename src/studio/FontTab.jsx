@@ -255,7 +255,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
             {view === 'grid' && <input type="range" min={48} max={160} step={8} value={cell} onChange={(e) => set({ cell: +e.target.value })} className="range-input w-20 hidden sm:block" aria-label="Cell size" />}
             <IconBtn icon={LayoutGrid} label="Grid" active={view === 'grid'} onClick={() => set({ view: 'grid' })} />
             <IconBtn icon={List} label="List" active={view === 'list'} onClick={() => set({ view: 'list' })} />
-            <IconBtn icon={Plus} label="Add glyphs" keys="Ctrl+Shift+N" onClick={onAddGlyphs} />
+            <IconBtn icon={Plus} label="Add glyphs" keys="Alt+N" onClick={onAddGlyphs} />
           </div>
         </div>
 
@@ -279,7 +279,8 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
                   {meta.flag && <span className="h-1 w-full shrink-0" style={{ background: meta.flag }} />}
                   <span className="relative flex-1 min-h-0 flex items-center justify-center p-1">
                     {it.ghost ? <span className="text-2xl leading-none">{String.fromCodePoint(it.cp)}</span>
-                      : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-full h-full" />}
+                      : info[it.gid]?.empty ? <span className="leading-none text-gray-300 dark:text-gray-700" style={{ fontSize: Math.round(cell * 0.42) }}>{charOf(g) || g.meta?.conjunct?.text || ''}</span>
+                        : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-full h-full" />}
                     {!it.ghost && infoMark(info[it.gid], g, problems.has(it.gid))}
                   </span>
                   <span className={cn('h-5 shrink-0 px-1 text-[10px] leading-5 truncate text-center border-t', selected ? 'border-brand-200 dark:border-brand-800' : 'border-gray-100 dark:border-gray-800', it.ghost ? '' : 'text-gray-500 dark:text-gray-400')}>{captionOf(project, it, caption)}</span>
@@ -294,7 +295,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
                 <button key={it.key} type="button" onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && onOpen(it.gid)}
                   style={{ position: 'absolute', left: 8, right: 8, top: 8 + idx * rowH, height: rowH - 2 }}
                   className={cn('flex items-center gap-3 px-2 rounded-md text-left text-xs', selected ? 'bg-brand-100 dark:bg-brand-900 text-gray-900 dark:text-white' : 'hover:bg-gray-50 dark:hover:bg-gray-900 text-gray-700 dark:text-gray-300', it.ghost && 'text-gray-400 italic')}>
-                  <span className="w-6 h-6 shrink-0">{it.ghost ? String.fromCodePoint(it.cp) : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-6 h-6" />}</span>
+                  <span className="w-6 h-6 shrink-0">{it.ghost ? String.fromCodePoint(it.cp) : info[it.gid]?.empty ? <span className="text-lg leading-6 text-gray-300 dark:text-gray-700">{charOf(g) || g.meta?.conjunct?.text || ''}</span> : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-6 h-6" />}</span>
                   <span className="w-40 truncate">{it.ghost ? `${nameForChar(it.cp)} (missing)` : g.name}</span>
                   <span className="w-20 tabular-nums text-gray-400">{it.ghost ? hex(it.cp) : g.unicodes[0] !== undefined ? hex(g.unicodes[0]) : '—'}</span>
                   {g && <><span className="w-14 tabular-nums">{g.advance}</span><span className="w-14 tabular-nums text-gray-500">{b ? Math.round(b.xMin) : '—'}</span><span className="w-14 tabular-nums text-gray-500">{b ? Math.round(g.advance - b.xMax) : '—'}</span></>}

@@ -13,14 +13,19 @@ import { createFont, metricsOf, copyDrawingsFrom } from '../fontlab/engine/newFo
 import { familyName } from '../fontlab/engine/project';
 import { addGlyph, setGlyphProps, setNames } from '../fontlab/engine/edits';
 import { setSource, sourceOf } from '../fontlab/engine/source';
-import { importSvgSet, planLigatures, makeLigatures, COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
+import { importSvgSet, planLigatures, makeLigatures, kindOf, COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { makeJoiningForms } from '../fontlab/engine/joining';
 import { SCRIPTS, SCRIPT_BY_ID, CLUSTER_SEEDS, metricsForScripts, scriptName } from '../fontlab/engine/scripts';
 import { TARGET_SETS, LANGUAGES, targetSet, languageName } from './glyphSets';
+import { makeConjuncts, lettersOf } from '../fontlab/engine/conjunctBuilder';
+import { viramaOf } from '../fontlab/engine/conjuncts';
+import { loadPathOps } from '../fontlab/engine/pathops';
+import QuickStart from './QuickStart';
 import NumberField from './NumberField';
 import BlockPicker from './BlockPicker';
 import { fieldCls, labelCls } from './styles';
 import { useT } from '../fontlab/i18n';
+import { getPref, setPref } from '../fontlab/labPrefs';
 
 const parseCff = (b) => opentype.parse(b);
 const readSvgs = (files) => Promise.all(files.filter(f => /\.svg$/i.test(f.name)).map(async f => ({ name: f.name, text: await f.text() })));
@@ -73,11 +78,19 @@ const Chip = ({ label, hint, onRemove }) => (
   </span>
 );
 
+const scriptsOf = (list) => [...new Set(list.map(id => targetSet(id)?.script).filter(Boolean))];
+const seedsFor = (ids) => ids.map(id => (id === 'Beng' ? COMMON_BANGLA_CONJUNCTS : CLUSTER_SEEDS[id] || '')).filter(Boolean).join(' ');
+/** The languages of the last font made here, so a second font starts where the first did. */
+const LAST_PICKS = 'gsx.studio.languages';
+const lastPicks = () => { const list = getPref(LAST_PICKS, null); const ok = Array.isArray(list) ? list.filter(id => targetSet(id)) : []; return ok.length ? ok : ['lang:en']; };
+
 const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   const t = useT();
+  const [quick, setQuick] = useState(true); // the one-screen start; the steps are the long way
+  const [start, setStart] = useState(null); // what opens with the font: 'pictures' | 'sheet'
   const [step, setStep] = useState(0);
   const [kind, setKind] = useState('text');
-  const [picks, setPicks] = useState(['lang:en']);
+  const [picks, setPicks] = useState(lastPicks);
   const [query, setQuery] = useState('');
   const [showScripts, setShowScripts] = useState(false);
   const [showBlocks, setShowBlocks] = useState(false);
@@ -85,10 +98,10 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   const [style, setStyle] = useState('Regular');
   const [designer, setDesigner] = useState('');
   const [upm, setUpm] = useState(1000);
-  const [metrics, setMetrics] = useState(() => metricsForScripts(['Latn']));
+  const [metrics, setMetrics] = useState(() => metricsForScripts(scriptsOf(picks)));
   const [touched, setTouched] = useState(false);
   const [extra, setExtra] = useState('');
-  const [clusters, setClusters] = useState('');
+  const [clusters, setClusters] = useState(() => seedsFor(scriptsOf(picks)));
   const [joining, setJoining] = useState(true);
   const [begin, setBegin] = useState('empty'); // empty | copy | svg
   const [baseId, setBaseId] = useState('');
@@ -96,9 +109,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   const [iconCount, setIconCount] = useState(24);
   const [busy, setBusy] = useState(false);
 
-  const scriptsOf = (list) => [...new Set(list.map(id => targetSet(id)?.script).filter(Boolean))];
   const scripts = useMemo(() => scriptsOf(picks), [picks]);
-  const seedsFor = (ids) => ids.map(id => (id === 'Beng' ? COMMON_BANGLA_CONJUNCTS.split(/\s+/).slice(0, 40).join(' ') : CLUSTER_SEEDS[id] || '')).filter(Boolean).join(' ');
 
   const setPickList = (next) => {
     setPicks(next);
@@ -110,7 +121,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   const removePick = (id) => setPickList(picks.filter(x => x !== id));
   const blockPicks = picks.filter(id => id.startsWith('block:')).map(id => id.slice(6));
   const toggleBlock = (name) => { const id = `block:${name}`; if (picks.includes(id)) removePick(id); else addPick(id); };
-  // a set's name, with 'Unicode block' in the interface language
+  // a set's name; blocks say that they are one
   const pickLabel = (id) => { const s = targetSet(id); if (!s) return id; return s.block ? `${t('Unicode block')}: ${s.block}` : s.label; };
   const editMetric = (key, v) => { setTouched(true); setMetrics(m => ({ ...m, [key]: v })); };
 
@@ -172,10 +183,16 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
       if (joining && joiningScripts.length) { const res = makeJoiningForms(p); p = res.project; if (res.added) notes.push(`${plural(res.added, 'joining form')} with their rules`); }
       if (viramaScripts.length && clusters.trim()) {
         planLigatures(p, clusters).flatMap(x => x.missing).forEach(ch => { if (!p.glyphs.some(g => g.unicodes.includes(ch.codePointAt(0)))) p = addGlyph(p, { unicodes: [ch.codePointAt(0)] }); });
-        const res = makeLigatures(p, planLigatures(p, clusters), { fromParts: begin === 'copy' });
-        p = res.project; notes.push(`${plural(res.gids.length, 'conjunct')} with their rules`);
+        // built from the letters: those with a letter still empty fill in once it is drawn
+        await loadPathOps().catch(() => {});
+        const list = clusters.trim().split(/\s+/);
+        const joined = list.filter(c => viramaOf(c) && lettersOf(c).length > 1 && kindOf(c).feature !== 'liga');
+        const res = makeConjuncts(p, joined);
+        const rest = makeLigatures(res.project, planLigatures(res.project, list.filter(c => !joined.includes(c)).join(' ')), { fromParts: begin === 'copy' });
+        p = rest.project; notes.push(`${plural(res.gids.length + rest.gids.length, 'conjunct')} with their rules`);
       }
-      await onCreated(p, { name: `${fam} ${sty}`.replace(/ Regular$/, '') });
+      if (picks.length) setPref(LAST_PICKS, picks);
+      await onCreated(p, { name: `${fam} ${sty}`.replace(/ Regular$/, ''), start });
       toast.success(`${fam} is ready: ${plural(p.glyphs.length, 'glyph')}${notes.length ? `, ${notes.join(', ')}` : ''}.`);
     } catch (err) { console.error(err); toast.error(`Could not make the font: ${err?.message || err}`); }
     finally { setBusy(false); }
@@ -191,10 +208,18 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
     );
   };
 
+  if (quick) {
+    return (
+      <QuickStart family={family} setFamily={setFamily} picks={picks} onPicks={setPickList} begin={begin} setBegin={setBegin} start={start} setStart={setStart}
+        fontList={fontList} baseId={baseId} setBaseId={setBaseId} svgCount={svgs.length} onSvgs={async (files) => setSvgs(await readSvgs(files))} busy={busy} count={cps.length}
+        onCreate={create} onMore={() => setQuick(false)} onBack={onBack} />
+    );
+  }
+
   return (
     <div className="animate-fade-in">
       <div className="flex items-center gap-2 mb-5">
-        <button type="button" onClick={onBack} aria-label="Back to the Studio" className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
+        <button type="button" onClick={() => setQuick(true)} aria-label="Back to the Studio" className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
         <h1 className="text-lg font-semibold text-gray-900 dark:text-white">{t('New font')}</h1>
         <ol className="ml-auto hidden sm:flex items-center gap-1 text-xs">
           {STEPS.map((s, i) => (
@@ -382,7 +407,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
       </div>
 
       <div className="mt-6 pt-4 border-t border-gray-200 dark:border-gray-800 flex items-center gap-2">
-        <Button variant="secondary" onClick={() => (step ? setStep(step - 1) : onBack())}><ChevronLeft size={15} /> {t(step ? 'Back' : 'Cancel')}</Button>
+        <Button variant="secondary" onClick={() => (step ? setStep(step - 1) : setQuick(true))}><ChevronLeft size={15} /> {t('Back')}</Button>
         <div className="flex-1" />
         {step < 2 ? <Button onClick={() => setStep(step + 1)} disabled={!cps.length}>{t('Next')} <ChevronRight size={15} /></Button>
           : <Button onClick={create} disabled={busy || !cps.length}>{t(busy ? 'Making the font…' : 'Create the font')}</Button>}

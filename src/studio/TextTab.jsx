@@ -8,10 +8,10 @@ import toast from 'react-hot-toast';
 import { cn } from '../utils/utils';
 import { resolveContours, glyphBounds } from '../fontlab/engine/project';
 import { setOutline, setSpacing } from '../fontlab/engine/edits';
-import { contoursToPath } from '../fontlab/engine/outline';
-import { allKeys, boundsOfKeys, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, explicitImplied } from '../fontlab/editorOps';
-import { knifeCut, fitFreehand, snapTo, rapidContour, meshWarp, meshNodes } from '../fontlab/engine/drawTools';
-import { lineHits } from '../fontlab/engine/contourOps';
+import { contoursToPath, reverseContour, exactBounds } from '../fontlab/engine/outline';
+import { allKeys, boundsOfKeys, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, explicitImplied, toggleCurves, deletePoints } from '../fontlab/editorOps';
+import { setPointType, knifeCut, fitFreehand, snapTo, rapidContour, meshWarp, meshNodes } from '../fontlab/engine/drawTools';
+import { lineHits, setStartPoint } from '../fontlab/engine/contourOps';
 import { kernFor, setKern } from '../fontlab/engine/kerning';
 import { loadPathOps, eraseAlong, strokePolyline } from '../fontlab/engine/pathops';
 import { polygonContour, roundedRectContour, selectionBox, boxHandles, scaleByHandle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
@@ -21,14 +21,29 @@ import { setMeta } from '../fontlab/engine/source';
 import { transformPoints } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
 import ControlBar from './ControlBar';
+import { GlyphWidget, MiniPreview, VariationsWidget, SourcesStrip, StartCard, CanvasMenu } from './CanvasWidgets';
+import { hasMasters } from '../fontlab/engine/masters';
 import Rulers from './Rulers';
 import { pushTextHistory, sourceOf, setSource } from '../fontlab/engine/source';
 import { parseEditText, layoutEditText, TEXT_PRESETS } from '../editor/textLine';
-import { glyphPath, verticalFrame } from '../fontlab/labUtils';
+import { glyphPath, verticalFrame, charOf } from '../fontlab/labUtils';
+import { stemAt, explicitContours, moveEdges, setStemWidth, commonStems, nextStem, thicknessMap, thicknessHue } from '../fontlab/engine/stems';
+import { autoPair } from '../fontlab/engine/autoSides';
+import { ghostSize, GHOST_FONT } from './ghost';
 import { fieldCls } from './styles';
 import { colorDrawing } from '../fontlab/engine/color';
 import VerticalColumn from './VerticalColumn';
 import { useT } from '../fontlab/i18n';
+
+/** Is a point inside a polygon (the lasso)? */
+const inside = (poly, x, y) => {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]; const b = poly[j];
+    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
+  }
+  return hit;
+};
 
 const MODES = [
   { id: 'draw', label: 'Draw', key: '1' },
@@ -55,6 +70,11 @@ const metricLines = (p) => {
   if ((settings.scripts || []).some(id => ['Hani', 'Hira', 'Kana', 'Hang', 'Bopo', 'Yiii'].includes(id))) {
     const u = p.upm;
     lines.push({ y: r(u * 0.88), label: 'Em box top' }, { y: r(-u * 0.12), label: 'Em box bottom' }, { y: r(u * 0.835), label: 'Character face top', faint: true }, { y: r(-u * 0.075), label: 'Character face bottom', faint: true });
+  }
+  // lines at one height share a label, so the names don't print over each other
+  for (let i = lines.length - 1; i > 0; i--) {
+    const at = lines.findIndex(l => l.y === lines[i].y);
+    if (at < i) { const [b] = lines.splice(i, 1); lines[at] = { ...lines[at], ...b, label: `${lines[at].label} · ${b.label}` }; }
   }
   // guides of the user's own, kept with the font's source
   (settings.guides || []).forEach(gd => { if (Number.isFinite(gd?.y)) lines.push({ y: gd.y, label: gd.label || 'Guide', guide: true }); });
@@ -98,7 +118,7 @@ const keepSmooth = (contours, keys) => {
   return contours;
 };
 
-const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active, onDisplay, onPlaceImage, onImageFile, onTrace, tracing }) => {
+const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active, onDisplay, onPlaceImage, onImageFile, onTrace, tracing, onTool, onMode, onSheet, onConjunct, onOpenGlyph, onStep, onZoom, zoomTo, focusText, base, upNext, stemsOf }) => {
   const tr = useT();
   const g = current !== null ? project.glyphs[current] : null;
   const mode = tab.mode || 'draw';
@@ -156,10 +176,20 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const [guideDraft, setGuideDraft] = useState(null); // { list: 'glyph'|'font', i, x?, y? } while a guide is dragged
   const [anchorDraft, setAnchorDraft] = useState(null); // { id, role, x, y } while an anchor is dragged
   const [cursorAt, setCursorAt] = useState(null); // pointer on screen, for the rulers
+  const [stem, setStem] = useState(null); // ink thickness under the pointer: { h, v } in glyph units
+  const [lasso, setLasso] = useState(null); // [{ x, y }] on screen
+  const [menu, setMenu] = useState(null); // right-click menu { x, y, rows }
   const [hoverBox, setHoverBox] = useState(null); // 'rotate' or a handle id over the selection box
-  useEffect(() => { setDraft(null); setPen(null); setRapid(null); }, [current]);
+  const [stemPick, setStemPick] = useState(null); // Stem tool: a point { x, y } inside the picked stroke
+  const [stemHover, setStemHover] = useState(null); // …and in the one under the pointer
+  useEffect(() => { setDraft(null); setPen(null); setRapid(null); setStem(null); setMenu(null); setStemPick(null); setStemHover(null); }, [current]);
 
   const contours = useMemo(() => draft || g?.contours || [], [draft, g]);
+  const usualStems = useMemo(() => (stemsOf ? commonStems(stemsOf) : { x: [], y: [] }), [stemsOf]);
+  const stemLines = useMemo(() => (tool === 'stem' && mode === 'draw' ? explicitContours(contours) : null), [tool, mode, contours]);
+  const pickedStem = useMemo(() => (stemLines && stemPick ? stemAt(stemLines, stemPick.x, stemPick.y) : null), [stemLines, stemPick]);
+  const hoverStem = useMemo(() => (stemLines && stemHover ? stemAt(stemLines, stemHover.x, stemHover.y) : null), [stemLines, stemHover]);
+  const thick = useMemo(() => (display.thick && mode === 'draw' && g ? thicknessMap(g.components?.length ? resolveContours(project, current) : contours, Math.max(4, project.upm / 90)) : null), [display.thick, mode, g, contours, project, current]);
   // the mesh covers the selected points, or the whole outline
   const warpBox = useMemo(() => {
     if (tool !== 'warp' || !g?.contours.length) return null;
@@ -216,12 +246,23 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const fitView = useCallback(() => {
     const width = Math.max(project.upm, ...layout.map(it => it.x + it.advance));
     const height = lineGap * baseLayout.lines;
-    const s = Math.max(0.01, Math.min((size.w - 80) / width, (size.h - 60) / height, 1.2));
-    return { s, ox: Math.max(40, (size.w - width * s) / 2), oy: 30 + frame.top * s + Math.max(0, (size.h - 60 - height * s) / 2) };
-  }, [project.upm, layout, lineGap, baseLayout.lines, size, frame.top]);
+    const [above, below] = mode === 'draw' ? [66, 58] : [30, 40];
+    const s = Math.max(0.01, Math.min((size.w - 130) / width, (size.h - above - below) / height, 1.2));
+    return { s, ox: Math.max(40, (size.w - width * s) / 2), oy: above + frame.top * s + Math.max(0, (size.h - above - below - height * s) / 2) };
+  }, [project.upm, layout, lineGap, baseLayout.lines, size, frame.top, mode]);
   const view = tab.view || fitView();
   const setView = (v) => setTab({ view: typeof v === 'function' ? v(view) : v });
   const { s, ox, oy } = view;
+  useEffect(() => { onZoom?.(s); }, [s]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the toolbar asked for a zoom
+  useEffect(() => {
+    if (!zoomTo) return;
+    if (zoomTo.z === 'fit') { setTab({ view: null }); return; }
+    const k = zoomTo.z / s; const cx = size.w / 2; const cy = size.h / 2;
+    setTab({ view: { s: zoomTo.z, ox: cx - (cx - ox) * k, oy: cy - (cy - oy) * k } });
+  }, [zoomTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const textRef = useRef(null);
+  useEffect(() => { if (focusText) { textRef.current?.focus(); textRef.current?.select(); } }, [focusText]);
   const SX = (x) => ox + x * s;
   const SY = (y) => oy - y * s;
   const local = (e) => {
@@ -360,6 +401,20 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     apply((p) => setOutline(p, current, { contours: next }), label);
   };
 
+  /** Take a changed stem over; the white beside the letter stays unless switched off. */
+  const commitStem = (next, label, inside) => {
+    setDraft(null);
+    if (!g || next === g.contours) return;
+    const was = exactBounds(g.contours); const now = exactBounds(next);
+    const keep = tab.stemKeep !== false && was && now && r(now.xMax - now.xMin) !== r(was.xMax - was.xMin); // moving the whole drawing is just that
+    const dx = keep ? r(was.xMin - now.xMin) : 0; const grow = keep ? r((now.xMax - now.xMin) - (was.xMax - was.xMin)) : 0;
+    const moved = dx ? next.map(c => c.map(p => ({ ...p, x: p.x + dx }))) : next;
+    apply((p) => { const q = setOutline(p, current, { contours: moved }); return grow ? setSpacing(q, current, { advance: p.glyphs[current].advance + grow }) : q; }, label);
+    if (inside) setStemPick({ x: inside.x + dx, y: inside.y });
+  };
+  const middleOf = (st, dLo = 0, dHi = 0) => { const m = (st.lo + dLo + st.hi + dHi) / 2; return st.axis === 'x' ? { x: m, y: st.at } : { x: st.at, y: m }; };
+  const widenStem = (w) => { if (pickedStem) commitStem(setStemWidth(stemLines, pickedStem, w), `Stem ${r(w)}`, middleOf(pickedStem)); };
+
   const onDown = (e) => {
     if (e.button === 1 || (e.button === 0 && (tool === 'hand' || e.spaceHand))) { startPan(e); return; }
     if (e.button !== 0) return;
@@ -437,6 +492,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       }
       // on the outline: Select picks the whole contour, Points the segment's two ends
       const near = contours.length ? nearestSegment(contours, L.gx, L.gy) : null;
+      if (near && near.dist * s <= HIT && e.altKey && tool === 'points' && near.seg.kind === 'line') { bendSegment(near); return; }
       if (near && near.dist * s <= HIT) {
         const raw = contours[near.ci];
         const sameShape = explicitImplied(raw).length === raw.length;
@@ -448,11 +504,24 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         drag.current = { kind: 'points', start: L, keys: tool === 'select' ? sel : movingSet(contours, sel), base: contours };
         return;
       }
+      if (e.altKey) { drag.current = { kind: 'lasso', add: e.shiftKey, prev: pointSel, pts: [{ x: L.sx, y: L.sy }] }; setLasso(drag.current.pts); return; }
       drag.current = { kind: 'marquee', start: L, add: e.shiftKey, prev: pointSel };
       setMarquee({ x0: L.sx, y0: L.sy, x1: L.sx, y1: L.sy });
       return;
     }
     if (tool === 'pen') { penDown(e, L); return; }
+    if (tool === 'stem') {
+      // the edges of the picked stroke are caught a little outside it too
+      const v = pickedStem && (pickedStem.axis === 'x' ? L.gx : L.gy); const across = pickedStem && (pickedStem.axis === 'x' ? L.gy : L.gx);
+      const near = pickedStem && Math.abs(across - pickedStem.at) * s < 60 && Math.min(Math.abs(v - pickedStem.lo), Math.abs(v - pickedStem.hi)) * s < 6;
+      const st = near ? pickedStem : stemAt(stemLines, L.gx, L.gy);
+      if (!st) { setStemPick(null); return; }
+      const at = st.axis === 'x' ? L.gx : L.gy; const edge = Math.min(st.width * 0.3, 14 / s);
+      const part = Math.abs(at - st.lo) <= edge ? 'lo' : Math.abs(at - st.hi) <= edge ? 'hi' : 'move';
+      setStemPick(middleOf(st));
+      drag.current = { kind: 'stem', st, part, at, base: stemLines };
+      return;
+    }
     if (tool === 'rect' || tool === 'ellipse' || tool === 'polygon') { drag.current = { kind: 'shape', a: snapPoint(L.gx, L.gy) }; setShape({ kind: tool, a: drag.current.a, b: drag.current.a }); return; }
     if (tool === 'rotate' || tool === 'scale') {
       const keys = pointSel.size ? pointSel : allKeys(contours);
@@ -487,7 +556,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     onStatus?.({ x: r(L.gx), y: r(L.gy) });
     setCursorAt({ sx: L.sx, sy: L.sy });
     const d = drag.current;
+    if (!d) measureAt(L);
+    if (!d && tool === 'stem' && mode === 'draw') setStemHover({ x: L.gx, y: L.gy });
     if (!d) { if (tool === 'select' && selBox) { const h = boxHit(L.sx, L.sy); if (h !== hoverBox) setHoverBox(h); } else if (hoverBox) setHoverBox(null); return; }
+    if (d.kind === 'lasso') { d.pts.push({ x: L.sx, y: L.sy }); setLasso([...d.pts]); return; }
     if (d.kind === 'guide') {
       const gone = d.axis === 'y' ? L.sy < 18 : L.sx < 18;
       setGuideDraft({ ...d, v: d.axis === 'y' ? r(snap ? snapPoint(L.gx, L.gy).y : L.gy) : r(snap ? snapPoint(L.gx, L.gy).x : L.gx), gone });
@@ -515,6 +587,14 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     if (d.kind === 'brush') { d.pts.push({ x: L.gx, y: L.gy }); setStroke([...d.pts]); return; }
     if (d.kind === 'pan') { setView({ ...d.v, ox: d.v.ox + e.clientX - d.x, oy: d.v.oy + e.clientY - d.y }); return; }
+    if (d.kind === 'stem') {
+      const v = r((d.st.axis === 'x' ? L.gx : L.gy) - d.at); const most = r(d.st.width) - 1;
+      if (d.part === 'move') { d.lo = v; d.hi = v; }
+      else if (d.part === 'lo') { d.lo = Math.min(v, e.altKey ? r(most / 2) : most); d.hi = e.altKey ? -d.lo : 0; }
+      else { d.hi = Math.max(v, e.altKey ? -r(most / 2) : -most); d.lo = e.altKey ? -d.hi : 0; }
+      setDraft(moveEdges(d.base, d.st, d.lo, d.hi)); setStemPick(middleOf(d.st, d.lo, d.hi));
+      return;
+    }
     if (d.kind === 'space') { setSpaceDraft({ gid: d.gid, side: d.side, d: r((d.side === 'l' ? -1 : 1) * (L.wx - d.x0)) }); return; }
     if (d.kind === 'kern') { setKernDraft({ idx: d.idx, d: r(L.wx - d.x0) }); return; }
     if (d.kind === 'points') {
@@ -529,8 +609,16 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (d.kind === 'shape') {
       let b = snapPoint(L.gx, L.gy);
       if (e.shiftKey) { const w = Math.max(Math.abs(b.x - d.a.x), Math.abs(b.y - d.a.y)); b = { x: d.a.x + Math.sign(b.x - d.a.x || 1) * w, y: d.a.y + Math.sign(b.y - d.a.y || 1) * w }; }
+      // a rectangle near a stem width of the font takes it
+      const like = {};
+      if (d.fresh !== false && shape?.kind === 'rect' && snap && !e.shiftKey) {
+        ['x', 'y'].forEach((k) => {
+          const full = Math.abs(b[k] - d.a[k]) * (e.altKey ? 2 : 1); const hit = usualStems[k].find(q => Math.abs(q.w - full) <= 5 / s);
+          if (hit) { b = { ...b, [k]: d.a[k] + (Math.sign(b[k] - d.a[k]) || 1) * (hit.w / (e.altKey ? 2 : 1)) }; like[k] = true; }
+        });
+      }
       const a = e.altKey ? { x: 2 * d.a.x - b.x, y: 2 * d.a.y - b.y } : d.a;
-      setShape(sh => ({ ...sh, a, b }));
+      setShape(sh => ({ ...sh, a, b, like }));
       return;
     }
     if (d.kind === 'knife' || d.kind === 'measure') {
@@ -582,6 +670,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       if (kd && kd.d) kernPair(kd.idx, (v) => v + kd.d, e.altKey);
       return;
     }
+    if (d.kind === 'stem') { if (d.lo || d.hi) commitStem(moveEdges(d.base, d.st, d.lo, d.hi), d.part === 'move' ? 'Moved a stem' : `Stem ${r(d.st.width + d.hi - d.lo)}`, middleOf(d.st, d.lo, d.hi)); else setDraft(null); return; }
     if (d.kind === 'points') { if (draft) commitOutline(draft, pointSel.size === 1 ? 'Moved a point' : 'Moved points'); return; }
     if (d.kind === 'guide') {
       const gd = guideDraft; setGuideDraft(null);
@@ -613,6 +702,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         const band = strokePolyline(d.pts, width, { cap: tab.brushCap || 'round' });
         if (band.length) commitOutline([...g.contours, ...band], 'Painted with the brush');
       }).catch(() => toast.error('The shape tools could not load.'));
+      return;
+    }
+    if (d.kind === 'lasso') {
+      setLasso(null);
+      const sel = new Set(d.add ? d.prev : []);
+      if (act && d.pts.length > 2) contours.forEach((c, ci) => c.forEach((p, pi) => { if (inside(d.pts, SX(act.ox + p.x), SY(act.by + p.y))) sel.add(keyOf(ci, pi)); }));
+      setPointSel(sel);
       return;
     }
     if (d.kind === 'marquee') {
@@ -662,6 +758,57 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       }).catch(() => toast.error('The shape tools could not load.'));
     }
   };
+  /** A straight segment becomes a curve, and a curve a straight line. */
+  const bendSegment = (near, want = 'auto') => {
+    const cs = g.contours.map((c, i) => (i === near.ci ? explicitImplied(c) : c));
+    const ends = new Set([near.seg.pts[0], near.seg.pts[near.seg.pts.length - 1]].map(pi => keyOf(near.ci, pi)));
+    const res = toggleCurves(cs, ends, want);
+    if (res.changed) { setPointSel(new Set()); commitOutline(res.contours, near.seg.kind === 'line' ? 'Made a curve' : 'Made a straight line'); }
+  };
+  /** How thick the ink is under the pointer, across and up (FontLab's quick measurement). */
+  const measureAt = (L) => {
+    if (mode !== 'draw' || !act || !g || display.stems === false || !['points', 'select'].includes(tool)) { if (stem) setStem(null); return; }
+    const cs = g.components?.length ? resolveContours(project, current) : contours;
+    const b = exactBounds(cs);
+    if (!b || L.gx < b.xMin || L.gx > b.xMax || L.gy < b.yMin || L.gy > b.yMax) { if (stem) setStem(null); return; }
+    const across = lineHits(cs, { x: b.xMin - 9, y: L.gy + 0.07 }, { x: b.xMax + 9, y: L.gy + 0.07 }).map(h => h.x);
+    const up = lineHits(cs, { x: L.gx + 0.07, y: b.yMin - 9 }, { x: L.gx + 0.07, y: b.yMax + 9 }).map(h => h.y);
+    const span = (list, v) => { for (let i = 0; i + 1 < list.length; i += 2) if (v >= list[i] && v <= list[i + 1]) return [list[i], list[i + 1]]; return null; };
+    const h = span(across, L.gx); const v = span(up, L.gy);
+    setStem(h && v ? { x: L.gx, y: L.gy, h, v } : null);
+  };
+  const openMenu = (e) => {
+    e.preventDefault();
+    if (mode !== 'draw' || !g || !act) return;
+    const L = local(e);
+    const key = g.components?.length ? null : pointAt(L.sx, L.sy);
+    const near = !key && !g.components?.length && contours.length ? nearestSegment(contours, L.gx, L.gy) : null;
+    const onSeg = near && near.dist * s <= HIT;
+    let rows = [];
+    if (key) {
+      const [ci, pi] = parseKey(key); const p = g.contours[ci][pi];
+      const sel = pointSel.has(key) ? pointSel : new Set([key]);
+      setPointSel(sel);
+      rows = [
+        ...(p.on ? [[p.smooth ? 'Make it a corner' : 'Make it smooth', () => commitOutline(setPointType(g.contours, sel, !p.smooth), p.smooth ? 'Made a corner' : 'Made a smooth point')],
+          ['Start the contour here', () => { setPointSel(new Set()); commitOutline(setStartPoint(g.contours, new Set([key])), 'Set the start point'); }]] : []),
+        [p.on ? 'Delete the point' : 'Remove the handles', () => { setPointSel(new Set()); commitOutline(deletePoints(g.contours, sel), 'Deleted points'); }], '-',
+      ];
+    } else if (onSeg) {
+      rows = [
+        ['Add a point here', () => { const res = insertPoint(g.contours, near.ci, near.seg, near.t); setPointSel(new Set([res.key])); commitOutline(res.contours, 'Added a point'); }],
+        [near.seg.kind === 'line' ? 'Make it a curve' : 'Make it straight', () => bendSegment(near)],
+        ['Select the contour', () => setPointSel(new Set(g.contours[near.ci].map((_, pi) => keyOf(near.ci, pi))))],
+        ['Reverse the contour', () => commitOutline(g.contours.map((c, i) => (i === near.ci ? reverseContour(c) : c)), 'Reversed')],
+        ['Delete the contour', () => { setPointSel(new Set()); commitOutline(g.contours.filter((_, i) => i !== near.ci), 'Deleted a shape'); }], '-',
+      ];
+    }
+    rows.push(['Select all', () => setPointSel(allKeys(g.contours)), !g.contours.length],
+      ['Level guide here', () => addGuide({ y: r(L.gy) })], ['Upright guide here', () => addGuide({ x: r(L.gx) })], '-',
+      ['Upload a picture', () => onPlaceImage?.()], ['Fit in the window', () => setTab({ view: null })]);
+    const tall = rows.length * 31;
+    setMenu({ x: Math.min(L.sx, size.w - 215), y: Math.max(4, Math.min(L.sy, size.h - tall)), rows });
+  };
   const closeRapid = (pts) => {
     setRapid(null);
     const c = pts && rapidContour(pts);
@@ -696,6 +843,14 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       drag.current = { kind: 'pen', ci: pen.ci, at: nc.length - 1, inIndex: pen.handle ? nc.length - 2 : null, base: next };
       return;
     }
+    // on an outline that is there already, the pen adds a point to it
+    const near = cs.length ? nearestSegment(cs, L.gx, L.gy) : null;
+    if (near && near.dist * s <= HIT) {
+      const res = insertPoint(cs, near.ci, near.seg, near.t);
+      setPointSel(new Set([res.key]));
+      commitOutline(res.contours, 'Added a point');
+      return;
+    }
     cs = [...cs, [P]];
     const ci = cs.length - 1;
     setDraft(cs);
@@ -727,10 +882,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     const near = contours.length ? nearestSegment(contours, L.gx, L.gy) : null;
     if (near && near.dist * s <= HIT) {
-      // double click on a segment adds a point there
-      const res = insertPoint(g.contours, near.ci, near.seg, near.t);
-      setPointSel(new Set([res.key]));
-      commitOutline(res.contours, 'Added a point');
+      // a double click on the outline takes the whole contour
+      setPointSel(new Set(contours[near.ci].map((_, pi) => keyOf(near.ci, pi))));
     }
   };
 
@@ -762,7 +915,15 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       const t = e.target;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (e.key === ' ' && !e.repeat) { e.preventDefault(); setSpaceHeld(true); return; }
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && ['1', '2', '3'].includes(e.key)) { e.preventDefault(); setTab({ mode: MODES[+e.key - 1].id }); return; }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && ['1', '2', '3'].includes(e.key)) { e.preventDefault(); onMode(MODES[+e.key - 1].id); return; }
+      if (e.key === ';' && mode === 'kern') {
+        e.preventDefault();
+        if (activeIdx <= 0 || layout[activeIdx - 1].line !== layout[activeIdx].line) return;
+        const ids = pairAt(activeIdx).map(q => project.glyphs.indexOf(q));
+        const v = autoPair(project, ids[0], ids[1], frame);
+        if (v === null) toast('Draw both letters and a straight letter of the script first.', { id: 'kern-auto' }); else kernPair(activeIdx, () => v, e.altKey);
+        return;
+      }
       if (e.key === 'Tab') {
         e.preventDefault();
         const n = layout.length; if (!n) return;
@@ -770,7 +931,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         selectItem(at);
         return;
       }
-      if (e.key === 'Escape') { if (rapid) { setRapid(null); return; } if (pen) { endPen(); return; } if (line) { setLine(null); return; } setPointSel(new Set()); return; }
+      if (e.key === 'Escape') { if (tool === 'stem') setStemPick(null); if (rapid) { setRapid(null); return; } if (pen) { endPen(); return; } if (line) { setLine(null); return; } setPointSel(new Set()); return; }
       if (e.key === 'Enter' && rapid) { e.preventDefault(); closeRapid(rapid); return; }
       const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
       if (!arrows || !g) return;
@@ -791,6 +952,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         else apply((p) => setSpacing(p, current, { lsb: lsb + dd, rsb: rsb - dd }), `Moved ${g.name} in its width`);
         return;
       }
+      if (tool === 'stem') {
+        if (!pickedStem) return;
+        if (arrows[1]) widenStem(e.shiftKey ? nextStem(usualStems[pickedStem.axis], pickedStem.width, arrows[1]) : r(pickedStem.width) + arrows[1]);
+        else commitStem(moveEdges(stemLines, pickedStem, arrows[0] * step, arrows[0] * step), 'Moved a stem', middleOf(pickedStem, arrows[0] * step, arrows[0] * step));
+        return;
+      }
       if (!pointSel.size) return;
       const k = e.ctrlKey || e.metaKey ? 100 : step;
       const keys = movingSet(g.contours, pointSel);
@@ -806,6 +973,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // Drawing
   // ---------------------------------------------------------------------------
   const fill = display.fill !== false;
+  const solid = spaceHeld; // Space shows the glyph as it prints
   const curPath = useMemo(() => {
     if (!g) return '';
     if (g.components?.length) return contoursToPath(resolveContours(project, current), 1);
@@ -813,24 +981,39 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   }, [g, contours, project, current]);
   const handleLines = [];
   const pointMarks = [];
-  if (act && mode === 'draw' && display.points !== false && !g?.components?.length) {
+  if (act && mode === 'draw' && !solid && display.points !== false && !g?.components?.length) {
     contours.forEach((c, ci) => {
       const n = c.length;
       c.forEach((p, pi) => {
         const X = SX(act.ox + p.x); const Y = SY(act.by + p.y);
         if (!p.on) {
-          [-1, 1].forEach((dd) => { const q = c[(pi + dd + n) % n]; if (q.on) handleLines.push(<line key={`h${ci}:${pi}:${dd}`} x1={X} y1={Y} x2={SX(act.ox + q.x)} y2={SY(act.by + q.y)} className="stroke-gray-400 dark:stroke-gray-500" strokeWidth={1} />); });
+          s >= 0.16 && [-1, 1].forEach((dd) => { const q = c[(pi + dd + n) % n]; if (q.on) handleLines.push(<line key={`h${ci}:${pi}:${dd}`} x1={X} y1={Y} x2={SX(act.ox + q.x)} y2={SY(act.by + q.y)} className="stroke-gray-400 dark:stroke-gray-500" strokeWidth={1} />); });
         }
         const key = keyOf(ci, pi);
         const on = pointSel.has(key);
-        const cls = on ? 'fill-brand-600 stroke-brand-600 dark:fill-brand-300 dark:stroke-brand-300' : 'fill-white stroke-gray-700 dark:fill-gray-950 dark:stroke-gray-200';
-        if (!p.on) pointMarks.push(<circle key={key} cx={X} cy={Y} r={3} className={cls} strokeWidth={1.2} />);
-        else if (p.smooth) pointMarks.push(<circle key={key} cx={X} cy={Y} r={4.2} className={cls} strokeWidth={1.4} />);
-        else pointMarks.push(<rect key={key} x={X - 3.8} y={Y - 3.8} width={7.6} height={7.6} className={cls} strokeWidth={1.4} />);
-        if (pi === c.findIndex(q => q.on)) pointMarks.push(<circle key={`s${ci}`} cx={X} cy={Y} r={7.5} fill="none" className="stroke-brand-500/70" strokeWidth={1.2} />);
+        // FontLab's marks: red square corner, green round smooth point (darker when level or
+        // upright), purple triangle where a line runs into a curve, yellow diamond handles
+        const ink = (stroke, full) => cn(stroke, on ? full : 'fill-white dark:fill-gray-950');
+        if (!p.on) { if (s < 0.16 && !on) return; const d = on ? 5 : 4; pointMarks.push(<path key={key} d={`M${X - d},${Y} L${X},${Y - d} L${X + d},${Y} L${X},${Y + d} Z`} className={ink('stroke-amber-500', 'fill-amber-400')} strokeWidth={1.3} />); return; }
+        const a = c[(pi - 1 + n) % n]; const b = c[(pi + 1) % n];
+        const first = pi === c.findIndex(q => q.on);
+        if (first && n > 1) { const deg = (Math.atan2(-(b.y - p.y), b.x - p.x) * 180) / Math.PI; pointMarks.push(<path key={`s${ci}`} d="M8,-4.5 L15,0 L8,4.5 Z" transform={`translate(${X},${Y}) rotate(${deg})`} className="fill-sky-500" />); }
+        const z = s < 0.16 ? (on ? 3 : 2) : on ? 5 : 4;
+        if (first) pointMarks.push(<rect key={key} x={X - z} y={Y - z} width={2 * z} height={2 * z} rx={p.smooth ? z : 0} className={ink('stroke-sky-500', 'fill-sky-500')} strokeWidth={1.6} />);
+        else if (p.smooth && a.on !== b.on) pointMarks.push(<path key={key} d={`M${X},${Y - z - 1} L${X + z + 1},${Y + z} L${X - z - 1},${Y + z} Z`} className={ink('stroke-purple-600 dark:stroke-purple-400', 'fill-purple-600 dark:fill-purple-400')} strokeWidth={1.5} />);
+        else if (p.smooth) { const straight = Math.abs(a.x - b.x) < 1 || Math.abs(a.y - b.y) < 1; pointMarks.push(<circle key={key} cx={X} cy={Y} r={z + 0.4} className={straight ? ink('stroke-green-700 dark:stroke-green-500', 'fill-green-700 dark:fill-green-500') : ink('stroke-lime-500', 'fill-lime-500')} strokeWidth={1.6} />); }
+        else pointMarks.push(<rect key={key} x={X - z} y={Y - z} width={2 * z} height={2 * z} className={ink('stroke-red-600 dark:stroke-red-500', 'fill-red-600 dark:fill-red-500')} strokeWidth={1.6} />);
       });
     });
   }
+  const inkBox = useMemo(() => (g ? exactBounds(g.components?.length ? resolveContours(project, current) : contours) : null), [g, contours, project, current]);
+  const empty = !!g && !contours.length && !g.components?.length;
+  const conjunct = g?.meta?.conjunct || null;
+  const ghost = g ? charOf(g) || conjunct?.text || '' : '';
+  const cloud = display.cloud === false || !g ? [] : glyphAnchors.filter(a => a.role === 'bases').flatMap((a) => {
+    const cls = (project.anchors || []).find(c => c.id === a.id);
+    return Object.entries(cls?.marks || {}).slice(0, 8).map(([name, m]) => ({ gid: names.get(name), dx: a.x - m[0], dy: a.y - m[1] })).filter(x => x.gid !== undefined);
+  });
   const tf = (it) => `matrix(${s},0,0,${-s},${SX(it.ox)},${SY(it.by)})`;
   const kernBadges = [];
   if (display.kerning !== false && (mode === 'kern' || mode === 'space')) {
@@ -860,53 +1043,36 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   return (
     <div className="h-full flex flex-col min-h-0">
       {/* the text line */}
-      <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 border-b border-gray-200 dark:border-gray-800">
-        <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg" role="tablist" aria-label="Mode">
-          {MODES.map(m => (
-            <button key={m.id} type="button" role="tab" aria-selected={mode === m.id} title={`${tr(m.label)} (${m.key})`} onClick={() => setTab({ mode: m.id })}
-              className={cn('px-2.5 py-1 rounded-md text-xs font-medium', mode === m.id ? 'bg-white dark:bg-gray-950 text-brand-700 dark:text-brand-300 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200')}>{tr(m.label)}</button>
-          ))}
-        </div>
+      <div className="flex items-center gap-1.5 px-2 h-9 border-b border-gray-200 dark:border-gray-800">
         <Type size={14} className="text-gray-400 ml-1 hidden sm:block" />
         <input
-          value={textDraft} onChange={(e) => setTextDraft(e.target.value)} aria-label="Text to edit in"
+          ref={textRef} value={textDraft} onChange={(e) => setTextDraft(e.target.value)} aria-label="Text to edit in"
           onBlur={() => { if (textDraft !== tab.text) { setTab({ text: textDraft, activeIdx: undefined }); apply(p => pushTextHistory(p, textDraft), 'Remembered the text', { record: false }); } }}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } if (e.key === 'Escape') { setTextDraft(tab.text || ''); e.currentTarget.blur(); } }}
-          placeholder="Type text; /name for a glyph, /? for the current one"
-          className={cn(fieldCls, 'flex-1 min-w-[10rem] font-normal text-sm')}
+          placeholder={tr('Type text; /name for a glyph, /? for the current one')}
+          className={cn(fieldCls, 'flex-1 min-w-[6rem] font-normal text-sm py-1')}
         />
-        <select aria-label="Text presets" value="" onChange={(e) => { if (e.target.value) { const t = e.target.value; setTab({ text: t, activeIdx: undefined }); } }} className={cn(fieldCls, 'w-32')}>
-          <option value="">Presets…</option>
+        <select aria-label="Text presets" value="" onChange={(e) => { if (e.target.value) { const t = e.target.value; setTab({ text: t, activeIdx: undefined }); } }} className={cn(fieldCls, 'w-28 py-1 max-sm:hidden')}>
+          <option value="">{tr('Presets…')}</option>
           {TEXT_PRESETS.map(pr => <option key={pr.label} value={pr.text}>{pr.label}</option>)}
           {(sourceOf(project).textHistory || []).slice(0, 8).map(t => <option key={`h:${t}`} value={t}>Recent: {t.slice(0, 30)}</option>)}
         </select>
-        {tool === 'eraser' && mode === 'draw' && (
-          <label className="flex items-center gap-1 text-[11px] text-gray-500">Eraser
-            <input type="number" min={4} max={400} value={tab.eraser || 40} onChange={(e) => setTab({ eraser: Math.max(4, Math.min(400, Number(e.target.value) || 40)) })} aria-label="Eraser width" className={cn(fieldCls, 'w-16')} />
-          </label>
-        )}
-        {tool === 'rapid' && mode === 'draw' && <span className="hidden 2xl:inline text-[11px] text-gray-500">Click corners, Alt-click smooth points; click the first point or press Enter to close</span>}
-        {tool === 'warp' && mode === 'draw' && <span className="hidden 2xl:inline text-[11px] text-gray-500">Drag the mesh nodes; select points first to bend only them</span>}
-        <input value={tab.features || ''} onChange={(e) => setTab({ features: e.target.value })} placeholder="Features: ss01 -liga" aria-label="OpenType features" className={cn(fieldCls, 'w-36 hidden md:block')} />
+        <input value={tab.features || ''} onChange={(e) => setTab({ features: e.target.value })} placeholder="Features: ss01 -liga" aria-label="OpenType features" className={cn(fieldCls, 'w-36 py-1 hidden 2xl:block')} />
         <button type="button" title="Previous glyph in the line (Shift+Tab)" aria-label="Previous glyph" onClick={() => layout.length && selectItem((Math.max(0, activeIdx) - 1 + layout.length) % layout.length)} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={16} /></button>
         <button type="button" title="Next glyph in the line (Tab)" aria-label="Next glyph" onClick={() => layout.length && selectItem((activeIdx + 1) % layout.length)} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronRight size={16} /></button>
         <button type="button" title="Fit the text in the window (Ctrl+0)" aria-label="Fit" onClick={() => setTab({ view: null })} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><Maximize size={15} /></button>
         <button type="button" title={tr('Vertical text beside the line (Chinese, Japanese, Korean, Mongolian)')} aria-label={tr('Vertical text')} aria-pressed={!!tab.vertical} onClick={() => setTab({ vertical: !tab.vertical })} className={cn('p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800', tab.vertical ? 'text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-900/30' : 'text-gray-500')}><ArrowDownToLine size={15} /></button>
       </div>
 
-      {mode === 'draw' && g && (
-        <ControlBar tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
-          onEdit={editFromBar} onGlyphPatch={patchGlyph} display={display} onDisplay={onDisplay || (() => {})} onPlaceImage={onPlaceImage} onTrace={onTrace} tracing={tracing} />
-      )}
       <div className="flex-1 min-h-0 flex">
       <div ref={wrapRef} className="relative flex-1 min-w-0 bg-white dark:bg-gray-950 overflow-hidden select-none touch-none"
         onDragOver={(e) => { if (mode === 'draw' && g && [...(e.dataTransfer?.items || [])].some(it => it.kind === 'file')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; } }}
         onDrop={(e) => { const f = [...(e.dataTransfer?.files || [])].find(x => /^image\//.test(x.type)); if (f && mode === 'draw' && g) { e.preventDefault(); e.stopPropagation(); onImageFile?.(f); } }}
-        onPointerLeave={() => setCursorAt(null)}>
+        onPointerLeave={() => { setCursorAt(null); setStem(null); }}>
         <svg
           ref={svgRef} width={size.w} height={size.h} className="block" style={{ cursor }}
           onPointerDown={(e) => { if (spaceHeld) { e.spaceHand = true; } onDown(e); }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={onDouble}
-          onContextMenu={(e) => e.preventDefault()}
+          onContextMenu={openMenu}
         >
           {/* metric lines across each text line */}
           {display.metrics !== false && Array.from({ length: baseLayout.lines }, (_, li) => lines.map(ln => (
@@ -965,7 +1131,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             // a colour glyph shows its layers in their palette colours
             const colors = display.color !== false && colorDrawing(project, it.gid, { ids: names });
             if (colors) return <g key={`g${i}`} transform={tf(it)} className="text-gray-900 dark:text-gray-100">{colors.map((c, k) => <path key={k} d={glyphPath(project, c.gid)} style={{ fill: c.fill }} />)}</g>;
-            return <path key={`g${i}`} d={glyphPath(project, it.gid)} transform={tf(it)} className={cn(mode === 'draw' ? 'fill-gray-800/80 dark:fill-gray-300/80' : 'fill-gray-900 dark:fill-gray-100', 'hover:fill-brand-700 dark:hover:fill-brand-300')} />;
+            return <path key={`g${i}`} d={glyphPath(project, it.gid)} transform={tf(it)} className={'fill-gray-950 dark:fill-gray-100 hover:fill-brand-700 dark:hover:fill-brand-300'} />;
           })}
           {/* spacing numbers */}
           {mode === 'space' && layout.map((it, i) => {
@@ -983,13 +1149,18 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             );
           })}
           {kernBadges}
+          {/* the letter to draw, pale, until the drawing begins */}
+          {act && empty && display.ghost !== false && ghost && (
+            <text x={SX(act.ox + act.advance / 2)} y={SY(act.by)} textAnchor="middle" fontSize={ghostSize(project, ghost) * s} fontFamily={GHOST_FONT} className="fill-gray-200 dark:fill-gray-800 pointer-events-none" aria-hidden="true">{ghost}</text>
+          )}
           {/* the current glyph */}
           {act && g && (
             <g>
               {g.meta?.background && <path d={contoursToPath(g.meta.background, 1)} transform={tf(act)} className="fill-sky-400/20" />}
               {display.color !== false && (colorDrawing(project, current, { ids: names }) || []).map((c, k) => <path key={`c${k}`} d={glyphPath(project, c.gid)} transform={tf(act)} style={{ fill: c.fill }} className="text-gray-400" opacity={mode === 'draw' ? 0.35 : 1} />)}
-              <path d={curPath} transform={tf(act)} className={fill || mode !== 'draw' ? 'fill-gray-900 dark:fill-gray-100' : 'fill-none'} fillOpacity={mode === 'draw' && fill ? 0.12 : 1} />
-              {mode === 'draw' && <path d={curPath} transform={tf(act)} fill="none" className="stroke-gray-900 dark:stroke-gray-100" strokeWidth={1.3 / s} vectorEffect="non-scaling-stroke" />}
+              <path d={curPath} transform={tf(act)} className={mode !== 'draw' || solid ? 'fill-gray-950 dark:fill-gray-100' : fill ? 'fill-gray-300 dark:fill-gray-600' : 'fill-none'} fillOpacity={mode === 'draw' && !solid && fill ? (img ? 0.45 : 0.6) : 1} />
+              {mode === 'draw' && !solid && cloud.map((m, k) => <path key={`cl${k}`} d={glyphPath(project, m.gid)} transform={`matrix(${s},0,0,${-s},${SX(act.ox + m.dx)},${SY(act.by + m.dy)})`} className="fill-violet-500/25" />)}
+              {mode === 'draw' && !solid && <path d={curPath} transform={tf(act)} fill="none" className="stroke-gray-900 dark:stroke-gray-100" strokeWidth={1.3} vectorEffect="non-scaling-stroke" />}
               {mode === 'draw' && display.comb && !g.components?.length && (() => {
                 const comb = curvatureComb(contours, { scale: (tab.combScale || 1) * project.upm * 4 });
                 return (
@@ -999,6 +1170,22 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
                   </g>
                 );
               })()}
+              {thick && !solid && (
+                <g transform={tf(act)} strokeWidth={thick.step * 1.25} className="pointer-events-none">
+                  {thick.rays.map((q, k) => <line key={k} x1={q.x} y1={q.y} x2={q.x + (q.nx * q.w) / 2} y2={q.y + (q.ny * q.w) / 2} stroke={`hsl(${thicknessHue(q.w, thick.min, thick.max)} 75% 55%)`} />)}
+                </g>
+              )}
+              {[[hoverStem, 0.18], [pickedStem, 0.4]].map(([st, op], k) => (st && !solid && (k || !drag.current) ? (() => {
+                const X = (v) => SX(act.ox + v); const Y = (v) => SY(act.by + v); const len = 46;
+                const box = st.axis === 'x' ? [X(st.lo), Y(st.at) - len, (st.hi - st.lo) * s, len * 2] : [X(st.at) - len, Y(st.hi), len * 2, (st.hi - st.lo) * s];
+                return (
+                  <g key={`st${k}`} className="pointer-events-none">
+                    <rect x={box[0]} y={box[1]} width={box[2]} height={box[3]} className="fill-brand-500" fillOpacity={op} />
+                    {k === 1 && (st.axis === 'x' ? <path d={`M${box[0]},${box[1]} v${box[3]} M${box[0] + box[2]},${box[1]} v${box[3]}`} className="stroke-brand-600" strokeWidth={3} strokeLinecap="round" /> : <path d={`M${box[0]},${box[1]} h${box[2]} M${box[0]},${box[1] + box[3]} h${box[2]}`} className="stroke-brand-600" strokeWidth={3} strokeLinecap="round" />)}
+                    <text x={st.axis === 'x' ? X((st.lo + st.hi) / 2) : box[0] + box[2] + 8} y={st.axis === 'x' ? box[1] - 7 : Y((st.lo + st.hi) / 2) + 4} textAnchor={st.axis === 'x' ? 'middle' : 'start'} className="fill-brand-700 dark:fill-brand-300 text-[12px] font-semibold tabular-nums">{r(st.width)}</text>
+                  </g>
+                );
+              })() : null))}
               {handleLines}
               {pointMarks}
               {mode === 'draw' && display.directions && directionMarks(contours).map((m, k) => (
@@ -1029,6 +1216,27 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
               })()}
             </g>
           )}
+          {/* side bearings and width under the glyph */}
+          {act && g && mode === 'draw' && !solid && (() => {
+            const y = SY(act.by + frame.bottom) + 14;
+            return (
+              <g className="fill-gray-500 dark:fill-gray-400 text-[10px] tabular-nums">
+                {inkBox && act.advance * s > 90 && <text x={SX(act.x) + 4} y={y}>{r(inkBox.xMin)}</text>}
+                {inkBox && act.advance * s > 90 && <text x={SX(act.x + act.advance) - 4} y={y} textAnchor="end">{r(g.advance - inkBox.xMax)}</text>}
+                <rect x={SX(act.x + act.advance / 2) - 20} y={y - 11} width={40} height={15} rx={7.5} className="fill-gray-200 dark:fill-gray-800" />
+                <text x={SX(act.x + act.advance / 2)} y={y} textAnchor="middle" className="fill-gray-700 dark:fill-gray-200 font-medium">{act.advance}</text>
+              </g>
+            );
+          })()}
+          {/* thickness of the ink under the pointer */}
+          {stem && act && !solid && !drag.current && (
+            <g className="stroke-pink-500 pointer-events-none" strokeWidth={1}>
+              <line x1={SX(act.ox + stem.h[0])} x2={SX(act.ox + stem.h[1])} y1={SY(act.by + stem.y)} y2={SY(act.by + stem.y)} strokeDasharray="3 2" />
+              <line x1={SX(act.ox + stem.x)} x2={SX(act.ox + stem.x)} y1={SY(act.by + stem.v[0])} y2={SY(act.by + stem.v[1])} strokeDasharray="3 2" />
+              <text x={SX(act.ox + stem.x) + 12} y={SY(act.by + stem.y) - 8} stroke="none" className="fill-pink-600 dark:fill-pink-400 text-[11px] font-semibold tabular-nums">↔ {r(stem.h[1] - stem.h[0])}  ↕ {r(stem.v[1] - stem.v[0])}</text>
+            </g>
+          )}
+          {lasso && <polygon points={lasso.map(q => `${q.x},${q.y}`).join(' ')} className="fill-brand-500/10 stroke-brand-500" strokeWidth={1} strokeDasharray="4 3" />}
           {snapGuide && act && (
             <g className="stroke-pink-500" strokeWidth={1}>
               {snapGuide.x !== null && <line x1={SX(act.ox + snapGuide.x)} x2={SX(act.ox + snapGuide.x)} y1={0} y2={size.h} />}
@@ -1036,6 +1244,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             </g>
           )}
           {shape && act && (() => { const c = shapeContour(shape); return <path d={contoursToPath([c], 1)} transform={tf(act)} className="fill-brand-500/20 stroke-brand-600" strokeWidth={1} vectorEffect="non-scaling-stroke" />; })()}
+          {shape && act && shape.kind !== 'polygon' && (() => {
+            const w = r(Math.abs(shape.b.x - shape.a.x)); const h = r(Math.abs(shape.b.y - shape.a.y)); const same = shape.like?.x || shape.like?.y;
+            return <text x={SX(act.ox + Math.max(shape.a.x, shape.b.x)) + 8} y={SY(act.by + Math.max(shape.a.y, shape.b.y)) + 12} className={cn('text-[12px] font-semibold tabular-nums', same ? 'fill-pink-600 dark:fill-pink-400' : 'fill-gray-600 dark:fill-gray-300')}>{w} × {h}{same ? ' · like the other stems' : ''}</text>;
+          })()}
           {stroke && act && tool === 'brush' && <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-gray-900/60 dark:stroke-gray-100/60" strokeWidth={(tab.brush ?? Math.round(project.upm * 0.08)) * s} strokeLinecap={tab.brushCap === 'butt' ? 'butt' : tab.brushCap === 'square' ? 'square' : 'round'} strokeLinejoin="round" />}
           {stroke && act && tool !== 'brush' && (tool === 'eraser'
             ? <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-red-500/40" strokeWidth={Math.max(4, tab.eraser || 40) * s} strokeLinecap="round" strokeLinejoin="round" />
@@ -1074,8 +1286,25 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {marquee && <rect x={Math.min(marquee.x0, marquee.x1)} y={Math.min(marquee.y0, marquee.y1)} width={Math.abs(marquee.x1 - marquee.x0)} height={Math.abs(marquee.y1 - marquee.y0)} className="fill-brand-500/10 stroke-brand-500" strokeWidth={1} strokeDasharray="4 3" />}
         </svg>
         {mode === 'draw' && display.rulers !== false && <Rulers view={view} size={size} at={act ? { x: act.ox, y: act.by } : null} cursor={cursorAt} onGuide={act && g ? addGuide : null} />}
-        {!layout.length && <p className="absolute inset-0 flex items-center justify-center text-sm text-gray-500 pointer-events-none">Type some text above, or open a glyph from the Font tab.</p>}
-        {g && mode === 'draw' && pen && <p className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-gray-900/80 text-white text-[11px] pointer-events-none">Click for a corner, drag for a curve. Click the first point to close; Esc to stop.</p>}
+        {mode === 'draw' && g && (
+          <ControlBar tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
+            onEdit={editFromBar} onGlyphPatch={patchGlyph} display={display} onDisplay={onDisplay || (() => {})} onPlaceImage={onPlaceImage} onTrace={onTrace} tracing={tracing} stem={{ pick: pickedStem, usual: pickedStem ? usualStems[pickedStem.axis] : [], onWidth: widenStem }} />
+        )}
+        {g && act && <GlyphWidget g={g} lsb={inkBox ? r(inkBox.xMin) : null} rsb={inkBox ? r(g.advance - inkBox.xMax) : null} onSpacing={(v) => apply((p) => setSpacing(p, current, v), `Spacing of ${g.name}`)} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} />}
+        {mode === 'draw' && act && !empty && size.w >= 720 && <MiniPreview path={curPath} bounds={inkBox} frame={frame} advance={g.advance} />}
+        {mode === 'draw' && act && conjunct && !empty && <SourcesStrip project={project} conjunct={conjunct} frame={frame} onOpenGlyph={onOpenGlyph} onBuild={() => onConjunct(conjunct.text)} />}
+        {mode === 'draw' && act && !empty && hasMasters(base) && <VariationsWidget project={base} gid={current} frame={frame} />}
+        {mode === 'draw' && act && empty && !img && ['points', 'select'].includes(tool) && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0) && (
+          <StartCard onBrush={() => onTool('brush')} onDraw={() => onTool('pen')} onPicture={onPlaceImage} onSheet={onSheet} onConjuncts={conjunct ? () => onConjunct(conjunct.text) : null} />
+        )}
+        {thick && thick.rays.length > 0 && (
+          <div className="absolute bottom-14 right-12 z-10 flex items-center gap-1.5 px-2 h-7 rounded-md bg-white/90 dark:bg-gray-900/90 text-[11px] tabular-nums text-gray-600 dark:text-gray-300 shadow" role="img" aria-label={`Thickness from ${r(thick.min)} to ${r(thick.max)}`}>
+            {thicknessHue(thick.max, thick.min, thick.max) === 140 ? <><span className="w-3 h-3 rounded-sm" style={{ background: 'hsl(140 75% 55%)' }} /> even, {r(thick.min)}</>
+              : <>{r(thick.min)}<span className="w-20 h-2.5 rounded-sm" style={{ background: 'linear-gradient(90deg, hsl(220 75% 55%), hsl(165 75% 55%), hsl(110 75% 55%), hsl(55 75% 55%), hsl(0 75% 55%))' }} />{r(thick.max)}</>}
+          </div>
+        )}
+        {menu && <CanvasMenu {...menu} onClose={() => setMenu(null)} />}
+        {!layout.length && <p className="absolute inset-0 flex items-center justify-center text-sm text-gray-500 pointer-events-none">{tr('Type some text above, or pick a glyph in the font map.')}</p>}
       </div>
       {tab.vertical && <VerticalColumn buffer={buffer} text={verticalText} features={tab.features || ''} current={current} upm={project.upm} onPick={(gid) => { if (project.glyphs[gid]) setCurrent(gid); }} />}
       </div>

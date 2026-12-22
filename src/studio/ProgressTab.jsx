@@ -2,11 +2,14 @@
 // for (its targets) show as bars; a checklist walks from drawing to download.
 
 import React, { useMemo, useState } from 'react';
-import { PenTool, MoveHorizontal, Columns2, Replace, ShieldCheck, Download, Check, ChevronRight, Target, Languages, Search } from 'lucide-react';
+import { PenTool, MoveHorizontal, Columns2, Replace, ShieldCheck, Download, Check, ChevronRight, Target, Languages, Search, Images, Combine, Shapes } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { sourceOf, setSource } from '../fontlab/engine/source';
 import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName } from './glyphSets';
 import { scriptName } from '../fontlab/engine/scripts';
+import { useT } from '../fontlab/i18n';
+import { verticalFrame } from '../fontlab/labUtils';
+import { GlyphThumb } from './FontTab';
 import { missingJamo } from '../fontlab/engine/hangul';
 import { Grid3x3 } from 'lucide-react';
 
@@ -16,7 +19,53 @@ const Bar = ({ done, total }) => (
   </div>
 );
 
-const ProgressTab = ({ project, apply, doc, issues, onGo, onAddChars }) => {
+/** Letters in small groups: draw one group, space it, read it, then the next. */
+const Groups = ({ project, groups, onGo }) => {
+  const frame = useMemo(() => verticalFrame(project), [project]);
+  const now = Math.max(0, groups.findIndex(q => q.done < q.glyphs.length));
+  const [open, setOpen] = useState(null);
+  const shown = open ?? now;
+  const several = new Set(groups.map(q => q.script)).size > 1;
+  return (
+    <section>
+      <h2 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Shapes size={15} /> Letters, a few at a time</h2>
+      <p className="mt-0.5 mb-2 text-xs text-gray-500 dark:text-gray-400">Letters in a group share their shapes. Draw a group, space it, read it in a line, then go on to the next.</p>
+      <ol className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
+        {groups.map((q, i) => {
+          const full = q.done >= q.glyphs.length; const left = q.glyphs.find(x => !x.drawn);
+          const line = q.glyphs.filter(x => x.drawn).map(x => x.ch).join('');
+          return (
+            <li key={i}>
+              <button type="button" onClick={() => setOpen(shown === i ? -1 : i)} aria-expanded={shown === i} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                <span className={cn('w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0', full ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300' : i === now ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300')}>{full ? <Check size={13} /> : i + 1}</span>
+                <span className="flex-1 min-w-0 truncate text-sm text-gray-800 dark:text-gray-100">{several && <span className="text-gray-400">{scriptName(q.script)} · </span>}{q.title}{shown !== i && <span className="ml-3 text-gray-400">{q.glyphs.map(x => (/\p{M}/u.test(x.ch) ? `◌${x.ch}` : x.ch)).join(' ')}</span>}</span>
+                <span className="text-xs tabular-nums text-gray-400">{q.done}/{q.glyphs.length}</span>
+              </button>
+              {shown === i && (
+                <div className="px-4 pb-3 pl-[3.25rem]">
+                  <div className="flex flex-wrap gap-1.5">
+                    {q.glyphs.map(x => (
+                      <button key={x.gid} type="button" onClick={() => onGo('text', x.gid)} title={project.glyphs[x.gid].name} className={cn('w-14 h-14 p-1 rounded-lg border flex items-center justify-center', x.drawn ? 'border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white hover:border-brand-400' : 'border-dashed border-gray-300 dark:border-gray-700 text-gray-300 dark:text-gray-600 hover:border-brand-400 hover:text-brand-500')}>
+                        {x.drawn ? <GlyphThumb project={project} gid={x.gid} frame={frame} className="w-full h-full" /> : <span className="text-2xl leading-none">{/\p{M}/u.test(x.ch) ? `◌${x.ch}` : x.ch}</span>}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {left && <button type="button" onClick={() => onGo('text', left.gid)} className="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium"><PenTool size={13} /> Draw {/\p{M}/u.test(left.ch) ? `◌${left.ch}` : left.ch}</button>}
+                    {line && <button type="button" onClick={() => onGo('line', { text: line, mode: 'space', gid: q.glyphs.find(x => x.drawn).gid })} className="flex items-center gap-1.5 px-3 h-8 rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400 text-xs font-medium"><MoveHorizontal size={13} /> Space them</button>}
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+};
+
+const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChars }) => {
+  const tr = useT();
   const src = sourceOf(project);
   const targets = project.design?.targets || null;
   const rows = useMemo(() => targetProgress(project, targets), [project, targets]);
@@ -33,16 +82,20 @@ const ProgressTab = ({ project, apply, doc, issues, onGo, onAddChars }) => {
   const jamo = korean ? missingJamo(project) : null;
   const jamoLeft = jamo ? new Set([...jamo.l, ...jamo.v, ...jamo.t]).size : 0;
   const syllables = korean ? live.filter(g => g.unicodes.some(cp => cp >= 0xAC00 && cp <= 0xD7A3) && (g.contours?.length || g.components?.length)).length : 0;
+  const joins = live.filter(g => g.meta?.conjunct);
+  const waiting = joins.filter(g => !g.contours?.length && !g.components?.length).length;
   const steps = [
+    ...(empty ? [{ id: 'pictures', icon: Images, title: 'Bring letters drawn on paper', text: 'Photograph them; the Studio finds the ink and traces it into the glyphs.', done: false, action: 'Upload', go: () => onGo('command', 'pictures') }] : []),
     { id: 'draw', icon: PenTool, title: 'Draw the glyphs', text: empty ? `${plural(empty, 'character')} not drawn yet.` : 'Every character has a drawing.', done: !empty, action: 'Draw', go: () => onGo('font', 'empty') },
     ...(korean ? [{ id: 'hangul', icon: Grid3x3, title: 'Build the Hangul syllables', text: jamoLeft ? `Draw ${plural(jamoLeft, 'more jamo', 'more jamo')} first; then the Studio makes the syllables from them.` : `${plural(syllables, 'syllable')} in the font. Build them again after changing a jamo.`, done: !jamoLeft && syllables > 0, action: jamoLeft ? 'Draw' : 'Build', go: () => (jamoLeft ? onGo('font', 'empty') : onGo('command', 'build-hangul')) }] : []),
+    ...(joins.length ? [{ id: 'conjuncts', icon: Combine, title: 'Build the conjuncts from the letters', text: waiting ? `${plural(waiting, 'conjunct')} waiting for a letter.` : `${plural(joins.length, 'conjunct')} built. They follow when a letter changes.`, done: !waiting, action: 'Build', go: () => onGo('command', 'conjuncts') }] : []),
     { id: 'space', icon: MoveHorizontal, title: 'Space them', text: linked ? `${plural(linked, 'glyph')} follow others through spacing links.` : 'Set the side bearings in Space mode, or let the Studio space them (Metrics menu).', done: false, action: 'Space', go: () => onGo('space') },
     { id: 'kern', icon: Columns2, title: 'Kern the pairs that need it', text: pairs ? `${plural(pairs, 'pair')} kerned.` : 'No kerning yet.', done: pairs > 0, action: 'Kerning', go: () => onGo('kerning') },
     { id: 'features', icon: Replace, title: 'Conjuncts, joining forms, ligatures and marks', text: rules ? `${plural(rules, 'rule')} in the font.` : 'Rules make conjuncts, ligatures and alternates appear while typing.', done: rules > 0, action: 'Features', go: () => onGo('features') },
     { id: 'check', icon: ShieldCheck, title: 'Fix problems', text: problems ? `${plural(problems, 'problem')} to fix.` : 'Nothing serious found.', done: !problems, action: 'Problems', go: () => onGo('problems') },
     { id: 'export', icon: Download, title: 'Download the font', text: 'As TTF, OTF, WOFF2 or a web kit.', done: false, action: 'Export', go: () => onGo('export') },
   ];
-  const next = steps.find(s => !s.done) || steps[steps.length - 1];
+  const next = steps.find(s => !s.done && s.id !== 'pictures') || steps[steps.length - 1];
 
   const coverage = useMemo(() => languageCoverage(project), [project]);
   const byScript = useMemo(() => {
@@ -73,12 +126,14 @@ const ProgressTab = ({ project, apply, doc, issues, onGo, onAddChars }) => {
         <section className="rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50/60 dark:bg-brand-950/40 p-4 flex items-center gap-4">
           <span className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shrink-0"><next.icon size={20} /></span>
           <div className="flex-1 min-w-0">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">Next</div>
-            <div className="text-sm font-semibold text-gray-900 dark:text-white">{next.title}</div>
-            <div className="text-xs text-gray-600 dark:text-gray-300">{next.text}</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">{tr('Next')}</div>
+            <div className="text-sm font-semibold text-gray-900 dark:text-white">{tr(next.title)}</div>
+            <div className="text-xs text-gray-600 dark:text-gray-300">{tr(next.text)}</div>
           </div>
-          <button type="button" onClick={next.go} className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">{next.action}</button>
+          <button type="button" onClick={next.go} className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">{tr(next.action)}</button>
         </section>
+
+        {groups.length > 0 && <Groups project={project} groups={groups} onGo={onGo} />}
 
         <section>
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2 flex items-center gap-2"><Target size={15} /> Character sets</h2>
@@ -146,13 +201,13 @@ const ProgressTab = ({ project, apply, doc, issues, onGo, onAddChars }) => {
         </section>
 
         <section>
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">Steps</h2>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">{tr('Steps')}</h2>
           <ol className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
             {steps.map((st, i) => (
               <li key={st.id}>
                 <button type="button" onClick={st.go} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60">
                   <span className={cn('w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0', st.done ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300')}>{st.done ? <Check size={14} /> : i + 1}</span>
-                  <span className="flex-1 min-w-0"><span className="block text-sm font-medium text-gray-900 dark:text-white">{st.title}</span><span className="block text-xs text-gray-500 dark:text-gray-400">{st.text}</span></span>
+                  <span className="flex-1 min-w-0"><span className="block text-sm font-medium text-gray-900 dark:text-white">{tr(st.title)}</span><span className="block text-xs text-gray-500 dark:text-gray-400">{tr(st.text)}</span></span>
                   <ChevronRight size={16} className="text-gray-400" />
                 </button>
               </li>

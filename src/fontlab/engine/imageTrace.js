@@ -54,9 +54,79 @@ export const imageToMask = ({ data, width, height }, { threshold = 'auto', inver
  * (x, y), one pixel is `scale` units, and y goes up in the font.
  */
 export const traceImage = (imageData, { x = 0, y = 0, scale = 1, threshold = 'auto', invert = false, smooth, minArea } = {}) => {
-  const { mask, width, height } = imageToMask(imageData, { threshold, invert });
+  const { mask, width, height } = threshold === 'smart' ? inkMask(imageData, { invert }) : imageToMask(imageData, { threshold, invert });
   const place = { x, y: y - height * scale, width: width * scale, height: height * scale };
   return traceToContours(mask, width, height, place, { ...(smooth != null && { smooth }), ...(minArea != null && { minArea }) });
+};
+
+/**
+ * Ink against the paper around it (a photo of a page has shadows, so one grey level for the
+ * whole picture turns the dark corner into ink): a pixel is ink when it is clearly darker than
+ * the average of a wide window about it.
+ */
+export const localMask = (gray, width, height, { bias = 0.82 } = {}) => {
+  const W = width + 1;
+  const sum = new Float64Array(W * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let row = 0;
+    for (let x = 0; x < width; x++) { row += gray[y * width + x]; sum[(y + 1) * W + x + 1] = sum[y * W + x + 1] + row; }
+  }
+  const R = Math.max(8, Math.round(Math.max(width, height) / 7));
+  const mask = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const y0 = Math.max(0, y - R); const y1 = Math.min(height, y + R + 1);
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.max(0, x - R); const x1 = Math.min(width, x + R + 1);
+      const mean = (sum[y1 * W + x1] - sum[y0 * W + x1] - sum[y1 * W + x0] + sum[y0 * W + x0]) / ((x1 - x0) * (y1 - y0));
+      if (gray[y * width + x] < mean * bias) mask[y * width + x] = 1;
+    }
+  }
+  return mask;
+};
+
+/**
+ * The ink of a scan or a phone photo of paper: one grey level when that is enough, else against
+ * the paper around it ('smart'); without specks and without ruled lines that touch no letter.
+ * @returns {{ mask, width, height, threshold: number|null, local: boolean, box: {x0,y0,x1,y1}|null }}
+ */
+export const inkMask = (image, { threshold = 'smart', invert = false } = {}) => {
+  const { width: w, height: h, data } = image;
+  const smart = threshold === 'smart';
+  const plain = imageToMask(image, { threshold: smart ? 'auto' : threshold, invert });
+  let { mask } = plain;
+  let local = false;
+  if (smart) {
+    let edge = 0; let ink = 0;
+    for (let x = 0; x < w; x++) edge += mask[x] + mask[(h - 1) * w + x];
+    for (let y = 0; y < h; y++) edge += mask[y * w] + mask[y * w + w - 1];
+    for (let i = 0; i < mask.length; i++) ink += mask[i];
+    // dark edges or a mostly dark page mean a shadow, not ink
+    if (edge > 0.06 * 2 * (w + h) || ink > 0.5 * w * h) {
+      const gray = new Uint8Array(w * h);
+      for (let i = 0; i < w * h; i++) {
+        const o = i * 4;
+        const g = data[o + 3] < 128 ? 255 : Math.round(0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2]);
+        gray[i] = invert && data[o + 3] >= 128 ? 255 - g : g;
+      }
+      mask = localMask(gray, w, h); local = true;
+    }
+  }
+  const { labels, comps } = findComponents(mask, w, h);
+  const biggest = comps.reduce((m, c) => Math.max(m, c.area), 0);
+  const kept = comps.filter((c) => {
+    const cw = c.x1 - c.x0; const ch = c.y1 - c.y0;
+    if (c.area < Math.max(3, biggest * 0.002)) return false; // a speck
+    if ((cw > 0.6 * w && ch < 0.025 * h) || (ch > 0.6 * h && cw < 0.025 * w)) return false; // a ruled line
+    if (c.area === biggest || !(c.x0 <= 1 || c.y0 <= 1 || c.x1 >= w - 1 || c.y1 >= h - 1)) return true;
+    // at the picture's edge: shadows, and the ends of ruled lines (long, and thin even when slanted)
+    const long = Math.max(cw, ch);
+    return !local && !(c.area / long < Math.max(2.5, 0.012 * Math.max(w, h)) && long > 0.04 * Math.max(w, h));
+  });
+  const ids = new Set(kept.map(c => c.id));
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < labels.length; i++) if (ids.has(labels[i])) out[i] = 1;
+  const box = kept.length ? { x0: Math.min(...kept.map(c => c.x0)), y0: Math.min(...kept.map(c => c.y0)), x1: Math.max(...kept.map(c => c.x1)), y1: Math.max(...kept.map(c => c.y1)) } : null;
+  return { mask: out, width: w, height: h, threshold: local ? null : plain.threshold, local, box };
 };
 
 /** 8-connected pieces of ink: a label per pixel (0 = paper) and each piece's box and size. */

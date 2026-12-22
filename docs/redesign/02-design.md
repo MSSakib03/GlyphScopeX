@@ -210,7 +210,7 @@ JSON: `{ format: 'gsx', version: 1, project fields, glyphs (contours, components
 
 ## 12a. Keys as built
 
-Modes: `1` Draw, `2` Space, `3` Kern. Tabs: `Alt+1` all glyphs (Font tab), `Alt+T` new text tab, `Alt+I` font info, `Ctrl+K` palette. Knife moved to `K` and Measure to `M`, because the modes took the number keys. The interface language (English / Bangla) is switched on the Studio home page or in View.
+Modes: `1` Draw, `2` Space, `3` Kern. Tabs: `Alt+1` all glyphs (Font tab), `Alt+T` new text tab, `Alt+I` font info, `Ctrl+K` palette. Knife moved to `K` and Measure to `M`, because the modes took the number keys. The interface is English only (the Bangla translation was taken out in December 2026).
 
 ## 13. Build order (stage 3)
 

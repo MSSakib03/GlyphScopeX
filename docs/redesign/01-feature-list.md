@@ -30,7 +30,7 @@ Each row is one capability, merged across tools (the same idea in FontLab and Fo
 | A16 | Density: comfortable / compact | U | ✗ | A |
 | A17 | Help card on hover / long-press, F1 opens the help page, in-app manual | FL F1, U | ✗ | B |
 | A18 | Onboarding: first-run tour, sample project, "what's next" checklist per project | U, Glyphr | ✗ | B |
-| A19 | Bangla interface (all strings), English default | U | E (i18n, partial strings) | B |
+| A19 | Bangla interface (all strings), English default (taken out in December 2026) | U | E (i18n, partial strings) | B |
 | A20 | Phone and tablet: one region at a time, bottom sheets, 44 px targets, nudge pad, two-finger zoom, stylus pressure | U | ◐ (viewer only) | B |
 | A21 | Keyboard focus always visible; never type a tool key into a field (FL complaint) | FL complaint | ◐ | B |
 | A22 | Output/messages panel (warnings, compile errors, unresolved links) | FL, FF | ✗ | A |

@@ -1,7 +1,8 @@
 // A picture behind a glyph, to trace (FontLab's image layer, Glyphs' background image): reading
 // a file into a small data URL kept with the glyph, and tracing it into contours.
 
-import { traceImage } from '../fontlab/engine/imageTrace';
+import { traceImage, inkMask } from '../fontlab/engine/imageTrace';
+import { fitPicture } from '../fontlab/engine/pictureFit';
 
 const MAX_SIDE = 1600; // px kept with the glyph (enough to trace from, small enough to save)
 
@@ -39,9 +40,9 @@ export const readImageFile = async (file) => {
 
 /**
  * Trace a glyph's picture ({ src, x, y, w, h } in font units, top-left at x, y) into contours.
- * @param opts { threshold: 'auto' | 0–255, invert, smooth }
+ * @param opts { threshold: 'smart' (scans and photos) | 'auto' | 0–255, invert, smooth }
  */
-export const tracePicture = async (img, { threshold = 'auto', invert = false, smooth = 2 } = {}) => {
+export const tracePicture = async (img, { threshold = 'smart', invert = false, smooth = 2 } = {}) => {
   const bmp = await decode(img.src);
   const { ctx } = draw(bmp, bmp.width, bmp.height);
   const data = ctx.getImageData(0, 0, bmp.width, bmp.height);
@@ -49,4 +50,25 @@ export const tracePicture = async (img, { threshold = 'auto', invert = false, sm
   bmp.close?.();
   const contours = traceImage(data, { x: img.x, y: img.y, scale, threshold, invert, smooth: 0.6 + smooth * 0.5, minArea: 12 });
   return contours.map(c => c.map(p => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) })));
+};
+
+/** A picture's pixels, for finding its ink. */
+const pixelsOf = async (src) => {
+  const bmp = await decode(src);
+  const { ctx } = draw(bmp, bmp.width, bmp.height);
+  const data = ctx.getImageData(0, 0, bmp.width, bmp.height);
+  bmp.close?.();
+  return data;
+};
+
+/**
+ * A picture file placed for a character: its ink sits on the baseline, as tall as that letter
+ * usually is. The whole picture stands ascender to descender when it holds no ink.
+ */
+export const placeForLetter = async (file, project, cp, { invert = false } = {}) => {
+  const im = await readImageFile(file);
+  const data = await pixelsOf(im.src);
+  const { box } = inkMask(data, { invert });
+  const at = fitPicture(project, cp, im, box);
+  return { ...im, at };
 };

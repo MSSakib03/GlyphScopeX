@@ -58,7 +58,7 @@ export const canRun = (cmd, ctx) => {
 /** Find the command for a key event (null if none). */
 export const commandForKey = (cmds, e) => {
   const typing = typingIn(e);
-  return cmds.find(c => c.keys && (!typing || /Ctrl|Alt/.test(c.keys) || c.keys === 'Escape') && [].concat(c.keys).some(k => pressed(e, k))) || null;
+  return cmds.find(c => c.keys && [].concat(c.keys).some(k => (!typing || /Ctrl|Alt/.test(k) || k === 'Escape') && pressed(e, k))) || null;
 };
 
 /** Search the commands for the palette: every word must match the label, menu or hint. */

@@ -56,7 +56,7 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
     <div className={cn(panelCls, 'p-4 space-y-3')}>
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{script === 'Beng' ? 'Bangla conjuncts (যুক্তাক্ষর)' : `${sc?.name || script} clusters`}</h3>
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{script === 'Beng' ? 'Bangla conjuncts' : `${sc?.name || script} clusters`}</h3>
           <p className="text-xs text-gray-500 dark:text-gray-400">{list.length} clusters of everyday text, shaped with the font as it is now. One that breaks shows its virama or a dotted circle instead of joining. The Features shaping test tries every pair.</p>
         </div>
         {stale ? <span className="flex items-center gap-1.5 text-xs text-gray-500"><Loader2 size={14} className="animate-spin" /> Testing…</span> : results?.error ? <span className="text-xs text-red-600">{results.error}</span> : (

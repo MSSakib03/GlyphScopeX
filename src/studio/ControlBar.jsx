@@ -1,13 +1,13 @@
-// The control bar above the drawing window (Illustrator's Control panel, FontLab's Property bar):
+// The options that float at the top of the drawing window (FontLab's Property bar):
 // what it shows follows the tool and the selection — the selection's place and size, a point's
 // type, joining and cutting shapes, aligning them, the settings of the tool in hand, and the
-// picture to trace. View switches sit on the right.
+// picture to trace. View switches stand in a column at the right edge.
 
 import React from 'react';
 import {
   FlipHorizontal2, FlipVertical2, SquaresUnite, SquaresSubtract, SquaresIntersect, SquaresExclude,
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
-  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off,
+  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Cloud, Rainbow, Type, MoveLeft,
 } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
@@ -39,7 +39,7 @@ const OriginPicker = ({ value, onChange }) => {
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
-const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, onGlyphPatch, display, onDisplay, onPlaceImage, onTrace, tracing }) => {
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, onGlyphPatch, display, onDisplay, onPlaceImage, onTrace, tracing, stem }) => {
   const t = useT();
   if (!g) return null;
   const set = (patch) => setTab(patch);
@@ -151,6 +151,14 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={SquaresExclude} label="Keep where they don’t overlap (exclude)" disabled={picked.length < 2} onClick={() => pathfinder('xor', t('Kept what doesn’t overlap'))} className="w-7 h-7" size={15} />
       </>
     );
+  } else if (tool === 'stem') {
+    left = (
+      <>
+        {stem?.pick ? <Num label={t('Thickness')} value={Math.round(stem.pick.width)} min={1} max={2000} onChange={stem.onWidth} /> : <Hint>{t('Click a stroke to change its thickness or move it.')}</Hint>}
+        {stem?.pick && stem.usual.length > 0 && <><span className="text-[11px] text-gray-500 shrink-0">{t('Used in the font')}</span>{stem.usual.map(q => <button key={q.w} type="button" onClick={() => stem.onWidth(q.w)} title={t('In {n} glyphs', { n: q.n })} className={cn('h-6 px-2 rounded-full border text-[11px] tabular-nums shrink-0', Math.abs(q.w - stem.pick.width) < 0.6 ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>{q.w}</button>)}</>}
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 shrink-0" title={t('The width of the letter follows, so the white beside it stays')}><input type="checkbox" checked={tab.stemKeep !== false} onChange={(e) => set({ stemKeep: e.target.checked })} className="accent-brand-600" />{t('Keep the space beside it')}</label>
+      </>
+    );
   } else if (tool === 'pen') left = <Hint>{t('Click for a corner, drag for a curve. Click the first point to close; Esc to stop.')}</Hint>;
   else if (tool === 'rapid') left = <Hint>{t('Click corners, Alt-click smooth points; click the first point or press Enter to close')}</Hint>;
   else if (tool === 'pencil') left = <><Num label={t('Smoothing')} value={tab.pencilTol ?? 4} min={1} max={40} onChange={v => set({ pencilTol: v })} /><Hint>{t('Draw a closed shape freehand; it becomes curves.')}</Hint></>;
@@ -215,16 +223,22 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
 
   const toggles = [
     ['fill', PaintBucket, 'Fill the outline', true], ['points', Spline, 'Show points', true], ['comb', AudioWaveform, 'Curvature comb', false],
-    ['directions', MoveRight, 'Contour directions', false], ['inflections', Activity, 'Inflections', false], ['grid', Grid3x3, 'Grid', false], ['rulers', Ruler, 'Rulers', true],
+    ['directions', MoveRight, 'Contour directions', false], ['inflections', Activity, 'Inflections', false], ['grid', Grid3x3, 'Grid', false], ['rulers', Ruler, 'Rulers', true], ['stems', MoveHorizontal, 'Stem thickness under the pointer', true], ['thick', Rainbow, 'Thickness in colour: one colour means even strokes', false], ['ghost', Type, 'Pale letter behind an empty glyph', true], ['cloud', Cloud, 'Marks at the anchors', true],
   ];
+  const card = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 shadow-md backdrop-blur-sm';
   return (
-    <div className="flex items-center gap-1.5 px-2 h-9 border-b border-gray-200 dark:border-gray-800 bg-gray-50/80 dark:bg-gray-900/70" role="toolbar" aria-label={t('Control bar')}>
-      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">{left}</div>
-      <Sep />
-      {toggles.map(([key, icon, label, def]) => (
-        <IconBtn key={key} icon={icon} label={label} active={display[key] === undefined ? def : !!display[key]} onClick={() => onDisplay(key, !(display[key] === undefined ? def : display[key]))} className="w-7 h-7" size={14} />
-      ))}
-    </div>
+    <>
+      {left && (
+        <div className="absolute top-6 left-7 right-12 z-20 flex pointer-events-none">
+          <div className={cn('pointer-events-auto flex items-center gap-1.5 px-2 h-9 min-w-0 max-w-full overflow-x-auto no-scrollbar', card)} role="toolbar" aria-label={t('Tool options')}>{left}</div>
+        </div>
+      )}
+      <div className={cn('absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-0.5 p-0.5', card)} role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>
+        {toggles.map(([key, icon, label, def]) => (
+          <IconBtn key={key} icon={icon} label={label} active={display[key] === undefined ? def : !!display[key]} onClick={() => onDisplay(key, !(display[key] === undefined ? def : display[key]))} className="w-7 h-7" size={14} />
+        ))}
+      </div>
+    </>
   );
 };
 

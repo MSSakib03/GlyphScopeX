@@ -8,8 +8,9 @@ import toast from 'react-hot-toast';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { imageToMask, segmentSheet, traceSheetBox } from '../fontlab/engine/imageTrace';
+import { imageToMask, inkMask, segmentSheet, traceSheetBox } from '../fontlab/engine/imageTrace';
 import { addGlyph, setOutline, setSpacing, setGlyphProps } from '../fontlab/engine/edits';
+import { pageScale, letterSides } from '../fontlab/engine/pictureFit';
 import { fieldCls, labelCls } from './styles';
 
 const MAX_SIDE = 2000;
@@ -72,21 +73,24 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
   }, []);
 
   const vertical = direction === 'ttb' || direction === 'ttb-ltr';
-  const mask = useMemo(() => (image ? imageToMask(image, { threshold: autoTh ? 'auto' : th, invert }) : null), [image, autoTh, th, invert]);
+  const mask = useMemo(() => (image ? autoTh ? inkMask(image, { invert }) : imageToMask(image, { threshold: th, invert }) : null), [image, autoTh, th, invert]);
   const seg = useMemo(() => (mask ? segmentSheet(mask.mask, mask.width, mask.height, { direction, square: vertical || square }) : null), [mask, direction, square, vertical]);
   const boxes = useMemo(() => (seg ? seg.lines.flatMap(line => line.boxes.map(box => ({ box, line }))) : []), [seg]);
   const letters = useMemo(() => Array.from(chars).filter(ch => ch.trim()), [chars]);
 
   const asc = project.hhea?.ascender ?? Math.round(project.upm * 0.8);
   const desc = project.hhea?.descender ?? -Math.round(project.upm * 0.2);
-  // one size for the whole sheet: the usual line (or column) is the font's ascender to descender
+  // one size for the whole sheet: its letters reach the heights such letters have in the font
+  // (ক the headline, H the cap height), or the usual line is the ascender to descender
   const unitsPerPixel = useMemo(() => {
     if (sizing === 'fixed') return Math.max(0.01, Number(upp) || 1);
     if (!seg?.lines.length) return 1;
+    const known = vertical ? null : pageScale(project, boxes.slice(0, letters.length).map(({ box, line }, i) => ({ cp: letters[i].codePointAt(0), box, baseline: line.baseline })));
+    if (known) return known;
     const sizes = seg.lines.map(l => (vertical ? l.right - l.left : l.bottom - l.top)).sort((a, b) => a - b);
     const px = sizes[sizes.length >> 1] || 1;
     return (vertical ? project.upm : asc - desc) / px;
-  }, [sizing, upp, seg, vertical, project.upm, asc, desc]);
+  }, [sizing, upp, seg, boxes, letters, vertical, project, asc, desc]);
 
   // preview: the picture as ink, with each letter's box numbered
   useEffect(() => {
@@ -133,7 +137,6 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
 
   const trace = () => {
     if (!mask || !count) return;
-    const sb = Math.round(project.upm * 0.06);
     const middle = (asc + desc) / 2;
     apply((p0) => {
       let p = p0;
@@ -142,6 +145,7 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
         let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(cp));
         if (gid < 0) { p = addGlyph(p, { unicodes: [cp] }); gid = p.glyphs.length - 1; }
         const { box, line } = boxes[i];
+        const sb = letterSides(p, cp);
         const r = traceSheetBox(mask.mask, mask.width, mask.height, box, line, { unitsPerPixel, sidebearing: sb, advance: p.upm, middle, labels: seg.labels });
         if (!r.contours.length) continue;
         p = setOutline(p, gid, { contours: roundContours(r.contours), components: [] });
@@ -193,9 +197,9 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
             <div className="space-y-1">
               <span className={labelCls}>{t('Ink')}</span>
               <div className="flex items-center gap-2">
-                <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={autoTh} onChange={(e) => { setAutoTh(e.target.checked); if (mask) setTh(mask.threshold); }} />{t('Automatic')}</label>
-                <input type="range" min={1} max={255} value={autoTh && mask ? mask.threshold : th} disabled={autoTh} onChange={(e) => setTh(Number(e.target.value))} aria-label={t('Threshold')} className="flex-1" />
-                <span className="w-8 text-right text-[11px] text-gray-500 tabular-nums">{autoTh && mask ? mask.threshold : th}</span>
+                <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={autoTh} onChange={(e) => { setAutoTh(e.target.checked); if (mask) setTh(mask.threshold ?? 128); }} />{t('Automatic')}</label>
+                <input type="range" min={1} max={255} value={autoTh && mask ? mask.threshold ?? 128 : th} disabled={autoTh} onChange={(e) => setTh(Number(e.target.value))} aria-label={t('Threshold')} className="flex-1" />
+                <span className="w-8 text-right text-[11px] text-gray-500 tabular-nums">{autoTh && mask ? mask.threshold ?? '—' : th}</span>
               </div>
               <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} />{t('Light letters on a dark ground')}</label>
             </div>
@@ -210,7 +214,7 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
           <div className="space-y-1">
             <span className={labelCls}>{t('Size')}</span>
             <Segmented size="xs" value={sizing} onChange={setSizing} options={[
-              { value: 'line', label: vertical ? t('Column width = the em') : t('Line height = ascender to descender') },
+              { value: 'line', label: vertical ? t('Column width = the em') : t('Fit to the font’s lines') },
               { value: 'fixed', label: t('Fixed units per pixel') },
             ]} />
             {sizing === 'fixed'

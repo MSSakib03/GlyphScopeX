@@ -310,13 +310,14 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
   );
 };
 
-const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSel, gridSel, onFontTab, extraPanels, onOpenGlyph, onTrace }) => {
+const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSel, gridSel, onFontTab, topPanels, extraPanels, onOpenGlyph, onTrace }) => {
   const project = doc.project;
   const g = current !== null ? project.glyphs[current] : null;
   const many = onFontTab && gridSel.size > 1;
   const manyGids = useMemo(() => [...gridSel], [gridSel]);
   return (
     <div className="h-full overflow-y-auto custom-scrollbar">
+      {topPanels}
       <Panel id="selection" title={many ? `${gridSel.size} glyphs` : g ? 'Glyph' : 'Selection'} summary={g?.name}>
         {many ? (
           <div className="space-y-2">
