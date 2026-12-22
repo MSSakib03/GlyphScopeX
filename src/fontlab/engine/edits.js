@@ -111,6 +111,9 @@ export const setSpacing = (p, gid, { advance, lsb, rsb }) => {
     const dx = Math.round(lsb - b.xMin);
     next = transformGlyphs(p, [gid], { dx }).glyphs[gid];
     next.advance = g.advance + dx;
+    // what the letter is drawn over moves with it
+    const { guide, image } = next.meta || {};
+    if (guide || image) next.meta = { ...next.meta, ...(guide && { guide: { ...guide, x: guide.x + dx } }), ...(image && Number.isFinite(image.x) && { image: { ...image, x: image.x + dx } }) };
   }
   if (advance !== undefined) next.advance = Math.max(0, Math.round(advance));
   if (b && rsb !== undefined) {

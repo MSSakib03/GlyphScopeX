@@ -6,6 +6,7 @@
 // TrueType directions (outer clockwise, holes counter-clockwise) and whole-unit coordinates.
 
 import { contoursToPath, correctDirections } from './outline';
+import { refit, steady, fitLine } from './curveFit';
 
 let PK = null;
 let loading = null;
@@ -221,6 +222,31 @@ export const strokePolyline = (points, width, { cap = 'round' } = {}) => {
     if (!p.simplify()) throw new Error('This stroke could not be drawn.');
     return fromSk(p);
   });
+};
+
+/**
+ * A brush stroke as a hand means it: the line is steadied (`steadyBy` units along it) and drawn
+ * with a few cubics, and so is the outline round it. One point is a dot.
+ */
+export const brushStroke = (points, width, { cap = 'round', steadyBy = 0, tolerance = 1.5 } = {}) => {
+  if (!points.length || width <= 0) return [];
+  const [p0] = points; const h = width / 2;
+  if (points.every(p => Math.hypot(p.x - p0.x, p.y - p0.y) < Math.max(1, width * 0.04))) {
+    if (cap !== 'round') return correctDirections([[[-h, -h], [-h, h], [h, h], [h, -h]].map(([x, y]) => ({ x: Math.round(p0.x + x), y: Math.round(p0.y + y), on: true }))]);
+    const k = h * 0.5523; const at = (x, y, on) => ({ x: Math.round(p0.x + x), y: Math.round(p0.y + y), on, ...(on ? { smooth: true } : { cubic: true }) });
+    return correctDirections([[at(0, h, true), at(k, h), at(h, k), at(h, 0, true), at(h, -k), at(k, -h), at(0, -h, true), at(-k, -h), at(-h, -k), at(-h, 0, true), at(-h, k), at(-k, h)].map(p => ({ ...p, on: !!p.on }))]);
+  }
+  const line = fitLine(steadyBy ? steady(points, steadyBy) : points, tolerance);
+  const band = run(keep => {
+    const P = need(); const p = keep(P.NewPath());
+    p.moveTo(line[0][0].x, line[0][0].y);
+    line.forEach((c) => (c.length === 2 ? p.lineTo(c[1].x, c[1].y) : p.cubicTo(c[1].x, c[1].y, c[2].x, c[2].y, c[3].x, c[3].y)));
+    if (!p.stroke({ width, join: P.StrokeJoin.ROUND, cap: cap === 'butt' ? P.StrokeCap.BUTT : cap === 'square' ? P.StrokeCap.SQUARE : P.StrokeCap.ROUND, miter_limit: 4 })) throw new Error('This stroke could not be drawn.');
+    p.setFillType(P.FillType.WINDING);
+    if (!p.simplify()) throw new Error('This stroke could not be drawn.');
+    return fromSk(p);
+  });
+  return correctDirections(refit(band, tolerance));
 };
 
 /**

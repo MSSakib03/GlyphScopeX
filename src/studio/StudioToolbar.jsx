@@ -3,7 +3,7 @@
 // the left, the flag, zoom and search on the right.
 
 import React from 'react';
-import { Type, Combine, PanelLeft, PanelRight, PanelBottom, Search, ChevronDown, Flag, CircleHelp } from 'lucide-react';
+import { Type, Combine, PanelLeft, PanelRight, PanelBottom, Search, ChevronDown, Flag, CircleHelp, Maximize2, Minimize2 } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { FLAGS } from '../editor/editorUtils';
@@ -24,7 +24,7 @@ const ToolGroup = ({ tools, last, active, onPick }) => {
     <Popover className="w-72 py-1" button={({ open, toggle }) => (
       <div className={cn('flex items-center h-8 rounded-full transition-colors', on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
         <button type="button" onClick={() => onPick(shown.id)} aria-pressed={!!on} aria-label={t(shown.label)} title={`${t(shown.label)} (${showKeys(shown.keys)})`} className={cn('flex items-center gap-1.5 h-8', on ? 'pl-2.5' : 'pl-2', tools.length > 1 ? 'pr-0.5' : on ? 'pr-3' : 'pr-2')}>
-          <Icon size={17} />{on && <span className="text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap">{t(shown.name)}</span>}
+          <Icon size={17} />{on && <span className="max-sm:hidden text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap">{t(shown.name)}</span>}
         </button>
         {tools.length > 1 && <button type="button" onClick={toggle} aria-expanded={open} aria-label={t('More tools like {n}', { n: t(shown.name) })} className={cn('h-8 pr-1.5 opacity-60 hover:opacity-100', on && 'pr-2')}><ChevronDown size={11} /></button>}
       </div>
@@ -50,7 +50,7 @@ const MasterStrip = ({ masters, frame, current, onPick }) => (
   </div>
 );
 
-const StudioToolbar = ({ tool, mode, inText, onTool, onMode, onText, onConjuncts, conjunctsOn, lastTools, masters, frame, current, onMaster, flag, onFlag, zoom, onZoom, onSearch, panels, onPanel }) => {
+const StudioToolbar = ({ tool, mode, inText, onTool, onMode, onText, onConjuncts, conjunctsOn, lastTools, masters, frame, current, onMaster, flag, onFlag, zoom, onZoom, onSearch, panels, onPanel, full, onFull }) => {
   const t = useT();
   const active = inText ? (mode === 'draw' ? tool : mode) : null;
   const group = (id) => <ToolGroup key={id} tools={byGroup(id)} last={lastTools[id]} active={active} onPick={onTool} />;
@@ -87,7 +87,8 @@ const StudioToolbar = ({ tool, mode, inText, onTool, onMode, onText, onConjuncts
         </Popover>
       )}
       <IconBtn icon={Search} label="Commands and glyphs" keys="Ctrl+K" onClick={onSearch} />
-      <IconBtn icon={CircleHelp} label="Help for this tool" keys="F1" active={panels.help} onClick={() => onPanel('help')} />
+      <IconBtn icon={CircleHelp} label="Help for this tool" keys="F1" active={panels.help} onClick={() => onPanel('help')} className="max-sm:hidden" />
+      {full !== null && <IconBtn icon={full ? Minimize2 : Maximize2} label={full ? 'Show the panels again' : 'Full canvas: only the tools and the letter'} keys="F" active={full} onClick={onFull} />}
       <IconBtn icon={PanelBottom} label="Preview" keys="Alt+V" active={panels.preview} onClick={() => onPanel('preview')} className="hidden md:inline-flex" />
       <IconBtn icon={PanelRight} label={panels.inspector ? 'Hide the panels' : 'Show the panels'} keys="Alt+]" active={panels.inspector} onClick={() => onPanel('inspector')} />
     </div>

@@ -50,13 +50,15 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
   const [upp, setUpp] = useState(2);
   const [chars, setChars] = useState(() => emptyChars(project));
   const [dragOver, setDragOver] = useState(false);
+  // a click on a box leaves it out: a smudge or a crossed-out letter must not shift the rest
+  const [skipped, setSkipped] = useState(() => new Set());
   const fileRef = useRef(null);
   const canvasRef = useRef(null);
 
   const load = async (file) => {
     if (!file || !/^image\//.test(file.type || 'image/')) { toast.error(t('That is not a picture.')); return; }
     setBusy(true);
-    try { setImage(await decodeImage(file)); } catch (err) { console.error(err); toast.error(t('Could not read the picture.')); }
+    try { setImage(await decodeImage(file)); setSkipped(new Set()); } catch (err) { console.error(err); toast.error(t('Could not read the picture.')); }
     setBusy(false);
   };
   const loadRef = useRef(load);
@@ -75,7 +77,16 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
   const vertical = direction === 'ttb' || direction === 'ttb-ltr';
   const mask = useMemo(() => (image ? autoTh ? inkMask(image, { invert }) : imageToMask(image, { threshold: th, invert }) : null), [image, autoTh, th, invert]);
   const seg = useMemo(() => (mask ? segmentSheet(mask.mask, mask.width, mask.height, { direction, square: vertical || square }) : null), [mask, direction, square, vertical]);
-  const boxes = useMemo(() => (seg ? seg.lines.flatMap(line => line.boxes.map(box => ({ box, line }))) : []), [seg]);
+  const found = useMemo(() => (seg ? seg.lines.flatMap(line => line.boxes.map(box => ({ box, line, key: `${box.x0},${box.y0},${box.x1},${box.y1}` }))) : []), [seg]);
+  const boxes = useMemo(() => found.filter(b => !skipped.has(b.key)), [found, skipped]);
+  const toggleBox = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * mask.width; const y = ((e.clientY - r.top) / r.height) * mask.height;
+    const pad = 6 * (mask.width / r.width); // small smudges are hard to hit
+    const hit = found.filter(({ box: b }) => x >= b.x0 - pad && x <= b.x1 + pad && y >= b.y0 - pad && y <= b.y1 + pad)
+      .sort((p, q) => (p.box.x1 - p.box.x0) * (p.box.y1 - p.box.y0) - (q.box.x1 - q.box.x0) * (q.box.y1 - q.box.y0))[0];
+    if (hit) setSkipped((s) => { const n = new Set(s); if (!n.delete(hit.key)) n.add(hit.key); return n; });
+  };
   const letters = useMemo(() => Array.from(chars).filter(ch => ch.trim()), [chars]);
 
   const asc = project.hhea?.ascender ?? Math.round(project.upm * 0.8);
@@ -119,6 +130,12 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
         ctx.setLineDash([]);
       }
     });
+    found.filter(b => skipped.has(b.key)).forEach(({ box }) => {
+      ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+      ctx.strokeStyle = 'rgba(239,68,68,0.9)';
+      ctx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+      ctx.beginPath(); ctx.moveTo(box.x0, box.y0); ctx.lineTo(box.x1, box.y1); ctx.moveTo(box.x1, box.y0); ctx.lineTo(box.x0, box.y1); ctx.stroke();
+    });
     boxes.forEach(({ box }, i) => {
       const extra = i >= letters.length;
       ctx.strokeStyle = extra ? 'rgba(156,163,175,0.9)' : 'rgba(99,102,241,0.95)';
@@ -131,7 +148,7 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
       ctx.fillStyle = '#fff';
       ctx.fillText(label, box.x0 + 2 / k, box.y0 - 3 / k);
     });
-  }, [mask, seg, boxes, letters]);
+  }, [mask, seg, boxes, found, skipped, letters]);
 
   const count = Math.min(boxes.length, letters.length);
 
@@ -180,7 +197,7 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
             className={cn('rounded-lg border-2 border-dashed flex flex-col items-center justify-center gap-2 p-3 min-h-[140px] bg-gray-50 dark:bg-gray-950',
               dragOver ? 'border-brand-400' : 'border-gray-200 dark:border-gray-700')}
           >
-            {mask ? <canvas ref={canvasRef} className="max-w-full rounded border border-gray-200 dark:border-gray-800" /> : (
+            {mask ? <canvas ref={canvasRef} onClick={toggleBox} title={t('Click a box to leave it out, or to take it back')} className="max-w-full rounded border border-gray-200 dark:border-gray-800 cursor-pointer" /> : (
               <>
                 <ImagePlus size={24} className="text-gray-400" />
                 <p className="text-xs text-gray-500 text-center">{busy ? t('Reading the picture…') : t('Drop a picture here, paste it (Ctrl+V), or pick a file.')}</p>
@@ -188,7 +205,7 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
             )}
             <div className="flex items-center gap-2">
               <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>{mask ? t('Another picture') : t('Pick a picture')}</Button>
-              {mask && <span className="text-[11px] text-gray-500">{t('{w} × {h} pixels', { w: mask.width, h: mask.height })}</span>}
+              {mask && <span className="text-[11px] text-gray-500">{t('{w} × {h} pixels', { w: mask.width, h: mask.height })} · {t('Click a box to leave it out')}</span>}
             </div>
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { load(e.target.files?.[0]); e.target.value = ''; }} />
           </div>
@@ -229,7 +246,7 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
           {mask && (
             <p className={cn('text-xs', boxes.length === letters.length ? 'text-gray-500' : 'text-amber-600 dark:text-amber-400')}>
               {t('{b} letters found on the sheet; {c} characters typed.', { b: boxes.length, c: letters.length })}
-              {boxes.length !== letters.length && ` ${t('The first {n} will be traced. Change the threshold, or the characters, to match.', { n: count })}`}
+              {boxes.length !== letters.length && ` ${t('The first {n} will be traced. Click a box that is no letter to leave it out, or correct the characters.', { n: count })}`}
             </p>
           )}
         </div>

@@ -86,7 +86,8 @@ export const localMask = (gray, width, height, { bias = 0.82 } = {}) => {
 
 /**
  * The ink of a scan or a phone photo of paper: one grey level when that is enough, else against
- * the paper around it ('smart'); without specks and without ruled lines that touch no letter.
+ * the paper around it ('smart'); without specks and without ruled lines, or scraps of them, that
+ * touch no letter.
  * @returns {{ mask, width, height, threshold: number|null, local: boolean, box: {x0,y0,x1,y1}|null }}
  */
 export const inkMask = (image, { threshold = 'smart', invert = false } = {}) => {
@@ -113,9 +114,20 @@ export const inkMask = (image, { threshold = 'smart', invert = false } = {}) => 
   }
   const { labels, comps } = findComponents(mask, w, h);
   const biggest = comps.reduce((m, c) => Math.max(m, c.area), 0);
+  // how thick each piece is (its ink over half its outline), and the pen that wrote the page
+  const edge = new Float64Array(comps.length + 1);
+  for (let i = 0; i < labels.length; i++) {
+    const id = labels[i];
+    if (!id) continue;
+    const x = i % w;
+    edge[id] += (x === 0 || !labels[i - 1]) + (x === w - 1 || !labels[i + 1]) + (i < w || !labels[i - w]) + (i + w >= labels.length || !labels[i + w]);
+  }
+  const thick = (c) => (2 * c.area) / edge[c.id];
+  const pen = median(comps.filter(c => c.area > biggest * 0.15).map(thick));
   const kept = comps.filter((c) => {
     const cw = c.x1 - c.x0; const ch = c.y1 - c.y0;
     if (c.area < Math.max(3, biggest * 0.002)) return false; // a speck
+    if (smart && pen >= 5 && thick(c) < 0.45 * pen) return false; // a scrap of a ruled line
     if ((cw > 0.6 * w && ch < 0.025 * h) || (ch > 0.6 * h && cw < 0.025 * w)) return false; // a ruled line
     if (c.area === biggest || !(c.x0 <= 1 || c.y0 <= 1 || c.x1 >= w - 1 || c.y1 >= h - 1)) return true;
     // at the picture's edge: shadows, and the ends of ruled lines (long, and thin even when slanted)

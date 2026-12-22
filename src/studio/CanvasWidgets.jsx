@@ -16,7 +16,7 @@ const box = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 
 const num = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!mt-0 !py-0.5 w-[3.6rem] text-center' };
 
 /** Name, code point, side bearings and width of the glyph being drawn. */
-export const GlyphWidget = ({ g, lsb, rsb, onSpacing, onStep, upNext, onOpenGlyph }) => {
+export const GlyphWidget = ({ g, advance, lsb, rsb, onSpacing, onStep, upNext, onOpenGlyph }) => {
   const t = useT();
   return (
     <div className={cn(box, 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 px-3 h-10 max-w-[calc(100%-1rem)]')} role="group" aria-label={t('Glyph')}>
@@ -24,7 +24,7 @@ export const GlyphWidget = ({ g, lsb, rsb, onSpacing, onStep, upNext, onOpenGlyp
       <span className="text-xl leading-none text-gray-900 dark:text-white">{charOf(g) || g.meta?.conjunct?.text || ''}</span>
       <span className="min-w-0 leading-tight max-sm:hidden"><span className="block truncate max-w-[9rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{g.name}</span><span className="block text-[10px] text-gray-400 tabular-nums">{g.unicodes[0] !== undefined ? hex(g.unicodes[0]) : '—'}</span></span>
       {lsb !== null && <NumberField label="⇤" ariaLabel={t('Left side')} title={t('Left side')} value={lsb} onChange={(v) => onSpacing({ lsb: v, rsb })} {...num} />}
-      <NumberField label="↔" ariaLabel={t('Width')} title={t('Width')} value={g.advance} min={0} onChange={(v) => onSpacing({ advance: v })} {...num} />
+      <NumberField label="↔" ariaLabel={t('Width')} title={t('Width')} value={advance ?? g.advance} min={0} onChange={(v) => onSpacing({ advance: v })} {...num} />
       {rsb !== null && <NumberField label="⇥" ariaLabel={t('Right side')} title={t('Right side')} value={rsb} onChange={(v) => onSpacing({ lsb, rsb: v })} {...num} />}
       <button type="button" onClick={() => onStep(1)} title={`${t('Next glyph')} (.)`} aria-label={t('Next glyph')} className="text-gray-400 hover:text-gray-800 dark:hover:text-white">›</button>
       {upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="flex items-center gap-1 h-7 px-2.5 -mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none">{upNext.ch}</span><ArrowRight size={12} /></button>}
@@ -51,7 +51,7 @@ export const VariationsWidget = ({ project, gid, frame }) => {
   const made = useMemo(() => interpolateGlyph(project, gid, loc), [project, gid, loc]);
   const h = frame.top - frame.bottom; const w = Math.max(made?.advance || 0, h * 0.8);
   return (
-    <div className={cn(box, 'absolute top-16 right-12 z-10 w-44 p-2 space-y-1.5')} role="group" aria-label={t('Variations')}>
+    <div className={cn(box, 'absolute top-16 right-12 z-10 w-44 p-2 space-y-1.5 max-sm:hidden')} role="group" aria-label={t('Variations')}>
       <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500"><SlidersHorizontal size={11} /> {t('Variations')}</span>
       {made ? <svg viewBox={`${made.advance / 2 - w / 2} ${-frame.top} ${w} ${h}`} className="w-full h-20 text-gray-950 dark:text-white"><path d={contoursToPath(made.contours, 1)} transform="scale(1,-1)" fill="currentColor" /></svg>
         : <p className="text-[11px] text-amber-600">{t('Its points don’t match the main master')}</p>}

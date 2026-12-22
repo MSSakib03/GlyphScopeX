@@ -1,5 +1,6 @@
 // The pale letter behind an empty glyph (FontLab 9's placeholders): the character in a system font,
-// sized so its headline or capital height meets the font's own line.
+// sized so its headline or capital height meets the font's own line. It stays while the letter is
+// drawn over it (meta.guide keeps where it stood).
 
 import { sourceOf } from '../fontlab/engine/source';
 
@@ -24,3 +25,21 @@ export const ghostSize = (p, text) => {
   const size = ref ? headline / heightOf(ref) : (p.os2.sCapHeight || p.upm * 0.7) / heightOf('H');
   return Math.max(p.upm * 0.4, Math.min(p.upm * 1.6, size));
 };
+
+const boxes = new Map();
+/** The ghost's width and reach in font units: { advance, xMin, xMax, yMin, yMax } from its origin. */
+export const ghostBox = (p, text) => {
+  if (!text?.trim()) return null;
+  if (!boxes.has(text)) {
+    let m = null;
+    try { const c = document.createElement('canvas').getContext('2d'); c.font = `1000px ${GHOST_FONT}`; const q = c.measureText(text); m = [q.width, -q.actualBoundingBoxLeft, q.actualBoundingBoxRight, -q.actualBoundingBoxDescent, q.actualBoundingBoxAscent].map(v => v / 1000); } catch { /* no canvas */ }
+    boxes.set(text, m && m.every(Number.isFinite) && m[0] > 0 ? m : null);
+  }
+  const m = boxes.get(text);
+  if (!m) return null;
+  const k = ghostSize(p, text); const [advance, xMin, xMax, yMin, yMax] = m.map(v => Math.round(v * k));
+  return { advance, xMin, xMax, yMin, yMax };
+};
+
+/** Whether a glyph still has the width every new glyph starts with: then it takes the ghost's. */
+export const hasStartWidth = (p, g) => [0.5, 0.55].some(k => g.advance === Math.round(p.upm * k));

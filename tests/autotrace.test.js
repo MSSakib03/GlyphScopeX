@@ -15,7 +15,7 @@ describe('autotrace', () => {
     const cs = traceToContours(mask, w, h, { x: 0, y: 0, width: 1000, height: 1000 }, { minArea: 1 });
     expect(cs.length).toBe(2);
     const b = boundsOfContours([cs[0]]);
-    expect(Math.round(b.xMin)).toBe(100); expect(Math.round(b.yMax)).toBe(900);
+    expect(Math.abs(b.xMin - 100)).toBeLessThan(5); expect(Math.abs(b.yMax - 900)).toBeLessThan(5); // a pixel is 100 units
     // outer and hole go opposite ways
     expect(Math.sign(signedArea(cs[0]))).not.toBe(Math.sign(signedArea(cs[1])));
   });

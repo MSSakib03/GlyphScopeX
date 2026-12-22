@@ -4,7 +4,7 @@
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Replace, Columns2, FileText, Combine } from 'lucide-react';
+import { ChevronLeft, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn, plural } from '../utils/utils';
 import { familyName, glyphBounds } from '../fontlab/engine/project';
@@ -73,7 +73,7 @@ let tabSeq = 1;
 
 const Loading = () => <div className="p-10 text-center text-sm text-gray-500">Loading…</div>;
 
-const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFont, onTester, onCompare }) => {
+const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFont, onTester, onCompare, onChrome, darkMode, onToggleDark }) => {
   const tr = useT();
   const { doc, apply, undo, redo, jump, saved, revert, selectionRef, uiRef, resumedUi } = docApi;
   const project = doc.project;
@@ -149,13 +149,18 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
   const outlineIssues = useMemo(() => project.glyphs.reduce((n, g) => n + (!g.removed && g.contours?.length && glyphOutlineProblems(g).length ? 1 : 0), 0), [project]);
   const problemCount = issues.filter(i => i.severity !== 'info').length + (outlineIssues ? 1 : 0);
 
+  // Full canvas: only the menus, the tools and the letter
+  const full = !!ui.full && tab.type === 'text';
+  useEffect(() => { onChrome?.(full ? 'full' : 'editor'); }, [full]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onChrome?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---------------------------------------------------------------------------
   // Tabs
   // ---------------------------------------------------------------------------
-  const openTab = (type) => {
+  const openTab = (type, patch = {}) => {
     const has = ui.tabs.find(t => t.type === type);
-    if (has) { patchUi({ active: has.id }); return; }
-    const t = { id: type, type };
+    if (has) { patchUi(u => ({ active: has.id, tabs: u.tabs.map(x => (x.id === has.id ? { ...x, ...patch } : x)) })); return; }
+    const t = { id: type, type, ...patch };
     patchUi(u => ({ tabs: [...u.tabs, t], active: t.id }));
   };
   const newTextTab = (text) => {
@@ -226,9 +231,10 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
   const groups = useMemo(() => drawGroups(project), [project]);
   const upNext = useMemo(() => (g && (g.contours?.length || g.components?.length) ? nextToDraw(groups, current) : null), [groups, g, current]);
   const togglePanel = (id) => patchUi(u => (id === 'map' ? { map: u.map === false } : { [id]: !u[id] }));
+  // some of the outline commands also say how much they changed: { contours, added }
   const editContours = (fn, label) => {
     if (current === null) return;
-    apply((p) => { const cur = p.glyphs[current]; const next = fn(cur.contours); return next && next !== cur.contours ? setOutline(p, current, { contours: next }) : p; }, label);
+    apply((p) => { const cur = p.glyphs[current]; const made = fn(cur.contours); const next = Array.isArray(made) ? made : made?.contours; return next && next !== cur.contours ? setOutline(p, current, { contours: next }) : p; }, label);
   };
   const keysOrAll = () => (pointSel.size ? pointSel : null);
   const pickedContours = () => [...new Set([...pointSel].map(k => parseKey(k)[0]))];
@@ -445,13 +451,15 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
     ]);
     add('view', [
       { id: 'new-text', label: 'New text tab', keys: 'Alt+T', run: () => newTextTab() },
-      { id: 'focus-text', label: 'Text: type a line to draw in', keys: 'T', run: () => { if (tab.type !== 'text') newTextTab(); setFocusText(n => n + 1); }, noRepeat: true },
+      { id: 'focus-text', label: 'Text: type a line to draw in', keys: 'T', run: () => { if (tab.type !== 'text') newTextTab(); else setTab(tab.id, { showText: true }); setFocusText(n => n + 1); }, noRepeat: true },
       { id: 'close-tab', label: 'Close this tab', keys: 'Alt+W', when: () => (FIXED_TABS.some(f => f.id === tab.id) ? 'This tab stays open' : true), run: () => closeTab(tab.id) },
       '-',
-      { id: 'fit', label: 'Fit in the window', keys: 'Ctrl+0', when: () => (tab.type === 'text' ? true : 'Works in a text tab'), run: () => setTab(tab.id, { view: null }) },
-      { id: 'zoom-in', label: 'Zoom in', keys: 'Ctrl+=', when: () => (tab.type === 'text' && tab.view ? true : 'Works in a text tab'), run: () => setTab(tab.id, { view: { ...tab.view, s: tab.view.s * 1.25 } }) },
-      { id: 'zoom-out', label: 'Zoom out', keys: 'Ctrl+-', when: () => (tab.type === 'text' && tab.view ? true : 'Works in a text tab'), run: () => setTab(tab.id, { view: { ...tab.view, s: tab.view.s / 1.25 } }) },
+      { id: 'fit', label: 'Fit in the window', keys: 'Ctrl+0', when: () => (tab.type === 'text' ? true : 'Works in a text tab'), run: () => setZoomTo({ z: 'fit' }) },
+      { id: 'zoom-in', label: 'Zoom in', keys: 'Ctrl+=', when: () => (tab.type === 'text' ? true : 'Works in a text tab'), run: () => setZoomTo({ z: (zoom || 0.25) * 1.25 }), noRepeat: true },
+      { id: 'zoom-out', label: 'Zoom out', keys: 'Ctrl+-', when: () => (tab.type === 'text' ? true : 'Works in a text tab'), run: () => setZoomTo({ z: (zoom || 0.25) / 1.25 }), noRepeat: true },
+      { id: 'full', label: 'Full canvas: hide everything but the tools', keys: 'F', checked: full, when: () => (tab.type === 'text' ? true : 'Works while drawing a letter'), run: () => patchUi(u => ({ full: !u.full })), noRepeat: true },
       '-',
+      { id: 'show-ghost', label: 'Pale letter to draw over', checked: ui.display.ghost !== false, run: () => patchUi(u => ({ display: { ...u.display, ghost: u.display.ghost === false } })), noRepeat: true },
       { id: 'show-fill', label: 'Fill the outline', checked: ui.display.fill, run: () => patchUi(u => ({ display: { ...u.display, fill: !u.display.fill } })), noRepeat: true },
       { id: 'show-points', label: 'Show points', checked: ui.display.points, run: () => patchUi(u => ({ display: { ...u.display, points: !u.display.points } })), noRepeat: true },
       { id: 'show-metrics', label: 'Show metric lines', checked: ui.display.metrics, run: () => patchUi(u => ({ display: { ...u.display, metrics: !u.display.metrics } })), noRepeat: true },
@@ -472,7 +480,7 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
       { id: 'palette', label: 'Find a command or glyph', keys: 'Ctrl+K', run: () => setPalette(true), noRepeat: true },
     ]);
     return C;
-  }, [project, doc, current, pointSel, gridSel, tab, ui, lastCmd, onFontTab, g]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project, doc, current, pointSel, gridSel, tab, ui, lastCmd, onFontTab, g, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runnable = commands.filter(c => c !== '-' && !c.heading);
   const menuItems = useMemo(() => Object.fromEntries(MENUS.map(m => [m.id, commands.filter(c => c === '-' || c.heading ? false : c.menu === m.id).length ? (() => {
@@ -545,7 +553,7 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
         tab={tab} setTab={(patch) => setTab(tab.id, patch)} tool={ui.tool}
         pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} onStatus={setStatus} active
         onDisplay={(k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } }))} onPlaceImage={() => openPictures([], current)} onImageFile={(f) => openPictures([f], current)} onTrace={tracePictureNow} tracing={tracing}
-        onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} base={project} upNext={upNext} />
+        onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} />
     );
   } else if (tab.type === 'conjunct') {
     body = <ConjunctTab project={project} apply={apply} buffer={compiled.buffer} text={tab.text} setText={(text) => setTab(tab.id, { text })} onOpenGlyph={openGlyph} onFiles={(files, gid) => openPictures(files, gid)} />;
@@ -579,7 +587,7 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
       {/* title bar */}
       <div className="flex items-center gap-1 px-1.5 h-10 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <IconBtn icon={ChevronLeft} label="All projects" onClick={onHome} />
-        <div className="min-w-0 max-w-[14rem] mr-1">
+        <div className="min-w-0 max-w-[14rem] max-sm:max-w-[7.5rem] mr-1">
           <div className="text-[13px] font-semibold text-gray-900 dark:text-white truncate" title={doc.name}>{doc.name}</div>
           <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{tr(saved ? 'Saved on this device' : 'Saving…')}{compiled.error ? ' · preview failed' : ''}</div>
         </div>
@@ -587,6 +595,7 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
         <div className="flex-1" />
         <IconBtn icon={Undo2} label={doc.past.length ? `Undo ${doc.past[doc.past.length - 1].label}` : 'Undo'} keys="Ctrl+Z" disabled={!doc.past.length} onClick={undo} />
         <IconBtn icon={Redo2} label={doc.future.length ? `Redo ${doc.future[0].label}` : 'Redo'} keys="Ctrl+Shift+Z" disabled={!doc.future.length} onClick={redo} />
+        {onToggleDark && <IconBtn icon={darkMode ? Sun : Moon} label={darkMode ? 'Light theme' : 'Dark theme'} onClick={onToggleDark} className="max-sm:hidden" />}
         <button type="button" onClick={() => setProblemsOpen(o => !o)} title="Problems" className={cn('flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium', problemCount ? 'text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800')}>
           {problemCount ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}<span className="hidden sm:inline">{problemCount || 'No'} problem{problemCount === 1 ? '' : 's'}</span>
         </button>
@@ -602,10 +611,10 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
         masters={masterList.map(m => ({ ...m, on: (m.main && !master) || m.name === master }))} frame={frame} current={current} onMaster={(name) => patchUi({ master: name })}
         flag={g?.meta?.flag} onFlag={(flag) => { const ids = targets(); if (ids.length) apply((p) => setMeta(p, ids, { flag }), flag ? 'Flagged' : 'Removed flags'); }}
         zoom={zoom} onZoom={(z) => setZoomTo({ z })} onSearch={() => setPalette(true)}
-        panels={{ map: ui.map !== false, preview: !!ui.preview, inspector: ui.inspector, help: !!ui.help }} onPanel={togglePanel} />
+        full={tab.type === 'text' ? full : null} onFull={() => patchUi(u => ({ full: !u.full }))} panels={{ map: ui.map !== false, preview: !!ui.preview, inspector: ui.inspector, help: !!ui.help }} onPanel={togglePanel} />
 
       {/* tabs */}
-      <div className="flex items-end gap-0.5 px-1.5 pt-1 border-b border-gray-200 dark:border-gray-800 bg-gray-100/70 dark:bg-gray-900/60 overflow-x-auto no-scrollbar" role="tablist" aria-label="Open views">
+      {!full && <div className="flex items-end gap-0.5 px-1.5 pt-1 border-b border-gray-200 dark:border-gray-800 bg-gray-100/70 dark:bg-gray-900/60 overflow-x-auto no-scrollbar" role="tablist" aria-label="Open views">
         {ui.tabs.map(t => {
           const Icon = tabIcon(t);
           const on = t.id === tab.id;
@@ -623,21 +632,21 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
         {Object.entries(PAGE_TABS).filter(([type]) => (type !== 'conjunct' || hasClusters) && !ui.tabs.some(t => t.type === type)).map(([type, p]) => (
           <button key={type} type="button" onClick={() => openTab(type)} className="hidden md:flex items-center gap-1 h-7 px-2 mb-0.5 rounded-md text-[11px] text-gray-500 hover:bg-white dark:hover:bg-gray-800 hover:text-gray-800 dark:hover:text-gray-200"><p.icon size={12} /> {tr(p.label)}</button>
         ))}
-      </div>
+      </div>}
 
       <div className="flex-1 min-h-0 flex relative">
-        {ui.map !== false && tab.type === 'text' && <FontMapPanel project={shown} current={current} onPick={(gid) => ((tab.text || '').includes('/?') ? (setCurrent(gid), setGridSelState(new Set([gid])), setTab(tab.id, { activeIdx: undefined, view: null })) : openGlyph(gid))} onOpen={openGlyph} onFiles={(files, gid) => openPictures(files, gid)} onAdd={() => setDialog('add')} />}
+        {!full && ui.map !== false && tab.type === 'text' && <FontMapPanel project={shown} current={current} onPick={(gid) => ((tab.text || '').includes('/?') ? (setCurrent(gid), setGridSelState(new Set([gid])), setTab(tab.id, { activeIdx: undefined, view: null })) : openGlyph(gid))} onOpen={openGlyph} onFiles={(files, gid) => openPictures(files, gid)} onAdd={() => setDialog('add')} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950">{body}</main>
-          {ui.preview && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={(previewText) => patchUi({ previewText })} onClose={() => patchUi({ preview: false })}
+          {!full && ui.preview && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={(previewText) => patchUi({ previewText })} onClose={() => patchUi({ preview: false })}
             fallback={tab.type === 'conjunct' && tab.text ? `${tab.text} ${tab.text}া ${tab.text}ি ${tab.text}ু ${tab.text}ে` : previewSample} />}
         </div>
         {ui.help && <HelpPanel page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
-        {ui.inspector && ['font', 'text'].includes(tab.type) && (
+        {!full && ui.inspector && ['font', 'text'].includes(tab.type) && (
           <aside className="w-[300px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 max-md:absolute max-md:right-0 max-md:inset-y-0 max-md:z-30 max-md:shadow-2xl" aria-label="Inspector">
             <Inspector doc={doc} apply={apply} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={openGlyph} onTrace={tracePictureNow}
               topPanels={tab.type === 'text' && g ? <>
-                <MastersPanel project={project} current={current} info={masterInfo} master={master} onMaster={(name) => patchUi({ master: name })} onManage={() => openTab('info')} />
+                <MastersPanel project={project} current={current} info={masterInfo} master={master} onMaster={(name) => patchUi({ master: name })} onManage={() => openTab('info', { page: 'masters' })} />
                 <ElementsPanel project={shown} apply={applyShown} current={current} pointSel={pointSel} setPointSel={setPointSel} onOpenGlyph={openGlyph} />
               </> : null} />
           </aside>
@@ -660,7 +669,7 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
       )}
 
       {/* status bar */}
-      <div className="flex items-center gap-3 px-3 h-6 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
+      {!full && <div className="flex items-center gap-3 px-3 h-6 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
         {g ? <span className="truncate"><span className="text-gray-800 dark:text-gray-200">{g.name}</span>{g.unicodes[0] !== undefined && ` · U+${g.unicodes[0].toString(16).toUpperCase().padStart(4, '0')}`} · width {g.advance}</span> : <span>No glyph open</span>}
         {pointSel.size > 0 && tab.type === 'text' && <span>{plural(pointSel.size, 'point')} selected</span>}
         {onFontTab && gridSel.size > 1 && <span>{plural(gridSel.size, 'glyph')} selected</span>}
@@ -674,7 +683,7 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
           </select>
         )}
         <span className="hidden sm:inline">{plural(project.glyphs.filter(x => !x.removed).length, 'glyph')}{edited ? ` · ${edited} changed` : ''}</span>
-      </div>
+      </div>}
 
       {palette && <CommandPalette commands={runnable} ctx={ctx} project={project} onGlyph={(gid) => (onFontTab ? (setGridSelState(new Set([gid])), setCurrent(gid)) : openGlyph(gid))} onClose={() => setPalette(false)} />}
       {dialog === 'add' && <AddGlyphsDialog project={project} onClose={() => setDialog(null)} onAdd={(list) => apply((p) => list.reduce((acc, it) => addGlyph(acc, { name: it.name, unicodes: it.unicodes }), p), list.length === 1 ? `Added ${list[0].name}` : `Added ${plural(list.length, 'glyph')}`)} />}
