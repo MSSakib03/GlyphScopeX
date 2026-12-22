@@ -18,7 +18,7 @@ export const saveCurrentPart = (name, contours, upm, store = storage()) => {
   if (!clean || !contours?.length) return listParts(store);
   let x0 = Infinity; let y0 = Infinity;
   contours.forEach(c => c.forEach(p => { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); }));
-  const part = { name: clean, upm, saved: Date.now(), contours: contours.map(c => c.map(p => ({ x: Math.round(p.x - x0), y: Math.round(p.y - y0), on: p.on !== false }))) };
+  const part = { name: clean, upm, saved: Date.now(), contours: contours.map(c => c.map(p => ({ x: Math.round(p.x - x0), y: Math.round(p.y - y0), on: p.on !== false, ...(p.cubic ? { cubic: true } : {}) }))) };
   return write([part, ...listParts(store).filter(p => p.name !== clean)], store);
 };
 
@@ -27,7 +27,7 @@ export const removePart = (name, store = storage()) => write(listParts(store).fi
 /** The part's contours sized for a font of `upm` units and moved by (dx, dy). */
 export const placePart = (part, upm, dx = 0, dy = 0) => {
   const k = upm / (part.upm || upm);
-  return part.contours.map(c => c.map(p => ({ x: Math.round(p.x * k + dx), y: Math.round(p.y * k + dy), on: p.on })));
+  return part.contours.map(c => c.map(p => ({ x: Math.round(p.x * k + dx), y: Math.round(p.y * k + dy), on: p.on, ...(p.cubic ? { cubic: true } : {}) })));
 };
 
 /** A small SVG path of the part for its button. */

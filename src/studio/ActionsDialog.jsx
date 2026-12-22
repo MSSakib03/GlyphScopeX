@@ -1,0 +1,221 @@
+// Actions (FontLab Actions, FontForge Element menu): effects and batch changes, chained into a
+// list of steps, previewed on one glyph and run on the selected glyphs or the whole font as one
+// undo step. Lists of steps can be saved, and shared as JSON files.
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { X, Plus, Trash2, ArrowUp, ArrowDown, Play, Save, Upload, Download, Wand2 } from 'lucide-react';
+import { saveAs } from 'file-saver';
+import toast from 'react-hot-toast';
+import { Button } from '../components/UIComponents';
+import { cn } from '../utils/utils';
+import { useT } from '../fontlab/i18n';
+import {
+  ACTIONS, actionById, defaultsOf, runActionSet,
+  listActionSets, saveActionSet, removeActionSet, actionSetToJson, actionSetFromJson,
+} from '../fontlab/engine/effects';
+import { loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
+import { resolveContours } from '../fontlab/engine/project';
+import { targetGlyphs } from './toolHelpers';
+import GlyphThumb from './GlyphThumb';
+import { fieldCls, labelCls } from './styles';
+
+const GROUPS = [...new Set(ACTIONS.map(a => a.group))];
+let nextKey = 1;
+const makeStep = (id, settings) => ({ key: nextKey++, id, settings: { ...defaultsOf(actionById(id)), ...(settings || {}) } });
+
+const ActionsDialog = ({ project, apply, gids, onClose }) => {
+  const t = useT();
+  const picked = useMemo(() => (gids ? [...gids] : []).filter(i => project.glyphs[i] && !project.glyphs[i].removed), [gids, project]);
+  const [scope, setScope] = useState(picked.length ? 'selected' : 'all');
+  const [steps, setSteps] = useState([]);
+  const [sets, setSets] = useState(listActionSets);
+  const [setName, setSetName] = useState('');
+  const [ready, setReady] = useState(pathOpsReady);
+  const [loadError, setLoadError] = useState('');
+  const fileRef = useRef(null);
+
+  const needsPathOps = steps.some(s => actionById(s.id)?.needsPathOps);
+  useEffect(() => {
+    if (!needsPathOps || ready) return;
+    let alive = true;
+    loadPathOps().then(() => { if (alive) setReady(true); }).catch((err) => { if (alive) setLoadError(String(err?.message || err)); });
+    return () => { alive = false; };
+  }, [needsPathOps, ready]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const ids = useMemo(() => targetGlyphs(project, scope === 'selected' ? picked : null), [project, scope, picked]);
+  const sample = useMemo(() => ids.find(i => resolveContours(project, i).length) ?? null, [ids, project]);
+  const waiting = needsPathOps && !ready;
+
+  const preview = useMemo(() => {
+    if (sample === null) return null;
+    const before = { contours: resolveContours(project, sample), advance: project.glyphs[sample].advance };
+    if (!steps.length || waiting) return { before, after: null };
+    try {
+      const res = runActionSet(project, steps, [sample]);
+      return { before, after: { contours: resolveContours(res.project, sample), advance: res.project.glyphs[sample].advance } };
+    } catch (err) { return { before, after: null, error: String(err?.message || err) }; }
+  }, [project, sample, steps, waiting]);
+
+  const add = (id) => setSteps(s => [...s, makeStep(id)]);
+  const change = (key, k, v) => setSteps(s => s.map(st => (st.key === key ? { ...st, settings: { ...st.settings, [k]: v } } : st)));
+  const move = (i, d) => setSteps(s => { const n = s.slice(); const j = i + d; if (j < 0 || j >= n.length) return s; [n[i], n[j]] = [n[j], n[i]]; return n; });
+  const drop = (key) => setSteps(s => s.filter(st => st.key !== key));
+  const plain = () => steps.map(s => ({ id: s.id, settings: s.settings }));
+
+  const run = async () => {
+    if (!steps.length) return;
+    if (needsPathOps && !pathOpsReady()) {
+      try { await loadPathOps(); setReady(true); } catch (err) { toast.error(t('The shape tools could not load: {e}', { e: err?.message || err })); return; }
+    }
+    const list = plain();
+    const res = runActionSet(project, list, ids);
+    if (!res.changed.length) { toast(t('Nothing changed.')); return; }
+    const label = list.length === 1 ? actionById(list[0].id).label : 'Actions';
+    apply((p) => (p === project ? res.project : runActionSet(p, list, ids).project), label);
+    const msg = t('Changed {n} glyphs. Undo puts them back.', { n: res.changed.length });
+    if (res.failed.length) toast(`${msg} ${t('{n} could not be changed.', { n: res.failed.length })}`, { duration: 6000 }); else toast.success(msg);
+    onClose();
+  };
+
+  const saveSet = () => {
+    const n = setName.trim();
+    if (!n || !steps.length) return;
+    setSets(saveActionSet(n, plain()));
+    toast.success(t('Saved “{n}”.', { n }));
+  };
+  const loadSet = (name) => { const s = sets.find(x => x.name === name); if (!s) return; setSteps(s.steps.map(st => makeStep(st.id, st.settings))); setSetName(s.name); };
+  const exportSet = () => {
+    const name = setName.trim() || 'Actions';
+    saveAs(new Blob([actionSetToJson({ name, steps: plain() })], { type: 'application/json' }), `${name.replace(/[^\w\u0080-\uffff -]+/g, '_')}.json`);
+  };
+  const importSet = async (file) => {
+    if (!file) return;
+    try {
+      const s = actionSetFromJson(await file.text());
+      setSteps(s.steps.map(st => makeStep(st.id, st.settings))); setSetName(s.name);
+      setSets(saveActionSet(s.name, s.steps));
+      toast.success(t('Imported “{n}”.', { n: s.name }));
+    } catch (err) { toast.error(t('That file could not be read: {e}', { e: err?.message || err })); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start sm:items-center justify-center p-2 sm:p-6" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-label={t('Actions')} className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
+        <div className="flex items-center gap-2 px-4 h-11 border-b border-gray-100 dark:border-gray-800">
+          <Wand2 size={16} className="text-brand-600 dark:text-brand-400" />
+          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Actions')}</h2>
+          <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={16} /></button>
+        </div>
+
+        <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[14rem_1fr_15rem] overflow-y-auto md:overflow-hidden">
+          {/* the actions, by group */}
+          <div className="md:overflow-y-auto custom-scrollbar border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800 p-3 space-y-3">
+            {GROUPS.map(gr => (
+              <div key={gr}>
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-1">{t(gr)}</div>
+                <div className="space-y-0.5">
+                  {ACTIONS.filter(a => a.group === gr).map(a => (
+                    <button key={a.id} type="button" onClick={() => add(a.id)} title={a.help ? t(a.help) : undefined}
+                      className="w-full flex items-center gap-1.5 px-2 py-1 rounded-md text-left text-[12px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">
+                      <Plus size={12} className="shrink-0 text-gray-400" /><span className="truncate">{t(a.label)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* the steps */}
+          <div className="md:overflow-y-auto custom-scrollbar p-3 space-y-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <select aria-label={t('Saved action sets')} value="" onChange={(e) => loadSet(e.target.value)} className={cn(fieldCls, 'w-auto')} disabled={!sets.length}>
+                <option value="">{sets.length ? t('Open a saved set…') : t('No saved sets yet')}</option>
+                {sets.map(s => <option key={s.name} value={s.name}>{s.name} ({s.steps.length})</option>)}
+              </select>
+              <input value={setName} onChange={(e) => setSetName(e.target.value)} placeholder={t('Name of this set')} aria-label={t('Name of this set')} className={cn(fieldCls, 'flex-1 min-w-[8rem]')} />
+              <Button size="xs" variant="secondary" onClick={saveSet} disabled={!setName.trim() || !steps.length} title={t('Save these steps under this name')}><Save size={12} /> {t('Save')}</Button>
+              {sets.some(s => s.name === setName.trim()) && <Button size="xs" variant="ghost" onClick={() => { setSets(removeActionSet(setName.trim())); setSetName(''); }} title={t('Delete the saved set')}><Trash2 size={12} /></Button>}
+              <Button size="xs" variant="ghost" onClick={exportSet} disabled={!steps.length} title={t('Download these steps as a file to share')}><Download size={12} /> {t('Export')}</Button>
+              <Button size="xs" variant="ghost" onClick={() => fileRef.current?.click()} title={t('Open a set someone shared')}><Upload size={12} /> {t('Import')}</Button>
+              <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={(e) => { importSet(e.target.files?.[0]); e.target.value = ''; }} />
+            </div>
+
+            {!steps.length && <p className="text-xs text-gray-500 dark:text-gray-400 py-6 text-center">{t('Pick actions on the left. They run from top to bottom, as one change.')}</p>}
+            {steps.map((st, i) => {
+              const a = actionById(st.id);
+              return (
+                <div key={st.key} className="rounded-lg border border-gray-200 dark:border-gray-700 p-2">
+                  <div className="flex items-center gap-1">
+                    <span className="text-[11px] tabular-nums text-gray-400 w-4">{i + 1}</span>
+                    <span className="flex-1 min-w-0 truncate text-[13px] font-medium text-gray-800 dark:text-gray-100">{t(a.label)}</span>
+                    {a.needsPathOps && waiting && <span className="text-[10px] text-amber-600">{t('Loading…')}</span>}
+                    <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t('Move up')} className="p-1 rounded text-gray-400 hover:text-gray-700 disabled:opacity-30"><ArrowUp size={13} /></button>
+                    <button type="button" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label={t('Move down')} className="p-1 rounded text-gray-400 hover:text-gray-700 disabled:opacity-30"><ArrowDown size={13} /></button>
+                    <button type="button" onClick={() => drop(st.key)} aria-label={t('Remove')} className="p-1 rounded text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
+                  </div>
+                  {a.help && <p className="mt-0.5 pl-5 text-[11px] text-gray-500 dark:text-gray-400">{t(a.help)}</p>}
+                  {a.settings?.length > 0 && (
+                    <div className="mt-1.5 pl-5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {a.settings.map(s => (s.type === 'bool' ? (
+                        <label key={s.key} className="flex items-center gap-2 text-[12px] text-gray-700 dark:text-gray-200">
+                          <input type="checkbox" checked={!!st.settings[s.key]} onChange={(e) => change(st.key, s.key, e.target.checked)} />{t(s.label)}
+                        </label>
+                      ) : (
+                        <label key={s.key} className="block">
+                          <span className={labelCls}>{t(s.label)}</span>
+                          <input inputMode="decimal" value={st.settings[s.key] ?? ''} onChange={(e) => change(st.key, s.key, e.target.value)} className={cn(fieldCls, 'mt-0.5 tabular-nums')} />
+                        </label>
+                      )))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* before and after */}
+          <div className="md:overflow-y-auto custom-scrollbar border-t md:border-t-0 md:border-l border-gray-100 dark:border-gray-800 p-3 space-y-2">
+            <div className={labelCls}>{t('Preview')}{sample !== null ? `: ${project.glyphs[sample].name}` : ''}</div>
+            {!preview && <p className="text-xs text-gray-500">{t('None of these glyphs is drawn yet.')}</p>}
+            {preview && (
+              <div className="grid grid-cols-2 md:grid-cols-1 gap-2">
+                <figure className="rounded-lg border border-gray-200 dark:border-gray-700 p-1">
+                  <GlyphThumb contours={preview.before.contours} advance={preview.before.advance} className="w-full h-32" label={t('Before')} />
+                  <figcaption className="text-center text-[10px] text-gray-400">{t('Before')}</figcaption>
+                </figure>
+                <figure className="rounded-lg border border-brand-200 dark:border-brand-800 p-1">
+                  {preview.after
+                    ? <GlyphThumb contours={preview.after.contours} advance={preview.after.advance} className="w-full h-32" label={t('After')} />
+                    : <div className="h-32 flex items-center justify-center text-[11px] text-gray-400 text-center px-2">{loadError ? t('The shape tools could not load: {e}', { e: loadError }) : preview.error || (waiting ? t('Loading…') : t('Add a step to see it here.'))}</div>}
+                  <figcaption className="text-center text-[10px] text-gray-400">{t('After')}</figcaption>
+                </figure>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
+          <div role="radiogroup" aria-label={t('Glyphs to change')} className="mr-auto flex items-center gap-3 text-[12px] text-gray-700 dark:text-gray-200">
+            <label className={cn('flex items-center gap-1.5', !picked.length && 'opacity-40')}>
+              <input type="radio" name="actions-scope" checked={scope === 'selected'} disabled={!picked.length} onChange={() => setScope('selected')} />
+              {t('Selected glyphs ({n})', { n: picked.length })}
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="radio" name="actions-scope" checked={scope === 'all'} onChange={() => setScope('all')} />
+              {t('Every glyph ({n})', { n: targetGlyphs(project, null).length })}
+            </label>
+          </div>
+          <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
+          <Button onClick={run} disabled={!steps.length || !!loadError}><Play size={14} /> {waiting ? t('Loading…') : t('Run on {n} glyphs', { n: ids.length })}</Button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default ActionsDialog;
