@@ -6,7 +6,7 @@
 import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
-import { ChevronLeft, ChevronRight, Check, Type, PenLine, Shapes, AlignJustify, Megaphone, FolderUp, Search, X, Plus, Globe2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Check, Type, PenLine, Shapes, AlignJustify, Megaphone, FolderUp, Search, X, Plus, Globe2, Blocks, AlertTriangle } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { createFont, metricsOf, copyDrawingsFrom } from '../fontlab/engine/newFont';
@@ -18,6 +18,7 @@ import { makeJoiningForms } from '../fontlab/engine/joining';
 import { SCRIPTS, SCRIPT_BY_ID, CLUSTER_SEEDS, metricsForScripts, scriptName } from '../fontlab/engine/scripts';
 import { TARGET_SETS, LANGUAGES, targetSet, languageName } from './glyphSets';
 import NumberField from './NumberField';
+import BlockPicker from './BlockPicker';
 import { fieldCls, labelCls } from './styles';
 import { useT } from '../fontlab/i18n';
 
@@ -79,6 +80,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   const [picks, setPicks] = useState(['lang:en']);
   const [query, setQuery] = useState('');
   const [showScripts, setShowScripts] = useState(false);
+  const [showBlocks, setShowBlocks] = useState(false);
   const [family, setFamily] = useState('');
   const [style, setStyle] = useState('Regular');
   const [designer, setDesigner] = useState('');
@@ -106,6 +108,10 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   };
   const addPick = (id) => { if (!picks.includes(id) && targetSet(id)) setPickList([...picks, id]); setQuery(''); };
   const removePick = (id) => setPickList(picks.filter(x => x !== id));
+  const blockPicks = picks.filter(id => id.startsWith('block:')).map(id => id.slice(6));
+  const toggleBlock = (name) => { const id = `block:${name}`; if (picks.includes(id)) removePick(id); else addPick(id); };
+  // a set's name, with 'Unicode block' in the interface language
+  const pickLabel = (id) => { const s = targetSet(id); if (!s) return id; return s.block ? `${t('Unicode block')}: ${s.block}` : s.label; };
   const editMetric = (key, v) => { setTouched(true); setMetrics(m => ({ ...m, [key]: v })); };
 
   // Search languages by English name, own name, code or script
@@ -226,7 +232,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
                   )}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {picks.map(id => <Chip key={id} label={targetSet(id)?.label || id} hint={(targetSet(id)?.cps.length || 0).toLocaleString()} onRemove={() => removePick(id)} />)}
+                  {picks.map(id => <Chip key={id} label={pickLabel(id)} hint={(targetSet(id)?.cps.length || 0).toLocaleString()} onRemove={() => removePick(id)} />)}
                   {!picks.length && <span className="text-xs text-gray-500">{t('No language yet: search above or pick one below.')}</span>}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Common languages">
@@ -251,6 +257,16 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
                         </button>
                       );
                     })}
+                  </div>
+                )}
+              </section>
+
+              <section>
+                <button type="button" onClick={() => setShowBlocks(v => !v)} aria-expanded={showBlocks} className="flex items-center gap-1.5 text-sm font-medium text-brand-700 dark:text-brand-300"><Blocks size={15} /> {t(showBlocks ? 'Hide the Unicode blocks' : 'Or Unicode blocks (every character of a block, for any script)')}</button>
+                {showBlocks && (
+                  <div className="mt-2">
+                    <p className="mb-1.5 text-[11px] text-gray-500">{t('Pick as many blocks as you like; their characters join the font’s character set, and the Font tab shows what is still missing in each.')}{blockPicks.length ? ` ${t('Chosen')}: ${blockPicks.length}.` : ''}</p>
+                    <BlockPicker selected={blockPicks} onToggle={toggleBlock} listClassName="max-h-72" />
                   </div>
                 )}
               </section>
@@ -304,11 +320,17 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
                 <span className={labelCls}>{t('Characters the font covers')}</span>
                 <ul className="mt-2 divide-y divide-gray-100 dark:divide-gray-800 rounded-lg border border-gray-200 dark:border-gray-800">
                   {picks.map(id => (
-                    <li key={id} className="flex items-center gap-2 px-3 py-2 text-sm"><span className="flex-1 text-gray-800 dark:text-gray-100">{targetSet(id)?.label}</span><span className="text-[11px] text-gray-400 tabular-nums">{(targetSet(id)?.cps.length || 0).toLocaleString()}</span>
-                      <button type="button" onClick={() => removePick(id)} aria-label={`Remove ${targetSet(id)?.label}`} className="p-1 rounded text-gray-400 hover:text-red-600"><X size={13} /></button></li>
+                    <li key={id} className="flex items-center gap-2 px-3 py-2 text-sm"><span className="flex-1 text-gray-800 dark:text-gray-100">{pickLabel(id)}</span><span className="text-[11px] text-gray-400 tabular-nums">{(targetSet(id)?.cps.length || 0).toLocaleString()}</span>
+                      <button type="button" onClick={() => removePick(id)} aria-label={`Remove ${pickLabel(id)}`} className="p-1 rounded text-gray-400 hover:text-red-600"><X size={13} /></button></li>
                   ))}
                   {!picks.length && <li className="px-3 py-2 text-xs text-gray-500">{t('No language chosen.')}</li>}
                 </ul>
+                {cps.length > 3000 && (
+                  <p className="mt-2 flex items-start gap-2 p-2.5 rounded-lg bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200 text-xs">
+                    <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                    <span>{t('{n} characters: a big font takes longer to make, save and download. You can start smaller and add blocks later with Add glyphs.', { n: cps.length.toLocaleString() })}</span>
+                  </p>
+                )}
                 {kind === 'icons' && <div className="mt-3 w-40"><NumberField label="Icons (private use)" value={iconCount} min={1} max={2000} onChange={setIconCount} /></div>}
                 <label className="block mt-3"><span className={labelCls}>{t('Other characters (type or paste them)')}</span><input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="€ ₹ ৳ ₺ …" className={cn(fieldCls, 'mt-0.5 text-sm py-2')} /></label>
               </div>

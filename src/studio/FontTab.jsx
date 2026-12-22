@@ -13,6 +13,7 @@ import { FLAGS } from '../editor/editorUtils';
 import { sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
 import { IconBtn } from './ui';
 import { useT } from '../fontlab/i18n';
+import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/unicodeBlocks';
 import { fieldCls } from './styles';
 
 const CAPTIONS = [
@@ -43,12 +44,12 @@ const captionOf = (project, item, kind) => {
   return charOf(g) || g.name;
 };
 
-const SidebarRow = ({ label, count, active, onClick, swatch, indent = false }) => (
-  <button type="button" onClick={onClick} aria-pressed={active}
+const SidebarRow = ({ label, count, total, title, active, onClick, swatch, indent = false }) => (
+  <button type="button" onClick={onClick} aria-pressed={active} title={title}
     className={cn('w-full flex items-center gap-2 pr-2 py-1 rounded-md text-left text-[13px]', indent ? 'pl-5' : 'pl-2', active ? 'bg-brand-100 text-brand-900 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
     {swatch && <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: swatch }} />}
     <span className="flex-1 truncate">{label}</span>
-    {count !== undefined && <span className="text-[11px] tabular-nums text-gray-400">{count.toLocaleString()}</span>}
+    {count !== undefined && <span className={cn('text-[11px] tabular-nums whitespace-nowrap', total !== undefined && count >= total ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400')}>{count.toLocaleString()}{total !== undefined ? `/${total.toLocaleString()}` : ''}</span>}
   </button>
 );
 
@@ -82,6 +83,9 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     return want.filter(cp => !haveCps.has(cp)).sort((a, b) => a - b);
   }, [project]);
 
+  // the Unicode blocks the font has characters in, with what each still lacks
+  const blocks = useMemo(() => blockCoverage(project), [project]);
+
   const groups = useMemo(() => {
     const live = info.filter(Boolean);
     const count = (f) => live.filter(f).length;
@@ -100,8 +104,16 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       sections: [...new Set(live.map(i => i.section))].map(id => ({ id: `section:${id}`, ...sectionInfo(id), count: count(i => i.section === id) })).sort((x, y) => x.order - y.order),
       tags: tags.map(t => ({ id: `tag:${t}`, label: t, count: count(i => (project.glyphs[i.gid].meta?.tags || []).includes(t)) })),
       flags: FLAGS.map(f => ({ id: `flag:${f.value}`, label: f.label, swatch: f.value, count: count(i => project.glyphs[i.gid].meta?.flag === f.value) })).filter(f => f.count),
+      blocks: blocks.map(r => ({ id: `block:${r.block.name}`, label: r.block.name, count: r.have, total: r.total, title: blockRangeLabel(r.block) })),
     };
-  }, [info, project, problems, ghosts]);
+  }, [info, project, problems, ghosts, blocks]);
+  const activeBlock = group.startsWith('block:') ? blockByName(group.slice(6)) : null;
+  const blockMissing = useMemo(() => (activeBlock ? blocks.find(r => r.block === activeBlock)?.missing || [] : []), [activeBlock, blocks]);
+  const addBlockMissing = () => {
+    if (!blockMissing.length) return;
+    if (blockMissing.length > 3000 && !window.confirm(tr('Add {n} glyphs? That is a lot: the font gets bigger and slower to work with.', { n: blockMissing.length.toLocaleString() }))) return;
+    onAddChars(blockMissing);
+  };
 
   const items = useMemo(() => {
     if (group === 'missing') return ghosts.map(cp => ({ ghost: true, cp, key: `c${cp}` }));
@@ -116,6 +128,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       if (k === 'section') return i.section === v;
       if (k === 'tag') return (project.glyphs[i.gid].meta?.tags || []).includes(v);
       if (k === 'flag') return project.glyphs[i.gid].meta?.flag === v;
+      if (k === 'block') return !!activeBlock && project.glyphs[i.gid].unicodes.some(cp => cp >= activeBlock.start && cp <= activeBlock.end);
       return true;
     };
     const list = info.filter(i => i && inGroup(i) && matches(project, i.gid, q)).map(i => ({ gid: i.gid, key: `g${i.gid}`, section: i.section }));
@@ -124,8 +137,10 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     else if (tab.sort === 'width') list.sort((a, b) => project.glyphs[a.gid].advance - project.glyphs[b.gid].advance);
     // ghosts of missing characters at the end of "All glyphs"
     if (group === 'all' && !q.trim() && ghosts.length) list.push(...ghosts.map(cp => ({ ghost: true, cp, key: `c${cp}` })));
+    // a Unicode block: its glyphs, then the characters of the block the font lacks, as ghosts
+    if (activeBlock && !q.trim() && blockMissing.length) list.push(...blockMissing.map(cp => ({ ghost: true, cp, key: `c${cp}` })));
     return list;
-  }, [info, group, q, project, problems, ghosts, tab.sort]);
+  }, [info, group, q, project, problems, ghosts, tab.sort, activeBlock, blockMissing]);
 
   // ---------------------------------------------------------------------------
   // Virtual grid: only the rows in view are drawn
@@ -206,6 +221,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           {sideGroup('Sections', groups.sections)}
           {sideGroup('Tags', groups.tags)}
           {sideGroup('Flags', groups.flags)}
+          {sideGroup('Unicode blocks', groups.blocks)}
         </aside>
       )}
       <div className="flex-1 min-w-0 flex flex-col" onKeyDown={onKey}>
@@ -213,6 +229,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           <IconBtn icon={PanelLeft} label={sidebar ? 'Hide the groups' : 'Show the groups'} active={sidebar} onClick={() => set({ sidebar: !sidebar })} className="hidden md:inline-flex" />
           <select aria-label="Group" value={group} onChange={(e) => set({ group: e.target.value })} className={cn(fieldCls, 'md:hidden w-36')}>
             {[...groups.main, ...groups.scripts, ...groups.sections].map(r => <option key={r.id} value={r.id}>{r.label} ({r.count})</option>)}
+            {groups.blocks.length > 0 && <optgroup label={tr('Unicode blocks')}>{groups.blocks.map(r => <option key={r.id} value={r.id}>{r.label} ({r.count}/{r.total})</option>)}</optgroup>}
           </select>
           <div className="relative flex-1 min-w-0 max-w-md">
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -222,6 +239,12 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
             {q && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-400 hover:text-gray-700"><X size={13} /></button>}
           </div>
           <span className="hidden sm:inline text-[11px] text-gray-400 tabular-nums whitespace-nowrap">{plural(items.length, 'glyph')}{selCount > 1 ? ` · ${selCount} selected` : ''}</span>
+          {activeBlock && blockMissing.length > 0 && (
+            <button type="button" onClick={addBlockMissing} title={`${activeBlock.name} · ${blockRangeLabel(activeBlock)}`}
+              className="shrink-0 inline-flex items-center gap-1 px-2 h-7 rounded-md border border-dashed border-brand-400 text-[11px] text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 whitespace-nowrap">
+              <Plus size={12} /> {tr('Add the {n} missing', { n: blockMissing.length.toLocaleString() })}
+            </button>
+          )}
           <div className="ml-auto flex items-center gap-1">
             <select aria-label="Caption" value={caption} onChange={(e) => set({ caption: e.target.value })} className={cn(fieldCls, 'w-28 hidden sm:block')}>
               {CAPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}

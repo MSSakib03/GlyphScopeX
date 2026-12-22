@@ -4,6 +4,7 @@
 import { uniName } from '../fontlab/engine/project';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript } from '../fontlab/engine/scripts';
 import LANGUAGES_DATA from '../data/languages.json';
+import { blockByName, assignedIn, scriptOfBlock } from '../fontlab/engine/unicodeBlocks';
 
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const has = (re) => (cp) => re.test(String.fromCodePoint(cp));
@@ -156,9 +157,17 @@ export const targetSet = (id) => {
     if (cps) set = { id, label: `${languageName(m[2])}${m[1] === 'lang+' ? ' (all letters)' : ''}`, script: scriptsOfText(LANGUAGES_DATA[m[2]][0])[0], lang: m[2], cps };
   }
   if (!set && m && m[1] === 'script' && SCRIPT_BY_ID[m[2]]) set = { id, label: `${scriptName(m[2])}: every character`, script: m[2], cps: scriptSet(m[2]) };
+  if (!set && String(id || '').startsWith('block:')) {
+    const b = blockByName(id.slice(6));
+    const sc = b ? scriptOfBlock(b) : null;
+    if (b) set = { id, label: `Unicode block: ${b.name}`, block: b.name, script: SCRIPT_BY_ID[sc] ? sc : undefined, cps: assignedIn(b) };
+  }
   setCache.set(id, set);
   return set;
 };
+
+/** The target set id of a Unicode block ('block:Bengali'). */
+export const blockSetId = (name) => `block:${name}`;
 
 /** A friendly label for a set id in the interface language. */
 export const targetLabel = (id, ui = 'en') => {
@@ -202,6 +211,22 @@ export const nameForChar = (cp) => (cp === 0x20 ? 'space' : cp === 0xA0 ? 'nbspa
  * glyph names (/a.ss01 or words with a dot or underscore: a.sc f_i).
  * @returns {{ name: string, unicodes: number[] }[]}
  */
+/** New glyphs for the characters a font lacks ({ name, unicodes }[]), named as parseGlyphList names them. */
+export const glyphListForCps = (cps, project) => {
+  const out = [];
+  const seenNames = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
+  const seenCps = new Set(project.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes));
+  cps.forEach((cp) => {
+    if (seenCps.has(cp) || cp < 0x20) return;
+    seenCps.add(cp);
+    let name = nameForChar(cp);
+    while (seenNames.has(name)) name += '.1';
+    seenNames.add(name);
+    out.push({ name, unicodes: [cp] });
+  });
+  return out;
+};
+
 export const parseGlyphList = (text, project) => {
   const out = [];
   const seenNames = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
