@@ -7,8 +7,10 @@ import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { sourceOf, setSource, setKernGroup } from '../fontlab/engine/source';
 import { groupAccented, groupBySides } from '../fontlab/engine/kernGroups';
+import { autoKernValues, applyAutoKern } from '../fontlab/engine/autoKern';
+import { useT } from '../fontlab/i18n';
 import { resolveContours } from '../fontlab/engine/project';
-import { scriptOf, SCRIPT_BY_ID } from '../fontlab/engine/scripts';
+import { scriptOf, SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
 import { verticalFrame } from '../fontlab/labUtils';
 import { parseGlyphList } from './glyphSets';
 import NumberField from './NumberField';
@@ -46,6 +48,36 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
       done = r; return r.project;
     }, 'Grouped letters by their sides');
     setTimeout(() => (done?.glyphs ? toast.success(`${plural(done.glyphs, 'glyph side')} put in ${plural(done.groups, 'group')}.`) : toast('No letters with sides alike enough to group.')), 0);
+  };
+  // Kerning from the shapes, for the letters typed (by default the font's own letters of its main script)
+  const t = useT();
+  const defaultLetters = useMemo(() => {
+    const main = mainScriptOf(project);
+    const out = [];
+    project.glyphs.forEach((g) => {
+      const cp = g.unicodes[0];
+      if (g.removed || cp === undefined || !(g.contours?.length || g.components?.length)) return;
+      const ch = String.fromCodePoint(cp);
+      if (/\p{L}/u.test(ch) && scriptOf(cp) === main && out.length < 60) out.push(ch);
+    });
+    return out.join('');
+  }, [project]);
+  const [akText, setAkText] = useState(null);
+  const [akStrength, setAkStrength] = useState(80);
+  const [akReplace, setAkReplace] = useState(false);
+  const autoKern = () => {
+    const chars = [...new Set([...(akText ?? defaultLetters)].filter(c => c.trim()))];
+    const gids = chars.map(c => project.glyphs.findIndex(g => !g.removed && g.unicodes.includes(c.codePointAt(0)))).filter(i => i >= 0);
+    if (gids.length < 2) { toast.error(t('Type at least two letters the font has.')); return; }
+    const pairs = gids.flatMap(a => gids.map(b => [a, b]));
+    let made = 0;
+    apply((p) => {
+      const f = verticalFrame(p);
+      const vals = autoKernValues(p, pairs, { resolve: (q, gid) => resolveContours(q, gid), bottom: f.bottom, top: f.top, strength: akStrength / 100, rtl: (gid) => SCRIPT_BY_ID[scriptOf(p.glyphs[gid].unicodes[0] ?? 0)]?.dir === 'rtl' });
+      made = vals.length;
+      return applyAutoKern(p, vals, { replace: akReplace });
+    }, t('Kerned from the shapes'));
+    setTimeout(() => (made ? toast.success(`${t('Pairs kerned')}: ${made} / ${pairs.length}`) : toast(t('Every pair already looks even.'))), 0);
   };
   const charOfName = useMemo(() => {
     const m = new Map();
@@ -118,6 +150,16 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
           </div>
           <Button size="sm" variant="outline" onClick={sideGroups} title="Letters of one script whose sides have the same shape: H I N M on the left, ب ت ث in Arabic, ক ফ in Bangla…"><Wand2 size={14} /> By the shape of the sides (any script)</Button>
           <p className="text-[10px] text-gray-500">Group glyphs whose sides have the same shape: the left sides of O C G Q, the right sides of O D Q.</p>
+        </div>
+        <div className="space-y-1.5 rounded-lg border border-gray-200 dark:border-gray-800 p-2.5">
+          <div className="text-xs font-semibold text-gray-800 dark:text-gray-100">{t('Kern automatically')}</div>
+          <p className="text-[10px] text-gray-500">{t('Every pair of these letters is measured: the white between them is made like the white between straight letters. Any script; right-to-left pairs are read right to left.')}</p>
+          <textarea value={akText ?? defaultLetters} onChange={(e) => setAkText(e.target.value)} rows={2} aria-label={t('Letters to kern')} className={cn(fieldCls, 'font-normal text-sm')} />
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-600 dark:text-gray-400">
+            <label className="flex items-center gap-1">{t('Strength')} <input type="range" min={20} max={120} value={akStrength} onChange={(e) => setAkStrength(Number(e.target.value))} className="w-24 accent-brand-600" /> {akStrength}%</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={akReplace} onChange={(e) => setAkReplace(e.target.checked)} className="accent-brand-600" /> {t('Replace kerning that is there')}</label>
+          </div>
+          <Button size="sm" onClick={autoKern}><Wand2 size={14} /> {t('Kern the pairs')}</Button>
         </div>
         {!groupRows.length && <p className="text-xs text-gray-500">Glyphs with the same shape on one side kern alike. Put them in a group from the inspector (Kern group fields), and kerning one kerns them all.</p>}
         <ul className="space-y-2">

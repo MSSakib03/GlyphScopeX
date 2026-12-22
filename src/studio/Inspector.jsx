@@ -18,6 +18,7 @@ import { suggestRecipe, layoutRecipe, buildFromRecipe } from '../fontlab/engine/
 import { hex } from '../fontlab/labUtils';
 import { colorLayersOf, palettesOf, cssColor, addColorLayer, splitIntoColorLayers, addShadowLayer, moveColorLayer, setColorLayers, keptColorTable, FOREGROUND } from '../fontlab/engine/color';
 import NumberField from './NumberField';
+import { LayersPanel, AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
 import { Panel, IconBtn } from './ui';
 import { fieldCls, labelCls } from './styles';
 
@@ -309,7 +310,7 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
   );
 };
 
-const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSel, gridSel, onFontTab, extraPanels, onOpenGlyph }) => {
+const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSel, gridSel, onFontTab, extraPanels, onOpenGlyph, onTrace }) => {
   const project = doc.project;
   const g = current !== null ? project.glyphs[current] : null;
   const many = onFontTab && gridSel.size > 1;
@@ -338,6 +339,10 @@ const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSe
       </Panel>
       <TransformPanel project={project} apply={apply} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} />
       {!onFontTab && g && !g.components?.length && setPointSel && <SelectionsPanel project={project} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
+      {!onFontTab && g && <LayersPanel project={project} apply={apply} current={current} onTrace={onTrace} />}
+      {!onFontTab && g && <AnchorsPanel project={project} apply={apply} current={current} />}
+      {!onFontTab && g && <GuidesPanel project={project} apply={apply} current={current} />}
+      {!onFontTab && g && <PartsLibraryPanel project={project} apply={apply} current={current} pointSel={pointSel} />}
       {g && !many && current > 0 && <ColorPanel project={project} apply={apply} current={current} onOpenGlyph={onOpenGlyph} />}
       {extraPanels}
       <HistoryPanel doc={doc} undo={undo} redo={redo} jump={jump} />

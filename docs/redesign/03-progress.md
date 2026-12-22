@@ -1,6 +1,6 @@
 # 3. Progress: where the Studio stands
 
-Branch `feat/studio`. Each line is a commit; lint, tests (73 files, 398 tests) and the build pass at each.
+Branch `feat/studio`. Each line is a commit; lint, tests (78 files, 426 tests) and the build pass at each.
 
 ## Done
 
@@ -16,6 +16,11 @@ Branch `feat/studio`. Each line is a commit; lint, tests (73 files, 398 tests) a
 | Sources | `.glyphs` (Glyphs 2 and 3) and `.glyphspackage`, `.designspace` with its UFOs (`engine/glyphsFile.js`): outlines, components, metrics, names, kerning groups and kerning, feature code, anchors, masters on their axes |
 | Kerning | Groups by the shape of each side for any script (`groupBySides`), the meeting side of right-to-left scripts on the left |
 | Vertical | A vertical column beside the text tab, shaped top to bottom by HarfBuzz (`layoutColumn`); Hangul step in Progress |
+| Drawing window | FontLab-like glyph window, grouped tool palette (brush, polygon and star, rotate, scale, anchor, picture), control bar, rulers and guides, selection box that resizes and turns, pathfinder, align, view aids, Layers / Anchors / Guides / Parts panels (`ControlBar.jsx`, `Rulers.jsx`, `GlyphPanels.jsx`, `engine/canvasOps.js`) |
+| Tracing | pictures behind a glyph traced into contours, sheets of letters traced into many glyphs (`engine/imageTrace.js`, `TraceSheetDialog.jsx`) |
+| Unicode blocks | new fonts, Add glyphs and the Font tab by block (`engine/unicodeBlocks.js`, `BlockPicker.jsx`) |
+| Brought back | actions and effects, scripts, generated small caps and figures, parts library and SVG import |
+| Auto kerning | pairs kerned from the shapes of their sides, any script (`engine/autoKern.js`) |
 | Font tab | glyph grid with missing characters as ghosts, groups by script and section, flags, tags, notes, search, list view |
 | Text tab | Draw (select, points, pen, rapid pen, pencil, eraser, shapes, knife, measure, mesh warp, hand, zoom), Space and Kern modes, right-to-left pairs |
 | Contour | extremes, inflections, points at crossings, simplify, harmonize, balance, start point, reverse, directions, align, round, overlap, background |
@@ -29,6 +34,8 @@ Branch `feat/studio`. Each line is a commit; lint, tests (73 files, 398 tests) a
 | Bangla | the whole Studio interface in Bangla, switched on the home page or in View |
 | Phone | the window fits; the inspector slides over and starts closed |
 | Old Lab | removed; side panel and glyph viewer buttons say "Edit in Studio" |
+
+The full account in Bangla, with a comparison against FontLab, Glyphs, FontForge, RoboFont and fontmake, is in `04-redesign-bn.md`.
 
 ## Left for later
 

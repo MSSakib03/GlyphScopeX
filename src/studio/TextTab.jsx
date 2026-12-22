@@ -13,8 +13,16 @@ import { allKeys, boundsOfKeys, keyOf, parseKey, movingSet, movePoints, nearestS
 import { knifeCut, fitFreehand, snapTo, rapidContour, meshWarp, meshNodes } from '../fontlab/engine/drawTools';
 import { lineHits } from '../fontlab/engine/contourOps';
 import { kernFor, setKern } from '../fontlab/engine/kerning';
-import { loadPathOps, eraseAlong } from '../fontlab/engine/pathops';
-import { pushTextHistory, sourceOf } from '../fontlab/engine/source';
+import { loadPathOps, eraseAlong, strokePolyline } from '../fontlab/engine/pathops';
+import { polygonContour, roundedRectContour, selectionBox, boxHandles, scaleByHandle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
+import { curvatureComb, directionMarks, inflectionMarks, gridLines } from '../fontlab/engine/viewAids';
+import { setAnchors, addAnchorClass, newAnchorClass } from '../fontlab/engine/anchors';
+import { setMeta } from '../fontlab/engine/source';
+import { transformPoints } from '../fontlab/editorOps';
+import { makeMatrix } from '../fontlab/engine/outline';
+import ControlBar from './ControlBar';
+import Rulers from './Rulers';
+import { pushTextHistory, sourceOf, setSource } from '../fontlab/engine/source';
 import { parseEditText, layoutEditText, TEXT_PRESETS } from '../editor/textLine';
 import { glyphPath, verticalFrame } from '../fontlab/labUtils';
 import { fieldCls } from './styles';
@@ -53,10 +61,6 @@ const metricLines = (p) => {
   return lines;
 };
 
-const rectContour = (a, b) => {
-  const [x0, x1] = [Math.min(a.x, b.x), Math.max(a.x, b.x)]; const [y0, y1] = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
-  return [{ x: r(x0), y: r(y0), on: true }, { x: r(x0), y: r(y1), on: true }, { x: r(x1), y: r(y1), on: true }, { x: r(x1), y: r(y0), on: true }];
-};
 const K = 0.5523;
 const ellipseContour = (a, b) => {
   const cx = (a.x + b.x) / 2; const cy = (a.y + b.y) / 2; const rx = Math.abs(b.x - a.x) / 2; const ry = Math.abs(b.y - a.y) / 2;
@@ -94,7 +98,7 @@ const keepSmooth = (contours, keys) => {
   return contours;
 };
 
-const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active }) => {
+const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active, onDisplay, onPlaceImage, onImageFile, onTrace, tracing }) => {
   const tr = useT();
   const g = current !== null ? project.glyphs[current] : null;
   const mode = tab.mode || 'draw';
@@ -148,6 +152,11 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const [rapid, setRapid] = useState(null); // Rapid tool: clicked points [{ x, y, smooth }]
   const [warpNodes, setWarpNodes] = useState(null); // mesh nodes while one is dragged
   const [snapGuide, setSnapGuide] = useState(null);
+  const [imgDraft, setImgDraft] = useState(null); // the picture while it is moved or resized
+  const [guideDraft, setGuideDraft] = useState(null); // { list: 'glyph'|'font', i, x?, y? } while a guide is dragged
+  const [anchorDraft, setAnchorDraft] = useState(null); // { id, role, x, y } while an anchor is dragged
+  const [cursorAt, setCursorAt] = useState(null); // pointer on screen, for the rulers
+  const [hoverBox, setHoverBox] = useState(null); // 'rotate' or a handle id over the selection box
   useEffect(() => { setDraft(null); setPen(null); setRapid(null); }, [current]);
 
   const contours = useMemo(() => draft || g?.contours || [], [draft, g]);
@@ -179,6 +188,17 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     });
   }, [baseLayout, kernDraft, spaceDraft, lineGap]);
   const act = activeIdx >= 0 ? layout[activeIdx] : null;
+  // guides of this glyph, and the font's upright ones (its level ones are among the metric lines)
+  const glyphGuides = useMemo(() => g?.meta?.guides || [], [g]);
+  const fontGuides = useMemo(() => (sourceOf(project).settings?.guides || []), [project]);
+  const img = imgDraft || (g?.meta?.image && !g.meta.image.hidden ? g.meta.image : null);
+  // anchors on this glyph (places where marks attach), from the font's anchor groups
+  const glyphAnchors = useMemo(() => {
+    if (!g) return [];
+    const out = [];
+    (project.anchors || []).forEach(c => ['bases', 'marks'].forEach(role => { const at = c[role]?.[g.name]; if (at) out.push({ id: c.id, name: c.name, role, x: at[0], y: at[1] }); }));
+    return out;
+  }, [project.anchors, g]);
 
   // ---------------------------------------------------------------------------
   // View: font units → screen pixels
@@ -255,10 +275,80 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (!snap) return { x, y };
     const pts = [];
     contours.forEach((c, ci) => c.forEach((p, pi) => { if (p.on && !exclude?.has(keyOf(ci, pi))) pts.push(p); }));
-    const res = snapTo(x, y, { xs: [0, g?.advance || 0], ys: lines.map(l => l.y), points: pts }, 6 / s);
+    const gx = [...glyphGuides, ...fontGuides].filter(gd => Number.isFinite(gd?.x)).map(gd => gd.x);
+    const gy = glyphGuides.filter(gd => Number.isFinite(gd?.y)).map(gd => gd.y);
+    const res = snapTo(x, y, { xs: [0, g?.advance || 0, ...gx], ys: [...lines.map(l => l.y), ...gy], points: pts }, 6 / s);
     setSnapGuide(res.sx || res.sy ? { x: res.sx ? res.x : null, y: res.sy ? res.y : null } : null);
     return { x: res.x, y: res.y };
   };
+
+  // guides, anchors, the selection box and the picture under the pointer
+  const guideAt = (sx, sy) => {
+    if (!act) return null;
+    const near = (v) => Math.abs(v) <= 4;
+    for (let i = glyphGuides.length - 1; i >= 0; i--) {
+      const gd = glyphGuides[i];
+      if (Number.isFinite(gd.y) && near(SY(act.by + gd.y) - sy)) return { list: 'glyph', i, axis: 'y' };
+      if (Number.isFinite(gd.x) && near(SX(act.ox + gd.x) - sx)) return { list: 'glyph', i, axis: 'x' };
+    }
+    for (let i = fontGuides.length - 1; i >= 0; i--) {
+      const gd = fontGuides[i];
+      if (Number.isFinite(gd?.x) && near(SX(act.ox + gd.x) - sx)) return { list: 'font', i, axis: 'x' };
+      if (Number.isFinite(gd?.y) && near(SY(act.by + gd.y) - sy) && sx > 60) return { list: 'font', i, axis: 'y' };
+    }
+    return null;
+  };
+  const anchorAt = (sx, sy) => {
+    if (!act) return null;
+    return glyphAnchors.find(a => Math.hypot(SX(act.ox + a.x) - sx, SY(act.by + a.y) - sy) <= 7) || null;
+  };
+  const addAnchorAt = (pt) => {
+    const ch = g.unicodes[0] !== undefined ? String.fromCodePoint(g.unicodes[0]) : '';
+    const role = tab.anchorRole || (/\p{M}/u.test(ch) || /comb|mark|sign/i.test(g.name) ? 'marks' : 'bases');
+    const classes = project.anchors || [];
+    const cls = classes.find(c => c.id === tab.anchorClass) || classes[0];
+    const at = [r(pt.x), r(pt.y)];
+    if (cls) { apply((p) => setAnchors(p, cls.id, role, [[g.name, at]]), `Placed the ${cls.name} anchor on ${g.name}`); return; }
+    const fresh = newAnchorClass('top', 'base');
+    apply((p) => setAnchors(addAnchorClass(p, fresh), fresh.id, role, [[g.name, at]]), `Placed the top anchor on ${g.name}`);
+    setTab({ anchorClass: fresh.id });
+  };
+  const selBox = tool === 'select' && mode === 'draw' && !pen ? selectionBox(contours, pointSel) : null;
+  const boxHit = (sx, sy) => {
+    if (!selBox || !act) return null;
+    const hs = boxHandles(selBox).map(([id, x, y]) => [id, SX(act.ox + x), SY(act.by + y)]);
+    const on = hs.find(([, x, y]) => Math.abs(x - sx) <= 5 && Math.abs(y - sy) <= 5);
+    if (on) return on[0];
+    const corner = hs.filter(([id]) => id.length === 2).find(([, x, y]) => { const d = Math.hypot(x - sx, y - sy); return d > 5 && d <= 20; });
+    if (!corner) return null;
+    // only outside the box
+    const X0 = SX(act.ox + selBox.xMin); const X1 = SX(act.ox + selBox.xMax); const Y0 = SY(act.by + selBox.yMax); const Y1 = SY(act.by + selBox.yMin);
+    return sx < X0 || sx > X1 || sy < Y0 || sy > Y1 ? 'rotate' : null;
+  };
+  const imageCorner = (sx, sy) => {
+    if (!img || !act) return null;
+    const cs = [['nw', img.x, img.y], ['ne', img.x + img.w, img.y], ['sw', img.x, img.y - img.h], ['se', img.x + img.w, img.y - img.h]];
+    const hit = cs.find(([, x, y]) => Math.hypot(SX(act.ox + x) - sx, SY(act.by + y) - sy) <= 8);
+    return hit ? hit[0] : null;
+  };
+  const shapeContour = (sh) => {
+    if (sh.kind === 'rect') return roundedRectContour(sh.a, sh.b, tab.radius || 0);
+    if (sh.kind === 'polygon') {
+      const rad = Math.hypot(sh.b.x - sh.a.x, sh.b.y - sh.a.y);
+      const rot = sh.upright ? 0 : (Math.atan2(sh.b.y - sh.a.y, sh.b.x - sh.a.x) * 180) / Math.PI - 90;
+      return polygonContour(sh.a.x, sh.a.y, rad, { sides: tab.sides || 6, inner: (tab.star || 0) / 100, rotate: rot });
+    }
+    return ellipseContour(sh.a, sh.b);
+  };
+  const addGuide = (gd) => { if (current !== null) apply((p) => setMeta(p, [current], { guides: [...(p.glyphs[current].meta?.guides || []), gd] }), 'Added a guide'); };
+  // the control bar edits the glyph's outline with these
+  const editFromBar = (fn, label, { pathOps = false } = {}) => {
+    if (current === null || !g) return;
+    const go = () => { const next = fn(g.contours); if (next && next !== g.contours) apply((p) => setOutline(p, current, { contours: next }), label); };
+    if (pathOps) loadPathOps().then(go).catch(() => toast.error('The shape tools could not load.'));
+    else go();
+  };
+  const patchGlyph = (patch, label, live = false) => { if (current !== null) apply((p) => setMeta(p, [current], patch), label, { record: !live }); };
 
   // ---------------------------------------------------------------------------
   // Pointer
@@ -306,6 +396,32 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       if (!hitPoint) { selectItem(hitIdx); return; }
     }
     if (current === null || !g) return;
+    // guides: drag one to move it; drop it on a ruler to remove it
+    if (['select', 'points', 'image', 'anchor'].includes(tool) && act) {
+      const gh = guideAt(L.sx, L.sy);
+      if (gh) { drag.current = { kind: 'guide', ...gh }; setGuideDraft(gh); return; }
+    }
+    // anchors: drag to move, Alt-click (anchor tool) to remove, click (anchor tool) to add
+    if (act && ['select', 'points', 'anchor'].includes(tool)) {
+      const an = anchorAt(L.sx, L.sy);
+      if (an && tool === 'anchor' && e.altKey) { apply((p) => setAnchors(p, an.id, an.role, [[g.name, null]]), `Removed the ${an.name} anchor`); return; }
+      if (an) { drag.current = { kind: 'anchor', an }; setAnchorDraft(an); return; }
+      if (tool === 'anchor') { addAnchorAt(snapPoint(L.gx, L.gy)); return; }
+    }
+    // the selection's box: its handles resize, just outside a corner turns
+    if (tool === 'select' && selBox) {
+      const h = boxHit(L.sx, L.sy);
+      if (h) { drag.current = { kind: h === 'rotate' ? 'turn' : 'resize', handle: h, start: L, base: contours, keys: pointSel, box: selBox }; return; }
+    }
+    // the picture to trace: drag to move it, its corners to resize it
+    if (tool === 'image') {
+      if (!img) { onPlaceImage?.(); return; }
+      const corner = imageCorner(L.sx, L.sy);
+      const inside = L.gx >= img.x && L.gx <= img.x + img.w && L.gy <= img.y && L.gy >= img.y - img.h;
+      if (img.locked) { if (corner || inside) toast('The picture is locked. Unlock it in the control bar to move it.', { id: 'img-lock' }); return; }
+      if (corner || inside) { drag.current = { kind: 'image', corner, start: L, base: img }; setImgDraft(img); }
+      return;
+    }
     if (g.components?.length && !['select', 'points'].includes(tool)) { toast('This glyph is built from parts. Decompose it first (Glyph menu) to draw on it.', { id: 'composite' }); return; }
 
     if (tool === 'select' || tool === 'points') {
@@ -337,7 +453,15 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       return;
     }
     if (tool === 'pen') { penDown(e, L); return; }
-    if (tool === 'rect' || tool === 'ellipse') { drag.current = { kind: 'shape', a: snapPoint(L.gx, L.gy) }; setShape({ kind: tool, a: drag.current.a, b: drag.current.a }); return; }
+    if (tool === 'rect' || tool === 'ellipse' || tool === 'polygon') { drag.current = { kind: 'shape', a: snapPoint(L.gx, L.gy) }; setShape({ kind: tool, a: drag.current.a, b: drag.current.a }); return; }
+    if (tool === 'rotate' || tool === 'scale') {
+      const keys = pointSel.size ? pointSel : allKeys(contours);
+      const b = boundsOfKeys(contours, keys);
+      if (!b) return;
+      drag.current = { kind: tool === 'rotate' ? 'turn' : 'scale', start: L, base: contours, keys, box: b };
+      return;
+    }
+    if (tool === 'brush') { drag.current = { kind: 'brush', pts: [{ x: L.gx, y: L.gy }] }; setStroke([{ x: L.gx, y: L.gy }]); return; }
     if (tool === 'knife' || tool === 'measure') { const a = { x: L.gx, y: L.gy }; drag.current = { kind: tool, a }; setLine({ a, b: a }); return; }
     if (tool === 'pencil' || tool === 'eraser') { drag.current = { kind: tool, pts: [{ x: L.gx, y: L.gy }] }; setStroke([{ x: L.gx, y: L.gy }]); return; }
     if (tool === 'rapid') {
@@ -361,8 +485,35 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const onMove = (e) => {
     const L = local(e);
     onStatus?.({ x: r(L.gx), y: r(L.gy) });
+    setCursorAt({ sx: L.sx, sy: L.sy });
     const d = drag.current;
-    if (!d) return;
+    if (!d) { if (tool === 'select' && selBox) { const h = boxHit(L.sx, L.sy); if (h !== hoverBox) setHoverBox(h); } else if (hoverBox) setHoverBox(null); return; }
+    if (d.kind === 'guide') {
+      const gone = d.axis === 'y' ? L.sy < 18 : L.sx < 18;
+      setGuideDraft({ ...d, v: d.axis === 'y' ? r(snap ? snapPoint(L.gx, L.gy).y : L.gy) : r(snap ? snapPoint(L.gx, L.gy).x : L.gx), gone });
+      return;
+    }
+    if (d.kind === 'anchor') { const sp = snapPoint(L.gx, L.gy); setAnchorDraft({ ...d.an, x: r(sp.x), y: r(sp.y) }); return; }
+    if (d.kind === 'image') {
+      const b = d.base;
+      setImgDraft(d.corner ? resizeImage(b, d.corner, L.gx, L.gy) : { ...b, x: r(b.x + L.gx - d.start.gx), y: r(b.y + L.gy - d.start.gy) });
+      return;
+    }
+    if (d.kind === 'resize') { setDraft(scaleByHandle(d.base, d.keys, d.box, d.handle, L.gx, L.gy, { fromCentre: e.altKey, keepRatio: e.shiftKey }).contours); return; }
+    if (d.kind === 'turn') {
+      const cx = (d.box.xMin + d.box.xMax) / 2; const cy = (d.box.yMin + d.box.yMax) / 2;
+      const res = rotateByDrag(d.base, d.keys, cx, cy, { x: d.start.gx, y: d.start.gy }, { x: L.gx, y: L.gy }, { step: e.shiftKey ? 15 : 0 });
+      d.deg = res.deg; setDraft(res.contours); return;
+    }
+    if (d.kind === 'scale') {
+      const cx = (d.box.xMin + d.box.xMax) / 2; const cy = (d.box.yMin + d.box.yMax) / 2;
+      const fx = Math.abs(d.start.gx - cx) > 2 ? (L.gx - cx) / (d.start.gx - cx) : 1;
+      const fy = Math.abs(d.start.gy - cy) > 2 ? (L.gy - cy) / (d.start.gy - cy) : 1;
+      const k = Math.hypot(L.gx - cx, L.gy - cy) / Math.max(1, Math.hypot(d.start.gx - cx, d.start.gy - cy));
+      const [sx, sy] = e.shiftKey ? [k, k] : [fx, fy];
+      setDraft(transformPoints(d.base, d.keys, makeMatrix({ sx, sy, ox: cx, oy: cy }))); return;
+    }
+    if (d.kind === 'brush') { d.pts.push({ x: L.gx, y: L.gy }); setStroke([...d.pts]); return; }
     if (d.kind === 'pan') { setView({ ...d.v, ox: d.v.ox + e.clientX - d.x, oy: d.v.oy + e.clientY - d.y }); return; }
     if (d.kind === 'space') { setSpaceDraft({ gid: d.gid, side: d.side, d: r((d.side === 'l' ? -1 : 1) * (L.wx - d.x0)) }); return; }
     if (d.kind === 'kern') { setKernDraft({ idx: d.idx, d: r(L.wx - d.x0) }); return; }
@@ -374,6 +525,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       return;
     }
     if (d.kind === 'marquee') { setMarquee(m => ({ ...m, x1: L.sx, y1: L.sy })); return; }
+    if (d.kind === 'shape' && shape?.kind === 'polygon') { setShape(sh => ({ ...sh, b: { x: L.gx, y: L.gy }, upright: e.shiftKey })); return; }
     if (d.kind === 'shape') {
       let b = snapPoint(L.gx, L.gy);
       if (e.shiftKey) { const w = Math.max(Math.abs(b.x - d.a.x), Math.abs(b.y - d.a.y)); b = { x: d.a.x + Math.sign(b.x - d.a.x || 1) * w, y: d.a.y + Math.sign(b.y - d.a.y || 1) * w }; }
@@ -431,6 +583,38 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       return;
     }
     if (d.kind === 'points') { if (draft) commitOutline(draft, pointSel.size === 1 ? 'Moved a point' : 'Moved points'); return; }
+    if (d.kind === 'guide') {
+      const gd = guideDraft; setGuideDraft(null);
+      if (!gd || (gd.v === undefined && !gd.gone)) return;
+      const list = gd.list === 'glyph' ? glyphGuides : fontGuides;
+      const next = gd.gone ? list.filter((_, i) => i !== gd.i) : list.map((x, i) => (i === gd.i ? { ...x, [gd.axis]: gd.v } : x));
+      const label = gd.gone ? 'Removed a guide' : 'Moved a guide';
+      if (gd.list === 'glyph') apply((p) => setMeta(p, [current], { guides: next }), label);
+      else apply((p) => setSource(p, { settings: { ...(sourceOf(p).settings || {}), guides: next } }), label);
+      return;
+    }
+    if (d.kind === 'anchor') {
+      const ad = anchorDraft; setAnchorDraft(null);
+      if (ad && (ad.x !== d.an.x || ad.y !== d.an.y)) apply((p) => setAnchors(p, ad.id, ad.role, [[g.name, [ad.x, ad.y]]]), `Moved the ${ad.name} anchor`);
+      return;
+    }
+    if (d.kind === 'image') {
+      const im = imgDraft; setImgDraft(null);
+      if (im && (im.x !== d.base.x || im.y !== d.base.y || im.w !== d.base.w)) apply((p) => setMeta(p, [current], { image: im }), d.corner ? 'Resized the picture' : 'Moved the picture');
+      return;
+    }
+    if (d.kind === 'resize' || d.kind === 'scale') { if (draft) commitOutline(draft, 'Resized the selection'); return; }
+    if (d.kind === 'turn') { if (draft) commitOutline(draft, d.deg ? `Turned by ${Math.round(d.deg)}°` : 'Turned the selection'); return; }
+    if (d.kind === 'brush') {
+      setStroke(null);
+      if (d.pts.length < 2) return;
+      const width = tab.brush ?? Math.round(project.upm * 0.08);
+      loadPathOps().then(() => {
+        const band = strokePolyline(d.pts, width, { cap: tab.brushCap || 'round' });
+        if (band.length) commitOutline([...g.contours, ...band], 'Painted with the brush');
+      }).catch(() => toast.error('The shape tools could not load.'));
+      return;
+    }
     if (d.kind === 'marquee') {
       const m = marquee; setMarquee(null);
       if (!m || !act) return;
@@ -443,11 +627,11 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     if (d.kind === 'shape') {
       const sh = shape; setShape(null);
-      if (!sh || Math.abs(sh.b.x - sh.a.x) < 2 || Math.abs(sh.b.y - sh.a.y) < 2) return;
-      const c = sh.kind === 'rect' ? rectContour(sh.a, sh.b) : ellipseContour(sh.a, sh.b);
+      if (!sh || (sh.kind === 'polygon' ? Math.hypot(sh.b.x - sh.a.x, sh.b.y - sh.a.y) < 3 : Math.abs(sh.b.x - sh.a.x) < 2 || Math.abs(sh.b.y - sh.a.y) < 2)) return;
+      const c = shapeContour(sh);
       const next = [...g.contours, c];
       setPointSel(new Set(c.map((_, pi) => keyOf(next.length - 1, pi))));
-      commitOutline(next, sh.kind === 'rect' ? 'Drew a rectangle' : 'Drew an ellipse');
+      commitOutline(next, sh.kind === 'rect' ? 'Drew a rectangle' : sh.kind === 'polygon' ? 'Drew a polygon' : 'Drew an ellipse');
       return;
     }
     if (d.kind === 'knife') {
@@ -463,7 +647,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (d.kind === 'measure') return; // the line stays until the next click
     if (d.kind === 'pencil') {
       setStroke(null);
-      const c = fitFreehand(d.pts.map(p => ({ x: p.x, y: p.y })), { tolerance: Math.max(2, 4 / s) });
+      const c = fitFreehand(d.pts.map(p => ({ x: p.x, y: p.y })), { tolerance: Math.max(2, (tab.pencilTol ?? 4) / s) });
       if (c) commitOutline([...g.contours, c], 'Drew with the pencil');
       return;
     }
@@ -670,7 +854,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     return { len: Math.hypot(dx, dy), ang: Math.atan2(dy, dx) * 180 / Math.PI, hits };
   })() : null;
 
-  const cursor = spaceHeld || tool === 'hand' ? (drag.current?.kind === 'pan' ? 'grabbing' : 'grab') : mode === 'space' ? 'ew-resize' : mode === 'kern' ? 'col-resize' : tool === 'pen' || tool === 'rect' || tool === 'ellipse' || tool === 'knife' || tool === 'measure' || tool === 'pencil' ? 'crosshair' : tool === 'zoom' ? 'zoom-in' : 'default';
+  const BOX_CURSORS = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', ne: 'nesw-resize', sw: 'nesw-resize', nw: 'nwse-resize', se: 'nwse-resize', rotate: 'alias' };
+  const cursor = hoverBox && !spaceHeld && tool === 'select' ? BOX_CURSORS[hoverBox] : tool === 'image' && mode === 'draw' && !spaceHeld ? (img && !img.locked ? 'move' : 'copy') : ['brush', 'polygon', 'anchor', 'rotate', 'scale'].includes(tool) && mode === 'draw' && !spaceHeld ? 'crosshair' : spaceHeld || tool === 'hand' ? (drag.current?.kind === 'pan' ? 'grabbing' : 'grab') : mode === 'space' ? 'ew-resize' : mode === 'kern' ? 'col-resize' : tool === 'pen' || tool === 'rect' || tool === 'ellipse' || tool === 'knife' || tool === 'measure' || tool === 'pencil' ? 'crosshair' : tool === 'zoom' ? 'zoom-in' : 'default';
 
   return (
     <div className="h-full flex flex-col min-h-0">
@@ -709,8 +894,15 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         <button type="button" title={tr('Vertical text beside the line (Chinese, Japanese, Korean, Mongolian)')} aria-label={tr('Vertical text')} aria-pressed={!!tab.vertical} onClick={() => setTab({ vertical: !tab.vertical })} className={cn('p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800', tab.vertical ? 'text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-900/30' : 'text-gray-500')}><ArrowDownToLine size={15} /></button>
       </div>
 
+      {mode === 'draw' && g && (
+        <ControlBar tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
+          onEdit={editFromBar} onGlyphPatch={patchGlyph} display={display} onDisplay={onDisplay || (() => {})} onPlaceImage={onPlaceImage} onTrace={onTrace} tracing={tracing} />
+      )}
       <div className="flex-1 min-h-0 flex">
-      <div ref={wrapRef} className="relative flex-1 min-w-0 bg-white dark:bg-gray-950 overflow-hidden select-none touch-none">
+      <div ref={wrapRef} className="relative flex-1 min-w-0 bg-white dark:bg-gray-950 overflow-hidden select-none touch-none"
+        onDragOver={(e) => { if (mode === 'draw' && g && [...(e.dataTransfer?.items || [])].some(it => it.kind === 'file')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; } }}
+        onDrop={(e) => { const f = [...(e.dataTransfer?.files || [])].find(x => /^image\//.test(x.type)); if (f && mode === 'draw' && g) { e.preventDefault(); e.stopPropagation(); onImageFile?.(f); } }}
+        onPointerLeave={() => setCursorAt(null)}>
         <svg
           ref={svgRef} width={size.w} height={size.h} className="block" style={{ cursor }}
           onPointerDown={(e) => { if (spaceHeld) { e.spaceHand = true; } onDown(e); }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={onDouble}
@@ -720,9 +912,45 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {display.metrics !== false && Array.from({ length: baseLayout.lines }, (_, li) => lines.map(ln => (
             <g key={`m${li}:${ln.label}`}>
               <line x1={0} x2={size.w} y1={SY(-li * lineGap + ln.y)} y2={SY(-li * lineGap + ln.y)} className={ln.headline ? 'stroke-amber-400/70' : ln.strong ? 'stroke-gray-300 dark:stroke-gray-700' : 'stroke-gray-200 dark:stroke-gray-800'} strokeWidth={1} strokeDasharray={ln.strong || ln.headline ? undefined : '4 4'} />
-              {li === 0 && <text x={6} y={SY(ln.y) - 3} className="fill-gray-400 dark:fill-gray-600 text-[10px]">{ln.label} {ln.y}</text>}
+              {li === 0 && <text x={mode === 'draw' && display.rulers !== false ? 24 : 6} y={SY(ln.y) - 3} className="fill-gray-400 dark:fill-gray-600 text-[10px]">{ln.label} {ln.y}</text>}
             </g>
           )))}
+          {/* the picture to trace, under everything */}
+          {act && img && mode === 'draw' && (
+            <g>
+              <image href={img.src} x={SX(act.ox + img.x)} y={SY(act.by + img.y)} width={img.w * s} height={img.h * s} opacity={img.opacity ?? 0.5} preserveAspectRatio="none" />
+              {tool === 'image' && (
+                <g>
+                  <rect x={SX(act.ox + img.x)} y={SY(act.by + img.y)} width={img.w * s} height={img.h * s} fill="none" className={img.locked ? 'stroke-gray-400' : 'stroke-cyan-500'} strokeWidth={1} strokeDasharray="5 3" />
+                  {!img.locked && [[img.x, img.y], [img.x + img.w, img.y], [img.x, img.y - img.h], [img.x + img.w, img.y - img.h]].map(([x, y], k) => <rect key={k} x={SX(act.ox + x) - 4} y={SY(act.by + y) - 4} width={8} height={8} className="fill-white stroke-cyan-600" strokeWidth={1.5} />)}
+                </g>
+              )}
+            </g>
+          )}
+          {act && mode === 'draw' && display.grid && (
+            <g transform={tf(act)} className="stroke-gray-200 dark:stroke-gray-800">
+              {gridLines({ x: 0, y: frame.bottom, w: Math.max(g?.advance || 0, 10), h: frame.top - frame.bottom }, tab.gridStep || Math.max(5, Math.round(project.upm / 20))).map((l, k) => <line key={k} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
+            </g>
+          )}
+          {/* guides: the glyph's own (cyan) and the font's upright ones */}
+          {act && mode === 'draw' && (
+            <g>
+              {glyphGuides.map((gd, i) => {
+                const v = guideDraft && guideDraft.list === 'glyph' && guideDraft.i === i && guideDraft.v !== undefined ? guideDraft.v : null;
+                const gone = guideDraft && guideDraft.list === 'glyph' && guideDraft.i === i && guideDraft.gone;
+                if (Number.isFinite(gd.y)) { const y = SY(act.by + (v ?? gd.y)); return <g key={`gg${i}`} opacity={gone ? 0.3 : 1}><line x1={0} x2={size.w} y1={y} y2={y} className="stroke-cyan-500" strokeWidth={1} /><text x={size.w - 6} y={y - 3} textAnchor="end" className="fill-cyan-600 text-[10px] tabular-nums">{gd.name || ''} {v ?? gd.y}</text></g>; }
+                if (Number.isFinite(gd.x)) { const x = SX(act.ox + (v ?? gd.x)); return <g key={`gg${i}`} opacity={gone ? 0.3 : 1}><line y1={0} y2={size.h} x1={x} x2={x} className="stroke-cyan-500" strokeWidth={1} /><text x={x + 3} y={size.h - 6} className="fill-cyan-600 text-[10px] tabular-nums">{gd.name || ''} {v ?? gd.x}</text></g>; }
+                return null;
+              })}
+              {fontGuides.map((gd, i) => {
+                if (!Number.isFinite(gd?.x)) return null;
+                const v = guideDraft && guideDraft.list === 'font' && guideDraft.i === i && guideDraft.v !== undefined ? guideDraft.v : gd.x;
+                const x = SX(act.ox + v);
+                return <g key={`fg${i}`}><line y1={0} y2={size.h} x1={x} x2={x} className="stroke-violet-400" strokeWidth={1} strokeDasharray="6 3" /><text x={x + 3} y={size.h - 18} className="fill-violet-500 text-[10px] tabular-nums">{gd.label || 'Guide'} {v}</text></g>;
+              })}
+              {guideDraft && guideDraft.list === 'font' && guideDraft.axis === 'y' && guideDraft.v !== undefined && <line x1={0} x2={size.w} y1={SY(act.by + guideDraft.v)} y2={SY(act.by + guideDraft.v)} className="stroke-violet-500" strokeWidth={1} opacity={guideDraft.gone ? 0.3 : 1} />}
+            </g>
+          )}
           {/* the current glyph's width */}
           {act && (
             <g>
@@ -762,8 +990,43 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
               {display.color !== false && (colorDrawing(project, current, { ids: names }) || []).map((c, k) => <path key={`c${k}`} d={glyphPath(project, c.gid)} transform={tf(act)} style={{ fill: c.fill }} className="text-gray-400" opacity={mode === 'draw' ? 0.35 : 1} />)}
               <path d={curPath} transform={tf(act)} className={fill || mode !== 'draw' ? 'fill-gray-900 dark:fill-gray-100' : 'fill-none'} fillOpacity={mode === 'draw' && fill ? 0.12 : 1} />
               {mode === 'draw' && <path d={curPath} transform={tf(act)} fill="none" className="stroke-gray-900 dark:stroke-gray-100" strokeWidth={1.3 / s} vectorEffect="non-scaling-stroke" />}
+              {mode === 'draw' && display.comb && !g.components?.length && (() => {
+                const comb = curvatureComb(contours, { scale: (tab.combScale || 1) * project.upm * 4 });
+                return (
+                  <g transform={tf(act)}>
+                    {comb.teeth.map((tt, k) => <line key={k} x1={tt.x1} y1={tt.y1} x2={tt.x2} y2={tt.y2} className="stroke-rose-400/60" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
+                    {comb.tips.map((run, k) => <polyline key={`t${k}`} points={run.map(q => `${q.x},${q.y}`).join(' ')} fill="none" className="stroke-rose-500" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
+                  </g>
+                );
+              })()}
               {handleLines}
               {pointMarks}
+              {mode === 'draw' && display.directions && directionMarks(contours).map((m, k) => (
+                <path key={`dir${k}`} d="M-6,-4 L4,0 L-6,4 Z" transform={`translate(${SX(act.ox + m.x)},${SY(act.by + m.y)}) rotate(${-m.angle})`} className="fill-emerald-500" />
+              ))}
+              {mode === 'draw' && display.inflections && inflectionMarks(contours).map((m, k) => (
+                <rect key={`inf${k}`} x={-3.5} y={-3.5} width={7} height={7} transform={`translate(${SX(act.ox + m.x)},${SY(act.by + m.y)}) rotate(45)`} className="fill-amber-400 stroke-amber-700" strokeWidth={1} />
+              ))}
+              {mode === 'draw' && glyphAnchors.map((a) => {
+                const live = anchorDraft && anchorDraft.id === a.id && anchorDraft.role === a.role ? anchorDraft : a;
+                const X = SX(act.ox + live.x); const Y = SY(act.by + live.y);
+                return (
+                  <g key={`an${a.id}${a.role}`}>
+                    <path d={`M${X - 6},${Y} L${X},${Y - 6} L${X + 6},${Y} L${X},${Y + 6} Z`} className={a.role === 'marks' ? 'fill-violet-500/80 stroke-violet-800' : 'fill-red-500/80 stroke-red-800'} strokeWidth={1} />
+                    <text x={X + 8} y={Y - 6} className="fill-red-700 dark:fill-red-400 text-[10px] font-medium">{a.role === 'marks' ? `_${a.name}` : a.name}</text>
+                  </g>
+                );
+              })}
+              {selBox && (() => {
+                const X0 = SX(act.ox + selBox.xMin); const X1 = SX(act.ox + selBox.xMax); const Y0 = SY(act.by + selBox.yMax); const Y1 = SY(act.by + selBox.yMin);
+                return (
+                  <g>
+                    <rect x={X0} y={Y0} width={X1 - X0} height={Y1 - Y0} fill="none" className="stroke-brand-500/70" strokeWidth={1} />
+                    {boxHandles(selBox).map(([id, x, y]) => <rect key={id} x={SX(act.ox + x) - 3.5} y={SY(act.by + y) - 3.5} width={7} height={7} className="fill-white stroke-brand-600" strokeWidth={1.2} />)}
+                    <text x={X1} y={Y1 + 13} textAnchor="end" className="fill-brand-700 dark:fill-brand-300 text-[10px] tabular-nums">{r(selBox.xMax - selBox.xMin)} × {r(selBox.yMax - selBox.yMin)}</text>
+                  </g>
+                );
+              })()}
             </g>
           )}
           {snapGuide && act && (
@@ -772,8 +1035,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
               {snapGuide.y !== null && <line y1={SY(act.by + snapGuide.y)} y2={SY(act.by + snapGuide.y)} x1={0} x2={size.w} />}
             </g>
           )}
-          {shape && act && (() => { const c = shape.kind === 'rect' ? rectContour(shape.a, shape.b) : ellipseContour(shape.a, shape.b); return <path d={contoursToPath([c], 1)} transform={tf(act)} className="fill-brand-500/20 stroke-brand-600" strokeWidth={1} vectorEffect="non-scaling-stroke" />; })()}
-          {stroke && act && (tool === 'eraser'
+          {shape && act && (() => { const c = shapeContour(shape); return <path d={contoursToPath([c], 1)} transform={tf(act)} className="fill-brand-500/20 stroke-brand-600" strokeWidth={1} vectorEffect="non-scaling-stroke" />; })()}
+          {stroke && act && tool === 'brush' && <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-gray-900/60 dark:stroke-gray-100/60" strokeWidth={(tab.brush ?? Math.round(project.upm * 0.08)) * s} strokeLinecap={tab.brushCap === 'butt' ? 'butt' : tab.brushCap === 'square' ? 'square' : 'round'} strokeLinejoin="round" />}
+          {stroke && act && tool !== 'brush' && (tool === 'eraser'
             ? <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-red-500/40" strokeWidth={Math.max(4, tab.eraser || 40) * s} strokeLinecap="round" strokeLinejoin="round" />
             : <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-brand-600" strokeWidth={2} />)}
           {rapid && act && (
@@ -809,6 +1073,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           )}
           {marquee && <rect x={Math.min(marquee.x0, marquee.x1)} y={Math.min(marquee.y0, marquee.y1)} width={Math.abs(marquee.x1 - marquee.x0)} height={Math.abs(marquee.y1 - marquee.y0)} className="fill-brand-500/10 stroke-brand-500" strokeWidth={1} strokeDasharray="4 3" />}
         </svg>
+        {mode === 'draw' && display.rulers !== false && <Rulers view={view} size={size} at={act ? { x: act.ox, y: act.by } : null} cursor={cursorAt} onGuide={act && g ? addGuide : null} />}
         {!layout.length && <p className="absolute inset-0 flex items-center justify-center text-sm text-gray-500 pointer-events-none">Type some text above, or open a glyph from the Font tab.</p>}
         {g && mode === 'draw' && pen && <p className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-gray-900/80 text-white text-[11px] pointer-events-none">Click for a corner, drag for a curve. Click the first point to close; Esc to stop.</p>}
       </div>

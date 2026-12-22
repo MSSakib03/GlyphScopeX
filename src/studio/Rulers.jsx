@@ -1,0 +1,97 @@
+// Rulers along the top and left of the drawing window, in font units of the current glyph (as in
+// FontLab and Illustrator). Drag out of a ruler to make a guide: from the top for a horizontal
+// one, from the left for a vertical one. The pointer's place shows on both rulers.
+
+import React, { useState } from 'react';
+import { useT } from '../fontlab/i18n';
+
+const RULER = 18; // px
+
+const STEPS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000];
+const stepFor = (s) => STEPS.find(st => st * s >= 46) || STEPS[STEPS.length - 1];
+
+const Ticks = ({ horizontal, length, s, origin, zero }) => {
+  // origin: screen position of font 0 along this ruler; zero: font units added (the glyph's place)
+  const step = stepFor(s);
+  const minor = step / (step % 5 === 0 ? 5 : 2);
+  const toFont = (px) => (horizontal ? (px - origin) / s : (origin - px) / s) - zero;
+  const a = toFont(0); const b = toFont(length);
+  const lo = Math.floor(Math.min(a, b) / minor) * minor; const hi = Math.max(a, b);
+  const out = [];
+  for (let v = lo, n = 0; v <= hi && n < 600; v += minor, n++) {
+    const px = horizontal ? origin + (v + zero) * s : origin - (v + zero) * s;
+    const major = Math.abs(v / step - Math.round(v / step)) < 1e-6;
+    const len = major ? RULER - 4 : 4;
+    out.push(horizontal
+      ? <line key={v} x1={px} x2={px} y1={RULER} y2={RULER - len} className="stroke-gray-400 dark:stroke-gray-600" strokeWidth={1} />
+      : <line key={v} y1={px} y2={px} x1={RULER} x2={RULER - len} className="stroke-gray-400 dark:stroke-gray-600" strokeWidth={1} />);
+    if (major) {
+      const label = Math.round(v);
+      out.push(horizontal
+        ? <text key={`t${v}`} x={px + 2} y={9} className="fill-gray-500 dark:fill-gray-400 text-[8.5px] tabular-nums">{label}</text>
+        : <text key={`t${v}`} x={9} y={px - 2} transform={`rotate(-90 9 ${px - 2})`} className="fill-gray-500 dark:fill-gray-400 text-[8.5px] tabular-nums">{label}</text>);
+    }
+  }
+  return out;
+};
+
+/**
+ * @param view   { s, ox, oy } screen = ox + x·s, oy − y·s
+ * @param size   { w, h } of the canvas
+ * @param at     { x, y } where the current glyph sits (font units), or null
+ * @param cursor { sx, sy } pointer in screen px, or null
+ * @param onGuide ({ x } | { y }) → void, in the glyph's units
+ */
+const Rulers = ({ view, size, at, cursor, onGuide }) => {
+  const t = useT();
+  const [drag, setDrag] = useState(null); // { axis: 'x'|'y', px }
+  const { s, ox, oy } = view;
+  const zx = at?.x || 0; const zy = at?.y || 0;
+  const start = (axis) => (e) => {
+    if (e.button !== 0 || !onGuide) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const rect = e.currentTarget.parentElement.getBoundingClientRect();
+    setDrag({ axis, px: axis === 'y' ? e.clientY - rect.top : e.clientX - rect.left });
+  };
+  const move = (e) => {
+    if (!drag) return;
+    const rect = e.currentTarget.parentElement.getBoundingClientRect();
+    setDrag(d => ({ ...d, px: d.axis === 'y' ? e.clientY - rect.top : e.clientX - rect.left }));
+  };
+  const end = () => {
+    if (!drag) return;
+    const d = drag; setDrag(null);
+    if (d.px <= RULER) return; // dropped back on the ruler
+    if (d.axis === 'y') onGuide({ y: Math.round((oy - d.px) / s - zy) });
+    else onGuide({ x: Math.round((d.px - ox) / s - zx) });
+  };
+  const preview = drag && drag.px > RULER ? (drag.axis === 'y' ? Math.round((oy - drag.px) / s - zy) : Math.round((drag.px - ox) / s - zx)) : null;
+  const bar = 'absolute bg-gray-50/95 dark:bg-gray-900/95 border-gray-200 dark:border-gray-800 select-none';
+  return (
+    <>
+      <svg width={size.w} height={RULER} className={`${bar} top-0 left-0 border-b cursor-s-resize`} style={{ touchAction: 'none' }}
+        onPointerDown={start('y')} onPointerMove={move} onPointerUp={end} onPointerCancel={() => setDrag(null)} aria-label={t('Ruler: drag down for a guide')}>
+        <title>{t('Ruler: drag down for a guide')}</title>
+        <Ticks horizontal length={size.w} s={s} origin={ox} zero={zx} />
+        {cursor && <line x1={cursor.sx} x2={cursor.sx} y1={0} y2={RULER} className="stroke-brand-500" strokeWidth={1} />}
+      </svg>
+      <svg width={RULER} height={size.h} className={`${bar} top-0 left-0 border-r cursor-e-resize`} style={{ touchAction: 'none' }}
+        onPointerDown={start('x')} onPointerMove={move} onPointerUp={end} onPointerCancel={() => setDrag(null)} aria-label={t('Ruler: drag right for a guide')}>
+        <title>{t('Ruler: drag right for a guide')}</title>
+        <Ticks length={size.h} s={s} origin={oy} zero={zy} />
+        {cursor && <line y1={cursor.sy} y2={cursor.sy} x1={0} x2={RULER} className="stroke-brand-500" strokeWidth={1} />}
+      </svg>
+      <div className={`${bar} top-0 left-0 border-r border-b`} style={{ width: RULER, height: RULER }} />
+      {drag && drag.px > RULER && (
+        <svg width={size.w} height={size.h} className="absolute inset-0 pointer-events-none">
+          {drag.axis === 'y'
+            ? <line x1={0} x2={size.w} y1={drag.px} y2={drag.px} className="stroke-cyan-500" strokeWidth={1} />
+            : <line y1={0} y2={size.h} x1={drag.px} x2={drag.px} className="stroke-cyan-500" strokeWidth={1} />}
+          <text x={drag.axis === 'y' ? RULER + 6 : drag.px + 6} y={drag.axis === 'y' ? drag.px - 4 : RULER + 14} className="fill-cyan-600 text-[11px] font-semibold tabular-nums">{drag.axis === 'y' ? `y ${preview}` : `x ${preview}`}</text>
+        </svg>
+      )}
+    </>
+  );
+};
+
+export default Rulers;

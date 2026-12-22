@@ -4,7 +4,7 @@
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, Undo2, Redo2, Search, Download, Play, AlertTriangle, CheckCircle2, PanelRight, X, Plus, MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Grid3x3, Type, ListChecks, Replace, Columns2, FileText, Magnet, Eraser, Grid2x2, Waypoints } from 'lucide-react';
+import { ChevronLeft, Undo2, Redo2, Search, Download, Play, AlertTriangle, CheckCircle2, PanelRight, X, Plus, MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Grid3x3, Type, ListChecks, Replace, Columns2, FileText, Magnet, Eraser, Grid2x2, Waypoints, Brush, Hexagon, RotateCw, Scaling, Anchor, ImagePlus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn, plural } from '../utils/utils';
 import { familyName, glyphBounds } from '../fontlab/engine/project';
@@ -36,27 +36,41 @@ import ProgressTab from './ProgressTab';
 import KerningTab from './KerningTab';
 import AddGlyphsDialog from './AddGlyphsDialog';
 import ExportDialog from './ExportDialog';
-import { parseGlyphList, targetChars } from './glyphSets';
+import { targetChars, glyphListForCps } from './glyphSets';
+import { readImageFile, tracePicture } from './imageLayer';
+import { placeImage } from '../fontlab/engine/canvasOps';
+import TraceSheetDialog from './TraceSheetDialog';
+const ActionsDialog = lazy(() => import('./ActionsDialog'));
+const ScriptDialog = lazy(() => import('./ScriptDialog'));
+const GenerateDialog = lazy(() => import('./GenerateDialog'));
 
 // Pages from the earlier Font Lab that still do their job inside Studio tabs
 const InfoTab = lazy(() => import('./InfoTab'));
 const FeaturesTab = lazy(() => import('./FeaturesTab'));
 const CheckMode = lazy(() => import('../fontlab/CheckMode'));
 
+// The tool palette, in groups as in Illustrator and FontLab: pick and move, draw, shapes, change,
+// mark up, the picture to trace, and the view.
 const TOOLS = [
-  { id: 'select', label: 'Select contours', icon: MousePointer2, keys: 'V' },
-  { id: 'points', label: 'Points and handles', icon: Spline, keys: 'A' },
-  { id: 'pen', label: 'Pen', icon: PenTool, keys: 'P' },
-  { id: 'rapid', label: 'Rapid pen (click corners; Alt-click smooth points; Enter closes)', icon: Waypoints, keys: 'Shift+P' },
-  { id: 'pencil', label: 'Pencil (freehand)', icon: Pencil, keys: 'N' },
-  { id: 'eraser', label: 'Eraser (rub out part of the outline)', icon: Eraser, keys: 'Shift+E' },
-  { id: 'rect', label: 'Rectangle', icon: Square, keys: 'U' },
-  { id: 'ellipse', label: 'Ellipse', icon: Circle, keys: 'Shift+U' },
-  { id: 'knife', label: 'Knife (cut contours)', icon: Scissors, keys: 'K' },
-  { id: 'measure', label: 'Measure (stems and distances)', icon: Ruler, keys: 'M' },
-  { id: 'warp', label: 'Mesh warp (bend the selection or the whole glyph)', icon: Grid2x2, keys: 'W' },
-  { id: 'hand', label: 'Move the view (or hold Space)', icon: Hand, keys: 'H' },
-  { id: 'zoom', label: 'Zoom (Alt to zoom out)', icon: ZoomIn, keys: 'Z' },
+  { id: 'select', label: 'Select (whole contours; the box resizes and turns them)', icon: MousePointer2, keys: 'V', group: 'pick' },
+  { id: 'points', label: 'Points and handles', icon: Spline, keys: 'A', group: 'pick' },
+  { id: 'pen', label: 'Pen', icon: PenTool, keys: 'P', group: 'draw' },
+  { id: 'rapid', label: 'Rapid pen (click corners; Alt-click smooth points; Enter closes)', icon: Waypoints, keys: 'Shift+P', group: 'draw' },
+  { id: 'pencil', label: 'Pencil (freehand)', icon: Pencil, keys: 'N', group: 'draw' },
+  { id: 'brush', label: 'Brush (paint a stroke that becomes outline)', icon: Brush, keys: 'B', group: 'draw' },
+  { id: 'rect', label: 'Rectangle', icon: Square, keys: 'U', group: 'shape' },
+  { id: 'ellipse', label: 'Ellipse', icon: Circle, keys: 'Shift+U', group: 'shape' },
+  { id: 'polygon', label: 'Polygon and star', icon: Hexagon, keys: 'Y', group: 'shape' },
+  { id: 'rotate', label: 'Rotate', icon: RotateCw, keys: 'R', group: 'change' },
+  { id: 'scale', label: 'Scale', icon: Scaling, keys: 'S', group: 'change' },
+  { id: 'warp', label: 'Mesh warp (bend the selection or the whole glyph)', icon: Grid2x2, keys: 'W', group: 'change' },
+  { id: 'knife', label: 'Knife (cut contours)', icon: Scissors, keys: 'K', group: 'change' },
+  { id: 'eraser', label: 'Eraser (rub out part of the outline)', icon: Eraser, keys: 'Shift+E', group: 'change' },
+  { id: 'anchor', label: 'Anchor (places where marks attach)', icon: Anchor, keys: 'Shift+A', group: 'mark' },
+  { id: 'measure', label: 'Measure (stems and distances)', icon: Ruler, keys: 'M', group: 'mark' },
+  { id: 'image', label: 'Picture to trace (place, move, resize)', icon: ImagePlus, keys: 'I', group: 'mark' },
+  { id: 'hand', label: 'Move the view (or hold Space)', icon: Hand, keys: 'H', group: 'view' },
+  { id: 'zoom', label: 'Zoom (Alt to zoom out)', icon: ZoomIn, keys: 'Z', group: 'view' },
 ];
 
 const FIXED_TABS = [
@@ -94,7 +108,9 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
   const [pointSel, setPointSel] = useState(() => new Set());
   const [palette, setPalette] = useState(false);
   const [problemsOpen, setProblemsOpen] = useState(false);
-  const [dialog, setDialog] = useState(null); // 'add' | 'export'
+  const [dialog, setDialog] = useState(null); // 'add' | 'export' | 'trace-sheet'
+  const [tracing, setTracing] = useState(false);
+  const imageInput = React.useRef(null);
   const [status, setStatus] = useState(null);
   const [lastCmd, setLastCmd] = useState(null);
   const current = ui.current !== null && project.glyphs[ui.current] && !project.glyphs[ui.current].removed ? ui.current : null;
@@ -163,10 +179,12 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
   const openGlyph = (gid) => {
     setCurrent(gid);
     setGridSelState(new Set([gid]));
-    const textTab = ui.tabs.find(t => t.id === ui.lastText) || ui.tabs.find(t => t.type === 'text');
-    if (!textTab) { newTextTab(defaultText(project)); return; }
-    const has = (textTab.text || '').includes('/?');
-    patchUi(u => ({ active: textTab.id, lastText: textTab.id, tabs: u.tabs.map(t => (t.id === textTab.id ? { ...t, text: has ? t.text : defaultText(project), activeIdx: undefined } : t)) }));
+    // FontLab's Glyph window: the glyph on its own, large, in a tab that follows the current glyph
+    // (Tab or the arrows in the line move on; text tabs keep the glyph in a line of text)
+    const win = ui.tabs.find(t => t.glyphWindow);
+    if (win) { patchUi(u => ({ active: win.id, lastText: win.id, tabs: u.tabs.map(t => (t.id === win.id ? { ...t, activeIdx: undefined, view: null } : t)) })); return; }
+    const id = `glyph${++tabSeq}${Date.now().toString(36)}`;
+    patchUi(u => ({ tabs: [...u.tabs.slice(0, 2), { id, type: 'text', text: '/?', mode: 'draw', glyphWindow: true }, ...u.tabs.slice(2)], active: id, lastText: id }));
   };
   useEffect(() => { if (tab.type === 'text' && ui.lastText !== tab.id) patchUi({ lastText: tab.id }); }, [tab.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // the rest of the app asked for a glyph ("Edit in Studio" in the glyph viewer)
@@ -185,10 +203,52 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
   const withPathOps = (fn) => loadPathOps().then(fn).catch((err) => toast.error(`The shape tools could not load: ${err?.message || err}`));
   const targets = () => (onFontTab ? [...gridSel] : current !== null ? [current] : []);
   const addChars = (cps) => {
-    const list = parseGlyphList(cps.map(cp => String.fromCodePoint(cp)).join(' '), project);
+    const list = glyphListForCps(cps, project);
     if (!list.length) return;
     apply((p) => list.reduce((acc, it) => addGlyph(acc, { name: it.name, unicodes: it.unicodes }), p), list.length === 1 ? `Added ${list[0].name}` : `Added ${plural(list.length, 'glyph')}`);
   };
+  // A picture behind the glyph, to trace (dropped, pasted or picked)
+  const placePictureFile = async (file) => {
+    if (current === null) { toast(tr('Open a glyph first.'), { id: 'img' }); return; }
+    try {
+      const im = await readImageFile(file);
+      const at = placeImage(im.width, im.height, project.hhea);
+      const gid = current;
+      apply((p) => setMeta(p, [gid], { image: { src: im.src, ...at, opacity: 0.5 } }), 'Placed a picture');
+      patchUi({ tool: 'image' });
+      toast.success(tr('Picture placed. Move or resize it, then press Trace.'), { id: 'img' });
+    } catch (err) { toast.error(err?.message || String(err), { id: 'img' }); }
+  };
+  const tracePictureNow = async () => {
+    const gid = current;
+    const img = gid !== null ? project.glyphs[gid]?.meta?.image : null;
+    if (!img) return;
+    setTracing(true);
+    try {
+      const cs = await tracePicture(img, { threshold: tab.traceAuto === false ? (tab.traceThreshold ?? 128) : 'auto', invert: !!tab.traceInvert, smooth: tab.traceSmooth ?? 2 });
+      if (!cs.length) toast(tr('Nothing dark enough to trace. Try another threshold.'), { id: 'img' });
+      else {
+        applyShown((p) => setOutline(p, gid, { contours: [...p.glyphs[gid].contours, ...cs] }), 'Traced the picture');
+        setPointSel(new Set());
+        patchUi({ tool: 'points' });
+        toast.success(`${tr('Traced')}: ${cs.length}`, { id: 'img' });
+      }
+    } catch (err) { toast.error(err?.message || String(err), { id: 'img' }); } finally { setTracing(false); }
+  };
+  // pasting a picture (a screenshot, a copied scan) into a text tab places it behind the glyph
+  useEffect(() => {
+    if (tab.type !== 'text') return undefined;
+    const onPaste = (e) => {
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) || dialog) return;
+      const item = [...(e.clipboardData?.items || [])].find(it => it.kind === 'file' && /^image\//.test(it.type));
+      const f = item?.getAsFile();
+      if (f) { e.preventDefault(); placePictureFile(f); }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  });
+
   const handOff = async () => {
     const buffer = await buildFontFile(project);
     return onAddFont({ buffer, fileName: `${defaultFileStem(project)}.ttf`, projectId: doc.id, name: `${familyName(project)} (edited)` });
@@ -289,6 +349,12 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
       { id: 'remove-overlap', label: 'Remove overlap', keys: 'Ctrl+Shift+O', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); withPathOps(() => apply((p) => ids.reduce((acc, i) => (acc.glyphs[i].contours.length ? setOutline(acc, i, { contours: removeOverlaps(acc.glyphs[i].contours) }) : acc), p), 'Removed overlaps')); } },
       { id: 'directions', label: 'Correct contour directions', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); apply((p) => ids.reduce((acc, i) => (acc.glyphs[i].contours.length ? setOutline(acc, i, { contours: correctDirections(acc.glyphs[i].contours) }) : acc), p), 'Corrected directions'); } },
       { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (g ? true : noGlyph), run: () => apply((p) => setMeta(p, [current], { background: p.glyphs[current].contours }), 'Copied to the background') },
+      { id: 'place-image', label: 'Place a picture to trace…', hint: 'A scan, photo or sketch behind the glyph (or drop or paste it)', when: () => (g ? true : noGlyph), run: () => { if (tab.type !== 'text') openGlyph(current); imageInput.current?.click(); } },
+      { id: 'trace-image', label: 'Trace the picture', hint: 'Its dark parts become contours', when: () => (g?.meta?.image ? true : 'Place a picture first'), run: () => tracePictureNow() },
+      { id: 'actions', label: 'Actions and effects…', keys: 'Ctrl+Shift+A', hint: 'Bolder, lighter, slant, round corners, stroke… on many glyphs at once', run: () => setDialog('actions') },
+      { id: 'script', label: 'Run a script…', keys: 'Ctrl+Alt+J', hint: 'JavaScript over the whole font, one undo step', run: () => setDialog('script') },
+      { id: 'generate', label: 'Generate small caps and figures…', hint: 'Scaled copies that keep the stem weight', run: () => setDialog('generate') },
+      { id: 'trace-sheet', label: 'Trace a sheet of letters…', hint: 'A scan of many letters: each becomes its glyph', run: () => setDialog('trace-sheet') },
       { id: 'clear-background', label: 'Clear the background', when: () => (g?.meta?.background ? true : 'The background is empty'), run: () => apply((p) => setMeta(p, [current], { background: undefined }), 'Cleared the background') },
     ]);
     add('contour', [
@@ -365,6 +431,11 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
       { id: 'show-points', label: 'Show points', checked: ui.display.points, run: () => patchUi(u => ({ display: { ...u.display, points: !u.display.points } })), noRepeat: true },
       { id: 'show-metrics', label: 'Show metric lines', checked: ui.display.metrics, run: () => patchUi(u => ({ display: { ...u.display, metrics: !u.display.metrics } })), noRepeat: true },
       { id: 'show-kerning', label: 'Show kerning values', checked: ui.display.kerning, run: () => patchUi(u => ({ display: { ...u.display, kerning: !u.display.kerning } })), noRepeat: true },
+      { id: 'show-rulers', label: 'Rulers', checked: ui.display.rulers !== false, run: () => patchUi(u => ({ display: { ...u.display, rulers: u.display.rulers === false } })), noRepeat: true },
+      { id: 'show-comb', label: 'Curvature comb', checked: !!ui.display.comb, run: () => patchUi(u => ({ display: { ...u.display, comb: !u.display.comb } })), noRepeat: true },
+      { id: 'show-directions', label: 'Contour directions', checked: !!ui.display.directions, run: () => patchUi(u => ({ display: { ...u.display, directions: !u.display.directions } })), noRepeat: true },
+      { id: 'show-inflections', label: 'Inflections', checked: !!ui.display.inflections, run: () => patchUi(u => ({ display: { ...u.display, inflections: !u.display.inflections } })), noRepeat: true },
+      { id: 'show-grid', label: 'Grid', checked: !!ui.display.grid, run: () => patchUi(u => ({ display: { ...u.display, grid: !u.display.grid } })), noRepeat: true },
       { id: 'show-color', label: 'Show colour layers', checked: ui.display.color !== false, run: () => patchUi(u => ({ display: { ...u.display, color: u.display.color === false } })), noRepeat: true },
       { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
       { id: 'lang', label: tr.lang === 'bn' ? 'English interface' : 'Bangla interface', hint: 'বাংলা / English', run: () => setLang(tr.lang === 'bn' ? 'en' : 'bn'), noRepeat: true },
@@ -402,6 +473,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
       if (!c) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && !onFontTab && !pointSel.size) return;
       const ok = canRun(c, ctx);
+      if (c.id === 'paste' && ok !== true) return; // the paste event may bring a picture
       e.preventDefault();
       if (ok === true) run(c);
       else if (typeof ok === 'string') toast(ok, { id: 'cmd-why' });
@@ -414,13 +486,14 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
   // Layout
   // ---------------------------------------------------------------------------
   const tabLabel = (t) => {
+    if (t.type === 'text' && t.glyphWindow) return g ? `${g.unicodes[0] !== undefined ? String.fromCodePoint(g.unicodes[0]) : ''} ${g.name}`.trim() : tr('Glyph');
     if (t.type === 'text') {
       const s = (t.text || '').replace(/\/\?/g, g ? (String.fromCodePoint(g.unicodes[0] ?? 0x25CC)) : '·');
       return s.length > 14 ? `${s.slice(0, 14)}…` : s || 'Text';
     }
     return tr(FIXED_TABS.find(f => f.id === t.id)?.label || PAGE_TABS[t.type]?.label || t.type);
   };
-  const tabIcon = (t) => (t.type === 'text' ? Type : FIXED_TABS.find(f => f.id === t.id)?.icon || PAGE_TABS[t.type]?.icon || FileText);
+  const tabIcon = (t) => (t.glyphWindow ? PenTool : t.type === 'text' ? Type : FIXED_TABS.find(f => f.id === t.id)?.icon || PAGE_TABS[t.type]?.icon || FileText);
 
   const showGlyphs = (ids) => { patchUi({ active: 'font' }); setTab('font', { group: 'all', query: '' }); setGridSelState(new Set(ids)); };
   let body = null;
@@ -430,7 +503,8 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
     body = (
       <TextTab key={tab.id} project={shown} apply={applyShown} buffer={shownCompiled.buffer} current={current} setCurrent={(gid) => { setCurrent(gid); setGridSelState(new Set([gid])); }}
         tab={tab} setTab={(patch) => setTab(tab.id, patch)} tool={ui.tool}
-        pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} onStatus={setStatus} active />
+        pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} onStatus={setStatus} active
+        onDisplay={(k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } }))} onPlaceImage={() => imageInput.current?.click()} onImageFile={placePictureFile} onTrace={tracePictureNow} tracing={tracing} />
     );
   } else if (tab.type === 'progress') {
     body = <ProgressTab project={project} apply={apply} doc={doc} issues={issues} onGo={(where, arg) => {
@@ -509,7 +583,12 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
         {/* tool strip (text tabs) */}
         {tab.type === 'text' && (tab.mode || 'draw') === 'draw' && (
           <div className="w-11 shrink-0 flex flex-col items-center gap-0.5 py-1.5 border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-y-auto no-scrollbar" role="toolbar" aria-label="Tools" aria-orientation="vertical">
-            {TOOLS.map(t => <IconBtn key={t.id} icon={t.icon} label={t.label} keys={t.keys} active={ui.tool === t.id} onClick={() => patchUi({ tool: t.id })} />)}
+            {TOOLS.map((t, i) => (
+              <React.Fragment key={t.id}>
+                {i > 0 && TOOLS[i - 1].group !== t.group && <div className="my-0.5 w-6 border-t border-gray-200 dark:border-gray-700" />}
+                <IconBtn icon={t.icon} label={t.label} keys={t.keys} active={ui.tool === t.id} onClick={() => patchUi({ tool: t.id })} />
+              </React.Fragment>
+            ))}
             <div className="my-1 w-6 border-t border-gray-200 dark:border-gray-700" />
             <IconBtn icon={Magnet} label="Snap to lines and points" keys="Alt+S" active={ui.snap} onClick={() => patchUi(u => ({ snap: !u.snap }))} />
           </div>
@@ -517,7 +596,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
         <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950">{body}</main>
         {ui.inspector && ['font', 'text', 'progress'].includes(tab.type) && (
           <aside className="w-[300px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 max-md:absolute max-md:right-0 max-md:inset-y-0 max-md:z-30 max-md:shadow-2xl" aria-label="Inspector">
-            <Inspector doc={doc} apply={apply} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={openGlyph} />
+            <Inspector doc={doc} apply={apply} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={openGlyph} onTrace={tracePictureNow} />
           </aside>
         )}
       </div>
@@ -556,6 +635,15 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
 
       {palette && <CommandPalette commands={runnable} ctx={ctx} project={project} onGlyph={(gid) => (onFontTab ? (setGridSelState(new Set([gid])), setCurrent(gid)) : openGlyph(gid))} onClose={() => setPalette(false)} />}
       {dialog === 'add' && <AddGlyphsDialog project={project} onClose={() => setDialog(null)} onAdd={(list) => apply((p) => list.reduce((acc, it) => addGlyph(acc, { name: it.name, unicodes: it.unicodes }), p), list.length === 1 ? `Added ${list[0].name}` : `Added ${plural(list.length, 'glyph')}`)} />}
+      {['actions', 'script', 'generate'].includes(dialog) && (
+        <Suspense fallback={null}>
+          {dialog === 'actions' && <ActionsDialog project={project} apply={apply} gids={onFontTab ? [...gridSel] : current !== null ? [current] : []} onClose={() => setDialog(null)} />}
+          {dialog === 'script' && <ScriptDialog project={project} apply={apply} selection={[...gridSel]} onClose={() => setDialog(null)} />}
+          {dialog === 'generate' && <GenerateDialog project={project} apply={apply} onClose={() => setDialog(null)} />}
+        </Suspense>
+      )}
+      {dialog === 'trace-sheet' && <TraceSheetDialog project={project} apply={apply} onClose={() => setDialog(null)} />}
+      <input ref={imageInput} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) placePictureFile(f); }} />
       {dialog === 'export' && <ExportDialog doc={doc} issues={issues} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} />}
     </div>
   );
