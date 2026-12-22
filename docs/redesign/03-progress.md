@@ -1,6 +1,6 @@
 # 3. Progress: where the Studio stands
 
-Branch `feat/studio`. Each line is a commit; lint, tests (70 files, 384 tests) and the build pass at each.
+Branch `feat/studio`. Each line is a commit; lint, tests (73 files, 398 tests) and the build pass at each.
 
 ## Done
 
@@ -12,6 +12,10 @@ Branch `feat/studio`. Each line is a commit; lint, tests (70 files, 384 tests) a
 | Shaping | shaping test for every virama script (half forms, below forms, reph) and joining script; cluster checks in Problems; automatic features from glyph names for all scripts; rule and mark quick starts per script; marks placed from the outlines |
 | East Asia | Hangul syllables from jamo (`engine/hangul.js`), vhea and vmtx, vertical forms with vert rules (`engine/vertical.js`), em box guides, full-width ideographs |
 | Coverage | Progress: languages written in full, nearly there (add the missing letters), aim for another |
+| Colour | COLR v0 and CPAL from layers and palettes (`engine/color.js`): Colour panel in the inspector (copy, empty, each shape in a colour, shadow), Font info → Colours (palettes, opacity, more palettes, live preview with `font-palette`), colour in the text tab and the grid; colour fonts opened become editable; ufo2ft colour keys in UFOs |
+| Sources | `.glyphs` (Glyphs 2 and 3) and `.glyphspackage`, `.designspace` with its UFOs (`engine/glyphsFile.js`): outlines, components, metrics, names, kerning groups and kerning, feature code, anchors, masters on their axes |
+| Kerning | Groups by the shape of each side for any script (`groupBySides`), the meeting side of right-to-left scripts on the left |
+| Vertical | A vertical column beside the text tab, shaped top to bottom by HarfBuzz (`layoutColumn`); Hangul step in Progress |
 | Font tab | glyph grid with missing characters as ghosts, groups by script and section, flags, tags, notes, search, list view |
 | Text tab | Draw (select, points, pen, rapid pen, pencil, eraser, shapes, knife, measure, mesh warp, hand, zoom), Space and Kern modes, right-to-left pairs |
 | Contour | extremes, inflections, points at crossings, simplify, harmonize, balance, start point, reverse, directions, align, round, overlap, background |
@@ -31,10 +35,9 @@ Branch `feat/studio`. Each line is a commit; lint, tests (70 files, 384 tests) a
 - Brush tool (pressure stroke to outline).
 - More of the Bangla dictionary: problem messages, toasts and some dialogs are still English.
 - Docs: README and ARCHITECTURE still describe the Font Lab in places.
-- Colour fonts (COLR/CPAL layers) drawn in the Studio, not only shown.
-- Opening `.designspace` and `.glyphs` sources.
-- Kerning groups for non-Latin letters (accented letters into their base's groups is Latin-only).
-- A vertical text mode in the text tab for East Asian and Mongolian fonts.
+- COLR version 1 (gradients) drawn in the Studio; such fonts keep their table as it came.
+- Glyphs files: brace and bracket layers, colour layers, right-to-left kerning; designspace: sparse layers and per-master kerning.
+- Editing in the vertical column itself (it previews and picks glyphs; drawing stays in the line).
 
 ## Resuming
 

@@ -62,5 +62,11 @@ describe('vertical writing', () => {
     expect(names[1]).toMatch(/\.vert$/);
     expect(names[2]).toMatch(/\.vert$/);
     expect(buf.getGlyphPositions()[0].yAdvance).toBe(-1000); // one em down per glyph
+    // the Studio's column: one em per glyph, centred on the column's line
+    const { layoutColumn } = await import('../src/utils/hb.js');
+    const col = layoutColumn(hb, bytes, '水「ー', { fontSize: 100 });
+    expect(col.height).toBe(300);
+    expect(col.glyphs.map(g => Math.round(g.y))).toEqual([80, 180, 280]); // the vertical origin at the ascender
+    expect(col.glyphs[0].x).toBeCloseTo(-50, 0);
   });
 });

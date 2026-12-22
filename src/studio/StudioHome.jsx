@@ -88,9 +88,9 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont,
           <button type="button" onClick={() => fileRef.current?.click()} className="text-left p-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 bg-white/50 dark:bg-gray-900/50 transition-colors">
             <FolderOpen size={22} className="text-brand-600 dark:text-brand-400" />
             <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Open a file')}</span>
-            <span className="block text-sm text-gray-500 dark:text-gray-400">{t('A font (TTF, OTF, WOFF, WOFF2), a UFO zip or a Studio project (.gsx). Or drop it here.')}</span>
+            <span className="block text-sm text-gray-500 dark:text-gray-400">{t('A font (TTF, OTF, WOFF, WOFF2), a Glyphs file, a UFO or designspace zip, or a Studio project (.gsx). Or drop it here.')}</span>
           </button>
-          <input ref={fileRef} type="file" multiple hidden accept=".ttf,.otf,.woff,.woff2,.ttc,.otc,.zip,.gsx,.json" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) onOpenFiles(f); }} />
+          <input ref={fileRef} type="file" multiple hidden accept=".ttf,.otf,.woff,.woff2,.ttc,.otc,.zip,.ufoz,.glyphs,.gsx,.json" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) onOpenFiles(f); }} />
         </div>
 
         <section>

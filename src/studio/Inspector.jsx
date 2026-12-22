@@ -16,6 +16,7 @@ import { useT } from '../fontlab/i18n';
 import toast from 'react-hot-toast';
 import { suggestRecipe, layoutRecipe, buildFromRecipe } from '../fontlab/engine/recipes';
 import { hex } from '../fontlab/labUtils';
+import { colorLayersOf, palettesOf, cssColor, addColorLayer, splitIntoColorLayers, addShadowLayer, moveColorLayer, setColorLayers, keptColorTable, FOREGROUND } from '../fontlab/engine/color';
 import NumberField from './NumberField';
 import { Panel, IconBtn } from './ui';
 import { fieldCls, labelCls } from './styles';
@@ -261,7 +262,54 @@ const SelectionsPanel = ({ project, apply, current, pointSel, setPointSel }) => 
   );
 };
 
-const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSel, gridSel, onFontTab, extraPanels }) => {
+/** A colour glyph's layers (COLR): each layer is a glyph filled with a palette colour, the first at the back. */
+const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
+  const g = project.glyphs[current];
+  const layers = colorLayersOf(project, current);
+  const pal = palettesOf(project)[0] || [];
+  const kept = keptColorTable(project);
+  const setColor = (i, color) => apply(p => setColorLayers(p, current, colorLayersOf(p, current).map((l, j) => (j === i ? { ...l, color } : l))), `Layer colour of ${g.name}`);
+  const remove = (i) => apply(p => setColorLayers(p, current, colorLayersOf(p, current).filter((_, j) => j !== i)), `Removed a colour layer of ${g.name}`);
+  const isLayer = !layers.length && project.glyphs.some(x => x.meta?.colorLayers?.some(l => l.glyph === g.name));
+  return (
+    <Panel id="color" title="Colour" summary={layers.length ? plural(layers.length, 'layer') : ''} defaultOpen={layers.length > 0}>
+      {kept !== null && kept !== 0 && <p className="mb-2 text-[11px] text-amber-700 dark:text-amber-300">This font came with colour version {kept} (gradients). It is kept as it was; layers made here replace it.</p>}
+      {isLayer && <p className="mb-2 text-[11px] text-gray-500">This glyph is a colour layer of another glyph.</p>}
+      {layers.length > 0 && (
+        <ol className="mb-2 space-y-1" aria-label="Colour layers, back to front">
+          {layers.map((l, i) => {
+            const lg = project.glyphs.findIndex(x => x.name === l.glyph);
+            return (
+              <li key={`${l.glyph}:${i}`} className="flex items-center gap-1.5 text-xs">
+                <span className="w-4 text-right text-gray-400 tabular-nums">{i + 1}</span>
+                <span className="w-4 h-4 rounded border border-gray-300 dark:border-gray-600 shrink-0" style={{ background: l.color === FOREGROUND ? 'currentColor' : cssColor(pal[l.color]) }} />
+                <select value={l.color} onChange={(e) => setColor(i, Number(e.target.value))} aria-label={`Colour of layer ${i + 1}`} className={cn(fieldCls, 'py-0.5 w-20')}>
+                  <option value={FOREGROUND}>Text</option>
+                  {pal.map((c, ci) => <option key={ci} value={ci}>{ci + 1} {c.slice(0, 7)}</option>)}
+                </select>
+                <button type="button" onClick={() => lg >= 0 && onOpenGlyph?.(lg)} disabled={lg < 0} className="flex-1 min-w-0 truncate text-left text-brand-700 dark:text-brand-300 hover:underline disabled:text-red-600" title={lg < 0 ? 'This glyph is missing' : 'Draw this layer'}>{l.glyph}</button>
+                <button type="button" onClick={() => apply(p => moveColorLayer(p, current, i, -1), 'Moved a layer back')} disabled={i === 0} aria-label="Move back" className="text-gray-400 hover:text-gray-700 disabled:opacity-30">↓</button>
+                <button type="button" onClick={() => apply(p => moveColorLayer(p, current, i, 1), 'Moved a layer forward')} disabled={i === layers.length - 1} aria-label="Move forward" className="text-gray-400 hover:text-gray-700 disabled:opacity-30">↑</button>
+                <button type="button" onClick={() => remove(i)} aria-label={`Remove layer ${i + 1}`} className="text-gray-400 hover:text-red-600">×</button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {!isLayer && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+          <button type="button" onClick={() => apply(p => addColorLayer(p, current, { color: layers.length % Math.max(1, pal.length || 6) }).project, `Colour layer for ${g.name}`)} className="text-brand-700 dark:text-brand-300 hover:underline">+ Layer (a copy)</button>
+          <button type="button" onClick={() => apply(p => addColorLayer(p, current, { contours: [], color: 0 }).project, `Colour layer for ${g.name}`)} className="text-brand-700 dark:text-brand-300 hover:underline">+ Empty layer</button>
+          {!layers.length && g.contours.length > 0 && <button type="button" onClick={() => apply(p => splitIntoColorLayers(p, current).project, `${g.name} in colour`)} className="text-brand-700 dark:text-brand-300 hover:underline" title="Every separate shape gets the next colour">Each shape in a colour</button>}
+          {g.contours.length > 0 && <button type="button" onClick={() => apply(p => addShadowLayer(p, current, { dx: Math.round(project.upm * 0.04), dy: -Math.round(project.upm * 0.04) }).project, `Shadow for ${g.name}`)} className="text-brand-700 dark:text-brand-300 hover:underline">+ Shadow</button>}
+        </div>
+      )}
+      {!layers.length && !isLayer && <p className="mt-2 text-[10px] text-gray-500">A colour glyph is a stack of layers, each filled with a colour of the palette (Font info → Colours). Apps without colour show the glyph's own outline.</p>}
+    </Panel>
+  );
+};
+
+const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSel, gridSel, onFontTab, extraPanels, onOpenGlyph }) => {
   const project = doc.project;
   const g = current !== null ? project.glyphs[current] : null;
   const many = onFontTab && gridSel.size > 1;
@@ -290,6 +338,7 @@ const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSe
       </Panel>
       <TransformPanel project={project} apply={apply} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} />
       {!onFontTab && g && !g.components?.length && setPointSel && <SelectionsPanel project={project} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
+      {g && !many && current > 0 && <ColorPanel project={project} apply={apply} current={current} onOpenGlyph={onOpenGlyph} />}
       {extraPanels}
       <HistoryPanel doc={doc} undo={undo} redo={redo} jump={jump} />
     </div>

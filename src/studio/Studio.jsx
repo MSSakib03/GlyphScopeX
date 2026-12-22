@@ -52,7 +52,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
 
   const openFiles = async (files) => {
     const fonts = files.filter(f => /\.(ttf|otf|woff2?|ttc|otc)$/i.test(f.name));
-    const zips = files.filter(f => /\.zip$/i.test(f.name));
+    const zips = files.filter(f => /\.(zip|ufoz|glyphs)$/i.test(f.name));
     const gsx = files.filter(f => /\.(gsx|json)$/i.test(f.name));
     if (zips.length) {
       setBusy(true);
@@ -61,7 +61,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
         const { project, notes, name } = await readUfo(zips, { createFont, opentype, parseCff });
         await openBytes(compileProject(project, { forStorage: true }), { name, sourceName: zips[0].name });
         toast.success(`${name} is open${notes.length ? `. ${notes.join(' ')}` : '.'}`, { duration: notes.length ? 8000 : 4000 });
-      } catch (err) { console.error(err); toast.error(`Could not open the UFO: ${err?.message || err}`); }
+      } catch (err) { console.error(err); toast.error(`Could not open ${zips[0].name}: ${err?.message || err}`); }
       finally { setBusy(false); }
       return;
     }

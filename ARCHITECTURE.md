@@ -481,6 +481,17 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **East Asia**: `engine/hangul.js` builds Hangul syllables from jamo as components (layout by the
   vowel's shape and whether there is a final); `engine/vertical.js` writes vhea and vmtx (in
   `compileProject` for East Asian fonts) and makes vertical forms with `vert` rules.
+  `layoutColumn` in `utils/hb.js` shapes a column top to bottom for the vertical column of the
+  text tab (`VerticalColumn.jsx`).
+- **Colour** (`engine/color.js`): palettes in `design.palettes`, layers in `glyph.meta.colorLayers`
+  (glyph names, back to front, palette index or -1 for the text colour). `compileProject` writes
+  COLR v0 and CPAL from them; `openProject` turns a font's COLR v0/CPAL back into layers
+  (`adoptColorTables`), and a COLR of another version stays raw. UFOs carry them in ufo2ft's lib keys.
+- **Sources** (`engine/glyphsFile.js`): an OpenStep plist reader, `.glyphs`/`.glyphspackage` and
+  `.designspace` to a project through `partsToProject` (shared with the UFO reader in `ufo.js`);
+  the other masters go to `masters.js`, kerning to the source's groups and kerning.
+- **Kerning groups** (`engine/kernGroups.js`): `groupAccented` for decomposable letters and
+  `groupBySides` for any script, from the ink's distance to each edge at 40 heights.
 - **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in Check, the shaping test in Features):
   each cluster of any virama script is shaped with HarfBuzz; a visible virama, a dotted circle or
   .notdef marks it broken. The fix makes a

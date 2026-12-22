@@ -127,6 +127,20 @@ export const readUfo = async (picked, { createFont, opentype, parseCff }) => {
   } else {
     await Promise.all(picked.map(async f => files.set(f.webkitRelativePath || f.name, new Uint8Array(await f.arrayBuffer()))));
   }
-  const { project, notes } = await ufoToProject(files, { createFont, opentype, parseCff });
+  const deps = { createFont, opentype, parseCff };
+  // a designspace (several UFO masters) or a Glyphs package can come in the same ZIP
+  const keys = [...files.keys()];
+  let result;
+  if (keys.some(k => /\.designspace$/i.test(k))) {
+    const { designspaceToProject } = await import('./engine/glyphsFile');
+    result = await designspaceToProject(files, ufoToProject, deps);
+  } else if (keys.some(k => /\.glyphspackage\/fontinfo\.plist$/i.test(k))) {
+    const { readGlyphsPackage, glyphsToProject } = await import('./engine/glyphsFile');
+    result = await glyphsToProject(readGlyphsPackage(files), deps);
+  } else if (keys.some(k => /\.glyphs$/i.test(k))) {
+    const { glyphsToProject } = await import('./engine/glyphsFile');
+    result = await glyphsToProject(new TextDecoder().decode(files.get(keys.find(k => /\.glyphs$/i.test(k)))), deps);
+  } else result = await ufoToProject(files, deps);
+  const { project, notes } = result;
   return { project, notes, name: `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '') };
 };

@@ -6,7 +6,10 @@ import { Trash2, Eye, Search, Plus, Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { sourceOf, setSource, setKernGroup } from '../fontlab/engine/source';
-import { groupAccented } from '../fontlab/engine/kernGroups';
+import { groupAccented, groupBySides } from '../fontlab/engine/kernGroups';
+import { resolveContours } from '../fontlab/engine/project';
+import { scriptOf, SCRIPT_BY_ID } from '../fontlab/engine/scripts';
+import { verticalFrame } from '../fontlab/labUtils';
 import { parseGlyphList } from './glyphSets';
 import NumberField from './NumberField';
 import { fieldCls } from './styles';
@@ -34,6 +37,15 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
     let done = null;
     apply((p) => { const r = groupAccented(p); done = r; return r.project; }, 'Grouped accented letters');
     setTimeout(() => (done?.glyphs ? toast.success(`${plural(done.glyphs, 'glyph side')} put in ${plural(done.groups, 'group')}.`) : toast('No accented letters to group.')), 0);
+  };
+  const sideGroups = () => {
+    let done = null;
+    apply((p) => {
+      const f = verticalFrame(p);
+      const r = groupBySides(p, { scriptOf, rtl: (id) => SCRIPT_BY_ID[id]?.dir === 'rtl', resolve: (q, gid) => resolveContours(q, gid), bottom: f.bottom, top: f.top });
+      done = r; return r.project;
+    }, 'Grouped letters by their sides');
+    setTimeout(() => (done?.glyphs ? toast.success(`${plural(done.glyphs, 'glyph side')} put in ${plural(done.groups, 'group')}.`) : toast('No letters with sides alike enough to group.')), 0);
   };
   const charOfName = useMemo(() => {
     const m = new Map();
@@ -104,6 +116,7 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
             <Button size="sm" onClick={makeGroup} disabled={!sides.left && !sides.right}><Plus size={14} /> Make</Button>
             <Button size="sm" variant="outline" onClick={autoGroups} title="À Á Â … kern like A"><Wand2 size={14} /> Accented letters</Button>
           </div>
+          <Button size="sm" variant="outline" onClick={sideGroups} title="Letters of one script whose sides have the same shape: H I N M on the left, ب ت ث in Arabic, ক ফ in Bangla…"><Wand2 size={14} /> By the shape of the sides (any script)</Button>
           <p className="text-[10px] text-gray-500">Group glyphs whose sides have the same shape: the left sides of O C G Q, the right sides of O D Q.</p>
         </div>
         {!groupRows.length && <p className="text-xs text-gray-500">Glyphs with the same shape on one side kern alike. Put them in a group from the inspector (Kern group fields), and kerning one kerns them all.</p>}

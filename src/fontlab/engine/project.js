@@ -6,6 +6,7 @@
 // glyphs are removed only when exporting (through HarfBuzz, which renumbers the layout tables).
 
 import { isVerticalFont, writeVertical } from './vertical';
+import { adoptColorTables, writeColorTables } from './color';
 import { readSfnt, writeSfnt } from './sfnt';
 import { readHead, writeHead, readHhea, writeHhea, readMaxp, writeMaxp, readPost, writePost } from './tables/basic';
 import { readOS2, writeOS2 } from './tables/os2';
@@ -140,7 +141,9 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
     originalGlyphCount: numGlyphs,
     dirtyCaches: false,
   };
-  return tables.has(RULES_TAG) ? applySourceData(opened, decodeSourceData(tables.get(RULES_TAG))) : opened;
+  // colour glyphs (COLR version 0) become layers the Studio can edit
+  const colored = adoptColorTables(opened);
+  return tables.has(RULES_TAG) ? applySourceData(colored, decodeSourceData(tables.get(RULES_TAG))) : colored;
 };
 
 export const uniName = (cp) => (cp <= 0xFFFF ? `uni${cp.toString(16).toUpperCase().padStart(4, '0')}` : `u${cp.toString(16).toUpperCase().padStart(5, '0')}`);
@@ -300,6 +303,9 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     tables.set('vhea', vhea); tables.set('vmtx', vmtx);
     tables.delete('VVAR');
   }
+  // colour layers and palettes drawn in the Studio
+  const color = writeColorTables(p);
+  if (color) { tables.set('COLR', color.COLR); tables.set('CPAL', color.CPAL); }
   // advance widths of a variable font, from the outlines as they are now
   if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }
   const keepSource = forStorage && hasSourceData(p);

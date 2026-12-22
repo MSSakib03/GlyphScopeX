@@ -11,6 +11,8 @@ import { guessPanose } from '../fontlab/engine/panose';
 import { useT } from '../fontlab/i18n';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf, mainScriptOf } from '../fontlab/engine/scripts';
 import { fieldCls, labelCls } from './styles';
+import { palettesOf, setPalettes, addPaletteColor, removePaletteColor, ensurePalette, hasColorGlyphs, keptColorTable, colorMany, splitIntoColorLayers, addShadowLayer, cssColor } from '../fontlab/engine/color';
+import toast from 'react-hot-toast';
 
 const InfoMode = lazy(() => import('../fontlab/InfoMode'));
 const MetricsMode = lazy(() => import('../fontlab/MetricsMode'));
@@ -152,11 +154,75 @@ const ScriptsPage = ({ project, apply }) => {
   );
 };
 
+/** The palettes of a colour font (CPAL): every palette has the same number of colours; apps can switch palettes. */
+const ColorsPage = ({ project, apply, family }) => {
+  const pals = palettesOf(project);
+  const colored = project.glyphs.filter(g => !g.removed && g.meta?.colorLayers?.length).length;
+  const kept = keptColorTable(project);
+  const [sample, setSample] = useState('');
+  const setColor = (pi, ci, rgb, alpha) => apply(p => setPalettes(p, palettesOf(p).map((pl, i) => (i !== pi ? pl : pl.map((c, j) => (j !== ci ? c : `${(rgb || c.slice(0, 7)).toUpperCase()}${alpha !== undefined ? Math.round(alpha * 255).toString(16).padStart(2, '0').toUpperCase() : c.slice(7, 9)}`))))), 'Changed a palette colour');
+  const all = (make, label) => {
+    let n = 0;
+    apply((p) => { const r = colorMany(p, p.glyphs.map((_, i) => i), make); n = r.count; return r.project; }, label);
+    setTimeout(() => (n ? toast.success(`${n} glyphs are in colour now.`) : toast('Every drawn glyph is in colour already.')), 0);
+  };
+  const text = sample || project.glyphs.filter(g => g.meta?.colorLayers?.length && g.unicodes[0] !== undefined).slice(0, 24).map(g => String.fromCodePoint(g.unicodes[0])).join('') || 'Colour';
+  return (
+    <div className="space-y-4">
+      {kept !== null && kept !== 0 && <p className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-3 text-xs text-amber-800 dark:text-amber-200">This font came with colour version {kept} (gradients and blends). It is kept in the font as it was. Layers you make here replace it with flat colours.</p>}
+      <Card title="Colour glyphs" text="A colour glyph is a stack of layers, each filled with a palette colour. Pick a glyph and use the Colour panel of the inspector, or start every glyph at once." actions={<span className="text-xs text-gray-500 tabular-nums">{colored} in colour</span>}>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => all(splitIntoColorLayers, 'Every shape in a colour')}>Each shape in a colour, every glyph</Button>
+          <Button size="sm" variant="outline" onClick={() => all((p, gid) => addShadowLayer(p, gid, { dx: Math.round(p.upm * 0.04), dy: -Math.round(p.upm * 0.04) }), 'A shadow for every glyph')}>A shadow for every glyph</Button>
+        </div>
+        {(colored > 0 || hasColorGlyphs(project)) && family && (
+          <div className="space-y-2">
+            <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder="Type to try the colours" aria-label="Sample text" className={fieldCls} />
+            {pals.map((_, i) => (
+              <div key={i} className="flex items-center gap-3">
+                <span className="w-16 text-[11px] text-gray-500 shrink-0">Palette {i + 1}</span>
+                <div className="text-4xl leading-tight text-gray-900 dark:text-gray-100 truncate" style={{ fontFamily: `"${family}"`, fontPalette: i ? `--gsx-palette-${i}` : 'normal' }}>{text}</div>
+              </div>
+            ))}
+            <style>{pals.map((_, i) => (i ? `@font-palette-values --gsx-palette-${i} { font-family: "${family}"; base-palette: ${i}; }` : '')).join('\n')}</style>
+          </div>
+        )}
+      </Card>
+      <Card title="Palettes" text="Colours the layers use, by number. A second palette (a dark mode, say) has the same colours in other shades; apps and CSS (font-palette) can switch to it."
+        actions={<div className="flex gap-1.5">
+          {!pals.length && <Button size="sm" onClick={() => apply(p => ensurePalette(p), 'Made a palette')}>Make a palette</Button>}
+          {pals.length > 0 && <Button size="sm" variant="outline" onClick={() => apply(p => addPaletteColor(p, '#888888').project, 'Added a colour')}>+ Colour</Button>}
+          {pals.length > 0 && <Button size="sm" variant="outline" onClick={() => apply(p => setPalettes(p, [...palettesOf(p), [...palettesOf(p)[0]]]), 'Added a palette')}>+ Palette</Button>}
+        </div>}>
+        {!pals.length && <p className="text-xs text-gray-500">No palette yet. One is made with six colours when you add the first colour layer.</p>}
+        {pals.map((pl, pi) => (
+          <div key={pi} className="space-y-1">
+            <div className="flex items-center gap-2 text-xs"><span className="font-medium text-gray-700 dark:text-gray-200">Palette {pi + 1}</span>{pi === 0 && <span className="text-gray-400">used by default</span>}
+              {pi > 0 && <button type="button" onClick={() => apply(p => setPalettes(p, palettesOf(p).filter((_, i) => i !== pi)), 'Removed a palette')} className="ml-auto text-gray-400 hover:text-red-600">Remove</button>}</div>
+            <div className="flex flex-wrap gap-2">
+              {pl.map((c, ci) => (
+                <div key={ci} className="flex items-center gap-1 rounded-lg border border-gray-200 dark:border-gray-700 p-1">
+                  <span className="text-[10px] text-gray-400 w-3 text-right tabular-nums">{ci + 1}</span>
+                  <input type="color" value={c.slice(0, 7).toLowerCase()} onChange={(e) => setColor(pi, ci, e.target.value)} aria-label={`Palette ${pi + 1}, colour ${ci + 1}`} className="w-7 h-7 p-0 border-0 bg-transparent cursor-pointer" />
+                  <input type="number" min={0} max={100} value={Math.round(parseInt(c.slice(7, 9), 16) / 2.55)} onChange={(e) => setColor(pi, ci, null, Math.max(0, Math.min(100, +e.target.value || 0)) / 100)} aria-label={`Opacity of colour ${ci + 1}`} title="Opacity %" className={cn(fieldCls, 'w-14 py-0.5')} />
+                  <span className="w-4 h-4 rounded" style={{ background: cssColor(c) }} />
+                  {pi === 0 && pl.length > 1 && <button type="button" onClick={() => apply(p => removePaletteColor(p, ci), 'Removed a colour')} aria-label={`Remove colour ${ci + 1}`} className="text-gray-400 hover:text-red-600 text-xs px-0.5">×</button>}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+};
+
 const PAGES = [
   { id: 'names', label: 'Names and licence', hint: 'Family, style, credits' },
   { id: 'scripts', label: 'Scripts and guides', hint: 'Main script, headline, lines' },
   { id: 'metrics', label: 'Line spacing', hint: 'Ascender, descender, gaps' },
   { id: 'class', label: 'Classification', hint: 'PANOSE, family class' },
+  { id: 'colors', label: 'Colours', hint: 'Palettes, colour glyphs' },
   { id: 'masters', label: 'Masters', hint: 'Weights and widths' },
   { id: 'notes', label: 'Notes', hint: 'Design notes, font log' },
   { id: 'axes', label: 'Axes', hint: 'Variable font', variable: true },
@@ -188,6 +254,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
             {page === 'metrics' && <MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} />}
             {page === 'scripts' && <ScriptsPage project={project} apply={apply} />}
             {page === 'class' && <ClassificationPage project={project} apply={apply} />}
+            {page === 'colors' && <ColorsPage project={project} apply={apply} family={compiled.family} />}
             {page === 'masters' && <MastersPage project={project} apply={apply} onOpenProject={onOpenProject} onShowGlyphs={onShowGlyphs} />}
             {page === 'notes' && <NotesPage project={project} apply={apply} />}
             {page === 'axes' && variable && <VariableMode project={project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={() => {}} onAddFonts={async () => {}} />}

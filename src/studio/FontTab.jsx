@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, PanelLeft, LayoutGrid, List, Plus, X, Puzzle } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { glyphPath, verticalFrame, charOf, hex } from '../fontlab/labUtils';
+import { colorDrawing } from '../fontlab/engine/color';
 import { matches, SEARCH_WORDS } from '../editor/glyphSearch';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { glyphBounds } from '../fontlab/engine/project';
@@ -24,9 +25,10 @@ export const GlyphThumb = ({ project, gid, frame, className, fill = 'currentColo
   const g = project.glyphs[gid];
   const h = frame.top - frame.bottom;
   const w = Math.max(g.advance, h * 0.6);
+  const colors = g.meta?.colorLayers ? colorDrawing(project, gid) : null;
   return (
     <svg viewBox={`${g.advance / 2 - w / 2} ${-frame.top} ${w} ${h}`} className={className} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-      <path d={glyphPath(project, gid)} transform="scale(1,-1)" fill={fill} />
+      {colors ? colors.map((c, k) => <path key={k} d={glyphPath(project, c.gid)} transform="scale(1,-1)" style={{ fill: c.fill }} />) : <path d={glyphPath(project, gid)} transform="scale(1,-1)" fill={fill} />}
     </svg>
   );
 };

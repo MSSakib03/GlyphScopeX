@@ -121,6 +121,33 @@ export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features
   return { width: penX, glyphs };
 };
 
+/**
+ * Lay out a column of vertical text (Chinese, Japanese, Korean, Mongolian…): HarfBuzz shapes it
+ * top to bottom, so the font's vert/vrt2 forms and its vertical metrics (vhea, vmtx, VORG) apply.
+ * Positions are in px: x from the column's centre line, y down from the top.
+ * @returns {{ height: number, glyphs: { id: number, x: number, y: number, cluster: number }[] }}
+ */
+export const layoutColumn = (hb, buffer, text, { fontSize, features = '', language = '' }) => {
+  const font = fontFor(hb, buffer);
+  setCoords(hb, font, null);
+  const b = new hb.Buffer();
+  b.addText(text);
+  if (language) b.setLanguage(language);
+  b.guessSegmentProperties();
+  b.setDirection(hb.Direction.TTB);
+  hb.shape(font, b, parseFeatures(hb, features));
+  const s = fontSize / font.face.upem;
+  const infos = b.getGlyphInfos(); const pos = b.getGlyphPositions();
+  let penY = 0;
+  const glyphs = infos.map((info, i) => {
+    const p = pos[i];
+    const g = { id: info.codepoint, x: p.xOffset * s, y: -(penY + p.yOffset) * s, cluster: info.cluster };
+    penY += p.yAdvance;
+    return g;
+  });
+  return { height: -penY * s, glyphs };
+};
+
 /** SVG path data of one glyph at `fontSize`, with its origin at (ox, oy). */
 export const glyphPathData = (hb, buffer, id, { fontSize, coords = null, ox = 0, oy = 0 }) => {
   const font = fontFor(hb, buffer);

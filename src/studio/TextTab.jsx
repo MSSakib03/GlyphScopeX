@@ -3,7 +3,7 @@
 // the same canvas: Draw, Space (side bearings) and Kern (pairs).
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Maximize, Type } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Maximize, Type, ArrowDownToLine } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn } from '../utils/utils';
 import { resolveContours, glyphBounds } from '../fontlab/engine/project';
@@ -18,6 +18,8 @@ import { pushTextHistory, sourceOf } from '../fontlab/engine/source';
 import { parseEditText, layoutEditText, TEXT_PRESETS } from '../editor/textLine';
 import { glyphPath, verticalFrame } from '../fontlab/labUtils';
 import { fieldCls } from './styles';
+import { colorDrawing } from '../fontlab/engine/color';
+import VerticalColumn from './VerticalColumn';
 import { useT } from '../fontlab/i18n';
 
 const MODES = [
@@ -118,6 +120,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const layoutFn = shaper && buffer ? (t) => shaper.layoutLine(shaper.hb, buffer, t, { fontSize: project.upm, features }) : null;
     return layoutEditText(runs, project, layoutFn);
   }, [runs, project, shaper, buffer, tab.features]);
+
+  // the line as plain characters for the vertical column (/name and /? as the glyphs' characters)
+  const verticalText = useMemo(() => {
+    const chr = (gid) => { const cp = project.glyphs[gid]?.unicodes[0]; return cp !== undefined ? String.fromCodePoint(cp) : ''; };
+    return (tab.text || '').replace(/\/\?/g, () => (current !== null ? chr(current) : '')).replace(/\/([^\s/]+)\s?/g, (m, n) => (names.has(n) ? chr(names.get(n)) : m));
+  }, [tab.text, current, names, project]);
 
   // the glyph being drawn: which occurrence in the line
   const activeIdx = useMemo(() => {
@@ -698,9 +706,11 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         <button type="button" title="Previous glyph in the line (Shift+Tab)" aria-label="Previous glyph" onClick={() => layout.length && selectItem((Math.max(0, activeIdx) - 1 + layout.length) % layout.length)} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={16} /></button>
         <button type="button" title="Next glyph in the line (Tab)" aria-label="Next glyph" onClick={() => layout.length && selectItem((activeIdx + 1) % layout.length)} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronRight size={16} /></button>
         <button type="button" title="Fit the text in the window (Ctrl+0)" aria-label="Fit" onClick={() => setTab({ view: null })} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><Maximize size={15} /></button>
+        <button type="button" title={tr('Vertical text beside the line (Chinese, Japanese, Korean, Mongolian)')} aria-label={tr('Vertical text')} aria-pressed={!!tab.vertical} onClick={() => setTab({ vertical: !tab.vertical })} className={cn('p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800', tab.vertical ? 'text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-900/30' : 'text-gray-500')}><ArrowDownToLine size={15} /></button>
       </div>
 
-      <div ref={wrapRef} className="relative flex-1 min-h-0 bg-white dark:bg-gray-950 overflow-hidden select-none touch-none">
+      <div className="flex-1 min-h-0 flex">
+      <div ref={wrapRef} className="relative flex-1 min-w-0 bg-white dark:bg-gray-950 overflow-hidden select-none touch-none">
         <svg
           ref={svgRef} width={size.w} height={size.h} className="block" style={{ cursor }}
           onPointerDown={(e) => { if (spaceHeld) { e.spaceHand = true; } onDown(e); }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={onDouble}
@@ -722,9 +732,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             </g>
           )}
           {/* the other glyphs */}
-          {layout.map((it, i) => (i === activeIdx ? null : (
-            <path key={`g${i}`} d={glyphPath(project, it.gid)} transform={tf(it)} className={cn(mode === 'draw' ? 'fill-gray-800/80 dark:fill-gray-300/80' : 'fill-gray-900 dark:fill-gray-100', 'hover:fill-brand-700 dark:hover:fill-brand-300')} />
-          )))}
+          {layout.map((it, i) => {
+            if (i === activeIdx) return null;
+            // a colour glyph shows its layers in their palette colours
+            const colors = display.color !== false && colorDrawing(project, it.gid, { ids: names });
+            if (colors) return <g key={`g${i}`} transform={tf(it)} className="text-gray-900 dark:text-gray-100">{colors.map((c, k) => <path key={k} d={glyphPath(project, c.gid)} style={{ fill: c.fill }} />)}</g>;
+            return <path key={`g${i}`} d={glyphPath(project, it.gid)} transform={tf(it)} className={cn(mode === 'draw' ? 'fill-gray-800/80 dark:fill-gray-300/80' : 'fill-gray-900 dark:fill-gray-100', 'hover:fill-brand-700 dark:hover:fill-brand-300')} />;
+          })}
           {/* spacing numbers */}
           {mode === 'space' && layout.map((it, i) => {
             const gl = project.glyphs[it.gid]; const b = glyphBounds(project, it.gid);
@@ -745,6 +759,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {act && g && (
             <g>
               {g.meta?.background && <path d={contoursToPath(g.meta.background, 1)} transform={tf(act)} className="fill-sky-400/20" />}
+              {display.color !== false && (colorDrawing(project, current, { ids: names }) || []).map((c, k) => <path key={`c${k}`} d={glyphPath(project, c.gid)} transform={tf(act)} style={{ fill: c.fill }} className="text-gray-400" opacity={mode === 'draw' ? 0.35 : 1} />)}
               <path d={curPath} transform={tf(act)} className={fill || mode !== 'draw' ? 'fill-gray-900 dark:fill-gray-100' : 'fill-none'} fillOpacity={mode === 'draw' && fill ? 0.12 : 1} />
               {mode === 'draw' && <path d={curPath} transform={tf(act)} fill="none" className="stroke-gray-900 dark:stroke-gray-100" strokeWidth={1.3 / s} vectorEffect="non-scaling-stroke" />}
               {handleLines}
@@ -796,6 +811,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         </svg>
         {!layout.length && <p className="absolute inset-0 flex items-center justify-center text-sm text-gray-500 pointer-events-none">Type some text above, or open a glyph from the Font tab.</p>}
         {g && mode === 'draw' && pen && <p className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-gray-900/80 text-white text-[11px] pointer-events-none">Click for a corner, drag for a curve. Click the first point to close; Esc to stop.</p>}
+      </div>
+      {tab.vertical && <VerticalColumn buffer={buffer} text={verticalText} features={tab.features || ''} current={current} upm={project.upm} onPick={(gid) => { if (project.glyphs[gid]) setCurrent(gid); }} />}
       </div>
     </div>
   );

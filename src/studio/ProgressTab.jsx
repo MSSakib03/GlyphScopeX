@@ -7,6 +7,8 @@ import { cn, plural } from '../utils/utils';
 import { sourceOf, setSource } from '../fontlab/engine/source';
 import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName } from './glyphSets';
 import { scriptName } from '../fontlab/engine/scripts';
+import { missingJamo } from '../fontlab/engine/hangul';
+import { Grid3x3 } from 'lucide-react';
 
 const Bar = ({ done, total }) => (
   <div className="h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
@@ -26,8 +28,14 @@ const ProgressTab = ({ project, apply, doc, issues, onGo, onAddChars }) => {
   const problems = issues.filter(i => i.severity === 'error').length;
   const linked = live.filter(g => g.meta?.metrics && Object.values(g.meta.metrics).some(Boolean)).length;
 
+  // a Korean font builds its 11,172 syllables from 51 jamo
+  const korean = (src.settings?.scripts || []).includes('Hang') || live.some(g => g.unicodes.some(cp => cp >= 0xAC00 && cp <= 0xD7A3));
+  const jamo = korean ? missingJamo(project) : null;
+  const jamoLeft = jamo ? new Set([...jamo.l, ...jamo.v, ...jamo.t]).size : 0;
+  const syllables = korean ? live.filter(g => g.unicodes.some(cp => cp >= 0xAC00 && cp <= 0xD7A3) && (g.contours?.length || g.components?.length)).length : 0;
   const steps = [
     { id: 'draw', icon: PenTool, title: 'Draw the glyphs', text: empty ? `${plural(empty, 'character')} not drawn yet.` : 'Every character has a drawing.', done: !empty, action: 'Draw', go: () => onGo('font', 'empty') },
+    ...(korean ? [{ id: 'hangul', icon: Grid3x3, title: 'Build the Hangul syllables', text: jamoLeft ? `Draw ${plural(jamoLeft, 'more jamo', 'more jamo')} first; then the Studio makes the syllables from them.` : `${plural(syllables, 'syllable')} in the font. Build them again after changing a jamo.`, done: !jamoLeft && syllables > 0, action: jamoLeft ? 'Draw' : 'Build', go: () => (jamoLeft ? onGo('font', 'empty') : onGo('command', 'build-hangul')) }] : []),
     { id: 'space', icon: MoveHorizontal, title: 'Space them', text: linked ? `${plural(linked, 'glyph')} follow others through spacing links.` : 'Set the side bearings in Space mode, or let the Studio space them (Metrics menu).', done: false, action: 'Space', go: () => onGo('space') },
     { id: 'kern', icon: Columns2, title: 'Kern the pairs that need it', text: pairs ? `${plural(pairs, 'pair')} kerned.` : 'No kerning yet.', done: pairs > 0, action: 'Kerning', go: () => onGo('kerning') },
     { id: 'features', icon: Replace, title: 'Conjuncts, joining forms, ligatures and marks', text: rules ? `${plural(rules, 'rule')} in the font.` : 'Rules make conjuncts, ligatures and alternates appear while typing.', done: rules > 0, action: 'Features', go: () => onGo('features') },

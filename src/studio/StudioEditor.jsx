@@ -365,6 +365,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
       { id: 'show-points', label: 'Show points', checked: ui.display.points, run: () => patchUi(u => ({ display: { ...u.display, points: !u.display.points } })), noRepeat: true },
       { id: 'show-metrics', label: 'Show metric lines', checked: ui.display.metrics, run: () => patchUi(u => ({ display: { ...u.display, metrics: !u.display.metrics } })), noRepeat: true },
       { id: 'show-kerning', label: 'Show kerning values', checked: ui.display.kerning, run: () => patchUi(u => ({ display: { ...u.display, kerning: !u.display.kerning } })), noRepeat: true },
+      { id: 'show-color', label: 'Show colour layers', checked: ui.display.color !== false, run: () => patchUi(u => ({ display: { ...u.display, color: u.display.color === false } })), noRepeat: true },
       { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
       { id: 'lang', label: tr.lang === 'bn' ? 'English interface' : 'Bangla interface', hint: 'বাংলা / English', run: () => setLang(tr.lang === 'bn' ? 'en' : 'bn'), noRepeat: true },
       { id: 'inspector', label: 'Show the inspector', keys: 'Alt+]', checked: ui.inspector, run: () => patchUi(u => ({ inspector: !u.inspector })), noRepeat: true },
@@ -438,6 +439,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
       else if (where === 'space') { const t = ui.tabs.find(x => x.type === 'text'); if (t) { patchUi({ active: t.id }); setTab(t.id, { mode: 'space' }); } }
       else if (where === 'export') setDialog('export');
       else if (where === 'problems') setProblemsOpen(true);
+      else if (where === 'command') commands.find(c => c.id === arg)?.run(ctx);
       else openTab(where);
     }} onAddChars={addChars} />;
   } else if (tab.type === 'kerning') {
@@ -515,7 +517,7 @@ const StudioEditor = ({ docApi, openAt = null, onHome, onAddFont, onTester, onCo
         <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950">{body}</main>
         {ui.inspector && ['font', 'text', 'progress'].includes(tab.type) && (
           <aside className="w-[300px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 max-md:absolute max-md:right-0 max-md:inset-y-0 max-md:z-30 max-md:shadow-2xl" aria-label="Inspector">
-            <Inspector doc={doc} apply={apply} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} />
+            <Inspector doc={doc} apply={apply} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={openGlyph} />
           </aside>
         )}
       </div>

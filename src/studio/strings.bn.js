@@ -7,7 +7,7 @@ const BN = {
   'New font': 'নতুন ফন্ট', 'Edit an open font': 'খোলা ফন্ট এডিট করুন', 'Open a file': 'ফাইল খুলুন', Edit: 'এডিট', Continue: 'আগের কাজ চালিয়ে যান',
   'More ways to make a font': 'ফন্ট বানানোর আরও উপায়', 'Join two fonts': 'দুটি ফন্ট জোড়া দিন', 'Variable font from fonts': 'কয়েকটি ফন্ট থেকে ভ্যারিয়েবল ফন্ট', 'Fix many fonts at once': 'একসাথে অনেক ফন্ট ঠিক করুন',
   'Bangla, Latin, both, handwriting or icons: pick a start and draw.': 'বাংলা, ইংরেজি, দুটোই, হাতের লেখা বা আইকন: একটি শুরু বেছে আঁকুন।',
-  'A font (TTF, OTF, WOFF, WOFF2), a UFO zip or a Studio project (.gsx). Or drop it here.': 'ফন্ট (TTF, OTF, WOFF, WOFF2), UFO zip বা স্টুডিও প্রজেক্ট (.gsx)। অথবা এখানে টেনে আনুন।',
+  'A font (TTF, OTF, WOFF, WOFF2), a Glyphs file, a UFO or designspace zip, or a Studio project (.gsx). Or drop it here.': 'ফন্ট (TTF, OTF, WOFF, WOFF2), Glyphs ফাইল, UFO বা designspace zip, অথবা স্টুডিও প্রজেক্ট (.gsx)। অথবা এখানে টেনে আনুন।',
   'Fonts you make or edit appear here, saved as you work.': 'আপনার বানানো বা এডিট করা ফন্ট এখানে থাকবে, কাজের সাথে সাথে সেভ হয়।',
   'Bangla from one font and Latin from another, as one font.': 'একটি ফন্টের বাংলা আর অন্যটির ইংরেজি, একসাথে এক ফন্টে।',
   'Light and Bold become one font with a weight slider.': 'লাইট আর বোল্ড মিলে ওজন বদলানো যায় এমন একটি ফন্ট।',
@@ -95,6 +95,16 @@ const BN = {
   'Or a whole script (every character Unicode has for it)': 'বা পুরো একটি লিপি (ইউনিকোডে তার সব অক্ষর)',
   'Shaping test': 'শেপিং পরীক্ষা',
   'Conjuncts, joining forms': 'যুক্তাক্ষর, যুক্তরূপ',
+  'Colour': 'রং',
+  'Colours': 'রং',
+  'Palettes, colour glyphs': 'প্যালেট, রঙিন গ্লিফ',
+  'Vertical text': 'উল্লম্ব লেখা',
+  'Vertical': 'উল্লম্ব',
+  'Size': 'আকার',
+  'Type some text above.': 'ওপরে কিছু লিখুন।',
+  'Set by HarfBuzz from the font as it is now: vert forms and vertical metrics apply. Click a glyph to draw it.': 'HarfBuzz ফন্টের এখনকার অবস্থা থেকে সাজায়: উল্লম্ব রূপ আর উল্লম্ব মাপ খাটে। আঁকতে গ্লিফে ক্লিক করুন।',
+  'Vertical text beside the line (Chinese, Japanese, Korean, Mongolian)': 'লাইনের পাশে উল্লম্ব লেখা (চীনা, জাপানি, কোরিয়ান, মঙ্গোলীয়)',
+  'Show colour layers': 'রঙের স্তর দেখাও',
 };
 
 export default BN;
