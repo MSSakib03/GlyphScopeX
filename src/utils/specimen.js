@@ -2,6 +2,7 @@
 // so it can be previewed, printed / saved as PDF, or downloaded and opened anywhere.
 
 import { escapeXml } from './utils';
+import { SCRIPTS } from '../fontlab/engine/scripts';
 
 // weight: how much one character of the script counts when picking the main script. A font made for an
 // Indic script or Thai carries a short block beside Latin; a Latin font with Arabic or Cyrillic stays Latin
@@ -24,6 +25,14 @@ const SAMPLES = [
   { test: /[Ͱ-Ͽ]/, label: 'Greek', weight: 1, text: 'Ξεσκεπάζω την ψυχοφθόρα βδελυγμία.' },
   { test: /[A-Za-z\u00C0-\u024F]/, label: 'Latin', weight: 1, text: 'The quick brown fox jumps over the lazy dog. Sphinx of black quartz, judge my vow! 0123456789 & @ ? ! ( ) “ ” ‘ ’ — –' },
 ];
+
+// Every other script, with its sample from the script table (before Latin, which comes last)
+const COVERED = new Set(['Beng', 'Deva', 'Gujr', 'Guru', 'Taml', 'Thai', 'Arab', 'Hebr', 'Armn', 'Geor', 'Hang', 'Hira', 'Kana', 'Hani', 'Cyrl', 'Grek', 'Latn']);
+SCRIPTS.filter(sc => sc.sample && !COVERED.has(sc.id)).forEach((sc) => {
+  let test;
+  try { test = new RegExp(`\\p{Script=${sc.id}}`, 'u'); } catch { return; }
+  SAMPLES.splice(SAMPLES.length - 1, 0, { test, label: sc.name, rtl: sc.dir === 'rtl', weight: 3, text: sc.sample });
+});
 
 /** Share of a sample's own letters that the font maps: a stray π doesn't make a Greek font. */
 const coverage = (text, mapped) => {

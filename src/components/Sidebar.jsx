@@ -108,12 +108,6 @@ const COMPARE_TABS = [
   { id: 'export', label: 'Export', icon: Download, hint: 'Reports, text images and missing characters' },
 ];
 
-/** The Font Lab's own tabs: the project, the selected glyphs, and the download */
-const LAB_TABS = [
-  { id: 'project', label: 'Project', icon: FolderOpen, hint: 'This project, its changes and other projects' },
-  { id: 'glyph', label: 'Glyph', icon: PenTool, hint: 'Move, resize and respace the selected glyphs' },
-  { id: 'export', label: 'Export', icon: Download, hint: 'Download the font or open it with the other fonts' },
-];
 
 const TabBar = ({ tabs = SIDEBAR_TABS, label = 'Sidebar', idPrefix = 'sb-tab-', tab, onChange, badges = {} }) => {
   const refs = useRef({});
@@ -194,16 +188,16 @@ const Sidebar = ({
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
   testerOpen = false, compareOpen = false, compareTab = 'settings', setCompareTab, compareSlotRef, activeView, onHome, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
-  labOpen = false, labTab = 'project', setLabTab, labSlotRef, handleLab,
+  handleLab,
 }) => {
   const [blockQuery, setBlockQuery] = useState('');
   const scrollRef = useRef(null);
   // Each tab keeps its own scroll position
   const scrollPos = useRef({});
   // The Type Tester and the Compare page have their own tabs; the scroll positions are kept apart
-  const pageOpen = testerOpen || compareOpen || labOpen;
-  const tab = testerOpen ? `tester-${testerTab}` : compareOpen ? `compare-${compareTab}` : labOpen ? `lab-${labTab}` : sidebarTab;
-  const setTab = (id) => { if (testerOpen) setTesterTab?.(id); else if (compareOpen) setCompareTab?.(id); else if (labOpen) setLabTab?.(id); else setSidebarTab(id); };
+  const pageOpen = testerOpen || compareOpen;
+  const tab = testerOpen ? `tester-${testerTab}` : compareOpen ? `compare-${compareTab}` : sidebarTab;
+  const setTab = (id) => { if (testerOpen) setTesterTab?.(id); else if (compareOpen) setCompareTab?.(id); else setSidebarTab(id); };
   const switchTab = (id) => {
     if (scrollRef.current) scrollPos.current[tab] = scrollRef.current.scrollTop;
     setTab(id);
@@ -309,7 +303,7 @@ const Sidebar = ({
       {/* Wider screens open the font list from the main menu; on phones it heads this sheet */}
       <div className="md:hidden"><FontList fontList={fontList} activeFontIndex={activeFontIndex} switchFont={switchFont} removeFont={removeFont} handleFileUpload={handleFileUpload} rememberFonts={rememberFonts} setRememberFonts={setRememberFonts} foldable={!fontsOnly} /></div>
 
-      {/* Places without panel settings (Overview, the Lab's start page, Create font): the open fonts only */}
+      {/* Places without panel settings (Overview, the Studio): the open fonts only */}
       {!fontsOnly && (<>
 
       <div className="flex items-center shrink-0">
@@ -318,8 +312,6 @@ const Sidebar = ({
         ? <TabBar tabs={TESTER_TABS} label="Type Tester" idPrefix="sb-tab-tester-" tab={testerTab} onChange={switchTab} />
         : compareOpen
         ? <TabBar tabs={COMPARE_TABS} label="Compare fonts" idPrefix="sb-tab-compare-" tab={compareTab} onChange={switchTab} />
-        : labOpen
-        ? <TabBar tabs={LAB_TABS} label="Font Lab" idPrefix="sb-tab-lab-" tab={labTab} onChange={switchTab} />
         : <TabBar tab={sidebarTab} onChange={switchTab} badges={{ glyph: selectionCount > 0 ? (selectionCount > 99 ? '99+' : selectionCount) : null }} />}
       </div>
       {/* Wider screens: the panel hides from here; the main menu shows it again */}
@@ -339,11 +331,6 @@ const Sidebar = ({
             {/* The Compare page puts this tab's settings here */}
             <div key={`compare-${compareTab}`} ref={compareSlotRef} />
           </>
-        )}
-
-        {labOpen && (
-          // The Font Lab puts this tab's tools here
-          <div key={`lab-${labTab}`} ref={labSlotRef} />
         )}
 
         {!pageOpen && tab === 'font' && (
@@ -587,7 +574,7 @@ const Sidebar = ({
           {(
             <Section id="tools" title="Tools" icon={Wrench}>
               <div className="tool-grid grid grid-cols-3 gap-1.5">
-                <ToolButton onClick={handleLab} icon={FlaskConical} label="Edit font" title="Open this font in the Font Lab to fix or change it: glyphs, metrics, names (L)" className="col-span-3 !flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" disabled={!font} />
+                <ToolButton onClick={handleLab} icon={FlaskConical} label="Edit in Studio" title="Open this font in the Studio to change it: glyphs, spacing, kerning, features, names" className="col-span-3 !flex-row !gap-1.5 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/40" disabled={!font} />
                 <ToolButton onClick={handleSubsetExport} disabled={!font} icon={FileArchive} label="Subset" title="Subset font: keep only the characters you need (TTF / WOFF2 / WOFF)" />
                 <ToolButton onClick={handleCSSExport} disabled={!font} icon={FileCode} label="CSS snippet" title="Get the @font-face CSS for this font" />
                 <ToolButton onClick={handleSpriteExport} disabled={!font} icon={ImageIcon} label="Sprite" title="Generate sprite sheet" />

@@ -508,6 +508,39 @@ export const singleSubtable = (map) => {
   return w.toBytes();
 };
 
+/** MultipleSubst (one glyph → several) or AlternateSubst (one glyph → a choice), format 1, from Map(from gid → [gids]). */
+const sequenceSubtable = (map) => {
+  const from = [...map.keys()].sort((x, y) => x - y);
+  const w = new Writer(256);
+  w.u16(1).u16(0).u16(from.length);
+  const rec = from.map(() => { const at = w.pos; w.u16(0); return at; });
+  from.forEach((g, i) => { w.setU16(rec[i], w.pos); const list = map.get(g); w.u16(list.length); list.forEach(x => w.u16(x)); });
+  w.setU16(2, w.pos); w.u16(1).u16(from.length); from.forEach(g => w.u16(g));
+  return w.toBytes();
+};
+export const multipleSubtable = sequenceSubtable;
+
+/**
+ * ChainContextSubst format 3: glyph sets before, at and after the place, and the lookups to run
+ * at positions of the input. `backtrack` is in text order (written nearest first).
+ */
+export const chainSubtable = ({ backtrack = [], input, lookahead = [], records }) => {
+  const w = new Writer(256);
+  const sets = [...backtrack.slice().reverse(), ...input, ...lookahead];
+  w.u16(3);
+  const offs = [];
+  const list = (arr) => { w.u16(arr.length); arr.forEach(() => { offs.push(w.pos); w.u16(0); }); };
+  list(backtrack); list(input); list(lookahead);
+  w.u16(records.length); records.forEach(r => w.u16(r.seq).u16(r.lookup));
+  sets.forEach((gids, i) => {
+    w.setU16(offs[i], w.pos);
+    const sorted = [...new Set(gids)].sort((x, y) => x - y);
+    w.u16(1).u16(sorted.length); sorted.forEach(g => w.u16(g));
+  });
+  return w.toBytes();
+};
+export const alternateSubtable = sequenceSubtable;
+
 /**
  * A whole GSUB or GPOS table: every script's default language system lists every feature;
  * every lookup is an Extension lookup.

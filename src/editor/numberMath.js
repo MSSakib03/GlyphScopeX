@@ -1,0 +1,38 @@
+// Arithmetic typed into number fields, as in FontLab: "300*1.2", "(n)+10" is not a number,
+// "50%" of a base, "+20" or "-20" relative to the current value.
+
+/** Evaluate + - * / ( ) and numbers. Returns NaN when the text is not plain arithmetic. */
+export const evalMath = (text) => {
+  const s = String(text).replace(/\s+/g, '').replace(/[−–]/g, '-').replace(/×/g, '*').replace(/÷/g, '/');
+  if (!s || /[^0-9.+\-*/()]/.test(s)) return NaN;
+  let i = 0;
+  const num = () => {
+    const m = /^\d*\.?\d+(?:e[-+]?\d+)?|^\d+\.?/.exec(s.slice(i));
+    if (!m) return NaN;
+    i += m[0].length;
+    return parseFloat(m[0]);
+  };
+  const factor = () => {
+    if (s[i] === '-') { i++; return -factor(); }
+    if (s[i] === '+') { i++; return factor(); }
+    if (s[i] === '(') { i++; const v = expr(); if (s[i] !== ')') return NaN; i++; return v; }
+    return num();
+  };
+  const term = () => { let v = factor(); while (s[i] === '*' || s[i] === '/') { const op = s[i++]; const w = factor(); v = op === '*' ? v * w : v / w; } return v; };
+  const expr = () => { let v = term(); while (s[i] === '+' || s[i] === '-') { const op = s[i++]; const w = term(); v = op === '+' ? v + w : v - w; } return v; };
+  const v = expr();
+  return i === s.length && Number.isFinite(v) ? v : NaN;
+};
+
+/**
+ * The value a person meant: plain arithmetic, a change of the current value when the text starts
+ * with an operator after a space or "+=", or a percentage of the current value ("120%").
+ */
+export const readNumber = (text, current = 0) => {
+  const t = String(text).trim();
+  const pct = /^([\d.]+)\s*%$/.exec(t);
+  if (pct) return current * parseFloat(pct[1]) / 100;
+  const rel = /^([-+*/])=\s*(.+)$/.exec(t);
+  if (rel) { const n = evalMath(rel[2]); if (!Number.isFinite(n)) return NaN; return rel[1] === '+' ? current + n : rel[1] === '-' ? current - n : rel[1] === '*' ? current * n : current / n; }
+  return evalMath(t);
+};

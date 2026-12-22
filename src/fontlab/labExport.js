@@ -4,19 +4,42 @@ import { compileProject, openProject, familyName, styleName } from './engine/pro
 import { nameInstance } from './engine/variable';
 import { getName } from './engine/tables/name';
 import { sanitizeFileName } from '../utils/utils';
+import { clearGlyphs, decompose } from './engine/edits';
+
+/** Glyphs marked "not in downloads" are left out; glyphs built from them get their outlines instead. */
+export const withoutHidden = (project) => {
+  const hidden = new Set(project.glyphs.map((g, i) => (g.meta?.noExport && i > 0 && !g.removed ? i : -1)).filter(i => i > 0));
+  if (!hidden.size) return project;
+  let p = project;
+  p.glyphs.forEach((g, i) => { if (!hidden.has(i) && g.components?.some(c => hidden.has(c.glyph))) p = decompose(p, i); });
+  return clearGlyphs(p, [...hidden]);
+};
 
 /**
  * The font file for a project, in a format. `hinting`: 'keep' the font's own, 'auto' for simple
  * hinting made here (static fonts), or 'none'. `dropHinting` is the older way to say 'none'.
  */
-export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false } = {}) => {
-  let source = project;
+export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false, removeOverlaps = false } = {}) => {
+  let source = withoutHidden(project);
+  if (removeOverlaps) {
+    // FontLab "Remove overlaps on export": the project keeps its overlapping shapes
+    const { loadPathOps, removeOverlapsIn, glyphsWithOverlaps } = await import('./engine/pathops');
+    await loadPathOps();
+    const gids = glyphsWithOverlaps(source);
+    if (gids.length && !source.gvarInfo) source = removeOverlapsIn(source, gids).project;
+  }
+  if (source !== project) compact = true;
   if (hinting === 'auto') { const { autohint } = await import('./engine/autohint'); source = autohint(project).project; }
   dropHinting = hinting === 'none';
+  if (format === 'otf') {
+    // PostScript (CFF) outlines; removed glyphs stay as empty slots so glyph ids don't move
+    const [{ buildOtf }, opentype] = await Promise.all([import('./engine/otf'), import('opentype.js')]);
+    return buildOtf(source, opentype.default || opentype);
+  }
   let buffer = compileProject(source, { dropHinting });
-  if (compact && project.glyphs.some(g => g.removed)) {
+  if (compact && source.glyphs.some(g => g.removed)) {
     const { subsetFont } = await import('../utils/hb');
-    const unicodes = new Set(project.glyphs.flatMap(g => g.unicodes));
+    const unicodes = new Set(source.glyphs.flatMap(g => g.unicodes));
     buffer = await subsetFont(buffer, { unicodes, glyphIds: [0], dropHinting });
   }
   if (format === 'woff') { const { sfntToWoff } = await import('../utils/utils'); buffer = await sfntToWoff(buffer); }
@@ -44,6 +67,26 @@ export const makeStaticFont = async (variableBuffer, { location, name, family },
 export const limitAxes = async (variableBuffer, { ranges = {}, pin = {} }) => {
   const { subsetFont } = await import('../utils/hb');
   return subsetFont(variableBuffer, { all: true, ranges, pin });
+};
+
+/**
+ * A web font kit: WOFF2 and WOFF, a CSS file with the @font-face rule, and a page that shows it.
+ * @returns {Promise<{ blob: Blob, fileName: string }>}
+ */
+export const buildWebKit = async (project, { stem = defaultFileStem(project), hinting = 'keep' } = {}) => {
+  const [woff2, woff] = [await buildFontFile(project, { format: 'woff2', hinting }), await buildFontFile(project, { format: 'woff', hinting })];
+  const family = familyName(project);
+  const weight = project.os2.usWeightClass || 400;
+  const italic = !!(project.os2.fsSelection & 1) || /italic|oblique/i.test(styleName(project));
+  const css = `/* ${family} ${styleName(project)}: made with GlyphScopeX */\n@font-face {\n  font-family: "${family}";\n  src: url("${stem}.woff2") format("woff2"),\n       url("${stem}.woff") format("woff");\n  font-weight: ${weight};\n  font-style: ${italic ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
+  const bangla = project.glyphs.some(g => g.unicodes.includes(0x0995));
+  const esc = (t) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const html = `<!doctype html>\n<html lang="${bangla ? 'bn' : 'en'}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(family)}</title>\n<link rel="stylesheet" href="${stem}.css">\n<style>body{font-family:"${esc(family)}",sans-serif;max-width:46rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#111}h1{font-size:3rem;margin:0 0 1rem}p.big{font-size:2rem}code{font-family:monospace;background:#f3f3f3;padding:.1rem .3rem}</style>\n</head>\n<body>\n<h1>${esc(family)}</h1>\n<p class="big">${bangla ? 'আমার সোনার বাংলা, আমি তোমায় ভালোবাসি।' : 'The quick brown fox jumps over the lazy dog.'}</p>\n<p>${bangla ? 'ক্ষ জ্ঞ ন্ত্র স্ত্র শ্রী রু কৃ র্ক ক্র ১২৩৪৫৬৭৮৯০ ' : ''}ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</p>\n<p>To use it, copy <code>${stem}.woff2</code>, <code>${stem}.woff</code> and <code>${stem}.css</code> to your site, link the CSS and set <code>font-family: "${esc(family)}"</code>.</p>\n</body>\n</html>\n`;
+  const blob = await zipFiles([
+    { fileName: `${stem}.woff2`, buffer: woff2 }, { fileName: `${stem}.woff`, buffer: woff },
+    { fileName: `${stem}.css`, buffer: new TextEncoder().encode(css) }, { fileName: 'index.html', buffer: new TextEncoder().encode(html) },
+  ]);
+  return { blob, fileName: `${stem}-webfont.zip` };
 };
 
 /** Several files in one ZIP. */
@@ -84,6 +127,20 @@ export const readUfo = async (picked, { createFont, opentype, parseCff }) => {
   } else {
     await Promise.all(picked.map(async f => files.set(f.webkitRelativePath || f.name, new Uint8Array(await f.arrayBuffer()))));
   }
-  const { project, notes } = await ufoToProject(files, { createFont, opentype, parseCff });
+  const deps = { createFont, opentype, parseCff };
+  // a designspace (several UFO masters) or a Glyphs package can come in the same ZIP
+  const keys = [...files.keys()];
+  let result;
+  if (keys.some(k => /\.designspace$/i.test(k))) {
+    const { designspaceToProject } = await import('./engine/glyphsFile');
+    result = await designspaceToProject(files, ufoToProject, deps);
+  } else if (keys.some(k => /\.glyphspackage\/fontinfo\.plist$/i.test(k))) {
+    const { readGlyphsPackage, glyphsToProject } = await import('./engine/glyphsFile');
+    result = await glyphsToProject(readGlyphsPackage(files), deps);
+  } else if (keys.some(k => /\.glyphs$/i.test(k))) {
+    const { glyphsToProject } = await import('./engine/glyphsFile');
+    result = await glyphsToProject(new TextDecoder().decode(files.get(keys.find(k => /\.glyphs$/i.test(k)))), deps);
+  } else result = await ufoToProject(files, deps);
+  const { project, notes } = result;
   return { project, notes, name: `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '') };
 };

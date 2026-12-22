@@ -1,3 +1,4 @@
+import { SCRIPTS, SCRIPT_BY_ID } from '../fontlab/engine/scripts';
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, SlidersHorizontal, MousePointer2, SplinePointer, Type, GripVertical, Download, ChevronUp, ChevronDown, RotateCcw, BarChart3, AlertTriangle, Sparkles, Frame, Archive, TextCursorInput, FolderOpen } from 'lucide-react';
@@ -1143,7 +1144,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           <select
             aria-label="Sample text"
             value={pangramKey}
-            onChange={(e) => { setPangramKey(e.target.value); if (PANGRAMS[e.target.value]) setText(PANGRAMS[e.target.value]); }}
+            onChange={(e) => { const k = e.target.value; setPangramKey(k); const sample = PANGRAMS[k] || SCRIPT_BY_ID[k.replace(/^script:/, '')]?.sample; if (sample) setText(sample); }}
             className="text-xs h-8 pl-2 pr-7 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 outline-none cursor-pointer"
           >
             <option value="custom" disabled>Your text</option>
@@ -1152,6 +1153,9 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
             <option value="bengali_complex">Bengali conjuncts</option>
             <option value="numbers">Numbers</option>
             <option value="symbols">Symbols</option>
+            <optgroup label="Other scripts">
+              {SCRIPTS.filter(sc => sc.sample && sc.id !== 'Beng').map(sc => <option key={sc.id} value={`script:${sc.id}`}>{sc.name}</option>)}
+            </optgroup>
           </select>
           <button type="button" onClick={resetSettings} title="Put the text and every setting back to the defaults" className="h-8 flex items-center gap-1 text-xs px-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-200"><RotateCcw size={12} /> Reset</button>
           <div className="w-full min-[560px]:w-auto min-[560px]:ml-auto flex items-center gap-2">

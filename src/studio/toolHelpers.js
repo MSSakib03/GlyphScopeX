@@ -1,0 +1,149 @@
+// Pure helpers for the Actions, Script, Generate and Parts tools of the Studio (kept out of the
+// .jsx files so they can be tested and so the components files export only components).
+
+import { boundsOfContours, correctDirections } from '../fontlab/engine/outline';
+import { resolveContours } from '../fontlab/engine/project';
+import { contoursOfSelection } from '../fontlab/editorOps';
+import { setOutline, setGlyphProps } from '../fontlab/engine/edits';
+
+const live = (p) => p.glyphs.map((g, i) => (g.removed ? -1 : i)).filter(i => i >= 0);
+const byCode = (p, cp) => p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp));
+const hasName = (p, n) => p.glyphs.some(g => !g.removed && g.name === n);
+
+/** The glyphs makeSmallCaps would add (a.sc …): capitals A–Z that are drawn and have no small capital yet. */
+export const plannedSmallCaps = (p) => {
+  const out = [];
+  for (let cp = 0x41; cp <= 0x5A; cp++) {
+    const up = byCode(p, cp);
+    if (up < 0 || !resolveContours(p, up).length) continue;
+    const low = byCode(p, cp + 32);
+    const name = `${low >= 0 ? p.glyphs[low].name : String.fromCharCode(cp + 32)}.sc`;
+    if (!hasName(p, name) && !out.includes(name)) out.push(name);
+  }
+  return out;
+};
+
+/** The heights makeSmallCaps works from: capital height, x-height, and the small capitals' default height. */
+export const smallCapHeights = (p) => {
+  const top = (cp) => { const i = byCode(p, cp); const b = i >= 0 ? boundsOfContours(resolveContours(p, i)) : null; return b ? Math.round(b.yMax) : 0; };
+  const cap = p.os2?.sCapHeight || top(0x48) || Math.round(p.upm * 0.7);
+  const xh = p.os2?.sxHeight || top(0x78) || Math.round(p.upm * 0.5);
+  return { cap, xh, height: Math.round(xh + (cap - xh) * 0.15) };
+};
+
+/** The glyphs makeFigures would add: superior (.sups) and inferior (.subs) copies of the drawn digits. */
+export const plannedFigures = (p) => {
+  const out = { sups: [], subs: [] };
+  for (let i = 0; i < 10; i++) {
+    const src = byCode(p, 0x30 + i);
+    if (src < 0 || !resolveContours(p, src).length) continue;
+    const base = p.glyphs[src].name;
+    ['sups', 'subs'].forEach((k) => { if (!hasName(p, `${base}.${k}`)) out[k].push(`${base}.${k}`); });
+  }
+  return out;
+};
+
+/** The ids the Actions dialog works on: the given glyphs, or every glyph when none are given. */
+export const targetGlyphs = (p, gids) => {
+  const list = (gids ? [...gids] : []).filter(i => p.glyphs[i] && !p.glyphs[i].removed);
+  return list.length ? list : live(p);
+};
+
+/** The contours of a glyph a selection of points touches (all of them when nothing is selected), as copies. */
+export const pickedContours = (contours, pointSel) => {
+  const sel = pointSel instanceof Set ? pointSel : new Set(pointSel || []);
+  return contoursOfSelection(contours, sel).map(i => contours[i].map(pt => ({ ...pt })));
+};
+
+/** A viewBox for a glyph drawn with y up and flipped by `scale(1,-1)`, padded around its ink and advance. */
+export const previewBox = (contours, advance = 0, pad = 40) => {
+  const b = boundsOfContours(contours);
+  const xMin = Math.min(0, b ? b.xMin : 0) - pad;
+  const xMax = Math.max(advance || 0, b ? b.xMax : 0) + pad;
+  const yMin = Math.min(0, b ? b.yMin : 0) - pad;
+  const yMax = Math.max(b ? b.yMax : 0, 1) + pad;
+  return `${xMin} ${-yMax} ${xMax - xMin} ${yMax - yMin}`;
+};
+
+/**
+ * SVG contours (y down, any size) as glyph contours: flipped, sitting on the baseline, starting
+ * at `left`. A drawing much taller or shorter than the font's capitals (or ascender) is scaled
+ * to that height; one of a sensible size keeps its units.
+ */
+export const fitSvgToFont = (p, contours, { left = Math.round(p.upm * 0.06) } = {}) => {
+  if (!contours?.length) return [];
+  const up = contours.map(c => c.map(pt => ({ ...pt, y: -pt.y })));
+  const b = boundsOfContours(up);
+  if (!b) return [];
+  const target = p.os2?.sCapHeight || p.hhea?.ascender || Math.round(p.upm * 0.7);
+  const h = b.yMax - b.yMin;
+  const k = h > 0 && (h > target * 1.5 || h < target / 4) ? target / h : 1;
+  const placed = up.map(c => c.map(pt => ({ ...pt, x: Math.round((pt.x - b.xMin) * k + left), y: Math.round((pt.y - b.yMin) * k) })));
+  return correctDirections(placed);
+};
+
+/**
+ * Add contours to a glyph, after the ones it has. A glyph that was empty gets a width that fits
+ * the new drawing with the same space on the right as on the left.
+ */
+export const appendContours = (p, gid, contours) => {
+  const g = p.glyphs[gid];
+  if (!g || !contours?.length) return p;
+  const wasEmpty = !g.contours.length && !g.components?.length;
+  let q = setOutline(p, gid, { contours: [...g.contours, ...contours] });
+  if (wasEmpty) {
+    const b = boundsOfContours(contours);
+    if (b) q = setGlyphProps(q, gid, { advance: Math.max(0, Math.round(b.xMax + Math.max(0, b.xMin))) });
+  }
+  return q;
+};
+
+/** Where a part goes in a glyph: at the left edge of its drawing (or a little in from 0 when empty), on the baseline. */
+export const partOrigin = (p, gid) => {
+  const b = gid === null || gid === undefined ? null : boundsOfContours(resolveContours(p, gid));
+  return { dx: b ? Math.round(b.xMin) : Math.round(p.upm * 0.06), dy: 0 };
+};
+
+// ---- scripts --------------------------------------------------------------------------------
+
+/** Example scripts for the Script dialog. Names are English (translated where shown). */
+export const SCRIPT_SNIPPETS = [
+  { name: 'List the glyphs with no outline', code: "const empty = font.glyphs().filter(g => g.empty);\nprint(empty.length, 'glyphs have no outline:');\nprint(empty.map(g => g.char || g.name).join(' '));" },
+  { name: 'Make every glyph 20 units wider', code: "for (const g of font.glyphs()) {\n  if (g.empty) continue;\n  // 10 more on each side keeps the drawing in the middle\n  font.setSidebearings(g.name, g.lsb + 10, g.rsb + 10);\n}\nprint('done');" },
+  { name: 'Same side bearings for the digits', code: "for (const d of '0123456789') {\n  if (font.glyph(d)) font.setSidebearings(d, 40, 40);\n}\nprint('done');" },
+  { name: 'Flag the glyphs with no code point', code: "let n = 0;\nfor (const g of font.glyphs()) {\n  if (!g.unicodes.length && g.name !== '.notdef') { font.flag(g.name, '#ef4444'); n++; }\n}\nprint(n, 'glyphs flagged red');" },
+  { name: 'Widths of the selected glyphs', code: "for (const n of selection) {\n  const g = font.glyph(n);\n  print(n, 'width', g.width, 'left', g.lsb, 'right', g.rsb);\n}" },
+  { name: 'Make .ss01 copies of the selection', code: "for (const n of selection) {\n  const g = font.glyph(n);\n  const copy = font.addGlyph(n + '.ss01', { width: g.width });\n  font.setContours(copy, font.outline(n));\n  font.addRule('ss01', [n], copy);\n}" },
+];
+
+/** What a script can use (see engine/scriptApi.js). Descriptions are English (translated where shown). */
+export const SCRIPT_API = [
+  ['font.glyphs()', 'Every glyph: { id, name, char, unicodes, width, lsb, rsb, bounds, contours, components, empty, meta }'],
+  ['font.glyph(name or character)', 'One glyph, or null'],
+  ['font.names()', 'Every glyph name'],
+  ['font.upm, font.count', 'Units per em, number of glyphs'],
+  ['font.outline(name)', 'Its contours with components resolved: [[{ x, y, on }]]'],
+  ['font.setWidth(name, w)', 'Set the advance width'],
+  ['font.setSidebearings(name, left, right)', 'Set the side bearings (null keeps one)'],
+  ['font.setContours(name, contours)', 'Replace the outline'],
+  ['font.transform(name, { sx, sy, rotate, skewX, dx, dy })', 'Scale, rotate, slant or move'],
+  ['font.rename(name, newName), font.setUnicodes(name, [codes])', 'Name and code points'],
+  ['font.addGlyph(name, { unicodes, width })', 'Add a glyph; returns its name'],
+  ['font.build(name, "= A + acute")', 'Build from a recipe'],
+  ['font.setKern(left, right, value)', 'A kerning pair'],
+  ['font.addRule(feature, [glyphs], result)', 'A substitution rule'],
+  ['font.note / flag / tag(name, …)', 'Note, colour flag, tags'],
+  ['font.action(id, settings, names)', 'Run an action (ids: round, roughen, extrema, cleanup, harmonize, directions, roundpts, problems, slant, scale, width, xheight, sides)'],
+  ['print(…)', 'Write to the output'],
+  ['selection', 'Names of the selected glyphs'],
+];
+
+/** The script's result laid over the project: glyphs the script left alone keep their identity (and cached drawings); raw tables come from the original. */
+export const mergeScriptResult = (orig, next) => ({
+  ...next,
+  raw: orig.raw,
+  glyphs: next.glyphs.map((g, i) => (orig.glyphs[i] && JSON.stringify(orig.glyphs[i]) === JSON.stringify(g) ? orig.glyphs[i] : g)),
+});
+
+/** Insert two spaces at the caret of a textarea's value (Tab in the code box). Returns { value, caret }. */
+export const insertIndent = (value, start, end) => ({ value: `${value.slice(0, start)}  ${value.slice(end)}`, caret: start + 2 });

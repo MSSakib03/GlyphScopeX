@@ -1,0 +1,108 @@
+// Export: pick what the font is for (web, desktop, another font app), check the report, download.
+
+import React, { useState } from 'react';
+import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType } from 'lucide-react';
+import { saveAs } from 'file-saver';
+import toast from 'react-hot-toast';
+import { Button } from '../components/UIComponents';
+import { cn, plural, sanitizeFileName } from '../utils/utils';
+import { isVariable } from '../fontlab/engine/project';
+import { hasHinting } from '../fontlab/engine/autohint';
+import { glyphsWithOverlaps, pathOpsReady } from '../fontlab/engine/pathops';
+import { buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
+import { fieldCls, labelCls } from './styles';
+
+const PRESETS = [
+  { id: 'web', label: 'For websites', icon: Globe, text: 'WOFF2 and WOFF with a CSS file and a demo page, in a ZIP.' },
+  { id: 'ttf', label: 'Desktop: TTF', icon: Monitor, text: 'TrueType: Windows, Mac, Linux, phones, Office, Canva.' },
+  { id: 'otf', label: 'Desktop: OTF', icon: Monitor, text: 'PostScript outlines (CFF), as print designers prefer.' },
+  { id: 'woff2', label: 'One WOFF2', icon: FileType, text: 'The smallest file for the web.' },
+  { id: 'ufo', label: 'For other font apps', icon: FileArchive, text: 'UFO source (Glyphs, FontForge, FontLab, RoboFont, fontmake), in a ZIP.' },
+];
+
+const ExportDialog = ({ doc, issues, onClose, onShowProblems }) => {
+  const project = doc.project;
+  const variable = isVariable(project);
+  const [preset, setPreset] = useState(() => localStorage.getItem(`gsx-export-${doc.id}`) || 'ttf');
+  const [stem, setStem] = useState(() => defaultFileStem(project));
+  const [hinting, setHinting] = useState('keep');
+  const [overlaps, setOverlaps] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const errors = issues.filter(i => i.severity === 'error');
+  const live = project.glyphs.filter(g => !g.removed);
+  const empty = live.filter(g => !g.contours?.length && !g.components?.length && g.unicodes.length && !/[\p{Z}\p{Cf}\p{Cc}]/u.test(String.fromCodePoint(g.unicodes[0]))).length;
+  const hidden = live.filter(g => g.meta?.noExport).length;
+  const overlapping = pathOpsReady() ? glyphsWithOverlaps(project).length : null;
+  const otfVariable = preset === 'otf' && variable;
+
+  const go = async () => {
+    setBusy(true);
+    localStorage.setItem(`gsx-export-${doc.id}`, preset);
+    const name = sanitizeFileName(stem) || 'font';
+    try {
+      if (preset === 'ufo') { const { blob, fileName, notes } = await buildUfoZip(project); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
+      else if (preset === 'web') { const { blob, fileName } = await buildWebKit(project, { stem: name, hinting }); saveAs(blob, fileName); }
+      else {
+        const buf = await buildFontFile(project, { format: preset, hinting, compact: true, removeOverlaps: overlaps });
+        saveAs(new Blob([buf], { type: `font/${preset}` }), `${name}.${preset}`);
+      }
+      toast.success('Downloaded.');
+      onClose();
+    } catch (err) { console.error(err); toast.error(`Could not build the font: ${err?.message || err}`); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[7vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div role="dialog" aria-label="Export the font" className="w-full max-w-3xl rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
+        <div className="flex items-center px-4 h-11 border-b border-gray-100 dark:border-gray-800">
+          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">Export the font</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="p-1 rounded text-gray-400 hover:text-gray-700"><X size={16} /></button>
+        </div>
+        <div className="grid md:grid-cols-[15rem,1fr]">
+          <div className="p-2 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800 space-y-1" role="radiogroup" aria-label="What for">
+            {PRESETS.map(p => (
+              <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} onClick={() => setPreset(p.id)}
+                className={cn('w-full flex gap-2.5 p-2.5 rounded-lg text-left', preset === p.id ? 'bg-brand-50 dark:bg-brand-950/60 ring-1 ring-brand-300 dark:ring-brand-700' : 'hover:bg-gray-50 dark:hover:bg-gray-800')}>
+                <p.icon size={17} className={cn('shrink-0 mt-0.5', preset === p.id ? 'text-brand-600 dark:text-brand-300' : 'text-gray-400')} />
+                <span><span className="block text-sm font-medium text-gray-900 dark:text-white">{p.label}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{p.text}</span></span>
+              </button>
+            ))}
+          </div>
+          <div className="p-4 space-y-4">
+            {preset !== 'ufo' && (
+              <div className="grid sm:grid-cols-2 gap-3">
+                <label className="block"><span className={labelCls}>File name</span><input value={stem} onChange={(e) => setStem(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
+                <label className="block"><span className={labelCls}>Hinting (sharper small text on Windows)</span>
+                  <select value={hinting} onChange={(e) => setHinting(e.target.value)} className={cn(fieldCls, 'mt-0.5')}>
+                    <option value="keep">{hasHinting(project) ? 'Keep the font’s own' : 'None'}</option>
+                    {!variable && <option value="auto">Add simple hinting</option>}
+                    {hasHinting(project) && <option value="none">Remove it (smaller file)</option>}
+                  </select>
+                </label>
+                {preset !== 'web' && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
+              </div>
+            )}
+            <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-1.5 text-xs">
+              <div className="font-semibold text-gray-800 dark:text-gray-100 mb-1">Before you download</div>
+              {errors.length ? (
+                <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(errors.length, 'problem')} that will show in apps: {errors.map(e => e.title).join('; ')}. <button type="button" className="underline" onClick={onShowProblems}>Show the problems</button></span></div>
+              ) : <div className="flex gap-2 text-emerald-700 dark:text-emerald-400"><CheckCircle2 size={14} className="shrink-0" /> No serious problems found.</div>}
+              {empty > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /> {plural(empty, 'character')} still have no drawing; they show as blank spaces.</div>}
+              {hidden > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(hidden, 'glyph')} marked “leave out of downloads” are left out.</div>}
+              {overlapping > 0 && preset !== 'ufo' && <div className="text-gray-600 dark:text-gray-400">{plural(overlapping, 'glyph')} have overlapping shapes{overlaps && preset !== 'web' ? ': they are merged in the file.' : '.'}</div>}
+              {otfVariable && <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /> Variable fonts can be exported as TTF, WOFF2 or for websites only.</div>}
+              {project.source === 'cff' && preset === 'ttf' && <div className="text-gray-600 dark:text-gray-400">The outlines are turned into TrueType curves.</div>}
+            </div>
+          </div>
+        </div>
+        <div className="flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
+          <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button onClick={go} disabled={busy || otfVariable}><Download size={15} /> {busy ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default ExportDialog;

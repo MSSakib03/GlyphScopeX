@@ -1,0 +1,265 @@
+// What kind of glyph each one is (script, category, section), for the Font tab's sidebar and
+// sections, and the character sets a font can aim for (its targets).
+
+import { uniName } from '../fontlab/engine/project';
+import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript } from '../fontlab/engine/scripts';
+import LANGUAGES_DATA from '../data/languages.json';
+import { blockByName, assignedIn, scriptOfBlock } from '../fontlab/engine/unicodeBlocks';
+
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const has = (re) => (cp) => re.test(String.fromCodePoint(cp));
+const CASED = new Set(['Latn', 'Grek', 'Cyrl', 'Armn', 'Geor', 'Copt', 'Cher', 'Osge', 'Adlm']);
+
+// ---------------------------------------------------------------------------
+// Sections: each script gets its own (vowels, consonants, capitals, signs, digits…),
+// then the shared ones (figures, punctuation, symbols, marks, spaces)
+// ---------------------------------------------------------------------------
+const KINDS = [
+  ['vowels', 'vowels'], ['consonants', 'consonants'], ['upper', 'capitals'], ['lower', 'small letters'],
+  ['letters', 'letters'], ['jamo', 'jamo'], ['syllables', 'syllables'], ['kana', 'kana'], ['ideographs', 'ideographs'],
+  ['marks', 'vowel signs and marks'], ['digits', 'digits'], ['other', 'signs and punctuation'],
+];
+// Scripts whose letters are better split: Hangul jamo and syllables, Japanese kana, Han ideographs
+const LETTER_KIND = (sc, cp) => {
+  if (sc === 'Hang') return cp >= 0xAC00 && cp <= 0xD7A3 ? 'syllables' : 'jamo';
+  if (sc === 'Hira' || sc === 'Kana') return 'kana';
+  if (sc === 'Hani') return 'ideographs';
+  return 'letters';
+};
+const COMMON = [
+  { id: 'digits', label: 'Figures', test: has(/\p{N}/u) },
+  { id: 'punct', label: 'Punctuation', test: has(/\p{P}/u) },
+  { id: 'symbols', label: 'Symbols and currency', test: has(/\p{S}/u) },
+  { id: 'marks', label: 'Marks and accents', test: has(/\p{M}/u) },
+  { id: 'spaces', label: 'Spaces and controls', test: has(/[\p{Z}\p{C}]/u) },
+  { id: 'letters', label: 'Other letters', test: () => true },
+];
+export const OTHER_SECTION = { id: 'unencoded', label: 'Other glyphs (conjuncts, ligatures, alternates)' };
+
+/** The section a character goes in: 'Deva:consonants', 'Latn:upper', or a shared one ('punct'). */
+export const sectionOfCp = (cp) => {
+  const sc = scriptOfCp(cp);
+  if (SCRIPT_BY_ID[sc] && sc !== 'Zsym') {
+    const ch = String.fromCodePoint(cp);
+    let kind = 'other';
+    if (isIndependentVowel(sc, cp)) kind = 'vowels';
+    else if (isConsonant(sc, cp)) kind = 'consonants';
+    else if (/\p{M}/u.test(ch)) kind = 'marks';
+    else if (/\p{Nd}/u.test(ch)) kind = 'digits';
+    else if (CASED.has(sc) && /\p{Lu}|\p{Lt}/u.test(ch)) kind = 'upper';
+    else if (CASED.has(sc) && /\p{Ll}/u.test(ch)) kind = 'lower';
+    else if (/\p{L}/u.test(ch)) kind = LETTER_KIND(sc, cp);
+    return `${sc}:${kind}`;
+  }
+  return (COMMON.find(s => s.test(cp)) || COMMON[COMMON.length - 1]).id;
+};
+
+export const sectionOf = (g) => {
+  const cp = g.unicodes?.[0];
+  return cp === undefined ? OTHER_SECTION.id : sectionOfCp(cp);
+};
+
+const SCRIPT_ORDER = new Map(SCRIPTS.map((s, i) => [s.id, i]));
+/** Sort key and label of a section id, for the sidebar. */
+export const sectionInfo = (id) => {
+  const [sc, kind] = id.split(':');
+  if (kind) {
+    const k = KINDS.findIndex(([x]) => x === kind);
+    return { label: `${scriptName(sc)} ${KINDS[k]?.[1] || kind}`, order: (SCRIPT_ORDER.get(sc) ?? 99) * 10 + k };
+  }
+  if (id === OTHER_SECTION.id) return { label: OTHER_SECTION.label, order: 100000 };
+  const c = COMMON.findIndex(s => s.id === id);
+  return { label: COMMON[c]?.label || id, order: 90000 + c };
+};
+
+/** Script of a glyph, as a display name, for the sidebar. */
+export const scriptOf = (g) => scriptName(scriptIdOf(g));
+/** Script of a glyph as an ISO 15924 id (from its code point, else its name). */
+export const scriptIdOf = (g) => {
+  const cp = g.unicodes?.[0];
+  if (cp === undefined) return scriptOfName(g.name) || 'Zzzz';
+  const id = scriptOfCp(cp);
+  return id === 'Zinh' ? 'Zyyy' : id;
+};
+
+// ---------------------------------------------------------------------------
+// Character sets a font aims for (Progress, ghosts of missing glyphs):
+// fixed Latin sets, every CLDR language ('lang:bn') and every script ('script:Arab')
+// ---------------------------------------------------------------------------
+const LATIN_KERNEL = range(0x20, 0x7E);
+const LATIN_CORE = [...LATIN_KERNEL, ...range(0xA0, 0xFF), 0x131, 0x152, 0x153, 0x160, 0x161, 0x178, 0x17D, 0x17E, 0x192, 0x2C6, 0x2DC, 0x2013, 0x2014, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2020, 0x2021, 0x2022, 0x2026, 0x2030, 0x2039, 0x203A, 0x20AC, 0x2122, 0x2212];
+const LATIN_PLUS = [...LATIN_CORE, ...range(0x100, 0x17F), 0x218, 0x219, 0x21A, 0x21B, 0x1E9E, 0x2044, 0x2070, 0x2074, 0x2075, 0x2076, 0x2077, 0x2078, 0x2079, 0x2080, 0x2081, 0x2082, 0x2083, 0x2084, 0x20B9, 0x2116, 0x2190, 0x2191, 0x2192, 0x2193, 0x2215, 0x2260, 0x2264, 0x2265, 0x25CA, 0x2248, 0x221E];
+
+const langNames = new Map();
+/** A language's name ('bn' → 'Bangla'), in English or in the interface language. */
+export const languageName = (code, ui = 'en') => {
+  const key = `${ui}|${code}`;
+  if (!langNames.has(key)) {
+    let name = code;
+    try { name = new Intl.DisplayNames([ui], { type: 'language' }).of(code) || code; } catch { /* unknown code */ }
+    // Some browsers know fewer names: fall back to the English and own names stored with the data
+    const row = LANGUAGES_DATA[code];
+    if (name === code && row) name = (ui === code ? row[5] : '') || row[4] || code;
+    langNames.set(key, name);
+  }
+  return langNames.get(key);
+};
+
+// Scripts whose text needs the joiners and the dotted circle (shown under a lone mark)
+const NEEDS_CONTROLS = new Set(['indic', 'use', 'arabic', 'mongolian', 'thai']);
+const cpsOf = (str) => [...(str || '')].map(ch => ch.codePointAt(0)).filter(cp => cp > 0x20);
+
+/** Every language with its main script, sorted by name: { code, name, script, count }. */
+export const LANGUAGES = Object.entries(LANGUAGES_DATA).map(([code, row]) => ({
+  code, name: languageName(code), script: scriptsOfText(row[0])[0] || 'Zyyy', count: [...row[0]].length,
+})).sort((a, b) => a.name.localeCompare(b.name));
+
+const langSet = (code, withAux) => {
+  const row = LANGUAGES_DATA[code];
+  if (!row) return null;
+  const out = new Set([0x20, ...cpsOf(row[0]), ...cpsOf(row[2])]);
+  if (withAux) cpsOf(row[1]).forEach(cp => out.add(cp));
+  // Capitals of a cased alphabet (CLDR lists small letters only)
+  [...out].forEach((cp) => { const up = String.fromCodePoint(cp).toUpperCase(); if ([...up].length === 1 && up.codePointAt(0) !== cp) out.add(up.codePointAt(0)); });
+  const sc = scriptsOfText(row[0])[0];
+  if (NEEDS_CONTROLS.has(SCRIPT_BY_ID[sc]?.model)) [0x200C, 0x200D, 0x25CC].forEach(cp => out.add(cp));
+  // Hangul: the 51 jamo (ㄱ…ㅣ) the syllables are built from
+  if (sc === 'Hang') HANGUL_JAMO.forEach(cp => out.add(cp));
+  return [...out].sort((a, b) => a - b);
+};
+const HANGUL_JAMO = Array.from({ length: 0x3163 - 0x3131 + 1 }, (_, i) => 0x3131 + i);
+
+// Blocks a new font never needs (old compatibility encodings, decomposed in modern text)
+const SKIP_BLOCK = /Presentation Forms|Compatibility|Halfwidth|Enclosed|Kangxi|Radicals Supplement|Extension [B-Z]/;
+const scriptSet = (id) => {
+  if (id === 'Hani') return langSet('zh', false); // tens of thousands of ideographs: start from everyday Chinese
+  if (id === 'Hang') return [...new Set([...charactersOfScript(id, SKIP_BLOCK), ...HANGUL_JAMO])].sort((a, b) => a - b);
+  return charactersOfScript(id, SKIP_BLOCK);
+};
+
+const FIXED_SETS = [
+  { id: 'latin-kernel', label: 'Latin: basic (English)', script: 'Latn', cps: LATIN_KERNEL },
+  { id: 'latin-core', label: 'Latin: Western Europe', script: 'Latn', cps: LATIN_CORE },
+  { id: 'latin-plus', label: 'Latin: most of Europe', script: 'Latn', cps: LATIN_PLUS },
+];
+/** The sets offered as quick picks (the dialogs search every language and script besides). */
+export const TARGET_SETS = FIXED_SETS;
+
+const setCache = new Map();
+/** A target set by id: 'latin-core', 'lang:bn', 'lang+:bn' (with less common letters), 'script:Arab'. */
+export const targetSet = (id) => {
+  if (setCache.has(id)) return setCache.get(id);
+  let set = FIXED_SETS.find(t => t.id === id) || null;
+  if (!set && id === 'bangla') set = { ...targetSet('lang:bn'), id };
+  const m = /^(lang\+?|script):(.+)$/.exec(id || '');
+  if (!set && m && m[1] !== 'script') {
+    const cps = langSet(m[2], m[1] === 'lang+');
+    if (cps) set = { id, label: `${languageName(m[2])}${m[1] === 'lang+' ? ' (all letters)' : ''}`, script: scriptsOfText(LANGUAGES_DATA[m[2]][0])[0], lang: m[2], cps };
+  }
+  if (!set && m && m[1] === 'script' && SCRIPT_BY_ID[m[2]]) set = { id, label: `${scriptName(m[2])}: every character`, script: m[2], cps: scriptSet(m[2]) };
+  if (!set && String(id || '').startsWith('block:')) {
+    const b = blockByName(id.slice(6));
+    const sc = b ? scriptOfBlock(b) : null;
+    if (b) set = { id, label: `Unicode block: ${b.name}`, block: b.name, script: SCRIPT_BY_ID[sc] ? sc : undefined, cps: assignedIn(b) };
+  }
+  setCache.set(id, set);
+  return set;
+};
+
+/** The target set id of a Unicode block ('block:Bengali'). */
+export const blockSetId = (name) => `block:${name}`;
+
+/** A friendly label for a set id in the interface language. */
+export const targetLabel = (id, ui = 'en') => {
+  const m = /^(lang\+?):(.+)$/.exec(id || '');
+  if (m) return languageName(m[2], ui);
+  return targetSet(id)?.label || id;
+};
+
+/** Every character the font aims for (its target sets plus extra characters). */
+export const targetChars = (targets) => {
+  if (!targets) return [];
+  const out = new Set();
+  (targets.sets || []).forEach(id => (targetSet(id)?.cps || []).forEach(cp => out.add(cp)));
+  [...(targets.extra || '')].forEach(ch => { const cp = ch.codePointAt(0); if (cp > 0x20) out.add(cp); });
+  return [...out];
+};
+
+/** How far each target set is: { id, label, done, total, missing: cps[], empty: gids[] } */
+export const targetProgress = (p, targets) => {
+  const byCp = new Map();
+  p.glyphs.forEach((g, i) => { if (!g.removed) g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); });
+  const drawn = (gid) => { const g = p.glyphs[gid]; return !!(g.contours?.length || g.components?.length) || /\p{Z}|\p{Cf}/u.test(String.fromCodePoint(g.unicodes[0] ?? 0x41)); };
+  const rows = (targets?.sets || []).map(id => targetSet(id)).filter(Boolean).map((t) => {
+    const missing = []; const empty = []; let done = 0;
+    t.cps.forEach((cp) => {
+      const gid = byCp.get(cp);
+      if (gid === undefined) missing.push(cp);
+      else if (!drawn(gid)) empty.push(gid);
+      else done++;
+    });
+    return { id: t.id, label: t.label, done, total: t.cps.length, missing, empty };
+  });
+  return rows;
+};
+
+/** A name for a new glyph of a character. */
+export const nameForChar = (cp) => (cp === 0x20 ? 'space' : cp === 0xA0 ? 'nbspace' : cp === 0x25CC ? 'dottedcircle' : (cp >= 0x41 && cp <= 0x5A) || (cp >= 0x61 && cp <= 0x7A) ? String.fromCharCode(cp) : (cp >= 0x30 && cp <= 0x39) ? ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][cp - 0x30] : uniName(cp));
+
+/**
+ * What to add from typed text: characters (কখ, abc), code points and ranges (U+0995, U+0995-U+09A0),
+ * glyph names (/a.ss01 or words with a dot or underscore: a.sc f_i).
+ * @returns {{ name: string, unicodes: number[] }[]}
+ */
+/** New glyphs for the characters a font lacks ({ name, unicodes }[]), named as parseGlyphList names them. */
+export const glyphListForCps = (cps, project) => {
+  const out = [];
+  const seenNames = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
+  const seenCps = new Set(project.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes));
+  cps.forEach((cp) => {
+    if (seenCps.has(cp) || cp < 0x20) return;
+    seenCps.add(cp);
+    let name = nameForChar(cp);
+    while (seenNames.has(name)) name += '.1';
+    seenNames.add(name);
+    out.push({ name, unicodes: [cp] });
+  });
+  return out;
+};
+
+export const parseGlyphList = (text, project) => {
+  const out = [];
+  const seenNames = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
+  const seenCps = new Set(project.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes));
+  const addCp = (cp) => { if (seenCps.has(cp) || cp < 0x20) return; seenCps.add(cp); let name = nameForChar(cp); while (seenNames.has(name)) name += '.1'; seenNames.add(name); out.push({ name, unicodes: [cp] }); };
+  const addName = (name) => { if (seenNames.has(name)) return; seenNames.add(name); out.push({ name, unicodes: [] }); };
+  String(text).split(/[\s,]+/).filter(Boolean).forEach((tok) => {
+    const r = /^u\+?([0-9a-f]{4,6})(?:\s*[-–]\s*u\+?([0-9a-f]{4,6}))?$/i.exec(tok);
+    if (r) { const a = parseInt(r[1], 16); const b = r[2] ? parseInt(r[2], 16) : a; for (let cp = Math.min(a, b); cp <= Math.max(a, b) && cp - a < 5000; cp++) if (/\P{Cn}/u.test(String.fromCodePoint(cp))) addCp(cp); return; }
+    if (tok.startsWith('/') && tok.length > 1) { addName(tok.slice(1)); return; }
+    if (/^[A-Za-z][A-Za-z0-9]*[._][A-Za-z0-9._]+$/.test(tok)) { addName(tok); return; }
+    [...tok].forEach(ch => addCp(ch.codePointAt(0)));
+  });
+  return out;
+};
+
+/**
+ * Which languages a font writes (in the manner of Hyperglot): a language counts when every letter
+ * of its main set is in the font, either as itself or as its letter and marks (NFD).
+ * @returns {{ supported: { code, name, script }[], near: { code, name, script, missing: number[] }[] }}
+ */
+export const languageCoverage = (p, { nearLimit = 5 } = {}) => {
+  const has = new Set();
+  p.glyphs.forEach(g => { if (!g.removed) g.unicodes.forEach(cp => has.add(cp)); });
+  const ok = (ch) => has.has(ch.codePointAt(0)) || [...ch.normalize('NFD')].every(c => has.has(c.codePointAt(0)));
+  const supported = []; const near = [];
+  LANGUAGES.forEach((l) => {
+    const row = LANGUAGES_DATA[l.code];
+    const letters = new Set([...row[0]].filter(ch => /[\p{L}\p{M}]/u.test(ch)));
+    [...letters].forEach((ch) => { const up = ch.toUpperCase(); if ([...up].length === 1 && up !== ch) letters.add(up); });
+    const missing = [...letters].filter(ch => !ok(ch));
+    if (!missing.length) supported.push(l);
+    else if (missing.length <= nearLimit && missing.length < letters.size / 3) near.push({ ...l, missing: missing.map(ch => ch.codePointAt(0)) });
+  });
+  return { supported, near };
+};

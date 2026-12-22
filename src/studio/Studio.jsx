@@ -1,0 +1,120 @@
+// The Studio (/studio): make and edit fonts. Its home page, the ways to start a font, and the
+// editor window.
+
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeft } from 'lucide-react';
+import toast from 'react-hot-toast';
+import * as opentype from 'opentype.js';
+import { ConfirmationModal } from '../components/UIComponents';
+import { openProject, compileProject } from '../fontlab/engine/project';
+import { readUfo } from '../fontlab/labExport';
+import useProjectDoc, { parseCff } from './useProjectDoc';
+import StudioHome from './StudioHome';
+import StudioEditor from './StudioEditor';
+
+const NewFontWizard = lazy(() => import('./NewFontWizard'));
+const MergeBuilder = lazy(() => import('../fontlab/MergeBuilder'));
+const VariableBuilder = lazy(() => import('../fontlab/VariableBuilder'));
+const BatchBuilder = lazy(() => import('../fontlab/BatchBuilder'));
+
+const Back = ({ onClick }) => (
+  <button type="button" onClick={onClick} className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"><ChevronLeft size={16} /> Studio</button>
+);
+
+const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone }) => {
+  const api = useProjectDoc();
+  const { doc, projects, busy, setBusy, openFont, openSaved, openBytes, close, remove, rename, duplicate } = api;
+  const [screen, setScreen] = useState(null); // 'new' | 'merge' | 'variable' | 'batch'
+  const [ask, setAsk] = useState(null);
+  const [openAt, setOpenAt] = useState(null); // a glyph to show once the project is open
+  const sourceCache = useRef(new Map());
+
+  /** A project of an open font, for the builders. */
+  const openSource = useCallback(async (fontId) => {
+    const entry = fontList.find(f => String(f.id) === String(fontId));
+    if (!entry) return null;
+    if (!sourceCache.current.has(entry.id)) sourceCache.current.set(entry.id, openProject(entry.buffer, { parseCff }).catch(() => null));
+    return sourceCache.current.get(entry.id);
+  }, [fontList]);
+
+  // requests from the rest of the app: "edit this font", "go to the Studio home", "start a new font"
+  useEffect(() => {
+    if (!request) return;
+    onRequestDone?.();
+    if (request.home) { close(); setScreen(null); return; }
+    if (request.screen) { close(); setScreen(request.screen === 'create' ? null : request.screen); return; }
+    const entry = fontList.find(f => f.id === request.fontId);
+    if (!entry) return;
+    setScreen(null);
+    setOpenAt(request.glyphs?.length ? { gid: request.glyphs[0], at: Date.now() } : null);
+    openFont(entry);
+  }, [request]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openFiles = async (files) => {
+    const fonts = files.filter(f => /\.(ttf|otf|woff2?|ttc|otc)$/i.test(f.name));
+    const zips = files.filter(f => /\.(zip|ufoz|glyphs)$/i.test(f.name));
+    const gsx = files.filter(f => /\.(gsx|json)$/i.test(f.name));
+    if (zips.length) {
+      setBusy(true);
+      try {
+        const { createFont } = await import('../fontlab/engine/newFont');
+        const { project, notes, name } = await readUfo(zips, { createFont, opentype, parseCff });
+        await openBytes(compileProject(project, { forStorage: true }), { name, sourceName: zips[0].name });
+        toast.success(`${name} is open${notes.length ? `. ${notes.join(' ')}` : '.'}`, { duration: notes.length ? 8000 : 4000 });
+      } catch (err) { console.error(err); toast.error(`Could not open ${zips[0].name}: ${err?.message || err}`); }
+      finally { setBusy(false); }
+      return;
+    }
+    if (gsx.length) {
+      try {
+        const { readGsx } = await import('./gsxFile');
+        const project = await readGsx(gsx[0], { parseCff });
+        await api.openProjectObject(project, { sourceName: gsx[0].name });
+      } catch (err) { toast.error(`Could not open the project file: ${err?.message || err}`); }
+      return;
+    }
+    if (fonts.length) {
+      // the font joins the open fonts too, so the rest of the app can show it
+      onOpenFonts?.(fonts);
+      try {
+        const buffer = await fonts[0].arrayBuffer();
+        await openBytes(buffer, { sourceName: fonts[0].name });
+      } catch (err) { toast.error(`${fonts[0].name} can’t be edited: ${err?.message || err}`); }
+    }
+  };
+
+  if (doc) {
+    return <StudioEditor key={doc.id} docApi={api} openAt={openAt} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} />;
+  }
+  const fallback = <div className="p-10 text-center text-sm text-gray-500">Loading…</div>;
+  const back = () => setScreen(null);
+  if (screen) {
+    return (
+      <div className="h-full overflow-y-auto custom-scrollbar">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
+          {screen !== 'new' && <Back onClick={back} />}
+          <Suspense fallback={fallback}>
+            {screen === 'new' && <NewFontWizard fontList={fontList} openSource={openSource} onBack={back} onCreated={async (project, { name }) => { await api.openProjectObject(project, { name }); setScreen(null); }} />}
+            {screen === 'merge' && <MergeBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
+            {screen === 'variable' && <VariableBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
+            {screen === 'batch' && <BatchBuilder fontList={fontList} openSource={openSource} onOpenFonts={onOpenFonts} onAddFont={onAddFont} onBack={back} />}
+          </Suspense>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <>
+      <StudioHome
+        fontList={fontList} activeFontId={activeFontId} projects={projects} busy={busy}
+        onNew={() => setScreen('new')} onEditFont={(f) => openFont(f)} onOpenFiles={openFiles} onOpenProject={(id) => openSaved(id)}
+        onRename={(pr) => { const name = window.prompt('Project name', pr.name); if (name && name.trim()) rename(pr.id, name.trim()); }}
+        onDuplicate={duplicate} onDelete={(pr) => setAsk(pr)}
+        onJoin={() => setScreen('merge')} onVariable={() => setScreen('variable')} onBatch={() => setScreen('batch')}
+      />
+      <ConfirmationModal isOpen={!!ask} title="Delete this project?" message={`“${ask?.name}” is removed from this device. Fonts you downloaded are not affected.`} confirmText="Delete" isDangerous onConfirm={() => { remove(ask.id); setAsk(null); }} onCancel={() => setAsk(null)} />
+    </>
+  );
+};
+
+export default Studio;

@@ -6,7 +6,8 @@ import { checkProject, SEVERITY_ORDER } from './engine/health';
 import { charOf, panelCls } from './labUtils';
 import WebPreview from './WebPreview';
 import ConjunctCheck from './ConjunctCheck';
-import { hasBangla } from './engine/conjuncts';
+import { clusterScriptsOf, everydayClusters } from './engine/conjuncts';
+import { extremesText } from './engine/scripts';
 import { loadPathOps, glyphsWithOverlaps, removeOverlapsIn } from './engine/pathops';
 
 const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
@@ -77,11 +78,11 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
 
       <OverlapNote project={project} apply={apply} onShowGlyphs={onShowGlyphs} family={family} />
 
-      {hasBangla(project) && <ConjunctCheck project={project} apply={apply} buffer={buffer} family={family} onEditGlyph={onEditGlyph} onShowGlyphs={onShowGlyphs} />}
+      {clusterScriptsOf(project).filter(sc => everydayClusters(sc.id).length).map(sc => <ConjunctCheck key={sc.id} script={sc.id} project={project} apply={apply} buffer={buffer} family={family} onEditGlyph={onEditGlyph} onShowGlyphs={onShowGlyphs} />)}
 
       <div className="space-y-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">On a web page</h3>
-        <WebPreview family={family} originalFamily={originalFamily} />
+        <WebPreview family={family} originalFamily={originalFamily} sample={extremesText(project)} />
       </div>
     </div>
   );

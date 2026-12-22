@@ -1,0 +1,322 @@
+// The Font tab: every glyph of the font in a grid (or a list), with a sidebar of groups and
+// counts, a search box with filter words, and the glyphs the font still lacks shown as grey ghosts.
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, PanelLeft, LayoutGrid, List, Plus, X, Puzzle } from 'lucide-react';
+import { cn, plural } from '../utils/utils';
+import { glyphPath, verticalFrame, charOf, hex } from '../fontlab/labUtils';
+import { colorDrawing } from '../fontlab/engine/color';
+import { matches, SEARCH_WORDS } from '../editor/glyphSearch';
+import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
+import { glyphBounds } from '../fontlab/engine/project';
+import { FLAGS } from '../editor/editorUtils';
+import { sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
+import { IconBtn } from './ui';
+import { useT } from '../fontlab/i18n';
+import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/unicodeBlocks';
+import { fieldCls } from './styles';
+
+const CAPTIONS = [
+  { value: 'char', label: 'Character' }, { value: 'name', label: 'Name' }, { value: 'unicode', label: 'Code point' },
+  { value: 'width', label: 'Width' }, { value: 'sides', label: 'Side bearings' },
+];
+
+/** A glyph drawn small, in font units scaled into its cell. */
+export const GlyphThumb = ({ project, gid, frame, className, fill = 'currentColor' }) => {
+  const g = project.glyphs[gid];
+  const h = frame.top - frame.bottom;
+  const w = Math.max(g.advance, h * 0.6);
+  const colors = g.meta?.colorLayers ? colorDrawing(project, gid) : null;
+  return (
+    <svg viewBox={`${g.advance / 2 - w / 2} ${-frame.top} ${w} ${h}`} className={className} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      {colors ? colors.map((c, k) => <path key={k} d={glyphPath(project, c.gid)} transform="scale(1,-1)" style={{ fill: c.fill }} />) : <path d={glyphPath(project, gid)} transform="scale(1,-1)" fill={fill} />}
+    </svg>
+  );
+};
+
+const captionOf = (project, item, kind) => {
+  if (item.ghost) return kind === 'name' ? nameForChar(item.cp) : kind === 'unicode' ? hex(item.cp) : String.fromCodePoint(item.cp);
+  const g = project.glyphs[item.gid];
+  if (kind === 'name') return g.name;
+  if (kind === 'unicode') return g.unicodes[0] !== undefined ? hex(g.unicodes[0]) : '—';
+  if (kind === 'width') return String(g.advance);
+  if (kind === 'sides') { const b = glyphBounds(project, item.gid); return b ? `${Math.round(b.xMin)}  ${Math.round(g.advance - b.xMax)}` : '—'; }
+  return charOf(g) || g.name;
+};
+
+const SidebarRow = ({ label, count, total, title, active, onClick, swatch, indent = false }) => (
+  <button type="button" onClick={onClick} aria-pressed={active} title={title}
+    className={cn('w-full flex items-center gap-2 pr-2 py-1 rounded-md text-left text-[13px]', indent ? 'pl-5' : 'pl-2', active ? 'bg-brand-100 text-brand-900 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
+    {swatch && <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: swatch }} />}
+    <span className="flex-1 truncate">{label}</span>
+    {count !== undefined && <span className={cn('text-[11px] tabular-nums whitespace-nowrap', total !== undefined && count >= total ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400')}>{count.toLocaleString()}{total !== undefined ? `/${total.toLocaleString()}` : ''}</span>}
+  </button>
+);
+
+const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars }) => {
+  const tr = useT();
+  const frame = useMemo(() => verticalFrame(project), [project]);
+  const q = tab.query || '';
+  const group = tab.group || 'all';
+  const cell = tab.cell || 72;
+  const caption = tab.caption || 'char';
+  const view = tab.view || 'grid';
+  const sidebar = tab.sidebar !== false;
+  const set = (patch) => setTab(patch);
+
+  // every glyph with its kind, once per project
+  const info = useMemo(() => project.glyphs.map((g, gid) => (g.removed ? null : {
+    gid, section: sectionOf(g), script: scriptOf(g),
+    empty: !g.contours?.length && !g.components?.length,
+    composite: !!g.components?.length,
+  })), [project]);
+  const problems = useMemo(() => {
+    const s = new Set();
+    project.glyphs.forEach((g, gid) => { if (!g.removed && g.contours?.length && glyphOutlineProblems(g).length) s.add(gid); });
+    return s;
+  }, [project]);
+  // characters the font aims for but doesn't have yet
+  const ghosts = useMemo(() => {
+    const want = targetChars(project.design?.targets);
+    if (!want.length) return [];
+    const haveCps = new Set(project.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes));
+    return want.filter(cp => !haveCps.has(cp)).sort((a, b) => a - b);
+  }, [project]);
+
+  // the Unicode blocks the font has characters in, with what each still lacks
+  const blocks = useMemo(() => blockCoverage(project), [project]);
+
+  const groups = useMemo(() => {
+    const live = info.filter(Boolean);
+    const count = (f) => live.filter(f).length;
+    const scripts = [...new Set(live.map(i => i.script))].sort((a, b) => (a === 'No character') - (b === 'No character') || a.localeCompare(b));
+    const tags = [...new Set(project.glyphs.flatMap(g => (g.removed ? [] : g.meta?.tags || [])))].sort();
+    return {
+      main: [
+        { id: 'all', label: 'All glyphs', count: live.length },
+        { id: 'empty', label: 'Not drawn yet', count: count(i => i.empty) },
+        ...(ghosts.length ? [{ id: 'missing', label: 'Missing characters', count: ghosts.length }] : []),
+        { id: 'changed', label: 'Changed', count: count(i => project.glyphs[i.gid].edited) },
+        { id: 'components', label: 'Built from parts', count: count(i => i.composite) },
+        { id: 'problems', label: 'Outline problems', count: problems.size },
+      ],
+      scripts: scripts.map(s => ({ id: `script:${s}`, label: s, count: count(i => i.script === s) })),
+      sections: [...new Set(live.map(i => i.section))].map(id => ({ id: `section:${id}`, ...sectionInfo(id), count: count(i => i.section === id) })).sort((x, y) => x.order - y.order),
+      tags: tags.map(t => ({ id: `tag:${t}`, label: t, count: count(i => (project.glyphs[i.gid].meta?.tags || []).includes(t)) })),
+      flags: FLAGS.map(f => ({ id: `flag:${f.value}`, label: f.label, swatch: f.value, count: count(i => project.glyphs[i.gid].meta?.flag === f.value) })).filter(f => f.count),
+      blocks: blocks.map(r => ({ id: `block:${r.block.name}`, label: r.block.name, count: r.have, total: r.total, title: blockRangeLabel(r.block) })),
+    };
+  }, [info, project, problems, ghosts, blocks]);
+  const activeBlock = group.startsWith('block:') ? blockByName(group.slice(6)) : null;
+  const blockMissing = useMemo(() => (activeBlock ? blocks.find(r => r.block === activeBlock)?.missing || [] : []), [activeBlock, blocks]);
+  const addBlockMissing = () => {
+    if (!blockMissing.length) return;
+    if (blockMissing.length > 3000 && !window.confirm(tr('Add {n} glyphs? That is a lot: the font gets bigger and slower to work with.', { n: blockMissing.length.toLocaleString() }))) return;
+    onAddChars(blockMissing);
+  };
+
+  const items = useMemo(() => {
+    if (group === 'missing') return ghosts.map(cp => ({ ghost: true, cp, key: `c${cp}` }));
+    const inGroup = (i) => {
+      if (group === 'all') return true;
+      if (group === 'empty') return i.empty;
+      if (group === 'changed') return !!project.glyphs[i.gid].edited;
+      if (group === 'components') return i.composite;
+      if (group === 'problems') return problems.has(i.gid);
+      const [k, v] = [group.slice(0, group.indexOf(':')), group.slice(group.indexOf(':') + 1)];
+      if (k === 'script') return i.script === v;
+      if (k === 'section') return i.section === v;
+      if (k === 'tag') return (project.glyphs[i.gid].meta?.tags || []).includes(v);
+      if (k === 'flag') return project.glyphs[i.gid].meta?.flag === v;
+      if (k === 'block') return !!activeBlock && project.glyphs[i.gid].unicodes.some(cp => cp >= activeBlock.start && cp <= activeBlock.end);
+      return true;
+    };
+    const list = info.filter(i => i && inGroup(i) && matches(project, i.gid, q)).map(i => ({ gid: i.gid, key: `g${i.gid}`, section: i.section }));
+    if (tab.sort === 'unicode') list.sort((a, b) => (project.glyphs[a.gid].unicodes[0] ?? 1e9) - (project.glyphs[b.gid].unicodes[0] ?? 1e9));
+    else if (tab.sort === 'name') list.sort((a, b) => project.glyphs[a.gid].name.localeCompare(project.glyphs[b.gid].name));
+    else if (tab.sort === 'width') list.sort((a, b) => project.glyphs[a.gid].advance - project.glyphs[b.gid].advance);
+    // ghosts of missing characters at the end of "All glyphs"
+    if (group === 'all' && !q.trim() && ghosts.length) list.push(...ghosts.map(cp => ({ ghost: true, cp, key: `c${cp}` })));
+    // a Unicode block: its glyphs, then the characters of the block the font lacks, as ghosts
+    if (activeBlock && !q.trim() && blockMissing.length) list.push(...blockMissing.map(cp => ({ ghost: true, cp, key: `c${cp}` })));
+    return list;
+  }, [info, group, q, project, problems, ghosts, tab.sort, activeBlock, blockMissing]);
+
+  // ---------------------------------------------------------------------------
+  // Virtual grid: only the rows in view are drawn
+  // ---------------------------------------------------------------------------
+  const scrollRef = useRef(null);
+  const [box, setBox] = useState({ w: 800, h: 600, top: 0 });
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setBox(b => ({ ...b, w: el.clientWidth, h: el.clientHeight })));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [view]);
+  const gap = 6;
+  const cellH = cell + 20;
+  const cols = Math.max(1, Math.floor((box.w - 16 + gap) / (cell + gap)));
+  const rowH = view === 'grid' ? cellH + gap : 30;
+  const rowCount = view === 'grid' ? Math.ceil(items.length / cols) : items.length;
+  const first = Math.max(0, Math.floor(box.top / rowH) - 2);
+  const last = Math.min(rowCount, Math.ceil((box.top + box.h) / rowH) + 2);
+
+  const anchor = useRef(null);
+  const click = (e, idx) => {
+    const it = items[idx];
+    if (it.ghost) { onAddChars([it.cp]); return; }
+    const gid = it.gid;
+    if (e.shiftKey && anchor.current !== null) {
+      const [a, b] = [Math.min(anchor.current, idx), Math.max(anchor.current, idx)];
+      setSel(new Set(items.slice(a, b + 1).filter(x => !x.ghost).map(x => x.gid)), gid);
+      return;
+    }
+    anchor.current = idx;
+    if (e.ctrlKey || e.metaKey) { const s = new Set(sel); if (s.has(gid)) s.delete(gid); else s.add(gid); setSel(s, gid); return; }
+    setSel(new Set([gid]), gid);
+  };
+  // keyboard: arrows move, Enter opens, a typed character jumps to its glyph
+  const onKey = (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    const at = items.findIndex(it => !it.ghost && it.gid === current);
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: view === 'grid' ? cols : 1, ArrowUp: view === 'grid' ? -cols : -1 }[e.key];
+    if (step) {
+      e.preventDefault();
+      let n = Math.max(0, Math.min(items.length - 1, (at < 0 ? 0 : at) + step));
+      while (items[n]?.ghost && n > 0) n--;
+      if (items[n] && !items[n].ghost) { setSel(new Set([items[n].gid]), items[n].gid); anchor.current = n; scrollToIndex(n); }
+      return;
+    }
+    if (e.key === 'Enter' && current !== null) { e.preventDefault(); onOpen(current); return; }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
+      const cp = e.key.codePointAt(0);
+      const n = items.findIndex(it => !it.ghost && project.glyphs[it.gid].unicodes.includes(cp));
+      if (n >= 0) { e.preventDefault(); setSel(new Set([items[n].gid]), items[n].gid); anchor.current = n; scrollToIndex(n); }
+    }
+  };
+  const scrollToIndex = (n) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const row = view === 'grid' ? Math.floor(n / cols) : n;
+    const top = row * rowH;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + rowH > el.scrollTop + el.clientHeight) el.scrollTop = top + rowH - el.clientHeight;
+  };
+
+  const sideGroup = (title, rows, indent = false) => (rows.length ? (
+    <div className="mb-3" key={title || 'main'}>
+      {title && <div className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">{tr(title)}</div>}
+      {rows.map(r => <SidebarRow key={r.id} {...r} label={tr(r.label)} indent={indent} active={group === r.id} onClick={() => set({ group: r.id })} />)}
+    </div>
+  ) : null);
+
+  const selCount = sel.size;
+  return (
+    <div className="h-full flex min-h-0">
+      {sidebar && (
+        <aside className="hidden md:block w-56 shrink-0 border-r border-gray-200 dark:border-gray-800 overflow-y-auto custom-scrollbar p-2 bg-gray-50/60 dark:bg-gray-950/40" aria-label="Glyph groups">
+          {sideGroup('', groups.main)}
+          {sideGroup('Scripts', groups.scripts)}
+          {sideGroup('Sections', groups.sections)}
+          {sideGroup('Tags', groups.tags)}
+          {sideGroup('Flags', groups.flags)}
+          {sideGroup('Unicode blocks', groups.blocks)}
+        </aside>
+      )}
+      <div className="flex-1 min-w-0 flex flex-col" onKeyDown={onKey}>
+        <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-gray-200 dark:border-gray-800">
+          <IconBtn icon={PanelLeft} label={sidebar ? 'Hide the groups' : 'Show the groups'} active={sidebar} onClick={() => set({ sidebar: !sidebar })} className="hidden md:inline-flex" />
+          <select aria-label="Group" value={group} onChange={(e) => set({ group: e.target.value })} className={cn(fieldCls, 'md:hidden w-36')}>
+            {[...groups.main, ...groups.scripts, ...groups.sections].map(r => <option key={r.id} value={r.id}>{r.label} ({r.count})</option>)}
+            {groups.blocks.length > 0 && <optgroup label={tr('Unicode blocks')}>{groups.blocks.map(r => <option key={r.id} value={r.id}>{r.label} ({r.count}/{r.total})</option>)}</optgroup>}
+          </select>
+          <div className="relative flex-1 min-w-0 max-w-md">
+            <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input value={q} onChange={(e) => set({ query: e.target.value })} placeholder="Search: a, ক, ب, U+0995, *.ss01, is:empty…" aria-label="Search glyphs" list="studio-search-words"
+              className={cn(fieldCls, 'pl-7 pr-7')} />
+            <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
+            {q && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-400 hover:text-gray-700"><X size={13} /></button>}
+          </div>
+          <span className="hidden sm:inline text-[11px] text-gray-400 tabular-nums whitespace-nowrap">{plural(items.length, 'glyph')}{selCount > 1 ? ` · ${selCount} selected` : ''}</span>
+          {activeBlock && blockMissing.length > 0 && (
+            <button type="button" onClick={addBlockMissing} title={`${activeBlock.name} · ${blockRangeLabel(activeBlock)}`}
+              className="shrink-0 inline-flex items-center gap-1 px-2 h-7 rounded-md border border-dashed border-brand-400 text-[11px] text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 whitespace-nowrap">
+              <Plus size={12} /> {tr('Add the {n} missing', { n: blockMissing.length.toLocaleString() })}
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-1">
+            <select aria-label="Caption" value={caption} onChange={(e) => set({ caption: e.target.value })} className={cn(fieldCls, 'w-28 hidden sm:block')}>
+              {CAPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+            <select aria-label="Order" value={tab.sort || 'font'} onChange={(e) => set({ sort: e.target.value })} className={cn(fieldCls, 'w-28 hidden sm:block')}>
+              <option value="font">Font order</option><option value="unicode">Code point</option><option value="name">Name</option><option value="width">Width</option>
+            </select>
+            {view === 'grid' && <input type="range" min={48} max={160} step={8} value={cell} onChange={(e) => set({ cell: +e.target.value })} className="range-input w-20 hidden sm:block" aria-label="Cell size" />}
+            <IconBtn icon={LayoutGrid} label="Grid" active={view === 'grid'} onClick={() => set({ view: 'grid' })} />
+            <IconBtn icon={List} label="List" active={view === 'list'} onClick={() => set({ view: 'list' })} />
+            <IconBtn icon={Plus} label="Add glyphs" keys="Ctrl+Shift+N" onClick={onAddGlyphs} />
+          </div>
+        </div>
+
+        <div ref={scrollRef} tabIndex={0} aria-label="Glyphs" className="flex-1 min-h-0 overflow-y-auto custom-scrollbar focus:outline-none" onScroll={(e) => { const t = e.currentTarget.scrollTop; setBox(b => ({ ...b, top: t })); }}>
+          {!items.length && <p className="p-10 text-center text-sm text-gray-500">No glyph matches.</p>}
+          <div style={{ height: rowCount * rowH + 16, position: 'relative' }}>
+            {view === 'grid' ? Array.from({ length: Math.max(0, last - first) }, (_, k) => first + k).flatMap(row => items.slice(row * cols, row * cols + cols).map((it, c) => {
+              const idx = row * cols + c;
+              const g = it.ghost ? null : project.glyphs[it.gid];
+              const selected = !it.ghost && sel.has(it.gid);
+              const meta = g?.meta || {};
+              const style = { position: 'absolute', left: 8 + c * (cell + gap), top: 8 + row * rowH, width: cell, height: cellH };
+              return (
+                <button key={it.key} type="button" style={style}
+                  onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && onOpen(it.gid)}
+                  title={it.ghost ? `${String.fromCodePoint(it.cp)} ${hex(it.cp)}: missing. Click to add it.` : `${g.name}${g.unicodes[0] !== undefined ? ` · ${hex(g.unicodes[0])}` : ''} · width ${g.advance}${meta.note ? `\n${meta.note}` : ''}`}
+                  className={cn('group flex flex-col rounded-lg border text-left overflow-hidden transition-colors',
+                    it.ghost ? 'border-dashed border-gray-300 dark:border-gray-700 text-gray-300 dark:text-gray-700 hover:border-brand-400 hover:text-brand-400'
+                      : selected ? 'border-brand-500 ring-2 ring-brand-500/30 bg-brand-50 dark:bg-brand-950/60 text-gray-900 dark:text-white'
+                        : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 hover:border-gray-400 dark:hover:border-gray-600')}>
+                  {meta.flag && <span className="h-1 w-full shrink-0" style={{ background: meta.flag }} />}
+                  <span className="relative flex-1 min-h-0 flex items-center justify-center p-1">
+                    {it.ghost ? <span className="text-2xl leading-none">{String.fromCodePoint(it.cp)}</span>
+                      : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-full h-full" />}
+                    {!it.ghost && infoMark(info[it.gid], g, problems.has(it.gid))}
+                  </span>
+                  <span className={cn('h-5 shrink-0 px-1 text-[10px] leading-5 truncate text-center border-t', selected ? 'border-brand-200 dark:border-brand-800' : 'border-gray-100 dark:border-gray-800', it.ghost ? '' : 'text-gray-500 dark:text-gray-400')}>{captionOf(project, it, caption)}</span>
+                </button>
+              );
+            })) : items.slice(first, last).map((it, k) => {
+              const idx = first + k;
+              const g = it.ghost ? null : project.glyphs[it.gid];
+              const selected = !it.ghost && sel.has(it.gid);
+              const b = g ? glyphBounds(project, it.gid) : null;
+              return (
+                <button key={it.key} type="button" onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && onOpen(it.gid)}
+                  style={{ position: 'absolute', left: 8, right: 8, top: 8 + idx * rowH, height: rowH - 2 }}
+                  className={cn('flex items-center gap-3 px-2 rounded-md text-left text-xs', selected ? 'bg-brand-100 dark:bg-brand-900 text-gray-900 dark:text-white' : 'hover:bg-gray-50 dark:hover:bg-gray-900 text-gray-700 dark:text-gray-300', it.ghost && 'text-gray-400 italic')}>
+                  <span className="w-6 h-6 shrink-0">{it.ghost ? String.fromCodePoint(it.cp) : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-6 h-6" />}</span>
+                  <span className="w-40 truncate">{it.ghost ? `${nameForChar(it.cp)} (missing)` : g.name}</span>
+                  <span className="w-20 tabular-nums text-gray-400">{it.ghost ? hex(it.cp) : g.unicodes[0] !== undefined ? hex(g.unicodes[0]) : '—'}</span>
+                  {g && <><span className="w-14 tabular-nums">{g.advance}</span><span className="w-14 tabular-nums text-gray-500">{b ? Math.round(b.xMin) : '—'}</span><span className="w-14 tabular-nums text-gray-500">{b ? Math.round(g.advance - b.xMax) : '—'}</span></>}
+                  <span className="flex-1 truncate text-gray-400">{g?.meta?.note || ''}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// small marks in a cell's corner: built from parts, outline problem, changed
+const infoMark = (i, g, problem) => (
+  <span className="absolute top-0.5 right-0.5 flex gap-0.5">
+    {i?.composite && <Puzzle size={10} className="text-sky-500" aria-label="Built from parts" />}
+    {problem && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" title="Outline problem" />}
+    {g.edited && <span className="w-1.5 h-1.5 rounded-full bg-brand-500" title="Changed" />}
+    {g.meta?.noExport && <span className="text-[9px] leading-none text-gray-400" title="Left out of downloads">⊘</span>}
+  </span>
+);
+
+export default FontTab;

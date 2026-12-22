@@ -179,7 +179,7 @@ const GlyphInspector = ({
             <Button variant="outline" size="sm" onClick={copyPng} title="Copy the PNG image to the clipboard"><ImageIcon size={13} /> Copy PNG</Button>
             <Button variant="outline" size="sm" onClick={() => copyText(svgDataUri(), 'Data URI')} title="SVG as a data: URI for CSS or HTML"><Link2 size={13} /> Data URI</Button>
             <Button variant="outline" size="sm" className="col-span-2" onClick={() => copyText(reactComponent(), 'React component')} title="Inline SVG wrapped in a React component"><Code2 size={13} /> Copy as React component</Button>
-            {onEditInLab && <Button variant="outline" size="sm" className="col-span-2" onClick={onEditInLab} title="Change this glyph in the font file itself: move, resize, respace (Font Lab)"><FlaskConical size={13} /> Edit in Font Lab</Button>}
+            {onEditInLab && <Button variant="outline" size="sm" className="col-span-2" onClick={onEditInLab} title="Draw, space and kern this glyph in the Studio"><FlaskConical size={13} /> Edit in Studio</Button>}
           </div>
           <Button variant={isSelected ? 'primary' : 'secondary'} size="sm" className="w-full" onClick={onToggleSelect}>
             {isSelected ? <CheckSquare size={14} /> : <Square size={14} />} {isSelected ? 'Selected' : 'Add to selection'}

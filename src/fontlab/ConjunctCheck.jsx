@@ -3,20 +3,24 @@ import toast from 'react-hot-toast';
 import { CheckCircle2, AlertTriangle, PenTool, Wand2, Loader2 } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { BANGLA_CONJUNCTS, testConjuncts, makeConjunct } from './engine/conjuncts';
+import { everydayClusters, testConjuncts, makeConjunct } from './engine/conjuncts';
+import { SCRIPT_BY_ID } from './engine/scripts';
 
 import { fieldCls, panelCls } from './labUtils';
 
 /**
- * Bangla conjuncts (যুক্তাক্ষর), each shaped with the font as it is now: which join and which
- * break, with a way to make the glyph and its rule for those that break.
+ * Everyday clusters of one script (Bangla যুক্তাক্ষর, Devanagari संयुक्ताक्षर, Khmer subscripts…),
+ * each shaped with the font as it is now: which join and which break, with a way to make the
+ * glyph and its rule for those that break.
  */
-const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyphs }) => {
+const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyphs, script = 'Beng' }) => {
+  const sc = SCRIPT_BY_ID[script];
+  const base = useMemo(() => everydayClusters(script), [script]);
   const [extra, setExtra] = useState('');
   const [own, setOwn] = useState([]);
   const [show, setShow] = useState('broken');
   const [results, setResults] = useState(null);
-  const list = useMemo(() => [...new Set([...BANGLA_CONJUNCTS, ...own])], [own]);
+  const list = useMemo(() => [...new Set([...base, ...own])], [base, own]);
   useEffect(() => {
     let live = true;
     if (!buffer) return undefined;
@@ -52,8 +56,8 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
     <div className={cn(panelCls, 'p-4 space-y-3')}>
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Bangla conjuncts (যুক্তাক্ষর)</h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400">{list.length} conjuncts in everyday Bangla, shaped with the font as it is now. One that breaks shows its hasanta or a dotted circle instead of joining.</p>
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{script === 'Beng' ? 'Bangla conjuncts (যুক্তাক্ষর)' : `${sc?.name || script} clusters`}</h3>
+          <p className="text-xs text-gray-500 dark:text-gray-400">{list.length} clusters of everyday text, shaped with the font as it is now. One that breaks shows its virama or a dotted circle instead of joining. The Features shaping test tries every pair.</p>
         </div>
         {stale ? <span className="flex items-center gap-1.5 text-xs text-gray-500"><Loader2 size={14} className="animate-spin" /> Testing…</span> : results?.error ? <span className="text-xs text-red-600">{results.error}</span> : (
           <div className="flex items-center gap-2 text-sm">
@@ -85,7 +89,7 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
         </ul>
       )}
       <div className="flex gap-1.5">
-        <input value={extra} onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addOwn(); }} placeholder="Test more: ক্ষ্ম ন্ত্র …" aria-label="More conjuncts to test" className={cn(fieldCls, 'text-sm')} />
+        <input value={extra} onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addOwn(); }} placeholder={script === 'Beng' ? 'Test more: ক্ষ্ম ন্ত্র …' : `Test more: ${base.slice(0, 2).join(' ')} …`} aria-label="More conjuncts to test" className={cn(fieldCls, 'text-sm')} />
         <Button size="sm" variant="secondary" onClick={addOwn} disabled={!extra.trim()}>Test</Button>
       </div>
     </div>

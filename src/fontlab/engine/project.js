@@ -5,6 +5,8 @@
 // tables and anything unknown survive. Glyph ids never move: new glyphs go at the end, and
 // glyphs are removed only when exporting (through HarfBuzz, which renumbers the layout tables).
 
+import { isVerticalFont, writeVertical } from './vertical';
+import { adoptColorTables, writeColorTables } from './color';
 import { readSfnt, writeSfnt } from './sfnt';
 import { readHead, writeHead, readHhea, writeHhea, readMaxp, writeMaxp, readPost, writePost } from './tables/basic';
 import { readOS2, writeOS2 } from './tables/os2';
@@ -15,7 +17,8 @@ import { readGvar, writeGvar } from './gvar';
 import { toQuadratic, boundsOfContours, exactBounds, commandsToContours, reverseContour, applyPoint } from './outline';
 import { Reader } from './binary';
 import { buildHvar } from './varStore';
-import { withRules, hasUserLayout, RULES_TAG, encodeRules, decodeRules, decodeAnchors } from './rules';
+import { withRules, hasUserLayout, RULES_TAG, encodeRules, decodeRules, decodeAnchors, decodeSourceData } from './rules';
+import { applySourceData, encodeSourceData, hasSourceData } from './source';
 
 // Tables that are rebuilt from the project
 const REBUILT = new Set(['head', 'hhea', 'maxp', 'OS/2', 'hmtx', 'cmap', 'glyf', 'loca', 'post', 'name', 'gvar', 'CFF ', 'VORG', 'DSIG', RULES_TAG]);
@@ -123,7 +126,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
   const raw = {};
   tables.forEach((bytes, tag) => { if (!REBUILT.has(tag)) raw[tag] = bytes.slice(); });
 
-  return {
+  const opened = {
     id: newProjectId(),
     source, flavor, fileName,
     upm: head.unitsPerEm,
@@ -138,6 +141,9 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
     originalGlyphCount: numGlyphs,
     dirtyCaches: false,
   };
+  // colour glyphs (COLR version 0) become layers the Studio can edit
+  const colored = adoptColorTables(opened);
+  return tables.has(RULES_TAG) ? applySourceData(colored, decodeSourceData(tables.get(RULES_TAG))) : colored;
 };
 
 export const uniName = (cp) => (cp <= 0xFFFF ? `uni${cp.toString(16).toUpperCase().padStart(4, '0')}` : `u${cp.toString(16).toUpperCase().padStart(5, '0')}`);
@@ -291,10 +297,20 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     tables.set(tag, bytes);
   });
   if (dropHinting && tables.has('gasp')) tables.delete('gasp');
+  // vertical metrics of an East Asian font, from the glyphs as they are now
+  if (isVerticalFont(p) && (changedMetrics || !tables.has('vhea'))) {
+    const { vhea, vmtx } = writeVertical(p, bounds);
+    tables.set('vhea', vhea); tables.set('vmtx', vmtx);
+    tables.delete('VVAR');
+  }
+  // colour layers and palettes drawn in the Studio
+  const color = writeColorTables(p);
+  if (color) { tables.set('COLR', color.COLR); tables.set('CPAL', color.CPAL); }
   // advance widths of a variable font, from the outlines as they are now
   if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }
-  if (p.rules?.length || p.anchors?.length) {
-    if (forStorage) tables.set(RULES_TAG, encodeRules(p.rules || [], p.anchors || []));
+  const keepSource = forStorage && hasSourceData(p);
+  if (p.rules?.length || p.anchors?.length || keepSource || hasUserLayout(p)) {
+    if (forStorage) tables.set(RULES_TAG, encodeRules(p.rules || [], p.anchors || [], keepSource ? encodeSourceData(p) : null));
     else if (hasUserLayout(p)) {
       const joined = withRules(p, { GSUB: tables.get('GSUB') || null, GPOS: tables.get('GPOS') || null, GDEF: tables.get('GDEF') || null });
       ['GSUB', 'GPOS', 'GDEF'].forEach(t => { if (joined[t]) tables.set(t, joined[t]); });

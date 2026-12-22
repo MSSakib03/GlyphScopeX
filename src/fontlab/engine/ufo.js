@@ -14,6 +14,7 @@ import { readFontAnchors } from './anchors';
 import { readKerning } from './varLayout';
 import { getName } from './tables/name';
 import { reverseContour } from './outline';
+import { setSource } from './source';
 import { familyName, styleName, uniName } from './project';
 import { renameGlyph, renameFamily, setNames, setVerticalMetrics, setOS2, setHead, setPost } from './edits';
 
@@ -183,11 +184,11 @@ const x0name = (contour) => contour.children.find(x => x.name === 'point')?.attr
 
 const FEA_NAME = /^[A-Za-z_.][A-Za-z0-9_.-]{0,62}$/;
 const KEYWORDS = new Set(['anchor', 'anonymous', 'by', 'contour', 'cursive', 'device', 'enum', 'exclude_dflt', 'feature', 'from', 'ignore', 'include', 'include_dflt', 'language', 'languagesystem', 'lookup', 'lookupflag', 'mark', 'nameid', 'parameters', 'position', 'pos', 'required', 'script', 'substitute', 'sub', 'subtable', 'table', 'useExtension', 'valueRecordDef']);
-const feaGlyph = (n) => (n === '.notdef' ? n : FEA_NAME.test(n) && !/^\./.test(n) ? (KEYWORDS.has(n) ? `\\${n}` : n) : null);
+export const feaGlyph = (n) => (n === '.notdef' ? n : FEA_NAME.test(n) && !/^\./.test(n) ? (KEYWORDS.has(n) ? `\\${n}` : n) : null);
 const feaClass = (names) => (names.length === 1 ? names[0] : `[${names.join(' ')}]`);
 
 /** The font's substitutions (GSUB lookup types 1–4 and chained contexts of format 3) as feature code. */
-const gsubToFea = (p) => {
+export const gsubToFea = (p) => {
   const bytes = p.raw.GSUB;
   if (!bytes) return { text: '', skipped: 0, systems: [] };
   const L = readLayout(bytes, 'GSUB');
@@ -278,13 +279,14 @@ const gsubToFea = (p) => {
 
 /** The project's own substitution rules as feature code (applied after the font's). */
 const rulesToFea = (p) => {
-  const subs = (p.rules || []).filter(r => r.kind === 'sub');
+  const subs = (p.rules || []).filter(r => r.kind === 'sub' || r.kind === 'alt');
   if (!subs.length) return '';
   const byFeature = new Map();
   subs.forEach(r => {
-    const input = r.input.map(feaGlyph); const out = feaGlyph(r.output);
-    if (input.some(x => !x) || !out) return;
-    (byFeature.get(r.feature) || byFeature.set(r.feature, []).get(r.feature)).push(`sub ${input.join(' ')} by ${out};`);
+    const input = r.input.map(feaGlyph);
+    const outs = (r.kind === 'alt' ? r.alternates : r.outputs?.length ? r.outputs : [r.output]).map(feaGlyph);
+    if (input.some(x => !x) || !outs.length || outs.some(x => !x)) return;
+    (byFeature.get(r.feature) || byFeature.set(r.feature, []).get(r.feature)).push(r.kind === 'alt' ? `sub ${input[0]} from [${outs.join(' ')}];` : `sub ${input.join(' ')} by ${outs.join(' ')};`);
   });
   return [...byFeature].map(([tag, lines]) => `feature ${tag} {\n  # added in GlyphScopeX\n${lines.map(l => `  ${l}\n`).join('')}} ${tag};\n`).join('\n');
 };
@@ -420,7 +422,16 @@ export const projectToUfo = (project) => {
   // the font's own layout tables, for a UFO that comes back here
   LAYOUT.forEach(t => { if (p.raw[t]) add(`data/com.glyphscopex/${t}.bin`, p.raw[t].slice()); });
   if (p.raw.fvar) notes.push('A UFO holds one style: this one has the variable font\'s default style only.');
+  // colour layers as ufo2ft reads them (fontmake builds COLR/CPAL from these)
+  const colorLib = {};
+  const pals = p.design?.palettes || [];
+  const layered = p.glyphs.filter(g => !g.removed && g.meta?.colorLayers?.length);
+  if (pals.length && layered.length) {
+    colorLib['com.github.googlei18n.ufo2ft.colorPalettes'] = pals.map(pl => pl.map(c => [1, 3, 5, 7].map(i => +(parseInt(c.slice(i, i + 2), 16) / 255).toFixed(4))));
+    colorLib['com.github.googlei18n.ufo2ft.colorLayers'] = Object.fromEntries(layered.map(g => [g.name, g.meta.colorLayers.map(l => [l.glyph, l.color >= 0 ? l.color : 0xFFFF])]));
+  }
   add('lib.plist', writePlist({
+    ...colorLib,
     'public.glyphOrder': order,
     'com.glyphscopex.featuresHash': textHash(fea),
     'com.glyphscopex.rules': JSON.stringify(p.rules || []),
@@ -460,6 +471,51 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff }) =>
   order = [...order, ...[...glifs.keys()].filter(n => !order.includes(n))];
   order = ['.notdef', ...order.filter(n => n !== '.notdef')].filter(n => n !== '.notdef' || glifs.has('.notdef'));
 
+  let p = await partsToProject({ info, order, glifs }, { createFont, opentype, parseCff });
+  // colour layers written by ufo2ft-aware editors
+  const pals = lib['com.github.googlei18n.ufo2ft.colorPalettes']; const clayers = lib['com.github.googlei18n.ufo2ft.colorLayers'];
+  if (Array.isArray(pals) && pals.length && clayers && typeof clayers === 'object') {
+    const h = (x) => Math.round(Math.max(0, Math.min(1, +x || 0)) * 255).toString(16).padStart(2, '0').toUpperCase();
+    p = setSource(p, { palettes: pals.map(pl => pl.map(c => `#${h(c[0])}${h(c[1])}${h(c[2])}${h(c[3] ?? 1)}`)) });
+    const n = pals[0].length;
+    p = { ...p, glyphs: p.glyphs.map(g => (Array.isArray(clayers[g.name]) ? { ...g, meta: { ...(g.meta || {}), colorLayers: clayers[g.name].filter(l => Array.isArray(l)).map(([glyph, ci]) => ({ glyph, color: ci < n ? ci : -1 })) } } : g)) };
+  }
+
+  // layout: the tables a GlyphScopeX UFO carries, while its feature code is as written
+  const fea = text('features.fea') || '';
+  const ours = lib['com.glyphscopex.featuresHash'] && lib['com.glyphscopex.featuresHash'] === textHash(fea);
+  const gidByName = new Map(p.glyphs.map((g, i) => [g.name, i]));
+  const sameGlyphs = ours && order.length && JSON.stringify(order) === JSON.stringify(lib['public.glyphOrder']);
+  if (ours && sameGlyphs) {
+    LAYOUT.forEach(t => { const b = read(`data/com.glyphscopex/${t}.bin`); if (b) p.raw[t] = b.slice(); });
+    try { p.rules = JSON.parse(lib['com.glyphscopex.rules'] || '[]'); } catch { p.rules = []; }
+    try { p.anchors = JSON.parse(lib['com.glyphscopex.anchors'] || '[]'); } catch { p.anchors = []; }
+  } else {
+    // simple substitutions from the feature code, kerning and anchors as the project's own
+    const rules = feaToRules(fea).filter(r => [...r.input, r.output].every(n => gidByName.has(n)));
+    if (fea.trim() && /\b(?:sub|substitute|pos|position)\b/.test(fea)) {
+      const all = (fea.match(/\b(?:sub|substitute)\b/g) || []).length;
+      if (all > rules.length) notes.push(`${all - rules.length} rules in features.fea are beyond the simple “sub … by …;” kind and were left out.`);
+    }
+    const kerning = plist('kerning.plist') || {};
+    const groups = plist('groups.plist') || {};
+    const members = (n) => (groups[n] ? groups[n] : [n]);
+    let pairs = 0;
+    Object.entries(kerning).forEach(([l, rights]) => Object.entries(rights || {}).forEach(([r, val]) => {
+      members(l).forEach(a => members(r).forEach(b => { if (gidByName.has(a) && gidByName.has(b) && val && pairs < 50000) { rules.push({ kind: 'kern', feature: 'kern', input: [a, b], value: val }); pairs++; } }));
+    }));
+    p.rules = rules;
+    p.anchors = anchorsFromGlyphs(order, glifs);
+  }
+  return { project: p, notes };
+};
+
+/**
+ * The font itself from glyphs and UFO-style font info (shared by the UFO, .glyphs and
+ * .designspace readers): glyphs in order, metrics, OS/2, names, post.
+ * @param {{ info: object, order: string[], glifs: Map<string, { unicodes, advance, contours, components, anchors }> }} parts
+ */
+export const partsToProject = async ({ info, order, glifs }, { createFont, opentype, parseCff }) => {
   const upm = info.unitsPerEm || 1000;
   const k = 1000 / upm;
   const asc = info.openTypeHheaAscender ?? info.ascender ?? Math.round(upm * 0.8);
@@ -514,33 +570,13 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff }) =>
   p = setNames(setHead(p, { fontRevision: rev }), { 5: info.openTypeNameVersion || `Version ${rev.toFixed(3)}` });
   p = setPost(p, { italicAngle: info.italicAngle || 0, ...(Number.isFinite(info.postscriptUnderlinePosition) ? { underlinePosition: info.postscriptUnderlinePosition } : {}), ...(Number.isFinite(info.postscriptUnderlineThickness) ? { underlineThickness: info.postscriptUnderlineThickness } : {}) });
 
-  // layout: the tables a GlyphScopeX UFO carries, while its feature code is as written
-  const fea = text('features.fea') || '';
-  const ours = lib['com.glyphscopex.featuresHash'] && lib['com.glyphscopex.featuresHash'] === textHash(fea);
-  const gidByName = new Map(p.glyphs.map((g, i) => [g.name, i]));
-  const sameGlyphs = ours && order.length && JSON.stringify(order) === JSON.stringify(lib['public.glyphOrder']);
-  if (ours && sameGlyphs) {
-    LAYOUT.forEach(t => { const b = read(`data/com.glyphscopex/${t}.bin`); if (b) p.raw[t] = b.slice(); });
-    try { p.rules = JSON.parse(lib['com.glyphscopex.rules'] || '[]'); } catch { p.rules = []; }
-    try { p.anchors = JSON.parse(lib['com.glyphscopex.anchors'] || '[]'); } catch { p.anchors = []; }
-  } else {
-    // simple substitutions from the feature code, kerning and anchors as the project's own
-    const rules = feaToRules(fea).filter(r => [...r.input, r.output].every(n => gidByName.has(n)));
-    if (fea.trim() && /\b(?:sub|substitute|pos|position)\b/.test(fea)) {
-      const all = (fea.match(/\b(?:sub|substitute)\b/g) || []).length;
-      if (all > rules.length) notes.push(`${all - rules.length} rules in features.fea are beyond the simple “sub … by …;” kind and were left out.`);
-    }
-    const kerning = plist('kerning.plist') || {};
-    const groups = plist('groups.plist') || {};
-    const members = (n) => (groups[n] ? groups[n] : [n]);
-    let pairs = 0;
-    Object.entries(kerning).forEach(([l, rights]) => Object.entries(rights || {}).forEach(([r, val]) => {
-      members(l).forEach(a => members(r).forEach(b => { if (gidByName.has(a) && gidByName.has(b) && val && pairs < 50000) { rules.push({ kind: 'kern', feature: 'kern', input: [a, b], value: val }); pairs++; } }));
-    }));
-    p.rules = rules;
-    // anchors: "top" on letters with "_top" on marks make one group
+  return p;
+};
+
+/** Mark groups from named anchors: "top" on letters with "_top" on marks make one group. */
+export const anchorsFromGlyphs = (order, glifs) => {
     const byName = new Map();
-    order.forEach(n => glifs.get(n).anchors.forEach(a => {
+    order.forEach(n => (glifs.get(n)?.anchors || []).forEach(a => {
       const mark = a.name.startsWith('_'); const key = mark ? a.name.slice(1) : a.name;
       if (!key) return;
       const grp = byName.get(key) || byName.set(key, { marks: {}, bases: {}, baseIsMark: false }).get(key);
@@ -548,7 +584,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff }) =>
     }));
     const isMark = (n) => glifs.get(n)?.anchors.some(a => a.name.startsWith('_'));
     let id = 0;
-    p.anchors = [...byName].filter(([, g]) => Object.keys(g.marks).length && Object.keys(g.bases).length).flatMap(([key, g]) => {
+    return [...byName].filter(([, g]) => Object.keys(g.marks).length && Object.keys(g.bases).length).flatMap(([key, g]) => {
       const letters = Object.fromEntries(Object.entries(g.bases).filter(([n]) => !isMark(n)));
       const marksAsBases = Object.fromEntries(Object.entries(g.bases).filter(([n]) => isMark(n)));
       const out = [];
@@ -556,7 +592,4 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff }) =>
       if (Object.keys(marksAsBases).length) out.push({ id: `u${id++}`, name: `${key} on marks`, kind: 'mark', marks: g.marks, bases: marksAsBases });
       return out;
     });
-  }
-  return { project: p, notes };
 };
-

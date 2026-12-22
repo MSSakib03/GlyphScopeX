@@ -16,7 +16,17 @@ const INDIC = [
   { script: 'Telugu', virama: 0x0C4D, ra: [0x0C30] },
   { script: 'Kannada', virama: 0x0CCD, ra: [0x0CB0] },
   { script: 'Malayalam', virama: 0x0D4D, ra: [0x0D30] },
+  // Scripts of the Universal Shaping Engine and Khmer / Myanmar, joined the same way
+  { script: 'Sinhala', virama: 0x0DCA, ra: [0x0DBB], ya: 0x0DBA },
+  { script: 'Khmer', virama: 0x17D2, ra: [0x179A], below: true },
+  { script: 'Myanmar', virama: 0x1039, ra: [0x101B], below: true },
+  { script: 'Javanese', virama: 0xA9C0, ra: [0xA9AB] },
+  { script: 'Balinese', virama: 0x1B44, ra: [0x1B2D] },
+  { script: 'Sundanese', virama: 0x1BAB, ra: [0x1B9B] },
+  { script: 'Tai_Tham', virama: 0x1A60, ra: [0x1A41], below: true },
 ];
+const LAM_ALEF = /^\u0644[\u0622\u0623\u0625\u0627\u0671-\u0673\u0675]$/u;
+const JOINING_SCRIPT = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Mongolian}\p{Script=Adlam}\p{Script=Mandaic}]/u;
 const indicOf = (ch) => INDIC.find(s => new RegExp(`\\p{Script=${s.script}}`, 'u').test(ch)) || null;
 
 /** Common Bangla conjuncts, to make many at once. */
@@ -34,8 +44,14 @@ export const COMMON_LATIN_LIGATURES = 'fi fl ff ffi ffl';
 export const kindOf = (text) => {
   const cps = [...text].map(ch => ch.codePointAt(0));
   const s = indicOf(text);
-  if (!s) return { feature: 'liga', label: 'Ligature' };
+  if (!s) {
+    if (LAM_ALEF.test(text)) return { feature: 'rlig', label: 'Required ligature (lam-alef)' };
+    if (JOINING_SCRIPT.test(text)) return { feature: 'rlig', label: 'Required ligature' };
+    return { feature: 'liga', label: 'Ligature' };
+  }
   const [a, b] = cps;
+  // Khmer, Myanmar and Tai Tham write the second consonant below (a subscript)
+  if (s.below && cps.length === 2 && a === s.virama) return { feature: 'blwf', label: 'Subscript (below form)' };
   if (cps.length === 2 && s.ra.includes(a) && b === s.virama) return { feature: 'rphf', label: 'Reph' };
   if (cps.length === 2 && a === s.virama && s.ra.includes(b)) return { feature: 'blwf', label: 'Below form (ra-phala)' };
   if (cps.length === 2 && a === s.virama && b === s.ya) return { feature: 'pstf', label: 'After form (ya-phala)' };

@@ -1,0 +1,124 @@
+// The Studio's start page: make a new font, edit an open one, open a file, or carry on with a
+// project kept on this device.
+
+import { useT, LANG_PREF } from '../fontlab/i18n';
+import { usePref } from '../fontlab/labPrefs';
+import React, { useRef, useState } from 'react';
+import { Plus, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Pencil, PenTool } from 'lucide-react';
+import { Button } from '../components/UIComponents';
+import { cn, plural } from '../utils/utils';
+import { useDismiss } from './useDismiss';
+
+const when = (t) => {
+  if (!t) return '';
+  const d = new Date(t);
+  const today = new Date();
+  return d.toDateString() === today.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+};
+
+const ProjectCard = ({ pr, onOpen, onRename, onDuplicate, onDelete }) => {
+  const [menu, setMenu] = useState(false);
+  const ref = useRef(null);
+  useDismiss(menu, () => setMenu(false), ref);
+  return (
+    <div className="group relative rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors">
+      <button type="button" onClick={onOpen} className="w-full text-left p-4 pr-10">
+        <span className="block w-10 h-10 mb-3 rounded-lg bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 flex items-center justify-center text-lg font-semibold">{(pr.name || '?').trim()[0]?.toUpperCase()}</span>
+        <span className="block text-sm font-semibold text-gray-900 dark:text-white truncate">{pr.name}</span>
+        <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{plural(pr.glyphCount || 0, 'glyph')} · {when(pr.updatedAt)}</span>
+        {pr.sourceName && <span className="block text-[11px] text-gray-400 truncate mt-0.5">from {pr.sourceName}</span>}
+      </button>
+      <div ref={ref} className="absolute top-2 right-2">
+        <button type="button" aria-label={`More for ${pr.name}`} onClick={() => setMenu(m => !m)} className="p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200"><MoreHorizontal size={16} /></button>
+        {menu && (
+          <div role="menu" className="absolute right-0 top-full mt-1 z-20 w-40 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl text-[13px]">
+            {[[Pencil, 'Rename', onRename], [Copy, 'Duplicate', onDuplicate], [Trash2, 'Delete', onDelete]].map(([menuIcon, label, fn]) => { const MenuIcon = menuIcon; return (
+              <button key={label} type="button" role="menuitem" onClick={() => { setMenu(false); fn(); }} className={cn('w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800', label === 'Delete' ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-gray-200')}><MenuIcon size={14} /> {label}</button>
+            )})}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDelete, onJoin, onVariable, onBatch }) => {
+  const t = useT();
+  const [, setLang] = usePref(LANG_PREF, 'en');
+  const [pick, setPick] = useState('');
+  const chosen = fontList.find(f => String(f.id) === pick) || fontList.find(f => f.id === activeFontId) || fontList[fontList.length - 1] || null;
+  const fileRef = useRef(null);
+  const [drag, setDrag] = useState(false);
+
+  return (
+    <div
+      className={cn('h-full overflow-y-auto custom-scrollbar', drag && 'ring-2 ring-inset ring-brand-400')}
+      onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDrag(true); } }}
+      onDragLeave={(e) => { if (e.currentTarget === e.target) setDrag(false); }}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files?.length) onOpenFiles([...e.dataTransfer.files]); }}
+    >
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8 animate-fade-in">
+        <header className="flex items-center gap-3">
+          <span className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center"><PenTool size={20} /></span>
+          <div>
+            <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{t('Studio')}</h1>
+            <p className="text-sm text-gray-500 dark:text-gray-400">{t('Make a font from nothing, or change one you have. Everything stays on this device.')}</p>
+            <button type="button" onClick={() => setLang(t.lang === 'bn' ? 'en' : 'bn')} className="mt-1 text-xs font-medium text-brand-700 dark:text-brand-300 hover:underline">{t.lang === 'bn' ? 'English' : 'বাংলায় দেখুন'}</button>
+          </div>
+        </header>
+
+        <div className="grid sm:grid-cols-3 gap-3">
+          <button type="button" onClick={onNew} className="text-left p-5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white transition-colors shadow-sm">
+            <Plus size={22} />
+            <span className="block mt-3 text-base font-semibold">{t('New font')}</span>
+            <span className="block text-sm text-white/80">{t('Any language or script: pick the languages, and the Studio sets up the letters, proportions and rules.')}</span>
+          </button>
+          <div className="p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+            <FilePen size={22} className="text-brand-600 dark:text-brand-400" />
+            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Edit an open font')}</span>
+            {fontList.length ? (
+              <div className="mt-2 flex gap-2">
+                <select aria-label="Font to edit" value={chosen ? String(chosen.id) : ''} onChange={(e) => setPick(e.target.value)} className="flex-1 min-w-0 text-sm px-2 py-1.5 rounded-lg bg-white dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100">
+                  {fontList.map(f => <option key={f.id} value={f.id}>{f.name}{f.projectId ? ' (edited)' : ''}</option>)}
+                </select>
+                <Button size="sm" onClick={() => chosen && onEditFont(chosen)} disabled={!chosen || busy}>{t('Edit')}</Button>
+              </div>
+            ) : <span className="block text-sm text-gray-500 dark:text-gray-400">No font is open yet. Open one with the button beside this.</span>}
+          </div>
+          <button type="button" onClick={() => fileRef.current?.click()} className="text-left p-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 bg-white/50 dark:bg-gray-900/50 transition-colors">
+            <FolderOpen size={22} className="text-brand-600 dark:text-brand-400" />
+            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Open a file')}</span>
+            <span className="block text-sm text-gray-500 dark:text-gray-400">{t('A font (TTF, OTF, WOFF, WOFF2), a Glyphs file, a UFO or designspace zip, or a Studio project (.gsx). Or drop it here.')}</span>
+          </button>
+          <input ref={fileRef} type="file" multiple hidden accept=".ttf,.otf,.woff,.woff2,.ttc,.otc,.zip,.ufoz,.glyphs,.gsx,.json" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) onOpenFiles(f); }} />
+        </div>
+
+        <section>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">{t('Continue')}</h2>
+          {projects.length ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {projects.map(pr => (
+                <ProjectCard key={pr.id} pr={pr} onOpen={() => onOpenProject(pr.id)} onRename={() => onRename(pr)} onDuplicate={() => onDuplicate(pr.id)} onDelete={() => onDelete(pr)} />
+              ))}
+            </div>
+          ) : <p className="text-sm text-gray-500 dark:text-gray-400">{t('Fonts you make or edit appear here, saved as you work.')}</p>}
+        </section>
+
+        <section>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">{t('More ways to make a font')}</h2>
+          <div className="grid sm:grid-cols-3 gap-3">
+            {[[Combine, 'Join two fonts', 'Arabic, Devanagari or Bangla from one font and Latin from another, as one font.', onJoin], [Spline, 'Variable font from fonts', 'Light and Bold become one font with a weight slider.', onVariable], [Layers, 'Fix many fonts at once', 'Line spacing, names and licence for a whole family.', onBatch]].map(([wayIcon, title, text, fn]) => { const WayIcon = wayIcon; return (
+              <button key={title} type="button" onClick={fn} className="text-left p-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors">
+                <WayIcon size={18} className="text-brand-600 dark:text-brand-400" />
+                <span className="block mt-2 text-sm font-semibold text-gray-900 dark:text-white">{t(title)}</span>
+                <span className="block text-xs text-gray-500 dark:text-gray-400">{t(text)}</span>
+              </button>
+            )})}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};
+
+export default StudioHome;

@@ -1,6 +1,7 @@
 // A new, empty font to draw into: names, metrics and a set of empty glyphs for the characters
 // picked, plus the few glyphs every font needs drawn for you (.notdef, spaces, joiners, ◌).
 
+import { scriptOf, SCRIPT_BY_ID } from './scripts';
 import { openProject, uniName, resolveContours } from './project';
 import { transformContours } from './outline';
 import { setOS2, setHead, setVerticalMetrics, setGlyphProps, renameFamily } from './edits';
@@ -44,8 +45,22 @@ export const createFont = async ({ family, style = 'Regular', upm = 1000, metric
   const m = Object.fromEntries(Object.entries(metrics).map(([key, v]) => [key, Math.round(v * k)]));
   const needs = new Set(cps);
   [0x20, 0xA0].forEach(cp => needs.add(cp));
-  if (cps.some(cp => cp >= 0x0980 && cp <= 0x09FF)) [0x200C, 0x200D, 0x25CC, 0x0964, 0x0965].forEach(cp => needs.add(cp));
+  // What each script's text needs besides its letters: joiners, the dotted circle (shown under a
+  // lone mark), dandas, Arabic punctuation and the kashida, Mongolian variation selectors
+  const models = new Set(); const ids = new Set();
+  cps.forEach(cp => { const id = scriptOf(cp); if (SCRIPT_BY_ID[id]) { ids.add(id); models.add(SCRIPT_BY_ID[id].model); } });
+  if (['indic', 'use', 'arabic', 'mongolian', 'thai', 'hebrew'].some(x => models.has(x))) [0x200C, 0x200D, 0x25CC].forEach(cp => needs.add(cp));
+  if (['Deva', 'Beng', 'Guru', 'Gujr', 'Orya'].some(x => ids.has(x))) [0x0964, 0x0965].forEach(cp => needs.add(cp));
+  if (ids.has('Arab')) [0x060C, 0x061B, 0x061F, 0x0640].forEach(cp => needs.add(cp));
+  if (ids.has('Mong')) [0x180B, 0x180C, 0x180D, 0x180E, 0x180F].forEach(cp => needs.add(cp));
+  if (['Hebr', 'Arab', 'Syrc', 'Thaa', 'Nkoo'].some(x => ids.has(x))) [0x200E, 0x200F].forEach(cp => needs.add(cp));
+  if (['Hani', 'Hira', 'Kana', 'Hang', 'Bopo'].some(x => ids.has(x))) [0x3000, 0x3001, 0x3002].forEach(cp => needs.add(cp));
+  // scripts written without spaces between words mark line breaks with a zero width space
+  if (['Thai', 'Laoo', 'Khmr', 'Mymr', 'Tibt', 'Bali', 'Java'].some(x => ids.has(x))) needs.add(0x200B);
   const list = [...needs].sort((a, b) => a - b);
+  // Ideographs and kana fill the em; other letters start a little over half of it
+  const FULL = new Set(['Hani', 'Hira', 'Kana', 'Hang', 'Bopo', 'Yiii']);
+  const widthOf = (cp) => (FULL.has(scriptOf(cp)) || (cp >= 0x3000 && cp <= 0x303F) ? upm : Math.round(upm * 0.55));
 
   const glyphs = [new opentype.Glyph({ name: '.notdef', advanceWidth: Math.round(upm * 0.5), path: new opentype.Path() })];
   list.forEach(cp => {
@@ -53,11 +68,14 @@ export const createFont = async ({ family, style = 'Regular', upm = 1000, metric
     const mark = /\p{Mn}/u.test(ch) || ZERO_WIDTH.has(cp);
     const space = cp === 0x20 || cp === 0xA0;
     const name = cp === 0x20 ? 'space' : cp === 0xA0 ? 'nbspace' : cp === 0x25CC ? 'dottedcircle' : uniName(cp);
-    glyphs.push(new opentype.Glyph({ name, unicode: cp, advanceWidth: mark ? 0 : space ? Math.round(upm * 0.25) : Math.round(upm * 0.55), path: new opentype.Path() }));
+    glyphs.push(new opentype.Glyph({ name, unicode: cp, advanceWidth: mark ? 0 : space ? Math.round(upm * 0.25) : widthOf(cp), path: new opentype.Path() }));
   });
   const font = new opentype.Font({ familyName: family, styleName: style, unitsPerEm: upm, ascender: m.ascender, descender: m.descender, glyphs });
   let p = await openProject(font.toArrayBuffer(), { parseCff });
 
+  // Windows clips at its own lines: start them a little outside the ascender and descender
+  m.winAscent ??= Math.round(Math.max(m.ascender, (m.headline || 0) + 300 * k) + 50 * k);
+  m.winDescent ??= Math.round(-m.descender + 50 * k);
   p = setVerticalMetrics(p, { ascender: m.ascender, descender: m.descender, lineGap: m.lineGap });
   p = setOS2(p, {
     version: 4,

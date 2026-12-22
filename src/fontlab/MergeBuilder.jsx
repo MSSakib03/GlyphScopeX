@@ -1,3 +1,4 @@
+import { SCRIPT_BY_ID, mainScriptOf } from './engine/scripts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
@@ -36,8 +37,8 @@ const Pair = ({ cp, a, b, gidA, gidB, useB, onToggle }) => {
 };
 
 /**
- * Join two fonts: take characters from a second font into a first one (Latin into a Bangla font,
- * Bangla into a Latin font), sized to fit, with the rules that shape and position them.
+ * Join two fonts: take characters from a second font into a first one (Latin into an Arabic,
+ * Devanagari or Bangla font, any script into a Latin font), sized to fit, with the rules that shape and position them.
  */
 const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) => {
   const statics = fontList.filter(f => !isVariableFont(f.fontObj));
@@ -106,8 +107,8 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (faceRef.current) document.fonts.delete(faceRef.current); }, []);
 
-  const hasBangla = (p) => p?.glyphs.some(g => g.unicodes.includes(0x0995));
-  const sampleText = sample || (hasBangla(a) || hasBangla(b) ? 'আমার সোনার বাংলা — Hello, World! ক্ষ্ম শ্রী রূপ ১২৩ 123 “AVA”' : 'Hamburgefonstiv 0123 “AVA”');
+  // a sample in each font's main script, then Latin
+  const sampleText = sample || [...new Set([a, b].filter(Boolean).map(mainScriptOf))].map(id => SCRIPT_BY_ID[id]?.sample).filter(Boolean).concat('Hamburgefonstiv 0123 “AVA”').join(' — ');
 
   const build = async () => {
     setBusy(true);

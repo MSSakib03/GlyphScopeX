@@ -1,0 +1,231 @@
+// The control bar above the drawing window (Illustrator's Control panel, FontLab's Property bar):
+// what it shows follows the tool and the selection — the selection's place and size, a point's
+// type, joining and cutting shapes, aligning them, the settings of the tool in hand, and the
+// picture to trace. View switches sit on the right.
+
+import React from 'react';
+import {
+  FlipHorizontal2, FlipVertical2, SquaresUnite, SquaresSubtract, SquaresIntersect, SquaresExclude,
+  AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
+  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off,
+} from 'lucide-react';
+import { cn } from '../utils/utils';
+import { useT } from '../fontlab/i18n';
+import NumberField from './NumberField';
+import { IconBtn } from './ui';
+import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
+import { makeMatrix } from '../fontlab/engine/outline';
+import { setPointType } from '../fontlab/engine/drawTools';
+import { combineContours } from '../fontlab/engine/pathops';
+import { alignShapes, distributeShapes, pickedContours, keysOfContours } from '../fontlab/engine/canvasOps';
+import { alignPoints } from '../fontlab/engine/contourOps';
+
+const ORIGINS = ['tl', 'tc', 'tr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br'];
+const originOf = (b, o) => ({ x: o[1] === 'l' ? b.xMin : o[1] === 'r' ? b.xMax : (b.xMin + b.xMax) / 2, y: o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2 });
+
+const Sep = () => <span className="w-px h-5 bg-gray-200 dark:bg-gray-700 mx-1 shrink-0" />;
+const Num = (props) => <NumberField {...props} className="flex items-center gap-1 shrink-0" inputClassName="!mt-0 !py-0.5 w-[4.2rem]" />;
+const Hint = ({ children }) => <span className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{children}</span>;
+
+const OriginPicker = ({ value, onChange }) => {
+  const t = useT();
+  return (
+    <div className="grid grid-cols-3 gap-px p-0.5 rounded bg-gray-200 dark:bg-gray-700 shrink-0" role="radiogroup" aria-label={t('Reference point')} title={t('Reference point for place, size and turning')}>
+      {ORIGINS.map(o => <button key={o} type="button" role="radio" aria-checked={value === o} aria-label={o} onClick={() => onChange(o)} className={cn('w-[7px] h-[7px] rounded-[1px]', value === o ? 'bg-brand-600' : 'bg-white dark:bg-gray-500 hover:bg-brand-200')} />)}
+    </div>
+  );
+};
+
+/**
+ * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
+ */
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, onGlyphPatch, display, onDisplay, onPlaceImage, onTrace, tracing }) => {
+  const t = useT();
+  if (!g) return null;
+  const set = (patch) => setTab(patch);
+  const origin = tab.origin || 'bl';
+  const sel = pointSel.size ? pointSel : null;
+  const box = sel ? boundsOfKeys(contours, sel) : null;
+  const picked = sel ? pickedContours(sel) : [];
+  const onePoint = sel && sel.size === 1 ? (() => { const [ci, pi] = parseKey([...sel][0]); const p = contours[ci]?.[pi]; return p ? { ci, pi, p } : null; })() : null;
+  const keys = sel || new Set();
+  const img = g.meta?.image || null;
+
+  const moveTo = (axis, v) => {
+    if (!box) return;
+    const o = originOf(box, origin);
+    const d = v - (axis === 'x' ? o.x : o.y);
+    if (!d) return;
+    onEdit(cs => transformPoints(cs, movingSet(cs, keys), makeMatrix(axis === 'x' ? { dx: d } : { dy: d })), t('Moved the selection'));
+  };
+  const sizeTo = (axis, v) => {
+    if (!box || v <= 0) return;
+    const w = box.xMax - box.xMin; const h = box.yMax - box.yMin;
+    const k = axis === 'x' ? v / (w || 1) : v / (h || 1);
+    const lock = tab.lockRatio !== false;
+    const sx = axis === 'x' || lock ? k : 1; const sy = axis === 'y' || lock ? k : 1;
+    const o = originOf(box, origin);
+    onEdit(cs => transformPoints(cs, keys, makeMatrix({ sx, sy, ox: o.x, oy: o.y })), t('Resized the selection'));
+  };
+  const turn = (deg) => { if (!box || !deg) return; const o = originOf(box, origin); onEdit(cs => transformPoints(cs, keys, makeMatrix({ rotate: deg, ox: o.x, oy: o.y })), t('Turned the selection')); };
+  const slant = (deg) => { if (!box || !deg) return; const o = originOf(box, origin); onEdit(cs => transformPoints(cs, keys, makeMatrix({ skewX: deg, ox: o.x, oy: o.y })), t('Slanted the selection')); };
+  const flip = (axis) => {
+    if (!box) return;
+    const o = originOf(box, origin);
+    onEdit(cs => {
+      const m = makeMatrix(axis === 'x' ? { sx: -1, ox: o.x, oy: o.y } : { sy: -1, ox: o.x, oy: o.y });
+      const out = transformPoints(cs, keys, m);
+      // whole contours that were mirrored run the other way now: turn them back
+      const whole = picked.filter(ci => cs[ci].every((_, pi) => keys.has(`${ci}:${pi}`)));
+      const set2 = new Set(whole);
+      return out.map((c, i) => (set2.has(i) ? [c[0], ...c.slice(1).reverse()] : c));
+    }, axis === 'x' ? t('Flipped across') : t('Flipped up and down'));
+  };
+  const pathfinder = (op, label) => {
+    onEdit((cs) => {
+      const next = combineContours(cs, picked.length ? picked : cs.map((_, i) => i), op);
+      if (next) setPointSel(new Set());
+      return next;
+    }, label, { pathOps: true });
+  };
+  const align = (how) => {
+    if (!sel) return;
+    if (picked.length >= 2) { onEdit(cs => alignShapes(cs, keysOfContours(cs, picked), how), t('Aligned shapes')); return; }
+    const whole = picked.length === 1 && contours[picked[0]].every((_, pi) => keys.has(`${picked[0]}:${pi}`));
+    if (whole) {
+      // one shape: line it up with the glyph's width and the font's lines
+      const top = project.os2.sCapHeight || project.hhea.ascender;
+      onEdit(cs => alignShapes(cs, keysOfContours(cs, picked), how, { xMin: 0, xMax: g.advance, yMin: 0, yMax: top }), t('Aligned to the glyph'));
+      return;
+    }
+    const dir = { left: 'left', right: 'right', top: 'top', bottom: 'bottom', hcentre: 'hcenter', vcentre: 'vcenter' }[how];
+    onEdit(cs => alignPoints(cs, keys, dir), t('Aligned points'));
+  };
+
+  let left = null;
+  if (['select', 'points', 'rotate', 'scale'].includes(tool) && onePoint && onePoint.p.on) {
+    left = (
+      <>
+        <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-200 shrink-0">{t('Point')}</span>
+        <Num label="X" value={onePoint.p.x} onChange={v => onEdit(cs => transformPoints(cs, movingSet(cs, keys), makeMatrix({ dx: v - onePoint.p.x })), t('Moved a point'))} />
+        <Num label="Y" value={onePoint.p.y} onChange={v => onEdit(cs => transformPoints(cs, movingSet(cs, keys), makeMatrix({ dy: v - onePoint.p.y })), t('Moved a point'))} />
+        <Sep />
+        <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0">
+          {[[false, 'Corner'], [true, 'Smooth']].map(([sm, label]) => (
+            <button key={label} type="button" onClick={() => onEdit(cs => setPointType(cs, keys, sm), sm ? t('Made a smooth point') : t('Made a corner'))}
+              className={cn('px-2 py-0.5 rounded text-[11px]', !!onePoint.p.smooth === sm ? 'bg-white dark:bg-gray-950 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500')}>{t(label)}</button>
+          ))}
+        </div>
+      </>
+    );
+  } else if (['select', 'points', 'rotate', 'scale'].includes(tool) && box) {
+    const w = box.xMax - box.xMin; const h = box.yMax - box.yMin; const o = originOf(box, origin);
+    left = (
+      <>
+        <OriginPicker value={origin} onChange={(v) => set({ origin: v })} />
+        <Num label="X" value={o.x} onChange={v => moveTo('x', v)} />
+        <Num label="Y" value={o.y} onChange={v => moveTo('y', v)} />
+        <Num label="W" value={w} min={1} onChange={v => sizeTo('x', v)} />
+        <IconBtn icon={tab.lockRatio === false ? Link2Off : Link2} label={tab.lockRatio === false ? 'Keep proportions: off' : 'Keep proportions: on'} active={tab.lockRatio !== false} onClick={() => set({ lockRatio: tab.lockRatio === false })} className="w-6 h-6" size={13} />
+        <Num label="H" value={h} min={1} onChange={v => sizeTo('y', v)} />
+        <Sep />
+        <Num label="↻" value={0} onChange={turn} title={t('Turn by degrees (anticlockwise)')} suffix="°" />
+        <Num label="⫽" value={0} onChange={slant} title={t('Slant by degrees')} suffix="°" />
+        <IconBtn icon={FlipHorizontal2} label="Flip across" onClick={() => flip('x')} className="w-7 h-7" size={15} />
+        <IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-7 h-7" size={15} />
+        <Sep />
+        <IconBtn icon={AlignHorizontalJustifyStart} label="Align left" onClick={() => align('left')} className="w-7 h-7" size={15} />
+        <IconBtn icon={AlignHorizontalJustifyCenter} label="Align centres across" onClick={() => align('hcentre')} className="w-7 h-7" size={15} />
+        <IconBtn icon={AlignHorizontalJustifyEnd} label="Align right" onClick={() => align('right')} className="w-7 h-7" size={15} />
+        <IconBtn icon={AlignVerticalJustifyStart} label="Align top" onClick={() => align('top')} className="w-7 h-7" size={15} />
+        <IconBtn icon={AlignVerticalJustifyCenter} label="Align middles" onClick={() => align('vcentre')} className="w-7 h-7" size={15} />
+        <IconBtn icon={AlignVerticalJustifyEnd} label="Align bottom" onClick={() => align('bottom')} className="w-7 h-7" size={15} />
+        {picked.length >= 3 && <>
+          <IconBtn icon={AlignHorizontalDistributeCenter} label="Equal gaps across" onClick={() => onEdit(cs => distributeShapes(cs, keysOfContours(cs, picked), 'x'), t('Spread shapes evenly'))} className="w-7 h-7" size={15} />
+          <IconBtn icon={AlignVerticalDistributeCenter} label="Equal gaps up and down" onClick={() => onEdit(cs => distributeShapes(cs, keysOfContours(cs, picked), 'y'), t('Spread shapes evenly'))} className="w-7 h-7" size={15} />
+        </>}
+        <Sep />
+        <IconBtn icon={SquaresUnite} label="Join shapes (union)" onClick={() => pathfinder('union', t('Joined shapes'))} className="w-7 h-7" size={15} />
+        <IconBtn icon={SquaresSubtract} label="Cut the front shape out (subtract)" disabled={picked.length < 2} onClick={() => pathfinder('difference', t('Cut a shape out'))} className="w-7 h-7" size={15} />
+        <IconBtn icon={SquaresIntersect} label="Keep where they overlap (intersect)" disabled={picked.length < 2} onClick={() => pathfinder('intersect', t('Kept the overlap'))} className="w-7 h-7" size={15} />
+        <IconBtn icon={SquaresExclude} label="Keep where they don’t overlap (exclude)" disabled={picked.length < 2} onClick={() => pathfinder('xor', t('Kept what doesn’t overlap'))} className="w-7 h-7" size={15} />
+      </>
+    );
+  } else if (tool === 'pen') left = <Hint>{t('Click for a corner, drag for a curve. Click the first point to close; Esc to stop.')}</Hint>;
+  else if (tool === 'rapid') left = <Hint>{t('Click corners, Alt-click smooth points; click the first point or press Enter to close')}</Hint>;
+  else if (tool === 'pencil') left = <><Num label={t('Smoothing')} value={tab.pencilTol ?? 4} min={1} max={40} onChange={v => set({ pencilTol: v })} /><Hint>{t('Draw a closed shape freehand; it becomes curves.')}</Hint></>;
+  else if (tool === 'brush') {
+    left = (
+      <>
+        <Num label={t('Width')} value={tab.brush ?? Math.round(project.upm * 0.08)} min={2} max={2000} onChange={v => set({ brush: v })} />
+        <span className="text-[11px] text-gray-500 shrink-0">{t('Ends')}</span>
+        <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0">
+          {[['round', 'Round'], ['butt', 'Flat'], ['square', 'Square']].map(([id, label]) => (
+            <button key={id} type="button" onClick={() => set({ brushCap: id })} className={cn('px-2 py-0.5 rounded text-[11px]', (tab.brushCap || 'round') === id ? 'bg-white dark:bg-gray-950 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500')}>{t(label)}</button>
+          ))}
+        </div>
+        <Hint>{t('Paint a stroke; it joins the outline.')}</Hint>
+      </>
+    );
+  } else if (tool === 'eraser') left = <><Num label={t('Width')} value={tab.eraser || 40} min={4} max={400} onChange={v => set({ eraser: v })} /><Hint>{t('Rub out part of the outline.')}</Hint></>;
+  else if (tool === 'rect') left = <><Num label={t('Corner radius')} value={tab.radius || 0} min={0} max={2000} onChange={v => set({ radius: v })} /><Hint>{t('Drag a rectangle; Shift for a square, Alt from the centre.')}</Hint></>;
+  else if (tool === 'ellipse') left = <Hint>{t('Drag an ellipse; Shift for a circle, Alt from the centre.')}</Hint>;
+  else if (tool === 'polygon') {
+    left = (
+      <>
+        <Num label={t('Sides')} value={tab.sides || 6} min={3} max={64} onChange={v => set({ sides: v })} />
+        <Num label={t('Star')} value={tab.star || 0} min={0} max={95} suffix="%" title={t('Inner points, as a part of the size (0 for a polygon)')} onChange={v => set({ star: v })} />
+        <Hint>{t('Drag from the centre; Shift keeps it upright.')}</Hint>
+      </>
+    );
+  } else if (tool === 'knife') left = <Hint>{t('Drag a line across the outline to cut it; Shift for 45° steps.')}</Hint>;
+  else if (tool === 'measure') left = <Hint>{t('Drag across stems to measure them.')}</Hint>;
+  else if (tool === 'warp') left = <Hint>{t('Drag the mesh nodes; select points first to bend only them')}</Hint>;
+  else if (tool === 'rotate') left = <Hint>{t('Select points, then drag around their centre to turn them; Shift for 15° steps.')}</Hint>;
+  else if (tool === 'scale') left = <Hint>{t('Select points, then drag away from or towards their centre; Shift keeps proportions.')}</Hint>;
+  else if (tool === 'anchor') left = <Hint>{t('Click to add an anchor (a place for marks); drag one to move it.')}</Hint>;
+  else if (tool === 'image' || (img && !sel)) {
+    left = img ? (
+      <>
+        <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-200 shrink-0">{t('Picture')}</span>
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 shrink-0">{t('Opacity')}
+          <input type="range" min={10} max={100} value={Math.round((img.opacity ?? 0.5) * 100)} onChange={(e) => onGlyphPatch({ image: { ...img, opacity: Number(e.target.value) / 100 } }, t('Picture opacity'), true)} className="w-20 accent-brand-600" />
+        </label>
+        <IconBtn icon={img.locked ? Lock : Unlock} label={img.locked ? 'Unlock the picture' : 'Lock the picture'} active={!!img.locked} onClick={() => onGlyphPatch({ image: { ...img, locked: !img.locked } }, img.locked ? t('Unlocked the picture') : t('Locked the picture'))} className="w-7 h-7" size={14} />
+        <IconBtn icon={img.hidden ? EyeOff : Eye} label={img.hidden ? 'Show the picture' : 'Hide the picture'} onClick={() => onGlyphPatch({ image: { ...img, hidden: !img.hidden } }, img.hidden ? t('Showed the picture') : t('Hid the picture'))} className="w-7 h-7" size={14} />
+        <Sep />
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 shrink-0" title={t('Darker than this counts as ink')}>
+          <input type="checkbox" checked={tab.traceAuto !== false} onChange={(e) => set({ traceAuto: e.target.checked })} className="accent-brand-600" />{t('Auto threshold')}
+        </label>
+        {tab.traceAuto === false && <input type="range" min={10} max={245} value={tab.traceThreshold ?? 128} onChange={(e) => set({ traceThreshold: Number(e.target.value) })} aria-label={t('Threshold')} className="w-20 accent-brand-600" />}
+        <Num label={t('Smooth')} value={tab.traceSmooth ?? 2} min={0} max={10} onChange={v => set({ traceSmooth: v })} title={t('How much the traced outline is smoothed')} />
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 shrink-0"><input type="checkbox" checked={!!tab.traceInvert} onChange={(e) => set({ traceInvert: e.target.checked })} className="accent-brand-600" />{t('Light ink')}</label>
+        <button type="button" disabled={tracing} onClick={onTrace} className="flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50 shrink-0"><ScanLine size={13} /> {tracing ? t('Tracing…') : t('Trace')}</button>
+        <IconBtn icon={Trash2} label="Remove the picture" onClick={() => onGlyphPatch({ image: undefined }, t('Removed the picture'))} className="w-7 h-7" size={14} />
+      </>
+    ) : (
+      <>
+        <button type="button" onClick={onPlaceImage} className="flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 shrink-0"><ImagePlus size={13} /> {t('Place a picture…')}</button>
+        <Hint>{t('Or drop or paste a picture (a scan, a photo, a sketch) on the glyph, then trace it.')}</Hint>
+      </>
+    );
+  } else if (!sel) {
+    left = <Hint>{t('Click a contour or drag around points to select them. Drop a picture here to trace it.')}</Hint>;
+  }
+
+  const toggles = [
+    ['fill', PaintBucket, 'Fill the outline', true], ['points', Spline, 'Show points', true], ['comb', AudioWaveform, 'Curvature comb', false],
+    ['directions', MoveRight, 'Contour directions', false], ['inflections', Activity, 'Inflections', false], ['grid', Grid3x3, 'Grid', false], ['rulers', Ruler, 'Rulers', true],
+  ];
+  return (
+    <div className="flex items-center gap-1.5 px-2 h-9 border-b border-gray-200 dark:border-gray-800 bg-gray-50/80 dark:bg-gray-900/70" role="toolbar" aria-label={t('Control bar')}>
+      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">{left}</div>
+      <Sep />
+      {toggles.map(([key, icon, label, def]) => (
+        <IconBtn key={key} icon={icon} label={label} active={display[key] === undefined ? def : !!display[key]} onClick={() => onDisplay(key, !(display[key] === undefined ? def : display[key]))} className="w-7 h-7" size={14} />
+      ))}
+    </div>
+  );
+};
+
+export default ControlBar;

@@ -24,12 +24,11 @@ The active view is the `viewMode` state in `src/App.jsx`.
 | `specimen` | Printable HTML type specimen in an `<iframe>`, print or download as HTML | `components/SpecimenView.jsx`, `utils/specimen.js` |
 | `tester` | Type Tester page at `/typetester` | `components/TypeTester.jsx` |
 | `compare` | Compare page at `/compare` | `components/CompareStudio.jsx` |
-| `lab` | Font Lab at `/lab`: edit, join and make fonts (see §10) | `fontlab/FontLab.jsx` |
+| `lab` | Studio at `/studio`: edit, join and make fonts (see §10) | `studio/Studio.jsx` |
 
 The main menu (`components/AppNav.jsx`) groups these into six places: Glyphs (`all`, `block`,
-`errors`), Overview (`overview`, `kerning`, `specimen`), Type Tester, Compare, Font Lab and
-Create font (`utils/nav.js` maps a view to its place; Create font is the `lab` view showing one
-of the Lab's own pages, which the Lab reports through `onScreenChange`). Before any font is open, the glyph views show
+`errors`), Overview (`overview`, `kerning`, `specimen`), Type Tester, Compare and Studio (`utils/nav.js`
+maps a view to its place). Before any font is open, the glyph views show
 `components/StartPage.jsx` instead.
 
 Beside the views: a glyph inspector (`GlyphInspector`), a floating selection toolbar, a phone
@@ -198,14 +197,14 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
 
 ## 4. Routing
 
-Only the Type Tester, the Compare page and the Font Lab have addresses. `utils/route.js` defines them:
+Only the Type Tester, the Compare page and the Studio have addresses. `utils/route.js` defines them:
 
 | Page | Web path | Hash (file:// build) |
 |---|---|---|
 | Glyphs (default) | `/` | none |
 | Type Tester | `/typetester` | `#typetester` |
 | Compare | `/compare` | `#compare` |
-| Font Lab | `/lab` | `#lab` |
+| Studio | `/studio` (`/lab` still accepted) | `#studio` (`#lab` still accepted) |
 
 - `pageOfLocation(location)` reads the page. Under `file:` only the hash counts, because changing
   the path of a local file would break a reload; on the web both the path and the hash are accepted.
@@ -411,27 +410,30 @@ auto-fit/auto-canvas tools also change clipping.
 Separately, the glyph grid can overlay a second open font on each card (`compareFontIndex`,
 matched by code point or glyph name) using the font-wide overlay colour and opacity.
 
-## 10. Font Lab
+## 10. Studio
 
-The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.js to write fonts:
+The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the font itself. It does not use opentype.js to write fonts:
 `fontlab/engine/` reads and writes the sfnt tables it needs and passes every other table through.
 
 - **Projects**: opening a font makes a project (`engine/project.js`): glyphs with contours or
   components, metrics, names, raw tables and, for variable fonts, per-glyph `gvar` data. Glyph IDs
   never change while editing (removed glyphs are cleared and dropped by hb-subset on export), so
   the layout tables stay valid. Each change is a pure function in `engine/edits.js` that returns a
-  new project; `FontLab.jsx` keeps the past and future projects for undo and redo, saves the
+  new project; `useProjectDoc` keeps the past and future projects for undo and redo, saves the
   project to IndexedDB (`fontlab/projectStore.js`) a moment after each change, and keeps the open
   project in memory when you leave the Lab so it is there when you come back.
 - **Output**: `compileProject` writes TrueType outlines (CFF fonts are converted with cu2qu), new
   `glyf`/`loca`/`hmtx`/`maxp`/`name`/`OS/2`/`post`, and `gvar` when glyphs vary. Projects saved on
   the device keep their own joining rules in a private `GSXr` table; a normal build bakes them
   into GSUB and GPOS.
-- **Pages** (`FontLab.jsx`): Lab home (`LabHome`), a project with modes Check (`engine/health.js`),
-  Glyphs (`GlyphsMode`, `GlyphEditor`, `editorOps.js`), Metrics, Info, Rules (`engine/rules.js`),
-  Marks (`AnchorsMode`, `engine/anchors.js`) and Axes (variable fonts), and three builders that make a new project: `NewFont`
-  (`engine/newFont.js`), `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`) and
-  `VariableBuilder` (`engine/variable.js`). The rest of the app opens them through a request
+- **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
+  (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
+  palette from one command list (`commands.js`), tabs (Progress, Font, Kerning, Features, Info and
+  text tabs where glyphs are drawn, `TextTab.jsx`, `drawTools.js`), the inspector and the status
+  bar. Masters are drawn through `masterAsProject` and written back with `setMasterGlyph`. The
+  builders `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`) and `VariableBuilder`
+  (`engine/variable.js`) still make new projects. Interface text is translated at display time
+  (`fontlab/i18n.js`, Bangla strings in `studio/strings.bn.js`). The rest of the app opens them through a request
   (`labRequest` in `App.jsx`): a font and glyphs to edit, or a builder page.
 - **Conjuncts, ligatures and SVG sets** (`engine/ligature.js`): typed sequences become a glyph
   (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
@@ -460,8 +462,39 @@ The Font Lab (`src/fontlab/`) changes the font itself. It does not use opentype.
   in a lazy chunk) for union, difference, intersection and simplify under the non-zero rule.
   Results are rounded to units, slivers from rounding dropped, and directions set for TrueType.
   An outline overlaps when simplify changes its contours. Refused for variable fonts.
-- **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in Check): each conjunct is shaped
-  with HarfBuzz; a visible hasanta, a dotted circle or .notdef marks it broken. The fix makes a
+- **Every script** (`engine/scripts.js`): a table of 60 scripts by ISO 15924 id with their
+  OpenType tags, direction, shaping model (simple, arabic, hebrew, indic, use, thai, hangul, cjk,
+  mongolian), virama, vowel and consonant ranges, default proportions, a sample and the letters
+  spacing is measured against. `scriptOf(cp)` reads a character's script from the JS regex
+  property `\p{Script=…}` (no data file), `scriptOfName` from a glyph name; `mainScriptOf(p)` is
+  the first chosen script that isn't Latin. Languages come from `data/languages.json`, the CLDR
+  exemplar characters of 296 languages with their names (`tools/build-languages.mjs`), read by
+  `studio/glyphSets.js` as target sets (`lang:xx`, `lang+:xx` with auxiliary letters,
+  `script:Xxxx`) and for the coverage report (`languageCoverage`).
+- **Joining scripts** (`engine/joining.js`): joining types (D, R, U) of Arabic, Syriac, N'Ko,
+  Mandaic, Mongolian and Adlam; `makeJoiningForms` adds `.init/.medi/.fina` copies with their rules,
+  and `testJoining` checks each letter in each position with HarfBuzz.
+- **Half and below forms** (`makeClusterForms` in `engine/conjuncts.js`): `CLUSTER_FORM` says how a
+  script writes consonant + virama + consonant without a conjunct glyph (half form, below form, or
+  a visible virama for Tamil); one call makes the forms of every consonant (and the reph and the
+  ra below for half-form scripts), so every pair shapes.
+- **East Asia**: `engine/hangul.js` builds Hangul syllables from jamo as components (layout by the
+  vowel's shape and whether there is a final); `engine/vertical.js` writes vhea and vmtx (in
+  `compileProject` for East Asian fonts) and makes vertical forms with `vert` rules.
+  `layoutColumn` in `utils/hb.js` shapes a column top to bottom for the vertical column of the
+  text tab (`VerticalColumn.jsx`).
+- **Colour** (`engine/color.js`): palettes in `design.palettes`, layers in `glyph.meta.colorLayers`
+  (glyph names, back to front, palette index or -1 for the text colour). `compileProject` writes
+  COLR v0 and CPAL from them; `openProject` turns a font's COLR v0/CPAL back into layers
+  (`adoptColorTables`), and a COLR of another version stays raw. UFOs carry them in ufo2ft's lib keys.
+- **Sources** (`engine/glyphsFile.js`): an OpenStep plist reader, `.glyphs`/`.glyphspackage` and
+  `.designspace` to a project through `partsToProject` (shared with the UFO reader in `ufo.js`);
+  the other masters go to `masters.js`, kerning to the source's groups and kerning.
+- **Kerning groups** (`engine/kernGroups.js`): `groupAccented` for decomposable letters and
+  `groupBySides` for any script, from the ink's distance to each edge at 40 heights.
+- **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in Check, the shaping test in Features):
+  each cluster of any virama script is shaped with HarfBuzz; a visible virama, a dotted circle or
+  .notdef marks it broken. The fix makes a
   glyph from the glyphs the font leaves (hasanta left out) and a `pres` rule on those glyphs, so
   it also covers conjuncts the font half joins; a dotted circle gets a rule on the typed letters.
 - **Mark positions** (`engine/anchors.js`): anchor groups kept by glyph name in the project
