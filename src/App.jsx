@@ -130,6 +130,9 @@ export default function GlyphScopeX() {
   const [compareSlot, setCompareSlot] = useState(null);
   // The Font Lab's sidebar tabs (Project, Glyph, Export), where its tools go, and requests to it
   const [labRequest, setLabRequest] = useState(null);
+  // The Studio's editor needs the room: 'editor' puts this window's header away (its own title bar
+  // has the theme button), 'full' the main menu too
+  const [labChrome, setLabChrome] = useState(null);
   // Fonts the Compare page opens with (from the Font Lab's "Compare with the original")
   const [comparePair, setComparePair] = useState(null);
   // The Type Tester's sidebar tabs: Customize (text, canvas, features) and Export
@@ -2505,7 +2508,7 @@ export default function GlyphScopeX() {
       {isBusy && (<div className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-brand-600 dark:text-brand-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading fonts…</span></div></div>)}
       {isDragging && (<div className="absolute inset-0 z-50 bg-brand-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop fonts here</h2><p className="text-brand-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
-            <header className="min-h-14 sm:min-h-16 py-2 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex flex-wrap items-center justify-between pl-2 pr-3 sm:pr-4 lg:pr-6 md:pl-0 shrink-0 z-30 gap-x-2 sm:gap-x-3 gap-y-2">
+            {!labChrome && <header className="min-h-14 sm:min-h-16 py-2 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex flex-wrap items-center justify-between pl-2 pr-3 sm:pr-4 lg:pr-6 md:pl-0 shrink-0 z-30 gap-x-2 sm:gap-x-3 gap-y-2">
           {/* On phones this group is "display: contents", so the search box can take its own row.
               Wider, it never shrinks below its content: when the sidebar and the inspector leave
               little room, its buttons and then the buttons on the right move to a second row
@@ -2592,12 +2595,12 @@ export default function GlyphScopeX() {
               </div>
             )}
           </div>
-        </header>
+        </header>}
 
       <div className="flex-1 min-h-0 flex relative">
-      <AppNav current={place} onGo={goToPlace} hasFont={!!font}
+      {labChrome !== 'full' && <AppNav current={place} onGo={goToPlace} hasFont={!!font}
         panelOpen={isSidebarOpen} hasPanel={hasPanel} onTogglePanel={() => setIsSidebarOpen(o => !o)} onShortcuts={() => setShowShortcuts(true)}
-        fonts={{ fontList, activeFontIndex, switchFont, removeFont: requestRemoveFont, handleFileUpload, rememberFonts, setRememberFonts }} />
+        fonts={{ fontList, activeFontIndex, switchFont, removeFont: requestRemoveFont, handleFileUpload, rememberFonts, setRememberFonts }} />}
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
       {isSidebarOpen && <div className="md:hidden fixed inset-0 z-[45] bg-gray-950/40 backdrop-blur-[1px]" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />}
       <Sidebar
@@ -2628,7 +2631,7 @@ export default function GlyphScopeX() {
         sampleGlyph={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => hasUnicode(g) && /\p{L}/u.test(String.fromCodePoint(g.unicode))) || glyphs[0] || null} sampleUnencoded={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => !hasUnicode(g) && g.index > 0) || glyphs.find(g => !hasUnicode(g) && g.index > 0) || null} exportFontName={font ? exportFontName() : 'font'} blockNameOf={blockNameOf}
       />
 
-      <main ref={mainRef} className="flex-1 flex flex-col h-full overflow-hidden relative min-w-0 pb-[calc(3.6rem+env(safe-area-inset-bottom))] md:pb-0">
+      <main ref={mainRef} className={cn('flex-1 flex flex-col h-full overflow-hidden relative min-w-0', labChrome !== 'full' && 'pb-[calc(3.6rem+env(safe-area-inset-bottom))] md:pb-0')}>
 
         {font && !isToolView && (
           <div className="px-3 sm:px-4 lg:px-8 py-2 border-b border-gray-200/70 dark:border-gray-800 bg-white/60 dark:bg-gray-900/40 flex items-center gap-x-2 gap-y-1 flex-wrap text-xs text-gray-500 dark:text-gray-400 shrink-0">
@@ -2694,7 +2697,7 @@ export default function GlyphScopeX() {
               {viewMode === 'lab' && (
                 <ViewErrorBoundary key="lab" onClose={showAll}>
                   <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
-                    <Studio fontList={fontList} activeFontId={fontList[activeFontIndex]?.id ?? null} onOpenFonts={handleFileUpload} onAddFont={addLabFont} onCompare={compareLabFont} onTester={() => goToView('tester')} request={labRequest} onRequestDone={() => setLabRequest(null)} />
+                    <Studio fontList={fontList} activeFontId={fontList[activeFontIndex]?.id ?? null} onOpenFonts={handleFileUpload} onAddFont={addLabFont} onCompare={compareLabFont} onTester={() => goToView('tester')} request={labRequest} onRequestDone={() => setLabRequest(null)} onChrome={setLabChrome} darkMode={darkMode} onToggleDark={() => setDarkMode(d => !d)} />
                   </Suspense>
                 </ViewErrorBoundary>
               )}

@@ -1,7 +1,7 @@
 // Tracing a picture into outlines (FontLab Autotrace, FontForge's potrace hand-off): the dark
-// pixels' edges are followed into closed loops, thinned, then smoothed into curves.
+// pixels' edges are followed into closed loops, steadied, then drawn with a few curves.
 
-import { simplifyLoop, fitFreehand } from './drawTools';
+import { steadyLoop, fitLoop } from './curveFit';
 import { correctDirections } from './outline';
 import { fixOutline } from './outlineChecks';
 
@@ -61,14 +61,21 @@ export const traceMask = (mask, w, h) => {
 export const traceToContours = (mask, w, h, place, { smooth = 1.6, minArea = 12 } = {}) => {
   const sx = place.width / w; const sy = place.height / h;
   const contours = [];
-  traceMask(mask, w, h).forEach((loop) => {
+  const loops = traceMask(mask, w, h);
+  // a thick pen in a large picture shakes by more pixels: smooth in step with how thick it is
+  let ink = 0; for (let i = 0; i < mask.length; i++) if (mask[i]) ink++;
+  let edge = 0; loops.forEach(l => l.forEach((p, i) => { const q = l[(i + 1) % l.length]; edge += Math.abs(q.x - p.x) + Math.abs(q.y - p.y); }));
+  const amount = smooth * Math.min(3, Math.max(1, (2 * ink) / (edge || 1) / 9));
+  loops.forEach((loop) => {
     let a = 0; loop.forEach((p, i) => { const q = loop[(i + 1) % loop.length]; a += p.x * q.y - q.x * p.y; });
     if (Math.abs(a / 2) < minArea) return;
     const xs = loop.map(p => p.x); const ys = loop.map(p => p.y);
     const small = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-    const thin = simplifyLoop(loop, Math.min(smooth, Math.max(0.4, small / 6)));
-    const pts = thin.map(p => ({ x: place.x + p.x * sx, y: place.y + place.height - p.y * sy }));
-    const c = fitFreehand(pts, { loop: true });
+    // the middles of the pixels' sides make a line without stairs; small shapes are steadied less
+    const mids = loop.map((p, i) => { const q = loop[(i + 1) % loop.length]; return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; });
+    const by = Math.min(amount, Math.max(0.4, small / 6));
+    const pts = steadyLoop(mids, 1 + by * 1.5).map(p => ({ x: place.x + p.x * sx, y: place.y + place.height - p.y * sy }));
+    const c = fitLoop(pts, { tolerance: Math.max(0.35, by * 0.4) * Math.max(sx, sy), corner: 46, span: Math.min(small / 5, 3 + by) * sx });
     if (c) contours.push(c);
   });
   // tidy: no points on top of each other, and points at the extremes as type designers expect

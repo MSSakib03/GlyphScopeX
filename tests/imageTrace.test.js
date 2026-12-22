@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { otsuThreshold, imageToMask, traceImage, segmentSheet, traceSheetBox, findComponents } from '../src/fontlab/engine/imageTrace.js';
+import { inkMask, otsuThreshold, imageToMask, traceImage, segmentSheet, traceSheetBox, findComponents } from '../src/fontlab/engine/imageTrace.js';
 
 const blank = (w, h) => new Uint8Array(w * h);
 const rect = (m, w, x0, y0, x1, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) m[y * w + x] = 1; };
@@ -98,5 +98,19 @@ describe('imageTrace', () => {
     expect(b.yMax).toBeCloseTo(200, -1);
     const d = bounds(traceSheetBox(m, w, h, line.boxes[1], line, { unitsPerPixel: 10, labels }).contours);
     expect(d.yMin).toBeCloseTo(-50, -1); // below the baseline
+  });
+});
+
+describe('a photo of ruled paper', () => {
+  it('leaves out scraps of the ruled lines, so the letters keep their order', () => {
+    const w = 400; const h = 200; const data = new Uint8ClampedArray(w * h * 4).fill(255);
+    const ink = (x0, y0, x1, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const o = (y * w + x) * 4; data[o] = data[o + 1] = data[o + 2] = 30; } };
+    [60, 160, 260].forEach((x) => { ink(x, 40, x + 60, 54); ink(x + 40, 40, x + 54, 140); }); // three letters
+    ink(180, 150, 192, 162); // a dot under the second
+    ink(20, 60, 23, 95); ink(350, 100, 390, 103); // scraps of ruled lines
+    const m = inkMask({ data, width: w, height: h });
+    const boxes = segmentSheet(m.mask, w, h).lines.flatMap(l => l.boxes);
+    expect(boxes.map(b => b.x0)).toEqual([60, 160, 260]);
+    expect(boxes[1].y1).toBe(162);
   });
 });

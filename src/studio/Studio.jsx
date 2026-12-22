@@ -21,7 +21,7 @@ const Back = ({ onClick }) => (
   <button type="button" onClick={onClick} className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"><ChevronLeft size={16} /> Studio</button>
 );
 
-const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone }) => {
+const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone, onChrome, darkMode, onToggleDark }) => {
   const api = useProjectDoc();
   const { doc, projects, busy, setBusy, openFont, openSaved, openBytes, close, remove, rename, duplicate } = api;
   const [screen, setScreen] = useState(null); // 'new' | 'merge' | 'variable' | 'batch'
@@ -85,7 +85,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   };
 
   if (doc) {
-    return <StudioEditor key={doc.id} docApi={api} openAt={openAt} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} />;
+    return <StudioEditor key={doc.id} docApi={api} openAt={openAt} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} onChrome={onChrome} darkMode={darkMode} onToggleDark={onToggleDark} />;
   }
   const fallback = <div className="p-10 text-center text-sm text-gray-500">Loading…</div>;
   const back = () => setScreen(null);

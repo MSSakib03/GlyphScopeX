@@ -1,0 +1,290 @@
+// Few, well-placed points for shapes that come from a hand: brush strokes and traced pictures.
+// A dense line is cut at its corners and at its leftmost, rightmost, highest and lowest places
+// (where type designers put points), and one cubic is fitted to each piece, split only where it
+// would stray further than the tolerance (Schneider's algorithm).
+
+const r = Math.round;
+const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
+const dot = (a, b) => a.x * b.x + a.y * b.y;
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const unit = (v) => { const l = Math.hypot(v.x, v.y); return l < 1e-9 ? { x: 0, y: 0 } : { x: v.x / l, y: v.y / l }; };
+const bez = (P, t) => {
+  const u = 1 - t; const a = u * u * u; const b = 3 * u * u * t; const c = 3 * u * t * t; const d = t * t * t;
+  return { x: a * P[0].x + b * P[1].x + c * P[2].x + d * P[3].x, y: a * P[0].y + b * P[1].y + c * P[2].y + d * P[3].y };
+};
+
+/** Distance of p from the stretch a–b. */
+const fromChord = (p, a, b) => {
+  const d = sub(b, a); const L = dot(d, d);
+  const t = L ? Math.max(0, Math.min(1, dot(sub(p, a), d) / L)) : 0;
+  return Math.hypot(p.x - a.x - t * d.x, p.y - a.y - t * d.y);
+};
+const isStraight = (pts, tol) => pts.every(p => fromChord(p, pts[0], pts[pts.length - 1]) <= tol);
+
+/** The cubic from the first to the last point, leaving along t1 and arriving along t2 (least squares). */
+const oneCubic = (pts, u, t1, t2) => {
+  const p0 = pts[0]; const p3 = pts[pts.length - 1];
+  let c00 = 0; let c01 = 0; let c11 = 0; let x0 = 0; let x1 = 0;
+  pts.forEach((p, i) => {
+    const t = u[i]; const v = 1 - t;
+    const b0 = v * v * v; const b1 = 3 * v * v * t; const b2 = 3 * v * t * t; const b3 = t * t * t;
+    const a1 = { x: t1.x * b1, y: t1.y * b1 }; const a2 = { x: t2.x * b2, y: t2.y * b2 };
+    c00 += dot(a1, a1); c01 += dot(a1, a2); c11 += dot(a2, a2);
+    const q = { x: p.x - p0.x * (b0 + b1) - p3.x * (b2 + b3), y: p.y - p0.y * (b0 + b1) - p3.y * (b2 + b3) };
+    x0 += dot(a1, q); x1 += dot(a2, q);
+  });
+  const det = c00 * c11 - c01 * c01; const L = dist(p0, p3);
+  let a = Math.abs(det) > 1e-9 ? (x0 * c11 - x1 * c01) / det : 0;
+  let b = Math.abs(det) > 1e-9 ? (c00 * x1 - c01 * x0) / det : 0;
+  // handles that turn back or run far past the other end make loops
+  if (a < L * 1e-3 || b < L * 1e-3 || a > L * 3 || b > L * 3) { a = L / 3; b = L / 3; }
+  return [p0, { x: p0.x + t1.x * a, y: p0.y + t1.y * a }, { x: p3.x + t2.x * b, y: p3.y + t2.y * b }, p3];
+};
+
+const lengths = (pts) => { const s = [0]; for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + dist(pts[i], pts[i - 1])); return s; };
+
+/** One Newton step: the place on the curve nearest to each point. */
+const reparam = (P, pts, u) => pts.map((p, i) => {
+  const t = u[i]; const v = 1 - t;
+  const q = sub(bez(P, t), p);
+  const d1 = { x: 3 * (v * v * (P[1].x - P[0].x) + 2 * v * t * (P[2].x - P[1].x) + t * t * (P[3].x - P[2].x)), y: 3 * (v * v * (P[1].y - P[0].y) + 2 * v * t * (P[2].y - P[1].y) + t * t * (P[3].y - P[2].y)) };
+  const d2 = { x: 6 * (v * (P[2].x - 2 * P[1].x + P[0].x) + t * (P[3].x - 2 * P[2].x + P[1].x)), y: 6 * (v * (P[2].y - 2 * P[1].y + P[0].y) + t * (P[3].y - 2 * P[2].y + P[1].y)) };
+  const den = dot(d1, d1) + dot(q, d2);
+  return Math.abs(den) < 1e-9 ? t : Math.max(0, Math.min(1, t - dot(q, d1) / den));
+});
+
+const worst = (P, pts, u) => { let e = 0; let at = 1; pts.forEach((p, i) => { const d = dist(bez(P, u[i]), p); if (d > e && i > 0 && i < pts.length - 1) { e = d; at = i; } }); return [e, at]; };
+
+/** Cubics (4 points each) through a run of points, within `tol`, with the given end directions. */
+const fitRun = (pts, t1, t2, tol, depth = 0) => {
+  if (pts.length < 3 || isStraight(pts, tol * 0.25)) {
+    const L = dist(pts[0], pts[pts.length - 1]) / 3; const p0 = pts[0]; const p3 = pts[pts.length - 1];
+    const way = unit(sub(p3, p0));
+    if (dot(way, t1) > 0.9995 && dot(way, t2) < -0.9995) return [[p0, p3]];
+    return [[p0, { x: p0.x + t1.x * L, y: p0.y + t1.y * L }, { x: p3.x + t2.x * L, y: p3.y + t2.y * L }, p3]];
+  }
+  const s = lengths(pts); const total = s[s.length - 1] || 1;
+  let u = s.map(v => v / total);
+  let P = oneCubic(pts, u, t1, t2); let [e, at] = worst(P, pts, u);
+  for (let k = 0; k < 6 && e > tol && e < tol * 12; k++) { u = reparam(P, pts, u); P = oneCubic(pts, u, t1, t2); [e, at] = worst(P, pts, u); }
+  if (e <= tol || depth > 12) return [P];
+  const w = Math.max(1, Math.min(at, pts.length - 1 - at, 3));
+  const mid = unit(sub(pts[at + w], pts[at - w]));
+  const back = { x: -mid.x, y: -mid.y };
+  return [...fitRun(pts.slice(0, at + 1), t1, back, tol, depth + 1), ...fitRun(pts.slice(at), mid, t2, tol, depth + 1)];
+};
+
+/** Points added so that none are further apart than `step`. */
+const densify = (pts, step, closed) => {
+  const out = [];
+  const n = pts.length;
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const a = pts[i]; const b = pts[(i + 1) % n]; const k = Math.max(1, Math.ceil(dist(a, b) / step));
+    for (let j = 0; j < k; j++) out.push(j ? { x: a.x + (b.x - a.x) * j / k, y: a.y + (b.y - a.y) * j / k } : a);
+  }
+  if (!closed) out.push(pts[n - 1]);
+  return out;
+};
+
+/** Where a series on a loop turns round by more than `least`: the tops and bottoms that matter. */
+const turnsOf = (v, least) => {
+  const n = v.length; let start = 0;
+  for (let i = 1; i < n; i++) if (v[i] < v[start]) start = i;
+  const found = []; let up = true; let best = start;
+  for (let k = 1; k <= n; k++) {
+    const i = (start + k) % n;
+    if (up ? v[i] >= v[best] : v[i] <= v[best]) { best = i; continue; }
+    if (Math.abs(v[i] - v[best]) > least) { found.push(best); up = !up; best = i; }
+  }
+  if (found.length) found.push(start);
+  // the middle of a flat top, not its end
+  return found.map((i) => {
+    let a = 0; let b = 0;
+    while (a < n / 4 && Math.abs(v[(i - a - 1 + n) % n] - v[i]) < 0.05) a++;
+    while (b < n / 4 && Math.abs(v[(i + b + 1) % n] - v[i]) < 0.05) b++;
+    return (i + Math.round((b - a) / 2) + n) % n;
+  });
+};
+
+/**
+ * A closed dense line as a contour with few points.
+ * @param {{x:number,y:number}[]} line  the loop, without a repeated end
+ * @param {{ tolerance?: number, corner?: number, span?: number }} opts  how far the curve may stray, in units; the turn, in degrees, that makes a corner; `span` units of line on each side to judge a corner by (more for a rough line)
+ */
+export const fitLoop = (line, { tolerance = 1.5, corner = 42, span: seen = 0 } = {}) => {
+  const clean = line.filter((p, i) => dist(p, line[(i - 1 + line.length) % line.length]) > 1e-6);
+  if (clean.length < 3) return null;
+  const step = Math.max(0.5, tolerance * 1.2);
+  const pts = densify(clean, step, true); const n = pts.length;
+  if (n < 8) return clean.map(p => ({ x: r(p.x), y: r(p.y), on: true }));
+  const at = (i) => pts[((i % n) + n) % n];
+  const reach = Math.max(2, Math.min(Math.floor(n / 8), Math.max(4, Math.round(seen / step))));
+  const cos = Math.cos(corner * Math.PI / 180);
+  const turn = pts.map((p, i) => dot(unit(sub(p, at(i - reach))), unit(sub(at(i + reach), p))));
+  const marks = new Map(); // index → 'corner' or the direction the curve passes in
+  turn.forEach((c, i) => {
+    if (c > cos) return;
+    for (let k = 1; k <= reach; k++) if (turn[(i - k + n) % n] <= c || turn[(i + k) % n] < c) return;
+    marks.set(i, 'corner');
+  });
+  // steadying rounds a corner off: put it back where its two sides meet
+  if (seen) {
+    [...marks.keys()].forEach((i) => {
+      const a = at(i - reach); const b = at(i + reach); const da = sub(a, at(i - 2 * reach)); const db = sub(b, at(i + 2 * reach));
+      const den = da.x * db.y - da.y * db.x; if (Math.abs(den) < 1e-6) return;
+      const t = ((b.x - a.x) * db.y - (b.y - a.y) * db.x) / den;
+      const X = { x: a.x + da.x * t, y: a.y + da.y * t };
+      if (t <= 0 || dist(X, pts[i]) > reach * step * 0.9) return;
+      for (let k = 0; k <= reach; k++) { pts[(i - k + n) % n] = { x: X.x + (a.x - X.x) * k / reach, y: X.y + (a.y - X.y) * k / reach }; pts[(i + k) % n] = { x: X.x + (b.x - X.x) * k / reach, y: X.y + (b.y - X.y) * k / reach }; }
+    });
+  }
+  // a straight side between two corners has no top or bottom of its own
+  const corners = [...marks.keys()].sort((a, b) => a - b);
+  const sides = corners.length < 2 ? [] : corners.map((from, k) => {
+    const span = ((corners[(k + 1) % corners.length] - from + n) % n) || n;
+    return { from, span, flat: isStraight(Array.from({ length: span + 1 }, (_, i) => at(from + i)), tolerance * 0.8) };
+  });
+  const onFlat = (i) => sides.some(s => s.flat && (i - s.from + n) % n <= s.span);
+  const nearMark =(i) => { for (let k = -reach * 2; k <= reach * 2; k++) if (marks.has(((i + k) % n + n) % n)) return true; return false; };
+  [['x', { x: 0, y: 1 }], ['y', { x: 1, y: 0 }]].forEach(([axis, dir]) => {
+    turnsOf(pts.map(p => p[axis]), tolerance * 2.5).forEach((i) => {
+      if (nearMark(i) || onFlat(i)) return;
+      const s = Math.sign(dot(sub(at(i + reach), at(i - reach)), dir)) || 1;
+      marks.set(i, { x: dir.x * s, y: dir.y * s });
+    });
+  });
+  if (!marks.size) marks.set(0, unit(sub(at(reach), at(-reach))));
+  const order = [...marks.keys()].sort((a, b) => a - b);
+  const out = [];
+  order.forEach((from, k) => {
+    const to = order[(k + 1) % order.length]; const span = ((to - from + n) % n) || n;
+    const run = Array.from({ length: span + 1 }, (_, i) => at(from + i));
+    const a = marks.get(from); const b = marks.get(to);
+    const w = Math.min(reach, span);
+    const add = (p, smooth) => out.push({ x: r(p.x), y: r(p.y), on: true, ...(smooth && { smooth: true }) });
+    add(run[0], a !== 'corner');
+    if (a === 'corner' && b === 'corner' && isStraight(run, tolerance * 0.8)) return;
+    const t1 = a === 'corner' ? unit(sub(run[w], run[0])) : a;
+    const t2 = b === 'corner' ? unit(sub(run[span - w], run[span])) : { x: -b.x, y: -b.y };
+    fitRun(run, t1, t2, tolerance).forEach((P, i) => {
+      if (i) add(P[0], true);
+      if (P.length === 4) out.push({ x: r(P[1].x), y: r(P[1].y), on: false, cubic: true }, { x: r(P[2].x), y: r(P[2].y), on: false, cubic: true });
+    });
+  });
+  return tidy(out);
+};
+
+/** Handles on their own point and points on top of each other (rounding makes them) go. */
+const tidy = (c) => {
+  let pts = c;
+  const same = (a, b) => a.x === b.x && a.y === b.y;
+  // a segment that has shrunk to nothing
+  for (let i = 0; i < pts.length && pts.length > 6;) {
+    const n = pts.length; const p = pts[i];
+    if (!p.on) { i++; continue; }
+    const next = pts[(i + 1) % n]; const end = next.on ? next : pts[(i + 3) % n];
+    if (end !== p && same(p, end)) { const drop = new Set(next.on ? [(i + 1) % n] : [(i + 1) % n, (i + 2) % n, (i + 3) % n]); pts = pts.filter((_, k) => !drop.has(k)); continue; }
+    i++;
+  }
+  // a curve whose handles both sit on its ends is a line
+  const n = pts.length; const drop = new Set();
+  pts.forEach((p, i) => { if (p.on && !pts[(i + 1) % n].on && same(p, pts[(i + 1) % n]) && same(pts[(i + 2) % n], pts[(i + 3) % n])) { drop.add((i + 1) % n); drop.add((i + 2) % n); } });
+  pts = drop.size ? pts.filter((_, i) => !drop.has(i)) : pts;
+  return pts.filter(p => p.on).length >= 2 && pts.length >= 3 ? pts : null;
+};
+
+/** A contour as a dense line. */
+const flatten = (c, step) => {
+  const n = c.length; const first = c.findIndex(p => p.on);
+  if (first < 0) return [];
+  const out = []; let prev = c[first];
+  for (let k = 1; k <= n;) {
+    const p = c[(first + k) % n];
+    out.push({ x: prev.x, y: prev.y });
+    if (p.on) { prev = p; k++; continue; }
+    let P; let used;
+    if (p.cubic) { const h2 = c[(first + k + 1) % n]; const e = c[(first + k + 2) % n]; P = [prev, p, h2, e]; used = 3; }
+    else {
+      const q = c[(first + k + 1) % n]; const e = q.on ? q : { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, on: true };
+      P = [prev, { x: prev.x + (p.x - prev.x) * 2 / 3, y: prev.y + (p.y - prev.y) * 2 / 3 }, { x: e.x + (p.x - e.x) * 2 / 3, y: e.y + (p.y - e.y) * 2 / 3 }, e]; used = q.on ? 2 : 1;
+    }
+    const m = Math.max(2, Math.min(60, Math.ceil((dist(P[0], P[1]) + dist(P[1], P[2]) + dist(P[2], P[3])) / step)));
+    for (let j = 1; j < m; j++) out.push(bez(P, j / m));
+    prev = P[3]; k += used;
+  }
+  return out;
+};
+
+/** Contours drawn again with fewer points, within `tolerance` units of where they were. */
+export const refit = (contours, tolerance = 1.5) => contours.map(c => {
+  const next = fitLoop(flatten(c, Math.max(1, tolerance)), { tolerance });
+  return next && next.length < c.length ? next : c;
+});
+
+/** A hand's shake taken out of an open line: each point moves to the average of those within `reach` units along the line. The ends stay. */
+export const steady = (points, reach) => {
+  const pts = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6);
+  if (pts.length < 3 || reach <= 0) return pts;
+  const line = densify(pts, Math.max(0.5, reach / 4), false); const s = lengths(line); const total = s[s.length - 1];
+  return line.map((p, i) => {
+    const w = Math.min(reach, s[i], total - s[i]); // nearer an end, a smaller window
+    if (w < 1e-6) return p;
+    let x = 0; let y = 0; let sum = 0;
+    const take = (j) => { const k = 1 - Math.abs(s[j] - s[i]) / (w * 1.001); x += line[j].x * k; y += line[j].y * k; sum += k; };
+    take(i);
+    for (let j = i - 1; j >= 0 && s[i] - s[j] <= w; j--) take(j);
+    for (let j = i + 1; j < line.length && s[j] - s[i] <= w; j++) take(j);
+    return { x: x / sum, y: y / sum };
+  });
+};
+
+/** The same for a closed line, whose ends meet. */
+export const steadyLoop = (points, reach) => {
+  if (points.length < 4 || reach <= 0) return points;
+  const n = points.length; const s = [0];
+  for (let i = 1; i <= n; i++) s.push(s[i - 1] + dist(points[i % n], points[i - 1]));
+  const total = s[n]; const w = Math.min(reach, total / 6);
+  return points.map((p, i) => {
+    let x = p.x; let y = p.y; let sum = 1;
+    [-1, 1].forEach((d) => {
+      for (let j = 1; j < n / 2; j++) {
+        const k = ((i + d * j) % n + n) % n; const gap = Math.abs(s[k] - s[i]); const far = Math.min(gap, total - gap);
+        if (far >= w) break;
+        const m = 1 - far / w; x += points[k].x * m; y += points[k].y * m; sum += m;
+      }
+    });
+    return { x: x / sum, y: y / sum };
+  });
+};
+
+/** An open line as cubics [[p0, h1, h2, p3] or [p0, p3], …], within `tolerance` units. */
+export const fitLine = (points, tolerance = 1.5) => {
+  const pts = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6);
+  if (pts.length < 2) return [];
+  if (isStraight(pts, tolerance)) return [[pts[0], pts[pts.length - 1]]];
+  const w = Math.min(3, pts.length - 1);
+  return fitRun(pts, unit(sub(pts[w], pts[0])), unit(sub(pts[pts.length - 1 - w], pts[pts.length - 1])), tolerance);
+};
+
+/** Whether a hand meant a straight line: long, and never far from its chord. */
+export const meantStraight = (points, width) => {
+  if (points.length < 2) return false;
+  const L = dist(points[0], points[points.length - 1]);
+  return L > width * 2.5 && isStraight(points, L * 0.035);
+};
+
+/**
+ * The end of a straight brush stroke from `a` towards `b`: level, upright or at 45° when `b` is
+ * near one of those. Level strokes near one of the font's lines (`ys`) put their upper or lower
+ * edge on it, so a headline is as straight as the line it hangs from.
+ */
+export const straightStroke = (a, b, width, { ys = [], reach = 0, within = 0.2 } = {}) => {
+  const len = dist(a, b); const step = Math.PI / 4;
+  const ang = Math.atan2(b.y - a.y, b.x - a.x); const near = Math.round(ang / step) * step;
+  const on = Math.abs(ang - near) < within;
+  const end = on ? { x: a.x + Math.cos(near) * len * Math.cos(ang - near), y: a.y + Math.sin(near) * len * Math.cos(ang - near) } : b;
+  if (!on || Math.abs(Math.sin(near)) > 1e-6) return [a, end];
+  let best = null;
+  ys.forEach((y) => [-1, 1].forEach((side) => { const d = y - (a.y + side * width / 2); if (Math.abs(d) <= reach && (!best || Math.abs(d) < Math.abs(best))) best = d; }));
+  return [{ x: a.x, y: a.y + (best || 0) }, { x: end.x, y: a.y + (best || 0) }];
+};

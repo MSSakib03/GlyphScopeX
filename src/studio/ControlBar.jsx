@@ -16,7 +16,7 @@ import { IconBtn } from './ui';
 import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
 import { setPointType } from '../fontlab/engine/drawTools';
-import { combineContours } from '../fontlab/engine/pathops';
+import { combineContours, removeOverlaps } from '../fontlab/engine/pathops';
 import { alignShapes, distributeShapes, pickedContours, keysOfContours } from '../fontlab/engine/canvasOps';
 import { alignPoints } from '../fontlab/engine/contourOps';
 
@@ -172,7 +172,10 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
             <button key={id} type="button" onClick={() => set({ brushCap: id })} className={cn('px-2 py-0.5 rounded text-[11px]', (tab.brushCap || 'round') === id ? 'bg-white dark:bg-gray-950 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500')}>{t(label)}</button>
           ))}
         </div>
-        <Hint>{t('Paint a stroke; it joins the outline.')}</Hint>
+        <Num label={t('Steady')} value={tab.brushSteady ?? 3} min={0} max={10} onChange={v => set({ brushSteady: v })} title={t('How much of the hand’s shake is taken out')} />
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 shrink-0" title={t('A stroke that is almost straight becomes straight, and a level one meets the font’s lines')}><input type="checkbox" checked={tab.brushStraight !== false} onChange={(e) => set({ brushStraight: e.target.checked })} className="accent-brand-600" />{t('Straighten')}</label>
+        {contours.length > 1 && <button type="button" onClick={() => onEdit(cs => removeOverlaps(cs), t('Joined the strokes'), { pathOps: true })} title={t('Overlapping strokes become one shape')} className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 shrink-0"><SquaresUnite size={13} /> {t('Join strokes')}</button>}
+        <Hint>{t('Shift: straight. [ and ]: width.')}</Hint>
       </>
     );
   } else if (tool === 'eraser') left = <><Num label={t('Width')} value={tab.eraser || 40} min={4} max={400} onChange={v => set({ eraser: v })} /><Hint>{t('Rub out part of the outline.')}</Hint></>;
@@ -223,7 +226,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
 
   const toggles = [
     ['fill', PaintBucket, 'Fill the outline', true], ['points', Spline, 'Show points', true], ['comb', AudioWaveform, 'Curvature comb', false],
-    ['directions', MoveRight, 'Contour directions', false], ['inflections', Activity, 'Inflections', false], ['grid', Grid3x3, 'Grid', false], ['rulers', Ruler, 'Rulers', true], ['stems', MoveHorizontal, 'Stem thickness under the pointer', true], ['thick', Rainbow, 'Thickness in colour: one colour means even strokes', false], ['ghost', Type, 'Pale letter behind an empty glyph', true], ['cloud', Cloud, 'Marks at the anchors', true],
+    ['directions', MoveRight, 'Contour directions', false], ['inflections', Activity, 'Inflections', false], ['grid', Grid3x3, 'Grid', false], ['rulers', Ruler, 'Rulers', true], ['stems', MoveHorizontal, 'Stem thickness under the pointer', true], ['thick', Rainbow, 'Thickness in colour: one colour means even strokes', false], ['ghost', Type, 'Pale letter to draw over', true], ['cloud', Cloud, 'Marks at the anchors', true],
   ];
   const card = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 shadow-md backdrop-blur-sm';
   return (

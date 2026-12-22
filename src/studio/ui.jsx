@@ -67,7 +67,7 @@ export const CommandList = ({ items, ctx, onDone }) => {
       const ok = canRun(c, ctx);
       return (
         <button
-          key={c.id} type="button" role="menuitem" disabled={ok !== true}
+          key={`${c.id ?? ''}${i}`} type="button" role="menuitem" disabled={ok !== true}
           title={ok === true ? c.hint : typeof ok === 'string' ? ok : c.hint}
           onClick={() => { onDone?.(); c.run(ctx); }}
           className="w-full flex items-center gap-3 px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:hover:bg-transparent"
