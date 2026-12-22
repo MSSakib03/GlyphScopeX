@@ -1,0 +1,99 @@
+// The Font Map at the left of the drawing window (FontLab's Font Map panel): every glyph in a
+// narrow grid, so going to the next letter is one click. Pictures dropped on a cell are traced
+// into that glyph.
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, X, ImagePlus, Plus } from 'lucide-react';
+import { cn } from '../utils/utils';
+import { verticalFrame, charOf, hex } from '../fontlab/labUtils';
+import { matches } from '../editor/glyphSearch';
+import { useT } from '../fontlab/i18n';
+import { scriptOf } from './glyphSets';
+import { GlyphThumb } from './FontTab';
+import { fieldCls } from './styles';
+import { IconBtn } from './ui';
+
+const COLS = 4; const ROW = 66;
+const isEmpty = (g) => !g.contours?.length && !g.components?.length;
+
+const FontMapPanel = ({ project, current, onPick, onOpen, onFiles, onAdd }) => {
+  const t = useT();
+  const [q, setQ] = useState('');
+  const [show, setShow] = useState('all'); // all | empty | drawn | conjunct | script name
+  const [over, setOver] = useState(null);
+  const frame = useMemo(() => verticalFrame(project), [project]);
+  const scripts = useMemo(() => [...new Set(project.glyphs.filter(g => !g.removed && g.unicodes.length).map(scriptOf))].filter(s => !['Common', 'No character', 'Shared marks'].includes(s)), [project]);
+  const items = useMemo(() => project.glyphs.map((g, gid) => gid).filter((gid) => {
+    const g = project.glyphs[gid];
+    if (g.removed) return false;
+    if (show === 'empty' && !isEmpty(g)) return false;
+    if (show === 'drawn' && isEmpty(g)) return false;
+    if (show === 'conjunct' && !g.meta?.conjunct) return false;
+    if (show.startsWith('s:') && scriptOf(g) !== show.slice(2)) return false;
+    return !q.trim() || matches(project, gid, q);
+  }), [project, q, show]);
+
+  const ref = useRef(null);
+  const [box, setBox] = useState({ h: 600, top: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    const ro = new ResizeObserver(() => setBox(b => ({ ...b, h: el.clientHeight })));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // keep the current glyph in sight as it changes elsewhere
+  useEffect(() => {
+    const at = items.indexOf(current); const el = ref.current;
+    if (at < 0 || !el) return;
+    const top = Math.floor(at / COLS) * ROW;
+    if (top < el.scrollTop) el.scrollTop = top; else if (top + ROW > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW - el.clientHeight;
+  }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = Math.ceil(items.length / COLS);
+  const first = Math.max(0, Math.floor(box.top / ROW) - 2); const last = Math.min(rows, Math.ceil((box.top + box.h) / ROW) + 2);
+  const left = project.glyphs.filter((g, i) => i > 0 && !g.removed && isEmpty(g) && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0)).length;
+
+  return (
+    <aside className="hidden md:flex w-[236px] shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900" aria-label={t('Font map')}>
+      <div className="flex items-center h-8 pl-3 pr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        <span className="flex-1">{t('Font map')}</span>
+        {left > 0 && <span className="normal-case font-normal tracking-normal text-gray-400 mr-1" title={t('Letters not drawn yet')}>{t('{n} to draw', { n: left.toLocaleString() })}</span>}
+        <IconBtn icon={Plus} label="Add glyphs" onClick={onAdd} className="w-7 h-7" size={14} />
+      </div>
+      <div className="px-2 pb-2 space-y-1.5">
+        <div className="relative">
+          <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search: a, ক, U+0995')} aria-label={t('Search glyphs')} className={cn(fieldCls, 'pl-7 pr-6 py-1')} />
+          {q && <button type="button" onClick={() => setQ('')} aria-label={t('Clear the search')} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400"><X size={12} /></button>}
+        </div>
+        <select value={show} onChange={(e) => setShow(e.target.value)} aria-label={t('Show')} className={cn(fieldCls, 'py-1')}>
+          <option value="all">{t('All glyphs')}</option><option value="empty">{t('Not drawn yet')}</option><option value="drawn">{t('Drawn')}</option><option value="conjunct">{t('Conjuncts')}</option>
+          {scripts.length > 1 && scripts.map(s => <option key={s} value={`s:${s}`}>{t(s)}</option>)}
+        </select>
+      </div>
+      <div ref={ref} onScroll={(e) => { const { scrollTop } = e.currentTarget; setBox(b => ({ ...b, top: scrollTop })); }} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+        {!items.length && <p className="p-4 text-xs text-gray-500">{t('No glyph matches.')}</p>}
+        <div className="relative" style={{ height: rows * ROW }}>
+          {items.slice(first * COLS, last * COLS).map((gid, k) => {
+            const at = first * COLS + k; const g = project.glyphs[gid]; const on = gid === current;
+            const ch = charOf(g);
+            return (
+              <button key={gid} type="button" onClick={() => onPick(gid)} onDoubleClick={() => onOpen?.(gid)} title={`${g.name}${g.unicodes[0] !== undefined ? ` · ${hex(g.unicodes[0])}` : ''}`}
+                onDragOver={(e) => { if ([...(e.dataTransfer?.items || [])].some(i => i.kind === 'file')) { e.preventDefault(); e.stopPropagation(); setOver(gid); } }}
+                onDragLeave={() => setOver(null)}
+                onDrop={(e) => { const files = [...(e.dataTransfer?.files || [])].filter(f => /^image\//.test(f.type)); setOver(null); if (files.length) { e.preventDefault(); e.stopPropagation(); onFiles(files, gid); } }}
+                style={{ position: 'absolute', left: `${(at % COLS) * 25}%`, top: Math.floor(at / COLS) * ROW, width: '25%', height: ROW, ...(g.meta?.flag && !on ? { boxShadow: `inset 0 3px 0 ${g.meta.flag}` } : {}) }}
+                className={cn('flex flex-col border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 hover:bg-brand-50 dark:hover:bg-gray-800', over === gid && 'ring-2 ring-inset ring-brand-500')}>
+                <span className="flex-1 min-h-0 w-full flex items-center justify-center p-1">
+                  {over === gid ? <ImagePlus size={18} /> : isEmpty(g) ? <span className={cn('text-xl leading-none', on ? 'text-white/50' : 'text-gray-300 dark:text-gray-700')}>{ch || (g.meta?.conjunct?.text ?? '')}</span> : <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" />}
+                </span>
+                <span className={cn('w-full px-0.5 text-[9px] leading-[14px] truncate text-center', on ? 'text-white/90' : 'text-gray-400')}>{g.meta?.conjunct?.text || ch || g.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </aside>
+  );
+};
+
+export default FontMapPanel;

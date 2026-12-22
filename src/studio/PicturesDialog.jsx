@@ -1,0 +1,203 @@
+// Pictures into glyphs: photos or scans of letters drawn on paper, one letter in each. The dialog
+// says which glyph each one goes to (from the file's name, or typed), shows the traced outline
+// between the font's lines as the settings change, and puts them all in place in one step.
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { X, ImagePlus, ScanLine, ListOrdered } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { Button } from '../components/UIComponents';
+import { cn } from '../utils/utils';
+import { useT } from '../fontlab/i18n';
+import { charOf, verticalFrame } from '../fontlab/labUtils';
+import { contoursToPath } from '../fontlab/engine/outline';
+import { addGlyph, setOutline, setSpacing } from '../fontlab/engine/edits';
+import { setMeta } from '../fontlab/engine/source';
+import { parseSvgName } from '../fontlab/engine/ligature';
+import { ensureConjunct } from '../fontlab/engine/conjunctBuilder';
+import { letterSpan, letterSides } from '../fontlab/engine/pictureFit';
+import { placeForLetter, tracePicture } from './imageLayer';
+import { placeImage } from '../fontlab/engine/canvasOps';
+import { fieldCls } from './styles';
+
+let seq = 0;
+const isDrawn = (g) => !!(g?.contours?.length || g?.components?.length);
+
+/** What a picture is of, as text the user can change: a letter, a conjunct or a glyph's name. */
+const targetText = (project, fileName) => {
+  const { cp, seq: text, name } = parseSvgName(fileName);
+  if (cp !== undefined) return String.fromCodePoint(cp);
+  if (text) return text.replace(/[\s(_-]*\d*\)?$/u, '') || text;
+  return project.glyphs.some(g => !g.removed && g.name === name) ? name : '';
+};
+/** The glyph (when there is one) and the character a target stands for. */
+const readTarget = (project, target) => {
+  const s = target.trim();
+  if (!s) return null;
+  const chars = [...s];
+  if (chars.length === 1) { const cp = chars[0].codePointAt(0); return { cp, gid: project.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)) }; }
+  const gid = project.glyphs.findIndex(g => !g.removed && g.name === s);
+  if (gid >= 0) return { gid, cp: project.glyphs[gid].unicodes[0] };
+  return chars.some(ch => ch.codePointAt(0) > 0x7F) ? { text: s, cp: chars[0].codePointAt(0), gid: -1 } : { bad: true };
+};
+
+const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null, onClose, onDone }) => {
+  const t = useT();
+  const frame = useMemo(() => verticalFrame(project), [project]);
+  const [items, setItems] = useState([]); // { id, file, target, gid?, im, contours, error }
+  const [smooth, setSmooth] = useState(2);
+  const [auto, setAuto] = useState(true);
+  const [level, setLevel] = useState(128);
+  const [invert, setInvert] = useState(false);
+  const [keep, setKeep] = useState(false);
+  const [over, setOver] = useState(false);
+  const fileRef = useRef(null);
+  const only = onlyGid !== null ? project.glyphs[onlyGid] : null;
+
+  const add = (list) => {
+    const pics = list.filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name));
+    if (!pics.length) { if (list.length) toast.error(t('That is not a picture.')); return; }
+    if (only) { setItems([{ id: ++seq, file: pics[0], target: charOf(only) || only.name, gid: onlyGid }]); return; }
+    setItems(old => [...old, ...pics.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map(f => ({ id: ++seq, file: f, target: targetText(project, f.name) }))]);
+  };
+  const began = useRef(false);
+  useEffect(() => { if (!began.current) { began.current = true; add(files || []); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const resolve = (it) => (it.gid !== undefined ? { gid: it.gid, cp: project.glyphs[it.gid].unicodes[0] ?? it.target.codePointAt(0) } : readTarget(project, it.target));
+  // trace again whenever a picture, its letter or a setting changes
+  const key = items.map(i => `${i.id}:${i.target}`).join('|');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const id = setTimeout(async () => {
+      setBusy(true);
+      for (const it of items) {
+        let done;
+        try {
+          const im = await placeForLetter(it.file, project, resolve(it)?.cp, { invert });
+          const at = im.at || placeImage(im.width, im.height, project.hhea);
+          const contours = await tracePicture({ src: im.src, ...at }, { threshold: auto ? 'smart' : level, invert, smooth });
+          done = { im: { src: im.src, ...at }, contours, error: contours.length ? null : t('Nothing dark enough to trace. Try another threshold.') };
+        } catch (err) { done = { contours: [], error: err?.message || String(err) }; }
+        if (!live) return;
+        setItems(old => old.map(x => (x.id === it.id ? { ...x, ...done } : x)));
+      }
+      if (live) setBusy(false);
+    }, 180);
+    return () => { live = false; clearTimeout(id); };
+  }, [key, smooth, auto, level, invert]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const targets = items.map(resolve);
+  const ready = items.filter((it, i) => it.contours?.length && targets[i] && !targets[i].bad);
+  const replacing = items.filter((it, i) => targets[i]?.gid >= 0 && isDrawn(project.glyphs[targets[i].gid])).length;
+  const unnamed = items.filter((it, i) => !targets[i] || targets[i].bad).length;
+
+  const fillInOrder = () => {
+    const taken = new Set(targets.filter(x => x?.gid >= 0).map(x => x.gid));
+    const free = project.glyphs.map((g, i) => [g, i]).filter(([g, i]) => i > 0 && !g.removed && g.unicodes.length && !isDrawn(g) && !taken.has(i) && /[\p{L}\p{N}\p{P}\p{S}\p{M}]/u.test(String.fromCodePoint(g.unicodes[0]))).map(([g]) => String.fromCodePoint(g.unicodes[0]));
+    setItems(old => { let k = 0; return old.map((it, i) => (targets[i] && !targets[i].bad ? it : { ...it, target: free[k++] ?? '' })); });
+  };
+
+  const commit = (trace) => {
+    let last = -1; let n = 0;
+    const put = (p0) => {
+      let p = p0; last = -1; n = 0;
+      items.forEach((it, i) => {
+        const to = targets[i];
+        if (!to || to.bad || !it.im || (trace && !it.contours?.length)) return;
+        let { gid } = to;
+        if (gid < 0 && to.text) { const res = ensureConjunct(p, to.text); p = res.project; gid = res.gid; if (gid < 0) return; }
+        if (gid < 0) { p = addGlyph(p, { unicodes: [to.cp] }); gid = p.glyphs.length - 1; }
+        if (trace) {
+          p = setOutline(p, gid, { contours: it.contours, components: [] });
+          // marks keep their zero width
+          if (p.glyphs[gid].advance > 0) { const side = letterSides(p, to.cp); p = setSpacing(p, gid, { lsb: side, rsb: side }); }
+        }
+        if (keep || !trace) p = setMeta(p, [gid], { image: { ...it.im, opacity: 0.4 } });
+        last = gid; n++;
+      });
+      return p;
+    };
+    put(project); // counts, and finds the glyph to show
+    if (!n) return;
+    const count = n; const show = last;
+    (trace ? apply : applyMeta)(put, trace ? 'Traced pictures' : 'Placed pictures');
+    toast.success(trace ? t('{n} letters traced.', { n: count }) : t('Picture placed. Move or resize it, then press Trace.'));
+    onDone(show, { traced: trace, count });
+  };
+
+  const top = frame.top; const h = frame.top - frame.bottom;
+  const big = items.length === 1;
+  return (
+    <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[5vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-label={t('Letters from pictures')} className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl"
+        onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); add([...e.dataTransfer.files]); }}>
+        <div className="flex items-center px-4 h-12 border-b border-gray-100 dark:border-gray-800 shrink-0">
+          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{only ? t('A picture of {n}', { n: charOf(only) || only.name }) : t('Letters from pictures')}</h2>
+          <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-400 hover:text-gray-700"><X size={16} /></button>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+          {!items.length ? (
+            <button type="button" onClick={() => fileRef.current?.click()} className={cn('w-full rounded-xl border-2 border-dashed py-14 px-6 flex flex-col items-center gap-2 text-center', over ? 'border-brand-500 bg-brand-50 dark:bg-brand-950/40' : 'border-gray-300 dark:border-gray-700 hover:border-brand-400')}>
+              <ImagePlus size={30} className="text-brand-600" />
+              <span className="text-sm font-medium text-gray-900 dark:text-white">{t('Choose photos or drop them here')}</span>
+              <span className="text-xs text-gray-500 max-w-md">{t('One letter in each picture. Name a file after its letter (ক.jpg, ক্ত.png, uni0995.png) and it finds its glyph by itself.')}</span>
+            </button>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-gray-600 dark:text-gray-300">
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} className="accent-brand-600" />{t('Find the ink automatically')}</label>
+                {!auto && <label className="flex items-center gap-2">{t('Threshold')}<input type="range" min={10} max={245} value={level} onChange={(e) => setLevel(Number(e.target.value))} className="w-28 accent-brand-600" /></label>}
+                <label className="flex items-center gap-2">{t('Smoothing')}<input type="range" min={0} max={10} value={smooth} onChange={(e) => setSmooth(Number(e.target.value))} className="w-28 accent-brand-600" /></label>
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} className="accent-brand-600" />{t('Light letters on a dark ground')}</label>
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} className="accent-brand-600" />{t('Keep the picture behind the glyph')}</label>
+                {busy && <span className="text-brand-700 dark:text-brand-300">{t('Tracing…')}</span>}
+              </div>
+              <div className={cn('grid gap-3', big ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4')}>
+                {items.map((it, i) => {
+                  const to = targets[i]; const span = letterSpan(project, to?.cp);
+                  const pts = (it.contours || []).flat(); const w = pts.length ? Math.max(...pts.map(q => q.x)) + letterSides(project, to?.cp) : h * 0.7;
+                  const vw = Math.max(w * 1.1, h * 0.8);
+                  return (
+                    <div key={it.id} className={cn('rounded-lg border overflow-hidden', !to || to.bad ? 'border-amber-400' : 'border-gray-200 dark:border-gray-700')}>
+                      <div className={cn('relative bg-white dark:bg-gray-950', big ? 'h-[46vh]' : 'h-36')}>
+                        <svg viewBox={`${w / 2 - vw / 2} ${-top - h * 0.04} ${vw} ${h * 1.08}`} className="w-full h-full">
+                          {it.im && <image href={it.im.src} x={it.im.x} y={-it.im.y} width={it.im.w} height={it.im.h} opacity={0.3} preserveAspectRatio="none" />}
+                          {[0, span.top].map((y, k) => <line key={k} x1={-5000} x2={9000} y1={-y} y2={-y} className={k ? 'stroke-amber-400' : 'stroke-gray-400'} strokeWidth={h / 300} />)}
+                          {it.contours?.length > 0 && <path d={contoursToPath(it.contours, 0)} transform="scale(1,-1)" className="fill-gray-900 dark:fill-gray-100" fillOpacity={0.85} />}
+                        </svg>
+                        {!only && <button type="button" onClick={() => setItems(old => old.filter(x => x.id !== it.id))} aria-label={t('Remove')} className="absolute top-1 right-1 p-1 rounded bg-white/80 dark:bg-gray-900/80 text-gray-500 hover:text-red-600"><X size={13} /></button>}
+                      </div>
+                      {it.error && <p className="px-2 py-1 text-[11px] text-amber-700 dark:text-amber-400">{it.error}</p>}
+                      {!only && (
+                        <div className="flex items-center gap-1.5 p-1.5 border-t border-gray-100 dark:border-gray-800">
+                          <input value={it.target} onChange={(e) => { const v = e.target.value; setItems(old => old.map(x => (x.id === it.id ? { ...x, target: v } : x))); }} placeholder={t('Letter')} aria-label={t('The letter in {n}', { n: it.file.name })} className={cn(fieldCls, 'w-20 text-base text-center py-0.5')} />
+                          <span className="flex-1 min-w-0 truncate text-[10px] text-gray-400" title={it.file.name}>{it.file.name}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {!only && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="xs" variant="secondary" onClick={() => fileRef.current?.click()}><ImagePlus size={13} /> {t('More pictures')}</Button>
+                  {unnamed > 0 && <Button size="xs" variant="secondary" onClick={fillInOrder}><ListOrdered size={13} /> {t('Fill the rest with the next empty letters')}</Button>}
+                  {unnamed > 0 && <span className="text-xs text-amber-700 dark:text-amber-400">{t('{n} pictures have no letter yet: type it under the picture.', { n: unnamed })}</span>}
+                </div>
+              )}
+            </>
+          )}
+          <input ref={fileRef} type="file" accept="image/*" multiple={!only} className="hidden" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; add(f); }} />
+        </div>
+        <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800 shrink-0">
+          <span className="flex-1 text-xs text-gray-500">{replacing > 0 && ready.length > 0 ? t('{n} glyphs are drawn already; their outlines will be replaced (you can undo).', { n: replacing }) : ''}</span>
+          <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
+          {only && items.length > 0 && <Button variant="secondary" onClick={() => commit(false)} disabled={!items[0].im}>{t('Only place it behind')}</Button>}
+          <Button onClick={() => commit(true)} disabled={!ready.length || busy}><ScanLine size={15} /> {ready.length > 1 ? t('Trace {n} letters', { n: ready.length }) : t('Trace')}</Button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default PicturesDialog;

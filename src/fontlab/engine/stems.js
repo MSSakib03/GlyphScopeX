@@ -1,0 +1,190 @@
+// Stems: the strokes a letter is built of, found in plain outlines (FontLab 9's Stem tool). A stem
+// is the ink between two facing edges; its edges can be moved together or apart without redrawing.
+//
+// `axis` is the direction the stem is measured in: 'x' for an upright stroke, 'y' for a level one.
+
+import { explicitImplied, movingSet, nearestSegment, keyOf } from '../editorOps';
+import { lineHits, toSegments } from './contourOps';
+
+const r = Math.round;
+const other = (axis) => (axis === 'x' ? 'y' : 'x');
+
+/** The ink a straight line passes through: [[from, to], …]. axis 'x' looks along the level line y = at. */
+export const inkSpans = (contours, axis, at, steps = 24) => {
+  const big = 1e5; const v = at + 0.07; // off the grid, so a line never runs along an edge
+  const hits = lineHits(contours, axis === 'x' ? { x: -big, y: v } : { x: v, y: -big }, axis === 'x' ? { x: big, y: v } : { x: v, y: big }, steps).map(h => h[axis]);
+  const out = [];
+  for (let i = 0; i + 1 < hits.length; i += 2) out.push([hits[i], hits[i + 1]]);
+  return out;
+};
+
+/** The points of the edge that passes (x, y): the segment there and what runs on along the same line. */
+const edgeKeys = (contours, x, y, axis, tol) => {
+  const near = nearestSegment(contours, x, y);
+  if (!near) return new Set();
+  const c = contours[near.ci]; const n = c.length; const at = axis === 'x' ? x : y;
+  const close = (i) => Math.abs(c[i][axis] - at) <= tol;
+  const pts = near.seg.pts;
+  const idx = new Set(near.seg.kind === 'line' ? pts : pts.filter(close));
+  if (!idx.size) idx.add(near.t < 0.5 ? pts[0] : pts[pts.length - 1]);
+  // carry on both ways while the outline stays on the edge
+  [[pts[pts.length - 1], 1], [pts[0], -1]].forEach(([from, d]) => {
+    if (!idx.has(from)) return;
+    for (let k = 1; k < n; k++) { const i = (from + d * k + n * k) % n; if (!close(i)) break; idx.add(i); }
+  });
+  // a handle never moves without its point
+  const on = [...idx].filter(i => c[i].on);
+  return movingSet(contours, new Set((on.length ? on : [...idx]).map(i => keyOf(near.ci, i))));
+};
+
+/**
+ * The stem at a point of the ink, or null. `contours` must be explicit (see `explicitContours`).
+ * @returns {{ axis, lo, hi, width, at, loKeys: Set, hiKeys: Set } | null}
+ */
+export const stemAt = (contours, x, y) => {
+  const span = (axis, at, v) => inkSpans(contours, axis, at).find(([a, b]) => v >= a && v <= b) || null;
+  const h = span('x', y, x); const v = span('y', x, y);
+  if (!h || !v) return null;
+  const axis = h[1] - h[0] <= v[1] - v[0] ? 'x' : 'y';
+  const [lo, hi] = axis === 'x' ? h : v;
+  const width = hi - lo;
+  const tol = Math.min(width * 0.25, 40);
+  const at = axis === 'x' ? y : x;
+  const P = (e) => (axis === 'x' ? [e, y] : [x, e]);
+  const loKeys = edgeKeys(contours, ...P(lo), axis, tol);
+  const hiKeys = new Set([...edgeKeys(contours, ...P(hi), axis, tol)].filter(k => !loKeys.has(k)));
+  return loKeys.size && hiKeys.size ? { axis, lo, hi, width, at, loKeys, hiKeys } : null;
+};
+
+/** Contours with the implied points written out, as the stem functions need them. */
+export const explicitContours = (contours) => (contours.some(c => explicitImplied(c).length !== c.length) ? contours.map(explicitImplied) : contours);
+
+/** Move a stem's two edges by dLo and dHi along its axis. */
+export const moveEdges = (contours, stem, dLo, dHi) => {
+  const a = stem.axis;
+  return contours.map((c, ci) => c.map((p, pi) => {
+    const k = keyOf(ci, pi); const d = stem.loKeys.has(k) ? dLo : stem.hiKeys.has(k) ? dHi : 0;
+    return d ? { ...p, [a]: r(p[a] + d) } : p;
+  }));
+};
+
+/** Give a stem another thickness; `from` says which side stays: 'centre' (both move), 'lo' or 'hi'. */
+export const setStemWidth = (contours, stem, width, from = 'centre') => {
+  const d = r(Math.max(1, width) - stem.width);
+  if (!d) return contours;
+  if (from === 'lo') return moveEdges(contours, stem, 0, d);
+  if (from === 'hi') return moveEdges(contours, stem, -d, 0);
+  const half = r(d / 2);
+  return moveEdges(contours, stem, -half, d - half);
+};
+
+// the widths of one glyph's straight stretches, kept per outline so only edited glyphs are measured again
+const measured = new WeakMap();
+const glyphStems = (contours, upm) => {
+  if (measured.has(contours)) return measured.get(contours);
+  const out = { x: new Set(), y: new Set() };
+  const pts = contours.flat(); const step = upm * 0.02;
+  if (pts.length) {
+    ['x', 'y'].forEach((axis) => {
+      const o = other(axis); const vals = pts.map(p => p[o]);
+      const lo = Math.min(...vals); const hi = Math.max(...vals);
+      [0.2, 0.35, 0.5, 0.65, 0.8].forEach((k) => {
+        const at = lo + (hi - lo) * k;
+        const here = inkSpans(contours, axis, at, 12); const next = inkSpans(contours, axis, at + step, 12);
+        here.forEach(([a, b]) => {
+          const w = b - a;
+          if (w < upm * 0.012 || w > upm * 0.3) return;
+          // both edges stay put a little further on: a stem, not a slice through a curve or a slant
+          if (next.some(([c, d]) => Math.abs(c - a) < step * 0.3 && Math.abs(d - b) < step * 0.3)) out[axis].add(r(w));
+        });
+      });
+    });
+  }
+  measured.set(contours, out);
+  return out;
+};
+
+/** The stem widths the font uses most: { x: [{ w, n }], y: [{ w, n }] }, most used first (n = glyphs). */
+export const commonStems = (p, { most = 5, glyphs = 120 } = {}) => {
+  const count = { x: new Map(), y: new Map() };
+  p.glyphs.filter(g => !g.removed && g.contours?.length).slice(0, glyphs).forEach((g) => {
+    const s = glyphStems(g.contours, p.upm);
+    ['x', 'y'].forEach(a => s[a].forEach(w => count[a].set(w, (count[a].get(w) || 0) + 1)));
+  });
+  const tidy = (m) => {
+    const out = []; const near = p.upm * 0.006;
+    [...m].sort((a, b) => b[1] - a[1] || a[0] - b[0]).forEach(([w, n]) => { const hit = out.find(q => Math.abs(q.w - w) <= near); if (hit) hit.n += n; else out.push({ w, n }); });
+    return out.filter(q => q.n > 1).sort((a, b) => b.n - a.n).slice(0, most);
+  };
+  return { x: tidy(count.x), y: tidy(count.y) };
+};
+
+/** The next thicker (dir 1) or thinner (-1) usual width; ten units on when there is none. */
+export const nextStem = (list, width, dir) => {
+  const ws = list.map(q => q.w).sort((a, b) => a - b);
+  const hit = dir > 0 ? ws.find(w => w > width + 0.5) : ws.reverse().find(w => w < width - 0.5);
+  return hit ?? Math.max(1, r(width) + 10 * dir);
+};
+
+/**
+ * How thick the ink is all along the outline (FontLab's coloured quick measurement): at even steps,
+ * the distance straight across to the opposite edge. The ends of strokes, where that distance is the
+ * stroke's length, are left out.
+ * @returns {{ rays: { x, y, nx, ny, w }[], min, max, step }}
+ */
+export const thicknessMap = (contours, step = 12) => {
+  const lines = contours.filter(c => c.length > 2).map((c) => {
+    const pts = [];
+    toSegments(c).forEach((s) => {
+      const n = s.kind === 'line' ? 1 : 10; const P = s.P;
+      for (let k = 0; k < n; k++) {
+        const t = k / n; const u = 1 - t;
+        const at = (a) => (s.kind === 'line' ? P[0][a] : s.kind === 'quad' ? u * u * P[0][a] + 2 * u * t * P[1][a] + t * t * P[2][a] : u ** 3 * P[0][a] + 3 * u * u * t * P[1][a] + 3 * u * t * t * P[2][a] + t ** 3 * P[3][a]);
+        pts.push({ x: at('x'), y: at('y') });
+      }
+    });
+    return pts;
+  });
+  const edges = lines.flatMap(pts => pts.map((p, i) => [p, pts[(i + 1) % pts.length]]));
+  const inside = (x, y) => { let hit = false; edges.forEach(([a, b]) => { if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit; }); return hit; };
+  const across = (x, y, nx, ny) => {
+    let best = Infinity;
+    edges.forEach(([a, b]) => {
+      const ex = b.x - a.x; const ey = b.y - a.y; const d = nx * ey - ny * ex;
+      if (Math.abs(d) < 1e-9) return;
+      const t = ((a.x - x) * ey - (a.y - y) * ex) / d; const u = ((a.x - x) * ny - (a.y - y) * nx) / d;
+      if (t > 1 && u >= 0 && u <= 1 && t < best) best = t;
+    });
+    return best;
+  };
+  let rays = [];
+  lines.forEach((pts) => {
+    let left = step / 2; const mine = [];
+    pts.forEach((a, i) => {
+      const b = pts[(i + 1) % pts.length]; const len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (!len) return;
+      const tx = (b.x - a.x) / len; const ty = (b.y - a.y) / len;
+      let d = left;
+      for (; d < len; d += step) {
+        const x = a.x + tx * d; const y = a.y + ty * d;
+        const side = inside(x + ty * 0.6, y - tx * 0.6) ? 1 : -1;
+        const nx = ty * side; const ny = -tx * side;
+        const w = across(x, y, nx, ny);
+        if (Number.isFinite(w)) mine.push({ x, y, nx, ny, w });
+      }
+      left = d - len;
+    });
+    // where strokes meet the distance jumps from one ray to the next: that says nothing about a stroke
+    const jump = (a, b) => Math.abs(a.w - b.w) > 0.3 * Math.min(a.w, b.w);
+    rays.push(...mine.filter((q, i) => !(jump(q, mine[(i + 1) % mine.length]) && jump(q, mine[(i - 1 + mine.length) % mine.length]))));
+  });
+  if (!rays.length) return { rays, min: 0, max: 0, step };
+  const ws = rays.map(q => q.w).sort((a, b) => a - b);
+  const usual = ws[Math.floor(ws.length * 0.35)];
+  rays = rays.filter(q => q.w <= usual * 3);
+  const kept = rays.map(q => q.w).sort((a, b) => a - b);
+  return { rays, min: kept[Math.floor(kept.length * 0.06)], max: kept[Math.floor((kept.length - 1) * 0.94)], step };
+};
+
+/** Colour of a thickness between the thinnest (blue) and the thickest (red); one green when they are alike. */
+export const thicknessHue = (w, min, max) => (max - min < Math.max(3, min * 0.05) ? 140 : r(220 - 220 * Math.max(0, Math.min(1, (w - min) / (max - min)))));

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { openProject, compileProject, familyName, styleName, newProjectId } from '../fontlab/engine/project';
+import { followConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
@@ -119,9 +120,9 @@ export default function useProjectDoc() {
   }, [save]);  
 
   /** A project object made in memory (new font, .gsx file). */
-  const openProjectObject = useCallback(async (project, { name, sourceName = '' } = {}) => {
+  const openProjectObject = useCallback(async (project, { name, sourceName = '', id = newProjectId() } = {}) => {
     if (docRef.current) await save(docRef.current);
-    const d = fresh(project, { name: name || projectName(project), sourceName });
+    const d = fresh(project, { id, name: name || projectName(project), sourceName });
     begin(d); save(d);
     return d;
   }, [save]);  
@@ -153,7 +154,8 @@ export default function useProjectDoc() {
     setDoc(d => {
       if (!d) return d;
       let next;
-      try { next = fn(d.project); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return d; }
+      // conjuncts built from letters follow them, in the same undo step
+      try { next = fn(d.project); if (next && next !== d.project) next = followConjuncts(d.project, next); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return d; }
       if (!next || next === d.project) return d;
       if (!record) return { ...d, project: next };
       const step = { project: d.project, label, at: Date.now(), sel: selectionRef.current };
