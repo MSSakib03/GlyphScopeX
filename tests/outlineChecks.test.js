@@ -33,6 +33,20 @@ describe('outline checks', () => {
     expect(fixed[0].every(p => p.on)).toBe(true);
   });
 
+  it('leaves a short piece of a round curve alone', () => {
+    // the handle is only half a unit from the chord, but the chord is 16 units long
+    expect(kinds([[on(0, 0), on(0, 100), off(8, 100.5), on(16, 100), on(100, 60), on(100, 0)]])).not.toContain('flat');
+  });
+
+  it('measures a TrueType curve whole, not by its pieces', () => {
+    // four handles in a row: each piece is nearly straight, the curve is not
+    const bow = [on(0, 0), off(20, 2), off(60, 8), off(100, 8), off(140, 2), on(160, 0), on(160, -200), on(0, -200)];
+    expect(kinds([bow])).not.toContain('flat');
+    const line = [on(0, 0), off(20, 0), off(60, 0), off(100, 0), off(140, 0), on(160, 0), on(160, -200), on(0, -200)];
+    expect(kinds([line]).filter(k => k === 'flat')).toHaveLength(1);
+    expect(fixOutline([line], 'flat')[0]).toHaveLength(4);
+  });
+
   it('finds a missing extreme and adds it', () => {
     // a bowl whose top is between two points
     const c = [[on(0, 0), off(0, 200), on(100, 100), on(100, 0)]];

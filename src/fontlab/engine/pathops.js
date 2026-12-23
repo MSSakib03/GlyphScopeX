@@ -6,7 +6,7 @@
 // TrueType directions (outer clockwise, holes counter-clockwise) and whole-unit coordinates.
 
 import { contoursToPath, correctDirections } from './outline';
-import { refit, steady, fitLine } from './curveFit';
+import { refit, steady, steadyLoop, fitLine, fitLoop } from './curveFit';
 
 let PK = null;
 let loading = null;
@@ -227,9 +227,27 @@ export const strokePolyline = (points, width, { cap = 'round' } = {}) => {
 /**
  * A brush stroke as a hand means it: the line is steadied (`steadyBy` units along it) and drawn
  * with a few cubics, and so is the outline round it. One point is a dot.
+ *
+ * `nib` makes the pen flat: { angle, contrast }, its long side `width` at `angle` degrees and its
+ * short side `contrast` of that, so a line grows thick and thin as it turns. `closed` joins the
+ * line's end to its start (a ring).
  */
-export const brushStroke = (points, width, { cap = 'round', steadyBy = 0, tolerance = 1.5 } = {}) => {
+export const brushStroke = (points, width, { nib = null, ...opts } = {}) => {
+  if (!nib || !(nib.contrast > 0) || nib.contrast >= 0.995) return roundBrush(points, width, opts);
+  // where the flat pen is round: turned level, its short side stretched; drawn there and brought back
+  const a = (nib.angle || 0) * Math.PI / 180; const c = Math.cos(a); const s = Math.sin(a); const k = nib.contrast;
+  const there = (p) => ({ ...p, x: c * p.x + s * p.y, y: (c * p.y - s * p.x) / k });
+  const back = (p) => { const y = p.y * k; return { ...p, x: c * p.x - s * y, y: s * p.x + c * y }; };
+  // turned back, the tops and sides are elsewhere: fit again so the points sit on them
+  return correctDirections(refit(roundBrush(points.map(there), width, opts).map(ct => ct.map(back)), opts.tolerance ?? 1.5, { always: true }));
+};
+
+const roundBrush = (points, width, { cap = 'round', steadyBy = 0, tolerance = 1.5, closed = false } = {}) => {
   if (!points.length || width <= 0) return [];
+  if (closed && points.length > 3) {
+    const loop = fitLoop(steadyBy ? steadyLoop(points, steadyBy) : points, { tolerance });
+    if (loop) return correctDirections(refit(strokeContours([loop], width, { join: 'round' }), tolerance));
+  }
   const [p0] = points; const h = width / 2;
   if (points.every(p => Math.hypot(p.x - p0.x, p.y - p0.y) < Math.max(1, width * 0.04))) {
     if (cap !== 'round') return correctDirections([[[-h, -h], [-h, h], [h, h], [h, -h]].map(([x, y]) => ({ x: Math.round(p0.x + x), y: Math.round(p0.y + y), on: true }))]);

@@ -73,4 +73,31 @@ describe('the brush', () => {
   it('gives a straight stroke with flat ends four corners', () => {
     expect(brushStroke([{ x: 0, y: 580 }, { x: 600, y: 580 }], 80, { cap: 'butt' })[0]).toHaveLength(4);
   });
+  it('keeps a sharp corner in place instead of rounding it into a bulge', () => {
+    // an L: down, then right
+    const b = exactBounds(brushStroke([{ x: 100, y: 600 }, { x: 100, y: 0 }, { x: 500, y: 0 }], 80));
+    expect(b.xMin).toBeGreaterThan(56); expect(b.yMin).toBeGreaterThan(-44);
+    expect(b.xMax).toBeCloseTo(540, -1); expect(b.yMax).toBeCloseTo(640, -1);
+  });
+  it('keeps the hole of a closed line', () => {
+    const ring = Array.from({ length: 60 }, (_, i) => ({ x: 300 + 150 * Math.cos(i / 60 * 2 * Math.PI), y: 300 + 150 * Math.sin(i / 60 * 2 * Math.PI) }));
+    const out = brushStroke(ring, 60, { closed: true });
+    expect(out).toHaveLength(2);
+    const widths = out.map(c => { const b = exactBounds([c]); return b.xMax - b.xMin; }).sort((a, b) => a - b);
+    expect(widths[0]).toBeCloseTo(240, -1); expect(widths[1]).toBeCloseTo(360, -1);
+  });
+  it('makes strokes thick and thin with a flat pen, as its angle says', () => {
+    const across = (nib) => { const b = exactBounds(brushStroke([{ x: 0, y: 0 }, { x: 600, y: 0 }], 80, { nib })); return b.yMax - b.yMin; };
+    const down = (nib) => { const b = exactBounds(brushStroke([{ x: 0, y: 0 }, { x: 0, y: 600 }], 80, { nib })); return b.xMax - b.xMin; };
+    expect(across({ angle: 0, contrast: 0.5 })).toBeCloseTo(40, -0.5);
+    expect(down({ angle: 0, contrast: 0.5 })).toBeCloseTo(80, -0.5);
+    expect(across({ angle: 90, contrast: 0.5 })).toBeCloseTo(80, -0.5);
+    expect(down({ angle: -28, contrast: 0.58 })).toBeGreaterThan(across({ angle: -28, contrast: 0.58 }) + 8);
+  });
+  it('keeps the sides of a stem straight', () => {
+    const stem = brushStroke([{ x: 200, y: 600 }, { x: 200, y: 0 }], 80, { nib: { angle: -28, contrast: 0.58 } })[0];
+    const sides = stem.map((p, i) => [p, stem[(i + 1) % stem.length]]).filter(([a, b]) => a.on && b.on && Math.abs(a.y - b.y) > 400);
+    expect(sides).toHaveLength(2);
+    sides.forEach(([a, b]) => expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(1));
+  });
 });
