@@ -44,7 +44,7 @@ const appData = () => ld({ '@type': 'WebSite', name: pages.name, url: url('/') }
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   license: 'https://www.gnu.org/licenses/gpl-3.0.html',
   sameAs: ['https://github.com/MSSakib03/GlyphScopeX'],
-  featureList: ['View every glyph of a font', 'Export glyphs as SVG or PNG', 'Font editor and font maker', 'Bangla and other Indic conjuncts', 'Merge two fonts', 'Subset fonts and convert to WOFF2', 'Compare and test fonts', 'Variable fonts'],
+  featureList: ['View every glyph of a font', 'Export glyphs as SVG or PNG', 'Font editor: change outlines, spacing, kerning and OpenType features of a font', 'Font maker: draw a new font', 'Bangla and other Indic conjuncts', 'Merge two fonts', 'Subset fonts and convert to WOFF2', 'Compare and test fonts', 'Variable fonts'],
   screenshot: url('/guide-img/studio.jpg'),
   downloadUrl: 'https://github.com/MSSakib03/GlyphScopeX/releases/latest',
   author,
@@ -129,6 +129,21 @@ ${[...Object.values(pages.app), pages.index, ...pages.guides].map(p => `  <url><
 
 const robots = () => `# Search engines and AI assistants are welcome.\nUser-agent: *\nAllow: /\n\nSitemap: ${url('/sitemap.xml')}\n`;
 
+/** What the app is and where to read more, as plain text for AI assistants (llmstxt.org). */
+const llms = () => `# ${pages.name}
+
+> A free, open source font editor, font maker and glyph viewer that runs in the browser (and as a Windows app). It opens TTF, OTF, WOFF and WOFF2 fonts, edits outlines, spacing, kerning and OpenType features, draws new fonts from nothing, and builds Bangla and other Indic conjuncts. Fonts stay on the person's device.
+
+## The app
+${Object.values(pages.app).map(p => `- [${p.heading}](${url(p.path)}): ${p.description}`).join('\n')}
+
+## Guides
+${pages.guides.map(g => `- [${g.short}](${url(g.path)}): ${g.description}`).join('\n')}
+
+## Source
+- [GitHub](https://github.com/MSSakib03/GlyphScopeX): code (GPL-3.0), Windows downloads and full feature list
+`;
+
 /** Everything besides the app's own index.html, by file name. */
 const extraFiles = (indexHtml) => ({
   ...Object.fromEntries(Object.keys(pages.app).filter(id => id !== 'home').map(id => [`${pages.app[id].path.slice(1)}.html`, appPage(indexHtml, id)])),
@@ -138,6 +153,7 @@ const extraFiles = (indexHtml) => ({
   [`${pages.indexNowKey}.txt`]: pages.indexNowKey,
   'sitemap.xml': sitemap(),
   'robots.txt': robots(),
+  'llms.txt': llms(),
 });
 
 // The addresses a build serves. Old and doubled ones lead to the one address search engines know.
