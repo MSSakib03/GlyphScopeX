@@ -61,11 +61,11 @@ const DownloadSheet = ({
 
         <div className="p-4 space-y-4">
           <div className="space-y-2">
-            <Segmented value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'SVG + PNG' }]} />
+            <Segmented ariaLabel="Download format" value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'SVG + PNG' }]} />
             {wantPng && (
               <div className="flex items-center gap-2">
                 <span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">PNG scale</span>
-                <div className="flex-1"><Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} /></div>
+                <div className="flex-1"><Segmented ariaLabel="PNG scale" size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} /></div>
               </div>
             )}
             <p className="text-[11px] text-gray-500 dark:text-gray-400">{sizeLabel}</p>

@@ -6,14 +6,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, PenTool, ImagePlus, FlipHorizontal2, FlipVertical2, Link2, Link2Off, Wand2, RotateCcw, Search, Equal, ChevronLeft, ChevronRight, ArrowLeftRight, Hand } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
-import { cn } from '../utils/utils';
+import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { charOf, verticalFrame } from '../fontlab/labUtils';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
-import { clusterScriptsOf, clusterList, testConjuncts } from '../fontlab/engine/conjuncts';
+import { clusterScriptsOf, clusterList, everydayClusters, testConjuncts } from '../fontlab/engine/conjuncts';
 import { PRESETS, buildConjunct, composeConjunct, conjunctGlyph, ensureConjunct, lettersOf, makeConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
+import { runTool } from './scriptTools';
 import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
 import { Panel, IconBtn } from './ui';
@@ -38,7 +39,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   // ---- the list ------------------------------------------------------------
   const scripts = useMemo(() => clusterScriptsOf(project), [project]);
   const listed = useMemo(() => {
-    const everyday = scripts.flatMap(sc => (sc.id === 'Beng' ? COMMON_BANGLA_CONJUNCTS.split(/\s+/) : clusterList(project, sc.id).slice(0, 200)));
+    const everyday = scripts.flatMap((sc) => { if (sc.id === 'Beng') return COMMON_BANGLA_CONJUNCTS.split(/\s+/); const l = everydayClusters(sc.id); return l.length ? l : clusterList(project, sc.id).slice(0, 200); });
     const own = project.glyphs.filter(g => !g.removed && g.meta?.conjunct).map(g => g.meta.conjunct.text);
     return [...new Set([...own, ...everyday])];
   }, [project, scripts]);
@@ -55,7 +56,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
       } catch { /* the list works from the font's rules alone */ }
     }, 300);
     return () => { live = false; clearTimeout(id); };
-  }, [buffer]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [buffer, text, listed.join(' ')]); // eslint-disable-line react-hooks/exhaustive-deps
   const glyphFor = (tx) => {
     const own = conjunctGlyph(project, tx);
     if (own >= 0) return own;
@@ -85,23 +86,23 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
 
   const save = (next, label, opts) => {
     setDraft(null);
+    let lack = null;
     apply((p) => {
       const res = ensureConjunct(p, active, shaped.get(active));
-      if (res.gid < 0) { toast.error(t('The font has no {n}. Add it first.', { n: res.missing.join(' ') })); return p; }
-      return buildConjunct(res.project, res.gid, next);
+      lack = res.gid < 0 ? res.missing : null;
+      return lack ? p : buildConjunct(res.project, res.gid, next);
     }, label, opts);
+    setTimeout(() => { if (lack) toast.error(t('The font has no {n}. Add it first.', { n: lack.join(' ') })); }, 0);
   };
   /** The parts as they stand, ready to be placed by hand. */
   const handParts = () => solved.items.map(it => ({ ...it.part, crop: { ...NO_CROP, ...it.part.crop } }));
   const patchPart = (patch, label) => { if (!part) return; save({ ...conj, live: true, auto: false, parts: handParts().map((q, i) => (i === at ? { ...q, ...patch } : q)) }, label); };
   const patchAll = (patch, label) => save({ ...conj, live: true, ...patch }, label);
 
-  const makeAll = () => {
-    const res = makeConjuncts(project, listed, { shaped });
+  const makeAll = () => runTool(apply, p => makeConjuncts(p, listed, { shaped }), 'Made the conjuncts in the list', (res) => {
     if (!res.gids.length) { toast(t(res.missing.length ? 'Add these letters first: {n}' : 'Every conjunct in the list is there already.', { n: res.missing.join(' ') })); return; }
-    apply((p) => makeConjuncts(p, listed, { shaped }).project, `Made ${res.gids.length} conjuncts`);
-    toast.success(t('{n} conjuncts made.', { n: res.gids.length }) + (res.waiting ? ` ${t('{n} fill in once their letters are drawn.', { n: res.waiting })}` : ''));
-  };
+    toast.success(`${plural(res.gids.length, 'conjunct')} made.${res.waiting ? ` ${t('{n} fill in once their letters are drawn.', { n: res.waiting })}` : ''}`);
+  });
 
   // ---- the canvas ----------------------------------------------------------
   const svgRef = useRef(null);

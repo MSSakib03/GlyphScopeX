@@ -20,6 +20,36 @@ export const movingSet = (contours, sel) => {
 
 export const movePoints = (contours, keys, dx, dy) => contours.map((c, ci) => c.map((p, pi) => (keys.has(keyOf(ci, pi)) ? { ...p, x: Math.round(p.x + dx), y: Math.round(p.y + dy) } : p)));
 
+/**
+ * Keep smooth points smooth while one handle is dragged: the handle on the point's other side stays
+ * in line with it; beside a straight line the dragged handle itself keeps to the line's direction.
+ */
+export const keepSmooth = (contours, keys) => {
+  if (keys.size !== 1) return contours;
+  const [ci, pi] = parseKey([...keys][0]);
+  const c = contours[ci];
+  if (!c || !c[pi] || c[pi].on) return contours;
+  const n = c.length; const cc = c.slice(); let changed = false;
+  const sides = [-1, 1].map(d => ({ node: c[(pi + d + n) % n], i: (pi + 2 * d + 2 * n) % n })).filter(q => q.node.on && q.node.smooth && q.i !== pi);
+  const straight = sides.find(q => c[q.i].on);
+  if (straight) {
+    const { node, i } = straight; const L = Math.hypot(node.x - c[i].x, node.y - c[i].y);
+    if (L > 1e-6) {
+      const ux = (node.x - c[i].x) / L; const uy = (node.y - c[i].y) / L; const far = Math.max(1, (c[pi].x - node.x) * ux + (c[pi].y - node.y) * uy);
+      cc[pi] = { ...c[pi], x: Math.round(node.x + ux * far), y: Math.round(node.y + uy * far) }; changed = true;
+    }
+  }
+  sides.filter(q => !c[q.i].on).forEach(({ node, i }) => {
+    const vx = node.x - cc[pi].x; const vy = node.y - cc[pi].y; const len = Math.hypot(vx, vy);
+    if (len < 1e-6) return;
+    const olen = Math.hypot(c[i].x - node.x, c[i].y - node.y);
+    cc[i] = { ...c[i], x: Math.round(node.x + (vx / len) * olen), y: Math.round(node.y + (vy / len) * olen) }; changed = true;
+  });
+  if (!changed) return contours;
+  const next = contours.slice(); next[ci] = cc;
+  return next;
+};
+
 /** Quadratic runs with implied on-curve points get them as real points (so a split keeps the shape). */
 export const explicitImplied = (c) => {
   const out = [];
@@ -62,12 +92,22 @@ export const nearestSegment = (contours, x, y) => {
   contours.forEach((raw, ci) => {
     const c = explicitImplied(raw);
     segmentsOf(c).forEach(seg => {
-      for (let s = 0; s <= 40; s++) {
-        const t = s / 40;
-        const q = pointOnSegment(c, seg, t);
-        const d = Math.hypot(q.x - x, q.y - y);
-        if (!best || d < best.dist) best = { ci, seg, t, dist: d };
+      const far = (t) => { const q = pointOnSegment(c, seg, t); return Math.hypot(q.x - x, q.y - y); };
+      let t;
+      if (seg.kind === 'line') {
+        const [a, b] = seg.pts.map(i => c[i]); const dx = b.x - a.x; const dy = b.y - a.y;
+        t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      } else {
+        // the best of 41 places, then closer and closer round it
+        let s = 0; let least = Infinity;
+        for (let k = 0; k <= 40; k++) { const d = far(k / 40); if (d < least) { least = d; s = k; } }
+        let lo = Math.max(0, s - 1) / 40; let hi = Math.min(40, s + 1) / 40;
+        for (let k = 0; k < 14; k++) { const a = lo + (hi - lo) / 3; const b = hi - (hi - lo) / 3; if (far(a) < far(b)) hi = b; else lo = a; }
+        t = (lo + hi) / 2;
+        if (far(t) > least) t = s / 40;
       }
+      const d = far(t);
+      if (!best || d < best.dist) best = { ci, seg, t, dist: d };
     });
   });
   return best;
@@ -81,11 +121,11 @@ export const insertPoint = (contours, ci, seg, t) => {
   if (seg.kind === 'line') { insert = [{ ...lerp(P[0], P[1], t), on: true }]; replace = []; }
   else if (seg.kind === 'quad') {
     const c0 = lerp(P[0], P[1], t); const c1 = lerp(P[1], P[2], t); const m = lerp(c0, c1, t);
-    insert = [{ ...c0, on: false }, { ...m, on: true }, { ...c1, on: false }]; replace = [seg.pts[1]];
+    insert = [{ ...c0, on: false }, { ...m, on: true, smooth: true }, { ...c1, on: false }]; replace = [seg.pts[1]];
   } else {
     const a = lerp(P[0], P[1], t); const b = lerp(P[1], P[2], t); const d = lerp(P[2], P[3], t);
     const ab = lerp(a, b, t); const bd = lerp(b, d, t); const m = lerp(ab, bd, t);
-    insert = [{ ...a, on: false, cubic: true }, { ...ab, on: false, cubic: true }, { ...m, on: true }, { ...bd, on: false, cubic: true }, { ...d, on: false, cubic: true }];
+    insert = [{ ...a, on: false, cubic: true }, { ...ab, on: false, cubic: true }, { ...m, on: true, smooth: true }, { ...bd, on: false, cubic: true }, { ...d, on: false, cubic: true }];
     replace = [seg.pts[1], seg.pts[2]];
   }
   const round = (p) => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) });

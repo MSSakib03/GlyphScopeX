@@ -9,6 +9,9 @@
 import hbWasmBase64 from 'harfbuzzjs/dist/harfbuzz.wasm?base64';
 import subsetWasmBase64 from 'harfbuzzjs/dist/harfbuzz-subset.wasm?base64';
 import { splitScriptRuns, visualRunOrder } from './scriptRuns';
+import { kernAsGposFile } from '../fontlab/engine/layoutMerge';
+import { readSfnt, writeSfnt } from '../fontlab/engine/sfnt';
+import { colorParts, subsetColr } from '../fontlab/engine/colorGradients';
 
 const base64ToBytes = (b64) => {
   const bin = atob(b64);
@@ -40,7 +43,9 @@ const fontCache = new WeakMap(); // ArrayBuffer -> hb.Font
 const fontFor = (hb, buffer) => {
   let font = fontCache.get(buffer);
   if (!font) {
-    font = new hb.Font(new hb.Face(new hb.Blob(buffer)));
+    // this build of HarfBuzz doesn't read the old 'kern' table, as browsers do
+    let kerned = buffer; try { kerned = kernAsGposFile(buffer); } catch { /* a table it can't read: shaped as it is */ }
+    font = new hb.Font(new hb.Face(new hb.Blob(kerned)));
     fontCache.set(buffer, font);
   }
   return font;
@@ -233,6 +238,7 @@ const SET_NAME_ID = 4;
 const SET_NAME_LANG_ID = 5;
 const SET_LAYOUT_FEATURE_TAG = 6;
 // hb_subset_flags_t
+const FLAG_NO_LAYOUT_CLOSURE = 0x200;
 const FLAG_NO_HINTING = 0x1;
 const FLAG_RETAIN_GIDS = 0x2;
 const FLAG_NOTDEF_OUTLINE = 0x40;
@@ -251,6 +257,7 @@ const FLAG_GLYPH_NAMES = 0x80;
  * @param {object|null} [opts.ranges]         limit axes and keep them: { wght: [300, 700] }
  * @param {boolean} [opts.all]                keep every glyph, table and name
  * @param {boolean} [opts.dropHinting]
+ * @param {boolean} [opts.closure]            also keep what features make from the kept glyphs (default)
  * @returns {Promise<ArrayBuffer>} sfnt (TTF/OTF) data
  */
 /** Table tags of an sfnt font (TrueType/OpenType), or an empty set when it isn't one. */
@@ -265,7 +272,44 @@ const sfntTables = (bytes) => {
   return tags;
 };
 
-export const subsetFont = async (buffer, { unicodes = [], glyphIds = [], pin = null, ranges = null, all = false, dropHinting = false } = {}) => {
+export const subsetFont = async (buffer, opts = {}) => {
+  const tables = sfntTables(new Uint8Array(buffer));
+  // kerning in an old 'kern' table beside a GPOS without any would be dropped: it goes into the GPOS
+  let source = buffer;
+  if (tables.has('kern') && tables.has('GPOS')) try { source = kernAsGposFile(buffer); } catch { /* unreadable: as it is */ }
+  if (!tables.has('COLR') || !tables.has('CPAL')) return runSubset(source, opts);
+
+  // This build leaves the colour tables out, so they are made again for the glyphs that are kept
+  const { tables: own } = readSfnt(source); const colr = own.get('COLR');
+  let ids = null; let glyphIds = new Set(opts.glyphIds || []);
+  if (opts.all) ids = new Map(Array.from({ length: glyphCount(own) }, (_, i) => [i, i]));
+  else for (;;) { // the kept glyphs can bring colour layers, and those (by the font's rules) more glyphs
+    ids = await keptGlyphs(source, { ...opts, glyphIds });
+    const missing = [...colorParts(colr, ids.keys())].filter(g => !ids.has(g) && !glyphIds.has(g));
+    if (!missing.length) break;
+    glyphIds = new Set([...glyphIds, ...missing]);
+  }
+  const { tables: out, flavor } = readSfnt(await runSubset(source, { ...opts, glyphIds }));
+  const made = subsetColr(colr, ids);
+  if (made) { out.set('COLR', made); out.set('CPAL', own.get('CPAL')); }
+  return writeSfnt(out, flavor);
+};
+
+const u16At = (b, at) => (b[at] << 8) | b[at + 1];
+const glyphCount = (tables) => u16At(tables.get('maxp'), 4);
+/** Which glyphs a subset keeps: old glyph id → new one. Read from a trial font whose widths are the glyph ids. */
+const keptGlyphs = async (buffer, opts) => {
+  const { tables, flavor } = readSfnt(buffer); const n = glyphCount(tables);
+  const hmtx = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { hmtx[i * 4] = i >> 8; hmtx[i * 4 + 1] = i & 255; }
+  const hhea = tables.get('hhea').slice(); hhea[34] = n >> 8; hhea[35] = n & 255;
+  ['HVAR', 'gvar', 'avar', 'MVAR', 'cvar', 'COLR', 'CPAL'].forEach(t => tables.delete(t));
+  tables.set('hmtx', hmtx); tables.set('hhea', hhea);
+  const { tables: out } = readSfnt(await runSubset(writeSfnt(tables, flavor), opts));
+  const count = glyphCount(out); const m = u16At(out.get('hhea'), 34); const w = out.get('hmtx');
+  return new Map(Array.from({ length: count }, (_, i) => [u16At(w, Math.min(i, m - 1) * 4), i]));
+};
+
+const runSubset = async (buffer, { unicodes = [], glyphIds = [], pin = null, ranges = null, all = false, dropHinting = false, closure = true } = {}) => {
   const ex = await loadSubsetter();
   const bytes = new Uint8Array(buffer);
   const ptr = ex.malloc(bytes.byteLength);
@@ -298,6 +342,7 @@ export const subsetFont = async (buffer, { unicodes = [], glyphIds = [], pin = n
 
     let flags = ex.hb_subset_input_get_flags(input) | FLAG_NOTDEF_OUTLINE | FLAG_GLYPH_NAMES;
     if (dropHinting) flags |= FLAG_NO_HINTING;
+    if (!closure) flags |= FLAG_NO_LAYOUT_CLOSURE;
     // HarfBuzz drops the old 'kern' table and can't renumber its glyphs. A font whose only
     // kerning is there keeps the table as it is, with its glyph numbers unchanged.
     const tables = sfntTables(bytes);

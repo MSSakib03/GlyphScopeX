@@ -168,7 +168,7 @@ face for collections). Parsing yields every 500 glyphs; damaged files get a read
 
 | What | Where | Module |
 |---|---|---|
-| Open fonts (raw sfnt bytes) | IndexedDB `glyphscopex`, store `fonts`, key `fileName|fileSize|sourceFormat` | `utils/fontStore.js` |
+| Open fonts (raw sfnt bytes) | IndexedDB `glyphscopex`, store `fonts`, key `fileName|fileSize|sourceFormat`, for a font built in the Studio also `|projectId` | `utils/fontStore.js` |
 | Font order and active font | localStorage `glyphscopex-fonts-v1` | `utils/fontStore.js` |
 | Per-glyph overrides, removed glyphs, clipping fixes, axis positions (up to 30 fonts) | localStorage `glyphscopex.fontEdits.v1` | `utils/fontEdits.js` |
 | App preferences (glyph settings without moves, export options, sidebar, card size…) | localStorage `glyphscopex-prefs-v1` | `loadPrefs` / `savePrefs` in `utils/utils.js` |
@@ -347,7 +347,7 @@ lazily loads wawoff2's compress or decompress binding as raw source, runs it wit
   `unsafe-eval` and `wasm-unsafe-eval` for the WASM modules).
 - `theme-init`: adds `public/theme-init.js` to the page head.
 - `service-worker`: writes `sw.js` from `src/sw-template.js` with every file of the build and of
-  `public/` and a cache name from a hash of that list. The worker keeps them all on install,
+  `public/` and a cache name from a hash of their names and contents. The worker keeps them all on install,
   answers pages network first (the kept start page offline) and other files from the cache, and
   drops older caches when it takes over. `src/pwa.js` registers it (built site over https or
   localhost only, never the desktop app's `file://`), says once that the app works offline, offers
@@ -519,7 +519,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   in a lazy chunk) for union, difference, intersection and simplify under the non-zero rule.
   Results are rounded to units, slivers from rounding dropped, and directions set for TrueType.
   An outline overlaps when simplify changes its contours. Refused for variable fonts.
-- **Every script** (`engine/scripts.js`): a table of 60 scripts by ISO 15924 id with their
+- **Every script** (`engine/scripts.js`, with the rarer ones in `engine/moreScripts.js`): a table of
+  166 scripts by ISO 15924 id with their
   OpenType tags, direction, shaping model (simple, arabic, hebrew, indic, use, thai, hangul, cjk,
   mongolian), virama, vowel and consonant ranges, default proportions, a sample and the letters
   spacing is measured against. `scriptOf(cp)` reads a character's script from the JS regex

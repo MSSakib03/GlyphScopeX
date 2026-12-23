@@ -10,17 +10,25 @@ export const listParts = (store = storage()) => {
   try { const v = JSON.parse(store?.getItem(KEY) || '[]'); return Array.isArray(v) ? v.filter(x => x && x.name && Array.isArray(x.contours)) : []; } catch { return []; }
 };
 
-const write = (list, store) => { try { store?.setItem(KEY, JSON.stringify(list.slice(0, MAX))); } catch { /* full or blocked: keep what is there */ } return list; };
+/** Store the list. @returns what is stored now: the list as it was when the storage is full or blocked */
+const write = (list, store) => { try { if (!store) return []; store.setItem(KEY, JSON.stringify(list)); return list; } catch { return listParts(store); } };
 
-/** Save contours under a name (a same-named part is replaced), newest first. Points are kept relative to their own bottom-left corner. */
+export const partsFull = (list) => list.length >= MAX;
+/** A name no part has yet: "dot", then "dot 2". */
+export const freePartName = (name, list) => { const used = new Set(list.map(p => p.name)); let n = name; for (let k = 2; used.has(n); k++) n = `${name} ${k}`; return n; };
+
+/** Save contours under a name (a same-named part is replaced), newest first. Points are kept relative to their own bottom-left corner. A full library takes no more: the list comes back as it was. */
 export const saveCurrentPart = (name, contours, upm, store = storage()) => {
   const clean = String(name || '').trim();
   if (!clean || !contours?.length) return listParts(store);
   let x0 = Infinity; let y0 = Infinity;
   contours.forEach(c => c.forEach(p => { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); }));
   const part = { name: clean, upm, saved: Date.now(), contours: contours.map(c => c.map(p => ({ x: Math.round(p.x - x0), y: Math.round(p.y - y0), on: p.on !== false, ...(p.cubic ? { cubic: true } : {}) }))) };
-  return write([part, ...listParts(store).filter(p => p.name !== clean)], store);
+  const list = listParts(store); const others = list.filter(p => p.name !== clean);
+  return partsFull(others) ? list : write([part, ...others], store);
 };
+/** Put a part that was removed back where it was. */
+export const restorePart = (part, at, store = storage()) => { const list = listParts(store); if (list.some(p => p.name === part.name)) return list; return write([...list.slice(0, at), part, ...list.slice(at)], store); };
 
 export const removePart = (name, store = storage()) => write(listParts(store).filter(p => p.name !== name), store);
 

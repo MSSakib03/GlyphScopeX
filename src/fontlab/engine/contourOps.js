@@ -64,7 +64,7 @@ export const toSegments = (c) => {
   const segs = segmentsOf(e);
   return segs.map(s => ({ kind: s.kind, P: s.pts.map(i => e[i]) }));
 };
-const fromSegments = (segs) => {
+export const fromSegments = (segs) => {
   const out = [];
   segs.forEach((s) => {
     out.push({ ...rp(s.P[0]), on: true, cubic: undefined, smooth: s.P[0].smooth });
@@ -260,17 +260,25 @@ export const tensions = (contours) => {
   return out;
 };
 
+/** Move chosen points along one axis by `by` (key → distance); the handles of a point that are not chosen themselves go with it. */
+const moveWithHandles = (contours, by, ax) => contours.map((c, ci) => c.map((p, pi) => {
+  let d = by.get(keyOf(ci, pi));
+  if (d === undefined && !p.on) {
+    const n = c.length; const near = [(pi - 1 + n) % n, (pi + 1) % n].filter(j => c[j].on).map(j => by.get(keyOf(ci, j))).filter(v => v !== undefined);
+    if (near.length) d = near.reduce((s, v) => s + v, 0) / near.length;
+  }
+  return d === undefined ? p : { ...p, [ax]: r(p[ax] + d) };
+}));
+
 /** Line the selected points up (FontLab "Align Points", FontForge "Average Points"). edge: left|right|top|bottom|hcenter|vcenter */
 export const alignPoints = (contours, keys, edge) => {
   const pts = [...keys].map(parseKey).map(([ci, pi]) => contours[ci]?.[pi]).filter(Boolean);
   if (pts.length < 2) return contours;
   const xs = pts.map(p => p.x); const ys = pts.map(p => p.y);
   const v = { left: Math.min(...xs), right: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys), hcenter: (Math.min(...xs) + Math.max(...xs)) / 2, vcenter: (Math.min(...ys) + Math.max(...ys)) / 2 }[edge];
-  const horiz = ['left', 'right', 'hcenter'].includes(edge);
-  return contours.map((c, ci) => c.map((p, pi) => {
-    if (!keys.has(keyOf(ci, pi))) return p;
-    return horiz ? { ...p, x: r(v) } : { ...p, y: r(v) };
-  }));
+  const ax = ['left', 'right', 'hcenter'].includes(edge) ? 'x' : 'y';
+  const by = new Map([...keys].map((k) => { const [ci, pi] = parseKey(k); const p = contours[ci]?.[pi]; return p ? [k, v - p[ax]] : null; }).filter(Boolean));
+  return moveWithHandles(contours, by, ax);
 };
 
 /** Space three or more selected points evenly (FontForge "Space Points"), along the direction they spread most. */
@@ -283,8 +291,7 @@ export const distributePoints = (contours, keys) => {
   const ax = horiz ? 'x' : 'y';
   pts.sort((a, b) => a.p[ax] - b.p[ax]);
   const lo = pts[0].p[ax]; const hi = pts[pts.length - 1].p[ax];
-  const want = new Map(pts.map((o, i) => [keyOf(o.ci, o.pi), lo + ((hi - lo) * i) / (pts.length - 1)]));
-  return contours.map((c, ci) => c.map((p, pi) => { const v = want.get(keyOf(ci, pi)); return v === undefined ? p : { ...p, [ax]: r(v) }; }));
+  return moveWithHandles(contours, new Map(pts.map((o, i) => [keyOf(o.ci, o.pi), lo + ((hi - lo) * i) / (pts.length - 1) - o.p[ax]])), ax);
 };
 
 /** Sort contours: outer shapes by their left edge, then top to bottom (FontForge "Canonical Contour Order"). */
@@ -306,15 +313,19 @@ export const offsetContours = (contours, d) => contours.map((c) => {
   });
 });
 
-/** Where the line a→b crosses the outline, nearest a first: [{ x, y, t }] (FontForge's ruler). Curves are flattened finely. */
-export const lineHits = (contours, a, b, steps = 32) => {
+/**
+ * Where the line a→b crosses the outline, nearest a first: [{ x, y, t, turn }] (FontForge's ruler).
+ * Curves are flattened finely; `turn` is 1 or -1 by the way the outline crosses. Crossings in one
+ * place count once, except with `every` (for counting how the ink winds).
+ */
+export const lineHits = (contours, a, b, steps = 32, every = false) => {
   const hits = [];
   const segHit = (p, q) => {
     const d = (b.x - a.x) * (q.y - p.y) - (b.y - a.y) * (q.x - p.x);
     if (Math.abs(d) < 1e-9) return;
     const t = ((p.x - a.x) * (q.y - p.y) - (p.y - a.y) * (q.x - p.x)) / d;
     const u = ((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / d;
-    if (t >= 0 && t <= 1 && u >= 0 && u < 1) hits.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, t });
+    if (t >= 0 && t <= 1 && u >= 0 && u < 1) hits.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, t, turn: Math.sign(d) });
   };
   contours.forEach((c) => {
     toSegments(c).forEach((s) => {
@@ -328,18 +339,18 @@ export const lineHits = (contours, a, b, steps = 32) => {
       for (let k = 0; k < pts.length - 1; k++) segHit(pts[k], pts[k + 1]);
     });
   });
-  return hits.sort((x, y) => x.t - y.t).filter((h, i, arr) => i === 0 || Math.hypot(h.x - arr[i - 1].x, h.y - arr[i - 1].y) > 0.5);
+  return hits.sort((x, y) => x.t - y.t).filter((h, i, arr) => every || i === 0 || Math.hypot(h.x - arr[i - 1].x, h.y - arr[i - 1].y) > 0.5);
 };
 
 // ---- points where contours cross (FontLab "Find intersections") --------------------------------
 
-const ptAt = (s, t) => {
+export const ptAt = (s, t) => {
   const P = s.P; const u = 1 - t;
   if (s.kind === 'cubic') return { x: u * u * u * P[0].x + 3 * u * u * t * P[1].x + 3 * u * t * t * P[2].x + t * t * t * P[3].x, y: u * u * u * P[0].y + 3 * u * u * t * P[1].y + 3 * u * t * t * P[2].y + t * t * t * P[3].y };
   if (s.kind === 'quad') return { x: u * u * P[0].x + 2 * u * t * P[1].x + t * t * P[2].x, y: u * u * P[0].y + 2 * u * t * P[1].y + t * t * P[2].y };
   return { x: P[0].x + (P[1].x - P[0].x) * t, y: P[0].y + (P[1].y - P[0].y) * t };
 };
-const splitAny = (s, ts) => {
+export const splitAny = (s, ts) => {
   if (s.kind !== 'line') return splitAt(s, ts);
   const sorted = [...new Set(ts.map(t => +t.toFixed(4)))].sort((a, b) => a - b);
   const pts = [s.P[0], ...sorted.map(t => ({ ...ptAt(s, t), smooth: undefined })), s.P[1]];

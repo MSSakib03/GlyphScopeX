@@ -11,22 +11,29 @@ import { fieldCls, labelCls } from '../fontlab/labUtils';
  *
  * With `allowLink`, text that is not a number (such as "n" or "o+10") is handed to `onLink`
  * instead, and `linkHint` shows what it works out to.
+ *
+ * `relative` is for a field that does something each time (turn by …): it goes back to its value
+ * once the number is used, so leaving it does nothing more.
  */
-const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, round = true, disabled = false, allowLink = false, link = '', onLink, linkHint = null, title, className, inputClassName, ariaLabel, suffix }) => {
+const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, round = true, relative = false, disabled = false, allowLink = false, link = '', onLink, linkHint = null, title, className, inputClassName, ariaLabel, suffix }) => {
   const tr = useT();
   const shown = allowLink && link ? link : (value === null || value === undefined || Number.isNaN(value) ? '' : String(round ? Math.round(value) : +(+value).toFixed(2)));
   const [text, setText] = useState(shown);
   const [focused, setFocused] = useState(false);
+  const [typed, setTyped] = useState(false); // something is written here that is not applied yet
   const [was, setWas] = useState(shown);
-  if (was !== shown && !focused) { setWas(shown); setText(shown); }
+  if (was !== shown && !(focused && typed)) { setWas(shown); setText(shown); }
   const clamp = (v) => Math.max(min, Math.min(max, round ? Math.round(v) : v));
+  const cancelled = useRef(false);
   const commit = () => {
-    const t = text.trim();
-    if (t === shown) return;
+    const t = text.trim(); const skip = cancelled.current || !typed;
+    // the field shows its value again; a new one comes with the next render (or none, when it was over the limit)
+    cancelled.current = false; setTyped(false); setText(shown);
+    if (skip || t === shown) return;
     if (allowLink && onLink && t !== '' && !Number.isFinite(readNumber(t, value || 0))) { onLink(t); return; }
     if (allowLink && onLink && link && t === '') { onLink(''); return; }
     const v = readNumber(t, value || 0);
-    if (Number.isFinite(v)) { if (allowLink && link) onLink?.(''); onChange(clamp(v)); } else setText(shown);
+    if (Number.isFinite(v)) { if (allowLink && link) onLink?.(''); onChange(clamp(v)); }
   };
 
   // drag the label to change the value
@@ -50,37 +57,40 @@ const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = 
     const d = drag.current; drag.current = null;
     if (!d?.moved) return;
     const v = readNumber(text, d.start);
+    setTyped(false); setText(shown);
     if (Number.isFinite(v) && v !== d.start) onChange(clamp(v));
   };
+  const onLabelCancel = () => { if (drag.current?.moved) setText(shown); drag.current = null; };
 
   return (
     <label className={cn('block min-w-0', className)} title={title}>
       {label && (
         <span
           className={cn(labelCls, 'flex items-center gap-1 select-none', !disabled && 'cursor-ew-resize')}
-          onPointerDown={onLabelDown} onPointerMove={onLabelMove} onPointerUp={onLabelUp} onPointerCancel={onLabelUp}
+          onPointerDown={onLabelDown} onPointerMove={onLabelMove} onPointerUp={onLabelUp} onPointerCancel={onLabelCancel}
         >{tr(label)}{allowLink && link && linkHint && <span className={cn('ml-auto tabular-nums', linkHint.error ? 'text-red-600 dark:text-red-400' : 'text-brand-600 dark:text-brand-400')} title={linkHint.error || 'What the link works out to'}>{linkHint.error ? '!' : linkHint.value}</span>}</span>
       )}
       <span className="relative block">
         <input
           type="text" inputMode={allowLink ? 'text' : 'decimal'} value={text} disabled={disabled} aria-label={ariaLabel || label}
-          onFocus={(e) => { setFocused(true); e.target.select(); }}
+          onFocus={(e) => { cancelled.current = false; setFocused(true); e.target.select(); }}
           onBlur={() => { setFocused(false); commit(); }}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => { setTyped(true); setText(e.target.value); }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') { e.preventDefault(); commit(); e.currentTarget.blur(); }
-            else if (e.key === 'Escape') { e.preventDefault(); setText(shown); e.currentTarget.blur(); }
+            // leaving the field is what applies it, once
+            if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+            else if (e.key === 'Escape') { e.preventDefault(); cancelled.current = true; e.currentTarget.blur(); }
             else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !(allowLink && link)) {
               e.preventDefault();
               const cur = readNumber(text, value || 0);
               const base = Number.isFinite(cur) ? cur : (value || 0);
               const v = clamp(base + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1));
-              setText(String(v)); onChange(v);
+              setTyped(false); setText(relative ? shown : String(v)); onChange(v);
             }
           }}
           className={cn(fieldCls, 'mt-0.5 py-1 tabular-nums', allowLink && link && 'text-brand-700 dark:text-brand-300', suffix && 'pr-7', inputClassName)}
         />
-        {suffix && <span className="absolute right-2 top-1/2 -translate-y-1/2 mt-px text-[10px] text-gray-400 pointer-events-none">{suffix}</span>}
+        {suffix && <span className="absolute right-2 top-1/2 -translate-y-1/2 mt-px text-[10px] text-gray-500 dark:text-gray-400 pointer-events-none">{suffix}</span>}
       </span>
     </label>
   );

@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../fontlab/i18n';
 
-const VerticalColumn = ({ buffer, text, features, current, onPick, upm }) => {
+const VerticalColumn = ({ buffer, text, features, current, onPick, upm, nameOf }) => {
   const tr = useT();
   const [hb, setHb] = useState(null);
   const [size, setSize] = useState(48);
@@ -26,19 +26,25 @@ const VerticalColumn = ({ buffer, text, features, current, onPick, upm }) => {
   const columns = useMemo(() => {
     if (!hb || !buffer || !plain) return [];
     try {
-      const lay = hb.m.layoutColumn(hb.x, buffer, plain, { fontSize: size, features });
-      // break into columns that fit the height (between glyphs, never inside a cluster)
-      const room = h - size; const cols = []; let col = []; let top = 0;
-      lay.glyphs.forEach((g) => {
-        if (col.length && g.y - top > room) { cols.push(col); col = []; top = g.y; }
-        col.push({ ...g, y: g.y - top });
+      const room = h - size; const cols = [];
+      plain.split('\n').forEach((part) => {
+        if (!part) { cols.push([]); return; }
+        const lay = hb.m.layoutColumn(hb.x, buffer, part, { fontSize: size, features });
+        // break into columns that fit the height (between glyphs, never inside a cluster)
+        let col = []; let top = 0; let was = null;
+        lay.glyphs.forEach((g) => {
+          if (col.length && g.y - top > room && g.cluster !== was) { cols.push(col); col = []; top = g.y; }
+          col.push({ ...g, y: g.y - top }); was = g.cluster;
+        });
+        if (col.length) cols.push(col);
       });
-      if (col.length) cols.push(col);
       return cols.map(c => c.map(g => ({ ...g, d: hb.m.glyphPathData(hb.x, buffer, g.id, { fontSize: size, ox: 0, oy: 0 }) })));
     } catch { return []; }
   }, [hb, buffer, plain, size, features, h]);
   const colW = size * 1.25;
   const width = Math.max(colW, columns.length * colW);
+  // the first column is the one at the right, unless they run left to right
+  useEffect(() => { const el = ref.current; if (el) el.scrollLeft = mongolian ? 0 : el.scrollWidth; }, [width, mongolian]);
   return (
     <aside className="w-56 shrink-0 border-l border-gray-200 dark:border-gray-800 flex flex-col min-h-0 bg-white dark:bg-gray-950" aria-label={tr('Vertical text')}>
       <div className="flex items-center gap-2 px-2 py-1.5 border-b border-gray-200 dark:border-gray-800 text-[11px] text-gray-500">
@@ -56,7 +62,8 @@ const VerticalColumn = ({ buffer, text, features, current, onPick, upm }) => {
                 <g key={ci}>
                   <line x1={cx} x2={cx} y1={4} y2={h - 4} className="stroke-gray-100 dark:stroke-gray-800" />
                   {c.map((g, i) => (
-                    <path key={i} d={g.d} transform={`translate(${cx + g.x} ${size * 0.1 + g.y})`} onClick={() => onPick?.(g.id)}
+                    <path key={i} d={g.d} transform={`translate(${cx + g.x} ${size * 0.1 + g.y})`} role="button" tabIndex={0} aria-label={nameOf?.(g.id) || `${tr('Glyph')} ${g.id}`} aria-pressed={g.id === current} onClick={() => onPick?.(g.id)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick?.(g.id); } }}
                       className={g.id === current ? 'fill-brand-600 dark:fill-brand-400 cursor-pointer' : 'fill-gray-900 dark:fill-gray-100 hover:fill-brand-700 cursor-pointer'} />
                   ))}
                 </g>

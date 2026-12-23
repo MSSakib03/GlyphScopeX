@@ -7,14 +7,31 @@ export const useNarrow = (px) => {
   return narrow;
 };
 
+/** After a menu closes: the focus goes back to its button when the keyboard was in it (a mouse needs no focus there). */
+export const backToButton = (root, always = false) => {
+  const at = document.activeElement;
+  if (!root?.contains(at) || !(always || at.matches(':focus-visible'))) return;
+  (root.querySelector('[aria-expanded="true"]') || root.querySelector('button'))?.focus({ preventScroll: true });
+};
+
 /** Close a pop-over when the pointer goes down outside it or Esc is pressed. */
 export const useDismiss = (open, close, ref) => {
   useEffect(() => {
     if (!open) return undefined;
     const down = (e) => { if (ref.current && !ref.current.contains(e.target)) close(); };
-    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); backToButton(ref.current, true); close(); } };
     window.addEventListener('pointerdown', down, true);
     window.addEventListener('keydown', key, true);
     return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); };
   }, [open, close, ref]);
 };
+
+/** Up, Down, Home and End move through a menu (they must not reach the canvas behind it). */
+export const menuKeys = (e) => {
+  const items = [...e.currentTarget.querySelectorAll('[role^="menuitem"]:not([disabled])')]; const at = items.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
+  if (to === undefined || !items.length) return;
+  e.preventDefault(); e.stopPropagation(); items[(to + items.length) % items.length].focus();
+};
+/** Put the focus on the first item of a menu that opens. */
+export const useMenuFocus = (ref, open = true) => useEffect(() => { if (open) ref.current?.querySelector('[role^="menuitem"]:not([disabled])')?.focus({ preventScroll: true }); }, [ref, open]);

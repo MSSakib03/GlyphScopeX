@@ -8,16 +8,18 @@ import { cn, capAndXHeight, getFontName, getVariationAxes, getNamedInstances, is
 /** Character sets used for the "language support" check. */
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const chars = (s) => Array.from(s).map(c => c.codePointAt(0));
+// Devanagari letters for writing southern languages (short e and o, ऩ ऱ ळ ऴ), which Hindi doesn't use
+const SOUTHERN_DEVANAGARI = new Set([0x904, 0x90E, 0x912, 0x929, 0x931, 0x933, 0x934, 0x946, 0x94A]);
 const LANGUAGE_SETS = [
   { name: 'English', sample: 'Sphinx of black quartz', cps: [...range(0x41, 0x5A), ...range(0x61, 0x7A), ...range(0x30, 0x39)] },
   { name: 'Western European', cps: chars('ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖØÙÚÛÜÝßàáâãäåæçèéêëìíîïñòóôõöøùúûüýÿŒœ€') },
   { name: 'Central European', cps: chars('ĄąĆćČčĎďĘęĚěĹĺĽľŁłŃńŇňŐőŔŕŘřŚśŠšŤťŮůŰűŹźŻżŽž') },
   { name: 'Turkish', cps: chars('ÇçĞğİıÖöŞşÜü') },
   { name: 'Vietnamese', cps: chars('ĂăÂâĐđÊêÔôƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ') },
-  { name: 'Greek', sample: 'Ξεσκεπάζω τὴν ψυχοφθόρα', cps: [...range(0x391, 0x3A1), ...range(0x3A3, 0x3A9), ...range(0x3B1, 0x3C9)] },
+  { name: 'Greek', sample: 'Ξεσκεπάζω την ψυχοφθόρα', cps: [0x386, ...range(0x388, 0x38A), 0x38C, ...range(0x38E, 0x3A1), ...range(0x3A3, 0x3CE)] },
   { name: 'Cyrillic (Russian)', sample: 'Съешь же ещё этих', cps: [...range(0x410, 0x44F), 0x401, 0x451] },
   { name: 'Bengali / Bangla', sample: 'আমার সোনার বাংলা', cps: [...range(0x985, 0x98C), 0x98F, 0x990, ...range(0x993, 0x9A8), ...range(0x9AA, 0x9B0), 0x9B2, ...range(0x9B6, 0x9B9), ...range(0x9BE, 0x9C4), 0x9C7, 0x9C8, 0x9CB, 0x9CC, 0x9CD, 0x981, 0x982, 0x983, 0x9DC, 0x9DD, 0x9DF, ...range(0x9E6, 0x9EF), 0x9CE] },
-  { name: 'Devanagari (Hindi)', sample: 'नमस्ते दुनिया', cps: [...range(0x905, 0x914), ...range(0x915, 0x939), ...range(0x93E, 0x94D), ...range(0x966, 0x96F)] },
+  { name: 'Devanagari (Hindi)', sample: 'नमस्ते दुनिया', cps: [...range(0x901, 0x903), ...range(0x905, 0x939), 0x93C, ...range(0x93E, 0x94D), ...range(0x966, 0x96F)].filter(c => !SOUTHERN_DEVANAGARI.has(c)) },
   { name: 'Arabic', sample: 'مرحبا بالعالم', cps: [...range(0x621, 0x63A), ...range(0x641, 0x64A), ...range(0x660, 0x669)] },
   { name: 'Hebrew', sample: 'שלום עולם', cps: range(0x5D0, 0x5EA) },
   { name: 'Thai', sample: 'สวัสดีชาวโลก', cps: [...range(0xE01, 0xE2E), ...range(0xE30, 0xE3A), ...range(0xE40, 0xE4E)] },
@@ -30,7 +32,7 @@ const featureTags = (table) => {
   return [...new Set(list.map(f => f.tag).filter(Boolean))].sort();
 };
 
-const formatBytes = (n) => (n ? (n > 1048576 ? `${(n / 1048576).toFixed(2)} MB` : `${Math.round(n / 1024)} KB`) : '—');
+const formatBytes = (n) => (n ? (n > 1048576 ? `${(n / 1048576).toFixed(2)} MB` : n < 1024 ? plural(n, 'byte') : `${Math.round(n / 1024)} KB`) : '—');
 
 const Stat = ({ label, value, sub }) => (
   <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3">
@@ -115,9 +117,8 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock }) => {
     const drawable = [...cps].filter(c => c > 0x20 && !(c >= 0x7F && c <= 0xA0) && !(c >= 0xD800 && c <= 0xDFFF) && !/[\p{Cc}\p{Cf}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}]/u.test(String.fromCodePoint(c))).sort((a, b) => a - b);
     const latinHero = [...'AaGgRr0123'].every(ch => cps.has(ch.codePointAt(0)));
     // Letters first, so a Bengali font doesn't lead with the ASCII punctuation it also has
-    const letters = drawable.filter(c => /\p{L}/u.test(String.fromCodePoint(c)));
-    const heroCodes = [...letters, ...drawable.filter(c => !letters.includes(c))].slice(0, 10);
-    const hero = latinHero ? 'Aa Gg Rr 0123' : String.fromCodePoint(...heroCodes);
+    const isLetter = (c) => /\p{L}/u.test(String.fromCodePoint(c));
+    const hero = latinHero ? 'Aa Gg Rr 0123' : String.fromCodePoint(...[...drawable.filter(isLetter), ...drawable.filter(c => !isLetter(c))].slice(0, 10));
     const specimens = languages.filter(l => l.sample && l.pct >= 95).slice(0, 3).map(l => l.sample);
     if (specimens.length === 0 && drawable.length > 10) specimens.push(String.fromCodePoint(...drawable.slice(10, 50)));
 

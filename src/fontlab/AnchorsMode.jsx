@@ -41,8 +41,11 @@ const AnchorsMode = ({ project, apply, family }) => {
   const classes = useMemo(() => project.anchors || [], [project.anchors]);
   const [classId, setClassId] = useState(null);
   const cls = classes.find(c => c.id === classId) || classes[0] || null;
-  const markNames = cls ? Object.keys(cls.marks) : [];
-  const baseNames = cls ? Object.keys(cls.bases) : [];
+  const gidOf = useMemo(() => { const m = new Map(); project.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); return m; }, [project.glyphs]);
+  // a group keeps the points of deleted glyphs (they may come back); only what is there can be shown
+  const inFont = (points) => Object.keys(points).filter(n => gidOf.has(n));
+  const markNames = cls ? inFont(cls.marks) : [];
+  const baseNames = cls ? inFont(cls.bases) : [];
   const [markSel, setMarkSel] = useState(null);
   const [baseSel, setBaseSel] = useState(null);
   const mark = markNames.includes(markSel) ? markSel : markNames[0] || null;
@@ -50,7 +53,6 @@ const AnchorsMode = ({ project, apply, family }) => {
   const [newKind, setNewKind] = useState('base');
   const [sample, setSample] = useState('');
 
-  const gidOf = useMemo(() => { const m = new Map(); project.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); return m; }, [project.glyphs]);
   const fontAnchors = useMemo(() => readFontAnchors(project.raw.GPOS), [project.raw.GPOS]);
   const fontGroups = fontAnchors.length;
   const { anchorProblems } = useMemo(() => buildRuleTables(project), [project]);
@@ -76,7 +78,7 @@ const AnchorsMode = ({ project, apply, family }) => {
   };
   // A new mark keeps its present place on the group's first letter; a new letter keeps the present place of the group's first mark
   const addMarks = (p, c, names) => {
-    const firstBase = Object.keys(c.bases)[0];
+    const firstBase = inFont(c.bases)[0];
     const entries = names.filter(n => !c.marks[n]).map(n => {
       if (!firstBase) { const fp = fontAnchors.length ? fontPlacementAny(n, 'mark') : null; return [n, fp || [0, 0]]; }
       return [n, sub(c.bases[firstBase], currentOrigin(firstBase, n))];
@@ -84,7 +86,7 @@ const AnchorsMode = ({ project, apply, family }) => {
     return setAnchors(p, c.id, 'marks', entries);
   };
   const addBases = (p, c, names) => {
-    const firstMark = Object.keys(c.marks)[0];
+    const firstMark = inFont(c.marks)[0];
     const entries = names.filter(n => !c.bases[n]).map(n => [n, firstMark ? add(currentOrigin(n, firstMark), c.marks[firstMark]) : [project.glyphs[gidOf.get(n)]?.advance || 0, 0]]);
     return setAnchors(p, c.id, 'bases', entries);
   };
@@ -149,12 +151,13 @@ const AnchorsMode = ({ project, apply, family }) => {
     if (d?.last && (d.last[0] !== d.from[0] || d.last[1] !== d.from[1])) apply(p => setAnchors(p, cls.id, 'bases', [[base, d.last]]), `Moved ${label(project, mark)} on ${label(project, base)}`);
     setLive(null);
   };
+  const cancel = () => { drag.current = null; setLive(null); };
   const nudge = (e) => {
     const step = e.shiftKey ? 10 : 1;
     const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
     if (!d || !baseAt) return;
     e.preventDefault();
-    apply(p => setAnchors(p, cls.id, 'bases', [[base, add(baseAt, d)]]), `Moved ${label(project, mark)} on ${label(project, base)}`);
+    apply(p => setAnchors(p, cls.id, 'bases', [[base, add(p.anchors.find(c => c.id === cls.id)?.bases[base] || baseAt, d)]]), `Moved ${label(project, mark)} on ${label(project, base)}`, { merge: `nudge${cls.id}${base}` });
   };
   const setPoint = (role, name, axis, value) => {
     const cur = cls[role][name];
@@ -183,7 +186,7 @@ const AnchorsMode = ({ project, apply, family }) => {
         </div>
         <div className="flex flex-wrap gap-1.5">
           {starts.flatMap(st => ['below', 'above'].filter(w => st[w].length).map(w => (
-            <Button key={`${st.id}-${w}`} size="sm" variant="outline" onClick={() => startScript(st, w)} title={`${st[w].length} marks and ${st.bases.length} letters`}>Start: {st.name} {w} ({st[w].slice(0, 3).map(n => { const g = project.glyphs[gidOf.get(n)]; return g?.unicodes?.[0] ? `◌${String.fromCodePoint(g.unicodes[0])}` : n; }).join(' ')})</Button>
+            <Button key={`${st.id}-${w}`} size="sm" variant="outline" onClick={() => startScript(st, w)} title={`${plural(st[w].length, 'mark')} and ${plural(st.bases.length, 'letter')}`}>Start: {st.name} {w} ({st[w].slice(0, 3).map(n => { const g = project.glyphs[gidOf.get(n)]; return g?.unicodes?.[0] ? `◌${String.fromCodePoint(g.unicodes[0])}` : n; }).join(' ')})</Button>
           )))}
           {fontGroups > 0 && <Button size="sm" variant="outline" onClick={importFont} title="Copy the font's own mark positions here to change them"><Download size={14} /> Bring in the font’s positions</Button>}
         </div>
@@ -235,8 +238,8 @@ const AnchorsMode = ({ project, apply, family }) => {
           </div>
           <div className="grid lg:grid-cols-[minmax(0,1fr)_14rem] gap-3">
             <svg ref={svgRef} viewBox={`${view.left} ${-view.top} ${vw} ${vh}`} className="w-full h-[min(52vh,420px)] touch-none select-none rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-100 dark:border-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-              tabIndex={0} role="img" aria-label={`${label(project, mark)} on ${label(project, base)}. Drag the mark, or use the arrow keys (Shift for 10 units).`} onKeyDown={nudge}
-              onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+              tabIndex={0} role="application" aria-label={`${label(project, mark)} on ${label(project, base)}. Drag the mark, or use the arrow keys (Shift for 10 units).`} onKeyDown={nudge}
+              onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}>
               <line x1={view.left} x2={view.right} y1={0} y2={0} className="stroke-gray-300 dark:stroke-gray-700" strokeWidth={stroke} />
               <rect x={0} y={-view.top} width={Math.max(1, project.glyphs[bGid].advance)} height={vh} className="fill-gray-100/70 dark:fill-gray-800/40" />
               <path d={glyphPath(project, bGid)} transform="scale(1 -1)" className="fill-gray-900 dark:fill-gray-100" />

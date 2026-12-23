@@ -8,7 +8,7 @@ import WebPreview from './WebPreview';
 import ConjunctCheck from './ConjunctCheck';
 import { clusterScriptsOf, everydayClusters } from './engine/conjuncts';
 import { extremesText } from './engine/scripts';
-import { loadPathOps, glyphsWithOverlaps, removeOverlapsIn } from './engine/pathops';
+import { loadPathOps, hasOverlaps, removeOverlapsIn } from './engine/pathops';
 
 const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
 const TONE = {
@@ -89,17 +89,34 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
   );
 };
 
+const overlaps = new WeakMap(); // contours → whether they overlap (an edit makes new ones)
+
 /** Glyphs whose contours overlap: fine for most apps, but some tools and older printers draw them wrongly. */
 const OverlapNote = ({ project, apply, onShowGlyphs, family }) => {
   const [found, setFound] = useState(null); // { project, gids }
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
     if (project.gvarInfo) return undefined;
-    const t = setTimeout(() => {
-      loadPathOps().then(() => { if (live) setFound({ project, gids: glyphsWithOverlaps(project) }); }).catch(() => {});
-    }, 400);
+    // a few glyphs at a time, so a large font doesn't hold up the page
+    const check = async () => {
+      await loadPathOps();
+      const gids = []; let from = performance.now();
+      for (let i = 0; i < project.glyphs.length && live; i++) {
+        const g = project.glyphs[i];
+        if (g.removed || g.components?.length || !g.contours.length) continue;
+        if (!overlaps.has(g.contours)) {
+          if (performance.now() - from > 12) { await new Promise((next) => { setTimeout(next, 0); }); from = performance.now(); }
+          overlaps.set(g.contours, hasOverlaps(g.contours));
+        }
+        if (overlaps.get(g.contours)) gids.push(i);
+      }
+      if (live) { setFound({ project, gids }); setFailed(false); }
+    };
+    const t = setTimeout(() => { check().catch((err) => { console.error(err); if (live) setFailed(true); }); }, 400);
     return () => { live = false; clearTimeout(t); };
   }, [project]);
+  if (failed) return <p className={cn(panelCls, 'p-4 flex items-center gap-2.5 text-xs text-gray-600 dark:text-gray-400')}><AlertTriangle size={18} className={cn('shrink-0', TONE.warning)} /> Overlaps could not be checked: the outline tools did not load. Reload the page to try again.</p>;
   if (project.gvarInfo || !found || found.project !== project || !found.gids.length) return null;
   const { gids } = found;
   return (

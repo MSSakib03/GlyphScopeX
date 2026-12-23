@@ -38,7 +38,7 @@ const endFrom = (contours) => {
   const n = c.length; let rest = Array.from({ length: n - 2 }, (_, k) => c[(base.i + 2 + k) % n]);
   const high = Math.max(...c.map(p => p.y)); if (!rest.length || high <= 0) return null;
   if (!base.right) rest = rest.slice().reverse(); // now it runs from the right of the base to the left…
-  const pts = rest.reverse().map((p) => { const u = (p.x - base.x) / base.w; const v = (high - p.y) / base.w; const over = u < 0 ? -u : u > 1 ? u - 1 : 0; return { u: u < 0 ? 0 : u > 1 ? 1 : u, o: over, v, on: !!p.on, cubic: p.cubic }; });
+  const pts = rest.reverse().map((p) => { const u = (p.x - base.x) / base.w; const v = (high - p.y) / base.w; const over = u < 0 ? -u : u > 1 ? u - 1 : 0; return { u: u < 0 ? 0 : u > 1 ? 1 : u, o: over, v, on: !!p.on, cubic: !!p.cubic }; });
   return [a(high / base.w), ...pts, b(high / base.w)];
 };
 
@@ -61,7 +61,7 @@ export const putEnds = (contour, ends, shapeOf = () => []) => {
       const u = q.u * W + (q.u < 0.5 ? -1 : 1) * (q.o || 0) * W * k * (q.o ? 1 : 0);
       return { x: A.x + t.x * u + inL.x * q.v * W * fit, y: A.y + t.y * u + inL.y * q.v * W * fit };
     };
-    put.set(i, path.map(q => { const { x, y } = spot(q); const on = q.on !== false; return { x: r(x), y: r(y), on, ...(on ? {} : { cubic: q.cubic ?? true }) }; }).filter((q, k2, l) => !k2 || !q.on || !l[k2 - 1].on || q.x !== l[k2 - 1].x || q.y !== l[k2 - 1].y));
+    put.set(i, path.map(q => { const { x, y } = spot(q); const on = q.on !== false; return { x: r(x), y: r(y), on, ...(!on && (q.cubic ?? true) ? { cubic: true } : {}) }; }).filter((q, k2, l) => !k2 || !q.on || !l[k2 - 1].on || q.x !== l[k2 - 1].x || q.y !== l[k2 - 1].y));
     skip.add(j);
   });
   const out = [];

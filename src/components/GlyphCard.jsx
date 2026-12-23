@@ -5,6 +5,7 @@ import { cn, computeGlyphLayout, getGlyphPaint, getGlyphTransform, generateGlyph
 
 const DRAG_THRESHOLD = 3;
 const SNAP_THRESHOLD = 2;
+const DOUBLE_CLICK_MS = 500;
 
 /**
  * One glyph preview. All callback props must be referentially stable
@@ -27,6 +28,7 @@ const GlyphCard = React.memo(function GlyphCard({
   const [smartGuides, setSmartGuides] = useState({ x: false, y: false });
   const dragStartRef = useRef({ x: 0, y: 0, initialTx: 0, initialTy: 0, scale: 1 });
   const hasMovedRef = useRef(false);
+  const lastClickRef = useRef(-Infinity);
   const cardRef = useRef(null);
 
   const layout = useMemo(() => computeGlyphLayout(g, settings), [g, settings]);
@@ -37,6 +39,7 @@ const GlyphCard = React.memo(function GlyphCard({
   const transform = getGlyphTransform(settings);
   const cx = settings.canvasWidth / 2;
   const cy = settings.canvasHeight / 2;
+  const far = Math.max(1000, 2 * settings.canvasWidth, 2 * settings.canvasHeight); // guide lines run past every edge
 
   const guides = useMemo(() => {
     if (!showGuidelines || !layout || !g.fontMetrics) return null;
@@ -52,7 +55,7 @@ const GlyphCard = React.memo(function GlyphCard({
   }, [showGuidelines, layout, g.fontMetrics]);
 
   useEffect(() => {
-    if (isFocused && cardRef.current) cardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (isFocused && cardRef.current) cardRef.current.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
   }, [isFocused]);
 
   useEffect(() => {
@@ -141,9 +144,15 @@ const GlyphCard = React.memo(function GlyphCard({
     setSmartGuides({ x: false, y: false });
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     if (hasMovedRef.current) onDragEnd();
-    else if (!cancelled) onSelect(g.index, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey });
+    else if (!cancelled) {
+      // The second click of a double-click inspects the glyph: it must not take its selection away again
+      const second = e.timeStamp - lastClickRef.current < DOUBLE_CLICK_MS;
+      lastClickRef.current = second ? -Infinity : e.timeStamp;
+      if (!(second && isSelected)) onSelect(g.index, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey });
+    }
   };
 
+  const spoken = g.unicodeName || g.name || g.hex;
   const hasManualOffset = ownPosition; // moved on its own, not only by the shared settings
   // Transparent canvas: preview on a surface that contrasts with the glyph colour
   // (dark glyphs on light, light glyphs on dark), whatever the app theme is.
@@ -170,16 +179,16 @@ const GlyphCard = React.memo(function GlyphCard({
       )}
     >
       <div className="glyph-card-actions hover-reveal absolute top-1 right-1 sm:top-2 sm:right-2 z-20 flex flex-col gap-1">
-        <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600 disabled:opacity-40" title="Copy SVG code">
+        <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600 disabled:opacity-40" title="Copy SVG code" aria-label={`Copy the SVG code of ${spoken}`}>
           {copied ? <Check size={12} className="text-gray-700 dark:text-gray-200" /> : <Copy size={12} />}
         </button>
         {onInspect && (
-          <button type="button" onClick={(e) => { e.stopPropagation(); onInspect(g.index); }} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600" title="Inspect glyph (double-click / Enter)">
+          <button type="button" onClick={(e) => { e.stopPropagation(); onInspect(g.index); }} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600" title="Inspect glyph (double-click / Enter)" aria-label={`Inspect ${spoken}`}>
             <Maximize2 size={12} />
           </button>
         )}
         {hasManualOffset && (
-          <button type="button" onClick={handleResetPosition} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-red-500" title="Reset position">
+          <button type="button" onClick={handleResetPosition} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-red-500" title="Reset position" aria-label={`Reset the position of ${spoken}`}>
             <RotateCcw size={12} />
           </button>
         )}
@@ -209,15 +218,15 @@ const GlyphCard = React.memo(function GlyphCard({
 
           <svg aria-hidden="true" viewBox={`0 0 ${settings.canvasWidth} ${settings.canvasHeight}`} className="w-full h-full overflow-visible relative z-10">
             <g transform={transform}>
-              {smartGuides.x && (<line x1={cx} y1="-1000" x2={cx} y2="1000" stroke="#ec4899" strokeWidth="1" strokeDasharray="4,2" vectorEffect="non-scaling-stroke" />)}
-              {smartGuides.y && (<line x1="-1000" y1={cy} x2="1000" y2={cy} stroke="#ec4899" strokeWidth="1" strokeDasharray="4,2" vectorEffect="non-scaling-stroke" />)}
+              {smartGuides.x && (<line x1={cx} y1={-far} x2={cx} y2={far} stroke="#ec4899" strokeWidth="1" strokeDasharray="4,2" vectorEffect="non-scaling-stroke" />)}
+              {smartGuides.y && (<line x1={-far} y1={cy} x2={far} y2={cy} stroke="#ec4899" strokeWidth="1" strokeDasharray="4,2" vectorEffect="non-scaling-stroke" />)}
               {guides && (
                 <g strokeWidth="0.5" className="opacity-60">
-                  <line x1="-1000" x2="1000" y1={guides.ascender} y2={guides.ascender} stroke="#10b981" strokeDasharray="4,2" vectorEffect="non-scaling-stroke" />
-                  {guides.capHeight !== undefined && (<line x1="-1000" x2="1000" y1={guides.capHeight} y2={guides.capHeight} stroke="#f97316" strokeDasharray="2,2" vectorEffect="non-scaling-stroke" />)}
-                  {guides.xHeight !== undefined && (<line x1="-1000" x2="1000" y1={guides.xHeight} y2={guides.xHeight} stroke="#8b5cf6" strokeDasharray="2,2" vectorEffect="non-scaling-stroke" />)}
-                  <line x1="-1000" x2="1000" y1={guides.baseline} y2={guides.baseline} stroke="#3b82f6" strokeWidth="0.8" vectorEffect="non-scaling-stroke" />
-                  <line x1="-1000" x2="1000" y1={guides.descender} y2={guides.descender} stroke="#ef4444" strokeDasharray="4,2" vectorEffect="non-scaling-stroke" />
+                  <line x1={-far} x2={far} y1={guides.ascender} y2={guides.ascender} stroke="#10b981" strokeDasharray="4,2" vectorEffect="non-scaling-stroke" />
+                  {guides.capHeight !== undefined && (<line x1={-far} x2={far} y1={guides.capHeight} y2={guides.capHeight} stroke="#f97316" strokeDasharray="2,2" vectorEffect="non-scaling-stroke" />)}
+                  {guides.xHeight !== undefined && (<line x1={-far} x2={far} y1={guides.xHeight} y2={guides.xHeight} stroke="#8b5cf6" strokeDasharray="2,2" vectorEffect="non-scaling-stroke" />)}
+                  <line x1={-far} x2={far} y1={guides.baseline} y2={guides.baseline} stroke="#3b82f6" strokeWidth="0.8" vectorEffect="non-scaling-stroke" />
+                  <line x1={-far} x2={far} y1={guides.descender} y2={guides.descender} stroke="#ef4444" strokeDasharray="4,2" vectorEffect="non-scaling-stroke" />
                 </g>
               )}
               {layout?.layers

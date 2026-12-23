@@ -48,9 +48,21 @@ const SCRIPTS = [
   ['CJK', /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}]/u],
 ];
 
+// Every other script, as Unicode names them; made into patterns when one is first met.
+// A browser with older Unicode data skips the names it doesn't know.
+const MORE = 'Ahom Anatolian_Hieroglyphs Avestan Bamum Bassa_Vah Batak Bhaiksuki Brahmi Braille Buginese Buhid Carian Caucasian_Albanian Cham Chorasmian Coptic Cuneiform Cypriot Cypro_Minoan Deseret Dives_Akuru Dogra Duployan Egyptian_Hieroglyphs Elbasan Elymaic Garay Glagolitic Gothic Grantha Gunjala_Gondi Gurung_Khema Hanunoo Hatran Imperial_Aramaic Inscriptional_Pahlavi Inscriptional_Parthian Kaithi Kawi Kayah_Li Kharoshthi Khitan_Small_Script Khojki Khudawadi Kirat_Rai Lepcha Limbu Linear_A Linear_B Lisu Lycian Lydian Mahajani Makasar Manichaean Marchen Masaram_Gondi Medefaidrin Meetei_Mayek Meroitic_Cursive Meroitic_Hieroglyphs Miao Modi Mro Multani Nabataean Nag_Mundari Nandinagari New_Tai_Lue Newa Nushu Nyiakeng_Puachue_Hmong Ogham Ol_Chiki Ol_Onal Old_Hungarian Old_Italic Old_North_Arabian Old_Permic Old_Persian Old_Sogdian Old_South_Arabian Old_Turkic Old_Uyghur Osage Osmanya Pahawh_Hmong Palmyrene Pau_Cin_Hau Phags_Pa Phoenician Psalter_Pahlavi Rejang Runic Saurashtra Sharada Shavian Siddham SignWriting Sogdian Sora_Sompeng Soyombo Sunuwar Syloti_Nagri Tagalog Tagbanwa Tai_Le Tai_Viet Takri Tangsa Tangut Tirhuta Todhri Toto Tulu_Tigalari Ugaritic Vai Vithkuqi Wancho Warang_Citi Yezidi Yi Zanabazar_Square';
+let more = null;
+const moreScripts = () => (more ||= MORE.split(' ').flatMap((name) => { try { return [[name, new RegExp(`\\p{Script=${name}}`, 'u')]]; } catch { return []; } }));
+const NO_SCRIPT = /[\p{Script=Common}\p{Script=Inherited}\p{Script=Unknown}]/u;
+// The blocks Unicode keeps for right-to-left scripts
+const inRtlBlock = (cp) => (cp >= 0x10800 && cp <= 0x10FFF) || (cp >= 0x1E800 && cp <= 0x1EFFF);
+
 export const scriptOf = (ch) => {
+  if (NO_SCRIPT.test(ch)) return null; // joins its neighbour
   for (const [name, re, rtl] of SCRIPTS) if (re.test(ch)) return { name, rtl: !!rtl };
-  return null; // Common, Inherited or a script not listed: joins its neighbour
+  const rtl = inRtlBlock(ch.codePointAt(0));
+  for (const [name, re] of moreScripts()) if (re.test(ch)) return { name, rtl };
+  return { name: 'Other', rtl };
 };
 
 /**

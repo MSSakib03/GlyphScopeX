@@ -1,36 +1,97 @@
 // Geometry for the editor's drawing tools: knife, pencil (freehand), snapping, Tunni points,
 // and point types. Contours are the editor's: points { x, y, on, cubic? }.
 
-import { combine } from './pathops';
-import { lineHits } from './contourOps';
+import { hasOverlaps, removeOverlaps } from './pathops';
+import { fromSegments, ptAt, splitAny, toSegments } from './contourOps';
 
 const r = Math.round;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** The places where the endless line through a and b crosses a contour's segments: [{ ci, si, u, t }], u along the segment, t along a→b. */
+const crossings = (segs, ci, a, b) => {
+  const len = dist(a, b); const ux = (b.x - a.x) / len; const uy = (b.y - a.y) / len;
+  const off = (p) => ux * (p.y - a.y) - uy * (p.x - a.x);
+  const out = [];
+  segs.forEach((s, si) => {
+    const n = s.kind === 'line' ? 1 : 32;
+    for (let k = 0; k < n; k++) {
+      let lo = k / n; let hi = (k + 1) / n;
+      const from = off(ptAt(s, lo)) >= 0; const to = off(ptAt(s, hi)) >= 0;
+      if (from === to) continue;
+      for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if ((off(ptAt(s, m)) >= 0) === from) lo = m; else hi = m; }
+      const u = (lo + hi) / 2; const p = ptAt(s, u);
+      out.push({ ci, si, u, x: p.x, y: p.y, t: (p.x - a.x) * ux + (p.y - a.y) * uy, turn: from ? 1 : -1 });
+    }
+  });
+  return out;
+};
+
 /**
- * Cut the contours that the line a→b crosses into two pieces each (FontLab Knife, FontForge
- * Knife). Needs PathKit loaded. Returns the new contours, or the same ones when nothing is cut.
+ * Cut the shapes that the drawn line a→b runs right across into pieces (FontLab Knife, FontForge
+ * Knife); ink the line does not reach the other side of stays whole. Needs PathKit loaded.
+ * Returns the new contours, or the same ones when nothing is cut.
  */
 export const knifeCut = (contours, a, b) => {
   const len = dist(a, b);
   if (len < 1) return contours;
-  const hitIdx = contours.map((c, i) => (lineHits([c], a, b).length >= 2 ? i : -1)).filter(i => i >= 0);
-  if (!hitIdx.length) return contours;
-  const ux = (b.x - a.x) / len; const uy = (b.y - a.y) / len;
-  const nx = -uy; const ny = ux; const big = 1e5;
-  const half = (s) => [[
-    { x: r(a.x - ux * big), y: r(a.y - uy * big), on: true },
-    { x: r(a.x + ux * big), y: r(a.y + uy * big), on: true },
-    { x: r(a.x + ux * big + s * nx * big), y: r(a.y + uy * big + s * ny * big), on: true },
-    { x: r(a.x - ux * big + s * nx * big), y: r(a.y - uy * big + s * ny * big), on: true },
-  ]];
-  const hit = hitIdx.map(i => contours[i]);
-  // holes inside a cut contour go with it, so the pieces keep their counters
-  const inside = contours.map((c, i) => (hitIdx.includes(i) ? -1 : i)).filter(i => i >= 0 && hit.some(h => contains(h, contours[i][0])));
-  const shape = [...hit, ...inside.map(i => contours[i])];
-  const pieces = [...combine(shape, half(1), 'intersect'), ...combine(shape, half(-1), 'intersect')];
-  const used = new Set([...hitIdx, ...inside]);
-  return [...contours.filter((_, i) => !used.has(i)), ...pieces];
+  const slack = 2; // a line begun on the edge counts as begun before it
+  const drawn = (h) => h.t >= -slack && h.t <= len + slack;
+  const segsOf = (cs) => cs.map(c => (c.length > 2 ? toSegments(c) : []));
+  const used = new Set(segsOf(contours).flatMap((s, i) => (crossings(s, i, a, b).some(drawn) ? [i] : [])));
+  if (!used.size) return contours;
+  const crossed = [...used].map(i => contours[i]);
+  // what lies in a cut contour goes with it, in case the two are one shape
+  contours.forEach((c, i) => { if (!used.has(i) && c.length && crossed.some(h => contains(h, c[0]))) used.add(i); });
+  let shape = contours.filter((_, i) => used.has(i));
+  if (hasOverlaps(shape)) shape = removeOverlaps(shape);
+  const segs = segsOf(shape);
+  // the stretches of ink along the line, by how the outline winds, that the drawn line crosses from edge to edge
+  let cuts = []; let wind = 0; let from = null;
+  segs.flatMap((s, i) => crossings(s, i, a, b)).sort((p, q) => p.t - q.t).forEach((h) => {
+    const was = wind; wind += h.turn;
+    if (!was) from = h;
+    else if (!wind && drawn(from) && drawn(h) && h.t - from.t > 0.5) cuts.push([from, h]);
+  });
+  // one cut between a shape and its hole only opens a slit of no width: two are needed for pieces
+  const joined = (i, j, by) => { const seen = new Set([i]); for (const at of seen) by.forEach(([p, q]) => { if (p.ci === at) seen.add(q.ci); if (q.ci === at) seen.add(p.ci); }); return seen.has(j); };
+  cuts = cuts.filter(cut => cut[0].ci === cut[1].ci || joined(cut[0].ci, cut[1].ci, cuts.filter(x => x !== cut)));
+  if (!cuts.length) return contours;
+  // each contour as a ring of segments with an end at every cut; there the outline goes across and on along the other side
+  const ends = cuts.flat(); const ring = []; const arrive = new Map(); const leave = new Map();
+  segs.forEach((list, ci) => {
+    const first = ring.length;
+    list.forEach((s, si) => {
+      const here = ends.filter(h => h.ci === ci && h.si === si).sort((p, q) => p.u - q.u);
+      const near = (h, p) => dist(h, p) < 0.5;
+      const start = here.filter(h => near(h, s.P[0])); const stop = here.filter(h => !start.includes(h) && near(h, s.P[s.P.length - 1])); const mid = here.filter(h => !start.includes(h) && !stop.includes(h));
+      const parts = mid.length ? splitAny(s, mid.map(h => h.u)) : [s]; const base = ring.length;
+      ring.push(...parts.map(q => ({ ...q, next: 0 })));
+      start.forEach(h => leave.set(h, base));
+      mid.forEach((h, k) => { arrive.set(h, base + Math.min(k, parts.length - 1)); leave.set(h, base + Math.min(k + 1, parts.length - 1)); });
+      stop.forEach(h => { arrive.set(h, ring.length - 1); leave.set(h, -1); });
+    });
+    for (let i = first; i < ring.length; i++) ring[i].next = i + 1 < ring.length ? i + 1 : first;
+    ends.forEach((h) => { if (h.ci !== ci) return; if (!arrive.has(h)) arrive.set(h, leave.get(h) === first ? ring.length - 1 : leave.get(h) - 1); if (leave.get(h) === -1) leave.set(h, ring[arrive.get(h)].next); });
+  });
+  const across = new Map(); const corner = new Set();
+  cuts.forEach(([p, q]) => { across.set(arrive.get(p), leave.get(q)); across.set(arrive.get(q), leave.get(p)); });
+  const pieces = []; const done = new Set();
+  ring.forEach((_, i) => {
+    if (done.has(i)) return;
+    const loop = []; let at = i;
+    while (!done.has(at)) {
+      done.add(at); const s = ring[at]; loop.push(corner.has(at) ? { ...s, P: [{ ...s.P[0], smooth: undefined }, ...s.P.slice(1)] } : s);
+      if (across.has(at)) {
+        const to = across.get(at); corner.add(to);
+        loop.push({ kind: 'line', P: [{ ...s.P[s.P.length - 1], smooth: undefined }, ring[to].P[0]] }); at = to;
+      } else at = s.next;
+    }
+    // the loop may have been entered at a place that turned out to be a corner
+    if (corner.has(i)) loop[0] = { ...loop[0], P: [{ ...loop[0].P[0], smooth: undefined }, ...loop[0].P.slice(1)] };
+    pieces.push(loop);
+  });
+  const area = (c) => Math.abs(c.reduce((s, p, i) => { const q = c[(i + 1) % c.length]; return s + p.x * q.y - q.x * p.y; }, 0)) / 2;
+  return [...contours.filter((_, i) => !used.has(i)), ...pieces.map(fromSegments).filter(c => c.length > 2 && area(c) >= 1)];
 };
 
 /** Whether point p is inside the polygon of a contour's points (even-odd). */
@@ -51,9 +112,11 @@ export const simplifyLine = (pts, tol) => {
   while (stack.length) {
     const [s, e] = stack.pop();
     let best = -1; let bd = 0;
-    const A = pts[s]; const B = pts[e]; const L = dist(A, B) || 1;
+    const A = pts[s]; const B = pts[e]; const dx = B.x - A.x; const dy = B.y - A.y; const L2 = dx * dx + dy * dy || 1;
     for (let i = s + 1; i < e; i++) {
-      const d = Math.abs((B.x - A.x) * (A.y - pts[i].y) - (A.x - pts[i].x) * (B.y - A.y)) / L;
+      // to the stretch between them, not to the endless line: a line may run back over itself or end where it began
+      const t = Math.max(0, Math.min(1, ((pts[i].x - A.x) * dx + (pts[i].y - A.y) * dy) / L2));
+      const d = Math.hypot(A.x + dx * t - pts[i].x, A.y + dy * t - pts[i].y);
       if (d > bd) { bd = d; best = i; }
     }
     if (bd > tol && best > 0) { keep[best] = true; stack.push([s, best], [best, e]); }

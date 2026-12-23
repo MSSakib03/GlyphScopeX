@@ -42,8 +42,9 @@ describe('kerning groups for accented letters', () => {
 describe('PANOSE from the font', () => {
   it('reads the weight and a monospaced font', async () => {
     const { guessPanose } = await import('../src/fontlab/engine/panose.js');
-    const p = await createFont({ family: 'P', upm: 1000, metrics: METRIC_PRESETS.latin, cps: [0x41, 0x42], opentype, parseCff });
-    const bold = { ...p, os2: { ...p.os2, usWeightClass: 700 }, glyphs: p.glyphs.map(g => ({ ...g, advance: 600 })) };
+    const p = await createFont({ family: 'P', upm: 1000, metrics: METRIC_PRESETS.latin, cps: [0x41, 0x42, 0x49, 0x69], opentype, parseCff });
+    const drawn = [[{ x: 100, y: 0, on: true }, { x: 100, y: 500, on: true }, { x: 300, y: 500, on: true }]];
+    const bold = { ...p, os2: { ...p.os2, usWeightClass: 700 }, glyphs: p.glyphs.map(g => ({ ...g, advance: 600, contours: drawn })) };
     const pan = guessPanose(bold);
     expect(pan[0]).toBe(2);
     expect(pan[2]).toBe(8);

@@ -46,13 +46,13 @@ export const SCRIPTS = [
   { id: 'Copt', name: 'Coptic', ot: ['copt'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 500, 700), sample: 'ⲁⲃⲅⲇⲉ', space: ['ⲛ', 'ⲟ'] },
   // South Asia (virama scripts)
   { id: 'Deva', name: 'Devanagari', ot: ['dev2', 'deva'], dir: 'ltr', model: 'indic', virama: 0x094D, vowels: [[0x0904, 0x0914]], consonants: [[0x0915, 0x0939], [0x0958, 0x095F], [0x0978, 0x097F]], metrics: M(900, -350, 520, 650, { headline: 520 }), sample: 'नमस्ते दुनिया क्षत्रज्ञ', space: ['न', 'ग'] },
-  { id: 'Beng', name: 'Bangla (Bengali)', ot: ['bng2', 'beng'], dir: 'ltr', model: 'indic', virama: 0x09CD, vowels: [[0x0985, 0x0994]], consonants: [[0x0995, 0x09B9], [0x09DC, 0x09DF]], metrics: M(850, -300, 520, 650, { headline: 520 }), sample: 'আমার সোনার বাংলা ক্ষ ন্ত স্ত্র', space: ['ক', 'ব'] },
+  { id: 'Beng', name: 'Bangla (Bengali)', ot: ['bng2', 'beng'], dir: 'ltr', model: 'indic', virama: 0x09CD, vowels: [[0x0985, 0x0994]], consonants: [[0x0995, 0x09B9], [0x09DC, 0x09DF], [0x09F0, 0x09F1]], metrics: M(850, -300, 520, 650, { headline: 520 }), sample: 'আমার সোনার বাংলা ক্ষ ন্ত স্ত্র', space: ['ক', 'ব'] },
   { id: 'Guru', name: 'Gurmukhi', ot: ['gur2', 'guru'], dir: 'ltr', model: 'indic', virama: 0x0A4D, vowels: [[0x0A05, 0x0A14]], consonants: [[0x0A15, 0x0A39], [0x0A59, 0x0A5E]], metrics: M(880, -330, 520, 650, { headline: 520 }), sample: 'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ', space: ['ਨ', 'ਗ'] },
-  { id: 'Gujr', name: 'Gujarati', ot: ['gjr2', 'gujr'], dir: 'ltr', model: 'indic', virama: 0x0ACD, vowels: [[0x0A85, 0x0A94]], consonants: [[0x0A95, 0x0AB9]], metrics: M(880, -330, 500, 650), sample: 'નમસ્તે દુનિયા', space: ['ન', 'ગ'] },
+  { id: 'Gujr', name: 'Gujarati', ot: ['gjr2', 'gujr'], dir: 'ltr', model: 'indic', virama: 0x0ACD, vowels: [[0x0A85, 0x0A94]], consonants: [[0x0A95, 0x0AB9], [0x0AF9, 0x0AF9]], metrics: M(880, -330, 500, 650), sample: 'નમસ્તે દુનિયા', space: ['ન', 'ગ'] },
   { id: 'Orya', name: 'Odia', ot: ['ory2', 'orya'], dir: 'ltr', model: 'indic', virama: 0x0B4D, vowels: [[0x0B05, 0x0B14]], consonants: [[0x0B15, 0x0B39], [0x0B5C, 0x0B5F], [0x0B71, 0x0B71]], metrics: M(900, -350, 520, 650), sample: 'ନମସ୍କାର ବିଶ୍ୱ', space: ['ନ', 'ଗ'] },
   { id: 'Taml', name: 'Tamil', ot: ['tml2', 'taml'], dir: 'ltr', model: 'indic', virama: 0x0BCD, vowels: [[0x0B85, 0x0B94]], consonants: [[0x0B95, 0x0BB9]], metrics: M(850, -250, 500, 650), sample: 'வணக்கம் உலகம்', space: ['ந', 'ப'] },
-  { id: 'Telu', name: 'Telugu', ot: ['tel2', 'telu'], dir: 'ltr', model: 'indic', virama: 0x0C4D, vowels: [[0x0C05, 0x0C14]], consonants: [[0x0C15, 0x0C39]], metrics: M(950, -450, 500, 650), sample: 'నమస్కారం ప్రపంచం', space: ['న', 'ప'] },
-  { id: 'Knda', name: 'Kannada', ot: ['knd2', 'knda'], dir: 'ltr', model: 'indic', virama: 0x0CCD, vowels: [[0x0C85, 0x0C94]], consonants: [[0x0C95, 0x0CB9]], metrics: M(950, -450, 500, 650), sample: 'ನಮಸ್ಕಾರ ಜಗತ್ತು', space: ['ನ', 'ಪ'] },
+  { id: 'Telu', name: 'Telugu', ot: ['tel2', 'telu'], dir: 'ltr', model: 'indic', virama: 0x0C4D, vowels: [[0x0C05, 0x0C14]], consonants: [[0x0C15, 0x0C39], [0x0C58, 0x0C5A]], metrics: M(950, -450, 500, 650), sample: 'నమస్కారం ప్రపంచం', space: ['న', 'ప'] },
+  { id: 'Knda', name: 'Kannada', ot: ['knd2', 'knda'], dir: 'ltr', model: 'indic', virama: 0x0CCD, vowels: [[0x0C85, 0x0C94]], consonants: [[0x0C95, 0x0CB9], [0x0CDE, 0x0CDE]], metrics: M(950, -450, 500, 650), sample: 'ನಮಸ್ಕಾರ ಜಗತ್ತು', space: ['ನ', 'ಪ'] },
   { id: 'Mlym', name: 'Malayalam', ot: ['mlm2', 'mlym'], dir: 'ltr', model: 'indic', virama: 0x0D4D, vowels: [[0x0D05, 0x0D14]], consonants: [[0x0D15, 0x0D3A]], metrics: M(850, -300, 500, 650), sample: 'നമസ്കാരം ലോകം', space: ['ന', 'പ'] },
   { id: 'Sinh', name: 'Sinhala', ot: ['sinh'], dir: 'ltr', model: 'use', virama: 0x0DCA, vowels: [[0x0D85, 0x0D96]], consonants: [[0x0D9A, 0x0DC6]], metrics: M(900, -350, 500, 650), sample: 'ආයුබෝවන් ලෝකය', space: ['න', 'ප'] },
   { id: 'Olck', name: 'Ol Chiki', ot: ['olck'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 600, 700), sample: 'ᱚᱞ ᱪᱤᱠᱤ', space: ['ᱚ', 'ᱟ'] },
@@ -188,6 +188,8 @@ const inRanges = (ranges, cp) => !!ranges?.some(([a, b]) => cp >= a && cp <= b);
 export const isConsonant = (script, cp) => inRanges(SCRIPT_BY_ID[script]?.consonants, cp);
 /** Whether a code point is one of a script's independent vowels. */
 export const isIndependentVowel = (script, cp) => inRanges(SCRIPT_BY_ID[script]?.vowels, cp);
+/** Hebrew vav, zayin and yod: too narrow for a dagesh inside, which stands at their left. */
+export const DAGESH_LEFT = new Set([0x05D5, 0x05D6, 0x05D9]);
 /** A script's consonants, as code points. */
 export const consonantsOf = (script) => (SCRIPT_BY_ID[script]?.consonants || []).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i)).filter(cp => /\p{L}/u.test(String.fromCodePoint(cp)));
 
@@ -197,8 +199,12 @@ export const scriptName = (id) => SCRIPT_BY_ID[id]?.name || { Zyyy: 'Common', Zi
 // Glyphs-style name suffixes that tell a glyph's script when it has no code point (beh-ar.init, ka-deva)
 const SUFFIX_SCRIPTS = { ar: 'Arab', arab: 'Arab', hb: 'Hebr', hebr: 'Hebr', syriac: 'Syrc', syr: 'Syrc', thaana: 'Thaa', nko: 'Nkoo', deva: 'Deva', beng: 'Beng', bn: 'Beng', guru: 'Guru', gujr: 'Gujr', gujarati: 'Gujr', orya: 'Orya', odia: 'Orya', taml: 'Taml', tamil: 'Taml', telu: 'Telu', telugu: 'Telu', knda: 'Knda', kannada: 'Knda', mlym: 'Mlym', malayalam: 'Mlym', sinh: 'Sinh', sinhala: 'Sinh', thai: 'Thai', lao: 'Laoo', khmer: 'Khmr', khmr: 'Khmr', myanmar: 'Mymr', mymr: 'Mymr', tibet: 'Tibt', tibt: 'Tibt', mong: 'Mong', ethiopic: 'Ethi', ethi: 'Ethi', armn: 'Armn', geor: 'Geor', cy: 'Cyrl', cyr: 'Cyrl', gr: 'Grek', grek: 'Grek', hang: 'Hang', kore: 'Hang', hira: 'Hira', kata: 'Kana', jpan: 'Hani', hani: 'Hani', cher: 'Cher', cans: 'Cans', tfng: 'Tfng', java: 'Java', bali: 'Bali' };
 
+// names the tools give the marks and signs they make: words, but not of Latin letters
+const TOOL_NAMES = /^(?:dot\.nuqta|\w+\.mark|orn\..*|(?:reph|hamza|nukta|virama|kinzi)(?:[._].*)?)$/i;
+
 /** The script a glyph name points to (uni0995_uni09CD, ka-deva, beh-ar.init, f_i), or null. */
 export const scriptOfName = (name) => {
+  if (TOOL_NAMES.test(name)) return null;
   const hex = /(?:uni|u)([0-9A-F]{4,6})/i.exec(name);
   if (hex) { const id = scriptOf(parseInt(hex[1], 16)); if (SCRIPT_BY_ID[id]) return id; }
   const chars = [...name].filter(ch => ch.codePointAt(0) > 0x7F);
@@ -213,7 +219,7 @@ export const scriptOfName = (name) => {
 /** A few everyday clusters per virama script, to start a new font with (the Bangla list is in conjuncts.js; the other scripts join through their below forms). */
 export const CLUSTER_SEEDS = {
   Deva: 'क्ष ज्ञ त्र श्र क्त क्र क्क ग्न ङ्क ङ्ग च्च ज्ज ञ्च ञ्ज ट्ट ट्ठ ड्ड ड्ढ त्त द्द द्ध द्भ द्म द्य द्व न्न प्त प्र ब्र ल्ल श्च श्व ष्ट ष्ठ स्त्र ह्न ह्म ह्य ह्र ह्ल ह्व',
-  Guru: 'ਪ੍ਰ ਕ੍ਰ ਸ੍ਰ ਤ੍ਰ ਗ੍ਰ ਸ੍ਵ ਪੜ੍ਹ',
+  Guru: 'ਪ੍ਰ ਕ੍ਰ ਸ੍ਰ ਤ੍ਰ ਗ੍ਰ ਸ੍ਵ ੜ੍ਹ',
   Gujr: 'ક્ષ જ્ઞ ત્ર શ્ર દ્દ દ્ધ દ્વ દ્ય દ્મ ક્ર પ્ર ત્ત ટ્ટ ટ્ઠ ડ્ડ હ્ન હ્મ હ્ય હ્ર શ્વ શ્ચ સ્ત્ર',
   Orya: 'କ୍ଷ ଜ୍ଞ ତ୍ର ଶ୍ର ନ୍ତ ସ୍ତ ଙ୍କ ଙ୍ଗ ଞ୍ଚ ଞ୍ଜ ଣ୍ଟ ଣ୍ଡ ତ୍ତ ନ୍ଦ ମ୍ପ ମ୍ବ ଷ୍ଟ ଷ୍ଣ',
   Taml: 'க்ஷ ஸ்ரீ',

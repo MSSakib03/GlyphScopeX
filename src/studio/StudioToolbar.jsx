@@ -36,7 +36,7 @@ const ToolGroup = ({ tools, last, active, onPick, names, className }) => {
     )}>
       {({ close }) => tools.map(x => (
         <button key={x.id} type="button" onClick={() => { close(); onPick(x.id); }} className={cn('w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-[13px] hover:bg-brand-50 dark:hover:bg-gray-800', x.id === active ? 'text-brand-700 dark:text-brand-200 font-medium' : 'text-gray-700 dark:text-gray-200')}>
-          <x.icon size={16} className="shrink-0" /><span className="flex-1">{t(x.label)}</span><span className="text-[11px] text-gray-400">{showKeys(x.keys)}</span>
+          <x.icon size={16} className="shrink-0" /><span className="flex-1">{t(x.label)}</span><span className="text-[11px] text-gray-500 dark:text-gray-400">{showKeys(x.keys)}</span>
         </button>
       ))}
     </Popover>
@@ -45,9 +45,13 @@ const ToolGroup = ({ tools, last, active, onPick, names, className }) => {
 
 /** The masters as small drawings of the current glyph; the one being drawn is outlined. */
 const MasterStrip = ({ masters, frame, current, onPick }) => (
-  <div className="hidden lg:flex items-center gap-1 ml-1" role="radiogroup" aria-label="Masters">
+  <div className="hidden lg:flex items-center gap-1 ml-1" role="radiogroup" aria-label="Masters" onKeyDown={(e) => {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!by || e.altKey) return;
+    e.preventDefault(); e.stopPropagation(); // not for the points on the canvas
+    const to = (masters.findIndex(m => m.on) + by + masters.length) % masters.length; onPick(masters[to].main ? null : masters[to].name); e.currentTarget.children[to]?.focus();
+  }}>
     {masters.map(m => (
-      <button key={m.name} type="button" role="radio" aria-checked={m.on} title={m.name} onClick={() => onPick(m.main ? null : m.name)}
+      <button key={m.name} type="button" role="radio" aria-checked={m.on} tabIndex={m.on ? 0 : -1} title={m.name} onClick={() => onPick(m.main ? null : m.name)}
         className={cn('w-8 h-8 rounded-md border p-0.5 text-gray-800 dark:text-gray-100', m.on ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 dark:border-gray-700 hover:border-gray-400')}>
         <GlyphThumb project={m.project} gid={current} frame={frame} className="w-full h-full" />
       </button>
@@ -55,7 +59,7 @@ const MasterStrip = ({ masters, frame, current, onPick }) => (
   </div>
 );
 
-const StudioToolbar = ({ names = true, tool, mode, inText, onTool, onMode, onText, onConjuncts, conjunctsOn, lastTools, masters, frame, current, onMaster, flag, onFlag, zoom, onZoom, onSearch, panels, usable = {}, onPanel, full, onFull }) => {
+const StudioToolbar = ({ names = true, tool, mode, inText, onTool, onMode, onText, onConjuncts, conjunctsOn, lastTools, masters, frame, current, onMaster, flag, onFlag, canFlag = current !== null, zoom, onZoom, onSearch, panels, usable = {}, onPanel, full, onFull }) => {
   const t = useT();
   const active = inText ? (mode === 'draw' ? tool : mode) : null;
   const group = (id) => <ToolGroup key={id} tools={byGroup(id)} last={lastTools[id]} active={active} onPick={onTool} names={names} />;
@@ -80,7 +84,7 @@ const StudioToolbar = ({ names = true, tool, mode, inText, onTool, onMode, onTex
         {group('view')}
       </div>
       <Popover align="right" className="p-2 flex gap-1.5" button={({ toggle }) => (
-        <button type="button" onClick={toggle} disabled={current === null} title={t('Flag')} aria-label={t('Flag')} className="hidden sm:flex w-8 h-8 items-center justify-center rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 disabled:opacity-40"><Flag size={16} style={flagColor ? { color: flagColor, fill: flagColor } : undefined} /></button>
+        <button type="button" onClick={toggle} disabled={!canFlag} title={t('Flag')} aria-label={t('Flag')} className="hidden sm:flex w-8 h-8 items-center justify-center rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 disabled:opacity-40"><Flag size={16} style={flagColor ? { color: flagColor, fill: flagColor } : undefined} /></button>
       )}>
         {({ close }) => (
           <>

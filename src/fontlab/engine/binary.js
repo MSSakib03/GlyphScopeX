@@ -62,6 +62,7 @@ export class Writer {
   }
   bytes(arr) { this.ensure(arr.length); this.buf.set(arr, this.pos); this.pos += arr.length; return this; }
   pad(align = 4) { while (this.pos % align) this.u8(0); return this; }
+  setU8(at, v) { this.view.setUint8(at, v & 0xFF); }
   setU16(at, v) { this.view.setUint16(at, v & 0xFFFF); }
   setU32(at, v) { this.view.setUint32(at, v >>> 0); }
   get length() { return this.pos; }

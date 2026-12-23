@@ -3,7 +3,7 @@
 // Pure functions on contours ([[{ x, y, on, smooth?, cubic? }]]), so they run in tests.
 
 import { keyOf, parseKey, boundsOfKeys, transformPoints } from '../editorOps';
-import { makeMatrix, boundsOfContours, signedArea } from './outline';
+import { makeMatrix, exactBounds, signedArea, reverseContour } from './outline';
 import { lineHits } from './contourOps';
 
 const r = Math.round;
@@ -33,12 +33,14 @@ export const roundedRectContour = (a, b, radius = 0) => {
   const h = rad * (1 - K);
   const P = (x, y) => ({ x: r(x), y: r(y), on: true, smooth: true });
   const C = (x, y) => ({ x: r(x), y: r(y), on: false, cubic: true });
-  return [
+  const out = [
     P(x0, y0 + rad), P(x0, y1 - rad), C(x0, y1 - h), C(x0 + h, y1),
     P(x0 + rad, y1), P(x1 - rad, y1), C(x1 - h, y1), C(x1, y1 - h),
     P(x1, y1 - rad), P(x1, y0 + rad), C(x1, y0 + h), C(x1 - h, y0),
     P(x1 - rad, y0), P(x0 + rad, y0), C(x0 + h, y0), C(x0, y0 + h),
   ];
+  // where the corners meet no straight side is left, only one point
+  return out.filter((p, i) => !(i && p.on && out[i - 1].on && p.x === out[i - 1].x && p.y === out[i - 1].y));
 };
 
 /** Indices of the contours that have a selected point. */
@@ -54,7 +56,7 @@ export const keysOfContours = (contours, indices) => new Set(indices.flatMap(ci 
 export const alignShapes = (contours, keys, how, to = null) => {
   const picked = pickedContours(keys);
   if (!picked.length) return contours;
-  const boxes = picked.map(ci => boundsOfContours([contours[ci]]));
+  const boxes = picked.map(ci => exactBounds([contours[ci]]));
   const all = to || boxes.reduce((b, x) => ({ xMin: Math.min(b.xMin, x.xMin), yMin: Math.min(b.yMin, x.yMin), xMax: Math.max(b.xMax, x.xMax), yMax: Math.max(b.yMax, x.yMax) }));
   const next = contours.slice();
   picked.forEach((ci, i) => {
@@ -76,7 +78,7 @@ export const distributeShapes = (contours, keys, axis = 'x') => {
   const picked = pickedContours(keys);
   if (picked.length < 3) return contours;
   const lo = axis === 'x' ? 'xMin' : 'yMin'; const hi = axis === 'x' ? 'xMax' : 'yMax';
-  const items = picked.map(ci => ({ ci, b: boundsOfContours([contours[ci]]) })).sort((a, b) => a.b[lo] - b.b[lo]);
+  const items = picked.map(ci => ({ ci, b: exactBounds([contours[ci]]) })).sort((a, b) => a.b[lo] - b.b[lo]);
   const span = items[items.length - 1].b[hi] - items[0].b[lo];
   const total = items.reduce((s, it) => s + (it.b[hi] - it.b[lo]), 0);
   const gap = (span - total) / (items.length - 1);
@@ -121,7 +123,9 @@ export const scaleByHandle = (contours, keys, box, handle, x, y, { fromCentre = 
     else { const k = Math.abs(sx) > Math.abs(sy) ? sx : sy; sx = Math.sign(sx || 1) * Math.abs(k); sy = Math.sign(sy || 1) * Math.abs(k); }
   }
   if (!Number.isFinite(sx) || !Number.isFinite(sy)) return { contours, sx: 1, sy: 1 };
-  return { contours: transformPoints(contours, keys, makeMatrix({ sx, sy, ox: fixX, oy: fixY })), sx, sy };
+  const next = transformPoints(contours, keys, makeMatrix({ sx, sy, ox: fixX, oy: fixY }));
+  // a whole shape drawn through itself is mirrored: turned back, so ink stays ink
+  return { contours: sx * sy < 0 ? next.map((c, ci) => (c.every((_, pi) => keys.has(keyOf(ci, pi))) ? reverseContour(c) : c)) : next, sx, sy };
 };
 
 /** Turn the selected points about (ox, oy) by the angle between where the drag began and now. */
@@ -160,8 +164,10 @@ export const shapeAt = (contours, x, y) => {
   const around = contours.map((_, i) => i).filter(i => holds(contours[i], x, y));
   if (!around.length) return [];
   const area = contours.map(c => signedArea(c));
-  if (around.reduce((n, i) => n + Math.sign(area[i]), 0) === 0) return []; // inside a counter
-  const top = around.reduce((a, b) => (Math.abs(area[b]) < Math.abs(area[a]) ? b : a));
+  const ink = Math.sign(around.reduce((n, i) => n + Math.sign(area[i]), 0));
+  if (!ink) return []; // inside a counter
+  // in the counter of a shape that lies on a larger one: that shape is meant, not its hole alone
+  const top = around.filter(i => Math.sign(area[i]) === ink).reduce((a, b) => (Math.abs(area[b]) < Math.abs(area[a]) ? b : a));
   // the holes of this shape: contours the other way round that lie in it, and in no smaller shape of its own direction
   const inIt = (i, o) => i !== o && Math.abs(area[i]) < Math.abs(area[o]) && holds(contours[o], contours[i][0].x, contours[i][0].y);
   return [top, ...contours.map((_, i) => i).filter(i => area[i] * area[top] < 0 && inIt(i, top) && !contours.some((_c, k) => k !== top && area[k] * area[top] > 0 && inIt(k, top) && inIt(i, k)))];

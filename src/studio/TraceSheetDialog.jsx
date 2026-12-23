@@ -5,12 +5,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, ImagePlus } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { Button, Segmented } from '../components/UIComponents';
-import { cn } from '../utils/utils';
+import { Button, DialogPanel, Segmented } from '../components/UIComponents';
+import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { imageToMask, inkMask, segmentSheet, traceSheetBox } from '../fontlab/engine/imageTrace';
 import { addGlyph, setOutline, setSpacing, setGlyphProps } from '../fontlab/engine/edits';
 import { pageScale, letterSides } from '../fontlab/engine/pictureFit';
+import { needsDrawing } from './glyphSets';
+import { sheetLetters, useEscape } from './toolHelpers';
 import { fieldCls, labelCls } from './styles';
 
 const MAX_SIDE = 2000;
@@ -29,16 +31,15 @@ const decodeImage = async (file) => {
 };
 
 /** The font's characters that have no drawing yet, in glyph order. */
-const emptyChars = (project) => project.glyphs
-  .filter(g => !g.removed && g.unicodes?.length && !g.contours?.length && !g.components?.length)
-  .map(g => g.unicodes[0])
-  .filter(cp => !/\s/u.test(String.fromCodePoint(cp)) && cp > 0x20)
-  .map(cp => String.fromCodePoint(cp)).join('');
+const emptyChars = (project) => project.glyphs.filter(g => g.unicodes?.length && needsDrawing(g)).map(g => String.fromCodePoint(g.unicodes[0]));
+// More than this fit on no sheet: the person says which ones are on it
+const MANY = 300;
 
 const roundContours = (contours) => contours.map(c => c.map(p => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) })));
 
 const TraceSheetDialog = ({ project, apply, onClose }) => {
   const t = useT();
+  useEscape(onClose);
   const [image, setImage] = useState(null); // ImageData
   const [busy, setBusy] = useState(false);
   const [autoTh, setAutoTh] = useState(true);
@@ -48,7 +49,9 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
   const [square, setSquare] = useState(false);
   const [sizing, setSizing] = useState('line');
   const [upp, setUpp] = useState(2);
-  const [chars, setChars] = useState(() => emptyChars(project));
+  const empty = useMemo(() => emptyChars(project), [project]);
+  // a space between them keeps a mark apart from the letter before it
+  const [chars, setChars] = useState(() => (empty.length > MANY ? '' : empty.join(' ')));
   const [dragOver, setDragOver] = useState(false);
   // a click on a box leaves it out: a smudge or a crossed-out letter must not shift the rest
   const [skipped, setSkipped] = useState(() => new Set());
@@ -79,15 +82,16 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
   const seg = useMemo(() => (mask ? segmentSheet(mask.mask, mask.width, mask.height, { direction, square: vertical || square }) : null), [mask, direction, square, vertical]);
   const found = useMemo(() => (seg ? seg.lines.flatMap(line => line.boxes.map(box => ({ box, line, key: `${box.x0},${box.y0},${box.x1},${box.y1}` }))) : []), [seg]);
   const boxes = useMemo(() => found.filter(b => !skipped.has(b.key)), [found, skipped]);
+  const toggleKey = (key) => setSkipped((s) => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n; });
   const toggleBox = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * mask.width; const y = ((e.clientY - r.top) / r.height) * mask.height;
     const pad = 6 * (mask.width / r.width); // small smudges are hard to hit
     const hit = found.filter(({ box: b }) => x >= b.x0 - pad && x <= b.x1 + pad && y >= b.y0 - pad && y <= b.y1 + pad)
       .sort((p, q) => (p.box.x1 - p.box.x0) * (p.box.y1 - p.box.y0) - (q.box.x1 - q.box.x0) * (q.box.y1 - q.box.y0))[0];
-    if (hit) setSkipped((s) => { const n = new Set(s); if (!n.delete(hit.key)) n.add(hit.key); return n; });
+    if (hit) toggleKey(hit.key);
   };
-  const letters = useMemo(() => Array.from(chars).filter(ch => ch.trim()), [chars]);
+  const { letters, loose } = useMemo(() => sheetLetters(project, chars), [project, chars]);
 
   const asc = project.hhea?.ascender ?? Math.round(project.upm * 0.8);
   const desc = project.hhea?.descender ?? -Math.round(project.upm * 0.2);
@@ -151,12 +155,15 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
   }, [mask, seg, boxes, found, skipped, letters]);
 
   const count = Math.min(boxes.length, letters.length);
+  const drawn = useMemo(() => new Set(project.glyphs.filter(g => !g.removed && (g.contours?.length || g.components?.length)).flatMap(g => g.unicodes)), [project]);
+  const replacing = letters.slice(0, count).filter(ch => drawn.has(ch.codePointAt(0))).length;
 
   const trace = () => {
     if (!mask || !count) return;
     const middle = (asc + desc) / 2;
-    apply((p0) => {
-      let p = p0;
+    let set = 0;
+    const put = (p0) => {
+      let p = p0; set = 0;
       for (let i = 0; i < count; i++) {
         const cp = letters[i].codePointAt(0);
         let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(cp));
@@ -167,10 +174,14 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
         if (!r.contours.length) continue;
         p = setOutline(p, gid, { contours: roundContours(r.contours), components: [] });
         p = line.vertical ? setGlyphProps(p, gid, { advance: r.advance }) : setSpacing(p, gid, { lsb: sb, rsb: sb });
+        set++;
       }
       return p;
-    }, t('Trace a sheet of letters'));
-    toast.success(t('{n} letters traced.', { n: count.toLocaleString() }));
+    };
+    const res = put(project); const n = set;
+    if (!n) { toast(t('Nothing in these boxes could be traced.')); return; }
+    apply((p) => (p === project ? res : put(p)), t('Trace a sheet of letters'));
+    toast.success(t('{n} traced.', { n: plural(n, 'letter') }));
     onClose();
   };
 
@@ -183,10 +194,10 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
 
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[6vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label={t('Trace a sheet of letters')} className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl">
+      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Trace a sheet of letters')} className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl">
         <div className="flex items-center px-4 h-11 border-b border-gray-100 dark:border-gray-800 shrink-0">
           <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Trace a sheet of letters')}</h2>
-          <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={16} /></button>
         </div>
         <div className="p-4 space-y-3 overflow-y-auto">
           <p className="text-xs text-gray-500 dark:text-gray-400">{t('A scan or photo of letters written in rows (or columns), dark on light. Each letter becomes the outline of its character, in order.')}</p>
@@ -197,9 +208,9 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
             className={cn('rounded-lg border-2 border-dashed flex flex-col items-center justify-center gap-2 p-3 min-h-[140px] bg-gray-50 dark:bg-gray-950',
               dragOver ? 'border-brand-400' : 'border-gray-200 dark:border-gray-700')}
           >
-            {mask ? <canvas ref={canvasRef} onClick={toggleBox} title={t('Click a box to leave it out, or to take it back')} className="max-w-full rounded border border-gray-200 dark:border-gray-800 cursor-pointer" /> : (
+            {mask ? <canvas ref={canvasRef} role="img" aria-label={t('The sheet, with a box round each letter')} onClick={toggleBox} title={t('Click a box to leave it out, or to take it back')} className="max-w-full rounded border border-gray-200 dark:border-gray-800 cursor-pointer" /> : (
               <>
-                <ImagePlus size={24} className="text-gray-400" />
+                <ImagePlus size={24} className="text-gray-500 dark:text-gray-400" />
                 <p className="text-xs text-gray-500 text-center">{busy ? t('Reading the picture…') : t('Drop a picture here, paste it (Ctrl+V), or pick a file.')}</p>
               </>
             )}
@@ -209,6 +220,18 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
             </div>
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { load(e.target.files?.[0]); e.target.value = ''; }} />
           </div>
+
+          {found.length > 0 && (
+            <fieldset>
+              <legend className={labelCls}>{t('Boxes to trace')}</legend>
+              <div className="mt-1 max-h-24 overflow-y-auto custom-scrollbar flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">
+                {found.map((b) => {
+                  const at = boxes.indexOf(b);
+                  return <label key={b.key} className="flex items-center gap-1"><input type="checkbox" checked={at >= 0} onChange={() => toggleKey(b.key)} />{at >= 0 ? `${at + 1} ${letters[at] ?? ''}` : t('left out')}</label>;
+                })}
+              </div>
+            </fieldset>
+          )}
 
           <div className="grid sm:grid-cols-2 gap-3">
             <div className="space-y-1">
@@ -222,15 +245,15 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
             </div>
             <div className="space-y-1">
               <span className={labelCls}>{t('Reading order')}</span>
-              <Segmented size="xs" options={dirOptions.slice(0, 2)} value={direction} onChange={setDirection} />
-              <Segmented size="xs" options={dirOptions.slice(2)} value={direction} onChange={setDirection} />
+              <Segmented size="xs" ariaLabel={t('Rows')} options={dirOptions.slice(0, 2)} value={direction} onChange={setDirection} />
+              <Segmented size="xs" ariaLabel={t('Columns')} options={dirOptions.slice(2)} value={direction} onChange={setDirection} />
               {!vertical && <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={square} onChange={(e) => setSquare(e.target.checked)} />{t('Square characters in parts (Chinese, Japanese, Korean)')}</label>}
             </div>
           </div>
 
           <div className="space-y-1">
             <span className={labelCls}>{t('Size')}</span>
-            <Segmented size="xs" value={sizing} onChange={setSizing} options={[
+            <Segmented size="xs" ariaLabel={t('Size')} value={sizing} onChange={setSizing} options={[
               { value: 'line', label: vertical ? t('Column width = the em') : t('Fit to the font’s lines') },
               { value: 'fixed', label: t('Fixed units per pixel') },
             ]} />
@@ -243,18 +266,21 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
             <span className={labelCls}>{t('The characters on the sheet, in order')}</span>
             <textarea rows={2} value={chars} onChange={(e) => setChars(e.target.value)} placeholder="abc কখগ ابت 永字 ᠠᠡᠢ" className={cn(fieldCls, 'mt-1 text-sm')} />
           </label>
+          {empty.length > MANY && !chars.trim() && <p className="text-xs text-gray-500">{t('{n} characters of this font have no drawing yet: type the ones on this sheet.', { n: empty.length.toLocaleString() })}</p>}
+          {loose && <p className="text-xs text-amber-600 dark:text-amber-400">{t('A mark typed after a letter counts as a box of its own.')}</p>}
+          {replacing > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">{t(replacing === 1 ? '1 letter is drawn already; its outline will be replaced (you can undo).' : '{n} letters are drawn already; their outlines will be replaced (you can undo).', { n: replacing })}</p>}
           {mask && (
             <p className={cn('text-xs', boxes.length === letters.length ? 'text-gray-500' : 'text-amber-600 dark:text-amber-400')}>
-              {t('{b} letters found on the sheet; {c} characters typed.', { b: boxes.length, c: letters.length })}
+              {t('{b} found on the sheet; {c} typed.', { b: plural(boxes.length, 'letter'), c: plural(letters.length, 'character') })}
               {boxes.length !== letters.length && ` ${t('The first {n} will be traced. Click a box that is no letter to leave it out, or correct the characters.', { n: count })}`}
             </p>
           )}
         </div>
         <div className="flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800 shrink-0">
           <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
-          <Button onClick={trace} disabled={!count}>{count ? t('Trace {n} letters', { n: count }) : t('Trace')}</Button>
+          <Button onClick={trace} disabled={!count}>{count ? t('Trace {n}', { n: plural(count, 'letter') }) : t('Trace')}</Button>
         </div>
-      </div>
+      </DialogPanel>
     </div>
   );
 };

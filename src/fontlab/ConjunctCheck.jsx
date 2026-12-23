@@ -44,11 +44,11 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
     if (!made.length) { toast.error('Nothing to make: the glyph and its rule are there already, or a letter is missing.'); return; }
     apply(() => q, list.length === 1 ? `Made the conjunct ${list[0].text}` : `Made ${plural(made.length, 'conjunct')}`);
     if (draw && made.length === 1) onEditGlyph?.(made[0]);
-    else { toast.success(`${plural(made.length, 'glyph')} made, each started from its letters. Draw them in Glyphs.`); onShowGlyphs?.(made, 'New conjuncts'); }
+    else { toast.success(`${plural(made.length, 'glyph')} made, each started from its letters. Draw them in the Font tab.`); onShowGlyphs?.(made, 'New conjuncts'); }
   };
   const addOwn = () => {
     const t = extra.split(/\s+/).filter(x => [...x].length > 1);
-    if (!t.length) return;
+    if (!t.length) { if (extra.trim()) toast.error('Type two letters or more for each cluster.'); return; }
     setOwn(o => [...o, ...t]); setExtra(''); setShow('all');
   };
 
@@ -63,7 +63,7 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
           <div className="flex items-center gap-2 text-sm">
             {broken.length + missing.length === 0
               ? <span className="flex items-center gap-1.5 text-green-700 dark:text-green-400"><CheckCircle2 size={16} /> All {ok.length} join</span>
-              : <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400"><AlertTriangle size={16} /> {ok.length} join, {broken.length} break{missing.length ? `, ${missing.length} need letters the font lacks` : ''}</span>}
+              : <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400"><AlertTriangle size={16} /> {ok.length} {ok.length === 1 ? 'joins' : 'join'}, {broken.length} {broken.length === 1 ? 'breaks' : 'break'}{missing.length ? `, ${missing.length} ${missing.length === 1 ? 'needs' : 'need'} letters the font lacks` : ''}</span>}
           </div>
         )}
       </div>
@@ -71,7 +71,7 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
         <div className="min-w-[13rem]"><Segmented value={show} onChange={setShow} options={[{ value: 'broken', label: `Broken (${broken.length + missing.length})` }, { value: 'all', label: `All (${rows.length})` }]} /></div>
         {broken.length > 1 && <Button size="sm" onClick={() => make(broken)}><Wand2 size={14} /> Make glyphs for all {broken.length}</Button>}
       </div>
-      {!stale && shown.length === 0 && <p className="text-xs text-gray-500 dark:text-gray-400">Every conjunct in the list joins.</p>}
+      {!stale && !results.error && shown.length === 0 && <p className="text-xs text-gray-500 dark:text-gray-400">Every conjunct in the list joins.</p>}
       {shown.length > 0 && (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2 max-h-[28rem] overflow-y-auto custom-scrollbar">
           {shown.map(r => (

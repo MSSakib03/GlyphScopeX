@@ -3,8 +3,9 @@
 
 import React, { useMemo, useState } from 'react';
 import { X, AlertTriangle } from 'lucide-react';
-import { Button } from '../components/UIComponents';
-import { cn, plural } from '../utils/utils';
+import { Button, DialogPanel } from '../components/UIComponents';
+import { cn, plural, tabKeys } from '../utils/utils';
+import { useEscape } from './toolHelpers';
 import { parseGlyphList, glyphListForCps, TARGET_SETS, LANGUAGES, targetSet } from './glyphSets';
 import { SCRIPTS } from '../fontlab/engine/scripts';
 import { blockByName, coverageOfBlock } from '../fontlab/engine/unicodeBlocks';
@@ -17,6 +18,7 @@ const BIG = 3000;
 
 const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
   const t = useT();
+  useEscape(onClose);
   const [mode, setMode] = useState('text'); // text | blocks
   const [text, setText] = useState('');
   const [blocks, setBlocks] = useState([]);
@@ -24,9 +26,14 @@ const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
   const textList = useMemo(() => parseGlyphList(text, project), [text, project]);
   const blockList = useMemo(() => glyphListForCps(blocks.flatMap(name => coverageOfBlock(project, blockByName(name)).missing), project), [blocks, project]);
   const list = mode === 'blocks' ? blockList : textList;
-  const big = mode === 'blocks' && list.length > BIG;
+  const big = list.length > BIG;
   const toggleBlock = (name) => { setSure(false); setBlocks(b => (b.includes(name) ? b.filter(x => x !== name) : [...b, name])); };
-  const addSet = (s) => setText(x => `${x} ${s.cps.map(cp => String.fromCodePoint(cp)).filter(ch => ch.trim()).join('')}`.trim());
+  // spaces and the comma part the words of the list, so they go in by their code points
+  const addSet = (s) => {
+    const chars = s.cps.map(cp => String.fromCodePoint(cp)); const parts = (ch) => /[\s,]/.test(ch);
+    const codes = chars.filter(parts).map(ch => `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+    setText(x => [x.trim(), chars.filter(ch => !parts(ch)).join(''), ...codes].filter(Boolean).join(' '));
+  };
   const [q, setQ] = useState('');
   const hits = useMemo(() => {
     const k = q.trim().toLowerCase();
@@ -43,15 +50,15 @@ const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
   const tabCls = (on) => cn('px-3 py-1 rounded-md text-xs font-medium', on ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200');
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[8vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label={t('Add glyphs')} className="w-full max-w-xl rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl">
+      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Add glyphs')} className="w-full max-w-xl rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl">
         <div className="flex items-center gap-3 px-4 h-11 border-b border-gray-100 dark:border-gray-800">
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t('Add glyphs')}</h2>
-          <div className="flex gap-0.5 p-0.5 rounded-lg bg-gray-100 dark:bg-gray-800" role="tablist">
+          <div className="flex gap-0.5 p-0.5 rounded-lg bg-gray-100 dark:bg-gray-800" role="tablist" aria-label={t('How to add')} onKeyDown={tabKeys}>
             <button type="button" role="tab" aria-selected={mode === 'text'} onClick={() => setMode('text')} className={tabCls(mode === 'text')}>{t('Characters and names')}</button>
             <button type="button" role="tab" aria-selected={mode === 'blocks'} onClick={() => setMode('blocks')} className={tabCls(mode === 'blocks')}>{t('Unicode blocks')}</button>
           </div>
           <div className="flex-1" />
-          <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={16} /></button>
         </div>
         {mode === 'text' ? (
           <div className="p-4 space-y-3">
@@ -77,6 +84,7 @@ const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
             <p className="text-xs text-gray-600 dark:text-gray-300 min-h-[1rem]">
               {blocks.length ? (list.length ? t(blocks.length === 1 ? 'New glyphs from this block: {n}' : 'New glyphs from {b} blocks: {n}', { n: list.length.toLocaleString(), b: blocks.length }) : t('The font has every character of these blocks already.')) : t('No block chosen yet.')}
             </p>
+            {mode === 'text' && textList.cut && <p className="text-xs text-amber-700 dark:text-amber-300">{t('A font holds 65,535 glyphs at most, so the range was cut.')}</p>}
             {big && (
               <p className={cn('flex items-start gap-2 p-2.5 rounded-lg text-xs', sure ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200')}>
                 <AlertTriangle size={14} className="shrink-0 mt-0.5" />
@@ -89,7 +97,7 @@ const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
           <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
           <Button onClick={add} disabled={!list.length}>{list.length === 1 ? t('Add 1 glyph') : list.length ? t('Add {n} glyphs', { n: list.length.toLocaleString() }) : t('Add')}</Button>
         </div>
-      </div>
+      </DialogPanel>
     </div>
   );
 };

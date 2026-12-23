@@ -4,12 +4,27 @@
 // Joining types follow Unicode's ArabicShaping.txt: D joins on both sides, R only to the letter
 // before it (it never starts a join), U does not join.
 
-import { addGlyph, replaceGlyphs } from './edits';
+import { addGlyph, replaceGlyphs, setUnicodes } from './edits';
 import { resolveContours } from './project';
 import { exactBounds, correctDirections } from './outline';
 import { lineHits } from './contourOps';
 import { combine } from './pathops';
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
+
+/** Add a glyph under a name. One that was removed comes back in its own slot, so the rules and parts that name it work again. */
+export const addNamed = (p, spec) => {
+  const old = spec.name && !p.glyphs.some(g => !g.removed && g.name === spec.name) ? p.glyphs.findIndex(g => g.removed && g.name === spec.name) : -1;
+  if (old < 0) { const project = addGlyph(p, spec); return { project, gid: project.glyphs.length - 1 }; }
+  const { unicodes = [], ...rest } = spec;
+  const q = replaceGlyphs(p, new Map([[old, { advance: Math.round(p.upm / 2), contours: [], components: [], ...rest, unicodes: [], overlap: false, instructions: null, vars: null, edited: true, lsbDelta: 0 }]]));
+  return { project: unicodes.length ? setUnicodes(q, old, unicodes) : q, gid: old };
+};
+/** The font's substitutions: "feature|what is replaced" → the name of the glyph that is put there (which may have been removed since). */
+export const ruleOutputs = (p) => new Map((p.rules || []).filter(r => r.kind === 'sub').map(r => [`${r.feature}|${r.input.join(' ')}`, r.output]));
+/** Whether a glyph is put together from another one, at any depth. */
+export const madeFrom = (p, gid, part, depth = 0) => gid === part || (depth < 16 && !!p.glyphs[gid]?.components?.some(c => madeFrom(p, c.glyph, part, depth + 1)));
+/** Whether a letter is set to the left of the one before it (Mongolian and Phags-pa, written downwards, are laid out left to right). */
+export const runsLeft = (cp) => SCRIPT_BY_ID[scriptOf(cp)]?.dir === 'rtl';
 
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const set = (...parts) => new Set(parts.flat());
@@ -33,12 +48,14 @@ const RIGHT = set(
 );
 // Letters that join only to the one after them
 const LEFT = set([0xA872, 0x10ACD, 0x10AD7, 0x10D00]);
-const NONE = set([0x0621, 0x0674, 0x0640, 0x0887, 0x08AD, 0x0861, 0x0866, 0x10EC5, 0x10AC6, 0x10ACB, 0x10ACC, 0x10AE2, 0x10AE3, 0x10FB1, 0x10FB7, 0x10FC0], range(0x1880, 0x1886));
+// Join_Causing: they make their neighbours join but have no forms of their own (tatweel, lajanyalan, the long kasras, nirugu, ZWJ)
+const CAUSING = set([0x0640, 0x07FA, 0x0883, 0x0884, 0x0885, 0x180A, 0x200D]);
+const NONE = set([...CAUSING], [0x0621, 0x0674, 0x0887, 0x08AD, 0x0861, 0x0866, 0x10EC5, 0x10AC6, 0x10ACB, 0x10ACC, 0x10AE2, 0x10AE3, 0x10FB1, 0x10FB7, 0x10FC0], range(0x1880, 0x1886));
 // Letters of each joining script that join at all
 const JOINING = [
   [0x0620, 0x064A], [0x066E, 0x06D5], [0x06EE, 0x06FF], [0x0750, 0x077F], [0x0870, 0x088F], [0x08A0, 0x08C8], [0x10EC2, 0x10EC7], // Arabic
   [0x0710, 0x072F], [0x074D, 0x074F], [0x0860, 0x086A], // Syriac
-  [0x07CA, 0x07EA], [0x07FA, 0x07FA], // N'Ko
+  [0x07CA, 0x07EA], // N'Ko
   [0x0840, 0x0858], // Mandaic
   [0x1820, 0x1878], [0x1880, 0x18AA], // Mongolian
   [0x1E900, 0x1E943], // Adlam
@@ -67,7 +84,7 @@ export const hasJoiningLetters = (p) => p.glyphs.some(g => !g.removed && g.unico
  */
 export const makeJoiningForms = (p, cps = null) => {
   let q = p; let added = 0; let rules = 0;
-  const byName = new Map(p.glyphs.map((g, i) => [g.name, i]));
+  const byName = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]])));
   const ruled = new Set((p.rules || []).filter(r => r.kind === 'sub').map(r => `${r.feature}:${r.input[0]}`));
   const letters = [];
   p.glyphs.forEach((g, gid) => { if (!g.removed && g.unicodes.length) g.unicodes.forEach(cp => { if ((!cps || cps.includes(cp)) && joiningType(cp) !== 'U') letters.push([cp, gid]); }); });
@@ -78,8 +95,8 @@ export const makeJoiningForms = (p, cps = null) => {
       const name = `${base.name}.${form}`;
       let fid = byName.get(name);
       if (fid === undefined) {
-        q = addGlyph(q, { name, advance: base.advance, components: [{ glyph: gid, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] });
-        fid = q.glyphs.length - 1; byName.set(name, fid); added++;
+        ({ project: q, gid: fid } = addNamed(q, { name, advance: base.advance, components: [{ glyph: gid, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] }));
+        byName.set(name, fid); added++;
       }
       if (!ruled.has(`${form}:${base.name}`)) { newRules.push({ kind: 'sub', feature: form, input: [base.name], output: q.glyphs[fid].name }); ruled.add(`${form}:${base.name}`); rules++; }
     });
@@ -101,20 +118,20 @@ export const makeLamAlef = (p) => {
   const lam = p.glyphs[byCp.get(LAM)]?.name;
   if (!lam || !byName.has(`${lam}.init`) || !byName.has(`${lam}.medi`)) return { project: p, added: 0, rules: 0 };
   let q = p; let added = 0; const rules = [];
-  const ruled = new Set((p.rules || []).filter(r => r.kind === 'sub').map(r => `${r.feature}|${r.input.join(' ')}`));
+  const ruled = ruleOutputs(p);
   ALEFS.forEach((cp) => {
     const alef = p.glyphs[byCp.get(cp)]?.name;
     if (!alef || !byName.has(`${alef}.fina`)) return;
     [['init', ''], ['medi', '.fina']].forEach(([form, suffix]) => {
-      const input = [`${lam}.${form}`, `${alef}.fina`]; const name = `${lam}_${alef}${suffix}`;
-      if (ruled.has(`rlig|${input.join(' ')}`)) return;
+      const input = [`${lam}.${form}`, `${alef}.fina`]; const had = ruled.get(`rlig|${input.join(' ')}`); const name = had || `${lam}_${alef}${suffix}`;
+      if (had && byName.has(had)) return;
       if (!byName.has(name)) {
         const [l, a] = input.map(n => byName.get(n)); const part = (glyph, dx) => ({ glyph, a: 1, b: 0, c: 0, d: 1, dx, dy: 0 });
         const wide = q.glyphs[a].advance; // written right to left: alef stands at the left
-        q = addGlyph(q, { name, advance: wide + q.glyphs[l].advance, components: [part(a, 0), part(l, wide)] });
-        byName.set(name, q.glyphs.length - 1); added++;
+        const made = addNamed(q, { name, advance: wide + q.glyphs[l].advance, components: [part(a, 0), part(l, wide)] });
+        q = made.project; byName.set(name, made.gid); added++;
       }
-      rules.push({ kind: 'sub', feature: 'rlig', input, output: name });
+      if (!had) rules.push({ kind: 'sub', feature: 'rlig', input, output: name });
     });
   });
   if (rules.length) q = { ...q, rules: [...(q.rules || []), ...rules] };
@@ -139,21 +156,23 @@ export const isJoiningScript = (cp) => ['arabic', 'mongolian'].includes(SCRIPT_B
  * bent into shape rather than drawn from nothing: the last form is the letter with a stroke to
  * the letter before it (at its right); the first form keeps the right part of the letter and runs
  * on to the left; the middle form is the first with the stroke at its right too. Forms that have
- * a drawing already stay. The shape tools (loadPathOps) must be ready.
+ * a drawing already stay. Scripts laid left to right get the same the other way round. The shape
+ * tools (loadPathOps) must be ready.
  * @param {{ height, thick, keep }} join the joining stroke: its middle and thickness in units; how much of the letter its first form keeps (0–1)
  * @returns {{ project, made: number }}
  */
 export const startForms = (p, cps, { height, thick, keep = 0.5 }) => {
   let q = makeJoiningForms(p, cps).project; let made = 0; const r = Math.round;
-  const byName = new Map(q.glyphs.map((g, i) => [g.name, i])); const [y0, y1] = [r(height - thick / 2), r(height + thick / 2)];
+  const byName = new Map(q.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); const [y0, y1] = [r(height - thick / 2), r(height + thick / 2)];
   const box = (x0, x1, a = y0, b = y1) => [[{ x: r(x0), y: a, on: true }, { x: r(x0), y: b, on: true }, { x: r(x1), y: b, on: true }, { x: r(x1), y: a, on: true }]];
   // where the ink begins at the height of the join, seen from one side
   const edge = (cs, right) => { const xs = lineHits(cs, { x: -1e4, y: height + 0.17 }, { x: 1e4, y: height + 0.17 }).map(h => h.x); const b = exactBounds(cs); return xs.length ? (right ? Math.max(...xs) : Math.min(...xs)) : right ? b.xMax - thick : b.xMin + thick; };
   const move = (cs, dx) => cs.map(c => c.map(pt => ({ ...pt, x: pt.x + r(dx) }))); const reach = thick * 0.9;
   cps.forEach((cp) => {
-    const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); const whole = gid >= 0 ? resolveContours(p, gid) : []; if (!whole.length) return;
+    const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); const drawn = gid >= 0 ? resolveContours(p, gid) : []; if (!drawn.length) return;
+    const flip = (cs, w) => (runsLeft(cp) ? cs : cs.map(c => c.map(pt => ({ ...pt, x: w - pt.x })))); const whole = flip(drawn, p.glyphs[gid].advance);
     const name = p.glyphs[gid].name; const free = (form) => { const i = byName.get(`${name}.${form}`); const g = i !== undefined && q.glyphs[i]; return g && !g.contours?.length && !g.meta?.built && g.components?.length === 1 && g.components[0].glyph === gid ? i : null; };
-    const put = (i, contours, advance) => { const c = correctDirections(contours); q = replaceGlyphs(q, new Map([[i, { ...q.glyphs[i], contours: c, components: [], advance: r(advance), edited: true }]])); made++; };
+    const put = (i, contours, advance) => { const c = correctDirections(flip(contours, r(advance))); q = replaceGlyphs(q, new Map([[i, { ...q.glyphs[i], contours: c, components: [], advance: r(advance), edited: true }]])); made++; };
     const b = exactBounds(whole); const fina = free('fina'); const init = free('init'); const medi = free('medi');
     const toRight = (cs) => { const x = edge(cs, true); const end = Math.max(exactBounds(cs).xMax, x + reach); return [combine(cs, box(x - Math.min(thick * 0.5, 30), end), 'union'), end]; };
     if (fina !== null) { const [cs, end] = toRight(whole); put(fina, cs, end); }
@@ -166,6 +185,8 @@ export const startForms = (p, cps, { height, thick, keep = 0.5 }) => {
   return { project: q, made };
 };
 
+/** How a character joins what stands beside it: a letter's type, 'C' (makes its neighbours join) or 'T' (a mark, looked through). */
+const joinsAs = (cp) => (CAUSING.has(cp) ? 'C' : /[\p{Mn}\p{Me}]/u.test(String.fromCodePoint(cp)) ? 'T' : joiningType(cp));
 /**
  * A ligature of joined letters (لمح, الله). The shaper has picked each letter's joining form by the
  * time ligatures are looked for, so the rules name those forms: one glyph for the ligature at the
@@ -175,16 +196,21 @@ export const startForms = (p, cps, { height, thick, keep = 0.5 }) => {
 export const joinedLigature = (p, text, { feature = 'liga' } = {}) => {
   const cps = [...text].map(ch => ch.codePointAt(0)); const gidOf = (q, cp) => q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp));
   const missing = [...text].filter(ch => gidOf(p, ch.codePointAt(0)) < 0); if (missing.length || cps.length < 2) return { project: p, gids: [], missing };
-  let q = makeJoiningForms(p, cps).project; const types = cps.map(joiningType); const gids = []; const rules = []; const names = cps.map(cp => q.glyphs[gidOf(q, cp)].name);
-  const ruled = new Set((q.rules || []).filter(x => x.kind === 'sub').map(x => x.input.join(' ')));
-  const before = types[0] === 'D' || types[0] === 'R' ? [false, true] : [false]; const after = types[types.length - 1] === 'D' ? [false, true] : [false];
+  let q = makeJoiningForms(p, cps).project; const types = cps.map(joinsAs); const gids = []; const rules = []; const names = cps.map(cp => q.glyphs[gidOf(q, cp)].name);
+  const live = new Map(q.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); const ruled = new Map((q.rules || []).filter(x => x.kind === 'sub').map(x => [x.input.join(' '), x.output]));
+  const solid = types.flatMap((k, i) => (k === 'T' ? [] : [i])); const first = solid[0]; const last = solid[solid.length - 1]; const onward = (k) => 'DLC'.includes(k); const back = (k) => 'DRC'.includes(k);
+  const before = ['D', 'R'].includes(types[first]) ? [false, true] : [false]; const after = ['D', 'L'].includes(types[last]) ? [false, true] : [false];
   before.forEach(pre => after.forEach((post) => {
-    const forms = cps.map((_, i) => { const back = i ? types[i - 1] === 'D' && types[i] !== 'U' : pre; const on = types[i] === 'D' && (i + 1 < cps.length ? types[i + 1] !== 'U' : post); return back && on ? '.medi' : back ? '.fina' : on ? '.init' : ''; });
-    const input = names.map((n, i) => n + forms[i]); if (ruled.has(input.join(' '))) return;
-    const ids = input.map(n => q.glyphs.findIndex(g => g.name === n)); if (ids.some(i => i < 0)) return;
-    let x = 0; const components = [...ids].reverse().map((glyph) => { const c = { glyph, a: 1, b: 0, c: 0, d: 1, dx: x, dy: 0 }; x += q.glyphs[glyph].advance; return c; });
-    q = addGlyph(q, { name: `${names.join('_')}${pre && post ? '.medi' : pre ? '.fina' : post ? '.init' : ''}`, advance: x, components }); gids.push(q.glyphs.length - 1);
-    rules.push({ kind: 'sub', feature, input, output: q.glyphs[q.glyphs.length - 1].name });
+    const forms = cps.map((_, i) => {
+      if (!'DRL'.includes(types[i])) return ''; const k = solid.indexOf(i);
+      const from = back(types[i]) && (i === first ? pre : onward(types[solid[k - 1]])); const on = onward(types[i]) && (i === last ? post : back(types[solid[k + 1]]));
+      return from && on ? '.medi' : from ? '.fina' : on ? '.init' : '';
+    });
+    const input = names.map((n, i) => n + forms[i]); const had = ruled.get(input.join(' ')); if (had && live.has(had)) return;
+    const ids = input.map(n => live.get(n) ?? -1); if (ids.some(i => i < 0)) return;
+    let x = 0; const components = (runsLeft(cps[first]) ? [...ids].reverse() : ids).map((glyph) => { const c = { glyph, a: 1, b: 0, c: 0, d: 1, dx: x, dy: 0 }; x += q.glyphs[glyph].advance; return c; });
+    const made = addNamed(q, { name: had || `${names.join('_')}${pre && post ? '.medi' : pre ? '.fina' : post ? '.init' : ''}`, advance: x, components }); q = made.project; gids.push(made.gid);
+    if (!had) rules.push({ kind: 'sub', feature, input, output: q.glyphs[made.gid].name });
   }));
   // longer ligatures are looked for before shorter ones that they begin with
   return { project: rules.length ? { ...q, rules: [...rules, ...(q.rules || [])].sort((a, b) => (a.kind === 'sub' && b.kind === 'sub' && a.feature === feature && b.feature === feature ? b.input.length - a.input.length : 0)) } : q, gids, missing: [] };

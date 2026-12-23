@@ -49,8 +49,10 @@ const readMeta = () => {
   } catch { return { order: [], active: null }; }
 };
 
-/** Stable key of a font entry (a collection gives one entry per face). */
-export const fontKey = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
+/** Stable key of a font entry (a collection gives one entry per face; a Studio font belongs to its project). */
+export const fontKey = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}${f.projectId ? `|${f.projectId}` : ''}`;
+
+const recordOf = (f) => ({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer, ...(f.projectId ? { projectId: f.projectId } : {}) });
 
 /** Raised when some fonts could not be kept because the device's storage is full. */
 export class StoreFullError extends Error {
@@ -61,11 +63,14 @@ export class StoreFullError extends Error {
   }
 }
 
-// Fonts that did not fit: not tried again on every save (only after they are closed and reopened)
-const didNotFit = new Set();
-// Fonts this tab has read or written. Only these are removed when they leave the list,
-// so a second tab doesn't delete the fonts the first one added.
-const known = new Set();
+// Fonts that did not fit (key → bytes): not tried again on every save (only when closed and reopened, or changed)
+const didNotFit = new Map();
+// Fonts this tab has read or written (key → the bytes in the store). Only these are removed when they
+// leave the list, so a second tab doesn't delete the fonts the first one added. A new version of a
+// font can have the same name and size, so the bytes decide whether it still has to be written.
+const known = new Map();
+const isStored = (f) => known.get(fontKey(f)) === f.buffer;
+const isTooBig = (f) => didNotFit.get(fontKey(f)) === f.buffer;
 // Fonts being written right now (not in `known` until the write is done)
 const writing = new Set();
 
@@ -73,22 +78,23 @@ const writeStore = async (fontList, activeKey) => {
   const keys = fontList.map(fontKey);
   const existing = await tx('readonly', s => s.getAllKeys());
   const keep = new Set(keys);
-  didNotFit.forEach(k => { if (!keep.has(k)) didNotFit.delete(k); });
+  [...didNotFit.keys()].forEach(k => { if (!keep.has(k)) didNotFit.delete(k); });
   // Removals first, in their own transaction, so a full disk can't bring removed fonts back
   const gone = existing.filter(k => known.has(k) && !keep.has(k));
   if (gone.length) await tx('readwrite', s => { gone.forEach(k => s.delete(k)); });
   gone.forEach(k => known.delete(k));
-  existing.forEach(k => { if (keep.has(k)) known.add(k); });
+  existing.forEach(k => { if (keep.has(k) && !known.has(k)) known.set(k, null); });
+  [...known.keys()].forEach(k => { if (!existing.includes(k)) known.delete(k); }); // removed by another tab
   // One transaction per font: one that doesn't fit doesn't stop the others
   const failed = [];
-  for (const f of fontList.filter(x => !existing.includes(fontKey(x)) && !didNotFit.has(fontKey(x)))) {
+  for (const f of fontList.filter(x => !isStored(x) && !isTooBig(x))) {
     writing.add(fontKey(f));
     try {
-      await tx('readwrite', s => s.put({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer }));
-      known.add(fontKey(f)); // only once it is really stored
+      await tx('readwrite', s => s.put(recordOf(f)));
+      known.set(fontKey(f), f.buffer); // only once it is really stored
     } catch (err) {
       if (err?.name !== 'QuotaExceededError') throw err;
-      didNotFit.add(fontKey(f));
+      didNotFit.set(fontKey(f), f.buffer);
       failed.push(f.fileName);
     } finally {
       writing.delete(fontKey(f));
@@ -112,7 +118,7 @@ export const syncStoredFonts = (fontList, activeKey) => {
 export const loadStoredFonts = async () => {
   const meta = readMeta();
   const all = (await tx('readonly', s => s.getAll())) || [];
-  all.forEach(rec => known.add(rec.key));
+  all.forEach(rec => known.set(rec.key, rec.buffer));
   const rank = (k) => { const i = meta.order.indexOf(k); return i < 0 ? Infinity : i; };
   return { fonts: all.sort((a, b) => rank(a.key) - rank(b.key)), activeKey: meta.active };
 };
@@ -138,8 +144,8 @@ export const saveStoredFontsNow = (fontList, activeKey) => {
   if (!openedDb) return;
   const keep = new Set(keys);
   // A font still being written counts too: closed meanwhile, it must not stay behind
-  const gone = [...new Set([...known, ...writing])].filter(k => !keep.has(k));
-  const added = fontList.filter(f => !known.has(fontKey(f)) && !didNotFit.has(fontKey(f)));
+  const gone = [...new Set([...known.keys(), ...writing])].filter(k => !keep.has(k));
+  const added = fontList.filter(f => !isStored(f) && !isTooBig(f));
   if (!gone.length && !added.length) return;
   try {
     // Removals in their own transaction: a font too large for the disk can't bring closed ones back
@@ -148,8 +154,7 @@ export const saveStoredFontsNow = (fontList, activeKey) => {
       gone.forEach(k => { s.delete(k); known.delete(k); });
     }
     added.forEach(f => {
-      openedDb.transaction(STORE, 'readwrite').objectStore(STORE)
-        .put({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer });
+      openedDb.transaction(STORE, 'readwrite').objectStore(STORE).put(recordOf(f));
     });
   } catch { /* the database is closing: the next visit keeps what was saved before */ }
 };

@@ -10,7 +10,7 @@ const featureTags = (font) => {
   return [...tags].sort();
 };
 
-const SpecimenView = ({ fontEntry }) => {
+const SpecimenView = ({ fontEntry, coords = null }) => {
   const font = fontEntry.fontObj;
   const frameRef = useRef(null);
   const [customText, setCustomText] = useState('');
@@ -26,6 +26,7 @@ const SpecimenView = ({ fontEntry }) => {
     instances: isVariableFont(font) ? getNamedInstances(font) : [],
     features: featureTags(font),
     customText: text,
+    coords: isVariableFont(font) ? coords : null,
     meta: [
       ['Family', getFontName(font, 'preferredFamily') || getFontName(font, 'fontFamily')],
       ['Style', getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily')],
@@ -38,8 +39,8 @@ const SpecimenView = ({ fontEntry }) => {
       ['Copyright', getFontName(font, 'copyright')],
     ],
   });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt only when the font or the (debounced) text changes
-  const html = useMemo(() => buildHtml(previewText), [fontEntry, font, previewText]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt only when the font, its style or the (debounced) text changes
+  const html = useMemo(() => buildHtml(previewText), [fontEntry, font, coords, previewText]);
 
   // Printing right after typing waits for the preview to show the new text first
   const printWhenLoaded = useRef(false);
@@ -73,7 +74,8 @@ const SpecimenView = ({ fontEntry }) => {
     doc?.fonts?.ready?.then(fitFrame);
     if (!printWhenLoaded.current) return;
     printWhenLoaded.current = false;
-    printNow();
+    // the embedded font may still be loading when the page itself is ready
+    if (doc?.fonts?.ready) doc.fonts.ready.then(printNow); else printNow();
   };
 
   return (

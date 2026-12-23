@@ -57,6 +57,20 @@ export const matchContours = (ref, other) => {
 };
 
 /**
+ * Contours of the same kind that stand in another order than in `ref` (a dot listed before its
+ * stem), put in order by their places; null when the order is right already or not clearly wrong.
+ */
+const sameOrder = (ref, other) => {
+  if (ref.length < 2) return null;
+  const rb = bbox(ref); const ob = bbox(other); const refC = ref.map(c => rel(centre(c), rb)); const othC = other.map(c => rel(centre(c), ob)); const far = (i, j) => Math.hypot(refC[i].x - othC[j].x, refC[i].y - othC[j].y);
+  const pairs = ref.flatMap((_, i) => other.map((__, j) => ({ i, j, d: far(i, j) }))).filter(({ i, j }) => kinds(ref[i]) === kinds(other[j])).sort((a, b) => a.d - b.d);
+  const to = new Array(ref.length).fill(-1); const used = new Set(); pairs.forEach(({ i, j }) => { if (to[i] < 0 && !used.has(j)) { to[i] = j; used.add(j); } });
+  if (to.some(j => j < 0) || to.every((j, i) => j === i)) return null;
+  const sum = (at) => ref.reduce((s, _, i) => s + far(i, at(i)), 0);
+  return sum(i => to[i]) < sum(i => i) * 0.6 ? to.map(j => other[j]) : null;
+};
+
+/**
  * Match every glyph that doesn't fit the default master, in every other master.
  * @param {object[]} projects   the masters
  * @returns {{ projects: object[], fixed: string[], left: string[] }}
@@ -75,8 +89,9 @@ export const matchMasters = (projects, defaultIndex = 0) => {
       const o = p.glyphs[oi];
       if (o.components?.length) return;
       const same = o.contours.length === g.contours.length && o.contours.every((c, i) => kinds(c) === kinds(g.contours[i]));
-      if (same) return;
-      const r = matchContours(g.contours, o.contours);
+      const swapped = same ? sameOrder(g.contours, o.contours) : null;
+      if (same && !swapped) return;
+      const r = same ? { contours: swapped, changed: true } : matchContours(g.contours, o.contours);
       if (!r || !r.changed) { left.add(g.name); return; }
       glyphs ||= p.glyphs.slice();
       glyphs[oi] = { ...o, contours: r.contours, edited: true, instructions: null };

@@ -1,19 +1,21 @@
 // Joined writing: where strokes meet the next letter, whether they meet at the same height, weight
 // and angle, letters that step down as they join (Nastaliq), and the kashida that stretches a join.
 
-import { setOutline, addGlyph } from './edits';
+import { setOutline } from './edits';
 import { setMeta, metaOf } from './source';
 import { resolveContours } from './project';
 import { inkSpans } from './stems';
 import { correctDirections } from './outline';
 import { Writer } from './binary';
-import { joiningType } from './joining';
+import { addNamed, joiningType, runsLeft } from './joining';
 import { scriptOf } from './scripts';
 import { LINED, headlineBand, headlineIn } from './headline';
 import { smooth, warp } from './warps';
 
 const r = Math.round;
 const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+/** Whether a joining form belongs to a script written from right to left (one with no letter to tell is taken for Arabic). */
+const formRtl = (root) => !root?.unicodes.length || root.unicodes.some(runsLeft);
 const inked = (g) => !g.removed && (g.contours?.length || g.components?.length);
 
 /**
@@ -27,8 +29,9 @@ export const joinGroups = (p) => {
     if (!inked(g)) return;
     const m = /^(.*)\.(init|medi|fina)$/.exec(g.name); const root = m && byName.get(m[1]);
     if (m && (!root || !root.unicodes.length || root.unicodes.some(cp => joiningType(cp) !== 'U'))) {
-      if (m[2] !== 'fina') out.joined.push({ gid, side: 'left', role: 'exit' }); // written right to left
-      if (m[2] !== 'init') out.joined.push({ gid, side: 'right', role: 'entry' });
+      const [before, after] = formRtl(root) ? ['right', 'left'] : ['left', 'right'];
+      if (m[2] !== 'fina') out.joined.push({ gid, side: after, role: 'exit' });
+      if (m[2] !== 'init') out.joined.push({ gid, side: before, role: 'entry' });
     } else if (g.unicodes.some(cp => cp < 0x250 && /\p{Ll}/u.test(String.fromCodePoint(cp)))) out.latin.push({ gid, side: 'left', role: 'entry' }, { gid, side: 'right', role: 'exit' });
     else if (band && g.contours.length && (g.unicodes.some(cp => LINED.has(scriptOf(cp)) && /\p{Lo}/u.test(String.fromCodePoint(cp))) || metaOf(g).conjunct) && headlineIn(g.contours, band)) out.headline.push({ gid, side: 'left', role: 'entry' }, { gid, side: 'right', role: 'exit' });
   });
@@ -119,7 +122,8 @@ export const cursLookup = (p) => {
   w.setU16(2, w.pos); w.u16(1).u16(list.length); list.forEach(([i]) => w.u16(i));
   list.forEach(([, c], k) => ['entry', 'exit'].forEach((n, j) => { if (!c[n]) return; w.setU16(at[k] + j * 2, w.pos); w.u16(1).i16(r(c[n][0])).i16(r(c[n][1])); }));
   if (w.pos > 0xFFFF) return null;
-  const rtl = list.some(([i]) => /\.(init|medi|fina)$/.test(p.glyphs[i].name) || p.glyphs[i].unicodes.some(cp => joiningType(cp) !== 'U'));
+  const byName = new Map(p.glyphs.map(g => [g.name, g]));
+  const rtl = list.some(([i]) => { const g = p.glyphs[i]; const m = /^(.*)\.(init|medi|fina)$/.exec(g.name); return m ? formRtl(byName.get(m[1])) : g.unicodes.some(cp => joiningType(cp) !== 'U' && runsLeft(cp)); });
   return { type: 3, flag: rtl ? 9 : 8, subtables: [w.toBytes()] };
 };
 
@@ -132,23 +136,26 @@ const kashidaShape = (w, lo, hi, sag) => {
   if (!sag) return correctDirections([[o(-over, lo), o(-over, hi), o(w + over, hi), o(w + over, lo)]]);
   return correctDirections([[o(-over, lo), o(-over, hi), o(0, hi), c(k * 0.6, hi), c(w / 2 - k * 0.5, hi - sag), o(w / 2, hi - sag), c(w / 2 + k * 0.5, hi - sag), c(w - k * 0.6, hi), o(w, hi), o(w + over, hi), o(w + over, lo), o(w, lo), c(w - k * 0.6, lo), c(w / 2 + k * 0.5, lo - sag * 0.9), o(w / 2, lo - sag * 0.9), c(w / 2 - k * 0.5, lo - sag * 0.9), c(k * 0.6, lo), o(0, lo)]]);
 };
+/** Whether a tatweel is one made here: a plain bar a little wider than its glyph. */
+const plainBar = (g) => { const c = g.contours; if (g.components?.length || c.length !== 1 || c[0].length !== 4) return false; const xs = c[0].map(q => q.x); return Math.min(...xs) === -6 && Math.max(...xs) === g.advance + 6; };
 /**
  * The tatweel (ـ) and longer kashidas (two, three and four typed together become one long curve),
- * as thick as the joins of the letters.
+ * as thick as the joins of the letters. A tatweel that is drawn already stays.
  */
 export const makeKashida = (p, { width = null, sag = 12 } = {}) => {
   const { usual } = checkJoins(p, 'joined'); if (!usual) return { project: p, made: 0 };
   const w = r(width || p.upm * 0.18); const lo = r(usual.lo); const hi = r(usual.hi); const deep = (usual.thick * sag) / 100;
-  let q = p; let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(TATWEEL));
-  const put = (id, adv, cs) => { q = setOutline(q, id, { contours: cs }); q = { ...q, glyphs: q.glyphs.map((g, i) => (i === id ? { ...g, advance: adv, edited: true } : g)) }; };
-  if (gid < 0) { q = addGlyph(q, { name: 'uni0640', unicodes: [TATWEEL], advance: w }); gid = q.glyphs.length - 1; }
-  put(gid, w, kashidaShape(w, lo, hi, 0)); const base = q.glyphs[gid].name; const rules = [];
+  let q = p; let made = 3; let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(TATWEEL));
+  const put = (id, adv, cs) => { q = setOutline(q, id, { contours: cs, components: [] }); q = { ...q, glyphs: q.glyphs.map((g, i) => (i === id ? { ...g, advance: adv, edited: true } : g)) }; };
+  if (gid < 0) ({ project: q, gid } = addNamed(q, { name: 'uni0640', unicodes: [TATWEEL], advance: w }));
+  if (!inked(q.glyphs[gid]) || plainBar(q.glyphs[gid])) { put(gid, w, kashidaShape(w, lo, hi, 0)); made++; }
+  const base = q.glyphs[gid].name; const rules = [];
   [2, 3, 4].forEach((n) => {
-    const name = `${base}.long${n}`; let id = q.glyphs.findIndex(g => g.name === name && !g.removed); if (id < 0) { q = addGlyph(q, { name, advance: w * n }); id = q.glyphs.length - 1; }
-    put(id, w * n, kashidaShape(w * n, lo, hi, deep * n)); rules.push({ kind: 'sub', feature: 'rlig', input: Array(n).fill(base), output: name });
+    const name = `${base}.long${n}`; let id = q.glyphs.findIndex(g => g.name === name && !g.removed); if (id < 0) ({ project: q, gid: id } = addNamed(q, { name, advance: w * n }));
+    put(id, w * n, kashidaShape(w * n, lo, hi, deep * n)); rules.push({ kind: 'sub', feature: 'rlig', input: Array(n).fill(base), output: q.glyphs[id].name });
   });
   const mine = new Set(rules.map(x => x.output));
-  return { project: { ...q, rules: [...(q.rules || []).filter(x => !mine.has(x.output)), ...rules] }, made: 4 };
+  return { project: { ...q, rules: [...(q.rules || []).filter(x => !mine.has(x.output)), ...rules] }, made };
 };
 
 const set = (s) => new Set(s);

@@ -99,6 +99,7 @@ Back and Forward in the title bar (`Alt+←`, `Alt+→`, or the browser's own bu
 * **Design page.** Headline styles, vowel signs as wide as their letter, several forms of a letter in turn, forms for word starts and ends, a check of joins, cursive attachment, kashida, an optical check, ornaments, sliders for flourish, ink and shake, and a poster of your font.
 * **Colour.** Layers and gradients, with plain colours inside for apps that cannot show gradients.
 * **From paper.** Photograph letters one by one or a whole notebook page, and each becomes an outline in its place.
+
 ![A Bangla conjunct beside the letters it is made of](docs/screenshots/studio-conjuncts.jpg)
 
 * **Conjuncts.** Build a conjunct from its letters, with both on screen, or draw it by hand. The joining rule is made for you, and a test tries about 280 everyday Bangla conjuncts.

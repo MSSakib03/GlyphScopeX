@@ -195,16 +195,40 @@ const pointInPolygon = (x, y, poly) => {
   return inside;
 };
 
+/** A contour as short straight lines, for measuring. */
+export const asLines = (c) => {
+  const n = c.length; const first = c.findIndex(p => p.on); if (first < 0) return c;
+  const out = []; let prev = c[first];
+  for (let k = 1; k <= n;) {
+    const p = c[(first + k) % n]; out.push(prev);
+    if (p.on) { prev = p; k++; continue; }
+    const q = c[(first + k + 1) % n]; let f; let end; let used;
+    if (p.cubic) { end = c[(first + k + 2) % n]; used = 3; const a = prev; f = (t) => { const u = 1 - t; return (ax) => u * u * u * a[ax] + 3 * u * u * t * p[ax] + 3 * u * t * t * q[ax] + t * t * t * end[ax]; }; }
+    else { end = q.on ? q : { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; used = q.on ? 2 : 1; const a = prev; f = (t) => { const u = 1 - t; return (ax) => u * u * a[ax] + 2 * u * t * p[ax] + t * t * end[ax]; }; }
+    for (let j = 1; j < 10; j++) { const at = f(j / 10); out.push({ x: at('x'), y: at('y') }); }
+    prev = end; k += used;
+  }
+  return out;
+};
+const offLine = (p, a, b) => { const dx = b.x - a.x; const dy = b.y - a.y; const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y); };
+
 /** Contours drawn the wrong way round (TrueType: outer clockwise, holes counter-clockwise). */
 export const wrongDirection = (contours) => {
   const wrong = [];
+  const areas = contours.map(c => signedArea(c)); const lines = [];
+  const linesOf = (k) => { if (!lines[k]) lines[k] = asLines(contours[k]); return lines[k]; };
   contours.forEach((c, i) => {
     if (c.length < 3) return;
-    const area = signedArea(c);
+    const area = areas[i];
     if (Math.abs(area) < 1) return;
-    const probe = c.find(pt => pt.on) || c[0];
+    // a hole lies wholly in its shape (it may touch the edge); a contour that reaches out of it only overlaps
+    const probes = c.some(pt => pt.on) ? c.filter(pt => pt.on) : asLines([{ x: (c[0].x + c[c.length - 1].x) / 2, y: (c[0].y + c[c.length - 1].y) / 2, on: true }, ...c]);
+    const within = (k) => {
+      const o = linesOf(k); let some = false;
+      return probes.every((q) => { if (pointInPolygon(q.x, q.y, o)) { some = true; return true; } return o.some((a, j) => offLine(q, a, o[(j + 1) % o.length]) <= 1); }) && some;
+    };
     let depth = 0;
-    contours.forEach((o, k) => { if (k !== i && o.length >= 3 && Math.abs(signedArea(o)) > Math.abs(area) && pointInPolygon(probe.x, probe.y, o)) depth++; });
+    contours.forEach((o, k) => { if (k !== i && o.length >= 3 && Math.abs(areas[k]) > Math.abs(area) && within(k)) depth++; });
     const shouldBeClockwise = depth % 2 === 0;
     if ((area < 0) !== shouldBeClockwise) wrong.push(i);
   });

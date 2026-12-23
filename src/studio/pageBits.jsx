@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { contoursToPath } from '../fontlab/engine/outline';
 import { useT } from '../fontlab/i18n';
 
+
 export const Card = ({ title, text, children }) => <section className="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3"><div><h2 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h2>{text && <p className="mt-0.5 text-xs leading-relaxed text-gray-600 dark:text-gray-400">{text}</p>}</div>{children}</section>;
 export const Range = ({ label, value, onChange, min, max, suffix = '' }) => <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="w-36 shrink-0">{label}</span><input type="range" min={min} max={max} value={value} onChange={e => onChange(Number(e.target.value))} className="flex-1 max-w-xs accent-brand-600" /><span className="w-12 tabular-nums text-right">{value}{suffix}</span></label>;
 /** A line set in the font as it is now, to be typed over. */

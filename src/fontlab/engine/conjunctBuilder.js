@@ -31,6 +31,7 @@ export const PRESETS = [
   { id: 'reph', label: 'Reph (small above)' },
 ];
 const RA = 0x30; const YA = 0x2F; // the same place in every ISCII-based block
+const isRa = (cp) => cp === 0x09F0 || (cp >= 0x900 && cp < 0xD80 && (cp & 0x7F) === RA); // (Assamese has a ra of its own)
 const r = Math.round;
 const NO_CROP = { t: 0, r: 0, b: 0, l: 0 };
 export const newPart = (glyph) => ({ glyph, x: 0, y: 0, sx: 1, sy: 1, rot: 0, flipX: false, flipY: false, crop: { ...NO_CROP } });
@@ -50,11 +51,10 @@ const STEM_RIGHT = new Set('খগঘণথধনপবমযলশষস'); con
 const BESIDE = new Set(['চচ', 'চছ', 'চঞ', 'জজ', 'ডড', 'কচ', 'কথ', 'কপ', 'বব', 'দগ', 'দঘ']);
 /** The usual shape of a conjunct: reph for র্ first, small below for ্র, after for ্য, one stem for স্চ, else stacked. */
 export const presetFor = (text) => {
-  const cps = lettersOf(text).map(ch => ch.codePointAt(0));
-  const indic = (cp) => cp >= 0x900 && cp < 0xD80;
-  if (cps.length > 1 && indic(cps[0]) && (cps[0] & 0x7F) === RA) return 'reph';
+  const cps = lettersOf(text).map(ch => ch.codePointAt(0)); const typed = [...text].map(ch => ch.codePointAt(0)); const v = viramaOf(text);
+  if (cps.length > 1 && isRa(cps[0]) && typed[1] === v) return 'reph'; // (রু is ra with a sign, not a reph)
   const last = cps[cps.length - 1];
-  if (indic(last) && (last & 0x7F) === RA) return 'below';
+  if (isRa(last)) return 'below';
   if (last === 0x0980 + YA) return 'after';
   if (cps.length === 2) {
     const [a, b] = lettersOf(text);

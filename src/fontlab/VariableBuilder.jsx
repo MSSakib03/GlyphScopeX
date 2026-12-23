@@ -4,7 +4,7 @@ import { ChevronLeft, Spline, Plus, Trash2, AlertTriangle, CheckCircle2 } from '
 import { Button, OpenFontsButton } from '../components/UIComponents';
 import { cn, plural, isVariableFont, getFontFamilyName } from '../utils/utils';
 import { compileProject, familyName, styleName, isVariable } from './engine/project';
-import { guessDesignSpace, checkMasters, buildVariable, styleForLocation, WEIGHT_NAMES, AXIS_NAMES } from './engine/variable';
+import { guessDesignSpace, checkMasters, buildVariable, styleForLocation, WEIGHT_NAMES, WIDTH_CLASS_PERCENT, AXIS_NAMES } from './engine/variable';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 
 const PROBLEM_TEXT = {
@@ -33,62 +33,85 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
   });
   const [loaded, setLoaded] = useState({}); // id → project
   const [busy, setBusy] = useState(false);
-  const [space, setSpace] = useState(null); // { axes: [{tag,name}], locations: {id: {tag: v}}, defaultId }
+  const [space, setSpaceState] = useState(null); // { axes: [{tag,name}], locations: {id: {tag: v}}, defaultId, typed }
+  const setSpace = (fn) => setSpaceState(s => ({ ...fn(s), typed: true }));
   const [family, setFamily] = useState('');
-  const [instancePick, setInstancePick] = useState(null); // Set of keys, null = all suggested
+  const [familyTyped, setFamilyTyped] = useState(false);
+  const [takenTag, setTakenTag] = useState(null); // a tag typed for one axis that another already has
+  const [unpicked, setUnpicked] = useState(() => new Set()); // named styles left out, by id
   const [maps, setMaps] = useState({}); // avar: axis tag → [[style value, design value], …]
   const [perMaster, setPerMaster] = useState(true); // kerning and mark positions from every master
 
   useEffect(() => {
     let live = true;
-    chosen.filter(id => !loaded[id]).forEach(id => openSource(id).then(p => { if (live && p) setLoaded(l => ({ ...l, [id]: p })); }));
+    chosen.filter(id => loaded[id] === undefined).forEach(id => openSource(id).then(p => { if (live) setLoaded(l => ({ ...l, [id]: p || false })); }));
     return () => { live = false; };
   }, [chosen, loaded, openSource]);
 
   const masters = chosen.map(id => ({ id, entry: fontList.find(f => String(f.id) === id), project: loaded[id] })).filter(m => m.entry && m.project);
-  const ready = masters.length === chosen.length && masters.length >= 2;
+  const unreadable = chosen.filter(id => loaded[id] === false).map(id => fontList.find(f => String(f.id) === id)?.name).filter(Boolean);
+  const reading = chosen.some(id => loaded[id] === undefined && fontList.some(f => String(f.id) === id));
+  const ready = !reading && masters.length >= 2;
   const mastersKey = masters.map(m => m.id).join();
 
-  // a first guess at the design space whenever the set of masters changes
+  // a first guess at the design space whenever the set of masters changes; what was typed stays,
+  // and only the fonts that are new get a place
   const [guessKey, setGuessKey] = useState('');
   if (ready && guessKey !== mastersKey) {
     const g = guessDesignSpace(masters.map(m => m.project));
     setGuessKey(mastersKey);
-    setSpace({ axes: g.axes.map(a => ({ tag: a.tag, name: a.name })), locations: Object.fromEntries(masters.map((m, i) => [m.id, g.locations[i]])), defaultId: masters[g.defaultIndex].id });
-    setFamily(familyName(masters[g.defaultIndex].project));
-    setInstancePick(null);
+    if (space?.typed) {
+      const own = (m, tag) => (tag === 'wght' ? m.project.os2.usWeightClass || 400 : tag === 'wdth' ? WIDTH_CLASS_PERCENT[m.project.os2.usWidthClass] || 100 : '');
+      const placed = Object.fromEntries(masters.filter(m => !space.locations[m.id]).map(m => [m.id, Object.fromEntries(space.axes.map(a => [a.tag, own(m, a.tag)]))]));
+      setSpace(s => ({ ...s, locations: { ...s.locations, ...placed }, defaultId: masters.some(m => m.id === s.defaultId) ? s.defaultId : masters[g.defaultIndex].id }));
+    } else setSpaceState({ axes: g.axes.map(a => ({ tag: a.tag, name: a.name })), locations: Object.fromEntries(masters.map((m, i) => [m.id, g.locations[i]])), defaultId: masters[g.defaultIndex].id });
+    if (!familyTyped) setFamily(familyName(masters[g.defaultIndex].project));
   }
 
   const design = useMemo(() => {
     if (!ready || !space) return null;
-    const axes = space.axes.map(a => {
-      const vals = masters.map(m => Number(space.locations[m.id]?.[a.tag] ?? 0));
-      return { ...a, min: Math.min(...vals), max: Math.max(...vals), default: Number(space.locations[space.defaultId]?.[a.tag] ?? 0) };
+    // an empty box has no value (null), never 0
+    const at = (id, tag) => { const v = space.locations[id]?.[tag]; return v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v); };
+    const missing = masters.some(m => space.axes.some(a => at(m.id, a.tag) === null));
+    const all = space.axes.map(a => {
+      const vals = masters.map(m => at(m.id, a.tag)).filter(v => v !== null); if (!vals.length) vals.push(0);
+      return { ...a, min: Math.min(...vals), max: Math.max(...vals), default: at(space.defaultId, a.tag) ?? vals[0] };
     });
+    // an axis with every font at one value would be a slider that does nothing
+    const axes = all.filter(a => a.min < a.max); const flat = all.filter(a => a.min === a.max);
     const defaultIndex = Math.max(0, masters.findIndex(m => m.id === space.defaultId));
-    const locations = masters.map(m => Object.fromEntries(axes.map(a => [a.tag, Number(space.locations[m.id]?.[a.tag] ?? a.default)])));
+    const locations = masters.map(m => Object.fromEntries(axes.map(a => [a.tag, at(m.id, a.tag) ?? a.default])));
     // named styles: every master, and the standard weights between them
     const seen = new Set(); const suggestions = [];
-    const add = (location, name) => { const k = axes.map(a => location[a.tag]).join(); if (seen.has(k)) return; seen.add(k); suggestions.push({ key: k, location, name }); };
-    masters.forEach((m, i) => add(locations[i], axes.length === 1 && axes[0].tag === 'wght' ? styleForLocation(locations[i], axes) : styleName(m.project)));
+    const add = (id, location, name) => { const k = axes.map(a => location[a.tag]).join(); if (seen.has(k)) return; seen.add(k); suggestions.push({ key: id, location, name }); };
+    // the location says nothing of italics when every font is one
+    const isItalic = (s) => /italic|oblique/i.test(s);
+    const italics = masters.every(m => isItalic(styleName(m.project))) && !axes.some(a => a.tag === 'ital' || a.tag === 'slnt');
+    const nameAt = (location) => { const s = styleForLocation(location, axes); return !italics ? s : s === 'Regular' ? 'Italic' : `${s} Italic`; };
+    masters.forEach((m, i) => add(`font ${m.id}`, locations[i], axes.length === 1 && axes[0].tag === 'wght' ? nameAt(locations[i]) : styleName(m.project)));
     const w = axes.find(a => a.tag === 'wght');
-    if (w) WEIGHT_NAMES.forEach(([v]) => { if (v > w.min && v < w.max) add({ ...Object.fromEntries(axes.map(a => [a.tag, a.default])), wght: v }, styleForLocation({ ...Object.fromEntries(axes.map(a => [a.tag, a.default])), wght: v }, axes)); });
+    if (w) WEIGHT_NAMES.forEach(([v]) => { const location = { ...Object.fromEntries(axes.map(a => [a.tag, a.default])), wght: v }; if (v > w.min && v < w.max) add(`weight ${v}`, location, nameAt(location)); });
     suggestions.sort((a, b) => axes.reduce((d, ax) => d || a.location[ax.tag] - b.location[ax.tag], 0));
     const report = checkMasters(masters.map(m => m.project), defaultIndex);
-    const sameSpot = locations.some((l, i) => locations.some((o, j) => j > i && axes.every(a => l[a.tag] === o[a.tag])));
-    const badTag = axes.find(a => !/^[\x20-\x7E]{1,4}$/.test(a.tag));
-    return { axes, defaultIndex, locations, suggestions, report, sameSpot, badTag };
+    const sameSpot = !missing && locations.some((l, i) => locations.some((o, j) => j > i && axes.every(a => l[a.tag] === o[a.tag])));
+    const badTag = all.find(a => !/^[\x20-\x7E]{1,4}$/.test(a.tag));
+    return { axes, flat, missing, defaultIndex, locations, suggestions, report, sameSpot, badTag };
   }, [ready, space, mastersKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const picked = design ? design.suggestions.filter(s => !instancePick || instancePick.has(s.key)) : [];
+  const picked = design ? design.suggestions.filter(s => !unpicked.has(s.key)) : [];
   const setLoc = (id, tag, v) => setSpace(s => ({ ...s, locations: { ...s.locations, [id]: { ...s.locations[id], [tag]: v } } }));
-  const setAxis = (i, patch) => setSpace(s => {
-    const axes = s.axes.map((a, k) => (k === i ? { ...a, ...patch } : a));
-    const locations = patch.tag && patch.tag !== s.axes[i].tag ? Object.fromEntries(Object.entries(s.locations).map(([id, l]) => { const { [s.axes[i].tag]: v, ...rest } = l; return [id, { ...rest, [patch.tag]: v }]; })) : s.locations;
-    return { ...s, axes, locations };
-  });
+  const setAxis = (i, patch) => {
+    const was = space.axes[i].tag; const tag = patch.tag ?? was;
+    // two axes with one tag would share their values
+    const clash = space.axes.some((a, k) => k !== i && a.tag === tag);
+    setTakenTag(clash ? tag : null);
+    if (clash) return;
+    const rename = (o) => { const { [was]: v, ...rest } = o; return v === undefined ? rest : { ...rest, [tag]: v }; };
+    setSpace(s => ({ ...s, axes: s.axes.map((a, k) => (k === i ? { ...a, ...patch } : a)), locations: tag === was ? s.locations : Object.fromEntries(Object.entries(s.locations).map(([id, l]) => [id, rename(l)])) }));
+    if (tag !== was) setMaps(rename);
+  };
   const addAxis = () => setSpace(s => {
-    const tag = ['wdth', 'opsz', 'slnt', 'XTRA'].find(t => !s.axes.some(a => a.tag === t)) || 'AXS2';
+    const tag = ['wdth', 'opsz', 'slnt', 'XTRA', ...s.axes.map((_, i) => `AXS${i + 2}`)].find(t => !s.axes.some(a => a.tag === t));
     return { ...s, axes: [...s.axes, { tag, name: AXIS_NAMES[tag] || 'Custom' }], locations: Object.fromEntries(Object.entries(s.locations).map(([id, l]) => [id, { ...l, [tag]: tag === 'wdth' ? 100 : 0 }])) };
   });
   const removeAxis = (i) => setSpace(s => ({ ...s, axes: s.axes.filter((_, k) => k !== i) }));
@@ -97,13 +120,13 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
     setBusy(true);
     try {
       const fam = family.trim() || familyName(masters[design.defaultIndex].project);
-      const avar = Object.fromEntries(Object.entries(maps).map(([tag, rows]) => [tag, rows.map(([u, d]) => [Number(u), Number(d)]).filter(([u, d]) => u !== '' && d !== '' && Number.isFinite(u) && Number.isFinite(d))]));
+      const avar = Object.fromEntries(Object.entries(maps).map(([tag, rows]) => [tag, rows.filter(([u, d]) => u !== '' && d !== '').map(([u, d]) => [Number(u), Number(d)]).filter(([u, d]) => Number.isFinite(u) && Number.isFinite(d))]));
       const { project, report } = buildVariable(masters.map(m => m.project), { axes: design.axes, locations: design.locations, defaultIndex: design.defaultIndex, instances: picked.map(s => ({ name: s.name, location: s.location })), family: fam, avar, layout: perMaster });
       const bytes = compileProject(project);
       await onBuilt(bytes, { name: `${fam} Variable`, sourceName: masters.map(m => m.entry.fileName).join(', ') });
       const lay = report.layout || {};
       const parts = [lay.kerning ? `${plural(lay.kerning, 'kerning pair')} and ` : '', lay.anchors ? `${plural(lay.anchors, 'mark group')} ` : ''].join('');
-      toast.success(`${report.problems.length ? `Built. ${plural(report.problems.length, 'glyph')} stay fixed at the default style.` : 'Built the variable font.'}${parts ? ` ${parts.replace(/ and $/, ' ')}change with the style.` : ''}`);
+      toast.success(`${report.problems.length ? `Built. ${plural(report.problems.length, 'glyph')} ${report.problems.length === 1 ? 'stays' : 'stay'} fixed at the default style.` : 'Built the variable font.'}${parts ? ` ${parts.replace(/ and $/, ' ')}change with the style.` : ''}${report.hinting ? ' The hinting of one style does not fit the others, so it was left out.' : ''}`);
     } catch (err) { console.error(err); toast.error(`Could not build it: ${err?.message || err}`); }
     finally { setBusy(false); }
   };
@@ -112,7 +135,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
   return (
     <div className="max-w-4xl mx-auto py-2 sm:py-4 space-y-4 animate-fade-in">
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={onBack} title="Back to Create font" aria-label="Back to Create font"><ChevronLeft size={18} /></Button>
+        <Button variant="ghost" size="icon" onClick={onBack} title="Back to the Studio" aria-label="Back to the Studio"><ChevronLeft size={18} /></Button>
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Spline size={16} className="text-brand-600 dark:text-brand-400" /> Make a variable font</h2>
           <p className="text-[11px] text-gray-500 dark:text-gray-400">From static fonts of one family, such as Light, Regular and Bold.</p>
@@ -133,7 +156,8 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
             ))}
           </div>
         )}
-        {chosen.length >= 2 && !ready && <p className="text-xs text-gray-500 dark:text-gray-400">Reading the fonts…</p>}
+        {chosen.length >= 2 && reading && <p className="text-xs text-gray-500 dark:text-gray-400">Reading the fonts…</p>}
+        {unreadable.length > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">{unreadable.join(', ')} can’t be used here and will be left out.</p>}
         {masters.some(m => isVariable(m.project)) && <p className="text-xs text-amber-600 dark:text-amber-400">Pick static fonts only.</p>}
       </div>
 
@@ -175,6 +199,9 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
               <Button variant="ghost" size="sm" onClick={addAxis}><Plus size={14} /> Add an axis</Button>
               <span className="text-[11px] text-gray-500 dark:text-gray-400">Weight uses 100–900 and width uses percent (100 is normal). The default font is the one apps use when they don't ask for a style.</span>
             </div>
+            {design.missing && <p className="text-xs text-amber-600 dark:text-amber-400">Give every font a value on every axis.</p>}
+            {takenTag !== null && <p className="text-xs text-amber-600 dark:text-amber-400">Another axis already has the tag {takenTag}. Each axis needs its own.</p>}
+            {!design.missing && !design.sameSpot && design.flat.length > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">{design.flat.map(a => a.name || a.tag).join(', ')}: every font has the same value, so {design.flat.length === 1 ? 'this axis is' : 'these axes are'} left out of the font.</p>}
             {design.sameSpot && <p className="text-xs text-amber-600 dark:text-amber-400">Two fonts sit at the same place on every axis. Give each its own values.</p>}
             {design.badTag && <p className="text-xs text-amber-600 dark:text-amber-400">An axis tag has to be 1 to 4 plain letters or digits.</p>}
           </div>
@@ -185,7 +212,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
               <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5"><CheckCircle2 size={14} /> All {plural(design.report.varying, 'glyph')} match point for point, so every glyph can change between the styles.</p>
             ) : (
               <>
-                <p className="text-xs text-gray-600 dark:text-gray-300 flex items-start gap-1.5"><AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" /> {plural(design.report.varying, 'glyph')} match. {plural(design.report.problems.length, 'glyph')} don't, so they stay as the default font draws them in every style. Fix them in each font's project (same contours, same points, same order) and build again.</p>
+                <p className="text-xs text-gray-600 dark:text-gray-300 flex items-start gap-1.5"><AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" /> {plural(design.report.varying, 'glyph')} {design.report.varying === 1 ? 'matches' : 'match'}. {plural(design.report.problems.length, 'glyph')} {design.report.problems.length === 1 ? 'doesn’t, so it stays as the default font draws it in every style. Fix it' : 'don’t, so they stay as the default font draws them in every style. Fix them'} in each font's project (same contours, same points, same order) and build again.</p>
                 <ul className="text-[11px] text-gray-500 dark:text-gray-400 max-h-40 overflow-y-auto space-y-0.5">
                   {design.report.problems.slice(0, 200).map(pr => (
                     <li key={pr.gid}><span className="font-mono text-gray-700 dark:text-gray-300">{pr.name}</span> is {PROBLEM_TEXT[pr.kind]} {pr.masters.map(i => styleName(masters[i].project)).join(', ')}</li>
@@ -202,11 +229,12 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
             <div className="flex flex-wrap gap-x-4 gap-y-1.5">
               {design.suggestions.map(s => (
                 <label key={s.key} className={checkRow}>
-                  <input type="checkbox" className={checkCls} checked={!instancePick || instancePick.has(s.key)} onChange={(e) => setInstancePick(prev => { const n = new Set(prev || design.suggestions.map(x => x.key)); if (e.target.checked) n.add(s.key); else n.delete(s.key); return n; })} />
+                  <input type="checkbox" className={checkCls} checked={!unpicked.has(s.key)} onChange={(e) => setUnpicked(prev => { const n = new Set(prev); if (e.target.checked) n.delete(s.key); else n.add(s.key); return n; })} />
                   {s.name} <span className="text-gray-400">{Object.values(s.location).join(', ')}</span>
                 </label>
               ))}
             </div>
+            {!picked.length && <p className="text-xs text-amber-600 dark:text-amber-400">Pick at least one named style.</p>}
             <details className="rounded-xl border border-gray-200 dark:border-gray-800 px-3 py-2">
               <summary className="text-xs font-medium text-gray-700 dark:text-gray-200 cursor-pointer">Styles in between (optional)</summary>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">By default a value halfway between two fonts looks halfway between them. To change that, say what a style value should look like: for example, Bold (700) looking like 650 when the fonts are far apart. The lowest, default and highest values stay as they are.</p>
@@ -227,8 +255,8 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
                 ))}
               </div>
             </details>
-            <label className="block max-w-sm"><span className={labelCls}>Family name</span><input value={family} onChange={(e) => setFamily(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
-            <Button disabled={busy || design.sameSpot || !!design.badTag || !picked.length} onClick={build}><Spline size={15} /> {busy ? 'Building…' : 'Build the variable font'}</Button>
+            <label className="block max-w-sm"><span className={labelCls}>Family name</span><input value={family} onChange={(e) => { setFamily(e.target.value); setFamilyTyped(true); }} className={cn(fieldCls, 'mt-0.5')} /></label>
+            <Button disabled={busy || design.missing || design.sameSpot || !!design.badTag || !picked.length} onClick={build}><Spline size={15} /> {busy ? 'Building…' : 'Build the variable font'}</Button>
           </div>
         </>
       )}

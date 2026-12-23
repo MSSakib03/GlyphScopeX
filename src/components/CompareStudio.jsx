@@ -9,12 +9,13 @@ import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, DialogPanel } from './UIComponents';
 import PaginationControls from './PaginationControls';
 import { cn, tabKeys, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, getVariedGlyph, plural, escapeXml, isStaleChunkError, withMinus } from '../utils/utils';
-import { featureLabel } from '../utils/typeTester';
+import { featureLabel, plainText, safeCanvasScale } from '../utils/typeTester';
+import { isRtlParagraph } from '../utils/scriptRuns';
 import { getHarfBuzz, layoutLine, linePathData } from '../utils/hb';
 import {
   codepointsOf, featuresOf, scriptsOf, splitSets, verticalMetrics, matchScales, glyphMeasures, glyphForCodepoint,
   widthDifferences, averageWidthRatio, coverageByBlock, fontFacts, metricRows, compareReportCsv, compareReportJson,
-  loadComparePrefs, saveComparePrefs, COMPARE_SAMPLES, keyDifferences, sharedSample,
+  loadComparePrefs, saveComparePrefs, COMPARE_SAMPLES, keyDifferences, sharedSample, inBlock,
 } from '../utils/compare';
 
 // A combining mark on its own sits on a dotted circle; controls and spaces read as nothing
@@ -44,6 +45,8 @@ const MODES = [
   { value: 'metrics', label: 'Metrics', icon: Ruler, title: 'Vertical metrics drawn to scale' },
 ];
 const GLYPHS_PER_PAGE = 120;
+const MAX_LINES = 50;
+const MAX_TEXT = 2000;
 const hex = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
 const fmt = (v) => (v === undefined || v === null || v === '' ? '–' : withMinus(typeof v === 'number' ? v.toLocaleString() : String(v)));
 const fieldLabel = 'text-[11px] font-medium text-gray-500 dark:text-gray-400';
@@ -108,6 +111,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const { mode, text, size, lineHeight, layout, match, guides, opacity, allFonts, glyphView, cellSize, glyphFilter, onlyDiffBlocks, blockOrder, fit } = prefs;
   const [factsDiffOnly, setFactsDiffOnly] = useState(false);
   const [licenceOpen, setLicenceOpen] = useState(false);
+  const [textCut, setTextCut] = useState(false); // the text just typed or pasted was longer than is kept
+  const setText = (v) => { setTextCut(v.length > MAX_TEXT); set({ text: v.slice(0, MAX_TEXT) }); };
 
   const [aId, setAId] = useState(fontList[0]?.id ?? null);
   const [bId, setBId] = useState(fontList[1]?.id ?? null);
@@ -135,11 +140,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     const both = [...ca].filter(c => cb.has(c)).sort((x, y) => x - y);
     const onlyA = [...ca].filter(c => !cb.has(c)).sort((x, y) => x - y);
     const onlyB = [...cb].filter(c => !ca.has(c)).sort((x, y) => x - y);
-    // Basic Latin and Latin-1 letters say most about how wide one font sets against the other
-    const letters = both.filter(cp => cp < 0x250 && /\p{L}/u.test(String.fromCodePoint(cp)));
-    const widthRatio = averageWidthRatio(widthDifferences(a.fontObj, b.fontObj, letters));
     return {
-      ca, cb, both, onlyA, onlyB, widthRatio,
+      ca, cb, both, onlyA, onlyB,
       rows: coverageByBlock(ca, cb, unicodeBlocks),
       features: [featuresOf(a.fontObj), featuresOf(b.fontObj)],
       scripts: [scriptsOf(a.fontObj), scriptsOf(b.fontObj)],
@@ -147,6 +149,14 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       metrics: [verticalMetrics(a.fontObj), verticalMetrics(b.fontObj)],
     };
   }, [a, b, unicodeBlocks]);
+  // Widths at the style each font is set to
+  const coordsA = coordsOf(a); const coordsB = coordsOf(b);
+  const widthRatio = useMemo(() => {
+    if (!data) return null;
+    // Basic Latin and Latin-1 letters say most about how wide one font sets against the other
+    const letters = data.both.filter(cp => cp < 0x250 && /\p{L}/u.test(String.fromCodePoint(cp)));
+    return averageWidthRatio(widthDifferences(a.fontObj, b.fontObj, letters, [coordsA, coordsB]));
+  }, [data, a, b, coordsA, coordsB]);
 
   // ---------------------------------------------------------------------------
   // Text: shaped with HarfBuzz, so the outlines, baselines and widths are exact
@@ -156,7 +166,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     return allFonts ? [a, b, ...fontList.filter(f => f !== a && f !== b)] : [a, b];
   }, [allFonts, a, b, fontList]);
   const [shaped, setShaped] = useState(null);
-  const lines = useMemo(() => text.split('\n').slice(0, 50), [text]);
+  const allLines = useMemo(() => plainText(text).split('\n'), [text]);
+  const lines = useMemo(() => allLines.slice(0, MAX_LINES), [allLines]);
   useEffect(() => {
     // Set in the Text view, and also while the Export tab is open, so the text downloads work from there
     if ((mode !== 'text' && tab !== 'export') || textFonts.length < 2) return undefined;
@@ -173,7 +184,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         try {
           rows = lines.map(line => {
             const lay = layoutLine(hb, f.buffer, line, { fontSize, coords });
-            return { width: lay.width, layout: lay };
+            return { width: lay.width, layout: lay, rtl: isRtlParagraph(line) };
           });
         } catch (err) {
           console.error('Could not shape the text', err);
@@ -189,14 +200,18 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       const top = Math.max(...out.map(o => o.lines.ascender), size * 0.8);
       const bottom = Math.max(...out.map(o => -o.lines.descender), size * 0.2);
       out.forEach(o => {
-        o.d = o.rows ? o.rows.map((r, li) => linePathData(hb, o.f.buffer, r.layout, { fontSize: o.fontSize, coords: o.coords, x: 0, baselineY: top + li * pitch })).join('') : '';
         o.width = o.rows ? Math.max(0, ...o.rows.map(r => r.width)) : 0;
         o.total = o.rows ? o.rows.reduce((s, r) => s + r.width, 0) : 0;
+      });
+      out.forEach(o => {
+        // Right-to-left lines start at the right edge: of the font's own block, or of the shared one when overlaid
+        const edge = layout === 'overlay' ? Math.max(...out.map(x => x.width)) : o.width;
+        o.d = o.rows ? o.rows.map((r, li) => linePathData(hb, o.f.buffer, r.layout, { fontSize: o.fontSize, coords: o.coords, x: r.rtl ? edge - r.width : 0, baselineY: top + li * pitch })).join('') : '';
       });
       setShaped({ out, pitch, top, height: top + (lines.length - 1) * pitch + bottom });
     }).catch((err) => { console.error(err); if (!cancelled && !isStaleChunkError(err)) toast.error('The text could not be shaped.'); });
     return () => { cancelled = true; };
-  }, [mode, tab, textFonts, lines, size, lineHeight, match, variations]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, tab, textFonts, lines, size, lineHeight, match, layout, variations]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** An SVG of shaped text: one font, or several on top of each other. */
   const textSvg = (items) => {
@@ -230,12 +245,17 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const [glyphBlock, setGlyphBlock] = useState('');
   const [glyphPage, setGlyphPage] = useState(1);
   const [detailCp, setDetailCp] = useState(null);
+  /** Open the Glyphs view on a filter (and a block), without what an earlier search left. */
+  const showGlyphs = (filter, block = '') => { set({ mode: 'glyphs', glyphFilter: filter }); setGlyphBlock(block); setGlyphQuery(''); setGlyphPage(1); };
+  // How far apart the advance widths of every shared character are
+  const widths = useMemo(() => (mode === 'glyphs' && data ? new Map(widthDifferences(a.fontObj, b.fontObj, data.both, [coordsA, coordsB]).map(r => [r.cp, r.diff])) : null), [mode, data, a, b, coordsA, coordsB]);
+  const widthDiffers = (cp) => Math.abs(widths?.get(cp) ?? 0) > 20; // more than 2% of the em
   const glyphList = useMemo(() => {
     if (!data || mode !== 'glyphs') return [];
     let list = glyphFilter === 'onlyA' ? data.onlyA : glyphFilter === 'onlyB' ? data.onlyB : glyphFilter === 'all' ? [...data.both, ...data.onlyA, ...data.onlyB].sort((x, y) => x - y) : data.both;
     if (glyphBlock) {
       const bl = data.rows.find(r => r.name === glyphBlock);
-      if (bl) list = list.filter(cp => cp >= bl.start && cp <= bl.end);
+      if (bl) list = inBlock(list, bl, unicodeBlocks);
     }
     const q = glyphQuery.trim();
     if (q) {
@@ -244,19 +264,17 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       list = list.filter(cp => chars.has(cp) || (/^[0-9a-f]{2,6}$/i.test(hexQ) && cp.toString(16).toUpperCase().padStart(4, '0').includes(hexQ.toUpperCase())));
     }
     if (glyphFilter === 'different') {
-      // Advance widths that differ by more than 2% of the em, biggest difference first
-      list = widthDifferences(a.fontObj, b.fontObj, list).filter(r => r.diff !== null && Math.abs(r.diff) > 20).sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff)).map(r => r.cp);
+      // Biggest difference first
+      list = list.filter(widthDiffers).sort((x, y) => Math.abs(widths.get(y)) - Math.abs(widths.get(x)));
     }
     return list;
-  }, [data, mode, glyphFilter, glyphBlock, glyphQuery, a, b]);
+  }, [data, mode, glyphFilter, glyphBlock, glyphQuery, widths, unicodeBlocks]); // eslint-disable-line react-hooks/exhaustive-deps
   // How many shared characters have different advance widths, for the filter's count
-  const differentCount = useMemo(() => (mode === 'glyphs' && data && a && b
-    ? widthDifferences(a.fontObj, b.fontObj, data.both).filter(r => r.diff !== null && Math.abs(r.diff) > 20).length
-    : null), [mode, data, a, b]);
+  const differentCount = widths ? data.both.filter(widthDiffers).length : null;
   const glyphPages = Math.max(1, Math.ceil(glyphList.length / GLYPHS_PER_PAGE));
   const page = Math.min(glyphPage, glyphPages);
   const pageCps = glyphList.slice((page - 1) * GLYPHS_PER_PAGE, page * GLYPHS_PER_PAGE);
-  const pageDiffs = glyphFilter === 'different' && a && b ? new Map(widthDifferences(a.fontObj, b.fontObj, pageCps).map(r => [r.cp, r.diff])) : null;
+  const pageDiffs = glyphFilter === 'different' ? widths : null;
   const glyphScales = useMemo(() => (a && b ? matchScales([a.fontObj, b.fontObj], match) : [1, 1]), [a, b, match]);
   const glyphOf = (f, cp) => { const g = glyphForCodepoint(f.fontObj, cp); return g ? getVariedGlyph(f.fontObj, g, coordsOf(f)) : null; };
 
@@ -312,19 +330,19 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     const inner = parts.map(p => { const g = `<g transform="translate(0 ${y})">${p.body}</g>`; y += p.h + 8; return g; }).join('');
     const svg = svgDoc(W, y, `<rect width="100%" height="100%" fill="#ffffff"/>${inner}`);
     if (!asPng) { saveAs(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${baseName} - text.svg`); return; }
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
     try {
       const img = new Image();
-      const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
-      const scale = Math.min(2, 16384 / Math.max(W, y));
+      const scale = safeCanvasScale(W, y, 2);
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(W * scale); canvas.height = Math.round(y * scale);
       const ctx = canvas.getContext('2d');
       ctx.scale(scale, scale);
       ctx.drawImage(img, 0, 0);
-      URL.revokeObjectURL(url);
       canvas.toBlob((blob) => { if (blob) saveAs(blob, `${baseName} - text.png`); else toast.error('The PNG could not be made.'); }, 'image/png');
     } catch { toast.error('The PNG could not be made.'); }
+    finally { URL.revokeObjectURL(url); }
   };
   const exportGlyphSvg = (cp) => {
     const box = 400;
@@ -374,27 +392,27 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   };
   // Controls used both on the page (above the view they change) and in the sidebar
   const layoutControl = (
-    <Segmented size="xs" value={layout} onChange={(v) => set({ layout: v })} options={[
+    <Segmented size="xs" ariaLabel="Layout" value={layout} onChange={(v) => set({ layout: v })} options={[
       { value: 'stacked', label: 'Stacked', icon: Rows3, title: 'One font under another' },
       { value: 'side', label: 'Side', icon: Columns2, title: 'Side by side' },
       { value: 'overlay', label: 'Overlay', icon: SquareStack, title: 'On top of each other' },
     ]} />
   );
   const matchControl = (
-    <Segmented size="xs" value={match} onChange={(v) => set({ match: v })} options={[
+    <Segmented size="xs" ariaLabel="Match by" value={match} onChange={(v) => set({ match: v })} options={[
       { value: 'em', label: 'Em', title: 'The same font size' },
       { value: 'x', label: 'x-height', title: 'Scale B so its x-height matches A' },
       { value: 'cap', label: 'Cap height', title: 'Scale B so its cap height matches A' },
     ]} />
   );
   const glyphViewControl = (
-    <Segmented size="xs" value={glyphView} onChange={(v) => set({ glyphView: v })} options={[
+    <Segmented size="xs" ariaLabel="Glyph view" value={glyphView} onChange={(v) => set({ glyphView: v })} options={[
       { value: 'overlay', label: 'Overlaid', icon: SquareStack, title: 'A filled, B as an outline on top' },
       { value: 'side', label: 'Side by side', icon: Columns2, title: 'A on the left, B on the right' },
     ]} />
   );
   const orderControl = (
-    <Segmented size="xs" value={blockOrder} onChange={(v) => set({ blockOrder: v })} options={[
+    <Segmented size="xs" ariaLabel="Block order" value={blockOrder} onChange={(v) => set({ blockOrder: v })} options={[
       { value: 'unicode', label: 'Unicode', title: 'Blocks in Unicode order' },
       { value: 'gap', label: 'Biggest gap', title: 'Blocks with the most characters missing from one font first' },
     ]} />
@@ -409,7 +427,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const field = (label, control) => <div className="space-y-1.5 min-w-0"><span className={cn(fieldLabel, 'block')}>{label}</span>{control}</div>;
   const sampleChips = (
     <div className="flex flex-wrap gap-1">
-      {COMPARE_SAMPLES.map(s => <button key={s.label} type="button" aria-pressed={text === s.text} onClick={() => set({ text: s.text, mode: 'text' })} className={cn('text-[11px] px-2 py-0.5 rounded-full border', text === s.text ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300')}>{s.label}</button>)}
+      {COMPARE_SAMPLES.map(s => <button key={s.label} type="button" aria-pressed={text === s.text} onClick={() => { setTextCut(false); set({ text: s.text, mode: 'text' }); }} className={cn('text-[11px] px-2 py-0.5 rounded-full border', text === s.text ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300')}>{s.label}</button>)}
     </div>
   );
 
@@ -429,7 +447,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         <>
           <div className="space-y-1.5">
             <label htmlFor="cmp-sample" className={fieldLabel}>Sample text</label>
-            <textarea id="cmp-sample" value={text} onChange={(e) => set({ text: e.target.value.slice(0, 2000) })} rows={3} className={cn(fieldCls, 'resize-y')} />
+            <textarea id="cmp-sample" value={text} onChange={(e) => setText(e.target.value)} rows={3} className={cn(fieldCls, 'resize-y')} />
             {sampleChips}
           </div>
           {sizeSlider}
@@ -554,24 +572,42 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     );
   })();
   const differences = data ? keyDifferences({
-    names, onlyA: data.onlyA.length, onlyB: data.onlyB.length, widthRatio: data.widthRatio,
+    names, onlyA: data.onlyA.length, onlyB: data.onlyB.length, widthRatio,
     metrics: data.metrics, features: data.features, scripts: data.scripts, axes: data.facts.map(x => x.axes),
   }) : [];
   // The cards above already give the character counts and the width change
   const notes = differences.filter(item => !['onlyA', 'onlyB', 'sameChars', 'width'].includes(item.id));
-  const goTo = (item) => { set({ mode: item.mode, ...(item.filter ? { glyphFilter: item.filter } : {}) }); setGlyphBlock(''); setGlyphPage(1); };
+  const goTo = (item) => { if (item.mode === 'glyphs') showGlyphs(item.filter || 'all'); else set({ mode: item.mode }); };
 
+  const factRows = !data ? [] : [
+    ['Family', ...data.facts.map(x => x.family)],
+    ['Style', ...data.facts.map(x => x.style)],
+    ['Version', ...data.facts.map(x => x.version)],
+    ['Designer', ...data.facts.map(x => x.designer || x.manufacturer)],
+    ['Format', ...data.facts.map(x => `${x.format} · ${x.outlines} outlines`)],
+    ['File size', ...data.facts.map(x => (x.fileSize ? `${(x.fileSize / 1024).toFixed(1)} KB` : '–'))],
+    ['Glyphs', ...data.facts.map(x => x.glyphs)],
+    ['Characters', data.ca.size, data.cb.size],
+    ['Units per em', ...data.metrics.map(m => m.upm)],
+    ['x-height (per 1000)', ...data.metrics.map(m => (m.xHeight ? Math.round(m.xHeight * 1000 / m.upm) : '–'))],
+    ['Cap height (per 1000)', ...data.metrics.map(m => (m.capHeight ? Math.round(m.capHeight * 1000 / m.upm) : '–'))],
+    ['Weight class', ...data.metrics.map(m => m.weightClass)],
+    ['Italic angle', ...data.metrics.map(m => m.italicAngle)],
+    ['Variable axes', ...data.facts.map(x => x.axes.join(', ') || '–')],
+    ['Named instances', ...data.facts.map(x => x.instances || '–')],
+    ['Licence', ...data.facts.map(x => x.license)],
+  ].filter(([, va, vb]) => !factsDiffOnly || String(va) !== String(vb));
   const overview = data && (
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label="Characters in both" value={data.both.length} className="border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100 bg-white dark:bg-gray-900" onClick={() => set({ mode: 'glyphs', glyphFilter: 'both' })} title="Show them" />
-        <Stat label={`Only in ${a.name}`} value={data.onlyA.length} className="border-brand-200 dark:border-brand-900 bg-brand-50/60 dark:bg-brand-950/30 text-brand-800 dark:text-brand-200" onClick={() => set({ mode: 'glyphs', glyphFilter: 'onlyA' })} title="Show them" />
-        <Stat label={`Only in ${b.name}`} value={data.onlyB.length} className="border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200" onClick={() => set({ mode: 'glyphs', glyphFilter: 'onlyB' })} title="Show them" />
+        <Stat label="Characters in both" value={data.both.length} className="border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100 bg-white dark:bg-gray-900" onClick={() => showGlyphs('both')} title="Show them" />
+        <Stat label={`Only in ${a.name}`} value={data.onlyA.length} className="border-brand-200 dark:border-brand-900 bg-brand-50/60 dark:bg-brand-950/30 text-brand-800 dark:text-brand-200" onClick={() => showGlyphs('onlyA')} title="Show them" />
+        <Stat label={`Only in ${b.name}`} value={data.onlyB.length} className="border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200" onClick={() => showGlyphs('onlyB')} title="Show them" />
         <Stat
-          label={data.widthRatio ? `${b.name} against ${a.name}, shared Latin letters` : 'No shared Latin letters to measure'}
-          value={data.widthRatio ? `${data.widthRatio >= 1 ? '+' : '−'}${Math.abs((data.widthRatio - 1) * 100).toFixed(1)}% width` : '–'}
+          label={widthRatio ? `${b.name} against ${a.name}, shared Latin letters` : 'No shared Latin letters to measure'}
+          value={widthRatio ? `${widthRatio >= 1 ? '+' : '−'}${Math.abs((widthRatio - 1) * 100).toFixed(1)}% width` : '–'}
           className="border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100 bg-white dark:bg-gray-900"
-          onClick={data.widthRatio ? () => set({ mode: 'glyphs', glyphFilter: 'different' }) : undefined} title="Show the characters whose widths differ most"
+          onClick={widthRatio ? () => showGlyphs('different') : undefined} title="Show the characters whose widths differ most"
         />
       </div>
       <div className="grid lg:grid-cols-5 gap-3">
@@ -601,24 +637,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
             <tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400 w-28 sm:w-36"><span className="sr-only">Property</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{letter(i)} · {f.name}</th>)}</tr>
           </thead>
           <tbody>
-            {[
-              ['Family', ...data.facts.map(x => x.family)],
-              ['Style', ...data.facts.map(x => x.style)],
-              ['Version', ...data.facts.map(x => x.version)],
-              ['Designer', ...data.facts.map(x => x.designer || x.manufacturer)],
-              ['Format', ...data.facts.map(x => `${x.format} · ${x.outlines} outlines`)],
-              ['File size', ...data.facts.map(x => (x.fileSize ? `${(x.fileSize / 1024).toFixed(1)} KB` : '–'))],
-              ['Glyphs', ...data.facts.map(x => x.glyphs)],
-              ['Characters', data.ca.size, data.cb.size],
-              ['Units per em', ...data.metrics.map(m => m.upm)],
-              ['x-height (per 1000)', ...data.metrics.map(m => (m.xHeight ? Math.round(m.xHeight * 1000 / m.upm) : '–'))],
-              ['Cap height (per 1000)', ...data.metrics.map(m => (m.capHeight ? Math.round(m.capHeight * 1000 / m.upm) : '–'))],
-              ['Weight class', ...data.metrics.map(m => m.weightClass)],
-              ['Italic angle', ...data.metrics.map(m => m.italicAngle)],
-              ['Variable axes', ...data.facts.map(x => x.axes.join(', ') || '–')],
-              ['Named instances', ...data.facts.map(x => x.instances || '–')],
-              ['Licence', ...data.facts.map(x => x.license)],
-            ].filter(([, va, vb]) => !factsDiffOnly || String(va) !== String(vb)).map(([label, va, vb]) => {
+            {!factRows.length && <tr><td colSpan={3} className="px-3 py-6 text-center text-gray-500 dark:text-gray-400">Nothing differs.</td></tr>}
+            {factRows.map(([label, va, vb]) => {
               const differs = String(va) !== String(vb);
               return (
                 <tr key={label} className="border-t border-gray-100 dark:border-gray-800 align-top">
@@ -641,7 +661,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     <div className="space-y-3">
       {inline && <div className={cn(panelCls, 'p-3 space-y-3')}>
         <div className="space-y-1.5">
-          <textarea aria-label="Sample text" value={text} onChange={(e) => set({ text: e.target.value.slice(0, 2000) })} rows={2} className={cn(fieldCls, 'text-sm resize-y')} />
+          <textarea aria-label="Sample text" value={text} onChange={(e) => setText(e.target.value)} rows={2} className={cn(fieldCls, 'text-sm resize-y')} />
           {sampleChips}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-x-4 gap-y-3 items-end">
@@ -671,7 +691,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
               ))}
             </div>
           )}
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-start gap-1.5"><Info size={12} className="shrink-0 mt-0.5" /> Widths are compared with {a.name}.</p>
+          {layout !== 'overlay' && <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-start gap-1.5"><Info size={12} className="shrink-0 mt-0.5" /> Widths are compared with {a.name}.</p>}
+          {(textCut || allLines.length > MAX_LINES) && <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-1.5"><Info size={12} className="shrink-0 mt-0.5" /> {[textCut && `Only the first ${MAX_TEXT.toLocaleString()} characters of the text are used.`, allLines.length > MAX_LINES && `Only the first ${MAX_LINES} lines are set.`].filter(Boolean).join(' ')}</p>}
         </>
       )}
     </div>
@@ -788,7 +809,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     const shown = onlyDiffBlocks ? data.rows.filter(r => r.onlyA.length || r.onlyB.length) : data.rows;
     const gap = (r) => r.onlyA.length + r.onlyB.length;
     const rows = blockOrder === 'gap' ? [...shown].sort((x, y) => gap(y) - gap(x)) : shown;
-    const openBlock = (name) => { setGlyphBlock(name); set({ mode: 'glyphs', glyphFilter: 'all' }); setGlyphPage(1); };
+    const openBlock = (name) => showGlyphs('all', name);
     const bar = (n, total, i) => (
       <div>
         <div className="tabular-nums">{n.toLocaleString()}{total ? <span className="text-gray-400"> / {total.toLocaleString()}</span> : ''}</div>
@@ -846,7 +867,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
 
   const metricsView = data && (() => {
     const em = 170;
-    const sample = 'Hxgp';
+    const sample = [...'Hxgp'].every(ch => data.ca.has(ch.codePointAt(0)) && data.cb.has(ch.codePointAt(0))) ? 'Hxgp' : sharedSample(data.both, 4);
     const left = 92;
     const k = [0, 1].map(i => em * glyphScales[i] / data.metrics[i].upm);
     // One scale and one baseline for both, so the drawings can be compared line for line
@@ -956,17 +977,19 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
           <div className="sticky -top-3 sm:-top-4 lg:-top-6 z-20 py-2 -my-2 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur-sm">
             <div role="tablist" aria-label="Comparison views" onKeyDown={tabKeys} className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
               {MODES.map(({ value: v, label, icon, title }) => { const Icon = icon; return (
-                <button key={v} type="button" role="tab" aria-selected={mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => set({ mode: v })} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
+                <button key={v} type="button" role="tab" id={`cmp-tab-${v}`} aria-controls="cmp-panel" aria-selected={mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => set({ mode: v })} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
                   <Icon size={13} className="shrink-0 max-[420px]:hidden" /><span className="truncate">{label}</span>
                 </button>
               ); })}
             </div>
           </div>
-          {mode === 'overview' && overview}
-          {mode === 'text' && textView}
-          {mode === 'glyphs' && glyphsView}
-          {mode === 'coverage' && coverageView}
-          {mode === 'metrics' && metricsView}
+          <div id="cmp-panel" role="tabpanel" aria-labelledby={`cmp-tab-${mode}`}>
+            {mode === 'overview' && overview}
+            {mode === 'text' && textView}
+            {mode === 'glyphs' && glyphsView}
+            {mode === 'coverage' && coverageView}
+            {mode === 'metrics' && metricsView}
+          </div>
           {detail}
         </>
       )}

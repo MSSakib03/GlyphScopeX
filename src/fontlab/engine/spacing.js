@@ -5,14 +5,14 @@
 // over the heights where letters meet), and each glyph gets the side bearing that makes that
 // area match a reference glyph's (n for Latin, ক for Bangla, H for capitals).
 
-import { resolveContours, glyphBounds } from './project';
+import { resolveContours, inkBounds } from './project';
 import { lineHits } from './contourOps';
 import { setSpacing } from './edits';
 
 /** Left and right edges of the outline at evenly spaced heights between `bottom` and `top`. */
 export const sideProfile = (p, gid, bottom, top, steps = 24) => {
   const contours = resolveContours(p, gid);
-  const b = glyphBounds(p, gid);
+  const b = inkBounds(p, gid);
   if (!b || !contours.length) return null;
   const rows = [];
   for (let k = 0; k <= steps; k++) {

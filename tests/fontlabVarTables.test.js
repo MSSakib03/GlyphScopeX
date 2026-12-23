@@ -36,7 +36,7 @@ const masters = async () => {
     p = addGlyph(p, { name: 'acutecomb', unicodes: [0x301], advance: 0, contours: sq(-50, 0, 50, 100) });
     const c = newAnchorClass('Above');
     p = setAnchors(setAnchors(addAnchorClass(p, c), c.id, 'marks', [['acutecomb', [0, 0]]]), c.id, 'bases', [['B', [300, anchorY]]]);
-    p = { ...p, rules: [{ kind: 'kern', feature: 'kern', input: ['A', 'V'], value: kern }], hhea: { ...p.hhea, ascender } };
+    p = { ...p, rules: [{ kind: 'kern', feature: 'kern', input: ['A', 'V'], value: kern }], hhea: { ...p.hhea, ascender }, os2: { ...p.os2, sTypoAscender: ascender } };
     return open(compileProject(p)); // the rules and anchors baked in, as in a real master
   };
   const light = setOS2(await withMark(-80, 700, 800), { usWeightClass: 400 });
@@ -76,7 +76,8 @@ describe('Font Lab: variable fonts with HVAR, MVAR, avar and layout per master',
     expect(await markY(550)).toBe(800);
     // line spacing follows the weight
     const e = await extents(buffer, { wght: 700 });
-    if (e) expect(e.ascender).toBe(900);
+    expect(e).toBeTruthy();
+    expect(e.ascender).toBe(900);
   });
   it('writes avar from style values to design values', () => {
     const axes = [{ tag: 'wght', min: 100, default: 400, max: 900 }];

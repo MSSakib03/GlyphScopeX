@@ -4,8 +4,9 @@
 //
 // Written: fontinfo.plist (names, metrics, OS/2), glyphs (outlines, components, widths, code
 // points, anchors for mark positions), kerning.plist, features.fea (the font's substitutions
-// that can be written as feature code, and the project's own rules), lib.plist (glyph order),
-// and the font's own GSUB, GPOS and GDEF under data/, so a UFO made here comes back without loss.
+// that can be written as feature code, and the project's own rules), lib.plist (glyph order, and the
+// project's source data: guides, notes, masters…), and the font's own GSUB, GPOS and GDEF under
+// data/, so a UFO made here comes back without loss.
 // Read: all of that, from UFOs made anywhere.
 
 import { readLayout } from './layoutMerge';
@@ -13,8 +14,11 @@ import { readCoverage } from './layout';
 import { readFontAnchors } from './anchors';
 import { readKerning } from './varLayout';
 import { getName } from './tables/name';
-import { reverseContour } from './outline';
-import { setSource } from './source';
+import { reverseContour, transformContours } from './outline';
+import { setSource, sourceOf, encodeSourceData, applySourceData } from './source';
+import { projectToFea } from './fea';
+import { setKerning } from './kerning';
+import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { familyName, styleName, uniName } from './project';
 import { renameGlyph, renameFamily, setNames, setVerticalMetrics, setOS2, setHead, setPost } from './edits';
 
@@ -107,12 +111,20 @@ export const glyphFileName = (name, taken) => {
 // ---------------------------------------------------------------------------
 
 const num = (v) => { const r = Math.round(v * 1000) / 1000; return Number.isInteger(r) ? String(r) : String(r); };
+/** Guides as UFO guidelines: upright, level, or through a point at an angle. */
+const guidelinesOf = (guides) => (guides || []).map(({ x, y, angle, name, label }) => {
+  const has = [x, y].map(Number.isFinite); const title = name || label || undefined;
+  if (has[0] && has[1]) return { x, y, angle: ((angle || 0) % 360 + 360) % 360, name: title };
+  return has[0] ? { x, name: title } : has[1] ? { y, name: title } : null;
+}).filter(Boolean);
 
 /** A .glif file for one glyph. `anchors`: [{ name, x, y }]. */
 export const writeGlif = (p, gid, anchors = []) => {
   const g = p.glyphs[gid];
   const lines = [`<?xml version="1.0" encoding="UTF-8"?>`, `<glyph name="${esc(g.name)}" format="2">`, `  <advance width="${Math.round(g.advance)}"/>`];
   g.unicodes.forEach(cp => lines.push(`  <unicode hex="${cp.toString(16).toUpperCase().padStart(4, '0')}"/>`));
+  if (g.meta?.note) lines.push(`  <note>${esc(g.meta.note)}</note>`);
+  guidelinesOf(g.meta?.guides).forEach(d => lines.push(`  <guideline${Object.entries(d).filter(([, v]) => v !== undefined).map(([k, v]) => ` ${k}="${k === 'name' ? esc(v) : num(v)}"`).join('')}/>`));
   anchors.forEach(a => lines.push(`  <anchor x="${num(a.x)}" y="${num(a.y)}" name="${esc(a.name)}"/>`));
   const body = [];
   // a UFO's contours run the PostScript way (outer ones counter-clockwise): the opposite of TrueType
@@ -129,7 +141,7 @@ export const writeGlif = (p, gid, anchors = []) => {
   });
   (g.components || []).forEach(c => {
     const base = p.glyphs[c.glyph]?.name;
-    if (!base) return;
+    if (!base || p.glyphs[c.glyph].removed) return;
     const t = [['xScale', c.a ?? 1, 1], ['xyScale', c.b ?? 0, 0], ['yxScale', c.c ?? 0, 0], ['yScale', c.d ?? 1, 1], ['xOffset', c.dx || 0, 0], ['yOffset', c.dy || 0, 0]]
       .filter(([, v, d]) => v !== d).map(([k, v]) => ` ${k}="${num(v)}"`).join('');
     body.push(`    <component base="${esc(base)}"${t}/>`);
@@ -140,8 +152,8 @@ export const writeGlif = (p, gid, anchors = []) => {
 };
 
 /**
- * Read a .glif file. Contours come turned to the TrueType direction.
- * @returns {{ name, advance, unicodes: number[], contours, components: { base, a, b, c, d, dx, dy }[], anchors: { name, x, y }[] }}
+ * Read a .glif file. Contours come turned to the TrueType direction; open ones are only counted (`open`).
+ * @returns {{ name, advance, unicodes: number[], contours, components: { base, a, b, c, d, dx, dy }[], anchors: { name, x, y }[], open?: number }}
  */
 export const readGlif = (text) => {
   const root = readXml(text);
@@ -161,6 +173,7 @@ export const readGlif = (text) => {
           const pts = o.children.filter(x => x.name === 'point').map(x => ({ x: parseFloat(x.attrs.x) || 0, y: parseFloat(x.attrs.y) || 0, type: x.attrs.type || 'offcurve' }));
           if (pts.length === 1) { if (x0name(o)) out.anchors.push({ name: x0name(o), x: pts[0].x, y: pts[0].y }); return; }
           if (pts.length < 2) return;
+          if (pts[0].type === 'move') { out.open = (out.open || 0) + 1; return; }
           const n = pts.length;
           const contour = pts.map((pt, i) => {
             if (pt.type !== 'offcurve') return { x: pt.x, y: pt.y, on: true };
@@ -228,7 +241,8 @@ export const gsubToFea = (p) => {
       const cls = (gids) => (gids.length ? feaClass(gids.map(name)) : (bad = true, ''));
       if (recs.some(r => !writable(r.lookup))) return null;
       const inputs = input.map((gids, k) => `${cls(gids)}'${recs.filter(r => r.at === k).map(r => ` lookup L${r.lookup}`).join('')}`);
-      out.push(`sub ${[...back.map(cls), ...inputs, ...ahead.map(cls)].join(' ')};`);
+      // no result at all: this place is left as it is, and later rules don't get to it
+      out.push(`${recs.length ? '' : 'ignore '}sub ${[...back.map(cls), ...inputs, ...ahead.map(cls)].join(' ')};`);
       recs.forEach(r => deps.get(cur).add(r.lookup));
     } else return null;
     return bad ? null : out;
@@ -277,18 +291,10 @@ export const gsubToFea = (p) => {
   return { text: [systems.join('\n'), '', ...blocks, ...feats].join('\n'), skipped, systems };
 };
 
-/** The project's own substitution rules as feature code (applied after the font's). */
+/** The project's own substitution rules as feature code (applied after the font's); kerning is in kerning.plist. */
 const rulesToFea = (p) => {
-  const subs = (p.rules || []).filter(r => r.kind === 'sub' || r.kind === 'alt');
-  if (!subs.length) return '';
-  const byFeature = new Map();
-  subs.forEach(r => {
-    const input = r.input.map(feaGlyph);
-    const outs = (r.kind === 'alt' ? r.alternates : r.outputs?.length ? r.outputs : [r.output]).map(feaGlyph);
-    if (input.some(x => !x) || !outs.length || outs.some(x => !x)) return;
-    (byFeature.get(r.feature) || byFeature.set(r.feature, []).get(r.feature)).push(r.kind === 'alt' ? `sub ${input[0]} from [${outs.join(' ')}];` : `sub ${input.join(' ')} by ${outs.join(' ')};`);
-  });
-  return [...byFeature].map(([tag, lines]) => `feature ${tag} {\n  # added in GlyphScopeX\n${lines.map(l => `  ${l}\n`).join('')}} ${tag};\n`).join('\n');
+  const rules = (p.rules || []).filter(r => r.kind !== 'kern');
+  return rules.length ? `# added in GlyphScopeX\n${projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {} } })}` : '';
 };
 
 /** `sub … by …;` rules inside feature blocks of feature code (the simple ones), as project rules. */
@@ -318,6 +324,54 @@ const FS_BITS = [1, 2, 3, 8, 9];
 // the font's own layout tables, kept under data/ for a UFO that comes back here unchanged
 const LAYOUT = ['GSUB', 'GPOS', 'GDEF', 'kern'];
 const textHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
+
+/** JSON with its keys in order, so that a file another app only wrote again counts as the same. */
+const steady = (v) => (Array.isArray(v) ? `[${v.map(steady).join()}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}:${steady(v[k])}`).join()}}` : JSON.stringify(v));
+const kerningHash = (kerning, groups) => textHash(steady([kerning, groups]));
+/** @param {[string, { name, x, y }[]][]} list  each glyph's name and anchors */
+const anchorsHash = (list) => textHash(steady(Object.fromEntries(list.filter(([, as]) => as.length).map(([n, as]) => [n, as.map(a => `${a.name} ${num(a.x)} ${num(a.y)}`).sort()]))));
+
+/** Group names here and in a UFO: '@kern1.A' is 'public.kern1.A', a class '@caps' is 'caps'. */
+const ufoGroup = (n) => (/^@kern[12]\./.test(n) ? `public.${n.slice(1)}` : n.replace(/^@/, ''));
+
+/**
+ * kerning.plist and groups.plist: the font's pairs, the project's pairs and groups, and pairs
+ * written as rules. Where the project kerns a pair, by glyph or by group, that replaces the font's.
+ */
+const kerningFiles = (p, live) => {
+  const src = sourceOf(p); const own = readKerning(p); const kern = src.kerning || {}; const kerning = {};
+  const groups = Object.fromEntries(Object.entries(src.groups || {}).map(([n, m]) => [n, m.filter(x => live.has(x))]).filter(([, m]) => m.length));
+  const put = (l, r, v) => { (kerning[l] ||= {})[r] = Math.round(v); };
+  const side = (prefix) => { const of = new Map(); Object.keys(groups).filter(n => n.startsWith(prefix)).forEach(n => groups[n].forEach((x) => { if (!of.has(x)) of.set(x, n); })); return of; };
+  const left = side('@kern1.'); const right = side('@kern2.');
+  const given = (l, r) => { for (const [a, b] of [[l, r], [l, right.get(r)], [left.get(l), r], [left.get(l), right.get(r)]]) { const v = a && b ? kern[`${a}|${b}`] : undefined; if (v !== undefined) return v; } return undefined; };
+  own.forEach((val, key) => {
+    const [l, r] = key.split(' '); if (!live.has(l) || !live.has(r)) return;
+    const v = given(l, r);
+    if (v === undefined) put(l, r, val); else if (src.kernAdds) put(l, r, val + v);
+  });
+  Object.entries(kern).forEach(([key, v]) => {
+    const [l, r] = key.split('|'); const ok = (n) => (n.startsWith('@') ? groups[n] : live.has(n));
+    if (ok(l) && ok(r) && kerning[ufoGroup(l)]?.[ufoGroup(r)] === undefined) put(ufoGroup(l), ufoGroup(r), v);
+  });
+  (p.rules || []).filter(r => r.kind === 'kern' && r.input.length === 2 && r.input.every(n => live.has(n))).forEach((r) => { const [l, rt] = r.input; put(l, rt, r.value + (r.adds || src.kernAdds ? own.get(`${l} ${rt}`) || 0 : 0)); });
+  return { kerning, groups: Object.fromEntries(Object.entries(groups).map(([n, m]) => [ufoGroup(n), m])) };
+};
+
+/** A UFO's kerning and groups as the project's own: groups stay groups, so an exception still wins over its group. */
+const kerningFrom = (kerning, groups, names) => {
+  const out = { groups: {}, kerning: {} };
+  const members = (n) => (Array.isArray(groups[n]) ? groups[n].filter(x => names.has(x)) : []);
+  const nameOf = (n, side) => { const m = /^public\.(kern[12]\..+)$/.exec(n); return m ? `@${m[1]}` : `@kern${side}.${n.replace(/^@MMK_[LR]_|^@/, '')}`; };
+  Object.keys(groups).forEach((n) => { const m = members(n); if (m.length) { if (/^public\.kern[12]\../.test(n)) out.groups[nameOf(n)] = m; else if (!/^@MMK_[LR]_/.test(n)) out.groups[n] = m; } });
+  // UFO 2 groups have any name: the side they are used on says which kind they are
+  const ref = (n, side) => { if (names.has(n)) return n; const m = members(n); if (!m.length) return null; const to = nameOf(n, side); out.groups[to] = m; return to; };
+  Object.entries(kerning).forEach(([l, rights]) => Object.entries(rights || {}).forEach(([r, v]) => {
+    const a = ref(l, 1); const b = ref(r, 2);
+    if (a && b && Number.isFinite(v)) out.kerning[`${a}|${b}`] = Math.round(v);
+  }));
+  return out;
+};
 
 /** Anchors for every glyph: the font's own mark positions and the project's groups. */
 const anchorsByGlyph = (p) => {
@@ -390,6 +444,7 @@ export const projectToUfo = (project) => {
     openTypeNameDesigner: n(9), openTypeNameDesignerURL: n(12), openTypeNameManufacturer: n(8), openTypeNameManufacturerURL: n(11),
     openTypeNameLicense: n(13), openTypeNameLicenseURL: n(14), openTypeNameDescription: n(10), openTypeNameVersion: n(5), openTypeNameUniqueID: n(3),
     openTypeNamePreferredFamilyName: n(16), openTypeNamePreferredSubfamilyName: n(17),
+    guidelines: guidelinesOf([...(sourceOf(p).settings?.guides || []), ...(sourceOf(p).guides || [])]), note: sourceOf(p).notes || undefined,
     styleMapFamilyName: n(1), styleMapStyleName: ({ Regular: 'regular', Bold: 'bold', Italic: 'italic', 'Bold Italic': 'bold italic' })[n(2)] || undefined,
     postscriptFontName: n(6), postscriptUnderlinePosition: p.post.underlinePosition, postscriptUnderlineThickness: p.post.underlineThickness,
     postscriptIsFixedPitch: !!p.post.isFixedPitch,
@@ -407,17 +462,17 @@ export const projectToUfo = (project) => {
   });
   add('glyphs/contents.plist', writePlist(contents));
   add('layercontents.plist', writePlist([['public.default', 'glyphs']]));
-  // kerning: the font's pairs and the project's
-  const kerning = {};
-  readKerning(p).forEach((val, key) => { const [l, r] = key.split(' '); if (seen.has(l) && seen.has(r)) (kerning[l] ||= {})[r] = val; });
-  (p.rules || []).filter(r => r.kind === 'kern' && r.input.length === 2).forEach(r => { const [l, rt] = r.input; (kerning[l] ||= {})[rt] = ((kerning[l] || {})[rt] || 0) + Math.round(r.value); });
+  const { kerning, groups } = kerningFiles(p, seen);
   if (Object.keys(kerning).length) add('kerning.plist', writePlist(kerning));
+  if (Object.keys(groups).length) add('groups.plist', writePlist(groups));
   // features
   const gsub = gsubToFea(p);
   const own = rulesToFea(p);
   const fea = [`# Feature code written by GlyphScopeX for ${familyName(p)} ${styleName(p)}.`, gsub.systems?.length ? '' : 'languagesystem DFLT dflt;\nlanguagesystem latn dflt;\nlanguagesystem bng2 dflt;\nlanguagesystem beng dflt;\n', gsub.text, own].join('\n');
   add('features.fea', fea);
   if (gsub.skipped) notes.push(`${gsub.skipped} substitution lookup${gsub.skipped === 1 ? '' : 's'} could not be written as feature code; they stay in the font's own tables under data/.`);
+  const made = (p.rules || []).filter(r => ['cycle', 'edge', 'fit'].includes(r.kind)).length;
+  if (made) notes.push(`${made} rule${made === 1 ? '' : 's'} from the Design page (forms in turn, at the start or end of a word, or fitted) can't be written as feature code: other apps won't see ${made === 1 ? 'it' : 'them'}.`);
   if (p.raw.GPOS) notes.push('Kerning is in kerning.plist and mark positions are anchors in the glyphs; the font\'s own GPOS is kept under data/.');
   // the font's own layout tables, for a UFO that comes back here
   LAYOUT.forEach(t => { if (p.raw[t]) add(`data/com.glyphscopex/${t}.bin`, p.raw[t].slice()); });
@@ -430,10 +485,18 @@ export const projectToUfo = (project) => {
     colorLib['com.github.googlei18n.ufo2ft.colorPalettes'] = pals.map(pl => pl.map(c => [1, 3, 5, 7].map(i => +(parseInt(c.slice(i, i + 2), 16) / 255).toFixed(4))));
     colorLib['com.github.googlei18n.ufo2ft.colorLayers'] = Object.fromEntries(layered.map(g => [g.name, g.meta.colorLayers.map(l => [l.glyph, l.color >= 0 ? l.color : 0xFFFF])]));
   }
+  const hidden = p.glyphs.filter(g => !g.removed && g.meta?.noExport && seen.has(g.name)).map(g => g.name);
+  const slots = new Set();
   add('lib.plist', writePlist({
     ...colorLib,
     'public.glyphOrder': order,
+    ...(hidden.length ? { 'public.skipExportGlyphs': hidden } : {}),
+    // the tables under data/ count deleted glyphs too: their places are kept as empty names
+    'com.glyphscopex.slots': p.glyphs.map((g) => { if (g.removed || slots.has(g.name)) return ''; slots.add(g.name); return g.name; }),
     'com.glyphscopex.featuresHash': textHash(fea),
+    'com.glyphscopex.kerningHash': kerningHash(kerning, groups),
+    'com.glyphscopex.anchorsHash': anchorsHash(p.glyphs.map((g, i) => [g.name, g.removed ? [] : anchors.get(i) || []])),
+    'com.glyphscopex.source': JSON.stringify(encodeSourceData(p)),
     'com.glyphscopex.rules': JSON.stringify(p.rules || []),
     'com.glyphscopex.anchors': JSON.stringify(p.anchors || []),
   }));
@@ -470,8 +533,25 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff }) =>
   let order = Array.isArray(lib['public.glyphOrder']) ? lib['public.glyphOrder'].filter(n => glifs.has(n)) : [];
   order = [...order, ...[...glifs.keys()].filter(n => !order.includes(n))];
   order = ['.notdef', ...order.filter(n => n !== '.notdef')].filter(n => n !== '.notdef' || glifs.has('.notdef'));
+  // a UFO made here, with the same glyphs in the same order: the places of deleted glyphs come back too
+  const listed = JSON.stringify(order) === JSON.stringify(lib['public.glyphOrder']);
+  const slots = Array.isArray(lib['com.glyphscopex.slots']) ? lib['com.glyphscopex.slots'] : null;
+  const gone = new Set();
+  if (listed && slots && JSON.stringify(slots.filter(Boolean)) === JSON.stringify(order)) {
+    order = slots.map((n, i) => { if (n) return n; let name = `deleted${i}`; while (glifs.has(name)) name += '_'; gone.add(name); glifs.set(name, { unicodes: [], advance: 0, contours: [], components: [], anchors: [] }); return name; });
+  }
+  const sameGlyphs = listed && (!slots || order.length === slots.length);
 
-  let p = await partsToProject({ info, order, glifs }, { createFont, opentype, parseCff });
+  let p = await partsToProject({ info, order, glifs, notes }, { createFont, opentype, parseCff });
+  if (gone.size) p = { ...p, glyphs: p.glyphs.map(g => (gone.has(g.name) ? { ...g, removed: true } : g)) };
+  const open = [...glifs.values()].reduce((s, g) => s + (g.open || 0), 0);
+  if (open) notes.push(`${open} open path${open === 1 ? '' : 's'} (strokes or guides) left out.`);
+  // guides, notes, masters and the rest of the source data of a UFO made here
+  try { if (lib['com.glyphscopex.source']) p = applySourceData(p, JSON.parse(lib['com.glyphscopex.source'])); } catch { notes.push('The guides and notes of this UFO could not be read.'); }
+  if (Array.isArray(lib['public.skipExportGlyphs'])) {
+    const skip = new Set(lib['public.skipExportGlyphs']);
+    p = { ...p, glyphs: p.glyphs.map(g => (skip.has(g.name) === !!g.meta?.noExport ? g : { ...g, meta: { ...(g.meta || {}), noExport: skip.has(g.name) || undefined } })) };
+  }
   // colour layers written by ufo2ft-aware editors
   const pals = lib['com.github.googlei18n.ufo2ft.colorPalettes']; const clayers = lib['com.github.googlei18n.ufo2ft.colorLayers'];
   if (Array.isArray(pals) && pals.length && clayers && typeof clayers === 'object') {
@@ -485,37 +565,50 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff }) =>
   const fea = text('features.fea') || '';
   const ours = lib['com.glyphscopex.featuresHash'] && lib['com.glyphscopex.featuresHash'] === textHash(fea);
   const gidByName = new Map(p.glyphs.map((g, i) => [g.name, i]));
-  const sameGlyphs = ours && order.length && JSON.stringify(order) === JSON.stringify(lib['public.glyphOrder']);
+  const kerning = plist('kerning.plist') || {};
+  const groups = plist('groups.plist') || {};
+  // kerning or anchors changed in another app win over the tables kept from here
+  const was = (key, now) => !lib[key] || lib[key] === now;
+  const samePlaces = ours && sameGlyphs && was('com.glyphscopex.kerningHash', kerningHash(kerning, groups)) && was('com.glyphscopex.anchorsHash', anchorsHash([...glifs].map(([n, g]) => [n, g.anchors])));
   if (ours && sameGlyphs) {
-    LAYOUT.forEach(t => { const b = read(`data/com.glyphscopex/${t}.bin`); if (b) p.raw[t] = b.slice(); });
+    LAYOUT.forEach(t => { const b = read(`data/com.glyphscopex/${t}.bin`); if (b && (samePlaces || (t !== 'GPOS' && t !== 'kern'))) p.raw[t] = b.slice(); });
     try { p.rules = JSON.parse(lib['com.glyphscopex.rules'] || '[]'); } catch { p.rules = []; }
     try { p.anchors = JSON.parse(lib['com.glyphscopex.anchors'] || '[]'); } catch { p.anchors = []; }
+    if (!samePlaces) p.rules = p.rules.filter(r => r.kind !== 'kern');
+    // in older UFOs a kerning rule was added to the font's own pair
+    if (!slots) p.rules = p.rules.map(r => (r.kind === 'kern' && r.adds === undefined ? { ...r, adds: true } : r));
   } else {
     // simple substitutions from the feature code, kerning and anchors as the project's own
     const rules = feaToRules(fea).filter(r => [...r.input, r.output].every(n => gidByName.has(n)));
     if (fea.trim() && /\b(?:sub|substitute|pos|position)\b/.test(fea)) {
       const all = (fea.match(/\b(?:sub|substitute)\b/g) || []).length;
-      if (all > rules.length) notes.push(`${all - rules.length} rules in features.fea are beyond the simple “sub … by …;” kind and were left out.`);
+      const left = all - rules.length;
+      if (left > 0) notes.push(`${left} rule${left === 1 ? '' : 's'} in features.fea ${left === 1 ? 'is' : 'are'} beyond the simple “sub … by …;” kind and ${left === 1 ? 'was' : 'were'} left out.`);
     }
-    const kerning = plist('kerning.plist') || {};
-    const groups = plist('groups.plist') || {};
-    const members = (n) => (groups[n] ? groups[n] : [n]);
-    let pairs = 0;
-    Object.entries(kerning).forEach(([l, rights]) => Object.entries(rights || {}).forEach(([r, val]) => {
-      members(l).forEach(a => members(r).forEach(b => { if (gidByName.has(a) && gidByName.has(b) && val && pairs < 50000) { rules.push({ kind: 'kern', feature: 'kern', input: [a, b], value: val }); pairs++; } }));
-    }));
     p.rules = rules;
+  }
+  if (!samePlaces) {
+    const { kernAdds, ...design } = sourceOf(p); // eslint-disable-line no-unused-vars
+    const found = kerningFrom(kerning, groups, gidByName);
+    if (Object.keys(found.kerning).length || Object.keys(found.groups).length || p.design) p = setKerning(setSource({ ...p, design }, { groups: found.groups }), found.kerning);
     p.anchors = anchorsFromGlyphs(order, glifs);
+    if (ours && sameGlyphs && (read('data/com.glyphscopex/GPOS.bin') || read('data/com.glyphscopex/kern.bin'))) notes.push('Kerning or anchors were changed in another app: those are used, and the font’s own GPOS and kern tables were left out.');
   }
   return { project: p, notes };
+};
+
+/** A read glyph's contours with its parts drawn out after them. */
+export const drawnOut = (glifs, name, depth = 0) => {
+  const g = glifs.get(name);
+  return !g || depth > 8 ? [] : [...g.contours, ...g.components.flatMap(c => transformContours(drawnOut(glifs, c.base, depth + 1), [c.a, c.b, c.c, c.d, c.dx, c.dy]))];
 };
 
 /**
  * The font itself from glyphs and UFO-style font info (shared by the UFO, .glyphs and
  * .designspace readers): glyphs in order, metrics, OS/2, names, post.
- * @param {{ info: object, order: string[], glifs: Map<string, { unicodes, advance, contours, components, anchors }> }} parts
+ * @param {{ info: object, order: string[], glifs: Map<string, { unicodes, advance, contours, components, anchors }>, notes?: string[] }} parts
  */
-export const partsToProject = async ({ info, order, glifs }, { createFont, opentype, parseCff }) => {
+export const partsToProject = async ({ info, order, glifs, notes = [] }, { createFont, opentype, parseCff }) => {
   const upm = info.unitsPerEm || 1000;
   const k = 1000 / upm;
   const asc = info.openTypeHheaAscender ?? info.ascender ?? Math.round(upm * 0.8);
@@ -527,8 +620,11 @@ export const partsToProject = async ({ info, order, glifs }, { createFont, opent
   });
   // glyphs, in order; .notdef first (the new font's when the UFO has none)
   const idOf = new Map(order.map((n, i) => [n, glifs.has('.notdef') ? i : i + 1]));
+  let mixed = 0;
   const made = order.map(n => {
-    const g = glifs.get(n);
+    let g = glifs.get(n);
+    // a font file holds an outline or parts, not both
+    if (g.contours.length && g.components.length) { g = { ...g, contours: drawnOut(glifs, n), components: [] }; mixed++; }
     return {
       name: n, unicodes: g.unicodes, advance: Math.round(g.advance),
       contours: g.contours.map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y) }))),
@@ -536,6 +632,7 @@ export const partsToProject = async ({ info, order, glifs }, { createFont, opent
       overlap: false, instructions: null, vars: null, edited: true, lsbDelta: 0,
     };
   });
+  if (mixed) notes.push(`${mixed} glyph${mixed === 1 ? '' : 's'} with an outline and parts ${mixed === 1 ? 'is' : 'are'} one outline now.`);
   const glyphs = glifs.has('.notdef') ? made : [p.glyphs[0], ...made];
   // a code point belongs to the first glyph that has it
   const used = new Set();
@@ -551,7 +648,9 @@ export const partsToProject = async ({ info, order, glifs }, { createFont, opent
     usWinAscent: info.openTypeOS2WinAscent ?? Math.max(0, asc), usWinDescent: info.openTypeOS2WinDescent ?? Math.max(0, -desc),
     sxHeight: info.xHeight ?? p.os2.sxHeight, sCapHeight: info.capHeight ?? p.os2.sCapHeight,
   });
-  const os2 = {};
+  // what the font supports, from its characters unless the source says
+  const cps = new Set(p.glyphs.flatMap(g => g.unicodes));
+  const os2 = { ulUnicodeRange: unicodeRangeWords(cps), ulCodePageRange: codePageWords(cps) };
   if (info.openTypeOS2WeightClass) os2.usWeightClass = info.openTypeOS2WeightClass;
   if (info.openTypeOS2WidthClass) os2.usWidthClass = info.openTypeOS2WidthClass;
   if (info.openTypeOS2VendorID) os2.achVendID = String(info.openTypeOS2VendorID).slice(0, 4).padEnd(4, ' ');
@@ -563,12 +662,13 @@ export const partsToProject = async ({ info, order, glifs }, { createFont, opent
   if (Number.isFinite(info.openTypeOS2StrikeoutSize)) os2.yStrikeoutSize = info.openTypeOS2StrikeoutSize;
   if (Number.isFinite(info.openTypeOS2StrikeoutPosition)) os2.yStrikeoutPosition = info.openTypeOS2StrikeoutPosition;
   p = setOS2(p, os2);
-  const names = { 0: info.copyright, 7: info.trademark, 9: info.openTypeNameDesigner, 12: info.openTypeNameDesignerURL, 8: info.openTypeNameManufacturer, 11: info.openTypeNameManufacturerURL, 13: info.openTypeNameLicense, 14: info.openTypeNameLicenseURL, 10: info.openTypeNameDescription };
+  const STYLES = { regular: 'Regular', bold: 'Bold', italic: 'Italic', 'bold italic': 'Bold Italic' };
+  const names = { 1: info.styleMapFamilyName, 2: STYLES[info.styleMapStyleName], 3: info.openTypeNameUniqueID, 16: info.openTypeNamePreferredFamilyName, 17: info.openTypeNamePreferredSubfamilyName, 0: info.copyright, 7: info.trademark, 9: info.openTypeNameDesigner, 12: info.openTypeNameDesignerURL, 8: info.openTypeNameManufacturer, 11: info.openTypeNameManufacturerURL, 13: info.openTypeNameLicense, 14: info.openTypeNameLicenseURL, 10: info.openTypeNameDescription };
   p = setNames(p, Object.fromEntries(Object.entries(names).filter(([, v]) => typeof v === 'string' && v)));
   if (info.postscriptFontName) p = setNames(p, { 6: info.postscriptFontName });
   const rev = (info.versionMajor ?? 1) + (info.versionMinor ?? 0) / 1000;
   p = setNames(setHead(p, { fontRevision: rev }), { 5: info.openTypeNameVersion || `Version ${rev.toFixed(3)}` });
-  p = setPost(p, { italicAngle: info.italicAngle || 0, ...(Number.isFinite(info.postscriptUnderlinePosition) ? { underlinePosition: info.postscriptUnderlinePosition } : {}), ...(Number.isFinite(info.postscriptUnderlineThickness) ? { underlineThickness: info.postscriptUnderlineThickness } : {}) });
+  p = setPost(p, { italicAngle: info.italicAngle || 0, ...(typeof info.postscriptIsFixedPitch === 'boolean' ? { isFixedPitch: info.postscriptIsFixedPitch ? 1 : 0 } : {}), ...(Number.isFinite(info.postscriptUnderlinePosition) ? { underlinePosition: info.postscriptUnderlinePosition } : {}), ...(Number.isFinite(info.postscriptUnderlineThickness) ? { underlineThickness: info.postscriptUnderlineThickness } : {}) });
 
   return p;
 };

@@ -30,20 +30,27 @@ export const createTrail = (w = win()) => {
     else push({ ...place });
     landing = false; last = now; tell();
   };
+  const covered = () => stops.length > 0 && !!entries[at]?.skip; // something is open and nothing was visited since: Back closes it
   const step = (dir) => { // the nearest place that way, over what was closed since
     let i = at + dir; while (i >= 0 && i < entries.length && skipped(entries[i])) i += dir;
     if (dir < 0) for (let k = at; k > i; k--) if (entries[k]?.base) return null;
     if (dir > 0) for (let k = at + 1; k <= i; k++) if (entries[k]?.base) return null;
     return entries[i] && !skipped(entries[i]) ? i : null;
   };
-  const go = (dir) => { const i = step(dir); if (i === null) return false; w.history.go(stops.length && dir < 0 ? -1 : i - at); return true; };
+  const go = (dir) => { const i = step(dir); if (i === null) return false; w.history.go(dir < 0 && covered() ? -1 : i - at); return true; };
   const jump = (i) => { if (i !== at && entries[i]) w.history.go(i - at); };
 
   const onPop = (e) => {
     const to = e.state?.gsx; if (to === undefined || to === null) return;
-    const dir = to < at ? -1 : 1; const from = entries[at];
-    if (stops.length && dir < 0) { const s = stops[stops.length - 1]; at = to; s.popped = true; s.close(); tell(); return; }
+    const dir = to < at ? -1 : 1; let i0 = at; while (i0 > 0 && skipped(entries[i0])) i0--;
+    const from = entries[i0]; // the place on screen
     at = to; const place = entries[to];
+    if (stops.length && dir < 0) {
+      // what was opened after the place one goes back to closes; places visited while it was open are steps of their own
+      const over = stops.filter(s => (s.at ?? Infinity) > to).reverse();
+      over.forEach((s) => { stops.splice(stops.indexOf(s), 1); s.popped = true; s.close(); });
+      if (over.length) { if (!skipped(place) && from && place.key !== from.key) { landing = true; onGo?.(place); } tell(); return; }
+    }
     if (skipped(place) || (from && place.key === from.key)) { const i = step(dir); if (i !== null) { w.history.go(i - at); return; } }
     if (!skipped(place)) { landing = true; onGo?.(place); }
     tell();
@@ -66,7 +73,7 @@ export const createTrail = (w = win()) => {
     };
   };
   const list = () => { const out = []; let i = at; while (i > 0 && !entries[i]?.base && entries[i - 1]) i--; for (; i < entries.length && !(i > at && entries[i]?.base); i++) if (!skipped(entries[i])) out.push({ i, label: entries[i].label, now: i === at }); return out; };
-  return { record, back: () => go(-1), forward: () => go(1), jump, start, open, list, labelAt: (dir) => { if (dir < 0 && stops.length) return ''; const i = step(dir); return i === null ? null : entries[i].label; }, subscribe: (f) => { subs.add(f); return () => subs.delete(f); } };
+  return { record, back: () => go(-1), forward: () => go(1), jump, start, open, list, labelAt: (dir) => { if (dir < 0 && covered()) return ''; const i = step(dir); return i === null ? null : entries[i].label; }, subscribe: (f) => { subs.add(f); return () => subs.delete(f); } };
 };
 
 export const trail = win() ? createTrail() : null;

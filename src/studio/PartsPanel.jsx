@@ -5,9 +5,9 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, FileUp, ClipboardPaste } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
-import { cn } from '../utils/utils';
+import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { listParts, saveCurrentPart, removePart, placePart } from '../fontlab/engine/partsLibrary';
+import { freePartName, listParts, partsFull, saveCurrentPart, removePart, restorePart, placePart } from '../fontlab/engine/partsLibrary';
 import { svgToContours } from '../fontlab/engine/svgImport';
 import { resolveContours } from '../fontlab/engine/project';
 import { pickedContours, appendContours, partOrigin, fitSvgToFont } from './toolHelpers';
@@ -32,11 +32,18 @@ const PartsPanel = ({ project, apply, current, pointSel }) => {
   }, [g, hasPoints, pointSel, project, current]);
 
   const save = () => {
-    const n = name.trim();
-    if (!n || !toSave.length) return;
-    setParts(saveCurrentPart(n, toSave, project.upm));
+    if (!name.trim() || !toSave.length) return;
+    const before = listParts(); const n = freePartName(name.trim(), before);
+    if (partsFull(before)) { toast.error(t('There are {n} parts, as many as fit. Delete one first.', { n: before.length })); return; }
+    const after = saveCurrentPart(n, toSave, project.upm); setParts(after);
+    if (!after.some(p => p.name === n)) { toast.error(t('The part could not be saved: this browser has no room left or does not allow it.')); return; }
     setName('');
     toast.success(t('Saved “{n}” as a part.', { n }));
+  };
+  const remove = (part) => {
+    const at = listParts().findIndex(p => p.name === part.name); const left = removePart(part.name); setParts(left);
+    if (left.some(p => p.name === part.name)) { toast.error(t('The part could not be deleted.')); return; }
+    toast(x => <span className="flex items-center gap-3">{t('Deleted “{n}”.', { n: part.name })}<button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => { setParts(restorePart(part, Math.max(0, at))); toast.dismiss(x.id); }}>{t('Undo')}</button></span>, { duration: 8000 });
   };
   const place = (part) => {
     if (!g) { toast(t('Open a glyph to place a part in it.')); return; }
@@ -46,12 +53,12 @@ const PartsPanel = ({ project, apply, current, pointSel }) => {
   };
   const addSvg = (text) => {
     if (!g) { toast(t('Open a glyph to place a part in it.')); return false; }
-    let found;
-    try { found = svgToContours(text).contours; } catch { found = []; }
+    let found; let strokes = 0;
+    try { ({ contours: found, strokes = 0 } = svgToContours(text)); } catch { found = []; }
     const cs = fitSvgToFont(project, found);
-    if (!cs.length) { toast.error(t('No filled shapes were found in that SVG.')); return false; }
+    if (!cs.length) { toast.error(strokes > 0 ? t('This drawing has only strokes. Turn them into outlines in your drawing program first.') : t('No filled shapes were found in that SVG.')); return false; }
     apply((p) => appendContours(p, current, cs), 'Imported SVG');
-    toast.success(t('Added {n} contours.', { n: cs.length }));
+    toast.success(`${plural(cs.length, 'contour')} added.`);
     return true;
   };
   const readFile = async (file) => { if (file) addSvg(await file.text()); };
@@ -75,8 +82,8 @@ const PartsPanel = ({ project, apply, current, pointSel }) => {
                 <GlyphThumb contours={part.contours} guides={false} className="w-full h-12" label={part.name} />
                 <span className="block truncate text-[10px] text-gray-600 dark:text-gray-300 text-center">{part.name}</span>
               </button>
-              <button type="button" onClick={() => setParts(removePart(part.name))} aria-label={t('Delete {n}', { n: part.name })}
-                className="absolute top-0.5 right-0.5 p-0.5 rounded bg-white/90 dark:bg-gray-900/90 text-gray-400 hover:text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100"><Trash2 size={11} /></button>
+              <button type="button" onClick={() => remove(part)} aria-label={t('Delete {n}', { n: part.name })}
+                className="absolute top-0.5 right-0.5 p-0.5 rounded bg-white/90 dark:bg-gray-900/90 text-gray-400 hover:text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"><Trash2 size={11} /></button>
             </div>
           ))}
         </div>

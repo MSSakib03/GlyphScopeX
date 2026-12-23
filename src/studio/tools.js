@@ -1,10 +1,36 @@
 // The Studio's drawing tools: names, icons and keys (FontLab's where it has the tool), and what
 // each does with the mouse and keys (`how`, for the help panel).
 
+import { useEffect, useRef } from 'react';
 import {
   MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Eraser, Grid2x2, Waypoints, Brush, Hexagon,
   RotateCw, Scaling, Anchor, ImagePlus, MoveHorizontal, Columns2, UnfoldHorizontal, Tangent,
 } from 'lucide-react';
+
+/** Whether a dialog, the palette or another window stands over the drawing window: its keys are not for the canvas. */
+export const dialogOpen = () => typeof document !== 'undefined' && !!document.querySelector('[role="dialog"][aria-modal="true"]');
+
+/** Arrow keys, Home and End in a role="radiogroup": they move to the next choice and take it. `across`: choices in a row, for a grid. */
+export const radioKeys = (across = 1) => (e) => {
+  const all = [...e.currentTarget.querySelectorAll('[role="radio"]:not([disabled])')]; const at = all.indexOf(document.activeElement);
+  if (at < 0) return;
+  const by = { ArrowRight: 1, ArrowDown: across, ArrowLeft: -1, ArrowUp: -across }[e.key];
+  const to = by ? (at + by + all.length) % all.length : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : -1;
+  if (to < 0) return;
+  e.preventDefault(); all[to].focus(); all[to].click();
+};
+
+/** A panel or menu that opens takes the keyboard (its `[data-first]`, or itself), and gives it back when it closes. */
+export const useTakesFocus = () => {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current; const was = document.activeElement;
+    (el?.querySelector('[data-first]') || el)?.focus({ preventScroll: true });
+    return () => { const now = document.activeElement; if (was?.isConnected && was !== document.body && (!now || now === document.body || el?.contains(now))) was.focus({ preventScroll: true }); };
+  }, []);
+  return ref;
+};
+
 /** Every tool, with the short name the pill shows and FontLab's keys. */
 export const TOOLS = [
   { id: 'points', name: 'Contour', label: 'Contour: nodes and handles', icon: Spline, keys: 'A', group: 'pick', about: 'Change the shape point by point.',

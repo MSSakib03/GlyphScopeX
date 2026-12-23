@@ -36,6 +36,7 @@ export const verticalFrame = (p) => {
 };
 
 let faceCounter = 0;
+let compileMs = 0; // how long the last compile took: a big font waits longer, so drawing stays smooth
 /**
  * Compile the project in the background (after a short pause) and register it as a FontFace.
  * @returns {{ family: string|null, buffer: ArrayBuffer|null, error: string|null }}
@@ -48,7 +49,9 @@ export const useCompiledFont = (project, delay = 250) => {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
+        const began = performance.now();
         const buffer = compileProject(project);
+        compileMs = performance.now() - began;
         const family = `GSXLab${++faceCounter}`;
         const face = new FontFace(family, buffer);
         await face.load();
@@ -61,7 +64,7 @@ export const useCompiledFont = (project, delay = 250) => {
       } catch (err) {
         if (!cancelled) setState(s => ({ ...s, error: err?.message || String(err) }));
       }
-    }, delay);
+    }, Math.max(delay, Math.min(3000, compileMs * 3)));
     return () => { cancelled = true; clearTimeout(timer); };
   }, [project, delay]);
   useEffect(() => () => { if (faceRef.current) document.fonts.delete(faceRef.current); }, []);
@@ -96,7 +99,7 @@ export const namesFrom = (project, text) => {
   if (!t) return { names: [], missing: [] };
   const byName = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
   const byCp = new Map(); project.glyphs.forEach(g => { if (!g.removed) g.unicodes.forEach(cp => byCp.set(cp, g.name)); });
-  const tokens = /\s/.test(t) ? t.split(/\s+/) : [...t];
+  const tokens = /\s/.test(t) ? t.split(/\s+/) : byName.has(t) ? [t] : [...t]; // one name alone (f_i, a.ss01) is that glyph
   const names = []; const missing = [];
   tokens.forEach(tok => {
     if (byName.has(tok)) names.push(tok);

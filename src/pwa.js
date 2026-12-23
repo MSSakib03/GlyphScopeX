@@ -31,10 +31,12 @@ export const startPwa = ({ onReady, onUpdate } = {}) => {
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; tellInstall(); });
   window.addEventListener('appinstalled', () => { installEvent = null; tellInstall(); });
   if (!import.meta.env.PROD || !canWorkOffline()) return;
-  const firstTime = !navigator.serviceWorker.controller;
+  let firstTime = !navigator.serviceWorker.controller;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (firstTime || reloading) return;
+    // The first worker taking over is no update; any later one is
+    if (firstTime) { firstTime = false; return; }
+    if (reloading) return;
     reloading = true;
     window.location.reload();
   });

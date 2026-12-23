@@ -4,7 +4,7 @@ import { makeTestFontBuffer } from './fixture.js';
 import { openProject, glyphBounds, compileProject } from '../src/fontlab/engine/project.js';
 import { loadPathOps, strokeContours, offsetOutline } from '../src/fontlab/engine/pathops.js';
 import { boundsOfContours } from '../src/fontlab/engine/outline.js';
-import { ACTIONS, actionById, defaultsOf, runAction, roundCorners, roughen } from '../src/fontlab/engine/effects.js';
+import { ACTIONS, actionById, defaultsOf, settingOk, runAction, roundCorners, roughen } from '../src/fontlab/engine/effects.js';
 
 const open = (buf) => openProject(buf, { parseCff: (b) => opentype.parse(b) });
 const gid = (p, n) => p.glyphs.findIndex(g => g.name === n);
@@ -55,6 +55,7 @@ describe('effects', () => {
   });
 
   it('has defaults for every action', () => {
-    ACTIONS.forEach(a => expect(typeof defaultsOf(a)).toBe('object'));
+    ACTIONS.forEach(a => (a.settings || []).forEach(s => expect(settingOk(s, defaultsOf(a)[s.key]), `${a.id} ${s.key}`).toBe(true)));
+    ACTIONS.forEach(a => (a.settings || []).filter(s => s.type === 'bool').forEach(s => expect(typeof defaultsOf(a)[s.key]).toBe('boolean')));
   });
 });

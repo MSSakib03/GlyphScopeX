@@ -28,8 +28,6 @@ const pushBytes = (values) => {
   return out;
 };
 
-const range = (list) => (list.length ? [Math.min(...list), Math.max(...list)] : null);
-
 /** Heights to line up, measured from the font's own letters where it has them. */
 export const findZones = (p) => {
   const byCp = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed) g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); });
@@ -50,21 +48,23 @@ export const findZones = (p) => {
     if (zones.some(z => Math.abs(z.flat - flat) < p.upm * 0.01)) return;
     zones.push({ name, flat: Math.round(flat), round: round === null ? Math.round(flat) : Math.round(round), kind });
   };
+  // the round height is the usual one of the round letters: one that reaches further must not set it
   // bottom zones: points at or just under them snap down
-  add('baseline', 0, range(ys('oscOSC০৩', 'bottom'))?.[0] ?? 0, 'bottom');
-  add('descender', median(ys('pqgy', 'bottom')), range(ys('pq', 'bottom'))?.[0] ?? null, 'bottom');
+  add('baseline', 0, median(ys('oscOSC০৩', 'bottom')), 'bottom');
+  add('descender', median(ys('pqgy', 'bottom')), median(ys('pq', 'bottom')), 'bottom');
   // top zones
-  add('x-height', median(ys('xzvw', 'top')) ?? (p.os2.sxHeight || null), range(ys('oesc', 'top'))?.[1] ?? null, 'top');
-  add('cap height', median(ys('HEFTIZ', 'top')) ?? (p.os2.sCapHeight || null), range(ys('OCSG', 'top'))?.[1] ?? null, 'top');
+  add('x-height', median(ys('xzvw', 'top')) ?? (p.os2.sxHeight || null), median(ys('oesc', 'top')), 'top');
+  add('cap height', median(ys('HEFTIZ', 'top')) ?? (p.os2.sCapHeight || null), median(ys('OCSG', 'top')), 'top');
   add('ascender', median(ys('bdhkl', 'top')), null, 'top');
   // zones of other scripts, measured from their own letters
   add('headline', median(ys('কখগঘচজটঠডতদধনপবমযলসহकगतनपबमलसहਕਗਤਨਪਬਮਲਸਹ', 'top')), null, 'top');
-  add('Greek and Cyrillic x-height', median(ys('νπτυвгкнпт', 'top')), range(ys('οσо', 'top'))?.[1] ?? null, 'top');
+  add('Greek and Cyrillic x-height', median(ys('νπτυвгкнпт', 'top')), median(ys('οσо', 'top')), 'top');
   add('Hebrew top', median(ys('בדהחטכמסעפצ', 'top')), null, 'top');
   add('Arabic tooth', median(ys('ـبـسـ', 'top')), null, 'top');
-  add('Thai top', median(ys('กคงจนบมรวอ', 'top')), range(ys('อ', 'top'))?.[1] ?? null, 'top');
+  add('Thai top', median(ys('กคงจนบมรวอ', 'top')), median(ys('อ', 'top')), 'top');
   add('Armenian and Georgian top', median(ys('ամնսვაბგ', 'top')), null, 'top');
-  return zones.filter(z => z.round === z.flat || Math.abs(z.round - z.flat) < p.upm * 0.04);
+  // a round height too far off is no overshoot: the flat one still counts
+  return zones.map(z => (Math.abs(z.round - z.flat) < p.upm * 0.04 ? z : { ...z, round: z.flat }));
 };
 
 /**

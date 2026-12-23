@@ -62,8 +62,9 @@ const toBase64 = (buffer) => {
  * @param {Array<[string,string]>} p.meta  rows of label/value
  * @param {string[]} p.features  OpenType feature tags
  * @param {string} p.customText  extra text from the user (optional)
+ * @param {object|null} p.coords  axis values a variable font is set to
  */
-export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], features = [], customText = '' }) => {
+export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], features = [], customText = '', coords = null }) => {
   const font = fontEntry.fontObj;
   const family = 'SpecimenFont';
   // Every character the font maps (a glyph can carry several), lowest first, at most 4,000
@@ -92,7 +93,11 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
     .map(s => (cjk && s.label === cjk && s.count > 0 ? { ...s, weight: 1e6 } : s))
     .filter(s => s.count > 0 && coverage(s.text, mapped) >= 0.95)
     .sort((x, y) => y.count * y.weight - x.count * x.weight);
-  if (samples.length === 0) samples.push({ label: 'Characters', text: Array.from(charText).slice(0, 120).join(' ') });
+  if (samples.length === 0) {
+    // Letters first: a font of capitals only shouldn't open with punctuation
+    const all = Array.from(charText); const isLetter = (c) => /\p{L}/u.test(c);
+    samples.push({ label: 'Characters', text: [...all.filter(isLetter), ...all.filter(c => !isLetter(c))].slice(0, 120).join(' ') });
+  }
   const main = samples[0];
   // Whole words only, so a conjunct is never cut in half
   let headline = 'Aa Gg Rr 123';
@@ -120,7 +125,7 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
 @page { size: A4; margin: 14mm; }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 32px; font-family: system-ui, 'Segoe UI', sans-serif; color: #111; background: #fff; }
-.f { font-family: '${family}', 'Adobe NotDef'; }
+.f { font-family: '${family}', 'Adobe NotDef';${coords ? ` font-variation-settings: ${vs(coords)};` : ''} }
 header { border-bottom: 2px solid #111; padding-bottom: 16px; margin-bottom: 24px; }
 header .kicker { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #1e3a5f; font-weight: 700; }
 header h1 { font-size: 28px; margin: 6px 0 0; }

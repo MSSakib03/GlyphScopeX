@@ -3,7 +3,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '../utils/utils';
-import { useDismiss } from './useDismiss';
+import { backToButton, menuKeys, useDismiss, useMenuFocus } from './useDismiss';
 import { MENUS, canRun, showKeys } from './commands';
 import { useT } from '../fontlab/i18n';
 
@@ -47,7 +47,7 @@ export const Panel = ({ id, title, summary, children, actions, defaultOpen = tru
         <button type="button" onClick={toggle} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-1 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200">
           {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           <span className="truncate">{t(title)}</span>
-          {!open && summary && <span className="ml-1 normal-case tracking-normal font-normal text-gray-400 truncate">{summary}</span>}
+          {!open && summary && <span className="ml-1 normal-case tracking-normal font-normal text-gray-500 dark:text-gray-400 truncate">{summary}</span>}
         </button>
         {open && actions}
       </div>
@@ -56,24 +56,25 @@ export const Panel = ({ id, title, summary, children, actions, defaultOpen = tru
   );
 };
 
-/** A list of commands as menu items; disabled ones say why. */
-export const CommandList = ({ items, ctx, onDone }) => {
-  const t = useT();
+/** A list of commands as menu items; disabled ones say why. `onRun` runs one (the editor's own, which remembers it for Repeat). */
+export const CommandList = ({ items, ctx, onDone, onRun = (c) => c.run(ctx) }) => {
+  const t = useT(); const ref = useRef(null);
+  useMenuFocus(ref);
   return (
-  <div role="menu" className="py-1">
+  <div ref={ref} role="menu" onKeyDown={menuKeys} className="py-1">
     {items.map((c, i) => {
-      if (c === '-') return <div key={`s${i}`} className="my-1 border-t border-gray-100 dark:border-gray-800" />;
-      if (c.heading) return <div key={`h${i}`} className="px-3 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-400">{c.heading}</div>;
+      if (c === '-' || c.sep) return <div key={`s${i}`} role="separator" className="my-1 border-t border-gray-100 dark:border-gray-800" />;
+      if (c.heading) return <div key={`h${i}`} className="px-3 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{c.heading}</div>;
       const ok = canRun(c, ctx);
       return (
         <button
-          key={`${c.id ?? ''}${i}`} type="button" role="menuitem" disabled={ok !== true}
+          key={`${c.id ?? ''}${i}`} type="button" role={c.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={c.checked === undefined ? undefined : !!c.checked} disabled={ok !== true}
           title={ok === true ? c.hint : typeof ok === 'string' ? ok : c.hint}
-          onClick={() => { onDone?.(); c.run(ctx); }}
+          onClick={() => { onDone?.(); onRun(c); }}
           className="w-full flex items-center gap-3 px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:hover:bg-transparent"
         >
-          <span className="flex-1 truncate">{t(c.label)}{c.checked && <span className="ml-1 text-brand-600 dark:text-brand-300">✓</span>}</span>
-          {c.keys && <span className="text-[11px] text-gray-400 tabular-nums">{showKeys([].concat(c.keys)[0])}</span>}
+          <span className="flex-1 truncate">{t(c.label)}{c.checked && <span aria-hidden="true" className="ml-1 text-brand-600 dark:text-brand-300">✓</span>}</span>
+          {c.keys && <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{showKeys([].concat(c.keys)[0])}</span>}
         </button>
       );
     })}
@@ -82,24 +83,34 @@ export const CommandList = ({ items, ctx, onDone }) => {
 };
 
 /** The menu bar: File, Edit, Glyph… Each menu lists its commands (`menuItems[id]`). */
-export const MenuBar = ({ menuItems, ctx }) => {
+export const MenuBar = ({ menuItems, ctx, onRun }) => {
   const [open, setOpen] = useState(null);
   const ref = useRef(null);
   const t = useT();
   useDismiss(!!open, () => setOpen(null), ref);
+  const menus = MENUS.filter(m => menuItems[m.id]?.length);
+  // Left and Right go from menu to menu, Down opens the one in focus
+  const onKeyDown = (e) => {
+    const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; const down = e.key === 'ArrowDown' && !open;
+    if (e.altKey || (!by && !down)) return;
+    const at = menus.findIndex(m => m.id === (open || document.activeElement?.dataset.menu)); if (at < 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const to = menus[(at + (by || 0) + menus.length) % menus.length];
+    if (open || down) setOpen(to.id); else ref.current.querySelector(`[data-menu="${to.id}"]`)?.focus();
+  };
   return (
-    <nav ref={ref} className="hidden lg:flex items-center" aria-label="Menus">
-      {MENUS.filter(m => menuItems[m.id]?.length).map(m => (
+    <nav ref={ref} onKeyDown={onKeyDown} className="hidden xl:flex items-center" aria-label="Menus">
+      {menus.map(m => (
         <div key={m.id} className="relative">
           <button
-            type="button" aria-haspopup="menu" aria-expanded={open === m.id}
+            type="button" data-menu={m.id} aria-haspopup="menu" aria-expanded={open === m.id}
             onClick={() => setOpen(o => (o === m.id ? null : m.id))}
             onPointerEnter={() => { if (open && open !== m.id) setOpen(m.id); }}
             className={cn('px-2 h-7 rounded-md text-[13px] text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', open === m.id && 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white')}
           >{t(m.label)}</button>
           {open === m.id && (
             <div className="absolute left-0 top-full mt-1 z-50 w-72 max-h-[75vh] overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
-              <CommandList items={menuItems[m.id]} ctx={ctx} onDone={() => setOpen(null)} />
+              <CommandList items={menuItems[m.id]} ctx={ctx} onRun={onRun} onDone={() => { backToButton(ref.current); setOpen(null); }} />
             </div>
           )}
         </div>
@@ -125,12 +136,13 @@ export const Popover = ({ button, children, align = 'left', className }) => {
     }
   }, [open]);
   useDismiss(open, () => setOpen(false), ref);
+  const close = () => { backToButton(document.activeElement?.closest('[data-pop]')); setOpen(false); };
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} data-pop className="relative">
       {button({ open, toggle: () => setOpen(o => !o) })}
       {open && (
         <div ref={card} className={cn('absolute top-full mt-1 z-50 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl', align === 'right' ? 'right-0' : 'left-0', className)}>
-          {typeof children === 'function' ? children({ close: () => setOpen(false) }) : children}
+          {typeof children === 'function' ? children({ close }) : children}
         </div>
       )}
     </div>

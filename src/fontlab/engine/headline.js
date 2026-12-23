@@ -12,7 +12,7 @@ import { resolveContours } from './project';
 import { combine } from './pathops';
 import { exactBounds, correctDirections } from './outline';
 import { inkSpans } from './stems';
-import { SCRIPT_BY_ID, scriptOf, isConsonant } from './scripts';
+import { SCRIPT_BY_ID, scriptOf, scriptOfName, isConsonant } from './scripts';
 
 const r = Math.round;
 export const LINED = new Set(['Beng', 'Deva', 'Guru']);
@@ -89,13 +89,20 @@ export const restyleHeadline = (contours, advance, band, style, amount) => {
   return out?.length ? out : null;
 };
 
+/** Whether a glyph can have a headline: by its character, or for a form or conjunct by the letters it is made from. */
+const canHang = (byName) => (g) => {
+  const lined = (cp) => LINED.has(scriptOf(cp)); if (g.unicodes.length) return g.unicodes.some(lined); if (g.name.startsWith('.')) return false;
+  const text = metaOf(g).conjunct?.text; if (text) return [...text].some(c => lined(c.codePointAt(0)));
+  const roots = g.name.split('.')[0].split('_').map(n => byName.get(n)).filter(x => x?.unicodes.length); if (roots.length) return roots.some(x => x.unicodes.some(lined));
+  const id = scriptOfName(g.name); return !id || LINED.has(id) || (id === 'Latn' && !/^[A-Za-z]([._]|$)/.test(g.name)); // (a plain name, "kassa", reads as Latin; "a.ss01" is Latin)
+};
 /** Give glyphs a headline style. @returns {{ project, changed: number }} */
 export const setHeadline = (p, { style, amount, gids = null }) => {
   const kept = p.glyphs.map(g => { const m = metaOf(g).headed; return m && m.key === keyOf(g.contours) ? { ...g, contours: m.base } : g; });
   const band = headlineBand({ ...p, glyphs: kept }); if (!band && style !== 'plain') return { project: p, changed: 0 };
-  let q = p; let changed = 0; const want = gids && new Set(gids);
+  let q = p; let changed = 0; const want = gids && new Set(gids); const hangs = canHang(new Map(p.glyphs.flatMap(g => (g.removed ? [] : [[g.name, g]]))));
   kept.forEach((g, gid) => {
-    if (!inked(g) || (want && !want.has(gid)) || !(g.unicodes.length ? g.unicodes.some(cp => LINED.has(scriptOf(cp))) : !g.name.startsWith('.'))) return;
+    if (!inked(g) || (want && !want.has(gid)) || (style !== 'plain' && !hangs(g))) return;
     if (style === 'plain') { if (g !== p.glyphs[gid]) { q = setMeta(setOutline(q, gid, { contours: g.contours }), [gid], { headed: undefined }); changed++; } return; }
     let made = null; try { made = restyleHeadline(g.contours, g.advance, { ...band, upm: p.upm }, style, amount); } catch { /* left as it is */ }
     if (!made) return;

@@ -74,6 +74,7 @@ const readClassDef = (v, off) => {
 /** Byte offset of xAdvance inside a ValueRecord (or -1 when the format has none). */
 const xAdvanceAt = (fmt) => (fmt & 0x0004 ? popcount(fmt & 0x0003) * 2 : -1);
 
+/** Reads the pairs; true when the font has a 'kern' feature in GPOS (then the old kern table is not used). */
 const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
   const t = findTable(buffer, 'GPOS');
   if (!t) return false;
@@ -135,7 +136,6 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
   byScriptTag.forEach(set => set.forEach(x => kernLookups.add(x)));
   if (!kernLookups.size) return false;
 
-  let found = false;
   [...kernLookups].sort((a, b) => a - b).forEach(li => {
     const add = (l, r, val) => { if (pairLookups(l, r)?.has(li)) addPair(l, r, val); };
     // Within one lookup only the first subtable that applies to a pair counts; separate
@@ -160,8 +160,9 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
       const firsts = readCoverage(v, so + v.getUint16(so + 2));
       const vf1 = v.getUint16(so + 4), vf2 = v.getUint16(so + 6);
       const size1 = popcount(vf1 & 0xFF) * 2, size2 = popcount(vf2 & 0xFF) * 2;
+      // No advance change on the first glyph is not kerning as such, but such a subtable still
+      // ends the lookup for its pairs: they count as 0
       const xa = xAdvanceAt(vf1);
-      if (xa < 0) continue; // no advance change on the first glyph: not kerning as such
       if (format === 1) {
         firsts.forEach((left, ci) => {
           if (!encodedSet.has(left) || leftDone.has(left)) return;
@@ -175,8 +176,7 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
             const key = left * 65536 + right;
             if (pairDone.has(key)) continue;
             pairDone.add(key);
-            add(left, right, v.getInt16(r + 2 + xa));
-            found = true;
+            if (xa >= 0) add(left, right, v.getInt16(r + 2 + xa));
           }
         });
       } else if (format === 2) {
@@ -193,6 +193,7 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
         firsts.forEach(left => {
           if (!encodedSet.has(left) || leftDone.has(left)) return;
           leftDone.add(left);
+          if (xa < 0) return;
           const c1 = cd1.get(left) || 0;
           if (c1 >= c1n) return;
           for (let c2 = 0; c2 < c2n; c2++) {
@@ -202,18 +203,18 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
             (byClass2.get(c2) || []).forEach(right => {
               if (pairDone.size && pairDone.has(left * 65536 + right)) return;
               add(left, right, val);
-              found = true;
             });
           }
         });
       }
     }
   });
-  return found;
+  return true;
 };
 
 /**
- * @returns {{ pairs: {left:number, right:number, value:number}[], source: string, truncated: boolean }}
+ * @returns {{ pairs: {left:number, right:number, value:number}[], source: string, truncated: boolean, partial: boolean }}
+ * `partial`: the GPOS table is damaged and only some of its pairs could be read.
  * Only glyphs that have a Unicode value are listed (those are the ones you can type).
  */
 export const extractKerningPairs = (font, buffer) => {
@@ -232,12 +233,14 @@ export const extractKerningPairs = (font, buffer) => {
   };
 
   let source = '';
+  let partial = false;
   try {
     if (buffer && readGposPairs(buffer, encodedSet, (g) => mainCode(font.glyphs.get(g), font), add)) source = 'GPOS';
   } catch (e) {
     console.warn('GPOS kerning read failed', e);
+    if (seen.size) { source = 'GPOS'; partial = true; }
   }
-  if (!seen.size && font.kerningPairs && Object.keys(font.kerningPairs).length) {
+  if (!source && font.kerningPairs && Object.keys(font.kerningPairs).length) {
     Object.entries(font.kerningPairs).forEach(([key, val]) => {
       const [l, r] = key.split(',').map(Number);
       if (encodedSet.has(l) && encodedSet.has(r)) add(l, r, val);
@@ -247,5 +250,5 @@ export const extractKerningPairs = (font, buffer) => {
 
   const pairs = [];
   seen.forEach((value, key) => value && pairs.push({ left: Math.floor(key / 65536), right: key % 65536, value }));
-  return { pairs, source, truncated };
+  return { pairs, source, truncated, partial };
 };

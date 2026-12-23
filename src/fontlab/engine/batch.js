@@ -5,7 +5,10 @@
 import { checkProject } from './health';
 import { setVerticalMetrics, setNames, setOS2, setHead, renameFamily } from './edits';
 import { allBounds } from './health';
-import { styleName } from './project';
+import { styleName, resolveContours } from './project';
+import { getName, uniqueName } from './tables/name';
+import { flatDeltas } from './gvar';
+import { exactBounds } from './outline';
 import { FS } from './tables/os2';
 
 /** Every recommended fix Check offers, applied in turn (each one checked again on the changed font). */
@@ -17,12 +20,46 @@ export const fixAllProblems = (p) => {
   }, p);
 };
 
-/** The tallest and deepest ink across fonts (font units of each font scaled to the first one's em). */
+/** How much a region of a variable font counts at a place on its axes (all from -1 to 1). */
+const scalarAt = (t, loc) => t.peak.reduce((s, peak, i) => {
+  if (!peak || !s) return s;
+  const v = loc[i]; const lo = t.start ? t.start[i] : Math.min(peak, 0); const hi = t.end ? t.end[i] : Math.max(peak, 0);
+  if (v === peak) return s;
+  return v <= lo || v >= hi ? 0 : s * (v < peak ? (v - lo) / (peak - lo) : (hi - v) / (hi - peak));
+}, 1);
+
+/** The top and bottom of a variable font's ink at the ends of its axes and at every master between them. */
+const variableExtent = (p) => {
+  let top = 0; let bottom = 0;
+  const n = p.gvarInfo.axisCount; const cache = new Map();
+  let ends = [[]]; for (let i = 0; i < Math.min(n, 3); i++) ends = ends.flatMap(e => [-1, 0, 1].map(v => [...e, v]));
+  ends = ends.map(e => [...e, ...new Array(n - e.length).fill(0)]);
+  p.glyphs.forEach((g, gid) => {
+    if (g.removed) return;
+    const { tuples } = flatDeltas(p, gid);
+    if (!tuples.size) return;
+    const list = [...tuples.values()]; const contours = resolveContours(p, gid, 0, cache);
+    const places = new Map([...ends, ...list.map(t => t.peak)].map(l => [l.join(), l]));
+    places.forEach((loc) => {
+      const on = list.map(t => [scalarAt(t, loc), t]).filter(([s]) => s);
+      if (!on.length) return;
+      let i = 0;
+      const moved = contours.map(c => c.map(pt => { const q = { ...pt }; on.forEach(([s, t]) => { q.x += s * t.x[i]; q.y += s * t.y[i]; }); i++; return q; }));
+      if (!moved.some(c => c.some(pt => pt.y > top || pt.y < bottom))) return;
+      const b = exactBounds(moved);
+      top = Math.max(top, b.yMax); bottom = Math.min(bottom, b.yMin);
+    });
+  });
+  return { top, bottom };
+};
+
+/** The tallest and deepest ink across fonts (font units of each font scaled to the first one's em); every style of a variable font counts. */
 export const familyExtent = (projects) => {
   let top = 0; let bottom = 0;
   projects.forEach(p => {
     const k = projects[0].upm / p.upm;
     allBounds(p).forEach(b => { if (!b) return; top = Math.max(top, b.yMax * k); bottom = Math.min(bottom, b.yMin * k); });
+    if (p.gvarInfo) { const v = variableExtent(p); top = Math.max(top, v.top * k); bottom = Math.min(bottom, v.bottom * k); }
   });
   return { top: Math.ceil(top), bottom: Math.floor(bottom) };
 };
@@ -72,15 +109,17 @@ export const applyBatch = (p, ops) => {
   let q = p; const changes = [];
   if (ops.fixProblems) { const before = checkProject(q).filter(i => i.severity !== 'info' && i.fixes?.length).length; q = fixAllProblems(q); if (before) changes.push(`fixed ${before} problem${before === 1 ? '' : 's'}`); }
   if (ops.spacing) { q = sameLineSpacing(q, ops.spacing, ops.spacing.upm || p.upm); changes.push('line spacing'); }
-  if (ops.family?.trim()) { q = renameFamily(q, ops.family.trim(), styleName(q)); changes.push('family name'); }
+  // the unique name holds the version and the vendor, so it is written after both
+  const unique = getName(q.names, 3) === uniqueName(q, getName(q.names, 6));
   if (ops.vendor?.trim()) { q = setOS2(q, { achVendID: ops.vendor.trim().slice(0, 4).padEnd(4, ' ') }); changes.push('vendor'); }
   if (ops.version !== undefined && ops.version !== '' && Number.isFinite(Number(ops.version))) {
     const v = Math.max(0, Number(ops.version));
     q = setNames(setHead(q, { fontRevision: v }), { 5: `Version ${v.toFixed(3)}` });
     changes.push('version');
   }
+  if (ops.family?.trim()) { q = renameFamily(q, ops.family.trim(), styleName(q)); changes.unshift('family name'); } else if (unique) q = setNames(q, { 3: uniqueName(q, getName(q.names, 6)) });
   const names = Object.entries(ops.names || {}).filter(([, v]) => v?.trim());
   if (names.length) { q = setNames(q, Object.fromEntries(names.map(([k, v]) => [k, v.trim()]))); changes.push('names'); }
-  if (ops.fsType !== null && ops.fsType !== undefined && ops.fsType !== '') { q = setOS2(q, { fsType: Number(ops.fsType) }); changes.push('embedding'); }
+  if (ops.fsType !== null && ops.fsType !== undefined && ops.fsType !== '') { q = setOS2(q, { fsType: (q.os2.fsType & ~0xE) | Number(ops.fsType) }); changes.push('embedding'); }
   return { project: q, changes };
 };

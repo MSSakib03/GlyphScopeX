@@ -18,8 +18,9 @@ export const parseXml = (text) => {
   let m;
   while ((m = re.exec(clean))) {
     const [tag, name, rest, selfClose] = m;
-    if (tag.startsWith('</')) { while (stack.length > 1 && stack.pop().name !== name) { /* unwind */ } continue; }
-    const el = { name: name.replace(/^svg:/, ''), attrs: parseAttrs(rest), children: [] };
+    const short = name.replace(/^svg:/, '');
+    if (tag.startsWith('</')) { while (stack.length > 1 && stack.pop().name !== short) { /* unwind */ } continue; }
+    const el = { name: short, attrs: parseAttrs(rest), children: [] };
     stack[stack.length - 1].children.push(el);
     if (!selfClose && !rest.trim().endsWith('/')) stack.push(el);
   }
@@ -82,9 +83,21 @@ const arcToCubics = (x1, y1, rx, ry, phi, large, sweep, x2, y2) => {
   return out;
 };
 
+/** Path data as commands and numbers. The two flags of an arc are one digit each and may touch what follows: "a10 10 0 0120 0". */
+const pathTokens = (d) => {
+  const out = []; const re = /([a-df-z])|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi; const flag = /[\s,]*([01])/y;
+  let at = -1; // the place inside an arc's seven values
+  for (;;) {
+    if (at % 7 === 3 || at % 7 === 4) { flag.lastIndex = re.lastIndex; const f = flag.exec(d); if (f) { out.push(f[1]); re.lastIndex = flag.lastIndex; at++; continue; } }
+    const m = re.exec(d); if (!m) return out;
+    out.push(m[0]);
+    if (m[1]) at = /a/i.test(m[1]) ? 0 : -1; else if (at >= 0) at++;
+  }
+};
+
 /** SVG path data → contours in the SVG's own coordinates (y down). */
 export const pathToContours = (d) => {
-  const tokens = d.match(/[a-df-z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) || [];
+  const tokens = pathTokens(d);
   const contours = []; let cur = null;
   let x = 0; let y = 0; let sx = 0; let sy = 0; let lastC = null; let lastQ = null; let cmd = null;
   let i = 0;
@@ -135,31 +148,51 @@ const rectContour = (x, y, w, h, rx = 0, ry = rx) => {
 const ellipseContour = (cx, cy, rx, ry) => pathToContours(`M${cx + rx} ${cy}A${rx} ${ry} 0 0 1 ${cx} ${cy + ry}A${rx} ${ry} 0 0 1 ${cx - rx} ${cy}A${rx} ${ry} 0 0 1 ${cx} ${cy - ry}A${rx} ${ry} 0 0 1 ${cx + rx} ${cy}Z`)[0];
 const n = (v, d = 0) => { const x = parseFloat(v); return Number.isFinite(x) ? x : d; };
 
+/** A property of an element: from its style, else the attribute. */
+const styleOf = (el, name) => new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;!]+)`, 'i').exec(el.attrs.style || '')?.[1].trim() ?? el.attrs[name];
+
 /**
  * Every filled shape of an SVG document, in SVG user units (y down), with transforms applied.
- * @returns {{ contours, viewBox: {x,y,w,h}|null }}
+ * @returns {{ contours, viewBox: {x,y,w,h}|null, strokes: number }}  strokes: shapes left out because only their line is drawn
  */
 export const svgToContours = (text) => {
   const root = parseXml(text);
   const svg = root.children.find(c => c.name === 'svg') || root;
   const vb = svg.attrs.viewBox ? nums(svg.attrs.viewBox) : null;
   const viewBox = vb && vb.length === 4 ? { x: vb[0], y: vb[1], w: vb[2], h: vb[3] } : (svg.attrs.width && svg.attrs.height ? { x: 0, y: 0, w: n(svg.attrs.width), h: n(svg.attrs.height) } : null);
-  const out = [];
-  const walk = (el, m) => {
-    if (['defs', 'clipPath', 'mask', 'symbol', 'style', 'title', 'desc', 'metadata', 'linearGradient', 'radialGradient', 'pattern', 'marker'].includes(el.name)) return;
-    if (el.attrs.fill === 'none' && !el.children.length) return;
-    if (el.attrs.display === 'none' || el.attrs.visibility === 'hidden') return;
+  const out = []; let strokes = 0;
+  const byId = new Map(); const index = (el) => { if (el.attrs.id && !byId.has(el.attrs.id)) byId.set(el.attrs.id, el); el.children.forEach(index); }; index(root);
+  // `look`: fill, stroke and visibility as groups hand them down
+  const walk = (el, m, look, depth = 0) => {
+    if (['defs', 'clipPath', 'mask', 'style', 'title', 'desc', 'metadata', 'linearGradient', 'radialGradient', 'pattern', 'marker'].includes(el.name) || (el.name === 'symbol' && !depth)) return;
+    if (styleOf(el, 'display') === 'none') return;
+    const now = Object.fromEntries(Object.entries(look).map(([k, v]) => { const own = styleOf(el, k); return [k, own === undefined || own === 'inherit' ? v : own]; }));
     const mm = multiply(m, parseTransform(el.attrs.transform));
     let cs = [];
     const a = el.attrs;
+    if (el.name === 'use') {
+      const target = byId.get((a.href ?? a['xlink:href'] ?? '').replace(/^#/, ''));
+      if (!target || depth > 8) return;
+      let at = multiply(mm, [1, 0, 0, 1, n(a.x), n(a.y)]);
+      const box = target.name === 'symbol' && nums(target.attrs.viewBox || '');
+      if (box && box.length === 4 && a.width && a.height) { // a symbol fills the size it is used at, in its middle
+        const w = n(a.width); const h = n(a.height); const s = Math.min(w / box[2], h / box[3]);
+        at = multiply(at, [s, 0, 0, s, (w - box[2] * s) / 2 - box[0] * s, (h - box[3] * s) / 2 - box[1] * s]);
+      }
+      walk(target, at, now, depth + 1);
+      return;
+    }
     if (el.name === 'path' && a.d) cs = pathToContours(a.d);
     else if (el.name === 'rect') cs = [rectContour(n(a.x), n(a.y), n(a.width), n(a.height), n(a.rx, n(a.ry)), n(a.ry, n(a.rx)))];
     else if (el.name === 'circle') cs = [ellipseContour(n(a.cx), n(a.cy), n(a.r), n(a.r))];
     else if (el.name === 'ellipse') cs = [ellipseContour(n(a.cx), n(a.cy), n(a.rx), n(a.ry))];
     else if (el.name === 'polygon' || el.name === 'polyline') { const v = nums(a.points || ''); const c = []; for (let k = 0; k + 1 < v.length; k += 2) c.push({ x: v[k], y: v[k + 1], on: true }); cs = [c]; }
-    cs.filter(c => c && c.length >= 2).forEach(c => out.push(c.map(p => { const [x, y] = applyPoint(mm, p.x, p.y); return { ...p, x, y }; })));
-    el.children.forEach(ch => walk(ch, mm));
+    cs = cs.filter(c => c && c.length >= 2);
+    if (cs.length && (now.visibility === 'hidden' || now.visibility === 'collapse')) cs = [];
+    if (cs.length && now.fill === 'none') { if (now.stroke !== 'none') strokes++; cs = []; }
+    cs.forEach(c => out.push(c.map(p => { const [x, y] = applyPoint(mm, p.x, p.y); return { ...p, x, y }; })));
+    el.children.forEach(ch => walk(ch, mm, now, depth));
   };
-  walk(svg, [1, 0, 0, 1, 0, 0]);
-  return { contours: out, viewBox };
+  walk(svg, [1, 0, 0, 1, 0, 0], { fill: 'black', stroke: 'none', visibility: 'visible' });
+  return { contours: out, viewBox, strokes };
 };

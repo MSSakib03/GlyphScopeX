@@ -100,7 +100,7 @@ export const buildHvar = (p) => {
 
 /** Font-wide metrics MVAR can vary, and where each master keeps them. */
 export const MVAR_TAGS = [
-  ['hasc', (p) => p.hhea.ascender], ['hdsc', (p) => p.hhea.descender], ['hlgp', (p) => p.hhea.lineGap],
+  ['hasc', (p) => p.os2.sTypoAscender], ['hdsc', (p) => p.os2.sTypoDescender], ['hlgp', (p) => p.os2.sTypoLineGap],
   ['hcla', (p) => p.os2.usWinAscent], ['hcld', (p) => p.os2.usWinDescent],
   ['xhgt', (p) => p.os2.sxHeight], ['cpht', (p) => p.os2.sCapHeight],
   ['sbxs', (p) => p.os2.ySubscriptXSize], ['sbys', (p) => p.os2.ySubscriptYSize], ['sbxo', (p) => p.os2.ySubscriptXOffset], ['sbyo', (p) => p.os2.ySubscriptYOffset],
@@ -108,7 +108,6 @@ export const MVAR_TAGS = [
   ['strs', (p) => p.os2.yStrikeoutSize], ['stro', (p) => p.os2.yStrikeoutPosition],
   ['unds', (p) => p.post.underlineThickness], ['undo', (p) => p.post.underlinePosition],
 ];
-const TYPO = [['tasc', (p) => p.os2.sTypoAscender], ['tdsc', (p) => p.os2.sTypoDescender], ['tlgp', (p) => p.os2.sTypoLineGap]];
 
 /**
  * MVAR for metrics that differ between masters.
@@ -121,7 +120,7 @@ export const buildMvar = (projects, model, axisTags) => {
   const store = new StoreBuilder(axisTags.length);
   const regions = model.supports.map(s => axisTags.map(t => s[t] || [0, 0, 0]));
   const records = [];
-  [...MVAR_TAGS, ...TYPO].forEach(([tag, get]) => {
+  MVAR_TAGS.forEach(([tag, get]) => {
     const values = projects.map(p => Number(get(p)) || 0);
     if (values.every(v => v === values[0])) return;
     const deltas = model.getDeltas(values);

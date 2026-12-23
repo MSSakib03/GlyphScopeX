@@ -14,10 +14,10 @@ import { testConjuncts, testJoining, makeConjunct, clusterScriptsOf, clusterList
 import { hasJoiningLetters, makeJoiningForms } from '../fontlab/engine/joining';
 import { SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
 import { sourceOf, setGroup, setMeta } from '../fontlab/engine/source';
+import { glyphNamesIn, dropKernGroup } from '../fontlab/engine/kerning';
 import { GDEF_CLASSES, glyphClassOf, readCarets } from '../fontlab/engine/gdef';
 import { readGdef } from '../fontlab/engine/layoutMerge';
 import { useFontFace, verticalFrame } from '../fontlab/labUtils';
-import { parseGlyphList } from './glyphSets';
 import { GlyphThumb } from './FontTab';
 
 const isKernGroup = (n) => n.startsWith('@kern1.') || n.startsWith('@kern2.');
@@ -54,22 +54,22 @@ const Card = ({ title, text, children, actions }) => (
 // ---------------------------------------------------------------------------
 // Feature code
 // ---------------------------------------------------------------------------
-const CodePage = ({ project, apply, fileBase }) => {
+// `draft`: code that is not applied yet. It stays in the tab, so looking at another page keeps it.
+const CodePage = ({ project, apply, fileBase, draft, setDraft }) => {
   const code = useMemo(() => projectToFea(project), [project]);
-  const [draft, setDraft] = useState(null);
   const text = draft ?? code;
   const parsed = useMemo(() => (draft === null ? null : parseFea(draft, project)), [draft, project]);
   const own = useMemo(() => fontToFea(project), [project]);
   const lines = text.split('\n').length;
   const bad = new Set(parsed?.problems.map(p => p.line) || []);
   const save = () => {
-    apply((p) => applyFea(p, parsed), `Features from code: ${plural(parsed.counts.rules, 'rule')}, ${plural(parsed.counts.pairs, 'kerning pair')}`);
+    if (apply((p) => applyFea(p, parsed), `Features from code: ${plural(parsed.counts.rules, 'rule')}, ${plural(parsed.counts.pairs, 'kerning pair')}`) === false) return;
     setDraft(null);
     toast.success(`${plural(parsed.counts.rules, 'rule')} and ${plural(parsed.counts.pairs, 'kerning pair')} in the font.`);
   };
   return (
     <div className="space-y-4">
-      <Card title="Your features as code" text="Your rules, classes and kerning in OpenType feature code (.fea, as in FontLab, Glyphs and FontForge). Edit or paste code; Apply replaces your rules, kerning and kerning groups. The font’s own features stay as they are."
+      <Card title="Your features as code" text="Your rules, classes and kerning in OpenType feature code (.fea, as in FontLab, Glyphs and FontForge). Edit or paste code; Apply replaces your rules, kerning and classes. The font’s own features stay as they are."
         actions={<Button size="sm" variant="outline" onClick={() => download(`${fileBase}.fea`, text)}><Download size={14} /> .fea</Button>}>
         <div className="flex rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 overflow-hidden">
           <div aria-hidden="true" style={CODE_FONT} className="select-none py-2 pl-2 pr-1.5 text-right text-[11px] leading-5 text-gray-400 border-r border-gray-200 dark:border-gray-800">
@@ -83,10 +83,11 @@ const CodePage = ({ project, apply, fileBase }) => {
           <div className="space-y-1 text-xs">
             <p className="text-gray-600 dark:text-gray-300">{plural(parsed.counts.rules, 'rule')} and {plural(parsed.counts.pairs, 'kerning pair')} in this code.</p>
             {parsed.problems.slice(0, 12).map((p, i) => <p key={i} className="flex items-start gap-1.5 text-amber-700 dark:text-amber-300"><AlertTriangle size={12} className="shrink-0 mt-0.5" /> Line {p.line}: {p.message}</p>)}
+            {parsed.problems.length > 12 && <p className="text-amber-700 dark:text-amber-300">and {(parsed.problems.length - 12).toLocaleString()} more</p>}
           </div>
         )}
         <div className="flex gap-2">
-          <Button size="sm" disabled={!parsed} onClick={save}><Check size={14} /> Apply</Button>
+          <Button size="sm" disabled={!parsed} onClick={save}><Check size={14} /> {bad.size ? `Apply and leave out ${plural(bad.size, 'line')}` : 'Apply'}</Button>
           <Button size="sm" variant="ghost" disabled={draft === null} onClick={() => setDraft(null)}><RotateCcw size={14} /> Undo my typing</Button>
         </div>
       </Card>
@@ -102,37 +103,43 @@ const CodePage = ({ project, apply, fileBase }) => {
 // ---------------------------------------------------------------------------
 // Classes (OpenType glyph classes and kerning groups)
 // ---------------------------------------------------------------------------
-const ClassesPage = ({ project, apply, gridNames }) => {
+// `drafts`: glyph lists typed and not saved yet, by class. They stay in the tab too.
+const ClassesPage = ({ project, apply, gridNames, drafts, setDrafts }) => {
   const groups = sourceOf(project).groups || {};
-  const names = Object.keys(groups).sort((a, b) => Number(isKernGroup(a)) - Number(isKernGroup(b)) || a.localeCompare(b));
+  const names = [...new Set([...Object.keys(groups), ...Object.keys(drafts)])].sort((a, b) => Number(isKernGroup(a)) - Number(isKernGroup(b)) || a.localeCompare(b));
   const [open, setOpen] = useState(names[0] || null);
   const [newName, setNewName] = useState('');
-  const [members, setMembers] = useState(() => (names[0] ? groups[names[0]].join(' ') : ''));
-  const cur = open && groups[open];
-  const pick = (n) => { setOpen(n); setMembers(groups[n]?.join(' ') || ''); };
-  const known = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
-  const parsed = useMemo(() => parseGlyphList(members, project).filter(x => x.gid !== undefined).map(x => project.glyphs[x.gid].name), [members, project]);
-  const unknown = members.split(/\s+/).filter(n => n && !n.startsWith('@') && [...n].length > 1 && !known.has(n));
+  const cur = open && names.includes(open);
+  const members = drafts[open] ?? (groups[open] || []).join(' ');
+  const setMembers = (text) => setDrafts({ ...drafts, [open]: text });
+  const dropDraft = (n) => { const { [n]: _, ...rest } = drafts; setDrafts(rest); };
+  const { names: parsed, unknown } = useMemo(() => glyphNamesIn(project, members), [members, project]);
   const create = () => {
     const n = newName.trim().replace(/^@?/, '@').replace(/\s+/g, '_');
-    if (n.length < 2 || groups[n]) { toast.error(groups[n] ? 'A class with that name exists.' : 'Give the class a name.'); return; }
-    const first = gridNames.length ? gridNames : ['space'];
-    apply(p => setGroup(p, n, first), `Made the class ${n}`);
-    setOpen(n); setMembers(first.join(' ')); setNewName('');
+    if (n.length < 2 || names.includes(n)) { toast.error(n.length > 1 ? 'A class with that name exists.' : 'Give the class a name.'); return; }
+    if (gridNames.length) apply(p => setGroup(p, n, gridNames), `Made the class ${n}`);
+    else setDrafts({ ...drafts, [n]: '' }); // a class needs glyphs: it is made when they are saved
+    setOpen(n); setNewName('');
+  };
+  const save = () => { if (apply(p => setGroup(p, open, parsed), `${groups[open] ? 'Changed' : 'Made'} the class ${open}`) !== false) dropDraft(open); };
+  const remove = () => {
+    if (groups[open]) apply(p => (isKernGroup(open) ? dropKernGroup(p, open) : setGroup(p, open, null)), isKernGroup(open) ? `Removed the kerning group ${open} and its pairs` : `Removed the class ${open}`);
+    dropDraft(open); setOpen(null);
   };
   return (
     <div className="grid md:grid-cols-[16rem,1fr] gap-4">
       <Card title="Classes" text="Named lists of glyphs, used in feature code (@name) and for kerning groups.">
         <div className="flex gap-1.5">
           <input value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} placeholder="@new_class" aria-label="New class name" className={fieldCls} />
-          <Button size="sm" onClick={create} title={gridNames.length ? `From the ${gridNames.length} glyphs selected in the Font tab` : 'Empty for now'}><Plus size={14} /></Button>
+          <Button size="sm" onClick={create} title={gridNames.length ? `From the ${gridNames.length} glyphs selected in the Font tab` : 'Empty for now'} aria-label="Make the class"><Plus size={14} /></Button>
         </div>
         <ul className="max-h-[60vh] overflow-y-auto custom-scrollbar -mx-1">
           {names.map(n => (
-            <li key={n}><button type="button" onClick={() => pick(n)} className={cn('w-full flex items-center gap-2 px-2 py-1 rounded-md text-left text-xs', open === n ? 'bg-brand-50 text-brand-800 dark:bg-brand-950/50 dark:text-brand-200' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>
+            <li key={n}><button type="button" onClick={() => setOpen(n)} className={cn('w-full flex items-center gap-2 px-2 py-1 rounded-md text-left text-xs', open === n ? 'bg-brand-50 text-brand-800 dark:bg-brand-950/50 dark:text-brand-200' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>
               <span className="flex-1 truncate font-mono">{n}</span>
               {isKernGroup(n) && <span className="text-[10px] text-gray-400">{n.startsWith('@kern1') ? 'kern left' : 'kern right'}</span>}
-              <span className="text-[10px] text-gray-400 tabular-nums">{groups[n].length}</span>
+              {drafts[n] !== undefined && <span className="text-[10px] text-amber-700 dark:text-amber-300">not saved</span>}
+              <span className="text-[10px] text-gray-400 tabular-nums">{groups[n]?.length || 0}</span>
             </button></li>
           ))}
           {!names.length && <li className="px-2 py-3 text-xs text-gray-500">No classes yet.</li>}
@@ -140,15 +147,16 @@ const ClassesPage = ({ project, apply, gridNames }) => {
       </Card>
       {cur ? (
         <Card title={open} text={isKernGroup(open) ? 'A kerning group: one kerning value for all of these glyphs on this side.' : 'Use it in feature code as ' + open + '.'}
-          actions={<Button size="sm" variant="ghost" onClick={() => { apply(p => setGroup(p, open, null), `Removed the class ${open}`); setOpen(null); }}><Trash2 size={14} /> Delete</Button>}>
+          actions={<Button size="sm" variant="ghost" onClick={remove} title={isKernGroup(open) ? 'The pairs that use the group go with it' : undefined}><Trash2 size={14} /> Delete</Button>}>
           <label className="block"><span className={labelCls}>Glyphs (names, or the characters themselves)</span>
             <textarea rows={4} value={members} onChange={(e) => setMembers(e.target.value)} className={cn(fieldCls, 'mt-0.5 font-mono')} style={CODE_FONT} />
           </label>
-          {unknown.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">Not in the font: {unknown.slice(0, 10).join(' ')}</p>}
-          <div className="flex flex-wrap gap-1">{parsed.slice(0, 120).map(n => { const gid = project.glyphs.findIndex(g => g.name === n); return <Thumb key={n} project={project} gid={gid} size={36} title={n} />; })}</div>
+          {unknown.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">Not in the font: {unknown.slice(0, 10).join(' ')}{unknown.length > 10 && ` and ${unknown.length - 10} more`}</p>}
+          <div className="flex flex-wrap gap-1">{parsed.slice(0, 120).map(n => { const gid = project.glyphs.findIndex(g => !g.removed && g.name === n); return <Thumb key={n} project={project} gid={gid} size={36} title={n} />; })}</div>
           <div className="flex gap-2">
-            <Button size="sm" onClick={() => apply(p => setGroup(p, open, parsed), `Changed the class ${open}`)} disabled={!parsed.length}><Check size={14} /> Save</Button>
-            {gridNames.length > 0 && <Button size="sm" variant="outline" onClick={() => setMembers(m => `${m} ${gridNames.join(' ')}`.trim())}><Plus size={14} /> Add the {gridNames.length} selected</Button>}
+            <Button size="sm" onClick={save} disabled={!parsed.length || drafts[open] === undefined}><Check size={14} /> Save</Button>
+            {drafts[open] !== undefined && groups[open] && <Button size="sm" variant="ghost" onClick={() => dropDraft(open)}><RotateCcw size={14} /> Undo my typing</Button>}
+            {gridNames.length > 0 && <Button size="sm" variant="outline" onClick={() => setMembers(`${members} ${gridNames.join(' ')}`.trim())}><Plus size={14} /> Add the {gridNames.length} selected</Button>}
           </div>
         </Card>
       ) : <div />}
@@ -163,15 +171,17 @@ const GlyphClassesPage = ({ project, apply }) => {
   const fontClasses = useMemo(() => readGdef(project.raw.GDEF).glyphClasses, [project.raw.GDEF]);
   const fontCarets = useMemo(() => readCarets(project.raw.GDEF), [project.raw.GDEF]);
   const [filter, setFilter] = useState('ligature');
+  const [find, setFind] = useState('');
   const rows = useMemo(() => project.glyphs.map((g, gid) => ({ g, gid, cls: glyphClassOf(project, gid, fontClasses) }))
-    .filter(r => !r.g.removed && r.g.name !== '.notdef' && (filter === 'all' || r.cls === filter || (filter === 'none' && !r.cls))), [project, fontClasses, filter]);
+    .filter(r => !r.g.removed && r.g.name !== '.notdef' && (filter === 'all' || r.cls === filter || (filter === 'none' && !r.cls)))
+    .filter(r => { const s = find.trim(); return !s || r.g.name.toLowerCase().includes(s.toLowerCase()) || ([...s].length === 1 && r.g.unicodes.includes(s.codePointAt(0))); }), [project, fontClasses, filter, find]);
   const guessLigatures = () => {
     const ids = project.glyphs.map((g, i) => (!g.removed && !g.meta?.gdef && !fontClasses.get(i) && /_/.test(g.name.replace(/^_+/, '')) ? i : -1)).filter(i => i >= 0);
     if (!ids.length) { toast('No unclassed glyphs with a ligature name (like f_i).'); return; }
     apply(p => setMeta(p, ids, { gdef: 'ligature' }), `Classed ${plural(ids.length, 'ligature')}`);
   };
   const setCarets = (gid, text) => {
-    const xs = text.split(/[\s,]+/).map(Number).filter(Number.isFinite);
+    const xs = text.split(/[\s,]+/).filter(Boolean).map(Number).filter(Number.isFinite);
     apply(p => setMeta(p, [gid], { carets: xs.length ? xs : undefined }), `Carets of ${project.glyphs[gid].name}`);
   };
   const evenCarets = (gid) => {
@@ -182,10 +192,11 @@ const GlyphClassesPage = ({ project, apply }) => {
   return (
     <Card title="Glyph classes and ligature carets" text="Shapers treat a glyph by its class: marks attach to letters and are skipped by many rules. A ligature’s carets are where the text cursor stops inside it (so f_i can be selected one letter at a time)."
       actions={<Button size="sm" variant="outline" onClick={guessLigatures}>Class ligatures by name</Button>}>
-      <div className="flex flex-wrap gap-1 text-xs" role="group" aria-label="Show">
+      <div className="flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="Show">
         {[['ligature', 'Ligatures'], ['mark', 'Marks'], ['base', 'Letters'], ['component', 'Parts'], ['none', 'No class'], ['all', 'All']].map(([id, label]) => (
           <button key={id} type="button" onClick={() => setFilter(id)} aria-pressed={filter === id} className={cn('px-2 py-1 rounded-md', filter === id ? 'bg-brand-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300')}>{label}</button>
         ))}
+        <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find by name or character" aria-label="Find a glyph" className={cn(fieldCls, 'ml-auto w-48')} />
       </div>
       <div className="max-h-[60vh] overflow-y-auto custom-scrollbar divide-y divide-gray-100 dark:divide-gray-800">
         {rows.slice(0, 400).map(({ g, gid, cls }) => (
@@ -198,7 +209,7 @@ const GlyphClassesPage = ({ project, apply }) => {
             </select>
             {cls === 'ligature' && (
               <>
-                <input key={`${gid}:${(g.meta?.carets || fontCarets.get(gid) || []).join(' ')}`} defaultValue={(g.meta?.carets || fontCarets.get(gid) || []).join(' ')} onBlur={(e) => setCarets(gid, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                <input key={`${gid}:${(g.meta?.carets || fontCarets.get(gid) || []).join(' ')}`} defaultValue={(g.meta?.carets || fontCarets.get(gid) || []).join(' ')} onBlur={(e) => { if (e.target.value.trim() !== e.target.defaultValue) setCarets(gid, e.target.value); }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                   placeholder="Carets, e.g. 320 640" aria-label={`Carets of ${g.name}`} className={cn(fieldCls, 'w-40 tabular-nums')} />
                 <button type="button" onClick={() => evenCarets(gid)} className="text-[11px] text-brand-700 dark:text-brand-300 hover:underline">Even</button>
               </>
@@ -207,6 +218,7 @@ const GlyphClassesPage = ({ project, apply }) => {
         ))}
         {!rows.length && <p className="py-6 text-center text-xs text-gray-500">No glyphs here.</p>}
       </div>
+      {rows.length > 400 && <p className="text-xs text-gray-500 dark:text-gray-400">Showing 400 of {rows.length.toLocaleString()}. Type a name to find the others.</p>}
     </Card>
   );
 };
@@ -223,7 +235,7 @@ const TracePage = ({ project, buffer, family }) => {
   useEffect(() => {
     if (!buffer || !text) return undefined;
     let live = true;
-    getHarfBuzz().then(hb => { if (live) { try { setTrace(traceShape(hb, buffer, text, { features })); setError(null); } catch (err) { setError(err.message); } } });
+    getHarfBuzz().then(hb => { if (live) { try { setTrace(traceShape(hb, buffer, text, { features })); setError(null); } catch (err) { setError(err.message); } } }).catch(err => live && setError(err.message));
     return () => { live = false; };
   }, [buffer, text, features]);
   const nameOf = (g) => project.glyphs[g]?.name || `#${g}`;
@@ -261,7 +273,7 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph }) => {
   const list = lists[mode] ?? (mode && mode !== 'joining' ? clusterList(project, mode).join(' ') : '');
   const [show, setShow] = useState('problems');
   const [tested, setTested] = useState(null); // { buffer, mode, results }: results go stale when the font changes
-  const run = () => getHarfBuzz().then(hb => setTested({ buffer, mode, results: mode === 'joining' ? testJoining(hb, buffer, project) : testConjuncts(hb, buffer, project, list.split(/\s+/).filter(Boolean)) }));
+  const run = () => getHarfBuzz().then(hb => setTested({ buffer, mode, results: mode === 'joining' ? testJoining(hb, buffer, project) : testConjuncts(hb, buffer, project, list.split(/\s+/).filter(Boolean)) })).catch(err => { console.error(err); toast.error(`The test didn’t run: ${err?.message || err}`); });
   const results = tested?.buffer === buffer && tested.mode === mode ? tested.results : null;
   const shown = (results || []).filter(r => show === 'all' || r.status !== 'ok');
   const counts = results ? { ok: results.filter(r => r.status === 'ok').length, broken: results.filter(r => r.status === 'broken').length, missing: results.filter(r => r.status === 'missing').length } : null;
@@ -277,7 +289,7 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph }) => {
     const res = makeClusterForms(project, mode);
     if (!res.rules) { toast.error('Every consonant has its form already.'); return; }
     apply(() => res.project, `Made ${res.kind} forms of ${plural(res.rules, 'consonant')}`);
-    toast.success(`${plural(res.added, 'glyph')} made, each a copy of its letter: redraw them in Glyphs, then test again.`);
+    toast.success(`${plural(res.added, 'glyph')} made, each a copy of its letter: redraw them in the Font tab, then test again.`);
   };
   if (!options.length) {
     return <Card title="Shaping test" text="This font has no letters that join through a virama (Devanagari, Bangla, Tamil, Khmer, Myanmar, Sinhala, Javanese…) or into joining forms (Arabic, Syriac, N’Ko, Mongolian…). Add some, and their test appears here." />;
@@ -348,9 +360,9 @@ const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], on
         </select>
         <div className="max-w-5xl">
           <Suspense fallback={<Loading />}>
-            {page === 'rules' && <RulesMode project={project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = project.glyphs.findIndex(x => x.name === name); if (gid >= 0) onEditGlyph(gid); }} />}
-            {page === 'code' && <CodePage project={project} apply={apply} fileBase={fileBase} />}
-            {page === 'classes' && <ClassesPage project={project} apply={apply} gridNames={gridNames} />}
+            {page === 'rules' && <RulesMode project={project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = project.glyphs.findIndex(x => !x.removed && x.name === name); if (gid >= 0) onEditGlyph(gid); }} />}
+            {page === 'code' && <CodePage project={project} apply={apply} fileBase={fileBase} draft={tab.codeDraft ?? null} setDraft={(codeDraft) => setTab({ codeDraft })} />}
+            {page === 'classes' && <ClassesPage project={project} apply={apply} gridNames={gridNames} drafts={tab.classDrafts || {}} setDrafts={(classDrafts) => setTab({ classDrafts })} />}
             {page === 'marks' && <AnchorsMode project={project} apply={apply} family={compiled.family} />}
             {page === 'gdef' && <GlyphClassesPage project={project} apply={apply} />}
             {page === 'trace' && <TracePage project={project} buffer={compiled.buffer} family={compiled.family} />}

@@ -1,10 +1,10 @@
 // The inspector: properties of what is selected (glyph, points, glyphs in the grid) at the top,
 // then folding panels (Transform, Layers, History). Each thing has this one place.
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2, Redo2, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, AlignCenterVertical, AlignCenterHorizontal, ChevronRight } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
-import { glyphBounds } from '../fontlab/engine/project';
+import { inkBounds } from '../fontlab/engine/project';
 import { setOutline, setSpacing, renameGlyph, setUnicodes, transformGlyphs } from '../fontlab/engine/edits';
 import { makeMatrix } from '../fontlab/engine/outline';
 import { setMeta, kernGroupOf, setKernGroup } from '../fontlab/engine/source';
@@ -18,7 +18,8 @@ import { suggestRecipe, layoutRecipe, buildFromRecipe } from '../fontlab/engine/
 import { hex } from '../fontlab/labUtils';
 import { colorLayersOf, palettesOf, cssColor, addColorLayer, splitIntoColorLayers, addShadowLayer, moveColorLayer, setColorLayers, setLayerPaint, keptColorTable, FOREGROUND } from '../fontlab/engine/color';
 import NumberField from './NumberField';
-import { shownAdvance } from './ghost';
+import { setOwnWidth, shownAdvance } from './ghost';
+import { parseCodePoints } from './glyphSets';
 import { LayersPanel, AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
 import { Panel, IconBtn } from './ui';
 import { fieldCls, labelCls } from './styles';
@@ -58,8 +59,10 @@ const RecipeField = ({ project, apply, current }) => {
   );
 };
 
+/** A text field that applies on Enter or when it is left; Esc, or onCommit returning false, puts the old text back. */
 const TextField = ({ label, value, onCommit, placeholder, mono }) => {
   const tr = useT();
+  const cancelled = useRef(false);
   const [v, setV] = useState(value);
   const [was, setWas] = useState(value);
   if (was !== value) { setWas(value); setV(value); }
@@ -67,8 +70,8 @@ const TextField = ({ label, value, onCommit, placeholder, mono }) => {
     <label className="block min-w-0">
       <span className={labelCls}>{tr(label)}</span>
       <input value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)}
-        onBlur={() => { if (v !== value) onCommit(v); }}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setV(value); e.currentTarget.blur(); } }}
+        onBlur={() => { const drop = cancelled.current; cancelled.current = false; if (v !== value && (drop || onCommit(v) === false)) setV(value); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { cancelled.current = true; e.currentTarget.blur(); } }}
         className={cn(fieldCls, 'mt-0.5 py-1', mono && 'tabular-nums')} />
     </label>
   );
@@ -76,6 +79,16 @@ const TextField = ({ label, value, onCommit, placeholder, mono }) => {
 
 const ORIGINS = [['tl', 'Top left'], ['tc', 'Top'], ['tr', 'Top right'], ['ml', 'Left'], ['mc', 'Centre'], ['mr', 'Right'], ['bl', 'Bottom left'], ['bc', 'Bottom'], ['br', 'Bottom right']];
 const originOf = (b, o) => ({ x: o[1] === 'l' ? b.xMin : o[1] === 'r' ? b.xMax : (b.xMin + b.xMax) / 2, y: o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2 });
+
+const ORIGIN_STEP = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3 };
+/** Arrow keys move the origin over its 3 × 3 grid. */
+const originKeys = (e, origin, pick) => {
+  const by = ORIGIN_STEP[e.key]; if (!by) return;
+  e.preventDefault();
+  const at = ORIGINS.findIndex(([id]) => id === origin); const to = at + by;
+  if (!ORIGINS[to] || (Math.abs(by) === 1 && Math.floor(to / 3) !== Math.floor(at / 3))) return;
+  pick(ORIGINS[to][0]); e.currentTarget.children[to]?.focus();
+};
 
 /** Move, scale, rotate, slant and flip: selected points, the glyph, or every glyph selected in the grid. */
 const TransformPanel = ({ project, apply, current, pointSel, gridSel, onFontTab }) => {
@@ -103,16 +116,16 @@ const TransformPanel = ({ project, apply, current, pointSel, gridSel, onFontTab 
         <div className="space-y-2.5">
           <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">On: <span className="text-gray-700 dark:text-gray-200">{target}</span></p>
           <div className="flex gap-2 items-end">
-            <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-gray-100 dark:bg-gray-800" role="radiogroup" aria-label="Origin">
-              {ORIGINS.map(([id, label]) => <button key={id} type="button" role="radio" aria-checked={t.origin === id} aria-label={label} title={`Origin: ${label}`} onClick={() => set({ origin: id })} className={cn('w-3.5 h-3.5 rounded-sm', t.origin === id ? 'bg-brand-600' : 'bg-white dark:bg-gray-600 hover:bg-brand-200')} />)}
+            <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-gray-100 dark:bg-gray-800" role="radiogroup" aria-label="Origin" onKeyDown={(e) => originKeys(e, t.origin, (origin) => set({ origin }))}>
+              {ORIGINS.map(([id, label]) => <button key={id} type="button" role="radio" aria-checked={t.origin === id} tabIndex={t.origin === id ? 0 : -1} aria-label={label} title={`Origin: ${label}`} onClick={() => set({ origin: id })} className={cn('w-3.5 h-3.5 rounded-sm', t.origin === id ? 'bg-brand-600' : 'bg-white dark:bg-gray-600 hover:bg-brand-200')} />)}
             </div>
             <NumberField label="Move x" value={t.dx} onChange={(v) => set({ dx: v })} className="flex-1" />
             <NumberField label="y" value={t.dy} onChange={(v) => set({ dy: v })} className="flex-1" />
             <button type="button" onClick={() => run({ dx: t.dx, dy: t.dy }, 'Moved')} className="h-7 px-2 rounded-md text-xs font-medium bg-gray-100 dark:bg-gray-800 hover:bg-brand-100 dark:hover:bg-brand-800">Move</button>
           </div>
           <div className="flex gap-2 items-end">
-            <NumberField label="Scale %" value={t.sx} onChange={(v) => set(t.lock ? { sx: v, sy: v } : { sx: v })} className="flex-1" />
-            <NumberField label="y %" value={t.sy} onChange={(v) => set(t.lock ? { sx: v, sy: v } : { sy: v })} className="flex-1" />
+            <NumberField label="Scale %" min={1} value={t.sx} onChange={(v) => set(t.lock ? { sx: v, sy: v } : { sx: v })} className="flex-1" />
+            <NumberField label="y %" min={1} value={t.sy} onChange={(v) => set(t.lock ? { sx: v, sy: v } : { sy: v })} className="flex-1" />
             <label className="text-[11px] text-gray-500 flex items-center gap-1 pb-1.5"><input type="checkbox" checked={t.lock} onChange={(e) => set({ lock: e.target.checked })} className="rounded text-brand-600" />Same</label>
             <button type="button" onClick={() => run({ sx: t.sx / 100, sy: t.sy / 100 }, 'Scaled')} className="h-7 px-2 rounded-md text-xs font-medium bg-gray-100 dark:bg-gray-800 hover:bg-brand-100 dark:hover:bg-brand-800">Scale</button>
           </div>
@@ -136,7 +149,7 @@ const TransformPanel = ({ project, apply, current, pointSel, gridSel, onFontTab 
 /** The current glyph: name, code points, spacing (numbers or links), groups, flag, tags, note. */
 const GlyphSection = ({ project, apply, current }) => {
   const g = project.glyphs[current];
-  const b = glyphBounds(project, current);
+  const b = inkBounds(project, current);
   const lsb = b ? Math.round(b.xMin) : 0; const rsb = b ? Math.round(g.advance - b.xMax) : 0;
   const links = g.meta?.metrics || {};
   const [more, setMore] = useState(() => { try { return localStorage.getItem('gsx-studio-more') === '1'; } catch { return false; } });
@@ -150,23 +163,27 @@ const GlyphSection = ({ project, apply, current }) => {
     <div className="space-y-2.5">
       <div className="grid grid-cols-3 gap-2">
         <NumberField label="Left" value={lsb} allowLink link={links.l || ''} linkHint={hint('l')} onLink={(t) => setLink('l', t)} disabled={!b} title="Left side bearing. Type a glyph (n, o+10, |o) to link it." onChange={(v) => apply((p) => setSpacing(p, current, { lsb: v, rsb }), `Left side of ${g.name}`)} />
-        <NumberField label="Width" value={shownAdvance(project, g)} allowLink link={links.w || ''} linkHint={hint('w')} onLink={(t) => setLink('w', t)} min={0} onChange={(v) => apply((p) => setSpacing(p, current, { advance: v }), `Width of ${g.name}`)} />
+        <NumberField label="Width" value={shownAdvance(project, g)} allowLink link={links.w || ''} linkHint={hint('w')} onLink={(t) => setLink('w', t)} min={0} onChange={(v) => apply((p) => setOwnWidth(p, current, v), `Width of ${g.name}`)} />
         <NumberField label="Right" value={rsb} allowLink link={links.r || ''} linkHint={hint('r')} onLink={(t) => setLink('r', t)} disabled={!b} onChange={(v) => apply((p) => setSpacing(p, current, { lsb, rsb: v }), `Right side of ${g.name}`)} />
       </div>
       <div>
         <span className={labelCls}>Flag</span>
         <div className="mt-1 flex gap-1.5">
-          <button type="button" onClick={() => apply((p) => setMeta(p, [current], { flag: undefined }), 'Removed the flag')} aria-label="No flag" className={cn('w-5 h-5 rounded-full border border-gray-300 dark:border-gray-600', !g.meta?.flag && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} />
-          {FLAGS.map(f => <button key={f.value} type="button" onClick={() => apply((p) => setMeta(p, [current], { flag: f.value }), `Flagged ${g.name} ${f.label.toLowerCase()}`)} aria-label={`${f.label} flag`} title={f.label} style={{ background: f.value }} className={cn('w-5 h-5 rounded-full', g.meta?.flag === f.value && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} />)}
+          <button type="button" onClick={() => apply((p) => setMeta(p, [current], { flag: undefined }), 'Removed the flag')} aria-label="No flag" aria-pressed={!g.meta?.flag} className={cn('w-5 h-5 rounded-full border border-gray-300 dark:border-gray-600', !g.meta?.flag && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} />
+          {FLAGS.map(f => <button key={f.value} type="button" onClick={() => apply((p) => setMeta(p, [current], { flag: f.value }), `Flagged ${g.name} ${f.label.toLowerCase()}`)} aria-label={`${f.label} flag`} aria-pressed={g.meta?.flag === f.value} title={f.label} style={{ background: f.value }} className={cn('w-5 h-5 rounded-full', g.meta?.flag === f.value && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} />)}
         </div>
       </div>
       <button type="button" onClick={toggleMore} aria-expanded={more} className="flex items-center gap-1 -ml-0.5 text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:underline"><ChevronRight size={12} className={cn('transition-transform', more && 'rotate-90')} /> {more ? 'Fewer settings' : 'Name, kerning groups, tags, note…'}</button>
       {more && (
         <div className="space-y-2.5">
           <div className="grid grid-cols-[1fr,7rem] gap-2">
-            <TextField label="Name" value={g.name} onCommit={(v) => { const n = v.trim(); if (!n) return; if (project.glyphs.some((x, i) => i !== current && !x.removed && x.name === n)) return; apply((p) => renameGlyph(p, current, n), `Renamed ${g.name} to ${n}`); }} />
+            <TextField label="Name" value={g.name} onCommit={(v) => {
+              const n = v.trim(); if (!n || n === g.name) return false;
+              if (!/^[A-Za-z0-9._-]+$/.test(n)) { toast.error('A glyph name can have the letters A to Z, digits, dots, hyphens and underscores.'); return false; } // "|" and "@" mean something in kerning
+              if (project.glyphs.some((x, i) => i !== current && !x.removed && x.name === n)) { toast.error(`There is already a glyph called ${n}.`); return false; }
+              return apply((p) => renameGlyph(p, current, n), `Renamed ${g.name} to ${n}`); }} />
             <TextField label="Code points" mono value={g.unicodes.map(cp => cp.toString(16).toUpperCase().padStart(4, '0')).join(' ')}
-              onCommit={(v) => { const cps = v.split(/[\s,]+/).filter(Boolean).map(x => parseInt(x.replace(/^u\+?/i, ''), 16)).filter(n => Number.isFinite(n) && n >= 0 && n <= 0x10FFFF); apply((p) => setUnicodes(p, current, cps), `Code points of ${g.name}`); }} placeholder="0995" />
+              onCommit={(v) => { const { cps, bad } = parseCodePoints(v, g.unicodes); if (bad) { toast.error(`“${bad}” is not a character or a code point such as 0995.`); return false; } return apply((p) => setUnicodes(p, current, cps), `Code points of ${g.name}`); }} placeholder="0995" />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <TextField label="Kern group, left side" value={kernGroupOf(project, g.name, 'right')} placeholder="O" onCommit={(v) => apply((p) => setKernGroup(p, g.name, 'right', v), `Kerning group of ${g.name}`)} />
@@ -223,10 +240,10 @@ const HistoryPanel = ({ doc, undo, redo, jump }) => {
       {!steps.length && !doc.future.length ? <p className="text-xs text-gray-500">Changes you make are listed here. Click one to go back to just before it.</p> : (
         <ol className="max-h-64 overflow-y-auto custom-scrollbar text-xs -mx-1">
           {steps.map((st, i) => (
-            <li key={`p${i}`}><button type="button" onClick={() => jump(i)} title="Go back to just before this" className="w-full flex gap-2 px-1 py-0.5 rounded text-left hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"><span className="w-5 text-right text-gray-400 tabular-nums">{i + 1}</span><span className="truncate">{st.label}</span></button></li>
+            <li key={`p${i}`}><button type="button" onClick={() => jump(i)} title="Go back to just before this" className="w-full flex gap-2 px-1 py-0.5 rounded text-left hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"><span className="w-5 text-right text-gray-500 dark:text-gray-400 tabular-nums">{i + 1}</span><span className="truncate">{st.label}</span></button></li>
           ))}
           <li className="px-1 py-0.5 text-[11px] font-semibold text-brand-700 dark:text-brand-300">Now</li>
-          {doc.future.map((st, i) => <li key={`f${i}`} className="px-1 py-0.5 flex gap-2 text-gray-400 line-through"><span className="w-5" /><span className="truncate">{st.label}</span></li>)}
+          {doc.future.map((st, i) => <li key={`f${i}`} className="px-1 py-0.5 flex gap-2 text-gray-500 dark:text-gray-400 line-through"><span className="w-5" /><span className="truncate">{st.label}</span></li>)}
         </ol>
       )}
     </Panel>
@@ -240,7 +257,8 @@ const SelectionsPanel = ({ project, apply, current, pointSel, setPointSel }) => 
   const [name, setName] = useState('');
   const names = Object.keys(saved);
   const save = () => {
-    const n = name.trim() || `Selection ${names.length + 1}`;
+    let k = names.length + 1; while (saved[`Selection ${k}`]) k++;
+    const n = name.trim() || `Selection ${k}`;
     apply(p => setMeta(p, [current], { selections: { ...(p.glyphs[current].meta?.selections || {}), [n]: [...pointSel] } }), `Saved the selection “${n}”`);
     setName('');
   };
@@ -261,8 +279,8 @@ const SelectionsPanel = ({ project, apply, current, pointSel, setPointSel }) => 
           return (
             <div key={n} className="flex items-center gap-2 text-xs">
               <button type="button" onClick={() => setPointSel(new Set(keys))} className="flex-1 text-left truncate text-brand-700 dark:text-brand-300 hover:underline" title={`${keys.length} of ${count} points`}>{n}</button>
-              <span className="text-[10px] text-gray-400 tabular-nums">{keys.length}</span>
-              <button type="button" onClick={() => remove(n)} aria-label={`Remove the selection ${n}`} className="text-gray-400 hover:text-red-600">×</button>
+              <span className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{keys.length}</span>
+              <button type="button" onClick={() => remove(n)} aria-label={`Remove the selection ${n}`} className="text-gray-500 dark:text-gray-400 hover:text-red-600">×</button>
             </div>
           );
         })}
@@ -274,7 +292,7 @@ const SelectionsPanel = ({ project, apply, current, pointSel, setPointSel }) => 
 /** A layer's gradient: from its own colour to another of the palette. */
 const GradientRow = ({ paint, pal, color, n, onChange }) => (
   <div className="flex items-center gap-1.5 mt-0.5 pl-5 text-[11px] text-gray-500">
-    <select value={paint?.type || ''} onChange={(e) => onChange(e.target.value ? { angle: 90, ...paint, to: paint?.to ?? pal.findIndex((_, i) => i !== color), type: e.target.value } : null)} aria-label={`Fill of layer ${n}`} className={cn(fieldCls, 'py-0.5 w-24')}><option value="">Plain</option><option value="linear">Gradient</option><option value="radial">Round gradient</option></select>
+    <select value={paint?.type || ''} disabled={!paint && pal.length < 2} title={pal.length < 2 ? 'A gradient needs a second colour in the palette (Font info → Colours)' : undefined} onChange={(e) => onChange(e.target.value ? { angle: 90, ...paint, to: paint?.to ?? pal.findIndex((_, i) => i !== color), type: e.target.value } : null)} aria-label={`Fill of layer ${n}`} className={cn(fieldCls, 'py-0.5 w-24')}><option value="">Plain</option><option value="linear">Gradient</option><option value="radial">Round gradient</option></select>
     {paint && <>to<select value={paint.to} onChange={(e) => onChange({ ...paint, to: Number(e.target.value) })} aria-label={`Second colour of layer ${n}`} className={cn(fieldCls, 'py-0.5 w-16')}>{pal.map((c, i) => <option key={i} value={i}>{i + 1} {c.slice(0, 7)}</option>)}</select><span className="w-3.5 h-3.5 rounded border border-gray-300 shrink-0" style={{ background: cssColor(pal[paint.to]) }} /></>}
     {paint?.type === 'linear' && <input type="range" min={0} max={345} step={15} value={paint.angle ?? 90} onChange={(e) => onChange({ ...paint, angle: Number(e.target.value) }, true)} title={`${paint.angle ?? 90}°`} aria-label={`Direction of layer ${n}`} className="w-14 accent-brand-600" />}
   </div>
@@ -299,17 +317,17 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
             const lg = project.glyphs.findIndex(x => x.name === l.glyph);
             return (
               <li key={`${l.glyph}:${i}`} className="text-xs"><div className="flex items-center gap-1.5">
-                <span className="w-4 text-right text-gray-400 tabular-nums">{i + 1}</span>
+                <span className="w-4 text-right text-gray-500 dark:text-gray-400 tabular-nums">{i + 1}</span>
                 <span className="w-4 h-4 rounded border border-gray-300 dark:border-gray-600 shrink-0" style={{ background: l.color === FOREGROUND ? 'currentColor' : cssColor(pal[l.color]) }} />
                 <select value={l.color} onChange={(e) => setColor(i, Number(e.target.value))} aria-label={`Colour of layer ${i + 1}`} className={cn(fieldCls, 'py-0.5 w-20')}>
                   <option value={FOREGROUND}>Text</option>
                   {pal.map((c, ci) => <option key={ci} value={ci}>{ci + 1} {c.slice(0, 7)}</option>)}
                 </select>
                 <button type="button" onClick={() => lg >= 0 && onOpenGlyph?.(lg)} disabled={lg < 0} className="flex-1 min-w-0 truncate text-left text-brand-700 dark:text-brand-300 hover:underline disabled:text-red-600" title={lg < 0 ? 'This glyph is missing' : 'Draw this layer'}>{l.glyph}</button>
-                <button type="button" onClick={() => apply(p => moveColorLayer(p, current, i, -1), 'Moved a layer back')} disabled={i === 0} aria-label="Move back" className="text-gray-400 hover:text-gray-700 disabled:opacity-30">↓</button>
-                <button type="button" onClick={() => apply(p => moveColorLayer(p, current, i, 1), 'Moved a layer forward')} disabled={i === layers.length - 1} aria-label="Move forward" className="text-gray-400 hover:text-gray-700 disabled:opacity-30">↑</button>
-                <button type="button" onClick={() => remove(i)} aria-label={`Remove layer ${i + 1}`} className="text-gray-400 hover:text-red-600">×</button></div>
-                <GradientRow paint={g.meta?.paints?.[l.glyph]} pal={pal} color={l.color} n={i + 1} onChange={(paint, merge) => apply(p => setLayerPaint(p, current, l.glyph, paint), `Gradient of ${g.name}`, { merge })} />
+                <button type="button" onClick={() => apply(p => moveColorLayer(p, current, i, -1), 'Moved a layer back')} disabled={i === 0} aria-label="Move back" className="text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-30">↑</button>
+                <button type="button" onClick={() => apply(p => moveColorLayer(p, current, i, 1), 'Moved a layer forward')} disabled={i === layers.length - 1} aria-label="Move forward" className="text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-30">↓</button>
+                <button type="button" onClick={() => remove(i)} aria-label={`Remove layer ${i + 1}`} className="text-gray-500 dark:text-gray-400 hover:text-red-600">×</button></div>
+                <GradientRow paint={l.paint !== undefined ? l.paint : g.meta?.paints?.[l.glyph]} pal={pal} color={l.color} n={i + 1} onChange={(paint, merge) => apply(p => setLayerPaint(p, current, l.glyph, paint, i), `Gradient of ${g.name}`, { merge })} />
               </li>
             );
           })}
@@ -328,9 +346,11 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
   );
 };
 
-const Inspector = ({ firstUp = null, doc, apply, undo, redo, jump, current, pointSel, setPointSel, gridSel, onFontTab, topPanels, extraPanels, onOpenGlyph, onTrace }) => {
+const Inspector = ({ firstUp = null, doc, apply, undo, redo, jump, current, pointSel, setPointSel, gridSel: picked, onFontTab, topPanels, extraPanels, onOpenGlyph, onTrace }) => {
   const project = doc.project;
   const g = current !== null ? project.glyphs[current] : null;
+  // undo can take away glyphs that are still selected
+  const gridSel = useMemo(() => new Set([...picked].filter(i => project.glyphs[i] && !project.glyphs[i].removed)), [picked, project]);
   const many = onFontTab && gridSel.size > 1;
   const manyGids = useMemo(() => [...gridSel], [gridSel]);
   return (

@@ -80,6 +80,7 @@ export const buildIconPack = async ({ glyphs, getSettings, fontName, family, wof
   const components = [];
   const cssRules = [];
   const index = [];
+  let firstClass = ''; // the README's example: an icon without a character has no CSS rule
 
   glyphs.forEach((g, i) => {
     const id = ids[i];
@@ -90,6 +91,7 @@ export const buildIconPack = async ({ glyphs, getSettings, fontName, family, wof
     const { viewBox, inner } = splitSvg(svg);
     symbols.push(`  <symbol id="${id}" viewBox="${viewBox}">${inner}</symbol>`);
     components.push(`export const ${names[i]} = ({ size = '1em', ...props }) => (\n  <svg viewBox="${viewBox}" width={size} height={size} fill="currentColor" aria-hidden="true" {...props}>${toJsx(inner)}</svg>\n);`);
+    if (hasUnicode(g)) firstClass ||= id;
     if (hasUnicode(g)) cssRules.push(`.icon-${id}::before { content: "\\${toHex(g.unicode).toLowerCase()}"; }`);
     index.push({ id, component: names[i], glyphIndex: g.index, glyphName: g.name || null, unicode: hasUnicode(g) ? `U+${toHex(g.unicode)}` : null });
   });
@@ -128,7 +130,7 @@ ${cards}
 svg/          one SVG per icon (fill = currentColor, scales with font-size)
 sprite.svg    all icons as <symbol>s:  <svg><use href="sprite.svg#${index[0]?.id || 'icon'}"/></svg>
 icons.jsx     React components:       <${index[0]?.component || 'Icon'} size={24} />
-${woff2 && cssRules.length ? `icons.css     CSS classes for the font itself: <i class="icon-${index[0]?.id || 'name'}"></i>\n` : ''}icons.json    index of names, glyph ids and code points
+${woff2 && cssRules.length ? `icons.css     CSS classes for the font itself: <i class="icon-${firstClass}"></i>\n` : ''}icons.json    index of names, glyph ids and code points
 demo.html     preview of every icon
 
 Check the font's licence before redistributing these icons.

@@ -12,9 +12,14 @@ const other = (axis) => (axis === 'x' ? 'y' : 'x');
 /** The ink a straight line passes through: [[from, to], …]. axis 'x' looks along the level line y = at. */
 export const inkSpans = (contours, axis, at, steps = 24) => {
   const big = 1e5; const v = at + 0.07; // off the grid, so a line never runs along an edge
-  const hits = lineHits(contours, axis === 'x' ? { x: -big, y: v } : { x: v, y: -big }, axis === 'x' ? { x: big, y: v } : { x: v, y: big }, steps).map(h => h[axis]);
-  const out = [];
-  for (let i = 0; i + 1 < hits.length; i += 2) out.push([hits[i], hits[i + 1]]);
+  const hits = lineHits(contours, axis === 'x' ? { x: -big, y: v } : { x: v, y: -big }, axis === 'x' ? { x: big, y: v } : { x: v, y: big }, steps, true);
+  // ink is where the outline winds round, so shapes that overlap or touch are one stretch
+  const out = []; let wind = 0; let from = 0;
+  hits.forEach((h) => {
+    const was = wind; wind += h.turn;
+    if (!was) from = h[axis];
+    else if (!wind) { const last = out[out.length - 1]; if (last && from - last[1] <= 0.5) last[1] = h[axis]; else if (h[axis] - from > 0.5) out.push([from, h[axis]]); }
+  });
   return out;
 };
 

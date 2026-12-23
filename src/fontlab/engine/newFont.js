@@ -2,23 +2,12 @@
 // picked, plus the few glyphs every font needs drawn for you (.notdef, spaces, joiners, ◌).
 
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
-import { openProject, uniName, resolveContours } from './project';
+import { openProject, uniName, resolveContours, inkBounds } from './project';
 import { transformContours } from './outline';
-import { setOS2, setHead, setVerticalMetrics, setGlyphProps, renameFamily } from './edits';
+import { setOS2, setHead, setPost, setVerticalMetrics, setGlyphProps, renameFamily } from './edits';
 import { dottedCircle, notdefBox } from './shapes';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { FS } from './tables/os2';
-
-const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
-const assigned = (cps, re) => cps.filter(cp => re.test(String.fromCodePoint(cp)));
-
-/** Character sets to start from. */
-export const CHARACTER_SETS = [
-  { id: 'latin', label: 'English letters, digits and punctuation', cps: range(0x20, 0x7E) },
-  { id: 'latin1', label: 'Western European accents and symbols', cps: assigned(range(0xA0, 0xFF), /\P{Cn}/u) },
-  { id: 'bangla', label: 'Bangla letters, vowel signs and digits', cps: [...assigned(range(0x0980, 0x09FE), /\p{Script=Bengali}/u), 0x0964, 0x0965] },
-  { id: 'punct', label: 'Quotes, dashes and the taka sign', cps: [0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x20B9, 0x09F3] },
-];
 
 /** Starting metrics for a script (units per em of 1000; scaled for other sizes). */
 export const METRIC_PRESETS = {
@@ -26,8 +15,15 @@ export const METRIC_PRESETS = {
   bangla: { ascender: 850, descender: -300, lineGap: 200, xHeight: 520, capHeight: 650, winAscent: 1100, winDescent: 450 },
 };
 
-const ZERO_WIDTH = new Set([0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF]);
-const WEIGHTS = { thin: 100, extralight: 200, light: 300, regular: 400, medium: 500, semibold: 600, bold: 700, extrabold: 800, black: 900 };
+// Format characters with a shape of their own: Arabic, Syriac and Kaithi number signs, the end of ayah
+const DRAWN_FORMAT = new Set([0x600, 0x601, 0x602, 0x603, 0x604, 0x605, 0x6DD, 0x70F, 0x890, 0x891, 0x8E2, 0x110BD, 0x110CD]);
+/** Invisible format characters (joiners, direction marks): no drawing and no width. */
+export const isFormat = (cp) => /\p{Cf}/u.test(String.fromCodePoint(cp)) && !DRAWN_FORMAT.has(cp);
+const WEIGHTS = { thin: 100, hairline: 100, extralight: 200, ultralight: 200, light: 300, book: 400, regular: 400, medium: 500, semibold: 600, demibold: 600, demi: 600, bold: 700, extrabold: 800, ultrabold: 800, black: 900, heavy: 900 };
+const plainStyle = (s) => s.toLowerCase().replace(/[\s_-]+/g, '');
+const weightOf = (style) => WEIGHTS[plainStyle(style).replace(/italic|oblique/, '')] || 400;
+/** The four styles programs link by name (Word's B and I), however they were typed: "bold" → "Bold". */
+const usualStyle = (style) => ['Regular', 'Italic', 'Bold', 'Bold Italic'].find(s => plainStyle(s) === plainStyle(style)) || style;
 
 /**
  * Make a new font project.
@@ -40,7 +36,8 @@ const WEIGHTS = { thin: 100, extralight: 200, light: 300, regular: 400, medium: 
  * @param {object} opts.opentype  the opentype.js module (writes the first, empty font file)
  * @param {Function} [opts.parseCff]  reads CFF outlines; `opentype` does it when left out
  */
-export const createFont = async ({ family, style = 'Regular', upm = 1000, metrics, cps, opentype, parseCff = (b) => opentype.parse(b) }) => {
+export const createFont = async ({ family, style: typed = 'Regular', upm = 1000, metrics, cps, opentype, parseCff = (b) => opentype.parse(b) }) => {
+  const style = usualStyle(typed);
   const k = upm / 1000;
   const m = Object.fromEntries(Object.entries(metrics).map(([key, v]) => [key, Math.round(v * k)]));
   const needs = new Set(cps);
@@ -65,7 +62,7 @@ export const createFont = async ({ family, style = 'Regular', upm = 1000, metric
   const glyphs = [new opentype.Glyph({ name: '.notdef', advanceWidth: Math.round(upm * 0.5), path: new opentype.Path() })];
   list.forEach(cp => {
     const ch = String.fromCodePoint(cp);
-    const mark = /\p{Mn}/u.test(ch) || ZERO_WIDTH.has(cp);
+    const mark = /\p{Mn}/u.test(ch) || isFormat(cp);
     const space = cp === 0x20 || cp === 0xA0;
     const name = cp === 0x20 ? 'space' : cp === 0xA0 ? 'nbspace' : cp === 0x25CC ? 'dottedcircle' : uniName(cp);
     glyphs.push(new opentype.Glyph({ name, unicode: cp, advanceWidth: mark ? 0 : space ? Math.round(upm * 0.25) : widthOf(cp), path: new opentype.Path() }));
@@ -82,7 +79,7 @@ export const createFont = async ({ family, style = 'Regular', upm = 1000, metric
     sTypoAscender: m.ascender, sTypoDescender: m.descender, sTypoLineGap: m.lineGap,
     usWinAscent: m.winAscent, usWinDescent: m.winDescent,
     sxHeight: m.xHeight, sCapHeight: m.capHeight,
-    usWeightClass: WEIGHTS[style.toLowerCase().replace(/\s*italic$/, '').replace(/\s+/g, '')] || 400,
+    usWeightClass: weightOf(style),
     fsSelection: FS.USE_TYPO_METRICS | FS.REGULAR,
     fsType: 0, achVendID: 'NONE',
   });
@@ -96,6 +93,19 @@ export const createFont = async ({ family, style = 'Regular', upm = 1000, metric
   const all = new Set(list);
   p = setOS2(p, { ulUnicodeRange: unicodeRangeWords(all), ulCodePageRange: codePageWords(all, [0, 0]) });
   return { ...p, rules: [] };
+};
+
+/** Give every character the same width (marks and invisible characters keep none), drawings in the middle, and mark the font as fixed pitch. */
+export const makeMonospaced = (p, width) => {
+  const glyphs = p.glyphs.map((g, i) => {
+    if (g.removed || !g.unicodes.length || isFormat(g.unicodes[0]) || /\p{Mn}/u.test(String.fromCodePoint(g.unicodes[0]))) return g;
+    const b = inkBounds(p, i);
+    const dx = b && !g.components?.length ? Math.round((width - b.xMax - b.xMin) / 2) : 0;
+    return { ...g, advance: width, contours: dx ? transformContours(g.contours, [1, 0, 0, 1, dx, 0]) : g.contours, edited: true };
+  });
+  const panose = [...(p.os2.panose || new Array(10).fill(0))]; if (!panose[0]) panose[0] = 2;
+  if (panose[0] === 2) panose[3] = 9;
+  return setOS2(setPost({ ...p, glyphs }, { isFixedPitch: 1 }), { panose });
 };
 
 /** Another font's vertical measures, at 1000 units per em (the form createFont takes). */

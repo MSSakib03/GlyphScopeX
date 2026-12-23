@@ -39,9 +39,10 @@ import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, codesOf, toHex,
   LARGE_BLOCK_THRESHOLD, LARGE_BLOCK_PAGE_SIZE, ERROR_VIEW_PAGE_SIZE, SUPPORTED_FONT_EXTENSIONS,
   sfntToWoff, escapeXml, generateCSS, buildGlyphExport, DEFAULT_EXPORT_OPTIONS, isGlyphClipping, fitScale, moveInside,
+  fillScale, onCanvas, roomyCanvas, turnedSize, matchGlyphs, fileNameWithEnd, getVariationAxes,
   computeSpriteLayout, getSpriteCells, spriteKey, sanitizeFileName, getFontFamilyName,
   MOD_KEY, isVariableFont, getDefaultCoords, coordsToKey, keyToCoords, isDefaultCoords, getInstanceName,
-  getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase, glyphBoundingBox,
+  getNamedInstances, createInstanceEntries, pathToD, sfntFileType, webfontFileBase,
   buildGlyphFileName, fileIndexWidth, dragGlyphPatch, resetGlyphPatch, isMovedOnItsOwn, loadPrefs, savePrefs, mergeSaved, PRESETS, plural,
   positionOffset, applyPositioning,
   tabKeys,
@@ -88,6 +89,14 @@ const readInitialDark = () => {
 // One shared empty set of overrides: the undo history compares states by identity
 const TOOL_VIEWS = ['tester', 'overview', 'kerning', 'specimen', 'compare', 'lab'];
 const NO_OVERRIDES = Object.freeze({});
+/** Whether two font files hold the same bytes. */
+const sameBytes = (a, b) => {
+  if (a === b) return true;
+  if (a?.byteLength !== b?.byteLength) return false;
+  const x = new Uint8Array(a), y = new Uint8Array(b);
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+  return true;
+};
 const FIXED_SECTION_LIMIT = 120; // cards a "Fixed" section shows before "Show all"
 const FONT_WIDE_SETTINGS = ['comparisonColor', 'comparisonOpacity'];
 const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight', 'strokeWidth', 'renderMode', 'backgroundColor', 'colorLayers'];
@@ -368,7 +377,8 @@ export default function GlyphScopeX() {
     }
     if (searchConfig.unicode && hexTokens.length > 1 && hexTokens.every(t => /^[0-9a-f]{2,6}$/.test(t))) {
       const wanted = new Set(hexTokens.map(t => parseInt(t, 16)));
-      return glyphs.filter(g => codesOf(g).some(c => wanted.has(c)));
+      const found = glyphs.filter(g => codesOf(g).some(c => wanted.has(c)));
+      if (found.length) return found; // else "bad cafe" is text
     }
     // Pasted text: show every character it contains ("Hello", "বাংলা")
     // Treat as hex when prefixed (U+, 0x), all digits, or 4+ hex digits; otherwise "cafe" etc. are words
@@ -442,6 +452,7 @@ export default function GlyphScopeX() {
     let count = 0;
     for (const block of blocks) {
       let offset = 0;
+      let part = 0;
       while (offset < block.glyphs.length) {
         if (count >= LARGE_BLOCK_PAGE_SIZE) { pages.push(page); page = []; count = 0; }
         const take = Math.min(LARGE_BLOCK_PAGE_SIZE - count, block.glyphs.length - offset);
@@ -451,6 +462,8 @@ export default function GlyphScopeX() {
           ...block,
           name: block.name + (isPartial ? (offset === 0 ? ' (Start)' : ' (Cont.)') : ''),
           blockName: block.name,
+          // Each part folds on its own. Not keyed by its first glyph: a search or a removal would open it again
+          foldKey: isPartial ? `${block.name} ${++part}` : block.name,
           glyphs: slice,
           count: slice.length,
           isPartial,
@@ -493,7 +506,7 @@ export default function GlyphScopeX() {
       return activeBlock.glyphs;
     }
     // Glyphs of a folded block aren't on screen, so the keys, Select all and "this page" skip them
-    if (viewMode === 'all') return (paginatedBlocks[page - 1] || []).filter(b => !collapsedBlocks.has(b.name)).flatMap(b => b.glyphs);
+    if (viewMode === 'all') return (paginatedBlocks[page - 1] || []).filter(b => !collapsedBlocks.has(b.foldKey)).flatMap(b => b.glyphs);
     return [];
   }, [font, viewMode, errorGlyphs, activeBlock, paginatedBlocks, page, collapsedBlocks]);
 
@@ -520,7 +533,7 @@ export default function GlyphScopeX() {
   const latestRef = useRef({});
   useLayoutEffect(() => {
     // (navGlyphs is set further down, after the loading screen has returned: read it only once data is in)
-    latestRef.current = { globalSettings, overrides, glyphs, visibleGlyphs, navGlyphs: unicodeData ? navGlyphs : [], lastSelectedIndex, fontCount: fontList.length };
+    latestRef.current = { globalSettings, overrides, glyphs, visibleGlyphs, navGlyphs: unicodeData ? navGlyphs : [], lastSelectedIndex, fontCount: fontList.length, activeFontIndex };
   });
 
   // ---------------------------------------------------------------------------
@@ -716,16 +729,14 @@ export default function GlyphScopeX() {
 
   const performAutoFit = () => {
     const targets = selectedIndices.size > 0 ? glyphs.filter(g => selectedIndices.has(g.index)) : visibleGlyphs;
-    if (targets.length === 0) return;
+    if (targets.length === 0) { toast('There are no glyphs showing here to fit.'); return; }
     const next = { ...overrides };
     let fitted = 0;
     targets.forEach(g => {
       if (!hasOutline(g)) return;
-      const b = glyphBoundingBox(g); // across colour layers
-      const w = b.x2 - b.x1;
-      const h = b.y2 - b.y1;
-      if (w <= 0 || h <= 0) return;
-      next[g.index] = { ...next[g.index], scale: Math.min(50, Math.max(0.01, Math.floor((g.fontMetrics.unitsPerEm / Math.max(w, h)) * 100) / 100)), translateX: 0, translateY: 0, positioning: 'center' };
+      const scale = fillScale(g, getSettingsForGlyph(g.index));
+      if (scale === null) return;
+      next[g.index] = { ...next[g.index], scale, translateX: 0, translateY: 0, positioning: 'center' };
       delete next[g.index].dragFrom; // centred now: nothing to reset
       fitted++;
     });
@@ -754,13 +765,16 @@ export default function GlyphScopeX() {
       let maxW = 0, maxH = 0;
       targets.forEach(g => {
         if (!hasOutline(g)) return;
-        const b = glyphBoundingBox(g);
-        if (Number.isFinite(b.x2 - b.x1)) maxW = Math.max(maxW, b.x2 - b.x1);
-        if (Number.isFinite(b.y2 - b.y1)) maxH = Math.max(maxH, b.y2 - b.y1);
+        const { w, h } = turnedSize(g, getSettingsForGlyph(g.index));
+        if (Number.isFinite(w)) maxW = Math.max(maxW, w);
+        if (Number.isFinite(h)) maxH = Math.max(maxH, h);
       });
       if (maxW === 0 && maxH === 0) { toast('None of these glyphs have an outline to measure.'); return; }
-      newWidth = sizeFor(maxW);
-      newHeight = sizeFor(maxH);
+      // …and room for where the glyphs sit, and for their strokes. Glyphs with a canvas of their own keep it.
+      const shared = selectedIndices.size > 0 ? targets : targets.filter(g => !overrides[g.index] || !('canvasWidth' in overrides[g.index] || 'canvasHeight' in overrides[g.index]));
+      const room = roomyCanvas(shared.map(g => ({ g, settings: getSettingsForGlyph(g.index) })), sizeFor(maxW), sizeFor(maxH));
+      newWidth = room.width;
+      newHeight = room.height;
     } else if (mode === 'metrics') {
       // Only the height changes: room for everything from the descender to the ascender
       newHeight = sizeFor(font.ascender - font.descender);
@@ -779,7 +793,6 @@ export default function GlyphScopeX() {
       return;
     }
     // Every glyph keeps its own scale, made smaller by how much its own canvas's shorter side grows
-    const shrink = (v, by = grow) => (by > 1 ? Math.max(0.01, Math.floor((v / by) * 1000) / 1000) : v);
     const size = { canvasWidth: newWidth, canvasHeight: newHeight };
     let nextGlobal = globalSettings;
     const next = { ...overrides };
@@ -790,14 +803,14 @@ export default function GlyphScopeX() {
         const s = getSettingsForGlyph(g.index);
         const by = Math.min(newWidth, newHeight) / Math.min(s.canvasWidth, s.canvasHeight);
         // Only a glyph whose canvas grows gets a scale of its own; the rest keep following the shared one
-        next[g.index] = { ...next[g.index], ...size, ...(by > 1 ? { scale: shrink(s.scale, by) } : {}) };
+        next[g.index] = { ...next[g.index], ...size, ...(by > 1 ? { scale: onCanvas(s, newWidth, newHeight).scale } : {}) };
         if (by > 1) shrunk = true;
       });
     } else {
-      nextGlobal = { ...globalSettings, ...size, scale: shrink(globalSettings.scale) };
+      nextGlobal = { ...globalSettings, ...size, scale: onCanvas(globalSettings, newWidth, newHeight).scale };
       // A glyph with a scale of its own on the shared canvas grows with it too
       Object.entries(overrides).forEach(([i, o]) => {
-        if (o && 'scale' in o && !('canvasWidth' in o) && !('canvasHeight' in o)) next[i] = { ...o, scale: shrink(o.scale) };
+        if (o && 'scale' in o && !('canvasWidth' in o) && !('canvasHeight' in o)) next[i] = { ...o, scale: onCanvas({ ...globalSettings, scale: o.scale }, newWidth, newHeight).scale };
       });
       setGlobalSettings(nextGlobal);
     }
@@ -813,8 +826,15 @@ export default function GlyphScopeX() {
 
   // Only the size, position and canvas of a glyph decide whether it is clipped, not its colours,
   // so a colour change doesn't start a new scan
+  // (kept per settings object, which stays the same while a glyph isn't changed: with thousands of
+  // adjusted glyphs, dragging one must not write them all out again)
+  const geometryOfRef = useRef(new WeakMap());
   const geometryKey = useMemo(() => {
-    const pick = (st) => GEOMETRY_KEYS.map(k => st[k]).join(',');
+    const pick = (st) => {
+      let key = geometryOfRef.current.get(st);
+      if (key === undefined) { key = GEOMETRY_KEYS.map(k => st[k]).join(','); geometryOfRef.current.set(st, key); }
+      return key;
+    };
     return pick(globalSettings) + '|' + Object.entries(glyphSettings).map(([i, st]) => `${i}:${pick(st)}`).join(';');
   }, [globalSettings, glyphSettings]);
   const scanSettingsRef = useRef({ globalSettings, overrides });
@@ -952,6 +972,7 @@ export default function GlyphScopeX() {
   const fixClipping = (kind) => {
     const pool = glyphs.filter(g => errorIndices.has(g.index));
     const chosen = pool.filter(g => selectedIndices.has(g.index));
+    if (selectedIndices.size > 0 && chosen.length === 0) { toast('None of the selected glyphs is cut off. Clear the selection to fix all the clipping glyphs.'); return; }
     const targets = chosen.length > 0 ? chosen : pool;
     if (targets.length === 0) return;
     const next = { ...overrides };
@@ -1042,20 +1063,72 @@ export default function GlyphScopeX() {
     if (fixes.length) setClipHistory(h => { const next = new Map(h); fixes.forEach(([id, set]) => next.set(id, set)); return next; });
     if (axes.length) setVariationsByFont(v => ({ ...v, ...Object.fromEntries(axes) }));
   };
+  const openIndexOf = (f) => fontListRef.current.findIndex(o => o.fileName === f.fileName && o.fileSize === f.fileSize && o.sourceFormat === f.sourceFormat && !o.projectId);
+  /**
+   * A newer version of an open font takes its place. What was set for the font (adjustments, removed
+   * glyphs, clipping fixes, axis positions, the selection) follows the glyphs to their new numbers.
+   */
+  const replaceFont = (at, entry) => {
+    const old = fontListRef.current[at];
+    const to = matchGlyphs([...old.glyphs, ...(old.removed || [])], entry.glyphs);
+    const moved = (indices) => new Set([...indices].filter(i => to.has(i)).map(i => to.get(i)));
+    const movedOne = (i) => (i === null ? null : to.get(i) ?? null);
+    const gone = moved((old.removed || []).map(g => g.index));
+    if (gone.size) {
+      entry.removed = entry.glyphs.filter(g => gone.has(g.index));
+      entry.glyphs = entry.glyphs.filter(g => !gone.has(g.index));
+    }
+    const isActive = at === latestRef.current.activeFontIndex;
+    const kept = (isActive ? latestRef.current.overrides : overridesByFontRef.current.get(old.id)) || {};
+    const nextKept = Object.fromEntries(Object.entries(kept).filter(([i]) => to.has(Number(i))).map(([i, o]) => [to.get(Number(i)), o]));
+    const nextOverrides = Object.keys(nextKept).length ? nextKept : NO_OVERRIDES;
+    overridesByFontRef.current.delete(old.id);
+    if (nextOverrides !== NO_OVERRIDES) overridesByFontRef.current.set(entry.id, nextOverrides);
+    setClipHistory(h => {
+      if (!h.has(old.id)) return h;
+      const next = new Map(h);
+      next.set(entry.id, moved(h.get(old.id)));
+      next.delete(old.id);
+      return next;
+    });
+    const axes = getVariationAxes(entry.fontObj);
+    setVariationsByFont(v => {
+      if (!v[old.id]) return v;
+      const { [old.id]: coords, ...rest } = v;
+      if (!axes.length) return rest;
+      return { ...rest, [entry.id]: Object.fromEntries(axes.map(a => [a.tag, Math.min(a.maxValue, Math.max(a.minValue, coords[a.tag] ?? a.defaultValue))])) };
+    });
+    fontListRef.current = fontListRef.current.map((f, i) => (i === at ? entry : f));
+    setFontList(fontListRef.current);
+    if (!isActive) return;
+    setOverrides(nextOverrides);
+    latestRef.current = { ...latestRef.current, overrides: nextOverrides };
+    resetHistory(latestRef.current.globalSettings, nextOverrides);
+    setSelectedIndices(moved);
+    setLastSelectedIndex(movedOne);
+    setFocusedGlyphIndex(movedOne);
+    setInspectIndex(movedOne);
+    setHeldGlyph(null);
+    setErrorIndices(moved); // until the new outlines have been checked
+  };
   const loadFiles = async (files) => {
     const newFonts = [];
     for (const file of files) {
       const ext = fileExtension(file.name);
       if (!SUPPORTED_FONT_EXTENSIONS.includes(ext)) { toast.error(`${file.name}: unsupported file type.`); continue; }
-      // Checked per face, so one face closed from a collection can be opened again
-      const isLoaded = (sourceFormat) => [...fontListRef.current, ...newFonts].some(f => f.fileName === file.name && f.fileSize === file.size && (sourceFormat === undefined || f.sourceFormat === sourceFormat));
-      if (isLoaded() && !/^(ttc|otc)$/i.test(ext)) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
+      // Checked per face, so one face closed from a collection can be opened again. The bytes decide:
+      // a font exported again with only points moved often keeps its name and size
+      const isLoaded = ({ sourceFormat, buffer }) => {
+        const key = { fileName: file.name, fileSize: file.size, sourceFormat };
+        return newFonts.some(f => f.fileName === file.name && f.fileSize === file.size && f.sourceFormat === sourceFormat)
+          || sameBytes(fontListRef.current[openIndexOf(key)]?.buffer, buffer);
+      };
       try {
         const faces = await decodeFontFile(await file.arrayBuffer(), ext);
         if (faces.length === 0) throw new Error('the collection holds no fonts');
-        if (faces.every(face => isLoaded(face.sourceFormat))) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
+        if (faces.every(isLoaded)) { toast(`${file.name} is already loaded.`, { icon: 'ℹ️' }); continue; }
         for (let i = 0; i < faces.length; i++) {
-          if (isLoaded(faces[i].sourceFormat)) continue;
+          if (isLoaded(faces[i])) continue;
           try {
             newFonts.push(await parseFontFile({ ...faces[i], fileName: file.name, fileSize: file.size }, nextFontIdRef.current++, unicodeData.names));
           } catch (err) {
@@ -1068,17 +1141,20 @@ export default function GlyphScopeX() {
         continue;
       } catch (err) {
         console.error('Failed to parse', file.name, err);
-        // A TypeError comes from inside the font parser and means nothing to the user
-        const reason = err instanceof TypeError || !err?.message ? 'the file is damaged or a required table is missing' : err.message;
+        // A TypeError or RangeError comes from inside the font parser and means nothing to the user
+        const reason = err instanceof TypeError || err instanceof RangeError || !err?.message ? 'the file is damaged or a required table is missing' : err.message;
         toast.error(`Failed to load ${file.name}: ${reason}`);
       }
       await yieldToBrowser();
     }
 
     // The fonts restored from last time may have arrived while these were being read
-    const isOpen = (f) => fontListRef.current.some(o => o.fileName === f.fileName && o.fileSize === f.fileSize && o.sourceFormat === f.sourceFormat);
-    const fresh = newFonts.filter(f => !isOpen(f));
-    if (fresh.length < newFonts.length) toast(`${newFonts.length - fresh.length === 1 ? 'A font was' : 'Some fonts were'} already open.`, { icon: 'ℹ️' });
+    const fresh = newFonts.filter(f => openIndexOf(f) < 0);
+    const newer = newFonts.filter(f => openIndexOf(f) >= 0 && !sameBytes(fontListRef.current[openIndexOf(f)].buffer, f.buffer));
+    const already = newFonts.length - fresh.length - newer.length;
+    if (already > 0) toast(`${already === 1 ? 'A font was' : 'Some fonts were'} already open.`, { icon: 'ℹ️' });
+    newer.forEach(f => replaceFont(openIndexOf(f), f));
+    if (newer.length) toast.success(newer.length === 1 ? `${newer[0].fileName} was changed since it was opened: the new version is shown.` : `${newer.length} open fonts were replaced by their new versions.`);
     newFonts.length = 0;
     newFonts.push(...fresh);
     if (newFonts.length > 0) {
@@ -1112,7 +1188,8 @@ export default function GlyphScopeX() {
     if (name) entry.name = name;
     const prev = fontListRef.current;
     const at = projectId ? prev.findIndex(f => f.projectId === projectId) : -1;
-    const next = at >= 0 ? prev.map((f, i) => (i === at ? entry : f)) : [...prev, entry];
+    if (at >= 0) { replaceFont(at, entry); return entry.id; }
+    const next = [...prev, entry];
     fontListRef.current = next;
     setFontList(next);
     if (prev.length === 0) { setActiveFontIndex(0); resetHistory(latestRef.current.globalSettings, NO_OVERRIDES); resetGlyphState(); }
@@ -1122,13 +1199,20 @@ export default function GlyphScopeX() {
   const compareLabFont = async ({ editedId, originalBuffer, originalName, sourceKey }) => {
     let original = fontListRef.current.find(f => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}` === sourceKey && !f.projectId);
     if (!original && originalBuffer) {
-      original = await parseFontFile({ buffer: originalBuffer.slice(0), fileName: originalName || 'original.ttf', fileSize: originalBuffer.byteLength, sourceFormat: 'ttf' }, nextFontIdRef.current++, unicodeData.names);
+      // The size and format of the file it was opened from, so that file counts as open and its kept edits match
+      const [, size, format] = /\|(\d+)\|([^|]*)$/.exec(sourceKey || '') || [];
+      original = await parseFontFile({ buffer: originalBuffer.slice(0), fileName: originalName || 'original.ttf', fileSize: Number(size) || originalBuffer.byteLength, sourceFormat: format || 'ttf' }, nextFontIdRef.current++, unicodeData.names);
+      closedEditKeysRef.current.delete(fontEditsKey(original));
+      if (rememberFonts) applyStoredEdits([original], loadFontEdits());
       fontListRef.current = [...fontListRef.current, original];
       setFontList(fontListRef.current);
     }
     if (original) setComparePair({ a: original.id, b: editedId, at: Date.now() });
     goToView('compare');
   };
+
+  // The pair asked for is only for that visit: coming back later, Compare shows its own choice
+  useEffect(() => { if (viewMode !== 'compare') setComparePair(null); }, [viewMode]);
 
   // A removed font's Type Tester faces are let go at once, even when the Type Tester is closed
   useEffect(() => { forgetClosedFonts(fontList.map(f => f.id)); }, [fontList]);
@@ -1154,7 +1238,9 @@ export default function GlyphScopeX() {
         const unreadable = [];
         for (const rec of stored) {
           try {
-            restored.push(await parseFontFile({ buffer: rec.buffer, fileName: rec.fileName, fileSize: rec.fileSize, sourceFormat: rec.sourceFormat }, nextFontIdRef.current++, unicodeData.names));
+            const f = await parseFontFile({ buffer: rec.buffer, fileName: rec.fileName, fileSize: rec.fileSize, sourceFormat: rec.sourceFormat }, nextFontIdRef.current++, unicodeData.names);
+            if (rec.projectId) f.projectId = rec.projectId; // built in the Studio: still that project's font
+            restored.push(f);
           } catch (err) { console.warn('Stored font could not be read', rec.fileName, err); unreadable.push(rec.fileName); }
           await yieldToBrowser();
         }
@@ -1171,7 +1257,8 @@ export default function GlyphScopeX() {
         if (fontListRef.current.length > 0) {
           // Fonts opened while these were loading stay first; the remembered ones join after them
           const opened = new Set(fontListRef.current.map(fontKey));
-          const extra = restored.filter(f => !opened.has(fontKey(f)));
+          const builtAgain = new Set(fontListRef.current.map(f => f.projectId).filter(Boolean));
+          const extra = restored.filter(f => !opened.has(fontKey(f)) && !builtAgain.has(f.projectId));
           bringBackEdits(extra);
           if (extra.length) { fontListRef.current = [...fontListRef.current, ...extra]; setFontList(prev => [...prev, ...extra]); }
           return;
@@ -1236,6 +1323,7 @@ export default function GlyphScopeX() {
   }, [fontList, activeFontIndex, rememberFonts, fontsRestored]);
 
   // Each open font's per-glyph adjustments and clipping fixes are kept with it on this device
+  const editsFullRef = useRef(false); // said once that they no longer fit
   useEffect(() => {
     if (!fontsRestored) return undefined;
     if (!rememberFonts) { clearFontEdits(); return undefined; }
@@ -1257,14 +1345,18 @@ export default function GlyphScopeX() {
       // Keep the edits of remembered fonts that aren't open (too big to store, or not readable this time)
       const openKeys = new Set(open.map(e => e.key));
       const others = [...loadFontEdits()].filter(([key]) => !openKeys.has(key) && !closedEditKeysRef.current.has(key)).map(([key, e]) => ({ key, ...e }));
-      saveFontEdits([...open, ...others]);
+      const saved = saveFontEdits([...open, ...others]);
+      if (!saved && !editsFullRef.current) toast.error('There is no room left on this device to keep your latest glyph changes. They will be gone after a reload.', { id: 'edits-full', duration: 8000 });
+      editsFullRef.current = !saved;
     };
     const t = setTimeout(save, 500);
     window.addEventListener('pagehide', save);
     return () => { clearTimeout(t); window.removeEventListener('pagehide', save); };
   }, [fontList, activeFontIndex, overrides, clipHistory, variationsByFont, rememberFonts, fontsRestored, keptFontsVersion, globalSettings.positioning]);
 
+  /** Open fonts from a file field's event, or from a plain list of files (the Studio's start page). */
   const handleFileUpload = (e) => {
+    if (!e?.target) { processFiles(e); return; }
     const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = ''; // allow re-selecting the same file
     e.target.blur(); // so the arrow keys go back to the glyph grid
@@ -1388,8 +1480,9 @@ export default function GlyphScopeX() {
   };
   const handleDrop = (e) => {
     if (!isFileDrag(e)) return;
-    e.preventDefault();
     setIsDragging(false);
+    if (e.defaultPrevented) return; // a drop area inside the page has taken the files
+    e.preventDefault();
     processFiles(e.dataTransfer.files);
   };
 
@@ -1565,7 +1658,7 @@ export default function GlyphScopeX() {
 
     if (!beginProcessing()) return;
     const total = targets.length;
-    const toastId = toast.loading(`Exporting ${total} glyphs… 0%`);
+    const toastId = toast.loading(`Exporting ${plural(total, 'glyph')}… 0%`);
     try {
       const zip = new (await import('jszip')).default();
       const fontName = exportFontName();
@@ -1626,7 +1719,7 @@ export default function GlyphScopeX() {
           });
         }
         if (i % 100 === 99) {
-          toast.loading(`Exporting ${total} glyphs… ${Math.round(((i + 1) / total) * 100)}%`, { id: toastId });
+          toast.loading(`Exporting ${plural(total, 'glyph')}… ${Math.round(((i + 1) / total) * 100)}%`, { id: toastId });
           await yieldToBrowser();
         }
       }
@@ -1696,10 +1789,15 @@ export default function GlyphScopeX() {
     try {
       let unicodes;
       const glyphIds = new Set();
+      let missing = []; // typed characters the font doesn't have
       if (source === 'text') {
         // Ranges cover everything the font maps, also glyphs taken out of the list (typed text isn't filtered either)
         const mapped = new Set(Object.keys(font?.tables?.cmap?.glyphIndexMap || {}).map(Number));
-        unicodes = parseSubsetCodePoints(text, ranges, mapped.size ? mapped : codepointsOfGlyphs(activeFont.glyphs));
+        const available = mapped.size ? mapped : codepointsOfGlyphs(activeFont.glyphs);
+        unicodes = parseSubsetCodePoints(text, ranges, available);
+        if (unicodes.size && ![...unicodes].some(c => available.has(c))) throw new Error('this font has none of these characters.');
+        missing = [...unicodes].filter(c => !available.has(c)).map(c => String.fromCodePoint(c)).filter(ch => !/\p{Default_Ignorable_Code_Point}/u.test(ch))
+          .map(ch => (/[\p{L}\p{N}\p{P}\p{S}]/u.test(ch) ? ch : `U+${toHex(ch.codePointAt(0))}`));
       } else {
         const targets = subsetTargets;
         targets.forEach(g => glyphIds.add(g.index));
@@ -1732,7 +1830,8 @@ export default function GlyphScopeX() {
       const message = engine === 'HarfBuzz'
         ? `Subset created (${kb}). Shaping, ligatures and kerning are kept.`
         : `Subset created (${kb}) without layout features${isVariable && !pin ? ' or variable axes (it keeps the instance shown now)' : ''}: the full-featured subsetter could not read this font.`;
-      toast.success(message, { id: toastId, duration: 5000 });
+      const left = missing.length ? ` Not in this font: ${missing.slice(0, 12).join(' ')}${missing.length > 12 ? ` and ${missing.length - 12} more` : ''}.` : '';
+      toast.success(message + left, { id: toastId, duration: left ? 8000 : 5000 });
     } catch (e) {
       console.error(e);
       toast.error(`Failed to create subset: ${e?.message || 'unknown error'}`, { id: toastId });
@@ -1775,9 +1874,9 @@ export default function GlyphScopeX() {
         });
         const isCff = isCffData(data);
         const ext = isCff ? 'otf' : 'ttf';
-        let name = sanitizeFileName(`${base}.${ext}`);
+        let name = fileNameWithEnd(base, `.${ext}`);
         // Two instances can share a name; keep both files in the ZIP
-        for (let n = 2; files.some(f => f.name === name); n++) name = sanitizeFileName(`${base} (${n}).${ext}`);
+        for (let n = 2; files.some(f => f.name === name); n++) name = fileNameWithEnd(base, ` (${n}).${ext}`);
         files.push({ name, data });
       }
       if (files.length === 1) {
@@ -1850,7 +1949,9 @@ export default function GlyphScopeX() {
           meta: { font: getFontFamilyName(font), cellSize: layout.cell, columns: layout.cols, rows: layout.rows, width: layout.width, height: layout.height },
           frames: {},
         };
-        cells.forEach(({ g, x, y }, i) => { meta.frames[spriteKey(g)] = { x, y, w: layout.cell, h: layout.cell, index: i, glyphIndex: g.index, char: hasUnicode(g) ? String.fromCodePoint(g.unicode) : null, name: g.name || null }; });
+        // Two glyphs can share a name: each still gets a frame of its own
+        const frameKey = (g) => (Object.hasOwn(meta.frames, spriteKey(g)) ? `${spriteKey(g)}_${g.index}` : spriteKey(g));
+        cells.forEach(({ g, x, y }, i) => { meta.frames[frameKey(g)] = { x, y, w: layout.cell, h: layout.cell, index: i, glyphIndex: g.index, char: hasUnicode(g) ? String.fromCodePoint(g.unicode) : null, name: g.name || null }; });
         saveAs(new Blob([JSON.stringify(meta, null, 2)], { type: 'application/json' }), `${baseName}.json`);
       }
 
@@ -2068,7 +2169,8 @@ export default function GlyphScopeX() {
     keyHandlerRef.current = (e) => {
       // A control that handled the key itself (sidebar tabs, the width handle) keeps it.
       // Nothing to do on the loading screen (the values below are set only once the data is in).
-      if (e.defaultPrevented || !unicodeData) return;
+      // Alt with a key belongs to the browser (Alt+← is Back) and to the Studio.
+      if (e.defaultPrevented || !unicodeData || e.altKey) return;
       const tag = e.target.tagName;
       // Sliders, checkboxes, colour pickers and buttons don't take typed text, so shortcuts still work there
       const NON_TEXT_INPUTS = ['range', 'checkbox', 'radio', 'color', 'button', 'submit', 'reset', 'file', 'image'];
@@ -2095,9 +2197,9 @@ export default function GlyphScopeX() {
         if (inspectIndex !== null) { setInspectIndex(null); if (inspectGlyph) return; }
         if (isSidebarOpen && isPhoneLayout()) { setIsSidebarOpen(false); return; }
         // The glyph grid isn't showing in tool views, so don't silently drop a selection there.
-        // A panel over the grid (overview, kerning, specimen) closes, as the shortcut list says;
-        // the Type Tester and the Compare page are pages of their own and stay
-        if (isToolView) { if (!pageView) showAll(); return; }
+        // Overview, Kerning and Specimen close, as the shortcut list says; the Type Tester, Compare
+        // and the Studio hold work of their own and stay
+        if (isToolView) { if (['overview', 'kerning', 'specimen'].includes(viewMode)) showAll(); return; }
         deselectAllGlyphs();
         setFocusedGlyphIndex(null);
         return;
@@ -2123,7 +2225,7 @@ export default function GlyphScopeX() {
       // Undo and redo change glyph settings, which tool views don't show
       if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); if (!isToolView) handleUndo(); return; }
       if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); if (!isToolView) handleRedo(); return; }
-      if (mod && key === 'f' && !pageView) { e.preventDefault(); searchInputRef.current?.focus(); return; }
+      if (mod && key === 'f' && searchInputRef.current) { e.preventDefault(); searchInputRef.current.focus(); return; }
       if (isToolView || navGlyphs.length === 0) return;
       if (onControl && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' ', 'Enter', 'Delete', 'Backspace'].includes(e.key)) return;
       // Not the browser's select-all either: with only fixed cards on screen it would select the page text
@@ -2150,7 +2252,7 @@ export default function GlyphScopeX() {
       };
       // The grids of a page, top to bottom (each block in the All view starts a new grid)
       const pageGrids = (p) => {
-        if (viewMode === 'all') return (paginatedBlocks[p - 1] || []).filter(b => !collapsedBlocks.has(b.name)).map(b => b.glyphs).filter(l => l.length);
+        if (viewMode === 'all') return (paginatedBlocks[p - 1] || []).filter(b => !collapsedBlocks.has(b.foldKey)).map(b => b.glyphs).filter(l => l.length);
         if (viewMode === 'block') return [(activeBlock?.glyphs || []).slice((p - 1) * LARGE_BLOCK_PAGE_SIZE, p * LARGE_BLOCK_PAGE_SIZE)].filter(l => l.length);
         if (viewMode === 'errors') return [errorGlyphs.slice((p - 1) * ERROR_VIEW_PAGE_SIZE, p * ERROR_VIEW_PAGE_SIZE)].filter(l => l.length);
         return [];
@@ -2371,7 +2473,7 @@ export default function GlyphScopeX() {
   // A glyph that isn't in that list (a selection left out by the search, or not clipping) still opens
   const holds = (list) => inspectIndex !== null && list.some(g => g.index === inspectIndex);
   // Folded blocks are skipped, as the arrow keys in the grid skip them
-  const openOrder = collapsedBlocks.size ? paginatedBlocks.flat().filter(b => !collapsedBlocks.has(b.name)).flatMap(b => b.glyphs) : screenOrder;
+  const openOrder = collapsedBlocks.size ? paginatedBlocks.flat().filter(b => !collapsedBlocks.has(b.foldKey)).flatMap(b => b.glyphs) : screenOrder;
   const glyphByIndex = new Map();
   if (viewMode === 'errors') glyphs.forEach(g => glyphByIndex.set(g.index, g));
   const fixedThisTime = viewMode === 'errors' && clipSession ? [...clipSession.fixed].reverse().map(i => glyphByIndex.get(i)).filter(Boolean) : [];
@@ -2508,7 +2610,8 @@ export default function GlyphScopeX() {
       {/* After the dialogs so a licence warning opened from one of them shows on top */}
       <ConfirmationModal isOpen={confirmState.isOpen} title={confirmState.title} message={confirmState.message} confirmText={confirmState.confirmText} onConfirm={confirmState.onConfirm} onCancel={closeConfirm} isDangerous={confirmState.isDangerous} />
 
-      {isBusy && (<div className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-brand-600 dark:text-brand-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading fonts…</span></div></div>)}
+      <div role="status" className="sr-only">{isBusy ? 'Loading fonts…' : ''}</div>
+      {isBusy && (<div aria-hidden="true" className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-brand-600 dark:text-brand-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading fonts…</span></div></div>)}
       {isDragging && (<div className="absolute inset-0 z-50 bg-brand-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop fonts here</h2><p className="text-brand-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
             {!labChrome && <header className="min-h-14 sm:min-h-16 py-2 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex flex-wrap items-center justify-between pl-2 pr-3 sm:pr-4 lg:pr-6 md:pl-0 shrink-0 z-30 gap-x-2 sm:gap-x-3 gap-y-2">
@@ -2533,7 +2636,7 @@ export default function GlyphScopeX() {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" size={16} />
                 <input ref={searchInputRef} type="text" aria-label="Search glyphs" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-brand-300 dark:focus:border-brand-700 rounded-xl text-sm focus:ring-4 focus:ring-brand-500/15 outline-none transition" />
                 {searchInput ? (
-                  <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:text-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
+                  <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); searchInputRef.current?.focus(); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:text-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
                 ) : (
                   <kbd className="hidden 2xl:block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] tabular-nums text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 bg-white dark:bg-gray-900">{MOD_KEY} F</kbd>
                 )}
@@ -2560,7 +2663,7 @@ export default function GlyphScopeX() {
             {place === 'overview' && font && (
               <div role="tablist" aria-label="Overview pages" onKeyDown={tabKeys} className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
                 {[['overview', 'Summary'], ['kerning', 'Kerning'], ['specimen', 'Specimen']].map(([id, label]) => (
-                  <button key={id} type="button" role="tab" aria-selected={viewMode === id} tabIndex={viewMode === id ? 0 : -1} onClick={() => { if (viewMode !== id) goToView(id); }} className={cn('px-2.5 py-1 rounded-md text-xs font-medium', viewMode === id ? 'bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200')}>{label}</button>
+                  <button key={id} type="button" role="tab" aria-selected={viewMode === id} tabIndex={viewMode === id ? 0 : -1} onClick={() => { if (viewMode !== id) goToView(id); }} className={cn('px-2.5 py-1 rounded-md text-xs font-medium', viewMode === id ? 'bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white' : 'text-gray-600 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200')}>{label}</button>
                 ))}
               </div>
             )}
@@ -2643,7 +2746,7 @@ export default function GlyphScopeX() {
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300 font-medium" title={activeCoordsKey}><Sparkles size={11} /> {activeInstanceName}</span>
             )}
             <span className="text-gray-300 dark:text-gray-600">•</span>
-            <span>{filteredGlyphs.length.toLocaleString()}{searchTerm ? ` of ${glyphs.length.toLocaleString()}` : ''} glyphs</span>
+            <span>{searchTerm ? `${filteredGlyphs.length.toLocaleString()} of ` : ''}{plural(glyphs.length, 'glyph')}</span>
             <span className="text-gray-300 dark:text-gray-600">•</span>
             <span>{plural(blocks.length, 'block')}</span>
             <span className="hidden sm:inline text-gray-300 dark:text-gray-600">•</span>
@@ -2686,7 +2789,7 @@ export default function GlyphScopeX() {
                 <ViewErrorBoundary key={`${viewMode}-${activeFont.id}`} onClose={showAll}>
                 <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
                   {viewMode === 'kerning' && <KerningView key={activeFont.id} fontEntry={activeFont} />}
-                  {viewMode === 'specimen' && <SpecimenView key={activeFont.id} fontEntry={activeFont} />}
+                  {viewMode === 'specimen' && <SpecimenView key={activeFont.id} fontEntry={activeFont} coords={activeCoords} />}
                 </Suspense>
                 </ViewErrorBoundary>
               )}
@@ -2756,7 +2859,7 @@ export default function GlyphScopeX() {
               {viewMode === 'all' && (
                 <div className="pb-32 min-h-full">
                   {(paginatedBlocks[page - 1] || []).map((block) => {
-                    const collapseKey = block.name; // Not the first glyph: a search or a removal would open the block again
+                    const collapseKey = block.foldKey;
                     return (
                       <BlockSection
                         key={collapseKey}

@@ -2,7 +2,8 @@
 // sized so its headline or capital height meets the font's own line. It stays while the letter is
 // drawn over it (meta.guide keeps where it stood).
 
-import { sourceOf } from '../fontlab/engine/source';
+import { setMeta, sourceOf } from '../fontlab/engine/source';
+import { setSpacing } from '../fontlab/engine/edits';
 
 export const GHOST_FONT = '"Noto Sans Bengali", "Noto Sans Devanagari", "Nirmala UI", "Bangla Sangam MN", "Segoe UI", system-ui, sans-serif';
 const HEADLINE = [[/[\u0980-\u09FF]/, 'ক'], [/[\u0900-\u097F]/, 'न'], [/[\u0A00-\u0A7F]/, 'ਨ']];
@@ -42,7 +43,13 @@ export const ghostBox = (p, text) => {
 };
 
 /** Whether a glyph still has the width every new glyph starts with: then it takes the ghost's. */
-export const hasStartWidth = (p, g) => [0.5, 0.55].some(k => g.advance === Math.round(p.upm * k));
+export const hasStartWidth = (p, g) => !g.meta?.widthSet && [0.5, 0.55].some(k => g.advance === Math.round(p.upm * k));
+
+/** A width given by hand. An empty glyph may be given the very width new glyphs have: that is noted, so drawing keeps it. */
+export const setOwnWidth = (p, gid, advance) => {
+  const q = setSpacing(p, gid, { advance }); const g = q.glyphs[gid];
+  return !g.contours?.length && !g.components?.length && hasStartWidth(q, g) ? setMeta(q, [gid], { widthSet: true }) : q;
+};
 
 /** The width a glyph shows: an empty one that was never spaced has its pale letter's width. */
 export const shownAdvance = (p, g) => {

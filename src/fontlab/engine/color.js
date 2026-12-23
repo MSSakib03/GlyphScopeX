@@ -12,6 +12,7 @@ import { sourceOf, setSource, setMeta, metaOf } from './source';
 import { addGlyph } from './edits';
 import { Reader } from './binary';
 import { exactBounds } from './outline';
+import { resolveContours } from './project';
 import { gradientColr } from './colorGradients';
 
 export const FOREGROUND = -1;
@@ -59,7 +60,7 @@ export const addPaletteColor = (p, color) => {
   return { project: setPalettes(p, pals.map(pl => [...pl, c])), index: pals[0].length };
 };
 
-export const setColorLayers = (p, gid, layers) => setMeta(p, [gid], { colorLayers: layers?.length ? layers.map(l => ({ glyph: l.glyph, color: Number.isInteger(l.color) ? l.color : FOREGROUND })) : undefined });
+export const setColorLayers = (p, gid, layers) => setMeta(p, [gid], { colorLayers: layers?.length ? layers.map(l => ({ glyph: l.glyph, color: Number.isInteger(l.color) ? l.color : FOREGROUND, ...(l.paint !== undefined ? { paint: l.paint } : {}) })) : undefined });
 
 /**
  * Add a layer to a glyph: a new glyph (named after it: A.layer1, A.layer2…) with a copy of an
@@ -73,7 +74,7 @@ export const addColorLayer = (p, gid, { contours, color = 0, advance } = {}) => 
   const taken = new Set(q.glyphs.map(x => x.name));
   let k = layers.length + 1; let name = `${g.name}.layer${k}`;
   while (taken.has(name)) name = `${g.name}.layer${++k}`;
-  const src = contours ?? g.contours;
+  const src = contours ?? resolveContours(q, gid);
   q = addGlyph(q, { name, advance: advance ?? g.advance, contours: src.map(c => c.map(pt => ({ ...pt }))) });
   const nid = q.glyphs.length - 1;
   q = setMeta(q, [nid], { tags: ['colour layer'] });
@@ -125,7 +126,7 @@ export const addShadowLayer = (p, gid, { dx = 40, dy = -40, color = '#00000059' 
   let layers = colorLayersOf(q, gid);
   // a glyph that was not in colour keeps its own look on top, in the text colour
   if (!layers.length) { q = addColorLayer(q, gid, { color: FOREGROUND }).project; layers = colorLayersOf(q, gid); }
-  const moved = q.glyphs[gid].contours.map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x + dx), y: Math.round(pt.y + dy) })));
+  const moved = resolveContours(q, gid).map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x + dx), y: Math.round(pt.y + dy) })));
   const r = addColorLayer(q, gid, { contours: moved, color: idx });
   // the new layer goes to the back
   const all = colorLayersOf(r.project, gid);
@@ -146,10 +147,12 @@ export const moveColorLayer = (p, gid, index, by) => {
 // ---------------------------------------------------------------------------
 
 /**
- * A gradient for a layer, kept in `meta.paints` by the layer's glyph name:
- * { type: 'linear' | 'radial', to: palette index, angle } (from the layer's own colour to `to`). null: plain.
+ * A gradient for a layer: { type: 'linear' | 'radial', to: palette index, angle } (from the layer's own
+ * colour to `to`), null: plain. With `at`, the layer's number, it is kept on that layer; older
+ * projects keep it in `meta.paints` by the layer's glyph name.
  */
-export const setLayerPaint = (p, gid, layer, paint) => { const all = { ...(metaOf(p.glyphs[gid]).paints || {}) }; if (paint) all[layer] = paint; else delete all[layer]; return setMeta(p, [gid], { paints: Object.keys(all).length ? all : undefined }); };
+export const setLayerPaint = (p, gid, layer, paint, at = null) => { if (at !== null) return setColorLayers(p, gid, colorLayersOf(p, gid).map((l, i) => (i === at ? { ...l, paint: paint || null } : l))); const all = { ...(metaOf(p.glyphs[gid]).paints || {}) }; if (paint) all[layer] = paint; else delete all[layer]; return setMeta(p, [gid], { paints: Object.keys(all).length ? all : undefined }); };
+const paintOf = (g, l) => (l.paint !== undefined ? l.paint : g.meta?.paints?.[l.glyph]) || null;
 /** Where a gradient runs over a drawing: { x0, y0, x1, y1 } or, for a round one, { cx, cy, r }. */
 export const paintLine = (contours, paint) => {
   const b = exactBounds(contours) || { xMin: 0, yMin: 0, xMax: 1, yMax: 1 }; const cx = (b.xMin + b.xMax) / 2; const cy = (b.yMin + b.yMax) / 2; const w = b.xMax - b.xMin; const h = b.yMax - b.yMin;
@@ -194,10 +197,10 @@ export const writeColorTables = (p, { flat = false } = {}) => {
   });
   const ok = (i) => (i >= 0 && i < nColors ? i : 0xFFFF);
   const rich = flat ? [] : p.glyphs.flatMap((g, gid) => {
-    const paints = g.meta?.paints; if (g.removed || !paints) return [];
-    const layers = (g.meta.colorLayers || []).filter(l => ids.has(l.glyph));
-    if (!layers.some(l => paints[l.glyph])) return [];
-    return [{ gid, layers: layers.map((l) => { const lg = ids.get(l.glyph); const paint = paints[l.glyph]; return { gid: lg, color: ok(l.color), ...(paint ? { paint: { ...paint, to: ok(paint.to), line: paintLine(p.glyphs[lg].contours, paint) } } : {}) }; }) }];
+    if (g.removed) return [];
+    const layers = (g.meta?.colorLayers || []).filter(l => ids.has(l.glyph));
+    if (!layers.some(l => paintOf(g, l))) return [];
+    return [{ gid, layers: layers.map((l) => { const lg = ids.get(l.glyph); const paint = paintOf(g, l); return { gid: lg, color: ok(l.color), ...(paint ? { paint: { ...paint, to: ok(paint.to), line: paintLine(resolveContours(p, lg), paint) } } : {}) }; }) }];
   });
   return { COLR: rich.length ? gradientColr(colr, rich) : colr, CPAL: cpal };
 };
@@ -262,8 +265,8 @@ export const colorDrawing = (p, gid, { palette = 0, fg = 'currentColor', ids = n
   const out = [];
   layers.forEach((l) => {
     const lg = ids ? ids.get(l.glyph) ?? -1 : p.glyphs.findIndex(x => x.name === l.glyph);
-    const css = (i) => (i >= 0 && pal[i] ? cssColor(pal[i]) : fg); const paint = p.glyphs[gid].meta.paints?.[l.glyph];
-    if (lg >= 0) out.push({ gid: lg, fill: css(l.color), ...(paint ? { paint: { ...paint, from: css(l.color), toCss: css(paint.to), line: paintLine(p.glyphs[lg].contours, paint) } } : {}) });
+    const css = (i) => (i >= 0 && pal[i] ? cssColor(pal[i]) : fg); const paint = paintOf(p.glyphs[gid], l);
+    if (lg >= 0) out.push({ gid: lg, fill: css(l.color), ...(paint ? { paint: { ...paint, from: css(l.color), toCss: css(paint.to), line: paintLine(resolveContours(p, lg), paint) } } : {}) });
   });
   return out.length ? out : null;
 };
@@ -273,10 +276,11 @@ export const removePaletteColor = (p, index) => {
   const pals = palettesOf(p);
   if (!pals.length || pals[0].length <= 1) return p;
   let q = setPalettes(p, pals.map(pl => pl.filter((_, i) => i !== index)));
+  const moved = (i) => (i === index ? FOREGROUND : i > index ? i - 1 : i);
   const glyphs = q.glyphs.map((g) => {
-    const ls = g.meta?.colorLayers;
-    if (!ls?.some(l => l.color >= index)) return g;
-    return { ...g, meta: { ...g.meta, colorLayers: ls.map(l => ({ ...l, color: l.color === index ? FOREGROUND : l.color > index ? l.color - 1 : l.color })) } };
+    const ls = g.meta?.colorLayers; const paints = g.meta?.paints; const ends = Object.entries(paints || {});
+    if (!ls?.some(l => l.color >= index || l.paint?.to >= index) && !ends.some(([, x]) => x.to >= index)) return g;
+    return { ...g, meta: { ...g.meta, ...(ls && { colorLayers: ls.map(l => ({ ...l, color: moved(l.color), ...(l.paint && { paint: { ...l.paint, to: moved(l.paint.to) } }) })) }), ...(paints && { paints: Object.fromEntries(ends.map(([n, x]) => [n, { ...x, to: moved(x.to) }])) }) } };
   });
   q = { ...q, glyphs };
   return q;

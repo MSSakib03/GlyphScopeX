@@ -20,15 +20,15 @@ export const Button = ({ children, onClick, variant = 'primary', className, disa
   );
 };
 
-/** Row of toggle buttons where exactly one option is active. */
-export const Segmented = ({ options, value, onChange, size = 'sm' }) => (
-  <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
-    {options.map(({ value: v, label, icon: Icon, title }) => (
+/** Row of toggle buttons where exactly one option is active; `ariaLabel` says what they set. */
+export const Segmented = ({ options, value, onChange, size = 'sm', ariaLabel }) => (
+  <div role={ariaLabel ? 'group' : undefined} aria-label={ariaLabel} className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+    {options.map(({ value: v, label, icon: Icon, title, disabled }) => (
       <button
-        type="button" key={v} onClick={() => onChange(v)} title={title} aria-pressed={value === v}
-        className={cn("flex-1 min-w-0 px-1 rounded-md flex items-center justify-center gap-1.5 font-medium leading-tight transition-all",
+        type="button" key={v} onClick={() => onChange(v)} title={title} disabled={disabled} aria-pressed={value === v}
+        className={cn("flex-1 min-w-0 px-1 rounded-md flex items-center justify-center gap-1.5 font-medium leading-tight transition-all disabled:opacity-50",
           size === 'xs' ? "text-[11px] py-1" : "text-xs py-1.5",
-          value === v ? "bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300" : "text-gray-500 hover:text-gray-800 dark:hover:text-gray-200")}
+          value === v ? "bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300" : "text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200")}
       >
         {Icon && <Icon size={13} className="shrink-0 max-[420px]:hidden" />}{label}
       </button>
@@ -358,7 +358,7 @@ const SHORTCUT_GROUPS = [
   ['Studio (all its commands: ' + MOD_KEY + '+K)', [
     [['V', 'A', 'P', 'N'], 'Select, points, pen, pencil'],
     [['Shift+P', 'Shift+E', 'W'], 'Rapid pen, eraser, mesh warp'],
-    [['1', '2', '3'], 'Draw, space and kern modes'],
+    [['1', '2', '3'], 'Draw, Metrics and Kerning modes'],
     [['←→↑↓'], 'Nudge points (Shift 10, ' + MOD_KEY + ' 100); in Space and Kern modes, change the spacing'],
     [[MOD_KEY, 'Z'], 'Undo (the History panel goes back further)'],
     [['Alt', 'T'], 'A new text tab'],

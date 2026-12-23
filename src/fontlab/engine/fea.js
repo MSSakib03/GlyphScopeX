@@ -2,27 +2,53 @@
 // the font's own GSUB as code (read only), and a parser that turns code back into rules.
 //
 // The parser covers what the rules can hold: single, ligature, multiple and alternate
-// substitutions, kerning pairs (with classes and kerning groups), glyph classes, feature and
-// named lookup blocks. Everything else (contextual rules, mark positioning, tables) is reported
-// with its line so nothing is dropped without a word.
+// substitutions, one glyph replaced in context, rules for one language, kerning pairs (with
+// classes and kerning groups), glyph classes, feature and named lookup blocks. Everything else
+// (mark positioning, tables) is reported with its line so nothing is dropped without a word.
 
 import { feaGlyph, gsubToFea } from './ufo';
+import { uniName } from './project';
 import { sourceOf } from './source';
+import { setKerning } from './kerning';
 import { readKerning } from './varLayout';
+import { SCRIPT_BY_ID, scriptOf } from './scripts';
 
 const KERN1 = '@kern1.'; const KERN2 = '@kern2.';
 const isKernGroup = (n) => n.startsWith(KERN1) || n.startsWith(KERN2);
-const feaClassName = (n) => `@${n.slice(1).replace(/[^A-Za-z0-9_.]/g, '_')}`;
+/** The name each class has in code: only plain letters there, and no two alike (group name → @name). */
+const classNames = (groups) => {
+  const out = new Map(); const used = new Set();
+  const plain = (n) => /^@?[A-Za-z0-9_.]+$/.test(n);
+  // names that can stay as they are choose first
+  Object.keys(groups).sort((a, b) => plain(b) - plain(a) || (a < b ? -1 : 1)).forEach((n) => {
+    const want = `@${[...n.replace(/^@/, '')].map(c => (/[A-Za-z0-9_.]/.test(c) ? c : c.codePointAt(0) > 126 ? uniName(c.codePointAt(0)) : '_')).join('')}`;
+    let name = want; for (let k = 2; used.has(name); k++) name = `${want}_${k}`;
+    used.add(name); out.set(n, name);
+  });
+  return out;
+};
+const DESIGNED = ['cycle', 'edge', 'fit']; // made on the Design page
+/** What the code has no way to say: rules, pairs and groups with glyph names it can't hold. */
+const leftOut = (p) => {
+  const src = sourceOf(p); const groups = src.groups || {}; const no = (n) => !feaGlyph(n);
+  const dropped = new Set(Object.keys(groups).filter(n => groups[n].length && groups[n].every(no)));
+  return {
+    rules: (p.rules || []).filter(r => !DESIGNED.includes(r.kind) && [r.input, r.output, r.outputs, r.alternates, r.backtrack, r.lookahead].flat(3).some(n => n && no(n))),
+    kerning: Object.fromEntries(Object.entries(src.kerning || {}).filter(([k]) => k.split('|').some(n => (n.startsWith('@') ? !groups[n] || dropped.has(n) : no(n))))),
+    members: Object.fromEntries(Object.entries(groups).map(([n, m]) => [n, m.filter(no)]).filter(([, m]) => m.length)),
+    dropped,
+  };
+};
+/** The script to name before a language: the one the rule's glyphs are written in. */
+const scriptFor = (p, r) => { const g = p.glyphs.find(x => !x.removed && x.unicodes.length && r.input.flat().includes(x.name)); return (g && SCRIPT_BY_ID[scriptOf(g.unicodes[0])]?.ot?.slice(-1)[0]) || 'latn'; };
 
 /** The project's own rules and kerning as feature code. */
 export const projectToFea = (p) => {
   const lines = [];
   const src = sourceOf(p);
   const groups = src.groups || {};
-  const usedGroups = new Set();
-  Object.keys(src.kerning || {}).forEach(k => k.split('|').forEach(n => { if (n.startsWith('@')) usedGroups.add(n); }));
-  Object.keys(groups).filter(n => !isKernGroup(n)).forEach(n => usedGroups.add(n));
-  const classLines = [...usedGroups].filter(n => groups[n]?.length).sort().map(n => `${feaClassName(n)} = [${groups[n].map(feaGlyph).filter(Boolean).join(' ')}];`);
+  const names = classNames(groups); const apart = leftOut(p);
+  const classLines = Object.keys(groups).filter(n => groups[n].length && !apart.dropped.has(n)).sort().map(n => `${names.get(n)} = [${groups[n].map(feaGlyph).filter(Boolean).join(' ')}];`);
   if (classLines.length) lines.push('# Glyph classes and kerning groups', ...classLines, '');
 
   const byFeature = new Map();
@@ -30,20 +56,23 @@ export const projectToFea = (p) => {
   const skipped = [];
   const FLAG_NAMES = [[1, 'RightToLeft'], [2, 'IgnoreBaseGlyphs'], [4, 'IgnoreLigatures'], [8, 'IgnoreMarks']];
   const flagLine = (f) => `lookupflag ${f ? FLAG_NAMES.filter(([b]) => f & b).map(([, n]) => n).join(' ') : '0'};`;
-  const lastFlag = new Map();
-  const pushRule = (tag, flag, line) => {
-    if ((lastFlag.get(tag) || 0) !== (flag || 0)) { push(tag, flagLine(flag || 0)); lastFlag.set(tag, flag || 0); }
+  const lastFlag = new Map(); const lastLang = new Map();
+  const pushRule = (r, line) => {
+    const tag = r.feature; const flag = r.flag || 0; const lang = (r.lang || '').trim();
+    if ((lastLang.get(tag) || '') !== lang) { push(tag, `script ${scriptFor(p, r)};`); push(tag, `language ${lang};`); lastLang.set(tag, lang); lastFlag.set(tag, 0); }
+    if ((lastFlag.get(tag) || 0) !== flag) { push(tag, flagLine(flag)); lastFlag.set(tag, flag); }
     push(tag, line);
   };
   const setText = (names) => { const g = names.map(feaGlyph); if (g.some(x => !x)) return null; return g.length === 1 ? g[0] : `[${g.join(' ')}]`; };
   const made = { cycle: 'forms used in turn', edge: 'forms for the start or end of a word', fit: 'signs as wide as their letter' };
-  (p.rules || []).forEach((r) => {
+  // the rules for every language first: a language statement holds until the end of the feature
+  [...(p.rules || [])].sort((a, b) => ((a.lang || '') < (b.lang || '') ? -1 : (a.lang || '') > (b.lang || '') ? 1 : 0)).forEach((r) => {
     if (made[r.kind]) { lines.push(`# Made on the Design page and kept as it is: ${made[r.kind]} (${r.input.map(feaGlyph).filter(Boolean).join(' ')})`); return; }
     if (r.kind === 'ctx') {
       const parts = [...(r.backtrack || []).map(setText), ...r.input.map(x => { const t = setText(x); return t && `${t}'`; }), ...(r.lookahead || []).map(setText)];
       const out = setText([].concat(r.output));
       if (parts.some(x => !x) || !out) { skipped.push('a rule in context'); return; }
-      pushRule(r.feature, r.flag, `sub ${parts.join(' ')} by ${out};`);
+      pushRule(r, `sub ${parts.join(' ')} by ${out};`);
       return;
     }
     const input = r.input.map(feaGlyph);
@@ -54,10 +83,10 @@ export const projectToFea = (p) => {
     }
     const outs = (r.kind === 'alt' ? r.alternates || [] : r.outputs?.length ? r.outputs : [r.output]).map(feaGlyph);
     if (input.some(x => !x) || !outs.length || outs.some(x => !x)) { skipped.push(r.input.join(' ')); return; }
-    pushRule(r.feature, r.flag, r.kind === 'alt' ? `sub ${input[0]} from [${outs.join(' ')}];` : `sub ${input.join(' ')} by ${outs.join(' ')};`);
+    pushRule(r, r.kind === 'alt' ? `sub ${input[0]} from [${outs.join(' ')}];` : `sub ${input.join(' ')} by ${outs.join(' ')};`);
   });
   // kerning: exceptions (glyph pairs) first, so they win over group pairs as in AFDKO
-  const ref = (n) => (n.startsWith('@') ? feaClassName(n) : feaGlyph(n));
+  const ref = (n) => (n.startsWith('@') ? !apart.dropped.has(n) && names.get(n) : feaGlyph(n));
   const kern = Object.entries(src.kerning || {}).map(([k, v]) => { const [l, r] = k.split('|'); return { l, r, v, rank: (l.startsWith('@') ? 1 : 0) + (r.startsWith('@') ? 1 : 0) }; })
     .sort((a, b) => a.rank - b.rank || a.l.localeCompare(b.l) || a.r.localeCompare(b.r));
   kern.forEach(({ l, r, v, rank }) => {
@@ -68,7 +97,8 @@ export const projectToFea = (p) => {
   [...byFeature.keys()].sort((a, b) => (a === 'kern') - (b === 'kern') || a.localeCompare(b)).forEach((tag) => {
     lines.push(`feature ${tag} {`, ...byFeature.get(tag).map(l => `  ${l}`), `} ${tag};`, '');
   });
-  if (skipped.length) lines.push(`# Not written (names feature code can't hold): ${skipped.slice(0, 20).join(', ')}${skipped.length > 20 ? ' …' : ''}`);
+  Object.values(apart.members).forEach(m => skipped.push(...m));
+  if (skipped.length) lines.push(`# Not written, and kept as they are (names feature code can't hold): ${skipped.slice(0, 20).join(', ')}${skipped.length > 20 ? ' …' : ''}`);
   return lines.join('\n').trim() + (lines.length ? '\n' : '');
 };
 
@@ -105,25 +135,30 @@ const tokenize = (text) => {
   return out;
 };
 
-const IGNORED = new Set(['script', 'language', 'lookupflag', 'subtable', 'useExtension', 'featureNames', 'parameters', 'sizemenuname', 'cvParameters']);
+const IGNORED = new Set(['subtable', 'useExtension', 'featureNames', 'parameters', 'sizemenuname', 'cvParameters']);
+const NUMBER = /^-?\d+(\.\d+)?$/;
 
 /**
  * Turn feature code into rules, kerning and groups.
  * @param {string} text
  * @param {object} p  the project (to check glyph names)
- * @returns {{ rules: object[], kerning: Record<string, number>, groups: Record<string, string[]>, problems: { line: number, message: string }[], counts: { rules: number, pairs: number } }}
+ * @returns {{ rules: object[], kerning: Record<string, number>, groups: Record<string, string[]>, classes: Record<string, string[]>, problems: { line: number, message: string }[], counts: { rules: number, pairs: number } }}
  */
 export const parseFea = (text, p) => {
   const tokens = tokenize(text);
   const names = new Set(p.glyphs.filter(g => !g.removed).map(g => g.name));
   const classes = new Map(); // '@name' → names
+  const classLine = new Map(); // '@name' → its line
+  const ownName = new Map([...classNames(sourceOf(p).groups || {})].map(([n, code]) => [code, n]));
   const lookups = new Map(); // name → statements
+  const uncalled = new Map(); // lookup written outside the features and not called yet → its line
   const problems = [];
   const rules = []; const kerning = {}; const groups = {};
   let i = 0;
   const peek = () => tokens[i]?.t; const line = () => tokens[i]?.line ?? tokens[tokens.length - 1]?.line ?? 0;
   const next = () => tokens[i++];
-  const skipStatement = () => { while (i < tokens.length && peek() !== ';') { if (peek() === '{') { skipBlock(); return; } i++; } i++; };
+  // up to the end of the statement; the brace that closes the block around it stays
+  const skipStatement = () => { while (i < tokens.length && peek() !== ';' && peek() !== '}') { if (peek() === '{') { skipBlock(); return; } i++; } if (peek() === ';') i++; };
   const skipBlock = () => { let depth = 0; while (i < tokens.length) { const t = next().t; if (t === '{') depth++; else if (t === '}') { depth--; if (depth === 0) { while (i < tokens.length && peek() !== ';') i++; i++; return; } } } };
   const glyphName = (t) => t.replace(/^\\/, '');
 
@@ -134,7 +169,7 @@ export const parseFea = (text, p) => {
       next(); const list = [];
       while (i < tokens.length && peek() !== ']') {
         const x = next().t;
-        if (x.startsWith('@')) list.push(...(classes.get(x) || []));
+        if (x.startsWith('@')) { if (!classes.has(x)) return { error: `Unknown class ${x}` }; list.push(...classes.get(x)); }
         else if (x !== '-') list.push(glyphName(x));
         else return { error: 'Glyph ranges (a - z) aren’t supported; list the glyphs.' };
       }
@@ -142,12 +177,13 @@ export const parseFea = (text, p) => {
       return { names: list };
     }
     if (t?.startsWith('@')) { next(); if (!classes.has(t)) return { error: `Unknown class ${t}` }; return { names: classes.get(t), cls: t }; }
-    if (!t || ['by', 'from', ';', "'"].includes(t)) return { error: 'Expected a glyph' };
+    if (!t || ['by', 'from', ';', "'", '{', '}', ']', '='].includes(t)) return { error: 'Expected a glyph' };
     next();
     return { names: [glyphName(t)] };
   };
 
-  let flag = 0;
+  let flag = 0; let lang = ''; let script = '';
+  const closed = (what, at, name) => { if (i >= tokens.length) problems.push({ line: at, message: `The ${what} is not closed: } ${name}; is missing.` }); };
   const FLAG_BITS = { RightToLeft: 1, IgnoreBaseGlyphs: 2, IgnoreLigatures: 4, IgnoreMarks: 8 };
   const statement = (feature, sink) => {
     const at = line();
@@ -166,18 +202,20 @@ export const parseFea = (text, p) => {
       flag = f & 15;
       return;
     }
+    if (kw === 'script') { next(); script = peek() === 'DFLT' ? '' : peek() || ''; skipStatement(); flag = 0; lang = ''; return; }
+    if (kw === 'language') { next(); lang = peek() === 'dflt' ? '' : peek() || ''; skipStatement(); return; }
     if (kw === 'sub' || kw === 'substitute' || kw === 'rsub' || kw === 'reversesub' || kw === 'ignore') {
       if (kw !== 'sub' && kw !== 'substitute') { problems.push({ line: at, message: `${kw} rules aren’t supported here.` }); skipStatement(); return; }
       next();
       const lhs = [];
-      while (i < tokens.length && !['by', 'from', ';'].includes(peek())) {
+      while (i < tokens.length && !['by', 'from', ';', '}'].includes(peek())) {
         if (peek() === 'lookup') { problems.push({ line: at, message: 'Calling a lookup from a rule isn’t supported; write the replacement with “by”.' }); skipStatement(); return; }
         const s = readSet(); if (s.error) { problems.push({ line: at, message: s.error }); skipStatement(); return; }
         if (peek() === "'") { next(); s.marked = true; }
         lhs.push(s);
       }
       const marked = lhs.map((s, k) => (s.marked ? k : -1)).filter(k => k >= 0);
-      const how = next()?.t;
+      const how = peek() === '}' ? ';' : next()?.t;
       if (how === ';') { problems.push({ line: at, message: 'A substitution needs “by” or “from”.' }); return; }
       const rhs = [];
       while (i < tokens.length && peek() !== ';') { const s = readSet(); if (s.error) { problems.push({ line: at, message: s.error }); skipStatement(); return; } rhs.push(s); }
@@ -220,7 +258,7 @@ export const parseFea = (text, p) => {
       if (kw === 'enum') next();
       next();
       const sets = [];
-      while (i < tokens.length && peek() !== ';' && !/^-?\d+$/.test(peek()) && !peek().startsWith('<')) {
+      while (i < tokens.length && peek() !== ';' && !NUMBER.test(peek()) && !peek().startsWith('<')) {
         if (['base', 'mark', 'ligature', 'cursive'].includes(peek())) { problems.push({ line: at, message: 'Mark and cursive positioning come from anchors in Marks; the line was skipped.' }); skipStatement(); return; }
         if (peek() === "'") { problems.push({ line: at, message: 'Contextual positioning isn’t supported; the line was skipped.' }); skipStatement(); return; }
         const s = readSet(); if (s.error) { problems.push({ line: at, message: s.error }); skipStatement(); return; }
@@ -233,25 +271,26 @@ export const parseFea = (text, p) => {
         else if (nums.length === 4 && nums.every(Number.isFinite) && !nums[0] && !nums[1] && !nums[3]) value = String(nums[2]);
         else { problems.push({ line: at, message: 'Only kerning values (one number) are supported.' }); skipStatement(); return; }
       }
-      next();
-      if (sets.length !== 2 || !/^-?\d+$/.test(value || '')) { problems.push({ line: at, message: 'Single adjustments aren’t supported; write kerning as: pos A V -40;' }); if (peek() === ';') next(); else skipStatement(); return; }
-      if (peek() === ';') next();
-      sink.push({ kind: 'kernpair', left: sets[0], right: sets[1], value: Number(value), line: at });
+      if (sets.length !== 2 || !NUMBER.test(value || '')) { problems.push({ line: at, message: sets.length === 2 ? 'This pair has no value; write kerning as: pos A V -40;' : 'Single adjustments aren’t supported; write kerning as: pos A V -40;' }); skipStatement(); return; }
+      next(); skipStatement();
+      if (lang) { problems.push({ line: at, message: 'Kerning for one language isn’t supported; the line was skipped.' }); return; }
+      sink.push({ kind: 'kernpair', left: sets[0], right: sets[1], value: Math.round(Number(value)), line: at });
       return;
     }
     if (kw === 'lookup') {
       next(); const name = next()?.t;
-      if (peek() === ';') { next(); const body = lookups.get(name); if (!body) problems.push({ line: at, message: `Unknown lookup ${name}` }); else body.forEach(st => sink.push({ ...st, feature })); return; }
+      if (peek() === ';') { next(); const body = lookups.get(name); uncalled.delete(name); if (!body) problems.push({ line: at, message: `Unknown lookup ${name}` }); else body.forEach(st => sink.push({ ...st, feature })); return; }
       if (peek() === 'useExtension') next();
       if (peek() !== '{') { problems.push({ line: at, message: 'Expected { after the lookup name.' }); skipStatement(); return; }
       next();
       const body = []; const outer = flag; flag = 0;
       const own = { push: (r) => body.push(r.kind === 'kernpair' || r.flag !== undefined ? r : { ...r, flag }) };
       while (i < tokens.length && peek() !== '}') statement(feature, own);
+      closed('lookup', at, name);
       flag = outer;
       next(); if (peek() === name) next(); if (peek() === ';') next();
       lookups.set(name, body);
-      if (feature) body.forEach(st => sink.push(st));
+      if (feature) body.forEach(st => sink.push(st)); else uncalled.set(name, at);
       return;
     }
     if (kw === 'markClass') { problems.push({ line: at, message: 'Mark classes come from anchors in Marks; skipped.' }); skipStatement(); return; }
@@ -261,8 +300,8 @@ export const parseFea = (text, p) => {
   };
 
   const top = [];
-  // every rule takes the lookup flag in force where it is written
-  const withFlag = (sink) => ({ push: (r) => sink.push(flag && r.kind !== 'kernpair' && r.flag === undefined ? { ...r, flag } : r) });
+  // every rule takes the lookup flag and the language in force where it is written
+  const withFlag = (sink) => ({ push: (r) => sink.push(r.kind === 'kernpair' ? r : { ...r, ...(flag && r.flag === undefined ? { flag } : {}), ...(lang ? { lang } : script ? { script } : {}) }) });
   while (i < tokens.length) {
     const t = peek(); const at = line();
     if (t === 'languagesystem') { skipStatement(); continue; }
@@ -270,7 +309,7 @@ export const parseFea = (text, p) => {
       next(); next();
       const s = readSet();
       if (s.error) { problems.push({ line: at, message: s.error }); skipStatement(); continue; }
-      classes.set(t, s.names);
+      classes.set(t, s.names); classLine.set(t, at);
       if (peek() === ';') next();
       continue;
     }
@@ -280,61 +319,86 @@ export const parseFea = (text, p) => {
       if (!/^[A-Za-z0-9 ]{4}$/.test(tag || '') || peek() !== '{') { problems.push({ line: at, message: 'Expected: feature tag { … } tag;' }); skipStatement(); continue; }
       if (tag === 'aalt' || tag === 'size') { problems.push({ line: at, message: `The ${tag} feature is made by the compiler; skipped.` }); skipBlock(); continue; }
       next();
-      flag = 0;
+      flag = 0; lang = ''; script = '';
       while (i < tokens.length && peek() !== '}') statement(tag, withFlag(top));
+      closed('feature', at, tag);
       next(); if (peek() === tag) next(); if (peek() === ';') next();
-      flag = 0;
+      flag = 0; lang = ''; script = '';
       continue;
     }
     if (t === 'lookup') { statement(null, []); continue; }
     if (t === 'table' || t === 'anonymous' || t === 'anon') { problems.push({ line: at, message: `${t} blocks are kept out; edit those values in Font info.` }); next(); skipBlock(); continue; }
     if (t === 'include') { problems.push({ line: at, message: 'include() can’t read other files here; paste the code instead.' }); skipStatement(); continue; }
     problems.push({ line: at, message: `Not understood: ${t}` });
-    skipStatement();
+    next(); if (t !== ';' && t !== '}') skipStatement();
   }
+  uncalled.forEach((at, name) => { if (lookups.get(name).length) problems.push({ line: at, message: `No feature calls the lookup ${name}, so its rules are left out. Write: feature liga { lookup ${name}; } liga;` }); });
+
+  const missingAt = (at, list) => { const missing = [...new Set(list.filter(n => !names.has(n)))]; if (missing.length) problems.push({ line: at, message: `Not in the font: ${missing.join(', ')}` }); return missing.length > 0; };
+  const kernClass = (cls) => { const m = /^@(?:(?:public\.)?kern([12])\.|_kern([12])\.?)(.*)$/.exec(cls); return m && `@kern${m[1] || m[2]}.${m[3] || 'group'}`; };
+  // kerning groups keep the name they have in the project, which code may not be able to spell
+  const groupName = (cls) => (ownName.has(cls) ? ownName.get(cls) : kernClass(cls) || cls);
+  const otherClasses = {};
+  classes.forEach((list, cls) => {
+    missingAt(classLine.get(cls), list);
+    const n = groupName(cls); const have = list.filter(x => names.has(x));
+    if (have.length) (isKernGroup(n) ? groups : otherClasses)[n] = [...new Set(have)];
+  });
+  const done = new Map(); // what a feature replaces already → by what
+  const again = (st) => {
+    const key = [st.feature, st.lang || '', st.flag || 0, st.kind === 'alt' ? 'alt' : st.outputs?.length > 1 ? 'multi' : 'sub', st.input.join(' ')].join('|');
+    const by = JSON.stringify([st.output, st.outputs, st.alternates]);
+    if (!done.has(key)) { done.set(key, by); return false; }
+    if (done.get(key) !== by) problems.push({ line: st.line, message: `An earlier rule in ${st.feature} already replaces ${st.input.join(' ')}; this one would never act.` });
+    return true;
+  };
+
+  // A rule under a script statement acts in that script only. Rules here act wherever their glyphs
+  // stand, which is the same for letters of that script but not for figures or shared signs.
+  const charsOf = new Map(p.glyphs.filter(g => !g.removed).map(g => [g.name, g.unicodes]));
+  const abroad = (st) => {
+    const tags = st.script && st.kind !== 'kernpair' ? st.input.flat().flatMap(n => (charsOf.get(n) || []).map(cp => SCRIPT_BY_ID[scriptOf(cp)]?.ot || [])) : [];
+    if (tags.every(ot => ot.includes(st.script))) { delete st.script; return false; }
+    problems.push({ line: st.line, message: `This rule is for the script ${st.script} only, but its glyphs are used in others too; it was left out.` });
+    return true;
+  };
 
   // kerning: classes named kern1./kern2. become kerning groups; other classes become pairs of their glyphs
   top.forEach((st) => {
+    if (abroad(st)) return;
     if (st.kind === 'ctx') {
-      const all = [...st.backtrack, ...st.input, ...st.lookahead, [].concat(st.output)].flat();
-      const missing = all.filter(n => !names.has(n));
-      if (missing.length) { problems.push({ line: st.line, message: `Not in the font: ${[...new Set(missing)].join(', ')}` }); return; }
+      if (missingAt(st.line, [...st.backtrack, ...st.input, ...st.lookahead, [].concat(st.output)].flat())) return;
       const rule = { ...st }; delete rule.line; if (!rule.flag) delete rule.flag;
       rules.push(rule);
       return;
     }
     if (st.kind !== 'kernpair') {
-      const all = [...st.input, ...(st.kind === 'alt' ? st.alternates : st.outputs || [st.output])];
-      const missing = all.filter(n => !names.has(n));
-      if (missing.length) { problems.push({ line: st.line, message: `Not in the font: ${[...new Set(missing)].join(', ')}` }); return; }
+      if (missingAt(st.line, [...st.input, ...(st.kind === 'alt' ? st.alternates : st.outputs || [st.output])]) || again(st)) return;
       const rule = { ...st }; delete rule.line; if (!rule.flag) delete rule.flag;
       if (!rule.outputs || rule.outputs.length < 2) delete rule.outputs;
       rules.push(rule);
       return;
     }
     const sideRefs = (s, side) => {
-      if (s.cls && (s.cls.startsWith(`@kern${side}.`) || s.cls.startsWith(`@public.kern${side}.`) || s.cls.startsWith(`@_kern${side}`))) {
-        const g = `@kern${side}.${s.cls.replace(/^@(public\.)?_?kern[12]\.?/, '') || 'group'}`;
-        groups[g] = s.names.filter(n => names.has(n));
-        return [g];
-      }
-      return s.names;
+      const g = s.cls && groupName(s.cls);
+      return g && g.startsWith(`@kern${side}.`) ? [g].filter(n => groups[n]) : s.names;
     };
     const L = sideRefs(st.left, 1); const R = sideRefs(st.right, 2);
-    const missing = [...L, ...R].filter(n => !n.startsWith('@') && !names.has(n));
-    if (missing.length) problems.push({ line: st.line, message: `Not in the font: ${[...new Set(missing)].join(', ')}` });
+    // the glyphs of a class were reported where it is written
+    missingAt(st.line, [...(st.left.cls ? [] : L), ...(st.right.cls ? [] : R)].filter(n => !n.startsWith('@')));
     L.forEach(l => R.forEach((r) => { if ((l.startsWith('@') || names.has(l)) && (r.startsWith('@') || names.has(r)) && !(`${l}|${r}` in kerning)) kerning[`${l}|${r}`] = st.value; }));
   });
   problems.sort((a, b) => a.line - b.line);
-  return { rules, kerning, groups, problems, counts: { rules: rules.length, pairs: Object.keys(kerning).length } };
+  return { rules, kerning, groups, classes: otherClasses, problems, counts: { rules: rules.length, pairs: Object.keys(kerning).length } };
 };
 
-/** Put parsed code into the project: replaces its rules, kerning and kerning groups. */
+/** Put parsed code into the project: replaces its rules, kerning, classes and kerning groups. */
 export const applyFea = (p, parsed) => {
-  const src = sourceOf(p);
-  const otherGroups = Object.fromEntries(Object.entries(src.groups || {}).filter(([n]) => !isKernGroup(n)));
-  // what the Design page made is not in the code, and stays
-  const kept = (p.rules || []).filter(r => ['cycle', 'edge', 'fit'].includes(r.kind));
-  return { ...p, rules: [...parsed.rules, ...kept], design: { ...src, groups: { ...otherGroups, ...parsed.groups }, kerning: parsed.kerning } };
+  const src = sourceOf(p); const apart = leftOut(p);
+  const groups = { ...(parsed.classes || Object.fromEntries(Object.entries(src.groups || {}).filter(([n]) => !isKernGroup(n)))), ...parsed.groups };
+  // what code can't hold was never in it, and stays: glyphs it can't name, and what the Design page made
+  Object.entries(apart.members).forEach(([n, m]) => { if (groups[n] || apart.dropped.has(n)) groups[n] = [...new Set([...(groups[n] || []), ...m])]; });
+  const kerning = { ...Object.fromEntries(Object.entries(apart.kerning).filter(([k]) => k.split('|').every(n => !n.startsWith('@') || groups[n]))), ...parsed.kerning };
+  return setKerning({ ...p, rules: [...parsed.rules, ...apart.rules, ...(p.rules || []).filter(r => DESIGNED.includes(r.kind))], design: { ...src, groups } }, kerning);
 };
 

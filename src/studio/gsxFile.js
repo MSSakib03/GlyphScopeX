@@ -18,8 +18,9 @@ const fromBase64 = (b64) => {
   return u8.buffer;
 };
 
+const VERSION = 1; // a file of a later version is refused, so nothing in it is lost unseen
 export const writeGsx = (doc) => JSON.stringify({
-  format: 'gsx', version: 1, name: doc.name, sourceName: doc.sourceName || '', savedAt: new Date().toISOString(),
+  format: 'gsx', version: VERSION, name: doc.name, sourceName: doc.sourceName || '', savedAt: new Date().toISOString(),
   font: toBase64(compileProject(doc.project, { forStorage: true })),
   original: doc.original ? toBase64(doc.original) : undefined,
 });
@@ -29,9 +30,13 @@ export const downloadGsx = (doc) => {
   saveAs(new Blob([writeGsx(doc)], { type: 'application/json' }), `${stem}.gsx`);
 };
 
-/** Read a .gsx file into a project. */
-export const readGsx = async (file, { parseCff }) => {
-  const data = JSON.parse(await file.text());
+/** Read a .gsx file: { project, name, sourceName, original }. */
+export const readGsxFile = async (file, { parseCff }) => {
+  let data = null;
+  try { data = JSON.parse(await file.text()); } catch { /* not JSON: said below */ }
   if (data?.format !== 'gsx' || !data.font) throw new Error('this is not a GlyphScopeX Studio project');
-  return openProject(fromBase64(data.font), { parseCff });
+  if (data.version > VERSION) throw new Error('it was made by a newer version of the Studio. Reload the page to get the newest one, then open it again');
+  return { project: await openProject(fromBase64(data.font), { parseCff }), name: data.name || '', sourceName: data.sourceName || '', original: data.original ? fromBase64(data.original) : null };
 };
+/** Just the project of a .gsx file. */
+export const readGsx = async (file, opts) => (await readGsxFile(file, opts)).project;

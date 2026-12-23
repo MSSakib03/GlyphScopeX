@@ -23,7 +23,7 @@ export const LayersPanel = ({ project, apply, current, onTrace }) => {
   return (
     <Panel id="layers" title="Layers" summary={[img && t('Picture'), bg && t('Background')].filter(Boolean).join(', ')} defaultOpen={!!img}>
       <div className="space-y-1.5">
-        <Row><span className="w-2.5 h-2.5 rounded-sm bg-gray-900 dark:bg-gray-100" /><span className="flex-1">{t('Outline')}</span><span className="text-[11px] text-gray-400">{plural(g.contours.length, 'contour')}</span></Row>
+        <Row><span className="w-2.5 h-2.5 rounded-sm bg-gray-900 dark:bg-gray-100" /><span className="flex-1">{t('Outline')}</span><span className="text-[11px] text-gray-500 dark:text-gray-400">{plural(g.contours.length, 'contour')}</span></Row>
         {bg ? (
           <Row><span className="w-2.5 h-2.5 rounded-sm bg-sky-400/60" /><span className="flex-1">{t('Background')}</span>
             <IconBtn icon={Trash2} label="Clear the background" onClick={() => meta({ background: undefined }, t('Cleared the background'))} className="w-6 h-6" size={13} />

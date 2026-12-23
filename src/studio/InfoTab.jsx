@@ -4,9 +4,12 @@
 import React, { lazy, Suspense, useMemo, useState } from 'react';
 import { Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
-import { cn } from '../utils/utils';
+import { cn, plural } from '../utils/utils';
 import { setOS2 } from '../fontlab/engine/edits';
 import { sourceOf, setSource } from '../fontlab/engine/source';
+import { openProject } from '../fontlab/engine/project';
+import { parseCff } from './useProjectDoc';
+import NumberField from './NumberField';
 import { guessPanose } from '../fontlab/engine/panose';
 import { useT } from '../fontlab/i18n';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf, mainScriptOf } from '../fontlab/engine/scripts';
@@ -53,15 +56,15 @@ const ClassificationPage = ({ project, apply }) => {
         actions={<Button size="sm" variant="outline" onClick={() => apply(p => setOS2(p, { panose: guessPanose(p) }), 'PANOSE from the font')}><Wand2 size={14} /> From the font</Button>}>
         <div className="grid sm:grid-cols-2 gap-x-4 gap-y-2">
           {PANOSE_LATIN.map(([label, values], i) => (
-            <label key={label} className="block"><span className={labelCls}>{i + 1}. {label}</span>
-              {latin || i === 0 ? (
+            latin || i === 0 ? (
+              <label key={label} className="block"><span className={labelCls}>{i + 1}. {label}</span>
                 <select value={pan[i] || 0} onChange={(e) => setDigit(i, Number(e.target.value))} className={cn(fieldCls, 'mt-0.5')}>
                   <option value={0}>0 Any</option><option value={1}>1 No fit</option>
                   {values.map((v, j) => <option key={v} value={j + 2}>{j + 2} {v}</option>)}
                   {(pan[i] || 0) > values.length + 1 && <option value={pan[i]}>{pan[i]}</option>}
                 </select>
-              ) : <input type="number" min={0} max={15} value={pan[i] || 0} onChange={(e) => setDigit(i, Math.max(0, Math.min(15, Number(e.target.value) || 0)))} className={cn(fieldCls, 'mt-0.5')} />}
-            </label>
+              </label>
+            ) : <NumberField key={label} label={`${i + 1}. ${label}`} min={0} max={15} value={pan[i] || 0} onChange={(v) => setDigit(i, v)} />
           ))}
         </div>
         <p className="text-[11px] text-gray-500 tabular-nums">As numbers: {pan.join(' ')}</p>
@@ -73,31 +76,39 @@ const ClassificationPage = ({ project, apply }) => {
               {IBM_CLASSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </label>
-          <label className="block"><span className={labelCls}>Subclass (0–15)</span>
-            <input type="number" min={0} max={15} value={fc & 0xFF} onChange={(e) => apply(p => setOS2(p, { sFamilyClass: ((p.os2.sFamilyClass || 0) & 0xFF00) | Math.max(0, Math.min(15, Number(e.target.value) || 0)) }), 'Changed the family subclass')} className={cn(fieldCls, 'mt-0.5')} />
-          </label>
+          <NumberField label="Subclass (0–15)" min={0} max={15} value={fc & 0xFF} onChange={(v) => apply(p => setOS2(p, { sFamilyClass: ((p.os2.sFamilyClass || 0) & 0xFF00) | v }), 'Changed the family subclass')} />
         </div>
       </Card>
     </div>
   );
 };
 
+/** Text being typed; it goes back to the project's own when that changes (undo). */
+const useDraft = (value) => {
+  const [text, setText] = useState(value); const [was, setWas] = useState(value);
+  if (was !== value) { setWas(value); setText(value); }
+  return [text, setText];
+};
+
 const NotesPage = ({ project, apply }) => {
   const src = sourceOf(project);
-  const [notes, setNotes] = useState(src.notes || '');
-  const [log, setLog] = useState(src.fontlog || '');
+  const [notes, setNotes] = useDraft(src.notes || '');
+  const [log, setLog] = useDraft(src.fontlog || '');
   const save = (patch, label) => apply(p => setSource(p, patch), label);
   return (
     <div className="space-y-4">
       <Card title="Design notes" text="For you and the people you work with: decisions, to-dos, sources. Kept in the project, never in the downloaded font.">
-        <textarea rows={8} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (src.notes || '') && save({ notes }, 'Changed the notes')} className={cn(fieldCls, 'text-sm')} />
+        <textarea rows={8} aria-label="Design notes" value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (src.notes || '') && save({ notes }, 'Changed the notes')} className={cn(fieldCls, 'text-sm')} />
       </Card>
       <Card title="Font log" text="What changed in each version (FONTLOG). Exported with the UFO and the web kit.">
-        <textarea rows={8} value={log} onChange={(e) => setLog(e.target.value)} onBlur={() => log !== (src.fontlog || '') && save({ fontlog: log }, 'Changed the font log')} className={cn(fieldCls, 'text-sm')} placeholder={'1.001 – 2027-01-10\n- Added ক্ষ and জ্ঞ\n- Fixed the spacing of digits'} />
+        <textarea rows={8} aria-label="Font log" value={log} onChange={(e) => setLog(e.target.value)} onBlur={() => log !== (src.fontlog || '') && save({ fontlog: log }, 'Changed the font log')} className={cn(fieldCls, 'text-sm')} placeholder={'1.001 – 2027-01-10\n- Added ক্ষ and জ্ঞ\n- Fixed the spacing of digits'} />
       </Card>
     </div>
   );
 };
+
+// Level guides from the top down, then the upright ones from left to right
+const byPlace = (a, b) => (a.y === undefined) - (b.y === undefined) || (a.y === undefined ? a.x - b.x : b.y - a.y);
 
 // The scripts a font is for and the lines to draw against: they decide the first text, the
 // spacing letters, the shaping tests and the guides in the drawing view.
@@ -121,8 +132,8 @@ const ScriptsPage = ({ project, apply }) => {
           {chosen.map((id, i) => (
             <span key={id} className={cn('inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full border text-xs', id === mainScriptOf(project) ? 'border-brand-400 bg-brand-50 dark:bg-brand-950/50 text-brand-800 dark:text-brand-200' : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200')}>
               {SCRIPT_BY_ID[id].name}
-              {i > 0 && <button type="button" onClick={() => setScripts([id, ...chosen.filter(x => x !== id)])} className="px-1 text-[10px] text-gray-500 hover:text-brand-700" title="Make it the first">↑</button>}
-              <button type="button" onClick={() => setScripts(chosen.filter(x => x !== id))} aria-label={`Remove ${SCRIPT_BY_ID[id].name}`} className="px-1 text-gray-400 hover:text-red-600">×</button>
+              {i > 0 && <button type="button" onClick={() => setScripts([id, ...chosen.filter(x => x !== id)])} className="px-1 text-[10px] text-gray-500 hover:text-brand-700" aria-label={`Make ${SCRIPT_BY_ID[id].name} the first script`} title="Make it the first">↑</button>}
+              <button type="button" onClick={() => setScripts(chosen.filter(x => x !== id))} aria-label={`Remove ${SCRIPT_BY_ID[id].name}`} className="px-1 text-gray-500 dark:text-gray-400 hover:text-red-600">×</button>
             </span>
           ))}
           <select value="" onChange={(e) => e.target.value && setScripts([...chosen, e.target.value])} aria-label="Add a script" className={cn(fieldCls, 'w-auto text-xs py-0.5')}>
@@ -133,18 +144,19 @@ const ScriptsPage = ({ project, apply }) => {
         {inFont.length > 0 && <p className="text-xs text-gray-500">In the font: {inFont.map(([id, n]) => `${SCRIPT_BY_ID[id].name} ${n}`).join(' · ')}{inFont.some(([id]) => !chosen.includes(id)) && <> · <button type="button" className="text-brand-700 dark:text-brand-300 hover:underline" onClick={() => setScripts([...chosen, ...inFont.map(([id]) => id).filter(id => !chosen.includes(id) && id !== 'Zsym')])}>add them all</button></>}</p>}
       </Card>
       <Card title="Guides" text="Lines in the drawing view that points snap to. The headline is the top bar of Devanagari, Bangla and Gurmukhi letters; East Asian fonts get the em box on their own.">
-        <label className="flex items-center gap-2 text-xs"><span className={cn(labelCls, 'w-24')}>Headline</span>
-          <input type="number" value={settings.headline ?? ''} placeholder="none" onChange={(e) => save({ headline: e.target.value === '' ? undefined : Math.round(Number(e.target.value)) }, 'Changed the headline')} className={cn(fieldCls, 'w-28')} />
-        </label>
+        <div className="flex items-end gap-2">
+          <NumberField label="Headline" value={settings.headline} onChange={(v) => save({ headline: v }, 'Changed the headline')} className="w-28" />
+          {settings.headline !== undefined && <button type="button" onClick={() => save({ headline: undefined }, 'Removed the headline')} aria-label="Remove the headline" className="pb-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-red-600">Remove</button>}
+        </div>
         {guides.length > 0 && (
           <ul className="space-y-1">
             {guides.map((gd, i) => (
-              <li key={i} className="flex items-center gap-2 text-xs"><span className="w-24 truncate text-gray-700 dark:text-gray-200">{gd.label || 'Guide'}</span><span className="tabular-nums text-gray-500">{gd.y}</span>
-                <button type="button" onClick={() => save({ guides: guides.filter((_, k) => k !== i) }, 'Removed a guide')} className="ml-auto text-gray-400 hover:text-red-600">Remove</button></li>
+              <li key={i} className="flex items-center gap-2 text-xs"><span className="w-24 truncate text-gray-700 dark:text-gray-200">{gd.label || 'Guide'}</span><span className="tabular-nums text-gray-500">{gd.y === undefined ? `x ${gd.x}` : `y ${gd.y}`}</span>
+                <button type="button" onClick={() => save({ guides: guides.filter((_, k) => k !== i) }, 'Removed a guide')} className="ml-auto text-gray-500 dark:text-gray-400 hover:text-red-600">Remove</button></li>
             ))}
           </ul>
         )}
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); const y = Number(guide.y); if (guide.y === '' || !Number.isFinite(y)) return; save({ guides: [...guides, { y: Math.round(y), label: guide.label.trim() || 'Guide' }].sort((a, b) => b.y - a.y) }, 'Added a guide'); setGuide({ y: '', label: '' }); }}>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); const y = Number(guide.y); if (guide.y === '' || !Number.isFinite(y)) return; save({ guides: [...guides, { y: Math.round(y), label: guide.label.trim() || 'Guide' }].sort(byPlace) }, 'Added a guide'); setGuide({ y: '', label: '' }); }}>
           <label><span className={labelCls}>Height</span><input type="number" value={guide.y} onChange={(e) => setGuide(g => ({ ...g, y: e.target.value }))} className={cn(fieldCls, 'w-24 mt-0.5')} /></label>
           <label><span className={labelCls}>Name</span><input value={guide.label} onChange={(e) => setGuide(g => ({ ...g, label: e.target.value }))} placeholder="Overshoot, tooth, accent top…" className={cn(fieldCls, 'w-56 mt-0.5')} /></label>
           <Button size="sm" type="submit" disabled={guide.y === ''}>Add a guide</Button>
@@ -160,11 +172,11 @@ const ColorsPage = ({ project, apply, family }) => {
   const colored = project.glyphs.filter(g => !g.removed && g.meta?.colorLayers?.length).length;
   const kept = keptColorTable(project);
   const [sample, setSample] = useState('');
-  const setColor = (pi, ci, rgb, alpha) => apply(p => setPalettes(p, palettesOf(p).map((pl, i) => (i !== pi ? pl : pl.map((c, j) => (j !== ci ? c : `${(rgb || c.slice(0, 7)).toUpperCase()}${alpha !== undefined ? Math.round(alpha * 255).toString(16).padStart(2, '0').toUpperCase() : c.slice(7, 9)}`))))), 'Changed a palette colour');
+  const setColor = (pi, ci, rgb, alpha) => apply(p => setPalettes(p, palettesOf(p).map((pl, i) => (i !== pi ? pl : pl.map((c, j) => (j !== ci ? c : `${(rgb || c.slice(0, 7)).toUpperCase()}${alpha !== undefined ? Math.round(alpha * 255).toString(16).padStart(2, '0').toUpperCase() : c.slice(7, 9)}`))))), `Changed colour ${ci + 1} of palette ${pi + 1}`, { merge: true });
   const all = (make, label) => {
     let n = 0;
     apply((p) => { const r = colorMany(p, p.glyphs.map((_, i) => i), make); n = r.count; return r.project; }, label);
-    setTimeout(() => (n ? toast.success(`${n} glyphs are in colour now.`) : toast('Every drawn glyph is in colour already.')), 0);
+    setTimeout(() => (n ? toast.success(`${plural(n, 'glyph')} ${n === 1 ? 'is' : 'are'} in colour now.`) : toast('Every drawn glyph is in colour already.')), 0);
   };
   const text = sample || project.glyphs.filter(g => g.meta?.colorLayers?.length && g.unicodes[0] !== undefined).slice(0, 24).map(g => String.fromCodePoint(g.unicodes[0])).join('') || 'Colour';
   return (
@@ -197,16 +209,16 @@ const ColorsPage = ({ project, apply, family }) => {
         {!pals.length && <p className="text-xs text-gray-500">No palette yet. One is made with six colours when you add the first colour layer.</p>}
         {pals.map((pl, pi) => (
           <div key={pi} className="space-y-1">
-            <div className="flex items-center gap-2 text-xs"><span className="font-medium text-gray-700 dark:text-gray-200">Palette {pi + 1}</span>{pi === 0 && <span className="text-gray-400">used by default</span>}
-              {pi > 0 && <button type="button" onClick={() => apply(p => setPalettes(p, palettesOf(p).filter((_, i) => i !== pi)), 'Removed a palette')} className="ml-auto text-gray-400 hover:text-red-600">Remove</button>}</div>
+            <div className="flex items-center gap-2 text-xs"><span className="font-medium text-gray-700 dark:text-gray-200">Palette {pi + 1}</span>{pi === 0 && <span className="text-gray-500 dark:text-gray-400">used by default</span>}
+              {pi > 0 && <button type="button" onClick={() => apply(p => setPalettes(p, palettesOf(p).filter((_, i) => i !== pi)), 'Removed a palette')} className="ml-auto text-gray-500 dark:text-gray-400 hover:text-red-600">Remove</button>}</div>
             <div className="flex flex-wrap gap-2">
               {pl.map((c, ci) => (
                 <div key={ci} className="flex items-center gap-1 rounded-lg border border-gray-200 dark:border-gray-700 p-1">
-                  <span className="text-[10px] text-gray-400 w-3 text-right tabular-nums">{ci + 1}</span>
+                  <span className="text-[10px] text-gray-500 dark:text-gray-400 w-3 text-right tabular-nums">{ci + 1}</span>
                   <input type="color" value={c.slice(0, 7).toLowerCase()} onChange={(e) => setColor(pi, ci, e.target.value)} aria-label={`Palette ${pi + 1}, colour ${ci + 1}`} className="w-7 h-7 p-0 border-0 bg-transparent cursor-pointer" />
-                  <input type="number" min={0} max={100} value={Math.round(parseInt(c.slice(7, 9), 16) / 2.55)} onChange={(e) => setColor(pi, ci, null, Math.max(0, Math.min(100, +e.target.value || 0)) / 100)} aria-label={`Opacity of colour ${ci + 1}`} title="Opacity %" className={cn(fieldCls, 'w-14 py-0.5')} />
+                  <NumberField min={0} max={100} value={Math.round(parseInt(c.slice(7, 9), 16) / 2.55)} onChange={(v) => setColor(pi, ci, null, v / 100)} ariaLabel={`Opacity of colour ${ci + 1}`} title="Opacity %" className="w-14" />
                   <span className="w-4 h-4 rounded" style={{ background: cssColor(c) }} />
-                  {pi === 0 && pl.length > 1 && <button type="button" onClick={() => apply(p => removePaletteColor(p, ci), 'Removed a colour')} aria-label={`Remove colour ${ci + 1}`} className="text-gray-400 hover:text-red-600 text-xs px-0.5">×</button>}
+                  {pi === 0 && pl.length > 1 && <button type="button" onClick={() => apply(p => removePaletteColor(p, ci), 'Removed a colour')} aria-label={`Remove colour ${ci + 1}`} className="text-gray-500 dark:text-gray-400 hover:text-red-600 text-xs px-0.5">×</button>}
                 </div>
               ))}
             </div>
@@ -228,11 +240,19 @@ const PAGES = [
   { id: 'axes', label: 'Axes', hint: 'Variable font', variable: true },
 ];
 
-const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowGlyphs }) => {
+const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowGlyphs, onAddFont }) => {
   const t = useT();
   const variable = !!project.raw.fvar;
   const pages = PAGES.filter(p => !p.variable || variable);
-  const page = tab.page || 'names';
+  const page = pages.some(p => p.id === tab.page) ? tab.page : 'names'; // the axes page goes when the font stops being variable
+  const openBuilt = async (bytes, { name }) => {
+    const buffer = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    if (!(await onOpenProject(await openProject(buffer, { parseCff }), { name, original: buffer.slice(0) }))) throw new Error('this project stayed open');
+  };
+  const addFonts = async (files) => {
+    if (!onAddFont) throw new Error('fonts can’t be opened from here, download them instead');
+    for (const f of files) await onAddFont({ buffer: f.buffer, fileName: f.fileName });
+  };
   return (
     <div className="h-full flex min-h-0">
       <nav aria-label="Font info pages" className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block">
@@ -257,7 +277,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
             {page === 'colors' && <ColorsPage project={project} apply={apply} family={compiled.family} />}
             {page === 'masters' && <MastersPage project={project} apply={apply} onOpenProject={onOpenProject} onShowGlyphs={onShowGlyphs} />}
             {page === 'notes' && <NotesPage project={project} apply={apply} />}
-            {page === 'axes' && variable && <VariableMode project={project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={() => {}} onAddFonts={async () => {}} />}
+            {page === 'axes' && variable && <VariableMode project={project} family={compiled.family} buffer={compiled.buffer} onOpenBuilt={openBuilt} onAddFonts={addFonts} />}
           </Suspense>
         </div>
       </div>

@@ -1,6 +1,9 @@
 // Kerning kept in the project's source data: pairs of glyph names or @groups, compiled to GPOS.
 
 import { sourceOf, setSource } from './source';
+import { readLayout, readKernPairs } from './layoutMerge';
+import { readCoverage, readClassDef } from './layout';
+import { SCRIPT_BY_ID, scriptOf } from './scripts';
 
 // ---------------------------------------------------------------------------
 // Kerning: pairs of glyph names or @groups (kerning groups from source.js: @kern1.X / @kern2.X)
@@ -17,42 +20,121 @@ const standIns = (p) => {
 };
 export const pairKey = (l, r) => `${l}|${r}`;
 
+// ---------------------------------------------------------------------------
+// The kerning an opened font brought along (GPOS 'kern', or an old 'kern' table)
+// ---------------------------------------------------------------------------
+
+const valueSize = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n++; return n * 2; };
+const NO_KERN = [0, true];
+const pairReader = (bytes) => {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const u16 = (q) => v.getUint16(q);
+  const L = readLayout(bytes, 'GPOS');
+  const lookup = (l) => {
+    const subs = l.subtables.map((st) => {
+      const vf1 = u16(st + 4); const s1 = valueSize(vf1); const size = s1 + valueSize(u16(st + 6)); const at = (vf1 & 1 ? 2 : 0) + (vf1 & 2 ? 2 : 0);
+      const cov = new Map(readCoverage(bytes, st + u16(st + 2)).map((g, i) => [g, i]));
+      const val = (q) => (vf1 & 4 ? v.getInt16(q + at) : 0);
+      if (u16(st) === 1) {
+        return (a, b) => {
+          if (!cov.has(a)) return null;
+          const ps = st + u16(st + 10 + cov.get(a) * 2); let lo = 0; let hi = u16(ps) - 1;
+          while (lo <= hi) { const m = (lo + hi) >> 1; const rec = ps + 2 + m * (2 + size); const g = u16(rec); if (g === b) return val(rec + 2); if (g < b) lo = m + 1; else hi = m - 1; }
+          return null;
+        };
+      }
+      const c1 = readClassDef(bytes, st + u16(st + 8)); const c2 = readClassDef(bytes, st + u16(st + 10)); const n1 = u16(st + 12); const n2 = u16(st + 14);
+      return (a, b) => { const x = c1.get(a) || 0; const y = c2.get(b) || 0; return !cov.has(a) || x >= n1 || y >= n2 ? null : val(st + 16 + (x * n2 + y) * size); };
+    });
+    // the first subtable that knows the pair decides it
+    return { skips: !!(l.flag & 8), find: (a, b) => { for (const s of subs) { const x = s(a, b); if (x !== null) return x; } return 0; } };
+  };
+  const made = new Map(); const get = (i) => { if (!made.has(i)) made.set(i, lookup(L.lookups[i])); return made.get(i); };
+  const lists = new Map(); // script tag → its kerning lookups
+  L.scripts.forEach((s) => {
+    const list = [...new Set((s.dflt?.features || []).map(i => L.features[i]).filter(f => f?.tag === 'kern').flatMap(f => f.lookups))].filter(i => L.lookups[i]?.type === 2);
+    if (list.length) lists.set(s.tag, list);
+  });
+  if (!lists.size) return null;
+  const first = lists.get('DFLT') || lists.get('latn') || [...lists.values()][0];
+  return (a, b, tags) => {
+    const list = lists.get(tags.find(t => lists.has(t))) || first;
+    let sum = 0; let skips = true;
+    list.forEach((i) => { const l = get(i); const x = l.find(a, b); if (x) { sum += x; skips &&= l.skips; } });
+    return sum ? [sum, skips] : NO_KERN;
+  };
+};
+const readers = new WeakMap(); // table bytes → reader (tables never change in place)
+const readerOf = (raw) => {
+  const read = (bytes, make) => { if (!bytes) return null; if (!readers.has(bytes)) { let r = null; try { r = make(bytes); } catch { /* a damaged table has no kerning */ } readers.set(bytes, r); } return readers.get(bytes); };
+  return read(raw?.GPOS, pairReader) || read(raw?.kern, (bytes) => { const pairs = readKernPairs(bytes); return pairs.size ? (a, b) => { const x = pairs.get((a << 16) | b); return x ? [x, false] : NO_KERN; } : null; });
+};
+/** Whether the font's kerning is only in its old 'kern' table. */
+export const kernsByTable = (p) => !!p.raw?.kern && !(p.raw.GPOS && readerOf({ GPOS: p.raw.GPOS }));
+
+/**
+ * The font's own kerning, by glyph id: (left, right) → [value, does it look past marks], or null
+ * when it has none. A pair of the project replaces the font's; projects saved when the two were
+ * added up (`kernAdds`) keep adding, so they look as they did.
+ */
+export const ownKern = (p) => {
+  const read = sourceOf(p).kernAdds ? null : readerOf(p.raw);
+  return read && ((a, b) => read(a, b, SCRIPT_BY_ID[scriptOf(p.glyphs[a]?.unicodes[0] ?? 0)]?.ot || []));
+};
+const idMaps = new WeakMap();
+const idsOf = (p) => { if (!idMaps.has(p.glyphs)) { const m = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); idMaps.set(p.glyphs, m); } return idMaps.get(p.glyphs); };
+const ownValue = (p, l, r) => { const own = ownKern(p); if (!own) return 0; const ids = idsOf(p); const a = ids.get(l); const b = ids.get(r); return a === undefined || b === undefined ? 0 : own(a, b)[0]; };
+
 /**
  * The kerning value that applies to two glyphs, with where it comes from, in AFDKO's order:
- * glyph–glyph, glyph–group, group–glyph, group–group.
+ * glyph–glyph, glyph–group, group–glyph, group–group, then the font's own (key null).
  */
 export const kernFor = (p, leftName, rightName) => {
+  const hit = projectKern(p, leftName, rightName);
+  return hit.key ? hit : { value: ownValue(p, leftName, rightName), key: null };
+};
+const projectKern = (p, leftName, rightName) => {
   const k = sourceOf(p).kerning || {};
   const lg = leftGroup(p, leftName); const rg = rightGroup(p, rightName);
   for (const key of [pairKey(leftName, rightName), rg && pairKey(leftName, rg), lg && pairKey(lg, rightName), lg && rg && pairKey(lg, rg)]) {
     if (key && k[key] !== undefined) return { value: k[key], key };
   }
-  const of = standIns(p); if (of.has(leftName) || of.has(rightName)) return kernFor(p, of.get(leftName) || leftName, of.get(rightName) || rightName);
+  const of = standIns(p); if (of.has(leftName) || of.has(rightName)) return projectKern(p, of.get(leftName) || leftName, of.get(rightName) || rightName);
   return { value: 0, key: null };
 };
 
-/** Set a pair's value (0 removes it). By default the pair goes on the glyphs' groups when they have them. */
+/** Put a kerning table in, marked as one whose pairs replace the font's own (see ownKern). */
+export const setKerning = (p, kerning) => setSource(p, { kerning, ...(!sourceOf(p).kernAdds && { kernOver: true }) });
+
+const rankOf = (key) => { const [l, r] = key.split('|'); return (l.startsWith('@') ? 2 : 0) + (r.startsWith('@') ? 1 : 0); }; // lower wins
+
+/** Set a pair's value (0 removes it, or stays as 0 where a wider pair or the font's own would show through). By default the pair goes on the glyphs' groups when they have them. */
 export const setKern = (p, left, right, value, { exception = false } = {}) => {
   const of = exception ? new Map() : standIns(p); const own = sourceOf(p).kerning?.[pairKey(left, right)] !== undefined; const leftName = own ? left : of.get(left) || left; const rightName = own ? right : of.get(right) || right;
   const l = exception ? leftName : leftGroup(p, leftName) || leftName;
   const r = exception ? rightName : rightGroup(p, rightName) || rightName;
   const kerning = { ...(sourceOf(p).kerning || {}) };
   const key = pairKey(l, r);
-  if (!value) delete kerning[key]; else kerning[key] = Math.round(value);
-  return setSource(p, { kerning });
+  kerning[key] = Math.round(value) || 0;
+  if (!kerning[key]) {
+    const { [key]: _, ...without } = kerning;
+    const bare = setKerning(p, without); const rest = projectKern(bare, leftName, rightName);
+    const members = (n) => (n.startsWith('@') ? groupsOf(p)[n] || [] : [n]);
+    const under = rest.key ? rest.value && rankOf(rest.key) >= rankOf(key) : ownKern(p) && members(l).some(a => members(r).some(b => ownValue(p, a, b)));
+    if (!under) return bare;
+  }
+  return setKerning(p, kerning);
 };
 
-/** Every pair as glyph ids, groups expanded, the more specific pair winning: Map left → [[right, value]]. */
-export const flattenKerning = (p) => {
+/** Every pair as glyph ids, groups expanded, the more specific pair winning: Map left → [[right, value]]. Pairs of 0 only with `zeros`. */
+export const flattenKerning = (p, { zeros = false } = {}) => {
   const k = sourceOf(p).kerning || {};
   const groups = groupsOf(p);
-  const ids = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !ids.has(g.name)) ids.set(g.name, i); });
+  const ids = idsOf(p);
   const expand = (n) => (n.startsWith('@') ? (groups[n] || []) : [n]).map(x => ids.get(x)).filter(x => x !== undefined);
-  const rank = (l, r) => (l.startsWith('@') ? 2 : 0) + (r.startsWith('@') ? 1 : 0); // lower wins
   const best = new Map(); // "l,r" → [rank, value]
   Object.entries(k).forEach(([key, v]) => {
     const [l, r] = key.split('|');
-    const rk = rank(l, r);
+    const rk = rankOf(key);
     expand(l).forEach(a => expand(r).forEach((b) => {
       const id = `${a},${b}`;
       const cur = best.get(id);
@@ -65,9 +147,33 @@ export const flattenKerning = (p) => {
     [...best].forEach(([id, [rk, v]]) => { const [a, b] = id.split(',').map(Number); [a, ...(by.get(a) || [])].forEach(x => [b, ...(by.get(b) || [])].forEach((y) => { const to = `${x},${y}`; const cur = best.get(to); if (!cur || cur[0] > rk + 4) best.set(to, [rk + 4, v]); })); });
   }
   const out = new Map();
-  best.forEach(([, v], id) => { if (!v) return; const [a, b] = id.split(',').map(Number); (out.get(a) || out.set(a, []).get(a)).push([b, v]); });
+  best.forEach(([, v], id) => { if (!v && !zeros) return; const [a, b] = id.split(',').map(Number); (out.get(a) || out.set(a, []).get(a)).push([b, v]); });
   return out;
 };
 
 export const hasKerning = (p) => Object.keys(sourceOf(p).kerning || {}).length > 0;
+
+/** Take kerning groups away together with the pairs that use them. */
+export const dropKernGroup = (p, name) => {
+  const { [name]: _, ...groups } = groupsOf(p);
+  return setSource(p, { groups, kerning: Object.fromEntries(Object.entries(sourceOf(p).kerning || {}).filter(([k]) => !k.split('|').includes(name))) });
+};
+
+/**
+ * The glyphs a typed list means, among the ones the font has: names, /names, U+0995, or the
+ * characters themselves ("O C G Q", "OCGQ").
+ * @returns {{ names: string[], unknown: string[] }}
+ */
+export const glyphNamesIn = (p, text) => {
+  const ids = idsOf(p); const byCp = new Map(); p.glyphs.forEach((g) => { if (!g.removed) g.unicodes.forEach((cp) => { if (!byCp.has(cp)) byCp.set(cp, g.name); }); });
+  const names = new Set(); const unknown = new Set();
+  String(text).split(/[\s,]+/).filter(Boolean).forEach((tok) => {
+    const bare = tok.length > 1 && tok.startsWith('/') ? tok.slice(1) : tok;
+    const code = /^(?:u\+?|uni)([0-9a-f]{4,6})$/i.exec(bare); const coded = code && byCp.get(parseInt(code[1], 16));
+    if (ids.has(bare)) names.add(bare); else if (coded) names.add(coded);
+    else if (bare === tok && [...tok].every(c => byCp.has(c.codePointAt(0)))) [...tok].forEach(c => names.add(byCp.get(c.codePointAt(0))));
+    else unknown.add(tok);
+  });
+  return { names: [...names], unknown: [...unknown] };
+};
 

@@ -28,7 +28,7 @@ const HelpPanel = ({ page, tool, mode, onClose }) => {
           <span className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{it.name}</span>{it.keys && <Kbd>{showKeys(it.keys)}</Kbd>}</div>
         <p className="text-[13px] leading-snug text-gray-700 dark:text-gray-200">{it.about}</p>
         {it.how.length > 0 && <Rows rows={it.how} />}
-        {drawing && <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2"><h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">With every tool</h3><Rows rows={EVERYWHERE} /></div>}
+        {drawing && <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2"><h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">With every tool</h3><Rows rows={EVERYWHERE} /></div>}
       </div>
     </aside>
   );

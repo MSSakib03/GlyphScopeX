@@ -11,6 +11,16 @@ import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 
 const settingsOf = (loc) => Object.entries(loc).map(([t, v]) => `"${t}" ${v}`).join(', ');
 const sameLoc = (a, b) => Object.keys(a).every(k => a[k] === b[k]);
+/** File names made different by a number, ignoring case: one ZIP or folder can't hold two alike. */
+const distinctNames = (files) => {
+  const taken = new Set();
+  return files.map(f => {
+    let fileName = f.fileName;
+    for (let k = 2; taken.has(fileName.toLowerCase()); k++) fileName = f.fileName.replace(/(\.\w+)$/, `-${k}$1`);
+    taken.add(fileName.toLowerCase());
+    return { ...f, fileName };
+  });
+};
 
 /**
  * The Axes view of a variable font: try any point on the axes, make static fonts from named
@@ -40,7 +50,7 @@ const VariableMode = ({ project, family, buffer, onOpenBuilt, onAddFonts }) => {
           {info.axes.map(a => (
             <label key={a.tag} className="block">
               <span className="flex justify-between text-[11px] text-gray-500 dark:text-gray-400"><span className="font-medium">{a.name} <span className="font-mono">{a.tag}</span></span><span className="tabular-nums">{loc[a.tag]}</span></span>
-              <input type="range" min={a.min} max={a.max} step={(a.max - a.min) > 50 ? 1 : 0.1} value={loc[a.tag] ?? a.default} onChange={(e) => setLoc(l => ({ ...l, [a.tag]: Number(e.target.value) }))} className="w-full accent-brand-600" aria-label={a.name} />
+              <input type="range" min={a.min} max={a.max} step={(a.max - a.min) > 50 ? 1 : (a.max - a.min) > 5 ? 0.1 : 0.01} value={loc[a.tag] ?? a.default} onChange={(e) => setLoc(l => ({ ...l, [a.tag]: Number(e.target.value) }))} className="w-full accent-brand-600" aria-label={a.name} />
               <span className="flex justify-between text-[10px] text-gray-400 tabular-nums"><span>{a.min}</span><span>default {a.default}</span><span>{a.max}</span></span>
             </label>
           ))}
@@ -49,7 +59,7 @@ const VariableMode = ({ project, family, buffer, onOpenBuilt, onAddFonts }) => {
         <div className="text-gray-900 dark:text-gray-100 break-words leading-snug" style={{ fontFamily: family ? `"${family}"` : undefined, fontSize: 44, fontVariationSettings: settingsOf(loc) }}>{text}</div>
       </div>
 
-      <StaticFonts key={`s-${project.raw.fvar.length}`} info={info} fam={fam} loc={loc} buffer={buffer} onAddFonts={onAddFonts} />
+      <StaticFonts key={`s-${fam}-${project.raw.fvar.length}`} info={info} fam={fam} loc={loc} buffer={buffer} onAddFonts={onAddFonts} />
       <NarrowAxes key={`n-${project.raw.fvar.length}`} info={info} fam={fam} buffer={buffer} onOpenBuilt={onOpenBuilt} />
     </div>
   );
@@ -66,17 +76,17 @@ const StaticFonts = ({ info, fam, loc, buffer, onAddFonts }) => {
     if ([...info.instances, ...extra].some(i => sameLoc(i.location, loc))) { toast('That point is already in the list.'); return; }
     setExtra(x => [...x, { name: styleForLocation(loc, info.axes), location: { ...loc } }]);
   };
-  const build = async () => {
+  const build = async (as) => {
     setBusy(true);
     try {
       const files = [];
-      for (const inst of list) files.push(await makeStaticFont(buffer, { ...inst, family: family.trim() || fam }, { format }));
-      return files;
+      for (const inst of list) files.push(await makeStaticFont(buffer, { ...inst, name: inst.name.trim() || styleForLocation(inst.location, info.axes), family: family.trim() || fam }, { format: as }));
+      return distinctNames(files);
     } finally { setBusy(false); }
   };
   const download = async () => {
     try {
-      const files = await build();
+      const files = await build(format);
       if (files.length === 1) saveAs(new Blob([files[0].buffer]), files[0].fileName);
       else saveAs(await zipFiles(files), `${(family.trim() || fam).replace(/\s+/g, '-')}-static.zip`);
       toast.success(`Made ${plural(files.length, 'static font')}.`);
@@ -84,7 +94,7 @@ const StaticFonts = ({ info, fam, loc, buffer, onAddFonts }) => {
   };
   const open = async () => {
     try {
-      const files = await (format === 'ttf' ? build() : (async () => { setBusy(true); try { const out = []; for (const inst of list) out.push(await makeStaticFont(buffer, { ...inst, family: family.trim() || fam })); return out; } finally { setBusy(false); } })());
+      const files = await build('ttf');
       await onAddFonts(files);
       toast.success(`${plural(files.length, 'static font')} open with your other fonts.`);
     } catch (err) { toast.error(`Could not open them: ${err?.message || err}`); }
@@ -114,7 +124,7 @@ const StaticFonts = ({ info, fam, loc, buffer, onAddFonts }) => {
       </div>
       <div className="grid sm:grid-cols-[1fr_auto] gap-2 items-end">
         <label className="block"><span className={labelCls}>Family name</span><input value={family} onChange={(e) => setFamily(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
-        <Segmented options={[{ value: 'ttf', label: 'TTF' }, { value: 'woff2', label: 'WOFF2' }]} value={format} onChange={setFormat} />
+        <Segmented ariaLabel="Format" options={[{ value: 'ttf', label: 'TTF' }, { value: 'woff2', label: 'WOFF2' }]} value={format} onChange={setFormat} />
       </div>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={!list.length || busy || !buffer} onClick={download}><Download size={14} /> {busy ? 'Making…' : `Download ${list.length > 1 ? `${list.length} fonts (ZIP)` : list.length ? 'the font' : ''}`}</Button>
@@ -125,16 +135,18 @@ const StaticFonts = ({ info, fam, loc, buffer, onAddFonts }) => {
 };
 
 const NarrowAxes = ({ info, fam, buffer, onOpenBuilt }) => {
+  // what is in the boxes as typed, so one can be emptied or start with a minus; an empty box is NaN
+  const num = (v) => (String(v).trim() === '' ? NaN : Number(v));
   const [spec, setSpec] = useState(() => Object.fromEntries(info.axes.map(a => [a.tag, { mode: 'keep', min: a.min, max: a.max, at: a.default }])));
   const [busy, setBusy] = useState(false);
-  const changed = info.axes.some(a => spec[a.tag].mode !== 'keep' && (spec[a.tag].mode === 'fix' || spec[a.tag].min !== a.min || spec[a.tag].max !== a.max));
-  const bad = info.axes.find(a => { const s = spec[a.tag]; return s.mode === 'range' ? !(s.min <= a.default && a.default <= s.max && s.min >= a.min && s.max <= a.max && s.min < s.max) : s.mode === 'fix' ? !(s.at >= a.min && s.at <= a.max) : false; });
+  const changed = info.axes.some(a => spec[a.tag].mode !== 'keep' && (spec[a.tag].mode === 'fix' || num(spec[a.tag].min) !== a.min || num(spec[a.tag].max) !== a.max));
+  const bad = info.axes.find(a => { const s = spec[a.tag]; const lo = num(s.min); const hi = num(s.max); const at = num(s.at); return s.mode === 'range' ? !(lo <= a.default && a.default <= hi && lo >= a.min && hi <= a.max && lo < hi) : s.mode === 'fix' ? !(at >= a.min && at <= a.max) : false; });
   const set = (tag, patch) => setSpec(s => ({ ...s, [tag]: { ...s[tag], ...patch } }));
   const make = async () => {
     setBusy(true);
     try {
       const ranges = {}; const pin = {};
-      info.axes.forEach(a => { const s = spec[a.tag]; if (s.mode === 'range') ranges[a.tag] = [s.min, s.max]; if (s.mode === 'fix') pin[a.tag] = s.at; });
+      info.axes.forEach(a => { const s = spec[a.tag]; if (s.mode === 'range') ranges[a.tag] = [num(s.min), num(s.max)]; if (s.mode === 'fix') pin[a.tag] = num(s.at); });
       const out = await limitAxes(buffer, { ranges, pin });
       const what = [...Object.entries(ranges).map(([t, [lo, hi]]) => `${t} ${lo}–${hi}`), ...Object.entries(pin).map(([t, v]) => `${t} ${v}`)].join(', ');
       await onOpenBuilt(out, { name: `${fam} (${what})`, mode: 'axes' });
@@ -158,15 +170,15 @@ const NarrowAxes = ({ info, fam, buffer, onOpenBuilt }) => {
               <option value="fix">Fix at one value</option>
             </select>
             {s.mode === 'range' && <>
-              <input type="number" value={s.min} min={a.min} max={a.default} onChange={(e) => set(a.tag, { min: Number(e.target.value) })} aria-label={`${a.name} lowest`} className={cn(fieldCls, 'w-20')} />
+              <input type="number" value={s.min} min={a.min} max={a.default} onChange={(e) => set(a.tag, { min: e.target.value })} aria-label={`${a.name} lowest`} className={cn(fieldCls, 'w-20')} />
               <span className="text-xs text-gray-400">to</span>
-              <input type="number" value={s.max} min={a.default} max={a.max} onChange={(e) => set(a.tag, { max: Number(e.target.value) })} aria-label={`${a.name} highest`} className={cn(fieldCls, 'w-20')} />
+              <input type="number" value={s.max} min={a.default} max={a.max} onChange={(e) => set(a.tag, { max: e.target.value })} aria-label={`${a.name} highest`} className={cn(fieldCls, 'w-20')} />
             </>}
-            {s.mode === 'fix' && <input type="number" value={s.at} min={a.min} max={a.max} onChange={(e) => set(a.tag, { at: Number(e.target.value) })} aria-label={`${a.name} value`} className={cn(fieldCls, 'w-20')} />}
+            {s.mode === 'fix' && <input type="number" value={s.at} min={a.min} max={a.max} onChange={(e) => set(a.tag, { at: e.target.value })} aria-label={`${a.name} value`} className={cn(fieldCls, 'w-20')} />}
           </div>
         ); })}
       </div>
-      {bad && <p className="text-[11px] text-amber-600 dark:text-amber-400">{bad.name}: the part kept has to include the default ({bad.default}) and stay within {bad.min}–{bad.max}.</p>}
+      {bad && <p className="text-[11px] text-amber-600 dark:text-amber-400">{bad.name}: {spec[bad.tag].mode === 'fix' ? `the value has to be within ${bad.min}–${bad.max}.` : `the part kept has to include the default (${bad.default}) and stay within ${bad.min}–${bad.max}.`}</p>}
       <Button size="sm" disabled={!changed || !!bad || busy || !buffer} onClick={make}><Scissors size={14} /> {busy ? 'Working…' : 'Make the smaller font'}</Button>
     </div>
   );

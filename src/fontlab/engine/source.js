@@ -4,7 +4,10 @@
 // background layers…) and build the font from it. Here the project stays the model, and that
 // extra data rides along: font-wide parts in `p.design` (`p.source` already names the outline format), per-glyph parts in `glyph.meta`.
 // It is saved with the project inside the private GSXr table (version 3) and never goes into a
-// downloaded font.
+// downloaded font. What the saved font file itself cannot hold (cubic curves, smooth points, glyph
+// names in any script, which glyphs were deleted or changed) goes there too, by glyph number.
+
+import { structureKey } from './outline';
 
 /** A fresh, empty source block. */
 export const emptySource = () => ({
@@ -20,7 +23,7 @@ export const emptySource = () => ({
 });
 
 /** Per-glyph fields, all optional. */
-export const META_KEYS = ['built', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints'];
+export const META_KEYS = ['built', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints', 'widthSet'];
 
 /** Keep only known, non-empty fields. */
 export const cleanMeta = (m) => {
@@ -39,12 +42,9 @@ export const cleanMeta = (m) => {
 export const sourceOf = (p) => p.design || emptySource();
 export const metaOf = (g) => g?.meta || {};
 
+const filled = (v) => (v && typeof v === 'object' ? Object.keys(v).length > 0 : !!v);
 /** Is there anything worth saving? */
-export const hasSourceData = (p) => {
-  const s = p.design;
-  const font = s && (s.guides?.length || Object.keys(s.groups || {}).length || Object.keys(s.kerning || {}).length || s.notes || s.fontlog || Object.keys(s.settings || {}).length || Object.keys(s.lib || {}).length || s.textHistory?.length || s.masters?.length || s.palettes?.length);
-  return !!(font || p.glyphs.some(g => cleanMeta(g.meta)));
-};
+export const hasSourceData = (p) => Object.entries(p.design || {}).some(([k, v]) => k !== 'version' && filled(v)) || p.glyphs.some(g => cleanMeta(g.meta));
 
 /** The JSON stored in GSXr (rules and anchors as before, plus source and glyph meta by name). */
 export const encodeSourceData = (p) => {
@@ -63,6 +63,50 @@ export const applySourceData = (p, data) => {
     glyphs: p.glyphs.map(g => (meta[g.name] ? { ...g, meta: { ...meta[g.name] } } : g)),
   };
 };
+
+// A contour as plain numbers: x, y, kind of each point (1 on the curve, 2 cubic, 4 smooth)
+const packContour = (c) => c.flatMap(pt => [pt.x, pt.y, (pt.on ? 1 : 0) | (pt.cubic ? 2 : 0) | (pt.smooth ? 4 : 0)]);
+const openContour = (a) => Array.from({ length: a.length / 3 }, (_, i) => { const k = a[i * 3 + 2]; return { x: a[i * 3], y: a[i * 3 + 1], on: !!(k & 1), ...(k & 2 && { cubic: true }), ...(k & 4 && { smooth: true }) }; });
+const needsSource = (contours) => contours.some(c => !c.length || c.some(pt => pt.cubic || pt.smooth || !Number.isInteger(pt.x) || !Number.isInteger(pt.y)));
+
+/**
+ * What the saved font file cannot say about its glyphs, by glyph number.
+ * @param {string[]} names    the names written in the file
+ * @param {object[]} written  the outlines written in the file; one is put back only while it still fits
+ */
+export const encodeGlyphState = (p, names, written) => {
+  const state = { n: p.glyphs.length, names: {}, removed: [], edited: [], outlines: {} };
+  p.glyphs.forEach((g, i) => {
+    if (g.name !== names[i]) state.names[i] = g.name;
+    if (g.removed) state.removed.push(i);
+    if (g.edited) state.edited.push(i);
+    const k = structureKey(written[i]);
+    if (g.components?.length) { if (!written[i].components?.length && !p.gvarInfo) state.outlines[i] = { k, parts: g.components }; }
+    else if (needsSource(g.contours)) state.outlines[i] = { k, c: g.contours.map(packContour) };
+  });
+  return Object.values(state).some(v => typeof v === 'object' && filled(v)) ? state : null;
+};
+
+/** Put it back on a freshly opened project (glyph numbers don't move between saving and opening). */
+export const applyGlyphState = (p, state) => {
+  if (!state || state.n !== p.glyphs.length) return p;
+  const removed = new Set(state.removed); const edited = new Set(state.edited);
+  return {
+    ...p,
+    glyphs: p.glyphs.map((g, i) => {
+      const o = state.outlines?.[i]; const fits = o && o.k === structureKey(g);
+      return {
+        ...g, name: state.names?.[i] ?? g.name,
+        ...(edited.has(i) && { edited: true }), ...(removed.has(i) && { removed: true }),
+        ...(fits && (o.parts ? { contours: [], components: o.parts } : { contours: o.c.map(openContour) })),
+      };
+    }),
+  };
+};
+
+/** The bytes of the private table: rules, anchors, source data and glyph state together. */
+export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? encodeSourceData(p) : {}), ...(state ? { state } : {}) }));
+export const decodeGlyphState = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes))?.state || null; } catch { return null; } };
 
 // ---------------------------------------------------------------------------
 // Edits

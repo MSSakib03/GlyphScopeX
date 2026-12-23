@@ -42,7 +42,9 @@ describe('live pieces', () => {
     const b = bendStroke(it0, knots, 2, 0, 80);
     expect(b.line[0]).toEqual(it0.line[0]); expect(b.line[knots[2].i][1]).toBeCloseTo(it0.line[knots[2].i][1] + 80, 0);
     const s = addKnot(strokePiece({ line: [P(0, 0), P(400, 0)], size: 50, brush: BRUSHES[0] }), 200, 90);
-    expect(s.line).toHaveLength(3); expect(size(drawPiece(font(), s))[1]).toBeGreaterThan(120);
+    // the new place lies on the line, so the stroke looks as before until it is moved
+    expect(s.line).toHaveLength(3); expect(size(drawPiece(font(), s))[1]).toBe(50);
+    expect(strokeKnots(s)).toHaveLength(3); expect(size(drawPiece(font(), bendStroke(s, strokeKnots(s), 1, 0, 90)))[1]).toBeGreaterThan(120);
   });
   it('every pattern follows the line, and one can be a glyph', () => {
     PATTERNS.forEach((b) => {

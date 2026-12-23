@@ -46,6 +46,12 @@ const parseSet = (src) => {
 };
 function unescape(t) { return t.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\(.)/g, '$1'); }
 
+// Letters CLDR lists only as auxiliary though every text needs them, and dandas its lists leave out
+const MAIN_TOO = { ur: '\u06BA', ug: '\u0626', hy: '\u0587' };
+const DANDA = new Set(['bho', 'brx', 'mai', 'pa', 'raj', 'sa', 'xnr']);
+// Digits of the locale's own numbering system where the exemplar list has only 0-9
+const DIGIT_ZERO = { sd: 0x660, lrc: 0x6F0, mzn: 0x6F0, 'pa-Arab': 0x6F0, ccp: 0x11136 };
+
 const out = {};
 const join = (set) => [...set].sort((a, b) => a.codePointAt(0) - b.codePointAt(0)).join('');
 for (const loc of fs.readdirSync(main).sort()) {
@@ -58,6 +64,9 @@ for (const loc of fs.readdirSync(main).sort()) {
   const aux = parseSet(ch.auxiliary);
   const punct = parseSet(ch.punctuation); const nums = parseSet(ch.numbers);
   const marks = new Set([...punct.chars, ...nums.chars]);
+  for (const c of MAIN_TOO[loc] || '') { base.chars.add(c); aux.chars.delete(c); }
+  if (DANDA.has(loc)) { marks.add('\u0964'); marks.add('\u0965'); }
+  if (DIGIT_ZERO[loc]) for (let i = 0; i < 10; i++) marks.add(String.fromCodePoint(DIGIT_ZERO[loc] + i));
   const en = new Intl.DisplayNames(['en'], { type: 'language' }).of(loc);
   let own = '';
   try { own = new Intl.DisplayNames([loc], { type: 'language' }).of(loc); } catch { own = ''; }

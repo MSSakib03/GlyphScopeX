@@ -6,9 +6,9 @@
 // fonts well by themselves.
 
 import { readSfnt, writeSfnt } from './sfnt';
-import { compileProject, resolveContours } from './project';
+import { compileProject, resolveContours, safeName } from './project';
 import { explicitImplied, segmentsOf } from '../editorOps';
-import { getName } from './tables/name';
+import { getName, psName } from './tables/name';
 import { familyName, styleName } from './project';
 
 const TT_ONLY = ['glyf', 'loca', 'cvt ', 'fpgm', 'prep', 'hdmx', 'LTSH', 'VDMX', 'gvar', 'cvar', 'DSIG'];
@@ -54,7 +54,7 @@ export const buildOtf = (p, opentype) => {
   const { tables } = readSfnt(ttf);
   const cache = new Map();
   const glyphs = p.glyphs.map((g, i) => new opentype.Glyph({
-    name: i === 0 ? '.notdef' : (g.name || `glyph${i}`),
+    name: i === 0 ? '.notdef' : safeName(g.name, i),
     unicode: undefined,
     advanceWidth: g.advance,
     path: g.removed ? new opentype.Path() : pathOf(opentype, resolveContours(p, i, 0, cache)),
@@ -62,10 +62,14 @@ export const buildOtf = (p, opentype) => {
   // glyph names must be unique in CFF
   const seen = new Set();
   glyphs.forEach((g, i) => { let n = g.name; let k = 1; while (seen.has(n)) n = `${g.name}.${k++}`; seen.add(n); glyphs[i].name = n; });
+  // CFF holds plain ASCII names only; the full ones are in the name table. The line metrics are in
+  // hhea and OS/2: these are only here because opentype.js refuses to go without
+  const family = getName(p.names, 1) || familyName(p) || 'Untitled'; const style = getName(p.names, 2) || styleName(p) || 'Regular';
+  const ascii = (s) => (/^[\x20-\x7E]+$/.test(s) ? s : psName(s));
   const font = new opentype.Font({
-    familyName: getName(p.names, 1) || familyName(p) || 'Untitled', styleName: getName(p.names, 2) || styleName(p) || 'Regular',
-    unitsPerEm: p.upm, ascender: p.hhea.ascender, descender: p.hhea.descender, glyphs,
-    postScriptName: getName(p.names, 6) || undefined,
+    familyName: ascii(family), styleName: ascii(style),
+    unitsPerEm: p.upm, ascender: Math.max(1, p.hhea.ascender), descender: Math.min(-1, p.hhea.descender), glyphs,
+    postScriptName: ascii(getName(p.names, 6) || psName(family, style)),
   });
   const cffFont = readSfnt(font.toArrayBuffer());
   const cff = cffFont.tables.get('CFF ');

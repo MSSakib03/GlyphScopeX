@@ -7,6 +7,7 @@
 // lookup that points, with a 32-bit offset, into the untouched bytes of either original table.
 
 import { Writer } from './binary';
+import { readSfnt, writeSfnt } from './sfnt';
 import { readClassDef, readCoverage } from './layout';
 
 const EXT = { GSUB: 7, GPOS: 9 };
@@ -208,7 +209,7 @@ class Patcher {
 // --- reading the lists ---------------------------------------------------------------------
 /** Scripts, features and lookups of a GSUB/GPOS table, with each subtable's absolute position. */
 export const readLayout = (bytes, tag) => {
-  const empty = { scripts: [], features: [], lookups: [] };
+  const empty = { scripts: [], features: [], lookups: [], variations: [] };
   if (!bytes || bytes.length < 10) return empty;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = (p) => v.getUint16(p); const u32 = (p) => v.getUint32(p);
@@ -246,7 +247,18 @@ export const readLayout = (bytes, tag) => {
     if (type === EXT[tag] && subs.length) { const t = u16(subs[0] + 2); real = subs.map(s => s + u32(s + 4)); type = t; }
     lookups.push({ type, flag, markSet, subtables: real });
   }
-  return { scripts, features, lookups };
+  // feature variations: under conditions on the axes, some features use other lookups
+  const variations = []; const fv = u16(2) >= 1 && bytes.length >= 14 ? u32(10) : 0;
+  if (fv) for (let i = 0, n = u32(fv + 4); i < n; i++) {
+    const cs = u32(fv + 8 + i * 8); const ts = u32(fv + 12 + i * 8); const conditions = []; const subs = [];
+    if (cs) for (let j = 0, m = u16(fv + cs); j < m; j++) { const at = fv + cs + u32(fv + cs + 2 + j * 4); conditions.push(bytes.slice(at, at + 8)); }
+    if (ts) for (let j = 0, m = u16(fv + ts + 4); j < m; j++) {
+      const rec = fv + ts + 6 + j * 6; const alt = fv + ts + u32(rec + 2);
+      subs.push({ feature: u16(rec), lookups: Array.from({ length: u16(alt + 2) }, (_, k) => u16(alt + 4 + k * 2)) });
+    }
+    variations.push({ conditions, subs });
+  }
+  return { scripts, features, lookups, variations };
 };
 
 // --- writing -------------------------------------------------------------------------------
@@ -288,23 +300,29 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
 
   // scripts and languages: the union; a feature tag found in both becomes one feature
   const featureKey = new Map(); const features = [];
-  const featureFor = (ftag, lks, params) => {
-    const sorted = [...new Set(lks)].sort((x, y) => x - y);
-    const key = `${ftag}:${sorted.join(',')}`;
-    if (!featureKey.has(key)) { featureKey.set(key, features.length); features.push({ tag: ftag, lookups: sorted, params }); }
+  // the feature variations kept are the first font's, or the second's when only that has them
+  const varied = A.variations.length ? A : B0;
+  const featureFor = (parts, required = false) => {
+    const ftag = parts[0].tag;
+    const sorted = [...new Set(parts.flatMap(f => f.lookups))].sort((x, y) => x - y);
+    const was = parts.filter(f => f.L === varied).map(f => f.index);
+    // two features with the same lookups are one, unless they vary apart
+    const key = `${ftag}:${sorted.join(',')}${varied.variations.length ? `:${was.join(',')}` : ''}`;
+    if (!featureKey.has(key)) { featureKey.set(key, features.length); features.push({ tag: ftag, lookups: sorted, params: required ? null : parts.find(f => f.L === A)?.params || null, parts }); }
     return featureKey.get(key);
   };
-  const featuresOf = (L, ls, offset) => (ls ? ls.features.map(i => L.features[i]).filter(Boolean).map(f => ({ ...f, lookups: f.lookups.map(x => x + offset) })) : []);
+  const featureAt = (L, i, offset) => (L.features[i] ? [{ ...L.features[i], L, index: i, lookups: L.features[i].lookups.map(x => x + offset) }] : []);
+  const featuresOf = (L, ls, offset) => (ls ? ls.features.flatMap(i => featureAt(L, i, offset)) : []);
   const joinLangSys = (la, lb) => {
     if (!la && !lb) return null;
     const fa = featuresOf(A, la, 0); const fb = featuresOf(B0, lb, A.lookups.length);
-    const tags = [...new Set([...fa, ...fb].map(f => f.tag))];
-    const idx = tags.map(t => featureFor(t, [...fa, ...fb].filter(f => f.tag === t).flatMap(f => f.lookups), fa.find(f => f.tag === t)?.params || null));
-    let required = 0xFFFF;
-    const req = (L, ls, offset) => { const f = L.features[ls.required]; return f ? featureFor(f.tag, f.lookups.map(x => x + offset), null) : 0xFFFF; };
-    if (la && la.required !== 0xFFFF) required = req(A, la, 0);
-    else if (lb && lb.required !== 0xFFFF) required = req(B0, lb, A.lookups.length);
-    return { required, features: idx };
+    const ra = la && la.required !== 0xFFFF ? featureAt(A, la.required, 0) : []; const rb = lb && lb.required !== 0xFFFF ? featureAt(B0, lb.required, A.lookups.length) : [];
+    if (ra.length) fb.push(...rb); // only one can be required: the second font's is an ordinary feature then
+    const all = [...fa, ...fb];
+    const tags = [...new Set(all.map(f => f.tag))];
+    const idx = tags.map(t => featureFor(all.filter(f => f.tag === t)));
+    const req = ra.length ? ra : rb;
+    return { required: req.length ? featureFor(req, true) : 0xFFFF, features: idx };
   };
   // For an Indic script, the font that draws its letters decides whether the old or new tags
   // stay: a font made for the old shaping must not be read with the new one.
@@ -331,8 +349,10 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
   const remap = (ls) => ls && ({ required: ls.required === 0xFFFF ? 0xFFFF : newIndex.get(ls.required), features: ls.features.map(i => newIndex.get(i)).sort((x, y) => x - y) });
 
   const w = new Writer(1024 + (a?.length || 0) + b.length);
-  w.u16(1).u16(0).u16(10).u16(0).u16(0); // header; feature and lookup list offsets set below
-  // ScriptList at 10
+  const nVar = varied.variations.length;
+  w.u16(1).u16(nVar ? 1 : 0).u16(nVar ? 14 : 10).u16(0).u16(0); // header; feature and lookup list offsets set below
+  if (nVar) w.u32(0);
+  // ScriptList after the header
   const slAt = w.pos;
   w.u16(scripts.length);
   const scriptRec = scripts.map(s => { w.tag(s.tag); const at = w.pos; w.u16(0); return at; });
@@ -379,17 +399,39 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
   blobAt[1] = w.pos;
   w.bytes(bCopy);
   extFixups.forEach(f => w.setU32(f.at, blobAt[f.blob] + f.pos - f.ext));
+  if (nVar) {
+    w.pad(4);
+    const at = w.pos; const offset = varied === A ? 0 : A.lookups.length; w.setU32(10, at);
+    w.u16(1).u16(0).u32(nVar);
+    const recs = varied.variations.map(() => { const p = w.pos; w.u32(0).u32(0); return p; });
+    varied.variations.forEach(({ conditions, subs }, i) => {
+      if (conditions.length) {
+        const cs = w.pos; w.setU32(recs[i], cs - at); w.u16(conditions.length);
+        conditions.forEach((_, k) => w.u32(2 + conditions.length * 4 + k * 8)); conditions.forEach(c => w.bytes(c));
+      }
+      // every joined feature a varied one went into: its other lookups, and those of the features joined to it
+      const list = order.map((fi, k) => ({ k, parts: features[fi].parts })).filter(({ parts }) => parts.some(f => f.L === varied && subs.some(s => s.feature === f.index)))
+        .map(({ k, parts }) => ({ k, lookups: [...new Set(parts.flatMap(f => { const s = f.L === varied && subs.find(x => x.feature === f.index); return s ? s.lookups.map(x => x + offset) : f.lookups; }))].sort((x, y) => x - y) }));
+      const ts = w.pos; w.setU32(recs[i] + 4, ts - at); w.u16(1).u16(0).u16(list.length);
+      const alt = list.map(({ k }) => { w.u16(k); const p = w.pos; w.u32(0); return p; });
+      list.forEach(({ lookups: ls }, j) => { w.setU32(alt[j], w.pos - ts); w.u16(0).u16(ls.length); ls.forEach(x => w.u16(x)); });
+    });
+  }
   return w.toBytes();
 };
 
 // --- GDEF ----------------------------------------------------------------------------------
 export const readGdef = (bytes) => {
-  const out = { glyphClasses: new Map(), markAttach: new Map(), markSets: [] };
+  const out = { glyphClasses: new Map(), markAttach: new Map(), markSets: [], carets: new Map(), attach: new Map() };
   if (!bytes || bytes.length < 12) return out;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const minor = v.getUint16(2);
   out.glyphClasses = readClassDef(bytes, v.getUint16(4));
   out.markAttach = readClassDef(bytes, v.getUint16(10));
+  // where the cursor can stop inside ligatures, and attachment points: { point } or { at }, and point numbers
+  const listed = (at, read) => { if (at) readCoverage(bytes, at + v.getUint16(at)).forEach((g, i) => { const t = at + v.getUint16(at + 4 + i * 2); read(g, t, v.getUint16(t)); }); };
+  listed(v.getUint16(8), (g, t, n) => out.carets.set(g, Array.from({ length: n }, (_, i) => { const c = t + v.getUint16(t + 2 + i * 2); return v.getUint16(c) === 2 ? { point: v.getUint16(c + 2) } : { at: v.getInt16(c + 2) }; })));
+  listed(v.getUint16(6), (g, t, n) => out.attach.set(g, Array.from({ length: n }, (_, i) => v.getUint16(t + 2 + i * 2))));
   if (minor >= 2 && bytes.length >= 14) {
     const ms = v.getUint16(12);
     if (ms) { const n = v.getUint16(ms + 2); for (let i = 0; i < n; i++) out.markSets.push(readCoverage(bytes, ms + v.getUint32(ms + 4 + i * 4))); }
@@ -405,13 +447,22 @@ const writeClassDef = (w, map) => {
 };
 const writeCoverage = (w, gids) => { const s = [...new Set(gids)].sort((x, y) => x - y); w.u16(1).u16(s.length); s.forEach(g => w.u16(g)); };
 
-export const writeGdef = ({ glyphClasses, markAttach, markSets }) => {
+export const writeGdef = ({ glyphClasses, markAttach, markSets, carets = new Map(), attach = new Map() }) => {
   const w = new Writer(256);
   const sets = markSets.length > 0;
   w.u16(1).u16(sets ? 2 : 0).u16(0).u16(0).u16(0).u16(0);
   if (sets) w.u16(0);
   if (glyphClasses.size) { w.setU16(4, w.pos); writeClassDef(w, glyphClasses); }
   if (markAttach.size) { w.setU16(10, w.pos); writeClassDef(w, markAttach); }
+  const list = (header, map, write) => {
+    if (!map.size) return;
+    const at = w.pos; const gids = [...map.keys()].sort((x, y) => x - y); w.setU16(header, at);
+    w.u16(0).u16(gids.length); const rec = gids.map(() => { const p = w.pos; w.u16(0); return p; });
+    w.setU16(at, w.pos - at); writeCoverage(w, gids);
+    gids.forEach((g, i) => { const t = w.pos; w.setU16(rec[i], t - at); write(map.get(g)); });
+  };
+  list(6, attach, (points) => { w.u16(points.length); points.forEach(x => w.u16(x)); });
+  list(8, carets, (cs) => { w.u16(cs.length); cs.forEach((_, i) => w.u16(2 + cs.length * 2 + i * 4)); cs.forEach(c => (c.point === undefined ? w.u16(1).i16(c.at) : w.u16(2).u16(c.point))); });
   if (sets) {
     const ms = w.pos; w.setU16(12, ms);
     w.u16(1).u16(markSets.length);
@@ -421,8 +472,8 @@ export const writeGdef = ({ glyphClasses, markAttach, markSets }) => {
   return w.toBytes();
 };
 
-/** Join two GDEF tables; the second font's glyphs move by glyphOffset and its mark classes and sets come after the first's. */
-export const mergeGdef = (a, b, glyphOffset) => {
+/** Join two GDEF tables; the second font's glyphs move by glyphOffset (its caret places are scaled) and its mark classes and sets come after the first's. */
+export const mergeGdef = (a, b, glyphOffset, scale = 1) => {
   const A = readGdef(a); const B = readGdef(b);
   const markClassOffset = Math.max(0, ...A.markAttach.values());
   const shift = (m, add = 0) => new Map([...m].map(([g, c]) => [g + glyphOffset, c + add]));
@@ -430,8 +481,10 @@ export const mergeGdef = (a, b, glyphOffset) => {
     glyphClasses: new Map([...A.glyphClasses, ...shift(B.glyphClasses)]),
     markAttach: new Map([...A.markAttach, ...shift(B.markAttach, markClassOffset)]),
     markSets: [...A.markSets, ...B.markSets.map(s => s.map(g => g + glyphOffset))],
+    carets: new Map([...A.carets, ...[...B.carets].map(([g, cs]) => [g + glyphOffset, cs.map(c => (c.point === undefined ? { at: Math.round(c.at * scale) } : c))])]),
+    attach: new Map([...A.attach, ...[...B.attach].map(([g, points]) => [g + glyphOffset, points])]),
   };
-  const any = merged.glyphClasses.size || merged.markAttach.size || merged.markSets.length;
+  const any = merged.glyphClasses.size || merged.markAttach.size || merged.markSets.length || merged.carets.size || merged.attach.size;
   return { bytes: any ? writeGdef(merged) : null, markClassOffset, markSetOffset: A.markSets.length };
 };
 
@@ -480,18 +533,32 @@ export const pairPosSubtables = (byLeft) => {
   });
 };
 
-/** LigatureSubst format 1 from [{ input: gids, out: gid }]; longer ligatures are tried first. */
+/**
+ * LigatureSubst format 1 from [{ input: gids, out: gid }]; longer ligatures are tried first.
+ * @returns {Uint8Array|Uint8Array[]} several subtables when one could not hold them (writeLayout takes both)
+ */
 export const ligatureSubtable = (ligs) => {
   const byFirst = new Map();
   ligs.forEach(l => (byFirst.get(l.input[0]) || byFirst.set(l.input[0], []).get(l.input[0])).push(l));
-  const firsts = [...byFirst.keys()].sort((x, y) => x - y);
+  const chunks = [new Map()]; let size = 0;
+  [...byFirst.keys()].sort((x, y) => x - y).forEach(f => byFirst.get(f).slice().sort((x, y) => y.input.length - x.input.length).forEach(l => {
+    let cur = chunks[chunks.length - 1];
+    const s = 4 + l.input.length * 2 + (cur.has(f) ? 0 : 6);
+    if (size + s > 60000) { cur = new Map(); chunks.push(cur); size = 0; }
+    (cur.get(f) || cur.set(f, []).get(f)).push(l); size += s;
+  }));
+  const out = chunks.map(ligatureSet);
+  return out.length === 1 ? out[0] : out;
+};
+const ligatureSet = (byFirst) => {
+  const firsts = [...byFirst.keys()];
   const w = new Writer(512);
   w.u16(1).u16(0).u16(firsts.length);
   const setRec = firsts.map(() => { const at = w.pos; w.u16(0); return at; });
   w.setU16(2, w.pos); w.u16(1).u16(firsts.length); firsts.forEach(g => w.u16(g));
   firsts.forEach((f, i) => {
-    const set = w.pos; w.setU16(setRec[i], set - 0);
-    const list = byFirst.get(f).slice().sort((x, y) => y.input.length - x.input.length);
+    const set = w.pos; w.setU16(setRec[i], set);
+    const list = byFirst.get(f);
     w.u16(list.length);
     const ligRec = list.map(() => { const at = w.pos; w.u16(0); return at; });
     list.forEach((l, j) => { w.setU16(ligRec[j], w.pos - set); w.u16(l.out).u16(l.input.length); l.input.slice(1).forEach(g => w.u16(g)); });
@@ -545,9 +612,10 @@ export const alternateSubtable = sequenceSubtable;
  * A whole GSUB or GPOS table: every script's default language system lists every feature;
  * every lookup is an Extension lookup.
  * @param {{ tag: string, lookups: number[] }[]} features
- * @param {{ type: number, flag?: number, subtables: Uint8Array[] }[]} lookups
+ * @param {{ type: number, flag?: number, subtables: (Uint8Array|Uint8Array[])[] }[]} list
  */
-export const writeLayout = (tag, scriptTags, features, lookups) => {
+export const writeLayout = (tag, scriptTags, features, list) => {
+  const lookups = list.map(l => ({ ...l, subtables: l.subtables.flat() }));
   const feats = features.slice().sort((a, b) => tagCmp(a.tag, b.tag));
   const tags = [...new Set(scriptTags)].sort(tagCmp);
   const w = new Writer(2048);
@@ -585,4 +653,27 @@ export const kernToGpos = (kernBytes, scriptTags = ['DFLT', 'latn']) => {
   pairs.forEach((val, key) => { if (!val) return; const l = key >>> 16; const r = key & 0xFFFF; (byLeft.get(l) || byLeft.set(l, []).get(l)).push([r, val]); });
   if (!byLeft.size) return null;
   return writeLayout('GPOS', scriptTags, [{ tag: 'kern', lookups: [0] }], [{ type: 2, subtables: pairPosSubtables(byLeft) }]);
+};
+
+/**
+ * Tables whose kerning is only in the old 'kern' table get it as a GPOS 'kern' feature, which
+ * every shaper reads (next to the marks and the rest a GPOS may already hold).
+ */
+export const kernAsGpos = (raw) => {
+  if (!raw.kern || readLayout(raw.GPOS, 'GPOS').features.some(f => f.tag === 'kern')) return raw;
+  const scripts = ['GSUB', 'GPOS'].flatMap(t => readLayout(raw[t], t).scripts.map(s => s.tag));
+  const gpos = kernToGpos(raw.kern, [...new Set(['DFLT', 'latn', ...scripts])]);
+  if (!gpos) return raw;
+  const { kern, ...rest } = raw; // eslint-disable-line no-unused-vars
+  return { ...rest, GPOS: raw.GPOS ? mergeLayout('GPOS', raw.GPOS, gpos, { glyphOffset: 0 }) : gpos };
+};
+
+/** The same for a font file (before it is subset, so the pairs travel with the glyphs). */
+export const kernAsGposFile = (buffer) => {
+  const { tables, flavor } = readSfnt(buffer);
+  if (!tables.has('kern')) return buffer;
+  const raw = kernAsGpos(Object.fromEntries(tables));
+  if (raw.kern) return buffer;
+  tables.delete('kern'); tables.set('GPOS', raw.GPOS);
+  return writeSfnt(tables, flavor);
 };

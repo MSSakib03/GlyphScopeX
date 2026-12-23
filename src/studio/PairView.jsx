@@ -6,15 +6,19 @@ import { ChevronUp, ChevronDown, Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { glyphPath, verticalFrame } from '../fontlab/labUtils';
+import { inkBounds } from '../fontlab/engine/project';
 import { IconBtn, Kbd } from './ui';
 import NumberField from './NumberField';
 
 /** The pair drawn from the project's outlines; `rtl` puts the first glyph on the right. */
 export const PairDrawing = ({ project, left, right, value, rtl = false, frame, className }) => {
   const a = rtl ? right : left; const b = rtl ? left : right;
-  const at = project.glyphs[a].advance + value; const w = Math.max(at + project.glyphs[b].advance, project.upm * 0.4);
+  const at = project.glyphs[a].advance + value;
+  // ink that reaches out of the widths (a mark, an overhang) is shown too
+  const A = inkBounds(project, a); const B = inkBounds(project, b); const pad = project.upm * 0.04;
+  const x0 = Math.min(0, A?.xMin ?? 0, at + (B?.xMin ?? 0)); const x1 = Math.max(at + project.glyphs[b].advance, project.upm * 0.4, A?.xMax ?? 0, at + (B?.xMax ?? 0));
   return (
-    <svg viewBox={`${-project.upm * 0.04} ${-frame.top} ${w + project.upm * 0.08} ${frame.top - frame.bottom}`} className={className} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <svg viewBox={`${x0 - pad} ${-frame.top} ${x1 - x0 + 2 * pad} ${frame.top - frame.bottom}`} className={className} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       <path d={glyphPath(project, a)} transform="scale(1,-1)" fill="currentColor" /><path d={glyphPath(project, b)} transform={`translate(${at} 0) scale(1,-1)`} fill="currentColor" />
     </svg>
   );
@@ -28,7 +32,7 @@ const PairView = ({ project, pair, onValue, onAuto, onStep, at, total }) => {
       <div className="w-full flex items-center gap-2">
         <div className="flex flex-col"><IconBtn icon={ChevronUp} label="Previous pair" keys="↑" disabled={at <= 0} onClick={() => onStep(-1)} /><IconBtn icon={ChevronDown} label="Next pair" keys="↓" disabled={at >= total - 1} onClick={() => onStep(1)} /></div>
         <PairDrawing project={project} {...pair} frame={frame} className="flex-1 min-w-0 h-40 sm:h-52 text-gray-950 dark:text-white" />
-        <span className="w-8 text-right text-[11px] tabular-nums text-gray-400">{at >= 0 ? `${at + 1}/${total}` : 'new'}</span>
+        <span className="w-8 text-right text-[11px] tabular-nums text-gray-500 dark:text-gray-400">{at >= 0 ? `${at + 1}/${total}` : 'new'}</span>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-1.5">
         {[-10, -1].map(d => <button key={d} type="button" onClick={() => onValue(pair.value + d)} className={btn}>{d}</button>)}

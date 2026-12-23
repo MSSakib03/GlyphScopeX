@@ -12,6 +12,7 @@ import { mastersOf, interpolateGlyph } from '../fontlab/engine/masters';
 import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
 import { useCharName } from './useCharName';
+import { dialogOpen, useTakesFocus } from './tools';
 
 const box = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 shadow-md backdrop-blur-sm';
 const num = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!mt-0 !py-0.5 w-[3.6rem] text-center' };
@@ -22,13 +23,13 @@ export const GlyphWidget = ({ g, advance, lsb, rsb, onSpacing, onStep, upNext, o
   const title = useCharName(g.unicodes[0]) || (g.meta?.conjunct?.text ? `${t('Conjunct')} ${g.meta.conjunct.text}` : g.name);
   return (
     <div className={cn(box, 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 px-3 h-10 max-w-[calc(100%-1rem)]')} role="group" aria-label={t('Glyph')}>
-      <button type="button" onClick={() => onStep(-1)} title={`${t('Previous glyph')} (,)`} aria-label={t('Previous glyph')} className="text-gray-400 hover:text-gray-800 dark:hover:text-white">‹</button>
+      <button type="button" onClick={() => onStep(-1)} title={`${t('Previous glyph')} (,)`} aria-label={t('Previous glyph')} className="text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white">‹</button>
       <span className="text-xl leading-none text-gray-900 dark:text-white">{charOf(g) || g.meta?.conjunct?.text || ''}</span>
-      <span className={cn('min-w-0 leading-tight max-sm:hidden', room < 620 && 'hidden')}><span className="block truncate max-w-[11rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{title}</span><span className="block truncate max-w-[11rem] text-[10px] text-gray-400 tabular-nums">{[title !== g.name && g.name, g.unicodes[0] !== undefined && hex(g.unicodes[0])].filter(Boolean).join(' · ') || t('No character')}</span></span>
+      <span className={cn('min-w-0 leading-tight max-sm:hidden', room < 620 && 'hidden')}><span className="block truncate max-w-[11rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{title}</span><span className="block truncate max-w-[11rem] text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{[title !== g.name && g.name, g.unicodes[0] !== undefined && hex(g.unicodes[0])].filter(Boolean).join(' · ') || t('No character')}</span></span>
       {lsb !== null && room >= 400 && <NumberField label="⇤" ariaLabel={t('Left side')} title={t('Left side')} value={lsb} onChange={(v) => onSpacing({ lsb: v, rsb })} {...num} />}
       <NumberField label="↔" ariaLabel={t('Width')} title={t('Width')} value={advance ?? g.advance} min={0} onChange={(v) => onSpacing({ advance: v })} {...num} />
       {rsb !== null && room >= 400 && <NumberField label="⇥" ariaLabel={t('Right side')} title={t('Right side')} value={rsb} onChange={(v) => onSpacing({ lsb, rsb: v })} {...num} />}
-      <button type="button" onClick={() => onStep(1)} title={`${t('Next glyph')} (.)`} aria-label={t('Next glyph')} className="text-gray-400 hover:text-gray-800 dark:hover:text-white">›</button>
+      <button type="button" onClick={() => onStep(1)} title={`${t('Next glyph')} (.)`} aria-label={t('Next glyph')} className="text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white">›</button>
       {upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="flex items-center gap-1 h-7 px-2.5 -mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none">{upNext.ch}</span><ArrowRight size={12} /></button>}
     </div>
   );
@@ -40,7 +41,7 @@ export const MiniPreview = ({ path, bounds, frame, advance }) => {
   return (
     <div className={cn(box, 'absolute bottom-2 left-7 z-10 w-24 p-1 pointer-events-none max-lg:hidden')} aria-hidden="true">
       <svg viewBox={`${advance / 2 - w / 2} ${-frame.top} ${w} ${h}`} className="w-full h-16 text-gray-950 dark:text-white"><path d={path} transform="scale(1,-1)" fill="currentColor" /></svg>
-      {bounds && <span className="block text-center text-[10px] text-gray-400 tabular-nums">{Math.round(bounds.xMax - bounds.xMin)} × {Math.round(bounds.yMax - bounds.yMin)}</span>}
+      {bounds && <span className="block text-center text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{Math.round(bounds.xMax - bounds.xMin)} × {Math.round(bounds.yMax - bounds.yMin)}</span>}
     </div>
   );
 };
@@ -87,9 +88,10 @@ export const WaysButton = ({ onOpen, aside }) => {
 
 /** The ways to draw a glyph: shown by itself while the glyph is empty, and from its button later. */
 export const StartCard = ({ tool, drawn, hasPicture, onBrush, onDraw, onPicture, onSheet, onConjuncts, onClear, onClose }) => {
-  const t = useT();
+  const t = useT(); const card = useRef(null);
   useEffect(() => {
-    const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    // the card is open by itself, so it leaves Esc to a dialog, a field or a panel that is in use
+    const esc = (e) => { if (e.key !== 'Escape' || dialogOpen() || !(e.target === document.body || e.target.matches?.('svg[role="application"]') || card.current?.contains(e.target))) return; e.stopPropagation(); onClose(); };
     window.addEventListener('keydown', esc, true);
     return () => window.removeEventListener('keydown', esc, true);
   }, [onClose]);
@@ -103,9 +105,9 @@ export const StartCard = ({ tool, drawn, hasPicture, onBrush, onDraw, onPicture,
     ...(drawn ? [[Eraser, 'Clear and start again', 'Takes this drawing away; Undo brings it back', onClear]] : []),
   ];
   return (
-    <div className={cn(box, 'absolute right-14 top-16 z-20 w-64 p-2 max-sm:w-56')} role="group" aria-label={t('Ways to draw')}>
+    <div ref={card} className={cn(box, 'absolute right-14 top-16 z-20 w-64 p-2 max-sm:w-56')} role="group" aria-label={t('Ways to draw')}>
       <div className="flex items-center justify-between pl-2 pt-1 pb-1.5 text-[13px] font-semibold text-gray-900 dark:text-white">{t(drawn ? 'How do you want to go on?' : 'How do you want to begin?')}
-        <button type="button" onClick={onClose} title={`${t('Close')} (Esc)`} aria-label={t('Close')} className="p-1 rounded text-gray-400 hover:text-gray-800 dark:hover:text-white"><X size={14} /></button></div>
+        <button type="button" onClick={onClose} title={`${t('Close')} (Esc)`} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white"><X size={14} /></button></div>
       {rows.map((row) => { const [, title, hint, go] = row; const RowIcon = row[0]; return (
         <button key={title} type="button" onClick={go} aria-current={now === go || undefined} className={cn('w-full flex items-center gap-3 p-2 rounded-lg text-left hover:bg-brand-50 dark:hover:bg-gray-800', now === go && 'bg-brand-50 dark:bg-gray-800')}>
           <span className="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-white flex items-center justify-center"><RowIcon size={17} /></span>
@@ -119,17 +121,24 @@ export const StartCard = ({ tool, drawn, hasPicture, onBrush, onDraw, onPicture,
 /** The right-click menu: rows of [label, action, disabled?] or '-'. */
 export const CanvasMenu = ({ x, y, rows, onClose }) => {
   const t = useT();
-  const ref = useRef(null);
+  const ref = useTakesFocus(); const first = rows.findIndex(row => row !== '-' && !row[2]);
+  const move = (e) => {
+    if (e.key === 'Tab') { onClose(); return; }
+    const all = [...e.currentTarget.querySelectorAll('[role="menuitem"]:not([disabled])')]; const at = all.indexOf(document.activeElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? all.length - 1 : at - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined || !all.length) return;
+    e.preventDefault(); all[(to + all.length) % all.length].focus();
+  };
   useEffect(() => {
     const away = (e) => { if (!ref.current?.contains(e.target)) onClose(); };
     const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
     window.addEventListener('pointerdown', away, true); window.addEventListener('keydown', esc, true);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', esc, true); };
-  }, [onClose]);
+  }, [onClose, ref]);
   return (
-    <div ref={ref} role="menu" style={{ left: x, top: y }} className={cn(box, 'absolute z-30 w-52 py-1 bg-white dark:bg-gray-900')}>
+    <div ref={ref} role="menu" tabIndex={-1} aria-label={t('What you can do here')} onKeyDown={move} style={{ left: x, top: y }} className={cn(box, 'absolute z-30 w-52 py-1 bg-white dark:bg-gray-900 focus:outline-none')}>
       {rows.map((row, i) => (row === '-' ? <div key={i} className="my-1 border-t border-gray-100 dark:border-gray-800" /> : (
-        <button key={i} type="button" role="menuitem" disabled={row[2]} onClick={() => { onClose(); row[1](); }} className="w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40">{t(row[0])}</button>
+        <button key={i} type="button" role="menuitem" tabIndex={-1} data-first={i === first ? '' : undefined} disabled={row[2]} onClick={() => { onClose(); row[1](); }} className="w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 focus-visible:bg-brand-50 dark:focus-visible:bg-gray-800 disabled:opacity-40">{t(row[0])}</button>
       )))}
     </div>
   );

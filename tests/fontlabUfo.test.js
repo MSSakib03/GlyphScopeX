@@ -127,11 +127,11 @@ describe('Font Lab: UFO', () => {
     expect(fi.components.map(c => [p.glyphs[c.glyph].name, c.dx])).toEqual([['f', 0], ['i', 600]]);
     expect(p.rules).toEqual([
       { kind: 'sub', feature: 'liga', input: ['f', 'i'], output: 'f_i' },
-      { kind: 'kern', feature: 'kern', input: ['A', 'V'], value: -160 },
-      { kind: 'kern', feature: 'kern', input: ['O', 'V'], value: -100 },
     ]);
+    expect(p.design.groups).toEqual({ '@kern1.round': ['O'] });
+    expect(p.design.kerning).toEqual({ 'A|V': -160, '@kern1.round|V': -100 });
     expect(p.anchors).toEqual([{ id: 'u0', name: 'top', kind: 'base', marks: { acute: [0, 1400] }, bases: { A: [600, 1400] } }]);
-    expect(notes.join(' ')).toMatch(/1 rules in features\.fea/);
+    expect(notes.join(' ')).toMatch(/1 rule in features\.fea is beyond/);
     const font = new Uint8Array(compileProject(p));
     const out = await shapeText(font, 'AV OV fi A\u0301');
     const id = (n) => p.glyphs.findIndex(g => g.name === n);

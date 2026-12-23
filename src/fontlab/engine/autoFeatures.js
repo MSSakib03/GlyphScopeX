@@ -72,14 +72,13 @@ const COMMON_LIGA = new Set(['ff', 'fi', 'fl', 'ffi', 'ffl', 'fj', 'ffj', 'ft', 
 export const autoFeatureRules = (p) => {
   const names = new Set(p.glyphs.filter(g => !g.removed).map(g => g.name));
   const have = ownSubs(p);
-  (p.rules || []).forEach(r => { if (r.kind === 'sub') have.add(`${r.feature}|${r.input.join(' ')}|${r.output}`); });
-  const taken = new Set((p.rules || []).filter(r => r.kind === 'sub' || r.kind === 'alt').map(r => `${r.feature}|${r.input.join(' ')}`));
+  const taken = new Set((p.rules || []).filter(r => r.kind === 'sub' || r.kind === 'alt').map(r => `${r.feature}${r.lang || ''}|${r.input.join(' ')}`));
   const rules = [];
-  const add = (feature, input, output) => {
-    const key = `${feature}|${input.join(' ')}`;
-    if (have.has(`${key}|${output}`) || taken.has(key)) return;
+  const add = (feature, input, output, lang) => {
+    const key = `${feature}${lang || ''}|${input.join(' ')}`;
+    if (have.has(`${feature}|${input.join(' ')}|${output}`) || taken.has(key)) return;
     taken.add(key);
-    rules.push({ kind: 'sub', feature, input, output });
+    rules.push({ kind: 'sub', feature, input, output, ...(lang && { lang }) });
   };
   [...names].sort().forEach((n) => {
     if (n.startsWith('.') || n === '.notdef') return;
@@ -87,7 +86,7 @@ export const autoFeatureRules = (p) => {
     const dot = n.lastIndexOf('.');
     if (dot > 0) {
       const base = n.slice(0, dot); const feature = featureFor(n.slice(dot + 1));
-      if (feature && names.has(base)) add(feature, [base], n);
+      if (feature && names.has(base)) add(feature, [base], n, feature === 'locl' ? n.slice(-3) : undefined);
       return;
     }
     // ligatures: f_i, f_f_i (Latin letters only; Bangla conjuncts have their own rules)

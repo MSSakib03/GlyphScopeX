@@ -5,7 +5,7 @@
 // tables and anything unknown survive. Glyph ids never move: new glyphs go at the end, and
 // glyphs are removed only when exporting (through HarfBuzz, which renumbers the layout tables).
 
-import { isVerticalFont, writeVertical } from './vertical';
+import { isVerticalFont, writeVertical, vertOrigin } from './vertical';
 import { adoptColorTables, writeColorTables } from './color';
 import { readSfnt, writeSfnt } from './sfnt';
 import { readHead, writeHead, readHhea, writeHhea, readMaxp, writeMaxp, readPost, writePost } from './tables/basic';
@@ -13,18 +13,20 @@ import { readOS2, writeOS2 } from './tables/os2';
 import { readName, writeName, getName } from './tables/name';
 import { readCmap, writeCmap } from './tables/cmap';
 import { readLoca, parseGlyph, writeGlyph, writeGlyfLoca, emptyGlyph } from './tables/glyf';
-import { readGvar, writeGvar } from './gvar';
-import { toQuadratic, boundsOfContours, exactBounds, commandsToContours, reverseContour, applyPoint } from './outline';
-import { Reader } from './binary';
+import { readGvar, writeGvar, flattenVariations } from './gvar';
+import { toQuadratic, boundsOfContours, exactBounds, commandsToContours, reverseContour, applyPoint, structureKey } from './outline';
+import { Reader, Writer } from './binary';
 import { buildHvar } from './varStore';
-import { withRules, hasUserLayout, RULES_TAG, encodeRules, decodeRules, decodeAnchors, decodeSourceData } from './rules';
-import { applySourceData, encodeSourceData, hasSourceData } from './source';
+import { withRules, hasUserLayout, RULES_TAG, decodeRules, decodeAnchors, decodeSourceData } from './rules';
+import { applySourceData, hasSourceData, encodeSaved, encodeGlyphState, decodeGlyphState, applyGlyphState } from './source';
 
 // Tables that are rebuilt from the project
 const REBUILT = new Set(['head', 'hhea', 'maxp', 'OS/2', 'hmtx', 'cmap', 'glyf', 'loca', 'post', 'name', 'gvar', 'CFF ', 'VORG', 'DSIG', RULES_TAG]);
 // Device-metric caches that go stale when outlines or advances change
 const CACHES = ['hdmx', 'LTSH', 'VDMX'];
 const HINTING = ['fpgm', 'prep', 'cvt ', 'cvar', 'hdmx', 'LTSH', 'VDMX'];
+// Pictures of the glyphs at small sizes, which would go on showing the old drawing
+const BITMAPS = ['EBDT', 'EBLC', 'EBSC'];
 
 let nextId = 1;
 export const newProjectId = () => `p${Date.now().toString(36)}${(nextId++).toString(36)}`;
@@ -38,6 +40,53 @@ const readHmtx = (bytes, numberOfHMetrics, numGlyphs) => {
     else { adv.push(last); lsb.push(r.pos + 2 <= bytes.length ? r.i16() : 0); }
   }
   return { adv, lsb };
+};
+
+/** An sbix table with an empty picture for every glyph added since (each size lists an offset per glyph). */
+const growSbix = (bytes, n) => {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 12) return bytes;
+  const count = v.getUint32(4);
+  const at = Array.from({ length: count }, (_, i) => v.getUint32(8 + i * 4));
+  if (!count || at.some(s => s + 8 > bytes.length)) return bytes;
+  const have = v.getUint32(at[0] + 4) / 4 - 2; // glyphs it was made for
+  if (!Number.isInteger(have) || have < 0 || have >= n || at.some(s => v.getUint32(s + 4) !== (have + 2) * 4 || s + (have + 2) * 4 > bytes.length)) return bytes;
+  const w = new Writer(bytes.length + count * (n - have) * 4 + 16);
+  w.bytes(bytes.subarray(0, 8)); at.forEach(() => w.u32(0));
+  at.forEach((s, i) => {
+    w.pad(4).setU32(8 + i * 4, w.pos);
+    const end = v.getUint32(s + 4 + have * 4);
+    w.bytes(bytes.subarray(s, s + 4));
+    for (let g = 0; g <= n; g++) w.u32(v.getUint32(s + 4 + Math.min(g, have) * 4) + (n - have) * 4);
+    w.bytes(bytes.subarray(s + (have + 2) * 4, s + end));
+  });
+  return w.toBytes();
+};
+
+/** How many glyphs a vmtx table has entries for. */
+const vmtxCount = (raw) => { const long = new Reader(raw.vhea, 34).u16(); return long + Math.max(0, (raw.vmtx.length - long * 4) >> 1); };
+const commonest = (list) => { const n = new Map(); list.forEach(v => n.set(v, (n.get(v) || 0) + 1)); return [...n].sort((a, b) => b[1] - a[1])[0]?.[0]; };
+/**
+ * vhea and vmtx of a font that came with them: its own values stay, a redrawn glyph keeps the
+ * height its column starts at, and new glyphs get what most of the others have.
+ */
+const keepVertical = (p, bounds) => {
+  const n = p.glyphs.length; const have = Math.min(n, vmtxCount(p.raw));
+  const { adv, lsb: tsb } = readHmtx(p.raw.vmtx, new Reader(p.raw.vhea, 34).u16(), have);
+  const usualAdv = commonest(adv) ?? p.upm; const usualTop = commonest(p.glyphs.map(g => g.vorg).filter(Number.isFinite)) ?? vertOrigin(p);
+  const heights = p.glyphs.map((g, i) => Math.max(0, Math.round(g.meta?.vadvance ?? (i < have ? adv[i] : usualAdv))));
+  const tops = p.glyphs.map((g, i) => (!bounds[i] || (i < have && !g.edited && p.source === 'glyf') ? tsb[i] ?? 0 : Math.round((g.vorg ?? usualTop) - bounds[i].yMax)));
+  let long = n; while (long > 1 && heights[long - 1] === heights[long - 2]) long--;
+  const vmtx = new Writer(n * 4);
+  heights.forEach((h, i) => { if (i < long) vmtx.u16(h); vmtx.i16(tops[i]); });
+  const inked = bounds.flatMap((b, i) => (b ? [{ t: tops[i], b: heights[i] - tops[i] - (b.yMax - b.yMin), e: tops[i] + b.yMax - b.yMin }] : []));
+  const vhea = p.raw.vhea.slice(); const v = new DataView(vhea.buffer);
+  const most = (f, key, x) => x.reduce((s, o) => f(s, o[key]), x[0][key]);
+  const put = (o, x) => v.setInt16(o, Math.max(-32768, Math.min(32767, Math.round(x))));
+  v.setUint16(10, heights.reduce((s, h) => Math.max(s, h), 0));
+  if (inked.length) { put(12, most(Math.min, 't', inked)); put(14, most(Math.min, 'b', inked)); put(16, most(Math.max, 'e', inked)); }
+  v.setUint16(34, long);
+  return { vhea, vmtx: vmtx.toBytes() };
 };
 
 const defaultOS2 = (head, hhea) => ({
@@ -68,11 +117,14 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
   const numGlyphs = maxp.numGlyphs;
   const os2 = tables.has('OS/2') ? readOS2(tables.get('OS/2')) : defaultOS2(head, hhea);
   const { header: post, names: postNames } = tables.has('post') ? readPost(tables.get('post'), numGlyphs) : { header: { italicAngle: 0, underlinePosition: -100, underlineThickness: 50, isFixedPitch: 0 }, names: [] };
+  // an old OS/2 table can end before the line heights; written back as 0 they would clip every glyph
+  if (os2.usWinAscent === undefined) Object.assign(os2, { sTypoAscender: hhea.ascender, sTypoDescender: hhea.descender, sTypoLineGap: hhea.lineGap, usWinAscent: Math.max(0, hhea.ascender, head.yMax), usWinDescent: Math.max(0, -hhea.descender, -head.yMin) });
   const names = tables.has('name') ? readName(tables.get('name')) : [];
   const cmap = tables.has('cmap') ? readCmap(tables.get('cmap')) : { map: new Map(), symbol: false, uvs: null };
   const { adv, lsb } = tables.has('hmtx') ? readHmtx(tables.get('hmtx'), hhea.numberOfHMetrics, numGlyphs) : { adv: new Array(numGlyphs).fill(0), lsb: [] };
 
   let outlines;
+  const unreadable = []; // glyphs whose record is damaged: opened empty
   let source = 'glyf';
   let glyphNames = postNames;
   if (tables.has('glyf') && tables.has('loca')) {
@@ -81,7 +133,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
     outlines = [];
     for (let i = 0; i < numGlyphs; i++) {
       const s = loca[i]; const e = loca[i + 1];
-      outlines.push(e > s && e <= glyf.length ? parseGlyph(glyf.subarray(s, e)) : emptyGlyph());
+      try { outlines.push(e > s && e <= glyf.length ? parseGlyph(glyf.subarray(s, e)) : emptyGlyph()); } catch { outlines.push(emptyGlyph()); unreadable.push(i); }
     }
   } else if (tables.has('CFF ')) {
     if (!parseCff) throw new Error('CFF outlines need opentype.js.');
@@ -104,6 +156,11 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
 
   const gvar = tables.has('gvar') && source === 'glyf' ? readGvar(tables.get('gvar')) : null;
   const usedNames = new Set();
+  // the height each glyph's column starts at in vertical text
+  const vertical = tables.has('vhea') && tables.has('vmtx') && tables.get('vhea').length >= 36;
+  const tsb = vertical ? readHmtx(tables.get('vmtx'), new Reader(tables.get('vhea'), 34).u16(), numGlyphs).lsb : null;
+  const vorg = vertical && tables.has('VORG') ? readVorg(tables.get('VORG')) : null;
+  const columnTop = (o, i) => { if (vorg) return vorg(i); const top = o.headerYMax ?? boundsOfContours(o.contours)?.yMax; return top === undefined ? undefined : top + tsb[i]; };
   const glyphs = outlines.map((outline, i) => {
     let name = glyphNames[i] || (i === 0 ? '.notdef' : unicodes[i][0] !== undefined ? uniName(unicodes[i][0]) : `glyph${i}`);
     while (usedNames.has(name)) name = `${name}.${i}`;
@@ -120,6 +177,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
       // Some fonts store a left side bearing that differs from the outline's xMin; rasterizers
       // then shift the glyph by the difference. Kept until the glyph is edited.
       lsbDelta: outline.headerXMin !== undefined && lsb[i] !== undefined ? lsb[i] - outline.headerXMin : 0,
+      ...(vertical && { vorg: columnTop(outline, i) }),
     };
   });
 
@@ -140,10 +198,21 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
     glyphs,
     originalGlyphCount: numGlyphs,
     dirtyCaches: false,
+    ...(unreadable.length && { unreadable: unreadable.map(i => glyphs[i].name) }),
   };
   // colour glyphs (COLR version 0) become layers the Studio can edit
   const colored = adoptColorTables(opened);
-  return tables.has(RULES_TAG) ? applySourceData(colored, decodeSourceData(tables.get(RULES_TAG))) : colored;
+  if (!tables.has(RULES_TAG)) return colored;
+  const saved = tables.get(RULES_TAG);
+  // the real names first: the rest of the source data goes by name
+  return applySourceData(applyGlyphState(colored, decodeGlyphState(saved)), decodeSourceData(saved));
+};
+
+/** VORG: the vertical origin of a glyph id. */
+const readVorg = (bytes) => {
+  const r = new Reader(bytes, 4); const usual = r.i16(); const n = r.u16(); const own = new Map();
+  for (let i = 0; i < n; i++) own.set(r.u16(), r.i16());
+  return (gid) => own.get(gid) ?? usual;
 };
 
 export const uniName = (cp) => (cp <= 0xFFFF ? `uni${cp.toString(16).toUpperCase().padStart(4, '0')}` : `u${cp.toString(16).toUpperCase().padStart(5, '0')}`);
@@ -166,7 +235,11 @@ export const resolveContours = (p, gid, depth = 0, cache = null) => {
     out = [];
     g.components.forEach(c => {
       const sub = resolveContours(p, c.glyph, depth + 1, cache);
-      const m = [c.a, c.b, c.c, c.d, c.dx || 0, c.dy || 0];
+      let m = [c.a, c.b, c.c, c.d, c.dx || 0, c.dy || 0];
+      if (c.match) { // placed so that a point of the part falls on a point drawn before it
+        const to = out.flat()[c.match[0]]; const pt = sub.flat()[c.match[1]];
+        if (to && pt) { const [x, y] = applyPoint(m, pt.x, pt.y); m = [c.a, c.b, c.c, c.d, m[4] + to.x - x, m[5] + to.y - y]; }
+      }
       sub.forEach(contour => out.push(contour.map(pt => { const [x, y] = applyPoint(m, pt.x, pt.y); return { ...pt, x, y }; })));
     });
   }
@@ -180,7 +253,7 @@ export const hasInk = (p, g, depth = 0) => !!g && !g.removed && (!!g.contours?.l
 /** Bounds of the ink (curve extremes), for showing and checking glyphs. */
 export const inkBounds = (p, gid, cache = null) => exactBounds(resolveContours(p, gid, 0, cache));
 
-const safeName = (n, i) => (n || `glyph${i}`).replace(/[^\x21-\x7E]/g, '').replace(/[[\](){}<>/%]/g, '').slice(0, 63) || `glyph${i}`;
+export const safeName = (n, i) => (n || `glyph${i}`).replace(/[^\x21-\x7E]/g, '').replace(/[[\](){}<>/%]/g, '').slice(0, 63) || `glyph${i}`;
 
 /**
  * Write the project as a TrueType font.
@@ -196,14 +269,23 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   const n = p.glyphs.length;
   const glyphsChanged = n !== p.originalGlyphCount;
   const cache = new Map();
+  const adv = p.glyphs.map(g => Math.max(0, Math.round(g.advance)));
+  // The file holds a part's scale from -2 to just under 2: a glyph with a larger one is drawn out
+  const drawn = p.glyphs.map((g, i) => {
+    if (!g.components?.length) return g;
+    if (g.components.some(c => [c.a, c.b, c.c, c.d].some(v => v < -2 || v >= 2))) return { ...g, contours: resolveContours(p, i).map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y) }))), components: [], instructions: null, vars: flattenVariations(p, i) };
+    // "use this part's width" only while the widths agree
+    if (g.components.some(c => c.flags & 0x0200 && adv[c.glyph] !== adv[i])) return { ...g, components: g.components.map(c => (adv[c.glyph] !== adv[i] ? { ...c, flags: c.flags & ~0x0200 } : c)) };
+    return g;
+  });
   // Outlines as quadratics
-  const quads = p.glyphs.map(g => (g.components?.length ? null : toQuadratic(g.contours)));
-  const qProject = { glyphs: p.glyphs.map((g, i) => (quads[i] ? { ...g, contours: quads[i] } : g)) };
+  const quads = drawn.map(g => (g.components?.length ? null : toQuadratic(g.contours).filter(c => c.length)));
+  const qProject = { glyphs: drawn.map((g, i) => (quads[i] ? { ...g, contours: quads[i] } : g)) };
   const bounds = p.glyphs.map((_, i) => glyphBounds(qProject, i, cache));
 
   let maxPoints = 0; let maxContours = 0; let maxCPoints = 0; let maxCContours = 0; let maxElements = 0; let maxDepth = 0; let maxInstr = 0;
   const depthOf = (i, d = 0) => (d > 16 ? d : Math.max(d, ...(p.glyphs[i]?.components || []).map(c => depthOf(c.glyph, d + 1))));
-  const records = p.glyphs.map((g, i) => {
+  const records = drawn.map((g, i) => {
     const b = bounds[i] ? { xMin: Math.round(bounds[i].xMin), yMin: Math.round(bounds[i].yMin), xMax: Math.round(bounds[i].xMax), yMax: Math.round(bounds[i].yMax) } : null;
     const instructions = dropHinting ? null : g.instructions;
     if (instructions) maxInstr = Math.max(maxInstr, instructions.length);
@@ -213,9 +295,9 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
       const flat = resolveContours(qProject, i, 0, cache);
       maxCPoints = Math.max(maxCPoints, flat.reduce((s, c) => s + c.length, 0));
       maxCContours = Math.max(maxCContours, flat.length);
-      return b ? writeGlyph({ ...g, instructions }, b) : new Uint8Array(0);
+      return writeGlyph({ ...g, instructions }, b || { xMin: 0, yMin: 0, xMax: 0, yMax: 0 }); // parts not drawn yet stay linked
     }
-    const contours = quads[i].filter(c => c.length);
+    const contours = quads[i];
     maxPoints = Math.max(maxPoints, contours.reduce((s, c) => s + c.length, 0));
     maxContours = Math.max(maxContours, contours.length);
     return b ? writeGlyph({ contours, components: [], instructions, overlap: g.overlap }, b) : new Uint8Array(0);
@@ -223,7 +305,6 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   const { glyf, loca, longFormat } = writeGlyfLoca(records);
 
   // hmtx (trailing glyphs of equal width share the last advance)
-  const adv = p.glyphs.map(g => Math.max(0, Math.round(g.advance)));
   let numberOfHMetrics = n;
   while (numberOfHMetrics > 1 && adv[numberOfHMetrics - 1] === adv[numberOfHMetrics - 2]) numberOfHMetrics--;
   const hmtx = new Uint8Array(numberOfHMetrics * 4 + (n - numberOfHMetrics) * 2);
@@ -269,9 +350,10 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
 
   const cps = [...cmapMap.keys()].sort((a, b) => a - b);
   const widths = adv.filter(a => a > 0);
+  const changed = glyphsChanged || p.glyphs.some(g => g.edited);
   tables.set('OS/2', writeOS2({
     ...p.os2,
-    xAvgCharWidth: p.os2.xAvgCharWidth || (widths.length ? Math.round(widths.reduce((s, a) => s + a, 0) / widths.length) : 0),
+    xAvgCharWidth: (!changed && p.os2.xAvgCharWidth) || (widths.length ? Math.round(widths.reduce((s, a) => s + a, 0) / widths.length) : 0),
     usFirstCharIndex: cps.length ? Math.min(cps[0], 0xFFFF) : 0,
     usLastCharIndex: cps.length ? Math.min(cps[cps.length - 1], 0xFFFF) : 0,
   }));
@@ -279,44 +361,49 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   tables.set('glyf', glyf);
   tables.set('loca', loca);
   const used = new Set();
-  tables.set('post', writePost(p.post, p.glyphs.map((g, i) => {
+  const written = [];
+  // a deleted glyph never takes the name of one that is there
+  [false, true].forEach(gone => p.glyphs.forEach((g, i) => {
+    if (!!g.removed !== gone) return;
     let name = i === 0 ? '.notdef' : safeName(g.name, i);
-    if (used.has(name)) name = `${name}.${i}`;
+    while (used.has(name)) name = `${name.slice(0, 57)}.${i}`;
     used.add(name);
-    return name;
-  })));
+    written[i] = name;
+  }));
+  tables.set('post', writePost(p.post, written));
   tables.set('name', writeName(p.names));
   if (p.gvarInfo) {
-    tables.set('gvar', writeGvar({ ...p.gvarInfo, glyphs: p.glyphs.map(g => g.vars || null) }));
+    tables.set('gvar', writeGvar({ ...p.gvarInfo, glyphs: drawn.map((g, i) => (g.vars && (!quads[i] || structureKey(qProject.glyphs[i]) === structureKey(g)) ? g.vars : null)) }));
   }
 
-  const changedMetrics = p.dirtyCaches || glyphsChanged || p.glyphs.some(g => g.edited);
+  const changedMetrics = p.dirtyCaches || changed;
   Object.entries(p.raw).forEach(([tag, bytes]) => {
     if (dropHinting && HINTING.includes(tag)) return;
     if (changedMetrics && CACHES.includes(tag)) return;
-    if (glyphsChanged && (tag === 'vhea' || tag === 'vmtx' || tag === 'VVAR')) return;
+    if (glyphsChanged && tag === 'VVAR') return;
+    if (changed && !forStorage && BITMAPS.includes(tag)) return; // a saved project keeps them, in case the change is undone
     if (tag === 'HVAR' && p.gvarInfo) return; // rebuilt from the outlines below
-    tables.set(tag, bytes);
+    tables.set(tag, tag === 'sbix' ? growSbix(bytes, n) : bytes);
   });
   if (dropHinting && tables.has('gasp')) tables.delete('gasp');
   // vertical metrics of an East Asian font, from the glyphs as they are now
-  if (isVerticalFont(p) && (changedMetrics || !tables.has('vhea'))) {
-    const { vhea, vmtx } = writeVertical(p, bounds);
+  const ownVertical = p.raw.vhea?.length >= 36 && !!p.raw.vmtx;
+  if (isVerticalFont(p) && (changed || !ownVertical || p.source !== 'glyf')) {
+    const { vhea, vmtx } = ownVertical ? keepVertical(p, bounds) : writeVertical(p, bounds);
     tables.set('vhea', vhea); tables.set('vmtx', vmtx);
-    tables.delete('VVAR');
+    if (!ownVertical) tables.delete('VVAR');
   }
   // colour layers and palettes drawn in the Studio
   const color = writeColorTables(p, { flat: forStorage }); // gradients are kept in the source data
   if (color) { tables.set('COLR', color.COLR); tables.set('CPAL', color.CPAL); }
   // advance widths of a variable font, from the outlines as they are now
   if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }
-  const keepSource = forStorage && hasSourceData(p);
-  if (p.rules?.length || p.anchors?.length || keepSource || hasUserLayout(p)) {
-    if (forStorage) tables.set(RULES_TAG, encodeRules(p.rules || [], p.anchors || [], keepSource ? encodeSourceData(p) : null));
-    else if (hasUserLayout(p)) {
-      const joined = withRules(p, { GSUB: tables.get('GSUB') || null, GPOS: tables.get('GPOS') || null, GDEF: tables.get('GDEF') || null });
-      ['GSUB', 'GPOS', 'GDEF'].forEach(t => { if (joined[t]) tables.set(t, joined[t]); });
-    }
+  if (forStorage) {
+    const state = encodeGlyphState(p, written, qProject.glyphs);
+    if (state || p.rules?.length || p.anchors?.length || hasSourceData(p)) tables.set(RULES_TAG, encodeSaved(p, state));
+  } else if (hasUserLayout(p)) {
+    const joined = withRules(p, { GSUB: tables.get('GSUB') || null, GPOS: tables.get('GPOS') || null, GDEF: tables.get('GDEF') || null });
+    ['GSUB', 'GPOS', 'GDEF'].forEach(t => { if (joined[t]) tables.set(t, joined[t]); });
   }
   return writeSfnt(tables, 0x00010000);
 };

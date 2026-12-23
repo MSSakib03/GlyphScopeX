@@ -48,7 +48,9 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
+// One window on a profile: a second copy could not open the projects and fonts the first one holds
+if (!app.requestSingleInstanceLock()) app.quit();
+else app.whenReady().then(() => {
   // Electron grants every permission (camera, microphone, location, notifications…) unless
   // told otherwise. The app needs none of them, apart from writing to the clipboard.
   const allowedPermissions = new Set(['clipboard-sanitized-write']);
@@ -58,6 +60,13 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('second-instance', () => {
+  const [win] = BrowserWindow.getAllWindows();
+  if (!win) { if (app.isReady()) createWindow(); return; }
+  if (win.isMinimized()) win.restore();
+  win.focus();
 });
 
 app.on('window-all-closed', () => {

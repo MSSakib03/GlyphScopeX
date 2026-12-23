@@ -54,15 +54,20 @@ const isPlain = (b) => !b.motif && b.edge >= 99 && b.turn === 'stay' && !b.press
 const KEY = 'gsx-brushes'; const LAST = 'gsx-brush';
 const store0 = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 const read = (store, key, none) => { try { return JSON.parse(store?.getItem(key) || 'null') ?? none; } catch { return none; } };
-const write = (store, key, v) => { try { store?.setItem(key, JSON.stringify(v)); } catch { /* private mode or full */ } return v; };
+/** Whether it was kept: in a private window or with the storage full it is not. */
+const write = (store, key, v) => { if (!store) return false; try { store.setItem(key, JSON.stringify(v)); return true; } catch { return false; } };
 export const listOwnBrushes = (store = store0()) => { const l = read(store, KEY, []); return Array.isArray(l) ? l.filter(b => b && typeof b.name === 'string').map(b => ({ ...cleanBrush(b), id: b.id, name: b.name, own: true })) : []; };
+const ownId = (name) => `own-${name.trim().slice(0, 40).trim().toLowerCase()}`;
+/** The own brush that saving under this name would replace, or null. */
+export const ownBrushNamed = (name, store = store0()) => listOwnBrushes(store).find(b => b.id === ownId(name)) || null;
+/** Keep a brush under a name; null when there is no name or it could not be stored. */
 export const saveOwnBrush = (name, brush, store = store0()) => {
-  const clean = name.trim().slice(0, 40); if (!clean) return null;
-  const made = { ...cleanBrush(brush), id: `own-${clean.toLowerCase()}`, name: clean, about: '', own: true };
-  write(store, KEY, [...listOwnBrushes(store).filter(b => b.id !== made.id), made]);
-  return made;
+  const clean = name.trim().slice(0, 40).trim(); if (!clean) return null;
+  const made = { ...cleanBrush(brush), id: ownId(clean), name: clean, about: '', own: true };
+  return write(store, KEY, [...listOwnBrushes(store).filter(b => b.id !== made.id), made]) ? made : null;
 };
-export const removeOwnBrush = (id, store = store0()) => write(store, KEY, listOwnBrushes(store).filter(b => b.id !== id));
+/** Take an own brush away; gives the ones that are left. */
+export const removeOwnBrush = (id, store = store0()) => { write(store, KEY, listOwnBrushes(store).filter(b => b.id !== id)); return listOwnBrushes(store); };
 /** The brush used last, kept between visits: { brush, size (share of the em) }. */
 export const lastBrush = (store = store0()) => { const v = read(store, LAST, null); return v?.brush ? { brush: { ...cleanBrush(v.brush), name: String(v.brush.name || '') }, size: Number(v.size) || null } : null; };
 export const keepBrush = (brush, size, store = store0()) => write(store, LAST, { brush, size });

@@ -16,12 +16,12 @@ const Item = ({ item, active, disabled, onClick, compact }) => {
     <Tag
       {...how} aria-current={active ? 'page' : undefined} title={disabled ? `${item.hint}. Open a font first.` : item.hint}
       className={cn(
-        'group relative flex flex-col items-center justify-center gap-1 rounded-xl font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-40 disabled:pointer-events-none',
+        'group relative flex flex-col items-center justify-center gap-1 rounded-xl font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-40 disabled:cursor-not-allowed',
         compact ? 'flex-1 min-w-0 py-1.5 text-[10px]' : 'w-14 py-1.5 [@media(max-height:720px)]:py-0.5 text-[10px] leading-tight',
-        active ? 'text-brand-700 dark:text-brand-200' : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100',
+        active ? 'text-brand-700 dark:text-brand-200' : 'text-gray-500 dark:text-gray-400', !active && !disabled && 'hover:text-gray-900 dark:hover:text-gray-100',
       )}
     >
-      <span className={cn('flex items-center justify-center rounded-xl transition-colors', compact ? 'w-11 h-7' : 'w-10 h-8 [@media(max-height:720px)]:h-7', active ? 'bg-brand-100 dark:bg-brand-900/60' : 'group-hover:bg-gray-100 dark:group-hover:bg-gray-800')}>
+      <span className={cn('flex items-center justify-center rounded-xl transition-colors', compact ? 'w-11 h-7' : 'w-10 h-8 [@media(max-height:720px)]:h-7', active ? 'bg-brand-100 dark:bg-brand-900/60' : !disabled && 'group-hover:bg-gray-100 dark:group-hover:bg-gray-800')}>
         <Icon size={compact ? 18 : 19} strokeWidth={active ? 2.25 : 2} />
       </span>
       <span className="truncate max-w-full">{item.label}</span>
@@ -63,9 +63,11 @@ const AppNav = ({ current, onGo, hasFont, panelOpen, hasPanel = true, onTogglePa
     if (!fontsOpen) return undefined;
     const away = (e) => { if (!popRef.current?.contains(e.target) && !btnRef.current?.contains(e.target)) setFontsOpen(false); };
     // Escape closes only the pop-up: the app's own Escape (back to the grid, clear the selection) stays out of it
-    const esc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setFontsOpen(false); btnRef.current?.focus(); } };
+    // (a question on top of it, such as Remove font, takes Escape first)
+    const esc = (e) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) { e.preventDefault(); e.stopPropagation(); setFontsOpen(false); btnRef.current?.querySelector('button')?.focus(); } };
     document.addEventListener('pointerdown', away);
     document.addEventListener('keydown', esc, true);
+    popRef.current?.focus({ preventScroll: true }); // it sits at the end of the page: Tab goes on from here
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc, true); };
   }, [fontsOpen]);
   // Keep the pop-up inside the window when the rail button sits low (short windows)
@@ -98,8 +100,8 @@ const AppNav = ({ current, onGo, hasFont, panelOpen, hasPanel = true, onTogglePa
         <button type="button" onClick={onShortcuts} className={railBtn} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><Keyboard size={18} /></button>
       </div>
       {fontsOpen && fonts && createPortal(
-        <div ref={popRef} role="dialog" aria-label="Open fonts" style={{ top: at.top, left: at.left }}
-          className="fixed w-80 max-w-[calc(100vw-6rem)] rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl z-[60]">
+        <div ref={popRef} tabIndex={-1} role="dialog" aria-label="Open fonts" style={{ top: at.top, left: at.left }}
+          className="outline-none fixed w-80 max-w-[calc(100vw-6rem)] rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl z-[60]">
           <FontList {...fonts} foldable={false} switchFont={(i) => { fonts.switchFont(i); setFontsOpen(false); }} className="pb-3" />
         </div>, document.body)}
     </nav>

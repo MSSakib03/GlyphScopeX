@@ -96,7 +96,13 @@ const serviceWorker = () => ({
     const pub = path.join(__dirname, 'public');
     const fromPublic = fs.readdirSync(pub).filter(f => fs.statSync(path.join(pub, f)).isFile());
     const files = ['./', ...Object.keys(bundle).filter(f => f !== 'index.html'), ...fromPublic.filter(f => f !== 'sw.js')].sort();
-    const version = crypto.createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
+    // By name and content: theme-init.js, the manifest and the icons keep their names when they change
+    const hash = crypto.createHash('sha256');
+    files.forEach(f => {
+      const made = bundle[f === './' ? 'index.html' : f];
+      hash.update(`\n${f}\n`).update(made ? made.code ?? made.source : f === './' ? fs.readFileSync(path.join(__dirname, 'index.html')) : fs.readFileSync(path.join(pub, f)));
+    });
+    const version = hash.digest('hex').slice(0, 12);
     const template = fs.readFileSync(path.join(__dirname, 'src', 'sw-template.js'), 'utf8');
     this.emitFile({ type: 'asset', fileName: 'sw.js', source: template.replace('__VERSION__', version).replace('[/* __FILES__ */]', JSON.stringify(files)) });
   },

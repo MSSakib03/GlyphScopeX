@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Upload, FileType, X, Info, ChevronDown } from 'lucide-react';
-import { cn, getFontName, getVariationAxes } from '../utils/utils';
+import { cn, getFontName, getVariationAxes, plural } from '../utils/utils';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
 
@@ -46,7 +46,7 @@ const FontList = ({ fontList, activeFontIndex, switchFont, removeFont, handleFil
                     <span className={cn('w-7 h-7 rounded-md flex items-center justify-center text-[11px] font-semibold shrink-0', isActive ? 'bg-brand-600 text-white' : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300')}>Aa</span>
                     <span className="flex-1 min-w-0">
                       <span className={cn('block text-xs font-semibold truncate', isActive ? 'text-brand-900 dark:text-brand-100' : 'text-gray-700 dark:text-gray-300')} title={f.fileName}>{f.name}</span>
-                      <span className="block text-[10px] text-gray-500 dark:text-gray-400">{f.glyphs.length.toLocaleString()}{f.glyphs.length !== f.originalCount ? ` / ${f.originalCount.toLocaleString()}` : ''} glyphs{isVar ? ' · variable' : ''}</span>
+                      <span className="block text-[10px] text-gray-500 dark:text-gray-400">{f.glyphs.length !== f.originalCount ? `${f.glyphs.length.toLocaleString()} / ` : ''}{plural(f.originalCount, 'glyph')}{isVar ? ' · variable' : ''}</span>
                     </span>
                   </button>
                   {isActive && <button type="button" onClick={() => setInfo(v => !v)} className={cn('p-1 max-sm:p-1.5 rounded-md hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-400', info && 'text-brand-700 bg-brand-100 dark:text-brand-300 dark:bg-brand-900/50')} title="Font info" aria-label="Font info" aria-expanded={info}><Info size={13} /></button>}
@@ -59,7 +59,7 @@ const FontList = ({ fontList, activeFontIndex, switchFont, removeFont, handleFil
                     {meta.designer && <div><span className="font-semibold">By:</span> {meta.designer}</div>}
                     <div><span className="font-semibold">UPM:</span> {f.fontObj.unitsPerEm.toLocaleString()} · <span className="font-semibold">Glyphs:</span> {f.originalCount.toLocaleString()}</div>
                     {meta.license && <div className="opacity-70 whitespace-normal break-words line-clamp-3" title={meta.license}><span className="font-semibold">License:</span> {meta.license}</div>}
-                    {meta.copyright && <div className="opacity-70 whitespace-normal break-words" title={meta.copyright}>© {meta.copyright}</div>}
+                    {meta.copyright && <div className="opacity-70 whitespace-normal break-words" title={meta.copyright}>{/©|\(c\)|copyright/i.test(meta.copyright) ? '' : '© '}{meta.copyright}</div>}
                   </div>
                 )}
               </div>

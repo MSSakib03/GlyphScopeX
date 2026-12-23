@@ -11,7 +11,8 @@
 import { Writer } from './binary';
 import { readLayout, readGdef } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
-import { SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
+import { DAGESH_LEFT, SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
+import { charClasses } from './gdef';
 import { inkBounds } from './project';
 
 /** Features the lookups go in: Indic shapers ask for abvm/blwm, others for mark/mkmk. */
@@ -33,6 +34,9 @@ export const BANGLA_BASES = [...range(0x985, 0x98C), 0x98F, 0x990, ...range(0x99
 // Which side of the letter a mark goes on when it isn't drawn yet. Indic blocks share one layout
 // (ISCII), so the below signs sit at the same offsets in each block.
 const INDIC_BELOW = [0x3C, 0x41, 0x42, 0x43, 0x44, 0x4D, 0x62, 0x63];
+// where a block differs from that: the viramas of the south stand above, some signs of single scripts below
+const INDIC_ABOVE_TOO = new Set([0x0BCD, 0x0C4D, 0x0CCD, 0x0D3C, 0x0D4D]); const INDIC_BELOW_TOO = new Set([0x0952, 0x0956, 0x0957, 0x0A51, 0x0A75, 0x0C56, 0x0DD4, 0x0DD6]);
+const DAGESH = 0x05BC;
 const BELOW_SETS = [
   [0x0316, 0x0319], [0x031C, 0x0333], [0x0339, 0x033C], [0x0345, 0x0345], [0x0347, 0x0349], [0x034D, 0x034E], [0x0353, 0x0356], [0x0359, 0x035A], [0x035C, 0x035C], [0x035F, 0x035F], [0x0362, 0x0362], // combining marks
   [0x1AB5, 0x1ABA], [0x1ABD, 0x1ABD], [0x1ABF, 0x1AC0], [0x1DC2, 0x1DC2], [0x1DCA, 0x1DCA], [0x1DCF, 0x1DCF], [0x1DF9, 0x1DF9], [0x1DFD, 0x1DFD], [0x1DFF, 0x1DFF],
@@ -66,19 +70,21 @@ export const markSide = (p, gid) => {
   }
   const cp = g?.unicodes?.[0];
   if (cp === undefined) return 'above';
-  if (cp >= 0x0900 && cp <= 0x0DFF && INDIC_BELOW.includes(cp & 0x7F)) return 'below';
+  if (INDIC_BELOW_TOO.has(cp)) return 'below';
+  if (cp >= 0x0900 && cp <= 0x0DFF && INDIC_BELOW.includes(cp & 0x7F)) return INDIC_ABOVE_TOO.has(cp) ? 'above' : 'below';
   return BELOW_SETS.some(([a, b]) => cp >= a && cp <= b) ? 'below' : 'above';
 };
 
 /**
- * Marks and letters of one script, for a quick start: { above: names[], below: names[], bases: names[] }.
+ * Marks and letters of one script, for a quick start: { above: names[], below: names[], inside: names[], bases: names[] }
+ * (inside: the Hebrew dagesh).
  * Marks are combining characters of the script (or shared marks for Latin, Greek and Cyrillic);
  * letters are its encoded letters that aren't marks, and the glyphs made from them (joining forms,
  * conjuncts). Forms without a width of their own (below forms, a reph) count as marks.
  */
 const CLUSTER_MARK = { below: 'below', reph: 'above', kinzi: 'above' };
 export const scriptMarksAndBases = (p, scriptId) => {
-  const above = []; const below = []; const bases = [];
+  const above = []; const below = []; const inside = []; const bases = [];
   const sharedMarks = ['Latn', 'Grek', 'Cyrl'].includes(scriptId);
   p.glyphs.forEach((g, gid) => {
     if (g.removed) return;
@@ -91,11 +97,11 @@ export const scriptMarksAndBases = (p, scriptId) => {
     }
     const cp = g.unicodes[0]; const ch = String.fromCodePoint(cp);
     const sc = scriptOf(cp);
-    if (/[\p{Mn}\p{Me}]/u.test(ch)) { if (sc === scriptId || (sharedMarks && (sc === 'Zinh' || sc === 'Zyyy'))) (markSide(p, gid) === 'below' ? below : above).push(g.name); }
+    if (/[\p{Mn}\p{Me}]/u.test(ch)) { if (sc === scriptId || (sharedMarks && (sc === 'Zinh' || sc === 'Zyyy'))) (cp === DAGESH ? inside : markSide(p, gid) === 'below' ? below : above).push(g.name); }
     // vowel signs with a width of their own (ा া) carry marks like letters do
     else if (sc === scriptId && /[\p{L}\p{Mc}]/u.test(ch)) bases.push(g.name);
   });
-  return { above, below, bases };
+  return { above, below, inside, bases };
 };
 
 const round = (v) => Math.round(Number(v) || 0);
@@ -140,14 +146,14 @@ export const readFontAnchors = (gpos) => {
 };
 
 /**
- * Where the font itself puts `mark` on `base` (the last lookup that has both wins, as in a shaper).
+ * Where the font itself puts `mark` on `base` (as in a shaper: the last lookup that has both wins, by its first subtable that does).
  * @returns {{ base: number[], mark: number[], kind: 'base'|'mark' }|null}
  */
 export const fontPlacement = (found, baseGid, markGid) => {
-  let hit = null;
+  let hit = null; let from = null;
   found.forEach(s => {
     const m = s.marks.get(markGid); const b = s.bases.get(baseGid);
-    if (m && b && b[m.cls]) hit = { base: b[m.cls], mark: m.at, kind: s.kind };
+    if (m && b && b[m.cls] && (!hit || s.lookup !== from)) { hit = { base: b[m.cls], mark: m.at, kind: s.kind }; from = s.lookup; }
   });
   return hit;
 };
@@ -216,7 +222,7 @@ export const spreadAnchor = (p, id, refName, names, inkOf) => {
 /**
  * Every anchor of a group placed from the outlines: marks above attach at the bottom centre of
  * their ink to the top centre of each letter (a small gap between), marks below the other way
- * round. Glyphs not drawn yet get the centre of their width at the cap height or the baseline.
+ * round, a dagesh to the middle of the letter. Glyphs not drawn yet get the centre of their width at the cap height or the baseline.
  * @param {(name: string) => ({xMin, yMin, xMax, yMax}|null)} inkOf
  */
 export const autoPlaceAnchors = (p, id, inkOf, { only = null, side = null } = {}) => {
@@ -225,14 +231,24 @@ export const autoPlaceAnchors = (p, id, inkOf, { only = null, side = null } = {}
   const gid = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !gid.has(g.name)) gid.set(g.name, i); });
   const marks = Object.keys(c.marks);
   const sides = marks.map(n => (gid.has(n) ? markSide(p, gid.get(n)) : 'above'));
+  const inside = (side || c.auto?.side) === 'inside';
   const below = side ? side === 'below' : sides.filter(x => x === 'below').length > sides.length / 2;
   const gap = Math.round(p.upm * 0.02);
   const top = p.os2?.sCapHeight || Math.round(p.upm * 0.7);
+  const wide = (b) => (b ? b.xMax - b.xMin : 0); const shin = p.glyphs.find(g => !g.removed && g.unicodes.includes(0x05E9));
   const place = (n, role) => {
     const b = inkOf(n);
     const g = p.glyphs[gid.get(n)];
+    if (inside) {
+      if (!b) return [n, [Math.round((g?.advance || 0) / 2), role === 'bases' ? Math.round(top / 2) : 0]];
+      const left = role === 'bases' && g.unicodes.some(cp => DAGESH_LEFT.has(cp));
+      return [n, [Math.round(left ? b.xMin - gap - Math.max(...marks.map(m => wide(inkOf(m)))) / 2 : (b.xMin + b.xMax) / 2), Math.round((b.yMin + b.yMax) / 2)]];
+    }
     if (!b) return [n, [Math.round((g?.advance || 0) / 2), role === 'bases' ? (below ? 0 : top) : 0]];
-    const x = Math.round((b.xMin + b.xMax) / 2);
+    let x = Math.round((b.xMin + b.xMax) / 2);
+    // the shin dot stands over the right arm of its letter, the sin dot over the left one
+    const arm = role === 'marks' && shin ? (g.unicodes.includes(0x05C1) ? 1 : g.unicodes.includes(0x05C2) ? -1 : 0) : 0;
+    if (arm) x -= Math.round((arm * Math.max(0, wide(inkOf(shin.name)) - wide(b))) / 2);
     // a letter offers its top (or bottom); a mark hangs from its bottom (or sits from its top)
     if (role === 'bases') return [n, [x, below ? Math.round(b.yMin - gap) : Math.round(b.yMax + gap)]];
     return [n, [x, below ? Math.round(b.yMax) : Math.round(b.yMin)]];
@@ -250,29 +266,37 @@ const EUROPE = ['Latn', 'Grek', 'Cyrl'];
  * Places for every mark of the given scripts, in one go: marks above and below the letters (their
  * joining forms and conjuncts too), and marks on top of other marks, so two never print over each
  * other. The groups are `auto`: their points come from the outlines and follow them as they are
- * drawn, except the points moved by hand. Running it again adds what is new.
+ * drawn, except the points moved by hand. Running it again adds what is new. After a change (`since`
+ * is the project before it) a group that is not there is only made for marks that are new: one
+ * removed by hand stays away.
  * @returns {{ project, marks: number, bases: number }}
  */
-export const placeMarks = (p, ids) => {
+export const placeMarks = (p, ids, { since = null } = {}) => {
   let q = p; const inkOf = inkByName(p); let marks = 0; let bases = 0;
   // the accents that Latin, Greek and Cyrillic share go in one set of groups
-  const europe = ids.filter(id => EUROPE.includes(id));
+  const placed = new Set((p.anchors || []).filter(c => c.id.startsWith('auto-European-')).flatMap(c => c.auto?.scripts || []));
+  const europe = ids.some(id => EUROPE.includes(id)) ? EUROPE.filter(id => ids.includes(id) || placed.has(id)) : [];
   const sets = [...(europe.length ? [{ key: 'European', ids: europe }] : []), ...ids.filter(id => !EUROPE.includes(id)).map(id => ({ key: SCRIPT_BY_ID[id]?.name || id, ids: [id] }))];
   sets.forEach(({ key, ids: list }) => {
     const found = list.map(id => scriptMarksAndBases(q, id));
     const all = (what) => [...new Set(found.flatMap(f => f[what]))];
     // the dotted circle and the kashida carry marks too
     const letters = all('bases'); p.glyphs.forEach((g) => { if (!g.removed && (g.unicodes.includes(0x25CC) || (g.unicodes.includes(0x0640) && list.includes('Arab'))) && !letters.includes(g.name)) letters.push(g.name); });
-    let counted = false;
-    ['above', 'below'].forEach((side) => {
+    let counted = false; let before = null;
+    const had = (side) => { before ||= list.map(id => scriptMarksAndBases(since, id)); return before.some(f => f[side].length) && before.some(f => f.bases.length); };
+    ['above', 'below', 'inside'].forEach((side) => {
       const names = all(side);
       if (!names.length || !letters.length) return;
       marks += names.length; if (!counted) { bases += letters.length; counted = true; }
-      [['base', letters], ['mark', names]].forEach(([kind, on]) => {
+      [['base', letters], ...(side === 'inside' ? [] : [['mark', names]])].forEach(([kind, on]) => {
         const id = `auto-${key}-${side}-${kind}`;
+        // (a dagesh used to be among the marks above)
+        if (since && !(q.anchors || []).some(c => c.id === id) && had(side) && !(side === 'inside' && (p.anchors || []).some(c => c.auto && names.some(n => c.marks[n])))) return;
         if (!(q.anchors || []).some(c => c.id === id)) q = addAnchorClass(q, { id, name: `${key}: ${side}${kind === 'mark' ? ', on other marks' : ''}`, kind, marks: {}, bases: {}, auto: { scripts: list, side } });
-        const old = q.anchors.find(c => c.id === id); const keep = (role, l) => Object.fromEntries(l.map(n => [n, old[role][n] || [0, 0]]));
-        q = withClass(q, id, c => ({ ...c, marks: keep('marks', names), bases: keep('bases', on) }));
+        const old = q.anchors.find(c => c.id === id); // one taken out by hand (it has no point, yet it was set) stays out
+        const keep = (role, l) => Object.fromEntries(l.filter(n => old[role][n] || !old.own?.[role]?.includes(n)).map(n => [n, old[role][n] || [0, 0]]));
+        const own = old.own && { own: { marks: (old.own.marks || []).filter(n => names.includes(n)), bases: (old.own.bases || []).filter(n => on.includes(n)) } };
+        q = withClass(q, id, c => ({ ...c, auto: { ...c.auto, scripts: list }, ...own, marks: keep('marks', names), bases: keep('bases', on) }));
         q = autoPlaceAnchors(q, id, inkOf, { side });
       });
     });
@@ -296,7 +320,7 @@ export const followMarks = (prev, next) => {
   if (!changed.size && !more) return next;
   for (let pass = 0; pass < 4; pass++) { const n = changed.size; next.glyphs.forEach((g, i) => { if (!changed.has(i) && g.components?.some(c => changed.has(c.glyph))) { changed.add(i); names.add(g.name); } }); if (changed.size === n) break; }
   // a new glyph, or a mark that may now sit on the other side: work the groups out afresh
-  if (more || autos.some(c => Object.keys(c.marks).some(n => names.has(n)))) return placeMarks(next, [...new Set(autos.flatMap(c => c.auto.scripts))]).project;
+  if (more || autos.some(c => Object.keys(c.marks).some(n => names.has(n)))) return placeMarks(next, [...new Set(autos.flatMap(c => c.auto.scripts))], { since: prev }).project;
   const inkOf = inkByName(next);
   return autos.reduce((q, c) => (Object.keys(c.bases).some(n => names.has(n)) ? autoPlaceAnchors(q, c.id, inkOf, { only: names, side: c.auto.side }) : q), next);
 };
@@ -383,8 +407,7 @@ const classDefBytes = (map) => {
 export const gdefWithMarks = (p, gdef, marks, bases) => {
   if (!marks.size) return null;
   if (!gdef) {
-    const map = new Map();
-    p.glyphs.forEach((g, i) => { if (g.unicodes.length) map.set(i, g.unicodes.some(isMarkChar) ? 3 : 1); });
+    const map = charClasses(p);
     marks.forEach(g => map.set(g, 3));
     bases.forEach(g => { if (!map.has(g)) map.set(g, 1); });
     const cd = classDefBytes(map);
@@ -393,7 +416,7 @@ export const gdefWithMarks = (p, gdef, marks, bases) => {
     return w.toBytes();
   }
   const v = new DataView(gdef.buffer, gdef.byteOffset, gdef.byteLength);
-  const classes = readClassDef(gdef, v.getUint16(4));
+  const classes = v.getUint16(4) ? readClassDef(gdef, v.getUint16(4)) : charClasses(p);
   let changed = false;
   marks.forEach(g => { if (classes.get(g) !== 3) { classes.set(g, 3); changed = true; } });
   bases.forEach(g => { if (!classes.has(g)) { classes.set(g, 1); changed = true; } });

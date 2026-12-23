@@ -193,6 +193,13 @@ const finish = (p, glyphs, plan) => {
   const byName = new Map(p.glyphs.map(g => [g.name, g]));
   const moved = (list) => Object.fromEntries(Object.entries(list || {}).map(([n, a]) => { const g = byName.get(n); return [n, g ? point(g, a[0], a[1]).map(r) : a]; }));
   if (q.anchors?.length) q = { ...q, anchors: q.anchors.map(c => ({ ...c, marks: moved(c.marks), bases: moved(c.bases) })) };
+  // so do the points where cursive letters join and the cursor's places inside ligatures (at the baseline)
+  q = { ...q, glyphs: q.glyphs.map((g, gid) => {
+    const { curs, carets } = g.meta || {}; const from = p.glyphs[gid];
+    if ((!curs && !carets?.length) || g.removed || !from || blank(from)) return g;
+    const at = (a) => (Array.isArray(a) ? point(from, a[0], a[1]).map(r) : a);
+    return { ...g, meta: { ...g.meta, ...(curs && { curs: { ...curs, entry: at(curs.entry), exit: at(curs.exit) } }), ...(carets?.length && { carets: carets.map(x => r(point(from, x, 0)[0])) }) } };
+  }) };
   const raw = { ...q.raw };
   ['fpgm', 'prep', 'cvt ', 'cvar', 'hdmx', 'LTSH', 'VDMX'].forEach(t => delete raw[t]); // hinting of the old outlines
   if (raw.GPOS) raw.GPOS = moveFontAnchors(raw.GPOS, (gid, x, y) => (p.glyphs[gid] ? point(p.glyphs[gid], x, y) : [x, y]));

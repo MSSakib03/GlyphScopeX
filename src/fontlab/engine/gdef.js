@@ -14,6 +14,9 @@ export const GDEF_CLASSES = [
 ];
 const VALUE = Object.fromEntries(GDEF_CLASSES.map(c => [c.id, c.value]));
 
+/** Glyph classes worked out from the characters, as shapers do for a font that lists none: accents and signs are marks, the rest bases. */
+export const charClasses = (p) => new Map(p.glyphs.flatMap((g, i) => (g.unicodes.length ? [[i, g.unicodes.some(cp => /[\p{Mn}\p{Me}]/u.test(String.fromCodePoint(cp))) ? 3 : 1]] : [])));
+
 /** Whether any glyph has a class or carets of the designer's own. */
 export const hasGdefEdits = (p) => p.glyphs.some(g => !g.removed && (g.meta?.gdef || g.meta?.carets?.length));
 
@@ -56,7 +59,8 @@ const caretListBytes = (entries) => {
 
 /**
  * GDEF with the designer's glyph classes and ligature carets. Everything else in the table is
- * kept: the new class list and caret list go at its end.
+ * kept: the new class list and caret list go at its end. A font without a class list gets one from
+ * its characters first: with a list, shapers no longer work the marks out for themselves.
  * @returns {Uint8Array|null} the new table, or null to keep the old one
  */
 export const gdefWithDesign = (p, gdef) => {
@@ -64,10 +68,10 @@ export const gdefWithDesign = (p, gdef) => {
   let base = gdef;
   if (!base || base.length < 12) { const w = new Writer(12); w.u16(1).u16(0).u16(0).u16(0).u16(0).u16(0); base = w.toBytes(); }
   const v = new DataView(base.buffer, base.byteOffset, base.byteLength);
-  const classes = v.getUint16(4) ? readClassDef(base, v.getUint16(4)) : new Map();
+  const listed = v.getUint16(4) > 0; const classes = listed ? readClassDef(base, v.getUint16(4)) : charClasses(p);
   p.glyphs.forEach((g, i) => { if (!g.removed && g.meta?.gdef && VALUE[g.meta.gdef]) classes.set(i, VALUE[g.meta.gdef]); });
   const carets = p.glyphs.map((g, gid) => ({ gid, carets: (g.removed ? [] : g.meta?.carets || []).filter(Number.isFinite).map(Math.round).sort((a, b) => a - b) })).filter(e => e.carets.length);
-  carets.forEach(e => { if (!classes.has(e.gid)) classes.set(e.gid, 2); });
+  carets.forEach(e => { if (!classes.has(e.gid) || (!listed && !p.glyphs[e.gid].meta?.gdef)) classes.set(e.gid, 2); });
   const cd = classDefBytes(classes);
   const cl = carets.length ? caretListBytes(carets) : null;
   const start = base.length + (base.length % 2);

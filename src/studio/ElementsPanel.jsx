@@ -55,7 +55,7 @@ export const ElementsPanel = ({ project, apply, current, pointSel, setPointSel, 
         <ul className="-mx-1">
           {parts.map((c, i) => (
             <li key={i}><button type="button" onClick={() => onOpenGlyph(c.glyph)} title={t('Draw this part')} className="w-full flex items-center gap-2 px-2 h-9 rounded-md text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800">
-              <Shape contours={resolveContours(project, c.glyph)} className="w-7 h-7 shrink-0" /><span className="flex-1 truncate">{project.glyphs[c.glyph]?.name}</span><Link2 size={12} className="text-sky-500" /><span className="text-[10px] text-gray-400 tabular-nums">{c.dx}, {c.dy}</span>
+              <Shape contours={resolveContours(project, c.glyph)} className="w-7 h-7 shrink-0" /><span className="flex-1 truncate">{project.glyphs[c.glyph]?.name}</span><Link2 size={12} className="text-sky-500" /><span className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{c.dx}, {c.dy}</span>
             </button></li>
           ))}
         </ul>
@@ -67,7 +67,7 @@ export const ElementsPanel = ({ project, apply, current, pointSel, setPointSel, 
             <li key={i} className={cn('group flex items-center rounded-md', on ? 'bg-brand-100 dark:bg-brand-900' : 'hover:bg-gray-100 dark:hover:bg-gray-800')}>
               <button type="button" onClick={(e) => { const keys = keysOfContours(g.contours, [i]); setPointSel(e.shiftKey || e.ctrlKey ? (on ? new Set([...pointSel].filter(k => !keys.has(k))) : new Set([...pointSel, ...keys])) : keys); }} aria-pressed={on} className="flex-1 min-w-0 flex items-center gap-2 pl-2 h-9 text-left text-xs text-gray-700 dark:text-gray-200">
                 <Shape contours={[c]} className={cn('w-7 h-7 shrink-0', hole && 'text-gray-300 dark:text-gray-600')} />
-                <span className="flex-1 truncate">{hole ? t('Hole') : t('Shape')} {i + 1}</span><span className="text-[10px] text-gray-400 tabular-nums pr-1">{c.filter(p => p.on).length}</span>
+                <span className="flex-1 truncate">{hole ? t('Hole') : t('Shape')} {i + 1}</span><span className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums pr-1">{c.filter(p => p.on).length}</span>
               </button>
               <span className="hidden group-hover:flex group-focus-within:flex pr-1">
                 <IconBtn icon={ArrowUp} label="Move up" disabled={i === 0} onClick={() => swap(i, -1)} className="w-6 h-6" size={12} />

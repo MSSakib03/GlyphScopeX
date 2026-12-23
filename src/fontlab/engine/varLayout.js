@@ -38,11 +38,13 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
       const look = L.lookups[li];
       if (!look || look.type !== 2) return;
       const done = new Set(); // pairs this lookup already decided (first subtable wins)
+      const closed = new Set(); // first glyphs a class subtable covers: it decides all their pairs, 0 for the rest
       look.subtables.forEach(st => {
         const fmt = u16(st); const cov = readCoverage(gpos, st + u16(st + 2));
         const vf1 = u16(st + 4); const vf2 = u16(st + 6); const s1 = valueSize(vf1); const s2 = valueSize(vf2);
         if (fmt === 1) {
           cov.forEach((first, i) => {
+            if (closed.has(first)) return;
             const ps = st + u16(st + 10 + i * 2); const n = u16(ps);
             for (let j = 0; j < n; j++) {
               const rec = ps + 2 + j * (2 + s1 + s2);
@@ -58,6 +60,8 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
           const c1n = u16(st + 12); const c2n = u16(st + 14);
           const byClass2 = new Map(); cd2.forEach((c, g) => (byClass2.get(c) || byClass2.set(c, []).get(c)).push(g));
           cov.forEach(first => {
+            if (closed.has(first)) return;
+            closed.add(first);
             const c1 = cd1.get(first) || 0;
             if (c1 >= c1n) return;
             for (let c2 = 1; c2 < c2n; c2++) {

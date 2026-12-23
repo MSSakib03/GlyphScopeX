@@ -39,7 +39,7 @@ const BlockPicker = ({ project = null, selected = [], onToggle, className, listC
   return (
     <div className={className}>
       <div className="relative">
-        <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+        <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Find a block: Bengali, Arabic, CJK, Mongolian, U+0980, ক…')} aria-label={t('Find a Unicode block')} className={cn(fieldCls, 'pl-7')} />
       </div>
       <ul className={cn('mt-1.5 overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800', listClassName)} aria-label={t('Unicode blocks')}>
@@ -53,10 +53,10 @@ const BlockPicker = ({ project = null, selected = [], onToggle, className, listC
                 <span className={cn('w-3.5 h-3.5 shrink-0 rounded border flex items-center justify-center', picked ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-300 dark:border-gray-600')}>{picked && <Check size={10} />}</span>
                 <span className="flex-1 min-w-0">
                   <span className="block truncate text-gray-800 dark:text-gray-100">{b.name}</span>
-                  <span className="block truncate text-[10px] text-gray-400 tabular-nums">{blockRangeLabel(b)}</span>
+                  <span className="block truncate text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{blockRangeLabel(b)}</span>
                 </span>
                 <span className="hidden sm:block w-20 truncate text-right text-sm text-gray-500 dark:text-gray-400">{sampleOf(b)}</span>
-                <span className={cn('w-24 shrink-0 text-right text-[11px] tabular-nums', done ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400')}>
+                <span className={cn('w-24 shrink-0 text-right text-[11px] tabular-nums', done ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')}>
                   {project ? `${have.toLocaleString()} / ${total.toLocaleString()}` : total.toLocaleString()}
                 </span>
               </button>

@@ -3,6 +3,7 @@
 import { FileImage, FileType, FileJson } from 'lucide-react';
 import { ExportOptionsModal, CheckboxOption, ClampedNumberInput } from './UIComponents';
 import { cn, computeSpriteLayout } from '../utils/utils';
+import { badRangeTokens } from '../utils/fontBuild';
 
 export const SubsetDialog = ({ state, setState, onConfirm, targetCount, scope, isVariable, instanceName }) => (
   <ExportOptionsModal isOpen={state.isOpen} title="Export subset font" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm}
@@ -22,6 +23,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, scope, i
         <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400">Unicode ranges
           <input value={state.ranges} onChange={(e) => setState(p => ({ ...p, ranges: e.target.value }))} placeholder="0020-007E, 0980-09FF, U+2013" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-2 py-1.5 text-sm tabular-nums text-gray-800 dark:text-gray-100" />
         </label>
+        {badRangeTokens(state.ranges).length > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">Not a range: {badRangeTokens(state.ranges).join(', ')}</p>}
         <div className="flex flex-wrap gap-1.5">
           {[['Basic Latin', '0020-007E'], ['Latin-1', '00A0-00FF'], ['Bengali', '0980-09FF'], ['Punctuation', '2000-206F'], ['Currency', '20A0-20CF']].map(([label, r]) => (
             <button key={label} type="button" onClick={() => setState(p => ({ ...p, ranges: p.ranges.includes(r) ? p.ranges : [p.ranges.trim(), r].filter(Boolean).join(', ') }))} className="px-2 py-0.5 rounded-md text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-brand-100 dark:hover:bg-brand-900/40">+ {label}</button>

@@ -46,6 +46,11 @@ const KerningView = ({ fontEntry }) => {
     res.pairs.forEach(p => { p.a = charOf(font, p.left); p.b = charOf(font, p.right); });
     return res;
   }, [font, fontEntry.buffer]);
+  // Alphabetical order: each character's place, worked out once, as comparing the pairs' text takes far longer
+  const places = useMemo(() => {
+    const { compare } = new Intl.Collator();
+    return new Map([...new Set(data.pairs.flatMap(p => [p.a, p.b]))].sort(compare).map((c, i) => [c, i]));
+  }, [data]);
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState('strongest');
   const [showGhost, setShowGhost] = useState(true);
@@ -66,9 +71,9 @@ const KerningView = ({ fontEntry }) => {
     if (sort === 'strongest') sorted.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
     else if (sort === 'tightest') sorted.sort((a, b) => a.value - b.value);
     else if (sort === 'loosest') sorted.sort((a, b) => b.value - a.value);
-    else { const { compare } = new Intl.Collator(); sorted.sort((a, b) => compare(a.a + a.b, b.a + b.b)); }
+    else sorted.sort((a, b) => places.get(a.a) - places.get(b.a) || places.get(a.b) - places.get(b.b));
     return sorted;
-  }, [data, filter, sort]);
+  }, [data, places, filter, sort]);
 
   const exportCsv = () => {
     const rows = [['left', 'right', 'left_codepoint', 'right_codepoint', 'left_glyph', 'right_glyph', 'value_units']];
@@ -87,7 +92,7 @@ const KerningView = ({ fontEntry }) => {
           <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><Columns2 size={14} /> Kerning</div>
           <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pair{data.pairs.length === 1 ? '' : 's'} from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}. Values are in font units ({font.unitsPerEm} per em).</> : 'This font has no kerning data for its encoded characters.'}
+            {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pair{data.pairs.length === 1 ? '' : 's'} from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}. Values are in font units ({font.unitsPerEm} per em).{data.partial ? ' The table is damaged and could not be read in full, so pairs may be missing.' : ''}</> : 'This font has no kerning data for its encoded characters.'}
           </p>
         </div>
       </div>

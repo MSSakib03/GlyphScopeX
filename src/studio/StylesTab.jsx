@@ -19,6 +19,8 @@ import { parseCff } from './useProjectDoc';
 import { fieldCls, labelCls } from './styles';
 
 const SHOWN = WEIGHTS.filter(w => w.value >= 300);
+/** The weights offered: the usual ones, and a Thin or ExtraLight project's own. */
+const shownFor = (weight) => WEIGHTS.filter(w => SHOWN.includes(w) || w.value === weight);
 const keyOf = (weight, italic) => `${weight}${italic ? 'i' : ''}`;
 const FORMATS = [
   { id: 'ttf', label: 'TTF: computers, phones, Office' },
@@ -82,10 +84,10 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const styles = useMemo(() => SHOWN.flatMap(w => (now.italic ? [true] : [false, true]).map(italic => ({
+  const styles = useMemo(() => shownFor(now.weight).flatMap(w => (now.italic ? [true] : [false, true]).map(italic => ({
     key: keyOf(w.value, italic), weight: w.value, italic, name: styleNameOf(w.value, italic), strength: tune[w.value] ?? 1, angle,
     asIs: keyOf(w.value, italic) === nowKey,
-  }))), [now.italic, nowKey, tab.tune]); // eslint-disable-line react-hooks/exhaustive-deps
+  }))), [now.italic, now.weight, nowKey, tab.tune]); // eslint-disable-line react-hooks/exhaustive-deps
   const previews = usePreviews(variable ? null : project, variable ? '' : text, styles);
   /** A project of this family already on the device, drawn or corrected by hand. */
   const ownOf = (name) => projects.find(pr => pr.id !== doc.id && pr.family === family && pr.style === name);

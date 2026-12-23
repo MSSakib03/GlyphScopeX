@@ -7,7 +7,7 @@ export const evalMath = (text) => {
   if (!s || /[^0-9.+\-*/()]/.test(s)) return NaN;
   let i = 0;
   const num = () => {
-    const m = /^\d*\.?\d+(?:e[-+]?\d+)?|^\d+\.?/.exec(s.slice(i));
+    const m = /^(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/.exec(s.slice(i));
     if (!m) return NaN;
     i += m[0].length;
     return parseFloat(m[0]);

@@ -134,7 +134,10 @@ export const isLightColor = (color) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6;
 };
 
+// Control characters are not allowed in XML at all, not even escaped: one would break the whole file
 export const escapeXml = (s) => String(s)
+  // eslint-disable-next-line no-control-regex
+  .replace(/[\0-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '')
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
   .replace(/>/g, '&gt;')
@@ -157,6 +160,9 @@ export const sanitizeFileName = (s, maxLength = 120) => {
   if (WINDOWS_RESERVED.test(out)) out = `_${out}`;
   return out || 'file';
 };
+
+/** A safe file name that always keeps its end (" (2).ttf"): a long base is cut, never the extension. */
+export const fileNameWithEnd = (base, end) => sanitizeFileName(base, 120 - end.length) + end;
 
 // ---------------------------------------------------------------------------
 // Export file naming
@@ -255,7 +261,8 @@ export const buildGlyphFileName = (pattern, g, { fontName = 'font', blockName = 
 export const getGlyphInfo = (g) => {
   const uni = g.unicode !== undefined && g.unicode !== null;
   const ch = uni ? String.fromCodePoint(g.unicode) : '';
-  const bbox = g.glyph?.path?.commands?.length ? g.glyph.getBoundingBox() : null;
+  // A colour glyph is what its layers draw: its own outline is often empty
+  const bbox = g.colorLayers?.length ? glyphBoundingBox(g) : g.glyph?.path?.commands?.length ? g.glyph.getBoundingBox() : null;
   const utf8 = uni ? Array.from(new TextEncoder().encode(ch)).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ') : '';
   const utf16 = uni ? Array.from({ length: ch.length }, (_, i) => ch.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')).join(' ') : '';
   return {
@@ -284,7 +291,7 @@ export const getGlyphInfo = (g) => {
       ['Left side bearing', g.glyph?.leftSideBearing ?? (bbox ? Math.round(bbox.x1) : '—')],
       ['Bounding box', bbox ? `${Math.round(bbox.x1)}, ${Math.round(bbox.y1)} → ${Math.round(bbox.x2)}, ${Math.round(bbox.y2)}` : 'empty'],
       ['Ink size', bbox ? `${Math.round(bbox.x2 - bbox.x1)} × ${Math.round(bbox.y2 - bbox.y1)}` : '—'],
-      ['Contours', g.glyph?.path?.commands ? g.glyph.path.commands.filter(c => c.type === 'M').length : 0],
+      ['Contours', outlineGlyphs(g).reduce((n, gl) => n + (gl?.path?.commands || []).filter(c => c.type === 'M').length, 0)],
       ['Units per em', g.fontMetrics?.unitsPerEm ?? '—'],
     ],
   };
@@ -573,6 +580,34 @@ export const glyphBoundingBox = (g) => {
   return { ...box };
 };
 
+/** Width and height of a glyph in font units as it stands on the canvas, turned; `spread` is how much a margin round it grows by the turn. */
+export const turnedSize = (g, settings) => {
+  const b = glyphBoundingBox(g);
+  const angle = ((settings.rotate || 0) * Math.PI) / 180;
+  const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+  const w = b.x2 - b.x1, h = b.y2 - b.y1;
+  return w > 0 && h > 0 ? { w: w * c + h * s, h: w * s + h * c, spread: c + s } : { w: 0, h: 0, spread: 1 };
+};
+
+/**
+ * Old glyph index → index of the same glyph in a newer version of the font: by name, else by
+ * character. Glyphs with neither keep their number while the number of glyphs is the same.
+ */
+export const matchGlyphs = (before, after) => {
+  const byName = new Map(), byCode = new Map();
+  after.forEach(g => {
+    if (g.name && !byName.has(g.name)) byName.set(g.name, g.index);
+    codesOf(g).forEach(c => { if (!byCode.has(c)) byCode.set(c, g.index); });
+  });
+  const out = new Map();
+  before.forEach(g => {
+    const to = (g.name ? byName.get(g.name) : undefined) ?? (hasUnicode(g) ? byCode.get(g.unicode) : undefined)
+      ?? (!g.name && !hasUnicode(g) && before.length === after.length ? g.index : undefined);
+    if (to !== undefined) out.set(g.index, to);
+  });
+  return out;
+};
+
 /** Split "#rrggbbaa" into a 6-digit colour and an opacity (for SVG tools that lack hex8). */
 export const splitHexAlpha = (c) => {
   const m = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(c || '');
@@ -580,11 +615,11 @@ export const splitHexAlpha = (c) => {
   return { color: `#${m[1]}`, opacity: Math.round((parseInt(m[2], 16) / 255) * 1000) / 1000 };
 };
 
-/** Colour of one layer for the chosen palette (0xFFFF = the text colour). */
-const layerColor = (g, layer, settings) => {
-  if (layer.paletteIndex === 0xFFFF) return settings.color;
+/** Colour of one layer in the chosen palette, or null where it takes the text colour (index 0xFFFF). */
+const paletteColor = (g, layer, settings) => {
+  if (layer.paletteIndex === 0xFFFF) return null;
   const pal = g.palettes?.[settings.palette || 0] || g.palettes?.[0];
-  return pal?.[layer.paletteIndex] || settings.color;
+  return pal?.[layer.paletteIndex] || null;
 };
 
 /**
@@ -621,7 +656,10 @@ export const computeGlyphLayout = (g, settings, decimals = 2) => {
   return {
     d: pathToD(finalPath, decimals),
     layers: usesColor(g, settings)
-      ? g.colorLayers.map(l => ({ d: pathToD(l.glyph.getPath(xPos, yPos, fontSize), decimals), ...splitHexAlpha(layerColor(g, l, settings)) }))
+      ? g.colorLayers.map(l => {
+        const own = paletteColor(g, l, settings);
+        return { d: pathToD(l.glyph.getPath(xPos, yPos, fontSize), decimals), ...splitHexAlpha(own || settings.color), textColor: !own };
+      })
       : null,
     bbox: { x1: bb.x1, y1: bb.y1, x2: bb.x2, y2: bb.y2 },
     yPos,
@@ -731,7 +769,8 @@ export const buildGlyphExport = (g, settings, opts = {}) => {
   let path = '';
   if (layout?.layers) {
     path = layout.layers.map(l => {
-      const c = o.currentColor && l.color === settings.color ? 'currentColor' : l.color;
+      // Only a layer that takes the text colour follows it: a black part of the drawing stays black
+      const c = o.currentColor && l.textColor ? 'currentColor' : l.color;
       return `<path d="${l.d}" fill="${escapeXml(c)}"${l.opacity < 1 ? ` fill-opacity="${l.opacity}"` : ''}/>`;
     }).join('');
   } else if (layout) {
@@ -816,7 +855,7 @@ export const isGlyphClipping = (g, settings) => clippedSides(g, settings).length
  * rotation and the rest stay as they are. The glyph's own scale when it already fits; null when it
  * would still be cut off at minScale (it sits too far out, or the canvas is too small for it).
  */
-export const fitScale = (g, settings, minScale = 0.1) => {
+export const fitScale = (g, settings, minScale = 0.01) => {
   const at = (scale) => isGlyphClipping(g, { ...settings, scale });
   const current = settings.scale;
   if (!at(current)) return current;
@@ -831,11 +870,47 @@ export const fitScale = (g, settings, minScale = 0.1) => {
   return tidy >= minScale && !at(tidy) ? tidy : lo;
 };
 
+/** The scale at which a glyph, turned and stroked as its settings say, fills the canvas inside its padding; null for no outline. */
+export const fillScale = (g, settings) => {
+  const { w, h, spread } = turnedSize(g, settings);
+  if (!(w > 0 && h > 0)) return null;
+  const room = getFontSize({ ...settings, scale: 1 }).fontSize;
+  const stroke = usesColor(g, settings) ? 0 : 2 * strokeReach(settings) * spread;
+  const scale = (g.fontMetrics.unitsPerEm / Math.max(w, h)) * Math.max(0, 1 - stroke / room);
+  return Math.min(50, Math.max(0.01, Math.floor(scale * 100 + 1e-6) / 100));
+};
+
 /**
- * The move (translateX / translateY) that brings a cut-off glyph just inside its canvas, at its
- * current size. The glyph's own move when it already fits; null when it is too big for the canvas
- * on some side, so no move can make it fit.
+ * These settings on a canvas of another size. The glyph size follows the shorter side: when that
+ * grows, the scale is made smaller to match, so the glyph itself stays the size it was.
  */
+export const onCanvas = (settings, canvasWidth, canvasHeight) => {
+  const by = Math.min(canvasWidth, canvasHeight) / Math.min(settings.canvasWidth, settings.canvasHeight);
+  return { ...settings, canvasWidth, canvasHeight, scale: by > 1 ? Math.max(0.01, Math.floor((settings.scale / by) * 1000) / 1000) : settings.scale };
+};
+
+/** The canvas size, at least width × height and at most `max` a side, on which none of these glyphs ({ g, settings }) is cut off. */
+export const roomyCanvas = (items, width, height, max = 4096) => {
+  let w = width, h = height;
+  let left = items;
+  // A glyph takes its share of the new room on each side, so the size is reached in a few steps
+  for (let pass = 0; pass < 40 && left.length; pass++) {
+    let x = 0, y = 0;
+    left = left.filter(({ g, settings }) => {
+      const o = glyphOverflow(g, onCanvas(settings, w, h));
+      if (!o || Math.max(o.left, o.right, o.top, o.bottom) <= CLIP_TOLERANCE) return false;
+      x = Math.max(x, o.left, o.right);
+      y = Math.max(y, o.top, o.bottom);
+      return true;
+    });
+    const nw = x > CLIP_TOLERANCE ? Math.min(max, w + Math.ceil(x)) : w;
+    const nh = y > CLIP_TOLERANCE ? Math.min(max, h + Math.ceil(y)) : h;
+    if (nw === w && nh === h) break;
+    w = nw; h = nh;
+  }
+  return { width: w, height: h };
+};
+
 /**
  * Turn a shift seen on the canvas into a change of the Move X / Move Y values.
  * The move is applied before the flips and the rotation, so those are undone here.
@@ -850,15 +925,21 @@ export const screenToMove = (sx, sy, settings) => {
   return { dx, dy };
 };
 
+/**
+ * The move (translateX / translateY) that brings a cut-off glyph just inside its canvas, at its
+ * current size. The glyph's own move when it already fits; null when it is too big for the canvas
+ * on some side, so no move can make it fit.
+ */
 export const moveInside = (g, settings) => {
   const current = { translateX: settings.translateX, translateY: settings.translateY };
   const o = glyphOverflow(g, settings);
   if (!o || !isGlyphClipping(g, settings)) return current;
   const cut = (v) => v > CLIP_TOLERANCE;
   if ((cut(o.left) && cut(o.right)) || (cut(o.top) && cut(o.bottom))) return null;
-  // Wanted shift on screen: push away from each cut edge, but never past the opposite one
-  const sx = o.left > 0 ? o.left : (o.right > 0 ? -o.right : 0);
-  const sy = o.top > 0 ? o.top : (o.bottom > 0 ? -o.bottom : 0);
+  // Wanted shift on screen: away from the edge it passes; past both edges, share what is over between them
+  const away = (a, b) => (a > 0 && b > 0 ? (a - b) / 2 : a - b);
+  const sx = away(o.left, o.right);
+  const sy = away(o.top, o.bottom);
   const { dx: tx, dy: ty } = screenToMove(sx, sy, settings);
   const exact = { translateX: settings.translateX + tx, translateY: settings.translateY + ty };
   // Tidy numbers for the Move fields, as long as the glyph still fits with them

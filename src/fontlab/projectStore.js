@@ -36,23 +36,43 @@ const tx = async (mode, fn) => {
   });
 };
 
-/** Every project without its font data, newest first. */
-export const listProjects = async () => {
-  const all = (await tx('readonly', s => s.getAll())) || [];
-  return all
-    .map(({ bytes, original, ...meta }) => ({ ...meta, size: bytes?.byteLength || 0, hasOriginal: !!original }))
-    .sort((a, b) => b.updatedAt - a.updatedAt);
-};
+/** A record without its font data, as the project list shows it. */
+export const projectMeta = ({ bytes, original, ...meta }) => ({ ...meta, size: bytes?.byteLength || 0, hasOriginal: !!original });
+
+/** Every project without its font data, newest first. This reads every font: call it seldom. */
+export const listProjects = async () => ((await tx('readonly', s => s.getAll())) || []).map(projectMeta).sort((a, b) => b.updatedAt - a.updatedAt);
 
 export const loadProject = (id) => tx('readonly', s => s.get(id));
 
-export const saveProject = (record) => tx('readwrite', s => s.put({ ...record, updatedAt: Date.now() }));
+// which tab of the browser wrote a record, so one tab does not write over the work of another
+const TAB = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+/** Whether a kept record was changed by another tab since this one read it (`base`: its date then). */
+export const changedElsewhere = (was, base, tab = TAB) => !!was && !!was.savedBy && was.savedBy !== tab && was.updatedAt !== base;
+
+/**
+ * Keep a project. With `base` (the date of the record this tab opened) nothing is written when
+ * another tab has saved the project since: the error's code is then 'clash'.
+ * @returns the record as the list shows it
+ */
+export const saveProject = async (record, { base } = {}) => {
+  const rec = { ...record, updatedAt: Date.now(), savedBy: TAB };
+  if (base === undefined) { await tx('readwrite', s => s.put(rec)); return projectMeta(rec); }
+  let clash = false;
+  await tx('readwrite', (s) => {
+    const get = s.get(rec.id);
+    get.onsuccess = () => { if (changedElsewhere(get.result, base)) clash = true; else s.put(rec); };
+    return get;
+  });
+  if (clash) throw Object.assign(new Error('it was changed in another tab'), { code: 'clash' });
+  return projectMeta(rec);
+};
 
 export const deleteProject = (id) => tx('readwrite', s => s.delete(id));
 
 export const renameProject = async (id, name) => {
   const rec = await loadProject(id);
-  if (rec) await saveProject({ ...rec, name });
+  if (rec) await tx('readwrite', s => s.put({ ...rec, name })); // a new name is not a change to the font: its date stays
 };
 
 // The project open in the Lab, kept while the page is open, so leaving the Lab for another part

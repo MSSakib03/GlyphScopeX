@@ -40,3 +40,9 @@ export const LIGATURES = {
 };
 /** What a script calls the way it joins consonants. */
 export const clusterKind = (id) => CLUSTER_FORM[id] || 'below';
+
+/**
+ * Change the project with a tool that gives { project, … }, and tell the page what it did (`then`
+ * gets the tool's answer). When the tool fails, apply has said why and `then` is left out.
+ */
+export const runTool = (apply, tool, label, then, opts) => { let r; apply((p) => { r = undefined; r = tool(p); return r.project; }, label, opts); setTimeout(() => { if (r) then?.(r); }, 0); };

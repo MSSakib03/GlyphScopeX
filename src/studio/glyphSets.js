@@ -1,7 +1,8 @@
 // What kind of glyph each one is (script, category, section), for the Font tab's sidebar and
 // sections, and the character sets a font can aim for (its targets).
 
-import { uniName } from '../fontlab/engine/project';
+import { uniName, hasInk } from '../fontlab/engine/project';
+import { isFormat } from '../fontlab/engine/newFont';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript, sharedByScript, mainScriptOf } from '../fontlab/engine/scripts';
 import LANGUAGES_DATA from '../data/languages.json';
 import { blockByName, assignedIn, scriptOfBlock } from '../fontlab/engine/unicodeBlocks';
@@ -91,7 +92,7 @@ export const letterOrder = (p) => {
 
 /** Whether a glyph still waits for a drawing. Spaces, invisible characters and the dotted circle never need one. */
 export const needsDrawing = (g) => !g.removed && !g.contours?.length && !g.components?.length && !isBlank(g);
-export const isBlank = (g) => g.unicodes?.length > 0 && /^[\p{Z}\p{Cf}\p{Cc}\u25CC]$/u.test(String.fromCodePoint(g.unicodes[0]));
+export const isBlank = (g) => g.unicodes?.length > 0 && (isFormat(g.unicodes[0]) || /^[\p{Z}\p{Cc}\u25CC]$/u.test(String.fromCodePoint(g.unicodes[0])));
 
 /** Script of a glyph, as a display name, for the sidebar. */
 export const scriptOf = (g) => scriptName(scriptIdOf(g));
@@ -135,13 +136,16 @@ export const LANGUAGES = Object.entries(LANGUAGES_DATA).map(([code, row]) => ({
   code, name: languageName(code), script: scriptsOfText(row[0])[0] || 'Zyyy', count: [...row[0]].length,
 })).sort((a, b) => a.name.localeCompare(b.name));
 
+/** The capital a font needs with a small letter, or null. Georgian's (Mtavruli) are for all-capital headlines only. */
+const capitalOf = (ch) => { const up = ch.toUpperCase(); const cp = up.codePointAt(0); return [...up].length === 1 && up !== ch && !(cp >= 0x1C90 && cp <= 0x1CBF) ? up : null; };
+
 const langSet = (code, withAux) => {
   const row = LANGUAGES_DATA[code];
   if (!row) return null;
   const out = new Set([0x20, ...cpsOf(row[0]), ...cpsOf(row[2])]);
   if (withAux) cpsOf(row[1]).forEach(cp => out.add(cp));
   // Capitals of a cased alphabet (CLDR lists small letters only)
-  [...out].forEach((cp) => { const up = String.fromCodePoint(cp).toUpperCase(); if ([...up].length === 1 && up.codePointAt(0) !== cp) out.add(up.codePointAt(0)); });
+  [...out].forEach((cp) => { const up = capitalOf(String.fromCodePoint(cp)); if (up) out.add(up.codePointAt(0)); });
   const sc = scriptsOfText(row[0])[0];
   if (NEEDS_CONTROLS.has(SCRIPT_BY_ID[sc]?.model)) [0x200C, 0x200D, 0x25CC].forEach(cp => out.add(cp));
   // Hangul: the 51 jamo (ㄱ…ㅣ) the syllables are built from
@@ -220,7 +224,7 @@ export const targetChars = (targets) => {
 export const targetProgress = (p, targets) => {
   const byCp = new Map();
   p.glyphs.forEach((g, i) => { if (!g.removed) g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); });
-  const drawn = (gid) => { const g = p.glyphs[gid]; return !!(g.contours?.length || g.components?.length) || /\p{Z}|\p{Cf}/u.test(String.fromCodePoint(g.unicodes[0] ?? 0x41)); };
+  const drawn = (gid) => hasInk(p, p.glyphs[gid]) || isBlank(p.glyphs[gid]);
   const rows = (targets?.sets || []).map(id => targetSet(id)).filter(Boolean).map((t) => {
     const missing = []; const empty = []; let done = 0;
     t.cps.forEach((cp) => {
@@ -237,11 +241,6 @@ export const targetProgress = (p, targets) => {
 /** A name for a new glyph of a character. */
 export const nameForChar = (cp) => (cp === 0x20 ? 'space' : cp === 0xA0 ? 'nbspace' : cp === 0x25CC ? 'dottedcircle' : (cp >= 0x41 && cp <= 0x5A) || (cp >= 0x61 && cp <= 0x7A) ? String.fromCharCode(cp) : (cp >= 0x30 && cp <= 0x39) ? ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][cp - 0x30] : uniName(cp));
 
-/**
- * What to add from typed text: characters (কখ, abc), code points and ranges (U+0995, U+0995-U+09A0),
- * glyph names (/a.ss01 or words with a dot or underscore: a.sc f_i).
- * @returns {{ name: string, unicodes: number[] }[]}
- */
 /** New glyphs for the characters a font lacks ({ name, unicodes }[]), named as parseGlyphList names them. */
 export const glyphListForCps = (cps, project) => {
   const out = [];
@@ -258,17 +257,55 @@ export const glyphListForCps = (cps, project) => {
   return out;
 };
 
+const isCharacter = (cp) => cp >= 0x20 && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF);
+/**
+ * Code points typed for a glyph: 0995, U+995, uni0995, or the character itself (ক, A). The ones it already has may stay.
+ * @returns {{ cps: number[], bad: string | null }} bad = the first part that cannot be read
+ */
+export const parseCodePoints = (text, had = []) => {
+  const typed = String(text).trim(); const cps = new Set();
+  const toks = /^,+$/.test(typed) ? [','] : typed.split(/[\s,]+/).filter(Boolean);
+  for (const tok of toks) {
+    const m = /^(?:u\+?|uni|0x)?([0-9a-f]{2,6})$/i.exec(tok) || /^u\+([0-9a-f])$/i.exec(tok);
+    const cp = [...tok].length === 1 ? tok.codePointAt(0) : m ? parseInt(m[1], 16) : NaN;
+    if (!isCharacter(cp) && !had.includes(cp)) return { cps: [], bad: tok };
+    cps.add(cp);
+  }
+  return { cps: [...cps], bad: null };
+};
+
+const MOST_GLYPHS = 65535; // what a font has room for
+const GLYPH_NAME = /^[A-Za-z][A-Za-z0-9]*[._][A-Za-z0-9._]+$/;
+const CODE = /^(?:u\+?([0-9a-f]{4,6})(?:[-–]u\+?([0-9a-f]{4,6}))?|uni([0-9A-F]{4}))$/i;
+const codeOf = (tok) => { const m = CODE.exec(tok); return m && !(m[3] && !/^uni[0-9A-F]{4}$/.test(tok)) ? m : null; }; // "uniface" is letters, uni0995 a code
+/**
+ * What to add from typed text: characters (কখ, abc), code points and ranges (U+0995, uni0995, U+0995-U+09A0),
+ * glyph names (/a.ss01 or words with a dot or underscore: a.sc f_i). A comma parts codes and names; anywhere
+ * else it is a character like the rest.
+ * @returns {{ name: string, unicodes: number[] }[]} with `cut: true` when a range holds more than a font can
+ */
 export const parseGlyphList = (text, project) => {
   const out = [];
   const seenNames = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
   const seenCps = new Set(project.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes));
-  const addCp = (cp) => { if (seenCps.has(cp) || cp < 0x20) return; seenCps.add(cp); let name = nameForChar(cp); while (seenNames.has(name)) name += '.1'; seenNames.add(name); out.push({ name, unicodes: [cp] }); };
-  const addName = (name) => { if (seenNames.has(name)) return; seenNames.add(name); out.push({ name, unicodes: [] }); };
-  String(text).split(/[\s,]+/).filter(Boolean).forEach((tok) => {
-    const r = /^u\+?([0-9a-f]{4,6})(?:\s*[-–]\s*u\+?([0-9a-f]{4,6}))?$/i.exec(tok);
-    if (r) { const a = parseInt(r[1], 16); const b = r[2] ? parseInt(r[2], 16) : a; for (let cp = Math.min(a, b); cp <= Math.max(a, b) && cp - a < 5000; cp++) if (/\P{Cn}/u.test(String.fromCodePoint(cp))) addCp(cp); return; }
+  const addCp = (cp) => { if (seenCps.has(cp) || !isCharacter(cp)) return; seenCps.add(cp); let name = nameForChar(cp); while (seenNames.has(name)) name += '.1'; seenNames.add(name); out.push({ name, unicodes: [cp] }); };
+  const addName = (name) => { if (seenNames.has(name) || /[|@]/.test(name)) return; // both mean something in kerning
+    seenNames.add(name); out.push({ name, unicodes: [] }); };
+  const isWord = (tok) => !!codeOf(tok) || GLYPH_NAME.test(tok) || /^\/./.test(tok);
+  const tokens = String(text).replace(/(u\+?[0-9a-f]{4,6})\s*([-–])\s*(?=u\+?[0-9a-f]{4,6})/gi, '$1$2').split(/\s+/).filter(Boolean)
+    .flatMap((tok) => { const parts = tok.split(',').filter(Boolean); return parts.some(isWord) ? parts : [tok]; });
+  tokens.forEach((tok) => {
+    const r = codeOf(tok);
+    if (r) {
+      const a = parseInt(r[1] || r[3], 16); const b = r[2] ? parseInt(r[2], 16) : a; const last = Math.min(Math.max(a, b), 0x10FFFF);
+      for (let cp = Math.min(a, b); cp <= last; cp++) {
+        if (out.length + project.glyphs.length >= MOST_GLYPHS) { out.cut = true; break; }
+        if (/\P{Cn}/u.test(String.fromCodePoint(cp))) addCp(cp);
+      }
+      return;
+    }
     if (tok.startsWith('/') && tok.length > 1) { addName(tok.slice(1)); return; }
-    if (/^[A-Za-z][A-Za-z0-9]*[._][A-Za-z0-9._]+$/.test(tok)) { addName(tok); return; }
+    if (GLYPH_NAME.test(tok)) { addName(tok); return; }
     [...tok].forEach(ch => addCp(ch.codePointAt(0)));
   });
   return out;
@@ -287,7 +324,7 @@ export const languageCoverage = (p, { nearLimit = 5 } = {}) => {
   LANGUAGES.forEach((l) => {
     const row = LANGUAGES_DATA[l.code];
     const letters = new Set([...row[0]].filter(ch => /[\p{L}\p{M}]/u.test(ch)));
-    [...letters].forEach((ch) => { const up = ch.toUpperCase(); if ([...up].length === 1 && up !== ch) letters.add(up); });
+    [...letters].forEach((ch) => { const up = capitalOf(ch); if (up) letters.add(up); });
     const missing = [...letters].filter(ch => !ok(ch));
     if (!missing.length) supported.push(l);
     else if (missing.length <= nearLimit && missing.length < letters.size / 3) near.push({ ...l, missing: missing.map(ch => ch.codePointAt(0)) });

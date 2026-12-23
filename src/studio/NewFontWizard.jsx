@@ -3,15 +3,15 @@
 //    font it is, 2. its name and proportions (worked out from the scripts), 3. its characters,
 //    clusters and joining forms, and how to begin.
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { ChevronLeft, ChevronRight, Check, Type, PenLine, Shapes, AlignJustify, Megaphone, FolderUp, Search, X, Plus, Globe2, Blocks, AlertTriangle } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { createFont, metricsOf, copyDrawingsFrom } from '../fontlab/engine/newFont';
+import { createFont, metricsOf, copyDrawingsFrom, makeMonospaced } from '../fontlab/engine/newFont';
 import { familyName } from '../fontlab/engine/project';
-import { addGlyph, setGlyphProps, setNames } from '../fontlab/engine/edits';
+import { addGlyph, setNames } from '../fontlab/engine/edits';
 import { setSource, sourceOf } from '../fontlab/engine/source';
 import { importSvgSet, planLigatures, makeLigatures, kindOf, COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { makeJoiningForms } from '../fontlab/engine/joining';
@@ -28,6 +28,7 @@ import { fieldCls, labelCls } from './styles';
 import { useT } from '../fontlab/i18n';
 import { getPref, setPref } from '../fontlab/labPrefs';
 import { useBackCloses } from './trail';
+import { useDismiss } from './useDismiss';
 
 const parseCff = (b) => opentype.parse(b);
 const readSvgs = (files) => Promise.all(files.filter(f => /\.svg$/i.test(f.name)).map(async f => ({ name: f.name, text: await f.text() })));
@@ -42,6 +43,8 @@ const KINDS = [
 // Languages offered first, by number of speakers and of people asking for them
 const POPULAR = ['en', 'bn', 'hi', 'ar', 'zh', 'es', 'fr', 'ru', 'pt', 'ur', 'id', 'ja', 'de', 'fa', 'ko', 'tr', 'vi', 'ta', 'te', 'mr', 'th', 'gu', 'pa', 'kn', 'ml', 'ne', 'si', 'my', 'km', 'am', 'he', 'el', 'uk', 'sw', 'ha', 'yo'];
 const STEPS = ['Languages and kind', 'Name and proportions', 'Characters and how to begin'];
+// what each line may be, so that the ascender stays above the descender
+const LIMITS = { ascender: { min: 1 }, capHeight: { min: 0 }, headline: { min: 0 }, xHeight: { min: 0 }, descender: { max: 0 } };
 const LINES = [['ascender', 'Ascender'], ['capHeight', 'Capitals'], ['headline', 'Headline'], ['xHeight', 'x-height'], ['descender', 'Descender']];
 const RTL = new Set(SCRIPTS.filter(s => s.dir === 'rtl').map(s => s.id));
 
@@ -106,6 +109,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   const [touched, setTouched] = useState(false);
   const [extra, setExtra] = useState('');
   const [clusters, setClusters] = useState(() => seedsFor(scriptsOf(picks)));
+  const [typedClusters, setTypedClusters] = useState(false);
   const [joining, setJoining] = useState(true);
   const [begin, setBegin] = useState('empty'); // empty | copy | svg
   const [baseId, setBaseId] = useState('');
@@ -119,7 +123,8 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
     setPicks(next);
     const ids = scriptsOf(next);
     if (!touched) setMetrics(m => ({ ...metricsForScripts(ids), lineGap: m.lineGap }));
-    setClusters(seedsFor(ids));
+    // a list changed by hand stays, with the conjuncts of a script that is new
+    setClusters(typedClusters ? [clusters, seedsFor(ids.filter(id => !scripts.includes(id)))].filter(s => s.trim()).join(' ') : seedsFor(ids));
   };
   const addPick = (id) => { if (!picks.includes(id) && targetSet(id)) setPickList([...picks, id]); setQuery(''); };
   const removePick = (id) => setPickList(picks.filter(x => x !== id));
@@ -143,9 +148,14 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
     return [...langs.filter(l => l.rank < 3), ...scr, ...langs.filter(l => l.rank === 3)];
   }, [query]);
 
+  const searchBox = useRef(null);
+  useDismiss(results.length > 0, () => setQuery(''), searchBox);
+  const chooseSvgs = async (files) => setSvgs(await readSvgs(files));
+
   const copyFrom = async (id) => {
-    const p = await openSource(id);
-    if (!p) return;
+    let p = null;
+    try { p = await openSource(id); } catch (err) { console.error(err); }
+    if (!p) { toast.error('Could not read that font, so its proportions were not copied.'); return; }
     const m = metricsOf(p);
     setTouched(true);
     setMetrics(x => ({ ...m, headline: x.headline }));
@@ -165,25 +175,29 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   const samples = scripts.map(id => ({ id, text: SCRIPT_BY_ID[id]?.sample.split(' ').slice(0, 2).join(' ') || '' }));
   if (!samples.length) samples.push({ id: 'Latn', text: kind === 'icons' ? '★ ♥' : 'Hamburg' });
 
+  // what must still be chosen before the font can be made
+  const lacks = begin === 'copy' && !fontList.some(f => String(f.id) === baseId) ? 'Pick the font to start from first.' : begin === 'svg' && !svgs.length ? 'Choose the SVG files first.' : null;
+
   const create = async () => {
+    if (lacks) { toast.error(lacks); return; }
     setBusy(true);
     try {
       const fam = family.trim() || 'Untitled';
       const sty = style.trim() || 'Regular';
-      const { headline, ...m } = metrics;
+      const src = begin === 'copy' ? await openSource(baseId) : null;
+      if (begin === 'copy' && !src) throw new Error('the font to start from could not be read');
+      const { headline } = metrics;
+      const m = src && !touched ? { ...metricsOf(src), headline } : metrics; // its letters fit its own lines
       let p = await createFont({ family: fam, style: sty, upm, metrics: { ...m, lineGap: kind === 'handwriting' ? Math.max(m.lineGap, 200) : m.lineGap }, cps, opentype, parseCff });
       p = setSource(p, {
         targets: { sets: picks, extra },
         settings: { ...sourceOf(p).settings, scripts, kind, ...(headline ? { headline: Math.round(headline * upm / 1000) } : {}) },
       });
       if (designer.trim()) p = setNames(p, { 9: designer.trim() });
-      if (kind === 'mono') p = p.glyphs.reduce((acc, g, i) => (g.unicodes.length && !/\p{Mn}/u.test(String.fromCodePoint(g.unicodes[0])) ? setGlyphProps(acc, i, { advance: Math.round(600 * upm / 1000) }) : acc), p);
       const notes = [];
-      if (begin === 'copy' && baseId) {
-        const src = await openSource(baseId);
-        if (src) { const res = copyDrawingsFrom(p, src); p = res.project; notes.push(`${res.copied.toLocaleString()} drawings copied`); }
-      }
+      if (src) { const res = copyDrawingsFrom(p, src); p = res.project; notes.push(`${plural(res.copied, 'drawing')} copied (not the kerning, rules or other glyphs)`); }
       if (begin === 'svg' && svgs.length) { const res = importSvgSet(p, svgs); p = res.project; notes.push(`${plural(res.done, 'drawing')} placed`); }
+      if (kind === 'mono') p = makeMonospaced(p, Math.round(600 * upm / 1000));
       if (joining && joiningScripts.length) { const res = makeJoiningForms(p); p = res.project; if (res.added) notes.push(`${plural(res.added, 'joining form')} with their rules`); }
       if (viramaScripts.length && clusters.trim()) {
         planLigatures(p, clusters).flatMap(x => x.missing).forEach(ch => { if (!p.glyphs.some(g => g.unicodes.includes(ch.codePointAt(0)))) p = addGlyph(p, { unicodes: [ch.codePointAt(0)] }); });
@@ -213,7 +227,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
     return (
       <button key={id} type="button" onClick={() => (on ? removePick(id) : addPick(id))} aria-pressed={on}
         className={cn('px-2.5 py-1 rounded-full border text-xs transition-colors', on ? 'border-brand-500 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>
-        {label}{sub && <span className={cn('ml-1', on ? 'text-white/70' : 'text-gray-400')}>{sub}</span>}
+        {label}{sub && <span className={cn('ml-1', on ? 'text-white/70' : 'text-gray-500 dark:text-gray-400')}>{sub}</span>}
       </button>
     );
   };
@@ -221,7 +235,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   if (quick) {
     return (
       <QuickStart family={family} setFamily={setFamily} picks={picks} onPicks={setPickList} begin={begin} setBegin={setBegin} start={start} setStart={setStart}
-        fontList={fontList} baseId={baseId} setBaseId={setBaseId} svgCount={svgs.length} onSvgs={async (files) => setSvgs(await readSvgs(files))} busy={busy} count={cps.length}
+        fontList={fontList} baseId={baseId} setBaseId={setBaseId} svgCount={svgs.length} onSvgs={chooseSvgs} busy={busy} count={cps.length} lacks={lacks}
         onCreate={create} onMore={() => setQuick(false)} onBack={onBack} />
     );
   }
@@ -229,12 +243,12 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   return (
     <div className="animate-fade-in">
       <div className="flex items-center gap-2 mb-5">
-        <button type="button" onClick={() => setQuick(true)} aria-label="Back to the Studio" className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
+        <button type="button" onClick={() => setQuick(true)} aria-label="Back to the short form" className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
         <h1 className="text-lg font-semibold text-gray-900 dark:text-white">{t('New font')}</h1>
         <ol className="ml-auto hidden sm:flex items-center gap-1 text-xs">
           {STEPS.map((s, i) => (
             <li key={s} className="flex items-center gap-1">
-              <button type="button" onClick={() => setStep(i)} className={cn('flex items-center gap-1.5 px-2 py-1 rounded-full', i === step ? 'bg-brand-600 text-white' : i < step ? 'text-brand-700 dark:text-brand-300' : 'text-gray-400')}>
+              <button type="button" onClick={() => setStep(i)} aria-current={i === step ? 'step' : undefined} className={cn('flex items-center gap-1.5 px-2 py-1 rounded-full', i === step ? 'bg-brand-600 text-white' : i < step ? 'text-brand-700 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400')}>
                 <span className={cn('w-4 h-4 rounded-full flex items-center justify-center text-[10px]', i === step ? 'bg-white/25' : 'bg-gray-100 dark:bg-gray-800')}>{i < step ? <Check size={10} /> : i + 1}</span>{t(s)}
               </button>
               {i < STEPS.length - 1 && <ChevronRight size={12} className="text-gray-300" />}
@@ -250,17 +264,17 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
             <div className="space-y-5">
               <section>
                 <span className={labelCls}>{t('Languages the font writes')}</span>
-                <div className="relative mt-1">
-                  <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                  <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) addPick(results[0].id); }}
+                <div ref={searchBox} className="relative mt-1">
+                  <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
+                  <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && results[0]) addPick(results[0].id); }}
                     placeholder={t('Search {l} languages and {s} scripts: Arabic, हिन्दी, Yoruba, Thai…', { l: LANGUAGES.length, s: SCRIPTS.length - 1 })} aria-label="Search languages and scripts" className={cn(fieldCls, 'pl-8 text-sm py-2')} />
                   {results.length > 0 && (
-                    <ul className="absolute z-20 left-0 right-0 mt-1 max-h-72 overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl py-1" role="listbox">
+                    <ul className="absolute z-20 left-0 right-0 mt-1 max-h-72 overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl py-1" aria-label="Languages and scripts found">
                       {results.map(r => (
                         <li key={r.id}><button type="button" onClick={() => addPick(r.id)} className="w-full flex items-center gap-3 px-3 py-1.5 text-left text-sm hover:bg-brand-50 dark:hover:bg-gray-800">
-                          <span className="flex-1 truncate text-gray-800 dark:text-gray-100">{r.label}{r.own && r.own !== r.label && <span className="ml-2 text-gray-400">{r.own}</span>}</span>
-                          <span className="text-[11px] text-gray-400">{r.script}</span>
-                          {picks.includes(r.id) ? <Check size={14} className="text-brand-600" /> : <Plus size={14} className="text-gray-400" />}
+                          <span className="flex-1 truncate text-gray-800 dark:text-gray-100">{r.label}{r.own && r.own !== r.label && <span className="ml-2 text-gray-500 dark:text-gray-400">{r.own}</span>}</span>
+                          <span className="text-[11px] text-gray-500 dark:text-gray-400">{r.script}</span>
+                          {picks.includes(r.id) ? <Check size={14} className="text-brand-600" /> : <Plus size={14} className="text-gray-500 dark:text-gray-400" />}
                         </button></li>
                       ))}
                     </ul>
@@ -279,7 +293,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
               </section>
 
               <section>
-                <button type="button" onClick={() => setShowScripts(v => !v)} className="flex items-center gap-1.5 text-sm font-medium text-brand-700 dark:text-brand-300"><Globe2 size={15} /> {t(showScripts ? 'Hide the scripts' : 'Or a whole script (every character Unicode has for it)')}</button>
+                <button type="button" onClick={() => setShowScripts(v => !v)} aria-expanded={showScripts} className="flex items-center gap-1.5 text-sm font-medium text-brand-700 dark:text-brand-300"><Globe2 size={15} /> {t(showScripts ? 'Hide the scripts' : 'Or a whole script (every character Unicode has for it)')}</button>
                 {showScripts && (
                   <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
                     {SCRIPTS.filter(s => s.id !== 'Zsym').map((s) => {
@@ -339,7 +353,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
                   </div>
                 </div>
                 <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {LINES.filter(([key]) => key !== 'headline' || metrics.headline).map(([key, label]) => <NumberField key={key} label={label} value={metrics[key]} onChange={(v) => editMetric(key, v)} />)}
+                  {LINES.filter(([key]) => key !== 'headline' || metrics.headline).map(([key, label]) => <NumberField key={key} label={label} value={metrics[key]} {...LIMITS[key]} onChange={(v) => editMetric(key, v)} />)}
                   <NumberField label="Line gap" value={metrics.lineGap} min={0} onChange={(v) => editMetric('lineGap', v)} />
                 </div>
                 <p className="mt-2 text-[11px] text-gray-500">
@@ -355,8 +369,8 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
                 <span className={labelCls}>{t('Characters the font covers')}</span>
                 <ul className="mt-2 divide-y divide-gray-100 dark:divide-gray-800 rounded-lg border border-gray-200 dark:border-gray-800">
                   {picks.map(id => (
-                    <li key={id} className="flex items-center gap-2 px-3 py-2 text-sm"><span className="flex-1 text-gray-800 dark:text-gray-100">{pickLabel(id)}</span><span className="text-[11px] text-gray-400 tabular-nums">{(targetSet(id)?.cps.length || 0).toLocaleString()}</span>
-                      <button type="button" onClick={() => removePick(id)} aria-label={`Remove ${pickLabel(id)}`} className="p-1 rounded text-gray-400 hover:text-red-600"><X size={13} /></button></li>
+                    <li key={id} className="flex items-center gap-2 px-3 py-2 text-sm"><span className="flex-1 text-gray-800 dark:text-gray-100">{pickLabel(id)}</span><span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{(targetSet(id)?.cps.length || 0).toLocaleString()}</span>
+                      <button type="button" onClick={() => removePick(id)} aria-label={`Remove ${pickLabel(id)}`} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-red-600"><X size={13} /></button></li>
                   ))}
                   {!picks.length && <li className="px-3 py-2 text-xs text-gray-500">{t('No language chosen.')}</li>}
                 </ul>
@@ -378,13 +392,13 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
               )}
               {viramaScripts.length > 0 && (
                 <label className="block"><span className={labelCls}>{t('Conjuncts to start with (each gets a glyph and its rule; test them all later in Features)')}</span>
-                  <textarea rows={2} value={clusters} onChange={(e) => setClusters(e.target.value)} placeholder="क्ष त्र ক্ষ ন্ত" className={cn(fieldCls, 'mt-0.5 text-sm')} />
+                  <textarea rows={2} value={clusters} onChange={(e) => { setTypedClusters(true); setClusters(e.target.value); }} placeholder="क्ष त्र ক্ষ ন্ত" className={cn(fieldCls, 'mt-0.5 text-sm')} />
                 </label>
               )}
               <div>
                 <span className={labelCls}>{t('Begin with')}</span>
                 <div className="mt-2 grid sm:grid-cols-3 gap-2">
-                  {[['empty', 'Empty glyphs', 'Draw every letter yourself.'], ['copy', 'Shapes from a font', 'Change a font you have (check its licence).'], ['svg', 'SVG drawings', 'Files named after their letter: a.svg, ক.svg, uni0628.svg.']].map(([id, title, text]) => (
+                  {[['empty', 'Empty glyphs', 'Draw every letter yourself.'], ['copy', 'Shapes from a font', 'The letters and widths of a font you have, without its kerning, rules and other glyphs (check its licence).'], ['svg', 'SVG drawings', 'Files named after their letter: a.svg, ক.svg, uni0628.svg.']].map(([id, title, text]) => (
                     <button key={id} type="button" onClick={() => setBegin(id)} disabled={id === 'copy' && !fontList.length} aria-pressed={begin === id}
                       className={cn('text-left p-3 rounded-lg border disabled:opacity-40', begin === id ? 'border-brand-500 bg-brand-50/60 dark:bg-brand-950/40' : 'border-gray-200 dark:border-gray-800 hover:border-brand-300')}>
                       <span className="block text-sm font-medium text-gray-900 dark:text-white">{t(title)}</span><span className="block text-[11px] text-gray-500">{t(text)}</span>
@@ -394,7 +408,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
                 {begin === 'copy' && <select value={baseId} onChange={(e) => setBaseId(e.target.value)} aria-label="Font to copy from" className={cn(fieldCls, 'mt-2 text-sm')}><option value="">Pick an open font…</option>{fontList.map(f => <option key={f.id} value={String(f.id)}>{f.name}</option>)}</select>}
                 {begin === 'svg' && (
                   <label className="mt-2 flex items-center gap-2 text-sm text-brand-700 dark:text-brand-300 cursor-pointer"><FolderUp size={16} /> {svgs.length ? `${plural(svgs.length, 'SVG file')} chosen` : 'Choose SVG files…'}
-                    <input type="file" multiple accept=".svg" hidden onChange={async (e) => setSvgs(await readSvgs([...(e.target.files || [])]))} />
+                    <input type="file" multiple accept=".svg" hidden onChange={(e) => { const files = [...(e.target.files || [])]; e.target.value = ''; chooseSvgs(files); }} />
                   </label>
                 )}
               </div>
@@ -418,9 +432,9 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
 
       <div className="mt-6 pt-4 border-t border-gray-200 dark:border-gray-800 flex items-center gap-2">
         <Button variant="secondary" onClick={() => (step ? setStep(step - 1) : setQuick(true))}><ChevronLeft size={15} /> {t('Back')}</Button>
-        <div className="flex-1" />
+        <span className="flex-1 text-right text-xs text-gray-500">{step === 2 && lacks ? t(lacks) : ''}</span>
         {step < 2 ? <Button onClick={() => setStep(step + 1)} disabled={!cps.length}>{t('Next')} <ChevronRight size={15} /></Button>
-          : <Button onClick={create} disabled={busy || !cps.length}>{t(busy ? 'Making the font…' : 'Create the font')}</Button>}
+          : <Button onClick={create} disabled={busy || !cps.length || !!lacks}>{t(busy ? 'Making the font…' : 'Create the font')}</Button>}
       </div>
     </div>
   );

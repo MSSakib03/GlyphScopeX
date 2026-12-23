@@ -38,6 +38,8 @@ const scaledCopy = (p, gid, k, { stem, compensate = 1 } = {}) => {
 };
 
 const glyphByCode = (p, cp) => p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp));
+/** Rules added to the font's own, each only once. */
+const withRules = (p, rules) => { const key = (x) => JSON.stringify([x.kind, x.feature, x.input, x.output]); const has = new Set((p.rules || []).map(key)); return { ...p, rules: [...(p.rules || []), ...rules.filter(x => !has.has(key(x)))] }; };
 const hasName = (p, n) => p.glyphs.some(g => !g.removed && g.name === n);
 
 /**
@@ -69,7 +71,7 @@ export const makeSmallCaps = (p, { height = null, compensate = 0.85 } = {}) => {
     if (low >= 0) rules.push({ kind: 'sub', feature: 'smcp', input: [lowName], output: name });
     rules.push({ kind: 'sub', feature: 'c2sc', input: [g.name], output: name });
   }
-  return { project: { ...q, rules: [...(q.rules || []), ...rules] }, made };
+  return { project: withRules(q, rules), made };
 };
 
 /**
@@ -98,5 +100,5 @@ export const makeFigures = (p, { scale = 0.6, compensate = 0.85 } = {}) => {
       rules.push({ kind: 'sub', feature: suffix, input: [base], output: name });
     });
   }
-  return { project: { ...q, rules: [...(q.rules || []), ...rules] }, made };
+  return { project: withRules(q, rules), made };
 };

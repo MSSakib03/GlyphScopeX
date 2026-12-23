@@ -30,7 +30,12 @@ describe('Font Lab: simple hinting', () => {
     const { tables } = readSfnt(compileProject(project));
     ['cvt ', 'prep', 'gasp'].forEach(t => expect(tables.has(t)).toBe(true));
     const maxp = readMaxp(tables.get('maxp'));
-    expect(maxp.maxStackElements).toBeGreaterThanOrEqual(prog.length > 0 ? 4 : 0);
+    // NPUSHB, how many, the values: a height or stroke and a point for each MIAP and MIRP that follows
+    const [, push, n] = prog; const ops = prog.slice(3 + n, -1);
+    expect(push).toBe(0x40);
+    expect(ops.every(b => b === 0x3F || b === 0xEC)).toBe(true);
+    expect(n).toBe(2 * ops.length);
+    expect(maxp.maxStackElements).toBeGreaterThanOrEqual(n);
     expect(maxp.maxSizeOfInstructions).toBeGreaterThanOrEqual(prog.length);
   });
   it('adds hinting when the font is downloaded, and takes it out when asked', async () => {

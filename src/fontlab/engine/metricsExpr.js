@@ -8,7 +8,7 @@
 //   =…       a formula: numbers, + - * / ( ), lsb("H") rsb("H") width("H"), l() r() w() for this
 //            glyph, and bare glyph names meaning the same field of that glyph: =(n+o)/2
 
-import { glyphBounds } from './project';
+import { inkBounds } from './project';
 import { setSpacing } from './edits';
 
 const FIELD = { l: 'lsb', r: 'rsb', w: 'width' };
@@ -16,7 +16,8 @@ const FIELD = { l: 'lsb', r: 'rsb', w: 'width' };
 /** Is a stored value a link (text) rather than nothing? */
 export const isLink = (v) => typeof v === 'string' && v.trim() !== '' && !/^[-+]?\d+(\.\d+)?$/.test(v.trim());
 
-const tokenize = (s) => {
+/** The parts of a formula. `known(name)` tells n-o the glyph from n minus o. */
+const tokenize = (s, known) => {
   const out = [];
   const re = /\s*(\d+(?:\.\d+)?|"[^"]*"|'[^']*'|[A-Za-z_.][\w.-]*(?:\([^)]*\))?|\||[-+*/(),]|[^\s\d"'()+\-*/|,]+)/gy;
   let m;
@@ -26,8 +27,14 @@ const tokenize = (s) => {
     m = re.exec(s);
     if (!m) throw new Error(`Can't read "${s.slice(pos)}"`);
     if (m[1] === undefined) break;
-    out.push(m[1]);
-    pos = re.lastIndex;
+    let t = m[1];
+    // "-" can be in a name: the longest name the font has, or else it is a minus
+    if (/^[A-Za-z_.][\w.-]*$/.test(t) && t.includes('-') && !known(t)) {
+      const cuts = [...t.matchAll(/-/g)].map(x => x.index).reverse();
+      t = t.slice(0, cuts.find(c => known(t.slice(0, c))) ?? cuts[cuts.length - 1]);
+    }
+    out.push(t);
+    pos = re.lastIndex - m[1].length + t.length;
     if (/^\s*$/.test(s.slice(pos))) break;
   }
   return out;
@@ -62,7 +69,7 @@ export const resolveMetrics = (p, { only = null } = {}) => {
   const ink = new Map();
   const geo = (gid) => {
     if (!ink.has(gid)) {
-      const b = glyphBounds(p, gid);
+      const b = inkBounds(p, gid);
       const adv = p.glyphs[gid].advance;
       ink.set(gid, b ? { lsb: b.xMin, rsb: adv - b.xMax, inkW: b.xMax - b.xMin } : { lsb: 0, rsb: adv, inkW: 0 });
     }
@@ -94,7 +101,7 @@ export const resolveMetrics = (p, { only = null } = {}) => {
       return m[2] === '+' ? base + n : m[2] === '-' ? base - n : m[2] === '*' ? base * n : base / n;
     }
     // formula
-    const toks = tokenize(t.slice(1));
+    const toks = tokenize(t.slice(1), ref => lookup(ref) !== null);
     let i = 0;
     const peek = () => toks[i];
     const take = () => toks[i++];
@@ -154,9 +161,10 @@ export const resolveMetrics = (p, { only = null } = {}) => {
       const out = new Set();
       ['l', 'r', 'w'].forEach((k) => {
         if (!isLink(m[k])) return;
-        (m[k].match(/"[^"]*"|'[^']*'|[^\s=+\-*/()|,"']+/gu) || []).forEach((tok) => {
-          const name = tok.replace(/^(lsb|rsb|width|l|r|w)\(|\)$/g, '');
-          const ref = lookup(name);
+        const t = m[k].trim(); let toks;
+        try { toks = t.startsWith('=') ? tokenize(t.slice(1), ref => lookup(ref) !== null) : [t.replace(/\s*[-+*/]\s*\d+(\.\d+)?$/, '')]; } catch { return; }
+        toks.forEach((tok) => {
+          const ref = lookup(tok.replace(/^(?:lsb|rsb|width|l|r|w)\((.*)\)$/, '$1').trim());
           if (ref !== null) out.add(ref);
         });
       });
@@ -193,6 +201,23 @@ export const resolveMetrics = (p, { only = null } = {}) => {
   return { project: q, problems: problems.filter((x, i, a) => a.findIndex(y => y.gid === x.gid && y.message === x.message) === i), changed };
 };
 
+/**
+ * After a change: glyphs linked to one that changed move with it. The changed glyphs themselves
+ * stay as they were set (a letter must not jump while it is drawn).
+ */
+export const followMetrics = (prev, next) => {
+  if (!prev || prev.glyphs === next.glyphs || !next.glyphs.some(g => g.meta?.metrics && Object.values(g.meta.metrics).some(isLink))) return next;
+  const changed = new Set();
+  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (was && was !== g && (was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance)) changed.add(i); });
+  if (!changed.size) return next;
+  const own = [...changed];
+  for (let n = 0; n !== changed.size;) { n = changed.size; next.glyphs.forEach((g, i) => { if (g.components?.some(c => changed.has(c.glyph))) changed.add(i); }); }
+  const res = resolveMetrics(next, { only: [...changed] });
+  if (!res.changed.some(i => !own.includes(i))) return next;
+  const glyphs = res.project.glyphs.slice(); own.forEach((i) => { glyphs[i] = next.glyphs[i]; });
+  return { ...res.project, glyphs };
+};
+
 /** What a link works out to now, for showing next to the field ("o+10 (52)"). */
 export const previewLink = (p, gid, field, text) => {
   const g = p.glyphs[gid];
@@ -204,7 +229,7 @@ export const previewLink = (p, gid, field, text) => {
     if (mine) return { error: mine.message };
     // read the value straight from a fresh evaluation
     const r = resolveMetrics(tmp, { only: [gid] }).project;
-    const b = glyphBounds(r, gid);
+    const b = inkBounds(r, gid);
     const adv = r.glyphs[gid].advance;
     const v = field === 'l' ? (b ? b.xMin : 0) : field === 'r' ? (b ? adv - b.xMax : adv) : adv;
     return { value: Math.round(v) };

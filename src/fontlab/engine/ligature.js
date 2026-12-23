@@ -4,7 +4,8 @@
 
 import { addGlyph, addParts, importDrawing } from './edits';
 import { svgToContours } from './svgImport';
-import { SCRIPTS } from './scripts';
+import { SCRIPTS, SCRIPT_BY_ID, consonantsOf, scriptOf } from './scripts';
+import { addNamed, ruleOutputs } from './joining';
 
 // Scripts shaped by HarfBuzz's Indic shaper, with their virama (hasanta) and letter ra / ya
 const INDIC = [
@@ -13,7 +14,7 @@ const INDIC = [
   { script: 'Gurmukhi', virama: 0x0A4D, ra: [0x0A30] },
   { script: 'Gujarati', virama: 0x0ACD, ra: [0x0AB0] },
   { script: 'Oriya', virama: 0x0B4D, ra: [0x0B30] },
-  { script: 'Tamil', virama: 0x0BCD, ra: [0x0BB0] },
+  { script: 'Tamil', virama: 0x0BCD, ra: [], visible: true }, // no reph and no half forms: the pulli is seen
   { script: 'Telugu', virama: 0x0C4D, ra: [0x0C30] },
   { script: 'Kannada', virama: 0x0CCD, ra: [0x0CB0] },
   { script: 'Malayalam', virama: 0x0D4D, ra: [0x0D30] },
@@ -41,8 +42,9 @@ export const COMMON_LATIN_LIGATURES = 'fi fl ff ffi ffl';
  * What kind of rule a typed sequence needs, and a name for its glyph.
  * Indic: र्/র্ alone is a reph, virama + ra a below form, virama + ya (Bangla) an after form,
  * a letter + virama a half form, letters joined by a virama a conjunct, anything else a
- * presentation form (such as রু). Every other script: a ligature.
- * @returns {{ feature: string, label: string }}
+ * presentation form (such as রু). Every other script: a ligature. `also`: a second feature the rule
+ * goes in (a shaper asks for half forms only before another consonant; at a word's end it is haln).
+ * @returns {{ feature: string, label: string, also?: string }}
  */
 export const kindOf = (text) => {
   const cps = [...text].map(ch => ch.codePointAt(0));
@@ -60,7 +62,7 @@ export const kindOf = (text) => {
   if (cps.length === 2 && s.ra.includes(a) && b === s.virama) return { feature: 'rphf', label: 'Reph' };
   if (cps.length === 2 && a === s.virama && s.ra.includes(b)) return { feature: 'blwf', label: 'Below form (ra-phala)' };
   if (cps.length === 2 && a === s.virama && b === s.ya) return { feature: 'pstf', label: 'After form (ya-phala)' };
-  if (cps.length === 2 && b === s.virama) return { feature: 'half', label: 'Half form' };
+  if (cps.length === 2 && b === s.virama) return s.visible ? { feature: 'haln', label: 'Letter with its virama' } : { feature: 'half', label: 'Half form', also: 'haln' };
   if (cps.includes(s.virama)) return { feature: 'akhn', label: 'Conjunct' };
   return { feature: 'pres', label: 'Presentation form' };
 };
@@ -86,46 +88,56 @@ export const nameFor = (p, text) => {
   return safeName(parts.join('_')) || 'lig';
 };
 
+/** Bangla ড় and its like are typed as one character or as a letter and a dot, and a shaper keeps them apart: the same text in the other ways the font can write it. */
+export const nuktaSpellings = (p, text) => {
+  const has = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes))); const id = [...text].map(c => scriptOf(c.codePointAt(0))).find(x => SCRIPT_BY_ID[x]?.virama); if (!id) return [];
+  const pairs = consonantsOf(id).map(cp => [String.fromCodePoint(cp), String.fromCodePoint(cp).normalize('NFD')]).filter(([, two]) => [...two].length === 2);
+  const one = pairs.reduce((s, [a, two]) => s.replaceAll(two, a), text); const two = pairs.reduce((s, [a, b]) => s.replaceAll(a, b), text);
+  return [one, two].filter(s => s !== text && [...s].every(c => has.has(c.codePointAt(0))));
+};
+
 /**
  * Plan glyphs and rules for typed sequences, separated by spaces or new lines.
- * @returns {{ text, name, feature, label, missing: string[], exists: boolean }[]}
+ * @returns {{ text, name, feature, label, missing: string[], exists: boolean }[]} exists: its rule is there, and the glyph it gives
  */
 export const planLigatures = (p, input) => {
   const seen = new Set();
-  const ruled = new Set((p.rules || []).filter(r => r.kind === 'sub').map(r => `${r.feature}:${r.input.join(' ')}`));
+  const ruled = ruleOutputs(p); const live = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name])));
   return input.split(/\s+/).filter(t => [...t].length > 1 && !seen.has(t) && seen.add(t)).map(text => {
     const ids = glyphsFor(p, text);
     const missing = [...text].filter((_, i) => ids[i] === null);
-    const { feature, label } = kindOf(text);
-    const inputNames = ids.map(i => (i === null ? null : p.glyphs[i].name));
-    return { text, name: nameFor(p, text), feature, label, missing, exists: !missing.length && ruled.has(`${feature}:${inputNames.join(' ')}`) };
+    const { feature, label, also } = kindOf(text);
+    const had = missing.length ? undefined : ruled.get(`${feature}|${ids.map(i => p.glyphs[i].name).join(' ')}`);
+    return { text, name: had || nameFor(p, text), feature, label, ...(also ? { also } : {}), missing, exists: live.has(had) };
   });
 };
 
 /**
  * Make the glyphs and rules for planned sequences. Each new glyph starts as the letters it joins,
- * side by side (marks and the virama left out), unless `fromParts` is false.
+ * side by side in the direction of the script (marks and the virama left out), unless `fromParts` is false.
  * @returns {{ project, gids: number[] }}
  */
 export const makeLigatures = (p, plan, { fromParts = true } = {}) => {
   let q = p; const gids = [];
-  const taken = new Set(p.glyphs.map(g => g.name));
   plan.filter(x => !x.missing.length && !x.exists).forEach(x => {
-    const ids = glyphsFor(q, x.text);
-    let name = x.name; let k = 1;
-    while (taken.has(name)) name = `${x.name}.${k++}`;
-    taken.add(name);
-    q = addGlyph(q, { name, advance: 0 });
-    const gid = q.glyphs.length - 1;
+    const ids = glyphsFor(q, x.text); let gid;
+    ({ project: q, gid } = addNamed(q, { name: x.name, advance: 0 })); const { name } = q.glyphs[gid];
     const s = indicOf(x.text);
     const parts = ids.filter((id, i) => {
       const ch = [...x.text][i];
       if (s && ch.codePointAt(0) === s.virama) return false;
       return !(/\p{Mn}/u.test(ch) && [...x.text].length > 2);
     }).map(id => ({ src: q, gid: id }));
+    if ([...x.text].map(ch => SCRIPT_BY_ID[scriptOf(ch.codePointAt(0))]?.dir).find(Boolean) === 'rtl') parts.reverse();
     if (fromParts && parts.length) q = addParts(q, gid, parts.map(part => ({ ...part, src: q }))).project;
     if (!q.glyphs[gid].advance) q = { ...q, glyphs: q.glyphs.map((g, i) => (i === gid ? { ...g, advance: Math.round(q.upm * 0.6) } : g)) };
-    q = { ...q, rules: [...(q.rules || []), { kind: 'sub', feature: x.feature, input: ids.map(i => q.glyphs[i].name), output: name }] };
+    const ruled = ruleOutputs(q); const rules = [];
+    [x.text, ...nuktaSpellings(q, x.text)].forEach((text) => {
+      const kind = kindOf(text); if (text !== x.text && kind.feature !== x.feature) return;
+      const input = glyphsFor(q, text).map(i => q.glyphs[i].name);
+      [x.feature, x.also].filter(Boolean).forEach((feature) => { if (!ruled.has(`${feature}|${input.join(' ')}`)) rules.push({ kind: 'sub', feature, input, output: name }); });
+    });
+    if (rules.length) q = { ...q, rules: [...(q.rules || []), ...rules] };
     gids.push(gid);
   });
   return { project: q, gids };
@@ -138,30 +150,37 @@ export const makeLigatures = (p, plan, { fromParts = true } = {}) => {
  * @returns {{ cp?: number, seq?: string, name?: string }}
  */
 export const parseSvgName = (fileName) => {
+  const assigned = (cp) => !/[\p{Cn}\p{Cs}\p{Co}]/u.test(String.fromCodePoint(cp)); const lone = (cp) => cp >= 0xD800 && cp <= 0xDFFF;
   const stem = fileName.replace(/^.*[\\/]/, '').replace(/\.(svg|png|jpe?g|webp|gif|bmp|avif)$/i, '').trim();
   const uniSeq = /^uni([0-9a-f]{4}(?:_?(?:uni)?[0-9a-f]{4})+)$/i.exec(stem);
   if (uniSeq) {
     const cps = uniSeq[1].replace(/_|uni/gi, '').match(/.{4}/g).map(h => parseInt(h, 16));
-    return { seq: String.fromCodePoint(...cps) };
+    if (!cps.some(lone)) return { seq: String.fromCodePoint(...cps) };
   }
-  const code = /^(?:u\+|uni|u)?([0-9a-f]{4,6})(?:[\s_-].*)?$/i.exec(stem);
-  if (code && (/^(?:u\+|uni|u)/i.test(stem) || /\d/.test(code[1]))) {
-    const cp = parseInt(code[1], 16);
-    if (cp <= 0x10FFFF) return { cp };
+  const code = /^(u\+|uni|u)?([0-9a-f]{4,6})(?:[\s_-].*)?$/i.exec(stem);
+  if (code) {
+    const cp = parseInt(code[2], 16); const bare = code[2];
+    // without U+ or uni in front an ordinary name (face1, ade2, add12) must not pass for a code
+    if (cp <= 0x10FFFF && !lone(cp) && (code[1] || (/\d/.test(bare) && assigned(cp) && (bare.length > 4 || /^\d/.test(bare) || bare === bare.toUpperCase())))) return { cp };
   }
-  const chars = [...stem];
-  if (chars.length === 1) return { cp: stem.codePointAt(0) };
-  if (chars.some(ch => ch.codePointAt(0) > 0x7F)) return { seq: stem.normalize('NFC') };
+  // (a Mac writes é in a file name as e and its accent)
+  const whole = [stem, stem.normalize('NFC')].find(s => [...s].length === 1);
+  if (whole) return { cp: whole.codePointAt(0) };
+  if ([...stem].some(ch => ch.codePointAt(0) > 0x7F)) return { seq: stem.normalize('NFC') };
   return { name: stem };
 };
 
-/** The rule (and so the glyph) already made for a typed sequence, if any. */
+/** The rule already made for a typed sequence (in either spelling of ড় and its like) whose glyph is in the font, if any. */
 export const ruleFor = (p, text) => {
-  const ids = glyphsFor(p, text);
-  if (ids.includes(null)) return null;
-  const { feature } = kindOf(text);
-  const input = ids.map(i => p.glyphs[i].name).join(' ');
-  return (p.rules || []).find(r => r.kind === 'sub' && r.feature === feature && r.input.join(' ') === input) || null;
+  const live = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name])));
+  const one = (s) => {
+    const ids = glyphsFor(p, s);
+    if (ids.includes(null)) return null;
+    const { feature } = kindOf(s);
+    const input = ids.map(i => p.glyphs[i].name).join(' ');
+    return (p.rules || []).find(r => r.kind === 'sub' && r.feature === feature && r.input.join(' ') === input && live.has(r.output)) || null;
+  };
+  return one(text) || nuktaSpellings(p, text).map(one).find(Boolean) || null;
 };
 
 /**

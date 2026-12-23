@@ -1,10 +1,41 @@
 // Pure helpers for the Actions, Script, Generate and Parts tools of the Studio (kept out of the
 // .jsx files so they can be tested and so the components files export only components).
 
+import { useEffect, useRef } from 'react';
 import { boundsOfContours, correctDirections } from '../fontlab/engine/outline';
 import { resolveContours } from '../fontlab/engine/project';
 import { contoursOfSelection } from '../fontlab/editorOps';
 import { setOutline, setGlyphProps } from '../fontlab/engine/edits';
+import { isBlank } from './glyphSets';
+
+/** Esc closes a dialog, wherever the focus is, unless something in it took the key (a number field putting its value back). */
+export const useEscape = (close) => {
+  const now = useRef(close); useEffect(() => { now.current = close; });
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); now.current(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+};
+
+/**
+ * The characters typed for a sheet, one for each box. Invisible ones have no box. A letter typed
+ * with its mark (e and ´, য and ়) is the one character it stands for; where there is none the mark
+ * counts by itself, and `loose` says so.
+ */
+export const sheetLetters = (project, text) => {
+  const whole = new Map(); // letter and marks → the character
+  project.glyphs.forEach((g) => { if (!g.removed) g.unicodes.forEach((cp) => { const ch = String.fromCodePoint(cp); const apart = ch.normalize('NFD'); if (apart !== ch) whole.set(apart, ch); }); });
+  let loose = false;
+  const joined = text.replace(/\P{M}\p{M}+/gu, (s) => {
+    if (/^\s/u.test(s)) return s;
+    const one = whole.get(s.normalize('NFD')) ?? s.normalize('NFC');
+    if ([...one].length === 1) return one;
+    loose = true;
+    return s;
+  });
+  return { letters: [...joined].filter(ch => ch.trim() && !isBlank({ unicodes: [ch.codePointAt(0)] })), loose };
+};
 
 const live = (p) => p.glyphs.map((g, i) => (g.removed ? -1 : i)).filter(i => i >= 0);
 const byCode = (p, cp) => p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp));
@@ -127,7 +158,7 @@ export const SCRIPT_API = [
   ['font.setSidebearings(name, left, right)', 'Set the side bearings (null keeps one)'],
   ['font.setContours(name, contours)', 'Replace the outline'],
   ['font.transform(name, { sx, sy, rotate, skewX, dx, dy })', 'Scale, rotate, slant or move'],
-  ['font.rename(name, newName), font.setUnicodes(name, [codes])', 'Name and code points'],
+  ['font.rename(name, newName), font.setUnicodes(name, [codes])', 'Name and code points; a name can be used once'],
   ['font.addGlyph(name, { unicodes, width })', 'Add a glyph; returns its name'],
   ['font.build(name, "= A + acute")', 'Build from a recipe'],
   ['font.setKern(left, right, value)', 'A kerning pair'],
@@ -138,11 +169,11 @@ export const SCRIPT_API = [
   ['selection', 'Names of the selected glyphs'],
 ];
 
-/** The script's result laid over the project: glyphs the script left alone keep their identity (and cached drawings); raw tables come from the original. */
+/** The script's result laid over the project: glyphs the script left alone (null, from the worker) keep their identity (and cached drawings); raw tables come from the original. */
 export const mergeScriptResult = (orig, next) => ({
   ...next,
   raw: orig.raw,
-  glyphs: next.glyphs.map((g, i) => (orig.glyphs[i] && JSON.stringify(orig.glyphs[i]) === JSON.stringify(g) ? orig.glyphs[i] : g)),
+  glyphs: next.glyphs.map((g, i) => (orig.glyphs[i] && (!g || JSON.stringify(orig.glyphs[i]) === JSON.stringify(g)) ? orig.glyphs[i] : g)),
 });
 
 /** Insert two spaces at the caret of a textarea's value (Tab in the code box). Returns { value, caret }. */

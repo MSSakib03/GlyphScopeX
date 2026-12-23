@@ -1,6 +1,6 @@
 // The edit view's line of text, as in FontLab's Glyph window and Glyphs' edit view:
 // plain text, /glyphname for any glyph, /? for the glyph being edited (as in Fontra),
-// \uXXXX for a code point. Plain runs are shaped with HarfBuzz, so conjuncts and kerning show.
+// \uXXXX (four digits) or \u{X…} for a code point. Plain runs are shaped with HarfBuzz, so conjuncts and kerning show.
 
 /**
  * Split edit text into runs.
@@ -23,8 +23,10 @@ export const parseEditText = (text, names, current = null) => {
       continue;
     }
     if (ch === '\\' && s[i + 1] === 'u') {
-      const m = /^\\u([0-9a-fA-F]{4,6})/.exec(s.slice(i));
-      if (m) { buf += String.fromCodePoint(parseInt(m[1], 16)); i += m[0].length; continue; }
+      const m = /^\\u(?:([0-9a-fA-F]{4})|\{([0-9a-fA-F]{1,6})\})/.exec(s.slice(i));
+      const cp = m ? parseInt(m[1] || m[2], 16) : -1;
+      // what is no character stays as it was typed
+      if (cp >= 0 && cp <= 0x10FFFF && !(cp >= 0xD800 && cp < 0xE000)) { buf += String.fromCodePoint(cp); i += m[0].length; continue; }
     }
     if (ch === '\\' && s[i + 1] === 'n') { flush(); out.push({ type: 'break' }); i += 2; continue; }
     buf += ch; i++;
@@ -32,6 +34,14 @@ export const parseEditText = (text, names, current = null) => {
   flush();
   return out;
 };
+
+/** The runs as plain characters, for the column of vertical text: a named glyph is its own character, a break a new line. */
+export const plainText = (runs, project) => runs.map((q) => {
+  if (q.type === 'text') return q.text;
+  if (q.type === 'break') return '\n';
+  if (q.gid === null) return q.name === '?' ? '' : `/${q.name}`;
+  const cp = project.glyphs[q.gid]?.unicodes[0]; return cp !== undefined ? String.fromCodePoint(cp) : '';
+}).join('');
 
 /**
  * Lay the runs out in font units. `layout(text)` shapes plain text and returns { glyphs: [{ id, x, y, cluster }], width };
