@@ -14,4 +14,27 @@
       if (icon) icon.setAttribute('href', icon.getAttribute('href').replace('favicon.svg', 'favicon-dark.svg'));
     }
   } catch (e) { /* storage unavailable */ }
+
+  // On a slow or broken connection the app's own script may be late or never come. Rather than leave
+  // the page empty, show the words that stand in for the app, and offer another try if it failed.
+  var waiting = function () { return document.querySelector('#root .boot'); };
+  var showWords = function () { if (waiting()) document.documentElement.classList.remove('been-here'); };
+  setTimeout(showWords, 4000);
+  window.addEventListener('load', function () {
+    setTimeout(function () {
+      var words = waiting();
+      if (!words) return;
+      showWords();
+      var note = document.createElement('p');
+      note.className = 'boot-failed';
+      note.setAttribute('role', 'alert');
+      note.textContent = 'The app did not finish loading. Check your connection. ';
+      var again = document.createElement('button');
+      again.type = 'button';
+      again.textContent = 'Try again';
+      again.onclick = function () { location.reload(); };
+      note.appendChild(again);
+      words.insertBefore(note, words.firstChild);
+    }, 1500);
+  });
 })();
