@@ -72,7 +72,7 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
         </select>
       </div>
       <div ref={ref} onScroll={(e) => { const { scrollTop } = e.currentTarget; setBox(b => ({ ...b, top: scrollTop })); }} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-        {!items.length && <p className="p-4 text-xs text-gray-500">{t('No glyph matches.')}</p>}
+        {!items.length && <p className="p-4 text-xs text-gray-500 dark:text-gray-400">{t('No glyph matches.')}</p>}
         <div className="relative" style={{ height: rows * ROW }}>
           {items.slice(first * COLS, last * COLS).map((gid, k) => {
             const at = first * COLS + k; const g = project.glyphs[gid]; const on = gid === current;

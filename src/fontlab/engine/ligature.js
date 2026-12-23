@@ -2,7 +2,7 @@
 // drawing started from the letters it joins) and a rule that puts it in place of the letters.
 // Also: matching SVG files to glyphs by their names, for importing many drawings at once.
 
-import { addGlyph, addParts, importDrawing } from './edits';
+import { addParts, importDrawing } from './edits';
 import { svgToContours } from './svgImport';
 import { SCRIPTS, SCRIPT_BY_ID, consonantsOf, scriptOf } from './scripts';
 import { addNamed, ruleOutputs } from './joining';
@@ -199,19 +199,19 @@ export const importSvgSet = (p, files) => {
     let gid;
     if (what.cp !== undefined) {
       gid = q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(what.cp));
-      if (gid < 0) { q = addGlyph(q, { unicodes: [what.cp] }); gid = q.glyphs.length - 1; added++; }
+      if (gid < 0) { ({ project: q, gid } = addNamed(q, { unicodes: [what.cp] })); added++; }
     } else if (what.seq) {
       const rule = ruleFor(q, what.seq);
       if (rule) gid = q.glyphs.findIndex(g => !g.removed && g.name === rule.output);
       else {
         // characters the font lacks are added first, then the ligature and its rule
-        [...what.seq].forEach(ch => { const cp = ch.codePointAt(0); if (!q.glyphs.some(g => !g.removed && g.unicodes.includes(cp))) { q = addGlyph(q, { unicodes: [cp] }); added++; } });
+        [...what.seq].forEach(ch => { const cp = ch.codePointAt(0); if (!q.glyphs.some(g => !g.removed && g.unicodes.includes(cp))) { q = addNamed(q, { unicodes: [cp] }).project; added++; } });
         const made = makeLigatures(q, planLigatures(q, what.seq), { fromParts: false });
         q = made.project; gid = made.gids[0]; added += made.gids.length;
       }
     } else {
       gid = q.glyphs.findIndex(g => !g.removed && g.name === what.name);
-      if (gid < 0) { q = addGlyph(q, { name: safeName(what.name) || 'glyph' }); gid = q.glyphs.length - 1; added++; }
+      if (gid < 0) { ({ project: q, gid } = addNamed(q, { name: safeName(what.name) || 'glyph' })); added++; }
     }
     if (gid === undefined || gid < 0) { skipped.push(name); return; }
     q = importDrawing(q, gid, contours, { fit: viewBox ? 'em' : 'cap', viewBox });

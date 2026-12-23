@@ -8,12 +8,12 @@ import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, DialogPanel } from './UIComponents';
 import PaginationControls from './PaginationControls';
-import { cn, tabKeys, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, getVariedGlyph, plural, escapeXml, isStaleChunkError, withMinus } from '../utils/utils';
+import { cn, tabKeys, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, isDefaultCoords, positionLabel, getVariedGlyph, plural, escapeXml, isStaleChunkError, withMinus, formatBytes } from '../utils/utils';
 import { featureLabel, plainText, safeCanvasScale } from '../utils/typeTester';
 import { isRtlParagraph } from '../utils/scriptRuns';
 import { getHarfBuzz, layoutLine, linePathData } from '../utils/hb';
 import {
-  codepointsOf, featuresOf, scriptsOf, splitSets, verticalMetrics, matchScales, glyphMeasures, glyphForCodepoint,
+  codepointsOf, featuresOf, scriptNamesOf, splitSets, signedPercent, missingInLine, widestRatio, verticalMetrics, matchScales, glyphMeasures, glyphForCodepoint,
   widthDifferences, averageWidthRatio, coverageByBlock, fontFacts, metricRows, compareReportCsv, compareReportJson,
   loadComparePrefs, saveComparePrefs, COMPARE_SAMPLES, keyDifferences, sharedSample, inBlock,
 } from '../utils/compare';
@@ -126,6 +126,9 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const a = fontList.find(f => f.id === aId) || fontList[0] || null;
   const b = fontList.find(f => f.id === bId && f.id !== a?.id) || fontList.find(f => f.id !== a?.id) || null;
   const coordsOf = (f) => (f && isVariableFont(f.fontObj) ? variations[f.id] || null : null);
+  /** The style a variable font is set to, where it isn't its default. */
+  const styleOf = (f) => { const c = coordsOf(f); return c && !isDefaultCoords(f.fontObj, c) ? getInstanceName(f.fontObj, c) || positionLabel(c) : ''; };
+  const nameOf = (f) => [f.name, styleOf(f)].filter(Boolean).join(' · ');
   const pickA = (id) => { if (id === b?.id) setBId(a?.id); setAId(id); };
   const pickB = (id) => { if (id === a?.id) setAId(b?.id); setBId(id); };
   const swap = () => { setAId(b?.id); setBId(a?.id); };
@@ -144,7 +147,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       ca, cb, both, onlyA, onlyB,
       rows: coverageByBlock(ca, cb, unicodeBlocks),
       features: [featuresOf(a.fontObj), featuresOf(b.fontObj)],
-      scripts: [scriptsOf(a.fontObj), scriptsOf(b.fontObj)],
+      scripts: [scriptNamesOf(a.fontObj), scriptNamesOf(b.fontObj)],
       facts: [fontFacts(a), fontFacts(b)],
       metrics: [verticalMetrics(a.fontObj), verticalMetrics(b.fontObj)],
     };
@@ -184,7 +187,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         try {
           rows = lines.map(line => {
             const lay = layoutLine(hb, f.buffer, line, { fontSize, coords });
-            return { width: lay.width, layout: lay, rtl: isRtlParagraph(line) };
+            return { width: lay.width, layout: lay, rtl: isRtlParagraph(line), missing: missingInLine(line, lay) };
           });
         } catch (err) {
           console.error('Could not shape the text', err);
@@ -201,8 +204,10 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       const bottom = Math.max(...out.map(o => -o.lines.descender), size * 0.2);
       out.forEach(o => {
         o.width = o.rows ? Math.max(0, ...o.rows.map(r => r.width)) : 0;
-        o.total = o.rows ? o.rows.reduce((s, r) => s + r.width, 0) : 0;
+        o.missing = o.rows ? [...new Set(o.rows.flatMap(r => r.missing))] : [];
       });
+      // Only lines both fonts can set are compared: a row of missing-glyph boxes has a width too
+      out.forEach((o) => { o.against = o.i > 0 && o.rows && out[0].rows ? widestRatio(out[0].rows, o.rows) : null; });
       out.forEach(o => {
         // Right-to-left lines start at the right edge: of the font's own block, or of the shared one when overlaid
         const edge = layout === 'overlay' ? Math.max(...out.map(x => x.width)) : o.width;
@@ -235,7 +240,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     // Fitted: the widest font fills the panel and every other font is drawn at that same scale
     const widest = Math.ceil(Math.max(...shaped.out.map(o => o.width), 10) + pad * 2);
     const sizing = fit ? { style: { width: `min(${w}px, ${(w / widest) * 100}%)`, height: 'auto' } } : { width: w, height: h };
-    return <svg {...sizing} viewBox={`0 0 ${w} ${h}`} className="block" role="img" aria-label={`The text set in ${items.map(o => o.f.name).join(' and ')}`}>{body}</svg>;
+    return <svg {...sizing} viewBox={`0 0 ${w} ${h}`} className="block" role="img" aria-label={`The text set in ${items.map(o => nameOf(o.f)).join(' and ')}`}>{body}</svg>;
   };
 
   // ---------------------------------------------------------------------------
@@ -306,7 +311,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   // ---------------------------------------------------------------------------
   // Downloads
   // ---------------------------------------------------------------------------
-  const baseName = a && b ? sanitizeFileName(`${a.name} vs ${b.name}`) : 'Font comparison';
+  const baseName = a && b ? sanitizeFileName(`${nameOf(a)} vs ${nameOf(b)}`.replace(/ · /g, ' ')) : 'Font comparison';
   const svgDoc = (w, h, inner) => `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`;
   const exportTextSvg = async (asPng) => {
     if (!shaped) { toast('The text is still being set. Try again in a moment.'); return; }
@@ -321,7 +326,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         return `<line x1="0" x2="${w}" y1="${y}" y2="${y}" stroke="${tone(o.i).hex}" stroke-opacity="${k === 0 ? 0.55 : 0.3}"${k === 0 ? '' : ' stroke-dasharray="4 4"'}/>`;
       }))).join('') : '';
       const paths = group.map(o => `<path d="${o.d}" transform="translate(${pad} ${pad})" fill="${tone(o.i).hex}"${group.length > 1 ? ` fill-opacity="${opacity}"` : ''}/>`).join('');
-      const label = group.length === 1 ? `<text x="${pad}" y="${h + 14}" font-family="sans-serif" font-size="12" fill="#6b7280">${escapeXml(group[0].f.name)}</text>` : '';
+      const label = group.length === 1 ? `<text x="${pad}" y="${h + 14}" font-family="sans-serif" font-size="12" fill="#6b7280">${escapeXml(nameOf(group[0].f))}</text>` : '';
       return { w, h: h + (group.length === 1 ? 22 : 0), body: guideLines + paths + label };
     });
     // Fonts one under another (side by side would be too wide to read in a file)
@@ -357,7 +362,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     };
     const inner = `<rect width="100%" height="100%" fill="#ffffff"/><line x1="0" x2="${box}" y1="${base}" y2="${base}" stroke="#9ca3af"/>`
       + `<path d="${dFor(a, 0)}" fill="${tone(0).hex}" fill-opacity="${opacity}"/><path d="${dFor(b, 1)}" fill="none" stroke="${tone(1).hex}" stroke-width="2"/>`
-      + `<text x="8" y="18" font-family="sans-serif" font-size="13" fill="${tone(0).hex}">${escapeXml(a.name)}</text><text x="8" y="36" font-family="sans-serif" font-size="13" fill="${tone(1).hex}">${escapeXml(b.name)}</text>`;
+      + `<text x="8" y="18" font-family="sans-serif" font-size="13" fill="${tone(0).hex}">${escapeXml(nameOf(a))}</text><text x="8" y="36" font-family="sans-serif" font-size="13" fill="${tone(1).hex}">${escapeXml(nameOf(b))}</text>`;
     saveAs(new Blob([svgDoc(box, box, inner)], { type: 'image/svg+xml;charset=utf-8' }), `${baseName} - ${hex(cp)}.svg`);
   };
   const exportReport = (kind) => {
@@ -503,7 +508,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   // Page
   // ---------------------------------------------------------------------------
   const empty = fontList.length < 2;
-  const names = a && b ? [a.name, b.name] : ['A', 'B'];
+  const names = a && b ? [nameOf(a), nameOf(b)] : ['A', 'B'];
 
   const fontChip = (f, pick, i) => (
     <div className={cn('flex items-center gap-2 min-w-0 flex-1 rounded-xl border pl-2.5 pr-1 py-1', tone(i).chip)}>
@@ -553,8 +558,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       <div className={cn(panelCls, 'h-full flex flex-col divide-y divide-gray-100 dark:divide-gray-800')}>
         {rows.map(r => (
           <div key={r.i} className="px-4 py-3 overflow-hidden">
-            <div className={cn('text-[11px] font-semibold mb-1 truncate', tone(r.i).text)}>{letter(r.i)} · {r.f.name}</div>
-            <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-full h-auto" role="img" aria-label={`${word} in ${r.f.name}`}>
+            <div className={cn('text-[11px] font-semibold mb-1 truncate', tone(r.i).text)}>{letter(r.i)} · {names[r.i]}</div>
+            <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-full h-auto" role="img" aria-label={`${word} in ${names[r.i]}`}>
               {baseline}
               <path d={r.d} transform={`translate(2 ${top + 2})`} fill="currentColor" className={tone(r.i).text} />
             </svg>
@@ -581,11 +586,11 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
 
   const factRows = !data ? [] : [
     ['Family', ...data.facts.map(x => x.family)],
-    ['Style', ...data.facts.map(x => x.style)],
+    ['Style', ...data.facts.map((x, i) => styleOf([a, b][i]) || x.style)],
     ['Version', ...data.facts.map(x => x.version)],
     ['Designer', ...data.facts.map(x => x.designer || x.manufacturer)],
     ['Format', ...data.facts.map(x => `${x.format} · ${x.outlines} outlines`)],
-    ['File size', ...data.facts.map(x => (x.fileSize ? `${(x.fileSize / 1024).toFixed(1)} KB` : '–'))],
+    ['File size', ...data.facts.map(x => (x.fileSize ? formatBytes(x.fileSize) : '–'))],
     ['Glyphs', ...data.facts.map(x => x.glyphs)],
     ['Characters', data.ca.size, data.cb.size],
     ['Units per em', ...data.metrics.map(m => m.upm)],
@@ -604,8 +609,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         <Stat label={`Only in ${a.name}`} value={data.onlyA.length} className="border-brand-200 dark:border-brand-900 bg-brand-50/60 dark:bg-brand-950/30 text-brand-800 dark:text-brand-200" onClick={() => showGlyphs('onlyA')} title="Show them" />
         <Stat label={`Only in ${b.name}`} value={data.onlyB.length} className="border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200" onClick={() => showGlyphs('onlyB')} title="Show them" />
         <Stat
-          label={widthRatio ? `${b.name} against ${a.name}, shared Latin letters` : 'No shared Latin letters to measure'}
-          value={widthRatio ? `${widthRatio >= 1 ? '+' : '−'}${Math.abs((widthRatio - 1) * 100).toFixed(1)}% width` : '–'}
+          label={widthRatio ? `${names[1]} against ${names[0]}, shared Latin letters` : 'No shared Latin letters to measure'}
+          value={widthRatio ? `${signedPercent(widthRatio)} width` : '–'}
           className="border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100 bg-white dark:bg-gray-900"
           onClick={widthRatio ? () => showGlyphs('different') : undefined} title="Show the characters whose widths differ most"
         />
@@ -634,7 +639,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         </div>
         <table className="w-full min-w-[22rem] table-fixed text-xs">
           <thead className="bg-gray-50 dark:bg-gray-800/60 text-left">
-            <tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400 w-28 sm:w-36"><span className="sr-only">Property</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{letter(i)} · {f.name}</th>)}</tr>
+            <tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400 w-28 sm:w-36"><span className="sr-only">Property</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{letter(i)} · {names[i]}</th>)}</tr>
           </thead>
           <tbody>
             {!factRows.length && <tr><td colSpan={3} className="px-3 py-6 text-center text-gray-500 dark:text-gray-400">Nothing differs.</td></tr>}
@@ -675,7 +680,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         <>
           {layout === 'overlay' ? (
             <div className={cn(panelCls, 'p-3 overflow-x-auto')}>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] mb-2">{shaped.out.map(o => <span key={o.i} className={cn('font-semibold', tone(o.i).text)}>{letter(o.i)} · {o.f.name}</span>)}</div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] mb-2">{shaped.out.map(o => <span key={o.i} className={cn('font-semibold', tone(o.i).text)}>{letter(o.i)} · {nameOf(o.f)}{o.missing.length > 0 && <span className="font-normal text-amber-700 dark:text-amber-300" title={`Not in this font: ${o.missing.join(' ')}`}> ({o.missing.length} missing)</span>}</span>)}</div>
               {textSvg(shaped.out)}
             </div>
           ) : (
@@ -683,15 +688,16 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
               {shaped.out.map(o => (
                 <div key={o.i} className={cn(panelCls, 'p-3 overflow-x-auto')}>
                   <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
-                    <span className={cn('font-semibold truncate', tone(o.i).text)}>{letter(o.i)} · {o.f.name}{o.coords ? ` · ${getInstanceName(o.f.fontObj, o.coords) || 'custom instance'}` : ''}</span>
-                    <span className="tabular-nums text-gray-500 dark:text-gray-400 shrink-0" title="Width of the widest line, and the font size used">{Math.round(o.width).toLocaleString()} px{o.i > 0 && shaped.out[0].total > 0 ? ` (${o.total >= shaped.out[0].total ? '+' : '−'}${Math.abs((o.total / shaped.out[0].total - 1) * 100).toFixed(1)}%)` : ''}{Math.abs(o.fontSize - size) > 0.05 ? ` · ${o.fontSize.toFixed(1)} px` : ''}</span>
+                    <span className={cn('font-semibold truncate', tone(o.i).text)}>{letter(o.i)} · {nameOf(o.f)}</span>
+                    {o.missing.length > 0 && <span className="mr-auto min-w-0 truncate text-amber-700 dark:text-amber-300" title={`Not in this font: ${o.missing.join(' ')}`}>{o.missing.length} missing: {o.missing.slice(0, 12).join(' ')}{o.missing.length > 12 ? ' …' : ''}</span>}
+                    <span className="tabular-nums text-gray-500 dark:text-gray-400 shrink-0" title="Width of the widest line, and the font size used">{Math.round(o.width).toLocaleString()} px{o.against ? ` (${signedPercent(o.against.ratio)}${o.against.all ? '' : ' where both have the text'})` : ''}{Math.abs(o.fontSize - size) > 0.05 ? ` · ${o.fontSize.toFixed(1)} px` : ''}</span>
                   </div>
                   {o.rows ? textSvg([o]) : <p className="text-xs text-red-600 dark:text-red-400 py-4">This font's text could not be set.</p>}
                 </div>
               ))}
             </div>
           )}
-          {layout !== 'overlay' && <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-start gap-1.5"><Info size={12} className="shrink-0 mt-0.5" /> Widths are compared with {a.name}.</p>}
+          {layout !== 'overlay' && <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-start gap-1.5"><Info size={12} className="shrink-0 mt-0.5" /> The width is that of the widest line, compared with {names[0]}.{shaped.out.some(o => o.missing.length) ? ' Lines with characters a font lacks are left out of the comparison.' : ''}</p>}
           {(textCut || allLines.length > MAX_LINES) && <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-1.5"><Info size={12} className="shrink-0 mt-0.5" /> {[textCut && `Only the first ${MAX_TEXT.toLocaleString()} characters of the text are used.`, allLines.length > MAX_LINES && `Only the first ${MAX_LINES} lines are set.`].filter(Boolean).join(' ')}</p>}
         </>
       )}
@@ -730,7 +736,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
             <svg viewBox="0 0 300 300" className={cn(panelCls, 'w-full aspect-square')} role="img" aria-label="Both glyphs side by side">{glyphPair(detailCp, 300, { side: true })}</svg>
           </div>
           <table className="w-full text-xs">
-            <thead><tr className="text-left"><th className="py-1 font-medium text-gray-500 dark:text-gray-400">Per 1000 units</th><th className={cn('py-1 font-semibold', tone(0).text)}>{a.name}</th><th className={cn('py-1 font-semibold', tone(1).text)}>{b.name}</th><th className="py-1 font-medium text-gray-500 dark:text-gray-400">B − A</th></tr></thead>
+            <thead><tr className="text-left"><th className="py-1 font-medium text-gray-500 dark:text-gray-400">Per 1000 units</th><th className={cn('py-1 font-semibold', tone(0).text)}>{names[0]}</th><th className={cn('py-1 font-semibold', tone(1).text)}>{names[1]}</th><th className="py-1 font-medium text-gray-500 dark:text-gray-400">B − A</th></tr></thead>
             <tbody>
               {rows.map(([label, key]) => {
                 const va = ma?.[key]; const vb = mb?.[key];
@@ -776,8 +782,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       </div>}
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
-        <span className={cn('font-semibold', tone(0).text)}>{glyphView === 'side' ? 'Left' : 'Filled'}: {a.name}</span>
-        <span className={cn('font-semibold', tone(1).text)}>{glyphView === 'side' ? 'Right' : 'Outline'}: {b.name}</span>
+        <span className={cn('font-semibold', tone(0).text)}>{glyphView === 'side' ? 'Left' : 'Filled'}: {names[0]}</span>
+        <span className={cn('font-semibold', tone(1).text)}>{glyphView === 'side' ? 'Right' : 'Outline'}: {names[1]}</span>
         <span>{plural(glyphList.length, 'character')}{glyphFilter === 'different' ? ' whose widths differ by more than 2% of the em, biggest first' : ''}</span>
         <span className="ml-auto max-sm:hidden">Click a character for its measurements</span>
       </div>
@@ -868,7 +874,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const metricsView = data && (() => {
     const em = 170;
     const sample = [...'Hxgp'].every(ch => data.ca.has(ch.codePointAt(0)) && data.cb.has(ch.codePointAt(0))) ? 'Hxgp' : sharedSample(data.both, 4);
-    const left = 92;
+    const left = 8;
     const k = [0, 1].map(i => em * glyphScales[i] / data.metrics[i].upm);
     // One scale and one baseline for both, so the drawings can be compared line for line
     const top = Math.max(...data.metrics.map((m, i) => Math.max(m.ascender || 0, m.capHeight || 0) * k[i]));
@@ -887,10 +893,10 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       }).filter(Boolean).join('');
       const marks = [['Ascender', m.ascender], ['Cap height', m.capHeight], ['x-height', m.xHeight], ['Baseline', 0], ['Descender', m.descender]]
         .filter(([name, v]) => typeof v === 'number' && (name === 'Baseline' || v !== 0)).map(([name, v]) => ({ name, v, y: base - v * k[i] }));
-      // Labels a little apart, even where two lines nearly meet
+      // Labels a little apart, even where two lines nearly meet (on a phone the drawing shrinks, the labels don't)
       const sorted = [...marks].sort((p, q) => p.y - q.y);
-      sorted.forEach((mk, j) => { mk.ly = j ? Math.max(mk.y, sorted[j - 1].ly + 11) : mk.y; });
-      return { f, i, glyphs, marks, w: Math.max(x + 16, 300) };
+      sorted.forEach((mk, j) => { mk.ly = j ? Math.max(mk.y, sorted[j - 1].ly + 17) : mk.y; });
+      return { f, i, glyphs, marks, w: Math.max(x + 16, 220) };
     });
     const W = Math.max(...panels.map(p => p.w));
     // Values in font units, compared per 1000 units of each font's em so different em sizes still line up
@@ -909,29 +915,32 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         <div className="grid lg:grid-cols-2 gap-3">
           {panels.map(p => (
             <div key={p.i} className={cn(panelCls, 'p-3')}>
-              <div className={cn('text-[11px] font-semibold mb-1 truncate', tone(p.i).text)}>{letter(p.i)} · {p.f.name}</div>
-              <svg viewBox={`0 0 ${W} ${H}`} className="block w-full h-auto" role="img" aria-label={`${p.f.name} vertical metrics`}>
-                {p.marks.map(({ name, v, y, ly }) => (
-                  <g key={name}>
-                    <line x1={left} x2={W} y1={y} y2={y} stroke="currentColor" className={name === 'Baseline' ? 'text-gray-400 dark:text-gray-500' : 'text-gray-300 dark:text-gray-700'} strokeDasharray={name === 'Baseline' ? undefined : '4 4'} vectorEffect="non-scaling-stroke" />
-                    <text x={2} y={ly + 3.5} fontSize={10} className="fill-gray-500 dark:fill-gray-400">{name} <tspan className="fill-gray-400 dark:fill-gray-500 tabular-nums">{withMinus(v)}</tspan></text>
-                  </g>
-                ))}
-                <path d={p.glyphs} fill="currentColor" className={tone(p.i).text} />
-              </svg>
+              <div className={cn('text-[11px] font-semibold mb-1 truncate', tone(p.i).text)}>{letter(p.i)} · {names[p.i]}</div>
+              <div className="flex">
+                {/* The names stand beside the drawing, not in it: they keep their size when it shrinks */}
+                <div className="relative w-[5.5rem] shrink-0 text-[10px] leading-none text-gray-600 dark:text-gray-300" aria-hidden="true">
+                  {p.marks.map(({ name, v, ly }) => <span key={name} className="absolute left-0 -translate-y-1/2 whitespace-nowrap" style={{ top: `${(ly / H) * 100}%` }}>{name} <span className="tabular-nums text-gray-500 dark:text-gray-400">{withMinus(v)}</span></span>)}
+                </div>
+                <svg viewBox={`0 0 ${W} ${H}`} className="block flex-1 min-w-0 h-auto" role="img" aria-label={`${names[p.i]} vertical metrics: ${p.marks.map(({ name, v }) => `${name} ${withMinus(v)}`).join(', ')}`}>
+                  {p.marks.map(({ name, y }) => (
+                    <line key={name} x1={0} x2={W} y1={y} y2={y} stroke="currentColor" className={name === 'Baseline' ? 'text-gray-400 dark:text-gray-500' : 'text-gray-300 dark:text-gray-700'} strokeDasharray={name === 'Baseline' ? undefined : '4 4'} vectorEffect="non-scaling-stroke" />
+                  ))}
+                  <path d={p.glyphs} fill="currentColor" className={tone(p.i).text} />
+                </svg>
+              </div>
             </div>
           ))}
           <div className={cn(panelCls, 'p-3 lg:col-span-2')}>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-1 text-[11px] font-semibold">
               <span className="text-gray-500 dark:text-gray-400">Both on one baseline</span>
-              <span className={tone(0).text}>Filled and solid lines: {a.name}</span>
-              <span className={tone(1).text}>Outline and dashed lines: {b.name}</span>
+              <span className={tone(0).text}>Filled and solid lines: {names[0]}</span>
+              <span className={tone(1).text}>Outline and dashed lines: {names[1]}</span>
             </div>
-            <svg viewBox={`${left - 8} 0 ${W - left + 8} ${H}`} className="block w-full max-w-3xl mx-auto h-auto" role="img" aria-label={`${a.name} and ${b.name} vertical metrics, one over the other`}>
+            <svg viewBox={`0 0 ${W} ${H}`} className="block w-full max-w-3xl mx-auto h-auto" role="img" aria-label={`${a.name} and ${b.name} vertical metrics, one over the other`}>
               {panels.map(p => p.marks.filter(mk => mk.name !== 'Baseline').map(({ name, y }) => (
-                <line key={`${p.i}-${name}`} x1={left - 8} x2={W} y1={y} y2={y} stroke="currentColor" strokeDasharray={p.i ? '5 4' : undefined} className={tone(p.i).text} strokeOpacity={0.7} vectorEffect="non-scaling-stroke"><title>{`${name}: ${p.f.name}`}</title></line>
+                <line key={`${p.i}-${name}`} x1={0} x2={W} y1={y} y2={y} stroke="currentColor" strokeDasharray={p.i ? '5 4' : undefined} className={tone(p.i).text} strokeOpacity={0.7} vectorEffect="non-scaling-stroke"><title>{`${name}: ${p.f.name}`}</title></line>
               )))}
-              <line x1={left - 8} x2={W} y1={base} y2={base} stroke="currentColor" className="text-gray-400 dark:text-gray-500" vectorEffect="non-scaling-stroke" />
+              <line x1={0} x2={W} y1={base} y2={base} stroke="currentColor" className="text-gray-400 dark:text-gray-500" vectorEffect="non-scaling-stroke" />
               <path d={panels[0].glyphs} fill="currentColor" fillOpacity={0.3} className={tone(0).text} />
               <path d={panels[1].glyphs} fill="none" stroke="currentColor" strokeWidth={1.5} vectorEffect="non-scaling-stroke" className={tone(1).text} />
             </svg>
@@ -939,7 +948,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         </div>
         <div className={cn(panelCls, 'overflow-x-auto')}>
           <table className="w-full sm:min-w-[32rem] text-xs">
-            <thead className="bg-gray-50 dark:bg-gray-800/60 text-left"><tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400"><span className="sr-only">Metric</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{f.name}</th>)}<th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400" title="B minus A. Lengths are per 1000 units of each font's em, so fonts with different em sizes compare fairly">B − A</th></tr></thead>
+            <thead className="bg-gray-50 dark:bg-gray-800/60 text-left"><tr><th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400"><span className="sr-only">Metric</span></th>{[a, b].map((f, i) => <th key={f.id} className={cn('px-3 py-2 font-semibold', tone(i).text)}>{names[i]}</th>)}<th className="px-3 py-2 font-medium text-gray-500 dark:text-gray-400" title="B minus A. Lengths are per 1000 units of each font's em, so fonts with different em sizes compare fairly">B − A</th></tr></thead>
             <tbody>
               {metricRows([a, b]).filter(([label]) => !['Family', 'Style', 'Version', 'Format', 'Glyphs', 'Characters', 'Variable axes', 'Named instances'].includes(label)).map(([label, va, vb]) => {
                 const dl = delta(label, va, vb);

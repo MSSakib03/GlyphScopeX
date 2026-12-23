@@ -25,15 +25,22 @@ export const widthClassOf = (percent) => {
 };
 export const AXIS_NAMES = { wght: 'Weight', wdth: 'Width', ital: 'Italic', slnt: 'Slant', opsz: 'Optical size' };
 
-/** Style name for a location: "SemiBold", "Bold Condensed", "Regular". */
-export const styleForLocation = (loc, axes) => {
+/**
+ * Style name for a location: "SemiBold", "Bold Condensed", "Italic", "Regular".
+ * @param {{ italic?: boolean }} [opts] italic: the font is an italic one, whatever its axes say
+ */
+export const styleForLocation = (loc, axes, { italic = false } = {}) => {
   const parts = [];
   axes.forEach(a => {
     const v = loc[a.tag];
+    // leaning letters are the italic; a lean on the way there is named too
+    if ((a.tag === 'ital' || a.tag === 'slnt') && v) { italic = true; if (v === 1 || v === a.min || (a.tag === 'slnt' && a.min === undefined)) return; }
+    if (v === 0 && (a.tag === 'ital' || a.tag === 'slnt')) return;
     if (a.tag === 'wdth') { const n = widthName(v); if (n && n !== 'Normal') parts.push(n); else if (!n) parts.push(`Width ${v}`); }
     else if (a.tag === 'wght') { const n = weightName(v); if (n && n !== 'Regular') parts.push(n); else if (!n) parts.push(`Weight ${v}`); }
     else if (v !== a.default) parts.push(`${a.name || a.tag} ${v}`);
   });
+  if (italic) parts.push('Italic');
   return parts.length ? parts.join(' ') : 'Regular';
 };
 
@@ -79,9 +86,11 @@ export const writeFvar = (axes, instances) => {
 export const variationInfo = (p) => {
   if (!p.raw.fvar) return null;
   const { axes, instances } = readFvar(p.raw.fvar);
+  const italic = !!(p.os2?.fsSelection & 1) && !axes.some(a => a.tag === 'ital' || a.tag === 'slnt');
   return {
+    italic,
     axes: axes.map(a => ({ ...a, name: getName(p.names, a.nameID) || AXIS_NAMES[a.tag] || a.tag })),
-    instances: instances.map(i => ({ ...i, name: getName(p.names, i.nameID) || styleForLocation(i.location, axes) })),
+    instances: instances.map(i => ({ ...i, name: getName(p.names, i.nameID) || styleForLocation(i.location, axes, { italic }) })),
   };
 };
 
@@ -420,19 +429,22 @@ const namesInUse = (raw) => {
 /**
  * Names, classes and flags for one static instance (after HarfBuzz has pinned the axes).
  * @param {object} p  the instance as a project
+ * @param {{ varies?: boolean }} [opts] varies: some axes are left, so what belongs to them stays
  */
-export const nameInstance = (p, family, style, location) => {
+export const nameInstance = (p, family, style, location, { varies = false } = {}) => {
   const { names: styled, bold, italic } = familyNames(family, style);
-  const used = namesInUse(p.raw);
-  let names = p.names.filter(r => r.nameID < 256 || r.nameID > 32767 || used.has(r.nameID));
-  Object.entries({ ...styled, 3: uniqueName(p, styled[6]), 25: '' }).forEach(([nid, v]) => { names = setName(names, Number(nid), v); });
+  const used = varies ? null : namesInUse(p.raw);
+  let names = varies ? p.names : p.names.filter(r => r.nameID < 256 || r.nameID > 32767 || used.has(r.nameID));
+  Object.entries({ ...styled, 3: uniqueName(p, styled[6]), ...(!varies && { 25: '' }) }).forEach(([nid, v]) => { names = setName(names, Number(nid), v); });
   const FS_ITALIC = 1; const FS_BOLD = 32; const FS_REGULAR = 64;
   let sel = p.os2.fsSelection & ~(FS_ITALIC | FS_BOLD | FS_REGULAR);
   if (italic) sel |= FS_ITALIC; if (bold) sel |= FS_BOLD; if (!italic && !bold) sel |= FS_REGULAR;
   const os2 = { ...p.os2, fsSelection: sel };
   if (location.wght !== undefined) os2.usWeightClass = Math.max(1, Math.min(1000, Math.round(location.wght)));
   if (location.wdth !== undefined) os2.usWidthClass = widthClassOf(location.wdth);
+  const head = { ...p.head, macStyle: (bold ? 1 : 0) | (italic ? 2 : 0) };
+  if (varies) return { ...p, names, os2, head };
   const raw = { ...p.raw };
   ['fvar', 'gvar', 'avar', 'STAT', 'HVAR', 'MVAR', 'cvar'].forEach(t => delete raw[t]);
-  return { ...p, names, os2, raw, gvarInfo: null, head: { ...p.head, macStyle: (bold ? 1 : 0) | (italic ? 2 : 0) }, glyphs: p.glyphs.map(g => ({ ...g, vars: null })) };
+  return { ...p, names, os2, raw, gvarInfo: null, head, glyphs: p.glyphs.map(g => ({ ...g, vars: null })) };
 };

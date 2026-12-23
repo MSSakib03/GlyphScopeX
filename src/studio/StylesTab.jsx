@@ -108,7 +108,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
     setBusy({ text: `Making ${s.name}`, done: 0 });
     const made = await make(s);
     if (!made) return;
-    await onOpenProject(made.project, { name: `${family} ${s.name}` });
+    if (!(await onOpenProject(made.project, { name: `${family} ${s.name}` }))) return; // the person stayed in this project
     toast.success(`${family} ${s.name} is open as its own project.${made.eased.length ? ` Look at ${plural(made.eased.length, 'tight glyph')} first: ${made.eased.length === 1 ? 'it' : 'they'} changed less, to stay open.` : ''}`, { duration: 8000 });
   });
 

@@ -32,7 +32,7 @@ const PairView = ({ project, pair, onValue, onAuto, onStep, at, total }) => {
       <div className="w-full flex items-center gap-2">
         <div className="flex flex-col"><IconBtn icon={ChevronUp} label="Previous pair" keys="↑" disabled={at <= 0} onClick={() => onStep(-1)} /><IconBtn icon={ChevronDown} label="Next pair" keys="↓" disabled={at >= total - 1} onClick={() => onStep(1)} /></div>
         <PairDrawing project={project} {...pair} frame={frame} className="flex-1 min-w-0 h-40 sm:h-52 text-gray-950 dark:text-white" />
-        <span className="w-8 text-right text-[11px] tabular-nums text-gray-500 dark:text-gray-400">{at >= 0 ? `${at + 1}/${total}` : 'new'}</span>
+        <span className="w-8 text-right text-[11px] tabular-nums text-gray-500 dark:text-gray-400">{at >= 0 ? `${(at + 1).toLocaleString()}/${total.toLocaleString()}` : 'new'}</span>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-1.5">
         {[-10, -1].map(d => <button key={d} type="button" onClick={() => onValue(pair.value + d)} className={btn}>{d}</button>)}

@@ -4,13 +4,13 @@
 import React from 'react';
 import { CircleHelp, X } from 'lucide-react';
 import { IconBtn, Kbd } from './ui';
-import { showKeys } from './commands';
+import { keyText, showKeys } from './commands';
 import { TOOLS, LINE_TOOLS, PAGE_HELP, EVERYWHERE } from './tools';
 
 const Rows = ({ rows }) => (
   <dl className="space-y-2">
     {rows.map(([act, does]) => (
-      <div key={act}><dt className="text-[12px] font-medium text-gray-900 dark:text-white">{act}</dt><dd className="text-[12px] leading-snug text-gray-500 dark:text-gray-400">{does}</dd></div>
+      <div key={act}><dt className="text-[12px] font-medium text-gray-900 dark:text-white">{keyText(act)}</dt><dd className="text-[12px] leading-snug text-gray-500 dark:text-gray-400">{keyText(does)}</dd></div>
     ))}
   </dl>
 );
@@ -26,9 +26,9 @@ const HelpPanel = ({ page, tool, mode, onClose }) => {
       <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 pb-4 space-y-4">
         <div className="flex items-center gap-2.5"><span className="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-white flex items-center justify-center"><Icon size={18} /></span>
           <span className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{it.name}</span>{it.keys && <Kbd>{showKeys(it.keys)}</Kbd>}</div>
-        <p className="text-[13px] leading-snug text-gray-700 dark:text-gray-200">{it.about}</p>
+        <p className="text-[13px] leading-snug text-gray-700 dark:text-gray-200">{keyText(it.about)}</p>
         {it.how.length > 0 && <Rows rows={it.how} />}
-        {drawing && <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2"><h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">With every tool</h3><Rows rows={EVERYWHERE} /></div>}
+        {drawing && <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2"><h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">With every tool</h3><Rows rows={EVERYWHERE.filter(([act]) => !it.how.some(row => row[0] === act))} /></div>}
       </div>
     </aside>
   );

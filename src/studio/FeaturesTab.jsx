@@ -38,7 +38,7 @@ const download = (name, text) => {
   const a = document.createElement('a'); a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
-const Loading = () => <p className="p-6 text-sm text-gray-500">Loading…</p>;
+const Loading = () => <p className="p-6 text-sm text-gray-500 dark:text-gray-400">Loading…</p>;
 const Card = ({ title, text, children, actions }) => (
   <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
     {(title || actions) && (
@@ -54,10 +54,12 @@ const Card = ({ title, text, children, actions }) => (
 // ---------------------------------------------------------------------------
 // Feature code
 // ---------------------------------------------------------------------------
-// `draft`: code that is not applied yet. It stays in the tab, so looking at another page keeps it.
-const CodePage = ({ project, apply, fileBase, draft, setDraft }) => {
+// `draft`: code that is not applied yet. It stays in the tab, so looking at another page keeps it;
+// `base` is the code it was begun from, to tell when rules or kerning were changed elsewhere since.
+const CodePage = ({ project, apply, fileBase, draft, base, setDraft }) => {
   const code = useMemo(() => projectToFea(project), [project]);
   const text = draft ?? code;
+  const behind = draft !== null && base !== null && base !== code;
   const parsed = useMemo(() => (draft === null ? null : parseFea(draft, project)), [draft, project]);
   const own = useMemo(() => fontToFea(project), [project]);
   const lines = text.split('\n').length;
@@ -72,10 +74,10 @@ const CodePage = ({ project, apply, fileBase, draft, setDraft }) => {
       <Card title="Your features as code" text="Your rules, classes and kerning in OpenType feature code (.fea, as in FontLab, Glyphs and FontForge). Edit or paste code; Apply replaces your rules, kerning and classes. The font’s own features stay as they are."
         actions={<Button size="sm" variant="outline" onClick={() => download(`${fileBase}.fea`, text)}><Download size={14} /> .fea</Button>}>
         <div className="flex rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 overflow-hidden">
-          <div aria-hidden="true" style={CODE_FONT} className="select-none py-2 pl-2 pr-1.5 text-right text-[11px] leading-5 text-gray-400 border-r border-gray-200 dark:border-gray-800">
+          <div aria-hidden="true" style={CODE_FONT} className="select-none py-2 pl-2 pr-1.5 text-right text-[11px] leading-5 text-gray-500 dark:text-gray-400 border-r border-gray-200 dark:border-gray-800">
             {Array.from({ length: lines }, (_, i) => <div key={i} className={bad.has(i + 1) ? 'text-red-500 font-semibold' : ''}>{i + 1}</div>)}
           </div>
-          <textarea value={text} onChange={(e) => setDraft(e.target.value)} spellCheck={false} aria-label="Feature code"
+          <textarea value={text} onChange={(e) => setDraft(e.target.value, draft === null ? code : base)} spellCheck={false} aria-label="Feature code"
             placeholder={'@vowels = [a e i o u];\n\nfeature liga {\n  sub f i by f_i;\n} liga;\n\nfeature kern {\n  pos A V -60;\n} kern;'}
             className="flex-1 resize-y bg-transparent p-2 text-[12px] leading-5 text-gray-900 dark:text-gray-100 focus:outline-none whitespace-pre" style={{ ...CODE_FONT, height: Math.min(640, Math.max(260, lines * 20 + 20)) }} />
         </div>
@@ -86,15 +88,16 @@ const CodePage = ({ project, apply, fileBase, draft, setDraft }) => {
             {parsed.problems.length > 12 && <p className="text-amber-700 dark:text-amber-300">and {(parsed.problems.length - 12).toLocaleString()} more</p>}
           </div>
         )}
-        <div className="flex gap-2">
-          <Button size="sm" disabled={!parsed} onClick={save}><Check size={14} /> {bad.size ? `Apply and leave out ${plural(bad.size, 'line')}` : 'Apply'}</Button>
+        {behind && <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle size={12} className="shrink-0 mt-0.5" /> <span>Your rules, kerning or classes were changed on another page after you began typing here. Applying this code takes those changes away. To keep them, copy your new lines, press Undo my typing and paste them in.</span></p>}
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant={behind ? 'danger' : 'primary'} disabled={!parsed} onClick={save}><Check size={14} /> {behind ? 'Apply and drop the newer changes' : bad.size ? `Apply and leave out ${plural(bad.size, 'line')}` : 'Apply'}</Button>
           <Button size="sm" variant="ghost" disabled={draft === null} onClick={() => setDraft(null)}><RotateCcw size={14} /> Undo my typing</Button>
         </div>
       </Card>
       <Card title="The font’s own features" text="Read from the font’s tables, to look at or copy. They are kept exactly as they are."
         actions={own ? <Button size="sm" variant="outline" onClick={() => download(`${fileBase}-own.fea`, own)}><Download size={14} /> .fea</Button> : null}>
         {own ? <pre style={CODE_FONT} className="max-h-[420px] overflow-auto rounded-lg bg-gray-50 dark:bg-gray-950 p-2 text-[11px] leading-4 text-gray-800 dark:text-gray-200">{own}</pre>
-          : <p className="text-xs text-gray-500">The font has no substitution or positioning rules of its own.</p>}
+          : <p className="text-xs text-gray-500 dark:text-gray-400">The font has no substitution or positioning rules of its own.</p>}
       </Card>
     </div>
   );
@@ -137,12 +140,12 @@ const ClassesPage = ({ project, apply, gridNames, drafts, setDrafts }) => {
           {names.map(n => (
             <li key={n}><button type="button" onClick={() => setOpen(n)} className={cn('w-full flex items-center gap-2 px-2 py-1 rounded-md text-left text-xs', open === n ? 'bg-brand-50 text-brand-800 dark:bg-brand-950/50 dark:text-brand-200' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>
               <span className="flex-1 truncate font-mono">{n}</span>
-              {isKernGroup(n) && <span className="text-[10px] text-gray-400">{n.startsWith('@kern1') ? 'kern left' : 'kern right'}</span>}
+              {isKernGroup(n) && <span className="text-[10px] text-gray-500 dark:text-gray-400">{n.startsWith('@kern1') ? 'right side' : 'left side'}</span>}
               {drafts[n] !== undefined && <span className="text-[10px] text-amber-700 dark:text-amber-300">not saved</span>}
-              <span className="text-[10px] text-gray-400 tabular-nums">{groups[n]?.length || 0}</span>
+              <span className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{groups[n]?.length || 0}</span>
             </button></li>
           ))}
-          {!names.length && <li className="px-2 py-3 text-xs text-gray-500">No classes yet.</li>}
+          {!names.length && <li className="px-2 py-3 text-xs text-gray-500 dark:text-gray-400">No classes yet.</li>}
         </ul>
       </Card>
       {cur ? (
@@ -216,7 +219,7 @@ const GlyphClassesPage = ({ project, apply }) => {
             )}
           </div>
         ))}
-        {!rows.length && <p className="py-6 text-center text-xs text-gray-500">No glyphs here.</p>}
+        {!rows.length && <p className="py-6 text-center text-xs text-gray-500 dark:text-gray-400">No glyphs here.</p>}
       </div>
       {rows.length > 400 && <p className="text-xs text-gray-500 dark:text-gray-400">Showing 400 of {rows.length.toLocaleString()}. Type a name to find the others.</p>}
     </Card>
@@ -250,7 +253,7 @@ const TracePage = ({ project, buffer, family }) => {
         <ol className="space-y-1.5 text-xs">
           {trace.steps.map((s, i) => (
             <li key={i} className="flex items-start gap-3 rounded-lg bg-gray-50 dark:bg-gray-950 px-2 py-1.5">
-              <span className="w-28 shrink-0 text-gray-500">{s.table ? `${s.table} ${s.feature ? `‘${s.feature}’` : ''} lookup ${s.lookup}` : 'Start (character map)'}</span>
+              <span className="w-28 shrink-0 text-gray-500 dark:text-gray-400">{s.table ? `${s.table} ${s.feature ? `‘${s.feature}’` : ''} lookup ${s.lookup}` : 'Start (character map)'}</span>
               <span className="flex flex-wrap gap-1 font-mono">{s.glyphs.map((x, j) => <span key={j} className={cn('px-1 rounded', s.changed.includes(j) ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200' : 'text-gray-700 dark:text-gray-300')}>{nameOf(x.g)}{s.table === 'GPOS' && (x.dx || x.dy) ? ` (${x.dx || 0},${x.dy || 0})` : ''}</span>)}</span>
             </li>
           ))}
@@ -308,7 +311,7 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph }) => {
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <span className="text-green-700 dark:text-green-400">{counts.ok} {mode === 'joining' ? 'join in every position' : 'join'}</span>
             <span className="text-amber-700 dark:text-amber-300">{counts.broken} {mode === 'joining' ? 'lack forms' : 'don’t join'}</span>
-            {mode !== 'joining' && <span className="text-gray-500">{counts.missing} need letters</span>}
+            {mode !== 'joining' && <span className="text-gray-500 dark:text-gray-400">{counts.missing} need letters</span>}
             {mode === 'joining' && counts.broken > 0 && <Button size="sm" variant="secondary" onClick={makeAll}>Make all missing forms</Button>}
             {formKind && formKind !== 'visible' && counts.broken > 0 && <Button size="sm" variant="secondary" onClick={makeForms} title={formKind === 'half' ? 'A half form for each consonant (with the rule that uses it before another consonant), so every pair shapes' : 'A form under the line for each consonant (with its rule), so every pair stacks'}>Make {formKind} forms for every consonant</Button>}
             <label className="ml-auto flex items-center gap-1.5 text-gray-600 dark:text-gray-300"><input type="checkbox" checked={show === 'all'} onChange={(e) => setShow(e.target.checked ? 'all' : 'problems')} className="rounded text-brand-600" /> Show all</label>
@@ -319,11 +322,11 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph }) => {
                 <div className="flex items-center gap-2"><span className="text-2xl leading-none">{r.text}</span>
                   {r.status === 'broken' && <button type="button" onClick={() => make(r)} className="ml-auto text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:underline">Make it</button>}
                 </div>
-                <p className="mt-1 text-[11px] text-gray-500">{mode === 'joining' ? (r.missing.length ? `No ${r.missing.join(', ')} form` : r.glyphs.join(' ')) : (r.reason || r.glyphs.join(' '))}</p>
+                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">{mode === 'joining' ? (r.missing.length ? `No ${r.missing.join(', ')} form` : r.glyphs.join(' ')) : (r.reason || r.glyphs.join(' '))}</p>
               </div>
             ))}
           </div>
-          {shown.length > 300 && <p className="text-xs text-gray-500">Showing 300 of {shown.length.toLocaleString()}.</p>}
+          {shown.length > 300 && <p className="text-xs text-gray-500 dark:text-gray-400">Showing 300 of {shown.length.toLocaleString()}.</p>}
         </>
       )}
     </Card>
@@ -350,7 +353,7 @@ const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], on
           <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
             className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
             <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span>
-            <span className="block text-[10px] text-gray-500">{t(p.hint)}</span>
+            <span className="block text-[10px] text-gray-500 dark:text-gray-400">{t(p.hint)}</span>
           </button>
         ))}
       </nav>
@@ -361,7 +364,7 @@ const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], on
         <div className="max-w-5xl">
           <Suspense fallback={<Loading />}>
             {page === 'rules' && <RulesMode project={project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = project.glyphs.findIndex(x => !x.removed && x.name === name); if (gid >= 0) onEditGlyph(gid); }} />}
-            {page === 'code' && <CodePage project={project} apply={apply} fileBase={fileBase} draft={tab.codeDraft ?? null} setDraft={(codeDraft) => setTab({ codeDraft })} />}
+            {page === 'code' && <CodePage project={project} apply={apply} fileBase={fileBase} draft={tab.codeDraft ?? null} base={tab.codeBase ?? null} setDraft={(codeDraft, codeBase = null) => setTab({ codeDraft, codeBase })} />}
             {page === 'classes' && <ClassesPage project={project} apply={apply} gridNames={gridNames} drafts={tab.classDrafts || {}} setDrafts={(classDrafts) => setTab({ classDrafts })} />}
             {page === 'marks' && <AnchorsMode project={project} apply={apply} family={compiled.family} />}
             {page === 'gdef' && <GlyphClassesPage project={project} apply={apply} />}

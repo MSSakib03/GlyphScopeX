@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import { saveAs } from 'file-saver';
 import { Download, Plus, X, Scissors, FolderInput } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
-import { cn, plural } from '../utils/utils';
+import { cn, plural, axisStep, axisValue } from '../utils/utils';
 import { familyName } from './engine/project';
 import { variationInfo, styleForLocation } from './engine/variable';
 import { makeStaticFont, limitAxes, zipFiles } from './labExport';
@@ -50,7 +50,7 @@ const VariableMode = ({ project, family, buffer, onOpenBuilt, onAddFonts }) => {
           {info.axes.map(a => (
             <label key={a.tag} className="block">
               <span className="flex justify-between text-[11px] text-gray-500 dark:text-gray-400"><span className="font-medium">{a.name} <span className="font-mono">{a.tag}</span></span><span className="tabular-nums">{loc[a.tag]}</span></span>
-              <input type="range" min={a.min} max={a.max} step={(a.max - a.min) > 50 ? 1 : (a.max - a.min) > 5 ? 0.1 : 0.01} value={loc[a.tag] ?? a.default} onChange={(e) => setLoc(l => ({ ...l, [a.tag]: Number(e.target.value) }))} className="w-full accent-brand-600" aria-label={a.name} />
+              <input type="range" min={a.min} max={a.max} step={axisStep(a)} value={loc[a.tag] ?? a.default} onChange={(e) => setLoc(l => ({ ...l, [a.tag]: axisValue(a, Number(e.target.value)) }))} className="w-full accent-brand-600" aria-label={a.name} />
               <span className="flex justify-between text-[10px] text-gray-400 tabular-nums"><span>{a.min}</span><span>default {a.default}</span><span>{a.max}</span></span>
             </label>
           ))}
@@ -74,13 +74,13 @@ const StaticFonts = ({ info, fam, loc, buffer, onAddFonts }) => {
   const list = [...info.instances.filter((_, i) => picked.has(i)), ...extra];
   const addCurrent = () => {
     if ([...info.instances, ...extra].some(i => sameLoc(i.location, loc))) { toast('That point is already in the list.'); return; }
-    setExtra(x => [...x, { name: styleForLocation(loc, info.axes), location: { ...loc } }]);
+    setExtra(x => [...x, { name: styleForLocation(loc, info.axes, { italic: info.italic }), location: { ...loc } }]);
   };
   const build = async (as) => {
     setBusy(true);
     try {
       const files = [];
-      for (const inst of list) files.push(await makeStaticFont(buffer, { ...inst, name: inst.name.trim() || styleForLocation(inst.location, info.axes), family: family.trim() || fam }, { format: as }));
+      for (const inst of list) files.push(await makeStaticFont(buffer, { ...inst, name: inst.name.trim() || styleForLocation(inst.location, info.axes, { italic: info.italic }), family: family.trim() || fam }, { format: as }));
       return distinctNames(files);
     } finally { setBusy(false); }
   };

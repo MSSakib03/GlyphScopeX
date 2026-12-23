@@ -2,12 +2,13 @@
 // so it can be previewed, printed / saved as PDF, or downloaded and opened anywhere.
 
 import { escapeXml } from './utils';
+import { NOTDEF_FAMILY, notdefFont } from './notdefFont';
 import { SCRIPTS } from '../fontlab/engine/scripts';
 
 // weight: how much one character of the script counts when picking the main script. A font made for an
 // Indic script or Thai carries a short block beside Latin; a Latin font with Arabic or Cyrillic stays Latin
 const SAMPLES = [
-  { test: /[ঀ-৿]/, label: 'Bengali', weight: 3, text: 'বাংলা লিপির যুক্তাক্ষর: ক্ষ, জ্ঞ, ন্ত্র, স্ট্র, ঙ্ক্ষ। ঝড়ের পরে নদীর ধারে শান্ত বিকেল নেমে এল, আর মাঝি তার নৌকা ঘাটে বেঁধে রাখল।' },
+  { test: /[ঀ-৿]/, label: 'Bangla (Bengali)', weight: 3, text: 'বাংলা লিপির যুক্তাক্ষর: ক্ষ, জ্ঞ, ন্ত্র, স্ট্র, ঙ্ক্ষ। ঝড়ের পরে নদীর ধারে শান্ত বিকেল নেমে এল, আর মাঝি তার নৌকা ঘাটে বেঁধে রাখল।' },
   { test: /[ऀ-ॿ]/, label: 'Devanagari', weight: 3, text: 'देवनागरी लिपि में संयुक्ताक्षर: क्ष, त्र, ज्ञ, श्र। नदी के किनारे शाम धीरे-धीरे उतर आई।' },
   { test: /[\u0A80-\u0AFF]/, label: 'Gujarati', weight: 3, text: 'ગુજરાતી લિપિનો નમૂનો: નદી કિનારે સાંજ ધીમે ધીમે ઊતરી આવી.' },
   { test: /[\u0A00-\u0A7F]/, label: 'Gurmukhi', weight: 3, text: 'ਗੁਰਮੁਖੀ ਲਿਪੀ ਦਾ ਨਮੂਨਾ: ਨਦੀ ਦੇ ਕੰਢੇ ਸ਼ਾਮ ਹੌਲੀ ਹੌਲੀ ਉਤਰ ਆਈ।' },
@@ -55,20 +56,8 @@ const toBase64 = (buffer) => {
   return out;
 };
 
-/**
- * @param {object} p
- * @param {object} p.fontEntry   { name, buffer, fontObj }
- * @param {Array}  p.instances   named instances [{ name, coordinates }]
- * @param {Array<[string,string]>} p.meta  rows of label/value
- * @param {string[]} p.features  OpenType feature tags
- * @param {string} p.customText  extra text from the user (optional)
- * @param {object|null} p.coords  axis values a variable font is set to
- */
-export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], features = [], customText = '', coords = null }) => {
-  const font = fontEntry.fontObj;
-  const family = 'SpecimenFont';
-  // Every character the font maps (a glyph can carry several), lowest first, at most 4,000
-  // (not those pointed at .notdef, which draw the missing-glyph box)
+/** Every character the font maps (not those pointed at .notdef, which draw the missing-glyph box). */
+const mappedCharacters = (font) => {
   const mapped = new Set(Object.entries(font.tables?.cmap?.glyphIndexMap || {}).filter(([, gid]) => gid > 0).map(([k]) => Number(k)));
   if (mapped.size === 0) {
     for (let i = 1; i < font.glyphs.length; i++) {
@@ -76,13 +65,13 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
       (g.unicodes?.length ? g.unicodes : g.unicode !== undefined ? [g.unicode] : []).forEach(u => mapped.add(u));
     }
   }
-  const shown = [...mapped].filter(u => Number.isInteger(u) && u > 32 && !(u >= 0x7F && u <= 0xA0) && u <= 0x10FFFF && !(u >= 0xD800 && u <= 0xDFFF))
-    .sort((a, b) => a - b);
-  const chars = shown.slice(0, 4000);
-  const charText = String.fromCodePoint(...chars);
+  return mapped;
+};
+
+/** Sample texts of the scripts the font covers, the main one first: { label, text, rtl }. Its own letters where it covers none. */
+export const sampleTexts = (font, mapped = mappedCharacters(font)) => {
   // Main script = the one the font covers most (Indic fonts usually also carry Latin)
-  // Counted over every mapped character, not only the 4,000 shown
-  const allChars = [...mapped].filter(u => Number.isInteger(u) && u >= 0 && u <= 0x10FFFF && !(u >= 0xD800 && u <= 0xDFFF)).map(u => String.fromCodePoint(u));
+  const allChars = [...mapped].filter(u => Number.isInteger(u) && u >= 0 && u <= 0x10FFFF && !(u >= 0xD800 && u <= 0xDFFF)).sort((a, b) => a - b).map(u => String.fromCodePoint(u));
   // Han with kana or Hangul: the OS/2 code pages say whether the font is Japanese, Chinese or Korean
   const pages = font.tables?.os2?.ulCodePageRange1 || 0;
   // Only when one language is named: pan-CJK fonts set them all
@@ -95,9 +84,32 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
     .sort((x, y) => y.count * y.weight - x.count * x.weight);
   if (samples.length === 0) {
     // Letters first: a font of capitals only shouldn't open with punctuation
-    const all = Array.from(charText); const isLetter = (c) => /\p{L}/u.test(c);
+    const all = allChars.filter(c => !/[\p{C}\p{Z}]/u.test(c) || /\p{Co}/u.test(c)); const isLetter = (c) => /\p{L}/u.test(c);
     samples.push({ label: 'Characters', text: [...all.filter(isLetter), ...all.filter(c => !isLetter(c))].slice(0, 120).join(' ') });
   }
+  return samples;
+};
+
+/**
+ * @param {object} p
+ * @param {object} p.fontEntry   { name, buffer, fontObj }
+ * @param {Array}  p.instances   named instances [{ name, coordinates }]
+ * @param {Array<[string,string]>} p.meta  rows of label/value
+ * @param {string[]} p.features  OpenType feature tags
+ * @param {string} p.customText  extra text from the user (optional)
+ * @param {object|null} p.coords  axis values a variable font is set to
+ * @param {string} p.styleLabel   the name of that style, shown with the font's
+ */
+export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], features = [], customText = '', coords = null, styleLabel = '' }) => {
+  const title = [fontEntry.name, styleLabel].filter(Boolean).join(' · ');
+  const font = fontEntry.fontObj;
+  const family = 'SpecimenFont';
+  // Every character the font maps, lowest first, at most 4,000
+  const mapped = mappedCharacters(font);
+  const shown = [...mapped].filter(u => Number.isInteger(u) && u > 32 && !(u >= 0x7F && u <= 0xA0) && u <= 0x10FFFF && !(u >= 0xD800 && u <= 0xDFFF))
+    .sort((a, b) => a - b);
+  const chars = shown.slice(0, 4000);
+  const samples = sampleTexts(font, mapped);
   const main = samples[0];
   // Whole words only, so a conjunct is never cut in half
   let headline = 'Aa Gg Rr 123';
@@ -119,13 +131,14 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
   const vs = (coords) => Object.entries(coords || {}).map(([k, v]) => `'${k}' ${v}`).join(', ');
 
   const html = `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>${esc(fontEntry.name)}: type specimen</title>
+<html lang="en"><head><meta charset="utf-8"><title>${esc(title)}: type specimen</title>
 <style>
 @font-face { font-family: '${family}'; src: url(data:font/${fmt === 'truetype' ? 'ttf' : 'otf'};base64,${toBase64(fontEntry.buffer)}) format('${fmt}'); }
+@font-face { font-family: '${NOTDEF_FAMILY}'; src: url(data:font/otf;base64,${toBase64(notdefFont())}) format('opentype'); }
 @page { size: A4; margin: 14mm; }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 32px; font-family: system-ui, 'Segoe UI', sans-serif; color: #111; background: #fff; }
-.f { font-family: '${family}', 'Adobe NotDef';${coords ? ` font-variation-settings: ${vs(coords)};` : ''} }
+.f { font-family: '${family}', '${NOTDEF_FAMILY}';${coords ? ` font-variation-settings: ${vs(coords)};` : ''} }
 header { border-bottom: 2px solid #111; padding-bottom: 16px; margin-bottom: 24px; }
 header .kicker { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #1e3a5f; font-weight: 700; }
 header h1 { font-size: 28px; margin: 6px 0 0; }
@@ -150,7 +163,7 @@ footer { margin-top: 32px; font-size: 10px; color: #999; }
 @media print { body { padding: 0; } .hero { font-size: 110px; } }
 </style></head>
 <body>
-<header><div class="kicker">Type specimen</div><h1>${esc(fontEntry.name)}</h1></header>
+<header><div class="kicker">Type specimen</div><h1>${esc(title)}</h1></header>
 <div class="hero f"${isRtl ? ' dir="rtl"' : ''}>${esc(headline)}</div>
 ${customText.trim() ? section('Your text', `<div class="f" dir="auto" style="font-size:32px;line-height:1.4">${esc(customText).replace(/\n/g, '<br>')}</div>`) : ''}
 ${section('Waterfall', `<div class="wf f"${isRtl ? ' dir="rtl"' : ''}>${SIZES.map(s => `<div style="font-size:${s}px"><span class="pt">${s}px</span>${esc(main.text)}</div>`).join('')}</div>`)}

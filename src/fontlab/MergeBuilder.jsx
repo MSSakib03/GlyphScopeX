@@ -8,6 +8,8 @@ import { cn, plural, isVariableFont } from '../utils/utils';
 import { compileProject, familyName, styleName, isVariable } from './engine/project';
 import { groupCharacters, matchHeight, matchScale, mergeFonts } from './engine/merge';
 import { glyphPath, hex, fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
+import { useOpenProjects } from './useOpenProjects';
+import { joinedFamily } from './builtNames';
 
 const parseCff = (b) => opentype.parse(b);
 const SIZES = [
@@ -16,6 +18,7 @@ const SIZES = [
   { value: 'x', label: 'x-height' },
 ];
 const SHOWN = 120;
+
 
 /** Two small drawings of one character, from each font, and which one the joined font uses. */
 const Pair = ({ cp, a, b, gidA, gidB, useB, onToggle }) => {
@@ -44,7 +47,6 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
   const statics = fontList.filter(f => !isVariableFont(f.fontObj));
   const [aId, setAId] = useState(statics[0] ? String(statics[0].id) : '');
   const [bId, setBId] = useState(statics[1] ? String(statics[1].id) : '');
-  const [projects, setProjects] = useState({});
   const [picked, setPicked] = useState(null); // Set of group ids
   const [keepA, setKeepA] = useState(() => new Set()); // characters in both where the first font's drawing stays
   const [size, setSize] = useState('em');
@@ -55,11 +57,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState({ family: null, error: null, report: null });
 
-  useEffect(() => {
-    let live = true;
-    [aId, bId].filter(id => id && projects[id] === undefined).forEach(id => openSource(id).then(p => { if (live) setProjects(s => ({ ...s, [id]: p || false })); }));
-    return () => { live = false; };
-  }, [aId, bId, projects, openSource]);
+  const projects = useOpenProjects(fontList, [aId, bId], openSource);
 
   // a font closed while the page is up is no longer chosen
   const isOpen = (id) => fontList.some(f => String(f.id) === id);
@@ -80,7 +78,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
     const auto = groups.filter(g => g.shared.length < g.cps.length / 2);
     setPicked(new Set(auto.map(g => g.id)));
     setKeepA(new Set(auto.flatMap(g => g.shared)));
-    setFamily(familyName(a));
+    setFamily(joinedFamily(familyName(a), familyName(b)));
   }
   const pickedGroups = groups.filter(g => picked?.has(g.id));
   const take = pickedGroups.flatMap(g => g.cps).filter(cp => !keepA.has(cp));
@@ -113,7 +111,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
       } catch (err) { if (!cancelled) setPreview({ family: null, error: err?.message || String(err), report: null }); }
     }, 500);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, a, bufferB]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (faceRef.current) document.fonts.delete(faceRef.current); }, []);
 
   // a sample in each font's main script, then Latin
@@ -123,8 +121,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
     setBusy(true);
     try {
       const { subsetFont } = await import('../utils/hb');
-      const fam = family.trim();
-      const { project, report } = await mergeFonts(a, bufferB, { take, scale, dy: Number(dy) || 0, family: fam !== familyName(a) ? fam : '', parseCff, subsetFont });
+      const { project, report } = await mergeFonts(a, bufferB, { take, scale, dy: Number(dy) || 0, family: family.trim() || joinedFamily(familyName(a), familyName(b)), parseCff, subsetFont });
       const bytes = compileProject(project);
       const map = gidOf(project);
       const both = shared.filter(cp => !keepA.has(cp)).map(cp => map.get(cp)).filter(g => g !== undefined);
@@ -134,6 +131,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
     finally { setBusy(false); }
   };
 
+  const sameName = a && b && [a, b].find(p => familyName(p).toLowerCase() === family.trim().toLowerCase());
   const fontSelect = (value, onChange, label) => (
     <label className="block min-w-0"><span className={labelCls}>{label}</span>
       <select value={value} onChange={(e) => onChange(e.target.value)} className={cn(fieldCls, 'mt-0.5 text-sm')}>
@@ -161,6 +159,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
             {fontSelect(bId, setBId, 'Second font: characters come from here')}
           </div>
         )}
+        {statics.length >= 2 && onOpenFonts && <OpenFontsButton onFiles={onOpenFonts} label="Open more fonts" />}
         {problem && <p className="text-xs text-amber-600 dark:text-amber-400">{problem}</p>}
         {unreadable.length > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">{unreadable.join(' and ')} can’t be used here. Choose another font.</p>}
         {(aId && a === undefined) || (bId && b === undefined) ? <p className="text-xs text-gray-500 dark:text-gray-400">Reading the fonts…</p> : null}
@@ -207,7 +206,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
           <div className={cn(panelCls, 'p-4 space-y-3')}>
             <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Size and place</h3>
             <div className="flex flex-wrap items-end gap-3">
-              <div><span className={labelCls}>Match the size by</span><div className="mt-0.5"><Segmented ariaLabel="Match the size by" options={sizes} value={size} onChange={setSize} /></div></div>
+              <div><span className={labelCls}>Match the size by</span><div className="mt-0.5 w-64 max-w-full"><Segmented ariaLabel="Match the size by" options={sizes} value={size} onChange={setSize} /></div></div>
               <label className="block w-24"><span className={labelCls}>Then scale</span><input type="number" value={percent} min={25} max={400} onChange={(e) => setPercent(e.target.value)} onBlur={() => setPercent(pct)} className={cn(fieldCls, 'mt-0.5')} /></label>
               <label className="block w-28"><span className={labelCls}>Raise (units)</span><input type="number" value={dy} onChange={(e) => setDy(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
               <span className="text-[11px] text-gray-500 dark:text-gray-400 pb-1.5">{Math.round(scale * (a.upm / b.upm) * 1000) / 10}% of {familyName(b)}’s size</span>
@@ -219,7 +218,8 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
           </div>
 
           <div className={cn(panelCls, 'p-4 space-y-3')}>
-            <label className="block max-w-sm"><span className={labelCls}>Family name of the joined font</span><input value={family} onChange={(e) => setFamily(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
+            <label className="block max-w-sm"><span className={labelCls}>Family name of the joined font</span><input value={family} onChange={(e) => setFamily(e.target.value)} placeholder={joinedFamily(familyName(a), familyName(b))} className={cn(fieldCls, 'mt-0.5')} /></label>
+            {sameName && <p className="text-xs text-amber-600 dark:text-amber-400">{familyName(sameName)} is the name of one of the two fonts. Installed on a computer that has it, the joined font would take its place or not show.</p>}
             <p className="text-[11px] text-gray-500 dark:text-gray-400">It keeps {familyName(a)} {styleName(a)}’s line spacing. Its check shows anything the new characters push outside the line.</p>
             <Button disabled={busy || !take.length || !bufferB} onClick={build}><Combine size={15} /> {busy ? 'Joining…' : `Join ${plural(take.length, 'character')}`}</Button>
           </div>

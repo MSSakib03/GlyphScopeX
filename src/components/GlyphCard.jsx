@@ -1,7 +1,7 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
-import { Copy, Check, RotateCcw, Maximize2 } from 'lucide-react';
+import { Copy, Check, RotateCcw, Maximize2, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cn, computeGlyphLayout, getGlyphPaint, getGlyphTransform, generateGlyphSVG, isLightColor, clippedSides, screenToMove } from '../utils/utils';
+import { cn, computeGlyphLayout, getGlyphPaint, getGlyphTransform, generateGlyphSVG, isDamagedGlyph, isLightColor, clippedSides, screenToMove } from '../utils/utils';
 
 const DRAG_THRESHOLD = 3;
 const SNAP_THRESHOLD = 2;
@@ -20,8 +20,8 @@ const CUT_MARK = {
 };
 
 const GlyphCard = React.memo(function GlyphCard({
-  g, comparisonG, settings, ownPosition, isSelected, isError, isFocused, showGuidelines,
-  onSelect, onUpdatePosition, onDragEnd, onInspect, exportOptions,
+  g, comparisonG, settings, ownPosition, isSelected, isError, isFocused, isTabStop = false, showGuidelines,
+  onSelect, onUpdatePosition, onDragEnd, onInspect, onFocusGlyph, exportOptions,
 }) {
   const [isDragging, setIsDragging] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -32,6 +32,7 @@ const GlyphCard = React.memo(function GlyphCard({
   const cardRef = useRef(null);
 
   const layout = useMemo(() => computeGlyphLayout(g, settings), [g, settings]);
+  const damaged = !layout && isDamagedGlyph(g);
   // The canvas edges a clipping glyph is cut off at, marked in red on the card
   const cutSides = useMemo(() => (isError ? clippedSides(g, settings) : []), [isError, g, settings]);
   const comparisonD = useMemo(() => (comparisonG ? computeGlyphLayout(comparisonG, settings)?.d : null), [comparisonG, settings]);
@@ -55,7 +56,11 @@ const GlyphCard = React.memo(function GlyphCard({
   }, [showGuidelines, layout, g.fontMetrics]);
 
   useEffect(() => {
-    if (isFocused && cardRef.current) cardRef.current.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+    if (!isFocused || !cardRef.current) return;
+    // The arrow keys move the highlight; when the keyboard focus is in the grid it goes along
+    const from = document.activeElement?.closest?.('[data-glyph-index]');
+    if (from && from !== cardRef.current) cardRef.current.focus({ preventScroll: true });
+    cardRef.current.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
   }, [isFocused]);
 
   useEffect(() => {
@@ -167,28 +172,34 @@ const GlyphCard = React.memo(function GlyphCard({
       }
       : { backgroundColor: settings.backgroundColor };
 
+  // The grid is one stop for Tab: the current card and its buttons; the arrow keys go on from there
+  const tabIndex = isTabStop ? 0 : -1;
+
   return (
     <div
       ref={cardRef}
       data-glyph-index={g.index}
+      data-selected={isSelected || undefined}
       role="listitem"
-      aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? `, cut off${cutSides.length ? ` at the ${cutSides.length > 1 ? `${cutSides.slice(0, -1).join(', ')} and ${cutSides[cutSides.length - 1]}` : cutSides[0]}` : ''}` : ''}`.trim()}
-      className={cn("group bg-white dark:bg-gray-900 rounded-xl border transition-[box-shadow,border-color] overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative isolate",
+      tabIndex={tabIndex}
+      onFocus={(e) => { if (e.target === e.currentTarget && !isFocused && e.currentTarget.matches(':focus-visible')) onFocusGlyph?.(g.index); }}
+      aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? `, cut off${cutSides.length ? ` at the ${cutSides.length > 1 ? `${cutSides.slice(0, -1).join(', ')} and ${cutSides[cutSides.length - 1]}` : cutSides[0]}` : ''}` : ''}${layout ? '' : damaged ? ', damaged in the font file' : ', blank'}`.trim()}
+      className={cn("group outline-none bg-white dark:bg-gray-900 rounded-xl border transition-[box-shadow,border-color] overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative isolate",
         isSelected ? "border-brand-500 ring-2 ring-brand-500/30" : (isError ? "border-red-400 bg-red-50 dark:bg-red-950/30 dark:border-red-800" : "border-gray-200/80 dark:border-gray-800 hover:border-brand-300 dark:hover:border-brand-800"),
         isFocused && "ring-2 ring-offset-2 ring-brand-500 z-10"
       )}
     >
       <div className="glyph-card-actions hover-reveal absolute top-1 right-1 sm:top-2 sm:right-2 z-20 flex flex-col gap-1">
-        <button type="button" onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600 disabled:opacity-40" title="Copy SVG code" aria-label={`Copy the SVG code of ${spoken}`}>
+        <button type="button" tabIndex={tabIndex} onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600 disabled:opacity-40" title="Copy SVG code" aria-label={`Copy the SVG code of ${spoken}`}>
           {copied ? <Check size={12} className="text-gray-700 dark:text-gray-200" /> : <Copy size={12} />}
         </button>
         {onInspect && (
-          <button type="button" onClick={(e) => { e.stopPropagation(); onInspect(g.index); }} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600" title="Inspect glyph (double-click / Enter)" aria-label={`Inspect ${spoken}`}>
+          <button type="button" tabIndex={tabIndex} onClick={(e) => { e.stopPropagation(); onInspect(g.index); }} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600" title="Inspect glyph (double-click / Enter)" aria-label={`Inspect ${spoken}`}>
             <Maximize2 size={12} />
           </button>
         )}
         {hasManualOffset && (
-          <button type="button" onClick={handleResetPosition} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-red-500" title="Reset position" aria-label={`Reset the position of ${spoken}`}>
+          <button type="button" tabIndex={tabIndex} onClick={handleResetPosition} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-red-500" title="Reset position" aria-label={`Reset the position of ${spoken}`}>
             <RotateCcw size={12} />
           </button>
         )}
@@ -233,14 +244,19 @@ const GlyphCard = React.memo(function GlyphCard({
                 ? layout.layers.map((l, i) => <path key={i} d={l.d} fill={l.color} fillOpacity={l.opacity} />)
                 : layout
                 ? (<path d={layout.d} fill={paint.fill} stroke={paint.stroke} strokeWidth={paint.strokeWidth} paintOrder={paint.paintOrder} strokeLinejoin="round" />)
-                : (<text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" fill="#ccc" fontSize={Math.min(settings.canvasWidth, settings.canvasHeight) / 5}>?</text>)}
+                : null}
               {comparisonD && (<path d={comparisonD} fill={settings.comparisonColor} opacity={settings.comparisonOpacity} stroke="none" />)}
             </g>
           </svg>
+          {/* Nothing to draw: a space and the like is blank on purpose; an outline that can't be read is not */}
+          {!layout && !/^\p{Cc}$/u.test(g.unicode === undefined || g.unicode === null ? '' : String.fromCodePoint(g.unicode)) && (damaged
+            ? <span className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-0.5 text-[9px] leading-none font-medium text-red-600" title="The outline of this glyph is damaged in the font file"><AlertTriangle size={14} />damaged</span>
+            : <span className={cn('absolute inset-0 z-10 flex items-center justify-center text-[9px] leading-none', glyphIsLight ? 'text-gray-400' : 'text-gray-500')}>blank</span>)}
         </div>
       </div>
       <div className="px-1.5 sm:px-2 py-1 sm:py-1.5 bg-gray-50/80 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-800 text-center pointer-events-none flex flex-col justify-center min-h-[28px] sm:min-h-[40px]">
-        <div className="pointer-events-auto text-[10px] font-semibold tabular-nums text-gray-600 dark:text-gray-300 leading-tight truncate" title={g.seq ? `${g.seq} (${g.seqKind})` : g.hex}>{g.seq ? <span className="font-sans text-brand-600 dark:text-brand-300">{g.seq}</span> : g.hex}{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="ml-1 font-sans font-normal text-gray-500 dark:text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
+        {/* One line high: where the character doesn't fit beside the code it wraps out of sight, never the code */}
+        <div className="pointer-events-auto text-[10px] font-semibold tabular-nums text-gray-600 dark:text-gray-300 leading-tight h-[1.25em] overflow-hidden flex flex-wrap justify-center gap-x-1" title={g.seq ? `${g.seq} (${g.seqKind})` : g.hex}><span className={cn('max-w-full truncate', g.seq && 'font-sans text-brand-600 dark:text-brand-300')}>{g.seq || g.hex}</span>{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="font-sans font-normal text-gray-500 dark:text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
         <div className="glyph-card-name pointer-events-auto hidden sm:block text-[9px] text-gray-500 dark:text-gray-400 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
       </div>
     </div>

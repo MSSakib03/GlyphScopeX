@@ -11,7 +11,7 @@ import GlyphCard from './GlyphCard';
 const BlockSection = ({
   block, fullBlock, isCollapsed, onToggleCollapse, errorIndices, selectedIndices,
   onSelectBlock, onDeleteBlock, onDownloadBlock, matching = false, getSettingsForGlyph, hasOwnPosition, getComparisonGlyph,
-  onSelectGlyph, onUpdatePosition, onDragEnd, onInspect, showGuidelines, focusedGlyphIndex, exportOptions,
+  onSelectGlyph, onUpdatePosition, onDragEnd, onInspect, onFocusGlyph, showGuidelines, focusedGlyphIndex, tabStopIndex, exportOptions,
 }) => {
   const wholeBlock = fullBlock || block;
   const hasError = useMemo(() => block.glyphs.some(g => errorIndices.has(g.index)), [block.glyphs, errorIndices]);
@@ -53,7 +53,9 @@ const BlockSection = ({
               onDragEnd={onDragEnd}
               onInspect={onInspect}
               showGuidelines={showGuidelines}
+              onFocusGlyph={onFocusGlyph}
               isFocused={focusedGlyphIndex === g.index}
+              isTabStop={tabStopIndex === g.index}
               exportOptions={exportOptions}
             />
           ))}

@@ -129,7 +129,7 @@ const ActionsDialog = ({ project, apply, gids, onClose }) => {
 
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start sm:items-center justify-center p-2 sm:p-6" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Actions')} className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
+      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Actions')} className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
         <div className="flex items-center gap-2 px-4 h-11 border-b border-gray-100 dark:border-gray-800">
           <Wand2 size={16} className="text-brand-600 dark:text-brand-400" />
           <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Actions')}</h2>
@@ -178,8 +178,8 @@ const ActionsDialog = ({ project, apply, gids, onClose }) => {
                     <span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400 w-4">{i + 1}</span>
                     <span className="flex-1 min-w-0 truncate text-[13px] font-medium text-gray-800 dark:text-gray-100">{t(a.label)}</span>
                     {a.needsPathOps && waiting && <span className="text-[10px] text-amber-600">{t('Loading…')}</span>}
-                    <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t('Move up')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-30"><ArrowUp size={13} /></button>
-                    <button type="button" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label={t('Move down')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-30"><ArrowDown size={13} /></button>
+                    <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t('Move up')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30"><ArrowUp size={13} /></button>
+                    <button type="button" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label={t('Move down')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30"><ArrowDown size={13} /></button>
                     <button type="button" onClick={() => drop(st.key)} aria-label={t('Remove')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
                   </div>
                   {a.help && <p className="mt-0.5 pl-5 text-[11px] text-gray-500 dark:text-gray-400">{t(a.help)}</p>}
@@ -206,7 +206,7 @@ const ActionsDialog = ({ project, apply, gids, onClose }) => {
           {/* before and after */}
           <div className="md:overflow-y-auto custom-scrollbar border-t md:border-t-0 md:border-l border-gray-100 dark:border-gray-800 p-3 space-y-2">
             <div className={labelCls}>{t('Preview')}{sample !== null ? `: ${project.glyphs[sample].name}` : ''}</div>
-            {!preview && <p className="text-xs text-gray-500">{t('None of these glyphs is drawn yet.')}</p>}
+            {!preview && <p className="text-xs text-gray-500 dark:text-gray-400">{t('None of these glyphs is drawn yet.')}</p>}
             {preview && (
               <div className="grid grid-cols-2 md:grid-cols-1 gap-2">
                 <figure className="rounded-lg border border-gray-200 dark:border-gray-700 p-1">

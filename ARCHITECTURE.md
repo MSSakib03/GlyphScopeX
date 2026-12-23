@@ -145,6 +145,10 @@ Unencoded glyphs (ligatures, conjuncts, alternates) get the character sequence t
 them from `buildGlyphSources` (reverse GSUB). Colour fonts get COLR v0 layers and CPAL palettes.
 For variable fonts, `instanceGlyphs` builds glyphs at the chosen axis values with
 `createInstanceEntries`; slider changes go through `useDeferredValue` so the UI stays responsive.
+Their outlines come from `utils/glyfOutlines.js` (glyf, gvar and avar read from the file, checked against
+HarfBuzz), because opentype.js interpolates many glyphs wrongly. The same file gives the shift by left side
+bearing − xMin that browsers apply to TrueType outlines. A glyph whose outline can't be read is marked
+`damaged`.
 
 ### Loading fonts
 
@@ -413,7 +417,7 @@ auto-fit/auto-canvas tools also change clipping.
 ### Compare (`CompareStudio.jsx`, `utils/compare.js`)
 
 - Fonts A and B (each at its own instance; optionally every open font for text and reports).
-- Modes: Overview, Text (side by side, stacked or overlay; sizes matched by em, x-height or cap
+- Modes: Summary, Text (side by side, stacked or overlay; sizes matched by em, x-height or cap
   height), Glyphs (overlay or side by side; filters such as only in A/B, different), Coverage
   (by Unicode block) and Metrics (vertical metrics to scale). Pure helpers in `compare.js`
   compute the sets, metrics, width differences, coverage and the CSV/JSON reports.
@@ -441,8 +445,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   into GSUB and GPOS.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
-  palette from one command list (`commands.js`), tabs (Progress, Font, Kerning, Features, Info and
-  text tabs where glyphs are drawn, `TextTab.jsx`, `drawTools.js`), the inspector and the status
+  palette from one command list (`commands.js`), tabs (Progress, Font, Conjuncts, Forms, Features, Kerning,
+  Design, Styles, Info and text tabs where glyphs are drawn, `TextTab.jsx`, `drawTools.js`), the inspector and the status
   bar. Masters are drawn through `masterAsProject` and written back with `setMasterGlyph`. The
   builders `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`) and `VariableBuilder`
   (`engine/variable.js`) still make new projects. The interface is English only;
@@ -543,7 +547,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   text tab (`VerticalColumn.jsx`).
 - **Colour** (`engine/color.js`): palettes in `design.palettes`, layers in `glyph.meta.colorLayers`
   (glyph names, back to front, palette index or -1 for the text colour). `compileProject` writes
-  COLR v0 and CPAL from them; `openProject` turns a font's COLR v0/CPAL back into layers
+  COLR v0 and CPAL from them (COLR v1 when a layer has a gradient, `colorGradients.js`); `openProject` turns a font's COLR v0/CPAL back into layers
   (`adoptColorTables`), and a COLR of another version stays raw. UFOs carry them in ufo2ft's lib keys.
 - **Sources** (`engine/glyphsFile.js`): an OpenStep plist reader, `.glyphs`/`.glyphspackage` and
   `.designspace` to a project through `partsToProject` (shared with the UFO reader in `ufo.js`);
@@ -668,7 +672,8 @@ missing, a title is doubled or too long, or a link leads nowhere.
 1. The user drops files or uses the file picker (`handleFileUpload` / `handleDrop`).
 2. `processFiles` queues the load; `decodeFontFile` unwraps WOFF/WOFF2 and splits collections.
 3. `parseFontFile` builds the entry; stored edits for the same key are applied.
-4. The entry joins `fontList`; if it is the first font it becomes active with a fresh history.
+4. The entry joins `fontList` and becomes the font shown. A newer version of an open font takes its place
+   and its `id` (`replaceFont`); `rev` goes up, and what is worked out per font is keyed by `faceId`.
 5. The store effects save the font to IndexedDB and its edits to localStorage; the clipping scan runs.
 
 ### Exporting glyphs
@@ -688,13 +693,13 @@ missing, a title is doubled or too long, or a link leads nowhere.
 ### Comparing two fonts
 
 1. Open two or more fonts and press Compare (or C, or go to `/compare`).
-2. Pick A and B and their instances in the Fonts tab; choose sample text and matching in Settings.
-3. Switch between Overview, Text, Glyphs, Coverage and Metrics.
+2. Pick A and B at the top of the page; choose their instances, sample text and matching in Settings.
+3. Switch between Summary, Text, Glyphs, Coverage and Metrics.
 4. Download reports, images or "only in" character lists from the Export tab.
 
 ### Testing type
 
-1. Open the Type Tester (T, the sidebar button, or `/typetester`).
+1. Open the Type Tester (T, Tester in the main menu, or `/typetester`).
 2. Enter text or a pangram, then set size, spacing, language, features and layout in Customize.
 3. Pick list, overlay or waterfall; adjust axes for variable fonts.
 4. Export a canvas or all canvases as PNG or SVG (text or outlines) from the Export tab.

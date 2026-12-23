@@ -17,8 +17,8 @@
 
 import { brushStroke, removeOverlaps } from './pathops';
 import { refit, steady } from './curveFit';
-import { MOTIFS, patternAlong } from './motifs';
-import { contoursToPath } from './outline';
+import { MOTIFS, patternAlong, patternPieces } from './motifs';
+import { boundsOfContours, contoursToPath } from './outline';
 
 export const PLAIN = { thin: 100, angle: 0, edge: 100, turn: 'stay', pressure: 0, feel: 0, least: 15, speed: 0, swell: 0, start: 0, end: 0, rough: 0, cap: 'round' };
 export const BRUSHES = [
@@ -211,6 +211,21 @@ export const brushPreview = (points, size, brush, { raw, steadyBy = 0, x = 0, y 
   return pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge).map(c => `M${c.map(p => `${(x + p.x * scale).toFixed(1)} ${(y + p.y * scale * (flip ? -1 : 1)).toFixed(1)}`).join('L')}Z`).join('');
 };
 
+/** Pieces (lists of contours) as one outline: neighbours first, then their neighbours, for many at once are hard on the joiner. */
+const joinPieces = (list) => {
+  const inSome = (n, by) => Array.from({ length: Math.ceil(n.length / by) }, (_, i) => n.slice(i * by, (i + 1) * by));
+  let layer = inSome(list, 8).map(some => removeOverlaps(some.flat()));
+  const meet = (a, b) => a && b && a.xMin <= b.xMax && b.xMin <= a.xMax && a.yMin <= b.yMax && b.yMin <= a.yMax;
+  while (layer.length > 1) {
+    layer = inSome(layer, 4).map((some) => {
+      // each is clean already: a contour that reaches none of the others stays as it is
+      const boxes = some.map(boundsOfContours); const free = []; const busy = [];
+      some.forEach((cs, i) => cs.forEach((c) => { const b = boundsOfContours([c]); (boxes.some((o, k) => k !== i && meet(b, o)) ? busy : free).push(c); }));
+      return [...free, ...removeOverlaps(busy)];
+    });
+  }
+  return layer[0] || [];
+};
 // the joiner rounds to whole units each time: pieces are joined at a larger scale, so no notches are left
 const FINER = 16;
 /** Long sides one unit off level or upright are made so. */
@@ -222,12 +237,12 @@ const level = (c) => {
 /** A brush stroke as a clean outline with few points. PathKit must have loaded. */
 export const paintStroke = (points, size, brush, { raw, steadyBy = 0, tolerance = 1.5, shapeOf = null } = {}) => {
   const b = cleanBrush(brush);
-  if (b.motif) return removeOverlaps(patternAlong(steadyBy && points.length > 2 ? steady(points, steadyBy) : points, size, b, { shapeOf }));
+  if (b.motif) {
+    const { repeats, rails } = patternPieces(steadyBy && points.length > 2 ? steady(points, steadyBy) : points, size, b, { shapeOf }); const joined = joinPieces(repeats);
+    return rails.length ? removeOverlaps([...joined, ...rails]) : joined;
+  }
   if (isPlain(b)) return brushStroke(points, size, { cap: b.cap, nib: b.thin < 99.5 ? { angle: b.angle, contrast: b.thin / 100 } : null, steadyBy, tolerance });
-  const list = pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge).map(c => c.map(p => ({ x: Math.round(p.x * FINER), y: Math.round(p.y * FINER), on: true })));
+  const list = pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge).map(c => [c.map(p => ({ x: Math.round(p.x * FINER), y: Math.round(p.y * FINER), on: true }))]);
   if (!list.length) return [];
-  // neighbours first, then their neighbours: many pieces at once are hard on the joiner
-  let layer = []; for (let i = 0; i < list.length; i += 8) layer.push(removeOverlaps(list.slice(i, i + 8)));
-  while (layer.length > 1) { const next = []; for (let i = 0; i < layer.length; i += 4) next.push(removeOverlaps(layer.slice(i, i + 4).flat())); layer = next; }
-  return refit(layer[0].map(c => c.map(p => ({ ...p, x: p.x / FINER, y: p.y / FINER }))), tolerance, { always: true }).map(level);
+  return refit(joinPieces(list).map(c => c.map(p => ({ ...p, x: p.x / FINER, y: p.y / FINER }))), tolerance, { always: true }).map(level);
 };

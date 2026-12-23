@@ -61,7 +61,7 @@ const markSmooth = (c) => c.map((p, i) => {
   return off < 0.02 || (off < 0.12 && off * Math.min(l1, l2) <= 1) ? { ...p, smooth: true } : p;
 });
 /** A small contour that was there before (a dot in a font with a small square) is no sliver. */
-const cameIn = (c, from) => { const b = boxOf(c); return b[2] - b[0] >= 2 && b[3] - b[1] >= 2 && from.some(o => boxOf(o).every((v, k) => Math.abs(v - b[k]) <= 1)); };
+const cameIn = (c, boxes) => { const b = boxOf(c); return b[2] - b[0] >= 2 && b[3] - b[1] >= 2 && boxes().some(o => o.every((v, k) => Math.abs(v - b[k]) <= 1)); };
 
 /** Skia path → contours (quadratic and cubic segments kept as they are). `from`: what it was made from. */
 const fromSk = (path, from = []) => correctDirections(contoursOf(path, from));
@@ -71,6 +71,7 @@ const contoursOf = (path, from = []) => {
   let cur = null;
   let last = null;
   const r = (v) => Math.round(v);
+  let given = null; const boxes = () => (given ||= from.map(boxOf));
   const close = () => {
     if (cur && cur.length > 2) {
       const a = cur[0]; const b = cur[cur.length - 1];
@@ -78,7 +79,7 @@ const contoursOf = (path, from = []) => {
       // drop points that repeat the one before (rounding can make them)
       const clean = cur.filter((p, i) => { const q = cur[(i - 1 + cur.length) % cur.length]; return !(p.on && q.on && p.x === q.x && p.y === q.y); });
       // a sliver of a few units left by rounding is dropped
-      if (clean.length > 2 && (!isSliver(clean) || cameIn(clean, from))) contours.push(markSmooth(clean));
+      if (clean.length > 2 && (!isSliver(clean) || cameIn(clean, boxes))) contours.push(markSmooth(clean));
     }
     cur = null;
   };
@@ -141,14 +142,16 @@ const FINE = 0.02;
 const nudged = (contours, seed) => contours.map((c, ci) => c.map((p, i) => ({ ...p, x: p.x + 0.23 * Math.sin(seed * 12.9898 + ci * 7.1 + i * 78.233), y: p.y + 0.23 * Math.cos(seed * 39.346 + ci * 3.7 + i * 11.135) })));
 /** `make` a shape from `a` and `b`, again from nudged points until it covers what it must; the best try. */
 const checked = (a, b, op, make) => {
-  let best = null; let least = Infinity;
+  let best = null; let least = Infinity; let last = Infinity;
   for (let k = 0; k < 6; k++) {
     let got = null;
     try { got = make(k ? nudged(a, k) : a, k && b.length ? nudged(b, k) : b); } catch { got = null; }
     if (!got) continue;
     const e = wrongShare(a, b, got, op);
     if (e < least) { best = got; least = e; }
-    if (e <= FINE) break;
+    // two tries alike and nearly right: whole units on thin shapes, not a part that is missing
+    if (e <= FINE || (e < 0.1 && Math.abs(e - last) < 0.01)) break;
+    last = e;
   }
   return { got: best, wrong: least };
 };
@@ -202,6 +205,8 @@ const crossesItself = (c) => {
   }
   return false;
 };
+/** Whether a contour's points cover some area, also when its loops run opposite ways and add up to nothing. */
+const coversSome = (c) => { let a = 0; for (let i = 1; i + 1 < c.length; i++) a += Math.abs((c[i].x - c[0].x) * (c[i + 1].y - c[0].y) - (c[i + 1].x - c[0].x) * (c[i].y - c[0].y)); return a / 2 > 1; };
 const polyArea = (c) => { let a = 0; for (let i = 0; i < c.length; i++) { const p = c[i]; const q = c[(i + 1) % c.length]; a += p.x * q.y - q.x * p.y; } return a / 2; };
 
 /**
@@ -210,7 +215,7 @@ const polyArea = (c) => { let a = 0; for (let i = 0; i < c.length; i++) { const 
  * where they reach; a contour can't have moved more than the rounding).
  */
 export const hasOverlaps = (contours) => {
-  const real = contours.filter(c => c.length > 2 && Math.abs(polyArea(c)) > 1 && !isSliver(c));
+  const real = contours.filter(c => c.length > 2 && coversSome(c) && !isSliver(c));
   if (!real.length || (real.length === 1 && !crossesItself(real[0]))) return false;
   const joined = run(keep => { const p = keep(toSk(real)); p.simplify(); return fromSk(p); });
   if (joined.length !== real.length) return true;

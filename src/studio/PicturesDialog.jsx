@@ -10,7 +10,7 @@ import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { charOf, verticalFrame } from '../fontlab/labUtils';
 import { contoursToPath } from '../fontlab/engine/outline';
-import { addGlyph, setOutline, setSpacing } from '../fontlab/engine/edits';
+import { putGlyph, setOutline, setSpacing } from '../fontlab/engine/edits';
 import { setMeta } from '../fontlab/engine/source';
 import { parseSvgName } from '../fontlab/engine/ligature';
 import { ensureConjunct } from '../fontlab/engine/conjunctBuilder';
@@ -120,7 +120,7 @@ const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null,
         if (!to || to.bad || !it.im || (trace && !it.contours?.length)) return;
         let { gid } = to;
         if (gid < 0 && to.text) { const res = ensureConjunct(p, to.text); p = res.project; gid = res.gid; if (gid < 0) return; }
-        if (gid < 0) { p = addGlyph(p, { unicodes: [to.cp] }); gid = p.glyphs.length - 1; }
+        if (gid < 0) ({ project: p, gid } = putGlyph(p, { unicodes: [to.cp] }));
         // first, so that it moves with the outline when the sides are set
         if (keep || !trace) p = setMeta(p, [gid], { image: { ...it.im, opacity: 0.4 } });
         if (trace) {
@@ -145,18 +145,18 @@ const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null,
   return (
     <>
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[5vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget) leave(); }}>
-      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Letters from pictures')} className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl"
+      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Letters from pictures')} className="w-full max-w-4xl max-h-[90dvh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl"
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); add([...e.dataTransfer.files]); }}>
         <div className="flex items-center px-4 h-12 border-b border-gray-100 dark:border-gray-800 shrink-0">
           <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{only ? t('A picture of {n}', { n: charOf(only) || only.name }) : t('Letters from pictures')}</h2>
-          <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button type="button" onClick={leave} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={16} /></button>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
           {!items.length ? (
             <button type="button" onClick={() => fileRef.current?.click()} className={cn('w-full rounded-xl border-2 border-dashed py-14 px-6 flex flex-col items-center gap-2 text-center', over ? 'border-brand-500 bg-brand-50 dark:bg-brand-950/40' : 'border-gray-300 dark:border-gray-700 hover:border-brand-400')}>
               <ImagePlus size={30} className="text-brand-600" />
               <span className="text-sm font-medium text-gray-900 dark:text-white">{t('Choose photos or drop them here')}</span>
-              <span className="text-xs text-gray-500 max-w-md">{t('One letter in each picture. Name a file after its letter (ক.jpg, ক্ত.png, uni0995.png) and it finds its glyph by itself.')}</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400 max-w-md">{t('One letter in each picture. Name a file after its letter (ক.jpg, ক্ত.png, uni0995.png) and it finds its glyph by itself.')}</span>
             </button>
           ) : (
             <>
@@ -181,7 +181,7 @@ const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null,
                           {[0, span.top].map((y, k) => <line key={k} x1={-5000} x2={9000} y1={-y} y2={-y} className={k ? 'stroke-amber-400' : 'stroke-gray-400'} strokeWidth={h / 300} />)}
                           {it.contours?.length > 0 && <path d={contoursToPath(it.contours, 0)} transform="scale(1,-1)" className="fill-gray-900 dark:fill-gray-100" fillOpacity={0.85} />}
                         </svg>
-                        {!only && <button type="button" onClick={() => setItems(old => old.filter(x => x.id !== it.id))} aria-label={t('Remove')} className="absolute top-1 right-1 p-1 rounded bg-white/80 dark:bg-gray-900/80 text-gray-500 hover:text-red-600"><X size={13} /></button>}
+                        {!only && <button type="button" onClick={() => setItems(old => old.filter(x => x.id !== it.id))} aria-label={t('Remove')} className="absolute top-1 right-1 p-1 rounded bg-white/80 dark:bg-gray-900/80 text-gray-500 dark:text-gray-400 hover:text-red-600"><X size={13} /></button>}
                       </div>
                       {it.error && <p className="px-2 py-1 text-[11px] text-amber-700 dark:text-amber-400">{it.error}</p>}
                       {double[i] && <p className="px-2 py-1 text-[11px] text-amber-700 dark:text-amber-400">{t('Another picture is for this letter too: change one, or remove it.')}</p>}
@@ -207,8 +207,8 @@ const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null,
           <input ref={fileRef} type="file" accept="image/*" multiple={!only} className="hidden" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; add(f); }} />
         </div>
         <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800 shrink-0">
-          <span className="flex-1 text-xs text-gray-500">{replacing > 0 && ready.length > 0 ? (replacing === 1 ? t('This glyph is drawn already; its outline will be replaced (you can undo).') : t('{n} glyphs are drawn already; their outlines will be replaced (you can undo).', { n: replacing })) : ''}</span>
-          <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
+          <span className="flex-1 text-xs text-gray-500 dark:text-gray-400">{replacing > 0 && ready.length > 0 ? (replacing === 1 ? t('This glyph is drawn already; its outline will be replaced (you can undo).') : t('{n} glyphs are drawn already; their outlines will be replaced (you can undo).', { n: replacing })) : ''}</span>
+          <Button variant="secondary" onClick={leave}>{t('Cancel')}</Button>
           {only && items.length > 0 && <Button variant="secondary" onClick={() => commit(false)} disabled={!items[0].im || busy}>{t('Only place it behind')}</Button>}
           <Button onClick={() => commit(true)} disabled={!ready.length || busy || doubled}><ScanLine size={15} /> {ready.length > 1 ? t('Trace {n} letters', { n: ready.length }) : t('Trace')}</Button>
         </div>

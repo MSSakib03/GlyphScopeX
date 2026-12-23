@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Copy, Check, Download, CheckSquare, Square, Type, Image as ImageIcon, Code2, Link2, FlaskConical } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cn, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode, glyphPathAt, isLightColor, withMinus } from '../utils/utils';
+import { cn, isDamagedGlyph, getGlyphInfo, buildGlyphExport, pathToD, svgToPng, toHex, hasUnicode, glyphPathAt, isLightColor, withMinus } from '../utils/utils';
 import { Button } from './UIComponents';
 
 const CopyValue = ({ value, disabled }) => {
@@ -144,7 +144,7 @@ const GlyphInspector = ({
   };
 
   return (
-    <aside className="w-[22rem] max-w-[92vw] shrink-0 h-full border-l border-gray-200 dark:border-gray-800 bg-white/95 dark:bg-gray-900/95 backdrop-blur flex flex-col fixed lg:relative inset-y-0 right-0 z-50 lg:z-30 shadow-2xl lg:shadow-none animate-slide-in" aria-label="Glyph inspector">
+    <aside tabIndex={-1} className="outline-none w-[22rem] max-w-[92vw] shrink-0 h-full border-l border-gray-200 dark:border-gray-800 bg-white/95 dark:bg-gray-900/95 backdrop-blur flex flex-col fixed lg:relative inset-y-0 right-0 z-50 lg:z-30 shadow-2xl lg:shadow-none animate-slide-in" aria-label="Glyph inspector">
       <div className="h-14 px-3 flex items-center gap-1 border-b border-gray-100 dark:border-gray-800 shrink-0">
         <Button variant="ghost" size="icon" onClick={onPrev} disabled={position <= 0} title="Previous glyph (←)"><ChevronLeft size={18} /></Button>
         <div className="flex-1 min-w-0 text-center">
@@ -168,6 +168,7 @@ const GlyphInspector = ({
 
           <div>
             <h3 className="text-sm font-semibold text-gray-900 dark:text-white leading-snug">{g.unicodeName}</h3>
+            {isDamagedGlyph(g) && <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">The outline of this glyph is damaged in the font file, so it is shown empty.</p>}
             {g.name && g.name !== g.unicodeName && <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums mt-0.5">{g.name}</p>}
           </div>
 

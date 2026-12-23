@@ -92,7 +92,7 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
 
   // the second font cut down to what is taken, with the glyphs its shaping reaches
   // (rebuilt first: some fonts carry several character maps that disagree, and HarfBuzz may read the wrong one)
-  const sub = await subsetFont(kernAsGposFile(compileProject(bFull)), { unicodes, glyphIds: [0], dropHinting: true });
+  const sub = await subsetFont(kernAsGposFile(compileProject(bFull)), { unicodes, glyphIds: [0], dropHinting: true, split: false }); // just the picked characters: the others are the first font's
   const b = await openProject(sub, { parseCff });
   const go = a.glyphs.length;
   if (go + b.glyphs.length > 0xFFFF) throw new Error('The joined font would have more than 65,535 glyphs.');

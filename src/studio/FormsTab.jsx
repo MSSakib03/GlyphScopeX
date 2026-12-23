@@ -9,7 +9,7 @@ import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { Button } from '../components/UIComponents';
 import { loadPathOps } from '../fontlab/engine/pathops';
-import { addGlyph } from '../fontlab/engine/edits';
+import { putGlyph } from '../fontlab/engine/edits';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { hasInk, resolveContours } from '../fontlab/engine/project';
 import { SCRIPT_BY_ID, scriptOf, scriptName, isConsonant } from '../fontlab/engine/scripts';
@@ -31,7 +31,7 @@ import { fieldCls, labelCls } from './styles';
 
 const ch = (cp) => String.fromCodePoint(cp);
 const say = (text) => toast.success(text, { id: 'forms' });
-const addChar = (cp, advance) => (p) => { const project = addGlyph(p, { unicodes: [cp], advance }); return { project, gid: project.glyphs.length - 1 }; };
+const addChar = (cp, advance) => (p) => putGlyph(p, { unicodes: [cp], advance });
 const chip = 'px-2 py-1 rounded-md border text-sm border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-100 hover:border-brand-400';
 const chipOn = 'border-brand-500 ring-1 ring-brand-500';
 const isRtl = (id) => SCRIPT_BY_ID[id]?.dir === 'rtl';
@@ -51,11 +51,11 @@ const Cell = ({ project, gid, char, label, active, onClick, size = 'w-16' }) => 
   return (
     <button type="button" onClick={onClick} aria-pressed={active} title={`${g?.name || char}: ${t(word)}`} className={cn('shrink-0 rounded-md border bg-white dark:bg-gray-900 hover:border-brand-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40', size, cls, active && 'ring-2 ring-brand-500')}>
       <span className="block h-14 px-1 pt-1">{state === 'empty' ? <span className={cn('h-full flex items-center justify-center text-gray-300 dark:text-gray-600 overflow-hidden whitespace-nowrap', [...char].length > 4 ? 'text-xs' : 'text-2xl')}>{char}</span> : <GlyphThumb contours={resolveContours(project, gid)} advance={g.advance} guides={false} label={g.name} className={cn('w-full h-full', state === 'copy' && 'opacity-40')} />}</span>
-      <span className="block px-1 pb-0.5 text-[10px] text-gray-500 truncate">{label ?? char}</span>
+      <span className="block px-1 pb-0.5 text-[10px] text-gray-500 dark:text-gray-400 truncate">{label ?? char}</span>
     </button>
   );
 };
-const Key = () => { const t = useT(); return <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-500">{Object.values(STATE).map(([w, c]) => <span key={w} className="inline-flex items-center gap-1"><span className={cn('w-3 h-3 rounded-sm border', c)} />{t(w)}</span>)}</p>; };
+const Key = () => { const t = useT(); return <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">{Object.values(STATE).map(([w, c]) => <span key={w} className="inline-flex items-center gap-1"><span className={cn('w-3 h-3 rounded-sm border', c)} />{t(w)}</span>)}</p>; };
 
 // ---------------------------------------------------------------------------
 // Shared shapes
@@ -132,9 +132,9 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
           const whole = !f.drawn && f.letters.find(l => l.gid !== undefined && project.glyphs[l.gid].contours?.length && splitLetter(project.glyphs[l.gid].contours));
           return (
             <li key={f.base} className="py-2 flex flex-wrap items-center gap-2">
-              <Cell project={project} gid={f.gid} char={ch(f.base)} label={f.drawn ? t('Shape') : t('Draw it')} size="w-20" onClick={() => openChar(f.base)} /><ArrowRight size={14} className="text-gray-400" />
+              <Cell project={project} gid={f.gid} char={ch(f.base)} label={f.drawn ? t('Shape') : t('Draw it')} size="w-20" onClick={() => openChar(f.base)} /><ArrowRight size={14} className="text-gray-500 dark:text-gray-400" />
               {f.letters.map(l => <Cell key={l.cp} project={project} gid={l.gid} char={ch(l.cp)} active={letterGid !== undefined && letterGid === l.gid} onClick={() => (letterGid !== undefined && letterGid === l.gid ? setPick(null) : l.gid !== undefined && hasInk(project, project.glyphs[l.gid]) ? setPick(l.gid) : make([l.cp]))} />)}
-              {f.letters.length === 0 && <span className="text-xs text-gray-500">{t('Used in the first and middle forms of other letters')}</span>}
+              {f.letters.length === 0 && <span className="text-xs text-gray-500 dark:text-gray-400">{t('Used in the first and middle forms of other letters')}</span>}
               {whole && <Button size="sm" variant="ghost" onClick={() => runTool(apply, p => shapeFromLetter(p, whole.cp), `Took the shape of ${ch(whole.cp)}`, () => say(`The shape is taken from ${ch(whole.cp)}`))}>{t('Take the shape from')} {ch(whole.cp)}</Button>}
               {f.drawn && f.letters.length > 0 && <Button size="sm" variant="ghost" onClick={() => make(f.letters.map(l => l.cp))}>{t('Make these')}</Button>}
               {pickedRow === f.base && <div className="w-full pt-2">{stage()}</div>}
@@ -178,7 +178,7 @@ const Joining = ({ project, apply, script, family, onOpen, ready, gridNames }) =
           <Button size="sm" disabled={!ready} onClick={() => begin(some.length ? some : list)}>{some.length > 1 ? t('Begin the forms of the {n} selected letters', { n: some.length }) : some.length ? t('Begin the forms of the selected letter') : t('Begin the forms of all these letters')}</Button></div>
       </Card>
       <Card title={t('The forms')}><div className="flex flex-wrap items-center justify-between gap-2"><Key />{made.size > 0 && <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)} className="accent-brand-600" />{t('Only shapes to draw (the rest come from Shared shapes)')}</label>}</div>
-        <table className="text-xs"><thead><tr className="text-gray-500 text-left"><th scope="col" className="font-medium pr-3 py-1">{t('Letter')}</th>{FORMS.map(([f, l]) => <th key={f} scope="col" className="font-medium pr-2">{t(l)}</th>)}<td /></tr></thead>
+        <table className="text-xs"><thead><tr className="text-gray-500 dark:text-gray-400 text-left"><th scope="col" className="font-medium pr-3 py-1">{t('Letter')}</th>{FORMS.map(([f, l]) => <th key={f} scope="col" className="font-medium pr-2">{t(l)}</th>)}<td /></tr></thead>
           <tbody>{list.map((cp) => { const gid = at.cp.get(cp); const name = project.glyphs[gid].name; const need = formsOf(cp); const like = joiningSamples(cp); return (
             <tr key={cp}><th scope="row" className="pr-3 text-2xl font-normal text-gray-700 dark:text-gray-200">{ch(cp)}</th>
               {FORMS.map(([f, l]) => { const id = f === 'isol' ? gid : at.name.get(`${name}.${f}`); return <td key={f} className="pr-2 py-1">{f === 'isol' || need.includes(f) ? <Cell project={project} gid={id} char={like[f] || ch(cp)} label={t(l)} size="w-20" onClick={() => (id !== undefined ? onOpen(id) : apply(p => makeJoiningForms(p, [cp]).project, `Made the forms of ${ch(cp)}`))} /> : <span className="text-gray-300 dark:text-gray-700" title={t('This letter does not join on')}>—</span>}</td>; })}
@@ -201,7 +201,7 @@ const Clusters = ({ project, apply, script, family, buffer, onOpen, onConjuncts,
   // an opened font may have forms of its own: they are tried out, so that no second ones are made
   const [inFont, setInFont] = useState(null); const opened = !!project.raw?.GSUB && !!buffer;
   useEffect(() => { let on = true; setInFont(null); if (opened && kind !== 'visible') import('../utils/hb').then(m => m.getHarfBuzz()).then((hb) => { if (on) setInFont(formsInFont(hb, buffer, project, script)); }).catch(() => { /* none are left out */ }); return () => { on = false; }; }, [buffer, script]); // eslint-disable-line react-hooks/exhaustive-deps
-  const forms = (p, essential) => makeClusterForms(missingJoiners(p, script).reduce((q, cp) => addGlyph(q, { unicodes: [cp], advance: 0 }), p), script, { essential, inFont });
+  const forms = (p, essential) => makeClusterForms(missingJoiners(p, script).reduce((q, cp) => putGlyph(q, { unicodes: [cp], advance: 0 }).project, p), script, { essential, inFont });
   const more = kind === 'half' && leavesHalves(script); const count = useMemo(() => (kind === 'visible' ? [0, 0] : [forms(project, true).added, more ? forms(project, false).added : 0]), [project, script, inFont]); // eslint-disable-line react-hooks/exhaustive-deps
   const go = (essential) => runTool(apply, p => forms(p, essential), 'Made conjunct forms', r => say(r.added ? `${plural(r.added, 'form')} added with their rules${inFont?.size ? '; those the font makes itself were left out' : ''}` : 'Every form is there already'));
   const common = async () => {
@@ -253,7 +253,7 @@ const Marks = ({ project, apply, script, family, onAnchors }) => {
   return (
     <Card title={t('Where vowel signs and accents sit')} text={t('Every letter gets a place above and below, and every mark a point that lands on it. Open a letter with the Anchor tool to move one.')}>
       <Button size="sm" disabled={!can} onClick={() => runTool(apply, p => placeMarks(p, [script]), 'Placed the marks', r => say(`${plural(r.marks, 'mark')} placed on ${plural(r.bases, 'letter')}`))}>{classes.length ? t('Work the places out again') : t('Work the places out')}</Button>
-      {!can && <p className="text-xs text-gray-500">{t('Draw a letter and a mark of this script first.')}</p>}
+      {!can && <p className="text-xs text-gray-500 dark:text-gray-400">{t('Draw a letter and a mark of this script first.')}</p>}
       {classes.length > 0 && <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-0.5">{classes.map(c => <li key={c.id}>{c.name}: {plural(Object.keys(c.bases).length, 'letter')}, {plural(Object.keys(c.marks || {}).length, 'mark')}</li>)}</ul>}
       {any && <Button size="sm" variant="ghost" onClick={onAnchors}>{t('Move them on a letter')}</Button>}
       <Sample project={project} key={script} family={family} start={{ Arab: 'بِسْمِ ٱللَّٰهِ', Latn: 'á ê ñ ö ṣ', Hebr: 'שָׁלוֹם', Thai: 'ที่ นี้ ปู่', Beng: 'কিঁ কুঁ র্কি', Deva: 'किं कु र्की' }[script] || SCRIPT_BY_ID[script].sample} rtl={isRtl(script)} />
@@ -331,7 +331,7 @@ const FormsTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOpe
   return (
     <div className="h-full flex min-h-0">
       <nav aria-label={t('Forms of the script')} className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block"><div className="pb-2">{picker}</div>
-        {pages.map(p => <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined} className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm border border-gray-200 dark:border-gray-800' : 'border border-transparent hover:bg-white/70 dark:hover:bg-gray-900/60')}><span className="block text-xs font-medium text-gray-800 dark:text-gray-100">{t(p.label)}</span><span className="block text-[11px] leading-snug text-gray-500">{t(p.hint)}</span></button>)}</nav>
+        {pages.map(p => <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined} className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm border border-gray-200 dark:border-gray-800' : 'border border-transparent hover:bg-white/70 dark:hover:bg-gray-900/60')}><span className="block text-xs font-medium text-gray-800 dark:text-gray-100">{t(p.label)}</span><span className="block text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(p.hint)}</span></button>)}</nav>
       <KeptScroll key={page} id={`forms ${script} ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4"><div className="sm:hidden mb-3 space-y-2">{picker}<select value={page} onChange={e => setTab({ page: e.target.value })} aria-label={t('Forms of the script')} className={fieldCls}>{pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</select></div>
         <div className="max-w-4xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} onOpen={onOpenGlyph} />}</div></KeptScroll>
     </div>

@@ -4,10 +4,11 @@
 // previewed at any point between them, and build a variable font.
 
 import { sourceOf, setSource, metaOf, setMeta } from './source';
-import { resolveContours } from './project';
+import { resolveContours, drawnOut } from './project';
 import { transformContours } from './outline';
 import { VariationModel, normalize, supportScalar, buildVariable, AXIS_NAMES } from './variable';
 import { matchContours } from './matchmaker';
+import { removeOverlapsIn } from './pathops';
 
 const r = Math.round;
 const kinds = (c) => c.map(p => (p.on ? 'o' : p.cubic ? 'c' : 'q')).join('');
@@ -213,24 +214,50 @@ export const interpolateGlyph = (p, gid, location, depth = 0) => {
   return { contours, advance: r(out[i]) };
 };
 
+/** A glyph as one of the other masters has it. A drawing of its own there wins over the parts of the main master. */
+const inMaster = (g, name) => {
+  const own = metaOf(g).masters?.[name];
+  if (!own) return g;
+  const parts = own.contours.length ? [] : own.parts && own.parts.length === g.components?.length ? g.components.map((c, i) => ({ ...c, ...own.parts[i] })) : g.components;
+  return { ...g, contours: copyContours(own.contours), advance: own.advance, components: parts, edited: true, instructions: null };
+};
+/** A glyph drawn out as plain contours in another master, or null when that master has nothing of its own for it or its parts. */
+export const masterDrawnOut = (p, gid, name) => {
+  const glyphs = []; let own = false;
+  const add = (i) => { const g = p.glyphs[i]; if (!g || glyphs[i]) return; own ||= !!metaOf(g).masters?.[name]; glyphs[i] = inMaster(g, name); glyphs[i].components?.forEach(c => add(c.glyph)); };
+  add(gid);
+  return own ? { contours: drawnOut({ glyphs }, gid).contours, advance: glyphs[gid].advance } : null;
+};
+
 /** One project per master (the main one first), for building a variable font or a static master. */
 export const masterProjects = (p) => {
   const info = mastersOf(p);
   return info.all.map(m => {
     if (m.main) return p;
-    const glyphs = p.glyphs.map((g) => {
-      const own = metaOf(g).masters?.[m.name];
-      if (!own) return g;
-      const parts = g.components?.length && !own.contours.length;
-      return { ...g, contours: copyContours(own.contours), advance: own.advance, edited: true, instructions: null,
-        ...(parts && own.parts?.length === g.components.length && { components: g.components.map((c, i) => ({ ...c, ...own.parts[i] })) }) };
-    });
-    return { ...p, glyphs };
+    return { ...p, glyphs: p.glyphs.map(g => inMaster(g, m.name)) };
   });
 };
 
 /** A project of one master on its own, to download as a static font. */
 export const masterAsProject = (p, name) => masterProjects(p)[mastersOf(p).all.findIndex(m => m.name === name)] || p;
+
+/**
+ * Join overlaps in a font with other masters: in every master at once. A glyph whose masters fitted
+ * each other and would no longer do so is left as it is.
+ * @returns {{ project, changed: number[], left: number[] }}
+ */
+export const joinInMasters = (p, gids) => {
+  const main = removeOverlapsIn(p, gids);
+  const there = mastersOf(p).masters.map(({ name }) => ({ name, ...removeOverlapsIn(masterAsProject(p, name), gids.filter(i => p.glyphs[i]?.meta?.masters?.[name])) }));
+  const changed = []; const left = []; let out = p;
+  gids.filter(i => main.changed.includes(i) || there.some(m => m.changed.includes(i))).forEach((i) => {
+    const fits = glyphMasterStatus(p, i); const g = main.project.glyphs[i];
+    const made = there.filter(m => fits[m.name] !== 'none').map((m) => { const was = m.project.glyphs[i]; return { name: m.name, advance: was.advance, contours: matchContours(g.contours, was.contours)?.contours || was.contours }; });
+    if (made.some(m => fits[m.name] === 'same' && !sameShape(m.contours, g.contours))) { left.push(i); return; }
+    const glyphs = out.glyphs.slice(); glyphs[i] = g; out = made.reduce((q, m) => setMasterGlyph(q, i, m.name, m), { ...out, glyphs }); changed.push(i);
+  });
+  return { project: out, changed, left };
+};
 
 /**
  * A variable font project from the masters, with a named style at each master and at the

@@ -52,15 +52,17 @@ export const strokeAtSide = (contours, advance, side, near = null) => {
  */
 export const checkJoins = (p, group) => {
   const seen = (joinGroups(p)[group] || []).map(x => { const cs = resolveContours(p, x.gid); return { ...x, s: strokeAtSide(cs, p.glyphs[x.gid].advance, x.side) }; });
-  const some = seen.filter(x => x.s); if (some.length < 2) return { usual: null, rows: [], checked: seen.length };
+  // letters say what is usual; conjuncts are made from them
+  const letters = seen.filter(x => !metaOf(p.glyphs[x.gid]).conjunct); const some = (letters.length > 1 ? letters : seen).filter(x => x.s); if (some.length < 2) return { usual: null, rows: [], checked: seen.length };
   const mid = median(some.map(x => x.s.mid));
   const again = seen.map(x => ({ ...x, s: strokeAtSide(resolveContours(p, x.gid), p.glyphs[x.gid].advance, x.side, mid) }));
-  const ok = again.filter(x => x.s); const usual = { mid: median(ok.map(x => x.s.mid)), thick: median(ok.map(x => x.s.thick)), slope: { left: median(ok.filter(x => x.side === 'left').map(x => x.s.slope)), right: median(ok.filter(x => x.side === 'right').map(x => x.s.slope)) } };
+  const ok = again.filter(x => x.s && some.some(o => o.gid === x.gid)); const usual = { mid: median(ok.map(x => x.s.mid)), thick: median(ok.map(x => x.s.thick)), slope: { left: median(ok.filter(x => x.side === 'left').map(x => x.s.slope)), right: median(ok.filter(x => x.side === 'right').map(x => x.s.slope)) } };
   usual.lo = usual.mid - usual.thick / 2; usual.hi = usual.mid + usual.thick / 2;
   const tol = p.upm * 0.006; const rows = [];
   again.forEach(({ gid, side, role, s }) => {
     const row = (kind, by) => rows.push({ gid, side, role, kind, by: r(by) });
     if (metaOf(p.glyphs[gid]).curs && group === 'joined') return; // its joins have places of their own
+    const { conjunct } = metaOf(p.glyphs[gid]); if (conjunct && conjunct.live !== false) return; // built again with its letters: bending it would not last
     if (!s) { if (group !== 'headline') row('gap', 0); return; } // some letters end their headline early, as খ and গ do
     if (Math.abs(s.mid - usual.mid) > tol) row('height', s.mid - usual.mid);
     else if (Math.abs(s.thick - usual.thick) > Math.max(tol, usual.thick * 0.12)) row('weight', s.thick - usual.thick);

@@ -4,7 +4,7 @@
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf, isConsonant, consonantsOf, CLUSTER_SEEDS } from './scripts';
 import { addNamed, joiningType, joiningSamples, ruleOutputs } from './joining';
 import { planLigatures, makeLigatures, nameFor } from './ligature';
-import { addGlyph, addParts } from './edits';
+import { addParts } from './edits';
 
 /** About 300 conjuncts in everyday Bangla, by first letter; reph, ra-phala and ya-phala forms included. */
 export const BANGLA_CONJUNCTS = [
@@ -170,15 +170,12 @@ export const makeConjunct = (p, result) => {
     if (!plan.length) return null;
     const made = makeLigatures(p, plan); return { project: made.project, gid: made.gids[0] };
   }
-  const taken = new Set(p.glyphs.map(g => g.name));
-  const stem = nameFor(p, result.text);
-  let name = stem; let k = 1;
-  while (taken.has(name)) name = `${stem}.${k++}`;
-  let q = addGlyph(p, { name, advance: 0 });
-  const gid = q.glyphs.length - 1;
+  // a rule that is there already names the glyph (one that was deleted comes back)
+  const had = ruleOutputs(p).get(`pres|${result.glyphs.join(' ')}`); if (byName.has(had)) return { project: p, gid: byName.get(had) };
+  let { project: q, gid } = addNamed(p, { name: had || nameFor(p, result.text), advance: 0 }); const { name } = q.glyphs[gid];
   q = addParts(q, gid, ids.filter(g => g !== hasanta).map(g => ({ src: q, gid: g }))).project;
   if (!q.glyphs[gid].advance) q = { ...q, glyphs: q.glyphs.map((g, i) => (i === gid ? { ...g, advance: Math.round(q.upm * 0.6) } : g)) };
-  q = { ...q, rules: [...(q.rules || []), { kind: 'sub', feature: 'pres', input: result.glyphs, output: name }] };
+  if (!had) q = { ...q, rules: [...(q.rules || []), { kind: 'sub', feature: 'pres', input: result.glyphs, output: name }] };
   return { project: q, gid };
 };
 

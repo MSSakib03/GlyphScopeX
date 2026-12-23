@@ -8,7 +8,7 @@
 //   =…       a formula: numbers, + - * / ( ), lsb("H") rsb("H") width("H"), l() r() w() for this
 //            glyph, and bare glyph names meaning the same field of that glyph: =(n+o)/2
 
-import { inkBounds } from './project';
+import { inkBounds, partsFirst } from './project';
 import { setSpacing } from './edits';
 
 const FIELD = { l: 'lsb', r: 'rsb', w: 'width' };
@@ -43,10 +43,10 @@ const tokenize = (s, known) => {
 /**
  * Work out every link in the project and move glyphs to match.
  * @param {object} p project
- * @param {{ only?: number[] }} [opts] only these glyphs and the ones that follow them
+ * @param {{ only?: number[], keep?: number[] }} [opts] only these glyphs and the ones that follow them; `keep`: stay as they are
  * @returns {{ project: object, problems: { gid: number, field: string, message: string }[], changed: number[] }}
  */
-export const resolveMetrics = (p, { only = null } = {}) => {
+export const resolveMetrics = (p, { only = null, keep = [] } = {}) => {
   const byName = new Map();
   const byChar = new Map();
   p.glyphs.forEach((g, i) => {
@@ -177,10 +177,12 @@ export const resolveMetrics = (p, { only = null } = {}) => {
     }
     targets = linked.filter(g => want.has(g));
   }
+  if (keep.length) { const still = new Set(keep); targets = targets.filter(g => !still.has(g)); }
 
   let q = p;
   const changed = [];
-  targets.forEach((gid) => {
+  // a letter takes the glyphs built from it along, so their own sides are set after its
+  partsFirst(p, targets).forEach((gid) => {
     const m = p.glyphs[gid].meta.metrics;
     const got = {};
     ['l', 'r', 'w'].forEach((k) => {
@@ -194,7 +196,7 @@ export const resolveMetrics = (p, { only = null } = {}) => {
     if (got.w !== undefined && rsb === undefined) rsb = got.w - (lsb !== undefined ? lsb : g0.lsb) - g0.inkW;
     const nl = lsb === undefined ? g0.lsb : lsb;
     const nr = rsb === undefined ? g0.rsb : rsb;
-    if (Math.round(nl) === Math.round(g0.lsb) && Math.round(nr) === Math.round(g0.rsb)) return;
+    if (q.glyphs[gid] === p.glyphs[gid] && Math.round(nl) === Math.round(g0.lsb) && Math.round(nr) === Math.round(g0.rsb)) return;
     q = setSpacing(q, gid, { lsb: Math.round(nl), rsb: Math.round(nr) });
     changed.push(gid);
   });
@@ -212,8 +214,8 @@ export const followMetrics = (prev, next) => {
   if (!changed.size) return next;
   const own = [...changed];
   for (let n = 0; n !== changed.size;) { n = changed.size; next.glyphs.forEach((g, i) => { if (g.components?.some(c => changed.has(c.glyph))) changed.add(i); }); }
-  const res = resolveMetrics(next, { only: [...changed] });
-  if (!res.changed.some(i => !own.includes(i))) return next;
+  const res = resolveMetrics(next, { only: [...changed], keep: own });
+  if (!res.changed.length) return next;
   const glyphs = res.project.glyphs.slice(); own.forEach((i) => { glyphs[i] = next.glyphs[i]; });
   return { ...res.project, glyphs };
 };

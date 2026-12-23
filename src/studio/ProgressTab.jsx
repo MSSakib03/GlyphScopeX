@@ -11,7 +11,7 @@ import { useT } from '../fontlab/i18n';
 import { verticalFrame } from '../fontlab/labUtils';
 import { GlyphThumb } from './FontTab';
 import { nextToDraw } from './drawingOrder';
-import { readKerning } from '../fontlab/engine/varLayout';
+import { readKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
 import { readLayoutSummary } from '../fontlab/engine/layout';
 import { missingJamo } from '../fontlab/engine/hangul';
 import { isVariable, hasInk } from '../fontlab/engine/project';
@@ -85,9 +85,9 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const rules = (project.rules || []).length;
   // what an opened font brought along in its own tables
   const came = useMemo(() => {
-    try { return { pairs: readKerning(project).size, features: new Set(readLayoutSummary(project.raw.GSUB).features.map(f => f.tag ?? f)).size }; } catch { return { pairs: 0, features: 0 }; } // tables that can't be read count as none
+    try { return { pairs: readKerning(project, { limit: ALL_PAIRS }).size, features: new Set(readLayoutSummary(project.raw.GSUB).features.map(f => f.tag ?? f)).size }; } catch { return { pairs: 0, features: 0 }; } // tables that can't be read count as none
   }, [project.raw]); // eslint-disable-line react-hooks/exhaustive-deps
-  const problems = issues.filter(i => i.severity === 'error').length;
+  const problems = issues.filter(i => i.severity === 'error').length; const warnings = issues.filter(i => i.severity === 'warning').length;
   const linked = live.filter(g => g.meta?.metrics && Object.values(g.meta.metrics).some(Boolean)).length;
 
   // letters keep the width every new glyph starts with until someone spaces them
@@ -109,7 +109,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
     { id: 'space', icon: MoveHorizontal, title: 'Space them', text: linked ? `${plural(linked, 'glyph')} ${linked === 1 ? 'follows' : 'follow'} others through spacing links.` : 'Set the side bearings in Metrics mode, or let the Studio space them (Metrics menu).', done: spaced, action: 'Space', go: () => onGo('space') },
     { id: 'kern', icon: Columns2, title: 'Kern the pairs that need it', text: [pairs && `${plural(pairs, 'pair')} kerned.`, came.pairs && `${plural(came.pairs, 'pair')} came with the font.`].filter(Boolean).join(' ') || 'No kerning yet.', done: pairs + came.pairs > 0, action: 'Kerning', go: () => onGo('kerning') },
     { id: 'features', icon: Replace, title: 'Conjuncts, joining forms, ligatures and marks', text: [rules && `${plural(rules, 'rule')} made here.`, came.features && `${plural(came.features, 'feature')} came with the font.`].filter(Boolean).join(' ') || 'Rules make conjuncts, ligatures and alternates appear while typing.', done: rules + came.features > 0, action: 'Features', go: () => onGo('features') },
-    { id: 'check', icon: ShieldCheck, title: 'Fix problems', text: problems ? `${plural(problems, 'problem')} to fix.` : 'Nothing serious found.', done: !problems, action: 'Problems', go: () => onGo('problems') },
+    { id: 'check', icon: ShieldCheck, title: 'Fix problems', text: problems ? `${plural(problems, 'problem')} to fix.` : `Nothing serious found${warnings ? `; ${plural(warnings, 'warning')}` : ''}.`, done: !problems, action: 'Problems', go: () => onGo('problems') },
     ...(isVariable(project) ? [] : [{ id: 'styles', icon: Bold, title: 'Make Bold, Italic and other weights', text: 'From the letters you drew, in one step.', done: false, action: 'Styles', go: () => onGo('styles') }]),
     { id: 'export', icon: Download, title: 'Download the font', text: 'As TTF, OTF, WOFF2 or a web kit.', done: false, action: 'Export', go: () => onGo('export') },
   ].map(s => (ONCE.has(s.id) ? { ...s, go: () => { visit(doc.id, s.id); s.go(); } } : s));
@@ -165,7 +165,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
                 <div key={r.id} className="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3">
                   <div className="flex items-center gap-2 mb-1.5">
                     <span className="flex-1 text-sm text-gray-800 dark:text-gray-100">{r.label}</span>
-                    <span className="text-xs tabular-nums text-gray-500">{r.done} / {r.total}</span>
+                    <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{r.done} / {r.total}</span>
                     {r.done >= r.total && <Check size={14} className="text-emerald-600" />}
                   </div>
                   <Bar done={r.done} total={r.total} />
@@ -190,13 +190,19 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
         <section>
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2 flex items-center gap-2"><Languages size={15} /> Languages the font writes</h2>
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
-            <p className="text-sm text-gray-800 dark:text-gray-100"><span className="text-2xl font-semibold tabular-nums text-brand-700 dark:text-brand-300 mr-1">{coverage.supported.length}</span> of {LANGUAGES.length} languages have every letter they need{coverage.near.length ? `, and ${coverage.near.length} more ${coverage.near.length === 1 ? 'is' : 'are'} a few letters short` : ''}.</p>
+            <p className="text-sm text-gray-800 dark:text-gray-100"><span className="text-2xl font-semibold tabular-nums text-brand-700 dark:text-brand-300 mr-1">{coverage.supported.length}</span> of {LANGUAGES.length} languages have every letter they need{coverage.near.length ? `, and ${coverage.near.length} more ${coverage.near.length === 1 ? 'is' : 'are'} a few letters short` : ''}{coverage.toDraw.length ? `. For ${coverage.toDraw.length} more every letter is in the font, some still to draw` : ''}.</p>
             {byScript.map(([sc, langs]) => (
               <div key={sc}>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{scriptName(sc)} · {langs.length}</div>
                 <div className="flex flex-wrap gap-1">{langs.slice(0, 60).map(l => <span key={l.code} className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-[11px] text-emerald-800 dark:text-emerald-300" title={l.code}>{l.name}</span>)}{langs.length > 60 && <span className="text-[11px] text-gray-500 dark:text-gray-400">+{langs.length - 60}</span>}</div>
               </div>
             ))}
+            {coverage.toDraw.length > 0 && (
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">To draw · {coverage.toDraw.length}</div>
+                <div className="flex flex-wrap gap-1">{coverage.toDraw.slice(0, 60).map(l => <span key={l.code} className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[11px] text-gray-700 dark:text-gray-300" title={l.code}>{l.name}</span>)}{coverage.toDraw.length > 60 && <span className="text-[11px] text-gray-500 dark:text-gray-400">+{coverage.toDraw.length - 60}</span>}</div>
+              </div>
+            )}
             {coverage.near.length > 0 && (
               <div>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">Nearly there</div>

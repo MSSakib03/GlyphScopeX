@@ -192,8 +192,18 @@ export const flatDeltas = (p, gid) => {
   };
   return flat(gid, 0);
 };
-/** The variation data of a glyph built from parts, once it is drawn out as plain contours. */
-export const flattenVariations = (p, gid) => (p.gvarInfo ? encodeGlyphVariations([...flatDeltas(p, gid).tuples.values()]) : null);
+/** The variation data of a glyph built from parts, once it is drawn out as plain contours. `turned`: which of them run the other way round then (their first point stays first). */
+export const flattenVariations = (p, gid, turned = []) => {
+  if (!p.gvarInfo) return null;
+  const tuples = [...flatDeltas(p, gid).tuples.values()];
+  if (turned.some(Boolean)) {
+    const order = []; let k = 0;
+    const count = (id, depth = 0) => { const g = p.glyphs[id]; if (g?.components?.length && depth < 16) g.components.forEach(c => count(c.glyph, depth + 1)); else (g?.contours || []).forEach((c) => { const own = c.map((_, i) => order.length + i); order.push(...(turned[k++] && own.length > 1 ? [own[0], ...own.slice(1).reverse()] : own)); }); };
+    count(gid);
+    tuples.forEach((t) => { ['x', 'y'].forEach((ax) => { t[ax] = [...order.map(i => t[ax][i]), ...t[ax].slice(order.length)]; }); });
+  }
+  return encodeGlyphVariations(tuples);
+};
 
 const packDeltas = (w, values) => {
   const v = values.map(n => Math.round(n));

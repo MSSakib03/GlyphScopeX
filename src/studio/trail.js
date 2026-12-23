@@ -12,7 +12,7 @@ const win = () => (typeof window === 'undefined' ? null : window);
 const load = () => { try { const v = JSON.parse(win()?.sessionStorage.getItem(STORE) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
 
 export const createTrail = (w = win()) => {
-  let entries = load(); let at = -1; let onGo = null; let landing = false; let last = 0;
+  let entries = load(); let at = -1; let onGo = null; let landing = false; let last = 0; let onWay = null;
   const stops = []; const subs = new Set();
   const save = () => { try { w.sessionStorage.setItem(STORE, JSON.stringify(entries.map((e, i) => (i < entries.length - 150 ? null : e)))); } catch { /* private window: only labels are lost after a reload */ } };
   const tell = () => { save(); subs.forEach(f => f()); };
@@ -23,6 +23,7 @@ export const createTrail = (w = win()) => {
 
   /** Say where one is now. A new place becomes a step; `soft` ones in quick succession become one. */
   const record = (place) => {
+    onWay = null;
     const cur = here(); const now = Date.now();
     if (!cur) { entries.push({ ...place, base: true }); at = entries.length - 1; write('replaceState'); last = now; tell(); return; }
     if (cur.key === place.key && !cur.skip) { entries[at] = { ...place, base: cur.base }; landing = false; save(); return; }
@@ -43,7 +44,7 @@ export const createTrail = (w = win()) => {
   const onPop = (e) => {
     const to = e.state?.gsx; if (to === undefined || to === null) return;
     const dir = to < at ? -1 : 1; let i0 = at; while (i0 > 0 && skipped(entries[i0])) i0--;
-    const from = entries[i0]; // the place on screen
+    const from = onWay || entries[i0]; onWay = null; // the place on screen (also while an empty step is passed over)
     at = to; const place = entries[to];
     if (stops.length && dir < 0) {
       // what was opened after the place one goes back to closes; places visited while it was open are steps of their own
@@ -51,7 +52,7 @@ export const createTrail = (w = win()) => {
       over.forEach((s) => { stops.splice(stops.indexOf(s), 1); s.popped = true; s.close(); });
       if (over.length) { if (!skipped(place) && from && place.key !== from.key) { landing = true; onGo?.(place); } tell(); return; }
     }
-    if (skipped(place) || (from && place.key === from.key)) { const i = step(dir); if (i !== null) { w.history.go(i - at); return; } }
+    if (skipped(place) || (from && place.key === from.key)) { const i = step(dir); if (i !== null) { onWay = from || null; w.history.go(i - at); return; } }
     if (!skipped(place)) { landing = true; onGo?.(place); }
     tell();
   };

@@ -4,7 +4,7 @@
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
 import { openProject, uniName, resolveContours, inkBounds } from './project';
 import { transformContours } from './outline';
-import { setOS2, setHead, setPost, setVerticalMetrics, setGlyphProps, renameFamily } from './edits';
+import { setOS2, setHead, setPost, setNames, setVerticalMetrics, setGlyphProps, renameFamily } from './edits';
 import { dottedCircle, notdefBox } from './shapes';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { FS } from './tables/os2';
@@ -19,6 +19,8 @@ export const METRIC_PRESETS = {
 const DRAWN_FORMAT = new Set([0x600, 0x601, 0x602, 0x603, 0x604, 0x605, 0x6DD, 0x70F, 0x890, 0x891, 0x8E2, 0x110BD, 0x110CD]);
 /** Invisible format characters (joiners, direction marks): no drawing and no width. */
 export const isFormat = (cp) => /\p{Cf}/u.test(String.fromCodePoint(cp)) && !DRAWN_FORMAT.has(cp);
+/** Characters that draw nothing: spaces, controls, joiners, variation selectors, the grapheme joiner, Hangul fillers, blank braille. */
+export const isBlank = (cp) => isFormat(cp) || /[\p{Z}\p{Cc}\p{Variation_Selector}\u034F\u115F\u1160\u3164\uFFA0\u2800]/u.test(String.fromCodePoint(cp));
 const WEIGHTS = { thin: 100, hairline: 100, extralight: 200, ultralight: 200, light: 300, book: 400, regular: 400, medium: 500, semibold: 600, demibold: 600, demi: 600, bold: 700, extrabold: 800, ultrabold: 800, black: 900, heavy: 900 };
 const plainStyle = (s) => s.toLowerCase().replace(/[\s_-]+/g, '');
 const weightOf = (style) => WEIGHTS[plainStyle(style).replace(/italic|oblique/, '')] || 400;
@@ -84,7 +86,12 @@ export const createFont = async ({ family, style: typed = 'Regular', upm = 1000,
     fsType: 0, achVendID: 'NONE',
   });
   p = setHead(p, { fontRevision: 1 });
-  p = renameFamily(p, family, style);
+  // the first file has these for 1000 units, and no underline
+  p = setOS2(p, Object.fromEntries(Object.keys(p.os2).filter(key => /^y(Sub|Super|Strike)/.test(key)).map(key => [key, Math.round(p.os2[key] * k)])));
+  p = setPost(p, { underlinePosition: Math.round(-upm * 0.1), underlineThickness: Math.round(upm * 0.05) });
+  // it also has records with nothing in them (copyright, designer, licence…)
+  p = { ...p, names: p.names.filter(n => typeof n.value !== 'string' || n.value.trim()) };
+  p = setNames(renameFamily(p, family, style), { 5: 'Version 1.000' });
   // the glyphs every font needs drawn
   const box = notdefBox(upm, m.capHeight);
   p = setGlyphProps(p, 0, { contours: box.contours, components: [], advance: box.advance, edited: true });
@@ -106,6 +113,15 @@ export const makeMonospaced = (p, width) => {
   const panose = [...(p.os2.panose || new Array(10).fill(0))]; if (!panose[0]) panose[0] = 2;
   if (panose[0] === 2) panose[3] = 9;
   return setOS2(setPost({ ...p, glyphs }, { isFixedPitch: 1 }), { panose });
+};
+
+/** The one width of a font made for code, or null: its fixed pitch flag is on and most of its characters have it. */
+export const fixedWidth = (p) => {
+  if (!p.post?.isFixedPitch) return null;
+  const n = new Map(); let all = 0;
+  p.glyphs.forEach((g) => { if (g.removed || !g.unicodes.length || !g.advance) return; all++; n.set(g.advance, (n.get(g.advance) || 0) + 1); });
+  const [width, count] = [...n].sort((a, b) => b[1] - a[1])[0] || [0, 0];
+  return count > all * 0.6 ? width : null;
 };
 
 /** Another font's vertical measures, at 1000 units per em (the form createFont takes). */

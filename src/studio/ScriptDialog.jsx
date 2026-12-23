@@ -10,6 +10,7 @@ import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { SCRIPT_SNIPPETS, SCRIPT_API, mergeScriptResult, insertIndent, useEscape } from './toolHelpers';
 import { fieldCls } from './styles';
+import { keyText } from './commands';
 
 const CODE_KEY = 'gsx.studio.script';
 const SAVED_KEY = 'gsx.lab.scripts';
@@ -112,7 +113,7 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
   return (
     <>
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start sm:items-center justify-center p-2 sm:p-6" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Script')} className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
+      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Script')} className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-gray-100 dark:border-gray-800">
           <Code2 size={16} className="text-brand-600 dark:text-brand-400" />
           <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Script')}</h2>
@@ -167,7 +168,7 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
-          <span className="mr-auto text-[11px] text-gray-500 dark:text-gray-400">{t('Ctrl+Enter runs it. Tab indents; Esc leaves the box. Changes come back as one undo step.')}</span>
+          <span className="mr-auto text-[11px] text-gray-500 dark:text-gray-400">{keyText(t('Ctrl+Enter runs it. Tab indents; Esc leaves the box. Changes come back as one undo step.'))}</span>
           <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Name to save it under')} aria-label={t('Name to save it under')} className={cn(fieldCls, 'w-40')} />
           <Button size="sm" variant="ghost" onClick={save} disabled={!name.trim()}><Save size={14} /> {t('Save')}</Button>
           <Button size="sm" onClick={run} disabled={running}><Play size={14} /> {running ? t('Running…') : t('Run')}</Button>

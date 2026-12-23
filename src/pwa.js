@@ -39,16 +39,20 @@ export const startPwa = ({ onReady, onUpdate } = {}) => {
   window.addEventListener('appinstalled', () => { installEvent = null; tellInstall(); });
   if (!import.meta.env.PROD || !canWorkOffline()) return;
   holdTabLock();
-  let firstTime = !navigator.serviceWorker.controller;
+  // No worker serves the page on the first visit, and none after a hard reload, although one is kept then
+  let unserved = !navigator.serviceWorker.controller;
+  let kept = false;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    // The first worker taking over is no update; any later one is
-    if (firstTime) { firstTime = false; return; }
+    // The first worker taking over is no update; any later one is. After a hard reload a new version takes
+    // over by itself, and the files of the one on the page are gone: only a reload puts that right
+    if (unserved) { unserved = false; if (kept) onUpdate?.(() => window.location.reload()); return; }
     if (reloading) return;
     reloading = true;
     window.location.reload();
   });
   const watch = (reg) => {
+    kept = !!reg.active;
     const offer = (worker) => onUpdate?.(() => worker.postMessage('skip-waiting'));
     // Opened or refreshed with a new version ready: nothing has been done on the page yet, so it is
     // taken at once. With other tabs open it is only offered, as taking it reloads them too.
@@ -67,7 +71,7 @@ export const startPwa = ({ onReady, onUpdate } = {}) => {
       worker?.addEventListener('statechange', () => {
         if (worker.state !== 'installed') return;
         if (navigator.serviceWorker.controller) offer(worker);
-        else onReady?.();
+        else if (!kept) onReady?.();
       });
     });
   };

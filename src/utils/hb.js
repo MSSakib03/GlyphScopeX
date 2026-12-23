@@ -9,8 +9,9 @@
 import hbWasmBase64 from 'harfbuzzjs/dist/harfbuzz.wasm?base64';
 import subsetWasmBase64 from 'harfbuzzjs/dist/harfbuzz-subset.wasm?base64';
 import { splitScriptRuns, visualRunOrder } from './scriptRuns';
-import { kernAsGposFile } from '../fontlab/engine/layoutMerge';
+import { kernAsGposFile, dropLostVariations } from '../fontlab/engine/layoutMerge';
 import { readSfnt, writeSfnt } from '../fontlab/engine/sfnt';
+import { readCmap, writeCmap } from '../fontlab/engine/tables/cmap';
 import { colorParts, subsetColr } from '../fontlab/engine/colorGradients';
 
 const base64ToBytes = (b64) => {
@@ -237,6 +238,8 @@ const SET_DROP_TABLE_TAG = 3;
 const SET_NAME_ID = 4;
 const SET_NAME_LANG_ID = 5;
 const SET_LAYOUT_FEATURE_TAG = 6;
+// tables without glyph ids that HarfBuzz would leave out: the font's languages
+const AS_THEY_ARE = ['meta', 'ltag'];
 // hb_subset_flags_t
 const FLAG_NO_LAYOUT_CLOSURE = 0x200;
 const FLAG_NO_HINTING = 0x1;
@@ -258,6 +261,8 @@ const FLAG_GLYPH_NAMES = 0x80;
  * @param {boolean} [opts.all]                keep every glyph, table and name
  * @param {boolean} [opts.dropHinting]
  * @param {boolean} [opts.closure]            also keep what features make from the kept glyphs (default)
+ * @param {boolean} [opts.keepIds]            glyphs keep their numbers; those left out are empty
+ * @param {boolean} [opts.split]              also keep the characters that shaping puts in place of the kept ones (default)
  * @returns {Promise<ArrayBuffer>} sfnt (TTF/OTF) data
  */
 /** Table tags of an sfnt font (TrueType/OpenType), or an empty set when it isn't one. */
@@ -272,15 +277,47 @@ const sfntTables = (bytes) => {
   return tags;
 };
 
-export const subsetFont = async (buffer, opts = {}) => {
+// Vowel signs that shapers take apart, where Unicode gives no canonical decomposition
+const SPLIT = new Map([[0x0E33, [0x0E4D, 0x0E32]], [0x0EB3, [0x0ECD, 0x0EB2]], ...[0x17BE, 0x17BF, 0x17C0, 0x17C4, 0x17C5].map(c => [c, [0x17C1]])]);
+const codes = (s) => Array.from(s, ch => ch.codePointAt(0));
+/**
+ * The characters a text needs in its font: the ones asked for, those they are shaped as (ো is set
+ * as ে + া), and the font's single characters for letters and marks asked for apart (ড + ় → ড়).
+ */
+const shapedAs = (unicodes, inFont) => {
+  const asked = new Set(unicodes); const all = new Set(asked);
+  asked.forEach((cp) => {
+    if ((cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF || (cp >= 0xAC00 && cp <= 0xD7A3 && inFont.has(cp))) return; // a Hangul syllable the font has is set whole
+    [...codes(String.fromCodePoint(cp).normalize('NFD')), ...(SPLIT.get(cp) || [])].forEach((c) => { if (inFont.has(c)) all.add(c); });
+  });
+  inFont.forEach((_, cp) => {
+    if (all.has(cp) || cp < 0xC0 || (cp >= 0xD800 && cp <= 0xDFFF)) return;
+    const parts = codes(String.fromCodePoint(cp).normalize('NFD'));
+    if (parts.length > 1 && parts.every(c => asked.has(c))) all.add(cp);
+  });
+  return all;
+};
+
+export const subsetFont = async (buffer, { split = true, ...opts } = {}) => {
   const tables = sfntTables(new Uint8Array(buffer));
   // kerning in an old 'kern' table beside a GPOS without any would be dropped: it goes into the GPOS
   let source = buffer;
   if (tables.has('kern') && tables.has('GPOS')) try { source = kernAsGposFile(buffer); } catch { /* unreadable: as it is */ }
-  if (!tables.has('COLR') || !tables.has('CPAL')) return runSubset(source, opts);
+  const { tables: own, flavor: kind } = readSfnt(source);
+  // anchors that point outside the font's variation data don't vary; HarfBuzz would drop them whole
+  if (tables.has('fvar') && tables.has('GPOS')) try { const mended = dropLostVariations(own.get('GPOS'), own.get('GDEF')); if (mended) { own.set('GPOS', mended); source = writeSfnt(own, kind); } } catch { /* unreadable: as it is */ }
+  const cmap = own.has('cmap') ? readCmap(own.get('cmap')) : null;
+  if (split && cmap && !opts.all && opts.unicodes) opts = { ...opts, unicodes: shapedAs(opts.unicodes, cmap.map) };
+  if (!tables.has('COLR') || !tables.has('CPAL')) {
+    const result = await runSubset(source, opts);
+    if (!cmap?.map.size || sfntTables(new Uint8Array(result)).has('cmap')) return result;
+    const { tables: made, flavor } = readSfnt(result);
+    made.set('cmap', keptCmap(cmap, opts.all ? null : await keptGlyphs(source, opts)));
+    return writeSfnt(made, flavor);
+  }
 
   // This build leaves the colour tables out, so they are made again for the glyphs that are kept
-  const { tables: own } = readSfnt(source); const colr = own.get('COLR');
+  const colr = own.get('COLR');
   let ids = null; let glyphIds = new Set(opts.glyphIds || []);
   if (opts.all) ids = new Map(Array.from({ length: glyphCount(own) }, (_, i) => [i, i]));
   else for (;;) { // the kept glyphs can bring colour layers, and those (by the font's rules) more glyphs
@@ -292,14 +329,19 @@ export const subsetFont = async (buffer, opts = {}) => {
   const { tables: out, flavor } = readSfnt(await runSubset(source, { ...opts, glyphIds }));
   const made = subsetColr(colr, ids);
   if (made) { out.set('COLR', made); out.set('CPAL', own.get('CPAL')); }
+  if (cmap?.map.size && !out.has('cmap')) out.set('cmap', keptCmap(cmap, ids));
   return writeSfnt(out, flavor);
 };
+
+/** The character map of a symbol or old Macintosh font, which HarfBuzz leaves out, for the kept glyphs (`ids`: old → new, null when all are). */
+const keptCmap = ({ map, symbol }, ids) => writeCmap(new Map([...map].map(([cp, g]) => [cp, ids ? ids.get(g) : g]).filter(([, g]) => g)), { symbol });
 
 const u16At = (b, at) => (b[at] << 8) | b[at + 1];
 const glyphCount = (tables) => u16At(tables.get('maxp'), 4);
 /** Which glyphs a subset keeps: old glyph id → new one. Read from a trial font whose widths are the glyph ids. */
 const keptGlyphs = async (buffer, opts) => {
   const { tables, flavor } = readSfnt(buffer); const n = glyphCount(tables);
+  if (tables.has('kern') && !tables.has('GPOS')) { const ids = await keptGlyphs(writeSfnt(new Map([...tables].filter(([t]) => t !== 'kern')), flavor), opts); return new Map([...ids.keys()].map(g => [g, g])); } // numbers stay (see runSubset)
   const hmtx = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { hmtx[i * 4] = i >> 8; hmtx[i * 4 + 1] = i & 255; }
   const hhea = tables.get('hhea').slice(); hhea[34] = n >> 8; hhea[35] = n & 255;
   ['HVAR', 'gvar', 'avar', 'MVAR', 'cvar', 'COLR', 'CPAL'].forEach(t => tables.delete(t));
@@ -309,7 +351,7 @@ const keptGlyphs = async (buffer, opts) => {
   return new Map(Array.from({ length: count }, (_, i) => [u16At(w, Math.min(i, m - 1) * 4), i]));
 };
 
-const runSubset = async (buffer, { unicodes = [], glyphIds = [], pin = null, ranges = null, all = false, dropHinting = false, closure = true } = {}) => {
+const runSubset = async (buffer, { unicodes = [], glyphIds = [], pin = null, ranges = null, all = false, dropHinting = false, closure = true, keepIds = false } = {}) => {
   const ex = await loadSubsetter();
   const bytes = new Uint8Array(buffer);
   const ptr = ex.malloc(bytes.byteLength);
@@ -343,6 +385,7 @@ const runSubset = async (buffer, { unicodes = [], glyphIds = [], pin = null, ran
     let flags = ex.hb_subset_input_get_flags(input) | FLAG_NOTDEF_OUTLINE | FLAG_GLYPH_NAMES;
     if (dropHinting) flags |= FLAG_NO_HINTING;
     if (!closure) flags |= FLAG_NO_LAYOUT_CLOSURE;
+    if (keepIds) flags |= FLAG_RETAIN_GIDS;
     // HarfBuzz drops the old 'kern' table and can't renumber its glyphs. A font whose only
     // kerning is there keeps the table as it is, with its glyph numbers unchanged.
     const tables = sfntTables(bytes);
@@ -351,6 +394,10 @@ const runSubset = async (buffer, { unicodes = [], glyphIds = [], pin = null, ran
       ex.hb_set_add(ex.hb_subset_input_set(input, SET_NO_SUBSET_TABLE_TAG), hbTag('kern'));
       flags |= FLAG_RETAIN_GIDS;
     }
+    AS_THEY_ARE.filter(t => tables.has(t)).forEach((t) => {
+      ex.hb_set_del(ex.hb_subset_input_set(input, SET_DROP_TABLE_TAG), hbTag(t));
+      ex.hb_set_add(ex.hb_subset_input_set(input, SET_NO_SUBSET_TABLE_TAG), hbTag(t));
+    });
     ex.hb_subset_input_set_flags(input, flags);
 
     if (pin) {

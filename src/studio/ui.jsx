@@ -2,24 +2,25 @@
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { cn } from '../utils/utils';
 import { backToButton, menuKeys, useDismiss, useMenuFocus } from './useDismiss';
 import { MENUS, canRun, showKeys } from './commands';
 import { useT } from '../fontlab/i18n';
 
 
-/** A square icon button with a tooltip; `active` shows it pressed. */
-export const IconBtn = ({ icon, label: rawLabel, keys, active = false, disabled = false, onClick, className, size = 16, ...rest }) => {
+/** A square icon button with a tooltip; `active` shows it pressed. `why`: it can't be used now, for this reason; a press says so. */
+export const IconBtn = ({ icon, label: rawLabel, keys, active = false, disabled = false, why = null, onClick, className, size = 16, ...rest }) => {
   const Icon = icon;
   const t = useT();
   const label = t(rawLabel);
   return (
   <button
-    type="button" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={active || undefined}
-    title={keys ? `${label} (${showKeys(keys)})` : label}
+    type="button" onClick={why ? () => toast(`${label}: ${t(why)}`, { id: 'cmd-why' }) : onClick} disabled={disabled} aria-disabled={why ? true : undefined} aria-label={label} aria-pressed={active || undefined}
+    title={`${keys ? `${label} (${showKeys(keys)})` : label}${why ? `: ${t(why)}` : ''}`}
     className={cn('shrink-0 inline-flex items-center justify-center rounded-md transition-colors disabled:opacity-35 disabled:pointer-events-none',
       'w-8 h-8 text-gray-600 dark:text-gray-300 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-gray-800 dark:hover:text-white',
-      active && 'bg-brand-100 text-brand-800 hover:bg-brand-100 dark:bg-brand-800 dark:text-white dark:hover:bg-brand-700', className)}
+      active && 'bg-brand-100 text-brand-800 hover:bg-brand-100 dark:bg-brand-800 dark:text-white dark:hover:bg-brand-700', why && 'opacity-35', className)}
     {...rest}
   ><Icon size={size} /></button>
   );
@@ -119,8 +120,15 @@ export const MenuBar = ({ menuItems, ctx, onRun }) => {
   );
 };
 
-/** A small pop-over attached to a button. */
-export const Popover = ({ button, children, align = 'left', className }) => {
+const acrossKeys = (e) => { // choices side by side: Left and Right as well
+  const key = { ArrowLeft: 'ArrowUp', ArrowRight: 'ArrowDown' }[e.key];
+  if (key) menuKeys({ key, currentTarget: e.currentTarget, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() }); else menuKeys(e);
+};
+/**
+ * A small pop-over attached to a button. `button` is given { open, toggle, aria }: `aria` goes on the button that opens it.
+ * `menu` is the name of a list of choices (children with a menuitem role): the keyboard moves through it.
+ */
+export const Popover = ({ button, children, align = 'left', className, menu = null, across = false }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef(null); const card = useRef(null);
   // a menu that would leave the window is moved back into it, and opens upwards when there is more room there
@@ -136,12 +144,13 @@ export const Popover = ({ button, children, align = 'left', className }) => {
     }
   }, [open]);
   useDismiss(open, () => setOpen(false), ref);
+  useMenuFocus(card, open && !!menu);
   const close = () => { backToButton(document.activeElement?.closest('[data-pop]')); setOpen(false); };
   return (
     <div ref={ref} data-pop className="relative">
-      {button({ open, toggle: () => setOpen(o => !o) })}
+      {button({ open, toggle: () => setOpen(o => !o), aria: { 'aria-haspopup': 'menu', 'aria-expanded': open } })}
       {open && (
-        <div ref={card} className={cn('absolute top-full mt-1 z-50 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl', align === 'right' ? 'right-0' : 'left-0', className)}>
+        <div ref={card} {...(menu && { role: 'menu', 'aria-label': menu, onKeyDown: across ? acrossKeys : menuKeys })} className={cn('absolute top-full mt-1 z-50 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl', align === 'right' ? 'right-0' : 'left-0', className)}>
           {typeof children === 'function' ? children({ close }) : children}
         </div>
       )}

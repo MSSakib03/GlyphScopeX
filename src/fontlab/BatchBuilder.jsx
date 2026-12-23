@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { saveAs } from 'file-saver';
 import { ChevronLeft, Layers, Download, CheckCircle2, Loader2 } from 'lucide-react';
@@ -8,6 +8,7 @@ import { familyName, styleName, isVariable } from './engine/project';
 import { applyBatch, familyExtent, EMBEDDING, BATCH_NAMES } from './engine/batch';
 import { buildFontFile, defaultFileStem, zipFiles } from './labExport';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
+import { useOpenProjects, revOf } from './useOpenProjects';
 
 const FORMATS = [{ value: 'ttf', label: 'TTF' }, { value: 'woff2', label: 'WOFF2' }, { value: 'woff', label: 'WOFF' }];
 
@@ -34,12 +35,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
     setKnown(ids);
     setChosen(c => [...c.filter(id => ids.includes(id)), ...fontList.filter(f => !known.includes(String(f.id)) && !own.includes(f.fileName)).map(f => String(f.id))]);
   }
-  const [loaded, setLoaded] = useState({});
-  useEffect(() => {
-    let live = true;
-    chosen.filter(id => loaded[id] === undefined).forEach(id => openSource(id).then(p => { if (live) setLoaded(l => ({ ...l, [id]: p || false })); }));
-    return () => { live = false; };
-  }, [chosen, loaded, openSource]);
+  const loaded = useOpenProjects(fontList, chosen, openSource);
   const fonts = chosen.map(id => ({ id, entry: fontList.find(f => String(f.id) === id), project: loaded[id] })).filter(f => f.entry && f.project);
   const unreadable = chosen.filter(id => loaded[id] === false).length;
   const ready = fonts.length > 0 && fonts.length + unreadable === chosen.length;
@@ -63,7 +59,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
   const [busy, setBusy] = useState(null); // progress text
   const [done, setDone] = useState(null); // [{ name, changes, files }]
 
-  const extent = useMemo(() => (ready ? familyExtent(fonts.map(f => f.project)) : null), [ready, fonts.map(f => f.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const extent = useMemo(() => (ready ? familyExtent(fonts.map(f => f.project)) : null), [ready, fonts.map(f => revOf(f.entry.buffer)).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const upm = fonts[0]?.project.upm || 1000;
   const firstFamily = fonts[0] ? familyName(fonts[0].project) : '';
   const anyVariable = fonts.some(f => isVariable(f.project));

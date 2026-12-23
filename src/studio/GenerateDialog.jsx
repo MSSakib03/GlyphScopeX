@@ -11,6 +11,7 @@ import { useT } from '../fontlab/i18n';
 import { makeSmallCaps, makeFigures } from '../fontlab/engine/generators';
 import { loadPathOps } from '../fontlab/engine/pathops';
 import { plannedSmallCaps, plannedFigures, smallCapHeights, useEscape } from './toolHelpers';
+import { dialogBody, dialogFit } from './styles';
 import NumberField from './NumberField';
 
 const Names = ({ list, t }) => (
@@ -18,6 +19,9 @@ const Names = ({ list, t }) => (
     {list.length ? `${plural(list.length, 'new glyph')}: ${list.slice(0, 12).join(' ')}${list.length > 12 ? '…' : ''}` : t('Nothing to make: they are there already, or the font has none of the glyphs they come from.')}
   </p>
 );
+
+/** The names a section makes, first to last, and the features that use them. */
+const made = (list, tags) => [list.length > 1 ? `${list[0]} … ${list[list.length - 1]}` : list[0], tags].filter(Boolean).join(' · ');
 
 const GenerateDialog = ({ project, apply, onClose }) => {
   const t = useT();
@@ -61,19 +65,19 @@ const GenerateDialog = ({ project, apply, onClose }) => {
 
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[8vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Generate glyphs')} className="w-full max-w-lg rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl">
-        <div className="flex items-center gap-2 px-4 h-11 border-b border-gray-100 dark:border-gray-800">
+      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Generate glyphs')} className={cn(dialogFit, 'w-full max-w-lg rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl')}>
+        <div className="shrink-0 flex items-center gap-2 px-4 h-11 border-b border-gray-100 dark:border-gray-800">
           <Sparkles size={16} className="text-brand-600 dark:text-brand-400" />
           <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Generate glyphs')}</h2>
           <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={16} /></button>
         </div>
-        <div className="p-4 space-y-4">
+        <div className={cn(dialogBody, 'p-4 space-y-4')}>
           <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Scaled copies whose strokes are made heavier again, so they keep the weight of the font. Each comes with the rule that uses it.')}</p>
 
           <section className={cn('rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2', !doSc && 'opacity-60')}>
             <label className="flex items-center gap-2 text-[13px] font-medium text-gray-800 dark:text-gray-100">
               <input type="checkbox" checked={doSc} onChange={(e) => setDoSc(e.target.checked)} />
-              {t('Small capitals')} <span className="font-normal text-[11px] text-gray-500 dark:text-gray-400">a.sc … z.sc · smcp, c2sc</span>
+              {t('Small capitals')} <span className="font-normal text-[11px] text-gray-500 dark:text-gray-400">{made(sc, 'smcp, c2sc')}</span>
             </label>
             <div className="grid grid-cols-2 gap-2">
               <NumberField label={t('Height (units)')} value={scHeight} onChange={setScHeight} min={1} disabled={!doSc} title={t('Capitals are {c}, the x-height is {x}.', { c: heights.cap, x: heights.xh })} />
@@ -85,7 +89,7 @@ const GenerateDialog = ({ project, apply, onClose }) => {
           <section className={cn('rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2', !doFig && 'opacity-60')}>
             <label className="flex items-center gap-2 text-[13px] font-medium text-gray-800 dark:text-gray-100">
               <input type="checkbox" checked={doFig} onChange={(e) => setDoFig(e.target.checked)} />
-              {t('Superscript and subscript figures')} <span className="font-normal text-[11px] text-gray-500 dark:text-gray-400">one.sups, one.subs · sups, subs</span>
+              {t('Superscript and subscript figures')} <span className="font-normal text-[11px] text-gray-500 dark:text-gray-400">{made(figAll, 'sups, subs')}</span>
             </label>
             <div className="grid grid-cols-2 gap-2">
               <NumberField label={t('Size (% of the digits)')} value={figScale} onChange={setFigScale} min={5} max={100} disabled={!doFig} />
@@ -95,7 +99,7 @@ const GenerateDialog = ({ project, apply, onClose }) => {
             <Names list={figAll} t={t} />
           </section>
         </div>
-        <div className="flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
+        <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
           <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
           <Button onClick={run} disabled={!total || busy}>{busy ? t('Loading…') : t('Make {n}', { n: plural(total, 'glyph') })}</Button>
         </div>

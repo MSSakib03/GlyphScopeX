@@ -1,11 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { ChevronLeft, Spline, Plus, Trash2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Button, OpenFontsButton } from '../components/UIComponents';
 import { cn, plural, isVariableFont, getFontFamilyName } from '../utils/utils';
 import { compileProject, familyName, styleName, isVariable } from './engine/project';
 import { guessDesignSpace, checkMasters, buildVariable, styleForLocation, WEIGHT_NAMES, WIDTH_CLASS_PERCENT, AXIS_NAMES } from './engine/variable';
+import { setNames } from './engine/edits';
+import { getName, uniqueName } from './engine/tables/name';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
+import { useOpenProjects, revOf } from './useOpenProjects';
+import { variableFamily } from './builtNames';
+
 
 const PROBLEM_TEXT = {
   missing: 'missing from',
@@ -31,7 +36,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
     const best = [...groups.values()].sort((x, y) => y.size - x.size)[0];
     return best && best.size >= 2 ? [...best.values()] : [];
   });
-  const [loaded, setLoaded] = useState({}); // id → project
+  const loaded = useOpenProjects(fontList, chosen, openSource); // id → project
   const [busy, setBusy] = useState(false);
   const [space, setSpaceState] = useState(null); // { axes: [{tag,name}], locations: {id: {tag: v}}, defaultId, typed }
   const setSpace = (fn) => setSpaceState(s => ({ ...fn(s), typed: true }));
@@ -42,17 +47,12 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
   const [maps, setMaps] = useState({}); // avar: axis tag → [[style value, design value], …]
   const [perMaster, setPerMaster] = useState(true); // kerning and mark positions from every master
 
-  useEffect(() => {
-    let live = true;
-    chosen.filter(id => loaded[id] === undefined).forEach(id => openSource(id).then(p => { if (live) setLoaded(l => ({ ...l, [id]: p || false })); }));
-    return () => { live = false; };
-  }, [chosen, loaded, openSource]);
 
   const masters = chosen.map(id => ({ id, entry: fontList.find(f => String(f.id) === id), project: loaded[id] })).filter(m => m.entry && m.project);
   const unreadable = chosen.filter(id => loaded[id] === false).map(id => fontList.find(f => String(f.id) === id)?.name).filter(Boolean);
   const reading = chosen.some(id => loaded[id] === undefined && fontList.some(f => String(f.id) === id));
   const ready = !reading && masters.length >= 2;
-  const mastersKey = masters.map(m => m.id).join();
+  const mastersKey = masters.map(m => `${m.id}:${revOf(m.entry.buffer)}`).join();
 
   // a first guess at the design space whenever the set of masters changes; what was typed stays,
   // and only the fonts that are new get a place
@@ -65,7 +65,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
       const placed = Object.fromEntries(masters.filter(m => !space.locations[m.id]).map(m => [m.id, Object.fromEntries(space.axes.map(a => [a.tag, own(m, a.tag)]))]));
       setSpace(s => ({ ...s, locations: { ...s.locations, ...placed }, defaultId: masters.some(m => m.id === s.defaultId) ? s.defaultId : masters[g.defaultIndex].id }));
     } else setSpaceState({ axes: g.axes.map(a => ({ tag: a.tag, name: a.name })), locations: Object.fromEntries(masters.map((m, i) => [m.id, g.locations[i]])), defaultId: masters[g.defaultIndex].id });
-    if (!familyTyped) setFamily(familyName(masters[g.defaultIndex].project));
+    if (!familyTyped) setFamily(variableFamily(familyName(masters[g.defaultIndex].project)));
   }
 
   const design = useMemo(() => {
@@ -87,7 +87,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
     // the location says nothing of italics when every font is one
     const isItalic = (s) => /italic|oblique/i.test(s);
     const italics = masters.every(m => isItalic(styleName(m.project))) && !axes.some(a => a.tag === 'ital' || a.tag === 'slnt');
-    const nameAt = (location) => { const s = styleForLocation(location, axes); return !italics ? s : s === 'Regular' ? 'Italic' : `${s} Italic`; };
+    const nameAt = (location) => styleForLocation(location, axes, { italic: italics });
     masters.forEach((m, i) => add(`font ${m.id}`, locations[i], axes.length === 1 && axes[0].tag === 'wght' ? nameAt(locations[i]) : styleName(m.project)));
     const w = axes.find(a => a.tag === 'wght');
     if (w) WEIGHT_NAMES.forEach(([v]) => { const location = { ...Object.fromEntries(axes.map(a => [a.tag, a.default])), wght: v }; if (v > w.min && v < w.max) add(`weight ${v}`, location, nameAt(location)); });
@@ -114,16 +114,22 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
     const tag = ['wdth', 'opsz', 'slnt', 'XTRA', ...s.axes.map((_, i) => `AXS${i + 2}`)].find(t => !s.axes.some(a => a.tag === t));
     return { ...s, axes: [...s.axes, { tag, name: AXIS_NAMES[tag] || 'Custom' }], locations: Object.fromEntries(Object.entries(s.locations).map(([id, l]) => [id, { ...l, [tag]: tag === 'wdth' ? 100 : 0 }])) };
   });
-  const removeAxis = (i) => setSpace(s => ({ ...s, axes: s.axes.filter((_, k) => k !== i) }));
+  const removeAxis = (i) => {
+    const { tag } = space.axes[i];
+    setTakenTag(null);
+    setMaps(m => Object.fromEntries(Object.entries(m).filter(([t]) => t !== tag))); // added again, the axis starts afresh
+    setSpace(s => ({ ...s, axes: s.axes.filter((_, k) => k !== i) }));
+  };
 
   const build = async () => {
     setBusy(true);
     try {
-      const fam = family.trim() || familyName(masters[design.defaultIndex].project);
+      const fam = family.trim() || variableFamily(familyName(masters[design.defaultIndex].project));
       const avar = Object.fromEntries(Object.entries(maps).map(([tag, rows]) => [tag, rows.filter(([u, d]) => u !== '' && d !== '').map(([u, d]) => [Number(u), Number(d)]).filter(([u, d]) => Number.isFinite(u) && Number.isFinite(d))]));
       const { project, report } = buildVariable(masters.map(m => m.project), { axes: design.axes, locations: design.locations, defaultIndex: design.defaultIndex, instances: picked.map(s => ({ name: s.name, location: s.location })), family: fam, avar, layout: perMaster });
-      const bytes = compileProject(project);
-      await onBuilt(bytes, { name: `${fam} Variable`, sourceName: masters.map(m => m.entry.fileName).join(', ') });
+      // the unique ID of the default font belongs to that font
+      const bytes = compileProject(setNames(project, { 3: uniqueName(project, getName(project.names, 6)) }));
+      await onBuilt(bytes, { name: variableFamily(fam), sourceName: masters.map(m => m.entry.fileName).join(', ') });
       const lay = report.layout || {};
       const parts = [lay.kerning ? `${plural(lay.kerning, 'kerning pair')} and ` : '', lay.anchors ? `${plural(lay.anchors, 'mark group')} ` : ''].join('');
       toast.success(`${report.problems.length ? `Built. ${plural(report.problems.length, 'glyph')} ${report.problems.length === 1 ? 'stays' : 'stay'} fixed at the default style.` : 'Built the variable font.'}${parts ? ` ${parts.replace(/ and $/, ' ')}change with the style.` : ''}${report.hinting ? ' The hinting of one style does not fit the others, so it was left out.' : ''}`);
@@ -132,6 +138,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
   };
 
   const nameOf = (m) => `${familyName(m.project)} ${styleName(m.project)}`;
+  const sameName = masters.find(m => familyName(m.project).toLowerCase() === family.trim().toLowerCase());
   return (
     <div className="max-w-4xl mx-auto py-2 sm:py-4 space-y-4 animate-fade-in">
       <div className="flex items-center gap-2">
@@ -156,6 +163,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
             ))}
           </div>
         )}
+        {statics.length >= 2 && onOpenFonts && <OpenFontsButton onFiles={onOpenFonts} label="Open more fonts" />}
         {chosen.length >= 2 && reading && <p className="text-xs text-gray-500 dark:text-gray-400">Reading the fonts…</p>}
         {unreadable.length > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">{unreadable.join(', ')} can’t be used here and will be left out.</p>}
         {masters.some(m => isVariable(m.project)) && <p className="text-xs text-amber-600 dark:text-amber-400">Pick static fonts only.</p>}
@@ -256,6 +264,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
               </div>
             </details>
             <label className="block max-w-sm"><span className={labelCls}>Family name</span><input value={family} onChange={(e) => { setFamily(e.target.value); setFamilyTyped(true); }} className={cn(fieldCls, 'mt-0.5')} /></label>
+            {sameName && <p className="text-xs text-amber-600 dark:text-amber-400">{familyName(sameName.project)} is the name of the fonts it is made from. Installed beside them, one would take the place of the other.</p>}
             <Button disabled={busy || design.missing || design.sameSpot || !!design.badTag || !picked.length} onClick={build}><Spline size={15} /> {busy ? 'Building…' : 'Build the variable font'}</Button>
           </div>
         </>

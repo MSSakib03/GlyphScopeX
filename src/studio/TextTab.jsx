@@ -4,6 +4,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNow } from './useNow';
+import { useNarrow } from './useDismiss';
 import { ChevronLeft, ChevronRight, Maximize, Type, ArrowDownToLine } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn } from '../utils/utils';
@@ -35,7 +36,8 @@ import { glyphPath, verticalFrame, charOf } from '../fontlab/labUtils';
 import { inkSpans, stemAt, explicitContours, moveEdges, setStemWidth, commonStems, nextStem, thicknessMap, thicknessHue } from '../fontlab/engine/stems';
 import { autoPair } from '../fontlab/engine/autoSides';
 import { ghostSize, ghostBox, hasStartWidth, setOwnWidth, GHOST_FONT } from './ghost';
-import { dialogOpen } from './tools';
+import { dialogOpen, onlyClicked } from './tools';
+import { asInk, fieldTakes, keyText, pickAgain } from './commands';
 import { fieldCls } from './styles';
 import { colorDrawing } from '../fontlab/engine/color';
 import ColorPaths from './ColorPaths';
@@ -55,13 +57,13 @@ const inside = (poly, x, y) => {
 
 const MODES = [
   { id: 'draw', label: 'Draw', key: '1' },
-  { id: 'space', label: 'Space', key: '2' },
-  { id: 'kern', label: 'Kern', key: '3' },
+  { id: 'space', label: 'Metrics', key: '2' },
+  { id: 'kern', label: 'Kerning', key: '3' },
 ];
 const HIT = 7; // px
 const PANELS = '[role="dialog"],[role="menu"],[role="listbox"]';
 /** Whether the keyboard was moved to this control: then Space, Enter and Tab are its own. A click with the mouse leaves them to the canvas. */
-const keyedControl = (t) => !!t?.matches?.(':focus-visible') && t !== document.body && !t.matches('svg');
+const keyedControl = (t) => !!t?.matches?.('button,a,input,select,textarea,summary,[tabindex]') && !t.matches('svg') && !onlyClicked(t);
 const r = Math.round;
 const PAINT = ['brush', 'pencil', 'eraser', 'stroke'];
 /** b, turned about a to the nearest 45°. */
@@ -178,7 +180,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   useEffect(() => {
     const left = wasOn.current; const old = penNow.current; wasOn.current = current;
     // a contour the pen only began in the glyph being left goes with the pen
-    if (old && left !== null && left !== current) apply((p) => { const c = p.glyphs[left]?.contours?.[old.ci]; return c && c.length < 3 ? setOutline(p, left, { contours: p.glyphs[left].contours.filter((_, i) => i !== old.ci) }) : p; }, 'Removed an unfinished contour');
+    if (old && left !== null && left !== current) apply((p) => { const cs = p.glyphs[left]?.contours; const c = cs?.[old.ci]; const next = !c ? cs : c.length < 3 ? cs.filter((_, i) => i !== old.ci) : asInk(cs, old.ci); return next === cs ? p : setOutline(p, left, { contours: next }); }, 'Ended an unfinished contour');
     setDraft(null); setPen(null); setRapid(null); setStem(null); setMenu(null); setStemPick(null); setStemHover(null);
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setLine(null); }, [current, tool, mode, setLine]);
@@ -250,6 +252,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // What floats at the top stands under the tool's options, which take one row or more
+  const phone = useNarrow(640); const [barEnd, setBarEnd] = useState(0); const under = Math.max(64, barEnd + 6);
+  const [rem] = useState(() => (typeof document === 'undefined' ? 1 : (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16)); // larger browser text takes more of the room
+  const roomAbove = (size.w < 1000 * rem && !phone ? 98 : 66) * rem; // for as many rows as the longest options take at this width: a fixed measure, so the letter holds still when they change
   // A glyph on its own fills the window. What it is fitted to is read when it opens (or on Fit),
   // so the view holds still while it is drawn
   const alone = mode === 'draw' && layout.length === 1 && !isMark && !!g;
@@ -267,19 +273,19 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const fitView = useCallback(() => {
     if (fitBox) {
       // beside the panel at the right (how to begin, or the variations), when there is room
-      const right = fitBox.side && size.w > 640 ? fitBox.side : 50; const w = size.w - 40 - right; const h = size.h - 66 - 62;
+      const right = fitBox.side && size.w > 640 ? fitBox.side : 50; const w = size.w - 40 - right; const h = size.h - roomAbove - 62;
       const s = Math.max(0.01, Math.min(w / (fitBox.x1 - fitBox.x0), h / (fitBox.y1 - fitBox.y0), 2));
-      return { s, ox: 40 + (w - (fitBox.x0 + fitBox.x1) * s) / 2, oy: 66 + (h + (fitBox.y0 + fitBox.y1) * s) / 2 };
+      return { s, ox: 40 + (w - (fitBox.x0 + fitBox.x1) * s) / 2, oy: roomAbove + (h + (fitBox.y0 + fitBox.y1) * s) / 2 };
     }
     const width = Math.max(project.upm, ...layout.map(it => it.x + it.advance));
     const height = lineGap * baseLayout.lines;
-    const [above, below] = mode === 'draw' ? [66, 58] : [30, 40];
+    const [above, below] = mode === 'draw' ? [roomAbove, 58] : [30, 40];
     const high = (size.h - above - below) / height;
     // a long line is not shrunk until nobody can read it: it runs on past the window, with the letter at hand in the middle
-    const s = Math.max(0.01, Math.min(Math.max((size.w - 130) / width, mode === 'draw' ? 0 : Math.min(high, (size.w - 130) / (project.upm * 4.5))), high, 1.2));
+    const s = Math.max(0.01, Math.min(Math.max((size.w - 130) / width, Math.min(high, (size.w - 130) / (project.upm * 4.5))), high, 1.2));
     const over = width * s > size.w - 80;
     return { s, ox: over ? Math.min(40, Math.max(size.w - 40 - width * s, size.w / 2 - midAt * s)) : Math.max(40, (size.w - width * s) / 2), oy: above + frame.top * s + Math.max(0, (size.h - above - below - height * s) / 2) };
-  }, [project.upm, layout, lineGap, baseLayout.lines, size, frame.top, mode, fitBox, midAt]);
+  }, [project.upm, layout, lineGap, baseLayout.lines, size, frame.top, mode, fitBox, midAt, roomAbove]);
   const fitNow = () => setTab({ view: null, fitAt: Date.now() });
   const view = tab.view || fitView();
   const paleX = !pale ? 0 : g.meta?.guide && !empty ? g.meta.guide.x : takesWidth ? 0 : (g.advance - pale.advance) / 2;
@@ -431,10 +437,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   const addGuide = (gd) => { if (current !== null) apply((p) => setMeta(p, [current], { guides: [...(p.glyphs[current].meta?.guides || []), gd] }), 'Added a guide'); };
   // the control bar edits the glyph's outline with these
-  const editFromBar = (fn, label, { pathOps = false } = {}) => {
+  const editFromBar = (fn, label, { pathOps = false, moved = false } = {}) => {
     if (current === null || !g) return;
     // from the outline as it is by then: the shape tools may still have been loading
-    const go = () => apply((p) => { const was = p.glyphs[current].contours; const next = fn(was); return next && next !== was ? setOutline(p, current, { contours: next }) : p; }, label);
+    const go = () => apply((p) => { const was = p.glyphs[current].contours; const next = fn(was); if (!next || next === was) return p; if (moved) setPointSel(sel => pickAgain(was, next, sel)); return setOutline(p, current, { contours: next }); }, label);
     if (pathOps) loadPathOps().then(go).catch(() => toast.error('The shape tools could not load.'));
     else go();
   };
@@ -536,7 +542,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     // the selection's box: its handles resize, just outside a corner turns
     if (tool === 'select' && selBox) {
       const h = boxHit(L.sx, L.sy);
-      if (h) { drag.current = { kind: h === 'rotate' ? 'turn' : 'resize', handle: h, start: L, base: contours, keys: pointSel, box: selBox }; return; }
+      if (h) { drag.current = { kind: h === 'rotate' ? 'turn' : 'resize', handle: h, start: L, base: contours, keys: movingSet(contours, pointSel), box: selBox }; return; }
     }
     // the picture to trace: drag to move it, its corners to resize it
     if (tool === 'image') {
@@ -622,7 +628,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       if (flat) setPointSel(keys);
       const b = boundsOfKeys(contours, keys);
       if (!b) return;
-      drag.current = { kind: tool === 'rotate' ? 'turn' : 'scale', start: L, base: contours, keys, box: b };
+      drag.current = { kind: tool === 'rotate' ? 'turn' : 'scale', start: L, base: contours, keys: movingSet(contours, keys), box: b }; // (the handles of the chosen points go along)
       return;
     }
     if (tool === 'brush') { const first = { x: L.gx, y: L.gy, ...handOf(e) }; drag.current = { kind: 'brush', pts: [first] }; setStroke({ line: [first], raw: [first] }); return; }
@@ -802,7 +808,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (d.kind === 'warp') {
       const nodes = d.nodes.map((n, i) => (i === d.ni ? { x: r(n.x + L.gx - d.start.gx), y: r(n.y + L.gy - d.start.gy) } : n));
       setWarpNodes(nodes);
-      setDraft(meshWarp(d.base, pointSel.size > 1 ? pointSel : null, warpBox, nodes));
+      setDraft(meshWarp(d.base, pointSel.size > 1 ? movingSet(d.base, pointSel) : null, warpBox, nodes));
       return;
     }
     if (d.kind === 'penclose') { if (d.pull || Math.hypot(L.sx - d.start.sx, L.sy - d.start.sy) > 5) { d.pull = { x: L.gx, y: L.gy }; setDraft(penClose(d.base, d.pen, d.pull)); } return; }
@@ -888,7 +894,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         const piece = strokePiece({ line: line.pts, raw: d.pts, size: brushWidth, brush: brushTip, steadyBy: line.straight ? 0 : (tab.brushSteady ?? 3) * 6 / s, tolerance: Math.max(1, Math.min(1.2 / s, brushWidth * 0.05)) });
         const band = drawPiece(project, piece);
         rememberBrush(brushTip, brushWidth, project.upm);
-        if (band.length) commitOutline(cs => [...cs, ...band], d.pts.length < 2 ? 'Made a dot' : 'Painted with the brush', q => addPiece(q, current, piece, band));
+        if (!band.length) return;
+        setPointSel(new Set()); // the shape chosen before is not what Scale and the like mean now
+        commitOutline(cs => [...cs, ...band], d.pts.length < 2 ? 'Made a dot' : 'Painted with the brush', q => addPiece(q, current, piece, band));
       }).catch(() => toast.error('The shape tools could not load.'));
       return;
     }
@@ -934,7 +942,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       setStroke(null);
       const c = fitFreehand(d.pts.map(p => ({ x: p.x, y: p.y })), { tolerance: Math.max(2, (tab.pencilTol ?? 4) / s) });
       const b = c && exactBounds([c]);
-      if (b && Math.min(b.xMax - b.xMin, b.yMax - b.yMin) * s > 2) commitOutline(cs => [...cs, c], 'Drew with the pencil');
+      if (b && Math.min(b.xMax - b.xMin, b.yMax - b.yMin) * s > 2) addDrawn(c, 'Drew with the pencil');
       else toast('The pencil draws the edge of a shape: go round it. For a line, take the Brush (B).', { id: 'pencil' });
       return;
     }
@@ -948,6 +956,11 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         setPointSel(new Set()); commitOutline(cs => eraseAlong(cs, d.pts, width), 'Erased');
       }).catch(() => toast.error('The shape tools could not load.'));
     }
+  };
+  /** Add a shape drawn by hand, and select it as the rectangle does. */
+  const addDrawn = (c, label) => {
+    let at = -1; commitOutline((cs) => { at = cs.length; return asInk([...cs, c], at); }, label);
+    if (at >= 0) setPointSel(new Set(c.map((_, pi) => keyOf(at, pi))));
   };
   /** A straight segment becomes a curve, and a curve a straight line. */
   const bendSegment = (near, want = 'auto') => {
@@ -992,7 +1005,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         ['Add a point here', () => { const res = insertPoint(g.contours, near.ci, near.seg, near.t); setPointSel(new Set([res.key])); commitOutline(res.contours, 'Added a point'); }],
         [near.seg.kind === 'line' ? 'Make it a curve' : 'Make it straight', () => bendSegment(near)],
         ['Select the contour', () => setPointSel(new Set(g.contours[near.ci].map((_, pi) => keyOf(near.ci, pi))))],
-        ['Reverse the contour', () => commitOutline(g.contours.map((c, i) => (i === near.ci ? reverseContour(c) : c)), 'Reversed')],
+        ['Reverse the contour', () => { const next = g.contours.map((c, i) => (i === near.ci ? reverseContour(c) : c)); setPointSel(pickAgain(g.contours, next, pointSel)); commitOutline(next, 'Reversed'); }],
         ['Delete the contour', () => { setPointSel(new Set()); commitOutline(g.contours.filter((_, i) => i !== near.ci), 'Deleted a shape'); }], '-',
       ];
     }
@@ -1005,7 +1018,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const closeRapid = (pts) => {
     setRapid(null);
     const c = pts && rapidContour(pts);
-    if (c) commitOutline([...g.contours, c], 'Drew with the rapid pen');
+    if (c) addDrawn(c, 'Drew with the rapid pen');
   };
 
   // Pen: click for a corner, drag for a smooth point, click the first point to close
@@ -1070,11 +1083,20 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (!pen) return;
     const c = g?.contours[pen.ci];
     if (c && c.length < 3) apply((p) => setOutline(p, current, { contours: p.glyphs[current].contours.filter((_, i) => i !== pen.ci) }), 'Removed an unfinished contour');
-    setLeftOff(c && c.length >= 3 ? { gid: current, pen, n: c.length } : null);
+    // a shape left open is ink too: turned the right way round when the hand went the other way
+    const next = c && c.length >= 3 ? asInk(g.contours, pen.ci) : null;
+    if (next && next !== g.contours) { setPointSel(s => pickAgain(g.contours, next, s)); apply((p) => setOutline(p, current, { contours: asInk(p.glyphs[current].contours, pen.ci) }), 'Drew with the pen'); }
+    setLeftOff(c && c.length >= 3 ? { gid: current, pen, n: c.length, last: c[c.length - 1] } : null);
     setPen(null);
-  }, [pen, g, apply, current, setPen]);
+  }, [pen, g, apply, current, setPen, setPointSel]);
   const canGoOn = !pen && leftOff && leftOff.gid === current && g?.contours[leftOff.pen.ci]?.length === leftOff.n;
-  const penGoOn = () => { if (!canGoOn) return; const on = penOn(g.contours, leftOff.pen); if (on) { setPen(on); setPointSel(new Set([keyOf(on.ci, on.n - 1)])); } setLeftOff(null); };
+  const penGoOn = () => {
+    if (!canGoOn) return;
+    const { ci } = leftOff.pen; const c = g.contours[ci]; const end = c[c.length - 1]; const { last } = leftOff;
+    const cs = end.x === last.x && end.y === last.y ? g.contours : g.contours.map((x, i) => (i === ci ? reverseContour(x) : x)); // it was turned when the pen left it
+    commitOutline(cs, 'Went on with the shape');
+    const on = penOn(cs, leftOff.pen); if (on) { setPen(on); setPointSel(new Set([keyOf(on.ci, on.n - 1)])); } setLeftOff(null);
+  };
   const penFinish = (pull = null) => {
     const on = penOn(g.contours, pen);
     setPen(null); setLeftOff(null);
@@ -1083,7 +1105,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     // one point, or two joined by a straight line, hold no ink
     if (c.filter(p => p.on).length < 2 || (c.length < 3 && !on.handle && !pull)) { setPointSel(new Set()); commitOutline(g.contours.filter((_, i) => i !== on.ci), 'Removed an unfinished contour'); return; }
     setPointSel(new Set([keyOf(on.ci, 0)]));
-    const next = penClose(g.contours, on, pull);
+    const next = asInk(penClose(g.contours, on, pull), on.ci);
     commitOutline(next, 'Closed the contour');
   };
   const penUndoPoint = () => {
@@ -1105,7 +1127,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (!active || (!pen && !rapid && !onStroke)) return undefined;
     const key = (e) => {
       const t = e.target;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (fieldTakes(e)) return;
       if (e.ctrlKey || e.metaKey || e.altKey || dialogOpen() || t?.closest?.(PANELS) || (e.key === 'Enter' && keyedControl(t))) return;
       const act2 = { Backspace: pen ? penUndoPoint : () => setRapid(l => (l && l.length > 1 ? l.slice(0, -1) : null)), Enter: pen ? () => penFinish() : () => closeRapid(rapid), Escape: pen ? endPen : () => setRapid(null) };
       if (onStroke) { delete act2.Enter; act2.Backspace = () => { apply(p => removePiece(p, current, picked.id), 'Removed a stroke'); setStrokePick(null); }; act2.Escape = () => setStrokePick(null); }
@@ -1163,12 +1185,16 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // Keys on the canvas: nudge, Tab through the line, Space to pan, modes
   // ---------------------------------------------------------------------------
   const [spaceHeld, setSpaceHeld] = useState(false);
+  const tabOut = useRef(false); // after Esc, Tab goes on to the toolbars
+  // the drawing takes the keyboard when it opens and nothing else has it
+  useEffect(() => { if (!focusText && !dialogOpen() && (!document.activeElement || document.activeElement === document.body)) svgRef.current?.focus({ preventScroll: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!active) return undefined;
     const down = (e) => {
       const t = e.target;
       if (e.defaultPrevented || dialogOpen()) return; // a dialog, a menu or a row of tabs took it
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (fieldTakes(e)) return;
+      if (!['Tab', 'Shift', 'Escape'].includes(e.key)) tabOut.current = false;
       if (t?.closest?.(PANELS) && e.key !== '[' && e.key !== ']') return;
       if (['Tab', ' ', 'Enter'].includes(e.key) && keyedControl(t)) return;
       if (e.key === ' ' && !e.repeat) { e.preventDefault(); setSpaceHeld(true); return; }
@@ -1182,13 +1208,14 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         return;
       }
       if (e.key === 'Tab') {
-        const n = layout.length; if (n < 2) return; // nowhere to go in the line: on to the toolbars
-        e.preventDefault();
-        const at = activeIdx < 0 ? 0 : (activeIdx + (e.shiftKey ? -1 : 1) + n) % n;
+        // from letter to letter; from the ends of the line, after Esc, or with the keyboard nowhere, it goes on to the toolbars
+        const at = activeIdx < 0 ? 0 : activeIdx + (e.shiftKey ? -1 : 1); const has = document.activeElement;
+        if (tabOut.current || !layout[at] || !has || has === document.body) return;
+        e.preventDefault(); if (has !== svgRef.current) svgRef.current?.focus({ preventScroll: true });
         selectItem(at);
         return;
       }
-      if (e.key === 'Escape') { if (tool === 'stem') setStemPick(null); if (rapid) { setRapid(null); return; } if (pen) { endPen(); return; } if (line) { setLine(null); return; } setPointSel(new Set()); return; }
+      if (e.key === 'Escape') { tabOut.current = true; if (tool === 'stem') setStemPick(null); if (rapid) { setRapid(null); return; } if (pen) { endPen(); return; } if (line) { setLine(null); return; } setPointSel(new Set()); return; }
       if ((e.key === '[' || e.key === ']') && !e.ctrlKey && !e.metaKey && !e.altKey && mode === 'draw' && (tool === 'brush' || tool === 'eraser')) {
         e.preventDefault();
         const by = Math.max(1, r(project.upm / 200)) * (e.key === ']' ? 1 : -1);
@@ -1305,6 +1332,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (near2(last, cursorAt, HIT)) return { ...out, says: pen.handle ? tr('Click: go on straight from here') : tr('Drag: curve from here') };
     return { ...out, next: penNext(contours, pen, cursorAt.shift ? at45(last, at) : at) };
   })();
+  // names of lines too close to stand under each other stand beside each other
+  const nameAt = new Map(); const lastIn = [];
+  [...lines.keys()].sort((a, b) => lines[b].y - lines[a].y).forEach((k) => { const y = SY(lines[k].y); const free = lastIn.findIndex(v => y - v >= 11); const col = free < 0 ? lastIn.length : free; lastIn[col] = y; nameAt.set(k, col); });
   const tf = (it) => `matrix(${s},0,0,${-s},${SX(it.ox)},${SY(it.by)})`;
   const kernBadges = [];
   if (display.kerning !== false && (mode === 'kern' || mode === 'space')) {
@@ -1349,10 +1379,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {(sourceOf(project).textHistory || []).slice(0, 8).map(t => <option key={`h:${t}`} value={t}>Recent: {t.slice(0, 30)}</option>)}
         </select>
         <input value={tab.features || ''} onChange={(e) => setTab({ features: e.target.value })} placeholder="Features: ss01 -liga" aria-label="OpenType features" className={cn(fieldCls, 'w-36 py-1 hidden 2xl:block')} />
-        <button type="button" title="Previous glyph in the line (Shift+Tab)" aria-label="Previous glyph" onClick={() => layout.length && selectItem((Math.max(0, activeIdx) - 1 + layout.length) % layout.length)} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={16} /></button>
-        <button type="button" title="Next glyph in the line (Tab)" aria-label="Next glyph" onClick={() => layout.length && selectItem((activeIdx + 1) % layout.length)} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronRight size={16} /></button>
-        <button type="button" title="Fit the text in the window (Ctrl+0)" aria-label="Fit" onClick={fitNow} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><Maximize size={15} /></button>
-        <button type="button" title={tr('Vertical text beside the line (Chinese, Japanese, Korean, Mongolian)')} aria-label={tr('Vertical text')} aria-pressed={!!tab.vertical} onClick={() => setTab({ vertical: !tab.vertical })} className={cn('p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800', tab.vertical ? 'text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-900/30' : 'text-gray-500')}><ArrowDownToLine size={15} /></button>
+        <button type="button" title="Previous glyph in the line (Shift+Tab)" aria-label="Previous glyph" onClick={() => layout.length && selectItem((Math.max(0, activeIdx) - 1 + layout.length) % layout.length)} className="p-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={16} /></button>
+        <button type="button" title="Next glyph in the line (Tab)" aria-label="Next glyph" onClick={() => layout.length && selectItem((activeIdx + 1) % layout.length)} className="p-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronRight size={16} /></button>
+        <button type="button" title={keyText('Fit the text in the window (Ctrl+0)')} aria-label="Fit" onClick={fitNow} className="p-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><Maximize size={15} /></button>
+        <button type="button" title={tr('Vertical text beside the line (Chinese, Japanese, Korean, Mongolian)')} aria-label={tr('Vertical text')} aria-pressed={!!tab.vertical} onClick={() => setTab({ vertical: !tab.vertical })} className={cn('p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800', tab.vertical ? 'text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-900/30' : 'text-gray-500 dark:text-gray-400')}><ArrowDownToLine size={15} /></button>
       </div>}
 
       <div className="flex-1 min-h-0 flex">
@@ -1363,14 +1393,14 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         <svg
           ref={svgRef} width={size.w} height={size.h} className="block focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500" style={{ cursor }}
           tabIndex={0} role="application" aria-label={`${g ? `${charOf(g) ? `${charOf(g)}, ` : ''}${g.name}` : tr('No glyph open')} · ${tr(MODES.find(m => m.id === mode)?.label || 'Draw')}`}
-          onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerCancel} onDoubleClick={onDouble}
+          onFocus={() => { tabOut.current = false; }} onPointerDown={(e) => { tabOut.current = false; pointerDown(e); }} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerCancel} onDoubleClick={onDouble}
           onContextMenu={openMenu}
         >
           {/* metric lines across each text line */}
           {display.metrics !== false && Array.from({ length: baseLayout.lines }, (_, li) => lines.map((ln, k) => (
             <g key={`m${li}:${k}`}>
               <line x1={0} x2={size.w} y1={SY(-li * lineGap + ln.y)} y2={SY(-li * lineGap + ln.y)} className={ln.headline ? 'stroke-amber-400/70' : ln.strong ? 'stroke-gray-300 dark:stroke-gray-700' : 'stroke-gray-200 dark:stroke-gray-800'} strokeWidth={1} strokeDasharray={ln.strong || ln.headline ? undefined : '4 4'} />
-              {li === 0 && <text x={mode === 'draw' && display.rulers !== false ? 24 : 6} y={SY(ln.y) - 3} className="fill-gray-400 dark:fill-gray-600 text-[10px]">{ln.label} {ln.y}</text>}
+              {li === 0 && nameAt.get(k) < 3 && <text x={(mode === 'draw' && display.rulers !== false ? 24 : 6) + nameAt.get(k) * 140} y={SY(ln.y) - 3} className="fill-gray-400 dark:fill-gray-600 text-[10px]">{ln.label} {ln.y}</text>}
             </g>
           )))}
           {/* the picture to trace, under everything */}
@@ -1615,19 +1645,19 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         </svg>
         {mode === 'draw' && display.rulers !== false && <Rulers view={view} size={size} at={act ? { x: act.ox, y: act.by } : null} cursor={cursorAt} onGuide={act && g ? addGuide : null} />}
         {mode === 'draw' && g && (
-          <ControlBar tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
+          <ControlBar onBottom={setBarEnd} tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
             onEdit={editFromBar} onGlyphPatch={patchGlyph} display={display} onDisplay={onDisplay || (() => {})} onPlaceImage={onPlaceImage} onTrace={onTrace} tracing={tracing} stem={{ pick: pickedStem, usual: pickedStem ? usualStems[pickedStem.axis] : [], onWidth: widenStem }}
             strokes={{ picked, here: strokes.length, onChange: (patch) => picked && restroke(it => (it.id === picked.id ? { ...it, ...patch } : it), 'Changed a stroke', [current], { merge: true }), onSpread: spreadStroke, onRemove: () => { apply(p => removePiece(p, current, picked.id), 'Removed a stroke'); setStrokePick(null); } }}
             onTool={onTool} pen={{ drawing: !!pen, points: pen ? (contours[pen.ci] || []).filter(p => p.on).length : 0, canGoOn, onBack: penUndoPoint, onClose: () => penFinish(), onStop: endPen, onGoOn: penGoOn }} rapid={{ points: rapid?.length || 0, onBack: () => setRapid(l => (l && l.length > 1 ? l.slice(0, -1) : null)), onClose: () => closeRapid(rapid), onStop: () => setRapid(null) }} />
         )}
-        {g && act && <GlyphWidget room={size.w} g={g} advance={shownWidth ?? g.advance} lsb={inkBox ? r(inkBox.xMin) : null} rsb={inkBox ? r(g.advance - inkBox.xMax) : null} onSpacing={(v) => apply((p) => (v.advance !== undefined ? setOwnWidth(p, current, v.advance) : setSpacing(p, current, v)), `Spacing of ${g.name}`)} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} />}
-        {mode === 'draw' && act && !empty && size.w >= 720 && <MiniPreview path={curPath} bounds={inkBox} frame={frame} advance={g.advance} />}
-        {mode === 'draw' && act && conjunct && !empty && <SourcesStrip project={project} conjunct={conjunct} frame={frame} onOpenGlyph={onOpenGlyph} onBuild={() => onConjunct(conjunct.text)} />}
-        {mode === 'draw' && act && !empty && hasMasters(base) && <VariationsWidget project={base} gid={current} frame={frame} />}
+        {g && act && <GlyphWidget room={size.w / rem} g={g} advance={shownWidth ?? g.advance} lsb={inkBox ? r(inkBox.xMin) : null} rsb={inkBox ? r(g.advance - inkBox.xMax) : null} onSpacing={(v) => apply((p) => (v.advance !== undefined ? setOwnWidth(p, current, v.advance) : setSpacing(p, current, v)), `Spacing of ${g.name}`)} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} />}
+        {mode === 'draw' && act && !empty && size.w >= 720 * rem && <MiniPreview path={curPath} bounds={inkBox} frame={frame} advance={g.advance} />}
+        {mode === 'draw' && act && conjunct && !empty && <SourcesStrip top={under} project={project} conjunct={conjunct} frame={frame} onOpenGlyph={onOpenGlyph} onBuild={() => onConjunct(conjunct.text)} />}
+        {mode === 'draw' && act && !empty && hasMasters(base) && <VariationsWidget top={under} project={base} gid={current} frame={frame} />}
         {mode === 'draw' && act && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0) && (waysOpen
-          ? <StartCard tool={tool} drawn={!empty} hasPicture={!!img} onClose={closeWays} onBrush={() => begin(() => onTool('brush'))} onDraw={() => begin(() => onTool('pen'))} onPicture={() => begin(onPlaceImage)} onSheet={() => begin(onSheet)} onConjuncts={conjunct ? () => begin(() => onConjunct(conjunct.text)) : null}
+          ? <StartCard top={under} tool={tool} drawn={!empty} hasPicture={!!img} onClose={closeWays} onBrush={() => begin(() => onTool('brush'))} onDraw={() => begin(() => onTool('pen'))} onPicture={() => begin(onPlaceImage)} onSheet={() => begin(onSheet)} onConjuncts={conjunct ? () => begin(() => onConjunct(conjunct.text)) : null}
             onClear={() => { setPointSel(new Set()); apply(p => setMeta(setOutline(p, current, { contours: [], components: [] }), [current], { live: undefined, built: undefined }), `Cleared the drawing of ${g.name}`); setWays({ gid: current, open: true }); }} />
-          : !pen && <WaysButton aside={!empty && size.w >= 720 && hasMasters(base)} onOpen={() => setWays({ gid: current, open: true })} />)}
+          : !pen && <WaysButton top={under} aside={!empty && size.w >= 720 && hasMasters(base)} onOpen={() => setWays({ gid: current, open: true })} />)}
         {thick && thick.rays.length > 0 && (
           <div className="absolute bottom-14 right-12 z-10 flex items-center gap-1.5 px-2 h-7 rounded-md bg-white/90 dark:bg-gray-900/90 text-[11px] tabular-nums text-gray-600 dark:text-gray-300 shadow" role="img" aria-label={`Thickness from ${r(thick.min)} to ${r(thick.max)}`}>
             {thicknessHue(thick.max, thick.min, thick.max) === 140 ? <><span className="w-3 h-3 rounded-sm" style={{ background: 'hsl(140 75% 55%)' }} /> even, {r(thick.min)}</>
@@ -1635,7 +1665,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           </div>
         )}
         {menu && <CanvasMenu {...menu} onClose={() => setMenu(null)} />}
-        {!layout.length && <p className="absolute inset-0 flex items-center justify-center text-sm text-gray-500 pointer-events-none">{tr('Type some text above, or pick a glyph in the font map.')}</p>}
+        {!layout.length && <p className="absolute inset-0 flex items-center justify-center text-sm text-gray-500 dark:text-gray-400 pointer-events-none">{tr('Type some text above, or pick a glyph in the font map.')}</p>}
       </div>
       {tab.vertical && <VerticalColumn buffer={buffer} text={verticalText} features={tab.features || ''} current={current} upm={project.upm} nameOf={(gid) => project.glyphs[gid]?.name} onPick={(gid) => { if (project.glyphs[gid]) setCurrent(gid); }} />}
       </div>

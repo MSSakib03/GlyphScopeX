@@ -9,6 +9,7 @@ import { addExtrema, cleanUp, harmonize, roundPoints, lineHits, toSegments, spli
 import { fixOutline, OUTLINE_CHECK_IDS } from './outlineChecks';
 import { setOutline, replaceGlyphs, decompose, transformGlyphs, setSpacing } from './edits';
 import { inkBounds, resolveContours } from './project';
+import { hasMasters, joinInMasters } from './masters';
 
 const r = Math.round;
 
@@ -199,7 +200,12 @@ export const runAction = (p, action, settings, gids) => {
   const changes = new Map(); const failed = []; let changed = null;
   if (!s) return { project: p, changed: [], failed };
   const live = gids.filter(gid => p.glyphs[gid] && !p.glyphs[gid].removed);
-  if (action.kind === 'glyph') {
+  if (action.id === 'overlaps' && hasMasters(p)) { // in every master at once, so that the glyph still varies
+    try {
+      const res = joinInMasters(live.reduce((q, gid) => (q.glyphs[gid].components?.length ? decompose(q, gid) : q), p), live);
+      res.changed.forEach(gid => changes.set(gid, res.project.glyphs[gid])); failed.push(...res.left);
+    } catch { failed.push(...live); }
+  } else if (action.kind === 'glyph') {
     const made = new Map(live.map(gid => [gid, glyphAction(p, gid, action.id, s)]).filter(([, m]) => m));
     made.forEach(({ g, m }, gid) => {
       const was = p.glyphs[gid];

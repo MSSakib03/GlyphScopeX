@@ -5,7 +5,7 @@ import React, { useMemo } from 'react';
 import { ArrowDown, ArrowUp, Copy, Trash2, Plus, Link2 } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { boundsOfContours, contoursToPath, signedArea } from '../fontlab/engine/outline';
+import { boundsOfContours, contoursToPath, signedArea, wrongDirection } from '../fontlab/engine/outline';
 import { resolveContours } from '../fontlab/engine/project';
 import { setOutline } from '../fontlab/engine/edits';
 import { keysOfContours, pickedContours } from '../fontlab/engine/canvasOps';
@@ -48,9 +48,10 @@ export const ElementsPanel = ({ project, apply, current, pointSel, setPointSel, 
   const edit = (fn, label) => apply(p => setOutline(p, current, { contours: fn(p.glyphs[current].contours) }), label);
   const swap = (i, d) => { edit((cs) => { const n = cs.slice(); [n[i], n[i + d]] = [n[i + d], n[i]]; return n; }, 'Changed the order of shapes'); setPointSel(keysOfContours(g.contours.map((_, k) => (k === i + d ? g.contours[i] : k === i ? g.contours[i + d] : g.contours[k])), [i + d])); };
   const parts = g.components || [];
+  const free = useMemo(() => new Set(wrongDirection(g.contours)), [g.contours]); // drawn the other way round with nothing about them: shapes, not holes
   return (
     <Panel id="elements" title="Elements" summary={parts.length ? plural(parts.length, 'part') : plural(g.contours.length, 'contour')}>
-      {!parts.length && !g.contours.length && <p className="text-[11px] text-gray-500">{t('Nothing drawn yet.')}</p>}
+      {!parts.length && !g.contours.length && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Nothing drawn yet.')}</p>}
       {parts.length > 0 && (
         <ul className="-mx-1">
           {parts.map((c, i) => (
@@ -62,10 +63,10 @@ export const ElementsPanel = ({ project, apply, current, pointSel, setPointSel, 
       )}
       <ul className="-mx-1 max-h-64 overflow-y-auto custom-scrollbar">
         {g.contours.map((c, i) => {
-          const on = picked.has(i); const hole = signedArea(c) > 0;
+          const on = picked.has(i); const hole = signedArea(c) > 0 && !free.has(i);
           return (
             <li key={i} className={cn('group flex items-center rounded-md', on ? 'bg-brand-100 dark:bg-brand-900' : 'hover:bg-gray-100 dark:hover:bg-gray-800')}>
-              <button type="button" onClick={(e) => { const keys = keysOfContours(g.contours, [i]); setPointSel(e.shiftKey || e.ctrlKey ? (on ? new Set([...pointSel].filter(k => !keys.has(k))) : new Set([...pointSel, ...keys])) : keys); }} aria-pressed={on} className="flex-1 min-w-0 flex items-center gap-2 pl-2 h-9 text-left text-xs text-gray-700 dark:text-gray-200">
+              <button type="button" onClick={(e) => { const keys = keysOfContours(g.contours, [i]); setPointSel(e.shiftKey || e.ctrlKey || e.metaKey ? (on ? new Set([...pointSel].filter(k => !keys.has(k))) : new Set([...pointSel, ...keys])) : keys); }} aria-pressed={on} className="flex-1 min-w-0 flex items-center gap-2 pl-2 h-9 text-left text-xs text-gray-700 dark:text-gray-200">
                 <Shape contours={[c]} className={cn('w-7 h-7 shrink-0', hole && 'text-gray-300 dark:text-gray-600')} />
                 <span className="flex-1 truncate">{hole ? t('Hole') : t('Shape')} {i + 1}</span><span className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums pr-1">{c.filter(p => p.on).length}</span>
               </button>

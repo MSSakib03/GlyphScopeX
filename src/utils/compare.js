@@ -1,7 +1,8 @@
 // The facts the Compare page puts side by side: which characters, features and scripts each
 // font has, its vertical metrics, how its glyphs are spaced, and the reports it can download.
 // Everything here works on opentype.js fonts and plain data, so it can be tested without a page.
-import { capAndXHeight, getFontName, getVariedGlyph } from './utils';
+import { capAndXHeight, fontVersion, getFontName, getVariedGlyph } from './utils';
+import { SCRIPTS } from '../fontlab/engine/scripts';
 import { findBlockIndex } from './fontLoader';
 
 /** Characters a font maps (glyph 0, the missing-glyph box, doesn't count). */
@@ -27,6 +28,31 @@ export const scriptsOf = (font) => {
   const tags = new Set();
   ['gsub', 'gpos'].forEach(t => (font?.tables?.[t]?.scripts || []).forEach(s => tags.add(s.tag)));
   return tags;
+};
+
+const SCRIPT_NAMES = new Map(SCRIPTS.flatMap(sc => (sc.ot || []).map(tag => [tag, sc.name])));
+/** The same as names ("Greek"), without DFLT, which stands for no particular script. */
+export const scriptNamesOf = (font) => new Set([...scriptsOf(font)].filter(t => t.toUpperCase() !== 'DFLT').map(t => SCRIPT_NAMES.get(t) || t.trim()));
+
+/** How far a ratio is from 1, in percent and with its sign: "+4.2%", "−30.0%", "0.0%". */
+export const signedPercent = (ratio) => {
+  const v = Math.abs((ratio - 1) * 100).toFixed(1);
+  return `${Number(v) === 0 ? '' : ratio > 1 ? '+' : '−'}${v}%`;
+};
+
+/** The characters of a line that a placed line (layoutLine) shows as the missing-glyph box. */
+export const missingInLine = (line, layout) => [...new Set(layout.glyphs.filter(g => g.id === 0).map(g => String.fromCodePoint(line.codePointAt(g.cluster) ?? 0xFFFD)))]
+  .filter(ch => !/[\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(ch));
+
+/**
+ * The widest line of one set text against another's, over the lines both fonts have every character of.
+ * @param {{ width: number, missing: string[] }[]} a, b  one row per line, in the same order
+ * @returns {{ ratio: number, all: boolean } | null} `all`: no line was left out
+ */
+export const widestRatio = (a, b) => {
+  const both = a.map((r, i) => i).filter(i => !a[i].missing.length && !b[i].missing.length);
+  const wa = Math.max(0, ...both.map(i => a[i].width)); const wb = Math.max(0, ...both.map(i => b[i].width));
+  return wa > 0 ? { ratio: wb / wa, all: both.length === a.length } : null;
 };
 
 /** A and B's tags split three ways, each sorted. */
@@ -188,7 +214,7 @@ export const fontFacts = (entry) => {
   return {
     family: name('preferredFamily') || name('fontFamily') || entry.name,
     style: name('preferredSubfamily') || name('fontSubfamily'),
-    version: name('version').replace(/^Version\s*/i, ''),
+    version: fontVersion(f),
     designer: name('designer'),
     manufacturer: name('manufacturer'),
     license: name('license'),

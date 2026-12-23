@@ -19,7 +19,12 @@ export const useDismiss = (open, close, ref) => {
   useEffect(() => {
     if (!open) return undefined;
     const down = (e) => { if (ref.current && !ref.current.contains(e.target)) close(); };
-    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); backToButton(ref.current, true); close(); } };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); 
+      const at = document.activeElement; const field = /^(INPUT|TEXTAREA)$/.test(at?.tagName);
+      if (!field) backToButton(ref.current, true);
+      close();
+      if (field) setTimeout(() => { if (!at.isConnected) ref.current?.querySelector('button')?.focus({ preventScroll: true }); }); // a search box that stays keeps the keyboard
+    } };
     window.addEventListener('pointerdown', down, true);
     window.addEventListener('keydown', key, true);
     return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); };

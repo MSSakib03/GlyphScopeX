@@ -18,6 +18,8 @@ import { useT } from '../fontlab/i18n';
 import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/unicodeBlocks';
 import { fieldCls } from './styles';
 import { pagesFor, scriptOfGroup } from './scriptTools';
+import { typingIn } from './commands';
+import { dialogOpen } from './tools';
 
 const CAPTIONS = [
   { value: 'char', label: 'Character' }, { value: 'name', label: 'Name' }, { value: 'unicode', label: 'Code point' },
@@ -197,7 +199,15 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     if (e.ctrlKey || e.metaKey) { const s = new Set(sel); const had = s.delete(gid); if (!had) s.add(gid); setSel(s, had ? null : gid); return; }
     setSel(new Set([gid]), gid);
   };
-  // keyboard: arrows move, Enter opens, a typed character jumps to its glyph
+  const scrollToIndex = (n) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const row = view === 'grid' ? Math.floor(n / cols) : n;
+    const top = row * rowH;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + rowH > el.scrollTop + el.clientHeight) el.scrollTop = top + rowH - el.clientHeight;
+  };
+  // keyboard: arrows move, Enter opens
   const onKey = (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     const at = items.findIndex(it => !it.ghost && it.gid === current);
@@ -210,21 +220,18 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       return;
     }
     // Enter opens from the grid; on a button (or a missing character) it presses that
-    if (e.key === 'Enter') { if (current !== null && (e.target === scrollRef.current || e.target.closest?.('[data-glyph]'))) { e.preventDefault(); onOpen(current); } return; }
-    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
-      const cp = e.key.codePointAt(0);
-      const n = items.findIndex(it => !it.ghost && project.glyphs[it.gid].unicodes.includes(cp));
+    if (e.key === 'Enter') { if (current !== null && (e.target === scrollRef.current || e.target.closest?.('[data-glyph]'))) { e.preventDefault(); onOpen(current); } }
+  };
+  // a typed character jumps to its glyph, wherever on the page the focus is: before the tools, which are letters too
+  const jump = useRef(null);
+  useEffect(() => {
+    jump.current = (e) => {
+      if (e.defaultPrevented || [...e.key].length !== 1 || e.ctrlKey || e.metaKey || e.altKey || /[ ;=,.?]/.test(e.key) || typingIn(e) || dialogOpen() || e.target?.closest?.('[role="dialog"],[role="menu"]')) return; // (; = , . ? are commands)
+      const n = items.findIndex(it => !it.ghost && project.glyphs[it.gid].unicodes.includes(e.key.codePointAt(0)));
       if (n >= 0) { e.preventDefault(); setSel(new Set([items[n].gid]), items[n].gid); anchor.current = items[n].gid; scrollToIndex(n); }
-    }
-  };
-  const scrollToIndex = (n) => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const row = view === 'grid' ? Math.floor(n / cols) : n;
-    const top = row * rowH;
-    if (top < el.scrollTop) el.scrollTop = top;
-    else if (top + rowH > el.scrollTop + el.clientHeight) el.scrollTop = top + rowH - el.clientHeight;
-  };
+    };
+  });
+  useEffect(() => { const on = (e) => jump.current(e); window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on); }, []);
 
   const sideGroup = (title, rows, indent = false) => (rows.length ? (
     <div className="mb-3" key={title || 'main'}>
@@ -291,7 +298,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           )}
           <div className="ml-auto flex items-center gap-1">
             {roomy ? <>{captionSelect}{orderSelect}{view === 'grid' && sizeSlider}</> : (
-              <Popover align="right" className="w-56 p-3 space-y-3" button={({ open, toggle }) => <IconBtn icon={SlidersHorizontal} label="How the glyphs show: caption, order, size" active={open} onClick={toggle} />}>
+              <Popover align="right" className="w-56 p-3 space-y-3" button={({ open, toggle }) => <IconBtn icon={SlidersHorizontal} label="How the glyphs show: caption, order, size" active={open} aria-expanded={open} onClick={toggle} />}>
                 {tight && <div className="flex gap-1">{viewButtons}</div>}
                 <label className="block text-[11px] text-gray-500 dark:text-gray-400">Under each glyph{captionSelect}</label>
                 <label className="block text-[11px] text-gray-500 dark:text-gray-400">Order{orderSelect}</label>
@@ -303,10 +310,10 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           </div>
         </div>
 
-        {scriptPages.length > 0 && <div className="flex items-center gap-1.5 px-2 py-1 border-b border-gray-200 dark:border-gray-800 overflow-x-auto" role="toolbar" aria-label={tr('Tools for {script}', { script: scriptName(toolScript) })}><span className="text-[11px] text-gray-500 whitespace-nowrap">{tr('Tools for {script}', { script: scriptName(toolScript) })}</span>{scriptPages.map(p => <button key={p.id} type="button" title={tr(p.hint)} onClick={() => onScriptTools(toolScript, p.id)} className="shrink-0 px-2 h-6 rounded-md border border-gray-200 dark:border-gray-700 text-[11px] text-brand-700 dark:text-brand-300 hover:border-brand-400 whitespace-nowrap">{tr(p.label)}</button>)}</div>}
+        {scriptPages.length > 0 && <div className="flex items-center gap-1.5 px-2 py-1 border-b border-gray-200 dark:border-gray-800 overflow-x-auto" role="toolbar" aria-label={tr('Tools for {script}', { script: scriptName(toolScript) })}><span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">{tr('Tools for {script}', { script: scriptName(toolScript) })}</span>{scriptPages.map(p => <button key={p.id} type="button" title={tr(p.hint)} onClick={() => onScriptTools(toolScript, p.id)} className="shrink-0 px-2 h-6 rounded-md border border-gray-200 dark:border-gray-700 text-[11px] text-brand-700 dark:text-brand-300 hover:border-brand-400 whitespace-nowrap">{tr(p.label)}</button>)}</div>}
 
         <div ref={scrollRef} tabIndex={0} role="listbox" aria-multiselectable="true" aria-activedescendant={current !== null ? `font-glyph-${current}` : undefined} aria-label="Glyphs" className="flex-1 min-h-0 overflow-y-auto custom-scrollbar focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400" onScroll={(e) => { const t = e.currentTarget.scrollTop; scrolled.set(scrollKey, t); setBox(b => ({ ...b, top: t })); }}>
-          {!items.length && <p className="p-10 text-center text-sm text-gray-500">No glyph matches.</p>}
+          {!items.length && <p className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">No glyph matches.</p>}
           <div role="presentation" style={{ height: rowCount * rowH + 16, position: 'relative' }}>
             {view === 'grid' ? Array.from({ length: Math.max(0, last - first) }, (_, k) => first + k).flatMap(row => items.slice(row * cols, row * cols + cols).map((it, c) => {
               const idx = row * cols + c;
@@ -344,7 +351,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
                   <span className="w-6 h-6 shrink-0">{it.ghost ? String.fromCodePoint(it.cp) : info[it.gid]?.empty ? <span className="text-lg leading-6 text-gray-300 dark:text-gray-700">{charOf(g) || g.meta?.conjunct?.text || ''}</span> : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-6 h-6" />}</span>
                   <span className="w-40 truncate">{it.ghost ? `${nameForChar(it.cp)} (missing)` : g.name}</span>
                   <span className="w-20 tabular-nums text-gray-500 dark:text-gray-400">{it.ghost ? hex(it.cp) : g.unicodes[0] !== undefined ? hex(g.unicodes[0]) : '—'}</span>
-                  {g && <><span className="w-14 tabular-nums">{g.advance}</span><span className="w-14 tabular-nums text-gray-500">{b ? Math.round(b.xMin) : '—'}</span><span className="w-14 tabular-nums text-gray-500">{b ? Math.round(g.advance - b.xMax) : '—'}</span></>}
+                  {g && <><span className="w-14 tabular-nums">{g.advance}</span><span className="w-14 tabular-nums text-gray-500 dark:text-gray-400">{b ? Math.round(b.xMin) : '—'}</span><span className="w-14 tabular-nums text-gray-500 dark:text-gray-400">{b ? Math.round(g.advance - b.xMax) : '—'}</span></>}
                   <span className="flex-1 truncate text-gray-500 dark:text-gray-400">{g?.meta?.note || ''}</span>
                 </button>
               );

@@ -3,7 +3,7 @@
 
 import React from 'react';
 import { ChevronLeft, PenTool, Images, LayoutGrid, Copy, FileUp, SlidersHorizontal, Check } from 'lucide-react';
-import { Button } from '../components/UIComponents';
+import { Button, OpenFontsButton } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { fieldCls, labelCls } from './styles';
@@ -17,7 +17,7 @@ const QUICK_SETS = [
 ];
 const same = (a, b) => a.length === b.length && a.every(x => b.includes(x));
 
-const QuickStart = ({ family, setFamily, picks, onPicks, begin, setBegin, start, setStart, fontList, baseId, setBaseId, svgCount, onSvgs, busy, count, lacks = null, onCreate, onMore, onBack }) => {
+const QuickStart = ({ family, setFamily, picks, onPicks, begin, setBegin, start, setStart, fontList, onOpenFonts, baseId, setBaseId, svgCount, onSvgs, busy, count, lacks = null, onCreate, onMore, onBack }) => {
   const t = useT();
   const way = begin === 'empty' ? start || 'draw' : begin;
   const ways = [
@@ -34,7 +34,7 @@ const QuickStart = ({ family, setFamily, picks, onPicks, begin, setBegin, start,
   return (
     <div className="max-w-2xl mx-auto animate-fade-in space-y-7 py-2">
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onBack} aria-label={t('Back to the Studio')} className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
+        <button type="button" onClick={onBack} aria-label={t('Back to the Studio')} className="p-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
         <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{t('New font')}</h1>
       </div>
       <label className="block"><span className={labelCls}>{t('Name of the font')}</span>
@@ -48,7 +48,7 @@ const QuickStart = ({ family, setFamily, picks, onPicks, begin, setBegin, start,
             return (
               <button key={s.id} type="button" onClick={() => onPicks(s.picks)} aria-pressed={on} className={cn('relative rounded-xl border-2 px-2 py-3 text-center', on ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-950/50' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300')}>
                 {on && <Check size={13} className="absolute top-1.5 right-1.5 text-brand-600" />}
-                <span className="block text-xl text-gray-900 dark:text-white">{s.sample}</span><span className="block mt-1 text-[11px] text-gray-500">{t(s.label)}</span>
+                <span className="block text-xl text-gray-900 dark:text-white">{s.sample}</span><span className="block mt-1 text-[11px] text-gray-500 dark:text-gray-400">{t(s.label)}</span>
               </button>
             );
           })}
@@ -61,20 +61,21 @@ const QuickStart = ({ family, setFamily, picks, onPicks, begin, setBegin, start,
           {ways.map((row) => {
             const [id, , title, hint] = row; const GlyphIcon = row[1]; const on = way === id;
             return (
-              <button key={id} type="button" onClick={() => choose(id)} disabled={id === 'copy' && !fontList.length} aria-pressed={on} className={cn('flex items-center gap-3 rounded-xl border-2 p-3 text-left disabled:opacity-40', on ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-950/50' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300')}>
-                <span className={cn('w-10 h-10 shrink-0 rounded-lg flex items-center justify-center', on ? 'bg-brand-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500')}><GlyphIcon size={19} /></span>
-                <span><span className="block text-sm font-medium text-gray-900 dark:text-white">{t(title)}</span><span className="block text-xs text-gray-500">{t(hint)}</span></span>
+              <button key={id} type="button" onClick={() => choose(id)} disabled={id === 'copy' && !fontList.length && !onOpenFonts} aria-pressed={on} className={cn('flex items-center gap-3 rounded-xl border-2 p-3 text-left disabled:opacity-40', on ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-950/50' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300')}>
+                <span className={cn('w-10 h-10 shrink-0 rounded-lg flex items-center justify-center', on ? 'bg-brand-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400')}><GlyphIcon size={19} /></span>
+                <span><span className="block text-sm font-medium text-gray-900 dark:text-white">{t(title)}</span><span className="block text-xs text-gray-500 dark:text-gray-400">{t(hint)}{id === 'copy' && !fontList.length && !onOpenFonts && `. ${t('Open a font first.')}`}</span></span>
               </button>
             );
           })}
         </div>
-        {begin === 'copy' && <select value={baseId} onChange={(e) => setBaseId(e.target.value)} aria-label={t('Font to copy from')} className={cn(fieldCls, 'mt-2 text-sm')}><option value="">{t('Pick an open font…')}</option>{fontList.map(f => <option key={f.id} value={String(f.id)}>{f.name}</option>)}</select>}
-        {begin === 'copy' && <p className="mt-1.5 text-xs text-gray-500">{t('To keep everything the font has, open it itself from the Studio’s first page instead.')}</p>}
-        {begin === 'svg' && <label className="mt-2 inline-flex items-center gap-2 text-sm text-brand-700 dark:text-brand-300 cursor-pointer"><FileUp size={15} /> {svgCount ? t('{n} chosen', { n: plural(svgCount, 'SVG file') }) : t('Choose SVG files…')}<input type="file" multiple accept=".svg" hidden onChange={(e) => { const files = [...(e.target.files || [])]; e.target.value = ''; onSvgs(files); }} /></label>}
+        {begin === 'copy' && onOpenFonts && !fontList.length && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">{t('No font is open yet.')} <OpenFontsButton onFiles={onOpenFonts} label={t('Open fonts')} /></div>}
+        {begin === 'copy' && fontList.length > 0 && <select value={baseId} onChange={(e) => setBaseId(e.target.value)} aria-label={t('Font to copy from')} className={cn(fieldCls, 'mt-2 text-sm')}><option value="">{t('Pick an open font…')}</option>{fontList.map(f => <option key={f.id} value={String(f.id)}>{f.name}</option>)}</select>}
+        {begin === 'copy' && <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{t('To keep everything the font has, open it itself from the Studio’s first page instead.')}</p>}
+        {begin === 'svg' && <label className="relative mt-2 inline-flex items-center gap-2 rounded has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 text-sm text-brand-700 dark:text-brand-300 cursor-pointer"><FileUp size={15} /> {svgCount ? t('{n} chosen', { n: plural(svgCount, 'SVG file') }) : t('Choose SVG files…')}<input type="file" multiple accept=".svg" className="sr-only" onChange={(e) => { const files = [...(e.target.files || [])]; e.target.value = ''; onSvgs(files); }} /></label>}
       </section>
       <div className="flex items-center gap-3 pt-1">
-        <button type="button" onClick={onMore} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 dark:hover:text-white"><SlidersHorizontal size={15} /> {t('More settings')}</button>
-        <span className="flex-1 text-right text-xs text-gray-500">{lacks ? t(lacks) : ''}</span>
+        <button type="button" onClick={onMore} className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"><SlidersHorizontal size={15} /> {t('More settings')}</button>
+        <span className="flex-1 text-right text-xs text-gray-500 dark:text-gray-400">{lacks ? t(lacks) : ''}</span>
         <Button onClick={onCreate} disabled={busy || !count || !!lacks}>{t(busy ? 'Making the font…' : 'Create the font')}</Button>
       </div>
     </div>

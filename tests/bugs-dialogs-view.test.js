@@ -24,7 +24,7 @@ beforeAll(async () => {
 describe('dialogs', () => {
   it('are modal dialogs that can hold the focus', () => {
     [[ActionsDialog, { gids: [1] }], [AddGlyphsDialog, { onAdd: none }], [ExportDialog, { doc: { id: 'x', project: p }, issues: [] }], [GenerateDialog], [PicturesDialog, { files: [] }], [ScriptDialog, { selection: [] }], [TraceSheetDialog]]
-      .forEach(([D, props]) => expect(show(D, props)).toMatch(/<div tabindex="-1" role="dialog" aria-modal="true"/));
+      .forEach(([D, props]) => expect(show(D, props)).toMatch(/<div tabindex="-1"[^>]* role="dialog" aria-modal="true"/));
   });
   it('count one glyph as one', () => {
     expect(show(ActionsDialog, { gids: [1] })).toContain('Run on 1 glyph<');

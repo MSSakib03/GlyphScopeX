@@ -47,19 +47,19 @@ export const MiniPreview = ({ path, bounds, frame, advance }) => {
 };
 
 /** The glyph between its masters: a slider for each axis and the result (FontLab's Variations). */
-export const VariationsWidget = ({ project, gid, frame }) => {
+export const VariationsWidget = ({ project, gid, frame, top }) => {
   const t = useT();
   const info = useMemo(() => mastersOf(project), [project]);
   const [loc, setLoc] = useState({});
   const made = useMemo(() => interpolateGlyph(project, gid, loc), [project, gid, loc]);
   const h = frame.top - frame.bottom; const w = Math.max(made?.advance || 0, h * 0.8);
   return (
-    <div className={cn(box, 'absolute top-16 right-12 z-10 w-44 p-2 space-y-1.5 max-sm:hidden')} role="group" aria-label={t('Variations')}>
-      <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500"><SlidersHorizontal size={11} /> {t('Variations')}</span>
+    <div style={{ top }} className={cn(box, 'absolute right-12 z-10 w-44 p-2 space-y-1.5 max-sm:hidden')} role="group" aria-label={t('Variations')}>
+      <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"><SlidersHorizontal size={11} /> {t('Variations')}</span>
       {made ? <svg viewBox={`${made.advance / 2 - w / 2} ${-frame.top} ${w} ${h}`} className="w-full h-20 text-gray-950 dark:text-white"><path d={contoursToPath(made.contours, 1)} transform="scale(1,-1)" fill="currentColor" /></svg>
         : <p className="text-[11px] text-amber-600">{t('Its points don’t match the main master')}</p>}
       {info.axes.map(a => (
-        <label key={a.tag} className="flex items-center gap-1.5 text-[10px] text-gray-500"><span className="w-10 truncate" title={a.name}>{a.name || a.tag}</span>
+        <label key={a.tag} className="flex items-center gap-1.5 text-[10px] text-gray-500 dark:text-gray-400"><span className="w-10 truncate" title={a.name}>{a.name || a.tag}</span>
           <input type="range" min={a.min} max={a.max} step={(a.max - a.min) / 100 || 1} value={loc[a.tag] ?? a.default} onChange={(e) => setLoc(l => ({ ...l, [a.tag]: Number(e.target.value) }))} className="flex-1 min-w-0 accent-brand-600" /><span className="w-7 text-right tabular-nums">{Math.round(loc[a.tag] ?? a.default)}</span></label>
       ))}
     </div>
@@ -67,11 +67,11 @@ export const VariationsWidget = ({ project, gid, frame }) => {
 };
 
 /** The letters a conjunct is made of, kept in sight while it is drawn. */
-export const SourcesStrip = ({ project, conjunct, frame, onOpenGlyph, onBuild }) => {
+export const SourcesStrip = ({ project, conjunct, frame, onOpenGlyph, onBuild, top }) => {
   const t = useT();
   const gids = conjunct.parts.map(p => project.glyphs.findIndex(g => !g.removed && g.name === p.glyph)).filter(i => i >= 0);
   return (
-    <div className={cn(box, 'absolute top-16 left-7 z-10 flex flex-col gap-1.5 p-2')} role="group" aria-label={t('Built from')}>
+    <div style={{ top }} className={cn(box, 'absolute left-7 z-10 flex flex-col gap-1.5 p-2')} role="group" aria-label={t('Built from')}>
       <div className="flex gap-1.5">
         {gids.map((gid, i) => <button key={i} type="button" onClick={() => onOpenGlyph(gid)} title={t('Draw this letter')} className="w-20 h-20 p-1 rounded-md border border-gray-200 dark:border-gray-700 hover:border-brand-400 text-gray-900 dark:text-white"><GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" /></button>)}
       </div>
@@ -80,14 +80,14 @@ export const SourcesStrip = ({ project, conjunct, frame, onOpenGlyph, onBuild })
   );
 };
 
-/** Brings the ways to draw back at any time, whatever was chosen before. */
-export const WaysButton = ({ onOpen, aside }) => {
+/** Brings the ways to draw back at any time, whatever was chosen before. `top`: the place under the tool's options. */
+export const WaysButton = ({ onOpen, aside, top }) => {
   const t = useT();
-  return <button type="button" onClick={onOpen} title={t('Choose another way to draw this glyph')} className={cn(box, 'absolute top-16 z-10 flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800', aside ? 'right-60' : 'right-14')}><Shapes size={14} /> {t('Ways to draw')}</button>;
+  return <button type="button" onClick={onOpen} title={t('Choose another way to draw this glyph')} style={{ top }} className={cn(box, 'absolute z-10 flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800', aside ? 'right-60' : 'right-14')}><Shapes size={14} /> {t('Ways to draw')}</button>;
 };
 
 /** The ways to draw a glyph: shown by itself while the glyph is empty, and from its button later. */
-export const StartCard = ({ tool, drawn, hasPicture, onBrush, onDraw, onPicture, onSheet, onConjuncts, onClear, onClose }) => {
+export const StartCard = ({ tool, drawn, hasPicture, onBrush, onDraw, onPicture, onSheet, onConjuncts, onClear, onClose, top }) => {
   const t = useT(); const card = useRef(null);
   useEffect(() => {
     // the card is open by itself, so it leaves Esc to a dialog, a field or a panel that is in use
@@ -105,13 +105,13 @@ export const StartCard = ({ tool, drawn, hasPicture, onBrush, onDraw, onPicture,
     ...(drawn ? [[Eraser, 'Clear and start again', 'Takes this drawing away; Undo brings it back', onClear]] : []),
   ];
   return (
-    <div ref={card} className={cn(box, 'absolute right-14 top-16 z-20 w-64 p-2 max-sm:w-56')} role="group" aria-label={t('Ways to draw')}>
+    <div ref={card} style={{ top, maxHeight: `calc(100% - ${top + 8}px)` }} className={cn(box, 'absolute right-14 z-20 w-64 p-2 max-sm:w-56 overflow-y-auto')} role="group" aria-label={t('Ways to draw')}>
       <div className="flex items-center justify-between pl-2 pt-1 pb-1.5 text-[13px] font-semibold text-gray-900 dark:text-white">{t(drawn ? 'How do you want to go on?' : 'How do you want to begin?')}
         <button type="button" onClick={onClose} title={`${t('Close')} (Esc)`} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white"><X size={14} /></button></div>
       {rows.map((row) => { const [, title, hint, go] = row; const RowIcon = row[0]; return (
         <button key={title} type="button" onClick={go} aria-current={now === go || undefined} className={cn('w-full flex items-center gap-3 p-2 rounded-lg text-left hover:bg-brand-50 dark:hover:bg-gray-800', now === go && 'bg-brand-50 dark:bg-gray-800')}>
           <span className="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-white flex items-center justify-center"><RowIcon size={17} /></span>
-          <span><span className="block text-[13px] font-medium text-gray-900 dark:text-white">{t(title)}{now === go && <span className="ml-1.5 text-[10px] font-normal text-brand-700 dark:text-brand-300">{t('in use')}</span>}</span><span className="block text-[11px] text-gray-500">{t(hint)}</span></span>
+          <span><span className="block text-[13px] font-medium text-gray-900 dark:text-white">{t(title)}{now === go && <span className="ml-1.5 text-[10px] font-normal text-brand-700 dark:text-brand-300">{t('in use')}</span>}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(hint)}</span></span>
         </button>
       ); })}
     </div>

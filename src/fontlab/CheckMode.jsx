@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertOctagon, AlertTriangle, Info, CheckCircle2, Wand2, Eye } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { checkProject, SEVERITY_ORDER } from './engine/health';
@@ -9,6 +10,7 @@ import ConjunctCheck from './ConjunctCheck';
 import { clusterScriptsOf, everydayClusters } from './engine/conjuncts';
 import { extremesText } from './engine/scripts';
 import { loadPathOps, hasOverlaps, removeOverlapsIn } from './engine/pathops';
+import { hasMasters, joinInMasters } from './engine/masters';
 
 const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
 const TONE = {
@@ -119,6 +121,11 @@ const OverlapNote = ({ project, apply, onShowGlyphs, family }) => {
   if (failed) return <p className={cn(panelCls, 'p-4 flex items-center gap-2.5 text-xs text-gray-600 dark:text-gray-400')}><AlertTriangle size={18} className={cn('shrink-0', TONE.warning)} /> Overlaps could not be checked: the outline tools did not load. Reload the page to try again.</p>;
   if (project.gvarInfo || !found || found.project !== project || !found.gids.length) return null;
   const { gids } = found;
+  const join = () => {
+    const r = hasMasters(project) ? joinInMasters(project, gids) : removeOverlapsIn(project, gids); const left = r.left?.length || 0;
+    if (r.changed.length) apply(() => r.project, `Removed overlaps in ${plural(r.changed.length, 'glyph')}`);
+    if (left) toast(`${plural(left, 'glyph')} left as drawn: joined, ${left === 1 ? 'its' : 'their'} masters would no longer fit each other.`, { id: 'overlap', duration: 6000 });
+  };
   return (
     <div className={cn(panelCls, 'p-4 space-y-2')}>
       <div className="flex items-start gap-2.5">
@@ -130,7 +137,7 @@ const OverlapNote = ({ project, apply, onShowGlyphs, family }) => {
         </div>
       </div>
       <div className="flex flex-wrap gap-1.5 pl-7">
-        <Button size="sm" variant="outline" onClick={() => { const r = removeOverlapsIn(project, gids); if (r.changed.length) apply(() => r.project, `Removed overlaps in ${plural(r.changed.length, 'glyph')}`); }}><Wand2 size={13} /> Remove overlaps</Button>
+        <Button size="sm" variant="outline" onClick={join}><Wand2 size={13} /> Remove overlaps</Button>
         <Button size="sm" variant="outline" onClick={() => onShowGlyphs(gids, 'Overlapping contours')}><Eye size={13} /> Show the {gids.length === 1 ? 'glyph' : `${gids.length} glyphs`}</Button>
       </div>
     </div>

@@ -67,7 +67,7 @@ const ClassificationPage = ({ project, apply }) => {
             ) : <NumberField key={label} label={`${i + 1}. ${label}`} min={0} max={15} value={pan[i] || 0} onChange={(v) => setDigit(i, v)} />
           ))}
         </div>
-        <p className="text-[11px] text-gray-500 tabular-nums">As numbers: {pan.join(' ')}</p>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">As numbers: {pan.join(' ')}</p>
       </Card>
       <Card title="Family class" text="An older, coarser classification some apps still read (OS/2 sFamilyClass).">
         <div className="grid sm:grid-cols-2 gap-3">
@@ -132,7 +132,7 @@ const ScriptsPage = ({ project, apply }) => {
           {chosen.map((id, i) => (
             <span key={id} className={cn('inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full border text-xs', id === mainScriptOf(project) ? 'border-brand-400 bg-brand-50 dark:bg-brand-950/50 text-brand-800 dark:text-brand-200' : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200')}>
               {SCRIPT_BY_ID[id].name}
-              {i > 0 && <button type="button" onClick={() => setScripts([id, ...chosen.filter(x => x !== id)])} className="px-1 text-[10px] text-gray-500 hover:text-brand-700" aria-label={`Make ${SCRIPT_BY_ID[id].name} the first script`} title="Make it the first">↑</button>}
+              {i > 0 && <button type="button" onClick={() => setScripts([id, ...chosen.filter(x => x !== id)])} className="px-1 text-[10px] text-gray-500 dark:text-gray-400 hover:text-brand-700" aria-label={`Make ${SCRIPT_BY_ID[id].name} the first script`} title="Make it the first">↑</button>}
               <button type="button" onClick={() => setScripts(chosen.filter(x => x !== id))} aria-label={`Remove ${SCRIPT_BY_ID[id].name}`} className="px-1 text-gray-500 dark:text-gray-400 hover:text-red-600">×</button>
             </span>
           ))}
@@ -141,7 +141,7 @@ const ScriptsPage = ({ project, apply }) => {
             {SCRIPTS.filter(sc => !chosen.includes(sc.id)).map(sc => <option key={sc.id} value={sc.id}>{sc.name}</option>)}
           </select>
         </div>
-        {inFont.length > 0 && <p className="text-xs text-gray-500">In the font: {inFont.map(([id, n]) => `${SCRIPT_BY_ID[id].name} ${n}`).join(' · ')}{inFont.some(([id]) => !chosen.includes(id)) && <> · <button type="button" className="text-brand-700 dark:text-brand-300 hover:underline" onClick={() => setScripts([...chosen, ...inFont.map(([id]) => id).filter(id => !chosen.includes(id) && id !== 'Zsym')])}>add them all</button></>}</p>}
+        {inFont.length > 0 && <p className="text-xs text-gray-500 dark:text-gray-400">In the font: {inFont.map(([id, n]) => `${SCRIPT_BY_ID[id].name} ${n}`).join(' · ')}{inFont.some(([id]) => !chosen.includes(id)) && <> · <button type="button" className="text-brand-700 dark:text-brand-300 hover:underline" onClick={() => setScripts([...chosen, ...inFont.map(([id]) => id).filter(id => !chosen.includes(id) && id !== 'Zsym')])}>add them all</button></>}</p>}
       </Card>
       <Card title="Guides" text="Lines in the drawing view that points snap to. The headline is the top bar of Devanagari, Bangla and Gurmukhi letters; East Asian fonts get the em box on their own.">
         <div className="flex items-end gap-2">
@@ -151,7 +151,7 @@ const ScriptsPage = ({ project, apply }) => {
         {guides.length > 0 && (
           <ul className="space-y-1">
             {guides.map((gd, i) => (
-              <li key={i} className="flex items-center gap-2 text-xs"><span className="w-24 truncate text-gray-700 dark:text-gray-200">{gd.label || 'Guide'}</span><span className="tabular-nums text-gray-500">{gd.y === undefined ? `x ${gd.x}` : `y ${gd.y}`}</span>
+              <li key={i} className="flex items-center gap-2 text-xs"><span className="w-24 truncate text-gray-700 dark:text-gray-200">{gd.label || 'Guide'}</span><span className="tabular-nums text-gray-500 dark:text-gray-400">{gd.y === undefined ? `x ${gd.x}` : `y ${gd.y}`}</span>
                 <button type="button" onClick={() => save({ guides: guides.filter((_, k) => k !== i) }, 'Removed a guide')} className="ml-auto text-gray-500 dark:text-gray-400 hover:text-red-600">Remove</button></li>
             ))}
           </ul>
@@ -182,7 +182,7 @@ const ColorsPage = ({ project, apply, family }) => {
   return (
     <div className="space-y-4">
       {kept !== null && kept !== 0 && <p className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-3 text-xs text-amber-800 dark:text-amber-200">This font came with colour version {kept} (gradients and blends). It is kept in the font as it was. Layers you make here replace it with flat colours.</p>}
-      <Card title="Colour glyphs" text="A colour glyph is a stack of layers, each filled with a palette colour. Pick a glyph and use the Colour panel of the inspector, or start every glyph at once." actions={<span className="text-xs text-gray-500 tabular-nums">{colored} in colour</span>}>
+      <Card title="Colour glyphs" text="A colour glyph is a stack of layers, each filled with a palette colour. Pick a glyph and use the Colour panel of the inspector, or start every glyph at once." actions={<span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{colored} in colour</span>}>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => all(splitIntoColorLayers, 'Every shape in a colour')}>Each shape in a colour, every glyph</Button>
           <Button size="sm" variant="outline" onClick={() => all((p, gid) => addShadowLayer(p, gid, { dx: Math.round(p.upm * 0.04), dy: -Math.round(p.upm * 0.04) }), 'A shadow for every glyph')}>A shadow for every glyph</Button>
@@ -192,7 +192,7 @@ const ColorsPage = ({ project, apply, family }) => {
             <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder="Type to try the colours" aria-label="Sample text" className={fieldCls} />
             {pals.map((_, i) => (
               <div key={i} className="flex items-center gap-3">
-                <span className="w-16 text-[11px] text-gray-500 shrink-0">Palette {i + 1}</span>
+                <span className="w-16 text-[11px] text-gray-500 dark:text-gray-400 shrink-0">Palette {i + 1}</span>
                 <div className="text-4xl leading-tight text-gray-900 dark:text-gray-100 truncate" style={{ fontFamily: `"${family}"`, fontPalette: i ? `--gsx-palette-${i}` : 'normal' }}>{text}</div>
               </div>
             ))}
@@ -206,7 +206,7 @@ const ColorsPage = ({ project, apply, family }) => {
           {pals.length > 0 && <Button size="sm" variant="outline" onClick={() => apply(p => addPaletteColor(p, '#888888').project, 'Added a colour')}>+ Colour</Button>}
           {pals.length > 0 && <Button size="sm" variant="outline" onClick={() => apply(p => setPalettes(p, [...palettesOf(p), [...palettesOf(p)[0]]]), 'Added a palette')}>+ Palette</Button>}
         </div>}>
-        {!pals.length && <p className="text-xs text-gray-500">No palette yet. One is made with six colours when you add the first colour layer.</p>}
+        {!pals.length && <p className="text-xs text-gray-500 dark:text-gray-400">No palette yet. One is made with six colours when you add the first colour layer.</p>}
         {pals.map((pl, pi) => (
           <div key={pi} className="space-y-1">
             <div className="flex items-center gap-2 text-xs"><span className="font-medium text-gray-700 dark:text-gray-200">Palette {pi + 1}</span>{pi === 0 && <span className="text-gray-500 dark:text-gray-400">used by default</span>}
@@ -260,7 +260,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
           <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
             className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
             <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span>
-            <span className="block text-[10px] text-gray-500">{t(p.hint)}</span>
+            <span className="block text-[10px] text-gray-500 dark:text-gray-400">{t(p.hint)}</span>
           </button>
         ))}
       </nav>
@@ -269,7 +269,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
           {pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
         </select>
         <div className="max-w-4xl">
-          <Suspense fallback={<p className="p-6 text-sm text-gray-500">Loading…</p>}>
+          <Suspense fallback={<p className="p-6 text-sm text-gray-500 dark:text-gray-400">Loading…</p>}>
             {page === 'names' && <InfoMode project={project} apply={apply} />}
             {page === 'metrics' && <MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} />}
             {page === 'scripts' && <ScriptsPage project={project} apply={apply} />}

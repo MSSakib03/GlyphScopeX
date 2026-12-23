@@ -9,11 +9,12 @@ import { Button, DialogPanel, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { imageToMask, inkMask, segmentSheet, traceSheetBox } from '../fontlab/engine/imageTrace';
-import { addGlyph, setOutline, setSpacing, setGlyphProps } from '../fontlab/engine/edits';
+import { putGlyph, setOutline, setSpacing, setGlyphProps } from '../fontlab/engine/edits';
 import { pageScale, letterSides } from '../fontlab/engine/pictureFit';
 import { needsDrawing } from './glyphSets';
 import { sheetLetters, useEscape } from './toolHelpers';
 import { fieldCls, labelCls } from './styles';
+import { keyText } from './commands';
 
 const MAX_SIDE = 2000;
 
@@ -167,7 +168,7 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
       for (let i = 0; i < count; i++) {
         const cp = letters[i].codePointAt(0);
         let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(cp));
-        if (gid < 0) { p = addGlyph(p, { unicodes: [cp] }); gid = p.glyphs.length - 1; }
+        if (gid < 0) ({ project: p, gid } = putGlyph(p, { unicodes: [cp] }));
         const { box, line } = boxes[i];
         const sb = letterSides(p, cp);
         const r = traceSheetBox(mask.mask, mask.width, mask.height, box, line, { unitsPerPixel, sidebearing: sb, advance: p.upm, middle, labels: seg.labels });
@@ -194,10 +195,10 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
 
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[6vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Trace a sheet of letters')} className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl">
+      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Trace a sheet of letters')} className="w-full max-w-3xl max-h-[88dvh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl">
         <div className="flex items-center px-4 h-11 border-b border-gray-100 dark:border-gray-800 shrink-0">
           <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Trace a sheet of letters')}</h2>
-          <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={16} /></button>
         </div>
         <div className="p-4 space-y-3 overflow-y-auto">
           <p className="text-xs text-gray-500 dark:text-gray-400">{t('A scan or photo of letters written in rows (or columns), dark on light. Each letter becomes the outline of its character, in order.')}</p>
@@ -211,12 +212,12 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
             {mask ? <canvas ref={canvasRef} role="img" aria-label={t('The sheet, with a box round each letter')} onClick={toggleBox} title={t('Click a box to leave it out, or to take it back')} className="max-w-full rounded border border-gray-200 dark:border-gray-800 cursor-pointer" /> : (
               <>
                 <ImagePlus size={24} className="text-gray-500 dark:text-gray-400" />
-                <p className="text-xs text-gray-500 text-center">{busy ? t('Reading the picture…') : t('Drop a picture here, paste it (Ctrl+V), or pick a file.')}</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400 text-center">{busy ? t('Reading the picture…') : keyText(t('Drop a picture here, paste it (Ctrl+V), or pick a file.'))}</p>
               </>
             )}
             <div className="flex items-center gap-2">
               <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>{mask ? t('Another picture') : t('Pick a picture')}</Button>
-              {mask && <span className="text-[11px] text-gray-500">{t('{w} × {h} pixels', { w: mask.width, h: mask.height })} · {t('Click a box to leave it out')}</span>}
+              {mask && <span className="text-[11px] text-gray-500 dark:text-gray-400">{t('{w} × {h} pixels', { w: mask.width, h: mask.height })} · {t('Click a box to leave it out')}</span>}
             </div>
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { load(e.target.files?.[0]); e.target.value = ''; }} />
           </div>
@@ -239,7 +240,7 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
               <div className="flex items-center gap-2">
                 <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={autoTh} onChange={(e) => { setAutoTh(e.target.checked); if (mask) setTh(mask.threshold ?? 128); }} />{t('Automatic')}</label>
                 <input type="range" min={1} max={255} value={autoTh && mask ? mask.threshold ?? 128 : th} disabled={autoTh} onChange={(e) => setTh(Number(e.target.value))} aria-label={t('Threshold')} className="flex-1" />
-                <span className="w-8 text-right text-[11px] text-gray-500 tabular-nums">{autoTh && mask ? mask.threshold ?? '—' : th}</span>
+                <span className="w-8 text-right text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{autoTh && mask ? mask.threshold ?? '—' : th}</span>
               </div>
               <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} />{t('Light letters on a dark ground')}</label>
             </div>
@@ -259,18 +260,18 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
             ]} />
             {sizing === 'fixed'
               ? <input type="number" min={0.01} step={0.1} value={upp} onChange={(e) => setUpp(e.target.value)} aria-label={t('Units per pixel')} className={cn(fieldCls, 'w-28')} />
-              : seg?.lines.length ? <p className="text-[11px] text-gray-500">{t('{u} units per pixel', { u: unitsPerPixel.toFixed(2) })}</p> : null}
+              : seg?.lines.length ? <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('{u} units per pixel', { u: unitsPerPixel.toFixed(2) })}</p> : null}
           </div>
 
           <label className="block">
             <span className={labelCls}>{t('The characters on the sheet, in order')}</span>
             <textarea rows={2} value={chars} onChange={(e) => setChars(e.target.value)} placeholder="abc কখগ ابت 永字 ᠠᠡᠢ" className={cn(fieldCls, 'mt-1 text-sm')} />
           </label>
-          {empty.length > MANY && !chars.trim() && <p className="text-xs text-gray-500">{t('{n} characters of this font have no drawing yet: type the ones on this sheet.', { n: empty.length.toLocaleString() })}</p>}
+          {empty.length > MANY && !chars.trim() && <p className="text-xs text-gray-500 dark:text-gray-400">{t('{n} characters of this font have no drawing yet: type the ones on this sheet.', { n: empty.length.toLocaleString() })}</p>}
           {loose && <p className="text-xs text-amber-600 dark:text-amber-400">{t('A mark typed after a letter counts as a box of its own.')}</p>}
           {replacing > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">{t(replacing === 1 ? '1 letter is drawn already; its outline will be replaced (you can undo).' : '{n} letters are drawn already; their outlines will be replaced (you can undo).', { n: replacing })}</p>}
           {mask && (
-            <p className={cn('text-xs', boxes.length === letters.length ? 'text-gray-500' : 'text-amber-600 dark:text-amber-400')}>
+            <p className={cn('text-xs', boxes.length === letters.length ? 'text-gray-500 dark:text-gray-400' : 'text-amber-600 dark:text-amber-400')}>
               {t('{b} found on the sheet; {c} typed.', { b: plural(boxes.length, 'letter'), c: plural(letters.length, 'character') })}
               {boxes.length !== letters.length && ` ${t('The first {n} will be traced. Click a box that is no letter to leave it out, or correct the characters.', { n: count })}`}
             </p>

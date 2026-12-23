@@ -148,12 +148,19 @@ const rectContour = (x, y, w, h, rx = 0, ry = rx) => {
 const ellipseContour = (cx, cy, rx, ry) => pathToContours(`M${cx + rx} ${cy}A${rx} ${ry} 0 0 1 ${cx} ${cy + ry}A${rx} ${ry} 0 0 1 ${cx - rx} ${cy}A${rx} ${ry} 0 0 1 ${cx} ${cy - ry}A${rx} ${ry} 0 0 1 ${cx + rx} ${cy}Z`)[0];
 const n = (v, d = 0) => { const x = parseFloat(v); return Number.isFinite(x) ? x : d; };
 
+/** Whether all points of a contour lie on one line: it has no inside, so it draws nothing. */
+export const isFlat = (c) => {
+  const a = c[0]; const b = c.reduce((far, q) => (Math.hypot(q.x - a.x, q.y - a.y) > Math.hypot(far.x - a.x, far.y - a.y) ? q : far), a);
+  const long = Math.hypot(b.x - a.x, b.y - a.y);
+  return long < 1e-9 || c.every(q => Math.abs((b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x)) / long < long * 1e-6);
+};
+
 /** A property of an element: from its style, else the attribute. */
 const styleOf = (el, name) => new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;!]+)`, 'i').exec(el.attrs.style || '')?.[1].trim() ?? el.attrs[name];
 
 /**
  * Every filled shape of an SVG document, in SVG user units (y down), with transforms applied.
- * @returns {{ contours, viewBox: {x,y,w,h}|null, strokes: number }}  strokes: shapes left out because only their line is drawn
+ * @returns {{ contours, viewBox: {x,y,w,h}|null, strokes: number }}  strokes: shapes left out because only their line is drawn, or they are nothing but a line
  */
 export const svgToContours = (text) => {
   const root = parseXml(text);
@@ -190,7 +197,8 @@ export const svgToContours = (text) => {
     cs = cs.filter(c => c && c.length >= 2);
     if (cs.length && (now.visibility === 'hidden' || now.visibility === 'collapse')) cs = [];
     if (cs.length && now.fill === 'none') { if (now.stroke !== 'none') strokes++; cs = []; }
-    cs.forEach(c => out.push(c.map(p => { const [x, y] = applyPoint(mm, p.x, p.y); return { ...p, x, y }; })));
+    const inside = cs.filter(c => !isFlat(c)); if (cs.length && !inside.length) strokes++;
+    inside.forEach(c => out.push(c.map(p => { const [x, y] = applyPoint(mm, p.x, p.y); return { ...p, x, y }; })));
     el.children.forEach(ch => walk(ch, mm, now, depth));
   };
   walk(svg, [1, 0, 0, 1, 0, 0], { fill: 'black', stroke: 'none', visibility: 'visible' });

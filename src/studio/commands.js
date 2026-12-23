@@ -5,7 +5,9 @@
 // `keys` is written like 'Ctrl+Shift+Z' ('Ctrl' is ⌘ on a Mac), or a single key for tools.
 
 import { clearGlyphs, decompose, setOutline, setSpacing } from '../fontlab/engine/edits';
-import { masterAsProject, setMasterGlyph } from '../fontlab/engine/masters';
+import { masterAsProject, masterDrawnOut, mastersOf, setMasterGlyph } from '../fontlab/engine/masters';
+import { asLines, reverseContour, signedArea, wrongDirection } from '../fontlab/engine/outline';
+import { shapeAt } from '../fontlab/engine/canvasOps';
 import { resolveContours } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
 
@@ -34,6 +36,8 @@ export const parseKeys = (keys) => {
 
 /** How a shortcut is shown on this computer. */
 export const showKeys = (keys) => (keys ? split(keys).map(k => (k === 'Ctrl' ? (isMac ? '⌘' : 'Ctrl') : k === 'Alt' ? (isMac ? '⌥' : 'Alt') : k === 'Shift' ? (isMac ? '⇧' : 'Shift') : k)).join(isMac ? '' : '+') : '');
+/** A help text that names keys as on a PC, for this computer: Ctrl-click on a Mac opens a menu, there ⌘ does that work. */
+export const keyText = (text, mac = isMac) => (mac && text ? text.replace(/\bCtrl(\+(?=\S)|\b)/g, '⌘').replace(/\bAlt(\+(?=\S)|\b)/g, '⌥') : text);
 
 // where a key sits, for layouts that give another character there (Bangla digits, Option on a Mac)
 const CODES = { '[': 'BracketLeft', ']': 'BracketRight' };
@@ -52,11 +56,15 @@ export const pressed = (e, keys) => {
   return /[a-z]/.test(k.key) ? e.code === `Key${k.key.toUpperCase()}` : e.code === `Digit${k.key}`;
 };
 
+// fields that hold no text: sliders, boxes to tick, colours
+const NO_TEXT = new Set(['range', 'checkbox', 'radio', 'color', 'button', 'submit', 'reset', 'file', 'image']);
 /** Whether the key went to a text field (then single-key shortcuts must not fire). */
 export const typingIn = (e) => {
   const t = e.target;
-  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+  return !!t && ((t.tagName === 'INPUT' && !NO_TEXT.has(t.type)) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || !!t.isContentEditable);
 };
+/** Whether the field the key went to uses it: any key in a text, the arrows, Space and the like on a slider or a box. */
+export const fieldTakes = (e) => typingIn(e) || (e.target?.tagName === 'INPUT' && (/^Arrow|^Page/.test(e.key) || [' ', 'Enter', 'Tab', 'Home', 'End'].includes(e.key)));
 
 /** Can the command run now? true, or the reason it can't. */
 export const canRun = (cmd, ctx) => {
@@ -72,16 +80,52 @@ export const commandForKey = (cmds, e) => {
   return cmds.find(c => c.keys && [].concat(c.keys).some(k => (!typing || (/Ctrl|Alt/.test(k) && !TEXT_KEYS.has(k)) || k === 'Escape') && pressed(e, k))) || null;
 };
 
-/** Search the commands for the palette: every word must match the label, menu or hint. */
+/** How well a command's names answer what was typed: 0 the very name, 1 it begins so, 2 its words begin so, 3 it holds it, 4 only the rest does. */
+const rank = (names, words) => {
+  const all = words.join(' '); const best = (f) => names.some(f);
+  if (best(n => n === all)) return 0;
+  if (best(n => n.startsWith(all))) return 1;
+  if (best((n) => { const parts = n.split(/[^\p{L}\p{M}\p{N}]+/u); return words.every(w => parts.some(x => x.startsWith(w))); })) return 2;
+  return best(n => words.every(w => n.includes(w))) ? 3 : 4;
+};
+/** Search the commands for the palette: every word must match the label (or `names`, others it goes by), menu or hint. The best match comes first, else they keep the menus' order. */
 export const searchCommands = (cmds, q) => {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const real = cmds.filter(c => c.id && c.label); // not the menus' separators
   if (!words.length) return real;
-  return real.filter((c) => {
-    const hay = `${c.label} ${c.menuLabel || ''} ${c.hint || ''} ${c.id}`.toLowerCase();
-    return words.every(w => hay.includes(w));
-  });
+  return real.flatMap((c, i) => {
+    const names = [c.label, ...(c.names || [])].map(n => n.toLowerCase());
+    const hay = `${names.join(' ')} ${c.menuLabel || ''} ${c.hint || ''} ${c.id}`.toLowerCase();
+    return words.every(w => hay.includes(w)) ? [{ c, i, r: rank(names, words) }] : [];
+  }).sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.c);
 };
+
+// ---------------------------------------------------------------------------
+// Contours: what is selected, and what is ink
+// ---------------------------------------------------------------------------
+const spot = (q) => `${q.x},${q.y},${q.on ? 1 : 0}`;
+/** Whether two outlines are the same, point for point. */
+export const sameOutline = (a, b) => a === b || (a.length === b.length && a.every((c, i) => c === b[i] || (c.length === b[i].length && c.every((q, k) => { const w = b[i][k]; return q.x === w.x && q.y === w.y && !q.on === !w.on && !q.smooth === !w.smooth && !q.cubic === !w.cubic; }))));
+/** The selection after contours were sorted, turned, joined or given points: what stands where a selected point stood. */
+export const pickAgain = (before, after, sel) => {
+  if (!sel.size) return sel;
+  const whole = (c) => c.map(spot).sort().join(' ');
+  const at = new Map(after.map((c, i) => [whole(c), i])); const old = new Set(before.map(whole));
+  const fresh = after.map((_, i) => i).filter(i => !old.has(whole(after[i])));
+  const spots = new Map(); sel.forEach((k) => { const [ci, pi] = k.split(':').map(Number); const q = before[ci]?.[pi]; if (q) spots.set(ci, (spots.get(ci) || new Set()).add(spot(q))); });
+  const out = new Set();
+  spots.forEach((want, ci) => { const same = at.get(whole(before[ci])); (same === undefined ? fresh : [same]).forEach(i => after[i].forEach((q, pi) => { if (want.has(spot(q))) out.add(`${i}:${pi}`); })); });
+  return out;
+};
+/** A contour just drawn (number `ci`) adds ink whichever way round the hand went; only one that lies wholly in ink stays the hole it was drawn as. */
+export const asInk = (contours, ci) => {
+  const c = contours[ci];
+  if (!c || c.length < 3 || signedArea(c) <= 0 || !wrongDirection(contours).includes(ci)) return contours;
+  const rest = contours.filter((_, i) => i !== ci);
+  if (asLines(c).every(q => shapeAt(rest, q.x, q.y).length)) return contours;
+  return contours.map((x, i) => (i === ci ? reverseContour(x) : x));
+};
+export { joinInMasters } from '../fontlab/engine/masters';
 
 // ---------------------------------------------------------------------------
 // What copy, paste and delete do to the project
@@ -90,17 +134,26 @@ const scaled = (contours, k) => contours.map(c => c.map(pt => ({ ...pt, x: Math.
 /** Whether glyph `gid` is built, at any depth, from glyph `part` (or is it). */
 const reaches = (p, gid, part, depth = 0) => gid === part || (depth < 16 && !!p.glyphs[gid]?.components?.some(c => reaches(p, c.glyph, part, depth + 1)));
 
-/** Glyphs for the clipboard: outlines with the parts worked in, and the parts themselves for the same project (`doc`). */
+/** Glyphs for the clipboard: outlines with the parts worked in, and for the same project (`doc`) the parts themselves and the other masters' drawings. */
 export const copyGlyphs = (p, gids, doc) => ({
   kind: 'glyphs', upm: p.upm, doc,
-  glyphs: gids.map(gid => p.glyphs[gid]).filter(g => g && !g.removed).map(g => ({ contours: resolveContours(p, p.glyphs.indexOf(g)), parts: (g.components || []).map(c => ({ ...c, name: p.glyphs[c.glyph]?.name })), advance: g.advance })),
+  glyphs: gids.filter(gid => p.glyphs[gid] && !p.glyphs[gid].removed).map((gid) => {
+    const g = p.glyphs[gid];
+    return { contours: resolveContours(p, gid), parts: (g.components || []).map(c => ({ ...c, name: p.glyphs[c.glyph]?.name })), advance: g.advance, own: g.meta?.masters || {}, masters: Object.fromEntries(mastersOf(p).masters.map(m => [m.name, masterDrawnOut(p, gid, m.name)])) };
+  }),
 });
-/** Put copied glyphs into `to`, one after another. Parts stay parts where the same glyphs are there to build from; else (or `flat`) they come as contours. */
+/**
+ * Put copied glyphs into `to`, one after another. Parts stay parts where the same glyphs are there to build from; else
+ * they come as contours. The other masters get theirs too, or lose the letter that was there. `flat`: into the one master that is shown.
+ */
 export const pasteGlyphs = (p, to, clip, { doc = null, flat = false } = {}) => to.reduce((acc, gid, i) => {
   const src = clip.glyphs[i % clip.glyphs.length]; const k = acc.upm / (clip.upm || acc.upm);
   const linked = !flat && src.parts.length && clip.doc === doc && src.parts.every(c => acc.glyphs[c.glyph]?.name === c.name && !acc.glyphs[c.glyph].removed && !reaches(acc, c.glyph, gid));
   const shape = linked ? { contours: [], components: src.parts.map((c) => { const q = { ...c }; delete q.name; return q; }) } : { contours: scaled(src.contours, k), components: [] };
-  return setSpacing(setOutline(acc, gid, shape), gid, { advance: src.advance * k });
+  const q = setSpacing(setOutline(acc, gid, shape), gid, { advance: src.advance * k });
+  if (flat || !q.glyphs[gid].meta?.masters && clip.doc !== doc) return q;
+  const from = clip.doc === doc ? (linked ? src.own : src.masters) || {} : {};
+  return mastersOf(q).masters.reduce((r, { name }) => { const m = from[name]; return m ? setMasterGlyph(r, gid, name, { contours: scaled(m.contours, k), advance: m.advance * k, parts: linked ? m.parts : undefined }) : r; }, setMeta(q, [gid], { masters: undefined }));
 }, p);
 /** Add copied contours to a glyph; one built from parts is turned into contours first. Returns { project, from: index of the first new contour }. */
 export const pasteContours = (p, gid, { contours, upm }) => {
@@ -115,7 +168,7 @@ export const deleteGlyphs = (p, gids) => clearGlyphs(builtFrom(p, gids).reduce((
 /**
  * A change made while another master is shown: `fn` works on the font as that master draws it.
  * Outlines and widths go to the master; anchors, rules, guides, notes and the like belong to the
- * whole font. Parts are shared by every master, so a glyph built from them is left alone here.
+ * whole font. Parts are shared by every master: a glyph built from them can only be spaced, and have them moved, here.
  * @returns {{ project, left: number[] }} left = glyphs whose parts would have changed
  */
 export const editMaster = (p, master, fn) => {
@@ -128,10 +181,13 @@ export const editMaster = (p, master, fn) => {
     const now = next.glyphs[gid];
     if (!now || now === was) return;
     const drawn = now.contours !== was.contours || now.advance !== was.advance;
-    if ((now.components?.length || was.components?.length) && (now.components !== was.components || drawn)) { left.push(gid); return; }
+    if (was.components?.length && now.contours === was.contours && now.components?.length === was.components.length && now.components.every((c, i) => { const o = was.components[i]; return c === o || (c.glyph === o.glyph && c.a === o.a && c.b === o.b && c.c === o.c && c.d === o.d); })) {
+      if (drawn || now.components !== was.components) out = setMasterGlyph(out, gid, master, { contours: now.contours, advance: now.advance, parts: now.components.map(({ dx, dy }) => ({ dx, dy })) });
+    } else if ((now.components?.length || was.components?.length) && (now.components !== was.components || drawn)) { left.push(gid); return; }
     if (drawn) out = setMasterGlyph(out, gid, master, { contours: now.contours, advance: now.advance });
-    // (a letter's own data that moved with its outline is the main master's: it stays there)
-    const keys = [...new Set([...Object.keys(was.meta || {}), ...Object.keys(now.meta || {})])].filter(k => k !== 'masters' && k !== 'live' && !(drawn && (k === 'image' || k === 'guide')) && now.meta?.[k] !== was.meta?.[k]);
+    // (a letter's own data that moved with its outline is the main master's: it stays there. A new picture is for them all)
+    const only = (k) => k === 'guide' || (k === 'image' && !!was.meta?.image && was.meta.image.src === now.meta?.image?.src);
+    const keys = [...new Set([...Object.keys(was.meta || {}), ...Object.keys(now.meta || {})])].filter(k => k !== 'masters' && k !== 'live' && !(drawn && only(k)) && now.meta?.[k] !== was.meta?.[k]);
     if (keys.length) out = setMeta(out, [gid], Object.fromEntries(keys.map(k => [k, now.meta?.[k]])));
   });
   if (next.glyphs.length > mp.glyphs.length) out = { ...out, glyphs: [...out.glyphs, ...next.glyphs.slice(mp.glyphs.length)] };

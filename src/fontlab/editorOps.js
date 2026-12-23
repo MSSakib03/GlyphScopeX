@@ -141,22 +141,35 @@ export const insertPoint = (contours, ci, seg, t) => {
   return { contours: next, key: keyOf(ci, onAt) };
 };
 
+/**
+ * A contour, as [{ p, at (its place), picked }], without one of its on-curve points. The curves on
+ * both sides become one: of two cubics the handles next to the point go; of a cubic and a
+ * quadratic, the quadratic is made a cubic first.
+ */
+const withoutOn = (list, item) => {
+  const k = list.indexOf(item); const rest = [...list.slice(k + 1), ...list.slice(0, k)];
+  const quad = (x) => !!x && !x.p.on && !x.p.cubic; const cubic = (x) => !!x?.p.cubic;
+  // quadratic handles that are to be deleted too don't count
+  while (quad(rest[0]) && rest[0].picked) rest.shift();
+  while (quad(rest[rest.length - 1]) && rest[rest.length - 1].picked) rest.pop();
+  const last = rest.length - 1; const before = rest[last]; const after = rest[0];
+  if (last < 1) return rest;
+  if (cubic(before) && cubic(after)) return rest.slice(1, -1);
+  if (!(cubic(before) && quad(after)) && !(quad(before) && cubic(after))) return rest;
+  const d = quad(after) ? 1 : -1; const q = d > 0 ? after : before; const far = rest[d > 0 ? 1 : last - 1].p;
+  const end = far.on ? far : { x: Math.round((q.p.x + far.x) / 2), y: Math.round((q.p.y + far.y) / 2), on: true, smooth: true };
+  const handle = { x: Math.round(end.x + ((q.p.x - end.x) * 2) / 3), y: Math.round(end.y + ((q.p.y - end.y) * 2) / 3), on: false, cubic: true };
+  const made = [{ p: handle, at: q.at }, ...(far.on ? [] : [{ p: end, at: q.at + d / 2 }])];
+  return d > 0 ? [...made, ...rest.slice(1, -1)] : [...rest.slice(1, -1), ...made.reverse()];
+};
+
 /** Delete points. On-curve points take their cubic handles along; contours left with fewer than 2 points go. */
 export const deletePoints = (contours, sel) => {
   const out = [];
   contours.forEach((c, ci) => {
-    const gone = new Set();
-    const n = c.length;
-    c.forEach((p, pi) => {
-      if (!sel.has(keyOf(ci, pi))) return;
-      gone.add(pi);
-      if (p.on) {
-        const a = (pi - 1 + n) % n; const b = (pi + 1) % n;
-        // between two cubic segments: drop the handles next to the point so one cubic remains
-        if (c[a].cubic && c[b].cubic) { gone.add(a); gone.add(b); }
-      }
-    });
-    let kept = c.filter((_, pi) => !gone.has(pi));
+    const items = c.map((p, at) => ({ p, at, picked: sel.has(keyOf(ci, at)) }));
+    if (!items.some(x => x.picked)) { if (c.length) out.push(c); return; }
+    let kept = items.filter(x => x.picked && x.p.on).reduce(withoutOn, items).filter(x => !x.picked).sort((a, b) => a.at - b.at).map(x => x.p);
     // a lone cubic handle becomes a quadratic control point
     kept = kept.map((p, i) => {
       if (!p.cubic) return p;

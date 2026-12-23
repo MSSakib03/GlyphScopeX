@@ -1,7 +1,7 @@
 // Kolmi (কলমি) put together with the Studio's own engine: glyphs, rules, anchors, names, kerning.
 import * as opentype from 'opentype.js';
 import { loadPathOps } from '../../src/fontlab/engine/pathops.js';
-import { createFont, CHARACTER_SETS } from '../../src/fontlab/engine/newFont.js';
+import { createFont } from '../../src/fontlab/engine/newFont.js';
 import { addGlyph, setGlyphProps, setNames, setOS2, setVerticalMetrics, renameGlyph } from '../../src/fontlab/engine/edits.js';
 import { nameFor } from '../../src/fontlab/engine/ligature.js';
 import { newAnchorClass } from '../../src/fontlab/engine/anchors.js';
@@ -33,7 +33,7 @@ export const buildKolmi = async () => {
   const latin = { ...CAPS, ...SMALL, ...NUMBERS, ...POINTS, ...ACCENTED };
   const chars = { ...LETTERS, ...DIGITS, ...MARKS_AND_POINTS, ...latin };
   const signs = Object.fromEntries(Object.entries(SIGNS).filter(([k]) => [...k].length === 1));
-  const bangla = CHARACTER_SETS.find(s => s.id === 'bangla').cps;
+  const bangla = [...Array.from({ length: 0x7F }, (_, i) => 0x0980 + i).filter(c => /\p{Script=Bengali}/u.test(String.fromCodePoint(c))), 0x0964, 0x0965];
   const cps = [...new Set([...bangla, ...[...Object.keys(chars), ...Object.keys(signs)].map(cp)])];
   let p = await createFont({ family: 'Kolmi', style: 'Regular', metrics: { ascender: 900, descender: -330, lineGap: 90, xHeight: 430, capHeight: 604, winAscent: 1100, winDescent: 450 }, cps, opentype: otl, parseCff: b => otl.parse(b) });
   const empty = new Set(bangla);

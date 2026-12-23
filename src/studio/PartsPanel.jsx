@@ -83,7 +83,7 @@ const PartsPanel = ({ project, apply, current, pointSel }) => {
                 <span className="block truncate text-[10px] text-gray-600 dark:text-gray-300 text-center">{part.name}</span>
               </button>
               <button type="button" onClick={() => remove(part)} aria-label={t('Delete {n}', { n: part.name })}
-                className="absolute top-0.5 right-0.5 p-0.5 rounded bg-white/90 dark:bg-gray-900/90 text-gray-400 hover:text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"><Trash2 size={11} /></button>
+                className="absolute top-0.5 right-0.5 p-0.5 rounded bg-white/90 dark:bg-gray-900/90 text-gray-500 dark:text-gray-400 hover:text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"><Trash2 size={11} /></button>
             </div>
           ))}
         </div>
@@ -107,7 +107,7 @@ const PartsPanel = ({ project, apply, current, pointSel }) => {
             </div>
           </div>
         )}
-        <p className="text-[10px] text-gray-400">{t('The drawing sits on the baseline. One much bigger or smaller than the capitals is scaled to their height.')}</p>
+        <p className="text-[10px] text-gray-500 dark:text-gray-400">{t('The drawing sits on the baseline. One much bigger or smaller than the capitals is scaled to their height.')}</p>
       </div>
     </div>
   );

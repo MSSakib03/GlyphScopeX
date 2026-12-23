@@ -2,15 +2,11 @@
 // history of named steps. Every change is a pure function of the project (engine/edits.js and
 // friends); `apply` records it as one step.
 
-import { followLive } from '../fontlab/engine/live';
+import { followAll } from '../fontlab/engine/follow';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { openProject, compileProject, familyName, styleName, newProjectId } from '../fontlab/engine/project';
-import { followConjuncts } from '../fontlab/engine/conjunctBuilder';
-import { followBuilt } from '../fontlab/engine/families';
-import { followMarks } from '../fontlab/engine/anchors';
-import { followMetrics } from '../fontlab/engine/metricsExpr';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
@@ -19,8 +15,23 @@ export const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat 
 /** Waiting for a pause before saving: longer for a font that takes long to write, but never past half a minute of unsaved work. */
 export const saveWait = (tookMs, dirtyMs) => Math.max(0, Math.min(10000, Math.max(1200, tookMs * 8), 30000 - dirtyMs));
 const whenIdle = (fn) => { if (typeof requestIdleCallback !== 'function') { fn(); return () => {}; } const id = requestIdleCallback(fn, { timeout: 2000 }); return () => cancelIdleCallback(id); };
-const RETRY_MS = 15000;
 const isDesktopApp = () => /Electron/i.test(navigator.userAgent);
+const RETRY_MS = 15000;
+let seats = 0; // each project that is opened gets a seat of its own: the editor begins afresh for it
+let stopAway = null; // ends the watch over a project the Studio was left with
+/** Write the project when the page is hidden, and have the browser ask before it closes one that is not written. */
+const guard = ({ S, isDirty, save, settle = null }) => {
+  const flush = () => { if (S.docRef.current) save(S.docRef.current); };
+  const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
+  const ask = (e) => {
+    if (!isDirty(S.docRef.current)) return;
+    flush(); e.preventDefault(); e.returnValue = '';
+    // the desktop app has no such question: it just stays open
+    if (isDesktopApp()) { toast(S.failed && !settle ? `“${S.docRef.current.name}” could not be saved on this device. Open the Studio to download it.` : 'The last change is being saved. Close the window again in a moment.', { id: 'studio-close' }); if (S.failed) settle?.(); }
+  };
+  window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', ask); document.addEventListener('visibilitychange', hidden);
+  return () => { window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', ask); document.removeEventListener('visibilitychange', hidden); };
+};
 const projectName = (project) => `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '');
 
 // ---------------------------------------------------------------------------
@@ -65,21 +76,23 @@ export default function useProjectDoc() {
   // coming back to the Studio from another part of the app: the project that was open, with its
   // history and the editor's own state (tabs, zoom…) in `ui`
   const [resumed] = useState(() => takeLabSession());
-  const [doc, setDoc] = useState(() => resumed?.doc || null);
+  // what saving goes by. It outlives the page: a save can still be running when the Studio is left and opened again
+  const [S] = useState(() => resumed?.S || { docRef: { current: null }, show: null, kept: null, tookMs: 0, dirtyAt: 0, failed: null, letGo: null, saving: null });
+  const { docRef } = S; // the project as it is this moment
+  const [doc, setDoc] = useState(() => docRef.current);
   const uiRef = useRef(resumed?.ui || null);
   const resumedUi = useRef(resumed?.ui || null); // for the project it was kept with, not for the next one
   const [projects, setProjects] = useState([]);
   const listed = useRef(null); const list = useRef([]); // the list being read (a promise), and as it is now
   const showList = useCallback((next) => { list.current = next; setProjects(next); return next; }, []);
   const [saved, setSaved] = useState(true);
-  const [saveError, setSaveError] = useState(null); // { message, at }: the last save failed
+  const [saveError, setSaveError] = useState(() => (S.failed ? { message: S.failed, at: Date.now() } : null)); // { message, at }: the last save failed
   const [leaving, setLeaving] = useState(null); // { doc, message, answer(go) }: the project can't be saved and something else is to open
   const [busy, setBusy] = useState(false);
-  // The project as it is this moment. Every change goes through `put`, so two changes made before
-  // the page draws again both count.
-  const docRef = useRef(doc);
-  const put = useCallback((d) => { docRef.current = d; setDoc(d); }, []);
-  const change = useCallback((fn) => { const d = docRef.current; const next = d && fn(d); if (!next || next === d) return false; put(next); return true; }, [put]);
+  // Every change goes through `put`, so two changes made before the page draws again both count
+  useEffect(() => { S.show = setDoc; setDoc(docRef.current); return () => { S.show = null; }; }, [S, docRef]);
+  const put = useCallback((d) => { docRef.current = d; S.show?.(d); }, [S, docRef]);
+  const change = useCallback((fn) => { const d = docRef.current; const next = d && fn(d); if (!next || next === d) return false; put(next); return true; }, [put, docRef]);
   // the selection to record with the next step (set by the editor)
   const selectionRef = useRef(null);
 
@@ -89,17 +102,22 @@ export default function useProjectDoc() {
   // ---------------------------------------------------------------------------
   // Saving on the device: a moment after each change, and when the Studio closes
   // ---------------------------------------------------------------------------
-  const kept = useRef(resumed?.kept?.current || null); // { id, project, name } as last written
-  const tookMs = useRef(0); const dirtyAt = useRef(0); const failed = useRef(null); const letGo = useRef(null); const writing = useRef(0); const asking = useRef(false);
-  const isDirty = useCallback((d) => !!d && letGo.current !== d.project && !(kept.current && kept.current.id === d.id && kept.current.project === d.project && kept.current.name === d.name), []);
+  const asking = useRef(false);
+  // S.kept: { id, project, name } as last written
+  const isDirty = useCallback((d) => !!d && S.letGo !== d.project && !(S.kept && S.kept.id === d.id && S.kept.project === d.project && S.kept.name === d.name), [S]);
+  /** Everything is on the device: nothing left to say or to try again. */
+  const calm = useCallback(() => { S.dirtyAt = 0; S.failed = null; setSaved(true); setSaveError(null); }, [S]);
   /** Write the project if it changed. True when what `d` holds is safely on the device. */
-  const save = useCallback(async (d) => {
-    if (!isDirty(d)) return true;
-    writing.current++;
+  const save = useCallback(async (given) => {
+    // one at a time, and each looks at the project as it is by then: it may have a name of its own now
+    while (S.saving) await S.saving;
+    const cur0 = docRef.current; const d = cur0 && given && (cur0.key || cur0.id) === (given.key || given.id) ? cur0 : given;
+    if (!isDirty(d)) { if (d === cur0) calm(); return true; }
+    let done; S.saving = new Promise((resolve) => { done = resolve; });
     try {
       const began = performance.now();
       const bytes = compileProject(d.project, { forStorage: true });
-      tookMs.current = performance.now() - began;
+      S.tookMs = performance.now() - began;
       let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, bytes, original: d.original, glyphCount: d.project.glyphs.filter(g => !g.removed).length };
       let meta;
       try { meta = await saveProject(rec, { base: d.base || 0 }); } catch (err) {
@@ -110,21 +128,23 @@ export default function useProjectDoc() {
         change(cur => (cur.id === d.id ? { ...cur, id: rec.id, name: rec.name, createdAt: rec.createdAt, key: cur.key || cur.id } : cur));
         toast(`“${d.name}” was changed in another tab. Your work here goes on as “${rec.name}”; the other version is kept too.`, { id: 'studio-clash', duration: 10000 });
       }
+      // a name given to it in another tab counts here too
+      if (meta.renamedTo) { meta = { ...meta, name: meta.renamedTo }; change(cur => (cur.id === meta.id && cur.name === d.name ? { ...cur, name: meta.name } : cur)); }
       const now = docRef.current;
-      if (!now || now.id === meta.id) kept.current = { id: meta.id, project: d.project, name: meta.name };
-      if (now && now.id === meta.id && !isDirty(now)) { dirtyAt.current = 0; setSaved(true); }
-      failed.current = null; setSaveError(null);
+      if (!now || now.id === meta.id) S.kept = { id: meta.id, project: d.project, name: meta.name };
+      if (now && now.id === meta.id && !isDirty(now)) calm();
+      else { S.dirtyAt = now ? Date.now() : 0; S.failed = null; setSaveError(null); }
       showList([meta, ...list.current.filter(p => p.id !== meta.id)]);
       return true;
     } catch (err) {
       console.error('Project not saved', err);
       const message = err?.message || String(err);
-      if (!failed.current) toast.error(`The project could not be saved on this device: ${message}`, { id: 'studio-save', duration: 8000 });
-      failed.current = message; setSaveError({ message, at: Date.now() });
+      if (!S.failed) toast.error(`The project could not be saved on this device: ${message}`, { id: 'studio-save', duration: 8000 });
+      S.failed = message; setSaveError({ message, at: Date.now() });
       return false;
-    } finally { writing.current--; }
-  }, [isDirty, change, showList]);
-  const retrySave = useCallback(() => save(docRef.current), [save]);
+    } finally { S.saving = null; done(); }
+  }, [S, docRef, isDirty, calm, change, showList]);
+  const retrySave = useCallback(() => save(docRef.current), [save, docRef]);
   /** Before another project takes its place: true when nothing would be lost, or the person lets it go. */
   const settle = useCallback(async () => {
     while (isDirty(docRef.current)) {
@@ -132,21 +152,22 @@ export default function useProjectDoc() {
       if (await save(d)) continue;
       if (asking.current) return false; // the question is already on screen
       asking.current = true;
-      const go = await new Promise((resolve) => { setLeaving({ doc: d, message: failed.current, answer: resolve }); });
+      const go = await new Promise((resolve) => { setLeaving({ doc: d, message: S.failed, answer: resolve }); });
       asking.current = false; setLeaving(null);
       if (!go) return false;
-      letGo.current = docRef.current?.project;
+      S.letGo = docRef.current?.project;
       return true;
     }
     return true;
-  }, [isDirty, save]);
+  }, [S, docRef, isDirty, save]);
   useEffect(() => {
     if (!doc) return undefined;
-    if (!isDirty(doc) && !writing.current) { dirtyAt.current = 0; setSaved(true); return undefined; } // only opened, or undone back to what is kept
+    if (!isDirty(doc) && !S.saving) { calm(); return undefined; } // only opened, or undone back to what is kept
     setSaved(false);
-    if (!dirtyAt.current) dirtyAt.current = Date.now();
+    if (!S.dirtyAt) S.dirtyAt = Date.now();
+    if (S.failed) return undefined; // tried again by itself below, not once for every change
     let stop = null;
-    const t = setTimeout(() => { stop = whenIdle(() => save(docRef.current)); }, saveWait(tookMs.current, Date.now() - dirtyAt.current));
+    const t = setTimeout(() => { stop = whenIdle(() => save(docRef.current)); }, saveWait(S.tookMs, Date.now() - S.dirtyAt));
     return () => { clearTimeout(t); stop?.(); };
   }, [doc?.project, doc?.name]); // eslint-disable-line react-hooks/exhaustive-deps
   // a save that failed is tried again by itself
@@ -156,27 +177,26 @@ export default function useProjectDoc() {
     return () => clearTimeout(t);
   }, [saveError, retrySave]);
   useEffect(() => {
-    const flush = () => { if (docRef.current) save(docRef.current); };
-    const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
-    // the browser may close the page before the last change is written: it asks first
-    const ask = (e) => {
-      if (!isDirty(docRef.current)) return;
-      flush(); e.preventDefault(); e.returnValue = '';
-      // the desktop app has no such question: it just stays open
-      if (isDesktopApp()) { toast('The last change is being saved. Close the window again in a moment.', { id: 'studio-close' }); if (failed.current) settle(); }
+    stopAway?.(); stopAway = null;
+    const stop = guard({ S, isDirty, save, settle });
+    return () => {
+      stop();
+      const d = docRef.current; if (!d) return;
+      save(d);
+      // the project stays open while another part of the app is shown: what is not written yet is still seen to
+      const off = guard({ S, isDirty, save }); const again = setInterval(() => { if (S.failed && isDirty(docRef.current)) save(docRef.current); }, RETRY_MS);
+      stopAway = () => { off(); clearInterval(again); };
     };
-    window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', ask); document.addEventListener('visibilitychange', hidden);
-    return () => { window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', ask); document.removeEventListener('visibilitychange', hidden); flush(); };
-  }, [save, isDirty, settle]);
-  useEffect(() => () => keepLabSession(docRef.current ? { doc: docRef.current, ui: uiRef.current, kept } : null), []);
+  }, [S, docRef, save, isDirty, settle]);
+  useEffect(() => () => keepLabSession(docRef.current ? { S, ui: uiRef.current } : null), [S, docRef]);
 
   // ---------------------------------------------------------------------------
   // Opening
   // ---------------------------------------------------------------------------
   const begin = (d, onDevice = false) => {
-    resumedUi.current = null; letGo.current = null; dirtyAt.current = 0; failed.current = null;
-    kept.current = onDevice ? { id: d.id, project: d.project, name: d.name } : null;
-    setSaveError(null); setSaved(onDevice); put(d);
+    resumedUi.current = null; S.letGo = null; S.dirtyAt = 0; S.failed = null;
+    S.kept = onDevice ? { id: d.id, project: d.project, name: d.name } : null;
+    setSaveError(null); setSaved(onDevice); put({ ...d, seat: ++seats });
   };
   const tellUnreadable = (project) => {
     const names = project.unreadable || [];
@@ -208,7 +228,7 @@ export default function useProjectDoc() {
       begin(d); save(d); tellUnreadable(project);
       return d;
     } catch (err) {
-      console.error(err); letGo.current = null;
+      console.error(err); S.letGo = null;
       toast.error(`${entry.name} can’t be edited: ${err?.message || err}`);
       return null;
     } finally { setBusy(false); }
@@ -228,7 +248,7 @@ export default function useProjectDoc() {
       begin(d, true);
       return d;
     } catch (err) {
-      letGo.current = null;
+      S.letGo = null;
       toast.error(`Could not open the project: ${err?.message || err}`);
       return null;
     } finally { setBusy(false); }
@@ -258,17 +278,17 @@ export default function useProjectDoc() {
     if (!(await settle())) return false;
     resumedUi.current = null; put(null);
     return true;
-  }, [settle, put]);
+  }, [settle, put, docRef]);
   const remove = useCallback(async (id) => {
     try { await deleteProject(id); } catch (err) { toast.error(`The project could not be deleted: ${err?.message || err}`); return; }
     if (docRef.current?.id === id) put(null);
     refreshList();
-  }, [refreshList, put]);
+  }, [refreshList, put, docRef]);
   const rename = useCallback(async (id, name) => {
     if (docRef.current?.id === id) { change(d => ({ ...d, name })); return; }
     try { await renameProject(id, name); } catch (err) { toast.error(`The project could not be renamed: ${err?.message || err}`); }
     refreshList();
-  }, [refreshList, change]);
+  }, [refreshList, change, docRef]);
   const duplicate = useCallback(async (id) => {
     try {
       const rec = await loadProject(id);
@@ -289,11 +309,11 @@ export default function useProjectDoc() {
     if (!d) return false;
     let next;
     // conjuncts built from letters and glyphs whose spacing is linked follow them, in the same undo step
-    try { next = fn(d.project); if (next && next !== d.project) next = followMarks(d.project, followMetrics(d.project, followBuilt(d.project, followConjuncts(d.project, followLive(d.project, next))))); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return false; }
+    try { next = fn(d.project); next = followAll(d.project, next); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return false; }
     if (!next || next === d.project) return false;
     put(withStep(d, next, fn, label, { record, merge, sel: selectionRef.current }));
     return true;
-  }, [put]);
+  }, [put, docRef]);
   const undo = useCallback(() => change(undoStep), [change]);
   const redo = useCallback(() => change(redoStep), [change]);
   /** Go back to the state before step i; the later steps can be redone in order. */
@@ -307,7 +327,7 @@ export default function useProjectDoc() {
       if (docRef.current?.id !== d.id) return; // another project was opened meanwhile
       apply(() => original, 'Back to the original font');
     } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
-  }, [apply]);
+  }, [apply, docRef]);
 
   return { doc, docRef, projects, saved, saveError, retrySave, leaving, busy, setBusy, refreshList, save, openFont, openSaved, openBytes, openProjectObject, close, remove, rename, duplicate, apply, undo, redo, jump, setName, revert, selectionRef, uiRef, resumedUi: resumedUi.current };
 }

@@ -86,7 +86,9 @@ const InfoForm = ({ project, apply }) => {
             </select>
           </label>
           <Field label="Version number" type="number" value={(project.head.fontRevision ?? 1).toFixed(3)} onCommit={(v) => { const x = v.trim() === '' ? NaN : Number(v); if (!(x >= 0 && x < 32768)) return false; apply((p) => setVersion(p, Math.round(x * 1000) / 1000), 'Changed the version'); return true; }} />
-          <Field label="Italic angle" type="number" value={project.post.italicAngle || 0} onCommit={(v) => { const x = Number(v); if (Number.isFinite(x)) apply((p) => setPost(p, { italicAngle: x }), 'Changed the italic angle'); }} />
+          <Field label="Italic angle" type="number" value={project.post.italicAngle || 0} onCommit={(v) => { const x = v.trim() === '' ? NaN : Number(v); if (!(Math.abs(x) <= 90)) return false; apply((p) => setPost(p, { italicAngle: x }), 'Changed the italic angle'); return true; }} />
+          <Field label="Underline position" type="number" value={project.post.underlinePosition || 0} onCommit={(v) => { const x = v.trim() === '' ? NaN : Math.round(Number(v)); if (!(Math.abs(x) <= 32767)) return false; apply((p) => setPost(p, { underlinePosition: x }), 'Changed the underline position'); return true; }} />
+          <Field label="Underline thickness" type="number" value={project.post.underlineThickness || 0} onCommit={(v) => { const x = v.trim() === '' ? NaN : Math.round(Number(v)); if (!(x >= 0 && x <= 32767)) return false; apply((p) => setPost(p, { underlineThickness: x }), 'Changed the underline thickness'); return true; }} />
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {[[FS.ITALIC, 'Italic'], [FS.BOLD, 'Bold'], [FS.OBLIQUE, 'Oblique']].map(([bit, label]) => (

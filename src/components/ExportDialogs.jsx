@@ -14,7 +14,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, scope, i
       ))}
     </div>
     {state.source === 'selection' ? (
-      <p className="text-sm text-gray-600 dark:text-gray-400">Keeps {scope === 'all' && targetCount !== 1 ? 'all ' : 'the '}<span className="font-semibold">{targetCount.toLocaleString()}</span> {scope === 'all' || scope === 'matching' ? '' : `${scope} `}glyph{targetCount === 1 ? '' : 's'}{scope === 'matching' ? ' that match the search' : ''}, plus any ligatures and alternate forms they need.</p>
+      <p className="text-sm text-gray-600 dark:text-gray-400">Keeps {scope === 'all' && targetCount !== 1 ? 'all ' : 'the '}<span className="font-semibold">{targetCount.toLocaleString()}</span> {scope === 'all' || scope === 'matching' ? '' : `${scope} `}glyph{targetCount === 1 ? '' : 's'}{scope === 'matching' ? ' that match the search' : scope === 'all' ? ' of the font' : ''}, plus any ligatures and alternate forms they need.</p>
     ) : (
       <div className="space-y-3">
         <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400">Characters to keep (paste any text)
@@ -25,7 +25,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, scope, i
         </label>
         {badRangeTokens(state.ranges).length > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">Not a range: {badRangeTokens(state.ranges).join(', ')}</p>}
         <div className="flex flex-wrap gap-1.5">
-          {[['Basic Latin', '0020-007E'], ['Latin-1', '00A0-00FF'], ['Bengali', '0980-09FF'], ['Punctuation', '2000-206F'], ['Currency', '20A0-20CF']].map(([label, r]) => (
+          {[['Basic Latin', '0020-007E'], ['Latin-1', '00A0-00FF'], ['Bangla (Bengali)', '0980-09FF'], ['Punctuation', '2000-206F'], ['Currency', '20A0-20CF']].map(([label, r]) => (
             <button key={label} type="button" onClick={() => setState(p => ({ ...p, ranges: p.ranges.includes(r) ? p.ranges : [p.ranges.trim(), r].filter(Boolean).join(', ') }))} className="px-2 py-0.5 rounded-md text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-brand-100 dark:hover:bg-brand-900/40">+ {label}</button>
           ))}
         </div>
@@ -43,13 +43,14 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, scope, i
       </CheckboxOption>
     )}
     <CheckboxOption checked={state.dropHinting} onChange={(v) => setState(p => ({ ...p, dropHinting: v }))}><span className="flex-1"><span className="font-medium">Remove hinting</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">Smaller files; fine for most web use</span></span></CheckboxOption>
-    <p className="text-[11px] text-gray-500 dark:text-gray-400">Made with HarfBuzz: shaping rules, ligatures, kerning and font names are kept, so complex scripts such as Bengali keep working.</p>
+    <p className="text-[11px] text-gray-500 dark:text-gray-400">Made with HarfBuzz: shaping rules, ligatures, kerning and font names are kept, so complex scripts such as Bangla keep working.</p>
   </ExportOptionsModal>
 );
 
-export const SpriteDialog = ({ state, setState, onConfirm, glyphCount, scope }) => (
+export const SpriteDialog = ({ state, setState, onConfirm, glyphCount, scope, hiddenCount = 0, hasColour = false }) => (
   <ExportOptionsModal isOpen={state.isOpen} title="Export sprite sheet" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm} confirmDisabled={glyphCount === 0 || (!state.formats.png && !state.formats.svg && !state.formats.json)}>
-    <p className="text-sm text-gray-600 dark:text-gray-400">Makes a sprite sheet of <span className="font-semibold">{scope === 'all' ? `all ${glyphCount.toLocaleString()}` : glyphCount.toLocaleString()}</span> {scope === 'selected' ? 'selected ' : scope === 'matching' ? 'matching ' : ''}glyph{glyphCount === 1 ? '' : 's'}{scope === 'matching' ? ' (the search results)' : ''}.</p>
+    <p className="text-sm text-gray-600 dark:text-gray-400">Makes a sprite sheet of <span className="font-semibold">{scope === 'all' ? `all ${glyphCount.toLocaleString()}` : glyphCount.toLocaleString()}</span> {scope === 'selected' ? 'selected ' : scope === 'matching' ? 'matching ' : ''}glyph{glyphCount === 1 ? '' : 's'}{scope === 'matching' ? ' (the search results)' : scope === 'all' && hiddenCount ? ` with a character. The ${hiddenCount.toLocaleString()} without one are left out, as Unicode only is on` : ''}.</p>
+    <p className="text-[11px] text-gray-500 dark:text-gray-400">Each glyph is centred in its cell and drawn plain: its position, turn, stroke and outline settings are not used, and one too big for its cell is made smaller.{hasColour ? ' Colour glyphs keep their colours.' : ''}</p>
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <label className="space-y-1 text-xs text-gray-500 dark:text-gray-400">
         <span>Cell size (px)</span>

@@ -2,10 +2,10 @@
 // edit functions the app uses, so a script's changes are one undo step like any other edit.
 // Runs in a worker on a copy of the project (see scriptWorker.js); a script can't touch the page.
 
-import { setSpacing, renameGlyph, addGlyph, setOutline, transformGlyphs, setUnicodes, setGlyphProps } from './edits';
-import { inkBounds, resolveContours } from './project';
+import { setSpacing, renameGlyph, putGlyph, setOutline, transformGlyphs, setUnicodes, setGlyphProps } from './edits';
+import { inkBounds, glyphBounds, resolveContours } from './project';
 import { setMeta, sourceOf } from './source';
-import { setKern } from './kerning';
+import { setKern, validGlyphName, GLYPH_NAME_RULE } from './kerning';
 import { buildFromRecipe } from './recipes';
 import { ACTIONS, defaultsOf, runAction, settingOk } from './effects';
 
@@ -17,6 +17,26 @@ const codes = (list) => [].concat(list ?? []).map((c) => {
   const cp = typeof c === 'string' && [...c].length === 1 ? c.codePointAt(0) : c;
   if (!Number.isInteger(cp) || cp < 0 || cp > 0x10FFFF) throw new Error(`${JSON.stringify(c)} is not a character or a code point`);
   return cp;
+});
+const named = (name) => { const n = typeof name === 'string' ? name.trim() : name; if (!validGlyphName(n)) throw new Error(`${JSON.stringify(name) ?? 'nothing'} can’t be a name. ${GLYPH_NAME_RULE}`); return n; };
+/** Contours a script gave, as the editor keeps them; an error says which one can't be drawn. */
+const contoursFrom = (list) => {
+  if (!Array.isArray(list) || !list.every(Array.isArray)) throw new Error('setContours needs a list of contours, each a list of points');
+  return list.map((c, ci) => {
+    const pts = c.map((pt) => { const on = pt?.on !== false; return { x: Math.round(number(pt?.x, 'x of a point')), y: Math.round(number(pt?.y, 'y of a point')), on, ...(!on && pt.cubic ? { cubic: true } : {}) }; });
+    const at = (i) => pts[(i + pts.length) % pts.length];
+    // a cubic curve: a point, two handles, a point
+    const paired = (i) => (at(i + 1).cubic && at(i - 1).on && at(i + 2).on) || (at(i - 1).cubic && at(i - 2).on && at(i + 1).on);
+    if (pts.some((p, i) => p.cubic && !paired(i))) throw new Error(`Contour ${ci + 1}: cubic handles come in pairs, between two points on the curve`);
+    return pts;
+  }).filter(c => c.length);
+};
+/** Glyphs a font file can't hold would be written as something else without a word: say so instead. */
+const checkSizes = (was, p) => p.glyphs.forEach((g, i) => {
+  if (g === was.glyphs[i] || g.removed) return;
+  if (!(g.advance >= 0 && g.advance <= 0xFFFF)) throw new Error(`${g.name} would be ${g.advance} wide; a font can hold widths from 0 to 65,535`);
+  const b = glyphBounds(p, i);
+  if (b && !Object.values(b).every(v => Math.abs(v) <= 32767)) throw new Error(`${g.name} would reach further than 32,767 units from its origin, more than a font can hold`);
 });
 
 /**
@@ -45,7 +65,7 @@ export const runScript = (project, code, { selection = [] } = {}) => {
       id: i, name: g.name, unicodes: [...g.unicodes], char: g.unicodes[0] !== undefined ? String.fromCodePoint(g.unicodes[0]) : '',
       width: g.advance, lsb: b ? Math.round(b.xMin) : null, rsb: b ? Math.round(g.advance - b.xMax) : null, bounds: b,
       contours: copy(g.contours), components: (g.components || []).map(c => ({ glyph: p.glyphs[c.glyph]?.name, dx: c.dx, dy: c.dy })),
-      empty: !g.contours.length && !g.components?.length, meta: { ...(g.meta || {}) },
+      empty: !g.contours.length && !g.components?.length, meta: structuredClone(g.meta || {}),
     };
   };
   const font = {
@@ -58,9 +78,8 @@ export const runScript = (project, code, { selection = [] } = {}) => {
     setWidth: (ref, w) => { p = setSpacing(p, need(ref), { advance: number(w, 'width') }); },
     setSidebearings: (ref, lsb, rsb) => { p = setSpacing(p, need(ref), { lsb: lsb === null || lsb === undefined ? undefined : number(lsb, 'left side bearing'), rsb: rsb === null || rsb === undefined ? undefined : number(rsb, 'right side bearing') }); },
     // names tell glyphs apart in the saved project, so no two may have the same
-    rename: (ref, name) => {
-      const i = need(ref);
-      if (typeof name !== 'string' || !name.trim()) throw new Error('A glyph needs a name');
+    rename: (ref, to) => {
+      const i = need(ref); const name = named(to);
       const j = p.glyphs.findIndex((g, k) => k !== i && g.name === name);
       if (j >= 0 && !p.glyphs[j].removed) throw new Error(`There is a glyph ${name} already`);
       // a deleted glyph gives its name up
@@ -69,19 +88,24 @@ export const runScript = (project, code, { selection = [] } = {}) => {
     },
     setUnicodes: (ref, list) => { p = setUnicodes(p, need(ref), codes(list)); },
     setContours: (ref, contours) => {
-      const i = need(ref);
-      if (!Array.isArray(contours) || !contours.every(Array.isArray)) throw new Error('setContours needs a list of contours, each a list of points');
-      p = setOutline(p, i, { contours: contours.map(c => c.map(pt => ({ x: Math.round(number(pt?.x, 'x of a point')), y: Math.round(number(pt?.y, 'y of a point')), on: pt.on !== false, ...(pt.cubic ? { cubic: true } : {}) }))), components: [] });
+      p = setOutline(p, need(ref), { contours: contoursFrom(contours), components: [] });
     },
     transform: (ref, spec, opts = {}) => {
       const by = Object.fromEntries(Object.entries(spec || {}).filter(([, v]) => v !== undefined).map(([k, v]) => [k, number(v, k)]));
       p = transformGlyphs(p, [need(ref)], by, { keepSidebearings: !!opts.keepSidebearings });
     },
-    addGlyph: (name, { unicodes = [], width } = {}) => { p = addGlyph(p, { name, unicodes: codes(unicodes), advance: width === undefined ? undefined : number(width, 'width') }); return p.glyphs[p.glyphs.length - 1].name; },
-    setKern: (left, right, value) => { p = setKern(p, side(left), side(right), number(value, 'kerning')); },
-    addRule: (feature, input, output) => { p = { ...p, rules: [...(p.rules || []), { kind: 'sub', feature, input: [].concat(input).map(nameOf), output: nameOf(output) }] }; },
+    addGlyph: (name, { unicodes = [], width } = {}) => { const made = putGlyph(p, { name: name === undefined || name === null ? undefined : named(name), unicodes: codes(unicodes), advance: width === undefined ? undefined : number(width, 'width') }); p = made.project; return p.glyphs[made.gid].name; },
+    setKern: (left, right, value) => {
+      if (Math.abs(number(value, 'kerning')) > 32767) throw new Error('kerning can be at most 32,767 units');
+      p = setKern(p, side(left), side(right), number(value, 'kerning'));
+    },
+    addRule: (feature, input, output) => {
+      if (!/^[A-Za-z0-9]{4}$/.test(feature)) throw new Error(`${JSON.stringify(feature) ?? 'nothing'} is not a feature: it needs four letters or digits, such as liga or ss01`);
+      if (![].concat(input).length) throw new Error('A rule needs at least one glyph to replace');
+      p = { ...p, rules: [...(p.rules || []), { kind: 'sub', feature, input: [].concat(input).map(nameOf), output: nameOf(output) }] };
+    },
     build: (ref, recipe, opts) => { const r = buildFromRecipe(p, need(ref), recipe, opts); if (r.error) throw new Error(r.error); p = r.project; },
-    note: (ref, text) => { p = setMeta(p, [need(ref)], { note: text || undefined }); },
+    note: (ref, text) => { p = setMeta(p, [need(ref)], { note: text ? fmt(text) : undefined }); },
     flag: (ref, colour) => { p = setMeta(p, [need(ref)], { flag: colour || undefined }); },
     tag: (ref, ...tags) => { const i = need(ref); p = setMeta(p, [i], { tags: [...new Set([...(p.glyphs[i].meta?.tags || []), ...tags])] }); },
     action: (id, settings = {}, refs = null) => {
@@ -100,6 +124,7 @@ export const runScript = (project, code, { selection = [] } = {}) => {
   try {
     const fn = new Function('font', 'print', 'selection', `"use strict";\n${code}`);
     fn(font, print, sel);
+    checkSizes(project, p);
   } catch (e) { error = e?.message || String(e); }
   if (more) output.push(`… ${more.toLocaleString()} more ${more === 1 ? 'line' : 'lines'}`);
   return { project: error ? project : p, output, error, changed: !error && p !== project };

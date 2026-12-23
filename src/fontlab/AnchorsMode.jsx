@@ -180,7 +180,7 @@ const AnchorsMode = ({ project, apply, family }) => {
           {classes.map(c => (
             <button key={c.id} type="button" onClick={() => setClassId(c.id)} aria-pressed={cls?.id === c.id}
               className={cn(chipCls, 'pr-2', cls?.id === c.id ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>
-              {c.name} <span className="text-gray-400">{Object.keys(c.marks).length}·{Object.keys(c.bases).length}</span>
+              {c.name} <span className="text-gray-500 dark:text-gray-400">{Object.keys(c.marks).length}·{Object.keys(c.bases).length}</span>
             </button>
           ))}
         </div>
@@ -217,7 +217,7 @@ const AnchorsMode = ({ project, apply, family }) => {
                   {list.map(n => (
                     <span key={n} className={cn(chipCls, n === current ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/15' : 'border-gray-200 dark:border-gray-700')}>
                       <button type="button" onClick={() => pick(n)} aria-pressed={n === current} className="text-sm leading-6 text-gray-800 dark:text-gray-100" style={family ? { fontFamily: `"${family}", sans-serif` } : undefined} title={n}>{label(project, n)}</button>
-                      <button type="button" onClick={() => apply(p => setAnchors(p, cls.id, role, [[n, null]]), `Took ${label(project, n)} out of the group`)} aria-label={`Take ${n} out of the group`} className="p-0.5 rounded-full text-gray-400 hover:text-red-500"><X size={11} /></button>
+                      <button type="button" onClick={() => apply(p => setAnchors(p, cls.id, role, [[n, null]]), `Took ${label(project, n)} out of the group`)} aria-label={`Take ${n} out of the group`} className="p-0.5 rounded-full text-gray-500 dark:text-gray-400 hover:text-red-500"><X size={11} /></button>
                     </span>
                   ))}
                 </div>
@@ -258,7 +258,7 @@ const AnchorsMode = ({ project, apply, family }) => {
                   <span className={cn(labelCls, tint)}>{title}</span>
                   <div className="grid grid-cols-2 gap-1.5 mt-0.5">
                     {['X', 'Y'].map((ax, i) => (
-                      <label key={ax} className="flex items-center gap-1"><span className="text-gray-400 w-3">{ax}</span>
+                      <label key={ax} className="flex items-center gap-1"><span className="text-gray-500 dark:text-gray-400 w-3">{ax}</span>
                         <input key={`${role}${name}${cls[role][name]?.[i]}${role === 'bases' ? live?.at[i] ?? '' : ''}`} type="number" defaultValue={role === 'bases' && live ? live.at[i] : cls[role][name][i]} onBlur={(e) => setPoint(role, name, i, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={fieldCls} aria-label={`${title}, ${ax}`} />
                       </label>
                     ))}

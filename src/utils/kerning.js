@@ -75,7 +75,7 @@ const readClassDef = (v, off) => {
 const xAdvanceAt = (fmt) => (fmt & 0x0004 ? popcount(fmt & 0x0003) * 2 : -1);
 
 /** Reads the pairs; true when the font has a 'kern' feature in GPOS (then the old kern table is not used). */
-const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
+const readGposPairs = (buffer, encodedSet, textOf, addPair) => {
   const t = findTable(buffer, 'GPOS');
   if (!t) return false;
   const v = new DataView(buffer, t.offset, t.length);
@@ -123,17 +123,18 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
     }
     return lookupsFor.get(name);
   };
-  // The script a pair is shaped in: its letters' script; letters of two scripts are never kerned together
+  const kernLookups = new Set();
+  byScriptTag.forEach(set => set.forEach(x => kernLookups.add(x)));
+  // The script a pair is shaped in: its letters' script; letters of two scripts are never kerned together.
+  // A glyph no character leads to may belong to any script (undefined).
   const scriptOfGlyph = new Map();
-  encodedSet.forEach(g => scriptOfGlyph.set(g, scriptOf(String.fromCodePoint(unicodeOf(g)))?.name ?? null));
+  encodedSet.forEach((g) => { const text = textOf(g); scriptOfGlyph.set(g, text ? scriptOf(text)?.name ?? null : undefined); });
   const pairLookups = (l, r) => {
     const a = scriptOfGlyph.get(l), b = scriptOfGlyph.get(r);
     if (a && b && a !== b) return null;
-    return lookupsOfScript(a || b);
+    return !a && !b && (a === undefined || b === undefined) ? kernLookups : lookupsOfScript(a || b || null);
   };
 
-  const kernLookups = new Set();
-  byScriptTag.forEach(set => set.forEach(x => kernLookups.add(x)));
   if (!kernLookups.size) return false;
 
   [...kernLookups].sort((a, b) => a - b).forEach(li => {
@@ -215,13 +216,17 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
 /**
  * @returns {{ pairs: {left:number, right:number, value:number}[], source: string, truncated: boolean, partial: boolean }}
  * `partial`: the GPOS table is damaged and only some of its pairs could be read.
- * Only glyphs that have a Unicode value are listed (those are the ones you can type).
+ * Only glyphs that have a Unicode value are listed (those are the ones you can type), unless `textOf` is
+ * given: then every glyph is, and textOf(glyph) says which characters make one without a value of its own
+ * (undefined when that isn't known).
  */
-export const extractKerningPairs = (font, buffer) => {
+export const extractKerningPairs = (font, buffer, textOf = null) => {
   const encodedSet = new Set();
-  for (let i = 0; i < font.glyphs.length; i++) {
-    if (i > 0 && font.glyphs.get(i).unicode !== undefined) encodedSet.add(i);
+  for (let i = 1; i < font.glyphs.length; i++) {
+    if (textOf || font.glyphs.get(i).unicode !== undefined) encodedSet.add(i);
   }
+  const charOf = (g) => { const u = mainCode(font.glyphs.get(g), font); return u === undefined ? undefined : String.fromCodePoint(u); };
+  const letterOf = (g) => charOf(g) ?? Array.from(textOf?.(g) || '')[0];
   const seen = new Map(); // key → summed value
   let truncated = false;
   const add = (l, r, val) => {
@@ -235,7 +240,7 @@ export const extractKerningPairs = (font, buffer) => {
   let source = '';
   let partial = false;
   try {
-    if (buffer && readGposPairs(buffer, encodedSet, (g) => mainCode(font.glyphs.get(g), font), add)) source = 'GPOS';
+    if (buffer && readGposPairs(buffer, encodedSet, letterOf, add)) source = 'GPOS';
   } catch (e) {
     console.warn('GPOS kerning read failed', e);
     if (seen.size) { source = 'GPOS'; partial = true; }

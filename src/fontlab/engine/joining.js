@@ -4,7 +4,7 @@
 // Joining types follow Unicode's ArabicShaping.txt: D joins on both sides, R only to the letter
 // before it (it never starts a join), U does not join.
 
-import { addGlyph, replaceGlyphs, setUnicodes } from './edits';
+import { putGlyph as addNamed, replaceGlyphs } from './edits';
 import { resolveContours } from './project';
 import { exactBounds, correctDirections } from './outline';
 import { lineHits } from './contourOps';
@@ -12,13 +12,7 @@ import { combine } from './pathops';
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
 
 /** Add a glyph under a name. One that was removed comes back in its own slot, so the rules and parts that name it work again. */
-export const addNamed = (p, spec) => {
-  const old = spec.name && !p.glyphs.some(g => !g.removed && g.name === spec.name) ? p.glyphs.findIndex(g => g.removed && g.name === spec.name) : -1;
-  if (old < 0) { const project = addGlyph(p, spec); return { project, gid: project.glyphs.length - 1 }; }
-  const { unicodes = [], ...rest } = spec;
-  const q = replaceGlyphs(p, new Map([[old, { advance: Math.round(p.upm / 2), contours: [], components: [], ...rest, unicodes: [], overlap: false, instructions: null, vars: null, edited: true, lsbDelta: 0 }]]));
-  return { project: unicodes.length ? setUnicodes(q, old, unicodes) : q, gid: old };
-};
+export { addNamed };
 /** The font's substitutions: "feature|what is replaced" → the name of the glyph that is put there (which may have been removed since). */
 export const ruleOutputs = (p) => new Map((p.rules || []).filter(r => r.kind === 'sub').map(r => [`${r.feature}|${r.input.join(' ')}`, r.output]));
 /** Whether a glyph is put together from another one, at any depth. */

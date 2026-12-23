@@ -20,6 +20,8 @@ import { planLigatures, makeLigatures, ruleFor } from './ligature';
 import { makeConjunct, viramaOf } from './conjuncts';
 import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops';
 import { refit } from './curveFit';
+import { headlineBand, headlineIn } from './headline';
+import { fixedWidth } from './newFont';
 
 export const PRESETS = [
   { id: 'stack', label: 'One above the other' },
@@ -154,9 +156,9 @@ const placedBox = (part, b) => {
 /**
  * Place the parts by a preset. `boxes` are the parts' ink boxes and `bars` the share of each
  * that is headline (cut from a letter that goes under another); `stems` are their outer upright strokes
- * and `inks` their outlines, for letters that must touch.
+ * and `inks` their outlines, for letters that must touch; `over` is how far each reaches above its headline.
  */
-export const layoutPreset = (parts, boxes, preset, { bars = [], headline = null, stems = [], inks = [] } = {}) => {
+export const layoutPreset = (parts, boxes, preset, { bars = [], headline = null, stems = [], inks = [], over = [] } = {}) => {
   const n = parts.length;
   if (!n || boxes.some(b => !b)) return parts;
   const clean = parts.map(p => ({ ...newPart(p.glyph) }));
@@ -177,9 +179,9 @@ export const layoutPreset = (parts, boxes, preset, { bars = [], headline = null,
     const lined = idx.every(i => stems[i]?.right);
     let line = null;
     idx.forEach((i, k) => {
-      let part = k ? cut(clean[i], i) : clean[i];
-      part = { ...part, sx: Math.max(0.55, Math.min(1, 0.9 - 0.08 * (idx.length - 2))), sy: share / height(i, part) };
-      part = placeAt(part, boxes[i], { xMid: wide / 2, yMax: at });
+      let part = k ? cut(clean[i], i) : clean[i]; const up = k ? 0 : over[i] || 0; // the first keeps its headline on the line, whatever stands on it
+      part = { ...part, sx: Math.max(0.55, Math.min(1, 0.9 - 0.08 * (idx.length - 2))), sy: share / Math.max(1, height(i, part) - up) };
+      part = placeAt(part, boxes[i], { xMid: wide / 2, yMax: at + up * part.sy });
       if (lined) {
         const [lo, hi] = stems[i].right;
         const mid = part.x + ((lo + hi) / 2 - (boxes[i].xMin + boxes[i].xMax) / 2) * part.sx;
@@ -198,7 +200,7 @@ export const layoutPreset = (parts, boxes, preset, { bars = [], headline = null,
     const own = stems[0]?.right; const b = boxes[0]; const w = Math.max(1, b.xMax - b.xMin);
     let small = { ...clean[0], sx: 0.8, crop: { ...NO_CROP, r: own ? Math.min(0.6, Math.max(0, (b.xMax - own[0]) / w)) : 0 } };
     small = { ...small, sy: (0.66 * H) / height(0, small) };
-    small = placeAt(small, b, { xMin: 0, yMax: Math.min(top, b.yMax) });
+    small = placeAt(small, b, { xMin: 0, yMax: over[0] ? top + over[0] * small.sy : Math.min(top, b.yMax) });
     const stem = stems[1].left;
     const meet = placedBox(small, b).xMax - 0.35 * (stem[1] - stem[0]);
     return [small, placeAt(clean[1], boxes[1], { xMin: meet - (stem[0] - boxes[1].xMin), yMin: boxes[1].yMin })];
@@ -210,7 +212,7 @@ export const layoutPreset = (parts, boxes, preset, { bars = [], headline = null,
     const sweep = 16;
     clean.forEach((part, i) => {
       const last = i === n - 1;
-      let q = placeAt({ ...part, sx: last ? 0.9 : 0.8, sy: last ? 1 : 0.8 }, boxes[i], last ? { xMin: 0, yMin: boxes[i].yMin } : { xMin: 0, yMax: Math.min(top, boxes[i].yMax) });
+      let q = placeAt({ ...part, sx: last ? 0.9 : 0.8, sy: last ? 1 : 0.8 }, boxes[i], last ? { xMin: 0, yMin: boxes[i].yMin } : { xMin: 0, yMax: over[i] ? top + over[i] * 0.8 : Math.min(top, boxes[i].yMax) });
       if (i) {
         const a = transformContours(inks[i - 1], partMatrix(out[i - 1], boxes[i - 1])); const c = transformContours(inks[i], partMatrix(q, boxes[i]));
         const pa = placedBox(out[i - 1], boxes[i - 1]);
@@ -265,6 +267,14 @@ export const layoutPreset = (parts, boxes, preset, { bars = [], headline = null,
   return byIndex(stack(clean.map((_, i) => i)));
 };
 
+const bandsOf = new WeakMap(); // glyphs → master → its headline
+const bandIn = (p, master) => {
+  if (!master) return headlineBand(p);
+  const m = bandsOf.get(p.glyphs) || bandsOf.set(p.glyphs, new Map()).get(p.glyphs);
+  if (!m.has(master)) m.set(master, headlineBand({ upm: p.upm, glyphs: p.glyphs.map((g, i) => (g.meta?.masters?.[master] ? { ...g, ...masterGlyph(p, i, master) } : g)) }));
+  return m.get(master);
+};
+
 /** The outline of a part's glyph, in one master. */
 const outlineOf = (p, gid, master = null) => {
   const g = p.glyphs[gid];
@@ -288,8 +298,10 @@ export const resolveConjunct = (p, conj, { master = null } = {}) => {
     return { part, gid: gid ?? null, contours, box };
   });
   if (missing.length) return { items, missing };
+  const band = conj.auto === false ? null : bandIn(p, master);
+  const over = items.map(i => (band && i.box.yMax > band.hi + band.thick * 0.35 && headlineIn(i.contours, band) ? i.box.yMax - band.hi : 0));
   const parts = conj.auto === false ? conj.parts
-    : layoutPreset(conj.parts, items.map(i => i.box), conj.preset || 'stack', { bars: items.map(i => headlineShare(i.contours)), headline: sourceOf(p).settings?.headline ?? null, stems: items.map(i => outerStems(i.contours)), inks: items.map(i => i.contours) });
+    : layoutPreset(conj.parts, items.map(i => i.box), conj.preset || 'stack', { bars: items.map(i => headlineShare(i.contours)), over, headline: band?.hi ?? sourceOf(p).settings?.headline ?? null, stems: items.map(i => outerStems(i.contours)), inks: items.map(i => i.contours) });
   return { items: items.map((it, i) => ({ ...it, part: parts[i] })), missing };
 };
 
@@ -314,8 +326,26 @@ const thicken = (placed, before, scale) => {
   return out.length ? out : placed;
 };
 
-/** One part's outline cut to its crop and put in place. */
-export const partOutline = ({ part, contours, box }, { weight = false } = {}) => {
+/**
+ * A placed part with its headline as thick as the letters', and in line with theirs: scaling (and
+ * making the strokes thicker) changed it. Only heights move, so the points stay the same.
+ */
+const keepHeadline = (placed, { part, contours, box }, { band, upm, auto }) => {
+  if (!band || part.crop?.t || part.rot || part.flipY || (part.sx === 1 && part.sy === 1) || !headlineIn(contours, band)) return placed;
+  const m = partMatrix(part, box); const lo = m[3] * band.lo + m[5]; const hi = m[3] * band.hi + m[5];
+  if (Math.abs(hi - band.hi) > upm * (auto ? 0.2 : 0.03)) return placed; // it isn't the conjunct's own headline
+  // where it runs now: the stretches of ink at its height that are about as thick
+  const b = exactBounds(placed); const mid = (lo + hi) / 2; const seen = [];
+  for (let k = 1; k < 40; k++) inkSpans(placed, 'y', b.xMin + ((b.xMax - b.xMin) * k) / 40).forEach(([from, to]) => { if (from <= mid && to >= mid && to - from < band.thick * 1.6) seen.push([from, to]); });
+  if (seen.length < 4) return placed;
+  const middle = (l) => l.sort((x, y) => x - y)[Math.floor(l.length / 2)]; const from = middle(seen.map(s => s[0])); const to = middle(seen.map(s => s[1]));
+  const foot = b.yMin; if (from - foot < band.thick || band.lo - foot < band.thick) return placed;
+  const y = (v) => (v >= to ? band.hi + v - to : v >= from ? band.lo + ((v - from) * band.thick) / (to - from) : foot + ((v - foot) * (band.lo - foot)) / (from - foot));
+  return placed.map(c => c.map(pt => ({ ...pt, y: y(pt.y) })));
+};
+
+/** One part's outline cut to its crop and put in place. `head`: the font's headline, for a part that keeps its own. */
+export const partOutline = ({ part, contours, box }, { weight = false, head = null } = {}) => {
   const c = part.crop || NO_CROP;
   let cs = contours;
   if ((c.t || c.r || c.b || c.l) && pathOpsReady()) {
@@ -327,6 +357,7 @@ export const partOutline = ({ part, contours, box }, { weight = false } = {}) =>
   }
   let placed = transformContours(cs, partMatrix(part, box));
   if (weight) placed = thicken(placed, cs, Math.sqrt(Math.abs(part.sx * part.sy)));
+  if (head) placed = keepHeadline(placed, { part, contours, box }, head);
   return placed.map(k => k.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
 };
 
@@ -336,10 +367,17 @@ export const composeConjunct = (p, conj, opts = {}) => {
   if (missing.length || !items.length) return null;
   // (masters must keep the same points, so their parts are only scaled)
   const weight = !!conj.weight && !hasMasters(p);
-  let contours = items.flatMap(it => partOutline(it, { weight }));
+  const head = conj.weight ? { band: bandIn(p, opts.master), upm: p.upm, auto: conj.auto !== false } : null;
+  let contours = items.flatMap(it => partOutline(it, { weight, head }));
   if (conj.join !== false && items.length > 1 && !hasMasters(p) && pathOpsReady()) contours = removeOverlaps(contours);
   const b = exactBounds(contours);
   if (!b) return null;
+  const cell = fixedWidth(p);
+  if (cell) { // every glyph of the font is as wide: the ink stands in the middle, narrower when it has no room
+    const wide = b.xMax - b.xMin; const k = Math.min(1, (cell * 0.94) / wide); const x0 = r((cell - wide * k) / 2);
+    const lsb = x0; const rsb = r(cell - x0 - wide * k);
+    return { contours: contours.map(c => c.map(pt => ({ ...pt, x: r(x0 + (pt.x - b.xMin) * k) }))), advance: cell, lsb, rsb, box: b, items };
+  }
   const side = (it, end) => { const g = p.glyphs[it.gid]; const v = end === 'l' ? it.box.xMin : g.advance - it.box.xMax; return r(Math.max(-0.1 * p.upm, Math.min(0.2 * p.upm, v))); };
   const lsb = conj.lsb ?? side(items[0], 'l'); const rsb = conj.rsb ?? side(items[items.length - 1], 'r');
   const dx = r(lsb - b.xMin);

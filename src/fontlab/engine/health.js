@@ -1,20 +1,21 @@
 // Font checks: what's wrong, which glyphs, and how to fix it.
 
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
-import { inkBounds, resolveContours } from './project';
-import { setVerticalMetrics, setSpacing, addGlyph, setOS2, setNames, setGlyphProps, setOutline } from './edits';
+import { inkBounds, partsFirst, resolveContours } from './project';
+import { fixedWidth, isBlank } from './newFont';
+import { undrawnRule } from './rules';
+import { setVerticalMetrics, setSpacing, putGlyph, setOS2, setNames, setGlyphProps, setOutline } from './edits';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { wrongDirection } from './outline';
 import { dottedCircle, rect, notdefBox } from './shapes';
 import { getName, psName } from './tables/name';
-import { kernsByTable } from './kerning';
+import { kernsByTable, validGlyphName, GLYPH_NAME_RULE } from './kerning';
 import { FS } from './tables/os2';
 import { OUTLINE_CHECKS, glyphOutlineProblems, fixOutline } from './outlineChecks';
 import { sourceOf, setSource } from './source';
+import { withMinus } from '../../utils/utils';
 
-// characters that draw nothing: spaces, controls, variation selectors, the grapheme joiner, Hangul fillers, blank braille
-const isBlank = (cp) => /[\p{Cf}\p{Z}\p{Cc}\p{Variation_Selector}\u034F\u115F\u1160\u3164\uFFA0\u2800]/u.test(String.fromCodePoint(cp));
 
 /** Every glyph's resolved bounds (null for empty glyphs). */
 export const allBounds = (p) => {
@@ -31,6 +32,7 @@ export const lineHeightOneBox = (p) => {
 
 const glyphFor = (p, cp) => p.glyphs.findIndex(g => g.unicodes.includes(cp));
 const listOf = (gids) => gids.slice().sort((a, b) => a - b);
+const n = (v) => v.toLocaleString();
 const isOff = (off, id) => !!off && off.has(id);
 
 /** Fix one kind of outline problem in the given glyphs. */
@@ -69,7 +71,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   if (winCut.length) {
     issues.push({
       id: 'win-clip', severity: 'error',
-      title: `${winCut.length} glyph${winCut.length === 1 ? ' is' : 's are'} cut off on Windows`,
+      title: `${n(winCut.length)} glyph${winCut.length === 1 ? ' is' : 's are'} cut off on Windows`,
       detail: `Windows draws nothing above the font's win ascent (${winTop}) or below its win descent (${-winBottom}). Raise the limits, or move or shrink these glyphs.`,
       glyphs: listOf(winCut),
       fixes: [{ label: `Raise the limits to ${Math.ceil(yMax)} / ${Math.ceil(-yMin)}`, apply: (q) => setVerticalMetrics(q, { usWinAscent: Math.ceil(Math.max(winTop, yMax)), usWinDescent: Math.ceil(Math.max(-winBottom, -yMin)) }) }],
@@ -84,7 +86,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   if (lineCut.length) {
     issues.push({
       id: 'line-clip', severity: 'warning',
-      title: `${lineCut.length} glyph${lineCut.length === 1 ? ' reaches' : 's reach'} outside the line`,
+      title: `${n(lineCut.length)} glyph${lineCut.length === 1 ? ' reaches' : 's reach'} outside the line`,
       detail: `With line-height: normal a line runs from ${lineTop} to ${lineBottom} (${useTypo ? 'typo' : 'hhea'} metrics). In a box that hides overflow, such as a button or a one-line field, these glyphs get cut.`,
       glyphs: listOf(lineCut),
       fixes: [{
@@ -107,7 +109,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   if (oneCut.length) {
     issues.push({
       id: 'lh1-clip', severity: 'info',
-      title: `${oneCut.length} glyph${oneCut.length === 1 ? '' : 's'} get cut with line-height: 1`,
+      title: `${n(oneCut.length)} glyph${oneCut.length === 1 ? '' : 's'} get cut with line-height: 1`,
       detail: `Many sites set line-height: 1 on buttons, badges and headings. The line is then one em tall, from ${Math.round(one.top)} to ${Math.round(one.bottom)} here, and a box that hides overflow cuts anything beyond it.`,
       glyphs: listOf(oneCut),
     });
@@ -139,29 +141,29 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   const headline = kaBounds ? Math.round(kaBounds.yMax) : Math.round(upm * 0.6);
   const space = p.glyphs[glyphFor(p, 0x20)];
   const needed = [];
-  const zero = (cp, label) => [cp, label, (q) => addGlyph(q, { unicodes: [cp], name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`, advance: 0 })];
-  const bar = (cp, label, name, bars = 1) => [cp, label, (q) => { const w = Math.round(upm * 0.075); const sb = Math.round(upm * 0.09); const gap = Math.round(upm * 0.1); return addGlyph(q, { unicodes: [cp], name, advance: bars * w + (bars - 1) * gap + 2 * sb, contours: Array.from({ length: bars }, (_, k) => rect(sb + k * (w + gap), 0, sb + k * (w + gap) + w, headline)) }); }];
+  const zero = (cp, label) => [cp, label, (q) => putGlyph(q, { unicodes: [cp], name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`, advance: 0 }).project];
+  const bar = (cp, label, name, bars = 1) => [cp, label, (q) => { const w = Math.round(upm * 0.075); const sb = Math.round(upm * 0.09); const gap = Math.round(upm * 0.1); return putGlyph(q, { unicodes: [cp], name, advance: bars * w + (bars - 1) * gap + 2 * sb, contours: Array.from({ length: bars }, (_, k) => rect(sb + k * (w + gap), 0, sb + k * (w + gap) + w, headline)) }).project; }];
   if (['Deva', 'Beng', 'Guru', 'Gujr', 'Orya'].some(id => inFont.has(id))) needed.push(bar(0x0964, 'Danda (।)', 'danda'), bar(0x0965, 'Double danda (॥)', 'dbldanda', 2));
   if (['indic', 'use', 'thai', 'arabic', 'hebrew', 'mongolian'].some(m => models.has(m))) {
     needed.push(
-      [0x25CC, 'Dotted circle (◌), shown under a lone vowel sign or mark', (q) => { const d = dottedCircle(upm, q.os2.sxHeight || headline * 0.75); return addGlyph(q, { unicodes: [0x25CC], name: 'dottedcircle', advance: d.advance, contours: d.contours }); }],
+      [0x25CC, 'Dotted circle (◌), shown under a lone vowel sign or mark', (q) => { const d = dottedCircle(upm, q.os2.sxHeight || headline * 0.75); return putGlyph(q, { unicodes: [0x25CC], name: 'dottedcircle', advance: d.advance, contours: d.contours }).project; }],
       zero(0x200C, 'Zero width non-joiner'), zero(0x200D, 'Zero width joiner'),
     );
   }
   if (models.has('arabic') || models.has('hebrew')) needed.push(zero(0x200E, 'Left-to-right mark'), zero(0x200F, 'Right-to-left mark'));
-  if (inFont.has('Arab')) needed.push([0x0640, 'Tatweel (kashida)', (q) => addGlyph(q, { unicodes: [0x0640], name: 'uni0640', advance: Math.round(upm * 0.3), contours: [rect(0, Math.round(upm * 0.05), Math.round(upm * 0.3), Math.round(upm * 0.11))] })]);
+  if (inFont.has('Arab')) needed.push([0x0640, 'Tatweel (kashida)', (q) => putGlyph(q, { unicodes: [0x0640], name: 'uni0640', advance: Math.round(upm * 0.3), contours: [rect(0, Math.round(upm * 0.05), Math.round(upm * 0.3), Math.round(upm * 0.11))] }).project]);
   if (inFont.has('Mong')) [0x180B, 0x180C, 0x180D, 0x180E].forEach(cp => needed.push(zero(cp, `Mongolian variation selector U+${cp.toString(16).toUpperCase()}`)));
   if (inFont.has('Thai') || inFont.has('Laoo') || inFont.has('Khmr') || inFont.has('Mymr')) needed.push(zero(0x200B, 'Zero width space (marks where lines may break)'));
   if (inFont.size) {
-    needed.push([0x20, 'Space', (q) => addGlyph(q, { unicodes: [0x20], name: 'space', advance: Math.round(upm / 4) })]);
-    needed.push([0xA0, 'No-break space', (q) => addGlyph(q, { unicodes: [0xA0], name: 'uni00A0', advance: space ? space.advance : Math.round(upm / 4) })]);
+    needed.push([0x20, 'Space', (q) => putGlyph(q, { unicodes: [0x20], name: 'space', advance: Math.round(upm / 4) }).project]);
+    needed.push([0xA0, 'No-break space', (q) => putGlyph(q, { unicodes: [0xA0], name: 'uni00A0', advance: space ? space.advance : Math.round(upm / 4) }).project]);
   }
   const scriptLabel = inFont.size === 1 ? SCRIPT_BY_ID[[...inFont][0]].name : 'this';
   const missing = needed.filter(([cp]) => !cps.has(cp));
   if (missing.length) {
     issues.push({
       id: 'missing-chars', severity: missing.some(([cp]) => cp === 0x0964 || cp === 0x20 || cp === 0x25CC) ? 'error' : 'warning',
-      title: `${missing.length} character${missing.length === 1 ? '' : 's'} that ${scriptLabel} text needs ${missing.length === 1 ? 'is' : 'are'} missing`,
+      title: `${n(missing.length)} character${missing.length === 1 ? '' : 's'} that ${scriptLabel} text needs ${missing.length === 1 ? 'is' : 'are'} missing`,
       detail: `Missing: ${missing.map(([cp, label]) => `${label} U+${cp.toString(16).toUpperCase().padStart(4, '0')}`).join('; ')}. Without them, text falls back to another font or shows boxes. The fix adds simple versions you can reshape later; Add glyphs (Alt+N) makes empty ones to draw yourself.`,
       fixes: [{ label: `Add ${missing.length === 1 ? 'it' : `all ${missing.length}`}`, apply: (q) => missing.reduce((acc, [, , add]) => add(acc), q) }],
     });
@@ -180,19 +182,35 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   // 7. Mapped but empty
   const empty = p.glyphs.map((g, i) => (g.unicodes.length && !bounds[i] && !g.unicodes.every(isBlank) ? i : -1)).filter(i => i >= 0);
   if (empty.length) {
-    if (madeHere) issues.push({ id: 'empty', severity: 'info', title: `${empty.length} character${empty.length === 1 ? ' is' : 's are'} not drawn yet`, detail: 'They stay blank in text until you draw them. The Progress page shows what to draw next.', glyphs: empty });
-    else issues.push({ id: 'empty', severity: 'warning', title: `${empty.length} character${empty.length === 1 ? ' has' : 's have'} no shape`, detail: 'These have a code point but draw nothing, so the character disappears from text.', glyphs: empty });
+    if (madeHere) issues.push({ id: 'empty', severity: 'info', title: `${n(empty.length)} character${empty.length === 1 ? ' is' : 's are'} not drawn yet`, detail: 'They stay blank in text until you draw them. The Progress page shows what to draw next.', glyphs: empty });
+    else issues.push({ id: 'empty', severity: 'warning', title: `${n(empty.length)} character${empty.length === 1 ? ' has' : 's have'} no shape`, detail: 'These have a code point but draw nothing, so the character disappears from text.', glyphs: empty });
   }
+
+  // 7b. Rules that wait for a drawing (they are left out until then, see rules.js)
+  const waits = undrawnRule(p); const awaited = new Set((p.rules || []).filter(waits).map(x => x.output));
+  if (awaited.size) issues.push({ id: 'rules-undrawn', severity: 'info', title: `${n(awaited.size)} glyph${awaited.size === 1 ? '' : 's'} your rules use ${awaited.size === 1 ? 'is' : 'are'} not drawn yet`, detail: 'Their rules do nothing until they are drawn, so the letters stay in the text.', glyphs: p.glyphs.flatMap((g, i) => (!g.removed && awaited.has(g.name) ? [i] : [])) });
 
   // 8. Marks with width
   const classes = readGlyphClasses(p.raw.GDEF);
   const wideMarks = [...classes.entries()].filter(([gid, c]) => c === GLYPH_CLASS.MARK && p.glyphs[gid] && p.glyphs[gid].advance !== 0).map(([gid]) => gid);
   if (wideMarks.length) {
     issues.push({
-      id: 'mark-width', severity: 'info', title: `${wideMarks.length} combining mark${wideMarks.length === 1 ? ' has' : 's have'} a width`,
+      id: 'mark-width', severity: 'info', title: `${n(wideMarks.length)} combining mark${wideMarks.length === 1 ? ' has' : 's have'} a width`,
       detail: 'Vowel signs and other marks usually have zero width; with a width they can push the next letter along in some apps.',
       glyphs: listOf(wideMarks),
-      fixes: [{ label: 'Set their width to 0', apply: (q) => wideMarks.reduce((acc, gid) => setSpacing(acc, gid, { advance: 0 }), q) }],
+      fixes: [{ label: 'Set their width to 0', apply: (q) => partsFirst(q, wideMarks).reduce((acc, gid) => setSpacing(acc, gid, { advance: 0 }), q) }],
+    });
+  }
+
+  // 8b. A font for code: every glyph as wide as the others
+  const cell = fixedWidth(p);
+  const offGrid = cell ? listOf(p.glyphs.flatMap((g, i) => (i > 0 && !g.removed && g.advance && g.advance !== cell && bounds[i] ? [i] : []))) : [];
+  if (offGrid.length) {
+    issues.push({
+      id: 'mono-width', severity: 'warning', title: `${n(offGrid.length)} glyph${offGrid.length === 1 ? ' is' : 's are'} not ${n(cell)} wide, as the others of this monospaced font`,
+      detail: 'The font says that all its glyphs have one width, so code editors set them on a grid and these stand out of place.',
+      glyphs: offGrid,
+      fixes: [{ label: `Make them all ${n(cell)} wide`, apply: (q) => partsFirst(q, offGrid).reduce((acc, gid) => { const b = inkBounds(acc, gid); return b ? setSpacing(acc, gid, { lsb: Math.round((cell - (b.xMax - b.xMin)) / 2), advance: cell }) : setSpacing(acc, gid, { advance: cell }); }, q) }],
     });
   }
 
@@ -211,7 +229,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
         id: `digits-${zero.toString(16)}`, severity: 'info', title: `${label} digits have different widths`,
         detail: 'Numbers in tables and prices won’t line up in columns. Equal widths (tabular figures) fix that; the glyphs are centred in the new width.',
         glyphs: ids,
-        fixes: [{ label: `Make them all ${max} wide`, apply: (q) => ids.reduce((acc, gid) => { const b = inkBounds(acc, gid); if (!b) return setSpacing(acc, gid, { advance: max }); const lsb = Math.round((max - (b.xMax - b.xMin)) / 2); return setSpacing(acc, gid, { lsb, advance: max }); }, q) }],
+        fixes: [{ label: `Make them all ${max} wide`, apply: (q) => partsFirst(q, ids).reduce((acc, gid) => { const b = inkBounds(acc, gid); if (!b) return setSpacing(acc, gid, { advance: max }); const lsb = Math.round((max - (b.xMax - b.xMin)) / 2); return setSpacing(acc, gid, { lsb, advance: max }); }, q) }],
       });
     }
   });
@@ -221,7 +239,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     const wrong = p.glyphs.map((g, i) => (!g.components?.length && g.contours.length && wrongDirection(g.contours).length ? i : -1)).filter(i => i >= 0);
     if (wrong.length) {
       issues.push({
-        id: 'direction', severity: 'info', title: `${wrong.length} glyph${wrong.length === 1 ? ' has' : 's have'} contours drawn the wrong way round`,
+        id: 'direction', severity: 'info', title: `${n(wrong.length)} glyph${wrong.length === 1 ? ' has' : 's have'} contours drawn the wrong way round`,
         detail: 'Most apps still fill them correctly, but some printers and older systems leave holes or fill counters.',
         glyphs: wrong,
         fixes: [{ label: 'Correct the direction', apply: (q) => wrong.reduce((acc, gid) => { const g = acc.glyphs[gid]; const bad = new Set(wrongDirection(g.contours)); return setOutline(acc, gid, { contours: g.contours.map((c, k) => (bad.has(k) ? [c[0], ...c.slice(1).reverse()] : c)) }); }, q) }],
@@ -265,7 +283,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   }
   // Colour pictures are kept as they were in the opened font, whatever is drawn here
   const pictures = ['CBDT', 'sbix', 'SVG '].some(t => p.raw[t]) ? listOf(p.glyphs.flatMap((g, i) => (g.edited && !g.removed ? [i] : []))) : [];
-  if (pictures.length) issues.push({ id: 'old-pictures', severity: 'warning', title: `${pictures.length} changed glyph${pictures.length === 1 ? '' : 's'} may still show the old colour picture`, detail: 'This font also holds colour pictures of its glyphs, which can’t be changed here. Apps that show colour use a glyph’s picture, if it has one, instead of the outline you changed.', glyphs: pictures });
+  if (pictures.length) issues.push({ id: 'old-pictures', severity: 'warning', title: `${n(pictures.length)} changed glyph${pictures.length === 1 ? '' : 's'} may still show the old colour picture`, detail: 'This font also holds colour pictures of its glyphs, which can’t be changed here. Apps that show colour use a glyph’s picture, if it has one, instead of the outline you changed.', glyphs: pictures });
   // 14. Outline problems, point by point (FontLab FontAudit, FontForge Find Problems)
   if (!variable) {
     const byKind = new Map();
@@ -279,7 +297,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
       const spots = [...m.values()].reduce((a, b) => a + b, 0);
       issues.push({
         id: `outline-${c.id}`, severity: 'info', kind: 'outline', outline: c.id,
-        title: `${c.label}: ${spots === gids.length ? '' : `${spots} spots in `}${gids.length} glyph${gids.length === 1 ? '' : 's'}`,
+        title: `${c.label}: ${spots === gids.length ? '' : `${n(spots)} spots in `}${n(gids.length)} glyph${gids.length === 1 ? '' : 's'}`,
         detail: c.detail,
         glyphs: gids,
         fixes: c.fix ? [{ label: c.fix, apply: (q) => fixOutlineIn(q, gids, c.id) }] : undefined,
@@ -292,16 +310,16 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     const seenName = new Map(); const dupNames = new Set();
     p.glyphs.forEach((g, i) => { if (g.removed) return; if (seenName.has(g.name)) { dupNames.add(i); dupNames.add(seenName.get(g.name)); } else seenName.set(g.name, i); });
     if (dupNames.size) {
-      issues.push({ id: 'dup-names', severity: 'warning', title: `${dupNames.size} glyphs share a name`, detail: 'Each glyph needs its own name. Rules, kerning and apps that copy text by glyph name pick the wrong one.', glyphs: listOf([...dupNames]),
+      issues.push({ id: 'dup-names', severity: 'warning', title: `${n(dupNames.size)} glyphs share a name`, detail: 'Each glyph needs its own name. Rules, kerning and apps that copy text by glyph name pick the wrong one.', glyphs: listOf([...dupNames]),
         fixes: [{ label: 'Number the copies', apply: (q) => { const used = new Set(); return q.glyphs.reduce((acc, g, i) => { if (g.removed) return acc; if (!used.has(g.name)) { used.add(g.name); return acc; } let k = 1; while (used.has(`${g.name}.${k}`)) k++; used.add(`${g.name}.${k}`); return setGlyphProps(acc, i, { name: `${g.name}.${k}` }); }, q); } }] });
     }
-    const badNames = p.glyphs.map((g, i) => (i > 0 && !g.removed && g.name && (!/^[A-Za-z_.][A-Za-z0-9_.]*$/.test(g.name) || g.name.length > 63) && g.name !== '.notdef' ? i : -1)).filter(i => i >= 0);
-    if (badNames.length) issues.push({ id: 'bad-names', severity: 'info', title: `${badNames.length} glyph name${badNames.length === 1 ? ' has' : 's have'} characters that aren’t allowed`, detail: 'Glyph names should use only A–Z, a–z, 0–9, dot and underscore, start with a letter, and be at most 63 long. Some tools refuse other names.', glyphs: badNames });
+    const badNames = p.glyphs.map((g, i) => (i > 0 && !g.removed && g.name && !validGlyphName(g.name) ? i : -1)).filter(i => i >= 0);
+    if (badNames.length) issues.push({ id: 'bad-names', severity: 'info', title: `${n(badNames.length)} glyph name${badNames.length === 1 ? ' isn’t' : 's aren’t'} allowed`, detail: `${GLYPH_NAME_RULE} Some tools refuse other names.`, glyphs: badNames });
   }
   if (!isOff(off, 'codes')) {
     const seen = new Map(); const dup = new Set();
     p.glyphs.forEach((g, i) => g.unicodes.forEach((cp) => { if (seen.has(cp) && seen.get(cp) !== i) { dup.add(i); dup.add(seen.get(cp)); } else seen.set(cp, i); }));
-    if (dup.size) issues.push({ id: 'dup-codes', severity: 'warning', title: `${dup.size} glyphs share a code point`, detail: 'Only one of them is used when that character is typed; the other is reachable only through rules.', glyphs: listOf([...dup]) });
+    if (dup.size) issues.push({ id: 'dup-codes', severity: 'warning', title: `${n(dup.size)} glyphs share a code point`, detail: 'Only one of them is used when that character is typed; the other is reachable only through rules.', glyphs: listOf([...dup]) });
   }
 
   // 16. Kerning and groups that name glyphs the font doesn't have
@@ -315,7 +333,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     if (badPairs.length || badMembers.length) {
       issues.push({
         id: 'kern-missing', severity: 'warning', title: `Kerning names ${badPairs.length + badMembers.length === 1 ? 'a glyph' : 'glyphs'} the font doesn’t have`,
-        detail: `${badPairs.length ? `${badPairs.length} pair${badPairs.length === 1 ? '' : 's'}` : ''}${badPairs.length && badMembers.length ? ' and ' : ''}${badMembers.length ? `${badMembers.length} group${badMembers.length === 1 ? '' : 's'}` : ''} point to glyphs that were deleted or renamed outside the editor. They do nothing.`,
+        detail: `${badPairs.length ? `${n(badPairs.length)} pair${badPairs.length === 1 ? '' : 's'}` : ''}${badPairs.length && badMembers.length ? ' and ' : ''}${badMembers.length ? `${n(badMembers.length)} group${badMembers.length === 1 ? '' : 's'}` : ''} point to glyphs that were deleted or renamed outside the editor. They do nothing.`,
         fixes: [{ label: 'Remove them', apply: (q) => {
           const s = sourceOf(q); const nm = living(q);
           const gr = Object.fromEntries(Object.entries(s.groups || {}).map(([k, m]) => [k, m.filter(n => nm.has(n))]).filter(([, m]) => m.length));
@@ -326,7 +344,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
       });
     }
   }
-  return issues;
+  return issues.map(x => ({ ...x, title: withMinus(x.title), detail: withMinus(x.detail), ...(x.fixes && { fixes: x.fixes.map(f => ({ ...f, label: withMinus(f.label) })) }) }));
 };
 
 export { wrongDirection };

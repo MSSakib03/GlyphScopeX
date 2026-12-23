@@ -6,9 +6,10 @@ import {
   FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName, fileIndexWidth,
   pngScaleFor,
   hasUnicode, sanitizeFileName,
-  positionOffset, plural,
+  positionOffset, plural, axisStep, axisValue,
 } from '../utils/utils';
 import { Button, SliderControl, AppLogo, Section, Segmented, DraftNumberInput } from './UIComponents';
+import { keepTab } from '../utils/focus';
 import FontList from './FontList';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
@@ -82,21 +83,13 @@ const PatternInput = ({ value, onChange, placeholder, label }) => {
       <input ref={ref} type="text" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={cn(inputCls, "tabular-nums")} placeholder={placeholder} spellCheck={false} />
       <div className="flex flex-wrap gap-1">
         {FILENAME_TOKENS.map(t => (
-          <button type="button" key={t.token} onClick={() => insert(t.token)} title={t.help} className="tabular-nums text-[10px] bg-gray-100 dark:bg-gray-800 hover:bg-brand-100 hover:text-brand-700 dark:hover:bg-brand-900/40 dark:hover:text-brand-300 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded transition-colors">{t.token}</button>
+          <button type="button" key={t.token} onClick={() => insert(t.token)} title={t.help} className="tabular-nums text-[10px] bg-gray-100 dark:bg-gray-800 hover:bg-brand-100 hover:text-brand-700 dark:hover:bg-brand-900/40 dark:hover:text-brand-300 text-gray-600 dark:text-gray-400 px-1.5 py-0.5 rounded transition-colors">{t.token}</button>
         ))}
       </div>
     </div>
   );
 };
 
-/** Slider step of an axis: whole numbers on a wide one, finer where its default lies between them (width 62.5 to 125, default 100). */
-const axisStep = ({ minValue, maxValue, defaultValue }) => {
-  const range = maxValue - minValue;
-  let step = range > 50 ? 1 : range > 5 ? 0.1 : 0.01;
-  const reached = (v) => Math.abs((v - minValue) / step - Math.round((v - minValue) / step)) < 1e-3;
-  while (step > 0.01 && !(reached(defaultValue) && reached(maxValue))) step /= 10;
-  return Number(step.toFixed(2));
-};
 
 /** The sidebar's three tabs: what the font holds, how each glyph is drawn, and what goes out */
 const SIDEBAR_TABS = [
@@ -197,7 +190,7 @@ const Sidebar = ({
   exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
   testerOpen = false, compareOpen = false, compareTab = 'settings', setCompareTab, compareSlotRef, activeView, onHome, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
-  handleLab,
+  handleLab, floats = false,
 }) => {
   const [blockQuery, setBlockQuery] = useState('');
   const scrollRef = useRef(null);
@@ -289,7 +282,8 @@ const Sidebar = ({
   if (!isSidebarOpen) return null;
 
   return (
-    <aside ref={asideRef} data-sidebar tabIndex={-1} style={{ '--sb-w': `${sidebarWidth}px` }} className={cn("outline-none w-80 md:w-[var(--sb-w)] max-w-[88vw] md:max-w-[50vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm", fontsOnly && 'md:hidden')}>
+    // On a phone it lies over the page like a dialog, and keeps Tab inside
+    <aside ref={asideRef} data-sidebar tabIndex={-1} {...(floats ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Side panel', onKeyDown: keepTab } : {})} style={{ '--sb-w': `${sidebarWidth}px` }} className={cn("outline-none w-80 md:w-[var(--sb-w)] max-w-[88vw] md:max-w-[50vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm", fontsOnly && 'md:hidden')}>
       {setSidebarWidth && !fontsOnly && (
         <div
           role="separator"
@@ -414,7 +408,7 @@ const Sidebar = ({
                       label={<span>{axis.name?.en || axis.tag} <span className="tabular-nums text-gray-500 dark:text-gray-400">{axis.tag}</span></span>}
                       value={variationCoords[axis.tag] ?? axis.defaultValue}
                       min={axis.minValue} max={axis.maxValue} typedMax={axis.maxValue} step={axisStep(axis)}
-                      onChange={(v) => onVariationChange({ ...variationCoords, [axis.tag]: Math.min(axis.maxValue, Math.max(axis.minValue, v)) })}
+                      onChange={(v) => onVariationChange({ ...variationCoords, [axis.tag]: axisValue(axis, v) })}
                     />
                   );
                 })}
@@ -446,7 +440,7 @@ const Sidebar = ({
                           <div className={cn("text-xs font-medium truncate", blockHasError ? "text-red-600 dark:text-red-400" : "text-gray-700 dark:text-gray-200")}>{block.name}</div>
                           <div className="text-[10px] tabular-nums text-gray-500 dark:text-gray-400">{formatRange(block.start, block.end)}</div>
                         </button>
-                        <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-500 dark:text-gray-400">{block.count.toLocaleString()}</span>
+                        <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-600 dark:text-gray-400">{block.count.toLocaleString()}</span>
                         {/* With a mouse: a floating toolbar shown on hover, so the list never changes height
                             under the pointer. On touch screens: small buttons at the end of the row (see index.css) */}
                         <div className="block-row-actions items-center gap-0.5">
@@ -643,9 +637,9 @@ const Sidebar = ({
                   </span>
                 </div>
                 <PatternInput value={filenamePattern} onChange={setFilenamePattern} placeholder="U+{hex}" label="File name pattern for glyphs with Unicode" />
-                {filterMode === 'all' && (
+                {sampleUnencoded && (
                   <div className="space-y-1 pt-1">
-                    <FieldLabel>Glyphs without Unicode (ligatures, alternates)</FieldLabel>
+                    <FieldLabel>Glyphs without Unicode (ligatures, conjuncts){filterMode === 'unicode' ? ': hidden now, Unicode only is on' : ''}</FieldLabel>
                     <PatternInput value={ligaturePattern} onChange={setLigaturePattern} placeholder="{glyph}" label="File name pattern for glyphs without Unicode" />
                   </div>
                 )}
@@ -653,7 +647,7 @@ const Sidebar = ({
                   <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 tabular-nums break-all space-y-0.5" title="Example file names, as they appear in the ZIP">
                     {[
                       sampleGlyph && hasUnicode(sampleGlyph) ? [sampleGlyph, filenamePattern] : null,
-                      filterMode === 'all' && sampleUnencoded ? [sampleUnencoded, ligaturePattern] : null,
+                      sampleUnencoded ? [sampleUnencoded, ligaturePattern] : null,
                     ].filter(Boolean).flatMap(([g, pattern]) => {
                       const dir = zipLayout === 'blocks' ? `${sanitizeFileName(blockNameOf(g))}/` : '';
                       const name = buildGlyphFileName(pattern, g, { fontName: exportFontName, blockName: blockNameOf(g), indexWidth: fileIndexWidth(font) });

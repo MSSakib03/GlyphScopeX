@@ -11,8 +11,9 @@
 
 import { readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
+import { Reader } from './binary';
 import { readFontAnchors } from './anchors';
-import { readKerning } from './varLayout';
+import { readKerning, ALL_PAIRS } from './varLayout';
 import { getName } from './tables/name';
 import { reverseContour, transformContours } from './outline';
 import { setSource, sourceOf, encodeSourceData, applySourceData } from './source';
@@ -27,11 +28,11 @@ import { renameGlyph, renameFamily, setNames, setVerticalMetrics, setOS2, setHea
 // ---------------------------------------------------------------------------
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const unesc = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e) => {
+const unesc = (s) => (!s.includes('&') ? s : s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e) => {
   const k = e.toLowerCase();
   if (k === 'amp') return '&'; if (k === 'lt') return '<'; if (k === 'gt') return '>'; if (k === 'quot') return '"'; if (k === 'apos') return '\'';
   return String.fromCodePoint(k.startsWith('#x') ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10));
-});
+}));
 
 /** A small XML reader: { name, attrs, children, text }. */
 export const readXml = (text) => {
@@ -46,7 +47,7 @@ export const readXml = (text) => {
     if (m[6] !== undefined) { top.text += unesc(m[6]); continue; }
     if (m[2]) { while (stack.length > 1 && stack.pop().name !== m[3]) { /* unwind */ } continue; }
     const attrs = {};
-    m[4].replace(/([\w:.-]+)\s*=\s*("([^"]*)"|'([^']*)')/g, (_, k, __, a, b) => { attrs[k] = unesc(a ?? b); return ''; });
+    if (m[4]) for (const [, k, a, b] of m[4].matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[k] = unesc(a ?? b);
     const el = { name: m[3], attrs, children: [], text: '' };
     top.children.push(el);
     if (!m[5]) stack.push(el);
@@ -118,10 +119,10 @@ const guidelinesOf = (guides) => (guides || []).map(({ x, y, angle, name, label 
   return has[0] ? { x, name: title } : has[1] ? { y, name: title } : null;
 }).filter(Boolean);
 
-/** A .glif file for one glyph. `anchors`: [{ name, x, y }]. */
-export const writeGlif = (p, gid, anchors = []) => {
+/** A .glif file for one glyph. `anchors`: [{ name, x, y }]; `height`: its advance in vertical text. */
+export const writeGlif = (p, gid, anchors = [], height = undefined) => {
   const g = p.glyphs[gid];
-  const lines = [`<?xml version="1.0" encoding="UTF-8"?>`, `<glyph name="${esc(g.name)}" format="2">`, `  <advance width="${Math.round(g.advance)}"/>`];
+  const lines = [`<?xml version="1.0" encoding="UTF-8"?>`, `<glyph name="${esc(g.name)}" format="2">`, `  <advance width="${Math.round(g.advance)}"${height === undefined ? '' : ` height="${Math.round(height)}"`}/>`];
   g.unicodes.forEach(cp => lines.push(`  <unicode hex="${cp.toString(16).toUpperCase().padStart(4, '0')}"/>`));
   if (g.meta?.note) lines.push(`  <note>${esc(g.meta.note)}</note>`);
   guidelinesOf(g.meta?.guides).forEach(d => lines.push(`  <guideline${Object.entries(d).filter(([, v]) => v !== undefined).map(([k, v]) => ` ${k}="${k === 'name' ? esc(v) : num(v)}"`).join('')}/>`));
@@ -147,13 +148,14 @@ export const writeGlif = (p, gid, anchors = []) => {
     body.push(`    <component base="${esc(base)}"${t}/>`);
   });
   if (body.length) lines.push('  <outline>', ...body, '  </outline>');
+  if (height !== undefined && Number.isFinite(g.vorg)) lines.push('  <lib>', '    <dict>', '      <key>public.verticalOrigin</key>', `      <integer>${Math.round(g.vorg)}</integer>`, '    </dict>', '  </lib>');
   lines.push('</glyph>', '');
   return lines.join('\n');
 };
 
 /**
  * Read a .glif file. Contours come turned to the TrueType direction; open ones are only counted (`open`).
- * @returns {{ name, advance, unicodes: number[], contours, components: { base, a, b, c, d, dx, dy }[], anchors: { name, x, y }[], open?: number }}
+ * @returns {{ name, advance, unicodes: number[], contours, components: { base, a, b, c, d, dx, dy }[], anchors: { name, x, y }[], open?: number, height?: number, vorg?: number }}
  */
 export const readGlif = (text) => {
   const root = readXml(text);
@@ -161,7 +163,8 @@ export const readGlif = (text) => {
   if (!g) throw new Error('Not a glyph file.');
   const out = { name: g.attrs.name, advance: 0, unicodes: [], contours: [], components: [], anchors: [] };
   g.children.forEach(el => {
-    if (el.name === 'advance') out.advance = parseFloat(el.attrs.width || '0') || 0;
+    if (el.name === 'advance') { out.advance = parseFloat(el.attrs.width || '0') || 0; const h = parseFloat(el.attrs.height); if (h > 0) out.height = h; }
+    else if (el.name === 'lib') { const v = el.children[0] && plistValue(el.children[0])?.['public.verticalOrigin']; if (Number.isFinite(v)) out.vorg = v; }
     else if (el.name === 'unicode') { const cp = parseInt(el.attrs.hex, 16); if (Number.isFinite(cp)) out.unicodes.push(cp); }
     else if (el.name === 'anchor') out.anchors.push({ name: el.attrs.name || '', x: parseFloat(el.attrs.x) || 0, y: parseFloat(el.attrs.y) || 0 });
     else if (el.name === 'outline') {
@@ -323,6 +326,23 @@ export const feaToRules = (text) => {
 const FS_BITS = [1, 2, 3, 8, 9];
 // the font's own layout tables, kept under data/ for a UFO that comes back here unchanged
 const LAYOUT = ['GSUB', 'GPOS', 'GDEF', 'kern'];
+// and those of vertical text, with the baselines, and the font's languages
+const OTHERS = ['vhea', 'vmtx', 'BASE', 'meta'];
+/** Each glyph's height in vertical text, or null for a font without vertical metrics. */
+const heightsOf = (p) => {
+  if (!(p.raw.vhea?.length >= 36) || !p.raw.vmtx) return null;
+  const r = new Reader(p.raw.vmtx); const long = new Reader(p.raw.vhea, 34).u16(); let last = p.upm;
+  return p.glyphs.map((g, i) => { if (i < long && i * 4 + 2 <= p.raw.vmtx.length) last = r.u16At(i * 4); return g.meta?.vadvance ?? last; });
+};
+// names with a field of their own in fontinfo.plist; every other name record is listed there as it is
+const NAME_FIELDS = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 21, 22]);
+const nameRecords = (names) => names.filter(r => typeof r.value === 'string' && r.value && r.languageID < 0x8000 && (!NAME_FIELDS.has(r.nameID) || (r.platformID === 3 && r.languageID !== 0x409)))
+  .map(r => ({ nameID: r.nameID, platformID: r.platformID, encodingID: r.encodingID, languageID: r.languageID, string: r.value }));
+const SCRIPT_SIZES = ['Subscript', 'Superscript'].flatMap(k => ['XSize', 'YSize', 'XOffset', 'YOffset'].map(s => k + s)); // of OS/2
+const two = (n) => String(n).padStart(2, '0');
+/** A date as fontinfo.plist has it, "YYYY/MM/DD HH:MM:SS" in UTC, and back. */
+const ufoDate = (ms) => { const d = new Date(ms); return Number.isFinite(d.getTime()) ? `${String(d.getUTCFullYear()).padStart(4, '0')}/${two(d.getUTCMonth() + 1)}/${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}` : undefined; };
+const dateOf = (s) => { const m = /^(\d{4})\/(\d\d)\/(\d\d) (\d\d):(\d\d):(\d\d)$/.exec(s || ''); return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : NaN; };
 const textHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
 
 /** JSON with its keys in order, so that a file another app only wrote again counts as the same. */
@@ -339,7 +359,7 @@ const ufoGroup = (n) => (/^@kern[12]\./.test(n) ? `public.${n.slice(1)}` : n.rep
  * written as rules. Where the project kerns a pair, by glyph or by group, that replaces the font's.
  */
 const kerningFiles = (p, live) => {
-  const src = sourceOf(p); const own = readKerning(p); const kern = src.kerning || {}; const kerning = {};
+  const src = sourceOf(p); const own = readKerning(p, { limit: ALL_PAIRS }); const kern = src.kerning || {}; const kerning = {};
   const groups = Object.fromEntries(Object.entries(src.groups || {}).map(([n, m]) => [n, m.filter(x => live.has(x))]).filter(([, m]) => m.length));
   const put = (l, r, v) => { (kerning[l] ||= {})[r] = Math.round(v); };
   const side = (prefix) => { const of = new Map(); Object.keys(groups).filter(n => n.startsWith(prefix)).forEach(n => groups[n].forEach((x) => { if (!of.has(x)) of.set(x, n); })); return of; };
@@ -355,7 +375,7 @@ const kerningFiles = (p, live) => {
     if (ok(l) && ok(r) && kerning[ufoGroup(l)]?.[ufoGroup(r)] === undefined) put(ufoGroup(l), ufoGroup(r), v);
   });
   (p.rules || []).filter(r => r.kind === 'kern' && r.input.length === 2 && r.input.every(n => live.has(n))).forEach((r) => { const [l, rt] = r.input; put(l, rt, r.value + (r.adds || src.kernAdds ? own.get(`${l} ${rt}`) || 0 : 0)); });
-  return { kerning, groups: Object.fromEntries(Object.entries(groups).map(([n, m]) => [ufoGroup(n), m])) };
+  return { kerning, groups: Object.fromEntries(Object.entries(groups).map(([n, m]) => [ufoGroup(n), m])), truncated: !!own.truncated };
 };
 
 /** A UFO's kerning and groups as the project's own: groups stay groups, so an exception still wins over its group. */
@@ -371,6 +391,13 @@ const kerningFrom = (kerning, groups, names) => {
     if (a && b && Number.isFinite(v)) out.kerning[`${a}|${b}`] = Math.round(v);
   }));
   return out;
+};
+
+/** The font-wide numbers of vertical text, for fontinfo.plist. */
+const vheaInfo = (p) => {
+  if (!(p.raw.vhea?.length >= 36)) return {};
+  const at = (o) => new Reader(p.raw.vhea).i16At(o);
+  return { openTypeVheaVertTypoAscender: at(4), openTypeVheaVertTypoDescender: at(6), openTypeVheaVertTypoLineGap: at(8), openTypeVheaCaretSlopeRise: at(18), openTypeVheaCaretSlopeRun: at(20), openTypeVheaCaretOffset: at(22) };
 };
 
 /** Anchors for every glyph: the font's own mark positions and the project's groups. */
@@ -433,6 +460,9 @@ export const projectToUfo = (project) => {
     copyright: n(0), trademark: n(7),
     unitsPerEm: p.upm, ascender: os2.sTypoAscender || p.hhea.ascender, descender: os2.sTypoDescender || p.hhea.descender,
     xHeight: os2.sxHeight || undefined, capHeight: os2.sCapHeight || undefined, italicAngle: p.post.italicAngle || 0,
+    openTypeHeadCreated: ufoDate(p.head.created), openTypeHeadFlags: bitsOf([p.head.flags], 16), openTypeHeadLowestRecPPEM: p.head.lowestRecPPEM,
+    openTypeHheaCaretSlopeRise: p.hhea.caretSlopeRise, openTypeHheaCaretSlopeRun: p.hhea.caretSlopeRun, openTypeHheaCaretOffset: p.hhea.caretOffset,
+    ...vheaInfo(p),
     openTypeHheaAscender: p.hhea.ascender, openTypeHheaDescender: p.hhea.descender, openTypeHheaLineGap: p.hhea.lineGap,
     openTypeOS2TypoAscender: os2.sTypoAscender, openTypeOS2TypoDescender: os2.sTypoDescender, openTypeOS2TypoLineGap: os2.sTypoLineGap,
     openTypeOS2WinAscent: os2.usWinAscent, openTypeOS2WinDescent: os2.usWinDescent,
@@ -440,9 +470,12 @@ export const projectToUfo = (project) => {
     openTypeOS2VendorID: (os2.achVendID || '').trim() || undefined, openTypeOS2Type: fsBits,
     openTypeOS2Selection: [7, 8, 9].filter(b => os2.fsSelection & (1 << b)),
     openTypeOS2Panose: os2.panose, openTypeOS2UnicodeRanges: bitsOf(os2.ulUnicodeRange, 128), openTypeOS2CodePageRanges: bitsOf(os2.ulCodePageRange, 64),
+    ...Object.fromEntries(SCRIPT_SIZES.map(k => [`openTypeOS2${k}`, os2[`y${k}`]])),
     openTypeOS2StrikeoutSize: os2.yStrikeoutSize, openTypeOS2StrikeoutPosition: os2.yStrikeoutPosition,
     openTypeNameDesigner: n(9), openTypeNameDesignerURL: n(12), openTypeNameManufacturer: n(8), openTypeNameManufacturerURL: n(11),
     openTypeNameLicense: n(13), openTypeNameLicenseURL: n(14), openTypeNameDescription: n(10), openTypeNameVersion: n(5), openTypeNameUniqueID: n(3),
+    openTypeNameCompatibleFullName: n(18), openTypeNameSampleText: n(19), openTypeNameWWSFamilyName: n(21), openTypeNameWWSSubfamilyName: n(22),
+    openTypeNameRecords: nameRecords(p.names),
     openTypeNamePreferredFamilyName: n(16), openTypeNamePreferredSubfamilyName: n(17),
     guidelines: guidelinesOf([...(sourceOf(p).settings?.guides || []), ...(sourceOf(p).guides || [])]), note: sourceOf(p).notes || undefined,
     styleMapFamilyName: n(1), styleMapStyleName: ({ Regular: 'regular', Bold: 'bold', Italic: 'italic', 'Bold Italic': 'bold italic' })[n(2)] || undefined,
@@ -452,17 +485,18 @@ export const projectToUfo = (project) => {
   // glyphs
   const taken = new Set(); const contents = {}; const order = [];
   const anchors = anchorsByGlyph(p);
-  const seen = new Set();
+  const seen = new Set(); const heights = heightsOf(p);
   p.glyphs.forEach((g, i) => {
     if (g.removed || seen.has(g.name)) return;
     seen.add(g.name);
     const file = glyphFileName(g.name, taken);
     contents[g.name] = file; order.push(g.name);
-    add(`glyphs/${file}`, writeGlif(p, i, anchors.get(i) || []));
+    add(`glyphs/${file}`, writeGlif(p, i, anchors.get(i) || [], heights?.[i]));
   });
   add('glyphs/contents.plist', writePlist(contents));
   add('layercontents.plist', writePlist([['public.default', 'glyphs']]));
-  const { kerning, groups } = kerningFiles(p, seen);
+  const { kerning, groups, truncated } = kerningFiles(p, seen);
+  if (truncated) notes.push(`The font has more than ${ALL_PAIRS.toLocaleString('en-GB')} kerning pairs: kerning.plist holds the first of them.`);
   if (Object.keys(kerning).length) add('kerning.plist', writePlist(kerning));
   if (Object.keys(groups).length) add('groups.plist', writePlist(groups));
   // features
@@ -475,7 +509,8 @@ export const projectToUfo = (project) => {
   if (made) notes.push(`${made} rule${made === 1 ? '' : 's'} from the Design page (forms in turn, at the start or end of a word, or fitted) can't be written as feature code: other apps won't see ${made === 1 ? 'it' : 'them'}.`);
   if (p.raw.GPOS) notes.push('Kerning is in kerning.plist and mark positions are anchors in the glyphs; the font\'s own GPOS is kept under data/.');
   // the font's own layout tables, for a UFO that comes back here
-  LAYOUT.forEach(t => { if (p.raw[t]) add(`data/com.glyphscopex/${t}.bin`, p.raw[t].slice()); });
+  [...LAYOUT, ...OTHERS].forEach(t => { if (p.raw[t]) add(`data/com.glyphscopex/${t}.bin`, p.raw[t].slice()); });
+  if (p.cmapOptions?.uvs) add('data/com.glyphscopex/uvs.bin', p.cmapOptions.uvs.slice());
   if (p.raw.fvar) notes.push('A UFO holds one style: this one has the variable font\'s default style only.');
   // colour layers as ufo2ft reads them (fontmake builds COLR/CPAL from these)
   const colorLib = {};
@@ -493,6 +528,7 @@ export const projectToUfo = (project) => {
     ...(hidden.length ? { 'public.skipExportGlyphs': hidden } : {}),
     // the tables under data/ count deleted glyphs too: their places are kept as empty names
     'com.glyphscopex.slots': p.glyphs.map((g) => { if (g.removed || slots.has(g.name)) return ''; slots.add(g.name); return g.name; }),
+    ...(p.cmapOptions?.symbol ? { 'com.glyphscopex.symbolFont': true } : {}),
     'com.glyphscopex.featuresHash': textHash(fea),
     'com.glyphscopex.kerningHash': kerningHash(kerning, groups),
     'com.glyphscopex.anchorsHash': anchorsHash(p.glyphs.map((g, i) => [g.name, g.removed ? [] : anchors.get(i) || []])),
@@ -508,10 +544,11 @@ const wordsOf = (bits, count) => { const w = new Array(count / 32).fill(0); (bit
 /**
  * A UFO's files (paths inside or including the .ufo folder) as a project.
  * @param {Map<string, Uint8Array>} files
- * @param {{ createFont: Function, opentype: object, parseCff?: Function }} deps
+ * @param {{ createFont: Function, opentype: object, parseCff?: Function, onProgress?: (share: number) => void }} deps
+ *   A large font is read in short stretches, so the page stays alive.
  * @returns {Promise<{ project, notes: string[] }>}
  */
-export const ufoToProject = async (files, { createFont, opentype, parseCff }) => {
+export const ufoToProject = async (files, { createFont, opentype, parseCff, onProgress = null }) => {
   const dec = new TextDecoder();
   // the .ufo folder: the one with metainfo.plist
   const meta = [...files.keys()].find(k => /(^|\/)metainfo\.plist$/.test(k));
@@ -528,10 +565,15 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff }) =>
   const layerDir = (Array.isArray(layers) && layers.find(l => l[0] === 'public.default')?.[1]) || 'glyphs';
   const contents = plist(`${layerDir}/contents.plist`) || {};
   const glifs = new Map();
-  Object.entries(contents).forEach(([name, file]) => { const t = text(`${layerDir}/${file}`); if (t) { try { glifs.set(name, readGlif(t)); } catch { notes.push(`${name} could not be read.`); } } });
+  let since = Date.now(); const all = Object.entries(contents);
+  for (const [i, [name, file]] of all.entries()) {
+    const t = text(`${layerDir}/${file}`);
+    if (t) { try { glifs.set(name, readGlif(t)); } catch { notes.push(`${name} could not be read.`); } }
+    if (Date.now() - since > 40) { onProgress?.((i + 1) / all.length); await new Promise((ok) => { setTimeout(ok, 0); }); since = Date.now(); }
+  }
   if (!glifs.size) throw new Error('This UFO has no glyphs.');
   let order = Array.isArray(lib['public.glyphOrder']) ? lib['public.glyphOrder'].filter(n => glifs.has(n)) : [];
-  order = [...order, ...[...glifs.keys()].filter(n => !order.includes(n))];
+  order = [...new Set([...order, ...glifs.keys()])];
   order = ['.notdef', ...order.filter(n => n !== '.notdef')].filter(n => n !== '.notdef' || glifs.has('.notdef'));
   // a UFO made here, with the same glyphs in the same order: the places of deleted glyphs come back too
   const listed = JSON.stringify(order) === JSON.stringify(lib['public.glyphOrder']);
@@ -558,8 +600,21 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff }) =>
     const h = (x) => Math.round(Math.max(0, Math.min(1, +x || 0)) * 255).toString(16).padStart(2, '0').toUpperCase();
     p = setSource(p, { palettes: pals.map(pl => pl.map(c => `#${h(c[0])}${h(c[1])}${h(c[2])}${h(c[3] ?? 1)}`)) });
     const n = pals[0].length;
-    p = { ...p, glyphs: p.glyphs.map(g => (Array.isArray(clayers[g.name]) ? { ...g, meta: { ...(g.meta || {}), colorLayers: clayers[g.name].filter(l => Array.isArray(l)).map(([glyph, ci]) => ({ glyph, color: ci < n ? ci : -1 })) } } : g)) };
+    // the gradients of a UFO made here are in its source data: a layer that is still there keeps its own
+    p = { ...p, glyphs: p.glyphs.map(g => (Array.isArray(clayers[g.name]) ? { ...g, meta: { ...(g.meta || {}), colorLayers: clayers[g.name].filter(l => Array.isArray(l)).map(([glyph, ci], i) => {
+      const color = ci < n ? ci : -1; const had = g.meta?.colorLayers?.[i];
+      return { glyph, color, ...(had?.paint !== undefined && had.glyph === glyph && had.color === color && { paint: had.paint }) };
+    }) } } : g)) };
   }
+
+  if (sameGlyphs) {
+    OTHERS.forEach(t => { const b = read(`data/com.glyphscopex/${t}.bin`); if (b) p.raw[t] = b.slice(); });
+    const uvs = read('data/com.glyphscopex/uvs.bin'); if (uvs) p = { ...p, cmapOptions: { ...p.cmapOptions, uvs: uvs.slice() } };
+  }
+  // heights changed in another app, or written there, win over the kept ones
+  const heights = heightsOf(p);
+  p = { ...p, glyphs: p.glyphs.map((g, i) => { const h = glifs.get(g.name)?.height; return h && Math.round(h) !== (heights ? heights[i] : p.upm) ? { ...g, meta: { ...(g.meta || {}), vadvance: Math.round(h) } } : g; }) };
+  if (lib['com.glyphscopex.symbolFont'] === true) p = { ...p, cmapOptions: { ...p.cmapOptions, symbol: true } };
 
   // layout: the tables a GlyphScopeX UFO carries, while its feature code is as written
   const fea = text('features.fea') || '';
@@ -629,7 +684,7 @@ export const partsToProject = async ({ info, order, glifs, notes = [] }, { creat
       name: n, unicodes: g.unicodes, advance: Math.round(g.advance),
       contours: g.contours.map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y) }))),
       components: g.components.filter(c => idOf.has(c.base)).map(c => ({ glyph: idOf.get(c.base), dx: Math.round(c.dx), dy: Math.round(c.dy), a: c.a, b: c.b, c: c.c, d: c.d, flags: 0x0004, match: null })),
-      overlap: false, instructions: null, vars: null, edited: true, lsbDelta: 0,
+      overlap: false, instructions: null, vars: null, edited: true, ...(g.vorg !== undefined && { vorg: g.vorg }),
     };
   });
   if (mixed) notes.push(`${mixed} glyph${mixed === 1 ? '' : 's'} with an outline and parts ${mixed === 1 ? 'is' : 'are'} one outline now.`);
@@ -659,15 +714,25 @@ export const partsToProject = async ({ info, order, glifs, notes = [] }, { creat
   if (Array.isArray(info.openTypeOS2UnicodeRanges)) os2.ulUnicodeRange = wordsOf(info.openTypeOS2UnicodeRanges, 128);
   if (Array.isArray(info.openTypeOS2CodePageRanges)) os2.ulCodePageRange = wordsOf(info.openTypeOS2CodePageRanges, 64);
   if (Array.isArray(info.openTypeOS2Selection)) os2.fsSelection = (p.os2.fsSelection & ~(0x380)) | info.openTypeOS2Selection.reduce((s, b) => s | (1 << b), 0);
+  SCRIPT_SIZES.forEach((k) => { const v = info[`openTypeOS2${k}`]; if (Number.isFinite(v)) os2[`y${k}`] = v; });
   if (Number.isFinite(info.openTypeOS2StrikeoutSize)) os2.yStrikeoutSize = info.openTypeOS2StrikeoutSize;
   if (Number.isFinite(info.openTypeOS2StrikeoutPosition)) os2.yStrikeoutPosition = info.openTypeOS2StrikeoutPosition;
   p = setOS2(p, os2);
   const STYLES = { regular: 'Regular', bold: 'Bold', italic: 'Italic', 'bold italic': 'Bold Italic' };
-  const names = { 1: info.styleMapFamilyName, 2: STYLES[info.styleMapStyleName], 3: info.openTypeNameUniqueID, 16: info.openTypeNamePreferredFamilyName, 17: info.openTypeNamePreferredSubfamilyName, 0: info.copyright, 7: info.trademark, 9: info.openTypeNameDesigner, 12: info.openTypeNameDesignerURL, 8: info.openTypeNameManufacturer, 11: info.openTypeNameManufacturerURL, 13: info.openTypeNameLicense, 14: info.openTypeNameLicenseURL, 10: info.openTypeNameDescription };
+  const names = { 1: info.styleMapFamilyName, 2: STYLES[info.styleMapStyleName], 3: info.openTypeNameUniqueID, 16: info.openTypeNamePreferredFamilyName, 17: info.openTypeNamePreferredSubfamilyName, 0: info.copyright, 7: info.trademark, 9: info.openTypeNameDesigner, 12: info.openTypeNameDesignerURL, 8: info.openTypeNameManufacturer, 18: info.openTypeNameCompatibleFullName, 19: info.openTypeNameSampleText, 21: info.openTypeNameWWSFamilyName, 22: info.openTypeNameWWSSubfamilyName, 11: info.openTypeNameManufacturerURL, 13: info.openTypeNameLicense, 14: info.openTypeNameLicenseURL, 10: info.openTypeNameDescription };
   p = setNames(p, Object.fromEntries(Object.entries(names).filter(([, v]) => typeof v === 'string' && v)));
   if (info.postscriptFontName) p = setNames(p, { 6: info.postscriptFontName });
   const rev = (info.versionMajor ?? 1) + (info.versionMinor ?? 0) / 1000;
   p = setNames(setHead(p, { fontRevision: rev }), { 5: info.openTypeNameVersion || `Version ${rev.toFixed(3)}` });
+  if (Array.isArray(info.openTypeNameRecords)) {
+    const same = (a, b) => ['nameID', 'platformID', 'encodingID', 'languageID'].every(k => a[k] === b[k]);
+    const own = info.openTypeNameRecords.filter(r => r && typeof r.string === 'string' && [r.nameID, r.platformID, r.encodingID, r.languageID].every(Number.isInteger)).map(({ string, nameID, platformID, encodingID, languageID }) => ({ platformID, encodingID, languageID, nameID, value: string }));
+    p = { ...p, names: [...p.names.filter(r => !own.some(o => same(o, r))), ...own] };
+  }
+  const { openTypeHeadFlags: headFlags, openTypeHeadLowestRecPPEM: ppem } = info; const created = dateOf(info.openTypeHeadCreated);
+  p = setHead(p, { ...(Number.isFinite(created) && { created }), ...(Array.isArray(headFlags) && { flags: headFlags.reduce((s, b) => (b >= 0 && b < 16 ? s | (1 << b) : s), 0) }), ...(Number.isFinite(ppem) && { lowestRecPPEM: ppem }) });
+  const caret = { caretSlopeRise: info.openTypeHheaCaretSlopeRise, caretSlopeRun: info.openTypeHheaCaretSlopeRun, caretOffset: info.openTypeHheaCaretOffset };
+  p = { ...p, hhea: { ...p.hhea, ...Object.fromEntries(Object.entries(caret).filter(([, v]) => Number.isFinite(v))) } };
   p = setPost(p, { italicAngle: info.italicAngle || 0, ...(typeof info.postscriptIsFixedPitch === 'boolean' ? { isFixedPitch: info.postscriptIsFixedPitch ? 1 : 0 } : {}), ...(Number.isFinite(info.postscriptUnderlinePosition) ? { underlinePosition: info.postscriptUnderlinePosition } : {}), ...(Number.isFinite(info.postscriptUnderlineThickness) ? { underlineThickness: info.postscriptUnderlineThickness } : {}) });
 
   return p;

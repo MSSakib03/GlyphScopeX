@@ -5,7 +5,7 @@
 // over the heights where letters meet), and each glyph gets the side bearing that makes that
 // area match a reference glyph's (n for Latin, ক for Bangla, H for capitals).
 
-import { resolveContours, inkBounds } from './project';
+import { resolveContours, inkBounds, partsFirst } from './project';
 import { lineHits } from './contourOps';
 import { setSpacing } from './edits';
 
@@ -54,7 +54,8 @@ export const autoSpace = (p, gids, { ref, factor = 1, cap = null, zone = null } 
   const targetR = (refR + sideDepth(refProfile, 'r', depthCap)) * factor;
   let q = p;
   const changed = [];
-  gids.forEach((gid) => {
+  // a letter takes the glyphs built from it along, so their own sides are set after its
+  partsFirst(p, gids).forEach((gid) => {
     if (gid === ref) return;
     const prof = sideProfile(q, gid, z.bottom, z.top);
     if (!prof) return;

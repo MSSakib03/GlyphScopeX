@@ -206,6 +206,34 @@ class Patcher {
   }
 }
 
+/** Takes the varying part off anchors whose data is not in the font's variation store. */
+class Unlinker extends Patcher {
+  constructor(bytes, counts) { super(bytes, {}); this.counts = counts; this.found = 0; }
+  anchor(p) {
+    if (!this.once('a', p) || this.u16(p) !== 3) return;
+    [p + 6, p + 8].forEach((at) => {
+      const d = this.u16(at) && p + this.u16(at);
+      if (!d || this.u16(d + 4) !== 0x8000 || this.u16(d + 2) < (this.counts[this.u16(d)] || 0)) return;
+      this.v.setUint16(at, 0); this.found++;
+    });
+  }
+}
+/**
+ * A variable font's GPOS without links to variation data that GDEF does not have: OpenType reads
+ * such a link as "does not vary". Null when every link leads somewhere.
+ */
+export const dropLostVariations = (gpos, gdef) => {
+  const counts = []; // rows in each part of the store
+  if (gdef?.length >= 18) {
+    const v = new DataView(gdef.buffer, gdef.byteOffset, gdef.byteLength);
+    const at = v.getUint32(0) >= 0x00010003 ? v.getUint32(14) : 0;
+    if (at) for (let i = 0, n = v.getUint16(at + 6); i < n; i++) { const d = v.getUint32(at + 8 + i * 4); counts.push(d ? v.getUint16(at + d) : 0); }
+  }
+  const out = gpos.slice(); const fix = new Unlinker(out, counts);
+  readLayout(out, 'GPOS').lookups.forEach(l => l.subtables.forEach(p => fix.gpos(l.type, p)));
+  return fix.found ? out : null;
+};
+
 // --- reading the lists ---------------------------------------------------------------------
 /** Scripts, features and lookups of a GSUB/GPOS table, with each subtable's absolute position. */
 export const readLayout = (bytes, tag) => {
@@ -259,6 +287,29 @@ export const readLayout = (bytes, tag) => {
     variations.push({ conditions, subs });
   }
   return { scripts, features, lookups, variations };
+};
+
+/** The most glyphs a rule of the table looks at: what it changes and what has to follow (OS/2 usMaxContext). */
+export const maxContext = (bytes, tag) => {
+  if (!bytes) return 0;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const u16 = (p) => v.getUint16(p);
+  let most = 0; const see = (n) => { if (n > most) most = n; };
+  // the rules of every set of a context subtable; `at`: where its number of sets stands
+  const sets = (p, at, read) => { for (let i = 0, n = u16(p + at); i < n; i++) { const off = u16(p + at + 2 + i * 2); if (off) for (let j = 0, m = u16(p + off); j < m; j++) read(p + off + u16(p + off + 2 + j * 2)); } };
+  const chained = (q) => { let at = q + 2 + u16(q) * 2; const input = u16(at); at += 2 + Math.max(0, input - 1) * 2; see(input + u16(at)); };
+  const [context, chain] = tag === 'GSUB' ? [5, 6] : [7, 8];
+  readLayout(bytes, tag).lookups.forEach(({ type, subtables }) => subtables.forEach((p) => {
+    const f = u16(p);
+    if (type === context) { if (f === 3) see(u16(p + 2)); else sets(p, f === 1 ? 4 : 6, q => see(u16(q))); }
+    else if (type === chain) {
+      if (f !== 3) sets(p, f === 1 ? 4 : 10, chained);
+      else { let q = p + 2; q += 2 + u16(q) * 2; const input = u16(q); q += 2 + input * 2; see(input + u16(q)); }
+    } else if (tag === 'GSUB' && type === 4) sets(p, 4, q => see(u16(q + 2)));
+    else if (tag === 'GSUB' && type === 8) see(1 + u16(p + 6 + u16(p + 4) * 2));
+    else if (tag === 'GPOS' && type === 2) see(2);
+    else if (type === 1 || (tag === 'GSUB' && type < 4)) see(1);
+  }));
+  return most;
 };
 
 // --- writing -------------------------------------------------------------------------------

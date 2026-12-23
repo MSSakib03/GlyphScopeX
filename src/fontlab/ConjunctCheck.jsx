@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import { CheckCircle2, AlertTriangle, PenTool, Wand2, Loader2 } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { everydayClusters, testConjuncts, makeConjunct } from './engine/conjuncts';
+import { CLUSTER_FORM, everydayClusters, testConjuncts, makeConjunct } from './engine/conjuncts';
 import { SCRIPT_BY_ID } from './engine/scripts';
 
 import { fieldCls, panelCls } from './labUtils';
@@ -57,9 +57,9 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{script === 'Beng' ? 'Bangla conjuncts' : `${sc?.name || script} clusters`}</h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400">{list.length} clusters of everyday text, shaped with the font as it is now. One that breaks shows its virama or a dotted circle instead of joining. The Features shaping test tries every pair.</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">{list.length} clusters of everyday text, shaped with the font as it is now. One that breaks shows its virama or a dotted circle instead of joining.{script !== 'Beng' && CLUSTER_FORM[script] !== 'visible' && ' The Features shaping test tries every pair.'}</p>
         </div>
-        {stale ? <span className="flex items-center gap-1.5 text-xs text-gray-500"><Loader2 size={14} className="animate-spin" /> Testing…</span> : results?.error ? <span className="text-xs text-red-600">{results.error}</span> : (
+        {stale ? <span className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"><Loader2 size={14} className="animate-spin" /> Testing…</span> : results?.error ? <span className="text-xs text-red-600">{results.error}</span> : (
           <div className="flex items-center gap-2 text-sm">
             {broken.length + missing.length === 0
               ? <span className="flex items-center gap-1.5 text-green-700 dark:text-green-400"><CheckCircle2 size={16} /> All {ok.length} join</span>
@@ -82,7 +82,7 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
               </div>
               <div className="text-center text-gray-900 dark:text-gray-100 leading-tight py-1" style={{ fontFamily: family ? `"${family}"` : undefined, fontSize: 40 }}>{r.text}</div>
               {r.status !== 'ok' && <p className="text-[10px] text-gray-600 dark:text-gray-400 leading-snug">{r.reason}</p>}
-              <p className="text-[10px] font-mono text-gray-400 truncate" title={r.glyphs.join(' ')}>{r.glyphs.join(' ')}</p>
+              <p className="text-[10px] font-mono text-gray-500 dark:text-gray-400 truncate" title={r.glyphs.join(' ')}>{r.glyphs.join(' ')}</p>
               {r.status === 'broken' && <Button size="sm" variant="outline" className="w-full" onClick={() => make([r], { draw: true })} title="Add a glyph for it, started from its letters, with the rule that puts it in place, then draw it"><PenTool size={13} className="shrink-0" /> Make and draw</Button>}
             </li>
           ))}

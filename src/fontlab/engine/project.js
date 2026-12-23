@@ -14,9 +14,10 @@ import { readName, writeName, getName } from './tables/name';
 import { readCmap, writeCmap } from './tables/cmap';
 import { readLoca, parseGlyph, writeGlyph, writeGlyfLoca, emptyGlyph } from './tables/glyf';
 import { readGvar, writeGvar, flattenVariations } from './gvar';
-import { toQuadratic, boundsOfContours, exactBounds, commandsToContours, reverseContour, applyPoint, structureKey } from './outline';
+import { toQuadratic, boundsOfContours, exactBounds, commandsToContours, reverseContour, applyPoint, structureKey, flipsOrientation } from './outline';
 import { Reader, Writer } from './binary';
 import { buildHvar } from './varStore';
+import { maxContext } from './layoutMerge';
 import { withRules, hasUserLayout, RULES_TAG, decodeRules, decodeAnchors, decodeSourceData } from './rules';
 import { applySourceData, hasSourceData, encodeSaved, encodeGlyphState, decodeGlyphState, applyGlyphState } from './source';
 
@@ -154,6 +155,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
   const unicodes = Array.from({ length: numGlyphs }, () => []);
   cmap.map.forEach((gid, cp) => { if (gid < numGlyphs) unicodes[gid].push(cp); });
 
+  if (source === 'glyf') outlines = shiftToBearings(outlines, lsb);
   const gvar = tables.has('gvar') && source === 'glyf' ? readGvar(tables.get('gvar')) : null;
   const usedNames = new Set();
   // the height each glyph's column starts at in vertical text
@@ -174,9 +176,6 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
       overlap: !!outline.overlap,
       instructions: outline.instructions,
       vars: gvar ? gvar.glyphs[i] || null : null,
-      // Some fonts store a left side bearing that differs from the outline's xMin; rasterizers
-      // then shift the glyph by the difference. Kept until the glyph is edited.
-      lsbDelta: outline.headerXMin !== undefined && lsb[i] !== undefined ? lsb[i] - outline.headerXMin : 0,
       ...(vertical && { vorg: columnTop(outline, i) }),
     };
   });
@@ -206,6 +205,30 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
   const saved = tables.get(RULES_TAG);
   // the real names first: the rest of the source data goes by name
   return applySourceData(applyGlyphState(colored, decodeGlyphState(saved)), decodeSourceData(saved));
+};
+
+/**
+ * Some fonts store a left side bearing that differs from the outline's left edge; rasterisers then
+ * draw the glyph moved by the difference. Here every outline is put where it is drawn, so that it
+ * stays there when it is edited, measured or written in another format.
+ */
+const shiftToBearings = (outlines, lsb) => {
+  const memo = new Map();
+  const shiftOf = (i, depth = 0) => {
+    if (memo.has(i)) return memo.get(i);
+    const o = outlines[i]; if (!o || depth > 16) return 0;
+    let by = o.headerXMin !== undefined && lsb[i] !== undefined ? lsb[i] - o.headerXMin : 0;
+    o.components.forEach((c) => { if (c.flags & 0x0200) by = shiftOf(c.glyph, depth + 1); }); // a part whose metrics are used gives its shift too
+    memo.set(i, by);
+    return by;
+  };
+  if (!outlines.some((_, i) => shiftOf(i))) return outlines;
+  return outlines.map((o, i) => {
+    const by = shiftOf(i);
+    // a part is moved by its own shift already
+    if (o.components.length) return { ...o, components: o.components.map((c) => { const own = shiftOf(c.glyph); return c.match || (!by && !own) ? c : { ...c, dx: Math.round(c.dx + by - c.a * own), dy: Math.round(c.dy - c.b * own) }; }) };
+    return by ? { ...o, contours: o.contours.map(c => c.map(pt => ({ ...pt, x: pt.x + by }))) } : o;
+  });
 };
 
 /** VORG: the vertical origin of a glyph id. */
@@ -247,7 +270,26 @@ export const resolveContours = (p, gid, depth = 0, cache = null) => {
   return out;
 };
 
+/** For each contour of resolveContours, whether a mirrored part turned its direction round. */
+const mirroredContours = (p, gid, flip = false, depth = 0) => {
+  const g = p.glyphs[gid];
+  if (!g?.components?.length || depth >= 16) return (g?.contours || []).map(() => flip);
+  return g.components.flatMap(c => mirroredContours(p, c.glyph, flip !== flipsOrientation([c.a, c.b, c.c, c.d]), depth + 1));
+};
+/** A glyph of parts as plain contours in whole units, each running the way it should, with its variation data. */
+export const drawnOut = (p, gid) => {
+  const turned = mirroredContours(p, gid);
+  const contours = resolveContours(p, gid).map((c, i) => { const r = c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y) })); return turned[i] ? reverseContour(r) : r; });
+  return { contours, vars: flattenVariations(p, gid, turned) };
+};
+
 export const glyphBounds = (p, gid, cache = null) => boundsOfContours(resolveContours(p, gid, 0, cache));
+/** Glyphs in an order in which every part comes before the glyphs built from it, else as given. */
+export const partsFirst = (p, gids) => {
+  const deep = new Map();
+  const depth = (i, d = 0) => { if (!deep.has(i)) deep.set(i, d < 16 ? Math.max(0, ...(p.glyphs[i]?.components || []).map(c => 1 + depth(c.glyph, d + 1))) : 0); return deep.get(i); };
+  return [...gids].sort((a, b) => depth(a) - depth(b));
+};
 /** Whether a glyph shows anything: its own outline, or a part that is drawn. A copy of an empty letter is not drawn yet. */
 export const hasInk = (p, g, depth = 0) => !!g && !g.removed && (!!g.contours?.length || (depth < 8 && !!g.components?.some(c => hasInk(p, p.glyphs[c.glyph], depth + 1))));
 /** Bounds of the ink (curve extremes), for showing and checking glyphs. */
@@ -273,7 +315,7 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   // The file holds a part's scale from -2 to just under 2: a glyph with a larger one is drawn out
   const drawn = p.glyphs.map((g, i) => {
     if (!g.components?.length) return g;
-    if (g.components.some(c => [c.a, c.b, c.c, c.d].some(v => v < -2 || v >= 2))) return { ...g, contours: resolveContours(p, i).map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y) }))), components: [], instructions: null, vars: flattenVariations(p, i) };
+    if (g.components.some(c => [c.a, c.b, c.c, c.d].some(v => v < -2 || v >= 2))) return { ...g, ...drawnOut(p, i), components: [], instructions: null };
     // "use this part's width" only while the widths agree
     if (g.components.some(c => c.flags & 0x0200 && adv[c.glyph] !== adv[i])) return { ...g, components: g.components.map(c => (adv[c.glyph] !== adv[i] ? { ...c, flags: c.flags & ~0x0200 } : c)) };
     return g;
@@ -284,10 +326,16 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   const bounds = p.glyphs.map((_, i) => glyphBounds(qProject, i, cache));
 
   let maxPoints = 0; let maxContours = 0; let maxCPoints = 0; let maxCContours = 0; let maxElements = 0; let maxDepth = 0; let maxInstr = 0;
+  // the program of a glyph of parts counts the points of all of them: it goes when a part lost its own by a redraw
+  const redrawn = new Map();
+  const partRedrawn = (i, d = 0) => {
+    if (!redrawn.has(i)) redrawn.set(i, d < 16 && !!p.glyphs[i]?.components?.some(({ glyph }) => { const g = p.glyphs[glyph]; return !!g && ((g.edited && !g.instructions) || partRedrawn(glyph, d + 1)); }));
+    return redrawn.get(i);
+  };
   const depthOf = (i, d = 0) => (d > 16 ? d : Math.max(d, ...(p.glyphs[i]?.components || []).map(c => depthOf(c.glyph, d + 1))));
   const records = drawn.map((g, i) => {
     const b = bounds[i] ? { xMin: Math.round(bounds[i].xMin), yMin: Math.round(bounds[i].yMin), xMax: Math.round(bounds[i].xMax), yMax: Math.round(bounds[i].yMax) } : null;
-    const instructions = dropHinting ? null : g.instructions;
+    const instructions = dropHinting || (g.instructions && partRedrawn(i)) ? null : g.instructions;
     if (instructions) maxInstr = Math.max(maxInstr, instructions.length);
     if (g.components?.length) {
       maxElements = Math.max(maxElements, g.components.length);
@@ -312,8 +360,7 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   let advanceWidthMax = 0; let minLsb = Infinity; let minRsb = Infinity; let xMaxExtent = -Infinity;
   p.glyphs.forEach((_, i) => {
     const b = bounds[i];
-    const g = p.glyphs[i];
-    const lsb = b ? Math.round(b.xMin) + (g.edited ? 0 : g.lsbDelta || 0) : 0;
+    const lsb = b ? Math.round(b.xMin) : 0;
     if (i < numberOfHMetrics) { hv.setUint16(i * 4, adv[i]); hv.setInt16(i * 4 + 2, lsb); }
     else hv.setInt16(numberOfHMetrics * 4 + (i - numberOfHMetrics) * 2, lsb);
     advanceWidthMax = Math.max(advanceWidthMax, adv[i]);
@@ -351,12 +398,12 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   const cps = [...cmapMap.keys()].sort((a, b) => a - b);
   const widths = adv.filter(a => a > 0);
   const changed = glyphsChanged || p.glyphs.some(g => g.edited);
-  tables.set('OS/2', writeOS2({
+  const os2 = {
     ...p.os2,
     xAvgCharWidth: (!changed && p.os2.xAvgCharWidth) || (widths.length ? Math.round(widths.reduce((s, a) => s + a, 0) / widths.length) : 0),
     usFirstCharIndex: cps.length ? Math.min(cps[0], 0xFFFF) : 0,
     usLastCharIndex: cps.length ? Math.min(cps[cps.length - 1], 0xFFFF) : 0,
-  }));
+  };
   tables.set('hmtx', hmtx);
   tables.set('glyf', glyf);
   tables.set('loca', loca);
@@ -405,6 +452,9 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     const joined = withRules(p, { GSUB: tables.get('GSUB') || null, GPOS: tables.get('GPOS') || null, GDEF: tables.get('GDEF') || null });
     ['GSUB', 'GPOS', 'GDEF'].forEach(t => { if (joined[t]) tables.set(t, joined[t]); });
   }
+  // how far the rules look: the font's own number, unless rules were added or it has none
+  if (!forStorage && (hasUserLayout(p) || !os2.usMaxContext)) os2.usMaxContext = Math.max(os2.usMaxContext || 0, maxContext(tables.get('GSUB'), 'GSUB'), maxContext(tables.get('GPOS'), 'GPOS'));
+  tables.set('OS/2', writeOS2(os2));
   return writeSfnt(tables, 0x00010000);
 };
 

@@ -1,18 +1,19 @@
 // Export: pick what the font is for (web, desktop, another font app), check the report, download.
 
 import React, { useMemo, useState } from 'react';
-import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, Bold } from 'lucide-react';
+import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, Bold, Save } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, DialogPanel } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
-import { isVariable } from '../fontlab/engine/project';
+import { isVariable, hasInk } from '../fontlab/engine/project';
 import HintingField from './HintingField';
-import { defaultHinting } from './hinting';
+import { defaultHinting, hintingChoices } from './hinting';
+import { isBlank } from './glyphSets';
 import { glyphsWithOverlaps, pathOpsReady } from '../fontlab/engine/pathops';
 import { buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
-import { useEscape } from './toolHelpers';
-import { fieldCls, labelCls } from './styles';
+import { undrawnForms, useEscape } from './toolHelpers';
+import { dialogBody, dialogFit, fieldCls, labelCls } from './styles';
 
 const PRESETS = [
   { id: 'web', label: 'For websites', icon: Globe, text: 'WOFF2 and WOFF with a CSS file and a demo page, in a ZIP.' },
@@ -22,20 +23,27 @@ const PRESETS = [
   { id: 'ufo', label: 'For other font apps', icon: FileArchive, text: 'UFO source (Glyphs, FontForge, FontLab, RoboFont, fontmake), in a ZIP.' },
 ];
 
-/** The choice made for this project last time. */
-const lastPreset = (key) => { try { const id = localStorage.getItem(key); return PRESETS.some(p => p.id === id) ? id : 'ttf'; } catch { return 'ttf'; } };
+/** The choices made for this project last time: { preset, hinting, overlaps, stem }. Older ones are only the preset's id. */
+const lastChoices = (key) => {
+  try {
+    const kept = localStorage.getItem(key) || ''; const c = kept.startsWith('{') ? JSON.parse(kept) : { preset: kept };
+    return { ...c, preset: PRESETS.some(p => p.id === c.preset) ? c.preset : 'ttf' };
+  } catch { return { preset: 'ttf' }; }
+};
 
 const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles }) => {
   const project = doc.project;
   const variable = isVariable(project);
-  const [preset, setPreset] = useState(() => lastPreset(`gsx-export-${doc.id}`));
-  const [stem, setStem] = useState(() => defaultFileStem(project));
-  const [hinting, setHinting] = useState(() => defaultHinting(project));
-  const [overlaps, setOverlaps] = useState(true);
+  const [last] = useState(() => lastChoices(`gsx-export-${doc.id}`));
+  const [preset, setPreset] = useState(last.preset);
+  const [stem, setStem] = useState(() => last.stem || defaultFileStem(project));
+  const [hinting, setHinting] = useState(() => (hintingChoices(project).includes(last.hinting) ? last.hinting : defaultHinting(project)));
+  const [overlaps, setOverlaps] = useState(last.overlaps !== false);
   const [busy, setBusy] = useState(false);
   const errors = issues.filter(i => i.severity === 'error');
   const live = project.glyphs.filter(g => !g.removed);
-  const empty = live.filter(g => !g.contours?.length && !g.components?.length && g.unicodes.length && !/[\p{Z}\p{Cf}\p{Cc}]/u.test(String.fromCodePoint(g.unicodes[0]))).length;
+  const empty = live.filter(g => g.unicodes.length && !isBlank(g) && !hasInk(project, g)).length; // as Progress counts them
+  const forms = useMemo(() => undrawnForms(project), [project]);
   const hidden = live.filter(g => g.meta?.noExport).length;
   const canTell = pathOpsReady();
   const overlapping = useMemo(() => (canTell ? glyphsWithOverlaps(project).length : null), [project, canTell]);
@@ -55,7 +63,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles }) => {
 
   const go = async () => {
     setBusy(true);
-    try { localStorage.setItem(`gsx-export-${doc.id}`, preset); } catch { /* private mode, or full */ }
+    try { localStorage.setItem(`gsx-export-${doc.id}`, JSON.stringify({ preset, hinting, overlaps, ...(stem.trim() && stem !== defaultFileStem(project) && { stem }) })); } catch { /* private mode, or full */ }
     const name = sanitizeFileName(stem) || 'font';
     try {
       if (preset === 'ufo') { const { blob, fileName, notes } = await buildUfoZip(project); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
@@ -70,14 +78,16 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles }) => {
     finally { setBusy(false); }
   };
 
+  const saveProject = () => import('./gsxFile').then((m) => { m.downloadGsx(doc); onClose(); }).catch(err => toast.error(`The project could not be downloaded: ${err?.message || err}`));
+
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[7vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <DialogPanel role="dialog" aria-modal="true" aria-label="Export the font" className="w-full max-w-3xl rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
-        <div className="flex items-center px-4 h-11 border-b border-gray-100 dark:border-gray-800">
+      <DialogPanel role="dialog" aria-modal="true" aria-label="Export the font" className={cn(dialogFit, 'w-full max-w-3xl rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden')}>
+        <div className="shrink-0 flex items-center px-4 h-11 border-b border-gray-100 dark:border-gray-800">
           <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">Export the font</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-40"><X size={16} /></button>
         </div>
-        <div className="grid md:grid-cols-[15rem,1fr]">
+        <div className={cn(dialogBody, 'grid content-start md:grid-cols-[15rem,1fr]')}>
           <div className="p-2 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800 space-y-1" role="radiogroup" aria-label="What for" onKeyDown={pickKeys}>
             {PRESETS.map(p => (
               <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} tabIndex={preset === p.id ? 0 : -1} onClick={() => setPreset(p.id)}
@@ -92,6 +102,10 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles }) => {
                 <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Bold, Italic, whole family…</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">Make the other styles from this one and download them together.</span></span>
               </button>
             )}
+            <button type="button" onClick={saveProject} disabled={busy} className="w-full flex gap-2.5 p-2.5 rounded-lg text-left hover:bg-gray-50 dark:hover:bg-gray-800">
+              <Save size={17} className="shrink-0 mt-0.5 text-gray-500 dark:text-gray-400" />
+              <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Project file (.gsx)</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">To keep the project elsewhere, or move it to another computer.</span></span>
+            </button>
           </div>
           <div className="p-4 space-y-4">
             {preset !== 'ufo' && (
@@ -107,14 +121,15 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles }) => {
                 <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(errors.length, 'problem')} that will show in apps: {errors.map(e => e.title).join('; ')}. <button type="button" className="underline" onClick={onShowProblems}>Show the problems</button></span></div>
               ) : <div className="flex gap-2 text-emerald-700 dark:text-emerald-400"><CheckCircle2 size={14} className="shrink-0" /> No serious problems found.</div>}
               {empty > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /> {plural(empty, 'character')} still {empty === 1 ? 'has no drawing; it shows as a blank space.' : 'have no drawing; they show as blank spaces.'}</div>}
+              {forms.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(forms.length, 'glyph')} your rules put in the text {forms.length === 1 ? 'has' : 'have'} no drawing yet: {forms.slice(0, 6).map(g => g.meta?.conjunct?.text || g.name).join(', ')}{forms.length > 6 ? '…' : ''}. The letters stay as they are until {forms.length === 1 ? 'it is' : 'they are'} drawn.</span></div>}
               {hidden > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(hidden, 'glyph')} marked “leave out of downloads” {hidden === 1 ? 'is' : 'are'} {preset === 'ufo' ? 'kept in the UFO, as it is a source to go on working from.' : 'left out.'}</div>}
               {overlapping > 0 && preset !== 'ufo' && <div className="text-gray-600 dark:text-gray-400">{plural(overlapping, 'glyph')} {overlapping === 1 ? 'has' : 'have'} overlapping shapes{variable ? ': they are kept in a variable font.' : overlaps && preset !== 'web' ? ': they are merged in the file.' : '.'}</div>}
               {otfVariable && <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /> Variable fonts can be exported as TTF, WOFF2 or for websites only.</div>}
-              {project.source === 'cff' && preset === 'ttf' && <div className="text-gray-600 dark:text-gray-400">The outlines are turned into TrueType curves.</div>}
+              {doc.original && project.source === 'cff' && preset === 'ttf' && <div className="text-gray-600 dark:text-gray-400">The outlines are turned into TrueType curves.</div>}
             </div>
           </div>
         </div>
-        <div className="flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
+        <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button onClick={go} disabled={busy || otfVariable}><Download size={15} /> {busy ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
         </div>

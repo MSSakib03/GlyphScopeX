@@ -3,7 +3,9 @@ import { BarChart3, Globe2, Layers, Type, Copy, Check, ChevronRight } from 'luci
 import toast from 'react-hot-toast';
 import { buildGlyphSources } from '../utils/ligatures';
 import { featureLabel } from '../utils/typeTester';
-import { cn, capAndXHeight, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange, plural, withMinus } from '../utils/utils';
+import { cn, capAndXHeight, fontVersion, formatBytes, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange, plural, withMinus } from '../utils/utils';
+import { NOTDEF_FAMILY, loadNotdefFace } from '../utils/notdefFont';
+import StyleChip from './StyleChip';
 
 /** Character sets used for the "language support" check. */
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -12,13 +14,13 @@ const chars = (s) => Array.from(s).map(c => c.codePointAt(0));
 const SOUTHERN_DEVANAGARI = new Set([0x904, 0x90E, 0x912, 0x929, 0x931, 0x933, 0x934, 0x946, 0x94A]);
 const LANGUAGE_SETS = [
   { name: 'English', sample: 'Sphinx of black quartz', cps: [...range(0x41, 0x5A), ...range(0x61, 0x7A), ...range(0x30, 0x39)] },
-  { name: 'Western European', cps: chars('ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖØÙÚÛÜÝßàáâãäåæçèéêëìíîïñòóôõöøùúûüýÿŒœ€') },
+  { name: 'Western European', cps: chars('ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖØÙÚÛÜÝßàáâãäåæçèéêëìíîïñòóôõöøùúûüýÿŒœŸŠšŽž€') }, // Ÿ for French, Š and Ž for Finnish and Estonian
   { name: 'Central European', cps: chars('ĄąĆćČčĎďĘęĚěĹĺĽľŁłŃńŇňŐőŔŕŘřŚśŠšŤťŮůŰűŹźŻżŽž') },
   { name: 'Turkish', cps: chars('ÇçĞğİıÖöŞşÜü') },
   { name: 'Vietnamese', cps: chars('ĂăÂâĐđÊêÔôƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ') },
   { name: 'Greek', sample: 'Ξεσκεπάζω την ψυχοφθόρα', cps: [0x386, ...range(0x388, 0x38A), 0x38C, ...range(0x38E, 0x3A1), ...range(0x3A3, 0x3CE)] },
   { name: 'Cyrillic (Russian)', sample: 'Съешь же ещё этих', cps: [...range(0x410, 0x44F), 0x401, 0x451] },
-  { name: 'Bengali / Bangla', sample: 'আমার সোনার বাংলা', cps: [...range(0x985, 0x98C), 0x98F, 0x990, ...range(0x993, 0x9A8), ...range(0x9AA, 0x9B0), 0x9B2, ...range(0x9B6, 0x9B9), ...range(0x9BE, 0x9C4), 0x9C7, 0x9C8, 0x9CB, 0x9CC, 0x9CD, 0x981, 0x982, 0x983, 0x9DC, 0x9DD, 0x9DF, ...range(0x9E6, 0x9EF), 0x9CE] },
+  { name: 'Bangla (Bengali)', sample: 'আমার সোনার বাংলা', cps: [...range(0x985, 0x98C), 0x98F, 0x990, ...range(0x993, 0x9A8), ...range(0x9AA, 0x9B0), 0x9B2, ...range(0x9B6, 0x9B9), ...range(0x9BE, 0x9C4), 0x9C7, 0x9C8, 0x9CB, 0x9CC, 0x9CD, 0x981, 0x982, 0x983, 0x9DC, 0x9DD, 0x9DF, ...range(0x9E6, 0x9EF), 0x9CE] },
   { name: 'Devanagari (Hindi)', sample: 'नमस्ते दुनिया', cps: [...range(0x901, 0x903), ...range(0x905, 0x939), 0x93C, ...range(0x93E, 0x94D), ...range(0x966, 0x96F)].filter(c => !SOUTHERN_DEVANAGARI.has(c)) },
   { name: 'Arabic', sample: 'مرحبا بالعالم', cps: [...range(0x621, 0x63A), ...range(0x641, 0x64A), ...range(0x660, 0x669)] },
   { name: 'Hebrew', sample: 'שלום עולם', cps: range(0x5D0, 0x5EA) },
@@ -32,7 +34,6 @@ const featureTags = (table) => {
   return [...new Set(list.map(f => f.tag).filter(Boolean))].sort();
 };
 
-const formatBytes = (n) => (n ? (n > 1048576 ? `${(n / 1048576).toFixed(2)} MB` : n < 1024 ? plural(n, 'byte') : `${Math.round(n / 1024)} KB`) : '—');
 
 const Stat = ({ label, value, sub }) => (
   <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3">
@@ -48,7 +49,7 @@ const Bar = ({ pct, tone = 'brand' }) => (
   </div>
 );
 
-const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock }) => {
+const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, coords = null, styleLabel = '' }) => {
   const font = fontEntry.fontObj;
   const [showAllBlocks, setShowAllBlocks] = useState(false);
   const [openNames, setOpenNames] = useState({});
@@ -60,7 +61,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock }) => {
     let cancelled = false;
     const family = `gsx-ov-${fontEntry.id}`;
     const face = new FontFace(family, fontEntry.buffer.slice(0));
-    face.load().then(() => {
+    Promise.all([face.load(), loadNotdefFace()]).then(() => {
       if (cancelled) return;
       document.fonts.add(face);
       setFaceFamily(family);
@@ -139,8 +140,8 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock }) => {
 
   const names = [
     ['Family', getFontName(font, 'preferredFamily') || getFontName(font, 'fontFamily')],
-    ['Style', getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily')],
-    ['Version', getFontName(font, 'version')],
+    ['Style', styleLabel || getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily')],
+    ['Version', fontVersion(font)],
     ['Designer', getFontName(font, 'designer')],
     ['Manufacturer', getFontName(font, 'manufacturer')],
     ['Licence', getFontName(font, 'license')],
@@ -181,7 +182,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock }) => {
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><BarChart3 size={14} /> Font overview</div>
-          <h2 className="text-2xl md:text-3xl font-semibold text-gray-900 dark:text-white mt-1 truncate">{fontEntry.name}</h2>
+          <h2 className="text-2xl md:text-3xl font-semibold text-gray-900 dark:text-white mt-1 flex items-center gap-2 min-w-0"><span className="truncate">{fontEntry.name}</span><StyleChip label={styleLabel} /></h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 truncate">{fontEntry.fileName} · {formatBytes(fontEntry.fileSize)} · {data.format}</p>
         </div>
       </div>
@@ -197,8 +198,8 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock }) => {
       <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 overflow-hidden">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2 flex items-center gap-1.5"><Type size={13} /> Specimen</div>
         {faceFamily ? (
-          <div style={{ fontFamily: `"${faceFamily}", "Adobe NotDef"` }} className="text-gray-900 dark:text-white space-y-2">
-            {data.hero ? <div className="text-4xl sm:text-6xl md:text-7xl leading-tight truncate">{data.hero}</div> : <div className="text-sm text-gray-500 dark:text-gray-400">This font maps no characters to show.</div>}
+          <div style={{ fontFamily: `"${faceFamily}", "${NOTDEF_FAMILY}"`, fontVariationSettings: coords ? Object.entries(coords).map(([tag, v]) => `"${tag}" ${v}`).join(', ') : undefined }} className="text-gray-900 dark:text-white space-y-2">
+            {data.hero ? <div className="text-4xl sm:text-6xl md:text-7xl py-[0.12em] -my-[0.12em] truncate" style={{ lineHeight: Math.max(1.25, (font.ascender - font.descender) / font.unitsPerEm) }}>{data.hero}</div> : <div className="text-sm text-gray-500 dark:text-gray-400">This font maps no characters to show.</div>}
             {data.specimens.map(t => <div key={t} className="text-2xl sm:text-3xl leading-snug break-words">{t}</div>)}
           </div>
         ) : faceFamily === false

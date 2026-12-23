@@ -3,6 +3,8 @@
 // (where type designers put points), and one cubic is fitted to each piece, split only where it
 // would stray further than the tolerance (Schneider's algorithm).
 
+import { signedArea } from './outline';
+
 const r = Math.round;
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
 const dot = (a, b) => a.x * b.x + a.y * b.y;
@@ -127,7 +129,7 @@ const straightsOf = (pts, step, tolerance) => {
 
 /**
  * A closed dense line as a contour with few points.
- * @param {{x:number,y:number}[]} line  the loop, without a repeated end
+ * @param {{x:number,y:number,corner?:boolean}[]} line  the loop, without a repeated end; points marked `corner` are kept as corners
  * @param {{ tolerance?: number, corner?: number, span?: number }} opts  how far the curve may stray, in units; the turn, in degrees, that makes a corner; `span` units of line on each side to judge a corner by (more for a rough line)
  */
 export const fitLoop = (line, { tolerance = 1.5, corner = 42, span: seen = 0 } = {}) => {
@@ -141,8 +143,10 @@ export const fitLoop = (line, { tolerance = 1.5, corner = 42, span: seen = 0 } =
   const cos = Math.cos(corner * Math.PI / 180);
   const turn = pts.map((p, i) => dot(unit(sub(p, at(i - reach))), unit(sub(at(i + reach), p))));
   const marks = new Map(); // index → 'corner' or the direction the curve passes in
+  const known = new Set(pts.flatMap((p, i) => (p.corner ? [i] : [])));
+  const byKnown = (i) => { for (let k = -reach; k <= reach; k++) if (known.has((i + k + n) % n)) return true; return false; };
   turn.forEach((c, i) => {
-    if (c > cos) return;
+    if (c > cos || (known.size && byKnown(i))) return;
     for (let k = 1; k <= reach; k++) if (turn[(i - k + n) % n] <= c || turn[(i + k) % n] < c) return;
     marks.set(i, 'corner');
   });
@@ -157,6 +161,7 @@ export const fitLoop = (line, { tolerance = 1.5, corner = 42, span: seen = 0 } =
       for (let k = 0; k <= reach; k++) { pts[(i - k + n) % n] = { x: X.x + (a.x - X.x) * k / reach, y: X.y + (a.y - X.y) * k / reach }; pts[(i + k) % n] = { x: X.x + (b.x - X.x) * k / reach, y: X.y + (b.y - X.y) * k / reach }; }
     });
   }
+  known.forEach(i => marks.set(i, 'corner'));
   // a straight side between two corners has no top or bottom of its own
   const corners = [...marks.keys()].sort((a, b) => a - b);
   const sides = corners.length < 2 ? [] : corners.map((from, k) => {
@@ -166,6 +171,7 @@ export const fitLoop = (line, { tolerance = 1.5, corner = 42, span: seen = 0 } =
   const nearMark = (i) => { for (let k = -reach * 2; k <= reach * 2; k++) if (marks.has(((i + k) % n + n) % n)) return true; return false; };
   // a long straight side keeps its own two ends, and the curves beside it leave along it
   straightsOf(pts, step, tolerance).forEach(([from, span]) => {
+    if (sides.some(s => s.flat && (from - s.from + n) % n + span <= s.span + reach)) return; // part of a side that is one line anyway
     const way = unit(sub(at(from + span), at(from)));
     [from, (from + span) % n].forEach((i) => {
       if (!nearMark(i)) { marks.set(i, way); return; }
@@ -228,7 +234,9 @@ const tidy = (c) => {
 };
 
 /** A contour as a dense line. */
-const flatten = (c, step) => {
+const flatten = (given, step) => {
+  // one of handles only passes midway between its last and first
+  const z = given[given.length - 1]; const c = !z || given.some(p => p.on) ? given : [{ x: (given[0].x + z.x) / 2, y: (given[0].y + z.y) / 2, on: true }, ...given];
   const n = c.length; const first = c.findIndex(p => p.on);
   if (first < 0) return [];
   const out = []; let prev = c[first];
@@ -249,11 +257,17 @@ const flatten = (c, step) => {
   return out;
 };
 
-/** Contours drawn again with fewer points, within `tolerance` units of where they were. `always` redraws them even when that saves none (to put points back at the extremes). */
-export const refit = (contours, tolerance = 1.5, { always = false } = {}) => contours.map(c => {
-  const next = fitLoop(flatten(c, Math.max(1, tolerance)), { tolerance });
-  return next && (always || next.length < c.length) ? next : c;
-});
+/** Contours drawn again with fewer points, within `tolerance` units of where they were. `always` redraws them even when that saves none (to put points back at the extremes); a speck too small for that goes, and anything else gets whole units. */
+export const refit = (contours, tolerance = 1.5, { always = false } = {}) => {
+  const specks = new Set();
+  const out = contours.map(c => {
+    const next = fitLoop(flatten(c, Math.max(1, tolerance)), { tolerance });
+    if (!always) return next && next.length < c.length ? next : c;
+    const whole = next || c.map(p => ({ ...p, x: r(p.x), y: r(p.y) })); if (Math.abs(signedArea(whole)) < 16) specks.add(whole);
+    return whole;
+  });
+  return specks.size < out.length ? out.filter(c => !specks.has(c)) : out;
+};
 
 /** A hand's shake taken out of an open line: each point moves to the average of those within `reach` units along the line. The ends stay. */
 export const steady = (points, reach) => {

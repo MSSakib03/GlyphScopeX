@@ -2,7 +2,10 @@
 // sections, and the character sets a font can aim for (its targets).
 
 import { uniName, hasInk } from '../fontlab/engine/project';
-import { isFormat } from '../fontlab/engine/newFont';
+import { isBlank as drawsNothing } from '../fontlab/engine/newFont';
+import { setMeta } from '../fontlab/engine/source';
+import { validGlyphName } from '../fontlab/engine/kerning';
+import { buildOwn } from '../fontlab/engine/families';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript, sharedByScript, mainScriptOf } from '../fontlab/engine/scripts';
 import LANGUAGES_DATA from '../data/languages.json';
 import { blockByName, assignedIn, scriptOfBlock } from '../fontlab/engine/unicodeBlocks';
@@ -92,7 +95,7 @@ export const letterOrder = (p) => {
 
 /** Whether a glyph still waits for a drawing. Spaces, invisible characters and the dotted circle never need one. */
 export const needsDrawing = (g) => !g.removed && !g.contours?.length && !g.components?.length && !isBlank(g);
-export const isBlank = (g) => g.unicodes?.length > 0 && (isFormat(g.unicodes[0]) || /^[\p{Z}\p{Cc}\u25CC]$/u.test(String.fromCodePoint(g.unicodes[0])));
+export const isBlank = (g) => g.unicodes?.length > 0 && (g.unicodes[0] === 0x25CC || drawsNothing(g.unicodes[0]));
 
 /** Script of a glyph, as a display name, for the sidebar. */
 export const scriptOf = (g) => scriptName(scriptIdOf(g));
@@ -139,11 +142,35 @@ export const LANGUAGES = Object.entries(LANGUAGES_DATA).map(([code, row]) => ({
 /** The capital a font needs with a small letter, or null. Georgian's (Mtavruli) are for all-capital headlines only. */
 const capitalOf = (ch) => { const up = ch.toUpperCase(); const cp = up.codePointAt(0); return [...up].length === 1 && up !== ch && !(cp >= 0x1C90 && cp <= 0x1CBF) ? up : null; };
 
+// Letters with a dot below that keyboards type as one character (য় ড় ढ़ ਸ਼ ଡ଼), by their letter and dot
+const NUKTA = new Map([[0x0929, 0x0934], [0x0958, 0x095F], [0x09DC, 0x09DF], [0x0A33, 0x0A5E], [0x0B5C, 0x0B5D]].flatMap(([a, b]) => range(a, b))
+  .map(cp => [String.fromCodePoint(cp).normalize('NFD'), cp]).filter(([parts, cp]) => parts !== String.fromCodePoint(cp)));
+// What any text needs, for the few languages whose lists have no sign of a kind
+const SIGN_KINDS = [[/\p{Nd}/u, '0123456789'], [/[.\u0964\u06D4\u0589\u1362\u104B]/, '.'], [/[,\u060C\u1363\u3001\u104A]/, ','], [/[:\u0589]/, ':'], [/[!\u055C]/, '!'], [/[?\u061F\u037E\u055E]/, '?'], [/\(/, '()'], [/[-\u2010]/, '-'], [/["\u201C\u201E\u201D\u2018\u00AB\u300C\u05F4]/, '“”‘’']];
+
+/** Glyphs of letters with a dot below that wait for a drawing are made from their letter and the dot: now, or when both are drawn. */
+export const linkNukta = (p) => {
+  const byCp = new Map(); p.glyphs.forEach((g) => { if (!g.removed) g.unicodes.forEach((cp) => { if (!byCp.has(cp)) byCp.set(cp, g.name); }); });
+  let q = p;
+  NUKTA.forEach((cp, parts) => {
+    const gid = q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); const g = q.glyphs[gid];
+    if (!g || g.contours?.length || g.components?.length || g.meta?.built) return;
+    const [base, mark] = [...parts].map(ch => byCp.get(ch.codePointAt(0)));
+    if (!base || !mark) return;
+    const made = buildOwn(q, { to: g.name, base, mark, at: 'below' });
+    q = made.error ? setMeta(q, [gid], { built: { base, mark, n: 1, at: 'below' } }) : made.project;
+  });
+  return q;
+};
+
 const langSet = (code, withAux) => {
   const row = LANGUAGES_DATA[code];
   if (!row) return null;
   const out = new Set([0x20, ...cpsOf(row[0]), ...cpsOf(row[2])]);
   if (withAux) cpsOf(row[1]).forEach(cp => out.add(cp));
+  (row[3] || '').split(' ').forEach((s) => { const cp = NUKTA.get(s.normalize('NFD')); if (cp) out.add(cp); });
+  const signs = String.fromCodePoint(...out);
+  SIGN_KINDS.forEach(([kind, add]) => { if (!kind.test(signs)) cpsOf(add).forEach(cp => out.add(cp)); });
   // Capitals of a cased alphabet (CLDR lists small letters only)
   [...out].forEach((cp) => { const up = capitalOf(String.fromCodePoint(cp)); if (up) out.add(up.codePointAt(0)); });
   const sc = scriptsOfText(row[0])[0];
@@ -275,21 +302,24 @@ export const parseCodePoints = (text, had = []) => {
 };
 
 const MOST_GLYPHS = 65535; // what a font has room for
-const GLYPH_NAME = /^[A-Za-z][A-Za-z0-9]*[._][A-Za-z0-9._]+$/;
+const GLYPH_NAME = /^[A-Za-z][A-Za-z0-9-]*[._][A-Za-z0-9._-]+$/;
 const CODE = /^(?:u\+?([0-9a-f]{4,6})(?:[-–]u\+?([0-9a-f]{4,6}))?|uni([0-9A-F]{4}))$/i;
 const codeOf = (tok) => { const m = CODE.exec(tok); return m && !(m[3] && !/^uni[0-9A-F]{4}$/.test(tok)) ? m : null; }; // "uniface" is letters, uni0995 a code
 /**
  * What to add from typed text: characters (কখ, abc), code points and ranges (U+0995, uni0995, U+0995-U+09A0),
- * glyph names (/a.ss01 or words with a dot or underscore: a.sc f_i). A comma parts codes and names; anywhere
+ * glyph names (/a.ss01 or words with a dot or underscore: a.sc f_i beh-ar.init). A comma parts codes and names; anywhere
  * else it is a character like the rest.
- * @returns {{ name: string, unicodes: number[] }[]} with `cut: true` when a range holds more than a font can
+ * @returns {{ name: string, unicodes: number[] }[]} with `cut: true` when a range holds more than a font can,
+ *   and `refused`: the names a glyph may not have
  */
 export const parseGlyphList = (text, project) => {
-  const out = [];
+  const out = []; out.refused = [];
   const seenNames = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
   const seenCps = new Set(project.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes));
   const addCp = (cp) => { if (seenCps.has(cp) || !isCharacter(cp)) return; seenCps.add(cp); let name = nameForChar(cp); while (seenNames.has(name)) name += '.1'; seenNames.add(name); out.push({ name, unicodes: [cp] }); };
-  const addName = (name) => { if (seenNames.has(name) || /[|@]/.test(name)) return; // both mean something in kerning
+  const addName = (name) => {
+    if (seenNames.has(name)) return;
+    if (!validGlyphName(name)) { out.refused.push(name); return; }
     seenNames.add(name); out.push({ name, unicodes: [] }); };
   const isWord = (tok) => !!codeOf(tok) || GLYPH_NAME.test(tok) || /^\/./.test(tok);
   const tokens = String(text).replace(/(u\+?[0-9a-f]{4,6})\s*([-–])\s*(?=u\+?[0-9a-f]{4,6})/gi, '$1$2').split(/\s+/).filter(Boolean)
@@ -313,21 +343,22 @@ export const parseGlyphList = (text, project) => {
 
 /**
  * Which languages a font writes (in the manner of Hyperglot): a language counts when every letter
- * of its main set is in the font, either as itself or as its letter and marks (NFD).
- * @returns {{ supported: { code, name, script }[], near: { code, name, script, missing: number[] }[] }}
+ * of its main set is drawn, either as itself or as its letter and marks (NFD). `toDraw` has the
+ * languages whose letters are all in the font, some of them still empty.
+ * @returns {{ supported: { code, name, script }[], toDraw: { code, name, script }[], near: { code, name, script, missing: number[] }[] }}
  */
 export const languageCoverage = (p, { nearLimit = 5 } = {}) => {
-  const has = new Set();
-  p.glyphs.forEach(g => { if (!g.removed) g.unicodes.forEach(cp => has.add(cp)); });
-  const ok = (ch) => has.has(ch.codePointAt(0)) || [...ch.normalize('NFD')].every(c => has.has(c.codePointAt(0)));
-  const supported = []; const near = [];
+  const has = new Set(); const drawn = new Set();
+  p.glyphs.forEach((g) => { if (g.removed || !g.unicodes.length) return; const ink = isBlank(g) || hasInk(p, g); g.unicodes.forEach((cp) => { has.add(cp); if (ink) drawn.add(cp); }); });
+  const ok = (ch, set) => set.has(ch.codePointAt(0)) || [...ch.normalize('NFD')].every(c => set.has(c.codePointAt(0)));
+  const supported = []; const near = []; const toDraw = [];
   LANGUAGES.forEach((l) => {
     const row = LANGUAGES_DATA[l.code];
     const letters = new Set([...row[0]].filter(ch => /[\p{L}\p{M}]/u.test(ch)));
     [...letters].forEach((ch) => { const up = capitalOf(ch); if (up) letters.add(up); });
-    const missing = [...letters].filter(ch => !ok(ch));
-    if (!missing.length) supported.push(l);
-    else if (missing.length <= nearLimit && missing.length < letters.size / 3) near.push({ ...l, missing: missing.map(ch => ch.codePointAt(0)) });
+    const missing = [...letters].filter(ch => !ok(ch, has)); const waits = [...letters].filter(ch => !ok(ch, drawn)).length > missing.length;
+    if (!missing.length) (waits ? toDraw : supported).push(l);
+    else if (!waits && missing.length <= nearLimit && missing.length < letters.size / 3) near.push({ ...l, missing: missing.map(ch => ch.codePointAt(0)) });
   });
-  return { supported, near };
+  return { supported, near, toDraw };
 };

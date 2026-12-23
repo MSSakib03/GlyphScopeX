@@ -63,7 +63,7 @@ const BlockPicker = ({ project = null, selected = [], onToggle, className, listC
             </li>
           );
         })}
-        {!shown.length && <li className="px-3 py-3 text-xs text-gray-500">{t('No block matches.')}</li>}
+        {!shown.length && <li className="px-3 py-3 text-xs text-gray-500 dark:text-gray-400">{t('No block matches.')}</li>}
       </ul>
     </div>
   );

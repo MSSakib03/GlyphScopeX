@@ -35,6 +35,23 @@ export const verticalFrame = (p) => {
   return { top, bottom };
 };
 
+/**
+ * The font for the preview and the text tabs, set as the download will be: an opened font's own rules
+ * no longer make glyphs that were deleted here. Glyph numbers are those of the project.
+ */
+export const shownFont = async (project) => {
+  const buffer = compileProject(project);
+  if (!project.raw?.GSUB || !project.glyphs.some((g, i) => g.removed && i)) return buffer;
+  try {
+    const { subsetFont } = await import('../utils/hb');
+    const glyphIds = project.glyphs.flatMap((g, i) => (g.removed && i ? [] : [i]));
+    const cut = await subsetFont(buffer, { unicodes: new Set(project.glyphs.flatMap(g => (g.removed ? [] : g.unicodes))), glyphIds, closure: false, split: false, keepIds: true });
+    // only when every glyph kept its number
+    const v = new DataView(cut); const at = Array.from({ length: v.getUint16(4) }, (_, i) => 12 + i * 16).find(q => v.getUint32(q) === 0x6D617870); // maxp
+    return at !== undefined && v.getUint16(v.getUint32(at + 8) + 4) === glyphIds[glyphIds.length - 1] + 1 ? cut : buffer;
+  } catch { return buffer; }
+};
+
 let faceCounter = 0;
 let compileMs = 0; // how long the last compile took: a big font waits longer, so drawing stays smooth
 /**
@@ -50,7 +67,7 @@ export const useCompiledFont = (project, delay = 250) => {
     const timer = setTimeout(async () => {
       try {
         const began = performance.now();
-        const buffer = compileProject(project);
+        const buffer = await shownFont(project);
         compileMs = performance.now() - began;
         const family = `GSXLab${++faceCounter}`;
         const face = new FontFace(family, buffer);

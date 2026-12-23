@@ -63,22 +63,24 @@ export const motifFrom = (contours) => {
 };
 
 /**
- * A pattern along a line, as contours (not yet joined).
+ * A pattern along a line, not yet joined: `repeats`, the contours of each in order, and `rails`, a contour each.
  * @param size  how wide it is; `gap` (−50…200 %) room between repeats; `shapeOf(name)` contours of a glyph
  */
-export const patternAlong = (points, size, { motif, gap = 0 }, { shapeOf = null } = {}) => {
+export const patternPieces = (points, size, { motif, gap = 0 }, { shapeOf = null } = {}) => {
   const m = String(motif).startsWith('glyph:') ? motifFrom(shapeOf?.(motif.slice(6))) || byId('beads') : byId(motif);
   const pts = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6);
-  if (!m || !pts.length || size <= 0) return [];
-  if (pts.length < 2 || dist(pts[0], pts[pts.length - 1]) < size * 0.05 && pts.length < 4) return m.shapes().map(c => c.map(p => ({ ...p, x: pts[0].x + (p.x - 0.5) * m.aspect * size, y: pts[0].y + p.y * size })));
+  if (!m || !pts.length || size <= 0) return { repeats: [], rails: [] };
+  if (pts.length < 2 || dist(pts[0], pts[pts.length - 1]) < size * 0.05 && pts.length < 4) return { repeats: [m.shapes().map(c => c.map(p => ({ ...p, x: pts[0].x + (p.x - 0.5) * m.aspect * size, y: pts[0].y + p.y * size })))], rails: [] };
   const { total, place } = along(pts); const len = m.aspect * size; const step = Math.max(len * 0.2, len * (1 + gap / 100));
   const n = Math.max(1, Math.round(total / step)); const real = total / n; const own = gap > 0 ? (real * len) / step : real; const soft = Math.min(size * 0.35, total / 4);
-  const out = [];
-  for (let i = 0; i < n; i++) m.shapes().forEach(c => out.push(c.map(p => ({ ...p, ...place(i * real + (real - own) / 2 + p.x * own, p.y * size, soft) }))));
-  (m.rails || []).forEach((q) => {
+  const repeats = [];
+  for (let i = 0; i < n; i++) repeats.push(m.shapes().map(c => c.map(p => ({ ...p, ...place(i * real + (real - own) / 2 + p.x * own, p.y * size, soft) }))));
+  const rails = (m.rails || []).map((q) => {
     const k = Math.max(8, n * 14); const side = (z) => Array.from({ length: k + 1 }, (_, i) => { const u = (i / k) * n; const e = 0.01; const dv = ((q.v(u + e) - q.v(u - e)) * size) / (2 * e * real); const w = (z * q.w * size * Math.hypot(1, dv)) / 2; return place(u * real, q.v(u) * size + w, soft); });
     const loop = [...side(1), ...side(-1).reverse()];
-    out.push(fitLoop(loop, { tolerance: Math.max(0.6, size * 0.01) }) || loop.map(p => ({ ...p, on: true })));
+    return fitLoop(loop, { tolerance: Math.max(0.6, size * 0.01) }) || loop.map(p => ({ ...p, on: true }));
   });
-  return out;
+  return { repeats, rails };
 };
+/** The same as one list of contours. */
+export const patternAlong = (...args) => { const { repeats, rails } = patternPieces(...args); return [...repeats.flat(), ...rails]; };

@@ -62,7 +62,7 @@ Viewing glyphs, testing, comparing and exporting work well in a phone's browser.
 ![Every glyph of a font in a grid](public/guide-img/glyphs.jpg)
 
 * Every character as a card, by Unicode block. Search by character, text, code, range or name.
-* Ligatures, conjuncts and alternates, which have no code of their own, show the text that makes them (ক্ষ) and export under that name.
+* Ligatures, conjuncts and alternates, which have no code of their own: **Show all glyphs** adds them, each with the text that makes it (ক্ষ), and they export under that name.
 * Save one glyph, a selection, a block or the whole font as SVG or PNG (1× to 8×), with file names and folders the way you want them.
 * An inspector with metrics, points, codes and names. Copy a glyph as SVG, PNG or a React component.
 * Move, scale, turn and style glyphs, find those cut off by their canvas and fix them in one go.
@@ -82,7 +82,7 @@ Make a font from nothing or change one you have. Projects are saved on your devi
 4. **Space and kern**, one letter at a time or all together.
 5. **Check and export.** The Studio lists what is missing or wrong, with a fix for each, and saves TTF, OTF or WOFF2.
 
-Back and Forward in the title bar (`Alt+←`, `Alt+→`, or the browser's own buttons) go one step at a time, to the page and place where you were. The arrow beside them lists the last places.
+Back and Forward in the title bar (`Alt+←`, `Alt+→`, or the browser's own buttons) go one step at a time, to the page and place where you were. The arrow beside them lists the last places. In Metrics and Kerning modes the Alt keys space and kern the letter instead, so use the arrows at the top left or the browser's own there.
 
 ![The Forms page: one bowl, one dot, and the Arabic letters made from them](docs/screenshots/studio-forms.jpg)
 

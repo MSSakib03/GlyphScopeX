@@ -114,11 +114,16 @@ export const buildHangul = (p, { cps = null, add = true, redo = false } = {}) =>
       fresh.push({ name: `uni${cp.toString(16).toUpperCase()}`, unicodes: [cp], advance: u, components, meta: { hangul: true } });
     } else skipped++;
   });
+  // new syllables have no glyph yet, so their code points are free: append them in one go; one that was deleted comes back in its own place
+  const taken = new Set(); const gone = new Map(); const more = [];
+  p.glyphs.forEach((g, i) => { if (g.removed) gone.set(g.name, i); else taken.add(g.name); });
+  fresh.forEach((g) => {
+    const made = { ...g, contours: [], overlap: false, instructions: null, vars: null, edited: true, lsbDelta: 0 };
+    if (taken.has(g.name)) { let k = 1; while (taken.has(`${g.name}.${k}`)) k++; made.name = `${g.name}.${k}`; }
+    taken.add(made.name);
+    if (gone.has(made.name)) changes.set(gone.get(made.name), made); else more.push(made);
+  });
   let q = changes.size ? replaceGlyphs(p, changes) : p;
-  // new syllables have no glyph yet, so their code points are free: append them in one go
-  if (fresh.length) {
-    const taken = new Set(q.glyphs.map(g => g.name));
-    q = { ...q, glyphs: [...q.glyphs, ...fresh.map(g => ({ ...g, name: taken.has(g.name) ? `${g.name}.hangul` : g.name, contours: [], overlap: false, instructions: null, vars: null, edited: true, lsbDelta: 0 }))] };
-  }
-  return { project: q, built: changes.size + fresh.length, added: fresh.length, skipped, drawn };
+  if (more.length) q = { ...q, glyphs: [...q.glyphs, ...more] };
+  return { project: q, built: changes.size + more.length, added: fresh.length, skipped, drawn };
 };

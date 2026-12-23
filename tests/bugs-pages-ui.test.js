@@ -47,7 +47,8 @@ describe('typed code points', () => {
     const cps = (s, had) => parseCodePoints(s, had).cps;
     expect(cps('0995, U+996 uni0997')).toEqual([0x995, 0x996, 0x997]);
     expect(cps('ক')).toEqual([0x995]); expect(cps('A')).toEqual([0x41]); expect(cps(',')).toEqual([0x2C]); expect(cps('')).toEqual([]);
-    for (const s of ['0', '0000', 'D800', '110000', '0A', 'কখ', 'zz']) expect(parseCodePoints(s).bad === null && s !== '0', s).toBe(false);
+    expect(cps('0')).toEqual([0x30]); // one character is that character
+    for (const s of ['0000', 'D800', '110000', '0A', 'কখ', 'zz']) expect(parseCodePoints(s).bad, s).not.toBeNull();
     expect(cps('000D 0041', [0x0D])).toEqual([0x0D, 0x41]);
   });
   it('makes no glyph name that kerning reads as a pair or a group', () => {

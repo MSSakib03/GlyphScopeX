@@ -173,6 +173,9 @@ export const isColorFont = (buffer) => {
 // eslint-disable-next-line no-control-regex
 export const plainText = (text) => String(text).replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n').replace(/[\0-\x09\x0E-\x1F\x7F-\x9F]/g, ' ');
 
+// Letters whose capital at the start of a word is not their capital in all-capital text
+const TITLE_FORMS = { 'ǆ': 'ǅ', 'ǉ': 'ǈ', 'ǌ': 'ǋ', 'ǳ': 'ǲ', 'ŉ': 'ʼN' };
+
 /** The text in the case chosen: 'none' (as typed), 'upper', 'lower' or 'title'. */
 export const applyCase = (text, mode, language = '') => {
   const t = String(text);
@@ -181,11 +184,13 @@ export const applyCase = (text, mode, language = '') => {
   try { lang = language ? Intl.getCanonicalLocales(language)[0] : undefined; } catch { lang = undefined; }
   const up = (x) => x.toLocaleUpperCase(lang);
   const low = (x) => x.toLocaleLowerCase(lang);
+  // a ligature or ß grows into several letters, of which only the first is a capital: ﬁne → Fine
+  const first = (ch) => { if (TITLE_FORMS[ch]) return TITLE_FORMS[ch]; const [head, ...rest] = up(ch); return head + low(rest.join('')); };
   if (mode === 'upper') return up(t);
   if (mode === 'lower') return low(t);
   // An apostrophe between letters is inside the word; one before it is a quote. Georgian has no capitals
   // inside running text (Mtavruli is for whole words only).
-  if (mode === 'title') return low(t).replace(/[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu, (word) => { const [ch] = word; return /\p{L}/u.test(ch) && !/\p{Script=Georgian}/u.test(ch) ? up(ch) + word.slice(ch.length) : word; });
+  if (mode === 'title') return low(t).replace(/[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu, (word) => { const [ch] = word; return /\p{L}/u.test(ch) && !/\p{Script=Georgian}/u.test(ch) ? first(ch) + word.slice(ch.length) : word; });
   return t;
 };
 
@@ -238,7 +243,7 @@ export const rowBaselines = (sizes, lineHeight, { ascent, descent }) => {
  */
 export const TESTER_LANGUAGES = Object.freeze([
   ['', 'From the text'],
-  ['bn', 'Bengali'], ['as', 'Assamese'], ['hi', 'Hindi'], ['mr', 'Marathi'], ['ne', 'Nepali'], ['sa', 'Sanskrit'],
+  ['bn', 'Bangla (Bengali)'], ['as', 'Assamese'], ['hi', 'Hindi'], ['mr', 'Marathi'], ['ne', 'Nepali'], ['sa', 'Sanskrit'],
   ['ar', 'Arabic'], ['fa', 'Persian'], ['ur', 'Urdu'], ['sd', 'Sindhi'],
   ['en', 'English'], ['ca', 'Catalan'], ['nl', 'Dutch'], ['pl', 'Polish'], ['ro', 'Romanian'], ['tr', 'Turkish'], ['az', 'Azerbaijani'],
   ['ru', 'Russian'], ['uk', 'Ukrainian'], ['bg', 'Bulgarian'], ['sr', 'Serbian'], ['mk', 'Macedonian'], ['el', 'Greek'], ['vi', 'Vietnamese'],

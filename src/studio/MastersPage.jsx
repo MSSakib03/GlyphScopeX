@@ -85,12 +85,12 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
           {info.all.map(m => (
             <li key={m.name} className="flex flex-wrap items-center gap-3 py-2 text-xs">
               <span className="w-32 font-medium text-gray-900 dark:text-white truncate">{m.name}{m.main && <span className="ml-1 text-[10px] font-normal text-gray-500 dark:text-gray-400">main</span>}</span>
-              <span className="text-gray-500 tabular-nums">{info.axes.map(a => `${a.name} ${m.location[a.tag] ?? a.default}`).join(' · ') || 'No axis yet'}</span>
+              <span className="text-gray-500 dark:text-gray-400 tabular-nums">{info.axes.map(a => `${a.name} ${m.location[a.tag] ?? a.default}`).join(' · ') || 'No axis yet'}</span>
               {!m.main && status[m.name] && (
                 <span className="flex items-center gap-2 ml-auto">
                   <span className="text-green-700 dark:text-green-400">{status[m.name].same.length} match</span>
                   {status[m.name].differs.length > 0 && <button type="button" onClick={() => onShowGlyphs(status[m.name].differs)} className="text-amber-700 dark:text-amber-300 hover:underline">{status[m.name].differs.length} differ</button>}
-                  {status[m.name].none.length > 0 && <button type="button" onClick={() => onShowGlyphs(status[m.name].none)} className="text-gray-500 hover:underline">{status[m.name].none.length} not drawn</button>}
+                  {status[m.name].none.length > 0 && <button type="button" onClick={() => onShowGlyphs(status[m.name].none)} className="text-gray-500 dark:text-gray-400 hover:underline">{status[m.name].none.length} not drawn</button>}
                   {status[m.name].differs.length > 0 && <Button size="sm" variant="outline" onClick={() => matchAll(m.name)}><Wand2 size={13} /> Match points</Button>}
                   <button type="button" onClick={() => apply(p => removeMaster(p, m.name), `Removed the master ${m.name}`)} aria-label={`Remove the master ${m.name}`} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-red-600"><Trash2 size={14} /></button>
                 </span>
@@ -109,10 +109,10 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
           <label className="block"><span className={labelCls}>Where on the axis</span><input type="number" min={min} max={max} step="any" value={value} onChange={(e) => setValue(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-1.5 text-xs text-brand-700 dark:text-brand-300 cursor-pointer"><Upload size={14} /> {source ? `Glyphs from ${source.file}` : 'Take its glyphs from a font file (optional)'}
-            <input type="file" accept=".ttf,.otf,.woff,.woff2" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; pickFile(file); }} />
+          <label className="relative inline-flex items-center gap-1.5 rounded text-xs text-brand-700 dark:text-brand-300 cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={14} /> {source ? `Glyphs from ${source.file}` : 'Take its glyphs from a font file (optional)'}
+            <input type="file" accept=".ttf,.otf,.woff,.woff2" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; pickFile(file); }} />
           </label>
-          {source && <button type="button" onClick={() => setSource(null)} className="text-[11px] text-gray-500 hover:underline">Copy the main master instead</button>}
+          {source && <button type="button" onClick={() => setSource(null)} className="text-[11px] text-gray-500 dark:text-gray-400 hover:underline">Copy the main master instead</button>}
           <Button size="sm" className="ml-auto" onClick={add} disabled={!name.trim() || !fits}><Plus size={14} /> Add</Button>
         </div>
       </section>

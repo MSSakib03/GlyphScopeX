@@ -67,8 +67,11 @@ const AppNav = ({ current, onGo, hasFont, panelOpen, hasPanel = true, onTogglePa
     const esc = (e) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) { e.preventDefault(); e.stopPropagation(); setFontsOpen(false); btnRef.current?.querySelector('button')?.focus(); } };
     document.addEventListener('pointerdown', away);
     document.addEventListener('keydown', esc, true);
+    // Tab past its last control closes it; a question asked from it doesn't
+    const left = (e) => { if (!e.target.closest?.('[role="dialog"]')) away(e); };
+    document.addEventListener('focusin', left);
     popRef.current?.focus({ preventScroll: true }); // it sits at the end of the page: Tab goes on from here
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc, true); };
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc, true); document.removeEventListener('focusin', left); };
   }, [fontsOpen]);
   // Keep the pop-up inside the window when the rail button sits low (short windows)
   useLayoutEffect(() => {
@@ -101,6 +104,7 @@ const AppNav = ({ current, onGo, hasFont, panelOpen, hasPanel = true, onTogglePa
       </div>
       {fontsOpen && fonts && createPortal(
         <div ref={popRef} tabIndex={-1} role="dialog" aria-label="Open fonts" style={{ top: at.top, left: at.left }}
+
           className="outline-none fixed w-80 max-w-[calc(100vw-6rem)] rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl z-[60]">
           <FontList {...fonts} foldable={false} switchFont={(i) => { fonts.switchFont(i); setFontsOpen(false); }} className="pb-3" />
         </div>, document.body)}

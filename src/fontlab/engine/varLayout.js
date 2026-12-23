@@ -23,8 +23,10 @@ const xAdvanceAt = (v, p, vf) => {
 /**
  * Horizontal kerning (x advance of the first glyph) of every pair the 'kern' feature holds,
  * by glyph name, plus an old 'kern' table's pairs when the font has no GPOS kerning.
- * @returns {Map<string, number>} "left right" → value
+ * `limit` keeps a font that kerns whole classes from filling the memory; what is written to a file asks for ALL_PAIRS.
+ * @returns {Map<string, number>} "left right" → value; its `truncated` is true when the limit left some out
  */
+export const ALL_PAIRS = 4e6;
 export const readKerning = (p, { limit = 300000 } = {}) => {
   const out = new Map();
   const name = (g) => p.glyphs[g]?.name;
@@ -70,7 +72,8 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
                 const key = `${name(first)} ${name(second)}`;
                 if (done.has(key)) return;
                 done.add(key);
-                if (val && out.size < limit) out.set(key, (out.get(key) || 0) + val);
+                if (!val) return;
+                if (out.size < limit || out.has(key)) out.set(key, (out.get(key) || 0) + val); else out.truncated = true;
               });
             }
           });
@@ -185,7 +188,8 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags) => 
   const gidOf = new Map(); base.glyphs.forEach((g, i) => { if (!gidOf.has(g.name)) gidOf.set(g.name, i); });
 
   // --- kerning: deltas from the default's values, in a lookup of their own -----------------
-  const kerns = projects.map(p => readKerning(p));
+  const kerns = projects.map(p => readKerning(p, { limit: ALL_PAIRS }));
+  if (kerns.some(k => k.truncated)) report.skipped.push('some of the kerning, which has too many pairs');
   const keys = new Set(kerns.flatMap(k => [...k.keys()]));
   const byLeft = new Map();
   keys.forEach(key => {

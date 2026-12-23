@@ -118,7 +118,7 @@ describe('scripts', () => {
   it('refuses values that would break a glyph', () => {
     [["font.setWidth('stem', 'x')", /width must be a number/], ["font.setSidebearings('stem', 'x', 1)", /left side bearing/], ["font.setContours('stem', [[{ y: 0 }]])", /x of a point/],
       ["font.setUnicodes('stem', ['ab'])", /not a character/], ["font.setUnicodes('stem', 0x110000)", /not a character/], ["font.setKern('A', 'V', 'x')", /kerning must be/], ["font.setKern('A', 'nope', 5)", /No glyph nope/],
-      ["font.addRule('liga', 'A', 'nope')", /No glyph nope/], ["font.rename('A', 'B')", /already/], ["font.rename('A', '')", /needs a name/], ["font.transform('A', { dx: 'x' })", /dx must be/],
+      ["font.addRule('liga', 'A', 'nope')", /No glyph nope/], ["font.rename('A', 'B')", /already/], ["font.rename('A', '')", /can’t be a name/], ["font.transform('A', { dx: 'x' })", /dx must be/],
       ["font.action('round', { radius: 'x' }, 'A')", /radius/], ["font.action('round', {}, ['A', 'nope'])", /No glyph nope/]].forEach(([code, re]) => expect(script(code).error, code).toMatch(re));
   });
   it('takes one character or code point, and one name for an action', () => {
@@ -168,10 +168,11 @@ describe('dialog helpers', () => {
   it('lays a script’s changed glyphs over the project', () => {
     const p = font(); const r = runScript(p, "font.setWidth('stem', 321)").project; const g = gid(p, 'stem');
     const reply = { ...r, raw: null, glyphs: r.glyphs.map((x, i) => (x === p.glyphs[i] ? null : x)) };
-    expect(reply.glyphs.filter(Boolean).length).toBe(1);
+    // the glyph built from it follows
+    expect(reply.glyphs.flatMap((x, i) => (x ? [i] : []))).toEqual([g, gid(p, 'both')]);
     const q = mergeScriptResult(p, reply);
     expect(q.glyphs[g].advance).toBe(321);
-    expect(q.glyphs.every((x, i) => i === g || x === p.glyphs[i])).toBe(true);
+    expect(q.glyphs.every((x, i) => reply.glyphs[i] ? x === reply.glyphs[i] : x === p.glyphs[i])).toBe(true);
     expect(q.raw).toBe(p.raw);
   });
 });

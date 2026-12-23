@@ -10,7 +10,7 @@ import { groupAccented, groupBySides } from '../fontlab/engine/kernGroups';
 import { autoKernValues, applyAutoKern } from '../fontlab/engine/autoKern';
 import { useT } from '../fontlab/i18n';
 import { resolveContours } from '../fontlab/engine/project';
-import { scriptOf, SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
+import { scriptOf, scriptOfName, SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
 import { verticalFrame } from '../fontlab/labUtils';
 
 import NumberField from './NumberField';
@@ -18,11 +18,18 @@ import PairView, { PairDrawing } from './PairView';
 import { typingIn } from './commands';
 import { autoPair } from '../fontlab/engine/autoSides';
 import { kernFor, setKern, setKerning, glyphNamesIn } from '../fontlab/engine/kerning';
-import { readKerning } from '../fontlab/engine/varLayout';
+import { readKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
 import { fieldCls } from './styles';
 
 const show = (name) => (name.startsWith('@kern1.') || name.startsWith('@kern2.') ? `@${name.slice(7)}` : name);
 const PAGE = 1000; // rows drawn at a time
+const LIST_MOST = 1e6; // of the font's own pairs: more would fill the memory
+const order = new Intl.Collator();
+/** Whether a pair is written from right to left: by a character of either glyph, else by a name (joining forms have no character; a name read as Latin says nothing). */
+const pairRtl = (p, l, r) => {
+  const both = [p.glyphs[l], p.glyphs[r]]; const bare = both.filter(g => !g.unicodes.length).map(g => scriptOfName(g.name || '')).filter(id => id !== 'Latn');
+  return [...both.filter(g => g.unicodes.length).map(g => scriptOf(g.unicodes[0])), ...bare].map(id => SCRIPT_BY_ID[id]).find(Boolean)?.dir === 'rtl';
+};
 
 const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
   const src = sourceOf(project);
@@ -81,7 +88,7 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
     let made = 0;
     apply((p) => {
       const f = verticalFrame(p);
-      const vals = autoKernValues(p, pairs, { resolve: (q, gid) => resolveContours(q, gid), bottom: f.bottom, top: f.top, strength: akStrength / 100, zeros: akReplace, rtl: (gid) => SCRIPT_BY_ID[scriptOf(p.glyphs[gid].unicodes[0] ?? 0)]?.dir === 'rtl' });
+      const vals = autoKernValues(p, pairs, { resolve: (q, gid) => resolveContours(q, gid), bottom: f.bottom, top: f.top, strength: akStrength / 100, zeros: akReplace, rtl: (gid) => pairRtl(p, gid, gid) });
       const next = applyAutoKern(p, vals, { replace: akReplace });
       made = vals.filter(({ left, right }) => { const [l, r] = [p.glyphs[left].name, p.glyphs[right].name]; return kernFor(p, l, r).value !== kernFor(next, l, r).value; }).length;
       return made ? next : p;
@@ -101,9 +108,9 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
 
   // the pairs an opened font came with; one changed here is replaced by the project's
   const { glyphs, raw } = project;
-  const own = useMemo(() => {
-    if (src.kernAdds) return [];
-    try { return [...readKerning({ glyphs, raw })].map(([names, value]) => { const [left, right] = names.split(' '); return { key: `${left}|${right}`, left, right, value, own: true }; }); } catch { return []; }
+  const { own, ownCount } = useMemo(() => {
+    if (src.kernAdds) return { own: [], ownCount: 0 };
+    try { const all = readKerning({ glyphs, raw }, { limit: ALL_PAIRS }); return { ownCount: all.size, own: (all.size > LIST_MOST ? [...all].slice(0, LIST_MOST) : [...all]).map(([names, value]) => { const [left, right] = names.split(' '); return { key: `${left}|${right}`, left, right, value, own: true }; }) }; } catch { return { own: [], ownCount: 0 }; }
   }, [glyphs, raw, src.kernAdds]);
   const [listOwn, setListOwn] = useState(false);
   const ownShown = listOwn && own.length > 0;
@@ -116,7 +123,11 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
     const list = (ownShown ? own : Object.entries(kerning).map(([key, value]) => { const [left, right] = key.split('|'); return { key, left, right, value }; }))
       .filter(x => m(x.left, l) && m(x.right, r));
     if (sort === 'value') list.sort((a, b) => a.value - b.value);
-    else list.sort((a, b) => show(a.left).localeCompare(show(b.left)) || show(a.right).localeCompare(show(b.right)));
+    else { // names are put in order once: a font can have hundreds of thousands of pairs
+      const used = new Set(); list.forEach((x) => { used.add(x.left); used.add(x.right); });
+      const rank = new Map([...used].sort((a, b) => order.compare(show(a), show(b))).map((n, i) => [n, i]));
+      list.sort((a, b) => rank.get(a.left) - rank.get(b.left) || rank.get(a.right) - rank.get(b.right));
+    }
     return list;
   }, [kerning, own, ownShown, q, sort, charOfName, groups]);
   const valueOf = (x) => (x.own ? kernFor(project, x.left, x.right).value : x.value);
@@ -124,12 +135,12 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
   // the pair shown large: the row picked, or two characters typed in the search that have none yet
   const [picked, setPicked] = useState(null);
   const frame = useMemo(() => verticalFrame(project), [project]);
-  const gidsOf = (row) => { const f = (n) => idOf.get(n.startsWith('@') ? groups[n]?.find(x => idOf.has(x)) : n); const [l, r] = [f(row.left), f(row.right)]; return l === undefined || r === undefined ? null : { left: l, right: r, rtl: SCRIPT_BY_ID[scriptOf(project.glyphs[l].unicodes[0] ?? 0)]?.dir === 'rtl' }; };
+  const gidsOf = (row) => { const f = (n) => idOf.get(n.startsWith('@') ? groups[n]?.find(x => idOf.has(x)) : n); const [l, r] = [f(row.left), f(row.right)]; return l === undefined || r === undefined ? null : { left: l, right: r, rtl: pairRtl(project, l, r) }; };
   const typed = (() => { const s = q.trim(); const parts = s.includes(' ') ? s.split(/\s+/) : [...s]; if (parts.length !== 2) return null; const [l, r] = parts.map(x => idOf.get(x)); return l === undefined || r === undefined ? null : { left: l, right: r }; })();
   const at = rows.findIndex(x => x.key === picked);
   const row = typed && !rows.length ? null : rows[at] || rows[0] || null;
   const shownAt = row ? rows.indexOf(row) : -1;
-  const pair = row ? gidsOf(row) && { ...gidsOf(row), value: valueOf(row) } : typed ? { ...typed, rtl: SCRIPT_BY_ID[scriptOf(project.glyphs[typed.left].unicodes[0] ?? 0)]?.dir === 'rtl', value: kernFor(project, project.glyphs[typed.left].name, project.glyphs[typed.right].name).value } : null;
+  const pair = row ? gidsOf(row) && { ...gidsOf(row), value: valueOf(row) } : typed ? { ...typed, rtl: pairRtl(project, typed.left, typed.right), value: kernFor(project, project.glyphs[typed.left].name, project.glyphs[typed.right].name).value } : null;
   const from = Math.max(0, Math.floor(shownAt / PAGE) * PAGE);
   const step = (d) => { const next = rows[Math.max(0, Math.min(rows.length - 1, shownAt + d))]; if (!next) return; setPicked(next.key); requestAnimationFrame(() => document.getElementById(`kp-${next.key}`)?.scrollIntoView({ block: 'nearest' })); };
   // a pair of 0 is kept: it can be an exception to its group. Removing has its own button
@@ -160,33 +171,33 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
       <div className="lg:flex-1 min-w-0 flex flex-col">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-gray-200 dark:border-gray-800">
           <div className="relative flex-1 min-w-[9rem] max-w-sm">
-            <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+            <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find or start a pair: AV, A * or * O" aria-label="Find a pair" className={cn(fieldCls, 'pl-7')} />
           </div>
           <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order" className={cn(fieldCls, 'w-32')}><option value="pair">By pair</option><option value="value">By value</option></select>
           {own.length > 0 && <select value={ownShown ? 'own' : 'made'} onChange={(e) => setListOwn(e.target.value === 'own')} aria-label="Which pairs" title="A pair you change replaces the font’s own" className={cn(fieldCls, 'w-40')}><option value="made">Made here</option><option value="own">The font’s own</option></select>}
-          <span className="text-xs text-gray-500 tabular-nums">{plural(rows.length, 'pair')}</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{plural(rows.length, 'pair')}{ownShown && ownCount > own.length && ` in the first ${own.length.toLocaleString()} of ${ownCount.toLocaleString()}`}</span>
         </div>
         {pair && <PairView project={project} pair={pair} onValue={setPair} onAuto={autoOne} onStep={step} at={shownAt} total={rows.length} />}
         <div className="flex-1 max-lg:flex-none max-lg:max-h-[60vh] overflow-y-auto custom-scrollbar">
           {!rows.length ? (
-            <div className="p-10 text-center text-sm text-gray-500 space-y-3">
-              <p>{typed ? 'A new pair: change its value above and it joins the list.' : ownShown || Object.keys(kerning).length ? 'No pair matches.' : own.length ? `The font has ${plural(own.length, 'kerning pair')} of its own, and none made here yet. They stay as they are; a pair you change replaces the font’s.` : 'No kerning yet. Let the Studio find the pairs that need it, or type two letters above.'}</p>
+            <div className="p-10 text-center text-sm text-gray-500 dark:text-gray-400 space-y-3">
+              <p>{typed && pair?.value ? 'This pair has a value already: from the font itself, or from a group. Change it above and it joins the list.' : typed ? 'A new pair: change its value above and it joins the list.' : ownShown || Object.keys(kerning).length ? 'No pair matches.' : own.length ? `The font has ${plural(ownCount, 'kerning pair')} of its own, and none made here yet. They stay as they are; a pair you change replaces the font’s.` : 'No kerning yet. Let the Studio find the pairs that need it, or type two letters above.'}</p>
               {!typed && !ownShown && !Object.keys(kerning).length && <div className="flex flex-wrap justify-center gap-2">{own.length > 0 && <Button variant="outline" onClick={() => setListOwn(true)}>List the font’s own pairs</Button>}<Button onClick={autoKern}><Wand2 size={15} /> Find and kern the pairs</Button></div>}
             </div>
           ) : (
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-white dark:bg-gray-950 text-[11px] text-gray-500 text-left"><tr><th className="px-3 py-1.5 font-medium w-24">Pair</th><th className="px-3 py-1.5 font-medium">Left</th><th className="px-3 py-1.5 font-medium">Right</th><th className="px-3 py-1.5 font-medium w-28">Value</th><th className="w-20" /></tr></thead>
+              <thead className="sticky top-0 bg-white dark:bg-gray-950 text-[11px] text-gray-500 dark:text-gray-400 text-left"><tr><th className="px-3 py-1.5 font-medium w-24">Pair</th><th className="px-3 py-1.5 font-medium">Left</th><th className="px-3 py-1.5 font-medium">Right</th><th className="px-3 py-1.5 font-medium w-28">Value</th><th className="w-20" /></tr></thead>
               <tbody>
                 {rows.slice(from, from + PAGE).map((row, k) => { const i = from + k; const ids = gidsOf(row); const value = valueOf(row); return (
                   <tr key={row.key} id={`kp-${row.key}`} onClick={() => setPicked(row.key)} aria-selected={i === shownAt} className={cn('border-t border-gray-100 dark:border-gray-800 cursor-pointer', i === shownAt ? 'bg-brand-50 dark:bg-brand-950/50' : 'hover:bg-gray-50 dark:hover:bg-gray-900')}>
                     <td className="px-3 py-0.5">{ids && <button type="button" onClick={() => setPicked(row.key)} aria-pressed={i === shownAt} aria-label={`Show ${show(row.left)} ${show(row.right)} large`} className="block rounded"><PairDrawing project={project} {...ids} value={value} frame={frame} className="h-9 w-16 text-gray-900 dark:text-gray-100" /></button>}</td>
-                    <td className={cn('px-3 py-1 truncate max-w-[10rem]', row.left.startsWith('@') ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{charOfName.has(row.left) && <span className="mr-2 text-sm">{charOfName.get(row.left)}</span>}<span className={cn(charOfName.has(row.left) && 'text-[11px] text-gray-400')}>{show(row.left)}</span></td>
-                    <td className={cn('px-3 py-1 truncate max-w-[10rem]', row.right.startsWith('@') ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{charOfName.has(row.right) && <span className="mr-2 text-sm">{charOfName.get(row.right)}</span>}<span className={cn(charOfName.has(row.right) && 'text-[11px] text-gray-400')}>{show(row.right)}</span></td>
-                    <td className="px-3 py-1"><NumberField value={value} onChange={(v) => setValue(row, v)} ariaLabel={`Kerning ${show(row.left)} ${show(row.right)}`} inputClassName="min-w-[4.5rem]" /></td>
+                    <td className={cn('px-3 py-1 truncate max-w-[10rem]', row.left.startsWith('@') ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{charOfName.has(row.left) && <span className="mr-2 text-sm">{charOfName.get(row.left)}</span>}<span className={cn(charOfName.has(row.left) && 'text-[11px] text-gray-500 dark:text-gray-400')}>{show(row.left)}</span></td>
+                    <td className={cn('px-3 py-1 truncate max-w-[10rem]', row.right.startsWith('@') ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{charOfName.has(row.right) && <span className="mr-2 text-sm">{charOfName.get(row.right)}</span>}<span className={cn(charOfName.has(row.right) && 'text-[11px] text-gray-500 dark:text-gray-400')}>{show(row.right)}</span></td>
+                    <td className="px-3 py-1"><NumberField value={value} min={-32768} max={32767} onChange={(v) => setValue(row, v)} ariaLabel={`Kerning ${show(row.left)} ${show(row.right)}`} inputClassName="min-w-[4.5rem]" /></td>
                     <td className="px-2 py-1 text-right whitespace-nowrap">
-                      <button type="button" title="Show in a text tab" aria-label="Show in a text tab" onClick={() => onShowPair(`${sample(row.left)}${sample(row.right)}`.replace(/\s+$/, ''))} className="p-1 rounded text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800"><Eye size={14} /></button>
-                      {!row.own && <button type="button" title="Remove the pair" aria-label="Remove the pair" onClick={() => remove(row.key)} className="p-1 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"><Trash2 size={14} /></button>}
+                      <button type="button" title="Show in a text tab" aria-label="Show in a text tab" onClick={() => onShowPair(`${sample(row.left)}${sample(row.right)}`.replace(/\s+$/, ''))} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"><Eye size={14} /></button>
+                      {!row.own && <button type="button" title="Remove the pair" aria-label="Remove the pair" onClick={() => remove(row.key)} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"><Trash2 size={14} /></button>}
                     </td>
                   </tr>
                 ); })}
@@ -197,7 +208,7 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
         </div>
       </div>
       <aside className="lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-gray-200 dark:border-gray-800 lg:overflow-y-auto custom-scrollbar p-3" aria-label="Kerning groups">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-2">Groups</h3>
+        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">Groups</h3>
         <div className="mb-4 space-y-2 rounded-lg border border-gray-200 dark:border-gray-800 p-2">
           <input value={gName} onChange={(e) => setGName(e.target.value)} placeholder="Group name, e.g. O" aria-label="Group name" className={fieldCls} />
           <input value={gText} onChange={(e) => setGText(e.target.value)} placeholder={gridNames.length ? `${gridNames.length} selected in the Font tab, or type: O C G Q` : 'Glyphs: O C G Q'} aria-label="Glyphs in the group" className={fieldCls} />
@@ -209,11 +220,11 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
             <Button size="sm" variant="outline" onClick={autoGroups} title="À Á Â … kern like A"><Wand2 size={14} /> Accented letters</Button>
           </div>
           <Button size="sm" variant="outline" onClick={sideGroups} title="Letters of one script whose sides have the same shape: H I N M on the left, ب ت ث in Arabic, ক ফ in Bangla…"><Wand2 size={14} /> By the shape of the sides (any script)</Button>
-          <p className="text-[10px] text-gray-500">Group glyphs whose sides have the same shape: the left sides of O C G Q, the right sides of O D Q.</p>
+          <p className="text-[10px] text-gray-500 dark:text-gray-400">Group glyphs whose sides have the same shape: the left sides of O C G Q, the right sides of O D Q.</p>
         </div>
         <div className="space-y-1.5 rounded-lg border border-gray-200 dark:border-gray-800 p-2.5">
           <div className="text-xs font-semibold text-gray-800 dark:text-gray-100">{t('Kern automatically')}</div>
-          <p className="text-[10px] text-gray-500">{t('Every pair of these letters is measured: the white between them is made like the usual white between these letters. Any script; right-to-left pairs are read right to left.')}</p>
+          <p className="text-[10px] text-gray-500 dark:text-gray-400">{t('Every pair of these letters is measured: the white between them is made like the usual white between these letters. Any script; right-to-left pairs are read right to left.')}</p>
           <textarea value={akText ?? defaultLetters} onChange={(e) => setAkText(e.target.value)} rows={2} aria-label={t('Letters to kern')} className={cn(fieldCls, 'font-normal text-sm')} />
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-600 dark:text-gray-400">
             <label className="flex items-center gap-1">{t('Strength')} <input type="range" min={20} max={120} value={akStrength} onChange={(e) => setAkStrength(Number(e.target.value))} className="w-24 accent-brand-600" /> {akStrength}%</label>
@@ -221,12 +232,12 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
           </div>
           <Button size="sm" onClick={autoKern}><Wand2 size={14} /> {t('Kern the pairs')}</Button>
         </div>
-        {!groupRows.length && <p className="text-xs text-gray-500">Glyphs with the same shape on one side kern alike. Put them in a group from the inspector (Kern group fields), and kerning one kerns them all.</p>}
+        {!groupRows.length && <p className="text-xs text-gray-500 dark:text-gray-400">Glyphs with the same shape on one side kern alike. Put them in a group from the inspector (Kern group fields), and kerning one kerns them all.</p>}
         <ul className="space-y-2">
           {groupRows.map(([name, members]) => (
             <li key={name} className="text-xs">
-              <div className="font-medium text-gray-800 dark:text-gray-200">{show(name)} <span className="text-gray-400 font-normal">{name.startsWith('@kern1.') ? 'right side' : 'left side'}</span></div>
-              <div className="text-gray-500 break-words">{members.map(n => charOfName.get(n) || n).join(' ')}</div>
+              <div className="font-medium text-gray-800 dark:text-gray-200">{show(name)} <span className="text-gray-500 dark:text-gray-400 font-normal">{name.startsWith('@kern1.') ? 'right side' : 'left side'}</span></div>
+              <div className="text-gray-500 dark:text-gray-400 break-words">{members.map(n => charOfName.get(n) || n).join(' ')}</div>
             </li>
           ))}
         </ul>

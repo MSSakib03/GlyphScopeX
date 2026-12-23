@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { cn, MOD_KEY } from '../utils/utils';
 import { AlertTriangle, X, ChevronDown, Upload } from 'lucide-react';
+import { keepTab } from '../utils/focus';
 
 export const Button = ({ children, onClick, variant = 'primary', className, disabled, size = 'md', title, autoFocus, ...rest }) => {
   const base = "font-medium transition-all flex items-center justify-center gap-1.5 rounded-lg active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap";
@@ -212,12 +213,12 @@ export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = tr
       <div className="flex items-center gap-2 px-4 pt-3 pb-2">
         <button type="button" onClick={toggle} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-2 text-left group">
           {Icon && (
-            <span className={cn("w-6 h-6 rounded-md flex items-center justify-center shrink-0", accent ? "bg-brand-600 text-white" : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 group-hover:text-brand-600")}>
+            <span className={cn("w-6 h-6 rounded-md flex items-center justify-center shrink-0", accent ? "bg-brand-600 text-white" : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 group-hover:text-brand-600")}>
               <Icon size={13} />
             </span>
           )}
           <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 group-hover:text-gray-800 dark:group-hover:text-gray-200 truncate">{title}</span>
-          {badge !== undefined && badge !== null && <span className="shrink-0 whitespace-nowrap text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-1.5 rounded-full">{badge}</span>}
+          {badge !== undefined && badge !== null && <span className="shrink-0 whitespace-nowrap text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 px-1.5 rounded-full">{badge}</span>}
           <ChevronDown size={14} className={cn("ml-auto text-gray-400 transition-transform shrink-0", !open && "-rotate-90")} />
         </button>
         {action}
@@ -231,39 +232,36 @@ export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = tr
  * Dialog focus: move focus into the dialog when it opens (unless a control there took it
  * with autoFocus), keep Tab inside it, and give focus back to where it was when it closes.
  */
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const openerOf = new WeakMap(); // dialog panel → what opened it
 const useDialogFocus = () => {
   const ref = useRef(null);
-  // Remember the opener while rendering, before a control inside the dialog takes focus with autoFocus
-  const [previous] = useState(() => (typeof document !== 'undefined' ? document.activeElement : null));
+  // Remember the opener while rendering, before a control inside the dialog takes focus with autoFocus.
+  // A dialog opened from another one that closes for it goes back to what opened that one.
+  const [{ previous, before }] = useState(() => {
+    const el = typeof document !== 'undefined' ? document.activeElement : null;
+    const host = el?.closest?.('[data-dialog-panel]');
+    return { previous: el, before: host ? openerOf.get(host) : null };
+  });
   useEffect(() => {
     const panel = ref.current;
     if (!panel) return undefined;
+    openerOf.set(panel, before || previous);
     if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
-    const onKeyDown = (e) => {
-      if (e.key !== 'Tab') return;
-      const items = [...panel.querySelectorAll(FOCUSABLE)].filter(el => el.offsetParent !== null);
-      if (items.length === 0) { e.preventDefault(); return; }
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    };
-    panel.addEventListener('keydown', onKeyDown);
+    panel.addEventListener('keydown', keepTab);
     return () => {
-      panel.removeEventListener('keydown', onKeyDown);
+      panel.removeEventListener('keydown', keepTab);
       // Only when focus has nowhere else to be: a dialog opened in its place keeps its own focus
       const nowhere = !document.activeElement || document.activeElement === document.body;
-      if (nowhere && previous && typeof previous.focus === 'function' && document.contains(previous)) previous.focus({ preventScroll: true });
+      if (nowhere) [previous, before].find(el => typeof el?.focus === 'function' && document.contains(el))?.focus({ preventScroll: true });
     };
-  }, [previous]);
+  }, [previous, before]);
   return ref;
 };
 
 /** Inner part of a dialog, mounted only while it is open so the focus hook runs on open and close. */
 export const DialogPanel = ({ className, children, ...rest }) => {
   const ref = useDialogFocus();
-  return <div ref={ref} tabIndex={-1} {...rest} className={cn(className, "focus:outline-none")}>{children}</div>;
+  return <div ref={ref} tabIndex={-1} data-dialog-panel {...rest} className={cn(className, "focus:outline-none")}>{children}</div>;
 };
 
 export const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel, confirmText = "Confirm", isDangerous = false }) => {
@@ -359,7 +357,7 @@ const SHORTCUT_GROUPS = [
     [['V', 'A', 'P', 'N'], 'Select, points, pen, pencil'],
     [['Shift+P', 'Shift+E', 'W'], 'Rapid pen, eraser, mesh warp'],
     [['1', '2', '3'], 'Draw, Metrics and Kerning modes'],
-    [['←→↑↓'], 'Nudge points (Shift 10, ' + MOD_KEY + ' 100); in Space and Kern modes, change the spacing'],
+    [['←→↑↓'], 'Nudge points (Shift 10, ' + MOD_KEY + ' 100); in Metrics and Kerning modes, change the spacing'],
     [[MOD_KEY, 'Z'], 'Undo (the History panel goes back further)'],
     [['Alt', 'T'], 'A new text tab'],
     [['Enter', 'Esc'], 'Close a contour, stop drawing'],

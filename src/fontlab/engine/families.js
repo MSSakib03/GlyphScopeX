@@ -7,7 +7,7 @@ import { replaceGlyphs } from './edits';
 import { resolveContours, inkBounds, hasInk, uniName } from './project';
 import { sourceOf, setSource } from './source';
 import { lineHits } from './contourOps';
-import { exactBounds, signedArea } from './outline';
+import { asLines, boundsOfContours, exactBounds, pointInPolygon, signedArea } from './outline';
 import { addNamed, formsOf, joiningType, madeFrom, makeJoiningForms } from './joining';
 import { DAGESH_LEFT, scriptOf } from './scripts';
 import { strokeWeight } from './conjunctBuilder';
@@ -352,15 +352,31 @@ export const followBuilt = (prev, next) => {
 // Taking a drawn letter apart
 // ---------------------------------------------------------------------------
 
+/** Contours in groups that touch: those that cross, and those that lie in another's ink (a hole lies in its shape, a dot in the hole does not). */
+const touching = (contours) => {
+  const lines = contours.map(asLines); const boxes = contours.map(c => boundsOfContours([c])); const area = contours.map(signedArea); const of = contours.map((_, i) => i);
+  const apart = (a, b) => a.xMin > b.xMax || b.xMin > a.xMax || a.yMin > b.yMax || b.yMin > a.yMax;
+  const side = (a, b, p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  const cross = (A, B) => A.some((a, i) => { const b = A[(i + 1) % A.length]; return B.some((c, j) => { const d = B[(j + 1) % B.length]; return side(a, b, c) * side(a, b, d) <= 0 && side(c, d, a) * side(c, d, b) <= 0 && !apart(boundsOfContours([[a, b]]), boundsOfContours([[c, d]])); }); });
+  const holds = (k, i) => pointInPolygon(lines[i][0].x, lines[i][0].y, lines[k]);
+  const hole = contours.map((_, i) => contours.some((__, k) => k !== i && area[k] * area[i] < 0 && Math.abs(area[k]) > Math.abs(area[i]) && holds(k, i)));
+  const lies = (i, k) => !hole[k] && holds(k, i) && !contours.some((_, h) => h !== i && h !== k && area[h] * area[k] < 0 && Math.abs(area[h]) < Math.abs(area[k]) && holds(h, i) && holds(k, h));
+  contours.forEach((_, i) => contours.forEach((__, k) => {
+    if (k <= i || of[i] === of[k] || apart(boxes[i], boxes[k]) || !(cross(lines[i], lines[k]) || lies(i, k) || lies(k, i))) return;
+    const [to, from] = [of[i], of[k]]; of.forEach((o, x) => { if (o === from) of[x] = to; });
+  }));
+  return [...new Set(of)].map(o => contours.filter((_, i) => of[i] === o));
+};
 /**
- * The shape and the dots of a letter that is drawn already: the biggest piece (with its holes) is
- * the shape, small loose pieces are its marks. null when it is one piece.
+ * The shape and the dots of a letter that is drawn already: the biggest piece (all contours that
+ * touch, with its holes) is the shape, small loose pieces are its marks, each a list of contours.
+ * null when it is one piece.
  */
 export const splitLetter = (contours) => {
-  const box = contours.map(c => exactBounds([c])); const area = contours.map(c => Math.abs(signedArea(c))); if (contours.length < 2) return null;
-  const top = area.indexOf(Math.max(...area)); const inside = (a, b) => a.xMin >= b.xMin && a.xMax <= b.xMax && a.yMin >= b.yMin && a.yMax <= b.yMax;
-  const loose = contours.map((_, i) => i).filter(i => i !== top && area[i] < area[top] * 0.35 && !(signedArea(contours[i]) * signedArea(contours[top]) < 0 && inside(box[i], box[top])));
-  return loose.length ? { shape: contours.filter((_, i) => !loose.includes(i)), marks: loose.map(i => contours[i]) } : null;
+  const parts = touching(contours.filter(c => c.length > 2)); if (parts.length < 2) return null;
+  const area = parts.map(cs => Math.abs(cs.reduce((sum, c) => sum + signedArea(c), 0))); const most = Math.max(...area);
+  const marks = parts.filter((_, i) => area[i] < most * 0.35);
+  return marks.length ? { shape: parts.filter((_, i) => area[i] >= most * 0.35).flat(), marks } : null;
 };
 /** Fill an undrawn shape (and the dot) from a letter of its family that is drawn. */
 export const shapeFromLetter = (p, cp) => {
@@ -370,8 +386,8 @@ export const shapeFromLetter = (p, cp) => {
   if (inked(q, b)) return { project: p, done: false };
   q = replaceGlyphs(q, new Map([[b, { ...q.glyphs[b], contours: cut.shape, components: [], advance: p.glyphs[gid].advance, edited: true }]]));
   if (how.mark === 'dot' && cut.marks.length === how.n && !inked(p, at.name.get(MARKS.dot.name))) {
-    const { project, gid: d } = ensureMark(q, 'dot'); const m = cut.marks[0]; const mb = exactBounds([m]); const dx = r(project.glyphs[d].advance / 2 - (mb.xMin + mb.xMax) / 2); const dy = -r((mb.yMin + mb.yMax) / 2);
-    q = replaceGlyphs(project, new Map([[d, { ...project.glyphs[d], contours: [m.map(pt => ({ ...pt, x: pt.x + dx, y: pt.y + dy }))], components: [] }]]));
+    const { project, gid: d } = ensureMark(q, 'dot'); const m = cut.marks[0]; const mb = exactBounds(m); const dx = r(project.glyphs[d].advance / 2 - (mb.xMin + mb.xMax) / 2); const dy = -r((mb.yMin + mb.yMax) / 2);
+    q = replaceGlyphs(project, new Map([[d, { ...project.glyphs[d], contours: m.map(c => c.map(pt => ({ ...pt, x: pt.x + dx, y: pt.y + dy }))), components: [] }]]));
   }
   return { project: q, done: true };
 };

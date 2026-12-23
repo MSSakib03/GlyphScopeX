@@ -3,12 +3,13 @@ import toast from 'react-hot-toast';
 import { Plus, Trash2, PenTool, ArrowRight, Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { addGlyph } from './engine/edits';
+import { addParts, putGlyph } from './engine/edits';
+import { hasInk } from './engine/project';
 import { RULE_FEATURES, RULE_LANGUAGES, buildRuleTables } from './engine/rules';
 import { autoFeatureRules } from './engine/autoFeatures';
 import { readLayoutSummary } from './engine/layout';
 import { fieldCls, labelCls, panelCls, namesFrom, verticalFrame } from './labUtils';
-import { mainScriptOf } from './engine/scripts';
+import { SCRIPT_BY_ID, mainScriptOf, scriptOf } from './engine/scripts';
 import { GlyphThumb } from '../studio/FontTab';
 
 const featureOf = (tag) => RULE_FEATURES.find(f => f.tag === tag);
@@ -63,6 +64,18 @@ const MANY = {
 /** Features a reader turns on; text gets the others by itself. */
 const OPTIONAL = /^(dlig|hlig|hist|salt|ss\d\d|cv\d\d|c?swsh|titl|smcp|c2sc|case|onum|lnum|tnum|pnum|zero|frac|numr|dnom|sups|subs|sinf|ordn|vert|vrt2|fwid|hwid)$/;
 
+/**
+ * A new glyph for a rule starts as the letters it stands for, side by side (the virama left out),
+ * so that the rule shows at once and there is a shape to redraw.
+ */
+const startFromLetters = (p, gid, input) => {
+  const ids = input.map(n => p.glyphs.findIndex(g => !g.removed && g.name === n)).filter(i => i >= 0 && hasInk(p, p.glyphs[i]));
+  const cp = (i) => p.glyphs[i].unicodes[0]; const script = (i) => (cp(i) === undefined ? null : SCRIPT_BY_ID[scriptOf(cp(i))]);
+  const letters = ids.filter(i => cp(i) === undefined || script(i)?.virama !== cp(i)); const parts = letters.length ? letters : ids;
+  if (parts.some(i => script(i)?.dir === 'rtl')) parts.reverse();
+  return parts.length ? addParts(p, gid, parts.map(i => ({ src: p, gid: i }))).project : p;
+};
+
 const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
   const [feature, setFeature] = useState('liga');
   const [from, setFrom] = useState('');
@@ -76,9 +89,9 @@ const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
   const own = useMemo(() => [...new Set(['GSUB', 'GPOS'].flatMap(t => (project.raw[t] ? readLayoutSummary(project.raw[t]).features.map(f => f.tag) : [])))].sort(), [project.raw]);
   const f = featureOf(feature);
   const names = useMemo(() => project.glyphs.filter(g => !g.removed).map(g => g.name), [project.glyphs]);
-  // one word written like a glyph name (a.sc, uni0041) is a name even when the font lacks it
+  // one word written like a glyph name (a.sc, f_i, uni0041) is a name even when the font lacks it; H2O is letters
   const word = from.trim();
-  const parsed = /^[A-Za-z][\w-]*[._\d][\w.-]*$/.test(word) && !names.includes(word) ? { names: [word], missing: [word] } : namesFrom(project, from);
+  const parsed = /^([A-Za-z][\w-]*[._][\w.-]*|uni[\dA-F]{4,}|u[\dA-F]{4,6})$/.test(word) && !names.includes(word) ? { names: [word], missing: [word] } : namesFrom(project, from);
   const charByName = useMemo(() => new Map(project.glyphs.filter(g => g.unicodes.length && !g.removed).map(g => [g.name, String.fromCodePoint(g.unicodes[0])])), [project.glyphs]);
   const shown = (list) => (list.every(n => charByName.has(n)) ? list.map(n => charByName.get(n)).join('') : list.join(' '));
   const sets = (list) => (list || []).map(x => [x].flat()).map(x => (x.length > 1 ? `[${shown(x)}]` : shown(x))).join(' '); // one glyph, or any of several, per place
@@ -102,8 +115,9 @@ const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
         // a single character as the result means its glyph; anything else is a glyph's name
         const cp = [...out].length === 1 ? out.codePointAt(0) : null;
         const have = p.glyphs.find(g => !g.removed && g.name === out) || (cp !== null && p.glyphs.find(g => !g.removed && g.unicodes.includes(cp)));
-        const q = have ? p : addGlyph(p, cp !== null ? { unicodes: [cp] } : { name: out });
-        return { ...q, rules: [...(q.rules || []), { kind: 'sub', feature, input: parsed.names, output: (have || q.glyphs[q.glyphs.length - 1]).name, ...(feature === 'locl' && { lang }) }] };
+        const made = have ? null : putGlyph(p, cp !== null ? { unicodes: [cp] } : { name: out });
+        const q = made ? startFromLetters(made.project, made.gid, parsed.names) : p;
+        return { ...q, rules: [...(q.rules || []), { kind: 'sub', feature, input: parsed.names, output: (have || q.glyphs[made.gid]).name, ...(feature === 'locl' && { lang }) }] };
       }, `Added a ${feature} rule`);
     }
     setFrom(''); setTo('');
@@ -140,7 +154,7 @@ const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
       <div className={cn(panelCls, 'p-4 space-y-3')}>
         <div>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Add a rule</h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400">Type the characters to replace (ক্ষ, fi) or glyph names with spaces between them (f i). The result can be a glyph already in the font or a new one to draw.</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Type the characters to replace (ক্ষ, fi) or glyph names with spaces between them (f i). The result can be a glyph already in the font, or a new one: it starts as the letters side by side, for you to redraw.</p>
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick starts">
           {(QUICK[mainScriptOf(project)] || QUICK.Latn).map(b => (
@@ -156,7 +170,7 @@ const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
           <label className="block"><span className={labelCls}>{f.kind === 'kern' ? 'Pair' : 'Replace'}</span>
             <input value={from} onChange={(e) => setFrom(e.target.value)} placeholder={f.kind === 'kern' ? 'A V' : f.indic ? 'ক্ষ' : 'f i'} className={cn(fieldCls, 'mt-0.5 text-sm')} />
           </label>
-          <ArrowRight size={14} className="mb-2 text-gray-400 hidden sm:block" />
+          <ArrowRight size={14} className="mb-2 text-gray-500 dark:text-gray-400 hidden sm:block" />
           {f.kind === 'kern' ? (
             <label className="block"><span className={labelCls}>Move closer (−) or apart (+), units</span><input type="number" value={value} onChange={(e) => setValue(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
           ) : (
@@ -191,7 +205,8 @@ const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
                 <li key={i} className="py-2 flex items-center gap-2 text-xs">
                   <span className="w-40 max-sm:w-24 shrink-0 truncate text-gray-500 dark:text-gray-400" title={`${kindOf(r.feature)} (${r.feature})`}>{kindOf(r.feature)}{r.lang && `: ${RULE_LANGUAGES.find(l => l.tag === r.lang.trim())?.label || r.lang}`}</span>
                   <span className="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">
-                    {r.backtrack?.length > 0 && <span className="text-gray-500 dark:text-gray-400">after {sets(r.backtrack)}: </span>}<span className="text-sm" title={r.input.join(' ')}>{r.kind === 'ctx' ? sets(r.input) : shown(r.input)}</span>{r.lookahead?.length > 0 && <span className="text-gray-500 dark:text-gray-400"> before {sets(r.lookahead)}</span>} <ArrowRight size={11} className="inline text-gray-400" /> <span className="text-sm" title={r.output}>{MANY[r.kind] ? <span className="text-xs text-gray-600 dark:text-gray-300">{MANY[r.kind](r)}</span> : r.kind === 'kern' ? `${r.value > 0 ? '+' : ''}${r.value}` : r.kind === 'alt' ? `one of ${r.alternates.map(outcome).join(', ')}` : r.outputs?.length > 1 ? r.outputs.map(outcome).join(' ') : Array.isArray(r.output) ? sets([r.output]) : drawnByName.has(r.output) ? <><GlyphThumb project={project} gid={drawnByName.get(r.output)} frame={frame} className="inline-block w-8 h-8 align-middle" /><span className="ml-2 text-[11px] text-gray-400">{r.output}</span></> : outcome(r.output)}</span>
+                    {r.backtrack?.length > 0 && <span className="text-gray-500 dark:text-gray-400">after {sets(r.backtrack)}: </span>}<span className="text-sm" title={r.input.join(' ')}>{r.kind === 'ctx' ? sets(r.input) : shown(r.input)}</span>{r.lookahead?.length > 0 && <span className="text-gray-500 dark:text-gray-400"> before {sets(r.lookahead)}</span>} <ArrowRight size={11} className="inline text-gray-500 dark:text-gray-400" /> <span className="text-sm" title={r.output}>{MANY[r.kind] ? <span className="text-xs text-gray-600 dark:text-gray-300">{MANY[r.kind](r)}</span> : r.kind === 'kern' ? `${r.value > 0 ? '+' : ''}${r.value}` : r.kind === 'alt' ? `one of ${r.alternates.map(outcome).join(', ')}` : r.outputs?.length > 1 ? r.outputs.map(outcome).join(' ') : Array.isArray(r.output) ? sets([r.output]) : drawnByName.has(r.output) ? <><GlyphThumb project={project} gid={drawnByName.get(r.output)} frame={frame} className="inline-block w-8 h-8 align-middle" /><span className="ml-2 text-[11px] text-gray-500 dark:text-gray-400">{r.output}</span></> : outcome(r.output)}</span>
+                    {r.kind === 'sub' && !problem && names.includes(r.output) && !drawnByName.has(r.output) && !charByName.has(r.output) && <span className="block text-[11px] text-amber-700 dark:text-amber-400">Not drawn yet: the letters stay as they are until it is.</span>}
                     {problem && <span className="block text-[11px] text-amber-600 dark:text-amber-400">{problem.message}</span>}
                   </span>
                   {r.kind === 'sub' && onEditGlyph && names.includes(r.output) && <Button variant="ghost" size="sm" onClick={() => onEditGlyph(r.output)} title={`Draw ${r.output}`}><PenTool size={13} /><span className="hidden sm:inline">Draw</span></Button>}

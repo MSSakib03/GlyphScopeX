@@ -4,6 +4,7 @@ import { useT } from '../fontlab/i18n';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, CornerDownLeft } from 'lucide-react';
 import { cn } from '../utils/utils';
+import { DialogPanel } from '../components/UIComponents';
 import { canRun, searchCommands, showKeys } from './commands';
 import { matches } from '../editor/glyphSearch';
 import { charOf, hex } from '../fontlab/labUtils';
@@ -14,6 +15,8 @@ const glyphWanted = (g, q) => [...q].length === 1 || /^(u\+|\/)/i.test(q) || /[^
 
 const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onGlyph, onClose }) => {
   const t = useT();
+  // where the keyboard was: a dialog opened from here gives the focus back to it
+  const [opener] = useState(() => (typeof document === 'undefined' ? null : document.activeElement));
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
   const inputRef = useRef(null);
@@ -23,7 +26,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
   useEffect(() => { const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }; window.addEventListener('keydown', key, true); return () => window.removeEventListener('keydown', key, true); }, [onClose]);
 
   const results = useMemo(() => {
-    const cmds = searchCommands(commands.map(c => (c.label ? { ...c, hint: `${c.hint || ''} ${t(c.label)}` } : c)), q).slice(0, 40).map(c => ({ kind: 'cmd', c, ok: canRun(c, ctx) }));
+    const cmds = searchCommands(commands.map(c => (c.label ? { ...c, names: [...(c.names || []), t(c.label)] } : c)), q).slice(0, 40).map(c => ({ kind: 'cmd', c, ok: canRun(c, ctx) }));
     const glyphs = [];
     if (project && q.trim()) {
       for (let i = 0; i < project.glyphs.length && glyphs.length < 30; i++) {
@@ -40,13 +43,14 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
     if (!r) return;
     if (r.kind === 'glyph') { onClose(); onGlyph(r.gid); return; }
     if (r.ok !== true) return;
+    if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
     onClose();
     onRun(r.c);
   };
 
   return (
     <div className="fixed inset-0 z-[80] bg-gray-950/30 backdrop-blur-[1px] flex items-start justify-center pt-[12vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label="Commands and glyphs" className="w-full max-w-xl rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl overflow-hidden">
+      <DialogPanel role="dialog" aria-modal="true" aria-label="Commands and glyphs" onKeyDown={(e) => { if (e.key === 'Tab') { e.preventDefault(); inputRef.current?.focus(); } } /* the arrows go through the list: the box is the one stop */} className="w-full max-w-xl rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl overflow-hidden">
         <div className="flex items-center gap-2 px-3 border-b border-gray-200 dark:border-gray-800">
           <Search size={16} className="text-gray-500 dark:text-gray-400" />
           <input
@@ -60,7 +64,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
           />
         </div>
         <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className="max-h-[55vh] overflow-y-auto custom-scrollbar py-1">
-          {!results.length && <p className="px-4 py-6 text-center text-sm text-gray-500">Nothing matches.</p>}
+          {!results.length && <p className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">Nothing matches.</p>}
           {results.map((r, i) => {
             if (r.kind === 'glyph') {
               const g = project.glyphs[r.gid];
@@ -89,7 +93,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
             );
           })}
         </div>
-      </div>
+      </DialogPanel>
     </div>
   );
 };

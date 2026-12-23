@@ -2,12 +2,12 @@
 // editor window.
 
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { Button, ConfirmationModal, DialogPanel } from '../components/UIComponents';
 import { openProject, compileProject, newProjectId } from '../fontlab/engine/project';
 import { readUfo } from '../fontlab/labExport';
+import { loadProject } from '../fontlab/projectStore';
 import useProjectDoc, { parseCff } from './useProjectDoc';
 import StudioHome from './StudioHome';
 import StudioEditor from './StudioEditor';
@@ -22,10 +22,6 @@ const BatchBuilder = lazy(() => import('../fontlab/BatchBuilder'));
 const SAMPLE = 'the sample that comes with the Studio, version 2';
 
 const SCREENS = { new: 'New font', merge: 'Join two fonts', variable: 'Variable font', batch: 'Many fonts at once' };
-
-const Back = ({ onClick }) => (
-  <button type="button" onClick={onClick} className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"><ChevronLeft size={16} /> Studio</button>
-);
 
 const Ask = ({ title, onClose, children }) => (
   <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-950/50 backdrop-blur-sm overflow-y-auto" role="dialog" aria-modal="true" aria-label={title} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } e.stopPropagation(); }}>
@@ -70,8 +66,10 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   const [renaming, setRenaming] = useState(null);
   const [startWith, setStartWith] = useState(null); // what a new font opens with: 'pictures' | 'sheet'
   const [openAt, setOpenAt] = useState(null); // a glyph to show once the project is open
-  const sourceCache = useRef(new Map());
+  const sourceCache = useRef(new WeakMap());
+  const [share, setShare] = useState(0); // how much of a source file is read
   const [place, setPlace] = useState(null); // where Back or Forward leads inside the project
+  const [arriving, setArriving] = useState(!!request); // on the way to what the rest of the app asked for: nothing before it is a place one has been
   const [settled, setSettled] = useState(false); // the place one returned to has been opened
 
   // Back and Forward move through the Studio (trail.js). The editor records its own places.
@@ -90,26 +88,26 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     if (was && !request) Promise.resolve(goTo.current(was)).finally(() => setSettled(true)); else setSettled(true);
     return stop;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (settled && !doc) trail.record({ key: `home:${screen || ''}`, label: SCREENS[screen] || 'All projects', screen }); }, [settled, doc, screen]);
+  useEffect(() => { if (settled && !doc && !arriving) trail.record({ key: `home:${screen || ''}`, label: SCREENS[screen] || 'All projects', screen }); }, [settled, doc, screen, arriving]);
 
   /** A project of an open font, for the builders. */
   const openSource = useCallback(async (fontId) => {
     const entry = fontList.find(f => String(f.id) === String(fontId));
     if (!entry) return null;
-    if (!sourceCache.current.has(entry.id)) sourceCache.current.set(entry.id, openProject(entry.buffer, { parseCff }).catch(() => null));
-    return sourceCache.current.get(entry.id);
+    if (!sourceCache.current.has(entry.buffer)) sourceCache.current.set(entry.buffer, openProject(entry.buffer, { parseCff }).catch(() => null)); // (a newer version of a font keeps its id)
+    return sourceCache.current.get(entry.buffer);
   }, [fontList]);
 
   // requests from the rest of the app: "edit this font", "go to the Studio home", "start a new font"
   useEffect(() => {
     if (!request) return;
     onRequestDone?.();
-    if (request.home) { close(); setScreen(null); return; } // (the screen shows once the project is closed)
-    if (request.screen) { close(); setScreen(request.screen === 'create' ? null : request.screen); return; }
+    const there = () => setArriving(false);
+    if (request.home || request.screen) { setScreen(!request.screen || request.screen === 'create' ? null : request.screen); close().finally(there); return; } // (the screen shows once the project is closed)
     const entry = fontList.find(f => f.id === request.fontId);
-    if (!entry) return;
+    if (!entry) { there(); return; }
     setScreen(null);
-    openFont(entry).then((d) => {
+    openFont(entry).finally(there).then((d) => {
       if (!d || !request.glyphs?.length) return;
       // glyph numbers move when a font leaves out hidden glyphs: go by the character, then the name
       const want = entry.glyphs?.find(x => x.index === request.glyphs[0]); const find = (f) => d.project.glyphs.findIndex(x => !x.removed && f(x));
@@ -135,10 +133,10 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       setBusy('file');
       try {
         const { createFont } = await import('../fontlab/engine/newFont');
-        const { project, notes, name } = await readUfo(zips, { createFont, opentype, parseCff });
+        const { project, notes, name } = await readUfo(zips, { createFont, opentype, parseCff, onProgress: setShare });
         if (await openBytes(compileProject(project, { forStorage: true }), { name, sourceName: zips[0].name })) toast.success(`${name} is open${notes.length ? `. ${notes.join(' ')}` : '.'}`, { duration: notes.length ? 8000 : 4000 });
       } catch (err) { console.error(err); toast.error(`Could not open ${zips[0].name}: ${err?.message || err}`); }
-      finally { setBusy(false); }
+      finally { setBusy(false); setShare(0); }
       return;
     }
     if (gsx.length) {
@@ -167,6 +165,15 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     }
   };
 
+  /** A kept project as a .gsx file, without opening it. */
+  const download = async (id) => {
+    try {
+      const rec = await loadProject(id); if (!rec) throw new Error('it is no longer on this device');
+      const { downloadGsx } = await import('./gsxFile');
+      downloadGsx({ name: rec.name, sourceName: rec.sourceName, original: rec.original || null, project: await openProject(rec.bytes, { parseCff }) });
+    } catch (err) { toast.error(`The project could not be downloaded: ${err?.message || err}`); }
+  };
+
   /** Kolmi, the finished Bangla font that comes with the app: a copy to look round in. */
   const openSample = async () => {
     setBusy('sample');
@@ -179,22 +186,22 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     finally { setBusy(false); }
   };
 
+  const fallback = <div className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>;
+  if (arriving && !leaving) return fallback;
   if (doc) {
     if (!settled) return null;
     return <>
-      <StudioEditor key={docKey} docApi={api} place={place?.doc === docKey ? place : null} openAt={openAt?.doc === doc.id ? openAt : null} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} onChrome={onChrome} darkMode={darkMode} onToggleDark={onToggleDark} />
+      <StudioEditor key={doc.seat || docKey} docApi={api} place={place?.doc === docKey ? place : null} openAt={openAt?.doc === doc.id ? openAt : null} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} onChrome={onChrome} darkMode={darkMode} onToggleDark={onToggleDark} />
       {leaving && <LeaveDialog leaving={leaving} />}
     </>;
   }
-  const fallback = <div className="p-10 text-center text-sm text-gray-500">Loading…</div>;
   const back = () => { if (!trail.back()) setScreen(null); };
   if (screen) {
     return (
       <div className="h-full overflow-y-auto custom-scrollbar">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
-          {screen !== 'new' && <Back onClick={back} />}
           <Suspense fallback={fallback}>
-            {screen === 'new' && <NewFontWizard fontList={fontList} openSource={openSource} onBack={back} onCreated={async (project, { name, start }) => { const id = project.id || newProjectId(); setStartWith(start ? { id, what: start } : null); await api.openProjectObject(project, { name, id }); setScreen(null); }} />}
+            {screen === 'new' && <NewFontWizard fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBack={back} onCreated={async (project, { name, start }) => { const id = project.id || newProjectId(); setStartWith(start ? { id, what: start } : null); await api.openProjectObject(project, { name, id }); setScreen(null); }} />}
             {screen === 'merge' && <MergeBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
             {screen === 'variable' && <VariableBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
             {screen === 'batch' && <BatchBuilder fontList={fontList} openSource={openSource} onOpenFonts={onOpenFonts} onAddFont={onAddFont} onBack={back} />}
@@ -206,10 +213,10 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   return (
     <>
       <StudioHome
-        fontList={fontList} activeFontId={activeFontId} projects={projects} busy={busy}
+        fontList={fontList} activeFontId={activeFontId} projects={projects} busy={busy} share={share}
         onNew={() => setScreen('new')} onSample={openSample} onEditFont={(f) => openFont(f)} onOpenFiles={openFiles} onOpenProject={(id) => openSaved(id)}
         onRename={(pr) => setRenaming(pr)}
-        onDuplicate={duplicate} onDelete={(pr) => setAsk(pr)}
+        onDuplicate={duplicate} onDownload={download} onDelete={(pr) => setAsk(pr)}
         onJoin={() => setScreen('merge')} onVariable={() => setScreen('variable')} onBatch={() => setScreen('batch')}
       />
       {renaming && <RenameDialog name={renaming.name} onClose={() => setRenaming(null)} onRename={(name) => { rename(renaming.id, name); setRenaming(null); }} />}

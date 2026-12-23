@@ -11,6 +11,8 @@ import { buildAnchorLookups, gdefWithMarks, markGlyphs } from './anchors';
 import { gdefWithDesign, hasGdefEdits } from './gdef';
 import { flattenKerning, hasKerning, ownKern, kernsByTable } from './kerning';
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
+import { hasInk } from './project';
+import { isBlank } from './newFont';
 
 /** Features a rule can go in, grouped by what they are for. `indic` marks forms that act only in Indic (and similar) text. */
 export const RULE_FEATURES = [
@@ -137,6 +139,16 @@ const withLanguages = (table, scriptTags, features) => {
   return out;
 };
 
+/** Tells the rules that would put a glyph without a drawing in the place of drawn letters: a ligature or conjunct still to draw. */
+export const undrawnRule = (p) => {
+  const byName = new Map(); p.glyphs.forEach((g) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, g); });
+  return (r) => {
+    if (r.kind !== 'sub' || typeof r.output !== 'string') return false;
+    const g = byName.get(r.output);
+    return !!g && !hasInk(p, g) && !(g.unicodes.length && g.unicodes.every(isBlank)) && r.input.some(x => hasInk(p, byName.get(x)));
+  };
+};
+
 /**
  * Lookups for a project's rules.
  * @returns {{ GSUB: Uint8Array|null, GPOS: Uint8Array|null, problems: { index: number, message: string }[] }}
@@ -157,8 +169,9 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
   const put = (r, kind, needs, outs, rule, around = []) => placeRule(slot(r).list, { kind, flag: r.flag || 0, needs, ins: new Set([...needs, ...around].flat()), outs: new Set(outs), rule });
   // kerning from the source data (groups expanded), then pairs written as rules
   const pairs = flattenKerning(p, { zeros: true }); // left → [[right, value]]
-  const own = ownKern(p);
+  const own = ownKern(p); const waits = undrawnRule(p);
   rules.forEach((r, index) => {
+    if (waits(r)) return; // the letters stay until it is drawn
     if (['cycle', 'edge', 'fit'].includes(r.kind)) { // several subtables tried in order, in one lookup
       const subs = r.kind === 'fit' ? fitSubtables(p, r, byName) : formSubtables(p, r, byName);
       if (!subs.length) problems.push({ index, message: 'The glyphs of this rule are no longer in the font.' }); else slot(r).runs.push({ rank: r.kind === 'edge' ? 0 : 1, flag: r.flag || 0, subs });

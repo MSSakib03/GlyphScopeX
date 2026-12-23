@@ -24,22 +24,22 @@ export const BrushSample = ({ brush, size = 11, className, shapeOf = null }) => 
 
 const Slider = ({ label, title, value, min = 0, max = 100, unit = '%', onChange, off }) => (
   <label className={cn('flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300', off && 'opacity-50')} title={title}>
-    <span className="w-28 shrink-0">{label}</span>
+    <span className="w-24 shrink-0">{label}</span>
     <input type="range" min={min} max={max} value={value} disabled={off} onChange={(e) => onChange(Number(e.target.value))} className="flex-1 min-w-0 accent-brand-600" />
-    <span className="w-9 text-right tabular-nums text-gray-500">{value}{unit}</span>
+    <span className="w-10 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{value}{unit}</span>
   </label>
 );
 const Choice = ({ label, title, value, options, onChange }) => (
   <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300" title={title} role="radiogroup" aria-label={label}>
-    <span className="w-28 shrink-0">{label}</span>
-    <div className="flex-1 flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md" onKeyDown={choiceKeys}>
-      {options.map(([id, text], i) => <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id || (!i && !options.some(o => o[0] === value)) ? 0 : -1} onClick={() => onChange(id)} className={cn('flex-1 px-1.5 py-0.5 rounded', value === id ? 'bg-white dark:bg-gray-950 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500')}>{text}</button>)}
+    <span className="w-24 shrink-0">{label}</span>
+    <div className="flex-1 min-w-0 flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md" onKeyDown={choiceKeys}>
+      {options.map(([id, text], i) => <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id || (!i && !options.some(o => o[0] === value)) ? 0 : -1} onClick={() => onChange(id)} className={cn('flex-1 px-1.5 py-0.5 rounded', value === id ? 'bg-white dark:bg-gray-950 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400')}>{text}</button>)}
     </div>
   </div>
 );
-const Group = ({ title, children }) => <fieldset className="space-y-1.5"><legend className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{title}</legend>{children}</fieldset>;
+const Group = ({ title, children }) => <fieldset className="min-w-0 space-y-1.5"><legend className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{title}</legend>{children}</fieldset>;
 
-const card = 'pointer-events-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl max-h-[min(34rem,calc(100vh-12rem))] overflow-y-auto';
+const card = 'pointer-events-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl min-h-0 max-h-[34rem] overflow-y-auto'; // (as high as the canvas has room under the bar)
 
 /** The two buttons in the options bar. */
 export const BrushButtons = ({ brush, open, onOpen, shapeOf }) => {
@@ -82,7 +82,7 @@ const Kinds = ({ brush, onPick, onClose, glyphNames = [], shapeOf }) => {
     <div ref={box} tabIndex={-1} onKeyDown={escCloses(onClose)} className={cn(card, 'w-[26rem] max-w-full p-2.5 space-y-2 focus:outline-none')} role="dialog" aria-label={t('Brushes')}>
       <div className="flex items-center"><span className="flex-1 text-[12px] font-semibold text-gray-800 dark:text-gray-100">{t('Brushes')}</span><button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button></div>
       {own.length > 0 && <><p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{t('Your brushes')}</p><div className="grid grid-cols-2 gap-1.5">{own.map(tile)}</div></>}
-      <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md text-[12px]" role="tablist" onKeyDown={tabKeys}>{[['brushes', t('Brushes')], ['patterns', t('Patterns')]].map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={page === id} onClick={() => setPage(id)} className={cn('flex-1 py-1 rounded', page === id ? 'bg-white dark:bg-gray-950 shadow-sm font-medium text-brand-700 dark:text-brand-300' : 'text-gray-500')}>{text}</button>)}</div>
+      <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md text-[12px]" role="tablist" aria-label={t('Brushes and patterns')} onKeyDown={tabKeys}>{[['brushes', t('Brushes')], ['patterns', t('Patterns')]].map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={page === id} onClick={() => setPage(id)} className={cn('flex-1 py-1 rounded', page === id ? 'bg-white dark:bg-gray-950 shadow-sm font-medium text-brand-700 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400')}>{text}</button>)}</div>
       <div className="grid grid-cols-2 gap-1.5">{(page === 'patterns' ? PATTERNS : BRUSHES).map(tile)}</div>
       {page === 'patterns' && glyphNames.length > 0 && (
         <form onSubmit={(e) => { e.preventDefault(); const n = own1.trim(); if (known) onPick({ ...PATTERNS[0], id: `pat-glyph-${n}`, name: n, motif: `glyph:${n}` }); }} className="space-y-1">

@@ -1,6 +1,9 @@
 // The Type Tester's FontFaces in document.fonts, kept here so that they can be let go when a
 // font is removed, also while the Type Tester isn't open (each face holds a copy of the font).
 
+/** What a font's faces and caches are kept under: its id, and another key once a newer version has taken its place. */
+export const faceId = (f) => (f.rev ? `${f.id}-${f.rev}` : f.id);
+
 /** Font id → promise of its FontFace. */
 export const registeredFaces = new Map();
 /** Font id → { shown: { key, family, face } | null, pending: { key, promise } | null }: static instance copies. */

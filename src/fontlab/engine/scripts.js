@@ -261,9 +261,17 @@ export const mainScriptOf = (p) => {
   return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'Latn';
 };
 
-/** A first line to draw in: the current glyph between the script's straight and round letters. */
-export const spacingText = (id) => {
-  const sp = SCRIPT_BY_ID[id]?.space || [];
+/** A first line to draw in: the current glyph between the script's straight and round letters, or others the project has where it lacks those. */
+export const spacingText = (id, p = null) => {
+  let sp = SCRIPT_BY_ID[id]?.space || [];
+  if (p) {
+    const mine = p.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes.filter(cp => scriptOf(cp) === id && /\p{L}/u.test(String.fromCodePoint(cp))).map(cp => [String.fromCodePoint(cp), !!(g.contours?.length || g.components?.length)]));
+    const has = new Set(mine.map(([ch]) => ch));
+    if (!sp.every(ch => has.has(ch))) {
+      const pick = [...sp, ...(id === 'Arab' ? ['ہ', 'ا', 'د'] : []), ...mine.filter(x => x[1]).map(x => x[0]), ...mine.map(x => x[0])].filter((ch, i, l) => has.has(ch) && l.indexOf(ch) === i);
+      sp = pick.slice(0, 2); if (sp.length === 1) return `${sp[0]}${sp[0]}/?${sp[0]}${sp[0]}`;
+    }
+  }
   if (sp.length >= 4) return `${sp[2]}${sp[2]}/?${sp[2]}${sp[2]} ${sp[0]}${sp[0]}/?${sp[0]}${sp[0]}`;
   if (sp.length >= 2) return `${sp[0]}${sp[0]}/?${sp[0]}${sp[0]} ${sp[1]}${sp[1]}/?${sp[1]}${sp[1]}`;
   return '/?';

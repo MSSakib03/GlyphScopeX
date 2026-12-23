@@ -3,7 +3,7 @@
 import { sourceOf, setSource } from './source';
 import { readLayout, readKernPairs } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
-import { SCRIPT_BY_ID, scriptOf } from './scripts';
+import { SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
 
 // ---------------------------------------------------------------------------
 // Kerning: pairs of glyph names or @groups (kerning groups from source.js: @kern1.X / @kern2.X)
@@ -19,6 +19,10 @@ const standIns = (p) => {
   return of;
 };
 export const pairKey = (l, r) => `${l}|${r}`;
+
+/** Names every font program takes ("|" and "@" mean something in kerning), and the same in words. */
+export const validGlyphName = (n) => typeof n === 'string' && n.length <= 63 && /^[A-Za-z_.][A-Za-z0-9_.-]*$/.test(n);
+export const GLYPH_NAME_RULE = 'A glyph name can have the letters A to Z, digits, dots, hyphens and underscores. It starts with a letter, a dot or an underscore, and has at most 63 characters.';
 
 // ---------------------------------------------------------------------------
 // The kerning an opened font brought along (GPOS 'kern', or an old 'kern' table)
@@ -56,11 +60,17 @@ const pairReader = (bytes) => {
   });
   if (!lists.size) return null;
   const first = lists.get('DFLT') || lists.get('latn') || [...lists.values()][0];
-  return (a, b, tags) => {
-    const list = lists.get(tags.find(t => lists.has(t))) || first;
+  const all = [...new Map([first, ...lists.values()].map(l => [l.join(), l])).values()];
+  const valueIn = (list, a, b) => {
     let sum = 0; let skips = true;
     list.forEach((i) => { const l = get(i); const x = l.find(a, b); if (x) { sum += x; skips &&= l.skips; } });
     return sum ? [sum, skips] : NO_KERN;
+  };
+  return (a, b, tags) => {
+    if (tags) return valueIn(lists.get(tags.find(t => lists.has(t))) || first, a, b);
+    // nothing tells the script: the first that kerns the pair is taken
+    for (const list of all) { const x = valueIn(list, a, b); if (x[0]) return x; }
+    return NO_KERN;
   };
 };
 const readers = new WeakMap(); // table bytes → reader (tables never change in place)
@@ -71,6 +81,15 @@ const readerOf = (raw) => {
 /** Whether the font's kerning is only in its old 'kern' table. */
 export const kernsByTable = (p) => !!p.raw?.kern && !(p.raw.GPOS && readerOf({ GPOS: p.raw.GPOS }));
 
+/** The OpenType scripts a pair is written in: by its characters, else by a glyph's name; null when nothing says. */
+const pairTags = (a, b) => {
+  const cp = (g) => g?.unicodes[0]; const byChar = (g) => (cp(g) === undefined ? null : SCRIPT_BY_ID[scriptOf(cp(g))]?.ot);
+  const known = byChar(a) || byChar(b); if (known) return known;
+  // joining forms, conjuncts and alternates have no character; a plain name that reads as Latin says nothing
+  const bare = [a, b].filter(g => g && cp(g) === undefined); if (!bare.length) return [];
+  const id = bare.map(g => scriptOfName(g.name || '')).find(x => x && x !== 'Latn'); return id ? SCRIPT_BY_ID[id].ot : null;
+};
+
 /**
  * The font's own kerning, by glyph id: (left, right) → [value, does it look past marks], or null
  * when it has none. A pair of the project replaces the font's; projects saved when the two were
@@ -78,7 +97,7 @@ export const kernsByTable = (p) => !!p.raw?.kern && !(p.raw.GPOS && readerOf({ G
  */
 export const ownKern = (p) => {
   const read = sourceOf(p).kernAdds ? null : readerOf(p.raw);
-  return read && ((a, b) => read(a, b, SCRIPT_BY_ID[scriptOf(p.glyphs[a]?.unicodes[0] ?? 0)]?.ot || []));
+  return read && ((a, b) => read(a, b, pairTags(p.glyphs[a], p.glyphs[b])));
 };
 const idMaps = new WeakMap();
 const idsOf = (p) => { if (!idMaps.has(p.glyphs)) { const m = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); idMaps.set(p.glyphs, m); } return idMaps.get(p.glyphs); };
@@ -107,17 +126,17 @@ export const setKerning = (p, kerning) => setSource(p, { kerning, ...(!sourceOf(
 
 const rankOf = (key) => { const [l, r] = key.split('|'); return (l.startsWith('@') ? 2 : 0) + (r.startsWith('@') ? 1 : 0); }; // lower wins
 
-/** Set a pair's value (0 removes it, or stays as 0 where a wider pair or the font's own would show through). By default the pair goes on the glyphs' groups when they have them. */
+/** Set a pair's value (0 removes it, or stays as 0 where a wider pair or the font's own would show through). By default the key that decides the pair now is changed (an exception stays one); a new pair goes on the glyphs' groups when they have them. */
 export const setKern = (p, left, right, value, { exception = false } = {}) => {
-  const of = exception ? new Map() : standIns(p); const own = sourceOf(p).kerning?.[pairKey(left, right)] !== undefined; const leftName = own ? left : of.get(left) || left; const rightName = own ? right : of.get(right) || right;
-  const l = exception ? leftName : leftGroup(p, leftName) || leftName;
-  const r = exception ? rightName : rightGroup(p, rightName) || rightName;
+  const of = standIns(p); const wide = (n, group) => { const name = of.get(n) || n; return group(p, name) || name; };
+  const now = exception ? pairKey(left, right) : projectKern(p, left, right).key;
+  const [l, r] = now ? now.split('|') : [wide(left, leftGroup), wide(right, rightGroup)];
   const kerning = { ...(sourceOf(p).kerning || {}) };
   const key = pairKey(l, r);
   kerning[key] = Math.round(value) || 0;
   if (!kerning[key]) {
     const { [key]: _, ...without } = kerning;
-    const bare = setKerning(p, without); const rest = projectKern(bare, leftName, rightName);
+    const bare = setKerning(p, without); const rest = projectKern(bare, left, right);
     const members = (n) => (n.startsWith('@') ? groupsOf(p)[n] || [] : [n]);
     const under = rest.key ? rest.value && rankOf(rest.key) >= rankOf(key) : ownKern(p) && members(l).some(a => members(r).some(b => ownValue(p, a, b)));
     if (!under) return bare;

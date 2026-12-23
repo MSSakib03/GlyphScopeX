@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Columns2, Download, Search } from 'lucide-react';
 import { saveAs } from 'file-saver';
-import { cn, pathToD, toHex, sanitizeFileName } from '../utils/utils';
+import { cn, getVariedGlyph, pathToD, plural, toHex, sanitizeFileName } from '../utils/utils';
+import StyleChip from './StyleChip';
 import { extractKerningPairs, MAX_PAIRS } from '../utils/kerning';
 import { mainCode } from '../utils/codepoints';
 import { scriptOf } from '../utils/scriptRuns';
@@ -11,41 +12,55 @@ const PAGE = 240;
 const isRtlLetter = (ch) => !!ch && /\p{L}/u.test(ch) && !!scriptOf(ch)?.rtl;
 
 /** Two glyphs drawn with (solid) and without (red outline) their kerning. */
-const PairPreview = ({ font, left, right, value, showGhost, rtl = false }) => {
+const PairPreview = ({ font, coords, left, right, value, showGhost, rtl = false }) => {
   const d = useMemo(() => {
     const upm = font.unitsPerEm;
     // In a right-to-left pair the first glyph stands on the right
-    const gl = font.glyphs.get(rtl ? right : left);
-    const gr = font.glyphs.get(rtl ? left : right);
+    const gl = getVariedGlyph(font, font.glyphs.get(rtl ? right : left), coords);
+    const gr = getVariedGlyph(font, font.glyphs.get(rtl ? left : right), coords);
     const size = upm;
     const base = font.ascender;
     const kerned = pathToD(gl.getPath(0, base, size), 0) + pathToD(gr.getPath((gl.advanceWidth || 0) + value, base, size), 0);
     const ghost = pathToD(gr.getPath(gl.advanceWidth || 0, base, size), 0);
     const width = (gl.advanceWidth || 0) + Math.max(0, value) + (gr.advanceWidth || 0);
     return { kerned, ghost, width, height: font.ascender - font.descender };
-  }, [font, left, right, value, rtl]);
+  }, [font, coords, left, right, value, rtl]);
   const pad = font.unitsPerEm * 0.08;
   return (
-    <svg viewBox={`${-pad} ${-pad} ${d.width + pad * 2} ${d.height + pad * 2}`} className="w-full h-full">
+    <svg viewBox={`${-pad} ${-pad} ${d.width + pad * 2} ${d.height + pad * 2}`} className="w-full h-full" aria-hidden="true">
       {showGhost && <path d={d.ghost} fill="none" stroke="#ef4444" strokeWidth={font.unitsPerEm / 120} strokeDasharray={`${font.unitsPerEm / 50} ${font.unitsPerEm / 80}`} />}
       <path d={d.kerned} fill="currentColor" />
     </svg>
   );
 };
 
-const charOf = (font, gid) => {
-  const u = mainCode(font.glyphs.get(gid), font);
-  return u !== undefined ? String.fromCodePoint(u) : '';
-};
+/** A pair as text; a space keeps a glyph name apart from what is beside it. */
+const pairLabel = (p) => (p.aName || p.bName ? `${p.a} ${p.b}` : `${p.a}${p.b}`);
 
-const KerningView = ({ fontEntry }) => {
+const KerningView = ({ fontEntry, coords = null, styleLabel = '' }) => {
   const font = fontEntry.fontObj;
   const data = useMemo(() => {
-    const res = extractKerningPairs(font, fontEntry.buffer);
-    // The two characters of each pair, worked out once: fonts can have hundreds of thousands of pairs
-    res.pairs.forEach(p => { p.a = charOf(font, p.left); p.b = charOf(font, p.right); });
-    return res;
-  }, [font, fontEntry.buffer]);
+    // The text of each glyph: its character, or the characters that make a ligature or conjunct
+    const seqOf = new Map([...fontEntry.glyphs, ...(fontEntry.removed || [])].filter(g => g.seq).map(g => [g.index, g.seq]));
+    const res = extractKerningPairs(font, fontEntry.buffer, (g) => seqOf.get(g));
+    const labels = new Map();
+    const labelOf = (gid) => {
+      if (!labels.has(gid)) {
+        const glyph = font.glyphs.get(gid); const u = mainCode(glyph, font);
+        const text = u !== undefined ? String.fromCodePoint(u) : seqOf.get(gid);
+        labels.set(gid, { text: text ?? (glyph.name || `glyph ${gid}`), isName: text === undefined, encoded: u !== undefined });
+      }
+      return labels.get(gid);
+    };
+    // Worked out once: fonts can have hundreds of thousands of pairs
+    let unencoded = 0;
+    res.pairs.forEach((p) => {
+      const a = labelOf(p.left), b = labelOf(p.right);
+      p.a = a.text; p.b = b.text; p.aName = a.isName; p.bName = b.isName;
+      if (!a.encoded || !b.encoded) unencoded++;
+    });
+    return { ...res, unencoded };
+  }, [font, fontEntry]);
   // Alphabetical order: each character's place, worked out once, as comparing the pairs' text takes far longer
   const places = useMemo(() => {
     const { compare } = new Intl.Collator();
@@ -57,7 +72,8 @@ const KerningView = ({ fontEntry }) => {
   const [limit, setLimit] = useState(PAGE);
 
   const filtered = useMemo(() => {
-    const typed = Array.from(filter.trim());
+    const text = filter.trim();
+    const typed = Array.from(text);
     const chars = new Set(typed.filter(c => c.trim()));
     let list = data.pairs;
     if (typed.length === 2 && typed.every(c => c.trim())) {
@@ -65,7 +81,9 @@ const KerningView = ({ fontEntry }) => {
       const [a, b] = typed;
       list = list.filter(p => p.a === a && p.b === b);
     } else if (chars.size) {
-      list = list.filter(p => chars.has(p.a) || chars.has(p.b));
+      // a conjunct (ক্ষ) or a glyph name is one glyph; other text is the letters it holds
+      const whole = typed.length > 1 ? data.pairs.filter(p => p.a === text || p.b === text) : [];
+      list = whole.length ? whole : list.filter(p => chars.has(p.a) || chars.has(p.b));
     }
     const sorted = [...list];
     if (sort === 'strongest') sorted.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
@@ -79,7 +97,8 @@ const KerningView = ({ fontEntry }) => {
     const rows = [['left', 'right', 'left_codepoint', 'right_codepoint', 'left_glyph', 'right_glyph', 'value_units']];
     filtered.forEach(p => {
       const gl = font.glyphs.get(p.left), gr = font.glyphs.get(p.right);
-      rows.push([charOf(font, p.left), charOf(font, p.right), `U+${toHex(mainCode(gl, font))}`, `U+${toHex(mainCode(gr, font))}`, gl.name || p.left, gr.name || p.right, p.value]);
+      const code = (g) => { const u = mainCode(g, font); return u === undefined ? '' : `U+${toHex(u)}`; };
+      rows.push([p.aName ? '' : p.a, p.bName ? '' : p.b, code(gl), code(gr), gl.name || p.left, gr.name || p.right, p.value]);
     });
     const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
     saveAs(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${sanitizeFileName(fontEntry.name || 'font')} kerning.csv`);
@@ -90,9 +109,9 @@ const KerningView = ({ fontEntry }) => {
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><Columns2 size={14} /> Kerning</div>
-          <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
+          <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1 flex items-center flex-wrap gap-2">{fontEntry.name}<StyleChip label={styleLabel} /></h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pair{data.pairs.length === 1 ? '' : 's'} from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}. Values are in font units ({font.unitsPerEm} per em).{data.partial ? ' The table is damaged and could not be read in full, so pairs may be missing.' : ''}</> : 'This font has no kerning data for its encoded characters.'}
+            {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pair{data.pairs.length === 1 ? '' : 's'} from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}{data.unencoded ? `, ${plural(data.unencoded, 'pair')} of them with a glyph that has no character of its own` : ''}. Values are in font units ({font.unitsPerEm} per em).{data.partial ? ' The table is damaged and could not be read in full, so pairs may be missing.' : ''}{styleLabel ? ` They are those of the font’s default style; the letters are drawn in ${styleLabel}.` : ''}</> : 'This font has no kerning.'}
           </p>
         </div>
       </div>
@@ -121,9 +140,9 @@ const KerningView = ({ fontEntry }) => {
           <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))' }}>
             {filtered.slice(0, limit).map(p => (
               <div key={`${p.left}-${p.right}`} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden" title={`${font.glyphs.get(p.left).name || p.left} + ${font.glyphs.get(p.right).name || p.right}`}>
-                <div className="h-20 p-2 text-gray-900 dark:text-gray-100"><PairPreview font={font} left={p.left} right={p.right} value={p.value} showGhost={showGhost} rtl={isRtlLetter(p.a) && isRtlLetter(p.b)} /></div>
+                <div className="h-20 p-2 text-gray-900 dark:text-gray-100"><PairPreview font={font} coords={coords} left={p.left} right={p.right} value={p.value} showGhost={showGhost} rtl={!p.aName && !p.bName && isRtlLetter(p.a) && isRtlLetter(p.b)} /></div>
                 <div className="px-2 py-1 border-t border-gray-100 dark:border-gray-800 flex justify-between text-[11px]">
-                  <span className="font-medium text-gray-700 dark:text-gray-300">{charOf(font, p.left)}{charOf(font, p.right)}</span>
+                  <span className="font-medium text-gray-700 dark:text-gray-300 min-w-0 truncate mr-1">{pairLabel(p)}</span>
                   <span className={cn('tabular-nums', p.value < 0 ? 'text-brand-600 dark:text-brand-400' : 'text-amber-600 dark:text-amber-400')}>{p.value > 0 ? '+' : p.value < 0 ? '\u2212' : ''}{Math.abs(p.value)}</span>
                 </div>
               </div>

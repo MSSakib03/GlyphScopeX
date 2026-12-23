@@ -10,7 +10,7 @@ import { feaGlyph, gsubToFea } from './ufo';
 import { uniName } from './project';
 import { sourceOf } from './source';
 import { setKerning } from './kerning';
-import { readKerning } from './varLayout';
+import { ALL_PAIRS, readKerning } from './varLayout';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
 
 const KERN1 = '@kern1.'; const KERN2 = '@kern2.';
@@ -110,10 +110,10 @@ export const fontToFea = (p, { kernLimit = 400 } = {}) => {
     if (g.text.trim()) parts.push('# Substitutions (GSUB)', g.text.trim());
   }
   if (p.raw.GPOS) {
-    const pairs = readKerning(p, { limit: 100000 });
+    const pairs = readKerning(p, { limit: ALL_PAIRS });
     if (pairs.size) {
       const list = [...pairs].slice(0, kernLimit).map(([k, v]) => { const [a, b] = k.split(' ').map(feaGlyph); return a && b ? `  pos ${a} ${b} ${v};` : null; }).filter(Boolean);
-      parts.push(`# Kerning (GPOS): ${pairs.size} pair${pairs.size === 1 ? '' : 's'}${pairs.size > kernLimit ? `, the first ${kernLimit} shown` : ''}`, `feature kern {\n${list.join('\n')}\n} kern;`);
+      parts.push(`# Kerning (GPOS): ${pairs.size.toLocaleString()} pair${pairs.size === 1 ? '' : 's'}${pairs.size > kernLimit ? `, the first ${kernLimit} shown` : ''}`, `feature kern {\n${list.join('\n')}\n} kern;`);
     }
   }
   return parts.join('\n\n');

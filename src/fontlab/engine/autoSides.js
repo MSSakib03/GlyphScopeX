@@ -1,7 +1,9 @@
 // One key for good spacing (FontLab's ";"): side bearings worked out from the shape, against a
 // straight letter of the glyph's own script, and the same for the kerning of one pair.
 
-import { resolveContours } from './project';
+import { inkBounds, partsFirst, resolveContours } from './project';
+import { setSpacing } from './edits';
+import { fixedWidth } from './newFont';
 import { autoSpace } from './spacing';
 import { autoKernValues } from './autoKern';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
@@ -40,6 +42,9 @@ export const autoSides = (p, gids) => {
   });
   let project = p; const changed = [];
   groups.forEach((list, ref) => { const res = autoSpace(project, list, { ref }); project = res.project; changed.push(...res.changed); });
+  // a font for code keeps its one width: the letters stand in the middle of it
+  const cell = fixedWidth(p);
+  if (cell) partsFirst(project, changed).forEach((gid) => { const b = inkBounds(project, gid); if (b) project = setSpacing(project, gid, { lsb: Math.round((cell - (b.xMax - b.xMin)) / 2), advance: cell }); });
   return { project, changed, missing, refs };
 };
 

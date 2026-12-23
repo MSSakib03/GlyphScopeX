@@ -19,7 +19,9 @@ export const LayersPanel = ({ project, apply, current, onTrace }) => {
   const g = project.glyphs[current];
   const img = g.meta?.image;
   const bg = g.meta?.background;
-  const meta = (patch, label, record = true) => apply((p) => setMeta(p, [current], patch), label, { record });
+  const meta = (patch, label) => apply((p) => setMeta(p, [current], patch), label);
+  // the picture as it is when the change is made; a slider being moved is one step
+  const setImage = (fn, label, merge = false) => apply((p) => { const now = p.glyphs[current]?.meta?.image; return now ? setMeta(p, [current], { image: { ...now, ...fn(now) } }) : p; }, label, { merge });
   return (
     <Panel id="layers" title="Layers" summary={[img && t('Picture'), bg && t('Background')].filter(Boolean).join(', ')} defaultOpen={!!img}>
       <div className="space-y-1.5">
@@ -32,25 +34,24 @@ export const LayersPanel = ({ project, apply, current, onTrace }) => {
         {img ? (
           <>
             <Row><img src={img.src} alt="" className="w-6 h-6 object-cover rounded border border-gray-200 dark:border-gray-700" /><span className="flex-1">{t('Picture to trace')}</span>
-              <IconBtn icon={img.hidden ? EyeOff : Eye} label={img.hidden ? 'Show the picture' : 'Hide the picture'} onClick={() => meta({ image: { ...img, hidden: !img.hidden } }, t('Picture shown or hidden'))} className="w-6 h-6" size={13} />
-              <IconBtn icon={img.locked ? Lock : Unlock} label={img.locked ? 'Unlock the picture' : 'Lock the picture'} active={!!img.locked} onClick={() => meta({ image: { ...img, locked: !img.locked } }, t('Picture locked or unlocked'))} className="w-6 h-6" size={13} />
+              <IconBtn icon={img.hidden ? EyeOff : Eye} label={img.hidden ? 'Show the picture' : 'Hide the picture'} onClick={() => setImage(now => ({ hidden: !now.hidden }), t('Picture shown or hidden'))} className="w-6 h-6" size={13} />
+              <IconBtn icon={img.locked ? Lock : Unlock} label={img.locked ? 'Unlock the picture' : 'Lock the picture'} active={!!img.locked} onClick={() => setImage(now => ({ locked: !now.locked }), t('Picture locked or unlocked'))} className="w-6 h-6" size={13} />
               <IconBtn icon={Trash2} label="Remove the picture" onClick={() => meta({ image: undefined }, t('Removed the picture'))} className="w-6 h-6" size={13} />
             </Row>
-            <label className="flex items-center gap-2 text-[11px] text-gray-500">{t('Opacity')}
-              <input type="range" min={10} max={100} value={Math.round((img.opacity ?? 0.5) * 100)} onChange={(e) => meta({ image: { ...img, opacity: Number(e.target.value) / 100 } }, t('Picture opacity'), false)} className="flex-1 accent-brand-600" />
+            <label className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">{t('Opacity')}
+              <input type="range" min={10} max={100} value={Math.round((img.opacity ?? 0.5) * 100)} onChange={(e) => { const opacity = Number(e.target.value) / 100; setImage(() => ({ opacity }), t('Picture opacity'), true); }} className="flex-1 accent-brand-600" />
             </label>
             <div className="grid grid-cols-4 gap-1.5">
               {[['x', 'X'], ['y', 'Y'], ['w', 'W'], ['h', 'H']].map(([k, label]) => (
-                <NumberField key={k} label={label} value={img[k]} min={k === 'w' || k === 'h' ? 10 : -100000} onChange={(v) => {
-                  const ratio = img.w / Math.max(1, img.h);
-                  const next = k === 'w' ? { w: v, h: Math.round(v / ratio) } : k === 'h' ? { h: v, w: Math.round(v * ratio) } : { [k]: v };
-                  meta({ image: { ...img, ...next } }, t('Moved the picture'));
-                }} />
+                <NumberField key={k} label={label} value={img[k]} min={k === 'w' || k === 'h' ? 10 : -100000} onChange={(v) => setImage((now) => {
+                  const ratio = now.w / Math.max(1, now.h);
+                  return k === 'w' ? { w: v, h: Math.round(v / ratio) } : k === 'h' ? { h: v, w: Math.round(v * ratio) } : { [k]: v };
+                }, t('Moved the picture'))} />
               ))}
             </div>
             <button type="button" onClick={onTrace} className="w-full flex items-center justify-center gap-1.5 h-7 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700"><ScanLine size={13} /> {t('Trace the picture')}</button>
           </>
-        ) : <p className="text-[11px] text-gray-500">{t('Drop or paste a picture on the glyph to trace it, or use the Picture tool (I).')}</p>}
+        ) : <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Drop or paste a picture on the glyph to trace it, or use the Picture tool (I).')}</p>}
       </div>
     </Panel>
   );
@@ -63,7 +64,7 @@ export const AnchorsPanel = ({ project, apply, current }) => {
   (project.anchors || []).forEach(c => ['bases', 'marks'].forEach(role => { const at = c[role]?.[g.name]; if (at) list.push({ c, role, at }); }));
   return (
     <Panel id="anchors" title="Anchors" summary={list.length ? String(list.length) : ''} defaultOpen={list.length > 0}>
-      {!list.length ? <p className="text-[11px] text-gray-500">{t('No anchors. Use the Anchor tool (Shift+A) to place one where marks should attach.')}</p> : (
+      {!list.length ? <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('No anchors. Use the Anchor tool (Shift+A) to place one where marks should attach.')}</p> : (
         <ul className="space-y-1.5">
           {list.map(({ c, role, at }) => (
             <li key={`${c.id}${role}`} className="flex items-end gap-1.5">
@@ -86,7 +87,7 @@ export const GuidesPanel = ({ project, apply, current }) => {
   const setList = (next, label) => apply((p) => setMeta(p, [current], { guides: next }), label);
   return (
     <Panel id="guides" title="Guides" summary={guides.length ? String(guides.length) : ''} defaultOpen={false}>
-      {!guides.length && <p className="text-[11px] text-gray-500">{t('Drag from a ruler to make a guide; drag it back onto the ruler to remove it.')}</p>}
+      {!guides.length && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Drag from a ruler to make a guide; drag it back onto the ruler to remove it.')}</p>}
       <ul className="space-y-1.5">
         {guides.map((gd, i) => {
           const axis = Number.isFinite(gd.y) ? 'y' : 'x';

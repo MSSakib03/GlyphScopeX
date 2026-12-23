@@ -13,13 +13,13 @@ const ORDER = {
     ['Straight capitals', 'IELFT'], ['Round capitals', 'CGQDUJ'], ['Capitals with bowls', 'BPRS'], ['Diagonal capitals', 'AVWXYZNMK'], ['Figures', '0123456789'], ['Punctuation', '.,:;!?\'"-()'],
   ],
   Beng: [
-    ['Key letters', `বকতন${cps(0x9BE)}`], ['Shapes like ব', 'রধঝঋ'], ['Shapes like ত', 'অআওঔভ'], ['Loops and bars', 'মসলণশগপজ'], ['Triangles with a stem', `যষঘখথফ${cps(0x9DF)}`],
+    ['Key letters', `বকতন${cps(0x9BE)}`], ['Shapes like ব', 'রধঝঋ'], ['Shapes like ত', 'অআওঔভ'], ['Loops and bars', 'মসলণশগপজ'], ['Triangles with a stem', `যষঘখথফ${cps(0x9BC, 0x9DF)}`],
     ['Shapes like ড', `ডঙউঊটঠঢ${cps(0x9DC, 0x9DD)}`], ['Shapes like চ', 'চছদহইঈ'], ['The rest of the letters', 'এঐঞৎ'],
     ['Vowel signs', cps(0x9BF, 0x9C0, 0x9C1, 0x9C2, 0x9C3, 0x9C7, 0x9C8, 0x9CB, 0x9CC, 0x9CD)], ['Signs', cps(0x982, 0x983, 0x981, 0x964)], ['Figures', '০১২৩৪৫৬৭৮৯'],
   ],
   Deva: [
     ['Key letters', `नवकत${cps(0x93E)}`], ['Shapes like व', 'बरखसग'], ['Loops and bars', 'मभझपषफयथधघ'], ['Curves with a stem', 'चजलशह'], ['Without a stem', 'टठढदडङछ'],
-    ['Vowels', 'अआओऔइईउऊ'], ['The rest of the letters', 'एऐञणऋ'], ['Vowel signs', cps(0x93F, 0x940, 0x941, 0x942, 0x943, 0x947, 0x948, 0x94B, 0x94C, 0x94D)], ['Signs', cps(0x902, 0x903, 0x901, 0x964)], ['Figures', '०१२३४५६७८९'],
+    ['Vowels', 'अआओऔइईउऊ'], ['The rest of the letters', 'एऐञणऋ'], ['Vowel signs', cps(0x93F, 0x940, 0x941, 0x942, 0x943, 0x947, 0x948, 0x94B, 0x94C, 0x94D)], ['Signs', cps(0x902, 0x903, 0x901, 0x93C, 0x964)], ['Figures', '०१२३४५६७८९'],
   ],
   Arab: [
     ['Key letters', 'ابهن'], ['Shapes like ب', 'تثپيىئ'], ['Shapes like ح', 'حجخچ'], ['Small curves', 'دذرزژوؤ'], ['Teeth and loops', 'سشصضطظ'], ['Eyes and rings', 'عغفقمة'], ['Tall letters', 'كلأإآکگءی'], ['Figures', '٠١٢٣٤٥٦٧٨٩'],
@@ -53,6 +53,7 @@ const ORDER = {
   Cher: [['Key letters', 'ᏅᎤᎠᏣ'], ['Like Latin capitals', 'ᎡᎢᎪᎫᎬᎻᎷᏚᏢᏦ'], ['Round', 'ᎾᏫᎧᎣᏬᏇ']],
 };
 const SIZE = 8;
+const isDigit = (g) => /^\p{Nd}$/u.test(String.fromCodePoint(g.unicodes[0]));
 
 const letter = (g) => !g.removed && g.unicodes.length && /[\p{L}\p{M}\p{N}]/u.test(String.fromCodePoint(g.unicodes[0]));
 
@@ -73,12 +74,16 @@ export const drawGroups = (p, most = 40) => {
     const glyphs = [...new Set(gids)].filter(gid => gid !== undefined && !used.has(gid)).map((gid) => { used.add(gid); const g = p.glyphs[gid]; return { gid, ch: String.fromCodePoint(g.unicodes[0]), drawn: hasInk(p, g) }; });
     if (glyphs.length) out.push({ script, title, glyphs, done: glyphs.filter(x => x.drawn).length });
   };
+  const figures = (script, gids) => { const ten = gids.filter(gid => isDigit(p.glyphs[gid])); for (let i = 0; i < ten.length; i += 10) add(script, 'Figures', ten.slice(i, i + 10)); };
   scripts.forEach((script) => {
     const table = ORDER[script] || [['Key letters', (SCRIPT_BY_ID[script].space || []).join('')]];
     table.forEach(([title, chars]) => add(script, title, [...chars].map(ch => byChar.get(ch.codePointAt(0)))));
-    const rest = p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && scriptOf(p.glyphs[gid].unicodes[0]) === script);
+    const left = p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && scriptOf(p.glyphs[gid].unicodes[0]) === script);
+    const rest = left.filter(gid => !isDigit(p.glyphs[gid]));
     for (let i = 0; i < rest.length; i += SIZE) add(script, 'More letters', rest.slice(i, i + SIZE));
+    figures(script, left);
   });
+  figures(main, p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && !SCRIPT_BY_ID[scriptOf(p.glyphs[gid].unicodes[0])]));
   // punctuation, symbols and the like that still wait for a drawing
   const signs = p.glyphs.map((g, gid) => gid).filter(gid => gid > 0 && !used.has(gid) && p.glyphs[gid].unicodes.length && needsDrawing(p.glyphs[gid]));
   for (let i = 0; i < signs.length; i += SIZE) add(main, 'Signs and punctuation', signs.slice(i, i + SIZE));
