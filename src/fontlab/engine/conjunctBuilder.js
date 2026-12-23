@@ -12,6 +12,7 @@
 import { resolveContours, inkBounds } from './project';
 import { transformContours, multiply, makeMatrix, exactBounds } from './outline';
 import { lineHits } from './contourOps';
+import { inkSpans } from './stems';
 import { replaceGlyphs } from './edits';
 import { setMeta, sourceOf } from './source';
 import { mastersOf, masterGlyph, setMasterGlyph, hasMasters } from './masters';
@@ -22,6 +23,7 @@ import { refit } from './curveFit';
 
 export const PRESETS = [
   { id: 'stack', label: 'One above the other' },
+  { id: 'shared', label: 'One shared stem' },
   { id: 'side', label: 'Side by side' },
   { id: 'half', label: 'Half first letter' },
   { id: 'below', label: 'Small below' },
@@ -42,7 +44,11 @@ export const lettersOf = (text) => {
   return [...text].filter((ch) => { const cp = ch.codePointAt(0); return cp !== v && cp !== 0x200C && cp !== 0x200D && ch.trim(); });
 };
 
-/** The usual shape of a conjunct: reph for র্ first, small below for ্র, after for ্য, else stacked. */
+// Bangla letters whose stem ends them on the right, and those that begin with a stem on the left: স + চ
+// is written with one stem for both. Pairs that stand next to each other keep their own.
+const STEM_RIGHT = new Set('খগঘণথধনপবমযলশষস'); const STEM_LEFT = new Set('চছটঢদ');
+const BESIDE = new Set(['চচ', 'চছ', 'চঞ', 'জজ', 'ডড', 'কচ', 'কথ', 'কপ', 'বব', 'দগ', 'দঘ']);
+/** The usual shape of a conjunct: reph for র্ first, small below for ্র, after for ্য, one stem for স্চ, else stacked. */
 export const presetFor = (text) => {
   const cps = lettersOf(text).map(ch => ch.codePointAt(0));
   const indic = (cp) => cp >= 0x900 && cp < 0xD80;
@@ -50,6 +56,11 @@ export const presetFor = (text) => {
   const last = cps[cps.length - 1];
   if (indic(last) && (last & 0x7F) === RA) return 'below';
   if (last === 0x0980 + YA) return 'after';
+  if (cps.length === 2) {
+    const [a, b] = lettersOf(text);
+    if (STEM_RIGHT.has(a) && STEM_LEFT.has(b)) return 'shared';
+    if (BESIDE.has(a + b)) return 'side';
+  }
   return 'stack';
 };
 
@@ -83,6 +94,35 @@ export const headlineShare = (contours) => {
   return share > 0.35 ? 0 : share;
 };
 
+/**
+ * The upright strokes a letter begins and ends with: { left, right }, each [from, to] or null.
+ * An upright stroke keeps its place over most of the rows between the headline and the foot; the one
+ * a letter begins with may be short, as in দ and ছ, and stand only under the headline.
+ */
+export const outerStems = (contours) => {
+  const b = exactBounds(contours);
+  if (!b) return { left: null, right: null };
+  const w = b.xMax - b.xMin; const h = b.yMax - b.yMin; const rows = 15;
+  const near = 0.03 * w;
+  const steadyIn = (from, to) => {
+    const spans = Array.from({ length: rows }, (_, i) => inkSpans(contours, 'x', b.yMin + h * (from + ((to - from) * i) / (rows - 1))).filter(([lo, hi]) => hi - lo < 0.4 * w));
+    const steady = [];
+    spans.flat().forEach(([lo, hi]) => {
+      if (steady.some(s => Math.abs(s[0] - lo) < near && Math.abs(s[1] - hi) < near)) return;
+      const same = spans.filter(row => row.some(([a, c]) => Math.abs(a - lo) < near && Math.abs(c - hi) < near)).length;
+      if (same >= rows * 0.5) steady.push([r(lo), r(hi)]);
+    });
+    return steady.sort((p, q) => p[0] - q[0]);
+  };
+  const begins = (s) => (s && s[0] - b.xMin < 0.3 * w && s[1] - b.xMin < 0.5 * w ? s : null);
+  const steady = steadyIn(0.12, 0.74);
+  const last = steady[steady.length - 1];
+  return {
+    left: begins(steady[0]) || begins(steadyIn(0.55, 0.85)[0]),
+    right: last && b.xMax - last[1] < 0.3 * w && last[0] - b.xMin > 0.4 * w ? last : null,
+  };
+};
+
 /** The part's ink box with its crop, before it is placed. */
 const croppedBox = (b, crop = NO_CROP) => {
   const w = b.xMax - b.xMin; const h = b.yMax - b.yMin;
@@ -113,9 +153,10 @@ const placedBox = (part, b) => {
 
 /**
  * Place the parts by a preset. `boxes` are the parts' ink boxes and `bars` the share of each
- * that is headline (cut from a letter that goes under another).
+ * that is headline (cut from a letter that goes under another); `stems` are their outer upright strokes
+ * and `inks` their outlines, for letters that must touch.
  */
-export const layoutPreset = (parts, boxes, preset, { bars = [], headline = null } = {}) => {
+export const layoutPreset = (parts, boxes, preset, { bars = [], headline = null, stems = [], inks = [] } = {}) => {
   const n = parts.length;
   if (!n || boxes.some(b => !b)) return parts;
   const clean = parts.map(p => ({ ...newPart(p.glyph) }));
@@ -132,10 +173,19 @@ export const layoutPreset = (parts, boxes, preset, { bars = [], headline = null 
     const share = (H + lap * (idx.length - 1)) / idx.length;
     const out = []; let at = top;
     const wide = Math.max(...idx.map(i => boxes[i].xMax - boxes[i].xMin));
+    // letters that all end in a stem stand on one: their stems in one line
+    const lined = idx.every(i => stems[i]?.right);
+    let line = null;
     idx.forEach((i, k) => {
       let part = k ? cut(clean[i], i) : clean[i];
       part = { ...part, sx: Math.max(0.55, Math.min(1, 0.9 - 0.08 * (idx.length - 2))), sy: share / height(i, part) };
       part = placeAt(part, boxes[i], { xMid: wide / 2, yMax: at });
+      if (lined) {
+        const [lo, hi] = stems[i].right;
+        const mid = part.x + ((lo + hi) / 2 - (boxes[i].xMin + boxes[i].xMax) / 2) * part.sx;
+        line ??= mid;
+        part = { ...part, x: r(part.x + line - mid) };
+      }
       out.push([i, part]);
       at -= share - lap;
     });
@@ -143,7 +193,43 @@ export const layoutPreset = (parts, boxes, preset, { bars = [], headline = null 
   };
   const byIndex = (pairs) => { const out = clean.slice(); pairs.forEach(([i, part]) => { out[i] = part; }); return out; };
 
-  if (preset === 'side' || preset === 'half' || preset === 'after') {
+  if (preset === 'shared' && n === 2 && stems[1]?.left) {
+    // the first letter without its own stem, smaller and raised, its strokes running into the second's
+    const own = stems[0]?.right; const b = boxes[0]; const w = Math.max(1, b.xMax - b.xMin);
+    let small = { ...clean[0], sx: 0.8, crop: { ...NO_CROP, r: own ? Math.min(0.6, Math.max(0, (b.xMax - own[0]) / w)) : 0 } };
+    small = { ...small, sy: (0.66 * H) / height(0, small) };
+    small = placeAt(small, b, { xMin: 0, yMax: Math.min(top, b.yMax) });
+    const stem = stems[1].left;
+    const meet = placedBox(small, b).xMax - 0.35 * (stem[1] - stem[0]);
+    return [small, placeAt(clean[1], boxes[1], { xMin: meet - (stem[0] - boxes[1].xMin), yMin: boxes[1].yMin })];
+  }
+  if ((preset === 'side' || preset === 'shared') && inks.length === n) {
+    // each letter a little smaller than the last one, moved up to the next until their strokes meet
+    // below the headline, not only along it
+    const out = [];
+    const sweep = 16;
+    clean.forEach((part, i) => {
+      const last = i === n - 1;
+      let q = placeAt({ ...part, sx: last ? 0.9 : 0.8, sy: last ? 1 : 0.8 }, boxes[i], last ? { xMin: 0, yMin: boxes[i].yMin } : { xMin: 0, yMax: Math.min(top, boxes[i].yMax) });
+      if (i) {
+        const a = transformContours(inks[i - 1], partMatrix(out[i - 1], boxes[i - 1])); const c = transformContours(inks[i], partMatrix(q, boxes[i]));
+        const pa = placedBox(out[i - 1], boxes[i - 1]);
+        const low = Math.max(pa.yMin, placedBox(q, boxes[i]).yMin); const high = top - (Math.max(bars[i - 1] || 0, bars[i] || 0) + 0.05) * H;
+        let gap = Infinity;
+        for (let k = 0; k <= sweep && high > low; k++) {
+          const y = low + ((high - low) * k) / sweep; const sa = inkSpans(a, 'x', y); const sc = inkSpans(c, 'x', y);
+          if (sa.length && sc.length) gap = Math.min(gap, sc[0][0] - sa[sa.length - 1][1]);
+        }
+        const wide = pa.xMax - pa.xMin;
+        // (never so far that one letter hides the other)
+        const to = Number.isFinite(gap) ? Math.max(-gap - 0.035 * H, pa.xMin + 0.6 * wide) : pa.xMax - 0.02 * H;
+        q = { ...q, x: r(q.x + to) };
+      }
+      out.push(q);
+    });
+    return out;
+  }
+  if (preset === 'side' || preset === 'shared' || preset === 'half' || preset === 'after') {
     let x = 0; const out = [];
     clean.forEach((part, i) => {
       const last = i === n - 1;
@@ -203,7 +289,7 @@ export const resolveConjunct = (p, conj, { master = null } = {}) => {
   });
   if (missing.length) return { items, missing };
   const parts = conj.auto === false ? conj.parts
-    : layoutPreset(conj.parts, items.map(i => i.box), conj.preset || 'stack', { bars: items.map(i => headlineShare(i.contours)), headline: sourceOf(p).settings?.headline ?? null });
+    : layoutPreset(conj.parts, items.map(i => i.box), conj.preset || 'stack', { bars: items.map(i => headlineShare(i.contours)), headline: sourceOf(p).settings?.headline ?? null, stems: items.map(i => outerStems(i.contours)), inks: items.map(i => i.contours) });
   return { items: items.map((it, i) => ({ ...it, part: parts[i] })), missing };
 };
 

@@ -5,7 +5,7 @@ import { brushStroke, removeOverlaps } from '../../src/fontlab/engine/pathops.js
 import { refit } from '../../src/fontlab/engine/curveFit.js';
 import { fixOutline } from '../../src/fontlab/engine/outlineChecks.js';
 
-export const PEN = { width: 78, nib: { angle: -28, contrast: 0.58 }, bud: 47, bar: 64 };
+export const PEN = { width: 74, nib: { angle: -28, contrast: 0.54 }, bud: 45, bar: 60 };
 
 /** "x,y x,y! /x,y bx,y z" → knots */
 export const parseLine = (text) => {
@@ -13,9 +13,9 @@ export const parseLine = (text) => {
   text.trim().split(/\s+/).forEach((tok) => {
     if (tok[0] === '*') { weight = +tok.slice(1); return; }
     if (tok === 'z') { closed = true; return; }
-    const m = /^(\/?)(b?)(-?[\d.]+),(-?[\d.]+)(!?)$/.exec(tok);
+    const m = /^(\/?)(b?)(-?[\d.]+),(-?[\d.]+)([!~]?)$/.exec(tok);
     if (!m) throw new Error(`Bad point ${tok} in ${text}`);
-    knots.push({ x: +m[3], y: +m[4], corner: !!m[5] || !!m[1], line: !!m[1], bud: !!m[2] });
+    knots.push({ x: +m[3], y: +m[4], corner: m[5] === '!' || !!m[1], line: !!m[1], flow: m[5] === '~', bud: !!m[2] });
   });
   return { weight, closed, knots };
 };
@@ -58,7 +58,7 @@ export const flatten = ({ knots, closed }, step = 7) => {
   const push = (cs) => cs.forEach((c) => { const L = Math.hypot(c[3].x - c[0].x, c[3].y - c[0].y); const n = Math.max(3, Math.ceil(L / step)); for (let i = 1; i <= n; i++) out.push(at(c, i / n)); });
   for (let i = 1; i < knots.length; i++) {
     const k = knots[i];
-    if (k.line) { if (run.length > 1) push(hobby(run)); const a = out[out.length - 1]; const n = Math.max(1, Math.round(Math.hypot(k.x - a.x, k.y - a.y) / 12)); for (let j = 1; j <= n; j++) out.push({ x: a.x + (k.x - a.x) * j / n, y: a.y + (k.y - a.y) * j / n }); run = [k]; continue; }
+    if (k.line) { if (run.length > 1) push(hobby(run)); const a = out[out.length - 1]; if (k.flow) { const L = Math.hypot(k.x - a.x, k.y - a.y); const q = { ...k, x: k.x - (k.x - a.x) * 24 / L, y: k.y - (k.y - a.y) * 24 / L }; out.push(q); run = [q, k]; continue; } const n = Math.max(1, Math.round(Math.hypot(k.x - a.x, k.y - a.y) / 12)); for (let j = 1; j <= n; j++) out.push({ x: a.x + (k.x - a.x) * j / n, y: a.y + (k.y - a.y) * j / n }); run = [k]; continue; }
     run.push(k);
     if (k.corner) { push(hobby(run)); run = [k]; }
   }

@@ -4,7 +4,8 @@ import { makeTestFontBuffer } from './fixture.js';
 import { openProject, compileProject, inkBounds } from '../src/fontlab/engine/project.js';
 import { addGlyph, setOutline, setSpacing, renameGlyph } from '../src/fontlab/engine/edits.js';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
-import { lettersOf, presetFor, headlineShare, strokeWeight, makeConjuncts, conjunctGlyph, buildConjunct, followConjuncts, composeConjunct, readConjunct, PRESETS } from '../src/fontlab/engine/conjunctBuilder.js';
+import { lettersOf, presetFor, headlineShare, strokeWeight, makeConjuncts, conjunctGlyph, buildConjunct, followConjuncts, composeConjunct, readConjunct, outerStems, PRESETS } from '../src/fontlab/engine/conjunctBuilder.js';
+import { inkSpans } from '../src/fontlab/engine/stems.js';
 import { fitPicture, pageScale, letterSpan } from '../src/fontlab/engine/pictureFit.js';
 import { inkMask } from '../src/fontlab/engine/imageTrace.js';
 
@@ -27,6 +28,47 @@ describe('Building conjuncts from letters', () => {
   it('reads the letters and picks the usual shape', () => {
     expect(lettersOf('ক্ত')).toEqual(['ক', 'ত']);
     expect(['ক্ত', 'র্ক', 'ক্র', 'ক্য', 'क्ष'].map(presetFor)).toEqual(['stack', 'reph', 'below', 'after', 'stack']);
+  });
+
+  it('writes a letter that ends in a stem and one that begins with it on one stem', async () => {
+    expect(['স্চ', 'স্ট', 'ন্দ', 'ল্চ', 'চ্চ', 'ন্ন'].map(presetFor)).toEqual(['shared', 'shared', 'shared', 'shared', 'side', 'stack']);
+    // স: a headline, a stroke on the left and a stem at the right; চ: a stem at the left and a bowl
+    const sa = [box(0, 600, 500, 660), box(400, 0, 460, 610), box(60, 280, 410, 340)];
+    const ca = [box(0, 600, 460, 660), box(80, 0, 140, 610), box(130, 0, 400, 60)];
+    expect(outerStems(sa)).toMatchObject({ left: null, right: [400, 460] });
+    expect(outerStems(ca)).toMatchObject({ left: [80, 140], right: null });
+    let p = await open(makeTestFontBuffer());
+    [[0x9B8, sa], [0x99A, ca], [HAS, []]].forEach(([cp, contours]) => { p = addGlyph(p, { unicodes: [cp], advance: 520, contours }); });
+    const res = makeConjuncts(p, ['স্চ']); const g = res.project.glyphs[res.gids[0]];
+    expect(g.contours).toHaveLength(1);
+    expect(inkSpans(g.contours, 'x', 150)).toHaveLength(1); // one stem for both, not two
+    expect(inkSpans(g.contours, 'y', inkSpans(g.contours, 'x', 150)[0][0] - 60).length).toBeGreaterThan(1); // the first letter's stroke is there
+  });
+
+  it('moves letters side by side until their strokes touch', async () => {
+    // a letter with a wide headline and a narrow body: only the headlines would meet
+    const cha = [box(0, 600, 500, 660), box(120, 0, 180, 610), box(170, 0, 380, 60), box(320, 50, 380, 300)];
+    let p = await open(makeTestFontBuffer());
+    [[0x99A, cha], [HAS, []]].forEach(([cp, contours]) => { p = addGlyph(p, { unicodes: [cp], advance: 520, contours }); });
+    const res = makeConjuncts(p, ['চ্চ']); const c = res.project.glyphs[res.gids[0]].contours;
+    // below the headline the two bodies are one piece: some row has the first letter's right stroke in the second's stem
+    const rows = Array.from({ length: 20 }, (_, i) => Math.max(...inkSpans(c, 'x', 150 + i * 15).map(([a, b]) => b - a)));
+    expect(Math.max(...rows)).toBeGreaterThan(85);
+  });
+
+  it('finds the short stem a letter like দ begins with', () => {
+    const da = [box(0, 600, 460, 660), box(60, 330, 120, 610), box(120, 330, 330, 390), box(300, 0, 360, 390)];
+    expect(outerStems(da).left).toEqual([60, 120]);
+  });
+
+  it('puts the stems of stacked letters in one line', async () => {
+    const na = (x) => [box(0, 600, 500, 660), box(x, 0, x + 60, 610), box(60, 280, x + 10, 340)];
+    let p = await open(makeTestFontBuffer());
+    [[0x9A8, na(400)], [0x9AC, na(350)], [HAS, []]].forEach(([cp, contours]) => { p = addGlyph(p, { unicodes: [cp], advance: 520, contours }); });
+    const res = makeConjuncts(p, ['ন্ব']); const c = res.project.glyphs[res.gids[0]].contours;
+    const right = (y) => inkSpans(c, 'x', y).at(-1);
+    const [a, b] = [right(420), right(60)];
+    expect(Math.abs((a[0] + a[1]) / 2 - (b[0] + b[1]) / 2)).toBeLessThan(6);
   });
 
   it('finds the headline of a letter, and none where there is no bar', () => {
