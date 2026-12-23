@@ -11,6 +11,8 @@
 import { Writer } from './binary';
 import { readLayout, readGdef } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
+import { SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
+import { inkBounds } from './project';
 
 /** Features the lookups go in: Indic shapers ask for abvm/blwm, others for mark/mkmk. */
 export const ANCHOR_FEATURES = { base: ['abvm', 'blwm', 'mark'], mark: ['abvm', 'blwm', 'mkmk'] };
@@ -32,12 +34,21 @@ export const BANGLA_BASES = [...range(0x985, 0x98C), 0x98F, 0x990, ...range(0x99
 // (ISCII), so the below signs sit at the same offsets in each block.
 const INDIC_BELOW = [0x3C, 0x41, 0x42, 0x43, 0x44, 0x4D, 0x62, 0x63];
 const BELOW_SETS = [
-  [0x0316, 0x0319], [0x031C, 0x0333], [0x0339, 0x033C], [0x0345, 0x0345], [0x0347, 0x0349], [0x034D, 0x034E], [0x0353, 0x0356], [0x0359, 0x035A], // Latin combining marks
-  [0x064D, 0x064D], [0x0650, 0x0650], [0x0655, 0x0656], [0x065C, 0x065C], [0x065F, 0x065F], // Arabic
-  [0x05B0, 0x05B8], [0x05BB, 0x05BB], [0x05BD, 0x05BD], [0x05C5, 0x05C5], // Hebrew niqqud below
-  [0x0E38, 0x0E3A], [0x0EB8, 0x0EBC], // Thai, Lao
-  [0x0F71, 0x0F71], [0x0F74, 0x0F75], [0x0F90, 0x0FBC], // Tibetan subjoined letters
-  [0x17BB, 0x17BD], [0x102F, 0x1030], [0x1037, 0x1037], // Khmer, Myanmar
+  [0x0316, 0x0319], [0x031C, 0x0333], [0x0339, 0x033C], [0x0345, 0x0345], [0x0347, 0x0349], [0x034D, 0x034E], [0x0353, 0x0356], [0x0359, 0x035A], [0x035C, 0x035C], [0x035F, 0x035F], [0x0362, 0x0362], // combining marks
+  [0x1AB5, 0x1ABA], [0x1ABD, 0x1ABD], [0x1ABF, 0x1AC0], [0x1DC2, 0x1DC2], [0x1DCA, 0x1DCA], [0x1DCF, 0x1DCF], [0x1DF9, 0x1DF9], [0x1DFD, 0x1DFD], [0x1DFF, 0x1DFF],
+  [0x0591, 0x0591], [0x0596, 0x0596], [0x059B, 0x059B], [0x05A2, 0x05A7], [0x05AA, 0x05AA], [0x05B0, 0x05B8], [0x05BB, 0x05BB], [0x05BD, 0x05BD], [0x05C5, 0x05C5], [0x05C7, 0x05C7], // Hebrew
+  [0x061A, 0x061A], [0x064D, 0x064D], [0x0650, 0x0650], [0x0655, 0x0656], [0x065C, 0x065C], [0x065F, 0x065F], [0x06E3, 0x06E3], [0x06EA, 0x06EA], [0x06ED, 0x06ED], [0x0899, 0x089B], [0x08CF, 0x08D3], [0x08E3, 0x08E3], [0x08E6, 0x08E6], [0x08E9, 0x08E9], [0x08ED, 0x08EF], [0x08F6, 0x08F6], [0x08F9, 0x08FA], // Arabic
+  [0x0731, 0x0731], [0x0734, 0x0734], [0x0737, 0x0739], [0x073B, 0x073C], [0x073E, 0x073E], [0x0742, 0x0742], [0x0744, 0x0744], [0x0746, 0x0746], [0x0748, 0x0748], // Syriac
+  [0x07A8, 0x07A9], [0x07F2, 0x07F2], [0x0859, 0x085B], // Thaana, N'Ko, Mandaic
+  [0x0E38, 0x0E3A], [0x0EB8, 0x0EBA], [0x0EBC, 0x0EBC], // Thai, Lao
+  [0x0F18, 0x0F19], [0x0F35, 0x0F35], [0x0F37, 0x0F37], [0x0F71, 0x0F71], [0x0F74, 0x0F75], [0x0F84, 0x0F84], [0x0F8D, 0x0FBC], [0x0FC6, 0x0FC6], // Tibetan, with its subjoined letters
+  [0x102F, 0x1030], [0x1037, 0x1037], [0x103D, 0x103E], [0x1058, 0x1059], [0x105E, 0x1060], [0x1082, 0x1082], [0x108D, 0x108D], // Myanmar
+  [0x1713, 0x1714], [0x1733, 0x1734], [0x1753, 0x1753], [0x1773, 0x1773], [0x17BB, 0x17BD], [0x1922, 0x1922], [0x193B, 0x193B], [0x1A18, 0x1A18], // Philippine scripts, Khmer, Limbu, Buginese
+  [0x1A56, 0x1A56], [0x1A5B, 0x1A5E], [0x1A69, 0x1A6A], [0x1A6C, 0x1A6C], [0x1A7F, 0x1A7F], // Tai Tham
+  [0x1B38, 0x1B3A], [0x1B6C, 0x1B6C], [0x1BA2, 0x1BA3], [0x1BA5, 0x1BA5], [0x1BAC, 0x1BAD], [0x1C37, 0x1C37], [0xA9B8, 0xA9B9], [0xA9BD, 0xA9BD], [0xAA2D, 0xAA2D], [0xAA32, 0xAA32], [0xAA35, 0xAA36], [0xAAB4, 0xAAB4], [0xABE8, 0xABE8], [0xABED, 0xABED], // Balinese, Sundanese, Lepcha, Javanese, Cham, Tai Viet, Meetei
+  [0xA825, 0xA825], [0xA82C, 0xA82C], [0xA8C4, 0xA8C4], [0xA92B, 0xA92D], // Syloti Nagri, Saurashtra, Kayah Li
+  [0x1103C, 0x11041], [0x110B3, 0x110B4], [0x110B9, 0x110BA], [0x1112A, 0x1112B], [0x11131, 0x11132], [0x111B6, 0x111BB], [0x111CA, 0x111CA], [0x1122F, 0x1122F], [0x112E3, 0x112E4], [0x1133C, 0x1133C], [0x11438, 0x1143D], [0x11442, 0x11442], [0x11446, 0x11446], [0x114B3, 0x114B8], [0x114C2, 0x114C3], [0x115B2, 0x115B5], [0x115BF, 0x115C0],
+  [0x11633, 0x11638], [0x1163F, 0x1163F], [0x116B0, 0x116B1], [0x116B7, 0x116B7], [0x11724, 0x11725], [0x1182F, 0x11832], [0x11839, 0x1183A], [0x11F36, 0x11F3A], // Brahmi, Kaithi, Chakma, Sharada, Khojki, Khudawadi, Grantha, Newa, Tirhuta, Siddham, Modi, Takri, Ahom, Dogra, Kawi
 ];
 
 /**
@@ -62,17 +73,27 @@ export const markSide = (p, gid) => {
 /**
  * Marks and letters of one script, for a quick start: { above: names[], below: names[], bases: names[] }.
  * Marks are combining characters of the script (or shared marks for Latin, Greek and Cyrillic);
- * letters are its encoded letters that aren't marks.
+ * letters are its encoded letters that aren't marks, and the glyphs made from them (joining forms,
+ * conjuncts). Forms without a width of their own (below forms, a reph) count as marks.
  */
-export const scriptMarksAndBases = (p, scriptId, scriptOf) => {
+const CLUSTER_MARK = { below: 'below', reph: 'above', kinzi: 'above' };
+export const scriptMarksAndBases = (p, scriptId) => {
   const above = []; const below = []; const bases = [];
   const sharedMarks = ['Latn', 'Grek', 'Cyrl'].includes(scriptId);
   p.glyphs.forEach((g, gid) => {
-    if (g.removed || !g.unicodes.length) return;
+    if (g.removed) return;
+    if (!g.unicodes.length) {
+      if (gid === 0 || scriptOfName(g.name) !== scriptId) return;
+      const suffix = g.name.split('.').slice(1).pop(); const side = CLUSTER_MARK[suffix];
+      if (side && !g.advance) (side === 'below' ? below : above).push(g.name);
+      else if (suffix !== 'half' && g.advance) bases.push(g.name);
+      return;
+    }
     const cp = g.unicodes[0]; const ch = String.fromCodePoint(cp);
     const sc = scriptOf(cp);
-    if (/\p{M}/u.test(ch) && (sc === scriptId || (sharedMarks && (sc === 'Zinh' || sc === 'Zyyy')))) (markSide(p, gid) === 'below' ? below : above).push(g.name);
-    else if (sc === scriptId && /\p{L}/u.test(ch)) bases.push(g.name);
+    if (/[\p{Mn}\p{Me}]/u.test(ch)) { if (sc === scriptId || (sharedMarks && (sc === 'Zinh' || sc === 'Zyyy'))) (markSide(p, gid) === 'below' ? below : above).push(g.name); }
+    // vowel signs with a width of their own (ा া) carry marks like letters do
+    else if (sc === scriptId && /[\p{L}\p{Mc}]/u.test(ch)) bases.push(g.name);
   });
   return { above, below, bases };
 };
@@ -163,10 +184,12 @@ export const addAnchorClass = (p, cls) => ({ ...p, anchors: [...(p.anchors || []
 export const removeAnchorClass = (p, id) => ({ ...p, anchors: (p.anchors || []).filter(c => c.id !== id) });
 export const renameAnchorClass = (p, id, name) => withClass(p, id, c => ({ ...c, name }));
 /** Set (or with `at` null, remove) the anchor of glyphs in a group, as 'marks' or 'bases'. */
-export const setAnchors = (p, id, role, entries) => withClass(p, id, c => {
+export const setAnchors = (p, id, role, entries, { auto = false } = {}) => withClass(p, id, c => {
   const next = { ...c[role] };
   entries.forEach(([name, at]) => { if (at) next[name] = [round(at[0]), round(at[1])]; else delete next[name]; });
-  return { ...c, [role]: next };
+  // in a group that follows the outlines, a point set by hand stays where it was put
+  const own = c.auto && !auto ? { own: { ...(c.own || {}), [role]: [...new Set([...(c.own?.[role] || []), ...entries.map(([n]) => n)])] } } : {};
+  return { ...c, [role]: next, ...own };
 });
 
 /**
@@ -196,13 +219,13 @@ export const spreadAnchor = (p, id, refName, names, inkOf) => {
  * round. Glyphs not drawn yet get the centre of their width at the cap height or the baseline.
  * @param {(name: string) => ({xMin, yMin, xMax, yMax}|null)} inkOf
  */
-export const autoPlaceAnchors = (p, id, inkOf) => {
+export const autoPlaceAnchors = (p, id, inkOf, { only = null, side = null } = {}) => {
   const c = (p.anchors || []).find(x => x.id === id);
   if (!c) return p;
   const gid = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !gid.has(g.name)) gid.set(g.name, i); });
   const marks = Object.keys(c.marks);
   const sides = marks.map(n => (gid.has(n) ? markSide(p, gid.get(n)) : 'above'));
-  const below = sides.filter(x => x === 'below').length > sides.length / 2;
+  const below = side ? side === 'below' : sides.filter(x => x === 'below').length > sides.length / 2;
   const gap = Math.round(p.upm * 0.02);
   const top = p.os2?.sCapHeight || Math.round(p.upm * 0.7);
   const place = (n, role) => {
@@ -214,9 +237,68 @@ export const autoPlaceAnchors = (p, id, inkOf) => {
     if (role === 'bases') return [n, [x, below ? Math.round(b.yMin - gap) : Math.round(b.yMax + gap)]];
     return [n, [x, below ? Math.round(b.yMax) : Math.round(b.yMin)]];
   };
-  let q = setAnchors(p, id, 'marks', marks.map(n => place(n, 'marks')));
-  q = setAnchors(q, id, 'bases', Object.keys(c.bases).map(n => place(n, 'bases')));
+  const names = (role) => Object.keys(c[role]).filter(n => (!only || only.has(n)) && !(only || side ? c.own?.[role]?.includes(n) : false));
+  let q = setAnchors(p, id, 'marks', names('marks').map(n => place(n, 'marks')), { auto: true });
+  q = setAnchors(q, id, 'bases', names('bases').map(n => place(n, 'bases')), { auto: true });
   return q;
+};
+
+const inkByName = (p) => { const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); }); return (n) => (at.has(n) ? inkBounds(p, at.get(n)) : null); };
+const EUROPE = ['Latn', 'Grek', 'Cyrl'];
+
+/**
+ * Places for every mark of the given scripts, in one go: marks above and below the letters (their
+ * joining forms and conjuncts too), and marks on top of other marks, so two never print over each
+ * other. The groups are `auto`: their points come from the outlines and follow them as they are
+ * drawn, except the points moved by hand. Running it again adds what is new.
+ * @returns {{ project, marks: number, bases: number }}
+ */
+export const placeMarks = (p, ids) => {
+  let q = p; const inkOf = inkByName(p); let marks = 0; let bases = 0;
+  // the accents that Latin, Greek and Cyrillic share go in one set of groups
+  const europe = ids.filter(id => EUROPE.includes(id));
+  const sets = [...(europe.length ? [{ key: 'European', ids: europe }] : []), ...ids.filter(id => !EUROPE.includes(id)).map(id => ({ key: SCRIPT_BY_ID[id]?.name || id, ids: [id] }))];
+  sets.forEach(({ key, ids: list }) => {
+    const found = list.map(id => scriptMarksAndBases(q, id));
+    const all = (what) => [...new Set(found.flatMap(f => f[what]))];
+    // the dotted circle and the kashida carry marks too
+    const letters = all('bases'); p.glyphs.forEach((g) => { if (!g.removed && (g.unicodes.includes(0x25CC) || (g.unicodes.includes(0x0640) && list.includes('Arab'))) && !letters.includes(g.name)) letters.push(g.name); });
+    let counted = false;
+    ['above', 'below'].forEach((side) => {
+      const names = all(side);
+      if (!names.length || !letters.length) return;
+      marks += names.length; if (!counted) { bases += letters.length; counted = true; }
+      [['base', letters], ['mark', names]].forEach(([kind, on]) => {
+        const id = `auto-${key}-${side}-${kind}`;
+        if (!(q.anchors || []).some(c => c.id === id)) q = addAnchorClass(q, { id, name: `${key}: ${side}${kind === 'mark' ? ', on other marks' : ''}`, kind, marks: {}, bases: {}, auto: { scripts: list, side } });
+        const old = q.anchors.find(c => c.id === id); const keep = (role, l) => Object.fromEntries(l.map(n => [n, old[role][n] || [0, 0]]));
+        q = withClass(q, id, c => ({ ...c, marks: keep('marks', names), bases: keep('bases', on) }));
+        q = autoPlaceAnchors(q, id, inkOf, { side });
+      });
+    });
+  });
+  return { project: q, marks, bases };
+};
+
+/** The scripts of a font that have both letters and marks to place on them. */
+export const scriptsWithMarks = (p) => {
+  const letters = new Set(); const marks = new Set();
+  p.glyphs.forEach((g) => { if (g.removed) return; g.unicodes.forEach((cp) => { const ch = String.fromCodePoint(cp); const id = scriptOf(cp); if (/[\p{Mn}\p{Me}]/u.test(ch)) marks.add(id); else if (/\p{L}/u.test(ch)) letters.add(id); }); });
+  return [...letters].filter(id => SCRIPT_BY_ID[id] && (marks.has(id) || (EUROPE.includes(id) && (marks.has('Zinh') || marks.has('Zyyy')))));
+};
+
+/** After a change: the points of groups that follow the outlines move with the glyphs that changed. */
+export const followMarks = (prev, next) => {
+  const autos = (next.anchors || []).filter(c => c.auto);
+  if (!prev || prev.glyphs === next.glyphs || !autos.length) return next;
+  const changed = new Set(); const names = new Set(); let more = prev.glyphs.length !== next.glyphs.length;
+  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (was === g) return; if (!was || was.name !== g.name || was.removed !== g.removed || was.unicodes !== g.unicodes) more = true; if (!was || was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance) { changed.add(i); names.add(g.name); } });
+  if (!changed.size && !more) return next;
+  for (let pass = 0; pass < 4; pass++) { const n = changed.size; next.glyphs.forEach((g, i) => { if (!changed.has(i) && g.components?.some(c => changed.has(c.glyph))) { changed.add(i); names.add(g.name); } }); if (changed.size === n) break; }
+  // a new glyph, or a mark that may now sit on the other side: work the groups out afresh
+  if (more || autos.some(c => Object.keys(c.marks).some(n => names.has(n)))) return placeMarks(next, [...new Set(autos.flatMap(c => c.auto.scripts))]).project;
+  const inkOf = inkByName(next);
+  return autos.reduce((q, c) => (Object.keys(c.bases).some(n => names.has(n)) ? autoPlaceAnchors(q, c.id, inkOf, { only: names, side: c.auto.side }) : q), next);
 };
 
 // ---------------------------------------------------------------------------

@@ -72,7 +72,8 @@ Viewing glyphs, testing, comparing and exporting work well in a phone's browser.
 
 Make a font from nothing or change one you have. Projects are saved on your device as you work, with undo and redo.
 
-* **Easy to begin.** Pick from 296 languages and 60 scripts; the Studio sets up the letters, proportions and guides, and names the letter to draw next. Or open Kolmi, a finished Bangla font, and look around.
+* **Easy to begin.** Pick from 296 languages and 166 scripts; the Studio sets up the letters, proportions, joining forms and places for the marks, and names the letter to draw next. Or open Kolmi, a finished Bangla font, and look around.
+* **Calligraphy.** Ten brushes, from a reed pen to an ink brush, each with its own width, angle, edge, ends and answer to pen pressure. Change one and save it as your own.
 * **Drawing.** Pen, brush, pencil, shapes, knife, stem tool, tracing, layers, guides and parts, with keys that FontLab users know.
 * **From paper.** Photograph letters one by one or a whole notebook page, and each becomes an outline in its place.
 * **Conjuncts.** Build a conjunct from its letters, with both on screen, or draw it by hand. The joining rule is made for you, and a test tries about 280 everyday Bangla conjuncts.

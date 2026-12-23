@@ -4,6 +4,7 @@
 // character Unicode knows is placed without a data file.
 
 import { UNICODE_BLOCKS } from '../../blocks';
+import { MORE_SCRIPTS } from './moreScripts';
 
 // Shaping models (what the shaper does and what the font must supply):
 //  simple  – letters and marks; ccmp, locl, kern, mark/mkmk, liga
@@ -56,7 +57,7 @@ export const SCRIPTS = [
   { id: 'Sinh', name: 'Sinhala', ot: ['sinh'], dir: 'ltr', model: 'use', virama: 0x0DCA, vowels: [[0x0D85, 0x0D96]], consonants: [[0x0D9A, 0x0DC6]], metrics: M(900, -350, 500, 650), sample: 'ආයුබෝවන් ලෝකය', space: ['න', 'ප'] },
   { id: 'Olck', name: 'Ol Chiki', ot: ['olck'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 600, 700), sample: 'ᱚᱞ ᱪᱤᱠᱤ', space: ['ᱚ', 'ᱟ'] },
   { id: 'Limb', name: 'Limbu', ot: ['limb'], dir: 'ltr', model: 'use', metrics: M(850, -300, 520, 650), sample: 'ᤕᤠᤰᤌᤢᤱ', space: ['ᤁ', 'ᤂ'] },
-  { id: 'Mtei', name: 'Meetei Mayek', ot: ['mtei'], dir: 'ltr', model: 'use', metrics: M(850, -250, 520, 650), sample: 'ꯃꯩꯇꯩ ꯃꯌꯦꯛ', space: ['ꯀ', 'ꯃ'] },
+  { id: 'Mtei', name: 'Meetei Mayek', ot: ['mtei'], dir: 'ltr', model: 'use', virama: 0xAAF6, consonants: [[0xABC0, 0xABCD], [0xABD0, 0xABD0], [0xABD2, 0xABDA]], metrics: M(850, -250, 520, 650), sample: 'ꯃꯩꯇꯩ ꯃꯌꯦꯛ', space: ['ꯀ', 'ꯃ'] },
   // Southeast Asia
   { id: 'Thai', name: 'Thai', ot: ['thai'], dir: 'ltr', model: 'thai', consonants: [[0x0E01, 0x0E2E]], metrics: M(950, -300, 500, 650), sample: 'สวัสดีชาวโลก ปู่ ญี่ ฐู', space: ['น', 'อ'] },
   { id: 'Laoo', name: 'Lao', ot: ['lao '], dir: 'ltr', model: 'thai', consonants: [[0x0E81, 0x0EAE]], metrics: M(950, -300, 500, 650), sample: 'ສະບາຍດີ ໂລກ', space: ['ນ', 'ອ'] },
@@ -64,12 +65,12 @@ export const SCRIPTS = [
   { id: 'Mymr', name: 'Myanmar', ot: ['mym2', 'mymr'], dir: 'ltr', model: 'use', virama: 0x1039, vowels: [[0x1023, 0x102A]], consonants: [[0x1000, 0x1021]], metrics: M(1000, -450, 500, 650), sample: 'မင်္ဂလာပါ ကမ္ဘာ', space: ['င', 'ဝ'] },
   { id: 'Bali', name: 'Balinese', ot: ['bali'], dir: 'ltr', model: 'use', virama: 0x1B44, vowels: [[0x1B05, 0x1B12]], consonants: [[0x1B13, 0x1B33]], metrics: M(950, -450, 500, 650), sample: 'ᬳᬸᬦᬶᬩᬮᬶ', space: ['ᬦ', 'ᬳ'] },
   { id: 'Java', name: 'Javanese', ot: ['java'], dir: 'ltr', model: 'use', virama: 0xA9C0, vowels: [[0xA984, 0xA98E]], consonants: [[0xA98F, 0xA9B2]], metrics: M(950, -450, 500, 650), sample: 'ꦲꦏ꧀ꦱꦫꦗꦮ', space: ['ꦤ', 'ꦲ'] },
-  { id: 'Sund', name: 'Sundanese', ot: ['sund'], dir: 'ltr', model: 'use', virama: 0x1BAA, vowels: [[0x1B83, 0x1B89]], consonants: [[0x1B8A, 0x1BA0]], metrics: M(900, -350, 500, 650), sample: 'ᮃᮊ᮪ᮞᮛ ᮞᮥᮔ᮪ᮓ', space: ['ᮔ', 'ᮃ'] },
+  { id: 'Sund', name: 'Sundanese', ot: ['sund'], dir: 'ltr', model: 'use', virama: 0x1BAB, vowels: [[0x1B83, 0x1B89]], consonants: [[0x1B8A, 0x1BA0]], metrics: M(900, -350, 500, 650), sample: 'ᮃᮊ᮪ᮞᮛ ᮞᮥᮔ᮪ᮓ', space: ['ᮔ', 'ᮃ'] },
   { id: 'Tglg', name: 'Tagalog (Baybayin)', ot: ['tglg'], dir: 'ltr', model: 'use', metrics: M(800, -250, 520, 650), sample: 'ᜊᜌ᜔ᜊᜌᜒᜈ᜔', space: ['ᜈ', 'ᜀ'] },
   { id: 'Cham', name: 'Cham', ot: ['cham'], dir: 'ltr', model: 'use', metrics: M(900, -350, 500, 650), sample: 'ꨌꩌ', space: ['ꨘ', 'ꨀ'] },
   { id: 'Tavt', name: 'Tai Viet', ot: ['tavt'], dir: 'ltr', model: 'use', metrics: M(900, -300, 500, 650), sample: 'ꪼꪕꪒꪾꪙ', space: ['ꪙ', 'ꪮ'] },
   { id: 'Talu', name: 'New Tai Lue', ot: ['talu'], dir: 'ltr', model: 'use', metrics: M(900, -300, 500, 650), sample: 'ᦟᦲᧅᦺᦑᦟᦹᧉ', space: ['ᦓ', 'ᦀ'] },
-  { id: 'Lana', name: 'Tai Tham', ot: ['lana'], dir: 'ltr', model: 'use', virama: 0x1A60, consonants: [[0x1A20, 0x1A4C]], metrics: M(950, -450, 500, 650), sample: 'ᨲᩫ᩠ᩅᨾᩮᩬᩥᨦ', space: ['ᨶ', 'ᩋ'] },
+  { id: 'Lana', name: 'Tai Tham', ot: ['lana'], dir: 'ltr', model: 'use', virama: 0x1A60, consonants: [[0x1A20, 0x1A4C]], metrics: M(950, -450, 500, 650), sample: 'ᨽᩣᩈᩣ ᩃᩣ᩠ᨶᨶᩣ', space: ['ᨶ', 'ᩋ'] },
   // Central Asia
   { id: 'Tibt', name: 'Tibetan', ot: ['tibt'], dir: 'ltr', model: 'use', consonants: [[0x0F40, 0x0F6C]], metrics: M(800, -700, 500, 650, { headline: 650 }), sample: 'བཀྲ་ཤིས་བདེ་ལེགས།', space: ['ན', 'ཨ'] },
   { id: 'Mong', name: 'Mongolian', ot: ['mong'], dir: 'ttb', model: 'mongolian', metrics: M(880, -120, 500, 700), sample: 'ᠮᠣᠩᠭᠣᠯ ᠪᠢᠴᠢᠭ', space: ['ᠠ', 'ᠨ'] },
@@ -84,6 +85,8 @@ export const SCRIPTS = [
   { id: 'Cher', name: 'Cherokee', ot: ['cher'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 500, 700), sample: 'ᏣᎳᎩ ᎦᏬᏂᎯᏍᏗ', space: ['Ꮑ', 'Ꭴ'] },
   { id: 'Cans', name: 'Canadian Syllabics', ot: ['cans'], dir: 'ltr', model: 'simple', metrics: M(750, -150, 600, 650), sample: 'ᐃᓄᒃᑎᑐᑦ ᓀᐦᐃᔭᐍᐏᐣ', space: ['ᓀ', 'ᐅ'] },
   { id: 'Osge', name: 'Osage', ot: ['osge'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 500, 700), sample: '𐓏𐓘𐓻𐓘𐓻𐓟', space: ['𐓘', '𐓟'] },
+  // Historic scripts and those of smaller communities
+  ...MORE_SCRIPTS,
   // Symbols and anything else
   { id: 'Zsym', name: 'Symbols and icons', ot: ['DFLT'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 500, 700), sample: '→ ★ ✓ ☂ ♫', space: [] },
 ];
@@ -107,6 +110,8 @@ const extTester = (id) => {
 };
 
 const CHECK_ORDER = SCRIPTS.filter(s => s.id !== 'Zsym').map(s => s.id);
+// signs shared by an everyday script and rare ones stay with the everyday script
+const EVERYDAY = SCRIPTS.filter(s => s.id !== 'Zsym' && !s.rare).map(s => s.id);
 const scriptCache = new Map();
 
 /** The script of a code point as an ISO 15924 id from the table ('Zyyy' common, 'Zinh' inherited, 'Zzzz' unknown). */
@@ -118,7 +123,7 @@ export const scriptOf = (cp) => {
   if (id === 'Zzzz') {
     // Marks and signs shared by one or two scripts (Arabic harakat, the Bangla and Assamese
     // digits) go with the first of them; those many scripts share (dandas, Latin accents) stay common
-    const ext = CHECK_ORDER.filter(sid => extTester(sid)?.test(ch));
+    const ext = EVERYDAY.filter(sid => extTester(sid)?.test(ch));
     if (ext.length && ext.length <= 2) id = ext[0];
   }
   if (id === 'Zzzz') {
@@ -149,6 +154,18 @@ export const charactersOfScript = (id, skipBlocks = null) => {
     if (b.start >= 0xE000 && b.start <= 0xF8FF) continue;
     if (skipBlocks?.test(b.name)) continue;
     for (let cp = b.start; cp <= b.end; cp++) if (re.test(String.fromCodePoint(cp))) out.push(cp);
+  }
+  return out;
+};
+
+/** The characters a script shares with others: its harakat, dandas, prolonged sound mark, brackets… */
+export const sharedByScript = (id, skipBlocks = null) => {
+  const re = extTester(id);
+  if (!re) return [];
+  const out = [];
+  for (const b of UNICODE_BLOCKS) {
+    if ((b.start >= 0xE000 && b.start <= 0xF8FF) || skipBlocks?.test(b.name)) continue;
+    for (let cp = b.start; cp <= b.end; cp++) { const ch = String.fromCodePoint(cp); if (re.test(ch) && !tester(id).test(ch)) out.push(cp); }
   }
   return out;
 };
@@ -193,17 +210,17 @@ export const scriptOfName = (name) => {
   return null;
 };
 
-/** A few everyday clusters per virama script, to start a new font with (the Bangla list is in conjuncts.js). */
+/** A few everyday clusters per virama script, to start a new font with (the Bangla list is in conjuncts.js; the other scripts join through their below forms). */
 export const CLUSTER_SEEDS = {
-  Deva: 'क्ष ज्ञ त्र श्र द्ध द्व द्य ह्म ह्य क्त न्त स्त प्र क्र',
-  Guru: 'ਪ੍ਰ ਕ੍ਰ ਸ੍ਰ',
-  Gujr: 'ક્ષ જ્ઞ ત્ર શ્ર દ્ધ ક્ર પ્ર',
-  Orya: 'କ୍ଷ ଜ୍ଞ ତ୍ର ଶ୍ର ନ୍ତ ସ୍ତ',
+  Deva: 'क्ष ज्ञ त्र श्र क्त क्र क्क ग्न ङ्क ङ्ग च्च ज्ज ञ्च ञ्ज ट्ट ट्ठ ड्ड ड्ढ त्त द्द द्ध द्भ द्म द्य द्व न्न प्त प्र ब्र ल्ल श्च श्व ष्ट ष्ठ स्त्र ह्न ह्म ह्य ह्र ह्ल ह्व',
+  Guru: 'ਪ੍ਰ ਕ੍ਰ ਸ੍ਰ ਤ੍ਰ ਗ੍ਰ ਸ੍ਵ ਪੜ੍ਹ',
+  Gujr: 'ક્ષ જ્ઞ ત્ર શ્ર દ્દ દ્ધ દ્વ દ્ય દ્મ ક્ર પ્ર ત્ત ટ્ટ ટ્ઠ ડ્ડ હ્ન હ્મ હ્ય હ્ર શ્વ શ્ચ સ્ત્ર',
+  Orya: 'କ୍ଷ ଜ୍ଞ ତ୍ର ଶ୍ର ନ୍ତ ସ୍ତ ଙ୍କ ଙ୍ଗ ଞ୍ଚ ଞ୍ଜ ଣ୍ଟ ଣ୍ଡ ତ୍ତ ନ୍ଦ ମ୍ପ ମ୍ବ ଷ୍ଟ ଷ୍ଣ',
   Taml: 'க்ஷ ஸ்ரீ',
-  Telu: 'క్ష జ్ఞ త్ర శ్ర న్త',
-  Knda: 'ಕ್ಷ ಜ್ಞ ತ್ರ ಶ್ರ ನ್ತ',
-  Mlym: 'ക്ഷ ജ്ഞ ന്ത ങ്ക ക്ക ത്ത',
-  Sinh: 'ක්‍ෂ ශ්‍ර',
+  Telu: 'క్ష జ్ఞ త్ర శ్ర న్త క్క త్త స్త్ర',
+  Knda: 'ಕ್ಷ ಜ್ಞ ತ್ರ ಶ್ರ ನ್ತ ಕ್ಕ ತ್ತ ಸ್ತ್ರ',
+  Mlym: 'ക്ക ക്ഷ ങ്ക ങ്ങ ച്ച ഞ്ച ഞ്ഞ ജ്ഞ ട്ട ണ്ട ണ്ണ ത്ത ത്ഥ ദ്ദ ദ്ധ ന്ത ന്ദ ന്ധ ന്ന ന്റ പ്പ ബ്ബ മ്പ മ്മ യ്യ ല്ല വ്വ ശ്ച സ്ഥ സ്സ ള്ള റ്റ',
+  Sinh: 'ක්‍ෂ ඤ්‍ඤ ත්‍ථ ත්‍ව න්‍ථ න්‍ද න්‍ධ ද්‍ධ ද්‍ව',
   Khmr: 'ក្ក ស្ត ន្ត ក្រ',
   Mymr: 'က္က မ္ဘ',
 };

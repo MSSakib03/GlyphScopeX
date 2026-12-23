@@ -12,6 +12,7 @@ import { scriptOf, needsDrawing } from './glyphSets';
 import { GlyphThumb } from './FontTab';
 import { fieldCls } from './styles';
 import { IconBtn } from './ui';
+import { hasInk } from '../fontlab/engine/project';
 
 const COLS = 4; const ROW = 66;
 const isEmpty = (g) => !g.contours?.length && !g.components?.length;
@@ -27,7 +28,7 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
     const g = project.glyphs[gid];
     if (!g || g.removed) return false;
     if (show === 'empty' && !needsDrawing(g)) return false;
-    if (show === 'drawn' && isEmpty(g)) return false;
+    if (show === 'drawn' && !hasInk(project, g)) return false;
     if (show === 'conjunct' && !g.meta?.conjunct) return false;
     if (show.startsWith('s:') && scriptOf(g) !== show.slice(2)) return false;
     return !q.trim() || matches(project, gid, q);

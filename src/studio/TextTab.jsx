@@ -13,7 +13,8 @@ import { allKeys, boundsOfKeys, keyOf, parseKey, movingSet, movePoints, nearestS
 import { setPointType, knifeCut, fitFreehand, snapTo, rapidContour, meshWarp, meshNodes } from '../fontlab/engine/drawTools';
 import { lineHits, setStartPoint } from '../fontlab/engine/contourOps';
 import { kernFor, setKern } from '../fontlab/engine/kerning';
-import { loadPathOps, eraseAlong, brushStroke } from '../fontlab/engine/pathops';
+import { loadPathOps, eraseAlong } from '../fontlab/engine/pathops';
+import { brushOf, brushPreview, handOf, paintStroke, rememberBrush } from '../fontlab/engine/brushes';
 import { straightStroke, meantStraight } from '../fontlab/engine/curveFit';
 import { polygonContour, roundedRectContour, selectionBox, boxHandles, scaleByHandle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
 import { curvatureComb, directionMarks, inflectionMarks, gridLines } from '../fontlab/engine/viewAids';
@@ -445,8 +446,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       return q;
     }, label);
   };
-  const brushWidth = tab.brush ?? r(project.upm * 0.08);
-  const nib = tab.brushNib ? { angle: tab.nibAngle ?? -28, contrast: (tab.nibThin ?? 58) / 100 } : null;
+  const { brush: brushTip, size: brushWidth } = brushOf(tab, project.upm);
   /** A stroke as it will be painted: straight with Shift, or when it was as good as straight. */
   const strokeLine = (pts, shift) => {
     const opts = { ys: snap ? [...lines.map(l => l.y), ...glyphGuides.filter(gd => Number.isFinite(gd.y)).map(gd => gd.y)] : [], reach: 14 / s };
@@ -584,7 +584,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       drag.current = { kind: tool === 'rotate' ? 'turn' : 'scale', start: L, base: contours, keys, box: b };
       return;
     }
-    if (tool === 'brush') { drag.current = { kind: 'brush', pts: [{ x: L.gx, y: L.gy }] }; setStroke([{ x: L.gx, y: L.gy }]); return; }
+    if (tool === 'brush') { const first = { x: L.gx, y: L.gy, ...handOf(e) }; drag.current = { kind: 'brush', pts: [first] }; setStroke({ line: [first], raw: [first] }); return; }
     if (tool === 'knife' || tool === 'measure') { const a = { x: L.gx, y: L.gy }; drag.current = { kind: tool, a }; setLine({ a, b: a }); return; }
     if (tool === 'pencil' || tool === 'eraser') { drag.current = { kind: tool, pts: [{ x: L.gx, y: L.gy }] }; setStroke([{ x: L.gx, y: L.gy }]); return; }
     if (tool === 'rapid') {
@@ -639,7 +639,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       const [sx, sy] = e.shiftKey ? [k, k] : [fx, fy];
       setDraft(transformPoints(d.base, d.keys, makeMatrix({ sx, sy, ox: cx, oy: cy }))); return;
     }
-    if (d.kind === 'brush') { d.pts.push({ x: L.gx, y: L.gy }); d.shift = e.shiftKey; setStroke(d.shift ? strokeLine(d.pts, true).pts : [...d.pts]); return; }
+    if (d.kind === 'brush') {
+      // a stylus reports more places than the screen redraws
+      const all = e.nativeEvent?.getCoalescedEvents?.() || [];
+      (all.length ? all : [e]).forEach((q) => { const at = local(q); d.pts.push({ x: at.gx, y: at.gy, ...handOf(q) }); });
+      d.shift = e.shiftKey; setStroke({ line: d.shift ? strokeLine(d.pts, true).pts : [...d.pts], raw: d.pts }); return;
+    }
     if (d.kind === 'pan') { setView({ ...d.v, ox: d.v.ox + e.clientX - d.x, oy: d.v.oy + e.clientY - d.y }); return; }
     if (d.kind === 'stem') {
       const v = r((d.st.axis === 'x' ? L.gx : L.gy) - d.at); const most = r(d.st.width) - 1;
@@ -753,7 +758,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       setStroke(null);
       const line = strokeLine(d.pts, d.shift);
       loadPathOps().then(() => {
-        const band = brushStroke(line.pts, brushWidth, { cap: tab.brushCap || 'round', nib, steadyBy: line.straight ? 0 : (tab.brushSteady ?? 3) * 6 / s, tolerance: Math.max(1, Math.min(1.2 / s, brushWidth * 0.05)) });
+        const band = paintStroke(line.pts, brushWidth, brushTip, { raw: d.pts, steadyBy: line.straight ? 0 : (tab.brushSteady ?? 3) * 6 / s, tolerance: Math.max(1, Math.min(1.2 / s, brushWidth * 0.05)) });
+        rememberBrush(brushTip, brushWidth, project.upm);
         if (band.length) commitOutline(cs => [...cs, ...band], d.pts.length < 2 ? 'Made a dot' : 'Painted with the brush');
       }).catch(() => toast.error('The shape tools could not load.'));
       return;
@@ -1308,12 +1314,14 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             const w = r(Math.abs(shape.b.x - shape.a.x)); const h = r(Math.abs(shape.b.y - shape.a.y)); const same = shape.like?.x || shape.like?.y;
             return <text x={SX(act.ox + Math.max(shape.a.x, shape.b.x)) + 8} y={SY(act.by + Math.max(shape.a.y, shape.b.y)) + 12} className={cn('text-[12px] font-semibold tabular-nums', same ? 'fill-pink-600 dark:fill-pink-400' : 'fill-gray-600 dark:fill-gray-300')}>{w} × {h}{same ? ' · like the other stems' : ''}</text>;
           })()}
-          {stroke && act && tool === 'brush' && <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-gray-900/60 dark:stroke-gray-100/60" strokeWidth={brushWidth * s * (nib ? (1 + nib.contrast) / 2 : 1)} strokeLinecap={tab.brushCap === 'butt' ? 'butt' : tab.brushCap === 'square' ? 'square' : 'round'} strokeLinejoin="round" />}
-          {stroke && act && tool !== 'brush' && (tool === 'eraser'
+          {stroke?.line && act && tool === 'brush' && <path d={brushPreview(stroke.line, brushWidth, brushTip, { raw: stroke.raw, steadyBy: stroke.line.length > 2 ? (tab.brushSteady ?? 3) * 6 / s : 0, x: SX(act.ox), y: SY(act.by), scale: s })} className="fill-gray-900/60 dark:fill-gray-100/60" />}
+          {stroke && !stroke.line && act && tool !== 'brush' && (tool === 'eraser'
             ? <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-red-500/40" strokeWidth={Math.max(4, tab.eraser || 40) * s} strokeLinecap="round" strokeLinejoin="round" />
             : <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-brand-600" strokeWidth={2} />)}
           {/* the size of the brush or eraser at the pointer */}
-          {cursorAt && !stroke && !solid && mode === 'draw' && (tool === 'brush' || tool === 'eraser') && !g?.components?.length && <ellipse cx={cursorAt.sx} cy={cursorAt.sy} rx={Math.max(2, (tool === 'brush' ? brushWidth : Math.max(4, tab.eraser || 40)) * s / 2)} ry={Math.max(1.5, (tool === 'brush' ? brushWidth * (nib?.contrast ?? 1) : Math.max(4, tab.eraser || 40)) * s / 2)} transform={tool === 'brush' && nib ? `rotate(${-nib.angle} ${cursorAt.sx} ${cursorAt.sy})` : undefined} fill="none" className={cn('pointer-events-none', tool === 'brush' ? 'stroke-gray-700 dark:stroke-gray-200' : 'stroke-red-500')} strokeWidth={1} />}
+          {cursorAt && !stroke && !solid && mode === 'draw' && !g?.components?.length && (tool === 'brush'
+            ? <path d={brushPreview([{ x: 0, y: 0 }], Math.max(4 / s, brushWidth), { ...brushTip, pressure: 0, start: 0, end: 0 }, { x: cursorAt.sx, y: cursorAt.sy, scale: s })} fill="none" className="pointer-events-none stroke-gray-700 dark:stroke-gray-200" strokeWidth={1} />
+            : tool === 'eraser' && <circle cx={cursorAt.sx} cy={cursorAt.sy} r={Math.max(2, Math.max(4, tab.eraser || 40) * s / 2)} fill="none" className="pointer-events-none stroke-red-500" strokeWidth={1} />)}
           {rapid && act && (
             <g>
               <polyline points={rapid.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-brand-600" strokeWidth={1.5} strokeDasharray="5 3" />

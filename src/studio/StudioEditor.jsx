@@ -3,11 +3,12 @@
 
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
+import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn, plural } from '../utils/utils';
-import { familyName, glyphBounds } from '../fontlab/engine/project';
+import { familyName, glyphBounds, hasInk } from '../fontlab/engine/project';
 import { setOutline, clearGlyphs, duplicateGlyphs, decompose, addGlyph, setSpacing } from '../fontlab/engine/edits';
 import { correctDirections, reverseContour } from '../fontlab/engine/outline';
 import { setMeta } from '../fontlab/engine/source';
@@ -227,7 +228,7 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
   const masterList = useMemo(() => { const ps = masterInfo.masters.length ? masterProjects(project) : [project]; return masterInfo.all.map((m, i) => ({ name: m.name, main: m.main, project: ps[i] || project })); }, [project, masterInfo]);
   // the preview starts with the open glyph and letters that are drawn, so it is never blank
   const previewSample = useMemo(() => {
-    const isDrawn = (x) => !x.removed && (x.contours?.length || x.components?.length) && x.unicodes[0] > 0x20 && x.unicodes[0] !== 0x25CC;
+    const isDrawn = (x) => hasInk(project, x) && x.unicodes[0] > 0x20 && x.unicodes[0] !== 0x25CC;
     const all = project.glyphs.filter(isDrawn);
     const sample = SCRIPT_BY_ID[mainScriptOf(project)]?.sample || 'Hamburgefonstiv';
     const have = new Set(all.flatMap(x => x.unicodes));
@@ -443,6 +444,13 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
       { id: 'tab-features', label: 'Features and conjuncts', run: () => openTab('features') },
       { id: 'tab-kerning', label: 'Kerning list', run: () => openTab('kerning') },
       '-',
+      { id: 'place-marks', label: 'Place the marks on every letter', hint: 'Accents, vowel signs, tone marks, harakat: above, below and on top of each other. They follow the letters as you draw; move one by hand and it stays.', run: () => {
+        const ids = scriptsWithMarks(project);
+        if (!ids.length) { toast.error('The font has no marks with letters to sit on yet.'); return; }
+        const res = placeMarks(project, ids);
+        apply(() => res.project, 'Placed the marks');
+        toast.success(`${plural(res.marks, 'mark')} placed on ${plural(res.bases, 'letter')}.`);
+      } },
       { id: 'vert-forms', label: 'Make vertical forms (Chinese, Japanese, Korean)', hint: '、。「」ー… turned or moved for vertical text, with their vert rules', run: () => {
         const res = makeVerticalForms(project);
         if (!res.rules) { toast.error('No East Asian punctuation, brackets or small kana without a vertical form.'); return; }
@@ -594,7 +602,7 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
 
   // a font begun here counts its drawings; an opened one counts what was changed in it
   const live = project.glyphs.filter((x, i) => !x.removed && (!madeHere || !(i === 0 || isBlank(x)))); // the Studio makes .notdef, spaces and the dotted circle itself
-  const isDone = (x) => !!(x.contours?.length || x.components?.length);
+  const isDone = (x) => hasInk(project, x);
   const tally = madeHere ? `${live.filter(isDone).length.toLocaleString()} of ${plural(live.length, 'glyph')} drawn` : (() => { const n = live.filter(x => x.edited).length; return `${plural(live.length, 'glyph')}${n ? ` · ${n} changed` : ''}`; })();
   return (
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">

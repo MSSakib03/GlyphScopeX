@@ -3,7 +3,7 @@
 // type, joining and cutting shapes, aligning them, the settings of the tool in hand, and the
 // picture to trace. View switches stand in a column at the right edge.
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   FlipHorizontal2, FlipVertical2, SquaresUnite, SquaresSubtract, SquaresIntersect, SquaresExclude,
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
@@ -19,6 +19,8 @@ import { setPointType } from '../fontlab/engine/drawTools';
 import { combineContours, removeOverlaps } from '../fontlab/engine/pathops';
 import { alignShapes, distributeShapes, pickedContours, keysOfContours } from '../fontlab/engine/canvasOps';
 import { alignPoints } from '../fontlab/engine/contourOps';
+import { brushOf, rememberBrush } from '../fontlab/engine/brushes';
+import { BrushButtons, BrushPanel } from './BrushPanel';
 
 const ORIGINS = ['tl', 'tc', 'tr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br'];
 const originOf = (b, o) => ({ x: o[1] === 'l' ? b.xMin : o[1] === 'r' ? b.xMax : (b.xMin + b.xMax) / 2, y: o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2 });
@@ -41,8 +43,10 @@ const OriginPicker = ({ value, onChange }) => {
  */
 const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, onGlyphPatch, display, onDisplay, onPlaceImage, onTrace, tracing, stem }) => {
   const t = useT();
+  const [brushOpen, setBrushOpen] = useState(null);
   if (!g) return null;
   const set = (patch) => setTab(patch);
+  const { brush, size } = brushOf(tab, project.upm);
   const origin = tab.origin || 'bl';
   const sel = pointSel.size ? pointSel : null;
   const box = sel ? boundsOfKeys(contours, sel) : null;
@@ -165,17 +169,9 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   else if (tool === 'brush') {
     left = (
       <>
-        <Num label={t('Width')} value={tab.brush ?? Math.round(project.upm * 0.08)} min={2} max={2000} onChange={v => set({ brush: v })} />
-        <input type="range" min={10} max={Math.round(project.upm * 0.25)} value={Math.min(project.upm * 0.25, tab.brush ?? Math.round(project.upm * 0.08))} onChange={(e) => set({ brush: Number(e.target.value) })} aria-label={t('Brush width')} title={t('Thinner or thicker: [ and ]')} className="w-24 shrink-0 accent-brand-600" />
-        <span className="text-[11px] text-gray-500 shrink-0">{t('Ends')}</span>
-        <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0">
-          {[['round', 'Round'], ['butt', 'Flat'], ['square', 'Square']].map(([id, label]) => (
-            <button key={id} type="button" onClick={() => set({ brushCap: id })} className={cn('px-2 py-0.5 rounded text-[11px]', (tab.brushCap || 'round') === id ? 'bg-white dark:bg-gray-950 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500')}>{t(label)}</button>
-          ))}
-        </div>
-        <label className="flex items-center gap-1 text-[11px] text-gray-500 shrink-0" title={t('A flat pen held at an angle: strokes grow thick and thin as they turn, as Bangla letters do')}><input type="checkbox" checked={!!tab.brushNib} onChange={(e) => set({ brushNib: e.target.checked })} className="accent-brand-600" />{t('Flat pen')}</label>
-        {tab.brushNib && <Num label={t('Angle')} value={tab.nibAngle ?? -28} min={-90} max={90} onChange={v => set({ nibAngle: v })} title={t('Which way the pen’s long side points, in degrees')} />}
-        {tab.brushNib && <Num label={t('Thin side %')} value={tab.nibThin ?? 58} min={10} max={100} onChange={v => set({ nibThin: v })} title={t('The pen’s short side, as a share of its width')} />}
+        <BrushButtons brush={brush} open={brushOpen} onOpen={setBrushOpen} />
+        <Num label={t('Width')} value={size} min={2} max={2000} onChange={v => set({ brush: v })} />
+        <input type="range" min={10} max={Math.round(project.upm * 0.25)} value={Math.min(project.upm * 0.25, size)} onChange={(e) => set({ brush: Number(e.target.value) })} aria-label={t('Brush width')} title={t('Thinner or thicker: [ and ]')} className="w-24 shrink-0 accent-brand-600" />
         <Num label={t('Steady')} value={tab.brushSteady ?? 3} min={0} max={10} onChange={v => set({ brushSteady: v })} title={t('How much of the hand’s shake is taken out')} />
         <label className="flex items-center gap-1 text-[11px] text-gray-500 shrink-0" title={t('A stroke that is almost straight becomes straight, and a level one meets the font’s lines')}><input type="checkbox" checked={tab.brushStraight !== false} onChange={(e) => set({ brushStraight: e.target.checked })} className="accent-brand-600" />{t('Straighten')}</label>
         {contours.length > 1 && <button type="button" onClick={() => onEdit(cs => removeOverlaps(cs), t('Joined the strokes'), { pathOps: true })} title={t('Overlapping strokes become one shape')} className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 shrink-0"><SquaresUnite size={13} /> {t('Join strokes')}</button>}
@@ -240,6 +236,11 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       {left && (
         <div className="absolute top-6 left-7 right-12 z-20 flex pointer-events-none">
           <div className={cn('pointer-events-auto flex items-center gap-1.5 px-2 h-9 min-w-0 max-w-full overflow-x-auto no-scrollbar', card)} role="toolbar" aria-label={t('Tool options')}>{left}</div>
+        </div>
+      )}
+      {tool === 'brush' && brushOpen && (
+        <div className="absolute top-[4.1rem] left-7 right-12 z-30 flex pointer-events-none">
+          <BrushPanel open={brushOpen} brush={brush} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onClose={() => setBrushOpen(null)} />
         </div>
       )}
       <div className={cn('absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-0.5 p-0.5', card)} role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>

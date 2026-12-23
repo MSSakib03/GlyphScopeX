@@ -75,7 +75,7 @@ export const clusterList = (project, script) => {
   if (!sc?.virama) return [];
   const has = new Set(project.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes));
   const cons = consonantsOf(script).filter(cp => has.has(cp));
-  const v = String.fromCodePoint(sc.virama);
+  const v = joinerOf(script);
   const out = [];
   cons.forEach(a => cons.forEach(b => out.push(String.fromCodePoint(a) + v + String.fromCodePoint(b))));
   return out;
@@ -185,65 +185,88 @@ export const makeConjunct = (p, result) => {
 /**
  * How a script writes consonant + virama + consonant when there is no conjunct glyph:
  * 'half' (the first letter's half form, Devanagari, Gujarati…), 'below' (the second letter
- * under the first, Khmer, Myanmar, Kannada, Telugu, Sinhala, Javanese…) or 'visible' (Tamil).
+ * under the first, Khmer, Myanmar, Kannada, Telugu, Odia, Javanese…) or 'visible' (Tamil).
  */
-export const CLUSTER_FORM = {
-  Deva: 'half', Gujr: 'half', Beng: 'half', Guru: 'half', Orya: 'half', Tirh: 'half', Kthi: 'half', Mahj: 'half', Shrd: 'half', Sidd: 'half', Modi: 'half', Nand: 'half', Gong: 'half',
-  Taml: 'visible',
+export const CLUSTER_FORM = { Deva: 'half', Gujr: 'half', Beng: 'half', Guru: 'half', Sinh: 'half', Kthi: 'half', Taml: 'visible' };
+const ZWJ = 0x200D;
+/**
+ * Letters that have a form of their own after (or before) the virama:
+ * reph  – ra + virama, the hook above the next letter       under – virama + letter, a stroke or small letter below
+ * post  – virama + letter, a form that follows the letter   pre   – virama + letter, a form that moves in front of it
+ * zwj   – the joined forms are typed with a joiner after the virama (Sinhala)
+ * kinzi – the letters that become a small sign above the next one (Myanmar)
+ */
+const LETTER_FORMS = {
+  Deva: { reph: [0x0930], under: [0x0930] },
+  Gujr: { reph: [0x0AB0], under: [0x0AB0] },
+  Beng: { reph: [0x09B0, 0x09F0], under: [0x09B0, 0x09F0], post: [0x09AF] },
+  Guru: { under: [0x0A30, 0x0A35, 0x0A39], post: [0x0A2F] },
+  Orya: { reph: [0x0B30], post: [0x0B2F, 0x0B5F] },
+  Knda: { reph: [0x0CB0] },
+  Mlym: { pre: [0x0D30, 0x0D31], post: [0x0D2F, 0x0D35] },
+  Sinh: { reph: [0x0DBB], under: [0x0DBB], post: [0x0DBA], zwj: true },
+  Khmr: { pre: [0x179A] },
+  Mymr: { kinzi: [[0x1004, 0x103A, 0x1039]] },
 };
-const RA_OFFSET = 0x30; // ra sits at the same offset in each ISCII-based block; its half form is the reph
+/** The virama as typed inside a cluster: with a joiner after it where the script asks for one. */
+export const joinerOf = (script) => { const v = SCRIPT_BY_ID[script]?.virama; return v ? String.fromCodePoint(...(LETTER_FORMS[script]?.zwj ? [v, ZWJ] : [v])) : ''; };
 
 /**
- * Half forms (consonant + virama → consonant.half, feature half) or below forms (virama +
- * consonant → consonant.below, feature blwf) for every consonant of a script in the font: with
- * them, every pair of consonants shapes without a glyph of its own. The new glyphs are copies of
- * the letter, ready to redraw.
+ * The forms consonants take in clusters, as glyphs with their rules: half forms (consonant +
+ * virama → consonant.half) or below forms (virama + consonant → consonant.below) for every
+ * consonant of a script in the font, and the forms particular letters have (reph, ra-phala,
+ * ya-phala, Khmer's coeng ro, Myanmar's kinzi). With them, every pair of consonants shapes without
+ * a glyph of its own. The new glyphs are copies of the letter, ready to redraw.
+ * `essential` leaves out half forms where a font normally draws whole conjuncts (Bangla, Gurmukhi).
  * @returns {{ project, added: number, rules: number, kind: 'half'|'below' }}
  */
-export const makeClusterForms = (p, script) => {
+export const makeClusterForms = (p, script, { essential = false } = {}) => {
   const sc = SCRIPT_BY_ID[script];
   const kind = CLUSTER_FORM[script] === 'half' ? 'half' : 'below';
-  if (!sc?.virama || CLUSTER_FORM[script] === 'visible') return { project: p, added: 0, rules: 0, kind };
+  const none = { project: p, added: 0, rules: 0, kind };
+  if (!sc?.virama || CLUSTER_FORM[script] === 'visible') return none;
   const byCp = new Map(); const byName = new Map();
   p.glyphs.forEach((g, i) => { if (!g.removed) { if (!byName.has(g.name)) byName.set(g.name, i); g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); } });
-  const vg = byCp.get(sc.virama);
-  if (vg === undefined) return { project: p, added: 0, rules: 0, kind };
-  const virama = p.glyphs[vg].name;
-  const feature = kind === 'half' ? 'half' : 'blwf';
-  const ruled = new Set((p.rules || []).filter(r => r.kind === 'sub' && r.feature === feature).map(r => r.input.join(' ')));
+  const own = LETTER_FORMS[script] || {};
+  if (!byCp.has(sc.virama) || (own.zwj && !byCp.has(ZWJ))) return none;
+  const nm = (cp) => p.glyphs[byCp.get(cp)]?.name;
+  const join = own.zwj ? [nm(sc.virama), nm(ZWJ)] : [nm(sc.virama)];
+  const ruled = new Set((p.rules || []).filter(r => r.kind === 'sub').map(r => `${r.feature}|${r.input.join(' ')}`));
   let q = p; let added = 0; const rules = [];
-  consonantsOf(script).forEach((cp) => {
-    const gid = byCp.get(cp);
-    if (gid === undefined) return;
-    if (kind === 'half' && script !== 'Guru' && (cp & 0x7F) === RA_OFFSET) return; // ra + virama is the reph
-    const base = q.glyphs[gid];
-    const input = kind === 'half' ? [base.name, virama] : [virama, base.name];
-    if (ruled.has(input.join(' '))) return;
-    const name = `${base.name}.${kind}`;
-    let fid = byName.get(name);
-    if (fid === undefined) {
-      const m = kind === 'half'
-        ? { glyph: gid, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }
-        : { glyph: gid, a: 0.6, b: 0, c: 0, d: 0.6, dx: Math.round(-base.advance * 0.8), dy: Math.round(-q.upm * 0.45) };
-      q = addGlyph(q, { name, advance: kind === 'half' ? Math.round(base.advance * 0.7) : 0, components: [m] });
-      fid = q.glyphs.length - 1; byName.set(name, fid); added++;
+  const u = p.upm;
+  // how a new form is laid out until it is drawn: [scale x, scale y, x (of the letter's width), y (of the em), width (of the letter's)]
+  const LAY = { half: [1, 1, 0, 0, 0.7], below: [0.6, 0.6, -0.8, -0.45, 0], reph: [0.45, 0.45, -0.3, 0.55, 0], post: [0.6, 1, 0, 0, 0.6], pre: [0.4, 1, 0, 0, 0.4], kinzi: [0.45, 0.45, -0.7, 0.55, 0] };
+  const under = [0.45, 0.45, -0.6, -0.25, 0];
+  const make = (feature, input, cp, suffix, lay = LAY[suffix]) => {
+    if (ruled.has(`${feature}|${input.join(' ')}`)) return;
+    const gid = byCp.get(cp); const base = p.glyphs[gid]; const name = `${base.name}.${suffix}`;
+    if (!byName.has(name)) {
+      const [a, d, x, y, w] = lay;
+      q = addGlyph(q, { name, advance: Math.round(base.advance * w), components: [{ glyph: gid, a, b: 0, c: 0, d, dx: Math.round(base.advance * x), dy: Math.round(u * y) }] });
+      byName.set(name, q.glyphs.length - 1); added++;
     }
+    ruled.add(`${feature}|${input.join(' ')}`);
     rules.push({ kind: 'sub', feature, input, output: name });
+  };
+  const has = (list) => (list || []).filter(cp => byCp.has(cp));
+  // a letter with a dot below reaches the shaper as two characters: put its own glyph back, so its forms are found
+  has(consonantsOf(script)).forEach((cp) => {
+    const two = [...String.fromCodePoint(cp).normalize('NFD')].map(ch => ch.codePointAt(0));
+    if (two.length !== 2 || !two.every(c => byCp.has(c)) || ruled.has(`nukt|${two.map(nm).join(' ')}`)) return;
+    ruled.add(`nukt|${two.map(nm).join(' ')}`); rules.push({ kind: 'sub', feature: 'nukt', input: two.map(nm), output: nm(cp) });
   });
-  // half-form scripts: ra + virama is the reph above the next letter, virama + ra the stroke below
-  const raCp = (sc.virama & ~0x7F) | RA_OFFSET;
-  const ra = byCp.get(raCp);
-  if (kind === 'half' && script !== 'Guru' && ra !== undefined && /\p{L}/u.test(String.fromCodePoint(raCp))) {
-    const raName = q.glyphs[ra].name; const adv = q.glyphs[ra].advance;
-    const extra = [
-      ['rphf', [raName, virama], `${raName}.reph`, { glyph: ra, a: 0.45, b: 0, c: 0, d: 0.45, dx: Math.round(-adv * 0.3), dy: Math.round(q.upm * 0.55) }],
-      ['blwf', [virama, raName], `${raName}.below`, { glyph: ra, a: 0.45, b: 0, c: 0, d: 0.45, dx: Math.round(-adv * 0.6), dy: Math.round(-q.upm * 0.25) }],
-    ];
-    const ruledAny = new Set((q.rules || []).filter(r => r.kind === 'sub').map(r => `${r.feature}|${r.input.join(' ')}`));
-    extra.forEach(([feat, input, name, comp]) => {
-      if (ruledAny.has(`${feat}|${input.join(' ')}`)) return;
-      if (!byName.has(name)) { q = addGlyph(q, { name, advance: 0, components: [comp] }); byName.set(name, q.glyphs.length - 1); added++; }
-      rules.push({ kind: 'sub', feature: feat, input, output: name });
+  // the letters with forms of their own come first: a shaper looks for them before the rest
+  has(own.reph).forEach(cp => make('rphf', [nm(cp), ...join], cp, 'reph'));
+  (own.kinzi || []).filter(seq => seq.every(cp => byCp.has(cp))).forEach(seq => make('rphf', seq.map(nm), seq[0], 'kinzi'));
+  has(own.pre).forEach(cp => make('pref', [...join, nm(cp)], cp, 'pre'));
+  has(own.post).forEach(cp => make('pstf', [...join, nm(cp)], cp, 'post'));
+  has(own.under).forEach(cp => make('blwf', [...join, nm(cp)], cp, 'below', under));
+  const special = new Set([...(own.pre || []), ...(own.post || []), ...(own.under || [])]);
+  if (!(essential && kind === 'half' && ['Beng', 'Guru'].includes(script))) {
+    has(consonantsOf(script)).forEach((cp) => {
+      // Bangla's ra has no half form; elsewhere it is the "eyelash" ra, typed with a joiner
+      if (kind === 'half' && !(script === 'Beng' && own.reph.includes(cp))) make('half', [nm(cp), ...join], cp, 'half');
+      if (kind === 'below' && !special.has(cp)) make('blwf', [...join, nm(cp)], cp, 'below');
     });
   }
   if (rules.length) q = { ...q, rules: [...(q.rules || []), ...rules] };

@@ -6,6 +6,7 @@ import { addGlyph, setGlyphProps, setNames, setOS2, setVerticalMetrics, renameGl
 import { nameFor } from '../../src/fontlab/engine/ligature.js';
 import { newAnchorClass } from '../../src/fontlab/engine/anchors.js';
 import { autoKernValues, applyAutoKern } from '../../src/fontlab/engine/autoKern.js';
+import { inkSpans } from '../../src/fontlab/engine/stems.js';
 import { exactBounds } from '../../src/fontlab/engine/outline.js';
 import { setSource, sourceOf } from '../../src/fontlab/engine/source.js';
 import { LETTERS, SIGNS, DIGITS, MARKS_AND_POINTS, LIGATURES } from './letters.mjs';
@@ -50,16 +51,17 @@ export const buildKolmi = async () => {
   const extra = (name, g) => { p = addGlyph(p, { name, advance: g.w, contours: drawGlyph(g).contours }); return name; };
   const lig = (feature, text, output) => rules.push({ kind: 'sub', feature, input: [...text].map(nm), output });
   const bases = new Map(); // glyph name → { foot, candra, reph }
-  Object.entries(LETTERS).forEach(([ch, g]) => bases.set(nm(ch), { foot: FOOT[ch] || [g.w / 2, 34], ...aboveOf(ch, g.w) }));
+  Object.entries(LETTERS).forEach(([ch, g]) => bases.set(nm(ch), { key: ch, foot: FOOT[ch] || [g.w / 2, 34], ...aboveOf(ch, g.w) }));
 
   lig('nukt', 'ড\u09BC', nm('\u09DC')); lig('nukt', 'ঢ\u09BC', nm('\u09DD')); lig('nukt', 'য\u09BC', nm('\u09DF')); lig('nukt', 'ব\u09BC', nm('র'));
   const reph = extra('reph', SIGNS.reph); lig('rphf', `র${V}`, reph);
   const raphala = extra('raphala', SIGNS.raphala); lig('blwf', `${V}র`, raphala);
+  const raBowl = extra('raphala.bowl', SIGNS.raphalaBowl);
   const yaphala = extra('yaphala', SIGNS.yaphala); lig('pstf', `${V}য`, yaphala);
   Object.entries(CONJUNCTS).forEach(([text, g]) => {
     const name = extra(nameFor(p, text), g); lig('akhn', text, name);
     const last = [...text].pop();
-    bases.set(name, { foot: g.foot || [(g.at || 0) + (FOOT[last]?.[0] ?? g.w / 2), FOOT[last]?.[1] ?? 40], ...aboveOf(last, g.w), ...(/[খগণথধপশ]$/u.test(text) && { reph: [g.w - 60, 26] }) });
+    bases.set(name, { key: text, foot: g.foot || [(g.at || 0) + (FOOT[last]?.[0] ?? g.w / 2), FOOT[last]?.[1] ?? 40], ...aboveOf(last, g.w), ...(/[খগণথধপশ]$/u.test(text) && { reph: [g.w - 60, 26] }) });
   });
   Object.entries(LIGATURES).forEach(([text, g]) => { const name = extra(nameFor(p, text), g); lig('pres', text, name); bases.set(name, { foot: [g.w / 2, 60], ...aboveOf('ক', g.w) }); });
 
@@ -74,7 +76,7 @@ export const buildKolmi = async () => {
   p = { ...p, rules };
   const baseNames = [...bases.keys()];
   rules.push({ kind: 'ctx', feature: 'abvs', backtrack: [[nm('ি')], baseNames], input: [[nm('ঁ')]], lookahead: [], output: high });
-  rules.push({ kind: 'ctx', feature: 'abvs', backtrack: [[nm('ি')], baseNames, [reph, raphala]], input: [[nm('ঁ')]], lookahead: [], output: high });
+  rules.push({ kind: 'ctx', feature: 'abvs', backtrack: [[nm('ি')], baseNames, [reph, raphala, raBowl]], input: [[nm('ঁ')]], lookahead: [], output: high });
 
   // signs on letters, and signs on signs
   const pick = (k) => Object.fromEntries([...bases].map(([n, b]) => [n, b[k].map(Math.round)]));
@@ -82,13 +84,36 @@ export const buildKolmi = async () => {
   const lows = ['ু', 'ূ', 'ৃ', 'ৄ', 'ৢ', 'ৣ', V, '\u09BC'].map(nm);
   below.marks = Object.fromEntries(lows.map(n => [n, [0, 34]])); below.bases = pick('foot');
   // under a stem the ra-phala hangs from its foot; under a bowl it starts further right, so it stays below its letter
-  phala.marks = { [raphala]: [0, 34] }; phala.bases = Object.fromEntries([...bases].map(([n, { foot: [x, y] }]) => { const g = p.glyphs.find(q => q.name === n); const bowl = y > 40 || (y > 0 && y < 30); return [n, bowl ? [Math.min(Math.round(x + 112), g.advance - 96), Math.round(y - 26)] : [Math.round(x), Math.round(y)]]; }));
+  const LEG = { জ: 556, দ: 440, ছ: 452, হ: 404 }; // these end in a leg or a tail of their own: it goes on into the ra-phala
+  const bowls = [];
+  phala.marks = { [raphala]: [0, 34], [raBowl]: [0, 34] };
+  phala.bases = Object.fromEntries([...bases].map(([n, { foot: [x, y], key }]) => {
+    const g = p.glyphs.find(q => q.name === n); const last = [...(key || '')].pop();
+    if (LEG[last] && y > 0) return [n, [Math.round(g.advance - LETTERS[last].w + LEG[last]), 34]];
+    if (!(y > 40 || (y > 0 && y < 34))) return [n, [Math.round(x), Math.round(y)]];
+    bowls.push(n);
+    // the ink of the bowl where the stem leaves it, at its right side
+    const spans = inkSpans(g.contours, 'x', 212); const right = spans.filter(([a, b]) => b - a < 260).pop() || spans.pop();
+    return [n, [Math.round(right[1] - 40), 34]];
+  }));
+  rules.push({ kind: 'ctx', feature: 'blws', backtrack: [bowls], input: [[raphala]], lookahead: [], output: raBowl });
   above.marks = { [nm('ঁ')]: [0, 0], [high]: [0, 0], [nm('\u09FE')]: [0, 0] };
   above.bases = { ...pick('candra'), [nm('া')]: [-70, 24], [nm('ী')]: [-70, 200], [iiReph]: [-70, 200], [nm('ৗ')]: [-70, 200], [yaphala]: [60, 0], [nm('ে')]: [140, 20] };
   top.marks = { [reph]: [0, 0] }; top.bases = { ...pick('reph'), [yaphala]: [120, 0] };
-  stack.marks = Object.fromEntries(lows.map(n => [n, [0, 34]])); stack.bases = { [raphala]: [-60, -66] };
+  stack.marks = Object.fromEntries(lows.map(n => [n, [0, 34]])); stack.bases = { [raphala]: [0, -110], [raBowl]: [0, -110] };
   onReph.marks = { [nm('ঁ')]: [0, 0] }; onReph.bases = { [reph]: [-150, 60] };
   p = { ...p, rules, anchors: [below, phala, above, top, stack, onReph] };
+
+  // after a ra-phala that hangs from a stem, u and uu stand at the stem's right side: প্রু, গ্রূ
+  const own = Object.keys(CONJUNCTS).filter(k => /\u09CDর$/u.test(k)).map(k => nameFor(p, k)).filter(n => bases.has(n));
+  const stemmed = (n) => { const g = p.glyphs.find(q => q.name === n); const [x, y] = bases.get(n).foot; const gap = g.advance - x; return y === 34 && gap > 70 && gap < 130; };
+  const withRa = baseNames.filter(n => !own.includes(n) && stemmed(n) && !bowls.includes(n)); const drawnRa = own.filter(stemmed);
+  [['ু', { w: 190, m: 'all', s: ['-100,316 -36,416 50,436 112,376 92,288 b36,280'] }], ['ূ', { w: 176, m: 'all', s: ['-100,300 -30,400 60,436 104,410! 84,300 86,160 112,34'] }]].forEach(([ch, g]) => {
+    const side = extra(`${nm(ch)}.side`, g);
+    rules.push({ kind: 'ctx', feature: 'blws', backtrack: [withRa, [raphala]], input: [[nm(ch)]], lookahead: [], output: side });
+    rules.push({ kind: 'ctx', feature: 'blws', backtrack: [drawnRa], input: [[nm(ch)]], lookahead: [], output: side });
+  });
+  p = { ...p, rules };
 
   // the numbers and names of the font
   let hi = 0; let lo = 0; p.glyphs.forEach((g) => { const b = g.contours?.length && exactBounds(g.contours); if (b) { hi = Math.max(hi, b.yMax); lo = Math.min(lo, b.yMin); } });

@@ -5,7 +5,7 @@
 // before it (it never starts a join), U does not join.
 
 import { addGlyph } from './edits';
-import { scriptOf } from './scripts';
+import { scriptOf, SCRIPT_BY_ID } from './scripts';
 
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const set = (...parts) => new Set(parts.flat());
@@ -19,29 +19,39 @@ const RIGHT = set(
   // Syriac
   [0x0710, 0x0715, 0x0716, 0x0717, 0x0718, 0x0719, 0x071E, 0x0728, 0x072A, 0x072C, 0x072F, 0x074D],
   // Mandaic
-  [0x0841, 0x0846, 0x0847, 0x0849, 0x084B, 0x0855, 0x0857],
+  [0x0840, 0x0846, 0x0847, 0x0849, 0x0854, 0x0856, 0x0857, 0x0858],
+  // Arabic and Syriac additions
+  [0x088E, 0x10EC2, 0x0867, 0x0869, 0x086A],
+  // Manichaean, Psalter Pahlavi, Hanifi Rohingya, Sogdian, Old Uyghur, Chorasmian
+  [0x10AC5, 0x10AC7, 0x10AC9, 0x10ACA], range(0x10ACE, 0x10AD2), [0x10ADD, 0x10AE1, 0x10AE4],
+  [0x10B81, 0x10B83, 0x10B84, 0x10B85, 0x10B89, 0x10B8C, 0x10B8E, 0x10B8F, 0x10B91], [0x10D22, 0x10F33, 0x10F74, 0x10F75],
+  range(0x10FB4, 0x10FB6), [0x10FB9, 0x10FBA, 0x10FBD, 0x10FC2, 0x10FC3],
 );
-const NONE = set([0x0621, 0x0674, 0x0640], range(0x0860, 0x086A));
+// Letters that join only to the one after them
+const LEFT = set([0xA872, 0x10ACD, 0x10AD7, 0x10D00]);
+const NONE = set([0x0621, 0x0674, 0x0640, 0x0887, 0x08AD, 0x0861, 0x0866, 0x10EC5, 0x10AC6, 0x10ACB, 0x10ACC, 0x10AE2, 0x10AE3, 0x10FB1, 0x10FB7, 0x10FC0], range(0x1880, 0x1886));
 // Letters of each joining script that join at all
 const JOINING = [
-  [0x0620, 0x064A], [0x066E, 0x06D5], [0x06EE, 0x06FF], [0x0750, 0x077F], [0x0870, 0x088E], [0x08A0, 0x08C8], // Arabic
-  [0x0710, 0x072F], [0x074D, 0x074F], // Syriac
-  [0x07CA, 0x07EA], // N'Ko
+  [0x0620, 0x064A], [0x066E, 0x06D5], [0x06EE, 0x06FF], [0x0750, 0x077F], [0x0870, 0x088F], [0x08A0, 0x08C8], [0x10EC2, 0x10EC7], // Arabic
+  [0x0710, 0x072F], [0x074D, 0x074F], [0x0860, 0x086A], // Syriac
+  [0x07CA, 0x07EA], [0x07FA, 0x07FA], // N'Ko
   [0x0840, 0x0858], // Mandaic
   [0x1820, 0x1878], [0x1880, 0x18AA], // Mongolian
   [0x1E900, 0x1E943], // Adlam
+  [0xA840, 0xA872], // Phags-pa
+  [0x10AC0, 0x10AE4], [0x10B80, 0x10B91], [0x10D00, 0x10D23], [0x10F30, 0x10F44], [0x10F70, 0x10F81], [0x10FB0, 0x10FC4], // Manichaean, Psalter Pahlavi, Hanifi Rohingya, Sogdian, Old Uyghur, Chorasmian
 ];
 
-/** Joining type of a code point: 'D' (both sides), 'R' (right only), or 'U' (does not join). */
+/** Joining type of a code point: 'D' (both sides), 'R' (only the letter before it), 'L' (only the letter after it), or 'U' (does not join). */
 export const joiningType = (cp) => {
   if (NONE.has(cp)) return 'U';
   if (!JOINING.some(([a, b]) => cp >= a && cp <= b)) return 'U';
   if (!/\p{L}/u.test(String.fromCodePoint(cp))) return 'U';
-  return RIGHT.has(cp) ? 'R' : 'D';
+  return RIGHT.has(cp) ? 'R' : LEFT.has(cp) ? 'L' : 'D';
 };
 
 /** The forms a letter needs: a dual-joining one init, medi and fina; a right-joining one fina. */
-export const formsOf = (cp) => ({ D: ['init', 'medi', 'fina'], R: ['fina'], U: [] }[joiningType(cp)]);
+export const formsOf = (cp) => ({ D: ['init', 'medi', 'fina'], R: ['fina'], L: ['init'], U: [] }[joiningType(cp)]);
 
 /** Whether a font has letters of a joining script. */
 export const hasJoiningLetters = (p) => p.glyphs.some(g => !g.removed && g.unicodes.some(cp => joiningType(cp) !== 'U'));
@@ -71,7 +81,40 @@ export const makeJoiningForms = (p, cps = null) => {
     });
   });
   if (newRules.length) q = { ...q, rules: [...(q.rules || []), ...newRules] };
+  if (!cps) { const res = makeLamAlef(q); q = res.project; added += res.added; rules += res.rules; }
   return { project: q, added, rules };
+};
+
+const LAM = 0x0644; const ALEFS = [0x0627, 0x0622, 0x0623, 0x0625, 0x0671];
+/**
+ * Lam and alef are always written as one shape. The shaper picks the joining forms first, so the
+ * rules replace those: lam's first form + alef's last → the pair, lam's middle form → the pair
+ * joined to the letter before it. The new glyphs start as the two letters side by side.
+ */
+export const makeLamAlef = (p) => {
+  const byCp = new Map(); const byName = new Map();
+  p.glyphs.forEach((g, i) => { if (g.removed) return; if (!byName.has(g.name)) byName.set(g.name, i); g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); });
+  const lam = p.glyphs[byCp.get(LAM)]?.name;
+  if (!lam || !byName.has(`${lam}.init`) || !byName.has(`${lam}.medi`)) return { project: p, added: 0, rules: 0 };
+  let q = p; let added = 0; const rules = [];
+  const ruled = new Set((p.rules || []).filter(r => r.kind === 'sub').map(r => `${r.feature}|${r.input.join(' ')}`));
+  ALEFS.forEach((cp) => {
+    const alef = p.glyphs[byCp.get(cp)]?.name;
+    if (!alef || !byName.has(`${alef}.fina`)) return;
+    [['init', ''], ['medi', '.fina']].forEach(([form, suffix]) => {
+      const input = [`${lam}.${form}`, `${alef}.fina`]; const name = `${lam}_${alef}${suffix}`;
+      if (ruled.has(`rlig|${input.join(' ')}`)) return;
+      if (!byName.has(name)) {
+        const [l, a] = input.map(n => byName.get(n)); const part = (glyph, dx) => ({ glyph, a: 1, b: 0, c: 0, d: 1, dx, dy: 0 });
+        const wide = q.glyphs[a].advance; // written right to left: alef stands at the left
+        q = addGlyph(q, { name, advance: wide + q.glyphs[l].advance, components: [part(a, 0), part(l, wide)] });
+        byName.set(name, q.glyphs.length - 1); added++;
+      }
+      rules.push({ kind: 'sub', feature: 'rlig', input, output: name });
+    });
+  });
+  if (rules.length) q = { ...q, rules: [...(q.rules || []), ...rules] };
+  return { project: q, added, rules: rules.length };
 };
 
 /** Test words for a joining letter: alone, first, middle and last, joined with the tatweel or ZWJ. */
@@ -81,7 +124,8 @@ export const joiningSamples = (cp) => {
   const t = joiningType(cp);
   if (t === 'D') return { isol: ch, init: ch + zwj, medi: zwj + ch + zwj, fina: zwj + ch };
   if (t === 'R') return { isol: ch, fina: zwj + ch };
+  if (t === 'L') return { isol: ch, init: ch + zwj };
   return { isol: ch };
 };
 
-export const isJoiningScript = (cp) => ['Arab', 'Syrc', 'Nkoo', 'Mand', 'Mong', 'Adlm'].includes(scriptOf(cp));
+export const isJoiningScript = (cp) => ['arabic', 'mongolian'].includes(SCRIPT_BY_ID[scriptOf(cp)]?.model);
