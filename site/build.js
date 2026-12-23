@@ -14,9 +14,12 @@ const languages = (page) => {
   return [page, other].map(p => `\n    <link rel="alternate" hreflang="${p.lang || 'en'}" href="${url(p.path)}" />`).join('');
 };
 
+/** The codes with which search engines know the owner (pages.json, "verify"): the content of the tag each one gives. */
+const owner = () => Object.entries(pages.verify).filter(([, code]) => code).map(([name, code]) => `\n    <meta name="${name}" content="${esc(code)}" />`).join('');
+
 const headTags = (page, type = 'website') => `<title>${esc(page.title)}</title>
     <meta name="description" content="${esc(page.description)}" />
-    <link rel="canonical" href="${url(page.path)}" />${languages(page)}
+    <link rel="canonical" href="${url(page.path)}" />${languages(page)}${page.path === '/' ? owner() : ''}
     <meta name="robots" content="max-image-preview:large" />
     <meta property="og:type" content="${type}" />
     <meta property="og:locale" content="${page.lang === 'bn' ? 'bn_BD' : 'en_US'}" />
@@ -44,7 +47,7 @@ const appData = () => ld({ '@type': 'WebSite', name: pages.name, url: url('/') }
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   license: 'https://www.gnu.org/licenses/gpl-3.0.html',
   sameAs: ['https://github.com/MSSakib03/GlyphScopeX'],
-  featureList: ['View every glyph of a font', 'Export glyphs as SVG or PNG', 'Font editor and font maker', 'Bangla and other Indic conjuncts', 'Merge two fonts', 'Subset fonts and convert to WOFF2', 'Compare and test fonts', 'Variable fonts'],
+  featureList: ['View every glyph of a font', 'Export glyphs as SVG or PNG', 'Font editor: change outlines, spacing, kerning and OpenType features of a font', 'Font maker: draw a new font', 'Bangla and other Indic conjuncts', 'Merge two fonts', 'Subset fonts and convert to WOFF2', 'Compare and test fonts', 'Variable fonts'],
   screenshot: url('/guide-img/studio.jpg'),
   downloadUrl: 'https://github.com/MSSakib03/GlyphScopeX/releases/latest',
   author,
@@ -56,6 +59,10 @@ const guideData = (page) => ld({
 }, {
   '@type': 'BreadcrumbList',
   itemListElement: [[pages.name, '/'], [pages.index.short, pages.index.path], [page.short, page.path]].map(([name, p], i) => ({ '@type': 'ListItem', position: i + 1, name, item: url(p) })),
+});
+
+const indexData = () => ld({ '@type': 'CollectionPage', name: pages.index.title, description: pages.index.description, url: url(pages.index.path), author }, {
+  '@type': 'ItemList', itemListElement: pages.guides.map((g, i) => ({ '@type': 'ListItem', position: i + 1, name: g.short, url: url(g.path) })),
 });
 
 const links = () => [...Object.values(pages.app).map(p => [p.path, p.heading]), [pages.index.path, pages.index.short], ...pages.guides.map(g => [g.path, g.short])];
@@ -91,7 +98,7 @@ const guidePage = (page, body) => `<!doctype html>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="stylesheet" href="./guide-img/style.css" />
-    ${headTags(page, page.updated ? 'article' : 'website')}${page.updated ? `\n    ${guideData(page)}` : ''}
+    ${headTags(page, page.updated ? 'article' : 'website')}${page.updated ? `\n    ${guideData(page)}` : page === pages.index ? `\n    ${indexData()}` : ''}
   </head>
   <body>
     <header><nav class="bar" aria-label="Main"><a class="home" href="./"><img src="./favicon.svg" alt="" />${pages.name}</a><a href="./studio">Studio</a><a href="./typetester">Type Tester</a><a href="./compare">Compare</a><a href="./guides">Guides</a></nav></header>
@@ -123,11 +130,26 @@ const guidePages = () => {
 
 const sitemap = () => `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${[...Object.values(pages.app), pages.index, ...pages.guides].map(p => `  <url><loc>${url(p.path)}</loc>${p.updated ? `<lastmod>${p.updated}</lastmod>` : ''}</url>`).join('\n')}
+${[...Object.values(pages.app), { ...pages.index, updated: pages.guides.map(g => g.updated).sort().at(-1) }, ...pages.guides].map(p => `  <url><loc>${url(p.path)}</loc><lastmod>${p.updated}</lastmod></url>`).join('\n')}
 </urlset>
 `;
 
 const robots = () => `# Search engines and AI assistants are welcome.\nUser-agent: *\nAllow: /\n\nSitemap: ${url('/sitemap.xml')}\n`;
+
+/** What the app is and where to read more, as plain text for AI assistants (llmstxt.org). */
+const llms = () => `# ${pages.name}
+
+> A free, open source font editor, font maker and glyph viewer that runs in the browser (and as a Windows app). It opens TTF, OTF, WOFF and WOFF2 fonts, edits outlines, spacing, kerning and OpenType features, draws new fonts from nothing, and builds Bangla and other Indic conjuncts. Fonts stay on the person's device.
+
+## The app
+${Object.values(pages.app).map(p => `- [${p.heading}](${url(p.path)}): ${p.description}`).join('\n')}
+
+## Guides
+${pages.guides.map(g => `- [${g.short}](${url(g.path)}): ${g.description}`).join('\n')}
+
+## Source
+- [GitHub](https://github.com/MSSakib03/GlyphScopeX): code (GPL-3.0), Windows downloads and full feature list
+`;
 
 /** Everything besides the app's own index.html, by file name. */
 const extraFiles = (indexHtml) => ({
@@ -138,6 +160,7 @@ const extraFiles = (indexHtml) => ({
   [`${pages.indexNowKey}.txt`]: pages.indexNowKey,
   'sitemap.xml': sitemap(),
   'robots.txt': robots(),
+  'llms.txt': llms(),
 });
 
 // The addresses a build serves. Old and doubled ones lead to the one address search engines know.

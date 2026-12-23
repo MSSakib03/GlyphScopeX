@@ -1,35 +1,44 @@
 {
   "origin": "https://glyphscopex.vercel.app",
   "name": "GlyphScopeX",
+  "verify": {
+    "google-site-verification": "X4WS0Ldg_RLxEOpH1CKwCv-77ZR7H_ghH3tfwkM-Zf8",
+    "msvalidate.01": "",
+    "yandex-verification": ""
+  },
   "indexNowKey": "d0d783e14932d6129b50be4600b2bcf5",
   "app": {
     "home": {
       "path": "/",
       "title": "Free online font editor and glyph viewer | GlyphScopeX",
-      "description": "Open a font in your browser to see every glyph, export SVG or PNG, compare and test fonts, or draw your own font with conjuncts, kerning and OpenType features. Free, open source, nothing is uploaded.",
+      "description": "Free font editor in your browser: change or draw a font, with kerning, conjuncts and OpenType features, or view every glyph and save it as SVG or PNG.",
       "heading": "See, edit and make fonts in your browser",
-      "text": "Open a TTF, OTF, WOFF or WOFF2 font to see every glyph and save it as SVG or PNG. Test type, compare fonts, make subsets and webfont kits, join two fonts, or draw a new font in the Studio, in Bangla and other scripts as well as Latin. Free and open source. Fonts stay on your device."
+      "text": "GlyphScopeX is a font editor and a font viewer in one. Open a TTF, OTF, WOFF or WOFF2 font to see every glyph and save it as SVG or PNG, or open it in the Studio to change its letters, spacing, kerning, conjuncts and OpenType features and download the new font. Test type, compare fonts, make subsets and webfont kits, join two fonts, or draw a new font in the Studio, in Bangla and other scripts as well as Latin. Free and open source. Fonts stay on your device.",
+      "updated": "2026-12-24"
     },
     "tester": {
       "path": "/typetester",
       "title": "Font tester: try fonts on your own text | GlyphScopeX",
-      "description": "Try your own TTF, OTF, WOFF and WOFF2 fonts on any text: list, overlay and waterfall views, OpenType features on and off, exact Bangla and other complex shaping, SVG and PNG export.",
+      "description": "Try your own fonts on any text, in a list, overlaid or as a waterfall. OpenType features on and off, exact Bangla shaping, SVG and PNG export. Free.",
       "heading": "Type Tester: try fonts on your own text",
-      "text": "See several fonts in a list, laid over each other or as a waterfall of sizes. Turn OpenType features on and off, find missing characters, and save the result as SVG or PNG. Text is shaped with HarfBuzz, so Bangla and other complex scripts show exactly."
+      "text": "See several fonts in a list, laid over each other or as a waterfall of sizes. Turn OpenType features on and off, find missing characters, and save the result as SVG or PNG. Text is shaped with HarfBuzz, so Bangla and other complex scripts show exactly.",
+      "updated": "2026-12-24"
     },
     "compare": {
       "path": "/compare",
       "title": "Compare two fonts side by side | GlyphScopeX",
       "description": "Put two fonts side by side: metrics, glyphs, language coverage, features and your own text. Works with TTF, OTF, WOFF and WOFF2 files, in your browser.",
       "heading": "Compare two fonts side by side",
-      "text": "Open two font files to compare their metrics, glyphs, coverage, features and how the same text looks in each. Nothing is uploaded."
+      "text": "Open two font files to compare their metrics, glyphs, coverage, features and how the same text looks in each. Nothing is uploaded.",
+      "updated": "2026-12-24"
     },
     "lab": {
       "path": "/studio",
       "title": "Font maker: draw or edit a font online, free | GlyphScopeX",
-      "description": "Draw a new font or edit one you have: pen and brush, letters from photos, conjuncts, kerning, OpenType features, variable fonts. Export TTF, OTF, WOFF2 or UFO. Free, in the browser.",
+      "description": "Draw a new font or edit one you have: pen, brush, letters from photos, conjuncts, kerning, variable fonts. Export TTF, OTF, WOFF2 or UFO. Free, online.",
       "heading": "Studio: make a font, or change one you have",
-      "text": "Draw with a pen or brush, trace letters from photos, build conjuncts from their letters, space and kern, add OpenType features, and export TTF, OTF, WOFF2 or UFO. 296 languages to start from, Bangla among them."
+      "text": "Draw with a pen or brush, trace letters from photos, build conjuncts from their letters, space and kern, add OpenType features, and export TTF, OTF, WOFF2 or UFO. 296 languages to start from, Bangla among them.",
+      "updated": "2026-12-24"
     }
   },
   "guides": [
@@ -37,7 +46,7 @@
       "path": "/bangla-font-maker",
       "file": "bangla-font-maker",
       "title": "Bangla font maker: make a Bangla font online, free",
-      "description": "Make a Bangla font step by step in the browser: draw the letters or photograph them, build conjuncts (juktakkhor), test them in real words and export TTF or WOFF2.",
+      "description": "Make a Bangla font step by step in the browser: draw or photograph the letters, build conjuncts (juktakkhor), test them in words and export TTF or WOFF2.",
       "short": "Make a Bangla font",
       "summary": "From the first letter to conjuncts and a font file you can install.",
       "alternate": "/bangla-font-toiri",
@@ -65,7 +74,7 @@
       "path": "/merge-fonts",
       "file": "merge-fonts",
       "title": "Merge two fonts into one, such as Bangla and English",
-      "description": "Join two fonts into one file in the browser: take English letters into a Bangla font or any script into another, matched in size, with shaping rules and kerning kept.",
+      "description": "Join two fonts into one file in the browser: add English letters to a Bangla font, or any script to another, matched in size, with kerning and shaping kept.",
       "short": "Join two fonts into one",
       "summary": "English letters in a Bangla font, or any two scripts, matched in size.",
       "updated": "2026-12-23"
