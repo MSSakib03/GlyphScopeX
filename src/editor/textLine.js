@@ -34,18 +34,21 @@ export const parseEditText = (text, names, current = null) => {
 };
 
 /**
- * Lay the runs out in font units. `layout(text)` shapes plain text and returns { glyphs: [{ id, x, y, cluster }], width }.
+ * Lay the runs out in font units. `layout(text)` shapes plain text and returns { glyphs: [{ id, x, y, cluster }], width };
+ * `between(gid, gid)` is the kerning of a pair whose glyphs come from two runs.
  * @returns {{ items: { gid, x, y, advance, kern, line, textIndex }[], lines: number }}
  */
-export const layoutEditText = (runs, project, layout) => {
+export const layoutEditText = (runs, project, layout, between = null) => {
   const items = [];
   let x = 0;
   let line = 0;
+  // the pair where two runs meet (the glyph being edited and its neighbours) is kerned as well
+  const meet = (gid) => { const a = items[items.length - 1]; const k = between && a && a.line === line ? between(a.gid, gid) : 0; if (k) { a.kern += k; x += k; } };
   runs.forEach((r, ri) => {
     if (r.type === 'break') { line++; x = 0; return; }
     if (r.type === 'glyph') {
       if (r.gid === null || !project.glyphs[r.gid]) return;
-      const adv = project.glyphs[r.gid].advance;
+      const adv = project.glyphs[r.gid].advance; meet(r.gid);
       items.push({ gid: r.gid, x, y: 0, advance: adv, kern: 0, line, run: ri });
       x += adv;
       return;
@@ -56,15 +59,15 @@ export const layoutEditText = (runs, project, layout) => {
       // no shaper yet: one glyph per character from the cmap
       const cmap = new Map();
       project.glyphs.forEach((g, i) => g.unicodes.forEach(cp => { if (!cmap.has(cp)) cmap.set(cp, i); }));
-      [...r.text].forEach((ch) => {
+      [...r.text].forEach((ch, n) => {
         const gid = cmap.get(ch.codePointAt(0)) ?? 0;
-        const adv = project.glyphs[gid]?.advance || 0;
+        const adv = project.glyphs[gid]?.advance || 0; if (!n) meet(gid);
         items.push({ gid, x, y: 0, advance: adv, kern: 0, line, run: ri });
         x += adv;
       });
       return;
     }
-    const gl = shaped.glyphs;
+    const gl = shaped.glyphs; if (gl.length) meet(gl[0].id);
     gl.forEach((g, i) => {
       const next = i < gl.length - 1 ? gl[i + 1].x : shaped.width;
       const hbAdv = next - g.x;

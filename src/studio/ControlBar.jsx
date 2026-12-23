@@ -217,8 +217,9 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <Num label={t('Width')} value={it.size} min={2} max={2000} onChange={v => strokes.onChange({ size: v })} />
         <input type="range" min={10} max={Math.round(project.upm * 0.25)} value={Math.min(project.upm * 0.25, it.size)} onChange={(e) => strokes.onChange({ size: Number(e.target.value) })} aria-label={t('Stroke width')} className="w-24 shrink-0 accent-brand-600" />
         <Sep />
-        <TextBtn onClick={() => strokes.onSpread('glyph')} disabled={strokes.here < 2} title={t('Give every stroke of this letter the same brush and width')}>{t('All in this letter')}</TextBtn>
-        <TextBtn onClick={() => strokes.onSpread('font')} title={t('Give every live stroke of the font the same brush and width')}>{t('All in the font')}</TextBtn>
+        <span className="text-[11px] text-gray-500 shrink-0">{t('Same for')}</span>
+        <TextBtn onClick={() => strokes.onSpread('glyph')} disabled={strokes.here < 2} title={t('Give every stroke of this letter the same brush and width')}>{t('Letter')}</TextBtn>
+        <TextBtn onClick={() => strokes.onSpread('font')} title={t('Give every live stroke of the font the same brush and width')}>{t('Font')}</TextBtn>
         <IconBtn icon={Trash2} label="Remove the stroke" keys="Delete" onClick={strokes.onRemove} className="w-7 h-7" size={14} />
       </>
     ) : <Hint>{strokes?.here ? t('Click a stroke to bend it, or to change its width or brush.') : t('No live strokes in this letter. Paint with the Brush: strokes stay live until their outline is changed by hand.')}</Hint>;

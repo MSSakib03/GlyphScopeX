@@ -20,7 +20,7 @@ export const emptySource = () => ({
 });
 
 /** Per-glyph fields, all optional. */
-export const META_KEYS = ['flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints'];
+export const META_KEYS = ['built', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints'];
 
 /** Keep only known, non-empty fields. */
 export const cleanMeta = (m) => {
@@ -119,8 +119,9 @@ export const renameInSource = (p, oldName, newName) => {
     const own = (v) => (v === `glyph:${oldName}` ? `glyph:${newName}` : v);
     const live = m.live && JSON.stringify(m.live).includes(oldName) ? m.live.map(it => ({ ...it, ...(it.part ? { part: swap(it.part) } : {}), ...(it.brush?.motif ? { brush: { ...it.brush, motif: own(it.brush.motif) } } : {}), ...(it.ends ? { ends: it.ends.map(e => ({ ...e, end: own(e.end) })) } : {}) })) : m.live;
     const conjunct = m.conjunct?.parts?.some(x => x.glyph === oldName) ? { ...m.conjunct, parts: m.conjunct.parts.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)) } : m.conjunct;
-    if (metrics === m.metrics && recipe === m.recipe && colorLayers === m.colorLayers && conjunct === m.conjunct && live === m.live && paints === m.paints) return g;
-    return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(live ? { live } : {}), ...(paints ? { paints } : {}) } };
+    const built = m.built && [m.built.base, m.built.mark, m.built.ref].includes(oldName) ? { ...m.built, base: swap(m.built.base), ...(m.built.mark ? { mark: swap(m.built.mark) } : {}), ...(m.built.ref ? { ref: swap(m.built.ref) } : {}) } : m.built;
+    if (built === m.built && metrics === m.metrics && recipe === m.recipe && colorLayers === m.colorLayers && conjunct === m.conjunct && live === m.live && paints === m.paints) return g;
+    return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(live ? { live } : {}), ...(built ? { built } : {}), ...(paints ? { paints } : {}) } };
   });
   return { ...p, glyphs, ...(s ? { design: { ...s, groups, ...(kerning ? { kerning } : {}) } } : {}) };
 };

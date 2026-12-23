@@ -19,7 +19,7 @@ import { brushOf, brushPreview, handOf, rememberBrush } from '../fontlab/engine/
 import { penOn, penStart, penAdd, penPull, penShift, penSharp, penBack, penClose, penNext, levelHandle } from '../fontlab/engine/penTool';
 import { addKnot, addPiece, bendStroke, changePieces, drawPiece, livePieces, openLine, pieceNow, removePiece, shapesOf, strokeKnots, strokePiece } from '../fontlab/engine/live';
 import { straightStroke, meantStraight } from '../fontlab/engine/curveFit';
-import { polygonContour, roundedRectContour, selectionBox, boxHandles, scaleByHandle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
+import { shapeAt, polygonContour, roundedRectContour, selectionBox, boxHandles, scaleByHandle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
 import { curvatureComb, directionMarks, inflectionMarks, gridLines } from '../fontlab/engine/viewAids';
 import { setAnchors, addAnchorClass, newAnchorClass } from '../fontlab/engine/anchors';
 import { setMeta } from '../fontlab/engine/source';
@@ -152,7 +152,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const baseLayout = useMemo(() => {
     const features = tab.features || '';
     const layoutFn = shaper && buffer ? (t) => shaper.layoutLine(shaper.hb, buffer, t, { fontSize: project.upm, features }) : null;
-    return layoutEditText(runs, project, layoutFn);
+    return layoutEditText(runs, project, layoutFn, /kern=0/.test(features) ? null : (a, b) => kernFor(project, project.glyphs[a]?.name, project.glyphs[b]?.name).value);
   }, [runs, project, shaper, buffer, tab.features]);
 
   // the line as plain characters for the vertical column (/name and /? as the glyphs' characters)
@@ -273,6 +273,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const pad = project.upm * 0.09;
     return { x0: Math.min(...all.map(b => b.xMin)) - pad, x1: Math.max(...all.map(b => b.xMax)) + pad, y0: Math.min(...all.map(b => b.yMin)) - pad, y1: Math.max(...all.map(b => b.yMax)) + pad, side: !ink && !g.meta?.image && ['points', 'select'].includes(tool) ? 290 : ink && hasMasters(base) ? 240 : 0 };
   }, [alone, current, tab.fitAt, project.upm]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the middle of the letter at hand when the line is fitted
+  const midAt = useMemo(() => (act ? act.x + act.advance / 2 : 0), [mode, tab.fitAt, tab.text, size.w]); // eslint-disable-line react-hooks/exhaustive-deps
   const fitView = useCallback(() => {
     if (fitBox) {
       // beside the panel at the right (how to begin, or the variations), when there is room
@@ -283,9 +285,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const width = Math.max(project.upm, ...layout.map(it => it.x + it.advance));
     const height = lineGap * baseLayout.lines;
     const [above, below] = mode === 'draw' ? [66, 58] : [30, 40];
-    const s = Math.max(0.01, Math.min((size.w - 130) / width, (size.h - above - below) / height, 1.2));
-    return { s, ox: Math.max(40, (size.w - width * s) / 2), oy: above + frame.top * s + Math.max(0, (size.h - above - below - height * s) / 2) };
-  }, [project.upm, layout, lineGap, baseLayout.lines, size, frame.top, mode, fitBox]);
+    const high = (size.h - above - below) / height;
+    // a long line is not shrunk until nobody can read it: it runs on past the window, with the letter at hand in the middle
+    const s = Math.max(0.01, Math.min(Math.max((size.w - 130) / width, mode === 'draw' ? 0 : Math.min(high, (size.w - 130) / (project.upm * 4.5))), high, 1.2));
+    const over = width * s > size.w - 80;
+    return { s, ox: over ? Math.min(40, Math.max(size.w - 40 - width * s, size.w / 2 - midAt * s)) : Math.max(40, (size.w - width * s) / 2), oy: above + frame.top * s + Math.max(0, (size.h - above - below - height * s) / 2) };
+  }, [project.upm, layout, lineGap, baseLayout.lines, size, frame.top, mode, fitBox, midAt]);
   const fitNow = () => setTab({ view: null, fitAt: Date.now() });
   const view = tab.view || fitView();
   const paleX = !pale ? 0 : g.meta?.guide && !empty ? g.meta.guide.x : takesWidth ? 0 : (g.advance - pale.advance) / 2;
@@ -564,6 +569,16 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         drag.current = { kind: 'points', start: L, keys: tool === 'select' ? sel : movingSet(contours, sel), base: contours };
         return;
       }
+      // Element: anywhere in the ink takes hold of the shape, holes and all
+      const shape = tool === 'select' && !e.altKey ? shapeAt(contours, L.gx, L.gy) : [];
+      if (shape.length) {
+        const keys = shape.flatMap(ci => contours[ci].map((_, pi) => keyOf(ci, pi)));
+        const held2 = keys.every(k => pointSel.has(k));
+        const sel = e.shiftKey ? new Set(held2 ? [...pointSel].filter(k => !keys.includes(k)) : [...pointSel, ...keys]) : held2 ? pointSel : new Set(keys);
+        setPointSel(sel);
+        drag.current = { kind: 'points', start: L, keys: sel, base: contours };
+        return;
+      }
       if (e.altKey) { drag.current = { kind: 'lasso', add: e.shiftKey, prev: pointSel, pts: [{ x: L.sx, y: L.sy }] }; setLasso(drag.current.pts); return; }
       drag.current = { kind: 'marquee', start: L, add: e.shiftKey, prev: pointSel };
       setMarquee({ x0: L.sx, y0: L.sy, x1: L.sx, y1: L.sy });
@@ -584,7 +599,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     if (tool === 'rect' || tool === 'ellipse' || tool === 'polygon') { drag.current = { kind: 'shape', a: snapPoint(L.gx, L.gy) }; setShape({ kind: tool, a: drag.current.a, b: drag.current.a }); return; }
     if (tool === 'rotate' || tool === 'scale') {
-      const keys = pointSel.size ? pointSel : allKeys(contours);
+      // one point has no size: its whole contour is meant
+      const some = pointSel.size ? boundsOfKeys(contours, pointSel) : null;
+      const flat = some && some.xMax - some.xMin < 1 && some.yMax - some.yMin < 1;
+      const cis = flat ? new Set([...pointSel].map(k => parseKey(k)[0])) : null;
+      const keys = !pointSel.size ? allKeys(contours) : flat ? new Set([...allKeys(contours)].filter(k => cis.has(parseKey(k)[0]))) : pointSel;
+      if (flat) setPointSel(keys);
       const b = boundsOfKeys(contours, keys);
       if (!b) return;
       drag.current = { kind: tool === 'rotate' ? 'turn' : 'scale', start: L, base: contours, keys, box: b };
@@ -840,7 +860,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (d.kind === 'pencil') {
       setStroke(null);
       const c = fitFreehand(d.pts.map(p => ({ x: p.x, y: p.y })), { tolerance: Math.max(2, (tab.pencilTol ?? 4) / s) });
-      if (c) commitOutline(cs => [...cs, c], 'Drew with the pencil');
+      const b = c && exactBounds([c]);
+      if (b && Math.min(b.xMax - b.xMin, b.yMax - b.yMin) * s > 2) commitOutline(cs => [...cs, c], 'Drew with the pencil');
+      else toast('The pencil draws the edge of a shape: go round it. For a line, take the Brush (B).', { id: 'pencil' });
       return;
     }
     if (d.kind === 'penclose') { penFinish(d.pull || null); return; }
@@ -1382,13 +1404,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
               {mode === 'draw' && display.inflections && inflectionMarks(contours).map((m, k) => (
                 <rect key={`inf${k}`} x={-3.5} y={-3.5} width={7} height={7} transform={`translate(${SX(act.ox + m.x)},${SY(act.by + m.y)}) rotate(45)`} className="fill-amber-400 stroke-amber-700" strokeWidth={1} />
               ))}
-              {mode === 'draw' && glyphAnchors.map((a) => {
+              {mode === 'draw' && glyphAnchors.map((a, n) => {
                 const live = anchorDraft && anchorDraft.id === a.id && anchorDraft.role === a.role ? anchorDraft : a;
-                const X = SX(act.ox + live.x); const Y = SY(act.by + live.y);
+                const X = SX(act.ox + live.x); const Y = SY(act.by + live.y); const over = glyphAnchors.slice(0, n).filter(q => Math.abs(q.x - live.x) * s < 70 && Math.abs(q.y - live.y) * s < 11).length; // names of anchors in one place go above each other
                 return (
                   <g key={`an${a.id}${a.role}`}>
                     <path d={`M${X - 6},${Y} L${X},${Y - 6} L${X + 6},${Y} L${X},${Y + 6} Z`} className={a.role === 'marks' ? 'fill-violet-500/80 stroke-violet-800' : 'fill-red-500/80 stroke-red-800'} strokeWidth={1} />
-                    <text x={X + 8} y={Y - 6} className="fill-red-700 dark:fill-red-400 text-[10px] font-medium">{a.role === 'marks' ? `_${a.name}` : a.name}</text>
+                    <text x={X + 8} y={Y - 6 - over * 11} className="fill-red-700 dark:fill-red-400 text-[10px] font-medium">{a.role === 'marks' ? `_${a.name}` : a.name}</text>
                   </g>
                 );
               })}
@@ -1484,7 +1506,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
               </g>
             );
           })()}
-          {line && act && (
+          {line && act && (tool === 'knife' || tool === 'measure') && (
             <g>
               <line x1={SX(act.ox + line.a.x)} y1={SY(act.by + line.a.y)} x2={SX(act.ox + line.b.x)} y2={SY(act.by + line.b.y)} className={tool === 'knife' ? 'stroke-red-500' : 'stroke-pink-500'} strokeWidth={1.5} strokeDasharray={tool === 'knife' ? '6 3' : undefined} />
               {measure && measure.hits.map((h, i) => <circle key={i} cx={SX(act.ox + h.x)} cy={SY(act.by + h.y)} r={3.5} className="fill-pink-500" />)}

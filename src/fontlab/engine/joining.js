@@ -4,7 +4,11 @@
 // Joining types follow Unicode's ArabicShaping.txt: D joins on both sides, R only to the letter
 // before it (it never starts a join), U does not join.
 
-import { addGlyph } from './edits';
+import { addGlyph, replaceGlyphs } from './edits';
+import { resolveContours } from './project';
+import { exactBounds, correctDirections } from './outline';
+import { lineHits } from './contourOps';
+import { combine } from './pathops';
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
 
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -129,3 +133,59 @@ export const joiningSamples = (cp) => {
 };
 
 export const isJoiningScript = (cp) => ['arabic', 'mongolian'].includes(SCRIPT_BY_ID[scriptOf(cp)]?.model);
+
+/**
+ * Beginnings for the joining forms of letters, worked out from what is drawn, so that they are
+ * bent into shape rather than drawn from nothing: the last form is the letter with a stroke to
+ * the letter before it (at its right); the first form keeps the right part of the letter and runs
+ * on to the left; the middle form is the first with the stroke at its right too. Forms that have
+ * a drawing already stay. The shape tools (loadPathOps) must be ready.
+ * @param {{ height, thick, keep }} join the joining stroke: its middle and thickness in units; how much of the letter its first form keeps (0–1)
+ * @returns {{ project, made: number }}
+ */
+export const startForms = (p, cps, { height, thick, keep = 0.5 }) => {
+  let q = makeJoiningForms(p, cps).project; let made = 0; const r = Math.round;
+  const byName = new Map(q.glyphs.map((g, i) => [g.name, i])); const [y0, y1] = [r(height - thick / 2), r(height + thick / 2)];
+  const box = (x0, x1, a = y0, b = y1) => [[{ x: r(x0), y: a, on: true }, { x: r(x0), y: b, on: true }, { x: r(x1), y: b, on: true }, { x: r(x1), y: a, on: true }]];
+  // where the ink begins at the height of the join, seen from one side
+  const edge = (cs, right) => { const xs = lineHits(cs, { x: -1e4, y: height + 0.17 }, { x: 1e4, y: height + 0.17 }).map(h => h.x); const b = exactBounds(cs); return xs.length ? (right ? Math.max(...xs) : Math.min(...xs)) : right ? b.xMax - thick : b.xMin + thick; };
+  const move = (cs, dx) => cs.map(c => c.map(pt => ({ ...pt, x: pt.x + r(dx) }))); const reach = thick * 0.9;
+  cps.forEach((cp) => {
+    const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); const whole = gid >= 0 ? resolveContours(p, gid) : []; if (!whole.length) return;
+    const name = p.glyphs[gid].name; const free = (form) => { const i = byName.get(`${name}.${form}`); const g = i !== undefined && q.glyphs[i]; return g && !g.contours?.length && !g.meta?.built && g.components?.length === 1 && g.components[0].glyph === gid ? i : null; };
+    const put = (i, contours, advance) => { const c = correctDirections(contours); q = replaceGlyphs(q, new Map([[i, { ...q.glyphs[i], contours: c, components: [], advance: r(advance), edited: true }]])); made++; };
+    const b = exactBounds(whole); const fina = free('fina'); const init = free('init'); const medi = free('medi');
+    const toRight = (cs) => { const x = edge(cs, true); const end = Math.max(exactBounds(cs).xMax, x + reach); return [combine(cs, box(x - Math.min(thick * 0.5, 30), end), 'union'), end]; };
+    if (fina !== null) { const [cs, end] = toRight(whole); put(fina, cs, end); }
+    if (init === null && medi === null) return;
+    const cut = b.xMax - (b.xMax - b.xMin) * keep; const part = move(combine(whole, box(cut, b.xMax + 9, -1e4, 1e4), 'intersect'), reach - cut); if (!part.length) return;
+    const first = combine(part, box(0, Math.max(reach + thick * 0.4, edge(part, false) + thick * 0.4)), 'union'); const side = p.glyphs[gid].advance - b.xMax;
+    if (init !== null) put(init, first, exactBounds(first).xMax + side);
+    if (medi !== null) { const [cs, end] = toRight(first); put(medi, cs, end); }
+  });
+  return { project: q, made };
+};
+
+/**
+ * A ligature of joined letters (لمح, الله). The shaper has picked each letter's joining form by the
+ * time ligatures are looked for, so the rules name those forms: one glyph for the ligature at the
+ * start of a join, one for after a joining letter, and, when its last letter joins on, those too.
+ * @returns {{ project, gids: number[], missing: string[] }}
+ */
+export const joinedLigature = (p, text, { feature = 'liga' } = {}) => {
+  const cps = [...text].map(ch => ch.codePointAt(0)); const gidOf = (q, cp) => q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp));
+  const missing = [...text].filter(ch => gidOf(p, ch.codePointAt(0)) < 0); if (missing.length || cps.length < 2) return { project: p, gids: [], missing };
+  let q = makeJoiningForms(p, cps).project; const types = cps.map(joiningType); const gids = []; const rules = []; const names = cps.map(cp => q.glyphs[gidOf(q, cp)].name);
+  const ruled = new Set((q.rules || []).filter(x => x.kind === 'sub').map(x => x.input.join(' ')));
+  const before = types[0] === 'D' || types[0] === 'R' ? [false, true] : [false]; const after = types[types.length - 1] === 'D' ? [false, true] : [false];
+  before.forEach(pre => after.forEach((post) => {
+    const forms = cps.map((_, i) => { const back = i ? types[i - 1] === 'D' && types[i] !== 'U' : pre; const on = types[i] === 'D' && (i + 1 < cps.length ? types[i + 1] !== 'U' : post); return back && on ? '.medi' : back ? '.fina' : on ? '.init' : ''; });
+    const input = names.map((n, i) => n + forms[i]); if (ruled.has(input.join(' '))) return;
+    const ids = input.map(n => q.glyphs.findIndex(g => g.name === n)); if (ids.some(i => i < 0)) return;
+    let x = 0; const components = [...ids].reverse().map((glyph) => { const c = { glyph, a: 1, b: 0, c: 0, d: 1, dx: x, dy: 0 }; x += q.glyphs[glyph].advance; return c; });
+    q = addGlyph(q, { name: `${names.join('_')}${pre && post ? '.medi' : pre ? '.fina' : post ? '.init' : ''}`, advance: x, components }); gids.push(q.glyphs.length - 1);
+    rules.push({ kind: 'sub', feature, input, output: q.glyphs[q.glyphs.length - 1].name });
+  }));
+  // longer ligatures are looked for before shorter ones that they begin with
+  return { project: rules.length ? { ...q, rules: [...rules, ...(q.rules || [])].sort((a, b) => (a.kind === 'sub' && b.kind === 'sub' && a.feature === feature && b.feature === feature ? b.input.length - a.input.length : 0)) } : q, gids, missing: [] };
+};

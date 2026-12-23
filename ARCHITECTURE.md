@@ -448,6 +448,15 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (`engine/variable.js`) still make new projects. The interface is English only;
   `useT` (`fontlab/i18n.js`) just fills `{name}` places in a string. The rest of the app opens them through a request
   (`labRequest` in `App.jsx`): a font and glyphs to edit, or a builder page.
+- **Steps back and forward** (`trail.js`): the places visited in the Studio (project, tab, page,
+  group of the font table, glyph) are kept beside the browser's history, so the buttons, Alt+arrows
+  and the browser's Back all go one step. `useBackCloses` lets a dialog or a wizard step close on
+  Back; `KeptScroll.jsx` and the font table remember how far they were scrolled.
+- **Forms page** (`FormsTab.jsx`): `scriptTools.js` says which tools a script gets
+  (`pagesFor`). `engine/families.js` builds letters from a shared shape and marks as components and
+  keeps the recipe in `meta.built`; `followBuilt` lays them out again after every change.
+  `startForms` and `joinedLigature` are in `engine/joining.js`, characters from parts in
+  `engine/compose.js`.
 - **Editor layout**: `StudioToolbar.jsx` (tools from `tools.js`, grouped), `FontMapPanel.jsx`,
   `PreviewPanel.jsx`, `ElementsPanel.jsx` (masters and shapes) and `CanvasWidgets.jsx` (what floats
   over the canvas in `TextTab.jsx`: glyph and side bearings, small preview, variations, sources of

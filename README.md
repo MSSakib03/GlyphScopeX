@@ -72,6 +72,26 @@ Viewing glyphs, testing, comparing and exporting work well in a phone's browser.
 
 Make a font from nothing or change one you have. Projects are saved on your device as you work, with undo and redo.
 
+![The letters of a font in the Studio, with scripts and sections at the left](docs/screenshots/studio-font.jpg)
+
+**How a font is made here**
+
+1. **Start.** Choose the languages. The Studio sets up the letters, proportions and rules, and the **Progress** page names the letter to draw next.
+2. **Draw.** Open a letter and use the pen, brush, pencil or shapes, or trace a photo. A pale letter behind the drawing shows where things sit.
+3. **Do repeated work once.** On the **Forms** page one shape and one dot become ب ت ث پ, and the joining forms, conjuncts and ligatures of your script are made with their rules.
+4. **Space and kern**, one letter at a time or all together.
+5. **Check and export.** The Studio lists what is missing or wrong, with a fix for each, and saves TTF, OTF or WOFF2.
+
+Back and Forward in the title bar (`Alt+←`, `Alt+→`, or the browser's own buttons) go one step at a time, to the page and place where you were. The arrow beside them lists the last places.
+
+![The Forms page: one bowl, one dot, and the Arabic letters made from them](docs/screenshots/studio-forms.jpg)
+
+* **Forms page.** Its tools change with the script, and also appear above the letters when you choose a script or a Unicode block.
+  * *Every script:* shared shapes, ligatures typed as they are written, and places for marks.
+  * *Arabic, Persian, Urdu and others that join:* one dotless shape with dots, small tah, hamza or madda set on it; drag the dots on one letter or on all of its shape; first, middle and last forms begun from the letter you drew.
+  * *Bangla, Devanagari and other Indic and Southeast Asian scripts:* half forms, below forms, reph and phala, and everyday conjuncts.
+  * *Korean:* syllables built from the 51 jamo. *Chinese and Japanese:* characters put together from parts (明 = ⿰日月) and vertical forms.
+
 * **Easy to begin.** Pick from 296 languages and 166 scripts; the Studio sets up the letters, proportions, joining forms and places for the marks, and names the letter to draw next. Or open Kolmi, a finished Bangla font, and look around.
 * **Calligraphy.** Ten brushes, from a reed pen to an ink brush, each with its own width, angle, edge, ends and answer to pen pressure. Change one and save it as your own.
 * **Drawing.** Pen, brush, pencil, shapes, knife, stem tool, tracing, layers, guides and parts, with keys that FontLab users know.
@@ -79,6 +99,8 @@ Make a font from nothing or change one you have. Projects are saved on your devi
 * **Design page.** Headline styles, vowel signs as wide as their letter, several forms of a letter in turn, forms for word starts and ends, a check of joins, cursive attachment, kashida, an optical check, ornaments, sliders for flourish, ink and shake, and a poster of your font.
 * **Colour.** Layers and gradients, with plain colours inside for apps that cannot show gradients.
 * **From paper.** Photograph letters one by one or a whole notebook page, and each becomes an outline in its place.
+![A Bangla conjunct beside the letters it is made of](docs/screenshots/studio-conjuncts.jpg)
+
 * **Conjuncts.** Build a conjunct from its letters, with both on screen, or draw it by hand. The joining rule is made for you, and a test tries about 280 everyday Bangla conjuncts.
 * **Spacing and kerning.** Space a letter with one key, kern pairs by eye or automatically, for any script.
 * **Bold, Italic and other weights.** Made from the letters you drew in one step, from Light to Black, upright or italic. Adjust them, download the family together, or open a style to finish it by hand.

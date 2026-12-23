@@ -27,6 +27,7 @@ import BlockPicker from './BlockPicker';
 import { fieldCls, labelCls } from './styles';
 import { useT } from '../fontlab/i18n';
 import { getPref, setPref } from '../fontlab/labPrefs';
+import { useBackCloses } from './trail';
 
 const parseCff = (b) => opentype.parse(b);
 const readSvgs = (files) => Promise.all(files.filter(f => /\.svg$/i.test(f.name)).map(async f => ({ name: f.name, text: await f.text() })));
@@ -90,6 +91,8 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   const [quick, setQuick] = useState(true); // the one-screen start; the steps are the long way
   const [start, setStart] = useState(null); // what opens with the font: 'pictures' | 'sheet'
   const [step, setStep] = useState(0);
+  useBackCloses(step > 0, () => setStep(0));
+  useBackCloses(step > 1, () => setStep(1));
   const [kind, setKind] = useState('text');
   const [picks, setPicks] = useState(lastPicks);
   const [query, setQuery] = useState('');

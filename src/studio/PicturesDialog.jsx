@@ -190,7 +190,7 @@ const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null,
           <input ref={fileRef} type="file" accept="image/*" multiple={!only} className="hidden" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; add(f); }} />
         </div>
         <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800 shrink-0">
-          <span className="flex-1 text-xs text-gray-500">{replacing > 0 && ready.length > 0 ? t('{n} glyphs are drawn already; their outlines will be replaced (you can undo).', { n: replacing }) : ''}</span>
+          <span className="flex-1 text-xs text-gray-500">{replacing > 0 && ready.length > 0 ? (replacing === 1 ? t('This glyph is drawn already; its outline will be replaced (you can undo).') : t('{n} glyphs are drawn already; their outlines will be replaced (you can undo).', { n: replacing })) : ''}</span>
           <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
           {only && items.length > 0 && <Button variant="secondary" onClick={() => commit(false)} disabled={!items[0].im}>{t('Only place it behind')}</Button>}
           <Button onClick={() => commit(true)} disabled={!ready.length || busy}><ScanLine size={15} /> {ready.length > 1 ? t('Trace {n} letters', { n: ready.length }) : t('Trace')}</Button>

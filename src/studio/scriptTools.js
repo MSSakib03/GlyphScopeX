@@ -1,0 +1,42 @@
+// Which tools a script needs beyond drawing its letters. Shared shapes, ligatures and marks are
+// for every script; the rest come with the script (or a Unicode block of it) that is chosen.
+
+import { SCRIPTS, SCRIPT_BY_ID, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
+import { hasJoiningLetters } from '../fontlab/engine/joining';
+import { CLUSTER_FORM } from '../fontlab/engine/conjuncts';
+import { familiesOf } from '../fontlab/engine/families';
+
+const CJK = new Set(['Hani', 'Hira', 'Kana', 'Bopo']);
+const model = (id) => SCRIPT_BY_ID[id]?.model;
+export const FORM_PAGES = [
+  { id: 'shapes', label: 'Shared shapes', hint: 'Draw a shape once, set dots and marks on it', when: (p, id) => id === 'Arab' || familiesOf(p, id).length > 0 },
+  { id: 'joining', label: 'Joining forms', hint: 'Alone, first, middle and last', when: (p, id) => ['arabic', 'mongolian'].includes(model(id)) && hasJoiningLetters(p) },
+  { id: 'clusters', label: 'Conjunct forms', hint: 'Half, below, reph and others', when: (p, id) => !!SCRIPT_BY_ID[id]?.virama },
+  { id: 'syllables', label: 'Syllables', hint: 'Hangul built from jamo', when: (p, id) => id === 'Hang' },
+  { id: 'compose', label: 'Characters from parts', hint: '明 = ⿰日月', when: (p, id) => id === 'Hani' },
+  { id: 'vertical', label: 'Vertical forms', hint: 'Marks and small kana for vertical lines', when: (p, id) => CJK.has(id) || id === 'Hang' },
+  { id: 'ligatures', label: 'Ligatures', hint: 'Letters written as one', when: (p, id) => id !== 'Hang' && !CJK.has(id) },
+  { id: 'marks', label: 'Places for marks', hint: 'Where vowel signs and accents sit', when: (p, id) => id !== 'Hang' && !CJK.has(id) },
+];
+export const pagesFor = (p, id) => (id ? FORM_PAGES.filter(x => x.when(p, id)) : []);
+
+/** The scripts a font has letters of: the one it is made for, then those with most letters. */
+export const scriptsInFont = (p) => {
+  const n = new Map(); p.glyphs.forEach(g => !g.removed && g.unicodes.forEach((cp) => { const id = scriptOf(cp); if (SCRIPT_BY_ID[id] && id !== 'Zsym') n.set(id, (n.get(id) || 0) + 1); }));
+  const main = mainScriptOf(p); return [...n].sort((a, b) => (b[0] === main) - (a[0] === main) || b[1] - a[1]).map(([id]) => id);
+};
+/** The script a group of the font table stands for ("script:Arabic", a Unicode block), or null. */
+export const scriptOfGroup = (group, blockByName) => {
+  if (group?.startsWith('script:')) return SCRIPTS.find(s => s.name === group.slice(7))?.id || null;
+  const b = group?.startsWith('block:') ? blockByName(group.slice(6)) : null; if (!b) return null;
+  for (let cp = b.start; cp <= Math.min(b.end, b.start + 200); cp++) { const id = scriptOf(cp); if (SCRIPT_BY_ID[id] && id !== 'Zsym') return id; }
+  return null;
+};
+
+/** Ligatures worth having in a script. */
+export const LIGATURES = {
+  Latn: 'fi fl ff ffi ffl fj tt ft ct st Th', Arab: 'لا لأ لإ لآ لله الله لم لج لح لخ لمح لمج محمد بج بح نج نح تج تح في كا كل كم', Armn: 'մն մե մի վն մխ', Hebr: 'אל', Thai: 'ฤๅ ฦๅ',
+  Grek: 'αι ει ου', Cyrl: 'тт гг', Taml: 'கு கூ சு சூ டு டூ', Mlym: 'ക്ക ങ്ക', Syrc: 'ܬܐ', Geor: 'და', Beng: 'রু রূ শু গু হু হৃ ন্তু স্তু', Deva: 'रु रू हृ दृ', Gujr: 'રુ રૂ જી હૃ',
+};
+/** What a script calls the way it joins consonants. */
+export const clusterKind = (id) => CLUSTER_FORM[id] || 'below';

@@ -21,6 +21,8 @@ import { mainScriptOf, SCRIPT_BY_ID } from '../fontlab/engine/scripts';
 import { hasJoiningLetters } from '../fontlab/engine/joining';
 import { COLOURS, LAYOUTS, SIZES, drawPoster } from './poster';
 import { fieldCls, labelCls } from './styles';
+import { Card, Range, Row, Sample } from './pageBits';
+import KeptScroll from './KeptScroll';
 
 const PAGES = [
   { id: 'headline', label: 'Headline', hint: 'Matra: none, broken, wavy…', when: 'band' },
@@ -34,12 +36,6 @@ const PAGES = [
   { id: 'ornaments', label: 'Ornaments', hint: 'Flowers, dividers, frames, swashes' },
   { id: 'poster', label: 'Poster', hint: 'A picture that shows the font' },
 ];
-const Card = ({ title, text, children }) => <section className="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3"><div><h2 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h2>{text && <p className="mt-0.5 text-xs leading-relaxed text-gray-600 dark:text-gray-400">{text}</p>}</div>{children}</section>;
-const Range = ({ label, value, onChange, min, max, suffix = '' }) => <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="w-36 shrink-0">{label}</span><input type="range" min={min} max={max} value={value} onChange={e => onChange(Number(e.target.value))} className="flex-1 max-w-xs accent-brand-600" /><span className="w-12 tabular-nums text-right">{value}{suffix}</span></label>;
-/** A line set in the font as it is now, to be typed over. */
-const Sample = ({ family, start, rtl = false }) => { const t = useT(); const [text, setText] = useState(start); return <input value={text} onChange={e => setText(e.target.value)} dir={rtl ? 'rtl' : 'auto'} spellCheck={false} aria-label={t('Text to try')} className="w-full px-3 py-2 rounded-md border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 text-6xl leading-relaxed text-gray-950 dark:text-gray-50 focus:outline-none focus:ring-2 focus:ring-brand-500/30" style={{ fontFamily: family ? `"${family}"` : undefined }} />; };
-/** Drawings side by side on one baseline. */
-const Row = ({ items, upm, className }) => { const at = items.map((_, i) => items.slice(0, i).reduce((s, q) => s + q.advance, 0)); const x = items.reduce((s, q) => s + q.advance, 0); return <svg viewBox={`${-upm * 0.08} ${-upm * 0.95} ${x + upm * 0.16} ${upm * 1.3}`} className={className} aria-hidden="true">{items.map((it, i) => <path key={i} transform={`translate(${at[i]},0) scale(1,-1)`} d={contoursToPath(it.contours, 0)} className="fill-current" />)}</svg>; };
 const SAMPLE = { Beng: 'আমার বাংলা কলমি ফুল', Deva: 'नमस्ते सुंदर कमल', Guru: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ', Arab: 'السلام عليكم ورحمة', Latn: 'handwritten banana letters', Cyrl: 'красивые письма', Grek: 'καλλιγραφία' };
 const drawnBy = (p, text) => { const by = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && g.contours?.length) g.unicodes.forEach(cp => by.has(cp) || by.set(cp, i)); }); return [...text].map(c => by.get(c.codePointAt(0))).filter(i => i !== undefined).map(i => p.glyphs[i]); };
 
@@ -53,7 +49,7 @@ const Headline = ({ project, apply, ready, sample, family }) => {
       <div className="grid grid-cols-2 md:grid-cols-3 gap-2">{tiles.map(s => <button key={s.id} type="button" aria-pressed={style === s.id} onClick={() => setStyle(s.id)} className={cn('text-left rounded-lg border p-2', style === s.id ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 dark:border-gray-800 hover:border-gray-400')}><Row items={s.items} upm={project.upm} className="w-full h-20 text-gray-900 dark:text-gray-100" /><span className="block text-xs font-medium text-gray-800 dark:text-gray-100">{t(s.name)}{now === s.id ? ` · ${t('now')}` : ''}</span><span className="block text-[11px] text-gray-500">{t(s.about)}</span></button>)}</div>
       {it.amount && <Range label={t(it.amount[0])} value={amount} min={it.amount[2]} max={it.amount[3]} onChange={v => setAmounts(a => ({ ...a, [style]: v }))} />}
       <Button size="sm" disabled={!ready} onClick={go}>{t('Use it in the whole font')}</Button>
-      <Sample family={family} start={sample} />
+      <Sample project={project} family={family} start={sample} />
     </Card>
   );
 };
@@ -66,7 +62,7 @@ const Signs = ({ project, apply, family }) => {
       <Range label={t('How many widths')} value={steps} min={2} max={8} onChange={setSteps} />
       <Button size="sm" onClick={go}>{rules.length ? t('Make them again') : t('Make the widths')}</Button>
       {short.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">{t('Left as they are, because their arch does not reach over the letter')}: {short.join(' ')}</p>}
-      <Sample family={family} start={mainScriptOf(project) === 'Deva' ? 'रि कि मि क्षि री की मी' : 'রি কি মি ক্ষি জ্ঞি রী কী মী ক্ষী'} />
+      <Sample project={project} family={family} start={mainScriptOf(project) === 'Deva' ? 'रि कि मि क्षि री की मी' : 'রি কি মি ক্ষি জ্ঞি রী কী মী ক্ষী'} />
       {rules.length > 0 && <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-0.5">{rules.map(r => <li key={r.sign}>{r.sign}: {r.cases.map(c => `${c.to} (${plural(c.near.length, 'letter')})`).join(', ')}</li>)}</ul>}
     </Card>
   );
@@ -83,7 +79,7 @@ const Forms = ({ project, apply, gridNames, onOpen, family, sample }) => {
       <Range label={t('More forms of each letter')} value={count} min={1} max={4} onChange={setCount} /><Range label={t('How different')} value={amount} min={5} max={100} onChange={setAmount} />
       <Which {...{ gridNames, only, setOnly }} />
       <div className="flex flex-wrap gap-2"><Button size="sm" disabled={!gids.length} onClick={() => go(false)}>{t('Make them')} ({gids.length})</Button>{rule && <Button size="sm" variant="ghost" onClick={() => go(true)}>{t('Draw them again')}</Button>}{rule && <Button size="sm" variant="ghost" onClick={() => apply(p => dropForms(p, 'cycle'), 'Stopped using forms in turn')}>{t('Stop using them')}</Button>}</div>
-      <Sample family={family} start={sample} />
+      <Sample project={project} family={family} start={sample} />
       {rule && <div className="flex flex-wrap gap-1 max-h-40 overflow-y-auto">{rule.sets.flatMap(s => s.slice(1)).slice(0, 160).map(n => <button key={n} type="button" onClick={() => onOpen(n)} className="px-1.5 py-0.5 rounded text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-brand-100 dark:hover:bg-brand-900">{n}</button>)}</div>}
     </Card>
   );
@@ -96,7 +92,7 @@ const Words = ({ project, apply, gridNames, onOpen, family, sample }) => {
     <Card title={t('Forms for the start and the end of a word')} text={t('A swash on the first letter, a tail on the last. The forms begin as copies of your letters; redraw the ones you want and the font uses them by itself, whatever stands beside the word.')}>
       <Which {...{ gridNames, only, setOnly }} />{gridNames.length < 2 && <p className="text-xs text-gray-500">{t('Tip: select a few letters in the font table first (m n r t s…), rather than all.')}</p>}
       {['start', 'end'].map((where) => { const r = edgeRule(project, where); return <div key={where} className="space-y-1.5"><div className="flex flex-wrap items-center gap-2"><Button size="sm" disabled={!gids.length} onClick={() => make(where)}>{where === 'start' ? t('Forms for the start') : t('Forms for the end')} ({gids.length})</Button>{r && <Button size="sm" variant="ghost" onClick={() => apply(p => dropForms(p, 'edge', where), 'Stopped using word forms')}>{t('Stop using them')}</Button>}</div>{r && <div className="flex flex-wrap gap-1 max-h-32 overflow-y-auto">{r.pairs.map(([, n]) => <button key={n} type="button" onClick={() => onOpen(n)} className="px-1.5 py-0.5 rounded text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-brand-100 dark:hover:bg-brand-900">{n}</button>)}</div>}</div>; })}
-      <Sample family={family} start={sample} />
+      <Sample project={project} family={family} start={sample} />
     </Card>
   );
 };
@@ -120,20 +116,20 @@ const Joins = ({ project, apply, onOpen, family }) => {
         <Card title={t('Letters that step down (Nastaliq)')} text={t('With cursive attachment each letter hangs on the one before it, wherever you drew its ends, and the last one stays on the line.')}>
           <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => { let r; apply((p) => { r = cursFromDrawings(p); return r.project; }, 'Set joining points'); setTimeout(() => toast.success(`${plural(r.count, 'glyph')} joined at their own points`, { id: 'design' }), 0); }}>{t('Join them where I drew the ends')}</Button>{curs && <Button size="sm" variant="ghost" onClick={() => apply(p => setCurs(p, p.glyphs.flatMap((g, i) => (g.meta?.curs ? [i] : [])), null), 'Removed joining points')}>{t('Back to one line')}</Button>}</div>
           <Range label={t('Step for each letter')} value={drop} min={5} max={200} onChange={setDrop} /><Button size="sm" variant="ghost" onClick={() => apply(p => cascade(p, drop).project, 'Letters step down')}>{t('Bend the ends so the letters step down')}</Button>
-          <Sample family={family} start="بستهنسمبسم" rtl />
+          <Sample project={project} family={family} start="بستهنسمبسم" rtl />
         </Card>
       )}
     </>
   );
 };
 
-const Kashida = ({ apply, family, buffer }) => {
+const Kashida = ({ project, apply, family, buffer }) => {
   const t = useT(); const [sag, setSag] = useState(12); const [text, setText] = useState('الخط العربي فن جميل'); const [target, setTarget] = useState(130); const [out, setOut] = useState('');
   const go = () => { let r; apply((p) => { r = makeKashida(p, { sag }); return r.project; }, 'Made kashidas'); setTimeout(() => (r.made ? toast.success('Tatweel and three long kashidas made', { id: 'design' }) : toast('Draw the joining forms first.', { id: 'design' })), 0); };
   const stretch = async () => { const { getHarfBuzz, layoutLine } = await import('../utils/hb'); const hb = await getHarfBuzz(); const m = (s) => layoutLine(hb, buffer, s, { fontSize: 100 }).width; setOut(justifyLine(text, (m(text) * target) / 100, m).text); };
   return (
     <Card title={t('Kashida')} text={t('The stroke that lengthens a join. Typed twice, three or four times (ـــ) it becomes one long curve instead of a chain of short lines.')}>
-      <Range label={t('How far it sags')} value={sag} min={0} max={60} suffix="%" onChange={setSag} /><Button size="sm" onClick={go}>{t('Make the kashidas')}</Button><Sample family={family} start="محـمد محــمد محـــمد محــــمد" rtl />
+      <Range label={t('How far it sags')} value={sag} min={0} max={60} suffix="%" onChange={setSag} /><Button size="sm" onClick={go}>{t('Make the kashidas')}</Button><Sample project={project} family={family} start="محـمد محــمد محـــمد محــــمد" rtl />
       <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2"><p className="text-xs text-gray-600 dark:text-gray-400">{t('Lengthen a line for a title: the joins that calligraphers stretch first are stretched first.')}</p>
         <input value={text} onChange={e => setText(e.target.value)} dir="rtl" aria-label={t('Line to lengthen')} className={fieldCls} /><Range label={t('Width of the line')} value={target} min={100} max={250} suffix="%" onChange={setTarget} /><Button size="sm" variant="ghost" disabled={!buffer} onClick={stretch}>{t('Lengthen it')}</Button>
         {out && <><p dir="rtl" className="text-4xl leading-relaxed text-gray-950 dark:text-gray-50" style={{ fontFamily: `"${family}"` }}>{out}</p><button type="button" className="text-xs text-brand-700 dark:text-brand-300 hover:underline" onClick={() => navigator.clipboard?.writeText(out).then(() => toast.success('Copied'))}>{t('Copy the text')}</button></>}</div>
@@ -214,13 +210,13 @@ const DesignTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOp
   return (
     <div className="h-full flex min-h-0">
       <nav aria-label={t('Design tools')} className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block">{pages.map(p => <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined} className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}><span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span><span className="block text-[10px] text-gray-500">{t(p.hint)}</span></button>)}</nav>
-      <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4"><select value={page} onChange={e => setTab({ page: e.target.value })} aria-label={t('Design tools')} className={cn(fieldCls, 'sm:hidden mb-3')}>{pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</select>
+      <KeptScroll key={page} id={`design ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4"><select value={page} onChange={e => setTab({ page: e.target.value })} aria-label={t('Design tools')} className={cn(fieldCls, 'sm:hidden mb-3')}>{pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</select>
         <div className="max-w-4xl space-y-4">
           {empty && page !== 'ornaments' ? <Card title={t('Draw a few letters first')} text={t('These tools work on the letters you drew.')}><Button size="sm" onClick={() => onOpenGlyph(Math.max(1, project.glyphs.findIndex(g => g.unicodes.some(cp => /\p{L}/u.test(String.fromCodePoint(cp))))))}><PenTool size={14} /> {t('Draw')}</Button></Card> : <>
             {page === 'headline' && <Headline {...shared} />}{page === 'signs' && <Signs {...shared} />}{page === 'forms' && <Forms {...shared} />}{page === 'words' && <Words {...shared} />}{page === 'joins' && <Joins {...shared} />}{page === 'kashida' && <Kashida {...shared} />}
             {page === 'optical' && <LookOver {...shared} onShow={onShowGlyphs} />}{page === 'axes' && <Axes {...shared} onOpenMasters={onOpenMasters} />}{page === 'ornaments' && <Ornaments {...shared} />}{page === 'poster' && <Poster {...shared} name={name} />}
           </>}
-        </div></div>
+        </div></KeptScroll>
     </div>
   );
 };

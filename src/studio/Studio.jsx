@@ -11,6 +11,7 @@ import { readUfo } from '../fontlab/labExport';
 import useProjectDoc, { parseCff } from './useProjectDoc';
 import StudioHome from './StudioHome';
 import StudioEditor from './StudioEditor';
+import { trail } from './trail';
 
 const NewFontWizard = lazy(() => import('./NewFontWizard'));
 const MergeBuilder = lazy(() => import('../fontlab/MergeBuilder'));
@@ -19,6 +20,8 @@ const BatchBuilder = lazy(() => import('../fontlab/BatchBuilder'));
 
 // (a new version when the font is redrawn: it opens fresh, and copies of the old one stay as they are)
 const SAMPLE = 'the sample that comes with the Studio, version 2';
+
+const SCREENS = { new: 'New font', merge: 'Join two fonts', variable: 'Variable font', batch: 'Many fonts at once' };
 
 const Back = ({ onClick }) => (
   <button type="button" onClick={onClick} className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"><ChevronLeft size={16} /> Studio</button>
@@ -32,6 +35,24 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   const [startWith, setStartWith] = useState(null); // what a new font opens with: 'pictures' | 'sheet'
   const [openAt, setOpenAt] = useState(null); // a glyph to show once the project is open
   const sourceCache = useRef(new Map());
+  const [place, setPlace] = useState(null); // where Back or Forward leads inside the project
+  const [settled, setSettled] = useState(false); // the place one returned to has been opened
+
+  // Back and Forward move through the Studio (trail.js). The editor records its own places.
+  const goTo = useRef(null);
+  useEffect(() => {
+    goTo.current = async (to) => {
+      if (to.doc) { setScreen(null); if (await openSaved(to.doc)) setPlace({ ...to, at: Date.now() }); return; }
+      if (doc) await close();
+      setScreen(to.screen || null);
+    };
+  });
+  useEffect(() => {
+    const { place: was, stop } = trail.start(to => goTo.current(to));
+    if (was && !request) Promise.resolve(goTo.current(was)).finally(() => setSettled(true)); else setSettled(true);
+    return stop;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (settled && !doc) trail.record({ key: `home:${screen || ''}`, label: SCREENS[screen] || 'All projects', screen }); }, [settled, doc, screen]);
 
   /** A project of an open font, for the builders. */
   const openSource = useCallback(async (fontId) => {
@@ -100,10 +121,11 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   };
 
   if (doc) {
-    return <StudioEditor key={doc.id} docApi={api} openAt={openAt} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} onChrome={onChrome} darkMode={darkMode} onToggleDark={onToggleDark} />;
+    if (!settled) return null;
+    return <StudioEditor key={doc.id} docApi={api} place={place?.doc === doc.id ? place : null} openAt={openAt} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} onChrome={onChrome} darkMode={darkMode} onToggleDark={onToggleDark} />;
   }
   const fallback = <div className="p-10 text-center text-sm text-gray-500">Loading…</div>;
-  const back = () => setScreen(null);
+  const back = () => { if (!trail.back()) setScreen(null); };
   if (screen) {
     return (
       <div className="h-full overflow-y-auto custom-scrollbar">

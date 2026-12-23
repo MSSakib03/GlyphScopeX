@@ -12,11 +12,12 @@ import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { glyphBounds } from '../fontlab/engine/project';
 import { FLAGS } from '../editor/editorUtils';
 import { needsDrawing, sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
-import { mainScriptOf } from '../fontlab/engine/scripts';
+import { mainScriptOf, scriptName } from '../fontlab/engine/scripts';
 import { IconBtn, Popover } from './ui';
 import { useT } from '../fontlab/i18n';
 import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/unicodeBlocks';
 import { fieldCls } from './styles';
+import { pagesFor, scriptOfGroup } from './scriptTools';
 
 const CAPTIONS = [
   { value: 'char', label: 'Character' }, { value: 'name', label: 'Name' }, { value: 'unicode', label: 'Code point' },
@@ -55,7 +56,10 @@ const SidebarRow = ({ label, count, total, title, active, onClick, swatch, inden
   </button>
 );
 
-const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false }) => {
+/** How far down each view of the table was. */
+const scrolled = new Map();
+
+const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false, onScriptTools }) => {
   const tr = useT();
   const frame = useMemo(() => verticalFrame(project), [project]);
   const q = tab.query || '';
@@ -112,6 +116,9 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     };
   }, [info, project, problems, ghosts, blocks, madeHere]);
   const activeBlock = group.startsWith('block:') ? blockByName(group.slice(6)) : null;
+  // a script or one of its blocks brings the tools made for it
+  const toolScript = useMemo(() => scriptOfGroup(group, blockByName), [group]);
+  const scriptPages = useMemo(() => (toolScript && onScriptTools ? pagesFor(project, toolScript) : []), [toolScript, project, onScriptTools]);
   const blockMissing = useMemo(() => (activeBlock ? blocks.find(r => r.block === activeBlock)?.missing || [] : []), [activeBlock, blocks]);
   const addBlockMissing = () => {
     if (!blockMissing.length) return;
@@ -150,14 +157,16 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   // Virtual grid: only the rows in view are drawn
   // ---------------------------------------------------------------------------
   const scrollRef = useRef(null);
+  const scrollKey = `${project.id || project.glyphs.length}|${group}|${tab.query || ''}|${view}`;
   const [box, setBox] = useState({ w: 800, h: 600, top: 0 });
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return undefined;
+    const was = scrolled.get(scrollKey); if (was) { el.scrollTop = was; setBox(b => ({ ...b, top: el.scrollTop })); } // coming back from a letter
     const ro = new ResizeObserver(() => setBox(b => ({ ...b, w: el.clientWidth, h: el.clientHeight })));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [view]);
+  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   const gap = 6;
   const cellH = cell + 20;
   const cols = Math.max(1, Math.floor((box.w - 16 + gap) / (cell + gap)));
@@ -285,7 +294,9 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           </div>
         </div>
 
-        <div ref={scrollRef} tabIndex={0} aria-label="Glyphs" className="flex-1 min-h-0 overflow-y-auto custom-scrollbar focus:outline-none" onScroll={(e) => { const t = e.currentTarget.scrollTop; setBox(b => ({ ...b, top: t })); }}>
+        {scriptPages.length > 0 && <div className="flex items-center gap-1.5 px-2 py-1 border-b border-gray-200 dark:border-gray-800 overflow-x-auto" role="toolbar" aria-label={tr('Tools for {script}', { script: scriptName(toolScript) })}><span className="text-[11px] text-gray-500 whitespace-nowrap">{tr('Tools for {script}', { script: scriptName(toolScript) })}</span>{scriptPages.map(p => <button key={p.id} type="button" title={tr(p.hint)} onClick={() => onScriptTools(toolScript, p.id)} className="shrink-0 px-2 h-6 rounded-md border border-gray-200 dark:border-gray-700 text-[11px] text-brand-700 dark:text-brand-300 hover:border-brand-400 whitespace-nowrap">{tr(p.label)}</button>)}</div>}
+
+        <div ref={scrollRef} tabIndex={0} aria-label="Glyphs" className="flex-1 min-h-0 overflow-y-auto custom-scrollbar focus:outline-none" onScroll={(e) => { const t = e.currentTarget.scrollTop; scrolled.set(scrollKey, t); setBox(b => ({ ...b, top: t })); }}>
           {!items.length && <p className="p-10 text-center text-sm text-gray-500">No glyph matches.</p>}
           <div style={{ height: rowCount * rowH + 16, position: 'relative' }}>
             {view === 'grid' ? Array.from({ length: Math.max(0, last - first) }, (_, k) => first + k).flatMap(row => items.slice(row * cols, row * cols + cols).map((it, c) => {

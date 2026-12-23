@@ -3,7 +3,8 @@
 // Pure functions on contours ([[{ x, y, on, smooth?, cubic? }]]), so they run in tests.
 
 import { keyOf, parseKey, boundsOfKeys, transformPoints } from '../editorOps';
-import { makeMatrix, boundsOfContours } from './outline';
+import { makeMatrix, boundsOfContours, signedArea } from './outline';
+import { lineHits } from './contourOps';
 
 const r = Math.round;
 const K = 0.5523; // circle handle length
@@ -146,4 +147,22 @@ export const resizeImage = (img, corner, x) => {
   if (corner === 'ne') { const w = Math.max(10, x - img.x); const h = w / ratio; return { ...img, y: r(bottom + h), w: r(w), h: r(h) }; }
   const w = Math.max(10, right - x); const h = w / ratio;
   return { ...img, x: r(right - w), y: r(bottom + h), w: r(w), h: r(h) };
+};
+
+/**
+ * The shape under a point of the letter: the contours of it, with its holes; empty where there is
+ * no ink. Where shapes lie over each other the smallest is meant.
+ * @returns {number[]} indices of contours
+ */
+export const shapeAt = (contours, x, y) => {
+  const far = { x: x + 1e5, y: y + 0.013 };
+  const holds = (c, px, py) => c.length > 2 && lineHits([c], { x: px, y: py }, { x: far.x, y: py + 0.013 }).length % 2 === 1;
+  const around = contours.map((_, i) => i).filter(i => holds(contours[i], x, y));
+  if (!around.length) return [];
+  const area = contours.map(c => signedArea(c));
+  if (around.reduce((n, i) => n + Math.sign(area[i]), 0) === 0) return []; // inside a counter
+  const top = around.reduce((a, b) => (Math.abs(area[b]) < Math.abs(area[a]) ? b : a));
+  // the holes of this shape: contours the other way round that lie in it, and in no smaller shape of its own direction
+  const inIt = (i, o) => i !== o && Math.abs(area[i]) < Math.abs(area[o]) && holds(contours[o], contours[i][0].x, contours[i][0].y);
+  return [top, ...contours.map((_, i) => i).filter(i => area[i] * area[top] < 0 && inIt(i, top) && !contours.some((_c, k) => k !== top && area[k] * area[top] > 0 && inIt(k, top) && inIt(i, k)))];
 };

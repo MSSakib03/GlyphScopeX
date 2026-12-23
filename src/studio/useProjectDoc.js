@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { openProject, compileProject, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { followConjuncts } from '../fontlab/engine/conjunctBuilder';
+import { followBuilt } from '../fontlab/engine/families';
 import { followMarks } from '../fontlab/engine/anchors';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
@@ -157,7 +158,7 @@ export default function useProjectDoc() {
       if (!d) return d;
       let next;
       // conjuncts built from letters follow them, in the same undo step
-      try { next = fn(d.project); if (next && next !== d.project) next = followMarks(d.project, followConjuncts(d.project, followLive(d.project, next))); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return d; }
+      try { next = fn(d.project); if (next && next !== d.project) next = followMarks(d.project, followBuilt(d.project, followConjuncts(d.project, followLive(d.project, next)))); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return d; }
       if (!next || next === d.project) return d;
       if (!record) return { ...d, project: next };
       // a slider being moved is one step, not fifty
