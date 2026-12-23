@@ -11,6 +11,7 @@ import { contoursToPath } from '../fontlab/engine/outline';
 import { mastersOf, interpolateGlyph } from '../fontlab/engine/masters';
 import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
+import { useCharName } from './useCharName';
 
 const box = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 shadow-md backdrop-blur-sm';
 const num = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!mt-0 !py-0.5 w-[3.6rem] text-center' };
@@ -18,11 +19,12 @@ const num = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!m
 /** Name, code point, side bearings and width of the glyph being drawn. */
 export const GlyphWidget = ({ g, advance, lsb, rsb, onSpacing, onStep, upNext, onOpenGlyph }) => {
   const t = useT();
+  const title = useCharName(g.unicodes[0]) || (g.meta?.conjunct?.text ? `${t('Conjunct')} ${g.meta.conjunct.text}` : g.name);
   return (
     <div className={cn(box, 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 px-3 h-10 max-w-[calc(100%-1rem)]')} role="group" aria-label={t('Glyph')}>
       <button type="button" onClick={() => onStep(-1)} title={`${t('Previous glyph')} (,)`} aria-label={t('Previous glyph')} className="text-gray-400 hover:text-gray-800 dark:hover:text-white">‹</button>
       <span className="text-xl leading-none text-gray-900 dark:text-white">{charOf(g) || g.meta?.conjunct?.text || ''}</span>
-      <span className="min-w-0 leading-tight max-sm:hidden"><span className="block truncate max-w-[9rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{g.name}</span><span className="block text-[10px] text-gray-400 tabular-nums">{g.unicodes[0] !== undefined ? hex(g.unicodes[0]) : '—'}</span></span>
+      <span className="min-w-0 leading-tight max-sm:hidden"><span className="block truncate max-w-[11rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{title}</span><span className="block truncate max-w-[11rem] text-[10px] text-gray-400 tabular-nums">{[title !== g.name && g.name, g.unicodes[0] !== undefined && hex(g.unicodes[0])].filter(Boolean).join(' · ') || t('No character')}</span></span>
       {lsb !== null && <NumberField label="⇤" ariaLabel={t('Left side')} title={t('Left side')} value={lsb} onChange={(v) => onSpacing({ lsb: v, rsb })} {...num} />}
       <NumberField label="↔" ariaLabel={t('Width')} title={t('Width')} value={advance ?? g.advance} min={0} onChange={(v) => onSpacing({ advance: v })} {...num} />
       {rsb !== null && <NumberField label="⇥" ariaLabel={t('Right side')} title={t('Right side')} value={rsb} onChange={(v) => onSpacing({ lsb, rsb: v })} {...num} />}

@@ -18,13 +18,13 @@ const TONE = {
 };
 
 /** Problems in the font, each with what it means and a way to fix it. */
-const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffer, onEditGlyph }) => {
-  const issues = useMemo(() => checkProject(project).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [project]);
+const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffer, onEditGlyph, madeHere = false }) => {
+  const issues = useMemo(() => checkProject(project, { madeHere }).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [project, madeHere]);
   const [showInfo, setShowInfo] = useState(true);
   const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
   const fixAll = () => apply((p) => recommended.reduce((acc, issue) => {
     // run the check again on the changed font: an earlier fix may have solved this one
-    const now = checkProject(acc).find(x => x.id === issue.id);
+    const now = checkProject(acc, { madeHere }).find(x => x.id === issue.id);
     return now?.fixes?.[0] ? now.fixes[0].apply(acc) : acc;
   }, p), `Fixed ${plural(recommended.length, 'problem')}`);
   const counts = { error: 0, warning: 0, info: 0 };
@@ -59,7 +59,8 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
                   <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{issue.title}</h3>
                   <p className="text-xs text-gray-600 dark:text-gray-400">{issue.detail}</p>
                   {issue.glyphs?.length > 0 && (
-                    <p className="text-sm text-gray-800 dark:text-gray-200 break-words" style={{ fontFamily: family ? `"${family}"` : undefined }}>
+                    // characters without a shape can't be shown in the font itself
+                    <p className="text-sm text-gray-800 dark:text-gray-200 break-words" style={{ fontFamily: family && issue.id !== 'empty' ? `"${family}"` : undefined }}>
                       {issue.glyphs.slice(0, 40).map(i => charOf(project.glyphs[i]) || '').filter(Boolean).join(' ')}{issue.glyphs.length > 40 ? ' …' : ''}
                     </p>
                   )}

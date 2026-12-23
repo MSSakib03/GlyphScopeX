@@ -2631,7 +2631,7 @@ export default function GlyphScopeX() {
         sampleGlyph={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => hasUnicode(g) && /\p{L}/u.test(String.fromCodePoint(g.unicode))) || glyphs[0] || null} sampleUnencoded={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => !hasUnicode(g) && g.index > 0) || glyphs.find(g => !hasUnicode(g) && g.index > 0) || null} exportFontName={font ? exportFontName() : 'font'} blockNameOf={blockNameOf}
       />
 
-      <main ref={mainRef} className={cn('flex-1 flex flex-col h-full overflow-hidden relative min-w-0', labChrome !== 'full' && 'pb-[calc(3.6rem+env(safe-area-inset-bottom))] md:pb-0')}>
+      <main ref={mainRef} className={cn('flex-1 flex flex-col h-full overflow-hidden relative min-w-0', labChrome !== 'full' && 'pb-[calc(4rem+max(0.25rem,env(safe-area-inset-bottom)))] md:pb-0')}>
 
         {font && !isToolView && (
           <div className="px-3 sm:px-4 lg:px-8 py-2 border-b border-gray-200/70 dark:border-gray-800 bg-white/60 dark:bg-gray-900/40 flex items-center gap-x-2 gap-y-1 flex-wrap text-xs text-gray-500 dark:text-gray-400 shrink-0">

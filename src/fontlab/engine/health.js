@@ -51,7 +51,7 @@ export const CHECK_GROUPS = [
  * Run every check.
  * @returns {{ id, severity: 'error'|'warning'|'info', title, detail, glyphs?: number[], fixes?: { label, apply: (p) => p }[] }[]}
  */
-export const checkProject = (p, { off = null } = {}) => {
+export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   const issues = [];
   const bounds = allBounds(p);
   const cps = new Set(p.glyphs.flatMap(g => g.unicodes));
@@ -177,7 +177,8 @@ export const checkProject = (p, { off = null } = {}) => {
   // 7. Mapped but empty
   const empty = p.glyphs.map((g, i) => (g.unicodes.length && !bounds[i] && !g.unicodes.every(isFormat) ? i : -1)).filter(i => i >= 0);
   if (empty.length) {
-    issues.push({ id: 'empty', severity: 'warning', title: `${empty.length} character${empty.length === 1 ? ' has' : 's have'} no shape`, detail: 'These have a code point but draw nothing, so the character disappears from text.', glyphs: empty });
+    if (madeHere) issues.push({ id: 'empty', severity: 'info', title: `${empty.length} character${empty.length === 1 ? ' is' : 's are'} not drawn yet`, detail: 'They stay blank in text until you draw them. The Progress page shows what to draw next.', glyphs: empty });
+    else issues.push({ id: 'empty', severity: 'warning', title: `${empty.length} character${empty.length === 1 ? ' has' : 's have'} no shape`, detail: 'These have a code point but draw nothing, so the character disappears from text.', glyphs: empty });
   }
 
   // 8. Marks with width

@@ -2,7 +2,7 @@
 // sections, and the character sets a font can aim for (its targets).
 
 import { uniName } from '../fontlab/engine/project';
-import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript } from '../fontlab/engine/scripts';
+import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript, mainScriptOf } from '../fontlab/engine/scripts';
 import LANGUAGES_DATA from '../data/languages.json';
 import { blockByName, assignedIn, scriptOfBlock } from '../fontlab/engine/unicodeBlocks';
 
@@ -61,16 +61,37 @@ export const sectionOf = (g) => {
 
 const SCRIPT_ORDER = new Map(SCRIPTS.map((s, i) => [s.id, i]));
 /** Sort key and label of a section id, for the sidebar. */
-export const sectionInfo = (id) => {
+export const sectionInfo = (id, main = null) => {
   const [sc, kind] = id.split(':');
   if (kind) {
     const k = KINDS.findIndex(([x]) => x === kind);
-    return { label: `${scriptName(sc)} ${KINDS[k]?.[1] || kind}`, order: (SCRIPT_ORDER.get(sc) ?? 99) * 10 + k };
+    return { label: `${scriptName(sc)} ${KINDS[k]?.[1] || kind}`, order: (sc === main ? -10000 : 0) + (SCRIPT_ORDER.get(sc) ?? 99) * 10 + k };
   }
   if (id === OTHER_SECTION.id) return { label: OTHER_SECTION.label, order: 100000 };
   const c = COMMON.findIndex(s => s.id === id);
   return { label: COMMON[c]?.label || id, order: 90000 + c };
 };
+
+/**
+ * The glyphs in reading order, for the grids: the main script's letters, signs and digits, then the
+ * other scripts, figures and punctuation; glyphs without a character (conjuncts first) at the end.
+ */
+export const letterOrder = (p) => {
+  const main = mainScriptOf(p);
+  const key = (g, gid) => {
+    const id = sectionOf(g); const { order } = sectionInfo(id, main);
+    if (gid === 0 && !g.unicodes?.length) return 200000; // .notdef
+    if (id === OTHER_SECTION.id) return g.meta?.conjunct ? order : order + 1;
+    return order;
+  };
+  return p.glyphs.map((g, gid) => ({ g, gid })).filter(x => !x.g.removed)
+    .map(x => ({ gid: x.gid, k: key(x.g, x.gid), cp: x.g.unicodes?.[0] ?? 0 }))
+    .sort((a, b) => a.k - b.k || a.cp - b.cp || a.gid - b.gid).map(x => x.gid);
+};
+
+/** Whether a glyph still waits for a drawing. Spaces, invisible characters and the dotted circle never need one. */
+export const needsDrawing = (g) => !g.removed && !g.contours?.length && !g.components?.length && !isBlank(g);
+export const isBlank = (g) => g.unicodes?.length > 0 && /^[\p{Z}\p{Cf}\p{Cc}\u25CC]$/u.test(String.fromCodePoint(g.unicodes[0]));
 
 /** Script of a glyph, as a display name, for the sidebar. */
 export const scriptOf = (g) => scriptName(scriptIdOf(g));

@@ -2,7 +2,7 @@
 // then folding panels (Transform, Layers, History). Each thing has this one place.
 
 import React, { useMemo, useState } from 'react';
-import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2, Redo2, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, AlignCenterVertical, AlignCenterHorizontal } from 'lucide-react';
+import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2, Redo2, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, AlignCenterVertical, AlignCenterHorizontal, ChevronRight } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { glyphBounds } from '../fontlab/engine/project';
 import { setOutline, setSpacing, renameGlyph, setUnicodes, transformGlyphs } from '../fontlab/engine/edits';
@@ -18,6 +18,7 @@ import { suggestRecipe, layoutRecipe, buildFromRecipe } from '../fontlab/engine/
 import { hex } from '../fontlab/labUtils';
 import { colorLayersOf, palettesOf, cssColor, addColorLayer, splitIntoColorLayers, addShadowLayer, moveColorLayer, setColorLayers, keptColorTable, FOREGROUND } from '../fontlab/engine/color';
 import NumberField from './NumberField';
+import { shownAdvance } from './ghost';
 import { LayersPanel, AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
 import { Panel, IconBtn } from './ui';
 import { fieldCls, labelCls } from './styles';
@@ -138,6 +139,8 @@ const GlyphSection = ({ project, apply, current }) => {
   const b = glyphBounds(project, current);
   const lsb = b ? Math.round(b.xMin) : 0; const rsb = b ? Math.round(g.advance - b.xMax) : 0;
   const links = g.meta?.metrics || {};
+  const [more, setMore] = useState(() => { try { return localStorage.getItem('gsx-studio-more') === '1'; } catch { return false; } });
+  const toggleMore = () => { setMore(!more); try { localStorage.setItem('gsx-studio-more', more ? '0' : '1'); } catch { /* no storage */ } };
   const setLink = (field, text) => apply((p) => {
     const q = setMeta(p, [current], { metrics: { ...(p.glyphs[current].meta?.metrics || {}), [field]: text || undefined } });
     return text ? resolveMetrics(q, { only: [current] }).project : q;
@@ -145,19 +148,10 @@ const GlyphSection = ({ project, apply, current }) => {
   const hint = (field) => (isLink(links[field]) ? previewLink(project, current, field, links[field]) : null);
   return (
     <div className="space-y-2.5">
-      <div className="grid grid-cols-[1fr,7rem] gap-2">
-        <TextField label="Name" value={g.name} onCommit={(v) => { const n = v.trim(); if (!n) return; if (project.glyphs.some((x, i) => i !== current && !x.removed && x.name === n)) return; apply((p) => renameGlyph(p, current, n), `Renamed ${g.name} to ${n}`); }} />
-        <TextField label="Code points" mono value={g.unicodes.map(cp => cp.toString(16).toUpperCase().padStart(4, '0')).join(' ')}
-          onCommit={(v) => { const cps = v.split(/[\s,]+/).filter(Boolean).map(x => parseInt(x.replace(/^u\+?/i, ''), 16)).filter(n => Number.isFinite(n) && n >= 0 && n <= 0x10FFFF); apply((p) => setUnicodes(p, current, cps), `Code points of ${g.name}`); }} placeholder="0995" />
-      </div>
       <div className="grid grid-cols-3 gap-2">
         <NumberField label="Left" value={lsb} allowLink link={links.l || ''} linkHint={hint('l')} onLink={(t) => setLink('l', t)} disabled={!b} title="Left side bearing. Type a glyph (n, o+10, |o) to link it." onChange={(v) => apply((p) => setSpacing(p, current, { lsb: v, rsb }), `Left side of ${g.name}`)} />
-        <NumberField label="Width" value={g.advance} allowLink link={links.w || ''} linkHint={hint('w')} onLink={(t) => setLink('w', t)} min={0} onChange={(v) => apply((p) => setSpacing(p, current, { advance: v }), `Width of ${g.name}`)} />
+        <NumberField label="Width" value={shownAdvance(project, g)} allowLink link={links.w || ''} linkHint={hint('w')} onLink={(t) => setLink('w', t)} min={0} onChange={(v) => apply((p) => setSpacing(p, current, { advance: v }), `Width of ${g.name}`)} />
         <NumberField label="Right" value={rsb} allowLink link={links.r || ''} linkHint={hint('r')} onLink={(t) => setLink('r', t)} disabled={!b} onChange={(v) => apply((p) => setSpacing(p, current, { lsb, rsb: v }), `Right side of ${g.name}`)} />
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <TextField label="Kern group, left side" value={kernGroupOf(project, g.name, 'right')} placeholder="O" onCommit={(v) => apply((p) => setKernGroup(p, g.name, 'right', v), `Kerning group of ${g.name}`)} />
-        <TextField label="Kern group, right side" value={kernGroupOf(project, g.name, 'left')} placeholder="O" onCommit={(v) => apply((p) => setKernGroup(p, g.name, 'left', v), `Kerning group of ${g.name}`)} />
       </div>
       <div>
         <span className={labelCls}>Flag</span>
@@ -166,13 +160,27 @@ const GlyphSection = ({ project, apply, current }) => {
           {FLAGS.map(f => <button key={f.value} type="button" onClick={() => apply((p) => setMeta(p, [current], { flag: f.value }), `Flagged ${g.name} ${f.label.toLowerCase()}`)} aria-label={`${f.label} flag`} title={f.label} style={{ background: f.value }} className={cn('w-5 h-5 rounded-full', g.meta?.flag === f.value && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} />)}
         </div>
       </div>
-      <TextField label="Tags" value={(g.meta?.tags || []).join(', ')} placeholder="done, check" onCommit={(v) => apply((p) => setMeta(p, [current], { tags: v.split(',').map(x => x.trim()).filter(Boolean) }), `Tags of ${g.name}`)} />
-      <RecipeField project={project} apply={apply} current={current} />
-      <TextField label="Note" value={g.meta?.note || ''} onCommit={(v) => apply((p) => setMeta(p, [current], { note: v }), `Note on ${g.name}`)} />
-      <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-        <input type="checkbox" checked={!g.meta?.noExport} onChange={(e) => apply((p) => setMeta(p, [current], { noExport: !e.target.checked }), e.target.checked ? `${g.name} goes into downloads` : `${g.name} left out of downloads`)} className="rounded text-brand-600" />
-        Include in downloaded fonts
-      </label>
+      <button type="button" onClick={toggleMore} aria-expanded={more} className="flex items-center gap-1 -ml-0.5 text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:underline"><ChevronRight size={12} className={cn('transition-transform', more && 'rotate-90')} /> {more ? 'Fewer settings' : 'Name, kerning groups, tags, note…'}</button>
+      {more && (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-[1fr,7rem] gap-2">
+            <TextField label="Name" value={g.name} onCommit={(v) => { const n = v.trim(); if (!n) return; if (project.glyphs.some((x, i) => i !== current && !x.removed && x.name === n)) return; apply((p) => renameGlyph(p, current, n), `Renamed ${g.name} to ${n}`); }} />
+            <TextField label="Code points" mono value={g.unicodes.map(cp => cp.toString(16).toUpperCase().padStart(4, '0')).join(' ')}
+              onCommit={(v) => { const cps = v.split(/[\s,]+/).filter(Boolean).map(x => parseInt(x.replace(/^u\+?/i, ''), 16)).filter(n => Number.isFinite(n) && n >= 0 && n <= 0x10FFFF); apply((p) => setUnicodes(p, current, cps), `Code points of ${g.name}`); }} placeholder="0995" />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <TextField label="Kern group, left side" value={kernGroupOf(project, g.name, 'right')} placeholder="O" onCommit={(v) => apply((p) => setKernGroup(p, g.name, 'right', v), `Kerning group of ${g.name}`)} />
+            <TextField label="Kern group, right side" value={kernGroupOf(project, g.name, 'left')} placeholder="O" onCommit={(v) => apply((p) => setKernGroup(p, g.name, 'left', v), `Kerning group of ${g.name}`)} />
+          </div>
+          <TextField label="Tags" value={(g.meta?.tags || []).join(', ')} placeholder="done, check" onCommit={(v) => apply((p) => setMeta(p, [current], { tags: v.split(',').map(x => x.trim()).filter(Boolean) }), `Tags of ${g.name}`)} />
+          <RecipeField project={project} apply={apply} current={current} />
+          <TextField label="Note" value={g.meta?.note || ''} onCommit={(v) => apply((p) => setMeta(p, [current], { note: v }), `Note on ${g.name}`)} />
+          <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+            <input type="checkbox" checked={!g.meta?.noExport} onChange={(e) => apply((p) => setMeta(p, [current], { noExport: !e.target.checked }), e.target.checked ? `${g.name} goes into downloads` : `${g.name} left out of downloads`)} className="rounded text-brand-600" />
+            Include in downloaded fonts
+          </label>
+        </div>
+      )}
     </div>
   );
 };
@@ -310,7 +318,7 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
   );
 };
 
-const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSel, gridSel, onFontTab, topPanels, extraPanels, onOpenGlyph, onTrace }) => {
+const Inspector = ({ firstUp = null, doc, apply, undo, redo, jump, current, pointSel, setPointSel, gridSel, onFontTab, topPanels, extraPanels, onOpenGlyph, onTrace }) => {
   const project = doc.project;
   const g = current !== null ? project.glyphs[current] : null;
   const many = onFontTab && gridSel.size > 1;
@@ -318,7 +326,7 @@ const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSe
   return (
     <div className="h-full overflow-y-auto custom-scrollbar">
       {topPanels}
-      <Panel id="selection" title={many ? `${gridSel.size} glyphs` : g ? 'Glyph' : 'Selection'} summary={g?.name}>
+      <Panel id="selection" title={many ? `${gridSel.size} glyphs` : g ? 'Glyph' : 'Start here'} summary={g?.name}>
         {many ? (
           <div className="space-y-2">
             <p className="text-xs text-gray-500">{manyGids.slice(0, 12).map(i => project.glyphs[i].name).join(', ')}{manyGids.length > 12 ? '…' : ''}</p>
@@ -336,10 +344,15 @@ const Inspector = ({ doc, apply, undo, redo, jump, current, pointSel, setPointSe
             {!onFontTab && pointSel.size > 0 && <PointsSection project={project} apply={apply} current={current} pointSel={pointSel} />}
             <GlyphSection project={project} apply={apply} current={current} />
           </div>
-        ) : <p className="text-xs text-gray-500">Pick a glyph in the grid or in the text.</p>}
+        ) : (
+          <div className="space-y-2.5">
+            <p className="text-xs text-gray-500">{firstUp ? 'Click a letter to see its settings, double-click to draw it.' : 'Click a letter to see its settings.'}</p>
+            {firstUp && <button type="button" onClick={() => onOpenGlyph(firstUp.gid)} className="w-full flex items-center justify-center gap-2 h-9 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">Draw <span className="text-lg leading-none">{/\p{M}/u.test(firstUp.ch) ? `◌${firstUp.ch}` : firstUp.ch}</span></button>}
+          </div>
+        )}
       </Panel>
-      <TransformPanel project={project} apply={apply} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} />
-      {!onFontTab && g && !g.components?.length && setPointSel && <SelectionsPanel project={project} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
+      {(many || (g && (g.contours.length > 0 || g.components?.length > 0))) && <TransformPanel project={project} apply={apply} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} />}
+      {!onFontTab && g?.contours.length > 0 && !g.components?.length && setPointSel && <SelectionsPanel project={project} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
       {!onFontTab && g && <LayersPanel project={project} apply={apply} current={current} onTrace={onTrace} />}
       {!onFontTab && g && <AnchorsPanel project={project} apply={apply} current={current} />}
       {!onFontTab && g && <GuidesPanel project={project} apply={apply} current={current} />}
