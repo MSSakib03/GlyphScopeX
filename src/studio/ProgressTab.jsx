@@ -12,7 +12,7 @@ import { verticalFrame } from '../fontlab/labUtils';
 import { GlyphThumb } from './FontTab';
 import { nextToDraw } from './drawingOrder';
 import { missingJamo } from '../fontlab/engine/hangul';
-import { isVariable } from '../fontlab/engine/project';
+import { isVariable, hasInk } from '../fontlab/engine/project';
 import { Grid3x3 } from 'lucide-react';
 
 const Bar = ({ done, total }) => (
@@ -72,7 +72,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const targets = project.design?.targets || null;
   const rows = useMemo(() => targetProgress(project, targets), [project, targets]);
   const live = project.glyphs.filter((g, i) => i > 0 && !g.removed && !isBlank(g));
-  const drawn = live.filter(g => g.contours?.length || g.components?.length).length;
+  const drawn = live.filter(g => hasInk(project, g)).length;
   const empty = live.filter(g => !g.contours?.length && !g.components?.length && g.unicodes.length && !/[\p{Z}\p{Cf}\p{Cc}]/u.test(String.fromCodePoint(g.unicodes[0]))).length;
   const pairs = Object.keys(src.kerning || {}).length;
   const rules = (project.rules || []).length;

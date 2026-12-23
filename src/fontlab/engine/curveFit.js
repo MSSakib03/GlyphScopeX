@@ -167,7 +167,16 @@ export const fitLoop = (line, { tolerance = 1.5, corner = 42, span: seen = 0 } =
   // a long straight side keeps its own two ends, and the curves beside it leave along it
   straightsOf(pts, step, tolerance).forEach(([from, span]) => {
     const way = unit(sub(at(from + span), at(from)));
-    [from, (from + span) % n].forEach((i) => { if (!nearMark(i)) marks.set(i, way); });
+    [from, (from + span) % n].forEach((i) => {
+      if (!nearMark(i)) { marks.set(i, way); return; }
+      // two straight sides meeting at a wide angle: a corner, though a gentle one
+      for (let k = -reach * 2; k <= reach * 2; k++) {
+        const j = ((i + k) % n + n) % n; const other = marks.get(j);
+        if (!other || other === 'corner' || dot(other, way) > 0.995) continue;
+        let v = i; for (let m = Math.min(0, k) - 2; m <= Math.max(0, k) + 2; m++) { const q = ((i + m) % n + n) % n; if (turn[q] < turn[v]) v = q; }
+        marks.delete(j); marks.set(v, 'corner'); return;
+      }
+    });
     sides.push({ from, span, flat: true });
   });
   const onFlat = (i) => sides.some(s => s.flat && (i - s.from + n) % n <= s.span);

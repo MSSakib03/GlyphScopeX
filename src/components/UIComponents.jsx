@@ -351,7 +351,7 @@ const SHORTCUT_GROUPS = [
     [['O'], 'Open / close the font overview'],
     [['K'], 'Open / close the kerning viewer'],
     [['C'], 'Compare fonts (a page of its own)'],
-    [['L'], 'Open / close the Studio'],
+    [['L'], 'Open the Studio'],
     [['B'], 'Show / hide the side panel'],
     [['?'], 'This list'],
   ]],

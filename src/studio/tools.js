@@ -3,7 +3,7 @@
 
 import {
   MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Eraser, Grid2x2, Waypoints, Brush, Hexagon,
-  RotateCw, Scaling, Anchor, ImagePlus, MoveHorizontal, Columns2, UnfoldHorizontal,
+  RotateCw, Scaling, Anchor, ImagePlus, MoveHorizontal, Columns2, UnfoldHorizontal, Tangent,
 } from 'lucide-react';
 /** Every tool, with the short name the pill shows and FontLab's keys. */
 export const TOOLS = [
@@ -14,11 +14,13 @@ export const TOOLS = [
   { id: 'stem', name: 'Stem', label: 'Stem: make strokes thicker, thinner or move them', icon: UnfoldHorizontal, keys: 'G', group: 'pick', about: 'Finds the strokes in the outline. Fix a stroke that is too thin, or make a letter bolder, without touching points.',
     how: [['Point at a stroke', 'see its thickness'], ['Drag its middle', 'move the stroke'], ['Drag an edge', 'make it thicker or thinner; Alt for both edges'], ['↑ ↓', 'thicker or thinner by 1'], ['Shift+↑ ↓', 'the next stem width used in the font'], ['← →', 'move it by 1, Shift 10']] },
   { id: 'pen', name: 'Pen', label: 'Pen', icon: PenTool, keys: 'P', group: 'pen', about: 'Draw outlines exactly, point by point.',
-    how: [['Click', 'corner point'], ['Drag', 'curve'], ['Shift', 'level, upright or 45°'], ['Click the first point', 'close the shape'], ['Click an outline', 'add a point to it'], ['Esc', 'stop']] },
+    how: [['Click', 'corner point'], ['Drag', 'curve'], ['Click the first point, Enter or double-click', 'close the shape'], ['Backspace', 'take the last point back'], ['Alt while dragging', 'bend only the side ahead: a corner between curves'], ['Space while dragging', 'move the point itself'], ['Click the last point', 'go on straight from it'], ['Shift', 'level, upright or 45°'], ['Hold Ctrl', 'change points for a moment'], ['Click an outline', 'add a point to it'], ['Alt-click a point', 'corner ↔ smooth'], ['Esc', 'stop; “Go on” takes it up again']] },
   { id: 'rapid', name: 'Rapid', label: 'Rapid: click corners, Alt-click smooth points', icon: Waypoints, keys: 'Shift+P', group: 'pen', about: 'Click round a shape; the curves are worked out for you.',
-    how: [['Click', 'corner'], ['Alt-click', 'smooth point'], ['Click the first point or Enter', 'finish']] },
+    how: [['Click', 'corner'], ['Alt-click', 'smooth point'], ['Click the first point, Enter or double-click', 'finish'], ['Backspace', 'take the last point back']] },
   { id: 'brush', name: 'Brush', label: 'Brush: paint a stroke that becomes outline', icon: Brush, keys: 'B', group: 'paint', about: 'The quickest way to a letter: write it, and each stroke becomes an outline.',
     how: [['Drag', 'paint a stroke over the pale letter'], ['Shift + drag', 'a straight stroke; level ones meet the headline'], ['Click', 'a dot'], ['[ and ]', 'thinner or thicker'], ['Steady, at the top', 'takes out the shake'], ['Join strokes', 'one outline out of all of them']] },
+  { id: 'stroke', name: 'Stroke', label: 'Stroke: bend painted strokes, change their width or brush', icon: Tangent, keys: 'L', group: 'paint', about: 'Every brush stroke remembers the hand’s line. Bend it, make it thicker or give it another brush, in this letter or in the whole font.',
+    how: [['Click a stroke', 'pick it'], ['Drag a round point', 'bend the stroke there'], ['Drag the stroke', 'move it'], ['Double-click the line', 'add a point to bend by'], ['Delete', 'remove the stroke'], ['Width and brush, at the top', 'change it; Same for: Letter or Font spreads it']] },
   { id: 'pencil', name: 'Pencil', label: 'Pencil: draw a shape freehand', icon: Pencil, keys: 'N', group: 'paint', about: 'Draw the edge of a shape by hand; it is smoothed into curves.',
     how: [['Drag round the shape', 'it closes by itself'], ['Smoothing, at the top', 'fewer or more points']] },
   { id: 'eraser', name: 'Eraser', label: 'Eraser: rub out part of the outline', icon: Eraser, keys: 'Shift+E', group: 'paint', about: 'Rub out ink.', how: [['Drag', 'erase'], ['Width, at the top', 'size of the eraser']] },
@@ -51,6 +53,8 @@ export const PAGE_HELP = {
   conjunct: { name: 'Conjuncts', about: 'Build a conjunct from the letters you drew. Both letters stay on screen.', how: [['Type or pick a conjunct', 'it is built at once'], ['Drag a part', 'place it'], ['Drag its corner', 'resize it'], ['Redraw a letter', 'every conjunct made of it follows']] },
   kerning: { name: 'Kerning', about: 'Every kerned pair. Step through them and judge each one large.', how: [['↑ ↓', 'previous or next pair'], ['← →', 'closer or further by 1, Shift 10'], [';', 'work the value out from the shapes'], ['Type AV in the search', 'find or start a pair']] },
   features: { name: 'Features', about: 'Rules that swap letters while typing: conjuncts, joining forms, ligatures, alternates.', how: [['Conjuncts', 'test which ones the font makes'], ['Rules', 'add or change one']] },
+  forms: { name: 'Forms', about: 'What the script needs beyond single letters. Pick the script at the top left; the tools change with it.', how: [['Shared shapes', 'draw ٮ and one dot: ب ت ث پ are made, in every joining form'], ['Drag the blue marks', 'to place them, on one letter or on all of its shape'], ['Joining forms', 'begin the first, middle and last forms from the letter, then bend them'], ['Conjunct forms', 'half, below, reph: any two consonants join'], ['Ligatures', 'type the letters as they are written']] },
+  design: { name: 'Design', about: 'What gives a font its character beyond single letters.', how: [['Natural writing', 'several forms of a letter, used in turn'], ['Word starts and ends', 'their own forms, chosen by the font'], ['Headline, Sign widths', 'for Bangla, Hindi and Punjabi'], ['Joins, Kashida', 'for joined writing'], ['Look over', 'hints a trained eye would give'], ['Poster', 'a picture to share']] },
   styles: { name: 'Styles', about: 'Bold, Italic and other weights, made from the letters you drew.', how: [['Click a style', 'add it to the family and adjust it; click again to leave it out'], ['How bold', 'make that weight thicker or thinner'], ['Finish it by hand', 'open the style as its own project; the family then uses your letters'], ['Download', 'every ticked style in one ZIP']] },
   info: { name: 'Font info', about: 'Names, line spacing and licence that go into the font file.', how: [] },
 };

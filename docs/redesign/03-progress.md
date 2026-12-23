@@ -8,7 +8,7 @@ Branch `feat/studio`. Each line is a commit; lint, tests (78 files, 426 tests) a
 |---|---|
 | Shell | `/studio` (old `/lab` and `#lab` links still open it); home page with projects; one editor window: menus, Ctrl+K palette, tabs, inspector, status bar, undo history with labels |
 | New font | 3 steps on one page with a live preview: languages (296 from CLDR, searchable by name, own name, code or script) or whole scripts, and the kind → names and proportions worked out from the scripts → characters, joining forms, conjuncts and how to begin (empty, a font's shapes, SVG) |
-| Every script | `engine/scripts.js` (60 scripts: OpenType tags, direction, shaping model, virama, metrics, samples, spacing letters), `engine/joining.js` (joining types and forms), `data/languages.json` (built by `tools/build-languages.mjs`); research notes in `research/universal-scripts.md` |
+| Every script | `engine/scripts.js` and `engine/moreScripts.js` (166 scripts: OpenType tags, direction, shaping model, virama, metrics, samples, spacing letters), `engine/joining.js` (joining types and forms), `data/languages.json` (built by `tools/build-languages.mjs`); research notes in `research/universal-scripts.md` |
 | Shaping | shaping test for every virama script (half forms, below forms, reph) and joining script; cluster checks in Problems; automatic features from glyph names for all scripts; rule and mark quick starts per script; marks placed from the outlines |
 | East Asia | Hangul syllables from jamo (`engine/hangul.js`), vhea and vmtx, vertical forms with vert rules (`engine/vertical.js`), em box guides, full-width ideographs |
 | Coverage | Progress: languages written in full, nearly there (add the missing letters), aim for another |

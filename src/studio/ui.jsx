@@ -1,6 +1,6 @@
 // Small building blocks of the Studio window, in the app's own look (brand colours, stone greys).
 
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useDismiss } from './useDismiss';
@@ -111,13 +111,25 @@ export const MenuBar = ({ menuItems, ctx }) => {
 /** A small pop-over attached to a button. */
 export const Popover = ({ button, children, align = 'left', className }) => {
   const [open, setOpen] = useState(false);
-  const ref = useRef(null);
+  const ref = useRef(null); const card = useRef(null);
+  // a menu that would leave the window is moved back into it, and opens upwards when there is more room there
+  useLayoutEffect(() => {
+    const el = card.current; if (!open || !el) return;
+    ['translate', 'max-height', 'top', 'bottom', 'margin-bottom'].forEach(k => el.style.removeProperty(k));
+    const b = el.getBoundingClientRect(); const over = b.right > window.innerWidth - 8 ? window.innerWidth - 8 - b.right : b.left < 8 ? 8 - b.left : 0;
+    if (over) el.style.translate = `${over}px 0`;
+    if (b.bottom > window.innerHeight - 8) {
+      const home = ref.current.getBoundingClientRect(); const below = window.innerHeight - 8 - b.top; const above = home.top - 12; const up = above > below; const room = up ? above : below;
+      if (up) { el.style.top = 'auto'; el.style.bottom = '100%'; el.style.marginBottom = '4px'; }
+      if (b.height > room) { el.style.maxHeight = `${Math.max(120, room)}px`; el.style.overflowY = 'auto'; }
+    }
+  }, [open]);
   useDismiss(open, () => setOpen(false), ref);
   return (
     <div ref={ref} className="relative">
       {button({ open, toggle: () => setOpen(o => !o) })}
       {open && (
-        <div className={cn('absolute top-full mt-1 z-50 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl', align === 'right' ? 'right-0' : 'left-0', className)}>
+        <div ref={card} className={cn('absolute top-full mt-1 z-50 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl', align === 'right' ? 'right-0' : 'left-0', className)}>
           {typeof children === 'function' ? children({ close: () => setOpen(false) }) : children}
         </div>
       )}

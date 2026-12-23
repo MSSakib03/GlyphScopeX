@@ -4,6 +4,7 @@
 
 import { addGlyph, addParts, importDrawing } from './edits';
 import { svgToContours } from './svgImport';
+import { SCRIPTS } from './scripts';
 
 // Scripts shaped by HarfBuzz's Indic shaper, with their virama (hasanta) and letter ra / ya
 const INDIC = [
@@ -25,9 +26,11 @@ const INDIC = [
   { script: 'Sundanese', virama: 0x1BAB, ra: [0x1B9B] },
   { script: 'Tai_Tham', virama: 0x1A60, ra: [0x1A41], below: true },
 ];
+// every other script that joins through a virama
+SCRIPTS.forEach((s) => { if (s.virama && !INDIC.some(x => x.virama === s.virama)) INDIC.push({ script: s.id, virama: s.virama, ra: [], below: true }); });
 const LAM_ALEF = /^\u0644[\u0622\u0623\u0625\u0627\u0671-\u0673\u0675]$/u;
-const JOINING_SCRIPT = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Mongolian}\p{Script=Adlam}\p{Script=Mandaic}]/u;
-const indicOf = (ch) => INDIC.find(s => new RegExp(`\\p{Script=${s.script}}`, 'u').test(ch)) || null;
+const JOINING_SCRIPT = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Mongolian}\p{Script=Adlam}\p{Script=Mandaic}\p{Script=Phags_Pa}\p{Script=Manichaean}\p{Script=Hanifi_Rohingya}\p{Script=Sogdian}]/u;
+const indicOf = (ch) => INDIC.find((s) => { try { s.re ??= new RegExp(`\\p{Script=${s.script}}`, 'u'); } catch { s.re = /(?!)/; } return s.re.test(ch); }) || null;
 
 /** Common Bangla conjuncts, to make many at once. */
 export const COMMON_BANGLA_CONJUNCTS = 'ক্ক ক্ট ক্ত ক্ম ক্ল ক্ষ ক্স গ্ধ গ্ন গ্ম গ্ল ঙ্ক ঙ্খ ঙ্গ চ্চ চ্ছ জ্জ জ্ঞ জ্ব ঞ্চ ঞ্ছ ঞ্জ ট্ট ড্ড ণ্ট ণ্ঠ ণ্ড ত্ত ত্থ ত্ন ত্ম দ্দ দ্ধ দ্ব দ্ম ন্ট ন্ড ন্ত ন্থ ন্দ ন্ধ ন্ন ন্ম প্ট প্ত প্ন প্প প্ল ব্জ ব্দ ব্ধ ম্ন ম্প ম্ব ম্ভ ম্ম ল্ক ল্গ ল্ট ল্ড ল্প ল্ল শ্চ শ্ছ ষ্ক ষ্ট ষ্ঠ ষ্ণ ষ্প ষ্ম স্ক স্ট স্ত স্থ স্ন স্প স্ফ স্ম হ্ন হ্ম হ্ল ক্ষ্ম ন্ত্র ন্দ্র স্ত্র';

@@ -1,5 +1,5 @@
 // A new font in three steps, with a live picture of its proportions and its letters:
-// 1. the languages and scripts it writes (any of 296 languages or 60 scripts) and what kind of
+// 1. the languages and scripts it writes (any language or script) and what kind of
 //    font it is, 2. its name and proportions (worked out from the scripts), 3. its characters,
 //    clusters and joining forms, and how to begin.
 
@@ -18,7 +18,8 @@ import { makeJoiningForms } from '../fontlab/engine/joining';
 import { SCRIPTS, SCRIPT_BY_ID, CLUSTER_SEEDS, metricsForScripts, scriptName } from '../fontlab/engine/scripts';
 import { TARGET_SETS, LANGUAGES, targetSet, languageName } from './glyphSets';
 import { makeConjuncts, lettersOf } from '../fontlab/engine/conjunctBuilder';
-import { viramaOf } from '../fontlab/engine/conjuncts';
+import { viramaOf, makeClusterForms } from '../fontlab/engine/conjuncts';
+import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import { loadPathOps } from '../fontlab/engine/pathops';
 import QuickStart from './QuickStart';
 import NumberField from './NumberField';
@@ -26,6 +27,7 @@ import BlockPicker from './BlockPicker';
 import { fieldCls, labelCls } from './styles';
 import { useT } from '../fontlab/i18n';
 import { getPref, setPref } from '../fontlab/labPrefs';
+import { useBackCloses } from './trail';
 
 const parseCff = (b) => opentype.parse(b);
 const readSvgs = (files) => Promise.all(files.filter(f => /\.svg$/i.test(f.name)).map(async f => ({ name: f.name, text: await f.text() })));
@@ -89,6 +91,8 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
   const [quick, setQuick] = useState(true); // the one-screen start; the steps are the long way
   const [start, setStart] = useState(null); // what opens with the font: 'pictures' | 'sheet'
   const [step, setStep] = useState(0);
+  useBackCloses(step > 0, () => setStep(0));
+  useBackCloses(step > 1, () => setStep(1));
   const [kind, setKind] = useState('text');
   const [picks, setPicks] = useState(lastPicks);
   const [query, setQuery] = useState('');
@@ -191,6 +195,12 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
         const rest = makeLigatures(res.project, planLigatures(res.project, list.filter(c => !joined.includes(c)).join(' ')), { fromParts: begin === 'copy' });
         p = rest.project; notes.push(`${plural(res.gids.length + rest.gids.length, 'conjunct')} with their rules`);
       }
+      // the forms that join letters without a drawing for each pair, and places for the marks
+      const formScripts = joining ? viramaScripts : [];
+      let forms = 0; formScripts.forEach((id) => { const res = makeClusterForms(p, id, { essential: true }); p = res.project; forms += res.added; });
+      if (forms) notes.push(plural(forms, 'half or below form'));
+      const marked = scriptsWithMarks(p);
+      if (marked.length) p = placeMarks(p, marked).project;
       if (picks.length) setPref(LAST_PICKS, picks);
       await onCreated(p, { name: `${fam} ${sty}`.replace(/ Regular$/, ''), start });
       toast.success(`${fam} is ready: ${plural(p.glyphs.length, 'glyph')}${notes.length ? `, ${notes.join(', ')}` : ''}.`);
@@ -243,7 +253,7 @@ const NewFontWizard = ({ fontList = [], openSource, onBack, onCreated }) => {
                 <div className="relative mt-1">
                   <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
                   <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) addPick(results[0].id); }}
-                    placeholder={t('Search 296 languages and 60 scripts: Arabic, हिन्दी, Yoruba, Thai…')} aria-label="Search languages and scripts" className={cn(fieldCls, 'pl-8 text-sm py-2')} />
+                    placeholder={t('Search {l} languages and {s} scripts: Arabic, हिन्दी, Yoruba, Thai…', { l: LANGUAGES.length, s: SCRIPTS.length - 1 })} aria-label="Search languages and scripts" className={cn(fieldCls, 'pl-8 text-sm py-2')} />
                   {results.length > 0 && (
                     <ul className="absolute z-20 left-0 right-0 mt-1 max-h-72 overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl py-1" role="listbox">
                       {results.map(r => (

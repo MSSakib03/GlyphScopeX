@@ -50,7 +50,8 @@ const isSliver = (c) => {
 };
 
 /** Skia path → contours (quadratic and cubic segments kept as they are). */
-const fromSk = (path) => {
+const fromSk = (path) => correctDirections(contoursOf(path));
+const contoursOf = (path) => {
   const cmds = path.toCmds();
   const contours = [];
   let cur = null;
@@ -83,7 +84,7 @@ const fromSk = (path) => {
     else if (v === PK.CLOSE_VERB) close();
   });
   close();
-  return correctDirections(contours);
+  return contours;
 };
 
 const run = (fn) => {
@@ -91,29 +92,96 @@ const run = (fn) => {
   try { return fn((p) => { made.push(p); return p; }); } finally { made.forEach(p => p.delete()); }
 };
 
+// --- checking what Skia gives back -------------------------------------------------------------
+// Now and then, where curves only just touch, Skia reports success and returns a shape with parts
+// missing. So every result is compared with what it must cover, along level lines, and made again
+// from points moved by a fraction of a unit when it does not match.
+
+/** A contour as short straight lines, for measuring. */
+const asLines = (c) => {
+  const n = c.length; const first = c.findIndex(p => p.on); if (first < 0) return c;
+  const out = []; let prev = c[first];
+  for (let k = 1; k <= n;) {
+    const p = c[(first + k) % n]; out.push(prev);
+    if (p.on) { prev = p; k++; continue; }
+    const q = c[(first + k + 1) % n]; let f; let end; let used;
+    if (p.cubic) { end = c[(first + k + 2) % n]; used = 3; const a = prev; f = (t) => { const u = 1 - t; return (ax) => u * u * u * a[ax] + 3 * u * u * t * p[ax] + 3 * u * t * t * q[ax] + t * t * t * end[ax]; }; }
+    else { end = q.on ? q : { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; used = q.on ? 2 : 1; const a = prev; f = (t) => { const u = 1 - t; return (ax) => u * u * a[ax] + 2 * u * t * p[ax] + t * t * end[ax]; }; }
+    for (let j = 1; j < 10; j++) { const at = f(j / 10); out.push({ x: at('x'), y: at('y') }); }
+    prev = end; k += used;
+  }
+  return out;
+};
+/** What is inked along the level line y, as [from, to, …] (non-zero fill). */
+const inkAt = (lines, y) => {
+  const hits = [];
+  lines.forEach(c => c.forEach((p, i) => { const q = c[(i + 1) % c.length]; if ((p.y <= y) !== (q.y <= y)) hits.push([p.x + ((y - p.y) * (q.x - p.x)) / (q.y - p.y), q.y > p.y ? 1 : -1]); }));
+  hits.sort((a, b) => a[0] - b[0]);
+  const out = []; let w = 0;
+  hits.forEach(([x, d]) => { const was = w; w += d; if (!was !== !w) out.push(x); });
+  return out;
+};
+/** How much of a line is in one of two sets of stretches and not where `rule` wants it. */
+const RULES = { union: (a, b) => a || b, difference: (a, b) => a && !b, intersect: (a, b) => a && b, xor: (a, b) => a !== b };
+const strayAt = (a, b, got, rule) => {
+  const cuts = [...a, ...b, ...got].sort((p, q) => p - q); const inside = (l, x) => { let n = 0; while (n < l.length && l[n] <= x) n++; return n % 2 === 1; };
+  let bad = 0; let all = 0;
+  for (let i = 0; i + 1 < cuts.length; i++) { const d = cuts[i + 1] - cuts[i]; if (d < 1e-9) continue; const m = cuts[i] + d / 2; const want = rule(inside(a, m), inside(b, m)); if (want) all += d; if (want !== inside(got, m) && d > 4) bad += d; }
+  return [bad, all];
+};
+const ROWS = 23;
+/** The share of the wanted shape that is wrong in `got` (0 for a good result). */
+const wrongShare = (a, b, got, op) => {
+  const A = a.map(asLines); const B = b.map(asLines); const G = got.map(asLines);
+  let lo = Infinity; let hi = -Infinity; [...A, ...B].forEach(c => c.forEach(p => { lo = Math.min(lo, p.y); hi = Math.max(hi, p.y); }));
+  let bad = 0; let all = 0;
+  for (let i = 0; i < ROWS; i++) { const y = lo + ((hi - lo) * (i + 0.4871)) / ROWS; const [x, z] = strayAt(inkAt(A, y), inkAt(B, y), inkAt(G, y), RULES[op]); bad += x; all += z; }
+  return bad / Math.max(all, bad, 1);
+};
+const FINE = 0.02;
+const nudged = (contours, seed) => contours.map((c, ci) => c.map((p, i) => ({ ...p, x: p.x + 0.23 * Math.sin(seed * 12.9898 + ci * 7.1 + i * 78.233), y: p.y + 0.23 * Math.cos(seed * 39.346 + ci * 3.7 + i * 11.135) })));
+/** `make` a shape from `a` and `b`, again from nudged points until it covers what it must; the best try. */
+const checked = (a, b, op, make) => {
+  let best = null; let least = Infinity;
+  for (let k = 0; k < 6; k++) {
+    let got = null;
+    try { got = make(k ? nudged(a, k) : a, k && b.length ? nudged(b, k) : b); } catch { got = null; }
+    if (!got) continue;
+    const e = wrongShare(a, b, got, op);
+    if (e < least) { best = got; least = e; }
+    if (e <= FINE) break;
+  }
+  return { got: best, wrong: least };
+};
+
 /** The outline with overlapping contours merged into one (holes kept). */
 export const removeOverlaps = (contours) => {
   if (!contours.length) return contours;
-  return run(keep => {
-    const p = keep(toSk(contours));
-    if (!p.simplify()) throw new Error('These contours could not be joined.');
-    return fromSk(p);
-  });
+  const { got, wrong } = checked(contours, [], 'union', (cs) => run(keep => { const p = keep(toSk(cs)); return p.simplify() ? fromSk(p) : null; }));
+  if (!got) throw new Error('These contours could not be joined.');
+  // overlapping contours are still a good glyph; one with parts missing is not
+  return wrong > 0.1 ? contours : got;
 };
+/** A stroked path as clean contours. */
+const cleanStroke = (p) => { p.setFillType(PK.FillType.WINDING); return removeOverlaps(contoursOf(p)); };
 
 /**
  * Join, cut or intersect: `a` and `b` are sets of contours.
  * @param {'union'|'difference'|'intersect'|'xor'} op  difference is a minus b
  */
-export const combine = (a, b, op) => run(keep => {
-  const pa = keep(toSk(a)); const pb = keep(toSk(b));
+export const combine = (a, b, op) => {
+  need();
   const OP = { union: PK.PathOp.UNION, difference: PK.PathOp.DIFFERENCE, intersect: PK.PathOp.INTERSECT, xor: PK.PathOp.XOR }[op];
   if (OP === undefined) throw new Error(`Unknown operation ${op}`);
-  // each side on its own first, so a shape's own overlaps don't count as the other side
-  pa.simplify(); pb.simplify();
-  if (!pa.op(pb, OP)) throw new Error('These shapes could not be combined.');
-  return fromSk(pa);
-});
+  const { got } = checked(a, b, op, (x, y) => run(keep => {
+    const pa = keep(toSk(x)); const pb = keep(toSk(y));
+    // each side on its own first, so a shape's own overlaps don't count as the other side
+    pa.simplify(); pb.simplify();
+    return pa.op(pb, OP) ? fromSk(pa) : null;
+  }));
+  if (!got) throw new Error('These shapes could not be combined.');
+  return got;
+};
 
 // --- telling whether an outline overlaps itself --------------------------------------------
 
@@ -187,9 +255,7 @@ export const strokeContours = (contours, width, { join = 'miter' } = {}) => {
     const p = keep(toSk(contours));
     const J = join === 'round' ? PK.StrokeJoin.ROUND : join === 'bevel' ? PK.StrokeJoin.BEVEL : PK.StrokeJoin.MITER;
     if (!p.stroke({ width, join: J, cap: PK.StrokeCap.BUTT, miter_limit: 4 })) throw new Error('This outline could not be stroked.');
-    p.setFillType(PK.FillType.WINDING);
-    if (!p.simplify()) throw new Error('This outline could not be stroked.');
-    return fromSk(p);
+    return cleanStroke(p);
   });
 };
 
@@ -218,9 +284,7 @@ export const strokePolyline = (points, width, { cap = 'round' } = {}) => {
     p.lineTo(last.x, last.y);
     const ok = p.stroke({ width, join: P.StrokeJoin.ROUND, cap: cap === 'butt' ? P.StrokeCap.BUTT : cap === 'square' ? P.StrokeCap.SQUARE : P.StrokeCap.ROUND, miter_limit: 4 });
     if (!ok) throw new Error('This stroke could not be drawn.');
-    p.setFillType(P.FillType.WINDING);
-    if (!p.simplify()) throw new Error('This stroke could not be drawn.');
-    return fromSk(p);
+    return cleanStroke(p);
   });
 };
 
@@ -260,9 +324,7 @@ const roundBrush = (points, width, { cap = 'round', steadyBy = 0, tolerance = 1.
     p.moveTo(line[0][0].x, line[0][0].y);
     line.forEach((c) => (c.length === 2 ? p.lineTo(c[1].x, c[1].y) : p.cubicTo(c[1].x, c[1].y, c[2].x, c[2].y, c[3].x, c[3].y)));
     if (!p.stroke({ width, join: P.StrokeJoin.ROUND, cap: cap === 'butt' ? P.StrokeCap.BUTT : cap === 'square' ? P.StrokeCap.SQUARE : P.StrokeCap.ROUND, miter_limit: 4 })) throw new Error('This stroke could not be drawn.');
-    p.setFillType(P.FillType.WINDING);
-    if (!p.simplify()) throw new Error('This stroke could not be drawn.');
-    return fromSk(p);
+    return cleanStroke(p);
   });
   return correctDirections(refit(band, tolerance));
 };

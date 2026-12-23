@@ -20,14 +20,14 @@ const NAMED_BTN = 'xl:h-11 xl:flex-col xl:justify-center xl:gap-0.5 xl:min-w-[3r
 const NAME = 'hidden xl:block text-[10px] leading-none font-medium whitespace-nowrap';
 
 /** One group: the button takes up the tool last used in it; the arrow lists the others. */
-const ToolGroup = ({ tools, last, active, onPick, names }) => {
+const ToolGroup = ({ tools, last, active, onPick, names, className }) => {
   const t = useT();
   const on = tools.find(x => x.id === active);
   const shown = on || tools.find(x => x.id === last) || tools[0];
   const Icon = shown.icon;
   return (
     <Popover className="w-72 py-1" button={({ open, toggle }) => (
-      <div className={cn('flex items-center h-8 rounded-full transition-colors', names && NAMED, on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
+      <div className={cn('flex items-center h-8 rounded-full transition-colors', className, names && NAMED, on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
         <button type="button" onClick={() => onPick(shown.id)} aria-pressed={!!on} aria-label={t(shown.label)} title={`${t(shown.label)} (${showKeys(shown.keys)})`} className={cn('flex items-center gap-1.5 h-8', on ? 'pl-2.5' : 'pl-2', tools.length > 1 ? 'pr-0.5' : on ? 'pr-3' : 'pr-2', names && NAMED_BTN)}>
           <Icon size={17} />{names && <span className={NAME}>{t(shown.name)}</span>}{on && <span className={cn(names && 'xl:hidden', 'max-sm:hidden text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap')}>{t(shown.name)}</span>}
         </button>
@@ -61,14 +61,17 @@ const StudioToolbar = ({ names = true, tool, mode, inText, onTool, onMode, onTex
   const group = (id) => <ToolGroup key={id} tools={byGroup(id)} last={lastTools[id]} active={active} onPick={onTool} names={names} />;
   const flagColor = FLAGS.find(f => f.value === flag)?.value;
   return (
-    <div className="relative z-20 flex items-center gap-1 px-1.5 py-1 min-h-[44px] border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900" role="toolbar" aria-label={t('Tools')}>
+    <div className="relative z-40 flex items-center gap-1 px-1.5 py-1 min-h-[44px] border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900" role="toolbar" aria-label={t('Tools')}>
       <IconBtn icon={PanelLeft} label="Font map" keys="Alt+[" active={panels.map && usable.map !== false} disabled={usable.map === false} onClick={() => onPanel('map')} className="hidden md:inline-flex" />
       {masters.length > 1 && current !== null && <MasterStrip masters={masters} frame={frame} current={current} onPick={onMaster} />}
       <div className="flex-1 min-w-0 flex max-lg:flex-wrap lg:justify-center items-center gap-0.5 max-lg:overflow-visible">
         {group('pick')}
         <ToolGroup tools={LINE_TOOLS} last={lastTools.line} active={active} onPick={onMode} names={names} />
         <button type="button" onClick={onText} title={`${t('Text: type a line to draw in')} (T)`} aria-label={t('Text')} className={cn('flex items-center h-8 px-2 rounded-full text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', names && NAMED, names && NAMED_BTN)}><Type size={17} />{names && <span className={NAME}>{t('Text')}</span>}</button>
-        {['paint', 'change', 'pen', 'cut', 'shape', 'image'].map(group)}
+        {/* the tools used most stand side by side where there is room; in a narrow window they share a button */}
+        {byGroup('paint').map(x => <ToolGroup key={x.id} tools={[x]} active={active} onPick={onTool} names={names} className="max-lg:hidden" />)}
+        <span className="lg:hidden">{group('paint')}</span>
+        {['pen', 'change', 'cut', 'shape', 'image'].map(group)}
         {onConjuncts && (
           <button type="button" onClick={onConjuncts} aria-pressed={conjunctsOn} title={t('Conjuncts: build one from its letters')} className={cn('flex items-center gap-1.5 h-8 px-2.5 rounded-full', names && NAMED, names && NAMED_BTN, conjunctsOn ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
             <Combine size={17} />{names && <span className={NAME}>{t('Conjuncts')}</span>}<span className={cn(names && 'xl:hidden', 'text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap', !conjunctsOn && 'max-2xl:hidden')}>{t('Conjuncts')}</span>

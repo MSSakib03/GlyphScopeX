@@ -1,0 +1,85 @@
+// Where one has been in the Studio, step by step. Every place (a page, a letter, a tab's section)
+// is an entry of the browser's own history, so its Back and Forward, a mouse's side buttons and a
+// phone's back gesture move through the Studio one step at a time instead of leaving it. What is
+// open over the page (a dialog, the problems) closes first.
+//
+// A place: { key, label, … } — `key` tells places apart, the rest is what is needed to return.
+
+import { useEffect, useRef, useState } from 'react';
+
+const STORE = 'gsx-trail';
+const win = () => (typeof window === 'undefined' ? null : window);
+const load = () => { try { const v = JSON.parse(win()?.sessionStorage.getItem(STORE) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+
+export const createTrail = (w = win()) => {
+  let entries = load(); let at = -1; let onGo = null; let landing = false; let last = 0;
+  const stops = []; const subs = new Set();
+  const save = () => { try { w.sessionStorage.setItem(STORE, JSON.stringify(entries.map((e, i) => (i < entries.length - 150 ? null : e)))); } catch { /* private window: only labels are lost after a reload */ } };
+  const tell = () => { save(); subs.forEach(f => f()); };
+  const write = (how) => { try { w.history[how]({ ...(how === 'replaceState' ? w.history.state : null), gsx: at }, ''); } catch { /* the address can't change here */ } };
+  const here = () => (at >= 0 && w.history.state?.gsx === at ? entries[at] : null);
+  const push = (e) => { entries = entries.slice(0, at + 1); entries.push(e); at = entries.length - 1; write('pushState'); };
+  const skipped = (e) => !e || e.skip;
+
+  /** Say where one is now. A new place becomes a step; `soft` ones in quick succession become one. */
+  const record = (place) => {
+    const cur = here(); const now = Date.now();
+    if (!cur) { entries.push({ ...place, base: true }); at = entries.length - 1; write('replaceState'); last = now; tell(); return; }
+    if (cur.key === place.key && !cur.skip) { entries[at] = { ...place, base: cur.base }; landing = false; save(); return; }
+    if (landing || cur.skip || (place.soft && cur.soft && now - last < 700)) entries[at] = { ...place, base: cur.base };
+    else push({ ...place });
+    landing = false; last = now; tell();
+  };
+  const step = (dir) => { // the nearest place that way, over what was closed since
+    let i = at + dir; while (i >= 0 && i < entries.length && skipped(entries[i])) i += dir;
+    if (dir < 0) for (let k = at; k > i; k--) if (entries[k]?.base) return null;
+    if (dir > 0) for (let k = at + 1; k <= i; k++) if (entries[k]?.base) return null;
+    return entries[i] && !skipped(entries[i]) ? i : null;
+  };
+  const go = (dir) => { const i = step(dir); if (i === null) return false; w.history.go(stops.length && dir < 0 ? -1 : i - at); return true; };
+  const jump = (i) => { if (i !== at && entries[i]) w.history.go(i - at); };
+
+  const onPop = (e) => {
+    const to = e.state?.gsx; if (to === undefined || to === null) return;
+    const dir = to < at ? -1 : 1; const from = entries[at];
+    if (stops.length && dir < 0) { const s = stops[stops.length - 1]; at = to; s.popped = true; s.close(); tell(); return; }
+    at = to; const place = entries[to];
+    if (skipped(place) || (from && place.key === from.key)) { const i = step(dir); if (i !== null) { w.history.go(i - at); return; } }
+    if (!skipped(place)) { landing = true; onGo?.(place); }
+    tell();
+  };
+  /** Begin listening. Returning from another page of the app, or after a reload, the place is still known. */
+  const start = (fn) => {
+    onGo = fn; w.addEventListener('popstate', onPop);
+    const i = w.history.state?.gsx; let place = null;
+    if (Number.isInteger(i) && entries[i]) { at = i; const k = skipped(entries[i]) ? step(-1) : i; place = k === null ? null : entries[k]; if (place) landing = true; }
+    return { place, stop: () => { onGo = null; w.removeEventListener('popstate', onPop); } };
+  };
+  /** Something opened over the page: Back closes it. Returns what to call when it closes otherwise. */
+  const open = (close) => {
+    const s = { close }; stops.push(s); if (here()) { push({ skip: true }); s.at = at; tell(); }
+    return () => {
+      const k = stops.indexOf(s); if (k >= 0) stops.splice(k, 1);
+      // closed by a button: this step now stands for the page under it, so Back leads further
+      if (!s.popped && s.at === at && at > 0 && entries[at]?.skip && entries[at - 1] && !entries[at - 1].skip) { entries[at] = { ...entries[at - 1], base: false }; entries[at - 1] = { ...entries[at - 1], skip: true }; }
+      tell();
+    };
+  };
+  const list = () => { const out = []; let i = at; while (i > 0 && !entries[i]?.base && entries[i - 1]) i--; for (; i < entries.length && !(i > at && entries[i]?.base); i++) if (!skipped(entries[i])) out.push({ i, label: entries[i].label, now: i === at }); return out; };
+  return { record, back: () => go(-1), forward: () => go(1), jump, start, open, list, labelAt: (dir) => { if (dir < 0 && stops.length) return ''; const i = step(dir); return i === null ? null : entries[i].label; }, subscribe: (f) => { subs.add(f); return () => subs.delete(f); } };
+};
+
+export const trail = win() ? createTrail() : null;
+
+/** Names of the steps behind and ahead (null: none), kept up to date. */
+export const useTrail = () => {
+  const [, again] = useState(0);
+  useEffect(() => trail.subscribe(() => again(n => n + 1)), []);
+  return { behind: trail.labelAt(-1), ahead: trail.labelAt(1) };
+};
+
+/** While `open`, Back calls `close` and stays where one is. */
+export const useBackCloses = (open, close) => {
+  const now = useRef(close); useEffect(() => { now.current = close; });
+  useEffect(() => (open && trail ? trail.open(() => now.current()) : undefined), [open]);
+};

@@ -2,7 +2,7 @@
 // sections, and the character sets a font can aim for (its targets).
 
 import { uniName } from '../fontlab/engine/project';
-import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript, mainScriptOf } from '../fontlab/engine/scripts';
+import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript, sharedByScript, mainScriptOf } from '../fontlab/engine/scripts';
 import LANGUAGES_DATA from '../data/languages.json';
 import { blockByName, assignedIn, scriptOfBlock } from '../fontlab/engine/unicodeBlocks';
 
@@ -152,10 +152,20 @@ const HANGUL_JAMO = Array.from({ length: 0x3163 - 0x3131 + 1 }, (_, i) => 0x3131
 
 // Blocks a new font never needs (old compatibility encodings, decomposed in modern text)
 const SKIP_BLOCK = /Presentation Forms|Compatibility|Halfwidth|Enclosed|Kangxi|Radicals Supplement|Extension [B-Z]/;
+const SHARED_SKIP = /Presentation Forms|Compatibility|Halfwidth|Enclosed|Kangxi|Kanbun|Radicals Supplement|Extension [B-Z]|Counting Rod|Siyaq|Vedic|Supplemental Punctuation|Combining|Superscripts|Currency/;
+const EUROPE = new Set(['Latn', 'Grek', 'Cyrl']);
+// accents typed after a letter: enough for Vietnamese, Yoruba, Lithuanian, Greek and Cyrillic stress marks
+const EUROPE_MARKS = [...Array.from({ length: 13 }, (_, i) => 0x300 + i), 0x30F, 0x311, 0x313, 0x314, 0x31B, 0x323, 0x324, 0x325, 0x326, 0x327, 0x328, 0x32D, 0x32E, 0x330, 0x331, 0x342, 0x345];
+const EVERYDAY_SIGNS = cpsOf('0123456789.,:;!?()[]-–—\'"‘’“”…/');
 const scriptSet = (id) => {
-  if (id === 'Hani') return langSet('zh', false); // tens of thousands of ideographs: start from everyday Chinese
+  if (id === 'Hani') return [...new Set([...langSet('zh', false), ...cpsOf(SCRIPT_BY_ID.Hani.sample)])].sort((a, b) => a - b); // tens of thousands of ideographs: start from everyday Chinese
   if (id === 'Hang') return [...new Set([...charactersOfScript(id, SKIP_BLOCK), ...HANGUL_JAMO])].sort((a, b) => a - b);
-  return charactersOfScript(id, SKIP_BLOCK);
+  // its own characters, those it shares (harakat, dandas, the long vowel mark, brackets), a line to read, and everyday signs
+  const sc = SCRIPT_BY_ID[id];
+  const shared = EUROPE.has(id) ? EUROPE_MARKS : sharedByScript(id, SHARED_SKIP);
+  const out = new Set([0x20, ...charactersOfScript(id, SKIP_BLOCK), ...shared, ...cpsOf(sc?.sample), ...(id === 'Zsym' ? [] : EVERYDAY_SIGNS)]);
+  if (NEEDS_CONTROLS.has(sc?.model)) [0x200C, 0x200D, 0x25CC].forEach(cp => out.add(cp));
+  return [...out].sort((a, b) => a - b);
 };
 
 const FIXED_SETS = [

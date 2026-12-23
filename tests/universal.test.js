@@ -63,7 +63,7 @@ describe('half and below forms', () => {
     p = box(p);
     const res = makeClusterForms(p, 'Deva');
     expect(res.kind).toBe('half');
-    expect(res.rules).toBe(4); // ka, kha half forms; ra's reph and below form
+    expect(res.rules).toBe(5); // ka, kha half forms; ra's reph, below form and eyelash
     const hb = await getHarfBuzz();
     const r = testConjuncts(hb, compileProject(res.project), res.project, ['क्ख', 'ख्क', 'र्क', 'क्र']);
     expect(r.map(x => x.status)).toEqual(['ok', 'ok', 'ok', 'ok']);

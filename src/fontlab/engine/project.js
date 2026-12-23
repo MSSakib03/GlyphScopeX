@@ -175,6 +175,8 @@ export const resolveContours = (p, gid, depth = 0, cache = null) => {
 };
 
 export const glyphBounds = (p, gid, cache = null) => boundsOfContours(resolveContours(p, gid, 0, cache));
+/** Whether a glyph shows anything: its own outline, or a part that is drawn. A copy of an empty letter is not drawn yet. */
+export const hasInk = (p, g, depth = 0) => !!g && !g.removed && (!!g.contours?.length || (depth < 8 && !!g.components?.some(c => hasInk(p, p.glyphs[c.glyph], depth + 1))));
 /** Bounds of the ink (curve extremes), for showing and checking glyphs. */
 export const inkBounds = (p, gid, cache = null) => exactBounds(resolveContours(p, gid, 0, cache));
 
@@ -304,7 +306,7 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     tables.delete('VVAR');
   }
   // colour layers and palettes drawn in the Studio
-  const color = writeColorTables(p);
+  const color = writeColorTables(p, { flat: forStorage }); // gradients are kept in the source data
   if (color) { tables.set('COLR', color.COLR); tables.set('CPAL', color.CPAL); }
   // advance widths of a variable font, from the outlines as they are now
   if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }

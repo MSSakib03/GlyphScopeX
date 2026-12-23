@@ -36,7 +36,9 @@ export const projectToFea = (p) => {
     push(tag, line);
   };
   const setText = (names) => { const g = names.map(feaGlyph); if (g.some(x => !x)) return null; return g.length === 1 ? g[0] : `[${g.join(' ')}]`; };
+  const made = { cycle: 'forms used in turn', edge: 'forms for the start or end of a word', fit: 'signs as wide as their letter' };
   (p.rules || []).forEach((r) => {
+    if (made[r.kind]) { lines.push(`# Made on the Design page and kept as it is: ${made[r.kind]} (${r.input.map(feaGlyph).filter(Boolean).join(' ')})`); return; }
     if (r.kind === 'ctx') {
       const parts = [...(r.backtrack || []).map(setText), ...r.input.map(x => { const t = setText(x); return t && `${t}'`; }), ...(r.lookahead || []).map(setText)];
       const out = setText([].concat(r.output));
@@ -331,6 +333,8 @@ export const parseFea = (text, p) => {
 export const applyFea = (p, parsed) => {
   const src = sourceOf(p);
   const otherGroups = Object.fromEntries(Object.entries(src.groups || {}).filter(([n]) => !isKernGroup(n)));
-  return { ...p, rules: parsed.rules, design: { ...src, groups: { ...otherGroups, ...parsed.groups }, kerning: parsed.kerning } };
+  // what the Design page made is not in the code, and stays
+  const kept = (p.rules || []).filter(r => ['cycle', 'edge', 'fit'].includes(r.kind));
+  return { ...p, rules: [...parsed.rules, ...kept], design: { ...src, groups: { ...otherGroups, ...parsed.groups }, kerning: parsed.kerning } };
 };
 

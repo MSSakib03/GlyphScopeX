@@ -2,11 +2,14 @@
 // history of named steps. Every change is a pure function of the project (engine/edits.js and
 // friends); `apply` records it as one step.
 
+import { followLive } from '../fontlab/engine/live';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { openProject, compileProject, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { followConjuncts } from '../fontlab/engine/conjunctBuilder';
+import { followBuilt } from '../fontlab/engine/families';
+import { followMarks } from '../fontlab/engine/anchors';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
@@ -150,14 +153,17 @@ export default function useProjectDoc() {
   // ---------------------------------------------------------------------------
   /** Change the project; `fn(project)` returns the new project (or the same one: no step). */
   // { record: false } keeps a change out of the undo history (remembered texts and the like)
-  const apply = useCallback((fn, label = 'Change', { record = true } = {}) => {
+  const apply = useCallback((fn, label = 'Change', { record = true, merge = false } = {}) => {
     setDoc(d => {
       if (!d) return d;
       let next;
       // conjuncts built from letters follow them, in the same undo step
-      try { next = fn(d.project); if (next && next !== d.project) next = followConjuncts(d.project, next); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return d; }
+      try { next = fn(d.project); if (next && next !== d.project) next = followMarks(d.project, followBuilt(d.project, followConjuncts(d.project, followLive(d.project, next)))); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return d; }
       if (!next || next === d.project) return d;
       if (!record) return { ...d, project: next };
+      // a slider being moved is one step, not fifty
+      const last = d.past[d.past.length - 1];
+      if (merge && last?.label === label && !d.future.length && Date.now() - last.at < 1500) return { ...d, project: next, past: [...d.past.slice(0, -1), { ...last, at: Date.now() }] };
       const step = { project: d.project, label, at: Date.now(), sel: selectionRef.current };
       return { ...d, project: next, past: [...d.past.slice(-(HISTORY_LIMIT - 1)), step], future: [] };
     });

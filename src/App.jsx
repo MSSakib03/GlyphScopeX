@@ -2107,6 +2107,8 @@ export default function GlyphScopeX() {
       if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button, a[href], summary, [role="button"], [role="link"]')) return;
 
       if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); setShowShortcuts(true); return; }
+      // in the Studio single letters are its tools: C or L must not throw one out of a drawing
+      if (!mod && viewMode === 'lab' && key.length === 1) return;
       // Card size and guides belong to the glyph grid, which tool views hide
       if (!mod && !isToolView && (e.key === '+' || e.key === '=')) { e.preventDefault(); changeCardSize(1); return; }
       if (!mod && !isToolView && (e.key === '-' || e.key === '_')) { e.preventDefault(); changeCardSize(-1); return; }

@@ -54,6 +54,13 @@ const QUICK = {
  * The Rules view: replacements (ligatures, conjuncts, alternates) and kerning pairs written for
  * this font, kept with the project and joined to the font's own rules when it is built.
  */
+/** Rules the Design page makes, which speak of many glyphs at once. */
+const MANY = {
+  cycle: r => `${r.sets.length} letters, their forms in turn`,
+  edge: r => `${r.pairs.length} letters, their own form at the ${r.where} of a word`,
+  fit: r => `${r.cases.length} widths, by the letter it stands over`,
+};
+
 const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
   const [feature, setFeature] = useState('liga');
   const [from, setFrom] = useState('');
@@ -157,7 +164,7 @@ const RulesMode = ({ project, apply, family, buffer, onEditGlyph }) => {
                 <li key={i} className="py-2 flex items-center gap-2 text-xs">
                   <span className="w-40 max-sm:w-24 shrink-0 truncate text-gray-500 dark:text-gray-400" title={`${kindOf(r.feature)} (${r.feature})`}>{kindOf(r.feature)}</span>
                   <span className="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">
-                    <span className="text-sm" title={r.input.join(' ')}>{shown(r.input)}</span> <ArrowRight size={11} className="inline text-gray-400" /> <span className="text-sm" title={r.output}>{r.kind === 'kern' ? `${r.value > 0 ? '+' : ''}${r.value}` : drawnByName.has(r.output) ? <><GlyphThumb project={project} gid={drawnByName.get(r.output)} frame={frame} className="inline-block w-8 h-8 align-middle" /><span className="ml-2 text-[11px] text-gray-400">{r.output}</span></> : outcome(r.output)}</span>
+                    <span className="text-sm" title={r.input.join(' ')}>{shown(r.input)}</span> <ArrowRight size={11} className="inline text-gray-400" /> <span className="text-sm" title={r.output}>{MANY[r.kind] ? <span className="text-xs text-gray-600 dark:text-gray-300">{MANY[r.kind](r)}</span> : r.kind === 'kern' ? `${r.value > 0 ? '+' : ''}${r.value}` : drawnByName.has(r.output) ? <><GlyphThumb project={project} gid={drawnByName.get(r.output)} frame={frame} className="inline-block w-8 h-8 align-middle" /><span className="ml-2 text-[11px] text-gray-400">{r.output}</span></> : outcome(r.output)}</span>
                     {problem && <span className="block text-[11px] text-amber-600 dark:text-amber-400">{problem.message}</span>}
                   </span>
                   {r.kind === 'sub' && onEditGlyph && <Button variant="ghost" size="sm" onClick={() => onEditGlyph(r.output)} title={`Draw ${r.output}`}><PenTool size={13} /><span className="hidden sm:inline">Draw</span></Button>}
