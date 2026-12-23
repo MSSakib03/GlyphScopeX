@@ -4,7 +4,7 @@ import { makeTestFontBuffer } from './fixture.js';
 import { openProject, compileProject, inkBounds } from '../src/fontlab/engine/project.js';
 import { addGlyph, setOutline, setSpacing, renameGlyph } from '../src/fontlab/engine/edits.js';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
-import { lettersOf, presetFor, headlineShare, makeConjuncts, conjunctGlyph, buildConjunct, followConjuncts, composeConjunct, readConjunct, PRESETS } from '../src/fontlab/engine/conjunctBuilder.js';
+import { lettersOf, presetFor, headlineShare, strokeWeight, makeConjuncts, conjunctGlyph, buildConjunct, followConjuncts, composeConjunct, readConjunct, PRESETS } from '../src/fontlab/engine/conjunctBuilder.js';
 import { fitPicture, pageScale, letterSpan } from '../src/fontlab/engine/pictureFit.js';
 import { inkMask } from '../src/fontlab/engine/imageTrace.js';
 
@@ -48,6 +48,17 @@ describe('Building conjuncts from letters', () => {
     expect(g.contours).toHaveLength(1); // the strokes meet, so the parts join
     expect(conjunctGlyph(res.project, 'ক্ত')).toBe(res.gids[0]);
     expect(makeConjuncts(res.project, ['ক্ত']).kept).toBe(1);
+  });
+
+  it('keeps the strokes of a smaller letter nearly as thick, in the same place', async () => {
+    const p = makeConjuncts(await font(), ['ক্ত']).project;
+    const gid = conjunctGlyph(p, 'ক্ত');
+    const conj = { ...p.glyphs[gid].meta.conjunct, preset: 'stack', join: false };
+    expect(conj.weight).toBe(true);
+    const [thin, even] = [false, true].map(weight => buildConjunct(p, gid, { ...conj, weight }));
+    expect(strokeWeight(even.glyphs[gid].contours)).toBeGreaterThan(strokeWeight(thin.glyphs[gid].contours) * 1.1);
+    const [a, b] = [thin, even].map(q => inkBounds(q, gid));
+    ['xMin', 'xMax', 'yMin', 'yMax'].forEach(k => expect(Math.abs(a[k] - b[k]), k).toBeLessThanOrEqual(4));
   });
 
   it('builds every preset', async () => {

@@ -52,6 +52,8 @@ export const kindOf = (text) => {
   const [a, b] = cps;
   // Khmer, Myanmar and Tai Tham write the second consonant below (a subscript)
   if (s.below && cps.length === 2 && a === s.virama) return { feature: 'blwf', label: 'Subscript (below form)' };
+  // a letter and the dot below, typed as two characters: ড + ় → ড় (0x3C in every ISCII-based block)
+  if (cps.length === 2 && b >= 0x0900 && b < 0x0D80 && (b & 0x7F) === 0x3C && /\p{Mn}/u.test(String.fromCodePoint(b))) return { feature: 'nukt', label: 'Letter with nukta' };
   if (cps.length === 2 && s.ra.includes(a) && b === s.virama) return { feature: 'rphf', label: 'Reph' };
   if (cps.length === 2 && a === s.virama && s.ra.includes(b)) return { feature: 'blwf', label: 'Below form (ra-phala)' };
   if (cps.length === 2 && a === s.virama && b === s.ya) return { feature: 'pstf', label: 'After form (ya-phala)' };

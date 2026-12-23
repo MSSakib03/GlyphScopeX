@@ -12,6 +12,36 @@ const angleOf = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
 const deg = (r) => (r * 180) / Math.PI;
 
 /** The kinds of outline problem, in the order the panel lists them. */
+// How far a handle may be from the chord of a curve that is really a line: under a unit, and little
+// for its length. A short piece of a round curve has handles as near, but a line there would show as a facet.
+const flatBy = (a, b) => Math.min(0.75, dist(a, b) * 0.02);
+
+/**
+ * The curves of a contour that are really lines, as [{ a, b, inner }] (point numbers in `e`).
+ * TrueType draws one long curve as several pieces that meet midway between handles. Each piece of a
+ * gentle curve is nearly straight, so such a run is measured as a whole, from end to end.
+ */
+const flatCurves = (e, segs) => {
+  const n = e.length;
+  const midway = (i) => { const p = e[i]; const a = e[(i - 1 + n) % n]; const b = e[(i + 1) % n]; return p.on && !a.on && !b.on && Math.abs((a.x + b.x) / 2 - p.x) <= 0.51 && Math.abs((a.y + b.y) / 2 - p.y) <= 0.51; };
+  const joins = (s, t) => s.kind === 'quad' && t.kind === 'quad' && midway(t.pts[0]);
+  const m = segs.length;
+  const first = segs.findIndex((s, i) => !joins(segs[(i - 1 + m) % m], s));
+  if (first < 0) return []; // all one round
+  const found = [];
+  for (let k = 0; k < m;) {
+    const run = [segs[(first + k) % m]];
+    while (k + run.length < m && joins(run[run.length - 1], segs[(first + k + run.length) % m])) run.push(segs[(first + k + run.length) % m]);
+    k += run.length;
+    if (run[0].kind === 'line') continue;
+    const a = run[0].pts[0]; const last = run[run.length - 1].pts; const b = last[last.length - 1];
+    const inner = run.flatMap(s => s.pts.slice(1)).slice(0, -1);
+    const [A, B] = [e[a], e[b]];
+    if (dist(A, B) > 1 && inner.every(i => lineDist(e[i], A, B) < flatBy(A, B) && (e[i].x - A.x) * (B.x - e[i].x) + (e[i].y - A.y) * (B.y - e[i].y) >= 0)) found.push({ a, b, inner });
+  }
+  return found;
+};
+
 export const OUTLINE_CHECKS = [
   { id: 'extrema', label: 'Missing points at extremes', detail: 'A curve bulges past its end points without a point at the top, bottom or side. Hinting and some renderers need those points; adding them keeps the shape.', fix: 'Add points at extremes' },
   { id: 'close', label: 'Points too close together', detail: 'Two points less than 2 units apart, or a handle on top of its point. They make tiny bumps and waste space.', fix: 'Clean up the points' },
@@ -52,6 +82,7 @@ export const outlineProblems = (contours, off = null) => {
       }
     }
     const segs = segmentsOf(e);
+    if (on('flat')) flatCurves(e, segs).forEach(({ a, b }) => out.push({ kind: 'flat', x: (e[a].x + e[b].x) / 2, y: (e[a].y + e[b].y) / 2, ci }));
     segs.forEach((s) => {
       const P = s.pts.map(i => e[i]);
       if (s.kind === 'line') {
@@ -64,12 +95,6 @@ export const outlineProblems = (contours, off = null) => {
         return;
       }
       const ends = [P[0], P[P.length - 1]];
-      const handles = P.slice(1, -1);
-      // flat: every handle on the chord
-      if (on('flat') && dist(ends[0], ends[1]) > 1 && handles.every(h => lineDist(h, ends[0], ends[1]) < 0.75)) {
-        const between = handles.every(h => (h.x - ends[0].x) * (ends[1].x - h.x) + (h.y - ends[0].y) * (ends[1].y - h.y) >= 0);
-        if (between) { out.push({ kind: 'flat', x: (ends[0].x + ends[1].x) / 2, y: (ends[0].y + ends[1].y) / 2, ci }); return; }
-      }
       // missing extrema: the curve goes past its end points by 2 units or more
       if (on('extrema')) {
         ['x', 'y'].forEach((k) => {
@@ -170,12 +195,7 @@ const fixKind = (contours, kind) => {
     return contours.map((c) => {
       const e = explicitImplied(c);
       const drop = new Set();
-      segmentsOf(e).forEach((s) => {
-        if (s.kind === 'line') return;
-        const P = s.pts.map(i => e[i]); const a = P[0]; const b = P[P.length - 1];
-        const hs = s.pts.slice(1, -1);
-        if (dist(a, b) > 1 && hs.every(i => lineDist(e[i], a, b) < 0.75 && (e[i].x - a.x) * (b.x - e[i].x) + (e[i].y - a.y) * (b.y - e[i].y) >= 0)) hs.forEach(i => drop.add(i));
-      });
+      flatCurves(e, segmentsOf(e)).forEach(({ inner }) => inner.forEach(i => drop.add(i)));
       return drop.size && e.length - drop.size >= 3 ? e.filter((_, i) => !drop.has(i)) : c;
     });
   }

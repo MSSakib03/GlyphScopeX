@@ -38,9 +38,9 @@ const WEIGHTS = { thin: 100, extralight: 200, light: 300, regular: 400, medium: 
  * @param {object} opts.metrics   at 1000 units per em (see METRIC_PRESETS)
  * @param {number[]} opts.cps     characters to make (empty) glyphs for
  * @param {object} opts.opentype  the opentype.js module (writes the first, empty font file)
- * @param {Function} [opts.parseCff]
+ * @param {Function} [opts.parseCff]  reads CFF outlines; `opentype` does it when left out
  */
-export const createFont = async ({ family, style = 'Regular', upm = 1000, metrics, cps, opentype, parseCff }) => {
+export const createFont = async ({ family, style = 'Regular', upm = 1000, metrics, cps, opentype, parseCff = (b) => opentype.parse(b) }) => {
   const k = upm / 1000;
   const m = Object.fromEntries(Object.entries(metrics).map(([key, v]) => [key, Math.round(v * k)]));
   const needs = new Set(cps);

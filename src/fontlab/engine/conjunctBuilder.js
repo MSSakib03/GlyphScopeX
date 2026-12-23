@@ -3,10 +3,11 @@
 // turned and cut, so it is made again whenever a letter is redrawn or a new picture is traced.
 //
 // Kept with the glyph as meta.conjunct:
-//   { text, preset, auto, live, join, lsb, rsb, parts: [{ glyph, x, y, sx, sy, rot, flipX, flipY, crop }] }
+//   { text, preset, auto, live, join, weight, lsb, rsb, parts: [{ glyph, x, y, sx, sy, rot, flipX, flipY, crop }] }
 // x, y are where the middle of the letter's ink goes, in font units; crop is { t, r, b, l } in
 // parts of the ink box (0–0.9). While `auto` is on the preset places the parts, so a letter drawn
-// in another size still fits; moving a part by hand turns it off.
+// in another size still fits; moving a part by hand turns it off. While `weight` is on, a letter made
+// smaller is thickened again, so its strokes are nearly as dark as the letters around it.
 
 import { resolveContours, inkBounds } from './project';
 import { transformContours, multiply, makeMatrix, exactBounds } from './outline';
@@ -16,7 +17,8 @@ import { setMeta, sourceOf } from './source';
 import { mastersOf, masterGlyph, setMasterGlyph, hasMasters } from './masters';
 import { planLigatures, makeLigatures, ruleFor } from './ligature';
 import { makeConjunct, viramaOf } from './conjuncts';
-import { combine, removeOverlaps, pathOpsReady } from './pathops';
+import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops';
+import { refit } from './curveFit';
 
 export const PRESETS = [
   { id: 'stack', label: 'One above the other' },
@@ -205,8 +207,29 @@ export const resolveConjunct = (p, conj, { master = null } = {}) => {
   return { items: items.map((it, i) => ({ ...it, part: parts[i] })), missing };
 };
 
+/** About how thick an outline's strokes are: a stroke's area is its width times its length, half its outline. */
+export const strokeWeight = (contours) => {
+  let area = 0; let around = 0;
+  contours.forEach((c) => c.forEach((p, i) => { const q = c[(i + 1) % c.length]; area += p.x * q.y - q.x * p.y; around += Math.hypot(q.x - p.x, q.y - p.y); }));
+  return around ? Math.abs(area) / around : 0;
+};
+
+/** A placed part made thicker by what scaling took from its strokes, inside the same box. */
+const thicken = (placed, before, scale) => {
+  if (scale > 0.97 || !pathOpsReady()) return placed;
+  // small letters are drawn a little lighter than big ones, or their counters fill up
+  const want = strokeWeight(before) * (1 - 0.4 * (1 - scale));
+  const d = (want - strokeWeight(placed)) / 2; const b = exactBounds(placed);
+  const w = b.xMax - b.xMin; const h = b.yMax - b.yMin;
+  if (d < 1.5 || w < 6 * d || h < 6 * d) return placed;
+  const kx = (w - 2 * d) / w; const ky = (h - 2 * d) / h; const cx = (b.xMin + b.xMax) / 2; const cy = (b.yMin + b.yMax) / 2;
+  const inner = transformContours(placed, [kx, 0, 0, ky, cx * (1 - kx), cy * (1 - ky)]);
+  const out = refit(offsetOutline(inner, d), 1);
+  return out.length ? out : placed;
+};
+
 /** One part's outline cut to its crop and put in place. */
-export const partOutline = ({ part, contours, box }) => {
+export const partOutline = ({ part, contours, box }, { weight = false } = {}) => {
   const c = part.crop || NO_CROP;
   let cs = contours;
   if ((c.t || c.r || c.b || c.l) && pathOpsReady()) {
@@ -216,14 +239,18 @@ export const partOutline = ({ part, contours, box }) => {
     const y0 = c.b ? k.yMin : k.yMin - far; const y1 = c.t ? k.yMax : k.yMax + far;
     cs = combine(cs, [[{ x: x0, y: y0, on: true }, { x: x0, y: y1, on: true }, { x: x1, y: y1, on: true }, { x: x1, y: y0, on: true }]], 'intersect');
   }
-  return transformContours(cs, partMatrix(part, box)).map(k => k.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
+  let placed = transformContours(cs, partMatrix(part, box));
+  if (weight) placed = thicken(placed, cs, Math.sqrt(Math.abs(part.sx * part.sy)));
+  return placed.map(k => k.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
 };
 
 /** The finished outline, width and side bearings of a conjunct; null when a letter is not drawn yet. */
 export const composeConjunct = (p, conj, opts = {}) => {
   const { items, missing } = resolveConjunct(p, conj, opts);
   if (missing.length || !items.length) return null;
-  let contours = items.flatMap(partOutline);
+  // (masters must keep the same points, so their parts are only scaled)
+  const weight = !!conj.weight && !hasMasters(p);
+  let contours = items.flatMap(it => partOutline(it, { weight }));
   if (conj.join !== false && items.length > 1 && !hasMasters(p) && pathOpsReady()) contours = removeOverlaps(contours);
   const b = exactBounds(contours);
   if (!b) return null;
@@ -256,7 +283,7 @@ export const newConjunct = (p, text, preset = presetFor(text)) => {
   const codes = codeMap(p);
   const gids = lettersOf(text).map(ch => codes.get(ch.codePointAt(0)));
   if (gids.length < 1 || gids.some(g => g === undefined)) return null;
-  return { text, preset, auto: true, live: true, join: true, parts: gids.map(g => newPart(p.glyphs[g].name)) };
+  return { text, preset, auto: true, live: true, join: true, weight: true, parts: gids.map(g => newPart(p.glyphs[g].name)) };
 };
 
 /** The glyph a conjunct has in this font: built here, or the output of its rule. -1 with none. */

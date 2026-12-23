@@ -367,6 +367,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
                   </div>
                 )}
                 <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-200"><input type="checkbox" checked={conj.join !== false} onChange={(e) => patchAll({ join: e.target.checked }, 'Joining the parts')} className="rounded accent-brand-600" />{t('Join the parts into one shape')}</label>
+                <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-200" title={t('A letter made smaller also gets thinner strokes; this thickens them again')}><input type="checkbox" checked={!!conj.weight} onChange={(e) => patchAll({ weight: e.target.checked }, 'Stroke thickness')} className="rounded accent-brand-600" />{t('Keep the strokes as thick as the letters’')}</label>
                 <p className="flex items-start gap-1.5 text-[11px] text-gray-500"><Link2 size={13} className="shrink-0 mt-px" /> {t('Follows its letters: redraw one and this conjunct is made again.')}</p>
                 <div className="flex flex-wrap gap-1.5">
                   <Button size="xs" variant="secondary" onClick={() => patchAll({ auto: true, preset: fresh?.preset || 'stack', lsb: null, rsb: null, parts: fresh?.parts || conj.parts }, 'Reset the conjunct')}><RotateCcw size={12} /> {t('Start over')}</Button>

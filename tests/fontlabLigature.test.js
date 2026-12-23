@@ -13,6 +13,9 @@ describe('Font Lab: ligatures and conjuncts', () => {
     expect(['ক্ষ', 'র্', '্র', '্য', 'ক্', 'রু', 'fi', 'न्त', 'र्'].map(t => kindOf(t).feature))
       .toEqual(['akhn', 'rphf', 'blwf', 'pstf', 'half', 'pres', 'liga', 'akhn', 'rphf']);
   });
+  it('knows a letter with the dot below, typed as two characters', () => {
+    expect(['\u09A1\u09BC', '\u09AF\u09BC', '\u0921\u093C'].map(t => kindOf(t).feature)).toEqual(['nukt', 'nukt', 'nukt']);
+  });
   it('makes glyphs started from their letters, with their rules, that survive a build', async () => {
     let p = await open(makeTestFontBuffer());
     const plan = planLigatures(p, 'AB  AB ∞A');

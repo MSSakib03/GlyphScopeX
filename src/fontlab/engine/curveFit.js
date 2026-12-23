@@ -106,6 +106,25 @@ const turnsOf = (v, least) => {
   });
 };
 
+/** The long straight stretches of a loop, as [from, count of steps]: a stem's sides, a headline. */
+const straightsOf = (pts, step, tolerance) => {
+  const n = pts.length; const least = Math.ceil((tolerance * 45) / step); const w = 4;
+  if (n < least * 2) return [];
+  const at = (i) => pts[((i % n) + n) % n];
+  const dir = pts.map((p, i) => unit(sub(at(i + w), p)));
+  // start where the line bends, so no stretch is cut in two by the start of the loop
+  let start = 0; let bend = 2;
+  dir.forEach((d, i) => { const c = dot(d, dir[(i + w) % n]); if (c < bend) { bend = c; start = i; } });
+  const found = []; const cos = Math.cos(0.8 * Math.PI / 180);
+  for (let k = 0; k < n;) {
+    const from = start + k; let m = 0;
+    while (k + m + 1 < n && dot(dir[(from + m + 1) % n], dir[from % n]) > cos) m++;
+    const span = m + w;
+    if (span >= least && isStraight(Array.from({ length: span + 1 }, (_, i) => at(from + i)), tolerance * 0.3)) { found.push([from % n, span]); k += span; } else k += Math.max(1, m >= least ? w : 1);
+  }
+  return found;
+};
+
 /**
  * A closed dense line as a contour with few points.
  * @param {{x:number,y:number}[]} line  the loop, without a repeated end
@@ -144,8 +163,14 @@ export const fitLoop = (line, { tolerance = 1.5, corner = 42, span: seen = 0 } =
     const span = ((corners[(k + 1) % corners.length] - from + n) % n) || n;
     return { from, span, flat: isStraight(Array.from({ length: span + 1 }, (_, i) => at(from + i)), tolerance * 0.8) };
   });
+  const nearMark = (i) => { for (let k = -reach * 2; k <= reach * 2; k++) if (marks.has(((i + k) % n + n) % n)) return true; return false; };
+  // a long straight side keeps its own two ends, and the curves beside it leave along it
+  straightsOf(pts, step, tolerance).forEach(([from, span]) => {
+    const way = unit(sub(at(from + span), at(from)));
+    [from, (from + span) % n].forEach((i) => { if (!nearMark(i)) marks.set(i, way); });
+    sides.push({ from, span, flat: true });
+  });
   const onFlat = (i) => sides.some(s => s.flat && (i - s.from + n) % n <= s.span);
-  const nearMark =(i) => { for (let k = -reach * 2; k <= reach * 2; k++) if (marks.has(((i + k) % n + n) % n)) return true; return false; };
   [['x', { x: 0, y: 1 }], ['y', { x: 1, y: 0 }]].forEach(([axis, dir]) => {
     turnsOf(pts.map(p => p[axis]), tolerance * 2.5).forEach((i) => {
       if (nearMark(i) || onFlat(i)) return;
@@ -215,10 +240,10 @@ const flatten = (c, step) => {
   return out;
 };
 
-/** Contours drawn again with fewer points, within `tolerance` units of where they were. */
-export const refit = (contours, tolerance = 1.5) => contours.map(c => {
+/** Contours drawn again with fewer points, within `tolerance` units of where they were. `always` redraws them even when that saves none (to put points back at the extremes). */
+export const refit = (contours, tolerance = 1.5, { always = false } = {}) => contours.map(c => {
   const next = fitLoop(flatten(c, Math.max(1, tolerance)), { tolerance });
-  return next && next.length < c.length ? next : c;
+  return next && (always || next.length < c.length) ? next : c;
 });
 
 /** A hand's shake taken out of an open line: each point moves to the average of those within `reach` units along the line. The ends stay. */
@@ -257,9 +282,30 @@ export const steadyLoop = (points, reach) => {
   });
 };
 
-/** An open line as cubics [[p0, h1, h2, p3] or [p0, p3], …], within `tolerance` units. */
+/** Where an open line turns sharply (indices): its direction `reach` units before and after differ by over 42°. */
+const sharpTurns = (pts, reach) => {
+  const s = lengths(pts); const cos = Math.cos(42 * Math.PI / 180);
+  const near = (i, d) => { let j = i; while (j + d >= 0 && j + d < pts.length && Math.abs(s[j] - s[i]) < reach) j += d; return j; };
+  const turn = pts.map((p, i) => (i && i < pts.length - 1 ? dot(unit(sub(p, pts[near(i, -1)])), unit(sub(pts[near(i, 1)], p))) : 1));
+  return turn.flatMap((c, i) => {
+    if (c > cos) return [];
+    for (let j = i - 1; j >= 0 && s[i] - s[j] <= reach; j--) if (turn[j] <= c) return [];
+    for (let j = i + 1; j < pts.length && s[j] - s[i] <= reach; j++) if (turn[j] < c) return [];
+    return [i];
+  });
+};
+
+/** An open line as cubics [[p0, h1, h2, p3] or [p0, p3], …], within `tolerance` units; its corners stay corners. */
 export const fitLine = (points, tolerance = 1.5) => {
-  const pts = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6);
+  const given = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6);
+  if (given.length < 2) return [];
+  // long gaps are filled in, or the curve could swing out between two points unseen
+  const line = densify(given, Math.max(4, tolerance * 4), false);
+  const cuts = [0, ...sharpTurns(line, Math.max(6, tolerance * 5)), line.length - 1];
+  return cuts.slice(1).flatMap((to, k) => fitPiece(line.slice(cuts[k], to + 1), tolerance));
+};
+
+const fitPiece = (pts, tolerance) => {
   if (pts.length < 2) return [];
   if (isStraight(pts, tolerance)) return [[pts[0], pts[pts.length - 1]]];
   const w = Math.min(3, pts.length - 1);
