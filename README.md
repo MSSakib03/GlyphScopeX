@@ -77,7 +77,7 @@ Make a font from nothing or change one you have. Projects are saved on your devi
 **How a font is made here**
 
 1. **Start.** Choose the languages. The Studio sets up the letters, proportions and rules, and the **Progress** page names the letter to draw next.
-2. **Draw.** Open a letter and use the pen, brush, pencil or shapes, or trace a photo. A pale letter behind the drawing shows where things sit.
+2. **Draw.** Open a letter and use the pen, brush, pencil or shapes, or trace a photo. A pale letter behind the drawing shows where things sit. **Ways to draw**, on the drawing itself, changes from one way to another at any time.
 3. **Do repeated work once.** On the **Forms** page one shape and one dot become ب ت ث پ, and the joining forms, conjuncts and ligatures of your script are made with their rules.
 4. **Space and kern**, one letter at a time or all together.
 5. **Check and export.** The Studio lists what is missing or wrong, with a fix for each, and saves TTF, OTF or WOFF2.

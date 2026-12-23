@@ -3,7 +3,7 @@
 // the right-click menu, and what an empty glyph offers to begin with.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight } from 'lucide-react';
+import { PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight, Eraser, Shapes, X } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { charOf, hex } from '../fontlab/labUtils';
@@ -79,23 +79,37 @@ export const SourcesStrip = ({ project, conjunct, frame, onOpenGlyph, onBuild })
   );
 };
 
-/** What to do with a glyph that has no drawing yet. */
-export const StartCard = ({ onBrush, onDraw, onPicture, onSheet, onConjuncts }) => {
+/** Brings the ways to draw back at any time, whatever was chosen before. */
+export const WaysButton = ({ onOpen, aside }) => {
   const t = useT();
+  return <button type="button" onClick={onOpen} title={t('Choose another way to draw this glyph')} className={cn(box, 'absolute top-16 z-10 flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800', aside ? 'right-60' : 'right-14')}><Shapes size={14} /> {t('Ways to draw')}</button>;
+};
+
+/** The ways to draw a glyph: shown by itself while the glyph is empty, and from its button later. */
+export const StartCard = ({ tool, drawn, hasPicture, onBrush, onDraw, onPicture, onSheet, onConjuncts, onClear, onClose }) => {
+  const t = useT();
+  useEffect(() => {
+    const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    window.addEventListener('keydown', esc, true);
+    return () => window.removeEventListener('keydown', esc, true);
+  }, [onClose]);
+  const now = tool === 'brush' ? onBrush : tool === 'pen' ? onDraw : hasPicture && tool === 'image' ? onPicture : null;
   const rows = [
     [Brush, 'Write it', 'With the brush, over the pale letter', onBrush],
     [PenTool, 'Draw its outline', 'With the pen, point by point', onDraw],
     [ImagePlus, 'Upload a picture', 'A photo or scan of the letter on paper', onPicture],
     [LayoutGrid, 'Trace a whole page', 'Many letters written on one sheet', onSheet],
     ...(onConjuncts ? [[Combine, 'Build it from its letters', 'Place, resize and join the letters', onConjuncts]] : []),
+    ...(drawn ? [[Eraser, 'Clear and start again', 'Takes this drawing away; Undo brings it back', onClear]] : []),
   ];
   return (
-    <div className={cn(box, 'absolute right-14 top-16 z-10 w-64 p-2 max-sm:w-56')} role="group" aria-label={t('Begin this glyph')}>
-      <div className="px-2 pt-1 pb-1.5 text-[13px] font-semibold text-gray-900 dark:text-white">{t('How do you want to begin?')}</div>
+    <div className={cn(box, 'absolute right-14 top-16 z-20 w-64 p-2 max-sm:w-56')} role="group" aria-label={t('Ways to draw')}>
+      <div className="flex items-center justify-between pl-2 pt-1 pb-1.5 text-[13px] font-semibold text-gray-900 dark:text-white">{t(drawn ? 'How do you want to go on?' : 'How do you want to begin?')}
+        <button type="button" onClick={onClose} title={`${t('Close')} (Esc)`} aria-label={t('Close')} className="p-1 rounded text-gray-400 hover:text-gray-800 dark:hover:text-white"><X size={14} /></button></div>
       {rows.map((row) => { const [, title, hint, go] = row; const RowIcon = row[0]; return (
-        <button key={title} type="button" onClick={go} className="w-full flex items-center gap-3 p-2 rounded-lg text-left hover:bg-brand-50 dark:hover:bg-gray-800">
+        <button key={title} type="button" onClick={go} aria-current={now === go || undefined} className={cn('w-full flex items-center gap-3 p-2 rounded-lg text-left hover:bg-brand-50 dark:hover:bg-gray-800', now === go && 'bg-brand-50 dark:bg-gray-800')}>
           <span className="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-white flex items-center justify-center"><RowIcon size={17} /></span>
-          <span><span className="block text-[13px] font-medium text-gray-900 dark:text-white">{t(title)}</span><span className="block text-[11px] text-gray-500">{t(hint)}</span></span>
+          <span><span className="block text-[13px] font-medium text-gray-900 dark:text-white">{t(title)}{now === go && <span className="ml-1.5 text-[10px] font-normal text-brand-700 dark:text-brand-300">{t('in use')}</span>}</span><span className="block text-[11px] text-gray-500">{t(hint)}</span></span>
         </button>
       ); })}
     </div>

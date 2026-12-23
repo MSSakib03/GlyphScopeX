@@ -26,7 +26,7 @@ import { setMeta } from '../fontlab/engine/source';
 import { transformPoints } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
 import ControlBar from './ControlBar';
-import { GlyphWidget, MiniPreview, VariationsWidget, SourcesStrip, StartCard, CanvasMenu } from './CanvasWidgets';
+import { GlyphWidget, MiniPreview, VariationsWidget, SourcesStrip, StartCard, WaysButton, CanvasMenu } from './CanvasWidgets';
 import { hasMasters } from '../fontlab/engine/masters';
 import Rulers from './Rulers';
 import { pushTextHistory, sourceOf, setSource } from '../fontlab/engine/source';
@@ -189,6 +189,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const [stem, setStem] = useState(null); // ink thickness under the pointer: { h, v } in glyph units
   const [lasso, setLasso] = useState(null); // [{ x, y }] on screen
   const [menu, setMenu] = useState(null); // right-click menu { x, y, rows }
+  const [ways, setWays] = useState(null); // the ways to draw, opened or closed by hand: { gid, open }
   const [hoverBox, setHoverBox] = useState(null); // 'rotate' or a handle id over the selection box
   const [stemPick, setStemPick] = useState(null); // Stem tool: a point { x, y } inside the picked stroke
   const [stemHover, setStemHover] = useState(null); // …and in the one under the pointer
@@ -895,6 +896,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const h = span(across, L.gx); const v = span(up, L.gy);
     setStem(h && v ? { x: L.gx, y: L.gy, h, v } : null);
   };
+  // Open by itself on an empty glyph with no way chosen yet; by hand on any glyph
+  const waysOpen = ways?.gid === current ? ways.open : empty && !img && ['points', 'select'].includes(tool);
+  const closeWays = useCallback(() => setWays({ gid: current, open: false }), [current]);
+  const begin = (go) => { closeWays(); go?.(); };
   const openMenu = (e) => {
     e.preventDefault();
     if (mode !== 'draw' || !g || !act) return;
@@ -923,7 +928,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     rows.push(['Select all', () => setPointSel(allKeys(g.contours)), !g.contours.length],
       ['Level guide here', () => addGuide({ y: r(L.gy) })], ['Upright guide here', () => addGuide({ x: r(L.gx) })], '-',
-      ['Upload a picture', () => onPlaceImage?.()], ['Fit in the window', fitNow]);
+      ['Ways to draw…', () => setWays({ gid: current, open: true })], ['Upload a picture', () => onPlaceImage?.()], ['Fit in the window', fitNow]);
     const tall = rows.length * 31;
     setMenu({ x: Math.min(L.sx, size.w - 215), y: Math.max(4, Math.min(L.sy, size.h - tall)), rows });
   };
@@ -1530,9 +1535,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         {mode === 'draw' && act && !empty && size.w >= 720 && <MiniPreview path={curPath} bounds={inkBox} frame={frame} advance={g.advance} />}
         {mode === 'draw' && act && conjunct && !empty && <SourcesStrip project={project} conjunct={conjunct} frame={frame} onOpenGlyph={onOpenGlyph} onBuild={() => onConjunct(conjunct.text)} />}
         {mode === 'draw' && act && !empty && hasMasters(base) && <VariationsWidget project={base} gid={current} frame={frame} />}
-        {mode === 'draw' && act && empty && !img && ['points', 'select'].includes(tool) && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0) && (
-          <StartCard onBrush={() => onTool('brush')} onDraw={() => onTool('pen')} onPicture={onPlaceImage} onSheet={onSheet} onConjuncts={conjunct ? () => onConjunct(conjunct.text) : null} />
-        )}
+        {mode === 'draw' && act && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0) && (waysOpen
+          ? <StartCard tool={tool} drawn={!empty} hasPicture={!!img} onClose={closeWays} onBrush={() => begin(() => onTool('brush'))} onDraw={() => begin(() => onTool('pen'))} onPicture={() => begin(onPlaceImage)} onSheet={() => begin(onSheet)} onConjuncts={conjunct ? () => begin(() => onConjunct(conjunct.text)) : null}
+            onClear={() => { setPointSel(new Set()); apply(p => setMeta(setOutline(p, current, { contours: [], components: [] }), [current], { live: undefined, built: undefined }), `Cleared the drawing of ${g.name}`); setWays({ gid: current, open: true }); }} />
+          : !pen && <WaysButton aside={!empty && size.w >= 720 && hasMasters(base)} onOpen={() => setWays({ gid: current, open: true })} />)}
         {thick && thick.rays.length > 0 && (
           <div className="absolute bottom-14 right-12 z-10 flex items-center gap-1.5 px-2 h-7 rounded-md bg-white/90 dark:bg-gray-900/90 text-[11px] tabular-nums text-gray-600 dark:text-gray-300 shadow" role="img" aria-label={`Thickness from ${r(thick.min)} to ${r(thick.max)}`}>
             {thicknessHue(thick.max, thick.min, thick.max) === 140 ? <><span className="w-3 h-3 rounded-sm" style={{ background: 'hsl(140 75% 55%)' }} /> even, {r(thick.min)}</>
