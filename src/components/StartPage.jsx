@@ -1,7 +1,8 @@
 import React from 'react';
 import { LayoutGrid, TextCursorInput, GitCompare, FlaskConical, Sparkles, Combine, Layers, FolderOpen } from 'lucide-react';
 import { cn } from '../utils/utils';
-import { navItem } from '../utils/nav';
+import { navItem, guideUrl } from '../utils/nav';
+import site from '../../site/pages.json';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
 
@@ -83,6 +84,10 @@ const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
           <Action icon={Layers} label="Make a variable font" onClick={() => onLab('variable')} />
         </Card>
       </div>
+      <nav aria-label="Guides" className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-xs">
+        <span className="text-gray-500 dark:text-gray-400">Guides:</span>
+        {site.guides.map(g => <a key={g.path} href={guideUrl(g.path)} target="_blank" rel="noopener" className="text-brand-700 dark:text-brand-300 hover:underline">{g.short}</a>)}
+      </nav>
       <p className="text-center text-[11px] text-gray-500 dark:text-gray-400">Your fonts stay on this device. Nothing is uploaded.</p>
     </div>
   );

@@ -8,6 +8,8 @@
 
 ![Glyph grid with the sidebar open](docs/screenshots/glyphs.png)
 
+📖 **Guides:** [Make a Bangla font](https://glyphscopex.vercel.app/bangla-font-maker) · [Turn a font into SVG or PNG](https://glyphscopex.vercel.app/font-to-svg) · [Join two fonts](https://glyphscopex.vercel.app/merge-fonts)
+
 ---
 
 ## 🚀 Getting started
@@ -62,7 +64,7 @@ Every push and pull request runs lint, the tests and a production build on GitHu
 ### 🧭 Finding your way
 
 * **Title bar:** the logo and name, the place you are in, and that place's own controls (search, downloads, *Edit font*).
-* **Main menu:** a rail down the left (a bar along the bottom on phones) with the six places of the app: **Glyphs**, **Overview** (with Kerning and Specimen), **Type Tester**, **Compare** and **Studio**. Its **Fonts** button lists the open fonts, the same in every place: open, pick, add or remove fonts, and keep them after closing. Above it, **Panel** shows the side panel while it is hidden, in the places that have one (Overview and the Studio use the whole window). The theme button is in the title bar.
+* **Main menu:** a rail down the left (a bar along the bottom on phones) with the six places of the app: **Glyphs**, **Overview** (with Kerning and Specimen), **Type Tester**, **Compare** and **Studio**. Its **Fonts** button lists the open fonts, the same in every place: open, pick, add or remove fonts, and keep them after closing. Above it, **Panel** shows the side panel while it is hidden, in the places that have one (Overview and the Studio use the whole window). The theme button is in the title bar. Each place has its own address, so Back, reload and opening one in a new tab work; the book button opens the [guides](https://glyphscopex.vercel.app/guides).
 * **Side panel:** the settings and exports of the place you are in, with a button beside its tabs to hide it. On phones the open fonts sit at its top.
 * **Start page:** before any font is open, it shows what each part of the app does, with buttons to start a new font, join two fonts or make a variable font straight away.
 

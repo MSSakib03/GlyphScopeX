@@ -29,7 +29,7 @@ export default defineConfig([
   },
   {
     // Node / Electron side (CommonJS config files and the Electron main process)
-    files: ['main.js', 'vite.config.js', 'tailwind.config.js', 'postcss.config.js'],
+    files: ['main.js', 'vite.config.js', 'tailwind.config.js', 'postcss.config.js', 'site/build.js'],
     extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: 2022,

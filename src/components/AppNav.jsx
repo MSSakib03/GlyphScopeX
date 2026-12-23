@@ -1,15 +1,20 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { PanelLeftOpen, Keyboard, FileType } from 'lucide-react';
+import { PanelLeftOpen, Keyboard, FileType, BookOpen } from 'lucide-react';
 import FontList from './FontList';
 import { cn } from '../utils/utils';
-import { NAV_ITEMS } from '../utils/nav';
+import { NAV_ITEMS, guideUrl } from '../utils/nav';
+import { addressForPage } from '../utils/route';
 
 const Item = ({ item, active, disabled, onClick, compact }) => {
   const Icon = item.icon;
+  // A real link, so a middle click or Ctrl+click opens the place in a new tab; a plain click stays in the app
+  const Tag = disabled ? 'button' : 'a';
+  const go = (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); onClick(); };
+  const how = disabled ? { type: 'button', disabled: true } : { href: addressForPage(window.location, item.id === 'glyphs' ? null : item.id), onClick: go, draggable: false };
   return (
-    <button
-      type="button" onClick={onClick} disabled={disabled} aria-current={active ? 'page' : undefined} title={item.hint}
+    <Tag
+      {...how} aria-current={active ? 'page' : undefined} title={disabled ? `${item.hint}. Open a font first.` : item.hint}
       className={cn(
         'group relative flex flex-col items-center justify-center gap-1 rounded-xl font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-40 disabled:pointer-events-none',
         compact ? 'flex-1 min-w-0 py-1.5 text-[10px]' : 'w-14 py-1.5 [@media(max-height:720px)]:py-0.5 text-[10px] leading-tight',
@@ -20,7 +25,7 @@ const Item = ({ item, active, disabled, onClick, compact }) => {
         <Icon size={compact ? 18 : 19} strokeWidth={active ? 2.25 : 2} />
       </span>
       <span className="truncate max-w-full">{item.label}</span>
-    </button>
+    </Tag>
   );
 };
 
@@ -89,6 +94,7 @@ const AppNav = ({ current, onGo, hasFont, panelOpen, hasPanel = true, onTogglePa
         ))}
       </div>
       <div className="shrink-0 pt-1 flex flex-col items-center">
+        <a href={guideUrl()} target="_blank" rel="noopener" className={railBtn} title="Guides: how to do things, step by step (opens a new tab)" aria-label="Guides"><BookOpen size={18} /></a>
         <button type="button" onClick={onShortcuts} className={railBtn} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><Keyboard size={18} /></button>
       </div>
       {fontsOpen && fonts && createPortal(
