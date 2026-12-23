@@ -5,11 +5,12 @@ import React, { useMemo, useState } from 'react';
 import { PenTool, MoveHorizontal, Columns2, Replace, ShieldCheck, Download, Check, ChevronRight, Target, Languages, Search, Images, Combine, Shapes } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { sourceOf, setSource } from '../fontlab/engine/source';
-import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName } from './glyphSets';
+import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName, isBlank } from './glyphSets';
 import { scriptName } from '../fontlab/engine/scripts';
 import { useT } from '../fontlab/i18n';
 import { verticalFrame } from '../fontlab/labUtils';
 import { GlyphThumb } from './FontTab';
+import { nextToDraw } from './drawingOrder';
 import { missingJamo } from '../fontlab/engine/hangul';
 import { Grid3x3 } from 'lucide-react';
 
@@ -69,7 +70,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const src = sourceOf(project);
   const targets = project.design?.targets || null;
   const rows = useMemo(() => targetProgress(project, targets), [project, targets]);
-  const live = project.glyphs.filter(g => !g.removed);
+  const live = project.glyphs.filter((g, i) => i > 0 && !g.removed && !isBlank(g));
   const drawn = live.filter(g => g.contours?.length || g.components?.length).length;
   const empty = live.filter(g => !g.contours?.length && !g.components?.length && g.unicodes.length && !/[\p{Z}\p{Cf}\p{Cc}]/u.test(String.fromCodePoint(g.unicodes[0]))).length;
   const pairs = Object.keys(src.kerning || {}).length;
@@ -95,7 +96,10 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
     { id: 'check', icon: ShieldCheck, title: 'Fix problems', text: problems ? `${plural(problems, 'problem')} to fix.` : 'Nothing serious found.', done: !problems, action: 'Problems', go: () => onGo('problems') },
     { id: 'export', icon: Download, title: 'Download the font', text: 'As TTF, OTF, WOFF2 or a web kit.', done: false, action: 'Export', go: () => onGo('export') },
   ];
-  const next = steps.find(s => !s.done && s.id !== 'pictures') || steps[steps.length - 1];
+  // while letters are missing, the next step is one letter, not the whole list
+  const letter = empty ? nextToDraw(groups) : null;
+  const sign = letter && (/\p{M}/u.test(letter.ch) ? `◌${letter.ch}` : letter.ch);
+  const next = letter ? { id: 'letter', icon: PenTool, title: tr('Draw {n}', { n: sign }), text: tr('{n} letters and signs left. Those in one group share their shapes, so each makes the next one easier.', { n: empty.toLocaleString() }), action: tr('Draw {n}', { n: sign }), go: () => onGo('text', letter.gid) } : steps.find(s => !s.done && s.id !== 'pictures') || steps[steps.length - 1];
 
   const coverage = useMemo(() => languageCoverage(project), [project]);
   const byScript = useMemo(() => {

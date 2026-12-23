@@ -3,7 +3,7 @@
 
 import { useT } from '../fontlab/i18n';
 import React, { useRef, useState } from 'react';
-import { Plus, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Pencil, PenTool } from 'lucide-react';
+import { Plus, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Pencil, PenTool, BookOpen } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useDismiss } from './useDismiss';
@@ -41,7 +41,7 @@ const ProjectCard = ({ pr, onOpen, onRename, onDuplicate, onDelete }) => {
   );
 };
 
-const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDelete, onJoin, onVariable, onBatch }) => {
+const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onSample, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDelete, onJoin, onVariable, onBatch }) => {
   const t = useT();
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList.find(f => f.id === activeFontId) || fontList[fontList.length - 1] || null;
@@ -57,7 +57,7 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont,
     >
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8 animate-fade-in">
         <header className="flex items-center gap-3">
-          <span className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center"><PenTool size={20} /></span>
+          <span className="w-10 h-10 shrink-0 rounded-xl bg-brand-600 text-white flex items-center justify-center"><PenTool size={20} /></span>
           <div>
             <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{t('Studio')}</h1>
             <p className="text-sm text-gray-500 dark:text-gray-400">{t('Make a font from nothing, or change one you have. Everything stays on this device.')}</p>
@@ -70,18 +70,23 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont,
             <span className="block mt-3 text-base font-semibold">{t('New font')}</span>
             <span className="block text-sm text-white/80">{t('Any language or script: pick the languages, and the Studio sets up the letters, proportions and rules.')}</span>
           </button>
-          <div className="p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
-            <FilePen size={22} className="text-brand-600 dark:text-brand-400" />
-            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Edit an open font')}</span>
-            {fontList.length ? (
+          {fontList.length > 0 && (
+            <div className="p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+              <FilePen size={22} className="text-brand-600 dark:text-brand-400" />
+              <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Edit an open font')}</span>
               <div className="mt-2 flex gap-2">
                 <select aria-label="Font to edit" value={chosen ? String(chosen.id) : ''} onChange={(e) => setPick(e.target.value)} className="flex-1 min-w-0 text-sm px-2 py-1.5 rounded-lg bg-white dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100">
                   {fontList.map(f => <option key={f.id} value={f.id}>{f.name}{f.projectId ? ' (edited)' : ''}</option>)}
                 </select>
                 <Button size="sm" onClick={() => chosen && onEditFont(chosen)} disabled={!chosen || busy}>{t('Edit')}</Button>
               </div>
-            ) : <span className="block text-sm text-gray-500 dark:text-gray-400">No font is open yet. Open one with the button beside this.</span>}
-          </div>
+            </div>
+          )}
+          <button type="button" onClick={onSample} disabled={busy} className={cn('text-left p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors', fontList.length > 0 && 'sm:col-span-3 sm:order-last sm:py-3')}>
+            <BookOpen size={22} className="text-brand-600 dark:text-brand-400" />
+            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Look inside a finished font')}</span>
+            <span className="block text-sm text-gray-500 dark:text-gray-400">{t('Kolmi, a Bangla font made here, opens as your own copy. Try the tools on it; nothing can break.')}</span>
+          </button>
           <button type="button" onClick={() => fileRef.current?.click()} className="text-left p-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 bg-white/50 dark:bg-gray-900/50 transition-colors">
             <FolderOpen size={22} className="text-brand-600 dark:text-brand-400" />
             <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Open a file')}</span>
@@ -105,7 +110,7 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onEditFont,
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">{t('More ways to make a font')}</h2>
           <div className="grid sm:grid-cols-3 gap-3">
             {[[Combine, 'Join two fonts', 'Arabic, Devanagari or Bangla from one font and Latin from another, as one font.', onJoin], [Spline, 'Variable font from fonts', 'Light and Bold become one font with a weight slider.', onVariable], [Layers, 'Fix many fonts at once', 'Line spacing, names and licence for a whole family.', onBatch]].map(([wayIcon, title, text, fn]) => { const WayIcon = wayIcon; return (
-              <button key={title} type="button" onClick={fn} className="text-left p-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors">
+              <button key={title} type="button" onClick={fn} className="flex flex-col items-start text-left p-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors">
                 <WayIcon size={18} className="text-brand-600 dark:text-brand-400" />
                 <span className="block mt-2 text-sm font-semibold text-gray-900 dark:text-white">{t(title)}</span>
                 <span className="block text-xs text-gray-500 dark:text-gray-400">{t(text)}</span>

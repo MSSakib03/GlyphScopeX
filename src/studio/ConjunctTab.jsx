@@ -265,8 +265,8 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6">
               <GlyphThumb project={project} gid={gid} frame={frame} className="h-1/2 max-w-full text-gray-900 dark:text-gray-100" />
               <p className="text-sm text-gray-500 text-center">{t('This conjunct is drawn by hand, so it does not follow its letters.')}</p>
-              <div className="flex gap-2">
-                <Button size="sm" variant="secondary" onClick={() => onOpenGlyph(gid)}><PenTool size={14} /> {t('Draw it by hand')}</Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button size="sm" variant="secondary" onClick={() => onOpenGlyph(gid)}><PenTool size={14} /> {t('Change the drawing')}</Button>
                 {fresh && !solved.missing.length && <Button size="sm" onClick={() => save({ ...(saved || fresh), live: true }, `Built ${active} from its letters`)}><Wand2 size={14} /> {t('Build it from its letters')}</Button>}
               </div>
             </div>
@@ -305,9 +305,8 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
         </div>
       </div>
 
-      {/* how it is put together */}
-      <aside className="w-[270px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-y-auto custom-scrollbar max-md:w-full max-md:border-l-0 max-md:border-t" aria-label={t('Conjunct settings')}>
-        {!byHand && conj && !solved.missing.length ? (
+      {/* how it is put together: only for one that is built from its letters */}
+      {!byHand && conj && !solved.missing.length && <aside className="w-[270px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-y-auto custom-scrollbar max-md:w-full max-md:border-l-0 max-md:border-t" aria-label={t('Conjunct settings')}>
           <>
             <Panel id="cj-shape" title="Shape">
               <div className="grid grid-cols-3 gap-1.5">
@@ -376,8 +375,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
               </div>
             </Panel>
           </>
-        ) : <p className="p-4 text-xs text-gray-500">{t('The settings of a conjunct built from its letters appear here.')}</p>}
-      </aside>
+      </aside>}
     </div>
   );
 };

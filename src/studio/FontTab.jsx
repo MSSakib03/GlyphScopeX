@@ -10,7 +10,8 @@ import { matches, SEARCH_WORDS } from '../editor/glyphSearch';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { glyphBounds } from '../fontlab/engine/project';
 import { FLAGS } from '../editor/editorUtils';
-import { sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
+import { needsDrawing, sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
+import { mainScriptOf } from '../fontlab/engine/scripts';
 import { IconBtn } from './ui';
 import { useT } from '../fontlab/i18n';
 import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/unicodeBlocks';
@@ -53,7 +54,7 @@ const SidebarRow = ({ label, count, total, title, active, onClick, swatch, inden
   </button>
 );
 
-const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars }) => {
+const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false }) => {
   const tr = useT();
   const frame = useMemo(() => verticalFrame(project), [project]);
   const q = tab.query || '';
@@ -67,6 +68,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   // every glyph with its kind, once per project
   const info = useMemo(() => project.glyphs.map((g, gid) => (g.removed ? null : {
     gid, section: sectionOf(g), script: scriptOf(g),
+    waits: needsDrawing(g),
     empty: !g.contours?.length && !g.components?.length,
     composite: !!g.components?.length,
   })), [project]);
@@ -87,6 +89,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   const blocks = useMemo(() => blockCoverage(project), [project]);
 
   const groups = useMemo(() => {
+    const main = mainScriptOf(project);
     const live = info.filter(Boolean);
     const count = (f) => live.filter(f).length;
     const scripts = [...new Set(live.map(i => i.script))].sort((a, b) => (a === 'No character') - (b === 'No character') || a.localeCompare(b));
@@ -94,19 +97,19 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     return {
       main: [
         { id: 'all', label: 'All glyphs', count: live.length },
-        { id: 'empty', label: 'Not drawn yet', count: count(i => i.empty) },
+        { id: 'empty', label: 'Not drawn yet', count: count(i => i.waits) },
         ...(ghosts.length ? [{ id: 'missing', label: 'Missing characters', count: ghosts.length }] : []),
-        { id: 'changed', label: 'Changed', count: count(i => project.glyphs[i.gid].edited) },
+        ...(madeHere ? [] : [{ id: 'changed', label: 'Changed', count: count(i => project.glyphs[i.gid].edited) }]), // every glyph of a font made here is new
         { id: 'components', label: 'Built from parts', count: count(i => i.composite) },
-        { id: 'problems', label: 'Outline problems', count: problems.size },
+        { id: 'problems', label: 'Outlines to tidy', count: problems.size },
       ],
       scripts: scripts.map(s => ({ id: `script:${s}`, label: s, count: count(i => i.script === s) })),
-      sections: [...new Set(live.map(i => i.section))].map(id => ({ id: `section:${id}`, ...sectionInfo(id), count: count(i => i.section === id) })).sort((x, y) => x.order - y.order),
+      sections: [...new Set(live.map(i => i.section))].map(id => ({ id: `section:${id}`, ...sectionInfo(id, main), count: count(i => i.section === id) })).sort((x, y) => x.order - y.order),
       tags: tags.map(t => ({ id: `tag:${t}`, label: t, count: count(i => (project.glyphs[i.gid].meta?.tags || []).includes(t)) })),
       flags: FLAGS.map(f => ({ id: `flag:${f.value}`, label: f.label, swatch: f.value, count: count(i => project.glyphs[i.gid].meta?.flag === f.value) })).filter(f => f.count),
       blocks: blocks.map(r => ({ id: `block:${r.block.name}`, label: r.block.name, count: r.have, total: r.total, title: blockRangeLabel(r.block) })),
     };
-  }, [info, project, problems, ghosts, blocks]);
+  }, [info, project, problems, ghosts, blocks, madeHere]);
   const activeBlock = group.startsWith('block:') ? blockByName(group.slice(6)) : null;
   const blockMissing = useMemo(() => (activeBlock ? blocks.find(r => r.block === activeBlock)?.missing || [] : []), [activeBlock, blocks]);
   const addBlockMissing = () => {
@@ -119,7 +122,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     if (group === 'missing') return ghosts.map(cp => ({ ghost: true, cp, key: `c${cp}` }));
     const inGroup = (i) => {
       if (group === 'all') return true;
-      if (group === 'empty') return i.empty;
+      if (group === 'empty') return i.waits;
       if (group === 'changed') return !!project.glyphs[i.gid].edited;
       if (group === 'components') return i.composite;
       if (group === 'problems') return problems.has(i.gid);
@@ -131,7 +134,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       if (k === 'block') return !!activeBlock && project.glyphs[i.gid].unicodes.some(cp => cp >= activeBlock.start && cp <= activeBlock.end);
       return true;
     };
-    const list = info.filter(i => i && inGroup(i) && matches(project, i.gid, q)).map(i => ({ gid: i.gid, key: `g${i.gid}`, section: i.section }));
+    const list = (tab.sort === 'font' ? info : order.map(gid => info[gid])).filter(i => i && inGroup(i) && matches(project, i.gid, q)).map(i => ({ gid: i.gid, key: `g${i.gid}`, section: i.section }));
     if (tab.sort === 'unicode') list.sort((a, b) => (project.glyphs[a.gid].unicodes[0] ?? 1e9) - (project.glyphs[b.gid].unicodes[0] ?? 1e9));
     else if (tab.sort === 'name') list.sort((a, b) => project.glyphs[a.gid].name.localeCompare(project.glyphs[b.gid].name));
     else if (tab.sort === 'width') list.sort((a, b) => project.glyphs[a.gid].advance - project.glyphs[b.gid].advance);
@@ -140,7 +143,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     // a Unicode block: its glyphs, then the characters of the block the font lacks, as ghosts
     if (activeBlock && !q.trim() && blockMissing.length) list.push(...blockMissing.map(cp => ({ ghost: true, cp, key: `c${cp}` })));
     return list;
-  }, [info, group, q, project, problems, ghosts, tab.sort, activeBlock, blockMissing]);
+  }, [info, group, q, project, problems, ghosts, tab.sort, activeBlock, blockMissing, order]);
 
   // ---------------------------------------------------------------------------
   // Virtual grid: only the rows in view are drawn
@@ -157,6 +160,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   const gap = 6;
   const cellH = cell + 20;
   const cols = Math.max(1, Math.floor((box.w - 16 + gap) / (cell + gap)));
+  const cellW = Math.floor((box.w - 16 + gap) / cols) - gap; // cells fill the row, so no gap is left at the right
   const rowH = view === 'grid' ? cellH + gap : 30;
   const rowCount = view === 'grid' ? Math.ceil(items.length / cols) : items.length;
   const first = Math.max(0, Math.floor(box.top / rowH) - 2);
@@ -249,8 +253,8 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
             <select aria-label="Caption" value={caption} onChange={(e) => set({ caption: e.target.value })} className={cn(fieldCls, 'w-28 hidden sm:block')}>
               {CAPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
-            <select aria-label="Order" value={tab.sort || 'font'} onChange={(e) => set({ sort: e.target.value })} className={cn(fieldCls, 'w-28 hidden sm:block')}>
-              <option value="font">Font order</option><option value="unicode">Code point</option><option value="name">Name</option><option value="width">Width</option>
+            <select aria-label="Order" value={tab.sort || 'letters'} onChange={(e) => set({ sort: e.target.value })} className={cn(fieldCls, 'w-28 hidden sm:block')}>
+              <option value="letters">Letters first</option><option value="font">Font order</option><option value="unicode">Code point</option><option value="name">Name</option><option value="width">Width</option>
             </select>
             {view === 'grid' && <input type="range" min={48} max={160} step={8} value={cell} onChange={(e) => set({ cell: +e.target.value })} className="range-input w-20 hidden sm:block" aria-label="Cell size" />}
             <IconBtn icon={LayoutGrid} label="Grid" active={view === 'grid'} onClick={() => set({ view: 'grid' })} />
@@ -267,7 +271,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
               const g = it.ghost ? null : project.glyphs[it.gid];
               const selected = !it.ghost && sel.has(it.gid);
               const meta = g?.meta || {};
-              const style = { position: 'absolute', left: 8 + c * (cell + gap), top: 8 + row * rowH, width: cell, height: cellH };
+              const style = { position: 'absolute', left: 8 + c * (cellW + gap), top: 8 + row * rowH, width: cellW, height: cellH };
               return (
                 <button key={it.key} type="button" style={style}
                   onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && onOpen(it.gid)}
@@ -281,7 +285,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
                     {it.ghost ? <span className="text-2xl leading-none">{String.fromCodePoint(it.cp)}</span>
                       : info[it.gid]?.empty ? <span className="leading-none text-gray-300 dark:text-gray-700" style={{ fontSize: Math.round(cell * 0.42) }}>{charOf(g) || g.meta?.conjunct?.text || ''}</span>
                         : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-full h-full" />}
-                    {!it.ghost && infoMark(info[it.gid], g, problems.has(it.gid))}
+                    {!it.ghost && infoMark(info[it.gid], g, problems.has(it.gid), madeHere)}
                   </span>
                   <span className={cn('h-5 shrink-0 px-1 text-[10px] leading-5 truncate text-center border-t', selected ? 'border-brand-200 dark:border-brand-800' : 'border-gray-100 dark:border-gray-800', it.ghost ? '' : 'text-gray-500 dark:text-gray-400')}>{captionOf(project, it, caption)}</span>
                 </button>
@@ -311,11 +315,11 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
 };
 
 // small marks in a cell's corner: built from parts, outline problem, changed
-const infoMark = (i, g, problem) => (
+const infoMark = (i, g, problem, madeHere) => (
   <span className="absolute top-0.5 right-0.5 flex gap-0.5">
     {i?.composite && <Puzzle size={10} className="text-sky-500" aria-label="Built from parts" />}
-    {problem && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" title="Outline problem" />}
-    {g.edited && <span className="w-1.5 h-1.5 rounded-full bg-brand-500" title="Changed" />}
+    {problem && <span className="w-1.5 h-1.5 rounded-full bg-gray-300 dark:bg-gray-600" title="The outline could be tidier: see “Outlines to tidy”" />}
+    {g.edited && !madeHere && <span className="w-1.5 h-1.5 rounded-full bg-brand-500" title="Changed" />}
     {g.meta?.noExport && <span className="text-[9px] leading-none text-gray-400" title="Left out of downloads">⊘</span>}
   </span>
 );

@@ -7,7 +7,7 @@ import React from 'react';
 import {
   FlipHorizontal2, FlipVertical2, SquaresUnite, SquaresSubtract, SquaresIntersect, SquaresExclude,
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
-  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Cloud, Rainbow, Type, MoveLeft,
+  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, ChevronUp, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Cloud, Rainbow, Type, MoveLeft,
 } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
@@ -166,6 +166,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     left = (
       <>
         <Num label={t('Width')} value={tab.brush ?? Math.round(project.upm * 0.08)} min={2} max={2000} onChange={v => set({ brush: v })} />
+        <input type="range" min={10} max={Math.round(project.upm * 0.25)} value={Math.min(project.upm * 0.25, tab.brush ?? Math.round(project.upm * 0.08))} onChange={(e) => set({ brush: Number(e.target.value) })} aria-label={t('Brush width')} title={t('Thinner or thicker: [ and ]')} className="w-24 shrink-0 accent-brand-600" />
         <span className="text-[11px] text-gray-500 shrink-0">{t('Ends')}</span>
         <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0">
           {[['round', 'Round'], ['butt', 'Flat'], ['square', 'Square']].map(([id, label]) => (
@@ -178,7 +179,6 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <Num label={t('Steady')} value={tab.brushSteady ?? 3} min={0} max={10} onChange={v => set({ brushSteady: v })} title={t('How much of the hand’s shake is taken out')} />
         <label className="flex items-center gap-1 text-[11px] text-gray-500 shrink-0" title={t('A stroke that is almost straight becomes straight, and a level one meets the font’s lines')}><input type="checkbox" checked={tab.brushStraight !== false} onChange={(e) => set({ brushStraight: e.target.checked })} className="accent-brand-600" />{t('Straighten')}</label>
         {contours.length > 1 && <button type="button" onClick={() => onEdit(cs => removeOverlaps(cs), t('Joined the strokes'), { pathOps: true })} title={t('Overlapping strokes become one shape')} className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 shrink-0"><SquaresUnite size={13} /> {t('Join strokes')}</button>}
-        <Hint>{t('Shift: straight. [ and ]: width.')}</Hint>
       </>
     );
   } else if (tool === 'eraser') left = <><Num label={t('Width')} value={tab.eraser || 40} min={4} max={400} onChange={v => set({ eraser: v })} /><Hint>{t('Rub out part of the outline.')}</Hint></>;
@@ -229,8 +229,11 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
 
   const toggles = [
     ['fill', PaintBucket, 'Fill the outline', true], ['points', Spline, 'Show points', true], ['comb', AudioWaveform, 'Curvature comb', false],
-    ['directions', MoveRight, 'Contour directions', false], ['inflections', Activity, 'Inflections', false], ['grid', Grid3x3, 'Grid', false], ['rulers', Ruler, 'Rulers', true], ['stems', MoveHorizontal, 'Stem thickness under the pointer', true], ['thick', Rainbow, 'Thickness in colour: one colour means even strokes', false], ['ghost', Type, 'Pale letter to draw over', true], ['cloud', Cloud, 'Marks at the anchors', true],
+    ['directions', MoveRight, 'Contour directions', false], ['inflections', Activity, 'Inflections', false], ['grid', Grid3x3, 'Grid', false], ['rulers', Ruler, 'Rulers', true], ['stems', MoveHorizontal, 'Stem thickness under the pointer', true], ['thick', Rainbow, 'Thickness in colour: one colour means even strokes', false], ['ghost', Type, 'Pale letter to draw over', true], ['cloud', Cloud, 'Marks at the anchors', tool === 'anchor'],
   ];
+  // the everyday switches; the rest open with the last button (one that was switched by hand stays in sight)
+  const everyday = ['fill', 'points', 'rulers', 'ghost'];
+  const inSight = toggles.filter(([key, , , def]) => display.all || everyday.includes(key) || (display[key] !== undefined && !!display[key] !== def));
   const card = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 shadow-md backdrop-blur-sm';
   return (
     <>
@@ -240,9 +243,10 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         </div>
       )}
       <div className={cn('absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-0.5 p-0.5', card)} role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>
-        {toggles.map(([key, icon, label, def]) => (
+        {inSight.map(([key, icon, label, def]) => (
           <IconBtn key={key} icon={icon} label={label} active={display[key] === undefined ? def : !!display[key]} onClick={() => onDisplay(key, !(display[key] === undefined ? def : display[key]))} className="w-7 h-7" size={14} />
         ))}
+        <IconBtn icon={display.all ? ChevronUp : ChevronDown} label={display.all ? 'Fewer switches' : 'More to show: grid, stems, curvature…'} onClick={() => onDisplay('all', !display.all)} className="w-7 h-7" size={14} />
       </div>
     </>
   );

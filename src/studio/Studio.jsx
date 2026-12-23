@@ -17,6 +17,8 @@ const MergeBuilder = lazy(() => import('../fontlab/MergeBuilder'));
 const VariableBuilder = lazy(() => import('../fontlab/VariableBuilder'));
 const BatchBuilder = lazy(() => import('../fontlab/BatchBuilder'));
 
+const SAMPLE = 'the sample that comes with the Studio';
+
 const Back = ({ onClick }) => (
   <button type="button" onClick={onClick} className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"><ChevronLeft size={16} /> Studio</button>
 );
@@ -84,6 +86,18 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     }
   };
 
+  /** Kolmi, the finished Bangla font that comes with the app: a copy to look round in. */
+  const openSample = async () => {
+    const had = projects.find(p => p.sourceName === SAMPLE);
+    if (had) { openSaved(had.id); return; }
+    setBusy(true);
+    try {
+      const [{ default: text }, { readGsx }] = await Promise.all([import('../../fonts/kolmi/dist/Kolmi.gsx?raw'), import('./gsxFile')]);
+      await api.openProjectObject(await readGsx({ text: async () => text }, { parseCff }), { name: 'Kolmi', sourceName: SAMPLE });
+    } catch (err) { console.error(err); toast.error(`Could not open the sample: ${err?.message || err}`); }
+    finally { setBusy(false); }
+  };
+
   if (doc) {
     return <StudioEditor key={doc.id} docApi={api} openAt={openAt} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} onChrome={onChrome} darkMode={darkMode} onToggleDark={onToggleDark} />;
   }
@@ -108,7 +122,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     <>
       <StudioHome
         fontList={fontList} activeFontId={activeFontId} projects={projects} busy={busy}
-        onNew={() => setScreen('new')} onEditFont={(f) => openFont(f)} onOpenFiles={openFiles} onOpenProject={(id) => openSaved(id)}
+        onNew={() => setScreen('new')} onSample={openSample} onEditFont={(f) => openFont(f)} onOpenFiles={openFiles} onOpenProject={(id) => openSaved(id)}
         onRename={(pr) => { const name = window.prompt('Project name', pr.name); if (name && name.trim()) rename(pr.id, name.trim()); }}
         onDuplicate={duplicate} onDelete={(pr) => setAsk(pr)}
         onJoin={() => setScreen('merge')} onVariable={() => setScreen('variable')} onBatch={() => setScreen('batch')}

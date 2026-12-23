@@ -43,3 +43,10 @@ export const ghostBox = (p, text) => {
 
 /** Whether a glyph still has the width every new glyph starts with: then it takes the ghost's. */
 export const hasStartWidth = (p, g) => [0.5, 0.55].some(k => g.advance === Math.round(p.upm * k));
+
+/** The width a glyph shows: an empty one that was never spaced has its pale letter's width. */
+export const shownAdvance = (p, g) => {
+  if (!g || g.contours?.length || g.components?.length || !hasStartWidth(p, g)) return g?.advance ?? 0;
+  const ch = g.unicodes?.[0] !== undefined ? String.fromCodePoint(g.unicodes[0]) : g.meta?.conjunct?.text || '';
+  return (/^\p{M}/u.test(ch) ? null : ghostBox(p, ch)?.advance) ?? g.advance;
+};

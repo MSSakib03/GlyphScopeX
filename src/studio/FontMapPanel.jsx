@@ -8,7 +8,7 @@ import { cn } from '../utils/utils';
 import { verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { matches } from '../editor/glyphSearch';
 import { useT } from '../fontlab/i18n';
-import { scriptOf } from './glyphSets';
+import { scriptOf, needsDrawing } from './glyphSets';
 import { GlyphThumb } from './FontTab';
 import { fieldCls } from './styles';
 import { IconBtn } from './ui';
@@ -16,22 +16,22 @@ import { IconBtn } from './ui';
 const COLS = 4; const ROW = 66;
 const isEmpty = (g) => !g.contours?.length && !g.components?.length;
 
-const FontMapPanel = ({ project, current, onPick, onOpen, onFiles, onAdd }) => {
+const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd }) => {
   const t = useT();
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all'); // all | empty | drawn | conjunct | script name
   const [over, setOver] = useState(null);
   const frame = useMemo(() => verticalFrame(project), [project]);
   const scripts = useMemo(() => [...new Set(project.glyphs.filter(g => !g.removed && g.unicodes.length).map(scriptOf))].filter(s => !['Common', 'No character', 'Shared marks'].includes(s)), [project]);
-  const items = useMemo(() => project.glyphs.map((g, gid) => gid).filter((gid) => {
+  const items = useMemo(() => order.filter((gid) => {
     const g = project.glyphs[gid];
-    if (g.removed) return false;
-    if (show === 'empty' && !isEmpty(g)) return false;
+    if (!g || g.removed) return false;
+    if (show === 'empty' && !needsDrawing(g)) return false;
     if (show === 'drawn' && isEmpty(g)) return false;
     if (show === 'conjunct' && !g.meta?.conjunct) return false;
     if (show.startsWith('s:') && scriptOf(g) !== show.slice(2)) return false;
     return !q.trim() || matches(project, gid, q);
-  }), [project, q, show]);
+  }), [project, order, q, show]);
 
   const ref = useRef(null);
   const [box, setBox] = useState({ h: 600, top: 0 });
@@ -50,7 +50,7 @@ const FontMapPanel = ({ project, current, onPick, onOpen, onFiles, onAdd }) => {
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = Math.ceil(items.length / COLS);
   const first = Math.max(0, Math.floor(box.top / ROW) - 2); const last = Math.min(rows, Math.ceil((box.top + box.h) / ROW) + 2);
-  const left = project.glyphs.filter((g, i) => i > 0 && !g.removed && isEmpty(g) && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0)).length;
+  const left = project.glyphs.filter((g, i) => i > 0 && needsDrawing(g)).length;
 
   return (
     <aside className="hidden md:flex w-[236px] shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900" aria-label={t('Font map')}>

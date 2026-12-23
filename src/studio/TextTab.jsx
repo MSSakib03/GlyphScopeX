@@ -1070,7 +1070,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const inkBox = useMemo(() => (g ? exactBounds(g.components?.length ? resolveContours(project, current) : contours) : null), [g, contours, project, current]);
   const showPale = !!act && !!pale && !solid && display.ghost !== false && (empty || (mode === 'draw' && (!!g.meta?.guide || display.ghost === true || tool === 'brush' || tool === 'pencil')));
   const painting = mode === 'draw' && !solid && PAINT.includes(tool);
-  const cloud = display.cloud === false || !g ? [] : glyphAnchors.filter(a => a.role === 'bases').flatMap((a) => {
+  const cloud = !(display.cloud ?? tool === 'anchor') || !g ? [] : glyphAnchors.filter(a => a.role === 'bases').flatMap((a) => {
     const cls = (project.anchors || []).find(c => c.id === a.id);
     return Object.entries(cls?.marks || {}).slice(0, 8).map(([name, m]) => ({ gid: names.get(name), dx: a.x - m[0], dy: a.y - m[1] })).filter(x => x.gid !== undefined);
   });
