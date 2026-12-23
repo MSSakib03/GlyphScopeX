@@ -1,7 +1,10 @@
 {
   "name": "GlyphScopeX",
   "version": "1.2.0",
-  "description": "A powerful tool to extract font glyphs as SVG/PNG, generate webfont CSS, create subsets, and build sprite sheets.",
+  "description": "Font editor, glyph viewer and font maker for the browser: export glyphs as SVG/PNG, test and compare fonts, and draw fonts with conjuncts, kerning and OpenType features.",
+  "homepage": "https://glyphscopex.vercel.app",
+  "repository": "github:MSSakib03/GlyphScopeX",
+  "keywords": ["font-editor", "font-maker", "glyphs", "bangla-font", "bengali", "font-to-svg", "type-design", "opentype", "variable-fonts", "webfont"],
   "main": "main.js",
   "author": "MS Sakib",
   "license": "GPL-3.0-or-later",

@@ -3,19 +3,47 @@
   "rewrites": [
     {
       "source": "/typetester",
-      "destination": "/index.html"
+      "destination": "/typetester.html"
     },
     {
       "source": "/compare",
-      "destination": "/index.html"
+      "destination": "/compare.html"
     },
     {
       "source": "/studio",
-      "destination": "/index.html"
+      "destination": "/studio.html"
     },
     {
       "source": "/lab",
+      "destination": "/studio.html"
+    },
+    {
+      "source": "/overview",
       "destination": "/index.html"
+    },
+    {
+      "source": "/kerning",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/specimen",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/guides",
+      "destination": "/guides.html"
+    },
+    {
+      "source": "/bangla-font-maker",
+      "destination": "/bangla-font-maker.html"
+    },
+    {
+      "source": "/font-to-svg",
+      "destination": "/font-to-svg.html"
+    },
+    {
+      "source": "/merge-fonts",
+      "destination": "/merge-fonts.html"
     }
   ]
 }

@@ -2,7 +2,7 @@
 // counts, a search box with filter words, and the glyphs the font still lacks shown as grey ghosts.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, PanelLeft, LayoutGrid, List, Plus, X, Puzzle } from 'lucide-react';
+import { Search, PanelLeft, LayoutGrid, List, Plus, X, Puzzle, SlidersHorizontal } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { glyphPath, verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { colorDrawing } from '../fontlab/engine/color';
@@ -12,7 +12,7 @@ import { glyphBounds } from '../fontlab/engine/project';
 import { FLAGS } from '../editor/editorUtils';
 import { needsDrawing, sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
 import { mainScriptOf } from '../fontlab/engine/scripts';
-import { IconBtn } from './ui';
+import { IconBtn, Popover } from './ui';
 import { useT } from '../fontlab/i18n';
 import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/unicodeBlocks';
 import { fieldCls } from './styles';
@@ -216,6 +216,27 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   ) : null);
 
   const selCount = sel.size;
+  // The toolbar goes by its own width, not the window's: the panels beside it take much of the room.
+  // Without room, how the glyphs show moves into one button, so searching and adding stay in reach.
+  const roomy = box.w >= 720;
+  const tight = box.w < 480; // a phone
+  const captionSelect = (
+    <select aria-label="Caption" title="What stands under each glyph" value={caption} onChange={(e) => set({ caption: e.target.value })} className={cn(fieldCls, roomy && 'w-28')}>
+      {CAPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+    </select>
+  );
+  const orderSelect = (
+    <select aria-label="Order" title="The order of the glyphs" value={tab.sort || 'letters'} onChange={(e) => set({ sort: e.target.value })} className={cn(fieldCls, roomy && 'w-28')}>
+      <option value="letters">Letters first</option><option value="font">Font order</option><option value="unicode">Code point</option><option value="name">Name</option><option value="width">Width</option>
+    </select>
+  );
+  const viewButtons = (
+    <>
+      <IconBtn icon={LayoutGrid} label="Grid" active={view === 'grid'} onClick={() => set({ view: 'grid' })} />
+      <IconBtn icon={List} label="List" active={view === 'list'} onClick={() => set({ view: 'list' })} />
+    </>
+  );
+  const sizeSlider = <input type="range" min={48} max={160} step={8} value={cell} onChange={(e) => set({ cell: +e.target.value })} className={cn('range-input', roomy ? 'w-20' : 'w-full')} aria-label="Cell size" title="Cell size" />;
   return (
     <div className="h-full flex min-h-0">
       {sidebar && (
@@ -242,7 +263,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
             <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
             {q && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-400 hover:text-gray-700"><X size={13} /></button>}
           </div>
-          <span className="hidden sm:inline text-[11px] text-gray-400 tabular-nums whitespace-nowrap">{plural(items.length, 'glyph')}{selCount > 1 ? ` · ${selCount} selected` : ''}</span>
+          <span className={cn('text-[11px] text-gray-400 tabular-nums whitespace-nowrap', tight && 'hidden')}>{plural(items.length, 'glyph')}{selCount > 1 ? ` · ${selCount} selected` : ''}</span>
           {activeBlock && blockMissing.length > 0 && (
             <button type="button" onClick={addBlockMissing} title={`${activeBlock.name} · ${blockRangeLabel(activeBlock)}`}
               className="shrink-0 inline-flex items-center gap-1 px-2 h-7 rounded-md border border-dashed border-brand-400 text-[11px] text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 whitespace-nowrap">
@@ -250,15 +271,15 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
             </button>
           )}
           <div className="ml-auto flex items-center gap-1">
-            <select aria-label="Caption" value={caption} onChange={(e) => set({ caption: e.target.value })} className={cn(fieldCls, 'w-28 hidden sm:block')}>
-              {CAPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-            </select>
-            <select aria-label="Order" value={tab.sort || 'letters'} onChange={(e) => set({ sort: e.target.value })} className={cn(fieldCls, 'w-28 hidden sm:block')}>
-              <option value="letters">Letters first</option><option value="font">Font order</option><option value="unicode">Code point</option><option value="name">Name</option><option value="width">Width</option>
-            </select>
-            {view === 'grid' && <input type="range" min={48} max={160} step={8} value={cell} onChange={(e) => set({ cell: +e.target.value })} className="range-input w-20 hidden sm:block" aria-label="Cell size" />}
-            <IconBtn icon={LayoutGrid} label="Grid" active={view === 'grid'} onClick={() => set({ view: 'grid' })} />
-            <IconBtn icon={List} label="List" active={view === 'list'} onClick={() => set({ view: 'list' })} />
+            {roomy ? <>{captionSelect}{orderSelect}{view === 'grid' && sizeSlider}</> : (
+              <Popover align="right" className="w-56 p-3 space-y-3" button={({ open, toggle }) => <IconBtn icon={SlidersHorizontal} label="How the glyphs show: caption, order, size" active={open} onClick={toggle} />}>
+                {tight && <div className="flex gap-1">{viewButtons}</div>}
+                <label className="block text-[11px] text-gray-500 dark:text-gray-400">Under each glyph{captionSelect}</label>
+                <label className="block text-[11px] text-gray-500 dark:text-gray-400">Order{orderSelect}</label>
+                {view === 'grid' && <label className="block text-[11px] text-gray-500 dark:text-gray-400">Size{sizeSlider}</label>}
+              </Popover>
+            )}
+            {!tight && viewButtons}
             <IconBtn icon={Plus} label="Add glyphs" keys="Alt+N" onClick={onAddGlyphs} />
           </div>
         </div>

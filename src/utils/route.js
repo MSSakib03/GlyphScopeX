@@ -18,14 +18,18 @@ export const addressFor = (loc, tester) => {
   return `${tester ? TESTER_PATH : '/'}${search}`;
 };
 
-// Pages with an address of their own: the Type Tester and the Compare page
+// Pages with an address of their own. Overview, Kerning and Specimen show the open font, so only
+// the others are listed for search engines (site/pages.json)
 export const PAGES = Object.freeze({
   tester: { path: TESTER_PATH, hash: TESTER_HASH },
   compare: { path: '/compare', hash: '#compare' },
+  overview: { path: '/overview', hash: '#overview' },
+  kerning: { path: '/kerning', hash: '#kerning' },
+  specimen: { path: '/specimen', hash: '#specimen' },
   lab: { path: '/studio', hash: '#studio', legacy: ['/lab', '#lab'] },
 });
 
-/** Which page a location shows ('tester', 'compare', 'lab'), or null for the glyphs. */
+/** Which page a location shows ('tester', 'overview', 'lab'…), or null for the glyphs. */
 export const pageOfLocation = (loc) => {
   if (!loc) return null;
   const path = loc.pathname.replace(/\/+$/, '');

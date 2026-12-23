@@ -34,6 +34,7 @@ import { setThemeFavicon } from './utils/favicon';
 import { startClipSession, advanceClipSession, addToClipHistory, earlierFixes, withoutIndices } from './utils/clipSession';
 import { loadFontEdits, saveFontEdits, clearFontEdits, fontEditsKey, takeStoredEdits } from './utils/fontEdits';
 import { pageOfLocation, addressForPage, PAGES } from './utils/route';
+import site from '../site/pages.json';
 
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, codesOf, toHex,
@@ -2015,7 +2016,7 @@ export default function GlyphScopeX() {
     }
   }, [isToolView, inspectIndex, isSidebarOpen]);
 
-  // The address follows the pages that have one (/typetester, /compare), and Back and Forward
+  // The address follows the pages that have one (/typetester, /overview…), and Back and Forward
   // move in and out of them
   const pageView = viewMode in PAGES ? viewMode : null;
   useEffect(() => {
@@ -2032,8 +2033,7 @@ export default function GlyphScopeX() {
     return () => { window.removeEventListener('popstate', onPop); window.removeEventListener('hashchange', onPop); };
   }, []);
   useEffect(() => {
-    const base = 'GlyphScopeX – Explore, edit & make fonts';
-    document.title = pageView === 'tester' ? 'Type Tester – GlyphScopeX' : pageView === 'compare' ? 'Compare fonts – GlyphScopeX' : pageView === 'lab' ? 'Studio – GlyphScopeX' : base;
+    document.title = { overview: 'Overview – GlyphScopeX', kerning: 'Kerning – GlyphScopeX', specimen: 'Specimen – GlyphScopeX' }[pageView] || site.app[pageView || 'home'].title;
   }, [pageView]);
   const changeCardSize = (dir) => setCardSize(cur => CARD_SIZE_ORDER[Math.max(0, Math.min(CARD_SIZE_ORDER.length - 1, CARD_SIZE_ORDER.indexOf(cur) + dir))]);
   const handleInspect = useCallback((idx) => { setInspectIndex(idx); setFocusedGlyphIndex(idx); }, []);

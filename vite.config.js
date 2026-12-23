@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { defineConfig } = require('vite');
 const react = require('@vitejs/plugin-react');
+const site = require('./site/build');
 
 /**
  * harfbuzzjs initialises itself with `init(await createHarfBuzz())`, which fetches
@@ -51,6 +52,27 @@ const themeInit = () => ({
   transformIndexHtml: () => [{ tag: 'script', attrs: { src: './theme-init.js' }, injectTo: 'head' }],
 });
 
+/**
+ * A head of its own for each page of the app, the guide pages, sitemap.xml and robots.txt
+ * (site/build.js). The service worker leaves them out: offline, every address opens the app.
+ */
+const sitePages = () => ({
+  name: 'site-pages',
+  transformIndexHtml: { order: 'pre', handler: (html) => site.appPage(html, 'home') },
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      const page = site.guidePages()[`${req.url.split(/[?#]/)[0].slice(1)}.html`];
+      if (!page) { next(); return; }
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(page);
+    });
+  },
+  writeBundle({ dir }) {
+    const index = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    Object.entries(site.extraFiles(index)).forEach(([name, text]) => fs.writeFileSync(path.join(dir, name), text));
+  },
+});
+
 /** `import data from 'x.wasm?base64'` → the file as a base64 string (bundled, no fetch). */
 const wasmBase64 = () => ({
   name: 'wasm-base64',
@@ -81,7 +103,7 @@ const serviceWorker = () => ({
 });
 
 module.exports = defineConfig({
-  plugins: [wasmBase64(), harfbuzzEmbeddedWasm(), contentSecurityPolicy(), themeInit(), serviceWorker(), react()],
+  plugins: [wasmBase64(), harfbuzzEmbeddedWasm(), contentSecurityPolicy(), themeInit(), sitePages(), serviceWorker(), react()],
   base: './',
   // Pre-bundling would skip the transform above
   optimizeDeps: { exclude: ['harfbuzzjs'] },
