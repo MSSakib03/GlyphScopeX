@@ -2,7 +2,7 @@
 // for (its targets) show as bars; a checklist walks from drawing to download.
 
 import React, { useMemo, useState } from 'react';
-import { PenTool, MoveHorizontal, Columns2, Replace, ShieldCheck, Download, Check, ChevronRight, Target, Languages, Search, Images, Combine, Shapes } from 'lucide-react';
+import { PenTool, MoveHorizontal, Columns2, Replace, ShieldCheck, Download, Check, ChevronRight, Target, Languages, Search, Images, Combine, Shapes, Bold } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { sourceOf, setSource } from '../fontlab/engine/source';
 import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName, isBlank } from './glyphSets';
@@ -12,6 +12,7 @@ import { verticalFrame } from '../fontlab/labUtils';
 import { GlyphThumb } from './FontTab';
 import { nextToDraw } from './drawingOrder';
 import { missingJamo } from '../fontlab/engine/hangul';
+import { isVariable } from '../fontlab/engine/project';
 import { Grid3x3 } from 'lucide-react';
 
 const Bar = ({ done, total }) => (
@@ -94,6 +95,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
     { id: 'kern', icon: Columns2, title: 'Kern the pairs that need it', text: pairs ? `${plural(pairs, 'pair')} kerned.` : 'No kerning yet.', done: pairs > 0, action: 'Kerning', go: () => onGo('kerning') },
     { id: 'features', icon: Replace, title: 'Conjuncts, joining forms, ligatures and marks', text: rules ? `${plural(rules, 'rule')} in the font.` : 'Rules make conjuncts, ligatures and alternates appear while typing.', done: rules > 0, action: 'Features', go: () => onGo('features') },
     { id: 'check', icon: ShieldCheck, title: 'Fix problems', text: problems ? `${plural(problems, 'problem')} to fix.` : 'Nothing serious found.', done: !problems, action: 'Problems', go: () => onGo('problems') },
+    ...(isVariable(project) ? [] : [{ id: 'styles', icon: Bold, title: 'Make Bold, Italic and other weights', text: 'From the letters you drew, in one step.', done: false, action: 'Styles', go: () => onGo('styles') }]),
     { id: 'export', icon: Download, title: 'Download the font', text: 'As TTF, OTF, WOFF2 or a web kit.', done: false, action: 'Export', go: () => onGo('export') },
   ];
   // while letters are missing, the next step is one letter, not the whole list

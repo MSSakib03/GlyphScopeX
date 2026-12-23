@@ -22,11 +22,11 @@ The active view is the `viewMode` state in `src/App.jsx`.
 | `overview` | Font overview: names, metrics, coverage by block, language sets, OpenType features, axes | `components/FontOverview.jsx` |
 | `kerning` | Kerning pairs read from GPOS (or legacy `kern`), searchable, downloadable as CSV | `components/KerningView.jsx`, `utils/kerning.js` |
 | `specimen` | Printable HTML type specimen in an `<iframe>`, print or download as HTML | `components/SpecimenView.jsx`, `utils/specimen.js` |
-| `tester` | Type Tester page at `/typetester` | `components/TypeTester.jsx` |
-| `compare` | Compare page at `/compare` | `components/CompareStudio.jsx` |
+| `tester` | Type Tester at `/typetester` | `components/TypeTester.jsx` |
+| `compare` | Compare at `/compare` | `components/CompareStudio.jsx` |
 | `lab` | Studio at `/studio`: edit, join and make fonts (see §10) | `studio/Studio.jsx` |
 
-The main menu (`components/AppNav.jsx`) groups these into six places: Glyphs (`all`, `block`,
+The main menu (`components/AppNav.jsx`) groups these into five places: Glyphs (`all`, `block`,
 `errors`), Overview (`overview`, `kerning`, `specimen`), Type Tester, Compare and Studio (`utils/nav.js`
 maps a view to its place). Before any font is open, the glyph views show
 `components/StartPage.jsx` instead.
@@ -41,11 +41,12 @@ and grid-only shortcuts.
 | Area | Library |
 |---|---|
 | UI | React 19 (`StrictMode`), Tailwind CSS 3 (`darkMode: 'class'`), lucide-react icons, react-hot-toast |
-| Build | Vite 7 with `@vitejs/plugin-react` and four small custom plugins (see §6) |
+| Build | Vite 7 with `@vitejs/plugin-react` and small plugins of its own (see §6 and §13) |
 | Font parsing | opentype.js 2 |
 | Shaping and subsetting | harfbuzzjs (HarfBuzz and hb-subset compiled to WebAssembly) |
 | WOFF2 | wawoff2 (Google's woff2 compiled to WebAssembly) |
 | Archives and downloads | jszip, file-saver |
+| Outline operations | pathkit-wasm (Skia PathKit compiled to WebAssembly) |
 | Desktop, tests, lint | Electron 39 + electron-builder 26; Vitest 3; ESLint 9 |
 
 ## 2. Repository layout
@@ -54,20 +55,27 @@ and grid-only shortcuts.
 |---|---|
 | `index.html` | Page shell; mounts `#root` and loads `src/main.jsx` |
 | `public/theme-init.js` | Applies the saved dark theme and dark favicon before first paint |
-| `public/favicon*.svg`, `apple-touch-icon.png` | Tab and home-screen icons |
+| `public/` icons, `manifest.webmanifest` | Tab and home-screen icons, and what makes the web app installable |
+| `public/guide-img/` | Pictures and style of the guide pages |
+| `site/` | Search and guide pages: `pages.json` (addresses, titles, descriptions), `guides/*.html`, `build.js` (see §13) |
 | `src/main.jsx` | Creates the React root inside the top-level `ErrorBoundary` |
 | `src/App.jsx` | The hub: all app-wide state, font loading, exports, routing, shortcuts, layout |
 | `src/index.css` | Tailwind layers, brand colour variables, grid and scrollbar styles |
 | `src/blocks.js` | Unicode block table (`UNICODE_BLOCKS`) |
 | `src/unicodeNames.js` / `unicodeNamesData.js` | Character name decoder and its compact generated data |
 | `src/components/` | Views, sidebar, cards, dialogs and shared UI primitives |
+| `src/studio/` | The Studio: home, new font, editor window, tabs, panels, commands (see §10) |
+| `src/fontlab/` | Pages the Studio reuses, and in `engine/` the font engine itself |
+| `src/pwa.js`, `src/sw-template.js` | Offline use, updates and installing |
+| `fonts/kolmi/` | Kolmi, a Bangla font drawn by script with the same engine; the Studio opens it as its finished example |
 | `src/utils/` | Font I/O, rendering, shaping, export builders and pure helpers |
 | `tests/` | Vitest suites and a generated test font (`fixture.js`) |
 | `main.js` | Electron main process |
 | `vite.config.js` | Vite config, custom plugins, Content Security Policy |
-| `vercel.json` | Rewrites for the web deployment |
+| `vercel.json` | Addresses, redirects and cache headers of the web app |
 | `eslint.config.mjs` | Lint rules for browser and Node files |
 | `.github/workflows/ci.yml` | Lint, test and build on push and pull request |
+| `.github/workflows/release.yml` | Builds the Windows app and adds it to a published release |
 
 ### Key source files
 
@@ -97,6 +105,7 @@ and grid-only shortcuts.
 | `utils/compare.js`, `utils/typeTester.js` | Pure helpers and saved settings for the Compare page and Type Tester |
 | `utils/clipSession.js` | Clipping session and fix history |
 | `utils/route.js` | Page addresses for path and hash routing |
+| `utils/nav.js` | The places in the main menu, which views belong to each, and links to the guides |
 | other `utils/` | `codepoints` (PUA, main code point), `testerFaces`, `sidebarWidth`, `favicon` |
 
 ## 3. State and data flow
@@ -197,31 +206,32 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
 
 ## 4. Routing
 
-Only the Type Tester, the Compare page and the Studio have addresses. `utils/route.js` defines them:
+`utils/route.js` gives each page its address:
 
-| Page | Web path | Hash (file:// build) |
+| Page | Web path | Hash (`file://` build) |
 |---|---|---|
 | Glyphs (default) | `/` | none |
+| Overview, Kerning, Specimen | `/overview`, `/kerning`, `/specimen` | `#overview`, `#kerning`, `#specimen` |
 | Type Tester | `/typetester` | `#typetester` |
 | Compare | `/compare` | `#compare` |
-| Studio | `/studio` (`/lab` still accepted) | `#studio` (`#lab` still accepted) |
+| Studio | `/studio` (`/lab` redirects to it) | `#studio` (`#lab` still accepted) |
 
 - `pageOfLocation(location)` reads the page. Under `file:` only the hash counts, because changing
   the path of a local file would break a reload; on the web both the path and the hash are accepted.
-- `addressForPage(location, page)` builds the address and keeps the query string.
-- `App.jsx` sets the initial `viewMode` from the location, pushes a history entry when the page
-  view changes, listens to `popstate` and `hashchange` for Back and Forward, and updates
-  `document.title`.
-- `isTesterLocation` and `addressFor` are older Type Tester-only helpers still covered by
-  `tests/route.test.js`.
-- `vercel.json` rewrites `/typetester`, `/compare` and `/lab` to `/index.html` (with `trailingSlash: false`)
-  so deep links load the app. Vite uses `base: './'` so the same build works from a server and
-  from `file://` in Electron.
+- `addressForPage(location, page)` builds the address and keeps the query string. The items of the
+  main menu are links to these addresses, so they open in a new tab too; a plain click stays in the app.
+- `App.jsx` sets the first `viewMode` from the location, pushes a history entry when the page
+  changes, listens to `popstate` and `hashchange` for Back and Forward, and sets
+  `document.title` (from `site/pages.json` for the pages search engines list).
+- `vercel.json` leads each address to its own HTML file (§13). Every address has a single path
+  segment, because Vite uses `base: './'` so that the same build works from a server and from
+  `file://` in Electron.
+- `isTesterLocation` and `addressFor` are older Type Tester-only helpers.
 
 ## 5. Layout and UI shell
 
 ```text
-┌ title bar: logo + name · place · search + filters / Overview tabs · clipping · undo · Edit font · theme · downloads ┐
+┌ title bar: logo + name · place · search + filters / Overview tabs · clipping · undo · Edit in Studio · theme · downloads ┐
 ├ AppNav ┬ Sidebar (aside) ──┬ main ─────────────────────────────────────────────┤
 │ (panel)│ tab bar · hide ◄  │ font info bar: name, instance, counts, card size  │
 │ Fonts  │ tab panel         │ scroll area: start page | grid | tool view        │
@@ -229,8 +239,8 @@ Only the Type Tester, the Compare page and the Studio have addresses. `utils/rou
 │ Overv. │                   │                                                   │
 │ Tester │                   │                                                   │
 │ Compare│                   │                                                   │
-│ Lab    │ resize handle ►   │                                                   │
-│ Create │                   │                                                   │
+│ Studio │ resize handle ►   │                                                   │
+│ guides │                   │                                                   │
 │ keys   │                   │                                                   │
 └────────┴───────────────────┴───────────────────────────────────────────────────┘
         + GlyphInspector panel, DownloadSheet, dialogs, Toaster
@@ -241,17 +251,17 @@ Only the Type Tester, the Compare page and the Studio have addresses. `utils/rou
 - **Main menu** (`AppNav.jsx`): always shown. From `md` up it is a 72 px rail on the left:
   **Panel** first, only while the side panel is hidden and the place has a panel, then **Fonts**
   (a pop-over with the open fonts, `FontList.jsx`: open, pick, add or remove fonts, and keep them
-  after closing; the same list in every place), the six places (they scroll on their own in a
-  short window), then the shortcuts button pinned at the bottom. Below `md` it is a bar
+  after closing; the same list in every place), the five places (they scroll on their own in a
+  short window), then the guides and shortcuts buttons pinned at the bottom. Below `md` it is a bar
   along the bottom with the five places; `main` gets bottom padding for it.
 - **Header**: search with a filter menu (the page title on tool pages, Summary / Kerning /
   Specimen tabs on the Overview pages), the clipping badge (or a fix-history button),
-  undo/redo/reset, *Edit font* (opens the active font in the Font Lab), the theme button (at every
+  undo/redo/reset, *Edit in Studio* (opens the active font there), the theme button (at every
   size, so it never falls off the bottom of a short window), and downloads.
 - **Sidebar** (`Sidebar.jsx`): the side panel of the current place; a button beside its tab bar
   hides it, and the main menu's Panel button shows it again. Only places with panel settings have
-  it (`hasPanel` in `App.jsx`: Glyphs, Type Tester and Compare with a font open, and an open Lab
-  project); Overview, the Lab's start page, Create font and the start page fill the window, and on
+  it (`hasPanel` in `App.jsx`: Glyphs and Compare with fonts open, and the Type Tester); Overview, the Studio and the start
+  page fill the window, and on
   phones the panel sheet there holds just the open fonts (`fontsOnly`). The open fonts live in the main menu,
   so the Type Tester and Compare need no font list of their own; on phones, where the menu is a
   bottom bar, the same `FontList` sits at the top of the panel sheet. Three tabs (Font, Glyph, Export) with
@@ -269,13 +279,16 @@ Only the Type Tester, the Compare page and the Studio have addresses. `utils/rou
 - **Focus and keys**: focus follows tool views, the inspector and the drawer; a live region
   announces the focused glyph. One `keydown` handler covers search, undo/redo, card size (+/−),
   guides (G), sidebar (B), views (T, O, C, K, L), select all, arrows, Delete and Escape.
+- **Studio window**: an open project asks for the whole window (`onChrome`), so the title bar steps
+  aside, and `F` also hides the menu and panels. The toolbar over its glyph grid (`FontTab.jsx`)
+  goes by its own width: caption, order and size move into one button when there is little room.
 - **Theming**: `darkMode` toggles the `dark` class and `color-scheme` on `<html>` and swaps the
   favicon (`utils/favicon.js`). `public/theme-init.js` applies the same rule before first paint to
   avoid a flash. Brand colours are CSS variables (`--brand-50`…`--brand-950`) mapped in
   `tailwind.config.js`; Tailwind's `gray` is mapped to `stone`.
 - **Error boundaries**: `ErrorBoundary` wraps the app and offers "Reload" or "Reload without saved
   data" (clears `glyphscopex*` localStorage keys and the font store). `ViewErrorBoundary` wraps
-  Kerning, Specimen, Compare and the Type Tester (the first three are `lazy()` + `Suspense`).
+  Kerning, Specimen, Compare, the Type Tester and the Studio (all `lazy()` + `Suspense`).
 
 ## 6. Rendering and export pipeline
 
@@ -421,7 +434,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   the layout tables stay valid. Each change is a pure function in `engine/edits.js` that returns a
   new project; `useProjectDoc` keeps the past and future projects for undo and redo, saves the
   project to IndexedDB (`fontlab/projectStore.js`) a moment after each change, and keeps the open
-  project in memory when you leave the Lab so it is there when you come back.
+  project in memory when you leave the Studio so it is there when you come back.
 - **Output**: `compileProject` writes TrueType outlines (CFF fonts are converted with cu2qu), new
   `glyf`/`loca`/`hmtx`/`maxp`/`name`/`OS/2`/`post`, and `gvar` when glyphs vary. Projects saved on
   the device keep their own joining rules in a private `GSXr` table; a normal build bakes them
@@ -446,6 +459,20 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   thickness all along the outline for the colour view.
 - **Spacing with one key** (`engine/autoSides.js`): `autoSides` spaces glyphs against a straight
   letter of their own script, `autoPair` kerns one pair to the same aim as kerning the whole font.
+- **What a new font shows** (`glyphSets.js`): `letterOrder` puts the main script's letters first in
+  every grid, `needsDrawing` says which glyphs still wait for a drawing, and `checkProject(p, {
+  madeHere })` counts those as progress, not as a problem, in a font made here. A new font opens on
+  Progress; `useCharName.js` gives a letter's everyday name.
+- **Styles** (`StylesTab.jsx`, `engine/family.js`): Bold, Italic and the other weights of a static
+  font. `planStyle` measures the font's stems and works out one change for every glyph: `dx` on
+  upright strokes, less (`dy`) on level ones, a vertical scale that keeps the headline or capitals
+  at their height, and a lean about a common line. Because all glyphs share it, Bangla headlines
+  stay joined, parts keep their places and anchors (`p.anchors` and those in an opened font's GPOS)
+  move along. A glyph whose counter would close changes less (`eased`). `makeStyle` works in short
+  stretches, and with `gids` for previews. A saved project of the same family and style is used in
+  place of a made one when `buildFamilyZip` packs the family.
+- **Hinting choices** (`hinting.js`, `HintingField.jsx`): keep, automatic (`autohint`), smooth only
+  (`smoothOnly`: a `gasp` and `prep`, no glyph programs) or none.
 - **Help and what comes next**: each tool carries its own help (`how` in `tools.js`, shown by
   `HelpPanel.jsx`); `drawingOrder.js` puts letters in small groups for Progress and the Next button;
   `ghost.js` sizes the pale letter behind an empty glyph; `PairView.jsx` shows a kerning pair large.
@@ -571,14 +598,45 @@ Scripts in `package.json`:
 | `npm run dev` | Vite dev server |
 | `npm run build` / `preview` | Production web build into `dist/` / preview it |
 | `npm run electron:dev` | Run Electron against the dev server (start `npm run dev` first) |
-| `npm run electron:build` | `vite build`, then electron-builder: Windows NSIS installer and portable exe into `dist_electron/`, packed in asar with `LICENSE.md` as an extra resource |
+| `npm run electron:build` | `vite build`, then electron-builder: Windows installer, portable exe and ZIP into `dist_electron/`, packed in asar with `LICENSE.md` as an extra resource |
 
-## 13. Testing and quality
+## 13. Search and guide pages
+
+A single-page app looks like one page to a search engine. `site/build.js`, run by the `site-pages`
+plugin in `vite.config.js`, gives it one HTML file for each address people may search for.
+
+- **`site/pages.json`** is the one list of these pages: address, title, description, heading and
+  text of the app's pages, and the guides with their date, language and translation. The app reads
+  its tab titles and the start page's guide links from it too.
+- **App pages** (`typetester.html`, `compare.html`, `studio.html`) are copies of the built
+  `index.html` with their own title, description, canonical address, link preview and text. That
+  text stands inside `#root` until React replaces it, so a first visit has something to read at once
+  and a crawler without scripts sees what the page is. `theme-init.js` hides it for people who have
+  used the app before, and in the desktop app.
+- **Guides** (`site/guides/*.html`) are plain pages without scripts. A guide with a translation
+  names it with `alternate`, which writes `hreflang` both ways.
+- **Structured data** (JSON-LD): `WebSite` and `WebApplication` on the app's pages, `TechArticle`
+  and `BreadcrumbList` on the guides.
+- **`sitemap.xml`, `robots.txt`, `404.html`** and the IndexNow key file are written as well.
+  Overview, Kerning and Specimen show the open font, so they are not listed and their canonical
+  address is `/`.
+- **`vercel.json`** leads addresses to files, sends old and doubled addresses (`/lab`,
+  `/studio.html`) to the one that counts, and lets browsers keep `/assets/` for a year, since those
+  names change with their content.
+- The service worker leaves all these files out: offline, every address opens the app.
+
+To add a guide: write `site/guides/name.html`, add it to `guides` in `pages.json`, and add its
+address in `vercel.json` (rewrite and `.html` redirect). `tests/sitePages.test.js` fails if one is
+missing, a title is doubled or too long, or a link leads nowhere.
+
+## 14. Testing and quality
 
 - **Vitest** (`npm test`, `npm run test:watch`) runs `tests/` in Node with the Vite config. The
   suites cover the pure modules: clipping, export SVG and names, PNG scaling, metrics, subsets,
   containers, ligatures, kerning, font edits and positioning, icon pack, specimen, HarfBuzz
-  layout, Type Tester and compare helpers, routes, sidebar width, favicon and Unicode names.
+  layout, Type Tester and compare helpers, routes, sidebar width, favicon and Unicode names, the
+  Studio's engine (outlines, conjuncts, joining, merging, variable fonts, UFO, hinting, colour) and
+  the search pages.
   Files named `round6` … `round24`, `audit` and `fixes` hold regression tests.
 - `tests/fixture.js` generates a tiny font with opentype.js (`.notdef`, space, A, V, B, f, i and
   an unencoded "fi" ligature), so no third-party font files are needed.
@@ -589,8 +647,11 @@ Scripts in `package.json`:
 - **CI** (`.github/workflows/ci.yml`): on pushes to `main` and on pull requests, Node 22,
   `npm ci` (with `ELECTRON_SKIP_BINARY_DOWNLOAD=1`), then lint, test and build. Newer runs on
   the same ref cancel older ones.
+- **Desktop releases** (`.github/workflows/release.yml`): publishing a release on GitHub starts a
+  Windows run that tests, builds the installer, portable exe and ZIP, and adds them to that release
+  with their checksums. Raise `version` in `package.json` first, since the file names carry it.
 
-## 14. Key workflows
+## 15. Key workflows
 
 ### Opening a font
 

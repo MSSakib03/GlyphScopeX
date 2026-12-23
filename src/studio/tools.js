@@ -51,6 +51,7 @@ export const PAGE_HELP = {
   conjunct: { name: 'Conjuncts', about: 'Build a conjunct from the letters you drew. Both letters stay on screen.', how: [['Type or pick a conjunct', 'it is built at once'], ['Drag a part', 'place it'], ['Drag its corner', 'resize it'], ['Redraw a letter', 'every conjunct made of it follows']] },
   kerning: { name: 'Kerning', about: 'Every kerned pair. Step through them and judge each one large.', how: [['↑ ↓', 'previous or next pair'], ['← →', 'closer or further by 1, Shift 10'], [';', 'work the value out from the shapes'], ['Type AV in the search', 'find or start a pair']] },
   features: { name: 'Features', about: 'Rules that swap letters while typing: conjuncts, joining forms, ligatures, alternates.', how: [['Conjuncts', 'test which ones the font makes'], ['Rules', 'add or change one']] },
+  styles: { name: 'Styles', about: 'Bold, Italic and other weights, made from the letters you drew.', how: [['Click a style', 'add it to the family and adjust it; click again to leave it out'], ['How bold', 'make that weight thicker or thinner'], ['Finish it by hand', 'open the style as its own project; the family then uses your letters'], ['Download', 'every ticked style in one ZIP']] },
   info: { name: 'Font info', about: 'Names, line spacing and licence that go into the font file.', how: [] },
 };
 /** Keys that work with every drawing tool. */

@@ -7,11 +7,19 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#1e3a5f" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      .boot { max-width: 44rem; margin: 0 auto; padding: 12vh 1.25rem 2rem; font: 16px/1.6 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; color: #44403c; }
+      .boot h1 { margin: 0 0 .75rem; font-size: 1.9rem; line-height: 1.2; font-weight: 600; color: #1c1917; }
+      .boot p { margin: 0; font-size: 1.15rem; }
+      .boot ul { margin: 1.25rem 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; font-size: .9rem; }
+      .boot a { color: #1e3a5f; }
+      .dark .boot { color: #a8a29e; } .dark .boot h1 { color: #f5f5f4; } .dark .boot a { color: #6fc3a3; }
+      .been-here .boot { display: none; }
+    </style>
     <!--page-head--><title>GlyphScopeX</title><!--/page-head-->
   </head>
   <body>
-    <div id="root"></div>
-    <!--page-text--><!--/page-text-->
+    <div id="root"><!--page-text--><!--/page-text--></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

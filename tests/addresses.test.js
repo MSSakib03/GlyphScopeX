@@ -8,6 +8,6 @@ describe('page addresses on the live site', () => {
     const paths = [...code.matchAll(/path: '(\/[a-z]+)'/g)].map(m => m[1]);
     expect(paths).toContain('/studio');
     paths.forEach(p => expect(served).toContain(p));
-    expect(served).toContain('/lab'); // old links
+    expect(JSON.parse(fs.readFileSync('vercel.json', 'utf8')).redirects.map(r => r.source)).toContain('/lab'); // old links
   });
 });

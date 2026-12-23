@@ -1,5 +1,22 @@
 {
   "trailingSlash": false,
+  "redirects": [
+    {
+      "source": "/lab",
+      "destination": "/studio",
+      "permanent": true
+    },
+    {
+      "source": "/index.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/:page(typetester|compare|studio|guides|bangla-font-maker|handwriting-to-font|font-to-svg|merge-fonts|ttf-to-woff2|bangla-font-toiri).html",
+      "destination": "/:page",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/typetester",
@@ -14,8 +31,32 @@
       "destination": "/studio.html"
     },
     {
-      "source": "/lab",
-      "destination": "/studio.html"
+      "source": "/guides",
+      "destination": "/guides.html"
+    },
+    {
+      "source": "/bangla-font-maker",
+      "destination": "/bangla-font-maker.html"
+    },
+    {
+      "source": "/handwriting-to-font",
+      "destination": "/handwriting-to-font.html"
+    },
+    {
+      "source": "/font-to-svg",
+      "destination": "/font-to-svg.html"
+    },
+    {
+      "source": "/merge-fonts",
+      "destination": "/merge-fonts.html"
+    },
+    {
+      "source": "/ttf-to-woff2",
+      "destination": "/ttf-to-woff2.html"
+    },
+    {
+      "source": "/bangla-font-toiri",
+      "destination": "/bangla-font-toiri.html"
     },
     {
       "source": "/overview",
@@ -28,22 +69,43 @@
     {
       "source": "/specimen",
       "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     },
     {
-      "source": "/guides",
-      "destination": "/guides.html"
+      "source": "/guide-img/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
+        }
+      ]
     },
     {
-      "source": "/bangla-font-maker",
-      "destination": "/bangla-font-maker.html"
-    },
-    {
-      "source": "/font-to-svg",
-      "destination": "/font-to-svg.html"
-    },
-    {
-      "source": "/merge-fonts",
-      "destination": "/merge-fonts.html"
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        }
+      ]
     }
   ]
 }

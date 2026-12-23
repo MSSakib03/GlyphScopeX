@@ -42,7 +42,7 @@ export default function useProjectDoc() {
     if (!d) return;
     try {
       const bytes = compileProject(d.project, { forStorage: true });
-      await saveProject({ id: d.id, name: d.name, sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, bytes, original: d.original, glyphCount: d.project.glyphs.length });
+      await saveProject({ id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, bytes, original: d.original, glyphCount: d.project.glyphs.length });
       if (docRef.current?.project === d.project) setSaved(true);
       refreshList();
     } catch (err) {

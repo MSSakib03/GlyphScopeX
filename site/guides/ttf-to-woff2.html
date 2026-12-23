@@ -1,0 +1,39 @@
+<h1>Convert TTF to WOFF2 and make a font smaller</h1>
+<p class="lead">WOFF2 is the font format for websites. It holds the same font as a TTF or OTF, compressed, and every current browser reads it. You can convert here in your browser, and cut the file down much further by leaving out characters your site never shows.</p>
+<p><a class="button" href="./">Open a font</a></p>
+
+<h2>Convert the whole font</h2>
+<ol>
+  <li>Open the TTF or OTF file.</li>
+  <li>In the side panel, under Export, choose <b>CSS snippet</b> and download the webfont kit. The ZIP has the font as WOFF2, WOFF and TTF, the CSS and a demo page.</li>
+</ol>
+
+<h2>Make it smaller: a subset</h2>
+<p>A font often carries hundreds of characters for languages your page does not use. <b>Subset</b> keeps the ones you want:</p>
+<ol>
+  <li>Select glyphs, or type the text or Unicode ranges you need, such as <code>U+0020-007E</code> for basic English or <code>U+0980-09FF</code> for Bangla.</li>
+  <li>Choose <b>Subset</b>, pick <b>WOFF2</b> and download.</li>
+</ol>
+<p>The shaping rules, kerning and names are kept for the characters that stay. That matters for Bangla, Hindi and Arabic: a tool that drops the rules leaves you with broken conjuncts or letters that do not join.</p>
+
+<h2>Put it on the page</h2>
+<pre><code>@font-face {
+  font-family: "My Font";
+  src: url("my-font.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+body { font-family: "My Font", sans-serif; }</code></pre>
+<ul>
+  <li><code>font-display: swap</code> shows the text at once in a fallback font.</li>
+  <li>Preload only the font used at the top of the page: <code>&lt;link rel="preload" href="my-font.woff2" as="font" type="font/woff2" crossorigin&gt;</code></li>
+  <li>With two scripts, make two subsets and give each its <code>unicode-range</code>. The browser then fetches only the one a page needs.</li>
+</ul>
+
+<h2>Questions</h2>
+<h3>Do I still need WOFF or TTF?</h3>
+<p>For a website, WOFF2 alone is enough in every current browser. Desktop apps need the TTF or OTF.</p>
+<h3>Does converting lose quality?</h3>
+<p>No. The compression is lossless. Only a subset takes characters away.</p>
+<h3>Am I allowed to?</h3>
+<p>Look at the font's licence. The app warns you when the font's own embedding setting restricts webfonts or subsets, but the licence text has the last word.</p>

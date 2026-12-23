@@ -1,0 +1,241 @@
+// The other styles of a family, made from one drawn font: lighter and bolder weights, and a
+// slanted italic. Every glyph changes in the same way, so what lines up in the drawn font (the
+// headline of Bangla letters, marks on their letters, the parts of an accented letter) still
+// lines up in the new one. It is a starting point a designer can correct, like FontForge's
+// "Change Weight" and "Italic", but for the whole font at once.
+
+import { boundsOfContours, transformContours } from './outline';
+import { offsetOutline, removeOverlaps } from './pathops';
+import { decompose, setOS2, setPost } from './edits';
+import { familyName, isVariable, styleName } from './project';
+import { mastersOf, removeMaster } from './masters';
+import { commonStems } from './stems';
+import { stemWidth } from './effects';
+import { findZones } from './autohint';
+import { nameInstance } from './variable';
+import { readLayout } from './layoutMerge';
+import { readCoverage } from './layout';
+
+const r = Math.round;
+
+/** The weights a family usually has; `ratio` is how thick a stroke is beside the Regular's. */
+export const WEIGHTS = [
+  { value: 100, name: 'Thin', ratio: 0.4 },
+  { value: 200, name: 'ExtraLight', ratio: 0.55 },
+  { value: 300, name: 'Light', ratio: 0.75 },
+  { value: 400, name: 'Regular', ratio: 1 },
+  { value: 500, name: 'Medium', ratio: 1.18 },
+  { value: 600, name: 'SemiBold', ratio: 1.36 },
+  { value: 700, name: 'Bold', ratio: 1.58 },
+  { value: 800, name: 'ExtraBold', ratio: 1.8 },
+  { value: 900, name: 'Black', ratio: 2 },
+];
+
+/** 'Regular', 'Italic', 'SemiBold Italic'… */
+export const styleNameOf = (weight, italic) => {
+  const w = WEIGHTS.find(x => x.value === weight)?.name || String(weight);
+  if (!italic) return w;
+  return weight === 400 ? 'Italic' : `${w} Italic`;
+};
+
+/** The weight and slant a project has now. */
+export const styleOf = (p) => {
+  const name = styleName(p);
+  const near = (v) => WEIGHTS.reduce((a, b) => (Math.abs(b.value - v) < Math.abs(a.value - v) ? b : a)).value;
+  const plain = name.replace(/[\s-]|italic|oblique/gi, '').toLowerCase();
+  const named = WEIGHTS.find(w => w.name.toLowerCase() === plain);
+  return { weight: named ? named.value : near(p.os2?.usWeightClass || 400), italic: /italic|oblique/i.test(name) || !!((p.os2?.fsSelection || 0) & 1) };
+};
+
+/** How thick upright (x) and level (y) strokes usually are. */
+export const fontStems = (p) => {
+  const middle = (list) => { const s = list.filter(v => v > p.upm * 0.01 && v < p.upm * 0.3).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
+  const common = commonStems(p, { glyphs: 80 });
+  const drawn = p.glyphs.filter((g, i) => i && !g.removed && g.contours?.length).slice(0, 80);
+  // the straight stems when there are enough of them; handwriting has none, so any stroke counts there
+  const usual = (list) => (list[0]?.n >= Math.max(3, drawn.length * 0.1) ? list[0].w : null);
+  const x = usual(common.x) ?? middle(drawn.map(g => stemWidth(g.contours))) ?? p.upm * 0.08;
+  const turned = () => middle(drawn.map(g => stemWidth(g.contours.map(c => c.map(q => ({ ...q, x: q.y, y: q.x }))))));
+  const y = usual(common.y) ?? turned() ?? x * 0.85;
+  return { x: r(x), y: r(Math.min(y, x * 1.3)) };
+};
+
+/** The height that has to stay where it is: the headline, else the capitals. */
+const topOf = (p) => {
+  const zones = findZones(p); const z = (n) => zones.find(q => q.name === n)?.flat;
+  // consonants of Devanagari, Bangla and Gurmukhi hang from one line
+  const tops = p.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(cp => [0x0915, 0x0995, 0x0A15].some(a => cp >= a && cp <= a + 0x24)))
+    .map(g => boundsOfContours(g.contours).yMax).sort((a, b) => a - b);
+  return tops[Math.floor(tops.length / 2)] || z('cap height') || p.os2?.sCapHeight || p.upm * 0.7;
+};
+
+const holes = (contours) => contours.reduce((n, c) => {
+  const a = c.reduce((s, q, i) => { const t = c[(i + 1) % c.length]; return s + (q.x * t.y - t.x * q.y); }, 0);
+  return n + (a > 0 ? 1 : 0); // TrueType: outer shapes run clockwise
+}, 0);
+
+/** Thicker or thinner by dx on each side of upright strokes and dy on each side of level ones. */
+const embolden = (contours, dx, dy) => {
+  if (!dx) return contours;
+  const k = Math.max(0.2, Math.min(5, dy / dx || 0.2));
+  const tall = transformContours(contours, [1, 0, 0, 1 / k, 0, 0]);
+  return transformContours(offsetOutline(tall, dx), [1, 0, 0, k, 0, 0]);
+};
+
+/** The change of one glyph's outline, held back where it would close a counter or eat a stroke. */
+const change = (contours, dx, dy) => {
+  const area = boundsOfContours(contours);
+  if (!area || !dx) return { contours, eased: false };
+  let plain = contours; // overlaps joined, for a fair count
+  try { plain = removeOverlaps(contours); } catch { /* count it as drawn */ }
+  const before = dx > 0 ? holes(plain) : plain.length;
+  let best = null;
+  for (const k of [1, 0.8, 0.6, 0.4]) {
+    let out;
+    try { out = embolden(contours, dx * k, dx > 0 && k >= 0.8 ? dy : dy * k); } catch { continue; }
+    if (!out?.length) continue;
+    const now = dx > 0 ? holes(out) : out.length;
+    if (dx > 0 ? now >= before : now === before) return { contours: out, eased: k < 1 };
+    if (dx > 0) best = best || out; // a pinhole that closes at every step is better closed
+    else best = out; // thinner: the gentlest step loses least
+  }
+  return { contours: best || contours, eased: true };
+};
+
+/** Every anchor inside a GPOS table moved by `move(gid, x, y)`; the table's layout stays as it is. */
+export const moveFontAnchors = (gpos, move) => {
+  if (!gpos) return gpos;
+  const b = gpos.slice(); const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const u16 = (p) => v.getUint16(p);
+  const done = new Set();
+  const at = (p, gid) => {
+    if (done.has(p)) return;
+    done.add(p);
+    const [x, y] = move(gid, v.getInt16(p + 2), v.getInt16(p + 4));
+    v.setInt16(p + 2, r(x)); v.setInt16(p + 4, r(y));
+  };
+  readLayout(b, 'GPOS').lookups.forEach((look) => look.subtables.forEach((p) => {
+    if (u16(p) !== 1) return;
+    if (look.type === 3) {
+      readCoverage(b, p + u16(p + 2)).forEach((g, i) => [0, 2].forEach((k) => { const off = u16(p + 6 + i * 4 + k); if (off) at(p + off, g); }));
+      return;
+    }
+    if (![4, 5, 6].includes(look.type)) return;
+    const classes = u16(p + 6); const ma = p + u16(p + 8); const ba = p + u16(p + 10);
+    readCoverage(b, p + u16(p + 2)).forEach((g, i) => { const off = i < u16(ma) && u16(ma + 4 + i * 4); if (off) at(ma + off, g); });
+    readCoverage(b, p + u16(p + 4)).forEach((g, i) => {
+      if (i >= u16(ba)) return;
+      if (look.type === 5) {
+        const lig = ba + u16(ba + 2 + i * 2);
+        for (let c = 0; c < u16(lig) * classes; c++) { const off = u16(lig + 2 + c * 2); if (off) at(lig + off, g); }
+      } else for (let c = 0; c < classes; c++) { const off = u16(ba + 2 + (i * classes + c) * 2); if (off) at(ba + off, g); }
+    });
+  }));
+  return b;
+};
+
+/**
+ * What a style needs, worked out once: how much each stroke grows, and where points go.
+ * `strength` (1 = the usual) makes the change of weight smaller or larger.
+ */
+export const planStyle = (p, { weight = 400, italic = false, strength = 1, angle = 10 } = {}) => {
+  if (isVariable(p)) throw new Error('A variable font already holds its styles. Make static fonts from it instead.');
+  const now = styleOf(p);
+  const ratioOf = (w) => WEIGHTS.find(x => x.value === w)?.ratio || 1;
+  const ratio = 1 + (ratioOf(weight) / ratioOf(now.weight) - 1) * strength;
+  const stems = fontStems(p);
+  const hold = (d, stem) => Math.max(d, -0.36 * stem);
+  const dx = weight === now.weight ? 0 : hold((stems.x * (ratio - 1)) / 2, stems.x);
+  // level strokes thicken less, or letters fill up from inside
+  const dy = weight === now.weight ? 0 : hold(((stems.y * (ratio - 1)) / 2) * (ratio > 1 ? 0.75 : 1), stems.y);
+  const top = topOf(p);
+  const ky = top / (top + 2 * dy);
+  // an upright font leans; one that leans already is left as it is
+  const lean = italic && !now.italic ? Math.max(0, Math.min(30, Number(angle) || 0)) : 0;
+  const tan = Math.tan((lean * Math.PI) / 180);
+  const pivot = top / 2;
+  // wide glyphs grow by dx on both sides; a mark without a width stays in the middle of what it sits on
+  const shift = (g) => (g.advance > 0 ? dx : -dx);
+  const slant = (x, y) => x + tan * (y - pivot);
+  return { weight, italic: italic || now.italic, dx, dy, ky, lean, tan, shift, stems,
+    point: (g, x, y) => { const v = (y + dy) * ky; return [slant(x + shift(g), v), v]; } };
+};
+
+const blank = (g) => !g.contours?.length && !g.components?.length;
+
+/** One glyph in the new style. */
+const styleGlyph = (p, gid, plan) => {
+  const g = p.glyphs[gid];
+  const { dx, dy, ky, tan, shift, point } = plan;
+  if (g.removed || blank(g)) return { glyph: g, eased: false };
+  const advance = g.advance > 0 ? Math.max(1, r(g.advance + 2 * dx)) : g.advance;
+  const next = { ...g, advance, edited: true, instructions: null, vars: null };
+  if (g.components?.length) {
+    // each part has changed in its own glyph already; its place follows
+    next.components = g.components.map((c) => {
+      const y = c.dy * ky;
+      return { ...c, dx: r(c.dx + shift(g) - shift(p.glyphs[c.glyph]) + tan * y), dy: r(y) };
+    });
+    return { glyph: next, eased: false };
+  }
+  const { contours, eased } = change(g.contours, dx, dy);
+  next.contours = contours.map(c => c.map((q) => { const [x, y] = point(g, q.x, q.y); return { ...q, x: r(x), y: r(y) }; }));
+  return { glyph: next, eased };
+};
+
+/** Parts that are turned or resized can't just be moved: those glyphs become plain outlines first. */
+const readyFor = (p) => p.glyphs.reduce((q, g, gid) => (g.components?.some(c => c.a !== 1 || c.b || c.c || c.d !== 1) ? decompose(q, gid) : q), p);
+
+/** Names, flags, anchors and numbers of the style; the outlines are done glyph by glyph. */
+const finish = (p, glyphs, plan) => {
+  const { weight, italic, ky, dy, lean, tan, point } = plan;
+  let q = mastersOf(p).masters.reduce((acc, m) => removeMaster(acc, m.name), { ...p, glyphs });
+  const byName = new Map(p.glyphs.map(g => [g.name, g]));
+  const moved = (list) => Object.fromEntries(Object.entries(list || {}).map(([n, a]) => { const g = byName.get(n); return [n, g ? point(g, a[0], a[1]).map(r) : a]; }));
+  if (q.anchors?.length) q = { ...q, anchors: q.anchors.map(c => ({ ...c, marks: moved(c.marks), bases: moved(c.bases) })) };
+  const raw = { ...q.raw };
+  ['fpgm', 'prep', 'cvt ', 'cvar', 'hdmx', 'LTSH', 'VDMX'].forEach(t => delete raw[t]); // hinting of the old outlines
+  if (raw.GPOS) raw.GPOS = moveFontAnchors(raw.GPOS, (gid, x, y) => (p.glyphs[gid] ? point(p.glyphs[gid], x, y) : [x, y]));
+  q = nameInstance({ ...q, raw }, familyName(p), styleNameOf(weight, italic), { wght: weight });
+  const height = (h) => (h ? r((h + 2 * dy) * ky) : h);
+  const panose = q.os2.panose ? q.os2.panose.slice() : null;
+  if (panose && panose[0] === 2) panose[2] = Math.min(11, Math.max(2, r(weight / 100) + 1));
+  q = setOS2(q, { sxHeight: height(q.os2.sxHeight), sCapHeight: height(q.os2.sCapHeight), ...(panose ? { panose } : {}) });
+  if (lean) {
+    q = setPost(q, { italicAngle: -lean });
+    q = { ...q, hhea: { ...q.hhea, caretSlopeRise: 1000, caretSlopeRun: r(1000 * tan) } };
+  }
+  return q;
+};
+
+/**
+ * The font in another style.
+ * @param {object} p  a static font's project, with the outline tools loaded (loadPathOps)
+ * @param {{ weight, italic, strength, angle }} style
+ * @param {{ gids?: Iterable<number>, onProgress?: (done: number) => void, stop?: () => boolean }} [opts]
+ *   `gids`: only these glyphs (for a preview). Works in short stretches, so the page stays alive.
+ * @returns {Promise<{ project, eased: number[] } | null>}  `eased`: glyphs changed less than the
+ *   rest, to keep them open; null when stopped
+ */
+export const makeStyle = async (p, style, { gids = null, onProgress = null, stop = null } = {}) => {
+  const plan = planStyle(p, style);
+  const src = readyFor(p);
+  const glyphs = src.glyphs.slice(); const eased = [];
+  const want = gids ? new Set(gids) : null;
+  // a glyph's parts come with it
+  if (want) [...want].forEach(function add(gid) { src.glyphs[gid]?.components?.forEach(c => { if (!want.has(c.glyph)) { want.add(c.glyph); add(c.glyph); } }); });
+  const list = want ? [...want].filter(gid => src.glyphs[gid]) : glyphs.map((_, gid) => gid);
+  let since = Date.now();
+  for (let i = 0; i < list.length; i++) {
+    const res = styleGlyph(src, list[i], plan);
+    glyphs[list[i]] = res.glyph;
+    if (res.eased) eased.push(list[i]);
+    if (Date.now() - since > 40) {
+      onProgress?.((i + 1) / list.length);
+      await new Promise((ok) => { setTimeout(ok, 0); });
+      if (stop?.()) return null;
+      since = Date.now();
+    }
+  }
+  return { project: finish(src, glyphs, plan), eased };
+};

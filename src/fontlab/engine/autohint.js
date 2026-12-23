@@ -183,5 +183,17 @@ const measureStem = (p) => {
   return found[Math.floor(found.length / 2)];
 };
 
+/** No glyph programs, but a note for Windows to smooth the letters at every size and to keep thin strokes from dropping out. */
+export const smoothOnly = (p) => {
+  const raw = { ...p.raw };
+  ['fpgm', 'cvt ', 'cvar', 'hdmx', 'LTSH', 'VDMX'].forEach(t => delete raw[t]);
+  raw.prep = new Uint8Array([0xB8, 0x01, 0xFF, 0x85, 0xB0, 0x04, 0x8D]);
+  raw.gasp = new Uint8Array([0, 1, 0, 1, 0xFF, 0xFF, 0, 0x0A]);
+  return {
+    ...p, raw, source: 'glyf', glyphs: p.glyphs.map(g => (g.instructions ? { ...g, instructions: null } : g)),
+    maxpInstr: { maxZones: 1, maxTwilightPoints: 0, maxStorage: 0, maxFunctionDefs: 0, maxInstructionDefs: 0, maxStackElements: 8, maxSizeOfInstructions: 0 },
+  };
+};
+
 /** Whether a project carries hinting of its own (instructions, prep or fpgm). */
 export const hasHinting = (p) => !!(p.raw.fpgm || p.raw.prep || p.glyphs.some(g => g.instructions?.length));
