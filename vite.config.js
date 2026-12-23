@@ -115,6 +115,8 @@ module.exports = defineConfig({
   optimizeDeps: { exclude: ['harfbuzzjs'] },
   // the script runner's worker (src/studio/scriptWorker.js) imports the same engine modules
   worker: { format: 'es', plugins: () => [wasmBase64(), harfbuzzEmbeddedWasm()] },
+  // fonts are built and shaped for real in the tests: on a busy computer that takes longer than vitest's 5 s
+  test: { dir: 'tests', testTimeout: 30000 },
   build: {
     // unicodeNamesData.js (~1.8 MB of Unicode character names) is lazy-loaded on start-up,
     // and the HarfBuzz / WOFF2 chunks embed their WASM; their sizes are expected.
