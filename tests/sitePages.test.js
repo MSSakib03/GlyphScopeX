@@ -43,7 +43,7 @@ describe('pages for search engines', () => {
   });
 
   it('keeps titles and descriptions within what a results page shows', () => {
-    listed.forEach((p) => { expect(p.title.length, p.title).toBeLessThanOrEqual(62); expect(p.description.length, p.path).toBeLessThanOrEqual(210); });
+    listed.forEach((p) => { expect(p.title.length, p.title).toBeLessThanOrEqual(62); expect(p.description.length, p.path).toBeLessThanOrEqual(160); });
   });
 
   it('writes structured data that parses', () => {
