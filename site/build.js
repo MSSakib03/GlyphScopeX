@@ -14,9 +14,12 @@ const languages = (page) => {
   return [page, other].map(p => `\n    <link rel="alternate" hreflang="${p.lang || 'en'}" href="${url(p.path)}" />`).join('');
 };
 
+/** The codes with which search engines know the owner (pages.json, "verify"): the content of the tag each one gives. */
+const owner = () => Object.entries(pages.verify).filter(([, code]) => code).map(([name, code]) => `\n    <meta name="${name}" content="${esc(code)}" />`).join('');
+
 const headTags = (page, type = 'website') => `<title>${esc(page.title)}</title>
     <meta name="description" content="${esc(page.description)}" />
-    <link rel="canonical" href="${url(page.path)}" />${languages(page)}
+    <link rel="canonical" href="${url(page.path)}" />${languages(page)}${page.path === '/' ? owner() : ''}
     <meta name="robots" content="max-image-preview:large" />
     <meta property="og:type" content="${type}" />
     <meta property="og:locale" content="${page.lang === 'bn' ? 'bn_BD' : 'en_US'}" />
@@ -58,6 +61,10 @@ const guideData = (page) => ld({
   itemListElement: [[pages.name, '/'], [pages.index.short, pages.index.path], [page.short, page.path]].map(([name, p], i) => ({ '@type': 'ListItem', position: i + 1, name, item: url(p) })),
 });
 
+const indexData = () => ld({ '@type': 'CollectionPage', name: pages.index.title, description: pages.index.description, url: url(pages.index.path), author }, {
+  '@type': 'ItemList', itemListElement: pages.guides.map((g, i) => ({ '@type': 'ListItem', position: i + 1, name: g.short, url: url(g.path) })),
+});
+
 const links = () => [...Object.values(pages.app).map(p => [p.path, p.heading]), [pages.index.path, pages.index.short], ...pages.guides.map(g => [g.path, g.short])];
 
 /**
@@ -91,7 +98,7 @@ const guidePage = (page, body) => `<!doctype html>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="stylesheet" href="./guide-img/style.css" />
-    ${headTags(page, page.updated ? 'article' : 'website')}${page.updated ? `\n    ${guideData(page)}` : ''}
+    ${headTags(page, page.updated ? 'article' : 'website')}${page.updated ? `\n    ${guideData(page)}` : page === pages.index ? `\n    ${indexData()}` : ''}
   </head>
   <body>
     <header><nav class="bar" aria-label="Main"><a class="home" href="./"><img src="./favicon.svg" alt="" />${pages.name}</a><a href="./studio">Studio</a><a href="./typetester">Type Tester</a><a href="./compare">Compare</a><a href="./guides">Guides</a></nav></header>
@@ -123,7 +130,7 @@ const guidePages = () => {
 
 const sitemap = () => `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${[...Object.values(pages.app), pages.index, ...pages.guides].map(p => `  <url><loc>${url(p.path)}</loc>${p.updated ? `<lastmod>${p.updated}</lastmod>` : ''}</url>`).join('\n')}
+${[...Object.values(pages.app), { ...pages.index, updated: pages.guides.map(g => g.updated).sort().at(-1) }, ...pages.guides].map(p => `  <url><loc>${url(p.path)}</loc><lastmod>${p.updated}</lastmod></url>`).join('\n')}
 </urlset>
 `;
 
