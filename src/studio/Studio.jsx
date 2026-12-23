@@ -17,7 +17,8 @@ const MergeBuilder = lazy(() => import('../fontlab/MergeBuilder'));
 const VariableBuilder = lazy(() => import('../fontlab/VariableBuilder'));
 const BatchBuilder = lazy(() => import('../fontlab/BatchBuilder'));
 
-const SAMPLE = 'the sample that comes with the Studio';
+// (a new version when the font is redrawn: it opens fresh, and copies of the old one stay as they are)
+const SAMPLE = 'the sample that comes with the Studio, version 2';
 
 const Back = ({ onClick }) => (
   <button type="button" onClick={onClick} className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"><ChevronLeft size={16} /> Studio</button>
