@@ -7,10 +7,19 @@ const pages = require('./pages.json');
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const url = (p) => pages.origin + p;
 
+/** The same page in the other language, both ways, as search engines want it. */
+const languages = (page) => {
+  const other = page.alternate && pages.guides.find(g => g.path === page.alternate);
+  if (!other) return '';
+  return [page, other].map(p => `\n    <link rel="alternate" hreflang="${p.lang || 'en'}" href="${url(p.path)}" />`).join('');
+};
+
 const headTags = (page, type = 'website') => `<title>${esc(page.title)}</title>
     <meta name="description" content="${esc(page.description)}" />
-    <link rel="canonical" href="${url(page.path)}" />
+    <link rel="canonical" href="${url(page.path)}" />${languages(page)}
+    <meta name="robots" content="max-image-preview:large" />
     <meta property="og:type" content="${type}" />
+    <meta property="og:locale" content="${page.lang === 'bn' ? 'bn_BD' : 'en_US'}" />
     <meta property="og:site_name" content="${pages.name}" />
     <meta property="og:title" content="${esc(page.title)}" />
     <meta property="og:description" content="${esc(page.description)}" />
@@ -18,11 +27,14 @@ const headTags = (page, type = 'website') => `<title>${esc(page.title)}</title>
     <meta property="og:image" content="${url('/guide-img/studio.jpg')}" />
     <meta property="og:image:width" content="1280" />
     <meta property="og:image:height" content="672" />
+    <meta property="og:image:alt" content="A Bangla letter open for drawing in the GlyphScopeX Studio" />
     <meta name="twitter:card" content="summary_large_image" />`;
 
+const author = { '@type': 'Person', name: 'MS Sakib', url: 'https://github.com/MSSakib03' };
+const ld = (...things) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': things }).replace(/</g, '\\u003c')}</script>`;
+
 /** Says what the app is, in the form search engines read (schema.org). */
-const appData = () => `<script type="application/ld+json">${JSON.stringify({
-  '@context': 'https://schema.org',
+const appData = () => ld({ '@type': 'WebSite', name: pages.name, url: url('/') }, {
   '@type': 'WebApplication',
   name: pages.name,
   url: url('/'),
@@ -32,18 +44,33 @@ const appData = () => `<script type="application/ld+json">${JSON.stringify({
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   license: 'https://www.gnu.org/licenses/gpl-3.0.html',
   sameAs: ['https://github.com/MSSakib03/GlyphScopeX'],
-  author: { '@type': 'Person', name: 'MS Sakib', url: 'https://github.com/MSSakib03' },
-}).replace(/</g, '\\u003c')}</script>`;
+  featureList: ['View every glyph of a font', 'Export glyphs as SVG or PNG', 'Font editor and font maker', 'Bangla and other Indic conjuncts', 'Merge two fonts', 'Subset fonts and convert to WOFF2', 'Compare and test fonts', 'Variable fonts'],
+  screenshot: url('/guide-img/studio.jpg'),
+  downloadUrl: 'https://github.com/MSSakib03/GlyphScopeX/releases/latest',
+  author,
+});
+
+const guideData = (page) => ld({
+  '@type': 'TechArticle', headline: page.title, description: page.description, url: url(page.path), inLanguage: page.lang || 'en',
+  image: url('/guide-img/studio.jpg'), datePublished: page.updated, dateModified: page.updated, author,
+}, {
+  '@type': 'BreadcrumbList',
+  itemListElement: [[pages.name, '/'], [pages.index.short, pages.index.path], [page.short, page.path]].map(([name, p], i) => ({ '@type': 'ListItem', position: i + 1, name, item: url(p) })),
+});
 
 const links = () => [...Object.values(pages.app).map(p => [p.path, p.heading]), [pages.index.path, pages.index.short], ...pages.guides.map(g => [g.path, g.short])];
 
-/** Shown where scripts don't run: what the page is, and links to the others. */
-const plainBody = (page) => `<noscript>
+/**
+ * What the page is, with links to the others. It stands in the app's place until the app has
+ * loaded, so a first visit has something to read at once, and it is what a crawler without
+ * scripts gets. public/theme-init.js hides it for people who have used the app before.
+ */
+const plainBody = (page) => `<div class="boot">
       <h1>${esc(page.heading)}</h1>
       <p>${esc(page.text)}</p>
-      <p>The app needs JavaScript.</p>
+      <noscript><p>The app needs JavaScript.</p></noscript>
       <ul>${links().map(([p, label]) => `<li><a href="${p}">${esc(label)}</a></li>`).join('')}</ul>
-    </noscript>`;
+    </div>`;
 
 const between = (html, name, text) => {
   const re = new RegExp(`<!--${name}-->[\\s\\S]*?<!--/${name}-->`);
@@ -54,17 +81,17 @@ const between = (html, name, text) => {
 /** index.html as one page of the app: 'home', 'tester', 'compare' or 'lab'. */
 const appPage = (html, id) => {
   const page = pages.app[id];
-  return between(between(html, 'page-head', headTags(page) + (id === 'home' ? `\n    ${appData()}` : '')), 'page-text', plainBody(page));
+  return between(between(html, 'page-head', headTags(page) + `\n    ${appData()}`), 'page-text', plainBody(page));
 };
 
 const guidePage = (page, body) => `<!doctype html>
-<html lang="en">
+<html lang="${page.lang || 'en'}">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="stylesheet" href="./guide-img/style.css" />
-    ${headTags(page, 'article')}
+    ${headTags(page, page.updated ? 'article' : 'website')}${page.updated ? `\n    ${guideData(page)}` : ''}
   </head>
   <body>
     <header><nav class="bar" aria-label="Main"><a class="home" href="./"><img src="./favicon.svg" alt="" />${pages.name}</a><a href="./studio">Studio</a><a href="./typetester">Type Tester</a><a href="./compare">Compare</a><a href="./guides">Guides</a></nav></header>
@@ -76,14 +103,19 @@ ${body}
 </html>
 `;
 
-const guideList = (list) => `<ul class="list">${list.map(g => `<li><a href=".${g.path}"><b>${esc(g.short)}</b><span>${esc(g.summary)}</span></a></li>`).join('')}</ul>`;
+const guideList = (list) => `<ul class="list">${list.map(g => `<li><a href=".${g.path}"${g.lang ? ` lang="${g.lang}" hreflang="${g.lang}"` : ''}><b>${esc(g.short)}</b><span>${esc(g.summary)}</span></a></li>`).join('')}</ul>`;
+
+const trail = (g) => {
+  const other = g.alternate && pages.guides.find(x => x.path === g.alternate);
+  return `<p class="trail"><a href="./guides">${pages.index.short}</a>${other ? ` · <a href=".${other.path}" lang="${other.lang || 'en'}" hreflang="${other.lang || 'en'}">${other.lang === 'bn' ? 'বাংলায় পড়ুন' : 'Read in English'}</a>` : ''}</p>\n`;
+};
 
 /** Every guide page: { 'font-to-svg.html': '<!doctype html>…' }. */
 const guidePages = () => {
   const out = {};
   pages.guides.forEach((g) => {
     const body = fs.readFileSync(path.join(__dirname, 'guides', `${g.file}.html`), 'utf8');
-    out[`${g.file}.html`] = guidePage(g, `${body}<h2>More guides</h2>\n${guideList(pages.guides.filter(x => x !== g))}`);
+    out[`${g.file}.html`] = guidePage(g, `${trail(g)}${body}<p class="date">${g.lang === 'bn' ? 'হালনাগাদ' : 'Updated'} <time datetime="${g.updated}">${new Date(`${g.updated}T00:00:00Z`).toLocaleDateString(g.lang === 'bn' ? 'bn-BD' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</time></p>\n<h2>${g.lang === 'bn' ? 'আরও গাইড' : 'More guides'}</h2>\n${guideList(pages.guides.filter(x => x !== g))}`);
   });
   out[`${pages.index.file}.html`] = guidePage(pages.index, `<h1>Guides</h1>\n<p class="lead">Short guides to working with fonts in the browser. No account, nothing to install.</p>\n${guideList(pages.guides)}`);
   return out;
@@ -91,7 +123,7 @@ const guidePages = () => {
 
 const sitemap = () => `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${[...Object.values(pages.app), pages.index, ...pages.guides].map(p => `  <url><loc>${url(p.path)}</loc></url>`).join('\n')}
+${[...Object.values(pages.app), pages.index, ...pages.guides].map(p => `  <url><loc>${url(p.path)}</loc>${p.updated ? `<lastmod>${p.updated}</lastmod>` : ''}</url>`).join('\n')}
 </urlset>
 `;
 
@@ -101,8 +133,14 @@ const robots = () => `# Search engines and AI assistants are welcome.\nUser-agen
 const extraFiles = (indexHtml) => ({
   ...Object.fromEntries(Object.keys(pages.app).filter(id => id !== 'home').map(id => [`${pages.app[id].path.slice(1)}.html`, appPage(indexHtml, id)])),
   ...guidePages(),
+  '404.html': guidePage({ path: '/404', title: `Page not found | ${pages.name}`, description: 'There is nothing at this address.' }, `<h1>There is nothing here</h1>\n<p class="lead">The address may have changed. Go to <a href="/">the app</a> or the <a href="/studio">Studio</a>, or read a guide:</p>\n${guideList(pages.guides)}`)
+    .replace(/\n\s*<meta name="robots"[^>]*>/, '').replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex" />').replace(/(href|src)="\.\//g, '$1="/'),
+  [`${pages.indexNowKey}.txt`]: pages.indexNowKey,
   'sitemap.xml': sitemap(),
   'robots.txt': robots(),
 });
 
-module.exports = { pages, appPage, guidePages, sitemap, robots, extraFiles };
+// The addresses a build serves. Old and doubled ones lead to the one address search engines know.
+const served = () => [...Object.values(pages.app).slice(1), pages.index, ...pages.guides].map(p => p.path);
+
+module.exports = { pages, appPage, guidePages, sitemap, robots, extraFiles, served };

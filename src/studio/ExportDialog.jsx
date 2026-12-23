@@ -1,13 +1,14 @@
 // Export: pick what the font is for (web, desktop, another font app), check the report, download.
 
 import React, { useState } from 'react';
-import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType } from 'lucide-react';
+import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, Bold } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
 import { isVariable } from '../fontlab/engine/project';
-import { hasHinting } from '../fontlab/engine/autohint';
+import HintingField from './HintingField';
+import { defaultHinting } from './hinting';
 import { glyphsWithOverlaps, pathOpsReady } from '../fontlab/engine/pathops';
 import { buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
 import { fieldCls, labelCls } from './styles';
@@ -20,12 +21,12 @@ const PRESETS = [
   { id: 'ufo', label: 'For other font apps', icon: FileArchive, text: 'UFO source (Glyphs, FontForge, FontLab, RoboFont, fontmake), in a ZIP.' },
 ];
 
-const ExportDialog = ({ doc, issues, onClose, onShowProblems }) => {
+const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles }) => {
   const project = doc.project;
   const variable = isVariable(project);
   const [preset, setPreset] = useState(() => localStorage.getItem(`gsx-export-${doc.id}`) || 'ttf');
   const [stem, setStem] = useState(() => defaultFileStem(project));
-  const [hinting, setHinting] = useState('keep');
+  const [hinting, setHinting] = useState(() => defaultHinting(project));
   const [overlaps, setOverlaps] = useState(true);
   const [busy, setBusy] = useState(false);
   const errors = issues.filter(i => i.severity === 'error');
@@ -68,18 +69,18 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems }) => {
                 <span><span className="block text-sm font-medium text-gray-900 dark:text-white">{p.label}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{p.text}</span></span>
               </button>
             ))}
+            {!variable && onStyles && (
+              <button type="button" onClick={onStyles} className="w-full flex gap-2.5 p-2.5 rounded-lg text-left hover:bg-gray-50 dark:hover:bg-gray-800">
+                <Bold size={17} className="shrink-0 mt-0.5 text-gray-400" />
+                <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Bold, Italic, whole family…</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">Make the other styles from this one and download them together.</span></span>
+              </button>
+            )}
           </div>
           <div className="p-4 space-y-4">
             {preset !== 'ufo' && (
               <div className="grid sm:grid-cols-2 gap-3">
                 <label className="block"><span className={labelCls}>File name</span><input value={stem} onChange={(e) => setStem(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
-                <label className="block"><span className={labelCls}>Hinting (sharper small text on Windows)</span>
-                  <select value={hinting} onChange={(e) => setHinting(e.target.value)} className={cn(fieldCls, 'mt-0.5')}>
-                    <option value="keep">{hasHinting(project) ? 'Keep the font’s own' : 'None'}</option>
-                    {!variable && <option value="auto">Add simple hinting</option>}
-                    {hasHinting(project) && <option value="none">Remove it (smaller file)</option>}
-                  </select>
-                </label>
+                <HintingField project={project} value={hinting} onChange={setHinting} format={preset} />
                 {preset !== 'web' && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
               </div>
             )}

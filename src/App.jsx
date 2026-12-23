@@ -2,7 +2,6 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useR
 import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2, RotateCcw, Loader2, Search, CheckSquare, Copy, Filter, Settings2, Sparkles, Keyboard, ZoomIn, ZoomOut, Package, Menu, FlaskConical, CheckCircle2, Minimize2, History, Move, Maximize2, FileDown, MonitorDown,
 } from 'lucide-react';
-import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import toast, { Toaster } from 'react-hot-toast';
 import { onInstallChange, installApp } from './pwa';
@@ -14,13 +13,13 @@ import { navOf, navItem } from './utils/nav';
 import GlyphCard from './components/GlyphCard';
 import BlockSection from './components/BlockSection';
 import PaginationControls from './components/PaginationControls';
-import TypeTester from './components/TypeTester';
 import { forgetClosedFonts } from './utils/testerFaces';
 import GlyphInspector from './components/GlyphInspector';
 import FontOverview from './components/FontOverview';
 import DownloadSheet from './components/DownloadSheet';
 import { SubsetDialog, SpriteDialog } from './components/ExportDialogs';
 import ViewErrorBoundary from './components/ViewErrorBoundary';
+const TypeTester = lazy(() => import('./components/TypeTester'));
 const KerningView = lazy(() => import('./components/KerningView'));
 const SpecimenView = lazy(() => import('./components/SpecimenView'));
 const CompareStudio = lazy(() => import('./components/CompareStudio'));
@@ -242,7 +241,7 @@ export default function GlyphScopeX() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([import('./blocks'), import('./unicodeNames')])
+    const load = () => Promise.all([import('./blocks'), import('./unicodeNames')])
       .then(([blocksModule, namesModule]) => {
         if (!cancelled) setUnicodeData({ blocks: blocksModule.UNICODE_BLOCKS, names: namesModule.createNameLookup() });
       })
@@ -253,7 +252,9 @@ export default function GlyphScopeX() {
           toast.error('Unicode block/name data could not be loaded.');
         }
       });
-    return () => { cancelled = true; };
+    // the names are a large file that only a font needs: the first page is drawn before it is fetched
+    const timer = setTimeout(load, document.documentElement.classList.contains('been-here') ? 0 : 1500);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, []);
 
   useEffect(() => {
@@ -1566,7 +1567,7 @@ export default function GlyphScopeX() {
     const total = targets.length;
     const toastId = toast.loading(`Exporting ${total} glyphs… 0%`);
     try {
-      const zip = new JSZip();
+      const zip = new (await import('jszip')).default();
       const fontName = exportFontName();
       const rootName = sanitizeFileName(`${fontName} - ${label}`.replace(/\s+/g, ' '));
       const root = zip.folder(rootName);
@@ -1782,7 +1783,7 @@ export default function GlyphScopeX() {
       if (files.length === 1) {
         saveAs(new Blob([files[0].data], { type: isCffData(files[0].data) ? 'font/otf' : 'font/ttf' }), files[0].name);
       } else {
-        const zip = new JSZip();
+        const zip = new (await import('jszip')).default();
         files.forEach(f => zip.file(f.name, f.data));
         saveAs(await zip.generateAsync({ type: 'blob' }), `${sanitizeFileName(familyName.replace(/\s+/g, '_'))}_instances.zip`);
       }
@@ -1933,7 +1934,7 @@ export default function GlyphScopeX() {
       const { sfntToWoff2 } = await import('./utils/woff2');
       const base = cssFileBase;
       const sfnt = activeFont.buffer;
-      const zip = new JSZip();
+      const zip = new (await import('jszip')).default();
       const folder = zip.folder(`${base} webfont`);
       folder.file(`${base}.css`, generatedCSS);
       folder.file(`${base}.woff2`, await sfntToWoff2(sfnt));
@@ -2701,7 +2702,7 @@ export default function GlyphScopeX() {
                   </Suspense>
                 </ViewErrorBoundary>
               )}
-              {viewMode === 'tester' && <ViewErrorBoundary key={`tester-${testerKey}`} onClose={showAll}><TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} settingsSlot={testerSlot} exportSlot={testerExportSlot} onOpenFonts={handleFileUpload} onShowSettings={() => { setTesterTab('customize'); setIsSidebarOpen(true); }} /></ViewErrorBoundary>}
+              {viewMode === 'tester' && <ViewErrorBoundary key={`tester-${testerKey}`} onClose={showAll}><Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}><TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} settingsSlot={testerSlot} exportSlot={testerExportSlot} onOpenFonts={handleFileUpload} onShowSettings={() => { setTesterTab('customize'); setIsSidebarOpen(true); }} /></Suspense></ViewErrorBoundary>}
 
               {(viewMode === 'block' || viewMode === 'errors') && (
                 <div>

@@ -6,7 +6,7 @@ const site = createRequire(import.meta.url)('../site/build.js');
 const { PAGES } = await import('../src/utils/route');
 const index = fs.readFileSync('index.html', 'utf8');
 const files = site.extraFiles(index);
-const rewrites = JSON.parse(fs.readFileSync('vercel.json', 'utf8')).rewrites;
+const { rewrites, redirects } = JSON.parse(fs.readFileSync('vercel.json', 'utf8'));
 const listed = [...Object.values(site.pages.app), site.pages.index, ...site.pages.guides];
 
 describe('pages for search engines', () => {
@@ -25,6 +25,34 @@ describe('pages for search engines', () => {
   it('serves each address from a file the build writes', () => {
     listed.filter(p => p.path !== '/').forEach(p => expect(rewrites.map(r => r.source)).toContain(p.path));
     rewrites.forEach(({ destination }) => expect([...Object.keys(files), 'index.html']).toContain(destination.slice(1)));
+  });
+
+  it('sends doubled and old addresses to the one that counts', () => {
+    const doubled = redirects.find(r => r.source.endsWith('.html') && r.source.includes(':page')).source;
+    site.served().forEach(p => expect(doubled).toMatch(new RegExp(`[(|]${p.slice(1)}[)|]`)));
+    expect(redirects.find(r => r.source === '/lab').destination).toBe('/studio');
+  });
+
+  it('links the two languages of a guide both ways and marks their language', () => {
+    site.pages.guides.filter(g => g.alternate).forEach((g) => {
+      const other = site.pages.guides.find(x => x.path === g.alternate);
+      expect(other.alternate).toBe(g.path);
+      [g, other].forEach(p => expect(files[`${g.file}.html`]).toContain(`hreflang="${p.lang || 'en'}" href="${site.pages.origin}${p.path}"`));
+      expect(files[`${g.file}.html`]).toContain(`<html lang="${g.lang || 'en'}">`);
+    });
+  });
+
+  it('keeps titles and descriptions within what a results page shows', () => {
+    listed.forEach((p) => { expect(p.title.length, p.title).toBeLessThanOrEqual(62); expect(p.description.length, p.path).toBeLessThanOrEqual(210); });
+  });
+
+  it('writes structured data that parses', () => {
+    Object.values(files).join('').match(/<script type="application\/ld\+json">.*?<\/script>/gs).forEach(t => expect(JSON.parse(t.replace(/<\/?script[^>]*>/g, ''))['@graph'].length).toBe(2));
+  });
+
+  it('keeps the page for a wrong address out of the results', () => {
+    expect(files['404.html']).toContain('content="noindex"');
+    expect(files['404.html']).not.toContain('canonical');
   });
 
   it('uses the addresses the app itself uses', () => {

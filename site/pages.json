@@ -1,31 +1,32 @@
 {
   "origin": "https://glyphscopex.vercel.app",
   "name": "GlyphScopeX",
+  "indexNowKey": "d0d783e14932d6129b50be4600b2bcf5",
   "app": {
     "home": {
       "path": "/",
-      "title": "GlyphScopeX – Free online font editor, glyph viewer & font maker",
+      "title": "Free online font editor and glyph viewer | GlyphScopeX",
       "description": "Open a font in your browser to see every glyph, export SVG or PNG, compare and test fonts, or draw your own font with conjuncts, kerning and OpenType features. Free, open source, nothing is uploaded.",
-      "heading": "GlyphScopeX: explore, edit and make fonts in the browser",
+      "heading": "See, edit and make fonts in your browser",
       "text": "Open a TTF, OTF, WOFF or WOFF2 font to see every glyph and save it as SVG or PNG. Test type, compare fonts, make subsets and webfont kits, join two fonts, or draw a new font in the Studio, in Bangla and other scripts as well as Latin. Free and open source. Fonts stay on your device."
     },
     "tester": {
       "path": "/typetester",
-      "title": "Type Tester – try fonts on your own text | GlyphScopeX",
+      "title": "Font tester: try fonts on your own text | GlyphScopeX",
       "description": "Try your own TTF, OTF, WOFF and WOFF2 fonts on any text: list, overlay and waterfall views, OpenType features on and off, exact Bangla and other complex shaping, SVG and PNG export.",
       "heading": "Type Tester: try fonts on your own text",
       "text": "See several fonts in a list, laid over each other or as a waterfall of sizes. Turn OpenType features on and off, find missing characters, and save the result as SVG or PNG. Text is shaped with HarfBuzz, so Bangla and other complex scripts show exactly."
     },
     "compare": {
       "path": "/compare",
-      "title": "Compare fonts side by side online | GlyphScopeX",
+      "title": "Compare two fonts side by side | GlyphScopeX",
       "description": "Put two fonts side by side: metrics, glyphs, language coverage, features and your own text. Works with TTF, OTF, WOFF and WOFF2 files, in your browser.",
       "heading": "Compare two fonts side by side",
       "text": "Open two font files to compare their metrics, glyphs, coverage, features and how the same text looks in each. Nothing is uploaded."
     },
     "lab": {
       "path": "/studio",
-      "title": "Studio – make or edit a font online, free | GlyphScopeX",
+      "title": "Font maker: draw or edit a font online, free | GlyphScopeX",
       "description": "Draw a new font or edit one you have: pen and brush, letters from photos, conjuncts, kerning, OpenType features, variable fonts. Export TTF, OTF, WOFF2 or UFO. Free, in the browser.",
       "heading": "Studio: make a font, or change one you have",
       "text": "Draw with a pen or brush, trace letters from photos, build conjuncts from their letters, space and kern, add OpenType features, and export TTF, OTF, WOFF2 or UFO. 296 languages to start from, Bangla among them."
@@ -35,33 +36,66 @@
     {
       "path": "/bangla-font-maker",
       "file": "bangla-font-maker",
-      "title": "How to make a Bangla font, with conjuncts – free, online",
+      "title": "Bangla font maker: make a Bangla font online, free",
       "description": "Make a Bangla font step by step in the browser: draw the letters or photograph them, build conjuncts (juktakkhor), test them in real words and export TTF or WOFF2.",
       "short": "Make a Bangla font",
-      "summary": "From the first letter to conjuncts and a font file you can install."
+      "summary": "From the first letter to conjuncts and a font file you can install.",
+      "alternate": "/bangla-font-toiri",
+      "updated": "2026-12-23"
+    },
+    {
+      "path": "/handwriting-to-font",
+      "file": "handwriting-to-font",
+      "title": "Turn your handwriting into a font, free, from a photo",
+      "description": "Write the letters on paper, take a photo and get a font you can type with. Works for English, Bangla and other scripts, with no template and no upload.",
+      "short": "Turn your handwriting into a font",
+      "summary": "From a photo of a notebook page to a font you can install.",
+      "updated": "2026-12-23"
     },
     {
       "path": "/font-to-svg",
       "file": "font-to-svg",
-      "title": "Convert a font to SVG or PNG – every glyph, free",
+      "title": "Font to SVG: save every glyph as SVG or PNG, free",
       "description": "Turn the glyphs of a TTF, OTF, WOFF or WOFF2 font into separate SVG or PNG files, one at a time or all together in a ZIP. In the browser, nothing uploaded.",
       "short": "Turn a font into SVG or PNG files",
-      "summary": "One glyph, a selection or the whole font, named the way you want."
+      "summary": "One glyph, a selection or the whole font, named the way you want.",
+      "updated": "2026-12-23"
     },
     {
       "path": "/merge-fonts",
       "file": "merge-fonts",
-      "title": "Merge two fonts into one – such as Bangla and English",
+      "title": "Merge two fonts into one, such as Bangla and English",
       "description": "Join two fonts into one file in the browser: take English letters into a Bangla font or any script into another, matched in size, with shaping rules and kerning kept.",
       "short": "Join two fonts into one",
-      "summary": "English letters in a Bangla font, or any two scripts, matched in size."
+      "summary": "English letters in a Bangla font, or any two scripts, matched in size.",
+      "updated": "2026-12-23"
+    },
+    {
+      "path": "/ttf-to-woff2",
+      "file": "ttf-to-woff2",
+      "title": "TTF to WOFF2: convert and subset fonts for the web",
+      "description": "Convert TTF or OTF to WOFF2 in the browser, get the CSS, and make the font smaller by keeping only the characters you use, with shaping rules intact.",
+      "short": "Convert TTF to WOFF2 and make it smaller",
+      "summary": "A webfont kit, a subset, and the CSS to go with them.",
+      "updated": "2026-12-23"
+    },
+    {
+      "path": "/bangla-font-toiri",
+      "file": "bangla-font-toiri",
+      "lang": "bn",
+      "alternate": "/bangla-font-maker",
+      "title": "বাংলা ফন্ট তৈরি করার নিয়ম: যুক্তাক্ষরসহ, বিনামূল্যে",
+      "description": "ব্রাউজারেই নিজের বাংলা ফন্ট বানান। অক্ষর আঁকা বা খাতার ছবি থেকে নেওয়া, যুক্তাক্ষর তৈরি, পরীক্ষা ও TTF ফাইল নামানো, ধাপে ধাপে।",
+      "short": "বাংলা ফন্ট তৈরি করার নিয়ম",
+      "summary": "প্রথম অক্ষর থেকে যুক্তাক্ষর ও ফন্ট ফাইল পর্যন্ত।",
+      "updated": "2026-12-23"
     }
   ],
   "index": {
     "path": "/guides",
     "file": "guides",
-    "title": "Guides – GlyphScopeX",
-    "description": "Short guides to working with fonts in the browser: make a Bangla font, turn a font into SVG files, and join two fonts into one.",
+    "title": "Font guides: make, convert and join fonts | GlyphScopeX",
+    "description": "Short guides to working with fonts in the browser: make a Bangla font, turn handwriting into a font, save glyphs as SVG, join two fonts, convert to WOFF2.",
     "short": "Guides"
   }
 }

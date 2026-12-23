@@ -4,7 +4,7 @@
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine } from 'lucide-react';
+import { ChevronLeft, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn, plural } from '../utils/utils';
 import { familyName, glyphBounds } from '../fontlab/engine/project';
@@ -55,6 +55,7 @@ const GenerateDialog = lazy(() => import('./GenerateDialog'));
 
 // Pages from the earlier Font Lab that still do their job inside Studio tabs
 const InfoTab = lazy(() => import('./InfoTab'));
+const StylesTab = lazy(() => import('./StylesTab'));
 const FeaturesTab = lazy(() => import('./FeaturesTab'));
 const CheckMode = lazy(() => import('../fontlab/CheckMode'));
 
@@ -66,6 +67,7 @@ const PAGE_TABS = {
   conjunct: { label: 'Conjuncts', icon: Combine },
   features: { label: 'Features', icon: Replace },
   kerning: { label: 'Kerning', icon: Columns2 },
+  styles: { label: 'Styles', icon: Bold },
   info: { label: 'Info', icon: FileText },
 };
 const defaultText = (p) => spacingText(mainScriptOf(p));
@@ -451,6 +453,7 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
     add('font', [
       { id: 'tab-progress', label: 'Progress', run: () => patchUi({ active: 'progress' }) },
       { id: 'tab-font', label: 'All glyphs', keys: 'Alt+1', run: () => patchUi({ active: 'font' }) },
+      { id: 'tab-styles', label: 'Styles: Bold, Italic and other weights', hint: 'Make a family from this font: light, medium, semibold, bold, black, oblique', run: () => openTab('styles') },
       { id: 'tab-info', label: 'Font info: names, line spacing, licence', keys: 'Alt+I', run: () => openTab('info') },
       { id: 'problems', label: 'Problems', keys: 'Alt+P', run: () => setProblemsOpen(o => !o) },
     ]);
@@ -583,6 +586,8 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
           gridNames={[...gridSel].map(g => project.glyphs[g]?.name).filter(Boolean)} onEditGlyph={openGlyph} />
       </Suspense>
     );
+  } else if (tab.type === 'styles') {
+    body = <Suspense fallback={<Loading />}><StylesTab project={project} doc={doc} projects={docApi.projects} tab={tab} setTab={(patch) => setTab(tab.id, patch)} onOpenProject={docApi.openProjectObject} onOpenSaved={docApi.openSaved} /></Suspense>;
   } else if (tab.type === 'info') {
     body = <Suspense fallback={<Loading />}><InfoTab project={project} apply={apply} compiled={compiled} tab={tab} setTab={(patch) => setTab(tab.id, patch)} onOpenProject={docApi.openProjectObject} onShowGlyphs={showGlyphs} /></Suspense>;
   }
@@ -708,7 +713,7 @@ const StudioEditor = ({ docApi, openAt = null, startWith = null, onHome, onAddFo
         <PicturesDialog project={pictures.gid !== null ? shown : project} apply={pictures.gid !== null ? applyShown : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} onClose={() => setPictures(null)}
           onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } patchUi({ tool: traced ? 'points' : 'image' }); openGlyph(gid); }} />
       )}
-      {dialog === 'export' && <ExportDialog doc={doc} issues={issues} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} />}
+      {dialog === 'export' && <ExportDialog doc={doc} issues={issues} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onStyles={() => { setDialog(null); openTab('styles'); }} />}
     </div>
   );
 };

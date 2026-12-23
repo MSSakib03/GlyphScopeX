@@ -17,7 +17,7 @@ export const withoutHidden = (project) => {
 
 /**
  * The font file for a project, in a format. `hinting`: 'keep' the font's own, 'auto' for simple
- * hinting made here (static fonts), or 'none'. `dropHinting` is the older way to say 'none'.
+ * hinting made here (static fonts), 'smooth' to ask for smoothing at every size without any, or 'none'. `dropHinting` is the older way to say 'none'.
  */
 export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false, removeOverlaps = false } = {}) => {
   let source = withoutHidden(project);
@@ -29,7 +29,10 @@ export const buildFontFile = async (project, { format = 'ttf', dropHinting = fal
     if (gids.length && !source.gvarInfo) source = removeOverlapsIn(source, gids).project;
   }
   if (source !== project) compact = true;
-  if (hinting === 'auto') { const { autohint } = await import('./engine/autohint'); source = autohint(project).project; }
+  if (format !== 'otf' && (hinting === 'auto' || hinting === 'smooth')) {
+    const { autohint, smoothOnly } = await import('./engine/autohint');
+    source = hinting === 'auto' ? autohint(source).project : smoothOnly(source);
+  }
   dropHinting = hinting === 'none';
   if (format === 'otf') {
     // PostScript (CFF) outlines; removed glyphs stay as empty slots so glyph ids don't move
@@ -87,6 +90,24 @@ export const buildWebKit = async (project, { stem = defaultFileStem(project), hi
     { fileName: `${stem}.css`, buffer: new TextEncoder().encode(css) }, { fileName: 'index.html', buffer: new TextEncoder().encode(html) },
   ]);
   return { blob, fileName: `${stem}-webfont.zip` };
+};
+
+/**
+ * A family in one ZIP: a file for each style, and for websites a CSS file that names them all.
+ * @param {{ project: object, name: string }[]} styles
+ * @returns {Promise<{ blob: Blob, fileName: string }>}
+ */
+export const buildFamilyZip = async (styles, { family, format = 'ttf', hinting = 'smooth' }) => {
+  const web = format === 'web'; const ext = web ? 'woff2' : format;
+  const stem = (sanitizeFileName(family) || 'Family').replace(/\s+/g, '-');
+  const files = []; let css = `/* ${family}: made with GlyphScopeX */\n`;
+  for (const { project, name } of styles) {
+    const fileName = `${stem}-${name.replace(/\s+/g, '')}.${ext}`;
+    files.push({ fileName, buffer: await buildFontFile(project, { format: ext, hinting, compact: true, removeOverlaps: true }) });
+    css += `@font-face {\n  font-family: "${family.replace(/"/g, '')}";\n  src: url("${fileName}") format("woff2");\n  font-weight: ${project.os2.usWeightClass || 400};\n  font-style: ${/italic|oblique/i.test(name) ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
+  }
+  if (web) files.push({ fileName: `${stem}.css`, buffer: new TextEncoder().encode(css) });
+  return { blob: await zipFiles(files), fileName: `${stem}-family.zip` };
 };
 
 /** Several files in one ZIP. */
