@@ -20,6 +20,13 @@ export const installApp = async () => {
 export const canWorkOffline = () => typeof navigator !== 'undefined' && 'serviceWorker' in navigator
   && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1');
 
+const TAB_LOCK = 'glyphscopex-tab';
+/** Every tab holds a shared lock as long as it is open, so a tab can tell whether it is alone. */
+const holdTabLock = () => { navigator.locks?.request(TAB_LOCK, { mode: 'shared' }, () => new Promise(() => {})).catch(() => {}); };
+const isOnlyTab = async () => {
+  try { return (await navigator.locks.query()).held.filter(l => l.name === TAB_LOCK).length <= 1; } catch { return false; }
+};
+
 /**
  * Register the service worker.
  * @param {{ onReady?: () => void, onUpdate?: (apply: () => void) => void }} handlers
@@ -31,6 +38,7 @@ export const startPwa = ({ onReady, onUpdate } = {}) => {
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; tellInstall(); });
   window.addEventListener('appinstalled', () => { installEvent = null; tellInstall(); });
   if (!import.meta.env.PROD || !canWorkOffline()) return;
+  holdTabLock();
   let firstTime = !navigator.serviceWorker.controller;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -42,7 +50,18 @@ export const startPwa = ({ onReady, onUpdate } = {}) => {
   });
   const watch = (reg) => {
     const offer = (worker) => onUpdate?.(() => worker.postMessage('skip-waiting'));
-    if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+    // Opened or refreshed with a new version ready: nothing has been done on the page yet, so it is
+    // taken at once. With other tabs open it is only offered, as taking it reloads them too.
+    if (reg.waiting && navigator.serviceWorker.controller) {
+      const ready = reg.waiting;
+      isOnlyTab().then((alone) => { if (alone) ready.postMessage('skip-waiting'); else offer(ready); });
+    }
+    // a tab that stays open for days hears of new versions as well
+    let asked = Date.now();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || Date.now() - asked < 3600000) return;
+      asked = Date.now(); reg.update().catch(() => { /* offline */ });
+    });
     reg.addEventListener('updatefound', () => {
       const worker = reg.installing;
       worker?.addEventListener('statechange', () => {

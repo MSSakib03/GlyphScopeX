@@ -13,7 +13,7 @@ describe('side bearings of a curve whose handles stand outside the ink', () => {
     gid = p0.glyphs.findIndex(g => g.unicodes.includes(97));
     p = setOutline(p0, gid, { contours: [[on(100, 0), off(33, 101), off(33, 299), on(100, 400), on(303, 400), on(303, 0)]] });
   });
-  const sides = (q) => { const b = inkBounds(q, gid); return [Math.round(b.xMin), Math.round(q.glyphs[gid].advance - b.xMax)]; };
+  const sides = (q) => { const b = inkBounds(q, gid); return [Math.round(b.xMin) + 0, Math.round(q.glyphs[gid].advance - b.xMax) + 0]; };
   it('read as they were typed', () => {
     for (const [l, r] of [[40, 30], [0, 0], [-25, 11], [51, -7]]) expect(sides(setSpacing(p, gid, { lsb: l, rsb: r }))).toEqual([l, r]);
   });
