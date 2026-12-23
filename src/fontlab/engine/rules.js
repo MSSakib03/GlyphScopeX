@@ -2,6 +2,9 @@
 // kerning pairs (GPOS). They are kept with the project as data and joined to the font's own
 // layout each time the font is built, so they can be changed or removed later.
 
+import { cursLookup, hasCurs } from './joins';
+import { formSubtables } from './variants';
+import { fitSubtables } from './headline';
 import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
 import { buildAnchorLookups, gdefWithMarks } from './anchors';
 import { gdefWithDesign, hasGdefEdits } from './gdef';
@@ -88,10 +91,16 @@ const idsOf = (p, names) => {
 export const buildRuleTables = (p, rules = p.rules || []) => {
   const problems = [];
   const sub = new Map(); // feature|flag → { ligs: [], singles: Map, multi, alts, ctx: [] }
-  const slot = (r) => { const k = `${r.feature}|${r.flag || 0}`; if (!sub.has(k)) sub.set(k, { tag: r.feature, flag: r.flag || 0, ligs: [], singles: new Map(), multi: new Map(), alts: new Map(), ctx: [] }); return sub.get(k); };
+  const slot = (r) => { const k = `${r.feature}|${r.flag || 0}`; if (!sub.has(k)) sub.set(k, { tag: r.feature, flag: r.flag || 0, ligs: [], singles: new Map(), multi: new Map(), alts: new Map(), ctx: [], runs: [] }); return sub.get(k); };
+  const byName = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, i); });
   // kerning from the source data (groups expanded), then pairs written as rules
   const pairs = flattenKerning(p); // left → [[right, value]]
   rules.forEach((r, index) => {
+    if (['cycle', 'edge', 'fit'].includes(r.kind)) { // several subtables tried in order, in one lookup
+      const subs = r.kind === 'fit' ? fitSubtables(p, r, byName) : formSubtables(p, r, byName);
+      if (!subs.length) problems.push({ index, message: 'The glyphs of this rule are no longer in the font.' }); else slot(r).runs.push({ rank: r.kind === 'edge' ? 0 : 1, subs });
+      return;
+    }
     if (r.kind === 'ctx') {
       const sets = (list) => (list || []).map(names => idsOf(p, names));
       const all = [...(r.backtrack || []), ...r.input, ...(r.lookahead || [])].flat();
@@ -144,6 +153,7 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
       const f = sub.get(k); const idx = byTag.get(f.tag) || byTag.set(f.tag, []).get(f.tag);
       const flag = f.flag;
       // rules in context first: they look at the glyphs before the plain rules change them
+      f.runs.sort((a, b) => a.rank - b.rank).forEach((c) => { idx.push(lookups.length); lookups.push({ type: 6, flag, runs: c.subs }); });
       f.ctx.forEach((c) => { idx.push(lookups.length); lookups.push({ type: 6, flag, ctx: c }); });
       if (f.ligs.length) { idx.push(lookups.length); lookups.push({ type: 4, flag, subtables: [ligatureSubtable(f.ligs)] }); }
       if (f.singles.size) { idx.push(lookups.length); lookups.push({ type: 1, flag, subtables: [singleSubtable(f.singles)] }); }
@@ -151,7 +161,9 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
       if (f.alts?.size) { idx.push(lookups.length); lookups.push({ type: 3, flag, subtables: [alternateSubtable(f.alts)] }); }
     });
     // the single substitutions that rules in context call go after every feature's lookups
+    const single = (map) => { nested.push({ type: 1, flag: 0, subtables: [singleSubtable(map)] }); return lookups.length + nested.length - 1; };
     lookups.forEach((l) => {
+      if (l.runs) { l.subtables = l.runs.map(c => chainSubtable({ ...c, records: c.map ? [{ seq: 0, lookup: single(c.map) }] : [] })); delete l.runs; return; }
       if (!l.ctx) return;
       const at = lookups.length + nested.length;
       nested.push({ type: 1, flag: 0, subtables: [singleSubtable(l.ctx.map)] });
@@ -168,6 +180,8 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
   const anchors = buildAnchorLookups(p, p.anchors || [], posLookups.length);
   posLookups.push(...anchors.lookups);
   anchors.features.forEach(f => posFeatures.push(f));
+  const curs = cursLookup(p); // letters that join at places of their own
+  if (curs) { posFeatures.push({ tag: 'curs', lookups: [posLookups.length] }); posLookups.push(curs); }
   const GPOS = posLookups.length ? writeLayout('GPOS', ruleScriptsOf(p), posFeatures, posLookups) : null;
   return { GSUB, GPOS, problems, anchorProblems: anchors.problems, marks: anchors.marks, bases: anchors.bases };
 };
@@ -175,7 +189,7 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
 /** The font's own GSUB and GPOS with the rules joined in (glyph ids already match). */
 export const withRules = (p, tables) => {
   if (!hasUserLayout(p)) return tables;
-  if (!(p.rules?.length || hasKerning(p) || p.anchors?.length)) { const own = gdefWithDesign(p, tables.GDEF || null); return own ? { ...tables, GDEF: own } : tables; }
+  if (!(p.rules?.length || hasKerning(p) || p.anchors?.length || hasCurs(p))) { const own = gdefWithDesign(p, tables.GDEF || null); return own ? { ...tables, GDEF: own } : tables; }
   const { GSUB, GPOS, marks, bases } = buildRuleTables(p);
   const out = { ...tables };
   if (GSUB) out.GSUB = mergeLayout('GSUB', tables.GSUB || null, GSUB, { glyphOffset: 0 });
@@ -188,7 +202,7 @@ export const withRules = (p, tables) => {
 };
 
 /** Whether the project has rules or anchors of its own to join to the font's. */
-export const hasUserLayout = (p) => !!(hasGdefEdits(p) || p.rules?.length || hasKerning(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
+export const hasUserLayout = (p) => !!(hasGdefEdits(p) || p.rules?.length || hasKerning(p) || hasCurs(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
 
 // Rules travel inside the saved project as a private table, never in a downloaded font.
 export const RULES_TAG = 'GSXr';

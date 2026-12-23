@@ -11,6 +11,8 @@
 import { sourceOf, setSource, setMeta, metaOf } from './source';
 import { addGlyph } from './edits';
 import { Reader } from './binary';
+import { exactBounds } from './outline';
+import { gradientColr } from './colorGradients';
 
 export const FOREGROUND = -1;
 const DEFAULT_PALETTE = ['#E63946FF', '#F4A261FF', '#2A9D8FFF', '#264653FF', '#8E44ADFF', '#F1C40FFF'];
@@ -143,8 +145,21 @@ export const moveColorLayer = (p, gid, index, by) => {
 // Tables
 // ---------------------------------------------------------------------------
 
-/** COLR version 0 and CPAL version 0 from the project, or null when it has no colour glyphs. */
-export const writeColorTables = (p) => {
+/**
+ * A gradient for a layer, kept in `meta.paints` by the layer's glyph name:
+ * { type: 'linear' | 'radial', to: palette index, angle } (from the layer's own colour to `to`). null: plain.
+ */
+export const setLayerPaint = (p, gid, layer, paint) => { const all = { ...(metaOf(p.glyphs[gid]).paints || {}) }; if (paint) all[layer] = paint; else delete all[layer]; return setMeta(p, [gid], { paints: Object.keys(all).length ? all : undefined }); };
+/** Where a gradient runs over a drawing: { x0, y0, x1, y1 } or, for a round one, { cx, cy, r }. */
+export const paintLine = (contours, paint) => {
+  const b = exactBounds(contours) || { xMin: 0, yMin: 0, xMax: 1, yMax: 1 }; const cx = (b.xMin + b.xMax) / 2; const cy = (b.yMin + b.yMax) / 2; const w = b.xMax - b.xMin; const h = b.yMax - b.yMin;
+  if (paint.type === 'radial') return { cx, cy, r: Math.max(1, Math.hypot(w, h) / 2) };
+  const a = ((paint.angle ?? 90) * Math.PI) / 180; const L = (Math.abs(Math.cos(a)) * w + Math.abs(Math.sin(a)) * h) / 2 || 1;
+  return { x0: cx - Math.cos(a) * L, y0: cy - Math.sin(a) * L, x1: cx + Math.cos(a) * L, y1: cy + Math.sin(a) * L };
+};
+
+/** COLR (version 1 when a layer has a gradient, with version 0 for older apps inside) and CPAL from the project, or null when it has no colour glyphs. */
+export const writeColorTables = (p, { flat = false } = {}) => {
   if (!hasColorGlyphs(p)) return null;
   const ids = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !ids.has(g.name)) ids.set(g.name, i); });
   const pals = palettesOf(ensurePalette(p));
@@ -177,7 +192,14 @@ export const writeColorTables = (p) => {
       cpal[at] = parseInt(s.slice(5, 7), 16); cpal[at + 1] = parseInt(s.slice(3, 5), 16); cpal[at + 2] = parseInt(s.slice(1, 3), 16); cpal[at + 3] = parseInt(s.slice(7, 9), 16);
     });
   });
-  return { COLR: colr, CPAL: cpal };
+  const ok = (i) => (i >= 0 && i < nColors ? i : 0xFFFF);
+  const rich = flat ? [] : p.glyphs.flatMap((g, gid) => {
+    const paints = g.meta?.paints; if (g.removed || !paints) return [];
+    const layers = (g.meta.colorLayers || []).filter(l => ids.has(l.glyph));
+    if (!layers.some(l => paints[l.glyph])) return [];
+    return [{ gid, layers: layers.map((l) => { const lg = ids.get(l.glyph); const paint = paints[l.glyph]; return { gid: lg, color: ok(l.color), ...(paint ? { paint: { ...paint, to: ok(paint.to), line: paintLine(p.glyphs[lg].contours, paint) } } : {}) }; }) }];
+  });
+  return { COLR: rich.length ? gradientColr(colr, rich) : colr, CPAL: cpal };
 };
 
 /** A font's CPAL palettes as '#RRGGBBAA' lists. */
@@ -240,7 +262,8 @@ export const colorDrawing = (p, gid, { palette = 0, fg = 'currentColor', ids = n
   const out = [];
   layers.forEach((l) => {
     const lg = ids ? ids.get(l.glyph) ?? -1 : p.glyphs.findIndex(x => x.name === l.glyph);
-    if (lg >= 0) out.push({ gid: lg, fill: l.color >= 0 && pal[l.color] ? cssColor(pal[l.color]) : fg });
+    const css = (i) => (i >= 0 && pal[i] ? cssColor(pal[i]) : fg); const paint = p.glyphs[gid].meta.paints?.[l.glyph];
+    if (lg >= 0) out.push({ gid: lg, fill: css(l.color), ...(paint ? { paint: { ...paint, from: css(l.color), toCss: css(paint.to), line: paintLine(p.glyphs[lg].contours, paint) } } : {}) });
   });
   return out.length ? out : null;
 };

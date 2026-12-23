@@ -1,0 +1,222 @@
+// Live pieces of a glyph: strokes that remember the hand's line, ends set on stems, and parts that
+// stretch. Their outlines are ordinary contours in the glyph; `glyph.meta.live` keeps what they were
+// made from, so they can be made again with another width, brush, end or size, in one glyph or in
+// all of them.
+//
+//   { id, kind: 'stroke', line, raw, size, brush, steady, tol, at }
+//   { id, kind: 'ends', base: contour, ends: [{ i, end, size, flip }], at }
+//   { id, kind: 'part', part: glyph name, x, y, w, h, flipX, flipY, at }
+//
+// `at` knows its contours by their form ([hash, x, y] of each), wherever they are in the glyph and
+// wherever they were moved. A contour changed by hand is no longer found: it stays as drawn, and
+// the piece it came from is let go.
+
+import { setOutline } from './edits';
+import { setMeta, metaOf } from './source';
+import { paintStroke } from './brushes';
+import { pathOpsReady } from './pathops';
+import { simplifyLine } from './drawTools';
+import { correctDirections, exactBounds } from './outline';
+import { inkSpans } from './stems';
+import { ENDS, putEnds } from './stemEnds';
+
+const r = Math.round;
+let seq = 0;
+const newId = () => `l${Date.now().toString(36)}${(seq++).toString(36)}`;
+
+/** A contour's form, whatever its place: [hash, first x, first y]. */
+export const formOf = (c) => {
+  let h = 2166136261; const mix = (n) => { h = Math.imul(h ^ (n & 0xFFFF), 16777619) >>> 0; };
+  const { x: x0, y: y0 } = c[0]; mix(c.length);
+  c.forEach((p) => { mix(r(p.x - x0)); mix(r(p.y - y0)); mix(p.on ? 1 : p.cubic ? 2 : 3); });
+  return [h, r(x0), r(y0)];
+};
+
+/** The live pieces of a glyph that are still whole: [{ item, idx: contour indices, dx, dy }]. */
+export const livePieces = (g) => {
+  const items = metaOf(g).live;
+  if (!items?.length || !g.contours?.length) return [];
+  const forms = g.contours.map(c => (c.length ? formOf(c) : [0, 0, 0])); const taken = new Set(); const out = [];
+  items.forEach((item) => {
+    const [h0, x0, y0] = item.at?.[0] || [];
+    const found = forms.flatMap((f, i) => (f[0] === h0 && !taken.has(i) ? [i] : [])).sort((a, b) => Math.hypot(forms[a][1] - x0, forms[a][2] - y0) - Math.hypot(forms[b][1] - x0, forms[b][2] - y0));
+    for (const i of found) {
+      const dx = forms[i][1] - x0; const dy = forms[i][2] - y0; const idx = [i];
+      const all = item.at.slice(1).every(([h, x, y]) => { const j = forms.findIndex((f, k) => !taken.has(k) && !idx.includes(k) && f[0] === h && Math.abs(f[1] - x - dx) <= 1 && Math.abs(f[2] - y - dy) <= 1); if (j >= 0) idx.push(j); return j >= 0; });
+      if (all) { idx.forEach(k => taken.add(k)); out.push({ item, idx, dx, dy }); break; }
+    }
+  });
+  return out;
+};
+export const hasLive = (p) => p.glyphs.some(g => !g.removed && g.meta?.live?.length);
+
+const shift = (c, dx, dy) => (dx || dy ? c.map(p => ({ ...p, x: p.x + dx, y: p.y + dy })) : c);
+const shiftLine = (l, dx, dy) => (dx || dy ? l.map(([x, y, ...more]) => [x + dx, y + dy, ...more]) : l);
+/** The piece as it is where it stands now. */
+export const pieceNow = ({ item, dx, dy }) => {
+  if (!dx && !dy) return item;
+  if (item.kind === 'stroke') return { ...item, line: shiftLine(item.line, dx, dy), ...(item.raw ? { raw: shiftLine(item.raw, dx, dy) } : {}) };
+  if (item.kind === 'ends') return { ...item, base: shift(item.base, dx, dy) };
+  return { ...item, x: item.x + dx, y: item.y + dy };
+};
+
+// --- strokes -----------------------------------------------------------------------------------------
+
+const one = (v) => Math.round(v * 10) / 10;
+/** A hand's line with only the places that matter, small enough to keep: [x, y, pressure, ms, turn]. */
+export const packLine = (pts, tol = 0.6) => {
+  // pressure counts as a third direction, so a place where it changes is kept
+  const keep = new Set(simplifyLine(pts.map((p, i) => ({ ...p, i })), tol).map(p => p.i));
+  if (pts.some(p => p.p != null)) { let last = pts[0].p; pts.forEach((p, i) => { if (Math.abs((p.p ?? 0) - (last ?? 0)) > 0.04) { keep.add(i); last = p.p; } }); }
+  if (pts.some(p => p.t)) pts.forEach((_, i) => { if (i % 6 === 0) keep.add(i); });
+  const t0 = pts[0].t || 0;
+  return pts.filter((_, i) => keep.has(i)).map(p => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, p.t ? r(p.t - t0) : 0, p.turn == null ? null : r(p.turn)]; while (a.length > 2 && !a[a.length - 1]) a.pop(); return a; });
+};
+export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null]) => ({ x, y, t, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}) }));
+
+/** A stroke to be painted and kept. PathKit must have loaded for `drawPiece`. */
+export const strokePiece = ({ line, raw, size, brush, steadyBy = 0, tolerance = 1.5 }) => {
+  const L = packLine(line, 0.4); const straight = line.length === 2;
+  return { id: newId(), kind: 'stroke', line: L, ...(straight && raw?.length > 2 ? { raw: packLine(raw) } : {}), size: r(size), brush, ...(steadyBy ? { steady: one(steadyBy) } : {}), tol: one(tolerance) };
+};
+
+/** The points a stroke is bent by, as places in its line. */
+export const strokeKnots = (item) => {
+  const pts = item.line.map(([x, y], i) => ({ x, y, i })); const b = exactBounds([pts.map(p => ({ ...p, on: true }))]);
+  const span = b ? Math.max(b.xMax - b.xMin, b.yMax - b.yMin) : 0;
+  return simplifyLine(pts, Math.max(3, span * 0.045));
+};
+/** Bend a stroke's line: the knot goes along, its neighbours stay, what lies between follows softly. */
+export const bendStroke = (item, knots, k, dx, dy) => {
+  const l = item.line; const s = [0]; for (let i = 1; i < l.length; i++) s.push(s[i - 1] + Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]));
+  const at = knots[k].i; const lo = k ? knots[k - 1].i : at; const hi = k < knots.length - 1 ? knots[k + 1].i : at;
+  // a straight stroke gets places in between, or it could not bend
+  const weight = (i) => { if (i === at) return 1; const [from, to] = i < at ? [lo, at] : [hi, at]; if (from === to || (i < at ? i <= from : i >= from)) return 0; const t = (s[i] - s[from]) / (s[to] - s[from] || 1); return t * t * (3 - 2 * t); };
+  return { ...item, raw: undefined, line: l.map(([x, y, ...more], i) => { const w = weight(i); return [one(x + dx * w), one(y + dy * w), ...more]; }) };
+};
+/** A line with a new place in its longest straight stretch near (x, y), so it can be bent there. */
+export const addKnot = (item, x, y) => {
+  const l = item.line; let best = null;
+  for (let i = 0; i < l.length - 1; i++) { const [ax, ay] = l[i]; const [bx, by] = l[i + 1]; const L2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1; const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L2)); const d = Math.hypot(ax + (bx - ax) * t - x, ay + (by - ay) * t - y); if (!best || d < best.d) best = { i, t, d }; }
+  if (!best) return item;
+  const a = l[best.i]; const b = l[best.i + 1]; const mid = [2, 3, 4].map(k => (a[k] == null || b[k] == null ? null : a[k] + (b[k] - a[k]) * best.t));
+  return { ...item, raw: undefined, line: [...l.slice(0, best.i + 1), [one(x), one(y), ...mid], ...l.slice(best.i + 1)] };
+};
+
+// --- parts that stretch ------------------------------------------------------------------------------
+
+/** Make a drawing `w` × `h` without changing its stems: only what lies between the outer ones stretches. */
+export const stretchKeep = (contours, w, h) => {
+  const b = exactBounds(contours); if (!b) return contours;
+  const map = (axis, lo, hi, want) => {
+    const have = hi - lo; if (!have || Math.abs(want - have) < 0.5) return v => v;
+    // the first and last stems, seen at the middle and the quarters
+    const looks = [0.5, 0.3, 0.7].map(t => inkSpans(contours, axis, axis === 'x' ? b.yMin + (b.yMax - b.yMin) * t : b.xMin + (b.xMax - b.xMin) * t)).filter(s => s.length > 1);
+    if (!looks.length) return v => lo + ((v - lo) * want) / have;
+    const a = Math.max(...looks.map(s => s[0][1] - lo).filter(v => v < have * 0.48), 0); const z = Math.max(...looks.map(s => hi - s[s.length - 1][0]).filter(v => v < have * 0.48), 0);
+    const mid = have - a - z; const room = want - a - z;
+    if (room < 1 || mid < 1) return v => lo + ((v - lo) * want) / have;
+    return v => (v <= lo + a ? v : v >= hi - z ? v + want - have : lo + a + ((v - lo - a) * room) / mid);
+  };
+  const fx = map('x', b.xMin, b.xMax, w ?? b.xMax - b.xMin); const fy = map('y', b.yMin, b.yMax, h ?? b.yMax - b.yMin);
+  return contours.map(c => c.map(p => ({ ...p, x: r(fx(p.x)), y: r(fy(p.y)) })));
+};
+export const partPiece = (p, name, { x = 0, y = 0, w, h, flipX = false, flipY = false } = {}) => {
+  const b = exactBounds(p.glyphs.find(g => g.name === name && !g.removed)?.contours || []); if (!b) return null;
+  return { id: newId(), kind: 'part', part: name, x: r(x), y: r(y), w: r(w ?? b.xMax - b.xMin), h: r(h ?? b.yMax - b.yMin), ...(flipX ? { flipX } : {}), ...(flipY ? { flipY } : {}) };
+};
+
+// --- making the outlines -----------------------------------------------------------------------------
+
+const glyphNamed = (p, name) => p.glyphs.find(g => g.name === name && !g.removed);
+/** Contours of a glyph by name, for patterns and ends of one's own. */
+export const shapesOf = (p) => (name) => glyphNamed(p, name)?.contours || [];
+/** Which glyphs a piece is made from. */
+const madeFrom = (it) => (it.kind === 'part' ? [it.part] : it.kind === 'ends' ? it.ends.map(e => e.end).filter(e => e.startsWith('glyph:')).map(e => e.slice(6)) : it.brush?.motif?.startsWith('glyph:') ? [it.brush.motif.slice(6)] : []);
+
+/** The contours of a piece. Strokes need PathKit. */
+export const drawPiece = (p, item) => {
+  if (item.kind === 'stroke') return paintStroke(openLine(item.line), item.size, item.brush, { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, shapeOf: shapesOf(p) });
+  if (item.kind === 'ends') return [putEnds(item.base, item.ends, shapesOf(p))];
+  const src = shapesOf(p)(item.part); if (!src.length) return [];
+  const made = stretchKeep(src, item.w, item.h); const b = exactBounds(made);
+  const out = made.map(c => c.map(q => ({ ...q, x: r(item.x + (item.flipX ? b.xMax - q.x : q.x - b.xMin)), y: r(item.y + (item.flipY ? b.yMax - q.y : q.y - b.yMin)) })));
+  return !!item.flipX !== !!item.flipY ? correctDirections(out) : out;
+};
+const placed = (item, contours) => ({ ...item, raw: item.raw || undefined, at: contours.map(formOf) });
+
+/** Add a piece to a glyph (`contours`: its outline when it is drawn already). */
+export const addPiece = (p, gid, item, contours = null) => {
+  const made = contours || drawPiece(p, item); const g = p.glyphs[gid];
+  if (!made.length) return p;
+  const kept = livePieces(g).map(x => x.item);
+  const q = contours ? p : setOutline(p, gid, { contours: [...g.contours, ...made] });
+  return setMeta(q, [gid], { live: [...kept, placed(item, made)] });
+};
+
+/**
+ * Change live pieces: `fn(item, gid)` gives the new item, the same one (no change), or null to let
+ * it go. The outlines are made again; the glyph's width stays.
+ */
+export const changePieces = (p, gids, fn) => {
+  let q = p;
+  gids.forEach((gid) => {
+    const g = q.glyphs[gid]; const pieces = livePieces(g);
+    if (!pieces.length) return;
+    const items = []; let contours = g.contours; let any = false; const gone = new Set(); const put = new Map();
+    pieces.forEach((x) => {
+      const next = fn(pieceNow(x), gid);
+      if (next === null) { any = true; return; }
+      if (next === x.item || next === undefined || (!x.dx && !x.dy && next === pieceNow(x))) { items.push(x.item); return; }
+      const made = drawPiece(q, next); if (!made.length) { items.push(x.item); return; }
+      any = true; items.push(placed(next, made)); put.set(x.idx[0], made); x.idx.slice(1).forEach(i => gone.add(i));
+    });
+    if (!any) return;
+    if (put.size) contours = contours.flatMap((c, i) => put.get(i) || (gone.has(i) ? [] : [c]));
+    if (put.size) q = setOutline(q, gid, { contours });
+    q = setMeta(q, [gid], { live: items });
+  });
+  return q;
+};
+/** Take a piece and its outline out of a glyph. */
+export const removePiece = (p, gid, id) => {
+  const x = livePieces(p.glyphs[gid]).find(q => q.item.id === id); if (!x) return p;
+  const q = setOutline(p, gid, { contours: p.glyphs[gid].contours.filter((_, i) => !x.idx.includes(i)) });
+  return setMeta(q, [gid], { live: metaOf(p.glyphs[gid]).live.filter(i => i.id !== id) });
+};
+
+// --- ends of stems ------------------------------------------------------------------------------------
+
+/**
+ * Set an end on chosen stem ends. `spots`: [[contour index, index of the first point of the end]].
+ * A contour with live ends keeps the ones it has. `end` null takes them off.
+ */
+export const setEnds = (p, gid, spots, { end, size = 100, flip = false }) => {
+  const g = p.glyphs[gid]; const pieces = livePieces(g); let contours = g.contours.slice(); let items = pieces.map(x => x.item); let any = false;
+  [...new Set(spots.map(s => s[0]))].forEach((ci) => {
+    const x = pieces.find(q => q.idx.includes(ci) && q.item.kind === 'ends');
+    if (pieces.some(q => q.idx.includes(ci) && q.item.kind !== 'ends')) return; // a live stroke has ends of its own
+    const was = x ? pieceNow(x) : { id: newId(), kind: 'ends', base: g.contours[ci], ends: [] };
+    // a point of the outline as it looks, back in the outline underneath
+    const under = (i) => { const q = g.contours[ci][i]; return was.base.findIndex(b => b.on && Math.abs(b.x - q.x) < 1 && Math.abs(b.y - q.y) < 1); };
+    let ends = was.ends.slice();
+    spots.filter(s => s[0] === ci).forEach(([, i, inBase]) => { const at = inBase ? i : under(i); if (at < 0) return; ends = ends.filter(e => e.i !== at); if (end) ends.push({ i: at, end, size, ...(flip ? { flip } : {}) }); });
+    const next = { ...was, ends }; const made = ends.length ? drawPiece(p, next) : [was.base];
+    contours[ci] = made[0]; any = true;
+    items = items.filter(q => q.id !== was.id); if (ends.length) items.push(placed(next, made));
+  });
+  return any ? setMeta(setOutline(p, gid, { contours }), [gid], { live: items }) : p;
+};
+export const endsById = (id) => ENDS.find(e => e.id === id) || null;
+/** Glyphs that have live pieces of a kind. */
+export const glyphsWithPieces = (p, kind) => p.glyphs.flatMap((g, i) => (!g.removed && g.meta?.live?.some(it => it.kind === kind) ? [i] : []));
+
+/** When a glyph others are made from changes, they follow. Goes after every change to the project. */
+export const followLive = (prev, next) => {
+  if (!prev || prev.glyphs === next.glyphs) return next;
+  const users = []; next.glyphs.forEach((g, i) => { if (!g.removed && g.meta?.live?.some(it => madeFrom(it).length)) users.push(i); });
+  if (!users.length) return next;
+  const changed = new Set(); next.glyphs.forEach((g, i) => { if (prev.glyphs[i] && prev.glyphs[i] !== g && prev.glyphs[i].contours !== g.contours) changed.add(g.name); });
+  if (!changed.size) return next;
+  return changePieces(next, users.filter(i => !changed.has(next.glyphs[i].name)), it => (madeFrom(it).some(n => changed.has(n)) && (it.kind !== 'stroke' || pathOpsReady()) ? { ...it } : it));
+};

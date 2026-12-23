@@ -306,7 +306,7 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     tables.delete('VVAR');
   }
   // colour layers and palettes drawn in the Studio
-  const color = writeColorTables(p);
+  const color = writeColorTables(p, { flat: forStorage }); // gradients are kept in the source data
   if (color) { tables.set('COLR', color.COLR); tables.set('CPAL', color.CPAL); }
   // advance widths of a variable font, from the outlines as they are now
   if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }

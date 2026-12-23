@@ -1,0 +1,174 @@
+// Joined writing: where strokes meet the next letter, whether they meet at the same height, weight
+// and angle, letters that step down as they join (Nastaliq), and the kashida that stretches a join.
+
+import { setOutline, addGlyph } from './edits';
+import { setMeta, metaOf } from './source';
+import { resolveContours } from './project';
+import { inkSpans } from './stems';
+import { correctDirections } from './outline';
+import { Writer } from './binary';
+import { joiningType } from './joining';
+import { scriptOf } from './scripts';
+import { LINED, headlineBand, headlineIn } from './headline';
+import { smooth, warp } from './warps';
+
+const r = Math.round;
+const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+const inked = (g) => !g.removed && (g.contours?.length || g.components?.length);
+
+/**
+ * The sides that join, by group: 'joined' (Arabic and other joining scripts, from the .init .medi
+ * .fina forms), 'latin' (small letters of a script hand), 'headline' (letters that share a matra).
+ */
+export const joinGroups = (p) => {
+  const out = { joined: [], latin: [], headline: [] }; const byName = new Map(p.glyphs.map(g => [g.name, g]));
+  const band = headlineBand(p);
+  p.glyphs.forEach((g, gid) => {
+    if (!inked(g)) return;
+    const m = /^(.*)\.(init|medi|fina)$/.exec(g.name); const root = m && byName.get(m[1]);
+    if (m && (!root || !root.unicodes.length || root.unicodes.some(cp => joiningType(cp) !== 'U'))) {
+      if (m[2] !== 'fina') out.joined.push({ gid, side: 'left', role: 'exit' }); // written right to left
+      if (m[2] !== 'init') out.joined.push({ gid, side: 'right', role: 'entry' });
+    } else if (g.unicodes.some(cp => cp < 0x250 && /\p{Ll}/u.test(String.fromCodePoint(cp)))) out.latin.push({ gid, side: 'left', role: 'entry' }, { gid, side: 'right', role: 'exit' });
+    else if (band && g.contours.length && (g.unicodes.some(cp => LINED.has(scriptOf(cp)) && /\p{Lo}/u.test(String.fromCodePoint(cp))) || metaOf(g).conjunct) && headlineIn(g.contours, band)) out.headline.push({ gid, side: 'left', role: 'entry' }, { gid, side: 'right', role: 'exit' });
+  });
+  return out;
+};
+
+/** The stroke at a side of a glyph: { lo, hi, mid, thick, slope }, or null when no ink reaches it. */
+export const strokeAtSide = (contours, advance, side, near = null) => {
+  const dir = side === 'left' ? 1 : -1; const x = side === 'left' ? 2 : advance - 2; const pick = (at, y) => { const l = inkSpans(contours, 'y', at); return l.length ? (y === null ? l[0] : l.reduce((b, s) => (Math.abs((s[0] + s[1]) / 2 - y) < Math.abs((b[0] + b[1]) / 2 - y) ? s : b))) : null; };
+  const s = pick(x, near); if (!s) return null;
+  const mid = (s[0] + s[1]) / 2; const run = 24; const t = pick(x + dir * run, mid);
+  return { lo: s[0], hi: s[1], mid, thick: s[1] - s[0], slope: t ? (((t[0] + t[1]) / 2 - mid) / run) * dir : 0 };
+};
+
+/**
+ * Whether the letters of a group meet as they should.
+ * @returns {{ usual: { lo, hi, mid, thick, slope }|null, rows: { gid, side, kind: 'gap'|'height'|'weight'|'angle', by: number }[], checked: number }}
+ */
+export const checkJoins = (p, group) => {
+  const seen = (joinGroups(p)[group] || []).map(x => { const cs = resolveContours(p, x.gid); return { ...x, s: strokeAtSide(cs, p.glyphs[x.gid].advance, x.side) }; });
+  const some = seen.filter(x => x.s); if (some.length < 2) return { usual: null, rows: [], checked: seen.length };
+  const mid = median(some.map(x => x.s.mid));
+  const again = seen.map(x => ({ ...x, s: strokeAtSide(resolveContours(p, x.gid), p.glyphs[x.gid].advance, x.side, mid) }));
+  const ok = again.filter(x => x.s); const usual = { mid: median(ok.map(x => x.s.mid)), thick: median(ok.map(x => x.s.thick)), slope: { left: median(ok.filter(x => x.side === 'left').map(x => x.s.slope)), right: median(ok.filter(x => x.side === 'right').map(x => x.s.slope)) } };
+  usual.lo = usual.mid - usual.thick / 2; usual.hi = usual.mid + usual.thick / 2;
+  const tol = p.upm * 0.006; const rows = [];
+  again.forEach(({ gid, side, role, s }) => {
+    const row = (kind, by) => rows.push({ gid, side, role, kind, by: r(by) });
+    if (metaOf(p.glyphs[gid]).curs && group === 'joined') return; // its joins have places of their own
+    if (!s) { if (group !== 'headline') row('gap', 0); return; } // some letters end their headline early, as খ and গ do
+    if (Math.abs(s.mid - usual.mid) > tol) row('height', s.mid - usual.mid);
+    else if (Math.abs(s.thick - usual.thick) > Math.max(tol, usual.thick * 0.12)) row('weight', s.thick - usual.thick);
+    else { const d = (Math.atan(s.slope) - Math.atan(usual.slope[side])) * (180 / Math.PI); if (Math.abs(d) > 12) row('angle', d); }
+  });
+  return { usual, rows, checked: seen.length };
+};
+
+/** Bend the end of a stroke at a side so that it runs from `lo` to `hi` there; the letter stays. */
+export const bendSide = (contours, advance, side, from, to) => {
+  const reach = Math.max(20, advance * 0.3); const mid = (from.lo + from.hi) / 2; const thick = Math.max(1, from.hi - from.lo);
+  return warp(contours, (x, y) => {
+    const d = side === 'left' ? x : advance - x; const w = 1 - smooth(d / reach); if (w <= 0) return [0, 0];
+    const far = Math.max(0, Math.abs(y - mid) - thick * 0.75) / (thick * 2); const t = Math.max(0, Math.min(1, (y - from.lo) / thick));
+    return [0, w * (1 - smooth(far)) * (to.lo - from.lo + (to.hi - to.lo - thick) * t)];
+  });
+};
+/** Move the ends that are at another height or weight to the usual one. @returns {{ project, fixed }} */
+export const fixJoins = (p, group, rows = null) => {
+  const res = checkJoins(p, group); if (!res.usual) return { project: p, fixed: 0 };
+  let q = p; let fixed = 0;
+  (rows || res.rows).forEach((x) => {
+    const g = q.glyphs[x.gid]; if (!['height', 'weight', 'gap'].includes(x.kind) || !g.contours.length) return;
+    if (x.kind === 'gap') { // the end stops short of the side: it is drawn out to it
+      const all = g.contours.flat(); const xs = all.map(o => o.x); const edge = x.side === 'left' ? Math.min(...xs) : Math.max(...xs); const by = x.side === 'left' ? -edge - 4 : g.advance + 4 - edge;
+      if (Math.abs(by) > g.advance * 0.25) return;
+      const reach = Math.max(20, g.advance * 0.35); q = setOutline(q, x.gid, { contours: warp(g.contours, (px) => [by * (1 - smooth(Math.abs(px - edge) / reach)), 0]) }); fixed++; return;
+    }
+    const s = strokeAtSide(g.contours, g.advance, x.side, res.usual.mid); if (!s) return;
+    q = setOutline(q, x.gid, { contours: bendSide(g.contours, g.advance, x.side, s, res.usual) }); fixed++;
+  });
+  return { project: q, fixed };
+};
+
+// --- cursive attachment --------------------------------------------------------------------------------
+
+export const setCurs = (p, gids, curs) => setMeta(p, gids, { curs: curs && (curs.entry || curs.exit) ? curs : undefined });
+/** Entry and exit points of every joining form, where its strokes really meet the sides. */
+export const cursFromDrawings = (p) => {
+  const by = new Map(); joinGroups(p).joined.forEach((x) => { const s = strokeAtSide(resolveContours(p, x.gid), p.glyphs[x.gid].advance, x.side); if (!s) return; const c = by.get(x.gid) || by.set(x.gid, {}).get(x.gid); c[x.role] = [x.side === 'left' ? 0 : p.glyphs[x.gid].advance, r(s.mid)]; });
+  let q = p; by.forEach((c, gid) => { q = setCurs(q, [gid], c); });
+  return { project: q, count: by.size };
+};
+/** Letters that step down as they join: each join leaves `drop` units lower than it came in. */
+export const cascade = (p, drop) => {
+  const list = joinGroups(p).joined; let q = p;
+  list.forEach(({ gid, side, role }) => {
+    const g = q.glyphs[gid]; if (!g.contours.length) return; const s = strokeAtSide(g.contours, g.advance, side); if (!s) return; const by = role === 'entry' ? drop / 2 : -drop / 2;
+    q = setOutline(q, gid, { contours: bendSide(g.contours, g.advance, side, s, { lo: s.lo + by, hi: s.hi + by }) });
+  });
+  return cursFromDrawings(q);
+};
+export const hasCurs = (p) => p.glyphs.some(g => !g.removed && (g.meta?.curs?.entry || g.meta?.curs?.exit));
+/** The `curs` lookup (GPOS type 3), or null. In right-to-left writing the last letter stays on the line. */
+export const cursLookup = (p) => {
+  const list = p.glyphs.flatMap((g, i) => (!g.removed && (g.meta?.curs?.entry || g.meta?.curs?.exit) ? [[i, g.meta.curs]] : [])); if (!list.length) return null;
+  const w = new Writer(64 + list.length * 20); w.u16(1).u16(0).u16(list.length);
+  const at = list.map(() => { const o = w.pos; w.u16(0).u16(0); return o; });
+  w.setU16(2, w.pos); w.u16(1).u16(list.length); list.forEach(([i]) => w.u16(i));
+  list.forEach(([, c], k) => ['entry', 'exit'].forEach((n, j) => { if (!c[n]) return; w.setU16(at[k] + j * 2, w.pos); w.u16(1).i16(r(c[n][0])).i16(r(c[n][1])); }));
+  if (w.pos > 0xFFFF) return null;
+  const rtl = list.some(([i]) => /\.(init|medi|fina)$/.test(p.glyphs[i].name) || p.glyphs[i].unicodes.some(cp => joiningType(cp) !== 'U'));
+  return { type: 3, flag: rtl ? 9 : 8, subtables: [w.toBytes()] };
+};
+
+// --- kashida ---------------------------------------------------------------------------------------------
+
+const TATWEEL = 0x0640;
+/** A join `w` wide between two letters, sagging by `sag`. */
+const kashidaShape = (w, lo, hi, sag) => {
+  const over = 6; const k = w * 0.36; const c = (x, y) => ({ x: r(x), y: r(y), on: false, cubic: true }); const o = (x, y) => ({ x: r(x), y: r(y), on: true });
+  if (!sag) return correctDirections([[o(-over, lo), o(-over, hi), o(w + over, hi), o(w + over, lo)]]);
+  return correctDirections([[o(-over, lo), o(-over, hi), o(0, hi), c(k * 0.6, hi), c(w / 2 - k * 0.5, hi - sag), o(w / 2, hi - sag), c(w / 2 + k * 0.5, hi - sag), c(w - k * 0.6, hi), o(w, hi), o(w + over, hi), o(w + over, lo), o(w, lo), c(w - k * 0.6, lo), c(w / 2 + k * 0.5, lo - sag * 0.9), o(w / 2, lo - sag * 0.9), c(w / 2 - k * 0.5, lo - sag * 0.9), c(k * 0.6, lo), o(0, lo)]]);
+};
+/**
+ * The tatweel (ـ) and longer kashidas (two, three and four typed together become one long curve),
+ * as thick as the joins of the letters.
+ */
+export const makeKashida = (p, { width = null, sag = 12 } = {}) => {
+  const { usual } = checkJoins(p, 'joined'); if (!usual) return { project: p, made: 0 };
+  const w = r(width || p.upm * 0.18); const lo = r(usual.lo); const hi = r(usual.hi); const deep = (usual.thick * sag) / 100;
+  let q = p; let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(TATWEEL));
+  const put = (id, adv, cs) => { q = setOutline(q, id, { contours: cs }); q = { ...q, glyphs: q.glyphs.map((g, i) => (i === id ? { ...g, advance: adv, edited: true } : g)) }; };
+  if (gid < 0) { q = addGlyph(q, { name: 'uni0640', unicodes: [TATWEEL], advance: w }); gid = q.glyphs.length - 1; }
+  put(gid, w, kashidaShape(w, lo, hi, 0)); const base = q.glyphs[gid].name; const rules = [];
+  [2, 3, 4].forEach((n) => {
+    const name = `${base}.long${n}`; let id = q.glyphs.findIndex(g => g.name === name && !g.removed); if (id < 0) { q = addGlyph(q, { name, advance: w * n }); id = q.glyphs.length - 1; }
+    put(id, w * n, kashidaShape(w * n, lo, hi, deep * n)); rules.push({ kind: 'sub', feature: 'rlig', input: Array(n).fill(base), output: name });
+  });
+  const mine = new Set(rules.map(x => x.output));
+  return { project: { ...q, rules: [...(q.rules || []).filter(x => !mine.has(x.output)), ...rules] }, made: 4 };
+};
+
+const set = (s) => new Set(s);
+const SEEN = set('سشصض'); const TALL = set('اأإآكلطظگ'); const ROUND = set('هةد ذ'.replace(' ', '')); const TAIL = set('رزيىو'); const LAST = set('عغحخجقف');
+/** How well a kashida stands between two letters (Microsoft's order of places); 0: it cannot. */
+const placeWorth = (a, b, last) => {
+  if (joiningType(a.codePointAt(0)) !== 'D' || joiningType(b.codePointAt(0)) === 'U' || (a === 'ل' && 'اأإآ'.includes(b))) return 0;
+  if (SEEN.has(a)) return 7; if (last && ROUND.has(b)) return 6; if (last && TALL.has(b)) return 5; if (last && TAIL.has(b)) return 4; if (last && LAST.has(b)) return 3; return 'بتثنيـ'.includes(a) ? 2 : 1;
+};
+/** A line of Arabic made `target` wide by lengthening joins, at most `most` tatweels in one place. */
+export const justifyLine = (text, target, measure, { most = 4 } = {}) => {
+  const chars = [...text]; const letter = (c) => c && !/\p{M}/u.test(c); const spots = []; let word = 0;
+  chars.forEach((c, i) => {
+    if (/\s/.test(c)) { word++; return; } if (!letter(c)) return; let j = i + 1; while (j < chars.length && !letter(chars[j])) j++; const b = chars[j]; if (!b || /\s/.test(b)) return;
+    let k = j + 1; while (k < chars.length && !letter(chars[k])) k++; const worth = placeWorth(c, b, !chars[k] || !/\p{L}/u.test(chars[k])); if (worth) spots.push({ at: j, worth, word, n: 0 });
+  });
+  const build = () => { const add = new Map(spots.map(s => [s.at, s.n])); return chars.map((c, i) => 'ـ'.repeat(add.get(i) || 0) + c).join(''); };
+  // one place in a word, its best; the later one of two alike
+  const best = new Map(); spots.forEach((s) => { const b = best.get(s.word); if (!b || s.worth >= b.worth) best.set(s.word, s); });
+  const order = [...best.values()].sort((a, b) => b.worth - a.worth || b.word - a.word); let line = text; let width = measure(text);
+  for (let round = 0; round < most && width < target; round++) for (const s of order) { s.n++; const next = build(); const w = measure(next); if (w > target) { s.n--; continue; } line = next; width = w; }
+  return { text: line, width };
+};

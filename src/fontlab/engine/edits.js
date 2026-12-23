@@ -138,7 +138,8 @@ export const renameGlyph = (p, gid, name) => {
     rules: (q.rules || []).map((r) => {
       const deep = (v) => (Array.isArray(v) ? v.map(deep) : swap(v));
       const next = { ...r, input: deep(r.input) };
-      ['output', 'outputs', 'alternates', 'backtrack', 'lookahead'].forEach((k) => { if (r[k] !== undefined) next[k] = deep(r[k]); });
+      ['output', 'outputs', 'alternates', 'backtrack', 'lookahead', 'sets', 'pairs', 'sign'].forEach((k) => { if (r[k] !== undefined) next[k] = deep(r[k]); });
+      if (r.cases) next.cases = r.cases.map(c => ({ to: swap(c.to), near: c.near.map(swap) }));
       return next;
     }),
     anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases) })),

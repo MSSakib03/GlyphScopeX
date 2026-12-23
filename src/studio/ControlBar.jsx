@@ -3,15 +3,17 @@
 // type, joining and cutting shapes, aligning them, the settings of the tool in hand, and the
 // picture to trace. View switches stand in a column at the right edge.
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   FlipHorizontal2, FlipVertical2, SquaresUnite, SquaresSubtract, SquaresIntersect, SquaresExclude,
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
-  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, ChevronUp, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Cloud, Rainbow, Type, MoveLeft,
+  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, ChevronUp, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Cloud, Rainbow, Type, MoveLeft, Undo2, Check, X, Pencil,
 } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import NumberField from './NumberField';
+import { TOOLS } from './tools';
+import { showKeys } from './commands';
 import { IconBtn } from './ui';
 import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
@@ -27,7 +29,33 @@ const originOf = (b, o) => ({ x: o[1] === 'l' ? b.xMin : o[1] === 'r' ? b.xMax :
 
 const Sep = () => <span className="w-px h-5 bg-gray-200 dark:bg-gray-700 mx-1 shrink-0" />;
 const Num = (props) => <NumberField {...props} className="flex items-center gap-1 shrink-0" inputClassName="!mt-0 !py-0.5 w-[4.2rem]" />;
-const Hint = ({ children }) => <span className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{children}</span>;
+const Hint = ({ children }) => <span className="text-[11px] leading-tight text-gray-500 dark:text-gray-400 max-md:hidden">{children}</span>;
+
+const TextBtn = ({ icon: Icon, children, className, ...rest }) => <button type="button" {...rest} className={cn('flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 shrink-0', className)}>{Icon && <Icon size={13} />}{children}</button>;
+/** What can be done with a shape while the pen is drawing it. */
+const Drawing = ({ n, hint, onBack, onClose, onStop }) => {
+  const t = useT();
+  return (
+    <>
+      <span className="text-[11px] tabular-nums text-gray-500 shrink-0">{t(n === 1 ? '1 point' : '{n} points', { n })}</span>
+      <TextBtn icon={Undo2} onClick={onBack} title={`${t('Take the last point back')} (Backspace)`}>{t('Undo point')}</TextBtn>
+      <TextBtn icon={Check} onClick={onClose} disabled={n < 3} title={t('Enter, a double click, or a click on the first point')} className="bg-brand-600 !text-white hover:!bg-brand-700">{t('Close')}</TextBtn>
+      <TextBtn icon={X} onClick={onStop} title="Esc">{t('Stop')}</TextBtn>
+      <Hint>{t(hint)}</Hint>
+    </>
+  );
+};
+/** The tools that share a button with the one in hand, side by side: one click to change over. */
+const Siblings = ({ tool, onTool }) => {
+  const t = useT();
+  const group = TOOLS.find(x => x.id === tool)?.group; const list = TOOLS.filter(x => x.group === group);
+  if (list.length < 2 || !onTool) return null;
+  return (
+    <div className={cn('flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0 mr-1', group === 'paint' && 'lg:hidden')} role="radiogroup" aria-label={t('Tools like this')}>
+      {list.map(x => <button key={x.id} type="button" role="radio" aria-checked={x.id === tool} onClick={() => onTool(x.id)} title={`${t(x.label)} (${showKeys(x.keys)})`} className={cn('flex items-center gap-1 h-6 px-1.5 rounded text-[11px]', x.id === tool ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}><x.icon size={13} />{t(x.name)}</button>)}
+    </div>
+  );
+};
 
 const OriginPicker = ({ value, onChange }) => {
   const t = useT();
@@ -41,9 +69,10 @@ const OriginPicker = ({ value, onChange }) => {
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
-const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, onGlyphPatch, display, onDisplay, onPlaceImage, onTrace, tracing, stem }) => {
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, onGlyphPatch, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, rapid, strokes }) => {
   const t = useT();
   const [brushOpen, setBrushOpen] = useState(null);
+  const glyphNames = useMemo(() => (brushOpen ? project.glyphs.filter(x => !x.removed && x.contours?.length).map(x => x.name) : []), [brushOpen, project.glyphs]);
   if (!g) return null;
   const set = (patch) => setTab(patch);
   const { brush, size } = brushOf(tab, project.upm);
@@ -163,8 +192,11 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <label className="flex items-center gap-1 text-[11px] text-gray-500 shrink-0" title={t('The width of the letter follows, so the white beside it stays')}><input type="checkbox" checked={tab.stemKeep !== false} onChange={(e) => set({ stemKeep: e.target.checked })} className="accent-brand-600" />{t('Keep the space beside it')}</label>
       </>
     );
-  } else if (tool === 'pen') left = <Hint>{t('Click for a corner, drag for a curve. Click the first point to close; Esc to stop.')}</Hint>;
-  else if (tool === 'rapid') left = <Hint>{t('Click corners, Alt-click smooth points; click the first point or press Enter to close')}</Hint>;
+  } else if (tool === 'pen') {
+    left = pen?.drawing ? <Drawing n={pen.points} {...pen} hint="Click: corner · drag: curve · Alt: bend one side only · Space: move the point" />
+      : <>{pen?.canGoOn && <TextBtn icon={Pencil} onClick={pen.onGoOn} title={t('Take up the last shape where the pen left it')}>{t('Go on with the last shape')}</TextBtn>}<Hint>{t('Click for corners, drag for curves. On a line: add a point. Hold Ctrl to change points.')}</Hint></>;
+  }
+  else if (tool === 'rapid') left = rapid?.points ? <Drawing n={rapid.points} {...rapid} hint="Click: corner · Alt-click: smooth point" /> : <Hint>{t('Click corners, Alt-click smooth points; the curves are worked out for you.')}</Hint>;
   else if (tool === 'pencil') left = <><Num label={t('Smoothing')} value={tab.pencilTol ?? 4} min={1} max={40} onChange={v => set({ pencilTol: v })} /><Hint>{t('Draw a closed shape freehand; it becomes curves.')}</Hint></>;
   else if (tool === 'brush') {
     left = (
@@ -177,6 +209,19 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {contours.length > 1 && <button type="button" onClick={() => onEdit(cs => removeOverlaps(cs), t('Joined the strokes'), { pathOps: true })} title={t('Overlapping strokes become one shape')} className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 shrink-0"><SquaresUnite size={13} /> {t('Join strokes')}</button>}
       </>
     );
+  } else if (tool === 'stroke') {
+    const it = strokes?.picked;
+    left = it ? (
+      <>
+        <BrushButtons brush={it.brush} open={brushOpen} onOpen={setBrushOpen} />
+        <Num label={t('Width')} value={it.size} min={2} max={2000} onChange={v => strokes.onChange({ size: v })} />
+        <input type="range" min={10} max={Math.round(project.upm * 0.25)} value={Math.min(project.upm * 0.25, it.size)} onChange={(e) => strokes.onChange({ size: Number(e.target.value) })} aria-label={t('Stroke width')} className="w-24 shrink-0 accent-brand-600" />
+        <Sep />
+        <TextBtn onClick={() => strokes.onSpread('glyph')} disabled={strokes.here < 2} title={t('Give every stroke of this letter the same brush and width')}>{t('All in this letter')}</TextBtn>
+        <TextBtn onClick={() => strokes.onSpread('font')} title={t('Give every live stroke of the font the same brush and width')}>{t('All in the font')}</TextBtn>
+        <IconBtn icon={Trash2} label="Remove the stroke" keys="Delete" onClick={strokes.onRemove} className="w-7 h-7" size={14} />
+      </>
+    ) : <Hint>{strokes?.here ? t('Click a stroke to bend it, or to change its width or brush.') : t('No live strokes in this letter. Paint with the Brush: strokes stay live until their outline is changed by hand.')}</Hint>;
   } else if (tool === 'eraser') left = <><Num label={t('Width')} value={tab.eraser || 40} min={4} max={400} onChange={v => set({ eraser: v })} /><Hint>{t('Rub out part of the outline.')}</Hint></>;
   else if (tool === 'rect') left = <><Num label={t('Corner radius')} value={tab.radius || 0} min={0} max={2000} onChange={v => set({ radius: v })} /><Hint>{t('Drag a rectangle; Shift for a square, Alt from the centre.')}</Hint></>;
   else if (tool === 'ellipse') left = <Hint>{t('Drag an ellipse; Shift for a circle, Alt from the centre.')}</Hint>;
@@ -209,6 +254,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         </label>
         {tab.traceAuto === false && <input type="range" min={10} max={245} value={tab.traceThreshold ?? 128} onChange={(e) => set({ traceThreshold: Number(e.target.value) })} aria-label={t('Threshold')} className="w-20 accent-brand-600" />}
         <Num label={t('Smooth')} value={tab.traceSmooth ?? 2} min={0} max={10} onChange={v => set({ traceSmooth: v })} title={t('How much the traced outline is smoothed')} />
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 shrink-0" title={t('Keep the rough edge of ink on paper instead of smoothing it')}><input type="checkbox" checked={!!tab.traceEdge} onChange={(e) => set({ traceEdge: e.target.checked })} className="accent-brand-600" />{t('Keep the ink’s edge')}</label>
         <label className="flex items-center gap-1 text-[11px] text-gray-500 shrink-0"><input type="checkbox" checked={!!tab.traceInvert} onChange={(e) => set({ traceInvert: e.target.checked })} className="accent-brand-600" />{t('Light ink')}</label>
         <button type="button" disabled={tracing} onClick={onTrace} className="flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50 shrink-0"><ScanLine size={13} /> {tracing ? t('Tracing…') : t('Trace')}</button>
         <IconBtn icon={Trash2} label="Remove the picture" onClick={() => onGlyphPatch({ image: undefined }, t('Removed the picture'))} className="w-7 h-7" size={14} />
@@ -234,13 +280,10 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   return (
     <>
       {left && (
-        <div className="absolute top-6 left-7 right-12 z-20 flex pointer-events-none">
-          <div className={cn('pointer-events-auto flex items-center gap-1.5 px-2 h-9 min-w-0 max-w-full overflow-x-auto no-scrollbar', card)} role="toolbar" aria-label={t('Tool options')}>{left}</div>
-        </div>
-      )}
-      {tool === 'brush' && brushOpen && (
-        <div className="absolute top-[4.1rem] left-7 right-12 z-30 flex pointer-events-none">
-          <BrushPanel open={brushOpen} brush={brush} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onClose={() => setBrushOpen(null)} />
+        <div className="absolute top-6 left-7 right-12 z-20 flex flex-col items-start gap-1 pointer-events-none">
+          <div className={cn('pointer-events-auto flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2 py-1 min-h-9 min-w-0 max-w-full', card)} role="toolbar" aria-label={t('Tool options')}><Siblings tool={tool} onTool={onTool} />{left}</div>
+          {tool === 'stroke' && brushOpen && strokes?.picked && <BrushPanel open={brushOpen} brush={strokes.picked.brush} glyphNames={glyphNames} onChange={(b) => strokes.onChange({ brush: b })} onClose={() => setBrushOpen(null)} />}
+          {tool === 'brush' && brushOpen && <BrushPanel glyphNames={glyphNames} open={brushOpen} brush={brush} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onClose={() => setBrushOpen(null)} />}
         </div>
       )}
       <div className={cn('absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-0.5 p-0.5', card)} role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>

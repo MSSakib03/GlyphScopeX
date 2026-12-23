@@ -12,9 +12,13 @@
 //   start, end  how long the ends taper, as a share of four brush widths
 //   rough     how uneven the edge is
 //   cap       the ends of a plain round pen: 'round', 'butt', 'square'
+//   motif     a pattern to repeat along the line instead of a tip (motifs.js; 'glyph:name' repeats a glyph)
+//   gap       room between its repeats, as a share of one (−50…200)
 
 import { brushStroke, removeOverlaps } from './pathops';
 import { refit, steady } from './curveFit';
+import { MOTIFS, patternAlong } from './motifs';
+import { contoursToPath } from './outline';
 
 export const PLAIN = { thin: 100, angle: 0, edge: 100, turn: 'stay', pressure: 0, feel: 0, least: 15, speed: 0, swell: 0, start: 0, end: 0, rough: 0, cap: 'round' };
 export const BRUSHES = [
@@ -29,18 +33,21 @@ export const BRUSHES = [
   { id: 'ribbon', name: 'Ribbon', about: 'A flat tip that turns with the line, square at both ends', ...PLAIN, thin: 12, angle: 90, edge: 0, turn: 'line' },
   { id: 'chalk', name: 'Chalk', about: 'Blunt, with a crumbling edge', ...PLAIN, thin: 80, angle: 20, edge: 45, speed: 15, rough: 70 },
 ];
-const LIMITS = { thin: [4, 100], angle: [-90, 90], edge: [0, 100], pressure: [0, 100], feel: [-100, 100], least: [2, 100], speed: [0, 100], swell: [0, 95], start: [0, 100], end: [0, 100], rough: [0, 100] };
+/** The patterns, as brushes. */
+export const PATTERNS = MOTIFS.map(m => ({ id: `pat-${m.id}`, name: m.name, about: '', ...PLAIN, motif: m.id, gap: 0 }));
+const LIMITS = { gap: [-50, 200], thin: [4, 100], angle: [-90, 90], edge: [0, 100], pressure: [0, 100], feel: [-100, 100], least: [2, 100], speed: [0, 100], swell: [0, 95], start: [0, 100], end: [0, 100], rough: [0, 100] };
 
 /** A brush with every setting present and in range, whatever it was read from. */
 export const cleanBrush = (b) => {
-  const base = BRUSHES.find(x => x.id === b?.id) || BRUSHES[0]; const out = { ...base, ...(b || {}) };
-  Object.entries(LIMITS).forEach(([k, [lo, hi]]) => { const v = Number(out[k]); out[k] = Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : base[k]; });
+  const base = { gap: 0, ...(BRUSHES.find(x => x.id === b?.id) || PATTERNS.find(x => x.id === b?.id) || BRUSHES[0]) }; const out = { ...base, ...(b || {}) };
+  if (!out.motif || typeof out.motif !== 'string') { delete out.motif; delete out.gap; }
+  Object.entries(LIMITS).forEach(([k, [lo, hi]]) => { if (!(k in out)) return; const v = Number(out[k]); out[k] = Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : base[k]; });
   if (!['stay', 'line', 'pen'].includes(out.turn)) out.turn = 'stay';
   if (!['round', 'butt', 'square'].includes(out.cap)) out.cap = 'round';
   return out;
 };
 /** Whether a brush is one oval tip that never changes: drawn with the exact stroker. */
-const isPlain = (b) => b.edge >= 99 && b.turn === 'stay' && !b.pressure && !b.speed && !b.swell && !b.start && !b.end && !b.rough;
+const isPlain = (b) => !b.motif && b.edge >= 99 && b.turn === 'stay' && !b.pressure && !b.speed && !b.swell && !b.start && !b.end && !b.rough;
 
 // --- brushes of one's own ------------------------------------------------------------------------
 
@@ -68,10 +75,27 @@ export const brushOf = (tab, upm) => {
 };
 export const rememberBrush = (brush, size, upm) => { used = { brush, size: size / upm }; keepBrush(brush, size / upm); };
 
+/**
+ * How one's own stylus presses. Pens and hands differ: what is a light touch on one tablet is half
+ * the range on another. Kept in the browser: { lo, hi } the lightest and hardest of a trial, and
+ * `bend`, which puts the usual touch in the middle.
+ */
+const FEEL = 'gsx-pen-feel'; let feel; // read once
+export const penFeel = () => { if (feel === undefined) feel = read(store0(), FEEL, null); return feel; };
+export const setPenFeel = (v, store = store0()) => { feel = v; if (v) write(store, FEEL, v); else { try { store?.removeItem(FEEL); } catch { /* private mode */ } } return v; };
+/** From the pressures of a trial (light, usual and hard strokes); null when they say nothing. */
+export const measureFeel = (list) => {
+  const l = list.filter(v => v > 0 && v <= 1).sort((a, b) => a - b); if (l.length < 20) return null;
+  const at = (q) => l[Math.round(q * (l.length - 1))]; const lo = at(0.04); const hi = at(0.97); if (hi - lo < 0.05) return null;
+  const mid = Math.max(0.1, Math.min(0.9, (at(0.5) - lo) / (hi - lo)));
+  return { lo: Math.round(lo * 1000) / 1000, hi: Math.round(hi * 1000) / 1000, bend: Math.round((Math.log(0.5) / Math.log(mid)) * 1000) / 1000 };
+};
+export const feltPress = (p, f = penFeel()) => (!f || !(f.hi > f.lo) ? p : Math.max(0.01, Math.min(1, Math.max(0, (p - f.lo) / (f.hi - f.lo)) ** (f.bend || 1))));
+
 /** What a pointer event says about the hand: pressure and lean of a stylus, and the time. A mouse and most fingers say nothing of pressure. */
 export const handOf = (e) => {
   const out = { t: e.timeStamp || 0 };
-  const p = e.pressure; if (e.pointerType === 'pen' || (e.pointerType === 'touch' && p > 0 && p < 1 && p !== 0.5)) out.p = p;
+  const p = e.pressure; if (e.pointerType === 'pen' || (e.pointerType === 'touch' && p > 0 && p < 1 && p !== 0.5)) out.p = feltPress(p);
   if (e.pointerType === 'pen' && (e.tiltX || e.tiltY)) {
     // the flat tip lies across the way the pen leans
     const lean = (Math.atan2(-Math.tan((e.tiltY * Math.PI) / 180), Math.tan((e.tiltX * Math.PI) / 180)) * 180) / Math.PI;
@@ -176,8 +200,9 @@ const hull = (pts) => {
 const pieces = (stops, edge) => { const tips = stops.map(s => tipAt(s, edge)); return tips.length === 1 ? [hull(tips[0])] : tips.slice(1).map((t, i) => hull([...tips[i], ...t])); };
 
 /** An SVG path of the stroke while it is being painted (non-zero fill): quick, not yet an outline. */
-export const brushPreview = (points, size, brush, { raw, steadyBy = 0, x = 0, y = 0, scale = 1, flip = true } = {}) => {
+export const brushPreview = (points, size, brush, { raw, steadyBy = 0, x = 0, y = 0, scale = 1, flip = true, shapeOf = null } = {}) => {
   const b = cleanBrush(brush);
+  if (b.motif) return contoursToPath(patternAlong(steadyBy && points.length > 2 ? steady(points, steadyBy) : points, size, b, { shapeOf }).map(c => c.map(p => ({ ...p, x: x + p.x * scale, y: y + p.y * scale * (flip ? -1 : 1) }))), 1);
   return pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge).map(c => `M${c.map(p => `${(x + p.x * scale).toFixed(1)} ${(y + p.y * scale * (flip ? -1 : 1)).toFixed(1)}`).join('L')}Z`).join('');
 };
 
@@ -190,8 +215,9 @@ const level = (c) => {
   return out;
 };
 /** A brush stroke as a clean outline with few points. PathKit must have loaded. */
-export const paintStroke = (points, size, brush, { raw, steadyBy = 0, tolerance = 1.5 } = {}) => {
+export const paintStroke = (points, size, brush, { raw, steadyBy = 0, tolerance = 1.5, shapeOf = null } = {}) => {
   const b = cleanBrush(brush);
+  if (b.motif) return removeOverlaps(patternAlong(steadyBy && points.length > 2 ? steady(points, steadyBy) : points, size, b, { shapeOf }));
   if (isPlain(b)) return brushStroke(points, size, { cap: b.cap, nib: b.thin < 99.5 ? { angle: b.angle, contrast: b.thin / 100 } : null, steadyBy, tolerance });
   const list = pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge).map(c => c.map(p => ({ x: Math.round(p.x * FINER), y: Math.round(p.y * FINER), on: true })));
   if (!list.length) return [];

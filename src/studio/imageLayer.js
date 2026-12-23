@@ -40,15 +40,15 @@ export const readImageFile = async (file) => {
 
 /**
  * Trace a glyph's picture ({ src, x, y, w, h } in font units, top-left at x, y) into contours.
- * @param opts { threshold: 'smart' (scans and photos) | 'auto' | 0–255, invert, smooth }
+ * @param opts { threshold: 'smart' (scans and photos) | 'auto' | 0–255, invert, smooth, edge: keep the rough edge of the ink }
  */
-export const tracePicture = async (img, { threshold = 'smart', invert = false, smooth = 2 } = {}) => {
+export const tracePicture = async (img, { threshold = 'smart', invert = false, smooth = 2, edge = false } = {}) => {
   const bmp = await decode(img.src);
   const { ctx } = draw(bmp, bmp.width, bmp.height);
   const data = ctx.getImageData(0, 0, bmp.width, bmp.height);
   const scale = img.w / bmp.width;
   bmp.close?.();
-  const contours = traceImage(data, { x: img.x, y: img.y, scale, threshold, invert, smooth: 0.6 + smooth * 0.5, minArea: 12 });
+  const contours = traceImage(data, { x: img.x, y: img.y, scale, threshold, invert, smooth: 0.6 + smooth * 0.5, minArea: edge ? 4 : 12, edge });
   return contours.map(c => c.map(p => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) })));
 };
 

@@ -16,7 +16,7 @@ import { useT } from '../fontlab/i18n';
 import toast from 'react-hot-toast';
 import { suggestRecipe, layoutRecipe, buildFromRecipe } from '../fontlab/engine/recipes';
 import { hex } from '../fontlab/labUtils';
-import { colorLayersOf, palettesOf, cssColor, addColorLayer, splitIntoColorLayers, addShadowLayer, moveColorLayer, setColorLayers, keptColorTable, FOREGROUND } from '../fontlab/engine/color';
+import { colorLayersOf, palettesOf, cssColor, addColorLayer, splitIntoColorLayers, addShadowLayer, moveColorLayer, setColorLayers, setLayerPaint, keptColorTable, FOREGROUND } from '../fontlab/engine/color';
 import NumberField from './NumberField';
 import { shownAdvance } from './ghost';
 import { LayersPanel, AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
@@ -271,6 +271,15 @@ const SelectionsPanel = ({ project, apply, current, pointSel, setPointSel }) => 
   );
 };
 
+/** A layer's gradient: from its own colour to another of the palette. */
+const GradientRow = ({ paint, pal, color, n, onChange }) => (
+  <div className="flex items-center gap-1.5 mt-0.5 pl-5 text-[11px] text-gray-500">
+    <select value={paint?.type || ''} onChange={(e) => onChange(e.target.value ? { angle: 90, ...paint, to: paint?.to ?? pal.findIndex((_, i) => i !== color), type: e.target.value } : null)} aria-label={`Fill of layer ${n}`} className={cn(fieldCls, 'py-0.5 w-24')}><option value="">Plain</option><option value="linear">Gradient</option><option value="radial">Round gradient</option></select>
+    {paint && <>to<select value={paint.to} onChange={(e) => onChange({ ...paint, to: Number(e.target.value) })} aria-label={`Second colour of layer ${n}`} className={cn(fieldCls, 'py-0.5 w-16')}>{pal.map((c, i) => <option key={i} value={i}>{i + 1} {c.slice(0, 7)}</option>)}</select><span className="w-3.5 h-3.5 rounded border border-gray-300 shrink-0" style={{ background: cssColor(pal[paint.to]) }} /></>}
+    {paint?.type === 'linear' && <input type="range" min={0} max={345} step={15} value={paint.angle ?? 90} onChange={(e) => onChange({ ...paint, angle: Number(e.target.value) }, true)} title={`${paint.angle ?? 90}°`} aria-label={`Direction of layer ${n}`} className="w-14 accent-brand-600" />}
+  </div>
+);
+
 /** A colour glyph's layers (COLR): each layer is a glyph filled with a palette colour, the first at the back. */
 const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
   const g = project.glyphs[current];
@@ -289,7 +298,7 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
           {layers.map((l, i) => {
             const lg = project.glyphs.findIndex(x => x.name === l.glyph);
             return (
-              <li key={`${l.glyph}:${i}`} className="flex items-center gap-1.5 text-xs">
+              <li key={`${l.glyph}:${i}`} className="text-xs"><div className="flex items-center gap-1.5">
                 <span className="w-4 text-right text-gray-400 tabular-nums">{i + 1}</span>
                 <span className="w-4 h-4 rounded border border-gray-300 dark:border-gray-600 shrink-0" style={{ background: l.color === FOREGROUND ? 'currentColor' : cssColor(pal[l.color]) }} />
                 <select value={l.color} onChange={(e) => setColor(i, Number(e.target.value))} aria-label={`Colour of layer ${i + 1}`} className={cn(fieldCls, 'py-0.5 w-20')}>
@@ -299,7 +308,8 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
                 <button type="button" onClick={() => lg >= 0 && onOpenGlyph?.(lg)} disabled={lg < 0} className="flex-1 min-w-0 truncate text-left text-brand-700 dark:text-brand-300 hover:underline disabled:text-red-600" title={lg < 0 ? 'This glyph is missing' : 'Draw this layer'}>{l.glyph}</button>
                 <button type="button" onClick={() => apply(p => moveColorLayer(p, current, i, -1), 'Moved a layer back')} disabled={i === 0} aria-label="Move back" className="text-gray-400 hover:text-gray-700 disabled:opacity-30">↓</button>
                 <button type="button" onClick={() => apply(p => moveColorLayer(p, current, i, 1), 'Moved a layer forward')} disabled={i === layers.length - 1} aria-label="Move forward" className="text-gray-400 hover:text-gray-700 disabled:opacity-30">↑</button>
-                <button type="button" onClick={() => remove(i)} aria-label={`Remove layer ${i + 1}`} className="text-gray-400 hover:text-red-600">×</button>
+                <button type="button" onClick={() => remove(i)} aria-label={`Remove layer ${i + 1}`} className="text-gray-400 hover:text-red-600">×</button></div>
+                <GradientRow paint={g.meta?.paints?.[l.glyph]} pal={pal} color={l.color} n={i + 1} onChange={(paint, merge) => apply(p => setLayerPaint(p, current, l.glyph, paint), `Gradient of ${g.name}`, { merge })} />
               </li>
             );
           })}

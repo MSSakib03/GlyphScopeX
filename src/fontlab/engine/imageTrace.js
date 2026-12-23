@@ -53,10 +53,10 @@ export const imageToMask = ({ data, width, height }, { threshold = 'auto', inver
  * Trace a whole picture into contours in font units. The picture's top-left corner sits at font
  * (x, y), one pixel is `scale` units, and y goes up in the font.
  */
-export const traceImage = (imageData, { x = 0, y = 0, scale = 1, threshold = 'auto', invert = false, smooth, minArea } = {}) => {
+export const traceImage = (imageData, { x = 0, y = 0, scale = 1, threshold = 'auto', invert = false, smooth, minArea, edge = false } = {}) => {
   const { mask, width, height } = threshold === 'smart' ? inkMask(imageData, { invert }) : imageToMask(imageData, { threshold, invert });
   const place = { x, y: y - height * scale, width: width * scale, height: height * scale };
-  return traceToContours(mask, width, height, place, { ...(smooth != null && { smooth }), ...(minArea != null && { minArea }) });
+  return traceToContours(mask, width, height, place, { ...(smooth != null && { smooth }), ...(minArea != null && { minArea }), edge });
 };
 
 /**

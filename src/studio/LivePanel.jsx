@@ -1,0 +1,97 @@
+// Ends of strokes and stretching parts, which stay live: change the end or the part once and every
+// letter that has it follows. Below them the calligrapher's guides.
+
+import React, { useMemo, useState } from 'react';
+import toast from 'react-hot-toast';
+import { FlipHorizontal2, FlipVertical2, Trash2 } from 'lucide-react';
+import { cn, plural } from '../utils/utils';
+import { useT } from '../fontlab/i18n';
+import { ENDS, findEnds, putEnds } from '../fontlab/engine/stemEnds';
+import { addPiece, changePieces, livePieces, partPiece, pieceNow, removePiece, setEnds } from '../fontlab/engine/live';
+import { commonStems } from '../fontlab/engine/stems';
+import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
+import { GUIDE_DEFAULTS } from '../fontlab/engine/writingGuides';
+import { Panel, IconBtn } from './ui';
+import NumberField from './NumberField';
+import { fieldCls } from './styles';
+
+const btn = 'px-2 py-1 rounded-md text-[11px] font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40';
+const P = (x, y) => ({ x, y, on: true });
+/** A stem that ends at the bottom, to show an end on. Points 3 and 0 are its foot. */
+const STEM = [P(35, 0), P(35, 130), P(65, 130), P(65, 0)];
+const preview = (id, shapeOf) => { try { const [[, i] = []] = findEnds([STEM]).filter(([c, k]) => STEM[k].y === 0 && c === 0); return contoursToPath([putEnds(STEM, [{ i, end: id, size: 100 }], shapeOf)]); } catch { return contoursToPath([STEM]); } };
+
+/** The ends of a glyph's strokes, not wider than its strokes are. */
+const endsOf = (g, widest) => findEnds(g.contours, { widest });
+
+export const EndsPanel = ({ project, apply, current, pointSel, gridSel = null, onFontTab = false }) => {
+  const t = useT(); const g = project.glyphs[current];
+  const [end, setEnd] = useState('slab'); const [size, setSize] = useState(100); const [flip, setFlip] = useState(false); const [own, setOwn] = useState('');
+  const widest = useMemo(() => (commonStems(project, { glyphs: 40 }).x[0]?.w || project.upm * 0.12) * 1.6, [project]);
+  const names = useMemo(() => new Set(project.glyphs.filter(x => !x.removed && x.contours?.length).map(x => x.name)), [project.glyphs]);
+  const tiles = useMemo(() => ENDS.map(e => ({ ...e, d: preview(e.id) })), []);
+  if (!g) return null;
+  const spots = onFontTab || g.components?.length ? [] : endsOf(g, widest); const picked = spots.filter(([c, i]) => { const n = g.contours[c].length; return pointSel.has(`${c}:${i}`) || pointSel.has(`${c}:${(i + 1) % n}`); });
+  const use = own.trim() && names.has(own.trim()) ? `glyph:${own.trim()}` : end;
+  const put = (list, id = use) => apply(p => setEnds(p, current, list, { end: id, size, flip }), id ? 'Set the ends of strokes' : 'Removed ends of strokes');
+  const putAll = () => {
+    const gids = gridSel?.size > 1 ? [...gridSel] : project.glyphs.flatMap((x, i) => (!x.removed && x.contours?.length && x.unicodes.some(cp => /[\p{L}\p{N}]/u.test(String.fromCodePoint(cp))) ? [i] : []));
+    let n = 0; apply(p => gids.reduce((q, i) => { const list = q.glyphs[i].components?.length ? [] : endsOf(q.glyphs[i], widest); if (!list.length) return q; n++; return setEnds(q, i, list, { end: use, size, flip }); }, p), 'Set the ends of every stroke');
+    setTimeout(() => toast.success(`${plural(n, 'glyph')} changed`, { id: 'ends' }), 0);
+  };
+  const has = livePieces(g).filter(x => x.item.kind === 'ends');
+  const resize = (patch) => { if (has.length) apply(p => changePieces(p, [current], it => (it.kind === 'ends' ? { ...it, ends: it.ends.map(e => ({ ...e, ...patch })) } : it)), 'Changed the ends', { merge: true }); };
+  return (
+    <Panel id="ends" title="Ends of strokes" summary={has.length ? t('live') : ''} defaultOpen={false}>
+      <div className="grid grid-cols-6 gap-1">
+        {tiles.map(e => <button key={e.id} type="button" title={e.name} aria-label={e.name} aria-pressed={!own && end === e.id} onClick={() => { setEnd(e.id); setOwn(''); }} className={cn('h-12 rounded-md border', !own && end === e.id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/40' : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800')}><svg viewBox="-15 -85 130 130" className="w-full h-full" aria-hidden="true"><path d={e.d} transform="scale(1,-1)" className="fill-gray-800 dark:fill-gray-200" /></svg></button>)}
+      </div>
+      <input value={own} onChange={e => setOwn(e.target.value)} placeholder={t('Or a glyph you drew as an end')} aria-label={t('Glyph used as an end')} className={cn(fieldCls, 'mt-2', own && !names.has(own.trim()) && 'border-amber-400')} />
+      <div className="flex items-center gap-2 mt-2 text-[11px] text-gray-500"><span>{t('Size')}</span><input type="range" min={30} max={220} value={size} onChange={e => { const v = Number(e.target.value); setSize(v); resize({ size: v }); }} aria-label={t('Size of the ends')} className="flex-1 accent-brand-600" /><span className="w-9 tabular-nums">{size}%</span><IconBtn icon={FlipHorizontal2} label="Mirror the end" active={flip} onClick={() => { setFlip(f => !f); resize({ flip: !flip }); }} className="w-7 h-7" size={14} /></div>
+      <div className="flex flex-wrap gap-1.5 mt-2">
+        {!onFontTab && <button type="button" className={btn} disabled={!picked.length} title={t('Select a point of a stroke’s end first')} onClick={() => put(picked)}>{t('Selected end')}</button>}
+        {!onFontTab && <button type="button" className={btn} disabled={!spots.length} onClick={() => put(spots)}>{t('Every end here')} {spots.length ? `(${spots.length})` : ''}</button>}
+        <button type="button" className={btn} onClick={putAll}>{gridSel?.size > 1 ? t('Selected glyphs') : t('Whole font')}</button>
+        {has.length > 0 && !onFontTab && <button type="button" className={btn} onClick={() => apply(p => has.reduce((q, x) => { const it = livePieces(q.glyphs[current]).find(y => y.item.id === x.item.id); return it ? setEnds(q, current, it.item.ends.map(e => [it.idx[0], e.i, true]), { end: null }) : q; }, p), 'Removed ends of strokes')}>{t('Take them off')}</button>}
+      </div>
+      <p className="mt-2 text-[10px] leading-snug text-gray-500">{t('Works on strokes cut off straight. Ends stay live until the stroke is changed by hand; an end made from a glyph follows that glyph.')}</p>
+    </Panel>
+  );
+};
+
+export const StretchPanel = ({ project, apply, current }) => {
+  const t = useT(); const g = project.glyphs[current]; const [name, setName] = useState('');
+  if (!g || g.components?.length) return null;
+  const src = project.glyphs.find(x => !x.removed && x.name === name.trim() && x.contours?.length && x !== g); const parts = livePieces(g).filter(x => x.item.kind === 'part').map(pieceNow);
+  const change = (id, patch) => apply(p => changePieces(p, [current], it => (it.id === id ? { ...it, ...patch } : it)), 'Stretched a part', { merge: true });
+  return (
+    <Panel id="stretch" title="Stretching parts" summary={parts.length ? plural(parts.length, 'part') : ''} defaultOpen={parts.length > 0}>
+      <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); if (!src) return; const b = exactBounds(src.contours); apply(p => addPiece(p, current, partPiece(p, src.name, { x: b.xMin, y: b.yMin })), `Added ${src.name} as a part`); setName(''); }}>
+        <input value={name} onChange={e => setName(e.target.value)} list="stretch-names" placeholder={t('Name of the glyph to use')} aria-label={t('Glyph to use as a part')} className={fieldCls} />
+        <datalist id="stretch-names">{project.glyphs.filter(x => !x.removed && x.contours?.length).slice(0, 500).map(x => <option key={x.name} value={x.name} />)}</datalist>
+        <button type="submit" disabled={!src} className={btn}>{t('Add')}</button>
+      </form>
+      {parts.map(it => (
+        <div key={it.id} className="mt-2 rounded-md border border-gray-200 dark:border-gray-700 p-2">
+          <div className="flex items-center text-[11px]"><span className="flex-1 truncate font-medium text-gray-800 dark:text-gray-100">{it.part}</span>
+            <IconBtn icon={FlipHorizontal2} label="Mirror left to right" active={!!it.flipX} onClick={() => change(it.id, { flipX: !it.flipX })} className="w-6 h-6" size={13} /><IconBtn icon={FlipVertical2} label="Mirror top to bottom" active={!!it.flipY} onClick={() => change(it.id, { flipY: !it.flipY })} className="w-6 h-6" size={13} />
+            <IconBtn icon={Trash2} label="Remove the part" onClick={() => apply(p => removePiece(p, current, it.id), 'Removed a part')} className="w-6 h-6" size={13} /></div>
+          <div className="grid grid-cols-4 gap-1.5">{[['Left', 'x'], ['Bottom', 'y'], ['Width', 'w'], ['Height', 'h']].map(([label, k]) => <NumberField key={k} label={t(label)} value={it[k]} min={k === 'w' || k === 'h' ? 5 : undefined} onChange={v => change(it.id, { [k]: v })} />)}</div>
+        </div>
+      ))}
+      <p className="mt-2 text-[10px] leading-snug text-gray-500">{t('Its stems keep their thickness while it gets wider or taller. When the glyph it comes from changes, it changes too.')}</p>
+    </Panel>
+  );
+};
+
+export const WritingGuidesPanel = ({ guides, onGuides }) => {
+  const t = useT(); const v = { ...GUIDE_DEFAULTS, ...(guides || {}) }; const set = (patch) => onGuides({ ...v, ...patch });
+  const tick = (k, label) => <label className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-300"><input type="checkbox" checked={!!v[k]} disabled={!v.on} onChange={e => set({ [k]: e.target.checked })} className="accent-brand-600" />{t(label)}</label>;
+  return (
+    <Panel id="writing" title="Writing guides" summary={v.on ? `${v.angle}°` : ''} defaultOpen={!!v.on}>
+      <label className="flex items-center gap-1.5 text-[11px] font-medium text-gray-800 dark:text-gray-100"><input type="checkbox" checked={!!v.on} onChange={e => set({ on: e.target.checked })} className="accent-brand-600" />{t('Show them behind the letter')}</label>
+      {v.on && <><div className="grid grid-cols-2 gap-1.5 my-2"><NumberField label={t('Pen angle °')} value={v.angle} min={-90} max={90} onChange={angle => set({ angle })} /><NumberField label={t('Nib width')} value={v.nib} min={10} max={400} onChange={nib => set({ nib })} /><NumberField label={t('Nibs above the line')} value={v.up} min={0} max={20} onChange={up => set({ up })} /><NumberField label={t('Nibs below')} value={v.down} min={0} max={20} onChange={down => set({ down })} /></div>
+        <div className="space-y-1">{tick('angles', 'Lines at the pen’s angle')}{tick('ladder', 'Heights in nib widths')}{tick('dots', 'Dots of the pen (nuqta)')}{tick('order', 'Order of the strokes')}</div></>}
+    </Panel>
+  );
+};
