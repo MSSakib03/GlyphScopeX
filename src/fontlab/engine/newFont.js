@@ -1,6 +1,7 @@
 // A new, empty font to draw into: names, metrics and a set of empty glyphs for the characters
 // picked, plus the few glyphs every font needs drawn for you (.notdef, spaces, joiners, ◌).
 
+import { headlineBand } from './headline';
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
 import { openProject, uniName, resolveContours, inkBounds } from './project';
 import { transformContours } from './outline';
@@ -138,7 +139,9 @@ export const metricsOf = (src) => {
   const k = 1000 / src.upm;
   const r = (v) => Math.round((v || 0) * k);
   const typo = src.os2.sTypoAscender ? { a: src.os2.sTypoAscender, d: src.os2.sTypoDescender, g: src.os2.sTypoLineGap } : { a: src.hhea.ascender, d: src.hhea.descender, g: src.hhea.lineGap };
+  const line = headlineBand(src)?.hi; // where its own letters have their headline, when they have one
   return {
+    ...(line && { headline: r(line) }),
     ascender: r(typo.a), descender: r(typo.d), lineGap: r(typo.g),
     xHeight: r(src.os2.sxHeight) || 500, capHeight: r(src.os2.sCapHeight) || 700,
     winAscent: r(src.os2.usWinAscent) || r(typo.a), winDescent: r(src.os2.usWinDescent) || -r(typo.d),

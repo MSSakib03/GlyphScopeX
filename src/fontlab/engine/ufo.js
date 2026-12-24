@@ -14,7 +14,7 @@ import { readCoverage } from './layout';
 import { Reader } from './binary';
 import { ligPlaces, readFontAnchors } from './anchors';
 import { readKerning, ALL_PAIRS } from './varLayout';
-import { getName } from './tables/name';
+import { getName, plainLetters } from './tables/name';
 import { readUvs, writeUvs } from './tables/cmap';
 import { reverseContour, transformContours } from './outline';
 import { setSource, sourceOf, encodeSourceData, applySourceData, cleanMeta } from './source';
@@ -481,7 +481,7 @@ export const usableNames = (p) => {
  */
 export const projectToUfo = (project) => {
   const { project: p, renamed } = usableNames(project);
-  const base = `${familyName(p)}-${styleName(p)}`.replace(/[^A-Za-z0-9 _.-]+/g, '').replace(/\s+/g, '');
+  const base = plainLetters(`${familyName(p)}-${styleName(p)}`).replace(/[^A-Za-z0-9 _.-]+/g, '').replace(/\s+/g, '');
   const folder = `${base && base !== '-' ? base : 'font'}.ufo`;
   const files = []; const notes = [];
   const add = (path, data) => files.push({ path: `${folder}/${path}`, data });

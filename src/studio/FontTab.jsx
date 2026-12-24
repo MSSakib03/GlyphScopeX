@@ -168,6 +168,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     if (tab.sort === 'unicode') list.sort((a, b) => (project.glyphs[a.gid].unicodes[0] ?? 1e9) - (project.glyphs[b.gid].unicodes[0] ?? 1e9));
     else if (tab.sort === 'name') list.sort((a, b) => project.glyphs[a.gid].name.localeCompare(project.glyphs[b.gid].name));
     else if (tab.sort === 'width') list.sort((a, b) => project.glyphs[a.gid].advance - project.glyphs[b.gid].advance);
+    else if (/^[0-9a-f]{4,6}$/i.test(q.trim())) { const cp = parseInt(q, 16); list.sort((a, b) => project.glyphs[b.gid].unicodes.includes(cp) - project.glyphs[a.gid].unicodes.includes(cp)); } // 0995 is that character before it is these figures
     // ghosts of missing characters at the end of "All glyphs"
     if (group === 'all' && !q.trim() && ghosts.length) list.push(...ghosts.map(cp => ({ ghost: true, cp, key: `c${cp}` })));
     // a Unicode block: its glyphs, then the characters of the block the font lacks, as ghosts
@@ -175,6 +176,11 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     return list;
   }, [info, group, q, project, problems, ghosts, tab.sort, activeBlock, blockMissing, order]);
 
+  // one character looked for that no glyph has
+  const lacks = useMemo(() => {
+    const s = q.trim(); const hex = /^(?:u\+|0x)([0-9a-f]{1,6})$/i.exec(s); const cp = hex ? parseInt(hex[1], 16) : [...s].length === 1 ? s.codePointAt(0) : null;
+    return cp === null || cp < 0x20 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) || project.glyphs.some(x => !x.removed && x.unicodes.includes(cp)) ? null : cp;
+  }, [q, project]);
   // Select all takes what is listed here, not what the group or the search hides
   useEffect(() => { onListed?.(items.filter(it => !it.ghost).map(it => it.gid)); }, [items, onListed]);
   const there = useMemo(() => items.filter(it => !it.ghost).length, [items]);
@@ -350,7 +356,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
         {scriptPages.length > 0 && <div className="flex items-center gap-1.5 px-2 py-1 border-b border-gray-200 dark:border-gray-800 overflow-x-auto" role="toolbar" aria-label={tr('Tools for {script}', { script: scriptName(toolScript) })}><span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">{tr('Tools for {script}', { script: scriptName(toolScript) })}</span>{scriptPages.map(p => <button key={p.id} type="button" title={tr(p.hint)} onClick={() => onScriptTools(toolScript, p.id)} className="shrink-0 px-2 h-6 rounded-md border border-gray-200 dark:border-gray-700 text-[11px] text-brand-700 dark:text-brand-300 hover:border-brand-400 whitespace-nowrap">{tr(p.label)}</button>)}</div>}
 
         <div ref={scrollRef} data-stage tabIndex={0} role="listbox" aria-multiselectable="true" aria-activedescendant={current !== null ? `font-glyph-${current}` : undefined} aria-label="Glyphs" className="flex-1 min-h-0 overflow-y-auto custom-scrollbar focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400" onScroll={(e) => { const t = e.currentTarget.scrollTop; scrolled.set(scrollKey, t); setBox(b => ({ ...b, top: t })); }}>
-          {!items.length && <p className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">No glyph matches.</p>}
+          {!items.length && <p className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">{lacks === null ? tr('No glyph matches.') : <>{tr('{n} is not in the font.', { n: `${String.fromCodePoint(lacks)} U+${lacks.toString(16).toUpperCase().padStart(4, '0')}` })} {onAddChars && <button type="button" onClick={() => onAddChars([lacks])} className="font-semibold text-brand-600 dark:text-brand-400 hover:underline">{tr('Add it')}</button>}</>}</p>}
           <div role="presentation" style={{ height: rowCount * rowH + 16, position: 'relative' }}>
             {view === 'grid' ? Array.from({ length: Math.max(0, last - first) }, (_, k) => first + k).flatMap(row => items.slice(row * cols, row * cols + cols).map((it, c) => {
               const idx = row * cols + c;

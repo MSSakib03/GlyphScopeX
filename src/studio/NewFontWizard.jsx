@@ -173,7 +173,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
     if (!p) { toast.error('Could not read that font, so its proportions were not copied.'); return; }
     const m = metricsOf(p);
     setTouched(true);
-    setMetrics(x => ({ ...m, headline: x.headline }));
+    setMetrics(x => ({ ...m, headline: x.headline && (m.headline || x.headline) })); // (a script without a headline has none to set)
     if (p.upm === 1000 || p.upm === 2048) setUpm(p.upm);
     if (!family.trim()) setFamily(`${familyName(p)} New`);
   };
@@ -202,8 +202,8 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
       const sty = style.trim() || 'Regular';
       const src = begin === 'copy' ? await openSource(baseId) : null;
       if (begin === 'copy' && !src) throw new Error('the font to start from could not be read');
-      const { headline } = metrics;
-      const m = src && !touched ? { ...metricsOf(src), headline } : metrics; // its letters fit its own lines
+      const own = src && !touched ? metricsOf(src) : null; const headline = metrics.headline && (own?.headline || metrics.headline);
+      const m = own ? { ...own, headline } : metrics; // its letters fit its own lines
       let p = await createFont({ family: fam, style: sty, upm, metrics: { ...m, lineGap: kind === 'handwriting' ? Math.max(m.lineGap, 200) : m.lineGap }, cps, opentype, parseCff });
       p = setSource(p, {
         targets: { sets: picks, extra },

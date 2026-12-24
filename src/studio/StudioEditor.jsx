@@ -17,11 +17,11 @@ import { checkProject, measureAhead } from '../fontlab/engine/health';
 import { addExtrema, addInflections, setStartPoint, roundPoints, cleanUp, harmonize, balance, alignPoints, distributePoints, sortContours, addIntersections } from '../fontlab/engine/contourOps';
 import { setPointType } from '../fontlab/engine/drawTools';
 import { loadPathOps, pathOpsReady, removeOverlapsIn, combineContours } from '../fontlab/engine/pathops';
-import { resolveMetrics } from '../fontlab/engine/metricsExpr';
+import { isLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
 import { autoSides } from '../fontlab/engine/autoSides';
 import { deletePoints, allKeys, contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
 import { hasMasters, mastersOf, masterAsProject, masterProjects } from '../fontlab/engine/masters';
-import { buildableCharacters, buildFromRecipe, detectComposites, toComponents } from '../fontlab/engine/recipes';
+import { buildableCharacters, buildFromRecipe, detectComposites, toComponents, waitingAccents } from '../fontlab/engine/recipes';
 import { useT } from '../fontlab/i18n';
 import { SCRIPT_BY_ID, mainScriptOf, spacingText } from '../fontlab/engine/scripts';
 import { scriptOfGroup } from './scriptTools';
@@ -500,18 +500,18 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         toast.success(`${plural(res.built, 'syllable')} built from jamo${res.skipped ? `; ${res.skipped} drawn by hand were left alone` : ''}. Redraw a jamo and every syllable with it follows.`);
       } },
       { id: 'build-accents', label: 'Add accented letters from parts…', hint: 'À Á Â … built from the letters and accents the font has', run: () => {
-        const list = buildableCharacters(project);
+        const list = buildableCharacters(project); const wait = waitingAccents(project, list).map(cp => String.fromCodePoint(cp)); const waits = wait.length ? `${plural(wait.length, 'accented letter')} of the font still ${wait.length === 1 ? 'waits' : 'wait'} for a letter or an accent to be drawn: ${wait.slice(0, 8).join(' ')}${wait.length > 8 ? ' …' : ''}` : '';
         if (!list.length) {
           const has = (cps) => project.glyphs.filter(x => !x.removed && x.unicodes.some(cps));
           const accents = has(cp => ACCENTS.includes(cp) || (cp >= 0x300 && cp <= 0x36F));
-          if (!has(cp => cp < 0x80 && /[a-z]/i.test(String.fromCodePoint(cp))).length || accents.some(isDone)) { toast('Every accented letter the font could build is there already.'); return; }
+          if (!has(cp => cp < 0x80 && /[a-z]/i.test(String.fromCodePoint(cp))).length || accents.some(isDone)) { toast(waits ? `Nothing more can be built yet. ${waits}` : 'Every accented letter the font could build is there already.', { duration: 6000 }); return; }
           if (accents.length) { toast(`Draw an accent first: ${accents.slice(0, 6).map(x => charOf(x) || x.name).join(' ')}. The letters with it can be built then.`, { duration: 6000 }); return; }
           toast((tt) => <span className="flex items-center gap-3">The font has no accents yet. Add ´ ˆ ¨ ˜ and the others, draw one, and the letters with it can be built.<button type="button" className="shrink-0 font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => { toast.dismiss(tt.id); addChars(ACCENTS); }}>Add them</button></span>, { id: 'no-accents', duration: 10000 });
           return;
         }
-        const make = (p) => list.reduce((acc, { cp, recipe }) => { const { project: q, gid } = putGlyph(acc.p, { unicodes: [cp] }); const res = buildFromRecipe(setMeta(q, [gid], { recipe }), gid, recipe, { linked: true }); return res.error ? { ...acc, failed: [...acc.failed, String.fromCodePoint(cp)] } : { ...acc, p: res.project }; }, { p, failed: [] });
+        const make = (p) => list.reduce((acc, { cp, recipe, gid: at }) => { const { project: q, gid } = at === undefined ? putGlyph(acc.p, { unicodes: [cp] }) : { project: acc.p, gid: at }; const res = buildFromRecipe(setMeta(q, [gid], { recipe }), gid, recipe, { linked: true }); return res.error ? { ...acc, failed: [...acc.failed, String.fromCodePoint(cp)] } : { ...acc, p: res.project }; }, { p, failed: [] });
         const { p: next, failed } = make(project); const n = list.length - failed.length;
-        if (n) { apply(() => next, `Added ${plural(n, 'accented letter')}`); toast.success(`${plural(n, 'accented letter')} built from parts.`); }
+        if (n) { apply(() => next, `Added ${plural(n, 'accented letter')}`); const was = list.filter(x => x.gid !== undefined).length; toast.success(`${plural(n, 'accented letter')} built from parts${was && was < n ? `; ${was} of them ${was === 1 ? 'was' : 'were'} in the font and empty` : ''}.${waits ? ` ${waits}` : ''}`, waits ? { duration: 8000 } : undefined); }
         if (failed.length) toast.error(`Could not be built: ${failed.join(' ')}`);
       } },
       { id: 'build-recipes', label: 'Rebuild from recipes', hint: 'The selected glyphs that have a recipe', when: () => (targets().some(i => project.glyphs[i].meta?.recipe) ? true : 'No selected glyph has a recipe'), run: () => {
@@ -608,7 +608,12 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         else if (res.refs.length) toast('The other letters are spaced to match this one, so set its two sides by hand.', { id: 'space-ref' });
         else toast(targets().some(i => hasInk(seen, seen.glyphs[i])) ? 'This sign hangs on its letter and has no sides of its own. Move it with its anchor.' : 'Draw the letter first.', { id: 'space-ref' });
       } },
-      { id: 'links', label: 'Update spacing links', hint: 'Glyphs linked to others (n, o+10) follow them', run: () => apply((p) => { const res = resolveMetrics(p); if (res.problems.length) toast.error(res.problems[0].message); return res.project; }, 'Updated spacing links') },
+      { id: 'links', label: 'Update spacing links', hint: 'Glyphs linked to others (n, o+10) follow them', run: () => {
+        let res = null; const done = apply((p) => { res = resolveMetrics(p); return res.project; }, 'Updated spacing links'); if (!res) return;
+        if (res.problems.length) toast.error(res.problems[0].message);
+        if (done) toast.success(`${plural(res.changed.length, 'glyph')} moved to where the spacing links say.`, { id: 'links' });
+        else if (!res.problems.length) toast(project.glyphs.some(x => !x.removed && Object.values(x.meta?.metrics || {}).some(isLink)) ? 'Every linked glyph is up to date.' : 'No glyph has a spacing link yet. Type one, such as n or o+10, in the Left, Right or Width field of a glyph.', { id: 'links', duration: 6000 });
+      } },
     ]);
     add('features', [
       { id: 'tab-features', label: 'Features and conjuncts', run: () => openTab('features') },
@@ -755,7 +760,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       if (t) { patchUi(u => ({ active: t.id, current: gid ?? u.current, tabs: u.tabs.some(x => x.id === t.id) ? u.tabs.map(x => (x.id === t.id ? { ...x, mode: t.mode, page: t.page, group: t.group, ...(t.type === 'conjunct' ? { text: t.text } : {}), ...(gid !== u.current ? { view: null, activeIdx: undefined } : {}) } : x)) : [...u.tabs, t] })); if (gid !== null && gid !== undefined) setGridSelState(new Set([gid])); return; }
     }
     const { id, type, mode, page, group, text, glyphWindow } = tab;
-    trail.record({ key: hereKey, label: hereLabel, soft: !!glyphWindow, doc: docKey, tab: { id, type, mode, page, group, text, glyphWindow }, gid: current });
+    trail.record({ key: hereKey, label: hereLabel, soft: !!glyphWindow, blank: type === 'conjunct' && !text, doc: docKey, tab: { id, type, mode, page, group, text, glyphWindow }, gid: current });
   }, [hereKey, hereLabel, place]); // eslint-disable-line react-hooks/exhaustive-deps
   useBackCloses(!!dialog, () => setDialog(null));
   useBackCloses(!!pictures, () => setPictures(null));
@@ -783,7 +788,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     body = <ConjunctTab project={project} apply={apply} buffer={compiled.buffer} text={tab.text} setText={(text) => setTab(tab.id, { text })} onOpenGlyph={openGlyph} onFiles={(files, gid) => openPictures(files, gid)} />;
   } else if (tab.type === 'progress') {
     body = <ProgressTab project={project} apply={apply} doc={doc} issues={issues} groups={groups} onGo={(where, arg) => {
-      if (where === 'font') { patchUi({ active: 'font' }); setTab('font', { group: arg || 'all', query: '' }); }
+      if (where === 'conjunct' && arg) openConjunct(arg);
+      else if (where === 'font') { patchUi({ active: 'font' }); setTab('font', { group: arg || 'all', query: '' }); }
       else if (where === 'text') openGlyph(arg ?? startGid());
       else if (where === 'space') pickMode('space');
       else if (where === 'line') { const id = `text${++tabSeq}${Date.now().toString(36)}`; patchUi(u => ({ tabs: [...u.tabs, { id, type: 'text', text: arg.text, mode: arg.mode }], active: id, current: arg.gid ?? u.current })); }

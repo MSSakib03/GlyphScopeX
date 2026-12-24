@@ -45,7 +45,7 @@ describe('conjuncts from the letters', () => {
   it('a last ra is the ra-phala as it was drawn, where the marks go (3002)', async () => {
     const p = await bangla('ন্ত ন্ত্র'); const [a, b] = ['ন্ত', 'ন্ত্র'].map(t => inkBounds(p, conjunctGlyph(p, t))); const g = conj(p, 'ন্ত্র');
     expect(g.advance).toBe(conj(p, 'ন্ত').advance);
-    expect(b.yMin).toBeCloseTo(a.yMin - 20 - 200, -1); // its own height, a gap under the letters
+    expect(b.yMin).toBeLessThan(a.yMin - 140); expect(b.yMin).toBeGreaterThan(a.yMin - 195); // its own height, run into the foot of the letters by most of a stroke
     const phala = inkSpans(g.contours, 'y', b.xMin + 1); expect(phala.length).toBeGreaterThan(0);
     expect(inkSpans(g.contours, 'x', b.yMin + 30)[0].map(Math.round)).toEqual([expect.any(Number), expect.any(Number)]); const [x0, x1] = inkSpans(g.contours, 'x', b.yMin + 30)[0]; expect(x1 - x0).toBeCloseTo(260, -1);
   });

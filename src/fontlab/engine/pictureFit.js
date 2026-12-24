@@ -3,8 +3,10 @@
 // the baseline for ু), and gets the side bearings its script uses.
 
 import { sourceOf } from './source';
+import { drawnMark, placeOf } from './accentSpots';
 
-const LATIN_SHORT = 'aceimnorsuvwxz'; const LATIN_LOW = 'gpqy';
+// Small letters of Latin, Greek and Cyrillic that go above the x-height and below the baseline; the others stand between the two
+const TALL = new Set('bdfhijkltßþðđħłŧƀƃɓɗƙſβδζθλξбђћіјѣфѱ'); const LOW = new Set('gjpqyþŋƞɋβγζημξρφχψςруфјђҙ'); const TAIL = new Set('QДЦЩдцщџЏ');
 // Signs of the Indic blocks by their place in the block (the blocks share their layout)
 const INDIC_BELOW = new Set([0x3C, 0x41, 0x42, 0x43, 0x44, 0x4D, 0x62, 0x63]);
 const INDIC_ABOVE = new Set([0x00, 0x01, 0x02]);
@@ -27,9 +29,13 @@ export const letterSpan = (p, cp) => {
     return { bottom: 0, top };
   }
   const ch = String.fromCodePoint(cp);
-  if (LATIN_SHORT.includes(ch) && ch !== 'i') return { bottom: 0, top: xh };
-  if (LATIN_LOW.includes(ch)) return { bottom: desc * 0.9, top: xh };
-  if (ch === 'j') return { bottom: desc * 0.9, top: cap };
+  if (/[\p{Ll}\p{Lu}]/u.test(ch)) {
+    // a letter with accents: the letter's own span, and room for each of them
+    const [base, ...marks] = ch.normalize('NFD'); const at = marks.map(m => placeOf(base.codePointAt(0), drawnMark(cp, m.codePointAt(0)))); const above = at.filter(x => x === 'above').length; const below = at.some(x => x === 'below' || x === 'touch' || x === 'foot');
+    const small = /\p{Ll}/u.test(base); const dotless = above > 0 && 'ijі'.includes(base);
+    const top = !small || (TALL.has(base) && !dotless) ? cap : xh; const bottom = small && LOW.has(base) ? desc * 0.9 : TAIL.has(base) ? cap * (base === 'Q' ? -0.07 : -0.18) : 0;
+    return { bottom: below ? Math.min(bottom, cap * -0.27) : bottom, top: top + above * cap * 0.23 };
+  }
   if (HIGH.has(cp)) return { bottom: cap * (cp === 0x2A ? 0.55 : 0.65), top: cap };
   if (cp === 0x3A) return { bottom: 0, top: xh };
   if (cp === 0x2C || cp === 0x3B || cp === 0x201A || cp === 0x201E) return { bottom: desc * 0.4, top: cp === 0x3B ? xh : p.upm * 0.12 };

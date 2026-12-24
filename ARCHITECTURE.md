@@ -497,7 +497,10 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Conjuncts from letters** (`engine/conjunctBuilder.js`, `ConjunctTab.jsx`): `meta.conjunct` keeps
   the text, the preset and each part's place, size, turn, flip and cut. `buildConjunct` makes the
   contours from it; `followConjuncts` runs inside `apply` and makes a conjunct again when a glyph it
-  uses changed, unless the conjunct was drawn by hand (`live: false`).
+  uses changed, unless the conjunct was drawn by hand (`live: false`). The main master is built from its
+  own letters alone; every other master works out its numbers from its letters and takes the main outline
+  there point by point (`engine/carry.js`), so it always fits and a change in one master never touches
+  another. `conjunct.masters[name]` keeps what was set by hand in one master.
 - **Pictures of letters** (`PicturesDialog.jsx`, `engine/pictureFit.js`, `inkMask` in
   `engine/imageTrace.js`): a threshold that follows the light on the paper, ruled lines and shadows
   dropped, then the ink scaled to where that letter sits (`letterSpan`; `pageScale` for a page).
@@ -570,6 +573,12 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   covers; GDEF gets the marks classed as marks (a new ClassDef appended to the font's GDEF, or a
   GDEF built from the characters when the font has none). The font's own anchors can be read
   back into groups to change them.
+  Where an accent goes on a Latin, Greek or Cyrillic letter is worked out in one place,
+  `engine/accentSpots.js`, for the letters built from parts (`families.js`, `recipes.js`) and for these groups
+  alike; an ogonek, a cedilla and a horn have groups of their own.
+  In Bangla the reph, the ra-phala and the chandrabindu after ি have automatic groups of their own
+  (`auto.place`, `engine/signSpots.js`), with ী and ৗ carrying the reph after their arch as glyphs of parts.
+  Places that follow the outlines are worked out again on the drawings of each master (`placesThere`).
 - **Glyph editor**: points, pen and shape tools, smooth points, line/curve toggle, transforms of
   the selection, copy and paste across glyphs and fonts, parts from other glyphs (copied or as
   components), a tracing picture and another font's glyph shown behind. Every finished action is

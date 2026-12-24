@@ -116,14 +116,17 @@ const withGlyph = (p, gid, g) => { const glyphs = p.glyphs.slice(); glyphs[gid] 
 
 /** Change some meta fields of glyphs (undefined or '' removes a field). */
 export const setMeta = (p, gids, patch) => {
-  const glyphs = p.glyphs.slice();
+  const glyphs = p.glyphs.slice(); let changed = false;
   gids.forEach((gid) => {
     const g = glyphs[gid];
     if (!g) return;
     const next = cleanMeta({ ...(g.meta || {}), ...patch });
-    glyphs[gid] = { ...g, meta: next || undefined };
+    // what is there already is no change: no undo step, and the steps to redo stay. A new object with the same
+    // content does count: followConjuncts takes a conjunct's new description for a sign that it was just built
+    if (Object.keys(patch).every(k => Object.is(next?.[k], g.meta?.[k]))) return;
+    changed = true; glyphs[gid] = { ...g, meta: next || undefined };
   });
-  return { ...p, glyphs };
+  return changed ? { ...p, glyphs } : p;
 };
 
 export const setSource = (p, patch) => ({ ...p, design: { ...sourceOf(p), ...patch } });

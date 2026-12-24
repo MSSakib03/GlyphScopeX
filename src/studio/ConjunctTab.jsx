@@ -13,7 +13,7 @@ import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { clusterScriptsOf, clusterList, everydayClusters, testConjuncts } from '../fontlab/engine/conjuncts';
-import { PRESETS, buildConjunct, composeConjunct, conjunctGlyph, ensureConjunct, lettersOf, makeConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
+import { PRESETS, buildConjunct, composeConjunct, conjunctGlyph, draftConjuncts, ensureConjunct, lettersOf, makeConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
 import { conjunctsToMake, runTool } from './scriptTools';
 import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
@@ -63,6 +63,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
     const seen = shaped.get(tx);
     return seen?.joined && seen.glyphs.length === 1 ? project.glyphs.findIndex(g => !g.removed && g.name === seen.glyphs[0]) : -1;
   };
+  const drafts = useMemo(() => new Set(draftConjuncts(project).map(d => d.gid)), [project]);
   const typed = readConjunct(query);
   const shownList = typed ? listed.filter(tx => tx.includes(typed) || lettersOf(typed).every(ch => tx.includes(ch))) : listed;
   const canAdd = typed && lettersOf(typed).length > 1 && !listed.includes(typed);
@@ -98,6 +99,11 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   const handParts = () => solved.items.map(it => ({ ...it.part, crop: { ...NO_CROP, ...it.part.crop } }));
   const patchPart = (patch, label) => { if (!part) return; save({ ...conj, live: true, auto: false, parts: handParts().map((q, i) => (i === at ? { ...q, ...patch } : q)) }, label); };
   const patchAll = (patch, label) => save({ ...conj, live: true, ...patch }, label);
+
+  const drawByHand = () => { apply((p) => setMeta(p, [gid], { conjunct: { ...p.glyphs[gid].meta.conjunct, live: false } }), `Drawing ${active} by hand`); onOpenGlyph(gid); };
+  /** Other masters where this one was drawn by hand, and so left alone. */
+  const handIn = Object.entries(saved?.masters || {}).filter(([, m]) => m.hand).map(([n]) => n);
+  const relink = () => patchAll({ masters: Object.fromEntries(Object.entries(conj.masters).filter(([, m]) => !m.hand)) }, `Built ${active} from its letters in ${handIn.join(', ')}`);
 
   const makeAll = async () => { let need; try { need = await conjunctsToMake(project, listed); } catch { toast.error(t('The font could not be tried out. Check the connection and try again.')); return; } runTool(apply, p => makeConjuncts(p, need.texts, { shaped: need.shaped }), 'Made the conjuncts in the list', (res) => {
     if (!res.gids.length) { toast(t(res.missing.length ? 'Add these letters first: {n}' : 'Every conjunct in the list is there already.', { n: res.missing.join(' ') })); return; }
@@ -201,7 +207,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
         onDragOver={(e) => { if (gl && [...(e.dataTransfer?.items || [])].some(x => x.kind === 'file')) { e.preventDefault(); e.stopPropagation(); setOver(i); } }}
         onDragLeave={() => setOver(null)}
         onDrop={(e) => { const f = [...(e.dataTransfer?.files || [])].filter(x => /^image\//.test(x.type)); setOver(null); if (f.length && gl) { e.preventDefault(); e.stopPropagation(); onFiles(f.slice(0, 1), it.gid); } }}>
-        <button type="button" onClick={() => setPicked(i)} aria-pressed={on} title={t('Change this part')} className="h-24 flex items-center justify-center p-1.5" style={{ color: colorOf(i) }}>
+        <button type="button" disabled={byHand} onClick={() => setPicked(i)} aria-pressed={byHand ? undefined : on} title={byHand ? t('This conjunct is drawn by hand, so its parts have no settings') : t('Change this part')} className="h-24 flex items-center justify-center p-1.5" style={{ color: colorOf(i) }}>
           {gl && isDrawn(gl) ? <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-full h-full" /> : <span className="text-5xl opacity-25">{name}</span>}
         </button>
         <div className="flex items-center gap-0.5 px-1.5 h-8 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-950/50">
@@ -227,13 +233,13 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar grid grid-cols-3 content-start max-md:flex max-md:flex-none max-md:overflow-x-auto max-md:overflow-y-hidden">
           {shownList.slice(0, 400).map((tx) => {
-            const id = glyphFor(tx); const gl = id >= 0 ? project.glyphs[id] : null; const drawn = isDrawn(gl);
+            const id = glyphFor(tx); const gl = id >= 0 ? project.glyphs[id] : null; const drawn = isDrawn(gl); const rough = drawn && drafts.has(id);
             const on = tx === active;
             return (
-              <button key={tx} type="button" onClick={() => setText(tx)} aria-pressed={on} title={drawn ? t('In the font') : gl ? t('Waiting for its letters') : t('Not made yet')}
+              <button key={tx} type="button" onClick={() => setText(tx)} aria-pressed={on} title={rough ? t('In the font as a draft, better drawn by hand') : drawn ? t('In the font') : gl ? t('Waiting for its letters') : t('Not made yet')}
                 className={cn('relative h-14 max-md:w-14 max-md:shrink-0 flex items-center justify-center border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'bg-white dark:bg-gray-950 hover:bg-brand-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100')}>
                 {drawn ? <GlyphThumb project={project} gid={id} frame={frame} className="w-11 h-11" /> : <span className={cn('text-lg', on ? 'text-white/60' : 'text-gray-500 dark:text-gray-600')}>{tx}</span>}
-                <span className={cn('absolute top-1 right-1 w-1.5 h-1.5 rounded-full', drawn ? 'bg-emerald-500' : gl ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-700')} />
+                <span className={cn('absolute top-1 right-1 w-1.5 h-1.5 rounded-full', drawn && !rough ? 'bg-emerald-500' : gl ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-700')} />
               </button>
             );
           })}
@@ -312,6 +318,15 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
       {/* how it is put together: only for one that is built from its letters */}
       {!byHand && conj && !solved.missing.length && <aside className="w-[270px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-y-auto custom-scrollbar max-md:w-full max-md:border-l-0 max-md:border-t" aria-label={t('Conjunct settings')}>
           <>
+            {drafts.has(gid) && (
+              <div className="m-3 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-2.5 text-xs text-gray-700 dark:text-gray-200 space-y-2" role="note">
+                <p>{t('A draft, better drawn by hand: this conjunct has a shape of its own that letters put together do not give.')}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button size="xs" variant="secondary" onClick={drawByHand}><PenTool size={12} /> {t('Draw it by hand')}</Button>
+                  <Button size="xs" variant="secondary" onClick={() => patchAll({ ok: true }, `Kept ${active} as it is`)}>{t('It is right like this')}</Button>
+                </div>
+              </div>
+            )}
             <Panel id="cj-shape" title="Shape">
               <div className="grid grid-cols-3 gap-1.5">
                 {PRESETS.map((pr) => {
@@ -372,9 +387,10 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
                 <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-200"><input type="checkbox" checked={conj.join !== false} onChange={(e) => patchAll({ join: e.target.checked }, 'Joining the parts')} className="rounded accent-brand-600" />{t('Join the parts into one shape')}</label>
                 <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-200" title={t('A letter made smaller also gets thinner strokes; this thickens them again')}><input type="checkbox" checked={!!conj.weight} onChange={(e) => patchAll({ weight: e.target.checked }, 'Stroke thickness')} className="rounded accent-brand-600" />{t('Keep the strokes as thick as the letters’')}</label>
                 <p className="flex items-start gap-1.5 text-[11px] text-gray-500 dark:text-gray-400"><Link2 size={13} className="shrink-0 mt-px" /> {t('Follows its letters: redraw one and this conjunct is made again.')}</p>
+                {handIn.length > 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Drawn by hand in {n}, where it stays as it is.', { n: handIn.join(', ') })} <button type="button" onClick={relink} className="text-brand-700 dark:text-brand-300 hover:underline">{t('Build it from its letters there too')}</button></p>}
                 <div className="flex flex-wrap gap-1.5">
                   <Button size="xs" variant="secondary" onClick={() => patchAll({ auto: true, preset: fresh?.preset || 'stack', lsb: null, rsb: null, parts: fresh?.parts || conj.parts }, 'Reset the conjunct')}><RotateCcw size={12} /> {t('Start over')}</Button>
-                  {g && isDrawn(g) && <Button size="xs" variant="secondary" onClick={() => { apply((p) => setMeta(p, [gid], { conjunct: { ...p.glyphs[gid].meta.conjunct, live: false } }), `Drawing ${active} by hand`); onOpenGlyph(gid); }}><PenTool size={12} /> {t('Draw it by hand')}</Button>}
+                  {g && isDrawn(g) && <Button size="xs" variant="secondary" onClick={drawByHand}><PenTool size={12} /> {t('Draw it by hand')}</Button>}
                 </div>
               </div>
             </Panel>

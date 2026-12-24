@@ -16,7 +16,8 @@ export const SEARCH_WORDS = [
 const names = new WeakMap();
 const isName = (project, s) => { let set = names.get(project.glyphs); if (!set) { set = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name)); names.set(project.glyphs, set); } return set.has(s); };
 const plainMatch = (project, g, s) => {
-  const u = /^(?:u\+|0x)?([0-9a-f]{4,6})$/i.exec(s);
+  const said = /^(?:u\+|0x)([0-9a-f]{1,6})$/i.exec(s); if (said && !isName(project, s)) return g.unicodes.includes(parseInt(said[1], 16)); // written as a code point, it is one
+  const u = /^([0-9a-f]{4,6})$/i.exec(s);
   if (u && g.unicodes.includes(parseInt(u[1], 16))) return true;
   // one character means that character (or a glyph named just that)
   if ([...s].length === 1) return g.unicodes.includes(s.codePointAt(0)) || g.name === s;

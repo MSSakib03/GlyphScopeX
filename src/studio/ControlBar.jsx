@@ -19,8 +19,7 @@ import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/e
 import { makeMatrix } from '../fontlab/engine/outline';
 import { setPointType } from '../fontlab/engine/drawTools';
 import { combineContours, removeOverlaps } from '../fontlab/engine/pathops';
-import { alignShapes, distributeShapes, pickedContours, keysOfContours } from '../fontlab/engine/canvasOps';
-import { alignPoints } from '../fontlab/engine/contourOps';
+import { alignChosen, distributeShapes, pickedContours, keysOfContours } from '../fontlab/engine/canvasOps';
 import { brushOf, rememberBrush } from '../fontlab/engine/brushes';
 import { shapesOf } from '../fontlab/engine/live';
 import { BrushButtons, BrushPanel } from './BrushPanel';
@@ -139,16 +138,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   };
   const align = (how) => {
     if (!sel) return;
-    if (picked.length >= 2) { onEdit(cs => alignShapes(cs, keysOfContours(cs, picked), how), t('Aligned shapes')); return; }
-    const whole = picked.length === 1 && contours[picked[0]].every((_, pi) => keys.has(`${picked[0]}:${pi}`));
-    if (whole) {
-      // one shape: line it up with the glyph's width and the font's lines
-      const top = project.os2.sCapHeight || project.hhea.ascender;
-      onEdit(cs => alignShapes(cs, keysOfContours(cs, picked), how, { xMin: 0, xMax: g.advance, yMin: 0, yMax: top }), t('Aligned to the glyph'));
-      return;
-    }
-    const dir = { left: 'left', right: 'right', top: 'top', bottom: 'bottom', hcentre: 'hcenter', vcentre: 'vcenter' }[how];
-    onEdit(cs => alignPoints(cs, keys, dir), t('Aligned points'));
+    const { label, run } = alignChosen(project, g, contours, keys, how);
+    onEdit(run, t(label));
   };
 
   let left = null;

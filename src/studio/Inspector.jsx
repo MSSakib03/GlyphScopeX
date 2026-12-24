@@ -10,7 +10,7 @@ import { makeMatrix } from '../fontlab/engine/outline';
 import { setMeta, kernGroupOf, setKernGroup } from '../fontlab/engine/source';
 import { isLink, resolveMetrics, previewLink } from '../fontlab/engine/metricsExpr';
 import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
-import { alignPoints } from '../fontlab/engine/contourOps';
+import { alignChosen } from '../fontlab/engine/canvasOps';
 import { FLAGS } from '../editor/editorUtils';
 import { useT } from '../fontlab/i18n';
 import toast from 'react-hot-toast';
@@ -227,12 +227,12 @@ const PointsSection = ({ project, apply, current, pointSel }) => {
     );
   }
   const b = boundsOfKeys(g.contours, pointSel);
-  const align = (edge) => apply((q) => setOutline(q, current, { contours: alignPoints(q.glyphs[current].contours, pointSel, edge) }), 'Aligned points');
+  const align = (how) => { const { label, run } = alignChosen(project, g, g.contours, pointSel, how); apply((q) => setOutline(q, current, { contours: run(q.glyphs[current].contours) }), label); };
   return (
     <div className="space-y-2">
       <p className="text-[11px] text-gray-500 dark:text-gray-400">{plural(keys.length, 'point')} · {b ? `${Math.round(b.xMax - b.xMin)} × ${Math.round(b.yMax - b.yMin)}` : ''}</p>
       <div className="flex gap-0.5">
-        {[[AlignStartVertical, 'left', 'Align left'], [AlignCenterVertical, 'hcenter', 'Align centres (across)'], [AlignEndVertical, 'right', 'Align right'], [AlignStartHorizontal, 'top', 'Align top'], [AlignCenterHorizontal, 'vcenter', 'Align middles'], [AlignEndHorizontal, 'bottom', 'Align bottom']].map(([Icon, edge, label]) => <IconBtn key={edge} icon={Icon} label={label} onClick={() => align(edge)} />)}
+        {[[AlignStartVertical, 'left', 'Align left'], [AlignCenterVertical, 'hcentre', 'Align centres (across)'], [AlignEndVertical, 'right', 'Align right'], [AlignStartHorizontal, 'top', 'Align top'], [AlignCenterHorizontal, 'vcentre', 'Align middles'], [AlignEndHorizontal, 'bottom', 'Align bottom']].map(([Icon, edge, label]) => <IconBtn key={edge} icon={Icon} label={label} onClick={() => align(edge)} />)}
       </div>
     </div>
   );

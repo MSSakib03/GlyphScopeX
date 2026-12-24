@@ -4,7 +4,7 @@
 
 import { keyOf, parseKey, boundsOfKeys, transformPoints } from '../editorOps';
 import { makeMatrix, exactBounds, signedArea, reverseContour } from './outline';
-import { lineHits } from './contourOps';
+import { alignPoints, lineHits } from './contourOps';
 
 const r = Math.round;
 const K = 0.5523; // circle handle length
@@ -71,6 +71,19 @@ export const alignShapes = (contours, keys, how, to = null) => {
     if (dx || dy) next[ci] = contours[ci].map(p => ({ ...p, x: r(p.x + dx), y: r(p.y + dy) }));
   });
   return next;
+};
+
+/**
+ * What an align button does with the selection, wherever it stands: several whole shapes line up with
+ * each other, one whole shape with the glyph's width and the font's lines, anything less as points.
+ */
+export const alignChosen = (p, g, contours, keys, how) => {
+  const picked = pickedContours(keys);
+  const whole = picked.every(ci => (contours[ci] || []).every((_, pi) => keys.has(keyOf(ci, pi))));
+  if (!whole) { const edge = { hcentre: 'hcenter', vcentre: 'vcenter' }[how] || how; return { label: 'Aligned points', run: cs => alignPoints(cs, keys, edge) }; }
+  if (picked.length > 1) return { label: 'Aligned shapes', run: cs => alignShapes(cs, keysOfContours(cs, picked), how) };
+  const box = { xMin: 0, xMax: g.advance, yMin: 0, yMax: p.os2.sCapHeight || p.hhea.ascender };
+  return { label: 'Aligned to the glyph', run: cs => alignShapes(cs, keysOfContours(cs, picked), how, box) };
 };
 
 /** Spread three or more shapes so the gaps between them are equal, across (`x`) or up (`y`). */

@@ -10,21 +10,15 @@
 // Building makes components (linked: the glyph follows its parts) or plain outlines.
 
 import { replaceGlyphs, decompose } from './edits';
-import { resolveContours, inkBounds } from './project';
+import { resolveContours, inkBounds, hasInk } from './project';
+import { NUKTA, SPACING, drawnMark, letterOf, placeOf, spotFor, staysAbove } from './accentSpots';
+import { layoutBuilt } from './families';
+import { scriptOf } from './scripts';
 
-const COMBINING_TO_SPACING = {
-  0x300: [0x60, 'grave'], 0x301: [0xB4, 'acute'], 0x302: [0x2C6, 'circumflex'], 0x303: [0x2DC, 'tilde'], 0x304: [0xAF, 'macron'],
-  0x306: [0x2D8, 'breve'], 0x307: [0x2D9, 'dotaccent'], 0x308: [0xA8, 'dieresis'], 0x30A: [0x2DA, 'ring'], 0x30B: [0x2DD, 'hungarumlaut'],
-  0x30C: [0x2C7, 'caron'], 0x327: [0xB8, 'cedilla'], 0x328: [0x2DB, 'ogonek'], 0x326: [null, 'commaaccent'], 0x323: [null, 'dotbelow'], 0x312: [null, 'commaturnedabove'],
-};
-// Latvian and Livonian letters whose cedilla in Unicode is drawn as a comma below, and over ģ as a turned comma
-const COMMA_BELOW = new Set([0x122, 0x123, 0x136, 0x137, 0x13B, 0x13C, 0x145, 0x146, 0x156, 0x157]);
-// ď ľ Ľ ť have an apostrophe at their right for a caron: no part of the font makes that by itself
-const RIGHT_CARON = new Set([0x10F, 0x13D, 0x13E, 0x165]);
-const drawnMarks = (cp, marks) => (COMMA_BELOW.has(cp) ? marks.map(m => (m === 0x327 ? (cp === 0x123 ? 0x312 : 0x326) : m)) : marks);
-// combining marks that sit below, through or beside a letter; the others go above it
-const NOT_ABOVE = [[0x316, 0x319], [0x31B, 0x33C], [0x345, 0x345], [0x347, 0x349], [0x34D, 0x34E], [0x353, 0x356], [0x359, 0x35A]];
-const isAbove = (cp) => !NOT_ABOVE.some(([a, b]) => cp >= a && cp <= b);
+/** Names of combining marks, for glyphs without a character. */
+const MARK_NAMES = { 0x300: 'grave', 0x301: 'acute', 0x302: 'circumflex', 0x303: 'tilde', 0x304: 'macron', 0x306: 'breve', 0x307: 'dotaccent', 0x308: 'dieresis', 0x30A: 'ring', 0x30B: 'hungarumlaut', 0x30C: 'caron', 0x327: 'cedilla', 0x328: 'ogonek', 0x326: 'commaaccent', 0x323: 'dotbelow', 0x312: 'commaturnedabove', 0x31B: 'horn' };
+const COMBINING = new Map([...Object.entries(SPACING).map(([m, cp]) => [cp, Number(m)]), [0x2019, 0x2019]]);
+const markOfName = (name) => { const root = name.split('.')[0].replace(/comb$/, ''); return Number(Object.keys(MARK_NAMES).find(m => MARK_NAMES[m] === root)) || null; };
 
 const byNameMap = (p) => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); return m; };
 /** Names and characters of a font, to pass along when many recipes are worked out. */
@@ -65,12 +59,21 @@ const resolveRef = (p, ref, names, codes) => {
   return null;
 };
 
-/** Where the mark's anchor meets the base's: [dx, dy] for the mark, or null with no shared anchor group. */
+/** Where a part joined with + goes on its base: by its character or its name, else by where it is drawn. */
+const placeOn = (p, base, gid) => {
+  const g = p.glyphs[gid]; const b = p.glyphs[base]; const cp = g.unicodes[0] ?? p.glyphs.find(x => !x.removed && x.name === g.name.split('.')[0])?.unicodes[0];
+  const mark = COMBINING.get(cp) ?? (cp !== undefined && /\p{M}/u.test(String.fromCodePoint(cp)) ? cp : markOfName(g.name)); const letter = b.unicodes[0] ?? p.glyphs.find(x => !x.removed && x.name === b.name.split('.')[0])?.unicodes[0] ?? 0;
+  if (mark) return placeOf(letter, mark);
+  const ink = inkBounds(p, gid); return ink && (ink.yMin + ink.yMax) / 2 < (p.os2.sxHeight || p.upm * 0.5) / 2 ? 'below' : 'above';
+};
+
+/** Where the mark's anchor meets the base's: [dx, dy] for the mark, or null with no shared anchor group. Points worked out from the ink are left to accentSpots.js. */
 const anchorOffset = (p, baseGid, markGid, kinds = ['base', 'mark']) => {
   const b = p.glyphs[baseGid]?.name; const m = p.glyphs[markGid]?.name;
   for (const c of p.anchors || []) {
     if (!kinds.includes(c.kind)) continue;
     const ba = c.bases?.[b]; const ma = c.marks?.[m];
+    if (c.auto && !c.own?.bases?.includes(b) && !c.own?.marks?.includes(m)) continue;
     if (ba && ma) return [ba[0] - ma[0], ba[1] - ma[1]];
   }
   return null;
@@ -85,44 +88,41 @@ export const layoutRecipe = (p, recipe, { names, codes } = mapsOf(p)) => {
   if (r.error) return r;
   const missing = [];
   const comps = []; const placed = [];
-  let x = 0; let base = null; let baseX = 0; let on = []; // on: the marks this base has so far
-  const mark = (gid, dx, dy, how) => { comps.push({ glyph: gid, dx, dy }); on.push({ glyph: gid, dx, dy }); placed.push(how); };
+  let x = 0; let base = null; let seat = null; let baseX = 0; let on = []; // seat: the base's component; on: those of the marks it has so far
+  const mark = (gid, dx, dy, how) => { const c = { glyph: gid, dx, dy }; comps.push(c); on.push(c); placed.push(how); };
   r.parts.forEach((part) => {
     const gid = resolveRef(p, part.ref, names, codes);
     if (gid === null) { missing.push(part.ref); return; }
     const g = p.glyphs[gid];
     if (part.join === '&' || base === null) {
-      comps.push({ glyph: gid, dx: Math.round(x + part.dx), dy: part.dy });
+      seat = { glyph: gid, dx: Math.round(x + part.dx), dy: part.dy }; comps.push(seat);
       placed.push('side');
       base = gid; baseX = x; on = [];
       x += g.advance;
       return;
     }
-    const bb = inkBounds(p, base); const mb = inkBounds(p, gid);
     const moved = part.dx || part.dy; // placed by hand, counted from where it stands on the base
-    // a second mark: on the anchor of the mark before it, else clear of its ink
+    // a second mark: on the anchor of the mark before it
     if (!moved) for (const m of on.slice().reverse()) { const to = anchorOffset(p, m.glyph, gid, ['mark']); if (to) { mark(gid, Math.round(m.dx + to[0]), Math.round(m.dy + to[1]), 'anchor'); return; } }
-    const clear = (dx, dy) => {
-      if (moved || !bb || !mb) return dy;
-      const up = dy + (mb.yMin + mb.yMax) / 2 > (bb.yMin + bb.yMax) / 2; const gap = Math.round(p.upm * 0.04);
-      on.map(m => ({ m, b: inkBounds(p, m.glyph) })).filter(({ b }) => b).sort((a, b) => (up ? 1 : -1) * (a.m.dy + a.b.yMin - b.m.dy - b.b.yMin)).forEach(({ m, b }) => {
-        if (dx + mb.xMax <= m.dx + b.xMin || dx + mb.xMin >= m.dx + b.xMax || dy + mb.yMax <= m.dy + b.yMin || dy + mb.yMin >= m.dy + b.yMax) return;
-        dy = Math.round(up ? m.dy + b.yMax + gap - mb.yMin : m.dy + b.yMin - gap - mb.yMax);
-      });
-      return dy;
-    };
-    // on the base's anchor, else centred over the base's ink
     const at = anchorOffset(p, base, gid);
-    if (at) { const mx = Math.round(baseX + at[0] + part.dx); mark(gid, mx, clear(mx, Math.round(at[1] + part.dy)), 'anchor'); return; }
-    const dx = bb && mb ? baseX + (bb.xMin + bb.xMax) / 2 - (mb.xMin + mb.xMax) / 2 : baseX;
-    // a spacing accent drawn above the x-height goes above a capital: lift it by the difference
-    let dy = 0;
-    if (bb && mb && mb.yMin > 0) {
-      const xh = p.os2.sxHeight || Math.round(p.upm * 0.5);
-      if (bb.yMax > xh + 20 && mb.yMin < bb.yMax) dy = bb.yMax - xh;
+    if (at) {
+      const mx = Math.round(baseX + at[0] + part.dx); let my = Math.round(at[1] + part.dy); const mb = inkBounds(p, gid); const bb = inkBounds(p, base);
+      // two marks on one anchor: the second goes clear of the first
+      if (!moved && mb && bb) { const up = my + (mb.yMin + mb.yMax) / 2 > (bb.yMin + bb.yMax) / 2; const gap = Math.round(p.upm * 0.04); on.map(m => ({ m, b: inkBounds(p, m.glyph) })).filter(({ b }) => b).sort((a, b) => (up ? 1 : -1) * (a.m.dy + a.b.yMin - b.m.dy - b.b.yMin)).forEach(({ m, b }) => {
+        if (mx + mb.xMax <= m.dx + b.xMin || mx + mb.xMin >= m.dx + b.xMax || my + mb.yMax <= m.dy + b.yMin || my + mb.yMin >= m.dy + b.yMax) return;
+        my = Math.round(up ? m.dy + b.yMax + gap - mb.yMin : m.dy + b.yMin - gap - mb.yMax);
+      }); }
+      mark(gid, mx, my, 'anchor'); return;
     }
-    const mx = Math.round(dx + part.dx);
-    mark(gid, mx, clear(mx, Math.round(dy + part.dy)), 'centred');
+    // else by the ink, clear of the marks there are
+    const where = placeOn(p, base, gid); const name = (i) => p.glyphs[i].name; const plain = resolveContours(p, base); const m = resolveContours(p, gid);
+    const inBowl = (p.glyphs[base].unicodes.some(cp => scriptOf(cp) === 'Arab') || p.glyphs[gid].unicodes.some(cp => NUKTA.has(cp))) && !on.length ? layoutBuilt(p, { base: name(base), mark: name(gid), n: 1, at: where })?.components[1] : null;
+    const whole = moved || !on.length ? plain : [...plain, ...on.flatMap(o => resolveContours(p, o.glyph).map(c => c.map(q => ({ ...q, x: q.x + o.dx - baseX, y: q.y + o.dy }))))];
+    const letter = on.length && !moved ? letterOf(p, base, plain, codes) : letterOf(p, base, whole, codes); const { advance } = p.glyphs[base];
+    const s = inBowl ? { ...inBowl, by: 0, advance } : spotFor(p, { whole, letter, advance, mark: m, at: where }) || { dx: 0, dy: 0, by: 0, advance };
+    if (s.by) { comps.forEach((c) => { if (c === seat || on.includes(c)) c.dx += s.by; }); baseX += s.by; }
+    x = Math.max(x + s.by, baseX - s.by + s.advance + (where === 'side' ? p.glyphs[gid].advance : 0));
+    mark(gid, Math.round(baseX - s.by + s.dx + part.dx), Math.round(s.dy + part.dy), 'centred');
   });
   if (missing.length) return { error: `Not in the font: ${missing.join(', ')}`, missing };
   return { components: comps, width: r.width ?? Math.round(x), placed };
@@ -154,24 +154,22 @@ export const suggestRecipe = (p, gid) => (p.glyphs[gid] ? recipeFor(p, p.glyphs[
 const recipeFor = (p, g, { names, codes }) => {
   const nameOf = (cp) => { const i = codes.get(cp); return i === undefined ? null : p.glyphs[i].name; };
   const cp = g.unicodes[0];
-  if (RIGHT_CARON.has(cp)) return null;
   if (cp !== undefined) {
     const nfd = String.fromCodePoint(cp).normalize('NFD');
     const cps = [...nfd].map(c => c.codePointAt(0));
     if (cps.length > 1) {
       const base = nameOf(cps[0]);
       if (!base) return null;
-      const marks = drawnMarks(cp, cps.slice(1)).map((m) => {
+      const marks = cps.slice(1).map(m => drawnMark(cp, m)).map((m) => {
         const own = nameOf(m); if (own) return own;
-        const sp = COMBINING_TO_SPACING[m];
-        if (!sp) return null;
-        if (names.has(`${sp[1]}comb`)) return `${sp[1]}comb`;
-        if (sp[0] !== null && nameOf(sp[0])) return nameOf(sp[0]);
-        return names.has(sp[1]) ? sp[1] : null;
+        const said = MARK_NAMES[m];
+        if (names.has(`${said}comb`)) return `${said}comb`;
+        if (nameOf(SPACING[m])) return nameOf(SPACING[m]);
+        return names.has(said) ? said : null;
       });
       if (marks.some(m => !m)) return null;
       // i and j lose their dot under a mark above
-      const above = cps.slice(1).some(isAbove);
+      const above = cps.slice(1).some(staysAbove);
       let b = base;
       if (above && (cps[0] === 0x69 || cps[0] === 0x456)) b = nameOf(0x131) || (names.has('dotlessi') ? 'dotlessi' : base);
       if (above && (cps[0] === 0x6A || cps[0] === 0x458)) b = nameOf(0x237) || (names.has('dotlessj') ? 'dotlessj' : base);
@@ -194,24 +192,31 @@ const BUILDABLE = [
   [0x0929, 0x0934], [0x0958, 0x095F], [0x09DC, 0x09DF], [0x0A33, 0x0A5E], [0x0B5C, 0x0B5D], [0x0B94, 0x0B94], // Indic letters with nukta
 ];
 
-/** Letters with accents or marks (Latin, Greek, Cyrillic, Arabic, Indic nukta forms) that this font could build from its own parts. */
+const buildable = () => BUILDABLE.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i));
+/**
+ * Letters with accents or marks (Latin, Greek, Cyrillic, Arabic, Indic nukta forms) that this font could build from its own
+ * parts: first those that are in the font and not drawn yet (gid), then those that are not in it.
+ * @returns {{ cp: number, recipe: string, gid?: number }[]}
+ */
 export const buildableCharacters = (p) => {
   const maps = mapsOf(p); const { codes } = maps;
   const out = [];
-  for (const cp of BUILDABLE.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))) {
-    if (codes.has(cp)) continue;
+  for (const cp of buildable()) {
+    const gid = codes.get(cp); const g = p.glyphs[gid]; if (g && hasInk(p, g)) continue;
     const nfd = String.fromCodePoint(cp).normalize('NFD');
     if ([...nfd].length < 2) continue;
-    const recipe = recipeFor(p, { name: '', unicodes: [cp] }, maps);
+    const recipe = g?.meta?.recipe || recipeFor(p, { name: '', unicodes: [cp] }, maps); // (one written by hand is meant)
     if (!recipe) continue;
     const lay = layoutRecipe(p, recipe, maps);
     if (lay.error) continue;
     // every part must have a drawing
-    if (lay.components.some(c => !resolveContours(p, c.glyph).length)) continue;
-    out.push({ cp, recipe });
+    if (lay.components.some(c => c.glyph === gid || !resolveContours(p, c.glyph).length)) continue;
+    out.push(g ? { cp, recipe, gid } : { cp, recipe });
   }
-  return out;
+  return [...out.filter(x => x.gid !== undefined), ...out.filter(x => x.gid === undefined)];
 };
+/** Letters with accents that are in the font and still not drawn, once those that can be built are: a letter or mark of theirs is missing. */
+export const waitingAccents = (p, list = buildableCharacters(p)) => { const { codes } = mapsOf(p); const can = new Set(list.map(x => x.cp)); return buildable().filter(cp => codes.has(cp) && !can.has(cp) && !hasInk(p, p.glyphs[codes.get(cp)]) && [...String.fromCodePoint(cp).normalize('NFD')].length > 1); };
 
 // ---------------------------------------------------------------------------
 // Detect composites: glyphs whose contours are exact copies of other glyphs

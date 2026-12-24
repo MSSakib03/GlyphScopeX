@@ -3,6 +3,7 @@ import { twMerge } from 'tailwind-merge';
 import * as opentype from 'opentype.js';
 import { readGlyfTables, glyfShift, glyfVariator } from './glyfOutlines';
 import { readSfnt, writeSfnt } from '../fontlab/engine/sfnt';
+import { plainLetters } from '../fontlab/engine/tables/name';
 import { readCmap, writeCmap } from '../fontlab/engine/tables/cmap';
 
 export function cn(...inputs) { return twMerge(clsx(inputs)); }
@@ -1402,7 +1403,7 @@ export const renameSfnt = (buffer, family, style) => {
   const legacyFamily = isRibbi ? family : `${family} ${style.replace(/\s*\bitalic\b\s*/gi, ' ').trim()}`.trim();
   const legacyStyle = isRibbi ? (isBold && isItalic ? 'Bold Italic' : isBold ? 'Bold' : isItalic ? 'Italic' : 'Regular') : (isItalic ? 'Italic' : 'Regular');
   // PostScript names allow printable ASCII only: never let a non-Latin name leave it empty
-  const psPart = (s, fallback) => s.replace(/[^A-Za-z0-9]/g, '') || fallback;
+  const psPart = (s, fallback) => plainLetters(s).replace(/[^A-Za-z0-9]/g, '') || fallback;
   const ps = `${psPart(family, 'Font')}-${psPart(style, 'Regular')}`.slice(0, 63);
   const values = {
     1: legacyFamily,
@@ -1570,7 +1571,7 @@ export const generateCSS = (font, fileName, coords = null) => {
   const subFamily = getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily') || 'Regular';
   // The class carries the style it sets, also a chosen instance of a variable font
   const chosen = coords && isVariableFont(font) && !isDefaultCoords(font, coords) ? getInstanceName(font, coords) || positionLabel(coords) : subFamily;
-  const className = (fontFamily + '-' + chosen)
+  const className = plainLetters(fontFamily + '-' + chosen)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '') || 'custom'; // a non-Latin name leaves nothing for a class name

@@ -21,13 +21,13 @@ export const createTrail = (w = win()) => {
   const push = (e) => { entries = entries.slice(0, at + 1); entries.push(e); at = entries.length - 1; write('pushState'); };
   const skipped = (e) => !e || e.skip;
 
-  /** Say where one is now. A new place becomes a step; `soft` ones in quick succession become one. */
+  /** Say where one is now. A new place becomes a step; `soft` ones in quick succession become one, and what a `blank` page picks to show by itself is the same step. */
   const record = (place) => {
     onWay = null;
     const cur = here(); const now = Date.now();
     if (!cur) { entries.push({ ...place, base: true }); at = entries.length - 1; write('replaceState'); last = now; tell(); return; }
     if (cur.key === place.key && !cur.skip) { entries[at] = { ...place, base: cur.base }; landing = false; save(); return; }
-    if (landing || cur.skip || (place.soft && cur.soft && now - last < 700)) entries[at] = { ...place, base: cur.base };
+    if (landing || cur.skip || (place.soft && cur.soft && now - last < 700) || (cur.blank && cur.tab?.id === place.tab?.id)) entries[at] = { ...place, base: cur.base };
     else push({ ...place });
     landing = false; last = now; tell();
   };

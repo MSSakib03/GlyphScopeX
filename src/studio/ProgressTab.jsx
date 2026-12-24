@@ -17,6 +17,7 @@ import { readLayoutSummary } from '../fontlab/engine/layout';
 import { missingJamo } from '../fontlab/engine/hangul';
 import { isVariable, hasInk } from '../fontlab/engine/project';
 import { formsToDraw, undrawnChars } from './exportTools';
+import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { Grid3x3 } from 'lucide-react';
 
 const Bar = ({ done, total }) => (
@@ -89,6 +90,25 @@ const Copies = ({ project, forms, onGo }) => {
   );
 };
 
+/** Conjuncts that are built from their letters and are better drawn: nothing is wrong with the font, it only reads better. */
+const Drafts = ({ project, list, onGo }) => {
+  const frame = useMemo(() => verticalFrame(project), [project]);
+  return (
+    <section>
+      <h2 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Combine size={15} /> Conjuncts better drawn by hand</h2>
+      <p className="mt-0.5 mb-2 text-xs text-gray-500 dark:text-gray-400">These are drafts: the Studio put them together from their letters, but readers know them by a shape of their own. The font works with them as they are.</p>
+      <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 flex flex-wrap gap-2">
+        {list.slice(0, 60).map(({ gid, text }) => (
+          <button key={gid} type="button" onClick={() => onGo('conjunct', text)} title={`Open ${text}`} className="w-20 p-1 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white hover:border-brand-400">
+            <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-12" /><span className="block text-[11px] text-gray-600 dark:text-gray-300">{text}</span>
+          </button>
+        ))}
+        {list.length > 60 && <span className="self-center text-xs text-gray-500 dark:text-gray-400">and {list.length - 60} more</span>}
+      </div>
+    </section>
+  );
+};
+
 /** Optional steps gone to from here, by project: nothing in the font tells that one is finished with, so "Next" moves past them. */
 const visited = new Map();
 const visit = (id, step) => visited.set(id, new Set([...(visited.get(id) || []), step]));
@@ -101,6 +121,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const rows = useMemo(() => targetProgress(project, targets), [project, targets]);
   const live = project.glyphs.filter((g, i) => i > 0 && !isBlank(g, project) && (hasDrawing(project, g) || needsDrawing(g, project)));
   const copies = useMemo(() => formsToDraw(project), [project]);
+  const drafts = useMemo(() => draftConjuncts(project), [project]);
   const drawn = live.filter(g => hasDrawing(project, g)).length - copies.length;
   const empty = undrawnChars(project).length;
   const pairs = Object.keys(src.kerning || {}).length;
@@ -128,7 +149,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
     { id: 'draw', icon: PenTool, title: 'Draw the glyphs', text: empty ? `${plural(empty, 'character')} not drawn yet.` : 'Every character has a drawing.', done: !empty, action: 'Draw', go: () => onGo('font', 'empty') },
     ...(copies.length ? [{ id: 'forms', icon: Combine, title: `Draw ${copies.length === 1 ? 'the form' : 'the forms'} that ${copies.length === 1 ? 'is' : 'are'} still a copy`, text: `${copies.slice(0, 4).map(f => f.label).join(', ')}${copies.length > 4 ? '…' : ''}`, done: false, action: 'Draw', go: () => onGo('text', copies[0].gid) }] : []),
     ...(korean ? [{ id: 'hangul', icon: Grid3x3, title: 'Build the Hangul syllables', text: jamoLeft ? `Draw ${plural(jamoLeft, 'more jamo', 'more jamo')} first; then the Studio makes the syllables from them.` : `${plural(syllables, 'syllable')} in the font. Build them again after changing a jamo.`, done: !jamoLeft && syllables > 0, action: jamoLeft ? 'Draw' : 'Build', go: () => (jamoLeft ? onGo('font', 'empty') : onGo('command', 'build-hangul')) }] : []),
-    ...(joins.length ? [{ id: 'conjuncts', icon: Combine, title: 'Build the conjuncts from the letters', text: waiting ? `${plural(waiting, 'conjunct')} waiting for a letter.` : `${plural(joins.length, 'conjunct')} built. They follow when a letter changes.`, done: !waiting, action: 'Build', go: () => onGo('command', 'conjuncts') }] : []),
+    ...(joins.length ? [{ id: 'conjuncts', icon: Combine, title: 'Build the conjuncts from the letters', text: waiting ? `${plural(waiting, 'conjunct')} waiting for a letter.` : `${plural(joins.length, 'conjunct')} built. They follow when a letter changes.${drafts.length ? ` ${drafts.length.toLocaleString()} ${drafts.length === 1 ? 'is a draft' : 'are drafts'}, better drawn by hand.` : ''}`, done: !waiting, action: 'Build', go: () => onGo('command', 'conjuncts') }] : []),
     { id: 'space', icon: MoveHorizontal, title: 'Space them', text: linked ? `${plural(linked, 'glyph')} ${linked === 1 ? 'follows' : 'follow'} others through spacing links.` : 'Set the side bearings in Metrics mode, or let the Studio space them (Metrics menu).', done: spaced, action: 'Space', go: () => onGo('space') },
     { id: 'kern', icon: Columns2, title: 'Kern the pairs that need it', text: [pairs && `${plural(pairs, 'pair')} kerned.`, came.pairs && `${plural(came.pairs, 'pair')} came with the font.`].filter(Boolean).join(' ') || 'No kerning yet.', done: pairs + came.pairs > 0, action: 'Kerning', go: () => onGo('kerning') },
     { id: 'features', icon: Replace, title: 'Conjuncts, joining forms, ligatures and marks', text: [rules && `${plural(rules, 'rule')} made here.`, came.features && `${plural(came.features, 'feature')} came with the font.`].filter(Boolean).join(' ') || 'Rules make conjuncts, ligatures and alternates appear while typing.', done: rules + came.features > 0, action: 'Features', go: () => onGo('features') },
@@ -180,6 +201,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
 
         {groups.length > 0 && <Groups project={project} groups={groups} onGo={onGo} />}
         {copies.length > 0 && <Copies project={project} forms={copies} onGo={onGo} />}
+        {drafts.length > 0 && <Drafts project={project} list={drafts} onGo={onGo} />}
 
         <section>
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2 flex items-center gap-2"><Target size={15} /> Character sets</h2>

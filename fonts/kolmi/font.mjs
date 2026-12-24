@@ -4,7 +4,7 @@ import { loadPathOps } from '../../src/fontlab/engine/pathops.js';
 import { createFont } from '../../src/fontlab/engine/newFont.js';
 import { addGlyph, setGlyphProps, setNames, setOS2, setVerticalMetrics, renameGlyph } from '../../src/fontlab/engine/edits.js';
 import { nameFor } from '../../src/fontlab/engine/ligature.js';
-import { newAnchorClass } from '../../src/fontlab/engine/anchors.js';
+import { markReach, newAnchorClass } from '../../src/fontlab/engine/anchors.js';
 import { autoKernValues, applyAutoKern } from '../../src/fontlab/engine/autoKern.js';
 import { inkSpans } from '../../src/fontlab/engine/stems.js';
 import { exactBounds } from '../../src/fontlab/engine/outline.js';
@@ -115,9 +115,11 @@ export const buildKolmi = async () => {
   });
   p = { ...p, rules };
 
-  // the numbers and names of the font
+  // the numbers and names of the font. The line is as tall as the glyphs by themselves. Signs hang from letters and from each other
+  // and reach further (স্ক্রু, ঝাড়ু, টিঁকে), so the win limits, where Windows cuts, hold that too, and what no word has (ড়্রৢ, 32 units lower)
   let hi = 0; let lo = 0; p.glyphs.forEach((g) => { const b = g.contours?.length && exactBounds(g.contours); if (b) { hi = Math.max(hi, b.yMax); lo = Math.min(lo, b.yMin); } });
-  p = setOS2(p, { usWinAscent: Math.ceil(hi) + 10, usWinDescent: Math.ceil(-lo) + 10, usWeightClass: 400, achVendID: 'GSX ', sTypoAscender: Math.ceil(hi), sTypoDescender: Math.floor(lo), sTypoLineGap: 0 });
+  const placed = markReach(p, i => (p.glyphs[i].contours?.length ? exactBounds(p.glyphs[i].contours) : null)); const winTop = Math.max(hi, ...placed.map(m => m.yMax)); const winFoot = Math.min(lo, ...placed.map(m => m.yMin));
+  p = setOS2(p, { usWinAscent: Math.ceil(winTop) + 10, usWinDescent: Math.ceil(-winFoot) + 42, usWeightClass: 400, achVendID: 'GSX ', sTypoAscender: Math.ceil(hi), sTypoDescender: Math.floor(lo), sTypoLineGap: 0 });
   p = setVerticalMetrics(p, { ascender: Math.ceil(hi), descender: Math.floor(lo), lineGap: 0 });
   p = setSource(p, { settings: { ...sourceOf(p).settings, headline: 622 } });
   p = setNames(p, Object.fromEntries([[0, 'Copyright © 2026 MSSakib03'], [8, 'GlyphScopeX'], [9, 'MSSakib03'], [10, 'Kolmi (কলমি) is an original Bangla typeface drawn with one slanted pen, its curls ending in buds. Made in GlyphScopeX Studio.'], [11, 'https://glyphscopex.vercel.app'], [5, 'Version 1.000'], [19, 'কলমিলতা জলে ভাসে, শাপলা ফোটে শরতে']]));

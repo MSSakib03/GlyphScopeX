@@ -10,7 +10,7 @@ import { VariationModel, normalize, supportScalar, buildVariable, AXIS_NAMES } f
 import { matchContours } from './matchmaker';
 import { removeOverlapsIn } from './pathops';
 import { withRules } from './rules';
-import { readFontAnchors, readLigAnchors } from './anchors';
+import { placesThere, readFontAnchors, readLigAnchors } from './anchors';
 import { ALL_PAIRS, plainTable, readKerning } from './varLayout';
 import { kernAsGpos, mergeLayout, readLayout, rightToLeftPairs } from './layoutMerge';
 import { readCoverage } from './layout';
@@ -150,10 +150,10 @@ export const removeMaster = (p, name) => {
   const axes = axesFor(info.axes.map(a => ({ ...a, min: a.default, max: a.default })), masters.map(m => m.location)).filter(a => a.min < a.max);
   let q = setSource(p, { masters, axes });
   p.glyphs.forEach((g, gid) => {
-    const own = metaOf(g).masters;
-    if (!own?.[name]) return;
-    const rest = { ...own }; delete rest[name];
-    q = setMeta(q, [gid], { masters: Object.keys(rest).length ? rest : undefined });
+    const own = metaOf(g).masters; const { conjunct } = metaOf(g);
+    if (!own?.[name] && !conjunct?.masters?.[name]) return;
+    const without = (o) => { const rest = { ...o }; delete rest[name]; return Object.keys(rest).length ? rest : undefined; };
+    q = setMeta(q, [gid], { ...(own && { masters: without(own) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: without(conjunct.masters) } }) });
   });
   return q;
 };
@@ -249,9 +249,13 @@ export const interpolateGlyph = (p, gid, location, depth = 0) => {
 };
 
 /** A glyph as one of the other masters has it. A drawing of its own there wins over the parts of the main master. */
+const thereOf = new WeakMap(); // glyph → master → the glyph there: the same one each time it is asked for
 const inMaster = (g, name) => {
   const own = metaOf(g).masters?.[name];
   if (!own) return g;
+  const had = thereOf.get(g) || thereOf.set(g, new Map()).get(g); if (!had.has(name)) had.set(name, drawnThere(g, own)); return had.get(name);
+};
+const drawnThere = (g, own) => {
   const parts = own.contours.length ? [] : own.parts && own.parts.length === g.components?.length ? g.components.map((c, i) => ({ ...c, ...own.parts[i] })) : g.components;
   return { ...g, contours: copyContours(own.contours), advance: own.advance, components: parts, edited: true, instructions: null };
 };
@@ -373,6 +377,21 @@ const layoutOf = (q, m) => {
   return { project, own: { glyphs: there.glyphs, raw: there.raw, kerning: pairs, places: groups } };
 };
 
+const placed = new WeakMap(); // glyphs → master → the groups there
+/** The mark places of a project in another master: those that follow the outlines, by the outlines there. */
+const anchorsThere = (p, name) => {
+  if (!p.anchors?.some(c => c.auto)) return p.anchors;
+  const kept = placed.get(p.glyphs) || placed.set(p.glyphs, new Map()).get(p.glyphs); const had = kept.get(name); if (had?.from === p.anchors) return had.anchors;
+  const anchors = placesThere(p, masterProjects(p)[mastersOf(p).all.findIndex(m => m.name === name)]); kept.set(name, { from: p.anchors, anchors }); return anchors;
+};
+/** What was done to the mark places in the view of a master, for the project they are kept in: a place moved there moves as much in every master. */
+export const anchorsBack = (p, there, now) => (now || []).map((c) => {
+  const at = (there || []).indexOf(c); const main = (p.anchors || []).find(x => x.id === c.id); if (at >= 0) return main || c;
+  const seen = (there || []).find(x => x.id === c.id); if (!main || !seen) return c;
+  const back = (role) => Object.fromEntries(Object.entries(c[role] || {}).map(([n, to]) => { const from = seen[role]?.[n]; const own = main[role]?.[n]; return [n, !from || !own ? to : from === to ? own : [own[0] + to[0] - from[0], own[1] + to[1] - from[1]]]; }));
+  return { ...c, marks: back('marks'), bases: back('bases') };
+});
+
 const VARYING = ['fvar', 'gvar', 'avar', 'STAT', 'HVAR', 'VVAR', 'MVAR', 'cvar'];
 /** A variable font as its default style alone. */
 const withoutAxes = (p) => {
@@ -386,7 +405,7 @@ const withoutAxes = (p) => {
  */
 export const masterAsProject = (p, name, { layout = false } = {}) => {
   if (layout && mastersOf(p).masters.some(m => m.name === name)) p = withoutAxes(p);
-  const { all } = mastersOf(p); const i = all.findIndex(m => m.name === name); const q = masterProjects(p)[i] || p;
+  const { all } = mastersOf(p); const i = all.findIndex(m => m.name === name); const q = i > 0 ? { ...masterProjects(p)[i], anchors: anchorsThere(p, name) } : p;
   return layout && all[i]?.layout ? layoutOf(q, all[i]).project : q;
 };
 
@@ -419,11 +438,12 @@ export const buildFromMasters = (made, { family = variableFamily(familyName(made
   const info = mastersOf(p);
   if (!info.masters.length) throw new Error('Add a second master first.');
   const projects = masterProjects(p); let layouts = null;
-  if (info.masters.some(m => m.layout)) {
+  const spots = info.all.map(m => (m.main ? p.anchors : anchorsThere(p, m.name)));
+  if (info.masters.some((m, i) => m.layout || !same(spots[i + 1], p.anchors))) {
     // kerning, marks and joins of every master vary together, so those of the project go into the tables first
     const { GPOS, GDEF } = positionsOf(p); const { kern, ...rest } = p.raw; // eslint-disable-line no-unused-vars
     projects[0] = { ...setSource(p, { kerning: {} }), raw: { ...rest, ...(GPOS && { GPOS }), ...(GDEF && { GDEF }) }, anchors: [], rules: (p.rules || []).filter(x => x.kind !== 'kern'), glyphs: p.glyphs.map(g => (g.meta?.curs ? { ...g, meta: { ...g.meta, curs: undefined } } : g)) };
-    layouts = info.all.map((m, i) => (m.layout ? layoutOf(projects[i], m).own : projects[0]));
+    layouts = info.all.map((m, i) => (m.layout ? layoutOf({ ...projects[i], anchors: spots[i] }, m).own : m.main || spots[i] === p.anchors ? projects[0] : { ...projects[0], glyphs: projects[i].glyphs, raw: { ...projects[0].raw, ...positionsOf({ ...projects[i], anchors: spots[i] }) } }));
   }
   const axes = info.axes.map(a => ({ tag: a.tag, name: a.name, min: a.min, default: a.default, max: a.max }));
   const instances = info.all.map(m => ({ name: m.name, location: m.location }));

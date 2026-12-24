@@ -5,6 +5,7 @@
 
 import { explicitImplied, movingSet, nearestSegment, keyOf } from '../editorOps';
 import { ptAt, toSegments } from './contourOps';
+import { exactBounds } from './outline';
 
 const r = Math.round;
 const other = (axis) => (axis === 'x' ? 'y' : 'x');
@@ -217,3 +218,42 @@ export const thicknessMap = (contours, step = 12) => {
 
 /** Colour of a thickness between the thinnest (blue) and the thickest (red); one green when they are alike. */
 export const thicknessHue = (w, min, max) => (max - min < Math.max(3, min * 0.05) ? 140 : r(220 - 220 * Math.max(0, Math.min(1, (w - min) / (max - min)))));
+
+/** Work a value out once for each outline (a letter in twenty conjuncts is looked at once). */
+export const perOutline = (fn) => { const kept = new WeakMap(); return (contours) => { if (!kept.has(contours)) kept.set(contours, fn(contours)); return kept.get(contours); }; };
+
+/**
+ * The upright strokes a letter begins and ends with: { left, right }, each [from, to] or null.
+ * An upright stroke keeps its place over most of the rows between the headline and the foot; the one
+ * a letter begins with may be short, as in দ and ছ, and stand only under the headline.
+ */
+export const outerStems = perOutline((contours) => {
+  const b = exactBounds(contours);
+  if (!b) return { left: null, right: null };
+  const w = b.xMax - b.xMin; const h = b.yMax - b.yMin; const rows = 15;
+  const near = 0.03 * w;
+  const steadyIn = (from, to) => {
+    const spans = Array.from({ length: rows }, (_, i) => inkSpans(contours, 'x', b.yMin + h * (from + ((to - from) * i) / (rows - 1))).filter(([lo, hi]) => hi - lo < 0.4 * w));
+    const steady = [];
+    spans.flat().forEach(([lo, hi]) => {
+      if (steady.some(s => Math.abs(s[0] - lo) < near && Math.abs(s[1] - hi) < near)) return;
+      const same = spans.filter(row => row.some(([a, c]) => Math.abs(a - lo) < near && Math.abs(c - hi) < near)).length;
+      if (same >= rows * 0.5) steady.push([r(lo), r(hi)]);
+    });
+    return steady.sort((p, q) => p[0] - q[0]);
+  };
+  const begins = (s) => (s && s[0] - b.xMin < 0.3 * w && s[1] - b.xMin < 0.5 * w ? s : null);
+  const steady = steadyIn(0.12, 0.74);
+  const last = steady[steady.length - 1];
+  return {
+    left: begins(steady[0]) || begins(steadyIn(0.55, 0.85)[0]),
+    right: last && b.xMax - last[1] < 0.3 * w && last[0] - b.xMin > 0.4 * w ? last : null,
+  };
+});
+
+/** About how thick an outline's strokes are: a stroke's area is its width times its length, half its outline. */
+export const strokeWeight = (contours) => {
+  let area = 0; let around = 0;
+  contours.forEach((c) => c.forEach((p, i) => { const q = c[(i + 1) % c.length]; area += p.x * q.y - q.x * p.y; around += Math.hypot(q.x - p.x, q.y - p.y); }));
+  return around ? Math.abs(area) / around : 0;
+};

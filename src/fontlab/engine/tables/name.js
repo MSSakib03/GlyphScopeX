@@ -90,7 +90,10 @@ export const setName = (records, nameID, value) => {
   return updated;
 };
 
-export const psSafe = (s) => s.replace(/[^\x21-\x7E]|[[\](){}<>/%\s]/g, '');
+// letters with accents keep the letter, and those Unicode does not take apart get what they are usually written as
+const PLAIN = { ß: 'ss', ẞ: 'SS', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', þ: 'th', Þ: 'Th', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ı: 'i', ħ: 'h', Ħ: 'H', ŧ: 't', Ŧ: 'T' };
+export const plainLetters = (s) => s.normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').replace(/[ßẞøØłŁđĐðÐþÞæÆœŒıħĦŧŦ]/g, c => PLAIN[c]).normalize('NFC');
+export const psSafe = (s) => plainLetters(s).replace(/[^\x21-\x7E]|[[\](){}<>/%\s]/g, '');
 const shortHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(36).toUpperCase(); };
 /**
  * A PostScript name (name ID 6), family and style. It may hold only plain ASCII, so a name with

@@ -679,8 +679,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
 
   // One pointer draws at a time: a palm, or a second finger, does not run into its stroke. Two
-  // fingers move and zoom the page, and take back what the first had begun
-  const touches = useRef(new Map()); const pinch = useRef(null); const before = useRef(null);
+  // fingers move and zoom the page, and take back what the first had begun. A stylus goes before any
+  // touch: the hand rests on the screen first and draws nothing until it is lifted
+  const touches = useRef(new Map()); const pinch = useRef(null); const before = useRef(null); const stylus = useRef(null); const palms = useRef(new Set());
   /** Drop a drag half-way, leaving everything as it was. */
   const cancelDrag = () => {
     const d = drag.current; drag.current = null;
@@ -697,7 +698,14 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   const pointerDown = (e) => {
     if (drag.current && drag.current.pointer === e.pointerId) cancelDrag(); // its end was never heard of
+    if (e.pointerType === 'pen') {
+      if (pinch.current || drag.current?.touch) cancelDrag();
+      svgRef.current.setPointerCapture?.(e.pointerId); // (its end is heard of wherever it lifts)
+      pinch.current = null; stylus.current = e.pointerId; touches.current.forEach((_, id) => palms.current.add(id)); touches.current.clear();
+    }
     if (e.pointerType === 'touch') {
+      if (stylus.current !== null) { palms.current.add(e.pointerId); return; }
+      palms.current.delete(e.pointerId);
       touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.current.size > 1) {
         svgRef.current.setPointerCapture?.(e.pointerId);
@@ -713,6 +721,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (drag.current) { drag.current.pointer = e.pointerId; drag.current.touch = e.pointerType === 'touch'; drag.current.from = { x: e.clientX, y: e.clientY }; }
   };
   const pointerMove = (e) => {
+    if (palms.current.has(e.pointerId)) return;
+    if (stylus.current === e.pointerId && !e.buttons) stylus.current = null;
     if (touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch.current) {
       if (touches.current.size < 2) return;
@@ -726,7 +736,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   /** Whether this pointer's end is nobody else's business (a finger of the two, or one that was ignored). */
   const letGo = (e) => {
-    touches.current.delete(e.pointerId);
+    touches.current.delete(e.pointerId); if (stylus.current === e.pointerId) stylus.current = null;
+    if (palms.current.delete(e.pointerId)) return true;
     if (pinch.current) { if (touches.current.size < 2) pinch.current = null; return true; }
     return !!drag.current && drag.current.pointer !== e.pointerId;
   };
@@ -737,7 +748,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const onMove = (e) => {
     const L = local(e);
     onStatus?.({ x: r(L.gx), y: r(L.gy) });
-    setCursorAt({ sx: L.sx, sy: L.sy, touch: L.touch, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey });
+    setCursorAt({ sx: L.sx, sy: L.sy, touch: L.touch, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, turn: tool === 'brush' ? handOf(e).turn : undefined });
     const d = drag.current;
     if (!d) measureAt(L);
     if (!d && tool === 'stem' && mode === 'draw') setStemHover({ x: L.gx, y: L.gy });
@@ -1003,7 +1014,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (mode !== 'draw' || !g || !act) return;
     // a finger held still asks for it too, but not in the middle of drawing or moving something
     if (touches.current.size || e.nativeEvent.pointerType === 'touch') {
-      if (!['points', 'select'].includes(tool) || pinch.current || drag.current?.moved) return;
+      if (palms.current.has(e.nativeEvent.pointerId) || !['points', 'select'].includes(tool) || pinch.current || drag.current?.moved) return;
       if (drag.current) cancelDrag();
     }
     const L = { ...local(e), touch: touches.current.size > 0 || e.nativeEvent.pointerType === 'touch' };
@@ -1631,7 +1642,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             : <polyline points={stroke.map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-brand-600" strokeWidth={2} />)}
           {/* the size of the brush or eraser at the pointer */}
           {cursorAt && !stroke && !solid && mode === 'draw' && !g?.components?.length && (tool === 'brush'
-            ? <path d={brushPreview([{ x: 0, y: 0 }], Math.max(4 / s, brushWidth), { ...brushTip, pressure: 0, start: 0, end: 0, ...(brushTip.motif ? { motif: undefined } : {}) }, { x: cursorAt.sx, y: cursorAt.sy, scale: s })} fill="none" className="pointer-events-none stroke-gray-700 dark:stroke-gray-200" strokeWidth={1} />
+            ? <path d={brushPreview([{ x: 0, y: 0 }], Math.max(4 / s, brushWidth), { ...brushTip, pressure: 0, start: 0, end: 0, ...(brushTip.motif ? { motif: undefined } : {}) }, { raw: [{ x: 0, y: 0, turn: cursorAt.turn }], x: cursorAt.sx, y: cursorAt.sy, scale: s })} fill="none" className="pointer-events-none stroke-gray-700 dark:stroke-gray-200" strokeWidth={1} />
             : tool === 'eraser' && <circle cx={cursorAt.sx} cy={cursorAt.sy} r={Math.max(2, Math.max(4, tab.eraser || 40) * s / 2)} fill="none" className="pointer-events-none stroke-red-500" strokeWidth={1} />)}
           {mode === 'draw' && act && g && !solid && display.writing?.on && display.writing.order !== false && strokeOrder(g).map((q) => {
             const x = SX(act.ox + q.x); const y = SY(act.by + q.y);

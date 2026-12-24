@@ -154,6 +154,8 @@ const setCanvasWords = (ctx, px, lang) => {
 
 // Space at the left of a waterfall for the size of each row
 const LABEL_GUTTER = 48;
+/** The longest text that is kept. */
+const MAX_TEXT = 20000;
 const LABEL_FONT = '11px "IBM Plex Sans", system-ui, sans-serif';
 const formatSize = (n) => `${Math.round(n * 10) / 10}px`;
 
@@ -222,7 +224,9 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
     const own = kept.pangramKey === 'english' && kept.text === usual && ownSample(mainFont.fontObj, usual);
     return own ? { ...kept, text: own, pangramKey: 'font' } : kept;
   });
-  const [text, setText] = useState(initial.text);
+  const [text, setWholeText] = useState(initial.text);
+  const [textCut, setTextCut] = useState(false); // the text just typed or pasted was longer than is kept
+  const setText = (v) => { setTextCut(v.length > MAX_TEXT); setWholeText(v.slice(0, MAX_TEXT)); };
   const [pangramKey, setPangramKey] = useState(initial.pangramKey);
   const [fontSize, setFontSize] = useState(initial.fontSize);
   const [lineHeight, setLineHeight] = useState(initial.lineHeight);
@@ -1188,12 +1192,12 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
           aria-label="Text to test"
           dir="auto"
           rows={1}
-          maxLength={20000}
           value={text}
           onChange={(e) => { setText(e.target.value); setPangramKey('custom'); }}
           className="block w-full px-4 pt-3 pb-2 bg-transparent outline-none text-base sm:text-lg leading-snug text-gray-900 dark:text-gray-100 resize-none overflow-y-auto custom-scrollbar max-h-64 rounded-t-xl"
           placeholder="Type here to test fonts… (Enter = new line)"
         />
+        {textCut && <p role="status" className="px-4 pb-2 text-[11px] text-amber-700 dark:text-amber-300">Only the first {MAX_TEXT.toLocaleString()} characters are kept.</p>}
         <div className="flex items-center gap-2 flex-wrap px-3 py-2 border-t border-gray-100 dark:border-gray-800">
           <select
             aria-label="Sample text"

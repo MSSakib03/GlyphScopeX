@@ -6,6 +6,7 @@ import { followConjuncts } from './conjunctBuilder';
 import { followBuilt } from './families';
 import { followJoined } from './joining';
 import { followMarks } from './anchors';
+import { masterProjects, mastersOf, setMasterGlyph } from './masters';
 import { followMetrics } from './metricsExpr';
 import { followColours } from './color';
 
@@ -21,5 +22,6 @@ export const followAll = (prev, next) => {
     steps.forEach((step, i) => { q = step(seen[i], q); seen[i] = q; });
     if (q === before) break;
   }
-  return followMarks(prev, followMetrics(seen[0], followColours(prev, q)));
+  q = followMetrics(seen[0], followColours(prev, q)); const { masters } = mastersOf(q);
+  return followMarks(prev, q, masters.length ? { there: () => masterProjects(q).slice(1).map((p, i) => ({ name: masters[i].name, p })), setThere: setMasterGlyph } : {});
 };

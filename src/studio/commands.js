@@ -5,13 +5,13 @@
 // `keys` is written like 'Ctrl+Shift+Z' ('Ctrl' is ⌘ on a Mac), or a single key for tools.
 
 import { clearGlyphs, decompose, setOutline, setSpacing } from '../fontlab/engine/edits';
-import { masterAsProject, masterDrawnOut, mastersOf, setMasterGlyph } from '../fontlab/engine/masters';
+import { anchorsBack, masterAsProject, masterDrawnOut, mastersOf, setMasterGlyph } from '../fontlab/engine/masters';
 import { asLines, boundsOfContours, pointInPolygon, reverseContour, signedArea, wrongDirection } from '../fontlab/engine/outline';
 import { pathOpsReady, removeOverlaps } from '../fontlab/engine/pathops';
 import { shapeAt } from '../fontlab/engine/canvasOps';
 import { resolveContours } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
-import { buildConjunct } from '../fontlab/engine/conjunctBuilder';
+import { buildConjunct, linkIn } from '../fontlab/engine/conjunctBuilder';
 
 export const MENUS = [
   { id: 'file', label: 'File' },
@@ -229,7 +229,7 @@ export const editMaster = (p, master, fn) => {
   const next = fn(mp); const left = [];
   if (!next || next === mp) return { project: p, left };
   let out = p;
-  ['design', 'anchors', 'rules'].forEach((k) => { if (next[k] !== mp[k]) out = { ...out, [k]: next[k] }; });
+  ['design', 'anchors', 'rules'].forEach((k) => { if (next[k] !== mp[k]) out = { ...out, [k]: k === 'anchors' ? anchorsBack(p, mp.anchors, next.anchors) : next[k] }; });
   mp.glyphs.forEach((was, gid) => {
     const now = next.glyphs[gid];
     if (!now || now === was) return;
@@ -241,7 +241,7 @@ export const editMaster = (p, master, fn) => {
     // (a letter's own data that moved with its outline is the main master's: it stays there. A new picture is for them all)
     const only = (k) => k === 'guide' || (k === 'image' && !!was.meta?.image && was.meta.image.src === now.meta?.image?.src);
     const keys = [...new Set([...Object.keys(was.meta || {}), ...Object.keys(now.meta || {})])].filter(k => k !== 'masters' && k !== 'live' && !(drawn && only(k)) && now.meta?.[k] !== was.meta?.[k]);
-    if (keys.length) out = setMeta(out, [gid], Object.fromEntries(keys.map(k => [k, now.meta?.[k]])));
+    if (keys.length) out = setMeta(out, [gid], Object.fromEntries(keys.map(k => [k, k === 'conjunct' ? linkIn(was.meta?.conjunct, now.meta?.conjunct) : now.meta?.[k]])));
   });
   if (next.glyphs.length > mp.glyphs.length) out = { ...out, glyphs: [...out.glyphs, ...next.glyphs.slice(mp.glyphs.length)] };
   return { project: out, left };
