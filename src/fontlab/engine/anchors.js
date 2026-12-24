@@ -11,7 +11,7 @@
 import { Writer } from './binary';
 import { readLayout, readGdef } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
-import { DAGESH_LEFT, SCRIPT_BY_ID, extremeWords, scriptOf, scriptOfName } from './scripts';
+import { DAGESH_LEFT, SCRIPT_BY_ID, consonantsOf, extremeWords, scriptOf, scriptOfName } from './scripts';
 import { charClasses } from './gdef';
 import { joinsPastMarks } from './joining';
 import { inkBounds } from './project';
@@ -280,6 +280,22 @@ export const autoPlaceAnchors = (p, id, inkOf, { only = null, side = null } = {}
   return q;
 };
 
+/**
+ * How far a mark moves when it is set on a letter with the ink `on`, by the groups that hold both, or
+ * null when none does. Points that follow the outlines are worked out from the ink; one placed by hand
+ * keeps its place against the ink of the glyph it belongs to.
+ * @param {string[]} letters  names of the letter: the first that a group holds counts
+ */
+export const markMove = (p, letters, mark, on, ink) => {
+  const groups = (p.anchors || []).filter(c => c.kind !== 'mark' && c.marks?.[mark]);
+  const letter = letters.find(n => groups.some(c => c.bases?.[n])); const c = groups.filter(x => x.bases?.[letter]).pop(); if (!c) return null;
+  const gap = Math.round(p.upm * 0.02); const mid = (b) => (b.xMin + b.xMax) / 2; const inkOf = inkByName(p); const by = c.auto && c.auto.side !== 'inside';
+  const at = c.bases[letter]; const own = inkOf(letter); const below = by ? c.auto.side === 'below' : !!own && at[1] < (own.yMin + own.yMax) / 2;
+  const to = (by && !c.own?.bases?.includes(letter)) || !own ? [mid(on), below ? on.yMin - gap : on.yMax + gap] : [mid(on) + at[0] - mid(own), below ? on.yMin + at[1] - own.yMin : on.yMax + at[1] - own.yMax];
+  const from = by && !c.own?.marks?.includes(mark) ? [mid(ink), below ? ink.yMax : ink.yMin] : c.marks[mark];
+  return { dx: to[0] - from[0], dy: to[1] - from[1] };
+};
+
 const inkByName = (p) => { const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); }); return (n) => (at.has(n) ? inkBounds(p, at.get(n)) : null); };
 const EUROPE = ['Latn', 'Grek', 'Cyrl'];
 
@@ -346,6 +362,8 @@ export const followMarks = (prev, next) => {
   return autos.reduce((q, c) => (Object.keys(c.bases).some(n => names.has(n)) ? autoPlaceAnchors(q, c.id, inkOf, { only: names, side: c.auto.side }) : q), next);
 };
 
+// vowel signs written before the letter they are typed after, and the viramas of scripts whose reph stands on the sign after the letter (र्टी)
+const BEFORE_LETTER = new Set([0x093F, 0x094E, 0x09BF, 0x09C7, 0x09C8, 0x0A3F, 0x0ABF, 0x0B47, 0x0BC6, 0x0BC7, 0x0BC8, 0x0D46, 0x0D47, 0x0D48]); const LATE_REPH = new Set([0x094D, 0x0ACD]);
 /**
  * How far marks reach once they stand on letters and on each other, in the words of a font's
  * scripts that go highest and lowest (ปิ๊, རྒྱུ, နှုတ်). A glyph's own box says nothing about that.
@@ -357,9 +375,17 @@ export const markReach = (p, inkOf) => {
   const classes = (p.anchors || []).filter(c => Object.keys(c.marks || {}).length); if (!classes.length) return [];
   const byName = new Map(); const byCp = new Map(); const ids = new Set();
   p.glyphs.forEach((g, i) => { if (g.removed) return; if (!byName.has(g.name)) byName.set(g.name, i); g.unicodes.forEach((cp) => { if (!byCp.has(cp)) byCp.set(cp, i); if (/\p{L}/u.test(String.fromCodePoint(cp))) ids.add(scriptOf(cp)); }); });
+  // a conjunct is one letter to the marks on it; of its rule's glyphs only the characters are looked at
+  const joined = new Map(); (p.rules || []).forEach((r) => { if (r.kind !== 'sub' || r.feature !== 'akhn' || !byName.has(r.output)) return; const cps = r.input.map(n => p.glyphs[byName.get(n)]?.unicodes[0]); if (cps.length > 2 && !cps.includes(undefined)) joined.set(cps.join(), [byName.get(r.output), cps.length]); });
   const out = new Map();
-  [...ids].filter(id => SCRIPT_BY_ID[id]).flatMap(id => extremeWords(id).map(w => [w, SCRIPT_BY_ID[id].virama])).forEach(([word, virama]) => {
-    const cps = [...word].map(ch => ch.codePointAt(0)); let base = null; let on = {}; let reph; // side → the mark placed last there
+  // which letter is the deepest with a ra-phala and an u, or the tallest with a reph, is up to the drawing: every one is tried
+  const tried = (id) => {
+    const { virama } = SCRIPT_BY_ID[id]; if (!(virama >= 0x0900 && virama < 0x0B80)) return []; const [ra, i, u, uu, ri, moon] = [0x30, 0x3F, 0x41, 0x42, 0x43, 0x01].map(x => (virama & ~0x7F) + x);
+    const signs = [u, uu, ri]; const own = [...joined.keys()].map(k => k.split(',').map(Number)).filter(l => scriptOf(l[0]) === id);
+    return [...consonantsOf(id).flatMap(c => [[ra, virama, c, i, moon], ...signs.map(s => [c, s]), [c, virama, ra, u], [c, virama, ra, uu]]), ...own.flatMap(l => signs.map(s => [...l, s]))].filter(l => l.every(c => byCp.has(c)));
+  };
+  [...ids].filter(id => SCRIPT_BY_ID[id]).flatMap(id => [...extremeWords(id).map(w => [...w].map(ch => ch.codePointAt(0))), ...tried(id)].map(w => [w, SCRIPT_BY_ID[id].virama])).forEach(([cps, virama]) => {
+    let base = null; let on = {}; let reph; // side → the mark placed last there
     const place = (gid) => {
       const { name } = p.glyphs[gid]; const own = classes.filter(c => c.marks[name]);
       const first = own.filter(c => c.kind !== 'mark' && c.bases[base]).pop(); const side = (first || own[0]).auto?.side || (markSide(p, gid) === 'below' ? 'below' : 'above');
@@ -373,9 +399,12 @@ export const markReach = (p, inkOf) => {
       let gid = byCp.get(cps[i]); if (gid === undefined) { base = null; on = {}; continue; }
       // a letter written below by the shaper, and a vowel sign that stands beside instead
       if (cps[i] === virama && byCp.has(cps[i + 1])) { const low = byName.get(`${p.glyphs[byCp.get(cps[i + 1])].name}.below`); i++; if (low === undefined) continue; gid = low; }
+      if (BEFORE_LETTER.has(cps[i])) continue; // (the marks go on the letter it is typed after)
+      let hidden = 0; for (let n = Math.min(7, cps.length - i); n > 2 && !hidden; n--) { const had = joined.get(cps.slice(i, i + n).join()); if (had && inkOf(had[0])) { [gid] = had; hidden = n - 1; } }
+      if (hidden) i += hidden;
       const { name } = p.glyphs[gid]; const hook = cps[i + 1] === virama && cps[i + 2] !== undefined ? byName.get(`${name}.reph`) : undefined;
       if (hook !== undefined && isMark(hook)) { reph = hook; i++; continue; }
-      if (!isMark(gid)) { base = name; on = {}; if (reph !== undefined) { place(reph); reph = undefined; } continue; }
+      if (!isMark(gid)) { base = name; on = {}; if (reph !== undefined && !(LATE_REPH.has(virama) && cps.slice(i + 1).some(cp => cp !== cps[i] && !BEFORE_LETTER.has(cp) && /\p{Mc}/u.test(String.fromCodePoint(cp))))) { place(reph); reph = undefined; } continue; }
       if (!(on.below && byName.has(`${name}.tall`))) place(gid);
     }
   });

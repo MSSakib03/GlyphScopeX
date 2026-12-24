@@ -518,7 +518,9 @@ export const readDesignspace = (text) => {
     const toDesign = (u) => along(map, u);
     const back = map.map(([u, d]) => [d, u]).sort((x, y) => x[0] - y[0]);
     const toUser = (d) => Math.round(along(back, d) * 1000) / 1000;
-    return { map, toUser, tag: a.attrs.tag, name: a.attrs.name, min: num(a.attrs.minimum), default: num(a.attrs.default), max: num(a.attrs.maximum), designDefault: toDesign(num(a.attrs.default)), toDesign };
+    // an axis given as values (upright or italic) has nothing between them: a font of its own at each
+    const values = (a.attrs.values || '').trim().split(/\s+/).filter(Boolean).map(num);
+    return { map, toUser, tag: a.attrs.tag, name: a.attrs.name, ...(values.length ? { values, min: Math.min(...values), max: Math.max(...values) } : { min: num(a.attrs.minimum), max: num(a.attrs.maximum) }), default: num(a.attrs.default), designDefault: toDesign(num(a.attrs.default)), toDesign };
   });
   const placeOf = (s) => {
     const loc = {};
@@ -545,14 +547,19 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
   const dsPath = [...files.keys()].find(k => /\.designspace$/i.test(k));
   if (!dsPath) throw new Error('No .designspace file here.');
   const dir = dsPath.includes('/') ? dsPath.slice(0, dsPath.lastIndexOf('/') + 1) : '';
-  const { axes, sources, instances, rules } = readDesignspace(dec.decode(files.get(dsPath)));
+  const { axes, sources: every, instances, rules } = readDesignspace(dec.decode(files.get(dsPath)));
   const notes = [];
   if (rules) notes.push(`${rules} rule${rules === 1 ? '' : 's'} that swap${rules === 1 ? 's' : ''} glyphs along the axes left out.`);
+  const atDefault = (s) => axes.every(a => s.location[a.tag] === a.designDefault);
+  const mainOf = (list) => list.find(atDefault) || list.find(s => s.copiesInfo) || list[0];
+  const start = mainOf(every.filter(s => !s.layer)); const apart = axes.filter(a => a.values && every.some(s => !s.layer && s.location[a.tag] !== start.location[a.tag]));
+  const together = (s) => !start || apart.every(a => s.location[a.tag] === start.location[a.tag]);
+  const sources = every.filter(together); const others = every.filter(s => !together(s) && !s.layer).map(s => s.name || s.filename);
+  if (others.length) notes.push(`Nothing lies between the steps of ${apart.map(a => a.name).join(' and ')}, so each step is a font of its own: ${others.join(', ')} ${others.length === 1 ? 'was' : 'were'} left out. Open ${others.length === 1 ? 'it' : 'them'} separately.`);
   const full = sources.filter(s => !s.layer);
   if (sources.length > full.length) notes.push(`${sources.length - full.length} sparse layer source${sources.length - full.length === 1 ? '' : 's'} left out.`);
   if (!full.length) throw new Error('The designspace has no sources.');
-  const atDefault = (s) => axes.every(a => s.location[a.tag] === a.designDefault);
-  const main = full.find(atDefault) || full.find(s => s.copiesInfo) || full[0];
+  const main = mainOf(full);
   const filesOf = (s) => {
     const folder = `${tidyPath(`${dir}${s.filename}`)}/`;
     const out = new Map();
@@ -569,7 +576,7 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
   const mainLoc = userPlace(main.location);
   // between the masters, the values people see follow the axis's map
   const mapOf = (a) => bend(a.map, full.map(s => [s.location[a.tag], a.toUser(s.location[a.tag])]));
-  const styles = instances.map(i => ({ name: i.name, location: userPlace(i.location) }));
+  const styles = instances.filter(together).map(i => ({ name: i.name, location: userPlace(i.location) }));
   p = setSource(p, { mainMaster: main.name || 'Regular', axes: moving.map(a => ({ tag: a.tag, name: a.name, min: mainLoc[a.tag], default: mainLoc[a.tag], max: mainLoc[a.tag], ...mapOf(a) })), ...(styles.length && moving.length ? { styles } : {}) });
   for (const s of full) {
     if (s === main) continue;

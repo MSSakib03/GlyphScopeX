@@ -1,8 +1,8 @@
 // What kind of glyph each one is (script, category, section), for the Font tab's sidebar and
 // sections, and the character sets a font can aim for (its targets).
 
-import { uniName, hasInk } from '../fontlab/engine/project';
-import { isBlank as drawsNothing } from '../fontlab/engine/newFont';
+import { uniName } from '../fontlab/engine/project';
+import { hasDrawing, isBlank, needsDrawing } from '../fontlab/engine/drawn';
 import { setMeta } from '../fontlab/engine/source';
 import { validGlyphName } from '../fontlab/engine/kerning';
 import { keptWhile } from '../fontlab/engine/keep';
@@ -95,9 +95,7 @@ const orderOf = keptWhile([g => g.unicodes, g => !!g.removed, g => !!g.meta?.con
     .sort((a, b) => a.k - b.k || a.cp - b.cp || a.gid - b.gid).map(x => x.gid);
 });
 
-/** Whether a glyph still waits for a drawing. Spaces, invisible characters and the dotted circle never need one. */
-export const needsDrawing = (g) => !g.removed && !g.contours?.length && !g.components?.length && !isBlank(g);
-export const isBlank = (g) => g.unicodes?.length > 0 && (g.unicodes[0] === 0x25CC || drawsNothing(g.unicodes[0]));
+export { needsDrawing, isBlank };
 
 /** Script of a glyph, as a display name, for the sidebar. */
 export const scriptOf = (g) => scriptName(scriptIdOf(g));
@@ -275,7 +273,7 @@ export const targetChars = (targets) => {
 export const targetProgress = (p, targets) => {
   const byCp = new Map();
   p.glyphs.forEach((g, i) => { if (!g.removed) g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); });
-  const drawn = (gid) => hasInk(p, p.glyphs[gid]) || isBlank(p.glyphs[gid]);
+  const drawn = (gid) => hasDrawing(p, p.glyphs[gid]) || isBlank(p.glyphs[gid], p);
   const rows = (targets?.sets || []).map(id => targetSet(id)).filter(Boolean).map((t) => {
     const missing = []; const empty = []; let done = 0;
     t.cps.forEach((cp) => {
@@ -379,7 +377,7 @@ const needed = (row) => {
  */
 export const languageCoverage = (p, { nearLimit = 5 } = {}) => {
   const has = new Set(); const drawn = new Set();
-  p.glyphs.forEach((g) => { if (g.removed || !g.unicodes.length) return; const ink = isBlank(g) || hasInk(p, g); g.unicodes.forEach((cp) => { has.add(cp); if (ink) drawn.add(cp); }); });
+  p.glyphs.forEach((g) => { if (g.removed || !g.unicodes.length) return; const ink = isBlank(g, p) || hasDrawing(p, g); g.unicodes.forEach((cp) => { has.add(cp); if (ink) drawn.add(cp); }); });
   const ok = (ch, set) => set.has(ch.codePointAt(0)) || [...ch.normalize('NFD')].every(c => set.has(c.codePointAt(0)));
   const supported = []; const near = []; const toDraw = [];
   LANGUAGES.forEach((l) => {

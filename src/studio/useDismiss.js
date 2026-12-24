@@ -7,6 +7,20 @@ export const useNarrow = (px) => {
   return narrow;
 };
 
+/**
+ * Whether the window is lower than `px`: a phone on its side. The keyboard of a phone takes height too,
+ * which says nothing: while something is being typed only a turn of the phone (another width) counts.
+ */
+export const useLow = (px) => {
+  const [low, setLow] = useState(() => typeof window !== 'undefined' && window.innerHeight < px);
+  useEffect(() => {
+    let width = window.innerWidth;
+    const on = () => { const turned = window.innerWidth !== width; width = window.innerWidth; if (turned || !document.activeElement?.matches('input:not([type=range]):not([type=checkbox]), textarea')) setLow(window.innerHeight < px); };
+    window.addEventListener('resize', on); return () => window.removeEventListener('resize', on);
+  }, [px]);
+  return low;
+};
+
 /** Give the keys to what the Studio's page is about, the drawing or the table of glyphs: where they belong when nothing else has them. */
 export const focusStage = () => document.querySelector('#studio-view [data-stage]')?.focus({ preventScroll: true });
 

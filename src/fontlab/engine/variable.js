@@ -405,7 +405,10 @@ export const buildVariable = (masters, { axes, locations, defaultIndex, instance
     report.layout = lay.report;
   }
 
-  const project = { ...base, glyphs, names, raw, gvarInfo: { axisCount: axes.length, shared: [] }, source: 'glyf' };
+  // the styles are in the tables now: masters kept beside them would be changed without the font changing
+  const { axes: _a, masters: _m, mainMaster: _n, styles: _s, ...design } = base.design || {};
+  glyphs.forEach((g, i) => { if (g.meta?.masters) { const { masters: _, ...meta } = g.meta; glyphs[i] = { ...g, meta: Object.keys(meta).length ? meta : undefined }; } });
+  const project = { ...base, ...(base.design && { design }), glyphs, names, raw, gvarInfo: { axisCount: axes.length, shared: [] }, source: 'glyf' };
   return { project, report };
 };
 

@@ -2,6 +2,7 @@
 // font has, its vertical metrics, how its glyphs are spaced, and the reports it can download.
 // Everything here works on opentype.js fonts and plain data, so it can be tested without a page.
 import { capAndXHeight, fontVersion, getFontName, getVariedGlyph } from './utils';
+import { missingChars } from './typeTester';
 import { SCRIPTS } from '../fontlab/engine/scripts';
 import { findBlockIndex } from './fontLoader';
 
@@ -40,9 +41,20 @@ export const signedPercent = (ratio) => {
   return `${Number(v) === 0 ? '' : ratio > 1 ? '+' : '−'}${v}%`;
 };
 
-/** The characters of a line that a placed line (layoutLine) shows as the missing-glyph box. */
-export const missingInLine = (line, layout) => [...new Set(layout.glyphs.filter(g => g.id === 0).map(g => String.fromCodePoint(line.codePointAt(g.cluster) ?? 0xFFFD)))]
-  .filter(ch => !/[\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(ch));
+/**
+ * The characters of a line that a placed line (layoutLine) shows as the missing-glyph box. A sign is set together
+ * with its letter, so where a box stands all that is set there is looked up (`hasChar`: whether the font has one).
+ */
+export const missingInLine = (line, layout, hasChar = () => true) => {
+  const starts = [...new Set(layout.glyphs.map(g => g.cluster))].sort((a, b) => a - b);
+  const boxes = new Set(layout.glyphs.filter(g => g.id === 0).map(g => g.cluster));
+  const found = starts.flatMap((at, i) => {
+    if (!boxes.has(at)) return [];
+    const set = line.slice(at, starts[i + 1]); const lacks = missingChars(set, hasChar);
+    return lacks.length ? lacks : [...set].slice(0, 1);
+  });
+  return [...new Set(found)].filter(ch => !/[\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(ch));
+};
 
 /**
  * The widest line of one set text against another's, over the lines both fonts have every character of.

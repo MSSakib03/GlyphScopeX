@@ -19,10 +19,10 @@ import { AXES, addInkAxis, atAxisEnd } from '../fontlab/engine/inkAxis';
 import { mastersOf, removeMaster } from '../fontlab/engine/masters';
 import { isConsonant, mainScriptOf, scriptOf, SCRIPT_BY_ID } from '../fontlab/engine/scripts';
 import { hasJoiningLetters } from '../fontlab/engine/joining';
-import { COLOURS, LAYOUTS, SIZES, drawPoster } from './poster';
+import { COLOURS, LAYOUTS, SIZES, drawPoster, posterLetters } from './poster';
 import { fieldCls, labelCls } from './styles';
 import { Card, Range, Row, Sample } from './pageBits';
-import { runTool } from './scriptTools';
+import { mayReplace, runTool } from './scriptTools';
 import KeptScroll from './KeptScroll';
 
 const PAGES = [
@@ -84,7 +84,7 @@ const SIGN_SAMPLE = { Beng: 'রি কি মি ক্ষি জ্ঞি র�
 const signSample = (p) => { const names = signScripts(p); const ids = Object.keys(SIGN_SAMPLE).filter(id => names.includes(SCRIPT_BY_ID[id].name)); const main = mainScriptOf(p); return SIGN_SAMPLE[ids.includes(main) ? main : ids[0]] || ''; };
 const Signs = ({ project, apply, family }) => {
   const t = useT(); const [steps, setSteps] = useState(4); const rules = (project.rules || []).filter(r => r.kind === 'fit'); const [short, setShort] = useState([]);
-  const go = () => runTool(apply, (p) => { const res = makeSignWidths(p, { steps }); return res.made ? res : { ...res, project: p }; }, 'Made sign widths', (res) => { setShort(res.short); if (res.made) toast.success(`${plural(res.made, 'width')} for ${res.signs.join(' ')}`, { id: 'design' }); else toast('No sign needed another width.', { id: 'design' }); });
+  const go = () => mayReplace(t, project, makeSignWidths(project, { steps }).project) && runTool(apply, (p) => { const res = makeSignWidths(p, { steps }); return res.made ? res : { ...res, project: p }; }, 'Made sign widths', (res) => { setShort(res.short); if (res.made) toast.success(`${plural(res.made, 'width')} for ${res.signs.join(' ')}`, { id: 'design' }); else toast('No sign needed another width.', { id: 'design' }); });
   return (
     <Card title={t('Signs as wide as their letter')} text={t('The arch of a vowel sign reaches over its letter. These make narrow and wide versions of it and the font picks the one that fits, for conjuncts too.')}>
       <Range label={t('How many widths')} value={steps} min={2} max={8} onChange={setSteps} />
@@ -153,7 +153,7 @@ const Joins = ({ project, apply, onOpen, family }) => {
 
 const Kashida = ({ project, apply, family, buffer }) => {
   const t = useT(); const [sag, setSag] = useState(12); const [text, setText] = useState('الخط العربي فن جميل'); const [target, setTarget] = useState(130); const [out, setOut] = useState('');
-  const go = () => runTool(apply, p => makeKashida(p, { sag }), 'Made kashidas', r => (r.made ? toast.success(r.made > 3 ? 'Tatweel and three long kashidas made' : 'Three long kashidas made; the tatweel you drew is kept', { id: 'design' }) : toast('Draw the joining forms first.', { id: 'design' })));
+  const go = () => mayReplace(t, project, makeKashida(project, { sag }).project) && runTool(apply, p => makeKashida(p, { sag }), 'Made kashidas', r => (r.made ? toast.success(r.made > 3 ? 'Tatweel and three long kashidas made' : 'Three long kashidas made; the tatweel you drew is kept', { id: 'design' }) : toast('Draw the joining forms first.', { id: 'design' })));
   const stretch = async () => { try { const { getHarfBuzz, layoutLine } = await import('../utils/hb'); const hb = await getHarfBuzz(); const m = (s) => layoutLine(hb, buffer, s, { fontSize: 100 }).width; setOut(justifyLine(text, (m(text) * target) / 100, m).text); } catch { toast.error(t('The line could not be measured. Check the connection and try again.'), { id: 'design' }); } };
   const copy = async () => { try { await navigator.clipboard.writeText(out); toast.success(t('Copied')); } catch { toast.error(t('The browser did not allow copying. Select the text and copy it yourself.')); } };
   return (
@@ -216,7 +216,7 @@ const Ornaments = ({ project, apply, ready, onOpen }) => {
 const Poster = ({ project, family, name, sample }) => {
   const t = useT(); const ref = useRef(null); const script = mainScriptOf(project); const rtl = SCRIPT_BY_ID[script]?.dir === 'rtl';
   const [layout, setLayout] = useState('letter'); const [size, setSize] = useState('post'); const [colours, setColours] = useState(COLOURS[0]); const [text, setText] = useState(sample); const [title, setTitle] = useState(name); const [credit, setCredit] = useState('');
-  const letters = useMemo(() => project.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(cp => /[\p{Lo}\p{Lu}\p{Ll}]/u.test(String.fromCodePoint(cp)))).map(g => String.fromCodePoint(g.unicodes[0])).slice(0, 220), [project]);
+  const letters = useMemo(() => posterLetters(project), [project]);
   const opts = { family, layout, size: SIZES.find(s => s.id === size), colours, text, title, credit, note: SCRIPT_BY_ID[script]?.name || styleName(project), letters, rtl };
   useEffect(() => { let on = true; if (!family) return undefined; document.fonts.load(`40px "${family}"`, text || 'A').catch(() => {}).then(() => { if (on && ref.current) drawPoster(ref.current, opts); }); return () => { on = false; }; }); // drawn again after every change
   const save = () => { const c = document.createElement('canvas'); drawPoster(c, { ...opts, scale: 2 }); c.toBlob((b) => { if (!b) return; const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${name.replace(/[^\p{L}\p{N}]+/gu, '-')}-poster.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png'); };

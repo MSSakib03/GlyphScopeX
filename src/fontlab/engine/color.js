@@ -15,6 +15,7 @@ import { exactBounds } from './outline';
 import { resolveContours } from './project';
 import { gradientColr } from './colorGradients';
 import { shapeKey } from './variants';
+import { mastersOf, masterDrawnOut, sameShape, setMasterGlyph } from './masters';
 
 export const FOREGROUND = -1;
 const DEFAULT_PALETTE = ['#E63946FF', '#F4A261FF', '#2A9D8FFF', '#264653FF', '#8E44ADFF', '#F1C40FFF'];
@@ -66,6 +67,36 @@ export const addPaletteColor = (p, color) => {
 
 export const setColorLayers = (p, gid, layers) => setMeta(p, [gid], { colorLayers: layers?.length ? layers.map(l => ({ glyph: l.glyph, color: Number.isInteger(l.color) ? l.color : FOREGROUND, ...(l.paint !== undefined ? { paint: l.paint } : {}), ...(l.made ? { made: l.made } : {}) })) : undefined });
 
+const layerName = (p, base, k = 1) => { const taken = new Set(p.glyphs.map(x => x.name)); while (taken.has(`${base}.layer${k}`)) k++; return `${base}.layer${k}`; };
+/** A layer's outline, from the glyph's drawing and the shapes in it. */
+const madeFrom = (contours, made, shapes) => (made.shape === undefined ? wholeUnits(contours, made.dx, made.dy) : wholeUnits((shapes[made.shape] || []).map(i => contours[i])));
+/** The layer `id` of glyph `gid` in each other master that draws the glyph its own way. `follows(name, contours)`: whether what the layer has there already may be made again. */
+const layerInMasters = (p, id, gid, made, shapes, follows = () => false) => mastersOf(p).masters.reduce((q, { name }) => {
+  const own = masterDrawnOut(p, gid, name); const had = metaOf(p.glyphs[id]).masters?.[name];
+  if (!own || (had && !follows(name, had.contours)) || (made.shape !== undefined && !sameShape(own.contours, resolveContours(p, gid)))) return q;
+  return setMasterGlyph(q, id, name, { contours: madeFrom(own.contours, made, shapes), advance: own.advance });
+}, p);
+
+/**
+ * Layers made for a glyph are its own: one that another glyph shows too (the letter this is a copy
+ * of) is copied, so that drawing the one leaves the other as it is.
+ */
+export const withOwnLayers = (p, gid) => {
+  const g = p.glyphs[gid]; const layers = g?.meta?.colorLayers; if (!layers?.length) return p;
+  const others = new Set(p.glyphs.flatMap((x, i) => (i === gid || x.removed ? [] : (x.meta?.colorLayers || []).map(l => l.glyph))));
+  if (!layers.some(l => others.has(l.glyph))) return p;
+  let q = p; const names = new Map();
+  const all = layers.map((l) => {
+    const lg = others.has(l.glyph) && p.glyphs.find(x => !x.removed && x.name === l.glyph); if (!lg || !(l.made || lg.meta?.tags?.includes('colour layer'))) return l;
+    if (!names.has(l.glyph)) {
+      const name = layerName(q, g.name); names.set(l.glyph, name); q = addGlyph(q, { name, advance: lg.advance, contours: lg.contours, components: lg.components });
+      q = setMeta(q, [q.glyphs.length - 1], { tags: ['colour layer'], ...(lg.meta?.masters && { masters: lg.meta.masters }) });
+    }
+    const paint = l.paint !== undefined ? l.paint : g.meta.paints?.[l.glyph]; return { ...l, glyph: names.get(l.glyph), ...(paint !== undefined && { paint }) };
+  });
+  return names.size ? setColorLayers(q, gid, all) : p;
+};
+
 /**
  * Add a layer to a glyph: a new glyph (named after it: A.layer1, A.layer2…) with a copy of an
  * outline (the glyph's own by default) or nothing, filled with palette colour `color`.
@@ -77,18 +108,17 @@ export const addColorLayer = (p, gid, { contours, color = 0, advance, made = con
   let q = ensurePalette(p);
   const g = q.glyphs[gid];
   const layers = colorLayersOf(q, gid);
-  const taken = new Set(q.glyphs.map(x => x.name));
-  let k = layers.length + 1; let name = `${g.name}.layer${k}`;
-  while (taken.has(name)) name = `${g.name}.layer${++k}`;
+  const name = layerName(q, g.name, layers.length + 1);
   const src = contours ?? resolveContours(q, gid);
   q = addGlyph(q, { name, advance: advance ?? g.advance, contours: src.map(c => c.map(pt => ({ ...pt }))) });
   const nid = q.glyphs.length - 1;
   q = setMeta(q, [nid], { tags: ['colour layer'] });
   q = setColorLayers(q, gid, [...layers, { glyph: name, color, ...(made && { made: { ...made, key: shapeKey(src) } }) }]);
+  if (made && mastersOf(q).masters.length) q = layerInMasters(q, nid, gid, made, made.shape === undefined ? [] : shapesOf(wholeUnits(resolveContours(q, gid))));
   return { project: q, gid: nid, name };
 };
 
-// contours grouped into shapes: each outer contour with the holes inside it
+// contours grouped into shapes: the numbers of each outer contour and of the holes inside it
 const shapesOf = (contours) => {
   const area = (c) => { let a = 0; for (let i = 0; i < c.length; i++) { const p0 = c[i]; const p1 = c[(i + 1) % c.length]; a += p0.x * p1.y - p1.x * p0.y; } return a / 2; };
   const box = (c) => c.reduce((b, pt) => ({ x0: Math.min(b.x0, pt.x), y0: Math.min(b.y0, pt.y), x1: Math.max(b.x1, pt.x), y1: Math.max(b.y1, pt.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
@@ -101,7 +131,27 @@ const shapesOf = (contours) => {
       .sort((a, c) => (a.box.x1 - a.box.x0) * (a.box.y1 - a.box.y0) - (c.box.x1 - c.box.x0) * (c.box.y1 - c.box.y0))[0];
     if (host) host.holes.push(h); else groups.push({ outer: h, box: b, holes: [] });
   });
-  return groups.map(gr => [gr.outer, ...gr.holes]);
+  return groups.map(gr => [gr.outer, ...gr.holes].map(c => contours.indexOf(c)));
+};
+/**
+ * Which shape each of the shapes `was` (contours per shape) is among those there `now`: its number, or -1 when it is
+ * gone. By its outline; as many shapes as before are the same ones in the same order; else the one most like it, or nearest.
+ */
+const matchShapes = (was, now) => {
+  const at = was.map(() => -1); const free = new Set(now.keys()); const live = [...was.keys()].filter(i => was[i]?.length); const left = () => live.filter(i => at[i] < 0);
+  const take = (i, n) => { at[i] = n; free.delete(n); };
+  const alike = (key) => { const keys = now.map(key); left().forEach((i) => { const k = key(was[i]); const n = [...free].find(x => keys[x] === k); if (n !== undefined) take(i, n); }); };
+  const all = (list) => list.map(shapeKey).sort().join();
+  if (live.length === now.length) {
+    if (all(live.map(i => was[i])) !== all(now) && live.every((i, k) => sameShape(was[i], now[k]))) { live.forEach(take); return at; }
+    alike(shapeKey); const rest = [...free]; left().forEach((i, k) => take(i, rest[k])); return at;
+  }
+  const boxes = new Map(); const box = (cs) => boxes.get(cs) || boxes.set(cs, exactBounds(cs)).get(cs);
+  alike(shapeKey); const own = (cs) => shapeKey(wholeUnits(cs, -box(cs).xMin, -box(cs).yMin)); // (wherever it stands)
+  const over = (a, b, lo, hi) => Math.max(0, Math.min(a[hi], b[hi]) - Math.max(a[lo], b[lo])); const mid = (b) => [(b.xMin + b.xMax) / 2, (b.yMin + b.yMax) / 2];
+  left().flatMap(i => [...free].map((n) => { const [a, b] = [box(was[i]), box(now[n])]; const [[x, y], [u, v]] = [mid(a), mid(b)]; return { i, n, same: own(was[i]) === own(now[n]), shared: over(a, b, 'xMin', 'xMax') * over(a, b, 'yMin', 'yMax'), far: Math.hypot(x - u, y - v) }; }))
+    .sort((a, b) => b.same - a.same || b.shared - a.shared || a.far - b.far).forEach(({ i, n }) => { if (at[i] < 0 && free.has(n)) take(i, n); });
+  return at;
 };
 
 const wholeUnits = (contours, dx = 0, dy = 0) => contours.map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x + dx), y: Math.round(pt.y + dy) })));
@@ -118,7 +168,7 @@ export const splitIntoColorLayers = (p, gid) => {
   const n = palettesOf(q)[0].length;
   const shapes = shapesOf(contours);
   q = setColorLayers(q, gid, []);
-  shapes.forEach((cs, i) => { q = addColorLayer(q, gid, { contours: cs, color: i % n, made: { shape: i } }).project; });
+  shapes.forEach((cs, i) => { q = addColorLayer(q, gid, { contours: cs.map(c => contours[c]), color: i % n, made: { shape: i } }).project; });
   return { project: q, layers: shapes.length };
 };
 
@@ -142,7 +192,8 @@ export const addShadowLayer = (p, gid, { dx = 40, dy = -40, color = '#00000059' 
 
 /**
  * Layers made from a glyph's drawing (its shapes, itself, a shadow) are made again when the glyph
- * changes. A layer that was drawn on by hand since stays as it is.
+ * changes, in every master. A layer that was drawn on by hand since stays as it is, and so does what another
+ * glyph shows: this one gets layers of its own first. A layer goes with its shape, whatever number that has now.
  */
 export const followColours = (prev, next) => {
   if (!prev || prev.glyphs === next.glyphs) return next;
@@ -150,27 +201,41 @@ export const followColours = (prev, next) => {
   const changed = (i, depth = 0) => {
     if (moved.has(i)) return moved.get(i);
     const a = prev.glyphs[i]; const b = next.glyphs[i];
-    const yes = !!a && !!b && (a.contours !== b.contours || a.components !== b.components || a.advance !== b.advance || (depth < 8 && !!b.components?.some(c => changed(c.glyph, depth + 1))));
+    const yes = !!a && !!b && (a.contours !== b.contours || a.components !== b.components || a.advance !== b.advance || a.meta?.masters !== b.meta?.masters || (depth < 8 && !!b.components?.some(c => changed(c.glyph, depth + 1))));
     moved.set(i, yes); return yes;
   };
-  let q = next; let ids = null;
+  let q = next; const ids = new Map(); let known = 0; const idOf = (name) => { for (; known < q.glyphs.length; known++) ids.set(q.glyphs[known].name, known); return ids.get(name); };
+  let shared = null; const isShared = (name) => {
+    if (!shared) { shared = new Set(); const seen = new Set(); next.glyphs.forEach((x) => { if (!x.removed) new Set((x.meta?.colorLayers || []).map(l => l.glyph)).forEach(n => (seen.has(n) ? shared : seen).add(n)); }); }
+    return shared.has(name);
+  };
   next.glyphs.forEach((g, gid) => {
-    const layers = g.meta?.colorLayers; if (g.removed || !layers?.some(l => l.made) || !changed(gid)) return;
-    ids ||= new Map(next.glyphs.map((x, i) => [x.name, i]));
+    if (g.removed || !g.meta?.colorLayers?.some(l => l.made) || !changed(gid)) return;
     const drawing = resolveContours(next, gid); if (!drawing.length) return;
-    const untouched = (l) => { const lg = q.glyphs[ids.get(l.glyph)]; return !!l.made && !!lg && !lg.removed && shapeKey(lg.contours) === l.made.key; };
-    const shapes = layers.some(l => l.made?.shape !== undefined) ? shapesOf(wholeUnits(drawing)) : [];
-    const all = layers.slice(); const glyphs = q.glyphs.slice(); let any = false;
+    if (g.meta.colorLayers.some(l => isShared(l.glyph))) q = withOwnLayers(q, gid);
+    const layers = q.glyphs[gid].meta.colorLayers;
+    const made = layers.map((l) => { const lg = l.made && q.glyphs[idOf(l.glyph)]; return lg && !lg.removed && shapeKey(lg.contours) === l.made.key ? lg : null; });
+    // where each shape went
+    const byShape = layers.flatMap((l, k) => (l.made?.shape === undefined ? [] : [k])); const shapes = byShape.length ? shapesOf(wholeUnits(drawing)) : [];
+    const old = resolveContours(prev, gid); const oldShapes = byShape.length ? shapesOf(wholeUnits(old)) : []; const is = new Map(); let fresh = [];
+    if (byShape.length) {
+      const was = oldShapes.map(cs => wholeUnits(cs.map(i => old[i])));
+      if (!was.length) byShape.forEach((k) => { if (made[k] && layers[k].made.shape >= 0) was[layers[k].made.shape] = made[k].contours; });
+      const at = matchShapes(Array.from(was), shapes.map(cs => wholeUnits(cs.map(i => drawing[i])))); byShape.forEach(k => is.set(k, at[layers[k].made.shape] ?? -1));
+      // a shape drawn since takes a layer whose shape was taken out before, else gets one of its own
+      const known = new Set(at); fresh = [...shapes.keys()].filter(i => !known.has(i)); byShape.forEach((k) => { if (fresh.length && is.get(k) < 0 && made[k] && !made[k].contours.length) is.set(k, fresh.shift()); });
+    }
+    const all = layers.slice();
     layers.forEach((l, k) => {
-      if (!untouched(l)) return;
-      const contours = l.made.shape === undefined ? wholeUnits(drawing, l.made.dx, l.made.dy) : shapes[l.made.shape] || []; const id = ids.get(l.glyph); const lg = glyphs[id]; const key = shapeKey(contours);
-      if (key === l.made.key && lg.advance === g.advance) return;
-      glyphs[id] = { ...lg, contours: contours.map(c => c.map(pt => ({ ...pt }))), advance: g.advance, instructions: null, vars: null, edited: true }; all[k] = { ...l, made: { ...l.made, key } }; any = true;
+      if (!l.made) return;
+      const how = is.has(k) ? { ...l.made, shape: is.get(k) } : l.made; if (!made[k]) { all[k] = { ...l, made: how }; return; }
+      const id = idOf(l.glyph); const contours = madeFrom(drawing, how, shapes); const key = shapeKey(contours); all[k] = { ...l, made: { ...how, key } };
+      if (key !== l.made.key || made[k].advance !== g.advance) { const glyphs = q.glyphs.slice(); glyphs[id] = { ...made[k], contours, advance: g.advance, instructions: null, vars: null, edited: true }; q = { ...q, glyphs }; }
+      q = layerInMasters(q, id, gid, how, shapes, (name, cs) => { const there = masterDrawnOut(prev, gid, name); return !!there && shapeKey(madeFrom(there.contours, l.made, oldShapes)) === shapeKey(cs); });
     });
-    if (any) q = setColorLayers({ ...q, glyphs }, gid, all);
-    // shapes drawn since get a layer of their own
-    const had = layers.filter(l => l.made?.shape !== undefined).map(l => l.made.shape); const n = palettesOf(q)[0]?.length || 1;
-    if (had.length) for (let i = Math.max(...had) + 1; i < shapes.length; i++) q = addColorLayer(q, gid, { contours: shapes[i], color: i % n, made: { shape: i } }).project;
+    if (all.some((l, k) => l.made && (l.made.key !== layers[k].made.key || l.made.shape !== layers[k].made.shape))) q = setColorLayers(q, gid, all);
+    const n = palettesOf(q)[0]?.length || 1;
+    fresh.forEach((i, k) => { q = addColorLayer(q, gid, { contours: madeFrom(drawing, { shape: i }, shapes), color: (byShape.length + k) % n, made: { shape: i } }).project; });
   });
   return q;
 };

@@ -8,11 +8,11 @@ import { cn } from '../utils/utils';
 import { verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { matches } from '../editor/glyphSearch';
 import { useT } from '../fontlab/i18n';
-import { scriptOf, needsDrawing } from './glyphSets';
+import { scriptOf } from './glyphSets';
+import { hasDrawing, needsDrawing } from '../fontlab/engine/drawn';
 import { GlyphThumb } from './FontTab';
 import { fieldCls } from './styles';
 import { IconBtn } from './ui';
-import { hasInk } from '../fontlab/engine/project';
 
 const COLS = 4; const ROW = 66;
 const isEmpty = (g) => !g.contours?.length && !g.components?.length;
@@ -27,8 +27,8 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
   const items = useMemo(() => order.filter((gid) => {
     const g = project.glyphs[gid];
     if (!g || g.removed) return false;
-    if (show === 'empty' && !needsDrawing(g)) return false;
-    if (show === 'drawn' && !hasInk(project, g)) return false;
+    if (show === 'empty' && !needsDrawing(g, project)) return false;
+    if (show === 'drawn' && !hasDrawing(project, g)) return false;
     if (show === 'conjunct' && !g.meta?.conjunct) return false;
     if (show.startsWith('s:') && scriptOf(g) !== show.slice(2)) return false;
     return !q.trim() || matches(project, gid, q);
@@ -51,7 +51,7 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = Math.ceil(items.length / COLS);
   const first = Math.max(0, Math.floor(box.top / ROW) - 2); const last = Math.min(rows, Math.ceil((box.top + box.h) / ROW) + 2);
-  const left = project.glyphs.filter((g, i) => i > 0 && needsDrawing(g)).length;
+  const left = project.glyphs.filter((g, i) => i > 0 && needsDrawing(g, project)).length;
 
   return (
     <aside className="hidden md:flex w-[236px] shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900" aria-label={t('Font map')}>

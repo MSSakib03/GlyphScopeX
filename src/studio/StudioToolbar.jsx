@@ -20,7 +20,7 @@ const NAMED_BTN = 'xl:h-11 xl:flex-col xl:justify-center xl:gap-0.5 xl:min-w-[3r
 const NAME = 'hidden xl:block text-[10px] leading-none font-medium whitespace-nowrap';
 
 /** One group: the button takes up the tool last used in it; the arrow lists the others. */
-const ToolGroup = ({ tools, last, active, onPick, names, className }) => {
+const ToolGroup = ({ tools, last, active, onPick, names, low = false, className }) => {
   const t = useT();
   const on = tools.find(x => x.id === active);
   const shown = on || tools.find(x => x.id === last) || tools[0];
@@ -29,7 +29,7 @@ const ToolGroup = ({ tools, last, active, onPick, names, className }) => {
     <Popover className="w-72 py-1" menu={t('Tools like {n}', { n: t(shown.name) })} button={({ toggle, aria }) => (
       <div className={cn('flex items-center h-8 rounded-full transition-colors', className, names && NAMED, on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
         <button type="button" onClick={() => onPick(shown.id)} aria-pressed={!!on} aria-label={t(shown.label)} title={`${t(shown.label)} (${showKeys(shown.keys)})`} className={cn('flex items-center gap-1.5 h-8', on ? 'pl-2.5' : 'pl-2', tools.length > 1 ? 'pr-0.5' : on ? 'pr-3' : 'pr-2', names && NAMED_BTN)}>
-          <Icon size={17} />{names && <span className={NAME}>{t(shown.name)}</span>}{on && <span className={cn(names && 'xl:hidden', 'max-sm:hidden text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap')}>{t(shown.name)}</span>}
+          <Icon size={17} />{names && <span className={NAME}>{t(shown.name)}</span>}{on && !low && <span className={cn(names && 'xl:hidden', 'max-sm:hidden text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap')}>{t(shown.name)}</span>}
         </button>
         {tools.length > 1 && <button type="button" onClick={toggle} {...aria} aria-label={t('More tools like {n}', { n: t(shown.name) })} className={cn('h-8 pr-1.5 opacity-60 hover:opacity-100 [@media(pointer:coarse)]:pl-1.5 [@media(pointer:coarse)]:min-w-6', on && 'pr-2')}><ChevronDown size={11} /></button>}
       </div>
@@ -59,21 +59,23 @@ const MasterStrip = ({ masters, frame, current, onPick }) => (
   </div>
 );
 
-const StudioToolbar = ({ names = true, tool, mode, inText, onTool, onMode, onText, onConjuncts, conjunctsOn, lastTools, masters, frame, current, onMaster, flag, onFlag, canFlag = current !== null, zoom, onZoom, onSearch, panels, why = {}, onPanel, full, onFull }) => {
+/** `low`: a window with little height keeps the tools in one row, without the name of the one in hand; on a phone the zoom and the help wait in the menus, and the flag until it is upright. */
+const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, onMode, onText, onConjuncts, conjunctsOn, lastTools, masters, frame, current, onMaster, flag, onFlag, canFlag = current !== null, zoom, onZoom, onSearch, panels, why = {}, onPanel, full, onFull }) => {
   const t = useT();
   const active = inText ? (mode === 'draw' ? tool : mode) : null;
-  const group = (id) => <ToolGroup key={id} tools={byGroup(id)} last={lastTools[id]} active={active} onPick={onTool} names={names} />;
+  const group = (id) => <ToolGroup key={id} tools={byGroup(id)} last={lastTools[id]} active={active} onPick={onTool} names={names} low={low} />;
+  const aside = low && 'max-lg:hidden';
   const flagColor = FLAGS.find(f => f.value === flag)?.value;
   return (
     <div className="relative z-40 flex items-center gap-1 px-1.5 py-1 min-h-[44px] border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900" role="toolbar" aria-label={t('Tools')}>
       <IconBtn icon={PanelLeft} label="Font map" keys="Alt+[" active={panels.map && !why.map} why={why.map} onClick={() => onPanel('map')} className="hidden md:inline-flex" />
       {masters.length > 1 && current !== null && <MasterStrip masters={masters} frame={frame} current={current} onPick={onMaster} />}
-      <div className="flex-1 min-w-0 flex flex-wrap lg:justify-center items-center gap-0.5">
+      <div className={cn('flex-1 min-w-0 flex lg:justify-center items-center gap-0.5', low ? 'max-sm:flex-wrap' : 'flex-wrap')}>
         {group('pick')}
-        <ToolGroup tools={LINE_TOOLS} last={lastTools.line} active={active} onPick={onMode} names={names} />
+        <ToolGroup tools={LINE_TOOLS} last={lastTools.line} active={active} onPick={onMode} names={names} low={low} />
         <button type="button" onClick={onText} title={`${t('Text: type a line to draw in')} (T)`} aria-label={t('Text')} className={cn('flex items-center h-8 px-2 rounded-full text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', names && NAMED, names && NAMED_BTN)}><Type size={17} />{names && <span className={NAME}>{t('Text')}</span>}</button>
         {/* the tools used most stand side by side where there is room; in a narrow window they share a button */}
-        {byGroup('paint').map(x => <ToolGroup key={x.id} tools={[x]} active={active} onPick={onTool} names={names} className="max-lg:hidden" />)}
+        {byGroup('paint').map(x => <ToolGroup key={x.id} tools={[x]} active={active} onPick={onTool} names={names} low={low} className="max-lg:hidden" />)}
         <span className="lg:hidden">{group('paint')}</span>
         {['pen', 'change', 'cut', 'shape', 'image'].map(group)}
         {onConjuncts && (
@@ -83,7 +85,7 @@ const StudioToolbar = ({ names = true, tool, mode, inText, onTool, onMode, onTex
         )}
         {group('view')}
       </div>
-      <Popover align="right" className="p-2 flex gap-1.5" menu={t('Flag')} across button={({ toggle, aria }) => (
+      <div className={cn(aside)}><Popover align="right" className="p-2 flex gap-1.5" menu={t('Flag')} across button={({ toggle, aria }) => (
         <button type="button" onClick={toggle} {...aria} disabled={!canFlag} title={t('Flag')} aria-label={t('Flag')} className="hidden sm:flex w-8 h-8 items-center justify-center rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 disabled:opacity-40"><Flag size={16} style={flagColor ? { color: flagColor, fill: flagColor } : undefined} /></button>
       )}>
         {({ close }) => (
@@ -92,14 +94,14 @@ const StudioToolbar = ({ names = true, tool, mode, inText, onTool, onMode, onTex
             {FLAGS.map(f => <button key={f.value} type="button" role="menuitemradio" aria-checked={f.value === flag} onClick={() => { onFlag(f.value); close(); }} aria-label={`${f.label} flag`} title={f.label} style={{ background: f.value }} className="w-5 h-5 rounded-full" />)}
           </>
         )}
-      </Popover>
+      </Popover></div>
       {inText && zoom && (
-        <Popover align="right" className="w-32 py-1" menu={t('Zoom')} button={({ toggle, aria }) => <button type="button" onClick={toggle} {...aria} aria-label={t('Zoom')} className="hidden sm:block h-7 px-2 rounded-full text-[11px] font-semibold tabular-nums bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200">{Math.round(zoom * 100)}%</button>}>
+        <div className={cn(aside)}><Popover align="right" className="w-32 py-1" menu={t('Zoom')} button={({ toggle, aria }) => <button type="button" onClick={toggle} {...aria} aria-label={t('Zoom')} className="hidden sm:block h-7 px-2 rounded-full text-[11px] font-semibold tabular-nums bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200">{Math.round(zoom * 100)}%</button>}>
           {({ close }) => [['fit', t('Fit')], [0.25, '25%'], [0.5, '50%'], [1, '100%'], [2, '200%'], [4, '400%']].map(([z, label]) => <button key={label} type="button" role="menuitem" onClick={() => { onZoom(z); close(); }} className="w-full px-3 py-1 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{label}</button>)}
-        </Popover>
+        </Popover></div>
       )}
       <IconBtn icon={Search} label="Commands and glyphs" keys="Ctrl+K" onClick={onSearch} />
-      <IconBtn icon={CircleHelp} label="Help for this tool" keys="F1" active={panels.help} onClick={() => onPanel('help')} className="max-sm:hidden" />
+      <IconBtn icon={CircleHelp} label="Help for this tool" keys="F1" active={panels.help} onClick={() => onPanel('help')} className={cn('max-sm:hidden', aside)} />
       {full !== null && <IconBtn icon={full ? Minimize2 : Maximize2} label={full ? 'Show the panels again' : 'Full canvas: only the tools and the letter'} keys="F" active={full} onClick={onFull} />}
       <IconBtn icon={PanelBottom} label="Preview" keys="Alt+V" active={panels.preview && !why.preview} why={why.preview} onClick={() => onPanel('preview')} className="hidden md:inline-flex" />
       <IconBtn icon={PanelRight} label={panels.inspector ? 'Hide the panels' : 'Show the panels'} keys="Alt+]" active={panels.inspector && !why.inspector} why={why.inspector} onClick={() => onPanel('inspector')} />

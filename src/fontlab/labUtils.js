@@ -35,6 +35,14 @@ export const verticalFrame = (p) => {
   return { top, bottom };
 };
 
+// A big font that was opened and not changed is the file it came from: writing it again takes seconds and gives the same
+const MANY = 3000; const files = new WeakMap();
+/** Remember the file a project was just read from (only of a font with very many glyphs, read without a loss). */
+export const keepFile = (project, buffer) => { if (project.glyphs.length > MANY && !project.unreadable?.length && !project.damagedTables?.length) files.set(project, buffer); };
+export const fileOf = (project) => files.get(project) || null;
+/** About how long such a project will take to write once it is changed (ms). */
+export const writeMs = (project) => project.glyphs.length / 8;
+
 /**
  * The font for the preview and the text tabs, set as the download will be: an opened font's own rules
  * no longer make glyphs that were deleted here. Glyph numbers are those of the project.
@@ -67,11 +75,12 @@ export const useCompiledFont = (project, delay = 250) => {
     const timer = setTimeout(async () => {
       try {
         const began = performance.now();
-        const buffer = await shownFont(project);
-        compileMs = performance.now() - began;
+        let buffer = fileOf(project) || await shownFont(project);
+        compileMs = fileOf(project) ? writeMs(project) : performance.now() - began;
         const family = `GSXLab${++faceCounter}`;
-        const face = new FontFace(family, buffer);
-        await face.load();
+        let face = new FontFace(family, buffer);
+        // the browser may refuse the file as it came, and take it written anew
+        try { await face.load(); } catch (err) { if (!fileOf(project)) throw err; files.delete(project); buffer = await shownFont(project); face = new FontFace(family, buffer); await face.load(); }
         if (cancelled) return;
         document.fonts.add(face);
         const old = faceRef.current;

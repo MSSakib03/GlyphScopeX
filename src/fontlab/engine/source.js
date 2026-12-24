@@ -105,7 +105,7 @@ export const applyGlyphState = (p, state) => {
 };
 
 /** The bytes of the private table: rules, anchors, source data and glyph state together. */
-export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? encodeSourceData(p) : {}), ...(state ? { state } : {}) }));
+export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? encodeSourceData(p) : {}), ...(state ? { state } : {}) }));
 export const decodeGlyphState = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes))?.state || null; } catch { return null; } };
 
 // ---------------------------------------------------------------------------
@@ -169,7 +169,12 @@ export const renameInSource = (p, oldName, newName) => {
     return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(live ? { live } : {}), ...(built ? { built } : {}), ...(like ? { like } : {}), ...(paints ? { paints } : {}) } };
   });
   // the kerning and mark places another master brought go by name too
-  const masters = s?.masters?.some(m => m.layout?.glyphs.includes(oldName)) ? s.masters.map(m => (m.layout ? { ...m, layout: { ...m.layout, glyphs: m.layout.glyphs.map(swap) } } : m)) : s?.masters;
+  const keys = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [swap(k), v]));
+  const since = (q) => ({
+    ...(q.kerning && { kerning: Object.fromEntries(Object.entries(q.kerning).map(([k, v]) => [k.split('|').map(swap).join('|'), v])) }), ...(q.groups && { groups: Object.fromEntries(Object.entries(q.groups).map(([k, v]) => [k, v.map(swap)])) }),
+    ...(q.rules && { rules: q.rules.map(x => ({ ...x, input: x.input.map(swap) })) }), ...(q.curs && { curs: keys(q.curs) }), ...(q.anchors && { anchors: q.anchors.map(c => ({ ...c, marks: keys(c.marks || {}), bases: keys(c.bases || {}), ...(c.ligs && { ligs: keys(c.ligs) }) })) }),
+  });
+  const masters = s?.masters?.some(m => m.layout) ? s.masters.map(m => (m.layout ? { ...m, layout: { ...m.layout, glyphs: m.layout.glyphs.map(swap), ...(m.layout.since && { since: since(m.layout.since) }) } } : m)) : s?.masters;
   return { ...p, glyphs, ...(s ? { design: { ...s, groups, ...(kerning ? { kerning } : {}), ...(masters ? { masters } : {}) } } : {}) };
 };
 

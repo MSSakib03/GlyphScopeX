@@ -193,7 +193,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         try {
           rows = lines.map(line => {
             const lay = layoutLine(hb, f.buffer, line, { fontSize, coords });
-            return { width: lay.width, layout: lay, rtl: isRtlParagraph(line), missing: missingInLine(line, lay) };
+            return { width: lay.width, layout: lay, rtl: isRtlParagraph(line), missing: missingInLine(line, lay, ch => f.fontObj.charToGlyphIndex(ch) > 0) };
           });
         } catch (err) {
           console.error('Could not shape the text', err);

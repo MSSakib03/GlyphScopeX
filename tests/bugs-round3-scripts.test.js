@@ -29,6 +29,8 @@ const make = async (lang, script, { empty = '' } = {}) => {
 };
 const shaped = (p, text) => { const b = new hb.Buffer(); b.addText(text); b.guessSegmentProperties(); hb.shape(new hb.Font(new hb.Face(new hb.Blob(compileProject(p)))), b); const at = b.getGlyphPositions(); let x = 0; return b.getGlyphInfos().map((g, i) => { const q = { name: p.glyphs[g.codepoint].name, gid: g.codepoint, x: x + at[i].xOffset, y: at[i].yOffset }; x += at[i].xAdvance; return q; }); };
 const names = (p, text) => shaped(p, text).map(q => q.name.replace(/uni/g, '')).join(' ');
+// (a conjunct still made of its letters side by side leaves the below form in its place)
+const redrawn = ({ project, gids }) => ({ ...project, glyphs: project.glyphs.map((g, i) => (gids.includes(i) ? { ...g, contours: box(40, -200, 460, 500), advance: 500 } : g)) });
 const broken = (p, list) => testConjuncts(hb, compileProject(p), p, list).filter(r => r.status !== 'ok').map(r => `${r.text}: ${r.reason}`);
 
 describe('new fonts of other scripts', () => {
@@ -38,7 +40,7 @@ describe('new fonts of other scripts', () => {
   it('Telugu and Kannada: clusters of three with a vowel sign', async () => {
     const te = await make('te', 'Telu'); expect(names(te, 'స్త్రీ')).toBe('0C38 0C40 0C24.below 0C30.below'); expect(broken(await make('kn', 'Knda'), ['ಸ್ತ್ರೀ', 'ಕ್ಷಿ'])).toEqual([]);
     // a conjunct of an older project takes a letter and its below form, never the end of a longer cluster
-    const old = makeLigatures(te, planLigatures(te, 'క్ష త్ర')).project; expect(names(old, 'క్షమ')).toBe('0C15_0C37 0C2E'); expect(names(old, 'స్త్రీ')).toBe('0C38 0C40 0C24.below 0C30.below');
+    const old = redrawn(makeLigatures(te, planLigatures(te, 'క్ష త్ర'))); expect(names(old, 'క్షమ')).toBe('0C15_0C37 0C2E'); expect(names(old, 'స్త్రీ')).toBe('0C38 0C40 0C24.below 0C30.below');
   });
   it('Hindi: conjuncts have half forms, also one that is added later', async () => {
     const p = await make('hi', 'Deva'); expect(names(p, 'लक्ष्मी')).toBe('0932 0915_0937.half 092E 0940'); expect(broken(p, clusterList(p, 'Deva').slice(-20))).toEqual([]);
@@ -46,7 +48,7 @@ describe('new fonts of other scripts', () => {
   });
   it('Khmer: the right part of a divided vowel, and ៊ under a vowel sign', async () => {
     const p = await make('km', 'Khmr'); expect(names(p, 'កោះ')).toBe('17C1 1780 17B6 17C7'); expect(names(p, 'ទៅ')).toBe('17C1 1791 17C5.right'); expect(names(p, 'កើ')).toBe('17C1 1780 17B8'); expect(names(p, 'ស៊ី')).toBe('179F 17BB 17B8'); expect(names(p, 'ហ៊ាន')).toContain('17CA');
-    const q = makeLigatures(p, planLigatures(p, 'ស្ត')).project; expect(names(q, 'ស្ត')).toBe('179F_178F');
+    const q = redrawn(makeLigatures(p, planLigatures(p, 'ស្ត'))); expect(names(q, 'ស្ត')).toBe('179F_178F');
   });
   it('Myanmar: the tall vowel after a sign below', async () => {
     const p = await make('my', 'Mymr'); expect(names(p, 'မှု')).toBe('1019 103E 102F.tall'); expect(names(p, 'မှို')).toContain('102F.tall'); expect(names(p, 'ပြု')).toBe('103C 1015 102F.tall'); expect(names(p, 'ဝတ္ထု')).toContain('102F.tall'); expect(names(p, 'ကု')).toBe('1000 102F');

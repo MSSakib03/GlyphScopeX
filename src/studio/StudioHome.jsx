@@ -86,7 +86,7 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, 
                 <select aria-label="Font to edit" value={chosen ? String(chosen.id) : ''} onChange={(e) => setPick(e.target.value)} className="flex-1 min-w-0 text-sm px-2 py-1.5 rounded-lg bg-white dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100">
                   {fontList.map(f => <option key={f.id} value={f.id}>{f.name}{f.projectId ? ' (edited)' : ''}</option>)}
                 </select>
-                <Button size="sm" onClick={() => chosen && onEditFont(chosen)} disabled={!chosen || !!busy}>{t('Edit')}</Button>
+                <Button size="sm" onClick={() => chosen && onEditFont(chosen)} disabled={!chosen || !!busy} aria-busy={busy === 'font' || undefined}>{busy === 'font' ? <><LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> {t('Opening…')}</> : t('Edit')}</Button>
               </div>
             </div>
           )}

@@ -4,7 +4,7 @@
 // Works for any script; in right-to-left scripts the first glyph of a pair stands on the right.
 
 import { sideProfile } from './kernGroups';
-import { kernFor, setKern } from './kerning';
+import { kernFor, setKerns } from './kerning';
 
 const r = Math.round;
 
@@ -83,9 +83,8 @@ export const autoKernValues = (p, pairs, { resolve, bottom, top, target = null, 
  * kerning). A value of 0 takes away what is there; those go first, so a group keeps what another
  * of its letters needs.
  */
-export const applyAutoKern = (p, values, { replace = false } = {}) => [...values.filter(v => !v.value), ...values.filter(v => v.value)].reduce((acc, { left, right, value }) => {
-  const L = acc.glyphs[left].name; const R = acc.glyphs[right].name;
-  const now = kernFor(acc, L, R);
-  if (value ? !replace && (now.key !== null || now.value) : !replace || !now.value) return acc;
-  return setKern(acc, L, R, value);
-}, p);
+export const applyAutoKern = (p, values, { replace = false } = {}) => setKerns(p, [...values.filter(v => !v.value), ...values.filter(v => v.value)], (q, { left, right, value }) => {
+  const L = q.glyphs[left].name; const R = q.glyphs[right].name;
+  const now = kernFor(q, L, R);
+  return (value ? !replace && (now.key !== null || now.value) : !replace || !now.value) ? null : [L, R, value];
+});

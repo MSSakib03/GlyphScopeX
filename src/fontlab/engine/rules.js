@@ -12,8 +12,9 @@ import { gdefWithDesign, hasGdefEdits } from './gdef';
 import { flattenKerning, hasKerning, ownKern, kernsByTable } from './kerning';
 import { scriptOf, SCRIPT_BY_ID, JOINS_BELOW } from './scripts';
 import { IGNORE_MARKS, joinsPastMarks } from './joining';
-import { hasInk } from './project';
-import { isBlank } from './newFont';
+import { resolveContours } from './project';
+import { exactBounds } from './outline';
+import { hasDrawing, needsDrawing } from './drawn';
 import { readSaved } from './savedData';
 
 /** Features a rule can go in, grouped by what they are for. `indic` marks forms that act only in Indic (and similar) text. */
@@ -145,8 +146,8 @@ const withLanguages = (table, scriptTags, features) => {
  */
 const drawnPart = (p) => {
   const byName = new Map(); p.glyphs.forEach((g) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, g); });
-  const drawn = (n) => hasInk(p, byName.get(n));
-  const empty = (n) => { const g = byName.get(n); return !!g && !hasInk(p, g) && !(g.unicodes.length && g.unicodes.every(isBlank)); };
+  const drawn = (n) => hasDrawing(p, byName.get(n));
+  const empty = (n) => { const g = byName.get(n); return !!g && needsDrawing(g, p); };
   return (r) => {
     const waits = [];
     const fits = (from, to) => { if (!empty(to) || !from.some(drawn)) return true; waits.push(to); return false; };
@@ -171,16 +172,32 @@ export const undrawnOutputs = (p) => { const part = drawnPart(p); return new Set
 // Features that act without being asked for: a step in one of them can be skipped over
 const ALWAYS_ON = new Set('rvrn locl ccmp nukt akhn rphf rkrf pref blwf abvf half pstf vatu cjct cfar isol fina fin2 fin3 medi med2 init rlig pres abvs blws psts haln calt clig liga ljmo vjmo tjmo'.split(' '));
 /**
+ * Whether a glyph is still only these letters side by side: as wide as they are together, each drawn with
+ * the points it has and in its own place (the letters may have been drawn on since).
+ */
+const lettersBeside = (p, gid, letters) => {
+  const g = p.glyphs[gid]; const cs = resolveContours(p, gid); if (!cs.length || letters.length < 2 || Math.abs(g.advance - letters.reduce((s, i) => s + p.glyphs[i].advance, 0)) > 2) return false;
+  let x = 0; let at = 0; const near = p.upm * 0.06;
+  const ok = letters.every((i) => {
+    const own = resolveContours(p, i); const mine = cs.slice(at, at + own.length); at += own.length; const a = exactBounds(own); const b = exactBounds(mine); const from = x; x += p.glyphs[i].advance;
+    return mine.length === own.length && mine.every((c, k) => c.length === own[k].length) && (a ? ['xMin', 'xMax'].every(k => Math.abs(b[k] - from - a[k]) < near) && ['yMin', 'yMax'].every(k => Math.abs(b[k] - a[k]) < near) : !b);
+  });
+  return ok && at === cs.length;
+};
+/**
  * Conjuncts of the scripts that join through below forms (JOINS_BELOW), on the glyphs their shapers
  * have by then: ក + ្ + ក → ក + ក.below → the conjunct. As typed, they would never act in Khmer
  * and Myanmar, and in Telugu and Kannada they would take the end of a longer cluster (స్త్రీ).
  * And required ligatures of joined letters, which step over the marks between them.
+ * A conjunct of theirs that is still its letters side by side, as it was made, gives null: it would
+ * take the place of the letter and its below form, which are right.
  */
-const asShaped = (p, rules) => {
+export const asShaped = (p, rules) => {
   const past = joinsPastMarks(p); if (rules.some(r => r.flag === undefined && past(r))) return asShaped(p, rules.map(r => (r.flag === undefined && past(r) ? { ...r, flag: IGNORE_MARKS } : r)));
   const viramas = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes.some(cp => JOINS_BELOW.has(scriptOf(cp)) && SCRIPT_BY_ID[scriptOf(cp)].virama === cp) ? [g.name] : [])));
   if (!viramas.size) return rules;
   const forms = new Map(); rules.forEach((r) => { if (r.kind === 'sub' && ['blwf', 'pref', 'rphf'].includes(r.feature)) forms.set(r.input.join(' '), [r.output, r.feature]); });
+  const byName = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); const waiting = (r) => { const gid = byName.get(r.output); return gid !== undefined && lettersBeside(p, gid, r.input.map(n => byName.get(n)).filter(i => i !== undefined && !/\p{Mn}/u.test(String.fromCodePoint(p.glyphs[i].unicodes[0] ?? 0x20)))); };
   return rules.map((r) => {
     if (r.kind !== 'sub' || r.feature !== 'akhn' || !r.input.some(n => viramas.has(n))) return r;
     const kinzi = r.input.length > 3 && forms.get(r.input.slice(0, 3).join(' ')); let rest = kinzi ? r.input.slice(3) : r.input;
@@ -190,6 +207,7 @@ const asShaped = (p, rules) => {
       const f = forms.get(`${rest[i]} ${rest[i + 1]}`); if (!f) return r;
       (f[1] === 'pref' ? front : after).push(f[0]); i++;
     }
+    if (waiting(r)) return null;
     return { ...r, feature: 'blws', input: [...front, first, ...after, ...(kinzi ? [kinzi[0]] : [])] };
   });
 };
@@ -201,7 +219,7 @@ const asShaped = (p, rules) => {
 const activeRules = (p, rules) => {
   const shaped = asShaped(p, rules);
   const part = drawnPart(p); const out = []; const steps = new Map(); // glyph not drawn → the rules that would put it there
-  shaped.forEach((r, index) => { const { rule } = part(r); if (rule) out.push({ r: rule, index }); else if (r.kind === 'sub' && !(r.outputs?.length > 1)) (steps.get(r.output) || steps.set(r.output, []).get(r.output)).push(r); });
+  shaped.forEach((r, index) => { if (!r) return; const { rule } = part(r); if (rule) out.push({ r: rule, index }); else if (r.kind === 'sub' && !(r.outputs?.length > 1)) (steps.get(r.output) || steps.set(r.output, []).get(r.output)).push(r); });
   if (!steps.size) return out;
   const MOST = 64;
   // every way to write a glyph with those that do come up: [names, lang]

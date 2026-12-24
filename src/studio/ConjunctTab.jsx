@@ -14,7 +14,7 @@ import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { clusterScriptsOf, clusterList, everydayClusters, testConjuncts } from '../fontlab/engine/conjuncts';
 import { PRESETS, buildConjunct, composeConjunct, conjunctGlyph, ensureConjunct, lettersOf, makeConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
-import { runTool } from './scriptTools';
+import { conjunctsToMake, runTool } from './scriptTools';
 import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
 import { Panel, IconBtn } from './ui';
@@ -99,10 +99,10 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   const patchPart = (patch, label) => { if (!part) return; save({ ...conj, live: true, auto: false, parts: handParts().map((q, i) => (i === at ? { ...q, ...patch } : q)) }, label); };
   const patchAll = (patch, label) => save({ ...conj, live: true, ...patch }, label);
 
-  const makeAll = () => runTool(apply, p => makeConjuncts(p, listed, { shaped }), 'Made the conjuncts in the list', (res) => {
+  const makeAll = async () => { let need; try { need = await conjunctsToMake(project, listed); } catch { toast.error(t('The font could not be tried out. Check the connection and try again.')); return; } runTool(apply, p => makeConjuncts(p, need.texts, { shaped: need.shaped }), 'Made the conjuncts in the list', (res) => {
     if (!res.gids.length) { toast(t(res.missing.length ? 'Add these letters first: {n}' : 'Every conjunct in the list is there already.', { n: res.missing.join(' ') })); return; }
     toast.success(`${plural(res.gids.length, 'conjunct')} made.${res.waiting ? ` ${t('{n} fill in once their letters are drawn.', { n: res.waiting })}` : ''}`);
-  });
+  }); };
 
   // ---- the canvas ----------------------------------------------------------
   const svgRef = useRef(null);

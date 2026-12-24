@@ -4,8 +4,10 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../fontlab/i18n';
+import { columnPieces } from './columnPieces';
 
-const VerticalColumn = ({ buffer, text, features, current, onPick, upm, nameOf }) => {
+/** `middle`: how high the middle of the line is over the baseline, in ems. */
+const VerticalColumn = ({ buffer, text, features, current, onPick, upm, middle = 0, nameOf }) => {
   const tr = useT();
   const [hb, setHb] = useState(null);
   const [size, setSize] = useState(48);
@@ -22,25 +24,25 @@ const VerticalColumn = ({ buffer, text, features, current, onPick, upm, nameOf }
     ro.observe(el); return () => ro.disconnect();
   }, []);
   const plain = (text || '').trim();
-  const mongolian = /\p{Script=Mongolian}/u.test(plain);
+  const mongolian = /[\p{Script=Mongolian}\p{Script=Phags_Pa}]/u.test(plain);
   const columns = useMemo(() => {
     if (!hb || !buffer || !plain) return [];
     try {
       const room = h - size; const cols = [];
       plain.split('\n').forEach((part) => {
         if (!part) { cols.push([]); return; }
-        const lay = hb.m.layoutColumn(hb.x, buffer, part, { fontSize: size, features });
-        // break into columns that fit the height (between glyphs, never inside a cluster)
-        let col = []; let top = 0; let was = null;
-        lay.glyphs.forEach((g) => {
-          if (col.length && g.y - top > room && g.cluster !== was) { cols.push(col); col = []; top = g.y; }
-          col.push({ ...g, y: g.y - top }); was = g.cluster;
+        // break into columns that fit the height
+        let col = []; let y = 0;
+        columnPieces(hb.m, hb.x, buffer, part, { fontSize: size, features }).forEach((piece) => {
+          if (col.length && (piece.turned ? y + piece.height > h - size * 0.2 : y > room)) { cols.push(col); col = []; y = 0; }
+          piece.glyphs.forEach(g => col.push({ ...g, place: piece.turned ? `translate(${-middle * size} ${size * 0.1 + y}) rotate(90) translate(${g.x} ${g.y})` : `translate(${g.x} ${size * 0.1 + y + g.y})` }));
+          y += piece.height;
         });
         if (col.length) cols.push(col);
       });
       return cols.map(c => c.map(g => ({ ...g, d: hb.m.glyphPathData(hb.x, buffer, g.id, { fontSize: size, ox: 0, oy: 0 }) })));
     } catch { return []; }
-  }, [hb, buffer, plain, size, features, h]);
+  }, [hb, buffer, plain, size, features, h, middle]);
   const colW = size * 1.25;
   const width = Math.max(colW, columns.length * colW);
   // the first column is the one at the right, unless they run left to right
@@ -62,7 +64,7 @@ const VerticalColumn = ({ buffer, text, features, current, onPick, upm, nameOf }
                 <g key={ci}>
                   <line x1={cx} x2={cx} y1={4} y2={h - 4} className="stroke-gray-100 dark:stroke-gray-800" />
                   {c.map((g, i) => (
-                    <path key={i} d={g.d} transform={`translate(${cx + g.x} ${size * 0.1 + g.y})`} role="button" tabIndex={0} aria-label={nameOf?.(g.id) || `${tr('Glyph')} ${g.id}`} aria-pressed={g.id === current} onClick={() => onPick?.(g.id)}
+                    <path key={i} d={g.d} transform={`translate(${cx} 0) ${g.place}`} role="button" tabIndex={0} aria-label={nameOf?.(g.id) || `${tr('Glyph')} ${g.id}`} aria-pressed={g.id === current} onClick={() => onPick?.(g.id)}
                       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick?.(g.id); } }}
                       className={g.id === current ? 'fill-brand-600 dark:fill-brand-400 cursor-pointer' : 'fill-gray-900 dark:fill-gray-100 hover:fill-brand-700 cursor-pointer'} />
                   ))}

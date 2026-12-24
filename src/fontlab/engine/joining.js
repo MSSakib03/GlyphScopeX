@@ -109,7 +109,10 @@ const isMarkChar = (cp) => /[\p{Mn}\p{Me}]/u.test(String.fromCodePoint(cp));
  */
 export const joinsPastMarks = (p) => {
   const byName = new Map(); p.glyphs.forEach((g) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, g); });
-  const letter = (n) => { const g = byName.get(n); const cps = (g?.unicodes.length ? g : byName.get(n.split('.')[0]))?.unicodes || []; return cps.some(isJoiningScript) && !cps.some(isMarkChar); };
+  // a form is known by the letter whose rule makes it, by its name, or by the code in its name when the letter got another
+  const madeFrom = new Map(); (p.rules || []).forEach((r) => { if (r.kind === 'sub' && r.input.length === 1 && /^(isol|init|medi|med2|fina|fin2|fin3)$/.test(r.feature) && !madeFrom.has(r.output)) madeFrom.set(r.output, [].concat(r.input[0])[0]); });
+  const codes = (n) => { const root = n.split('.')[0]; const g = [n, madeFrom.get(n), root].map(x => byName.get(x)).find(x => x?.unicodes.length); if (g) return g.unicodes; const hex = /^(?:uni|u)([0-9A-F]{4,6})$/i.exec(root); return hex ? [parseInt(hex[1], 16)] : []; };
+  const letter = (n) => { const cps = codes(n); return cps.some(isJoiningScript) && !cps.some(isMarkChar); };
   return (r) => r.kind === 'sub' && r.input.length > 1 && !(r.outputs?.length > 1) && (r.flag === undefined ? r.feature === 'rlig' : !!(r.flag & IGNORE_MARKS)) && r.input.every(letter);
 };
 
@@ -145,6 +148,26 @@ export const makeLamAlef = (p) => {
   }));
   if (rules.length) q = { ...q, rules: [...(q.rules || []), ...rules] };
   return { project: q, added, rules: rules.length };
+};
+
+/**
+ * After a change: ligatures still made of their letters side by side (لا) are laid out again when one of
+ * the letters gets another width. One whose parts were moved by hand, or that is drawn, stays.
+ */
+export const followJoined = (prev, next) => {
+  if (!prev || prev.glyphs === next.glyphs || !next.rules?.length) return next;
+  const wide = new Set(next.glyphs.flatMap((g, i) => (prev.glyphs[i] && prev.glyphs[i] !== g && prev.glyphs[i].advance !== g.advance ? [i] : []))); if (!wide.size) return next;
+  const made = new Map(next.rules.flatMap(r => (r.kind === 'sub' && r.input.length > 1 && typeof r.output === 'string' ? [[r.output, r.input]] : []))); const changes = new Map();
+  const empty = Math.round(next.upm * 0.55); // (the width of a letter not drawn yet)
+  next.glyphs.forEach((g, gid) => {
+    const cs = g.components || []; const input = made.get(g.name); if (g.removed || g.contours?.length || !input || cs.length !== input.length || !cs.some(c => wide.has(c.glyph))) return;
+    const plain = (c) => (c.a ?? 1) === 1 && (c.d ?? 1) === 1 && !c.b && !c.c && !c.dy; if (!cs.every(plain) || cs.map(c => next.glyphs[c.glyph]?.name).sort().join() !== [...input].sort().join() || !input.some(n => /\.(init|medi|fina)$/.test(n))) return;
+    const sideBySide = (widthOf) => { let x = 0; return cs.every((c) => { const ok = c.dx === x; x += widthOf(c); return ok; }) && g.advance === x; };
+    if (!sideBySide(c => prev.glyphs[c.glyph]?.advance) && !sideBySide(() => empty)) return;
+    let x = 0; const components = cs.map((c) => { const at = { ...c, dx: x }; x += next.glyphs[c.glyph].advance; return at; });
+    changes.set(gid, { ...g, components, advance: x });
+  });
+  return changes.size ? replaceGlyphs(next, changes) : next;
 };
 
 /** Test words for a joining letter: alone, first, middle and last, joined with the tatweel or ZWJ. */

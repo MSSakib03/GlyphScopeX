@@ -80,12 +80,14 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }
   const [akText, setAkText] = useState(null);
   const [akStrength, setAkStrength] = useState(80);
   const [akReplace, setAkReplace] = useState(false);
-  const autoKern = () => {
+  const [atWork, setAtWork] = useState(false);
+  const autoKern = async () => {
     const chars = [...new Set([...(akText ?? defaultLetters)].filter(c => c.trim()))];
     const gids = chars.map(c => project.glyphs.findIndex(g => !g.removed && g.unicodes.includes(c.codePointAt(0)))).filter(i => i >= 0);
     if (gids.length < 2) { toast.error(t('Type at least two letters the font has.')); return; }
     const pairs = gids.flatMap(a => gids.map(b => [a, b]));
     let made = 0;
+    setAtWork(true); await new Promise((ok) => { setTimeout(ok, 30); }); // the button says so first
     apply((p) => {
       const f = verticalFrame(p);
       const vals = autoKernValues(p, pairs, { resolve: (q, gid) => resolveContours(q, gid), bottom: f.bottom, top: f.top, strength: akStrength / 100, zeros: akReplace, rtl: (gid) => pairRtl(p, gid, gid) });
@@ -93,6 +95,7 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }
       made = vals.filter(({ left, right }) => { const [l, r] = [p.glyphs[left].name, p.glyphs[right].name]; return kernFor(p, l, r).value !== kernFor(next, l, r).value; }).length;
       return made ? next : p;
     }, t('Kerned from the shapes'));
+    setAtWork(false);
     setTimeout(() => (made ? toast.success(`${t('Pairs kerned')}: ${made} / ${pairs.length}`) : toast(t('Every pair already looks even.'))), 0);
   };
   const charOfName = useMemo(() => {
@@ -186,7 +189,7 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }
           {!rows.length ? (
             <div className="p-10 text-center text-sm text-gray-500 dark:text-gray-400 space-y-3">
               <p>{typed && pair?.value ? 'This pair has a value already: from the font itself, or from a group. Change it above and it joins the list.' : typed ? 'A new pair: change its value above and it joins the list.' : ownShown || Object.keys(kerning).length ? 'No pair matches.' : own.length ? `The font has ${plural(ownCount, 'kerning pair')} of its own, and none made here yet. They stay as they are; a pair you change replaces the font’s.` : 'No kerning yet. Let the Studio find the pairs that need it, or type two letters above.'}</p>
-              {!typed && !ownShown && !Object.keys(kerning).length && <div className="flex flex-wrap justify-center gap-2">{own.length > 0 && <Button variant="outline" onClick={() => setListOwn(true)}>List the font’s own pairs</Button>}<Button onClick={autoKern}><Wand2 size={15} /> Find and kern the pairs</Button></div>}
+              {!typed && !ownShown && !Object.keys(kerning).length && <div className="flex flex-wrap justify-center gap-2">{own.length > 0 && <Button variant="outline" onClick={() => setListOwn(true)}>List the font’s own pairs</Button>}<Button onClick={autoKern} disabled={atWork}><Wand2 size={15} /> {atWork ? t('Kerning…') : 'Find and kern the pairs'}</Button></div>}
             </div>
           ) : (
             <table className="w-full text-sm">
@@ -233,7 +236,7 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }
             <label className="flex items-center gap-1">{t('Strength')} <input type="range" min={20} max={120} value={akStrength} onChange={(e) => setAkStrength(Number(e.target.value))} className="w-24 accent-brand-600" /> {akStrength}%</label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={akReplace} onChange={(e) => setAkReplace(e.target.checked)} className="accent-brand-600" /> {t('Replace kerning that is there')}</label>
           </div>
-          <Button size="sm" onClick={autoKern}><Wand2 size={14} /> {t('Kern the pairs')}</Button>
+          <Button size="sm" onClick={autoKern} disabled={atWork}><Wand2 size={14} /> {atWork ? t('Kerning…') : t('Kern the pairs')}</Button>
         </div>
         {!groupRows.length && <p className="text-xs text-gray-500 dark:text-gray-400">Glyphs with the same shape on one side kern alike. Put them in a group from the inspector (Kern group fields), and kerning one kerns them all.</p>}
         <ul className="space-y-2">

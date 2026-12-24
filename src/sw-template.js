@@ -21,10 +21,18 @@ self.addEventListener('activate', (event) => {
 });
 
 // The page asks for the new version once the person agrees to reload
-self.addEventListener('message', (event) => { if (event.data === 'skip-waiting') self.skipWaiting(); });
+self.addEventListener('message', (event) => {
+  if (event.data === 'skip-waiting') self.skipWaiting();
+  if (event.data === 'store') event.ports[0]?.postMessage(CACHE); // so a page can tell whether it is of this version
+});
 
-/** The kept page of an address: a guide's own; any other address is the app. */
-const keptPage = (req) => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('./'));
+const own = (req) => caches.match(req, { ignoreSearch: true });
+const isGuide = (req) => GUIDES.some((f) => new URL(f, self.location.href).pathname === new URL(req.url).pathname);
+/** A guide that could not be had when this version was installed is kept once it comes. */
+const keepGuide = async (req, res) => {
+  if (!res.ok || res.redirected || !isGuide(req) || await own(req)) return;
+  try { await (await caches.open(CACHE)).put(req.url.split(/[?#]/)[0], res); } catch { /* no room */ }
+};
 
 /**
  * A page from the network, so a new version shows at once; the kept one when offline, and also when the
@@ -32,12 +40,17 @@ const keptPage = (req) => caches.match(req, { ignoreSearch: true }).then((hit) =
  */
 const page = async (req) => {
   // the whole page has to be here, not only the start of the answer
-  const online = fetch(req).then(async (res) => { await res.clone().arrayBuffer(); return res; });
+  const online = fetch(req).then(async (res) => { await res.clone().arrayBuffer(); await keepGuide(req, res.clone()); return res; });
   let timer;
   const late = new Promise((resolve) => { timer = setTimeout(resolve, PATIENCE); });
   const res = await Promise.race([online, late]).catch(() => null);
   clearTimeout(timer);
-  return res || await keptPage(req) || online;
+  if (res) return res;
+  const hit = await own(req);
+  if (hit) return hit;
+  // any other address is the app; the app in place of a guide that is only slow would be the wrong page
+  const app = () => caches.match('./');
+  return isGuide(req) ? online.catch(async (err) => { const kept = await app(); if (kept) return kept; throw err; }) : await app() || online;
 };
 
 self.addEventListener('fetch', (event) => {

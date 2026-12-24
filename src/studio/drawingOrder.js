@@ -3,8 +3,7 @@
 // before the next, so mistakes show early.
 
 import { SCRIPT_BY_ID, scriptOf, mainScriptOf } from '../fontlab/engine/scripts';
-import { hasInk } from '../fontlab/engine/project';
-import { needsDrawing } from './glyphSets';
+import { hasDrawing, needsDrawing } from '../fontlab/engine/drawn';
 import { keptWhile } from '../fontlab/engine/keep';
 
 const cps = (...list) => String.fromCodePoint(...list);
@@ -64,7 +63,9 @@ const letter = (g) => !g.removed && g.unicodes.length && /[\p{L}\p{M}\p{N}]/u.te
  * @returns {{ script, title, glyphs: { gid, ch, drawn }[], done: number }[]}
  */
 export const drawGroups = (p, most = 40) => groupsOf(p, most, p.design?.settings?.scripts);
-const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, (g, p) => hasInk(p, g), g => needsDrawing(g)], (p, most) => {
+// a letter that came empty in an opened font is not one to draw
+const hasDrawnIt = (g, p) => hasDrawing(p, g) || (!!p.opened && !needsDrawing(g, p));
+const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needsDrawing], (p, most) => {
   const byChar = new Map();
   p.glyphs.forEach((g, gid) => { if (!g.removed) g.unicodes.forEach(cp => { if (!byChar.has(cp)) byChar.set(cp, gid); }); });
   const count = new Map();
@@ -73,7 +74,7 @@ const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, (g, p) => hasInk(
   const scripts = [...count.keys()].sort((a, b) => (b === main) - (a === main) || count.get(b) - count.get(a));
   const used = new Set(); const out = [];
   const add = (script, title, gids) => {
-    const glyphs = [...new Set(gids)].filter(gid => gid !== undefined && !used.has(gid)).map((gid) => { used.add(gid); const g = p.glyphs[gid]; return { gid, ch: String.fromCodePoint(g.unicodes[0]), drawn: hasInk(p, g) }; });
+    const glyphs = [...new Set(gids)].filter(gid => gid !== undefined && !used.has(gid)).map((gid) => { used.add(gid); const g = p.glyphs[gid]; return { gid, ch: String.fromCodePoint(g.unicodes[0]), drawn: hasDrawnIt(g, p) }; });
     if (glyphs.length) out.push({ script, title, glyphs, done: glyphs.filter(x => x.drawn).length });
   };
   const figures = (script, gids) => { const ten = gids.filter(gid => isDigit(p.glyphs[gid])); for (let i = 0; i < ten.length; i += 10) add(script, 'Figures', ten.slice(i, i + 10)); };
@@ -87,7 +88,7 @@ const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, (g, p) => hasInk(
   });
   figures(main, p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && !SCRIPT_BY_ID[scriptOf(p.glyphs[gid].unicodes[0])]));
   // punctuation, symbols and the like that still wait for a drawing
-  const signs = p.glyphs.map((g, gid) => gid).filter(gid => gid > 0 && !used.has(gid) && p.glyphs[gid].unicodes.length && needsDrawing(p.glyphs[gid]));
+  const signs = p.glyphs.map((g, gid) => gid).filter(gid => gid > 0 && !used.has(gid) && p.glyphs[gid].unicodes.length && needsDrawing(p.glyphs[gid], p));
   for (let i = 0; i < signs.length; i += SIZE) add(main, 'Signs and punctuation', signs.slice(i, i + SIZE));
   const first = out.slice(0, most); const left = (q) => q.done < q.glyphs.length;
   return first.some(left) ? first : [...first, ...out.slice(most).filter(left).slice(0, 1)];

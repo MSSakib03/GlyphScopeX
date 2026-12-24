@@ -8,14 +8,22 @@ import { inkSpans } from './stems';
 import { correctDirections } from './outline';
 import { Writer } from './binary';
 import { addNamed, joiningType, runsLeft } from './joining';
-import { scriptOf } from './scripts';
+import { SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
 import { LINED, headlineBand, headlineIn } from './headline';
 import { smooth, warp } from './warps';
+import { drawnSince, shapeKey } from './variants';
 
 const r = Math.round;
 const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
-/** Whether a joining form belongs to a script written from right to left (one with no letter to tell is taken for Arabic). */
-const formRtl = (root) => !root?.unicodes.length || root.unicodes.some(runsLeft);
+/** Tells whether a joining form belongs to a script written from right to left: by its letter, or for a ligature by the letters of its rule or in its name. With no letter to tell it is taken for Arabic. */
+const rtlForms = (p, byName) => {
+  const parts = new Map(); (p.rules || []).forEach((x) => { if (x.kind === 'sub' && x.input.length > 1 && typeof x.output === 'string' && !parts.has(x.output)) parts.set(x.output, x.input); });
+  return (form, root) => {
+    const names = [root, ...(parts.get(form) || []), ...(parts.get(root) || []), ...root.split('_')].flatMap(n => [n, n.split('.')[0]]);
+    const letter = names.map(n => byName.get(n)).find(g => g?.unicodes.some(cp => joiningType(cp) !== 'U')) || byName.get(root); if (letter?.unicodes.length) return letter.unicodes.some(runsLeft);
+    return SCRIPT_BY_ID[scriptOfName(root)]?.dir !== undefined ? SCRIPT_BY_ID[scriptOfName(root)].dir === 'rtl' || scriptOfName(root) === 'Latn' : true;
+  };
+};
 const inked = (g) => !g.removed && (g.contours?.length || g.components?.length);
 
 /**
@@ -24,12 +32,12 @@ const inked = (g) => !g.removed && (g.contours?.length || g.components?.length);
  */
 export const joinGroups = (p) => {
   const out = { joined: [], latin: [], headline: [] }; const byName = new Map(p.glyphs.map(g => [g.name, g]));
-  const band = headlineBand(p);
+  const band = headlineBand(p); const formRtl = rtlForms(p, byName);
   p.glyphs.forEach((g, gid) => {
     if (!inked(g)) return;
     const m = /^(.*)\.(init|medi|fina)$/.exec(g.name); const root = m && byName.get(m[1]);
     if (m && (!root || !root.unicodes.length || root.unicodes.some(cp => joiningType(cp) !== 'U'))) {
-      const [before, after] = formRtl(root) ? ['right', 'left'] : ['left', 'right'];
+      const [before, after] = formRtl(g.name, m[1]) ? ['right', 'left'] : ['left', 'right'];
       if (m[2] !== 'fina') out.joined.push({ gid, side: after, role: 'exit' });
       if (m[2] !== 'init') out.joined.push({ gid, side: before, role: 'entry' });
     } else if (g.unicodes.some(cp => cp < 0x250 && /\p{Ll}/u.test(String.fromCodePoint(cp)))) out.latin.push({ gid, side: 'left', role: 'entry' }, { gid, side: 'right', role: 'exit' });
@@ -125,7 +133,7 @@ export const cursLookup = (p) => {
   list.forEach(([, c], k) => ['entry', 'exit'].forEach((n, j) => { if (!c[n]) return; w.setU16(at[k] + j * 2, w.pos); w.u16(1).i16(r(c[n][0])).i16(r(c[n][1])); }));
   if (w.pos > 0xFFFF) return null;
   const byName = new Map(p.glyphs.map(g => [g.name, g]));
-  const rtl = list.some(([i]) => { const g = p.glyphs[i]; const m = /^(.*)\.(init|medi|fina)$/.exec(g.name); return m ? formRtl(byName.get(m[1])) : g.unicodes.some(cp => joiningType(cp) !== 'U' && runsLeft(cp)); });
+  const formRtl = rtlForms(p, byName); const rtl = list.some(([i]) => { const g = p.glyphs[i]; const m = /^(.*)\.(init|medi|fina)$/.exec(g.name); return m ? formRtl(g.name, m[1]) : g.unicodes.some(cp => joiningType(cp) !== 'U' && runsLeft(cp)); });
   return { type: 3, flag: rtl ? 9 : 8, subtables: [w.toBytes()] };
 };
 
@@ -154,7 +162,7 @@ export const makeKashida = (p, { width = null, sag = 12 } = {}) => {
   const base = q.glyphs[gid].name; const rules = [];
   [2, 3, 4].forEach((n) => {
     const name = `${base}.long${n}`; let id = q.glyphs.findIndex(g => g.name === name && !g.removed); if (id < 0) ({ project: q, gid: id } = addNamed(q, { name, advance: w * n }));
-    put(id, w * n, kashidaShape(w * n, lo, hi, deep * n)); rules.push({ kind: 'sub', feature: 'rlig', input: Array(n).fill(base), output: q.glyphs[id].name });
+    if (!drawnSince(q.glyphs[id])) { const cs = kashidaShape(w * n, lo, hi, deep * n); put(id, w * n, cs); q = setMeta(q, [id], { madeAs: shapeKey(cs) }); } rules.push({ kind: 'sub', feature: 'rlig', input: Array(n).fill(base), output: q.glyphs[id].name });
   });
   const mine = new Set(rules.map(x => x.output));
   return { project: { ...q, rules: [...(q.rules || []).filter(x => !mine.has(x.output)), ...rules] }, made };

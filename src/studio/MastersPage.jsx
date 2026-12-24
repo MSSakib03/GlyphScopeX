@@ -85,9 +85,9 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
     try {
       const stay = stayingGlyphs(project);
       if (stay.length && !anyway) { setAsk({ at: project, gids: stay }); return; }
-      const { project: vf } = buildFromMasters(project, { family: familyName(project) });
+      const { project: vf } = buildFromMasters(project);
       if (!(await onOpenProject(vf, { name: `${familyName(project)} Variable` }))) return;
-      toast.success(`The variable font is open as a new project${stay.length ? `; ${plural(stay.length, 'glyph')} ${stay.length === 1 ? 'stays' : 'stay'} as in ${info.mainName} in every style` : ''}.`, { duration: stay.length ? 8000 : 4000 });
+      toast.success(`The variable font is open as a new project${stay.length ? `; ${plural(stay.length, 'glyph')} ${stay.length === 1 ? 'stays' : 'stay'} as in ${info.mainName} in every style` : ''}. To change a master, draw it here and make the font again.`, { duration: 8000 });
     } catch (err) { toast.error(err.message); }
     finally { setBusy(false); }
   };

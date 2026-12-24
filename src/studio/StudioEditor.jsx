@@ -7,7 +7,7 @@ import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { focusStage, useNarrow } from './useDismiss';
+import { focusStage, useLow, useNarrow } from './useDismiss';
 import { cn, plural, tabKeys } from '../utils/utils';
 import { familyName, glyphBounds, hasInk, partsFirst, resolveContours } from '../fontlab/engine/project';
 import { setOutline, duplicateGlyphs, decompose, putGlyph, setSpacing } from '../fontlab/engine/edits';
@@ -43,7 +43,8 @@ import ProgressTab from './ProgressTab';
 import KerningTab from './KerningTab';
 import AddGlyphsDialog from './AddGlyphsDialog';
 import ExportDialog from './ExportDialog';
-import { linkNukta, targetChars, glyphListForCps, letterOrder, isBlank } from './glyphSets';
+import { linkNukta, targetChars, glyphListForCps, letterOrder } from './glyphSets';
+import { hasDrawing, isBlank } from '../fontlab/engine/drawn';
 import { shownAdvance } from './ghost';
 import { tracePicture } from './imageLayer';
 import TraceSheetDialog from './TraceSheetDialog';
@@ -146,7 +147,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const patchUi = useCallback((patch) => setUi(u => ({ ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
   const [gridPicked, setGridSelState] = useState(() => new Set(ui.current !== null ? [ui.current] : []));
   const [pointSel, setPointSel] = useState(() => new Set());
-  const narrow = useNarrow(1100);
+  const narrow = useNarrow(1100); const low = useLow(480); // low: no room for a preview or a status line, whatever was chosen for higher windows
+  const phone = useNarrow(768);
   const viewNow = JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, preview: ui.preview, display: ui.display, ...(narrow ? {} : { map: ui.map, inspector: ui.inspector }) }); // (a narrow window shows one side panel at a time: that is no choice)
   const viewWas = useRef(null);
   useEffect(() => { const was = viewWas.current; viewWas.current = { narrow, viewNow }; if (was && was.narrow === narrow && was.viewNow !== viewNow) setPref(VIEW_PREF, { ...keptView(), ...JSON.parse(viewNow) }); }, [narrow, viewNow]);
@@ -229,7 +231,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // Full canvas: only the menus, the tools and the letter
   const full = !!ui.full && tab.type === 'text';
   useEffect(() => { if (ui.full && !full) patchUi({ full: false }); }, [ui.full, full, patchUi]); // it is for this drawing, not for the next one opened from another page
-  useEffect(() => { onChrome?.(full ? 'full' : 'editor'); }, [full]); // eslint-disable-line react-hooks/exhaustive-deps
+  // on a phone on its side the main menu makes room for the letter: it is back on the other tabs, at the start page, and upright
+  const bare = full || (low && phone && tab.type === 'text');
+  useEffect(() => { onChrome?.(bare ? 'full' : 'editor'); }, [bare]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onChrome?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------------------
@@ -327,7 +331,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // why a panel has no use on this page (its button and its key say so)
   const noPanel = {
     map: tab.type === 'text' ? null : 'it stands beside a drawing',
-    preview: problemsOpen ? 'close the problems first' : ['font', 'text', 'conjunct'].includes(tab.type) ? null : 'it stands under the glyphs, a drawing or a conjunct',
+    preview: low ? 'the window is too low for it' : problemsOpen ? 'close the problems first' : ['font', 'text', 'conjunct'].includes(tab.type) ? null : 'it stands under the glyphs, a drawing or a conjunct',
     inspector: ['font', 'text'].includes(tab.type) ? null : 'they stand beside the glyphs and a drawing',
   };
   // some of the outline commands also say how much they changed: { contours, added }. `none`: what to say when nothing had to change
@@ -511,7 +515,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         if (failed.length) toast.error(`Could not be built: ${failed.join(' ')}`);
       } },
       { id: 'build-recipes', label: 'Rebuild from recipes', hint: 'The selected glyphs that have a recipe', when: () => (targets().some(i => project.glyphs[i].meta?.recipe) ? true : 'No selected glyph has a recipe'), run: () => {
-        const ids = targets().filter(i => project.glyphs[i].meta?.recipe);
+        const all = targets().filter(i => project.glyphs[i].meta?.recipe);
+        // among several, one drawn by hand since is left alone; picked by itself it is meant
+        const ids = all.length > 1 ? all.filter(i => !project.glyphs[i].contours?.length) : all; const kept = all.length - ids.length;
+        if (kept) toast(`${plural(kept, 'glyph')} drawn by hand ${kept === 1 ? 'was' : 'were'} left alone. Select one by itself to build it again.`, { id: 'recipes-kept', duration: 6000 });
+        if (!ids.length) return;
         const failed = [];
         const next = ids.reduce((acc, i) => { const res = buildFromRecipe(acc, i, acc.glyphs[i].meta.recipe, { linked: true }); if (!res.error) return res.project; failed.push(`${acc.glyphs[i].name}: ${res.error}`); return acc; }, project);
         if (failed.length < ids.length) apply(() => next, `Rebuilt ${plural(ids.length - failed.length, 'glyph')} from recipes`);
@@ -591,14 +599,14 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'mode-space', label: 'Metrics: side bearings and widths', keys: ['M', '2'], checked: tab.mode === 'space', run: () => pickMode('space'), noRepeat: true },
       { id: 'mode-kern', label: 'Kerning: the space of a pair', keys: ['K', '3'], checked: tab.mode === 'kern', run: () => pickMode('kern'), noRepeat: true },
       '-',
-      { id: 'center', label: 'Centre in its width', keys: '=', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); applySeen((p) => partsFirst(p, ids).reduce((acc, i) => { const gl = acc.glyphs[i]; if (!gl.contours.length && !gl.components?.length) return acc; const b = checkBounds(acc, i); if (!b) return acc; const side = Math.round((gl.advance - (b.xMax - b.xMin)) / 2); return setSpacing(acc, i, { lsb: side, rsb: gl.advance - (b.xMax - b.xMin) - side }); }, p), 'Centred'); } },
+      { id: 'center', label: 'Centre in its width', keys: '=', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); applySeen((p) => partsFirst(p, ids).reduce((acc, i) => { const gl = acc.glyphs[i]; if ((!gl.contours.length && !gl.components?.length) || (ids.length > 1 && gl.advance <= 0)) return acc; /* a mark among them hangs on its letter */ const b = checkBounds(acc, i); if (!b) return acc; const side = Math.round((gl.advance - (b.xMax - b.xMin)) / 2); return setSpacing(acc, i, { lsb: side, rsb: gl.advance - (b.xMax - b.xMin) - side }); }, p), 'Centred'); } },
       { id: 'autospace', label: 'Space automatically', keys: ';', hint: 'Side bearings worked out from the shapes; in Kerning, the pair', when: () => (targets().length ? true : noGlyph), run: () => {
         // Each glyph is spaced against a straight letter of its own script (n, н, ν, न, ক, ه…)
         const res = autoSides(seen, targets());
         if (res.changed.length) { applySeen((p) => autoSides(p, res.changed).project, `Spaced ${plural(res.changed.length, 'glyph')}`); return; }
         if (res.missing.length) toast.error(`Draw ${res.missing.map(m => m.slice(0, 2).join(' or ')).join(', ')} first: spacing is measured against it.`);
         else if (res.refs.length) toast('The other letters are spaced to match this one, so set its two sides by hand.', { id: 'space-ref' });
-        else toast('Draw the letter first.', { id: 'space-ref' });
+        else toast(targets().some(i => hasInk(seen, seen.glyphs[i])) ? 'This sign hangs on its letter and has no sides of its own. Move it with its anchor.' : 'Draw the letter first.', { id: 'space-ref' });
       } },
       { id: 'links', label: 'Update spacing links', hint: 'Glyphs linked to others (n, o+10) follow them', run: () => apply((p) => { const res = resolveMetrics(p); if (res.problems.length) toast.error(res.problems[0].message); return res.project; }, 'Updated spacing links') },
     ]);
@@ -805,8 +813,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
 
   // a font begun here counts its drawings; an opened one counts what was changed in it
   const conjunctShown = tab.type !== 'conjunct' || !tab.text ? '' : (() => { const x = project.glyphs[conjunctGlyph(project, tab.text)]; return x ? <><span className="text-gray-800 dark:text-gray-200">{tab.text}  {x.name}</span> · width {shownAdvance(project, x)}</> : tab.text; })();
-  const live = project.glyphs.filter((x, i) => !x.removed && (!madeHere || !(i === 0 || isBlank(x)))); // the Studio makes .notdef, spaces and the dotted circle itself
-  const isDone = (x) => hasInk(project, x);
+  const live = project.glyphs.filter((x, i) => !x.removed && (!madeHere || !(i === 0 || isBlank(x, project)))); // the Studio makes .notdef, spaces and the dotted circle itself
+  const isDone = (x) => hasDrawing(project, x);
   // (a reph that is still a small র is not drawn yet: Progress lists it)
   const tally = madeHere ? `${(live.filter(isDone).length - copiedForms(project).length).toLocaleString()} of ${plural(live.length, 'glyph')} drawn` : (() => { const n = live.filter(x => x.edited).length; return `${plural(live.length, 'glyph')}${n ? ` · ${n} changed` : ''}`; })();
   return (
@@ -835,7 +843,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         </Popover>
       </div>
 
-      <StudioToolbar names={ui.toolNames !== false} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={pickTool} onMode={pickMode} onText={() => commands.find(c => c.id === 'focus-text').run(ctx)}
+      <StudioToolbar low={low} names={ui.toolNames !== false} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={pickTool} onMode={pickMode} onText={() => commands.find(c => c.id === 'focus-text').run(ctx)}
         onConjuncts={hasClusters ? () => openConjunct(g?.meta?.conjunct?.text) : null} conjunctsOn={tab.type === 'conjunct'} lastTools={ui.lastTools || {}}
         masters={masterList.map(m => ({ ...m, on: (m.main && !master) || m.name === master }))} frame={frame} current={current} onMaster={(name) => patchUi({ master: name })}
         flag={g?.meta?.flag} canFlag={targets().length > 0} onFlag={(flag) => { const ids = targets(); if (ids.length) apply((p) => setMeta(p, ids, { flag }), flag ? 'Flagged' : 'Removed flags'); }}
@@ -867,7 +875,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         {!full && mapShown && tab.type === 'text' && <FontMapPanel project={shown} order={order} current={current} onPick={(gid) => ((tab.text || '').includes('/?') ? (setCurrent(gid), setGridSelState(new Set([gid])), setTab(tab.id, { activeIdx: undefined, view: null })) : openGlyph(gid))} onOpen={openGlyph} onFiles={(files, gid) => openPictures(files, gid)} onAdd={() => setDialog('add')} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{body}</div></main>
-          {!full && ui.preview && !problemsOpen && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={(previewText) => patchUi({ previewText })} onClose={() => patchUi({ preview: false })} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={openGlyph}
+          {!full && !low && ui.preview && !problemsOpen && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={(previewText) => patchUi({ previewText })} onClose={() => patchUi({ preview: false })} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={openGlyph}
             fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} />}
         </div>
         {ui.help && <HelpPanel page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
@@ -899,7 +907,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}
 
       {/* status bar */}
-      {!full && <div className="flex items-center gap-3 px-3 h-6 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
+      {!full && !low && <div className="flex items-center gap-3 px-3 h-6 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
         {tab.type === 'conjunct' ? <span className="truncate">{conjunctShown}</span> : !['font', 'text'].includes(tab.type) ? null : g ? <span className="truncate"><span className="text-gray-800 dark:text-gray-200">{charOf(g) ? `${charOf(g)}  ` : ''}{g.name}</span>{g.unicodes[0] !== undefined && ` · U+${g.unicodes[0].toString(16).toUpperCase().padStart(4, '0')}`} · width {shownAdvance(seen, seen.glyphs[current])}</span> : <span>No glyph open</span>}
         {pointSel.size > 0 && tab.type === 'text' && <span>{plural(pointSel.size, 'point')} selected</span>}
         {onFontTab && gridSel.size > 1 && <span>{plural(gridSel.size, 'glyph')} selected</span>}

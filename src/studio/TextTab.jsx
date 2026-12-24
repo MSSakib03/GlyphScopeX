@@ -37,7 +37,7 @@ import { inkSpans, stemAt, explicitContours, moveEdges, setStemWidth, commonStem
 import { autoPair } from '../fontlab/engine/autoSides';
 import { ghostSize, ghostBox, hasStartWidth, setOwnWidth, GHOST_FONT } from './ghost';
 import { dialogOpen, onlyClicked } from './tools';
-import { asInk, drawnShape, fieldTakes, keyText, penLeft, pickAgain } from './commands';
+import { drawnShape, fieldTakes, keyText, penLeft, pickAgain } from './commands';
 import { fieldCls } from './styles';
 import { colorDrawing } from '../fontlab/engine/color';
 import ColorPaths from './ColorPaths';
@@ -974,7 +974,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   /** Add a shape just drawn and select it. In the middle of ink it is a hole. */
   const addDrawn = (c, label) => {
-    let at = -1; commitOutline((cs) => { at = cs.length; return asInk([...cs, c], at); }, drawnShape([...g.contours, c], g.contours.length).hole ? 'Cut a hole' : label);
+    let at = -1; commitOutline((cs) => { const made = drawnShape([...cs, c], cs.length); at = made.at; return made.contours; }, drawnShape([...g.contours, c], g.contours.length).hole ? 'Cut a hole' : label);
     if (at >= 0) setPointSel(new Set(c.map((_, pi) => keyOf(at, pi))));
   };
   /** A straight segment becomes a curve, and a curve a straight line. */
@@ -1105,7 +1105,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     // a shape left open is a shape too: turned the right way round when the hand went the other way
     const left = c && penLeft(g.contours, pen.ci);
     if (left && left.contours !== g.contours) { setPointSel(s => pickAgain(g.contours, left.contours, s)); apply((p) => setOutline(p, current, { contours: penLeft(p.glyphs[current].contours, pen.ci).contours }), left.label); }
-    setLeftOff(c && c.length >= 3 ? { gid: current, pen, n: c.length, last: c[c.length - 1] } : null);
+    setLeftOff(c && c.length >= 3 ? { gid: current, pen: { ...pen, ci: left.at }, n: c.length, last: c[c.length - 1] } : null);
     setPen(null);
   }, [pen, g, apply, current, setPen, setPointSel]);
   // another project takes the place of this one: the pen ends before this one is saved
@@ -1125,8 +1125,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const c = g.contours[on.ci];
     // one point, or two joined by a straight line, hold no ink
     if (c.filter(p => p.on).length < 2 || (c.length < 3 && !on.handle && !pull)) { setPointSel(new Set()); commitOutline(g.contours.filter((_, i) => i !== on.ci), 'Removed an unfinished contour'); return; }
-    setPointSel(new Set([keyOf(on.ci, 0)]));
-    const { contours: next, hole } = drawnShape(penClose(g.contours, on, pull), on.ci);
+    const { contours: next, hole, at } = drawnShape(penClose(g.contours, on, pull), on.ci);
+    setPointSel(new Set([keyOf(at, 0)]));
     commitOutline(next, hole ? 'Cut a hole' : 'Closed the contour');
   };
   const penUndoPoint = () => {
@@ -1710,7 +1710,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         {menu && <CanvasMenu {...menu} onClose={() => setMenu(null)} />}
         {!layout.length && <p className="absolute inset-0 flex items-center justify-center text-sm text-gray-500 dark:text-gray-400 pointer-events-none">{tr('Type some text above, or pick a glyph in the font map.')}</p>}
       </div>
-      {tab.vertical && <VerticalColumn buffer={buffer} text={verticalText} features={tab.features || ''} current={current} upm={project.upm} nameOf={(gid) => project.glyphs[gid]?.name} onPick={(gid) => { if (project.glyphs[gid]) setCurrent(gid); }} />}
+      {tab.vertical && <VerticalColumn buffer={buffer} text={verticalText} features={tab.features || ''} current={current} upm={project.upm} middle={(project.hhea.ascender + project.hhea.descender) / 2 / project.upm} nameOf={(gid) => project.glyphs[gid]?.name} onPick={(gid) => { if (project.glyphs[gid]) setCurrent(gid); }} />}
       </div>
     </div>
   );

@@ -5,7 +5,8 @@ import React, { useMemo, useState } from 'react';
 import { PenTool, MoveHorizontal, Columns2, Replace, ShieldCheck, Download, Check, ChevronRight, Target, Languages, Search, Images, Combine, Shapes, Bold } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { sourceOf, setSource } from '../fontlab/engine/source';
-import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName, largerSet, isBlank } from './glyphSets';
+import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName, largerSet } from './glyphSets';
+import { hasDrawing, isBlank, needsDrawing } from '../fontlab/engine/drawn';
 import { scriptName } from '../fontlab/engine/scripts';
 import { useT } from '../fontlab/i18n';
 import { verticalFrame } from '../fontlab/labUtils';
@@ -15,7 +16,7 @@ import { readKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
 import { readLayoutSummary } from '../fontlab/engine/layout';
 import { missingJamo } from '../fontlab/engine/hangul';
 import { isVariable, hasInk } from '../fontlab/engine/project';
-import { formsToDraw } from './exportTools';
+import { formsToDraw, undrawnChars } from './exportTools';
 import { Grid3x3 } from 'lucide-react';
 
 const Bar = ({ done, total }) => (
@@ -98,10 +99,10 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const src = sourceOf(project);
   const targets = project.design?.targets || null;
   const rows = useMemo(() => targetProgress(project, targets), [project, targets]);
-  const live = project.glyphs.filter((g, i) => i > 0 && !g.removed && !isBlank(g));
+  const live = project.glyphs.filter((g, i) => i > 0 && !isBlank(g, project) && (hasDrawing(project, g) || needsDrawing(g, project)));
   const copies = useMemo(() => formsToDraw(project), [project]);
-  const drawn = live.filter(g => hasInk(project, g)).length - copies.length;
-  const empty = live.filter(g => g.unicodes.length && !hasInk(project, g)).length;
+  const drawn = live.filter(g => hasDrawing(project, g)).length - copies.length;
+  const empty = undrawnChars(project).length;
   const pairs = Object.keys(src.kerning || {}).length;
   const rules = (project.rules || []).length;
   // what an opened font brought along in its own tables
@@ -121,7 +122,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const jamoLeft = jamo ? new Set([...jamo.l, ...jamo.v, ...jamo.t]).size : 0;
   const syllables = korean ? live.filter(g => g.unicodes.some(cp => cp >= 0xAC00 && cp <= 0xD7A3) && (g.contours?.length || g.components?.length)).length : 0;
   const joins = live.filter(g => g.meta?.conjunct);
-  const waiting = joins.filter(g => !g.contours?.length && !g.components?.length).length;
+  const waiting = joins.filter(g => needsDrawing(g, project)).length;
   const steps = [
     ...(empty ? [{ id: 'pictures', icon: Images, title: 'Bring letters drawn on paper', text: 'Photograph them; the Studio finds the ink and traces it into the glyphs.', done: false, action: 'Upload', go: () => onGo('command', 'pictures') }] : []),
     { id: 'draw', icon: PenTool, title: 'Draw the glyphs', text: empty ? `${plural(empty, 'character')} not drawn yet.` : 'Every character has a drawing.', done: !empty, action: 'Draw', go: () => onGo('font', 'empty') },

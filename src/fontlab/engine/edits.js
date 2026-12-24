@@ -8,6 +8,7 @@ import { expandGlyphVariations, encodeGlyphVariations } from './gvar';
 import { resolveContours, drawnOut, inkBounds, uniName } from './project';
 import { mastersOf, masterDrawnOut, setMasterGlyph, sameShape } from './masters';
 import { madeFrom } from './joining';
+import { withOwnLayers } from './color';
 import { setName, familyNames, uniqueName } from './tables/name';
 
 export const replaceGlyphs = (p, changes) => {
@@ -411,12 +412,12 @@ export const placeLike = (p, gid, from, move = null) => {
 };
 
 /** Copies of glyphs, added at the end without code points (and without being the conjunct the glyph is). */
-export const duplicateGlyphs = (p, gids) => gids.reduce((acc, gid) => {
+export const duplicateGlyphs = (p, gids) => gids.reduce((acc, _, k) => withOwnLayers(acc, p.glyphs.length + k), gids.reduce((acc, gid) => {
   const g = acc.glyphs[gid];
   const q = addGlyph(acc, { name: `${g.name}.copy`, advance: g.advance, contours: g.contours, components: g.components });
   const { conjunct, madeAs, ...meta } = g.meta || {}; // eslint-disable-line no-unused-vars
   return placeLike(setGlyphProps(q, q.glyphs.length - 1, { vars: g.vars, instructions: g.instructions, overlap: g.overlap, ...(g.meta && { meta }) }), q.glyphs.length - 1, gid);
-}, p);
+}, p));
 
 const FS_ITALIC = 1; const FS_BOLD = 32; const FS_REGULAR = 64;
 /**

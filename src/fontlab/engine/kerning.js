@@ -10,11 +10,19 @@ import { SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
 // ---------------------------------------------------------------------------
 
 const groupsOf = (p) => sourceOf(p).groups || {};
-const leftGroup = (p, name) => Object.keys(groupsOf(p)).find(k => k.startsWith('@kern1.') && groupsOf(p)[k].includes(name)) || null;
-const rightGroup = (p, name) => Object.keys(groupsOf(p)).find(k => k.startsWith('@kern2.') && groupsOf(p)[k].includes(name)) || null;
+const members = new WeakMap(); // the font's groups → by side, glyph name → its group
+const groupOf = (p, name, side) => {
+  const groups = groupsOf(p); if (!members.has(groups)) members.set(groups, {});
+  const by = members.get(groups); if (!by[side]) { by[side] = new Map(); Object.keys(groups).forEach((k) => { if (k.startsWith(side)) groups[k].forEach(n => by[side].has(n) || by[side].set(n, k)); }); }
+  return by[side].get(name) || null;
+};
+const leftGroup = (p, name) => groupOf(p, name, '@kern1.');
+const rightGroup = (p, name) => groupOf(p, name, '@kern2.');
 /** Forms that stand in for a letter by a rule (in turn, at a word's edge, fitted): they are kerned as the letter. */
+const standing = new WeakMap(); // rules → their stand-ins
 const standIns = (p) => {
-  const of = new Map(); const put = (form, letter) => { if (form !== letter && !of.has(form)) of.set(form, letter); };
+  if (!p.rules) return new Map(); if (standing.has(p.rules)) return standing.get(p.rules);
+  const of = new Map(); standing.set(p.rules, of); const put = (form, letter) => { if (form !== letter && !of.has(form)) of.set(form, letter); };
   (p.rules || []).forEach((r) => { if (r.kind === 'cycle') r.sets.forEach(s => s.slice(1).forEach(f => put(f, s[0]))); else if (r.kind === 'edge') r.pairs.forEach(([a, b]) => put(b, a)); else if (r.kind === 'fit') r.cases.forEach(c => put(c.to, r.sign)); });
   return of;
 };
@@ -142,6 +150,22 @@ export const setKern = (p, left, right, value, { exception = false } = {}) => {
     if (!under) return bare;
   }
   return setKerning(p, kerning);
+};
+
+/**
+ * Set many pairs one after the other, as setKern does each, without copying the whole kerning every time.
+ * @param {(p, item) => [string, string, number]|null} pairOf  a pair's glyph names and value, or null to leave it; asked with those before it set
+ */
+export const setKerns = (p, items, pairOf) => {
+  let q = p; let kerning = null; // (the object in `q`, which nobody else has yet)
+  items.forEach((item) => {
+    const pair = pairOf(q, item); if (!pair) return; const [left, right, value] = pair; const v = Math.round(value) || 0;
+    if (!v) { q = setKern(q, left, right, 0); kerning = null; return; }
+    const of = standIns(q); const key = projectKern(q, left, right).key || pairKey(...[[left, leftGroup], [right, rightGroup]].map(([n, group]) => { const name = of.get(n) || n; return group(q, name) || name; }));
+    if (!kerning) { kerning = { ...(sourceOf(q).kerning || {}) }; q = setKerning(q, kerning); }
+    kerning[key] = v;
+  });
+  return q;
 };
 
 /** Every pair as glyph ids, groups expanded, the more specific pair winning: Map left → [[right, value]]. Pairs of 0 only with `zeros`. */

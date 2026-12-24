@@ -7,6 +7,7 @@ import { followSelections } from './savedPoints';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
+import { fileOf, keepFile, writeMs } from '../fontlab/labUtils';
 import { openProject, compileProject, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
@@ -33,6 +34,14 @@ const guard = ({ S, isDirty, save, settle = null }) => {
   window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', ask); document.addEventListener('visibilitychange', hidden);
   return () => { window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', ask); document.removeEventListener('visibilitychange', hidden); };
 };
+/** Why a save failed, in words: browsers give a full device no message of its own. */
+export const saveFault = (err) => (err?.name === 'QuotaExceededError' ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
+/** A project of a font that was opened, not begun here, knows it: what came empty is not waiting for a drawing (drawn.js). */
+const asOpened = (project, original) => (original ? { ...project, opened: true } : project);
+/** Wait until the page has drawn what was just set, so that a long piece of work does not hide it. */
+const shown = () => (typeof requestAnimationFrame !== 'function' ? undefined : new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve)); setTimeout(resolve, 200); })); // (a hidden page draws nothing)
+/** For openProject: called often, lets the page breathe when it has worked for a while. */
+const breather = () => { let from = performance.now(); return () => (performance.now() - from < 60 ? undefined : new Promise((resolve) => { setTimeout(() => { from = performance.now(); resolve(); }); })); };
 const projectName = (project) => `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '');
 
 // ---------------------------------------------------------------------------
@@ -116,17 +125,17 @@ export default function useProjectDoc() {
     if (!isDirty(d)) { if (d === cur0) calm(); return true; }
     let done; S.saving = new Promise((resolve) => { done = resolve; });
     try {
-      const began = performance.now();
-      const bytes = compileProject(d.project, { forStorage: true });
-      S.tookMs = performance.now() - began;
-      let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, bytes, original: d.original, glyphCount: d.project.glyphs.filter(g => !g.removed).length };
+      const began = performance.now(); const file = fileOf(d.project);
+      const bytes = file || compileProject(d.project, { forStorage: true });
+      S.tookMs = file ? writeMs(d.project) : performance.now() - began;
+      let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, ...(d.rescuedFrom && { rescuedFrom: d.rescuedFrom }), bytes, original: d.original, glyphCount: d.project.glyphs.filter(g => !g.removed).length };
       let meta;
       try { meta = await saveProject(rec, { base: d.base || 0 }); } catch (err) {
         if (err?.code !== 'clash') throw err;
         // open in two tabs: both versions are kept, this one goes on under a name of its own
-        rec = { ...rec, id: newProjectId(), name: `${d.name} (second tab)`, createdAt: Date.now() };
+        rec = { ...rec, id: newProjectId(), name: `${d.name} (second tab)`, createdAt: Date.now(), rescuedFrom: undefined };
         meta = await saveProject(rec);
-        change(cur => (cur.id === d.id ? { ...cur, id: rec.id, name: rec.name, createdAt: rec.createdAt, key: cur.key || cur.id } : cur));
+        change(cur => (cur.id === d.id ? { ...cur, id: rec.id, name: rec.name, createdAt: rec.createdAt, rescuedFrom: undefined, key: cur.key || cur.id } : cur));
         toast(`“${d.name}” was changed in another tab. Your work here goes on as “${rec.name}”; the other version is kept too.`, { id: 'studio-clash', duration: 10000 });
       }
       // a name given to it in another tab counts here too
@@ -139,7 +148,7 @@ export default function useProjectDoc() {
       return true;
     } catch (err) {
       console.error('Project not saved', err);
-      const message = err?.message || String(err);
+      const message = saveFault(err);
       if (!S.failed) toast.error(`The project could not be saved on this device: ${message}`, { id: 'studio-save', duration: 8000 });
       S.failed = message; setSaveError({ message, at: Date.now() });
       return false;
@@ -196,7 +205,8 @@ export default function useProjectDoc() {
   // ---------------------------------------------------------------------------
   // Opening
   // ---------------------------------------------------------------------------
-  const begin = (d, onDevice = false) => {
+  const begin = (given, onDevice = false) => {
+    const d = { ...given, project: asOpened(given.project, given.original) };
     resumedUi.current = null; S.letGo = null; S.dirtyAt = 0; S.failed = null;
     S.kept = onDevice ? { id: d.id, project: d.project, name: d.name } : null;
     setSaveError(null); setSaved(onDevice); put({ ...d, seat: ++seats });
@@ -233,13 +243,15 @@ export default function useProjectDoc() {
       if (d) toast(`Your saved project of this font is open: “${d.name}”. To begin again: File › Start over from the original.`, { id: 'studio-had', duration: 7000 });
       return d;
     }
-    setBusy(true);
+    setBusy('font');
     try {
       if (!(await settle())) return null;
-      const [project, words] = sound(await openProject(entry.buffer, { parseCff, fileName: entry.fileName }));
+      await shown();
+      const [project, words] = sound(await openProject(entry.buffer, { parseCff, fileName: entry.fileName, pause: breather() }));
       if (!(await settle())) return null; // what was changed while the font was read
       const d = fresh(project, { sourceName: entry.fileName, sourceKey: key, original: entry.buffer.slice(0) });
-      begin(d); save(d); tellLosses(project, words);
+      begin(d); if (!words) keepFile(docRef.current.project, d.original);
+      save(d); tellLosses(project, words);
       return d;
     } catch (err) {
       console.error(err); S.letGo = null;
@@ -256,17 +268,24 @@ export default function useProjectDoc() {
       if (!(await settle())) return null;
       const rec = await loadProject(id);
       if (!rec) throw new Error('it is no longer on this device');
-      const [read, words] = sound(await openProject(rec.bytes, { parseCff }));
+      await shown();
+      const [read, words] = sound(await openProject(rec.bytes, { parseCff, pause: breather() }));
       if (!(await settle())) return null;
       if (words) { // a damaged record is never written over: what is whole goes on as a copy
+        // the copy made last time holds what was done since; Back and Forward know both by the damaged one's id (`key`)
+        await (listed.current || refreshList());
+        const had = list.current.find(p => p.rescuedFrom === rec.id);
+        const back = had && await openSaved(had.id);
+        if (back) { toast(`“${rec.name}” is damaged. Your rescued copy is open: “${back.name}”.`, { id: 'studio-damaged', duration: 8000 }); return back; }
         const copy = newProjectId();
-        const d = fresh({ ...read, id: copy }, { id: copy, name: `${rec.name} (rescued)`, sourceName: rec.sourceName, sourceKey: rec.sourceKey, original: rec.original || null });
+        const d = fresh({ ...read, id: copy }, { id: copy, key: rec.id, rescuedFrom: rec.id, name: `${rec.name} (rescued)`, sourceName: rec.sourceName, sourceKey: rec.sourceKey, original: rec.original || null });
         begin(d); save(d); tellLosses(d.project, words, d.name);
         return d;
       }
       const project = { ...read, id: rec.id };
-      const d = { id: rec.id, name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, base: rec.updatedAt, original: rec.original || null, project, past: [], future: [] };
-      begin(d, true); tellLosses(project);
+      const d = { id: rec.id, ...(rec.rescuedFrom && { key: rec.rescuedFrom, rescuedFrom: rec.rescuedFrom }), name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, base: rec.updatedAt, original: rec.original || null, project, past: [], future: [] };
+      begin(d, true); if (rec.bytes === rec.original) keepFile(docRef.current.project, rec.original); // kept as the file it came from (one object in the record)
+      tellLosses(project);
       return d;
     } catch (err) {
       S.letGo = null;
@@ -315,8 +334,8 @@ export default function useProjectDoc() {
     try {
       const rec = await loadProject(id);
       if (!rec) throw new Error('it is no longer on this device');
-      await saveProject({ ...rec, id: newProjectId(), name: `${rec.name} copy`, createdAt: Date.now() });
-    } catch (err) { toast.error(`The project could not be copied: ${err?.message || err}`); }
+      await saveProject({ ...rec, id: newProjectId(), name: `${rec.name} copy`, createdAt: Date.now(), rescuedFrom: undefined });
+    } catch (err) { toast.error(`The project could not be copied: ${saveFault(err).replace(', or download this one (.gsx)', '')}`); }
     refreshList();
   }, [refreshList]);
 
@@ -347,7 +366,7 @@ export default function useProjectDoc() {
     try {
       const [original] = sound(await openProject(d.original, { parseCff }));
       if (docRef.current?.id !== d.id) return; // another project was opened meanwhile
-      apply(() => original, 'Back to the original font');
+      apply(() => asOpened(original, d.original), 'Back to the original font');
     } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
   }, [apply, docRef]);
 

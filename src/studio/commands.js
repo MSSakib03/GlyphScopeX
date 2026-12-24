@@ -7,6 +7,7 @@
 import { clearGlyphs, decompose, setOutline, setSpacing } from '../fontlab/engine/edits';
 import { masterAsProject, masterDrawnOut, mastersOf, setMasterGlyph } from '../fontlab/engine/masters';
 import { asLines, boundsOfContours, pointInPolygon, reverseContour, signedArea, wrongDirection } from '../fontlab/engine/outline';
+import { pathOpsReady, removeOverlaps } from '../fontlab/engine/pathops';
 import { shapeAt } from '../fontlab/engine/canvasOps';
 import { resolveContours } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
@@ -124,27 +125,48 @@ const spreadIn = (line) => {
   for (let i = 1; i < n; i++) for (let k = 1; k < n; k++) { const x = b.xMin + ((b.xMax - b.xMin) * i) / n; const y = b.yMin + ((b.yMax - b.yMin) * k) / n; if (pointInPolygon(x, y, line)) out.push({ x, y }); }
   return out;
 };
+/** How many times contours (as lines) go round a place: 0 is paper, 2 is two shapes over one another. */
+const windingAt = (lines, q) => lines.reduce((n, l) => n + (pointInPolygon(q.x, q.y, l) ? Math.sign(signedArea(l)) : 0), 0);
+const layersAt = (contours, places) => { const lines = contours.map(asLines); return Math.max(0, ...places.map(q => Math.abs(windingAt(lines, q)))); };
+/** The contours with the shapes at these places, and all that touches those, made one; null when that can't be done. */
+const joinedUnder = (contours, places) => {
+  if (!pathOpsReady()) return null;
+  const boxes = contours.map(c => boundsOfContours([asLines(c)])); const meet = (a, b) => a.xMin <= b.xMax && b.xMin <= a.xMax && a.yMin <= b.yMax && b.yMin <= a.yMax;
+  const lines = contours.map(asLines); const those = new Set(contours.flatMap((_, i) => (places.some(q => pointInPolygon(q.x, q.y, lines[i])) ? [i] : [])));
+  for (let n = -1; n !== those.size;) { n = those.size; boxes.forEach((b, i) => { if ([...those].some(k => meet(b, boxes[k]))) those.add(i); }); }
+  try {
+    const next = [...contours.filter((_, i) => !those.has(i)), ...removeOverlaps(contours.filter((_, i) => those.has(i)))];
+    return layersAt(next, places) === 1 ? next : null;
+  } catch { return null; }
+};
 /**
  * A contour just drawn (number `ci`), whichever way round the hand went: it adds ink, or cuts a hole when there is
- * nothing but ink under it (it could do nothing else there; round a counter it fills the counter).
- * @returns {{ contours, hole: boolean }} the same contours when nothing had to be turned
+ * nothing but ink under it (it could do nothing else there; round a counter it fills the counter). Where shapes lie
+ * over one another a hole would only go through one of them: they are joined first.
+ * @returns {{ contours, hole: boolean, at: number }} the same contours when nothing had to be turned; `at`: the number of the drawn one in them
  */
 export const drawnShape = (contours, ci) => {
   const c = contours[ci]; const area = c && c.length > 2 ? signedArea(c) : 0;
-  if (!area) return { contours, hole: false };
+  if (!area) return { contours, hole: false, at: ci };
   const rest = contours.filter((_, i) => i !== ci); const line = asLines(c); const under = (q) => shapeAt(rest, q.x, q.y);
   const within = (area > 0) !== wrongDirection(contours).includes(ci); // in another shape, though it may touch its edge
   const places = within || line.every(q => under(q).length) ? spreadIn(line) : [];
   const hole = places.length > 0 && places.every(q => under(q).length);
+  const turned = (way) => (Math.sign(area) === way ? c : reverseContour(c));
+  if (hole && layersAt(rest, places) > 1) {
+    const joined = joinedUnder(rest, places);
+    if (joined) return { contours: [...joined, turned(-Math.sign(windingAt(joined.map(asLines), places[0])))], hole: true, at: joined.length };
+  }
   const way = hole ? -Math.sign(signedArea(rest[under(places[0])[0]])) : -1; // ink goes clockwise, a hole against the shape it is in
-  return { contours: Math.sign(area) === way ? contours : contours.map((x, i) => (i === ci ? reverseContour(x) : x)), hole };
+  const next = turned(way);
+  return { contours: next === c ? contours : contours.map((x, i) => (i === ci ? next : x)), hole: hole && layersAt(rest, places) < 2, at: ci };
 };
 export const asInk = (contours, ci) => drawnShape(contours, ci).contours;
 /** The outline when the pen is put down in the middle of contour `ci`: one or two points hold no ink and go, more are a shape. */
 export const penLeft = (contours, ci) => {
-  const c = contours[ci]; if (!c) return { contours, label: '' };
-  if (c.length < 3) return { contours: contours.filter((_, i) => i !== ci), label: 'Removed an unfinished contour' };
-  const { contours: made, hole } = drawnShape(contours, ci); return { contours: made, label: hole ? 'Cut a hole' : 'Drew with the pen' };
+  const c = contours[ci]; if (!c) return { contours, label: '', at: ci };
+  if (c.length < 3) return { contours: contours.filter((_, i) => i !== ci), label: 'Removed an unfinished contour', at: ci };
+  const { contours: made, hole, at } = drawnShape(contours, ci); return { contours: made, at, label: hole ? 'Cut a hole' : 'Drew with the pen' };
 };
 /** Whether an outline is another moved as a whole. */
 const onlyMoved = (a, b) => { if (!a?.length || a.length !== b.length || !b[0].length) return false; const dx = b[0][0].x - a[0][0]?.x; const dy = b[0][0].y - a[0][0]?.y; return a.every((c, i) => c.length === b[i].length && c.every((q, k) => q.x + dx === b[i][k].x && q.y + dy === b[i][k].y)); };

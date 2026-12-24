@@ -120,7 +120,7 @@ export const outlineProblems = (contours, off = null) => {
           if (s.kind === 'quad') {
             const d = P[0][k] - 2 * P[1][k] + P[2][k];
             if (Math.abs(d) > 1e-9) { const t = (P[0][k] - P[1][k]) / d; if (t > 0.02 && t < 0.98) ext = (1 - t) ** 2 * P[0][k] + 2 * (1 - t) * t * P[1][k] + t * t * P[2][k]; }
-          } else {
+          } else if (Math.max(P[1][k], P[2][k]) > hi + 2 || Math.min(P[1][k], P[2][k]) < lo - 2) { // a curve stays within its handles
             for (let t = 0.02; t < 0.98; t += 0.02) {
               const v = (1 - t) ** 3 * P[0][k] + 3 * (1 - t) ** 2 * t * P[1][k] + 3 * (1 - t) * t * t * P[2][k] + t ** 3 * P[3][k];
               if (v > hi + 2 || v < lo - 2) { ext = v; break; }

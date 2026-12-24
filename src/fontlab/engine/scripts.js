@@ -274,7 +274,7 @@ export const spacingText = (id, p = null) => {
     const mine = p.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes.filter(cp => scriptOf(cp) === id && /\p{L}/u.test(String.fromCodePoint(cp))).map(cp => [String.fromCodePoint(cp), !!(g.contours?.length || g.components?.length)]));
     const has = new Set(mine.map(([ch]) => ch));
     if (!sp.every(ch => has.has(ch))) {
-      const pick = [...sp, ...(id === 'Arab' ? ['ہ', 'ا', 'د'] : []), ...mine.filter(x => x[1]).map(x => x[0]), ...mine.map(x => x[0])].filter((ch, i, l) => has.has(ch) && l.indexOf(ch) === i);
+      const pick = [...new Set([...sp, ...(id === 'Arab' ? ['ہ', 'ا', 'د'] : []), ...mine.filter(x => x[1]).map(x => x[0]), ...mine.map(x => x[0])])].filter(ch => has.has(ch));
       sp = pick.slice(0, 2); if (sp.length === 1) return `${sp[0]}${sp[0]}/?${sp[0]}${sp[0]}`;
     }
   }
@@ -285,7 +285,8 @@ export const spacingText = (id, p = null) => {
 
 // Letters that reach highest and lowest in each script: what a line-height check needs to see
 const EXTREMES = {
-  Beng: '১২৩ ক্ষ ক্ক র্কি শ্রী রূপ ঋণ ঐ ঔ।', Deva: 'क्ष र्कि श्री रूप ऋण ऐ औ ॐ।', Arab: 'إلى ﷲ كِتَابٌ لَجٌ أَلَّا ۝١٢٣', Hebr: 'שָׁלוֹם לְךָ ק ך ף',
+  Beng: '১২৩ ক্ষ ক্ক র্কি শ্রী রূপ ঋণ ঐ ঔ শত্রু গ্রুপ ভ্রূণ স্ক্রু হৃদয় ড়ু ঢ়ৃ র্ঠিঁ হুঁ।', Deva: 'क्ष र्कि श्री रूप ऋण ऐ औ ॐ ट्रू द्रु र्ट्रीं।',
+  Gujr: 'ક્ષ ર્કિ શ્રી રૂપ ઋણ ઐ ઔ ટ્રૂ દ્રુ હૃ ર્ટ્રીં', Guru: 'ਸ੍ਰੀ ਪ੍ਰੂ ਸ੍ਰੁ ਲੂ ਕੈਂ ਉੱ ਐ ਔ', Arab: 'إلى ﷲ كِتَابٌ لَجٌ أَلَّا ۝١٢٣', Hebr: 'שָׁלוֹם לְךָ ק ך ף',
   Thai: 'ปฏิบัติ ญี่ปุ่น เปี๊ยะ ปิ๊ ฐ ฎ ฤ ๑๒๓', Laoo: 'ເຈົ້າ ປີ້ ປູ່ ໝູ່ ຫຼ', Khmr: 'ស្ត្រី ក្ខ ញ្ញ ខ្ញុំ ប៉ុន្តែ ៗ', Mymr: 'မြန်မာ ကျွန်ုပ် နှုတ် ရွှေ ဿ', Tibt: 'བོད་ཡིག་ སྒྲ་ ཀྵ རྒྱུ ཧཱུྃ', Sinh: 'ශ්‍රී ක්‍ෂ ඥ',
   Viet: 'Ỡ ỡ Ậ ậ Ể ể', Latn: 'Ýy Ǻǻ Hxgjy 1234',
 };

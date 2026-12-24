@@ -115,7 +115,7 @@ export const planLigatures = (p, input) => {
 /**
  * Make the glyphs and rules for planned sequences. Each new glyph starts as the letters it joins,
  * side by side in the direction of the script (marks and the virama left out), unless `fromParts` is false.
- * @returns {{ project, gids: number[] }}
+ * @returns {{ project, gids: number[], halves: number[] }}  halves: the half forms the new conjuncts got as well
  */
 export const makeLigatures = (p, plan, { fromParts = true } = {}) => {
   let q = p; const gids = [];
@@ -140,21 +140,23 @@ export const makeLigatures = (p, plan, { fromParts = true } = {}) => {
     if (rules.length) q = { ...q, rules: [...(q.rules || []), ...rules] };
     gids.push(gid);
   });
-  return { project: gids.length ? conjunctHalves(q).project : q, gids };
+  // (only theirs: a half form not drawn yet would change words that the older conjuncts are in)
+  const made = gids.length ? conjunctHalves(q, new Set(gids.map(i => q.glyphs[i].name))) : { project: q, gids: [] };
+  return { project: made.project, gids, halves: made.gids };
 };
 
 /**
  * In a script whose letters have half forms, a conjunct needs one too: a conjunct takes its letters
  * first, and the virama after it would be left standing (क्ष + ् + म). Made for every conjunct that
- * has none, as a copy ready to redraw, once the font has half forms of letters.
+ * has none (or those named in `only`), as a copy ready to redraw, once the font has half forms of letters.
  * @returns {{ project, gids: number[] }}
  */
-export const conjunctHalves = (p) => {
+export const conjunctHalves = (p, only = null) => {
   const halves = (p.rules || []).filter(r => r.kind === 'sub' && r.feature === 'half' && r.input.length === 2); if (!halves.length) return { project: p, gids: [] };
   const viramas = new Set(halves.map(r => r.input[1])); const has = new Set(halves.map(r => r.input[0])); const at = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]])));
   let q = p; const gids = []; const rules = [];
   p.rules.forEach((r) => {
-    if (r.kind !== 'sub' || r.feature !== 'akhn' || r.input.length < 3 || viramas.has(r.input[r.input.length - 1]) || !at.has(r.output) || has.has(r.output)) return;
+    if (r.kind !== 'sub' || r.feature !== 'akhn' || r.input.length < 3 || viramas.has(r.input[r.input.length - 1]) || !at.has(r.output) || has.has(r.output) || (only && !only.has(r.output))) return;
     const virama = r.input.find(n => viramas.has(n)); if (!virama) return;
     has.add(r.output); const name = `${r.output}.half`; const glyph = at.get(r.output);
     const made = addNamed(q, { name, advance: Math.round(p.glyphs[glyph].advance * 0.7), components: [{ glyph, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] }); q = made.project; gids.push(made.gid);

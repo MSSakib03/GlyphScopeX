@@ -162,6 +162,10 @@ export const isColorFont = (buffer) => {
   return false;
 };
 
+/** Whether an open font has colours that only the browser draws: gradients (COLR version 1), SVG drawings or bitmaps. */
+export const colorsUnseen = (f) => !!f?.buffer && !f.color && isColorFont(f.buffer);
+export const COLORS_UNSEEN = 'This font has colours of its own (gradients, SVG drawings or bitmaps) that are not drawn on the glyph pages: its glyphs show, and download, in one colour. The Type Tester shows them in colour.';
+
 // ---------------------------------------------------------------------------
 // Text
 // ---------------------------------------------------------------------------

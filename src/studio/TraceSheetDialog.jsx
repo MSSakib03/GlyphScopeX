@@ -33,7 +33,7 @@ const decodeImage = async (file) => {
 };
 
 /** The font's characters that have no drawing yet, in glyph order. */
-const emptyChars = (project) => project.glyphs.filter(g => g.unicodes?.length && needsDrawing(g)).map(g => String.fromCodePoint(g.unicodes[0]));
+const emptyChars = (project) => project.glyphs.filter(g => g.unicodes?.length && needsDrawing(g, project)).map(g => String.fromCodePoint(g.unicodes[0]));
 // More than this fit on no sheet: the person says which ones are on it
 const MANY = 300;
 

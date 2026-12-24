@@ -117,8 +117,9 @@ export const fillCff2 = (font) => {
  * @param {object} [opts]
  * @param {function} [opts.parseCff]  (buffer) → opentype.js font, needed for CFF fonts
  * @param {string} [opts.fileName]
+ * @param {() => (Promise|void)} [opts.pause]  called now and then while the outlines are read, so that a page can breathe
  */
-export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
+export const openProject = async (data, { parseCff, fileName = '', pause = null } = {}) => {
   const { flavor, tables } = readSfnt(data);
   if (tables.has('CFF2') && tables.has('fvar')) throw new Error('Variable CFF2 fonts can be viewed but not edited yet.');
   if (!tables.has('head') || !tables.has('hhea') || !tables.has('maxp')) throw new Error('This font is missing required tables (head, hhea or maxp).');
@@ -143,6 +144,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
     const glyf = tables.get('glyf');
     outlines = [];
     for (let i = 0; i < numGlyphs; i++) {
+      if (pause && i % 64 === 63) await pause();
       const s = loca[i]; const e = loca[i + 1];
       try { outlines.push(e > s && e <= glyf.length ? parseGlyph(glyf.subarray(s, e)) : emptyGlyph()); } catch { outlines.push(emptyGlyph()); unreadable.push(i); }
     }
@@ -155,6 +157,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
     outlines = [];
     glyphNames = [];
     for (let i = 0; i < numGlyphs; i++) {
+      if (pause && i % 64 === 63) await pause();
       const g = otf.glyphs.get(i);
       // the first kind of CID charset gives plain numbers, the others 'cid00034'
       glyphNames.push(typeof g?.name === 'number' ? `cid${String(g.name).padStart(5, '0')}` : g?.name || null);
@@ -218,7 +221,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
   if (!tables.has(RULES_TAG)) return colored;
   const saved = tables.get(RULES_TAG);
   // the real names first: the rest of the source data goes by name
-  const { data: kept, lost } = readSaved(saved); const whole = applySourceData(applyGlyphState(colored, kept.state || null), decodeSourceData(saved));
+  const { data: kept, lost } = readSaved(saved); const whole = applySourceData(applyGlyphState(kept.opened ? { ...colored, opened: true } : colored, kept.state || null), decodeSourceData(saved));
   return lost.length ? { ...whole, damaged: lost } : whole; // what of the saved data could not be read
 };
 
@@ -490,7 +493,7 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }
   if (forStorage) {
     const state = encodeGlyphState(p, written, qProject.glyphs);
-    if (state || p.rules?.length || p.anchors?.length || hasSourceData(p)) tables.set(RULES_TAG, encodeSaved(p, state));
+    if (state || p.opened || p.rules?.length || p.anchors?.length || hasSourceData(p)) tables.set(RULES_TAG, encodeSaved(p, state));
   } else if (hasUserLayout(p)) {
     // rules of one's own can't be joined to a damaged table: they take its place
     const own = (t) => (p.damagedTables?.includes(t) ? null : tables.get(t) || null);

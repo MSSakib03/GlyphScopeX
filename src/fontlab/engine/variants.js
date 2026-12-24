@@ -59,6 +59,8 @@ export const makeForms = (p, gids, { count = 2, amount = 30, again = false } = {
   const list = [...sets.values()];
   return { project: list.length ? putRule(q, r => r.kind === 'cycle', { kind: 'cycle', feature: 'calt', sets: list, ...summary(list.map(s => s[0])) }) : q, made, letters };
 };
+/** Whether a glyph a tool made was changed by hand since (one made before that was kept says no). */
+export const drawnSince = (g) => { const key = metaOf(g).madeAs; return key !== undefined && !!g.contours?.length && key !== shapeKey(g.contours); };
 /** A short key of an outline, to tell whether it was changed since. */
 export const shapeKey = (contours) => { let h = 2166136261; contours.forEach(c => c.forEach((pt) => { h = Math.imul(h ^ (Math.round(pt.x) & 0xFFFF), 16777619); h = Math.imul(h ^ (Math.round(pt.y) & 0xFFFF), 16777619) >>> 0; })); return h >>> 0; };
 

@@ -1,6 +1,8 @@
 // Building the font file a project downloads as.
 
-import { compileProject, openProject, familyName, styleName, hasInk } from './engine/project';
+import { compileProject, openProject, familyName, styleName, hasInk, isVariable } from './engine/project';
+import { stylesFromMasters } from './engine/masters';
+import { variableFamily } from './builtNames';
 import { nameInstance, variationInfo, styleForLocation } from './engine/variable';
 import { readSfnt, writeSfnt } from './engine/sfnt';
 import { readName, writeName } from './engine/tables/name';
@@ -26,6 +28,7 @@ export const withoutHidden = (project) => {
  * hinting made here (static fonts), 'smooth' to ask for smoothing at every size without any, or 'none'. `dropHinting` is the older way to say 'none'.
  */
 export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false, removeOverlaps = false } = {}) => {
+  project = stylesFromMasters(project);
   let source = withoutHidden(project);
   if (removeOverlaps) {
     // FontLab "Remove overlaps on export": the project keeps its overlapping shapes
@@ -58,8 +61,11 @@ export const buildFontFile = async (project, { format = 'ttf', dropHinting = fal
   return buffer;
 };
 
-export const defaultFileStem = (project) => sanitizeFileName(getName(project.names, 6) || `${familyName(project)}-${styleName(project)}`).replace(/\s+/g, '-') || 'font';
-
+/** The name a font is saved under. `variable`: it holds every style, so it is not called as its default one, which can be a file of its own beside it. */
+export const defaultFileStem = (project, variable = isVariable(project)) => {
+  const name = variable ? `${variableFamily(familyName(project))}${/italic|oblique/i.test(styleName(project)) ? '-Italic' : ''}` : getName(project.names, 6) || `${familyName(project)}-${styleName(project)}`;
+  return sanitizeFileName(name).replace(/\s+/g, '-') || 'font';
+};
 
 /**
  * One static font from a variable font: HarfBuzz pins the axes, then the names, weight and width

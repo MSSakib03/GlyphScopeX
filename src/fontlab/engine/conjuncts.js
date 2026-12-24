@@ -4,7 +4,7 @@
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf, isConsonant, consonantsOf, EVERYDAY_CLUSTERS } from './scripts';
 import { addNamed, joiningType, joiningSamples, ruleOutputs } from './joining';
 import { planLigatures, makeLigatures, nameFor, ruleFor, conjunctHalves } from './ligature';
-import { isBlank } from './newFont';
+import { showsNothing } from './drawn';
 import { addParts } from './edits';
 import { hasInk, inkBounds } from './project';
 
@@ -102,8 +102,8 @@ export const testConjuncts = (hb, buffer, project, list = BANGLA_CONJUNCTS) => {
   const cmap = new Map();
   project.glyphs.forEach((g, i) => { if (!g.removed) g.unicodes.forEach(cp => { if (!cmap.has(cp)) cmap.set(cp, i); }); });
   const dotted = cmap.get(DOTTED_CIRCLE);
-  const empty = new Map(); // glyph id → whether it still waits for a drawing
-  const waits = (id) => { if (!empty.has(id)) { const g = project.glyphs[id]; empty.set(id, !!g && !hasInk(project, g) && !(g.unicodes.length && g.unicodes.every(isBlank))); } return empty.get(id); };
+  const empty = new Map(); // glyph id → whether it leaves a gap (in an opened font too: a conjunct is never meant to be empty)
+  const waits = (id) => { if (!empty.has(id)) { const g = project.glyphs[id]; empty.set(id, !!g && showsNothing(g, project)); } return empty.get(id); };
   const font = new hb.Font(new hb.Face(new hb.Blob(buffer)));
   const results = list.map(text => {
     const missingChars = [...text].filter(ch => !cmap.has(ch.codePointAt(0)));

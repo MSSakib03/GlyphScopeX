@@ -94,7 +94,10 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
     apply((p) => (p === project ? res.project : runInMasters(p, list, ids, whole === project ? p : whole).project), label);
     const msg = t('Changed {n}. Undo takes it back.', { n: plural(res.changed.length, 'glyph') });
     const lost = res.lost.length ? t(res.lost.length === 1 ? '{n} no longer fits the other masters, so it will not vary: {list}. Font info › Masters shows it.' : '{n} no longer fit the other masters, so they will not vary: {list}. Font info › Masters shows them.', { n: plural(res.lost.length, 'glyph'), list: `${res.lost.slice(0, 8).map(i => project.glyphs[i].name).join(', ')}${res.lost.length > 8 ? '…' : ''}` }) : '';
-    if (failed || lost) toast([msg, lost, failed].filter(Boolean).join(' '), { duration: lost ? 12000 : 6000 }); else toast.success(msg);
+    // which of the other masters it was done in: a Bold left upright beside a slanted Regular should be no surprise
+    const others = res.also?.length ? t('Done in {list} too.', { list: res.also.join(', ') }) : res.not?.length && res.changed.some(i => project.glyphs[i].meta?.masters) ? t(res.not.length === 1 ? '{list} was left as it was: show it at the bottom of a text tab to do the same there.' : '{list} were left as they were: show each at the bottom of a text tab to do the same there.', { list: res.not.join(', ') }) : '';
+    const cut = res.cut ? t(res.cut === 1 ? '{n} no longer follows its letters. The Conjuncts tab links it again.' : '{n} no longer follow their letters. The Conjuncts tab links them again.', { n: plural(res.cut, 'conjunct') }) : '';
+    if (failed || lost || others || cut) toast([msg, others, lost, cut, failed].filter(Boolean).join(' '), { duration: lost || cut ? 12000 : 8000 }); else toast.success(msg);
     draft = { steps: [], name: '' };
     onClose();
   };

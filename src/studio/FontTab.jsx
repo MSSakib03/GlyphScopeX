@@ -19,6 +19,7 @@ import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/u
 import { fieldCls } from './styles';
 import { pagesFor, scriptOfGroup } from './scriptTools';
 import { typingIn } from './commands';
+import { whenIdle } from './useProjectDoc';
 import { dialogOpen, onlyClicked } from './tools';
 
 const CAPTIONS = [
@@ -58,6 +59,29 @@ const SidebarRow = ({ label, count, total, title, active, onClick, swatch, inden
   </button>
 );
 
+const NONE = new Set();
+/**
+ * The glyphs whose outlines have something to tidy: null until all were looked at. A font of many thousand glyphs
+ * takes long, so it is done in short stretches; what was found is kept for each glyph, so after an edit it is quick.
+ */
+const useToTidy = (glyphs) => {
+  const [found, setFound] = useState(null);
+  useEffect(() => {
+    let i = 0; let stop = null; const out = new Set();
+    const look = () => {
+      const end = performance.now() + 25;
+      for (; i < glyphs.length; i++) {
+        if (performance.now() > end) { stop = whenIdle(look); return; }
+        const g = glyphs[i]; if (!g.removed && g.contours?.length && glyphOutlineProblems(g).length) out.add(i);
+      }
+      setFound(was => (was?.size === out.size && [...out].every(x => was.has(x)) ? was : out));
+    };
+    look();
+    return () => stop?.();
+  }, [glyphs]);
+  return found;
+};
+
 /** How far down each view of the table was. */
 const scrolled = new Map();
 
@@ -75,15 +99,11 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   // every glyph with its kind, once per project
   const info = useMemo(() => project.glyphs.map((g, gid) => (g.removed ? null : {
     gid, section: sectionOf(g), script: scriptOf(g),
-    waits: needsDrawing(g),
+    waits: gid > 0 && needsDrawing(g, project),
     empty: !g.contours?.length && !g.components?.length,
     composite: !!g.components?.length,
   })), [project]);
-  const problems = useMemo(() => {
-    const s = new Set();
-    project.glyphs.forEach((g, gid) => { if (!g.removed && g.contours?.length && glyphOutlineProblems(g).length) s.add(gid); });
-    return s;
-  }, [project]);
+  const tidy = useToTidy(project.glyphs); const problems = tidy || NONE;
   // characters the font aims for but doesn't have yet
   const ghosts = useMemo(() => {
     const want = targetChars(project.design?.targets);
@@ -108,7 +128,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
         ...(ghosts.length ? [{ id: 'missing', label: 'Missing characters', count: ghosts.length }] : []),
         ...(madeHere ? [] : [{ id: 'changed', label: 'Changed', count: count(i => project.glyphs[i.gid].edited) }]), // every glyph of a font made here is new
         { id: 'components', label: 'Built from parts', count: count(i => i.composite) },
-        { id: 'problems', label: 'Outlines to tidy', count: problems.size },
+        { id: 'problems', label: 'Outlines to tidy', count: tidy?.size },
       ],
       scripts: scripts.map(s => ({ id: `script:${s}`, label: s, count: count(i => i.script === s) })),
       sections: [...new Set(live.map(i => i.section))].map(id => ({ id: `section:${id}`, ...sectionInfo(id, main), count: count(i => i.section === id) })).sort((x, y) => x.order - y.order),
@@ -116,7 +136,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       flags: FLAGS.map(f => ({ id: `flag:${f.value}`, label: f.label, swatch: f.value, count: count(i => project.glyphs[i.gid].meta?.flag === f.value) })).filter(f => f.count),
       blocks: blocks.map(r => ({ id: `block:${r.block.name}`, label: r.block.name, count: r.have, total: r.total, title: blockRangeLabel(r.block) })),
     };
-  }, [info, project, problems, ghosts, blocks, madeHere]);
+  }, [info, project, tidy, ghosts, blocks, madeHere]);
   const activeBlock = group.startsWith('block:') ? blockByName(group.slice(6)) : null;
   // a script or one of its blocks brings the tools made for it
   const toolScript = useMemo(() => scriptOfGroup(group, blockByName), [group]);
@@ -293,7 +313,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
         <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-gray-200 dark:border-gray-800">
           <IconBtn icon={PanelLeft} label={sidebar ? 'Hide the groups' : 'Show the groups'} active={sidebar} onClick={() => set({ sidebar: !sidebar })} className="hidden md:inline-flex" />
           <select aria-label="Group" value={group} onChange={(e) => set({ group: e.target.value })} className={cn(fieldCls, 'md:hidden', tight ? 'w-28' : 'w-36')}>
-            {[...groups.main, ...groups.scripts, ...groups.sections].map(r => <option key={r.id} value={r.id}>{r.label} ({r.count})</option>)}
+            {[...groups.main, ...groups.scripts, ...groups.sections].map(r => <option key={r.id} value={r.id}>{r.label}{r.count === undefined ? '' : ` (${r.count})`}</option>)}
             {[['Tags', groups.tags], ['Flags', groups.flags]].map(([name, rows]) => rows.length > 0 && <optgroup key={name} label={tr(name)}>{rows.map(r => <option key={r.id} value={r.id}>{r.label} ({r.count})</option>)}</optgroup>)}
             {groups.blocks.length > 0 && <optgroup label={tr('Unicode blocks')}>{groups.blocks.map(r => <option key={r.id} value={r.id}>{r.label} ({r.count}/{r.total})</option>)}</optgroup>}
           </select>

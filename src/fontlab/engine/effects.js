@@ -10,6 +10,7 @@ import { fixOutline, OUTLINE_CHECK_IDS } from './outlineChecks';
 import { setOutline, replaceGlyphs, decompose, transformGlyphs, setSpacing } from './edits';
 import { inkBounds, resolveContours } from './project';
 import { hasMasters, joinInMasters } from './masters';
+import { keepLinks } from './conjunctBuilder';
 
 const r = Math.round;
 
@@ -193,7 +194,9 @@ const sameParts = (a = [], b = []) => a === b || (a.length === b.length && a.eve
  * Apply an action to glyphs; a setting that is no number changes nothing. Every glyph is made from
  * the project as it came in, so one built from others in the run doesn't get the action twice.
  * Composites are made plain outlines for outline actions, unless the outline stays as it was.
- * Returns { project, changed, failed }.
+ * Conjuncts keep the link to their letters where they can be built from them as they are now; `cut` counts
+ * those that can't (letters made hollow, a conjunct changed by itself).
+ * Returns { project, changed, failed, cut? }.
  */
 export const runAction = (p, action, settings, gids) => {
   const s = readSettings(action, settings);
@@ -231,14 +234,19 @@ export const runAction = (p, action, settings, gids) => {
       if (!next.length) { failed.push(gid); return; }
       const b0 = exactBounds(cs); const b1 = exactBounds(next);
       // keep the side bearings: the drawing starts where it did, the width grows or shrinks with it
-      const dx = r(b0.xMin - b1.xMin);
+      // (a mark takes no room before or after: it grows about its middle)
+      const dx = g.advance ? r(b0.xMin - b1.xMin) : r((b0.xMin + b0.xMax - b1.xMin - b1.xMax) / 2);
       const moved = dx ? next.map(c => c.map(pt => ({ ...pt, x: pt.x + dx }))) : next;
-      const advance = Math.max(0, r(g.advance + (b1.xMax - b1.xMin) - (b0.xMax - b0.xMin)));
+      const advance = g.advance && Math.max(0, r(g.advance + (b1.xMax - b1.xMin) - (b0.xMax - b0.xMin)));
       if (advance === g.advance && sameContours(moved, cs)) return;
       changes.set(gid, { ...setOutline(q, gid, { contours: moved }).glyphs[gid], advance });
     } catch { failed.push(gid); }
   });
-  return { project: changes.size ? replaceGlyphs(p, changes) : p, changed: changed || [...changes.keys()], failed };
+  let project = changes.size ? replaceGlyphs(p, changes) : p; const linked = (i) => { const c = project.glyphs[i].meta?.conjunct; return c && c.live !== false; };
+  const tidy = action.group === 'Contours'; const by = { slant: { slant: Math.max(-60, Math.min(60, s.angle)) }, scale: { sx: s.x / 100, sy: s.y / 100 }, condense: { sx: (s.width || 100) / 100 }, weight: {} }[action.id];
+  if (tidy || by) project = keepLinks(p, project, [...new Set([...changes.keys(), ...live])], { tidy, ...by });
+  const cut = [...changes.keys()].filter(i => linked(i) && project.glyphs[i].meta.conjunct === p.glyphs[i].meta?.conjunct && !['width', 'sides'].includes(action.id) && !sameContours(project.glyphs[i].contours, p.glyphs[i].contours)).length;
+  return { project, changed: changed || [...changes.keys()], failed, ...(cut && { cut }) };
 };
 
 /** A part of a glyph that moves by `m`, when the part's own glyph has moved by `by` already: only what is left to do. */
@@ -260,7 +268,8 @@ const glyphAction = (p, gid, id, s) => {
     // a positive angle leans to the right, as in FontLab; near 90 degrees nothing is left of a letter
     const spec = id === 'slant' ? { skewX: Math.max(-60, Math.min(60, s.angle)), ox: 0, oy: 0 } : { sx: s.x / 100, sy: s.y / 100, ox: b.xMin, oy: 0 };
     const m = makeMatrix(spec);
-    return { g: transformGlyphs(p, [gid], spec, { keepSidebearings: true }).glyphs[gid], m: multiply([1, 0, 0, 1, b.xMin - exactBounds(transformContours(resolveContours(p, gid), m)).xMin, 0], m) };
+    const made = transformGlyphs(p, [gid], spec, { keepSidebearings: true }).glyphs[gid];
+    return { g: g.advance ? made : { ...made, advance: 0 }, m: multiply([1, 0, 0, 1, b.xMin - exactBounds(transformContours(resolveContours(p, gid), m)).xMin, 0], m) };
   }
   if (id === 'width') {
     const w = Math.max(0, r(s.width));
@@ -275,14 +284,14 @@ const glyphAction = (p, gid, id, s) => {
 
 /** Run several actions one after the other, as one change. Steps are { id, settings }. */
 export const runActionSet = (p, steps, gids) => {
-  let q = p; const changed = new Set(); const failed = new Set(); const skipped = [];
+  let q = p; const changed = new Set(); const failed = new Set(); const skipped = []; let cut = 0;
   steps.forEach((step) => {
     const a = actionById(step.id);
     if (!a || !actionReady(a) || !readSettings(a, step.settings)) { skipped.push(step.id); return; }
     const res = runAction(q, a, step.settings, gids);
-    q = res.project; res.changed.forEach(g => changed.add(g)); res.failed.forEach(g => failed.add(g));
+    q = res.project; cut = Math.max(cut, res.cut || 0); res.changed.forEach(g => changed.add(g)); res.failed.forEach(g => failed.add(g));
   });
-  return { project: q, changed: [...changed], failed: [...failed], skipped };
+  return { project: q, changed: [...changed], failed: [...failed], skipped, ...(cut && { cut }) };
 };
 
 const SETS_KEY = 'gsx.lab.actionSets';

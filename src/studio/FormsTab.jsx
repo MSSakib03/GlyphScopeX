@@ -17,13 +17,13 @@ import { MARKS, ONE_MARK, buildLetters, buildOwn, dotKind, ensureMark, familiesO
 import { formsOf, joinedLigature, joiningSamples, joiningType, makeJoiningForms, makeLamAlef, startForms } from '../fontlab/engine/joining';
 import { checkJoins } from '../fontlab/engine/joins';
 import { strokeWeight, makeConjuncts } from '../fontlab/engine/conjunctBuilder';
-import { everydayClusters, formState, formsInFont, leavesHalves, makeClusterForms, missingJoiners, testConjuncts } from '../fontlab/engine/conjuncts';
+import { everydayClusters, formState, formsInFont, leavesHalves, makeClusterForms, missingJoiners } from '../fontlab/engine/conjuncts';
 import { makeLigatures, planLigatures } from '../fontlab/engine/ligature';
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { LAYOUTS, composeCharacter, parseIds } from '../fontlab/engine/compose';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import { LIGATURES, clusterKind, pagesFor, runTool, scriptsInFont } from './scriptTools';
+import { LIGATURES, clusterKind, pagesFor, conjunctsToMake, runTool, scriptsInFont } from './scriptTools';
 import { Card, Range, Sample } from './pageBits';
 import KeptScroll from './KeptScroll';
 import GlyphThumb from './GlyphThumb';
@@ -199,8 +199,8 @@ const Clusters = ({ project, apply, script, family, buffer, onOpen, onConjuncts,
   const more = kind === 'half' && leavesHalves(script); const count = useMemo(() => (kind === 'visible' ? [0, 0] : [forms(project, true).added, more ? forms(project, false).added : 0]), [project, script, inFont]); // eslint-disable-line react-hooks/exhaustive-deps
   const go = (essential) => runTool(apply, p => forms(p, essential), 'Made conjunct forms', r => say(r.added ? `${plural(r.added, 'form')} added with their rules${inFont?.size ? '; those the font makes itself were left out' : ''}` : 'Every form is there already'));
   const common = async () => {
-    let shaped = null; try { if (buffer) shaped = new Map(testConjuncts(await (await import('../utils/hb')).getHarfBuzz(), buffer, project, everyday).map(x => [x.text, x])); } catch { /* the font's rules alone tell what is there */ }
-    runTool(apply, p => makeConjuncts(p, everyday, { shaped }), 'Made everyday conjuncts', r => (r.gids.length ? say(`${plural(r.gids.length, 'conjunct')} made${r.waiting ? `; ${r.waiting} of them fill in once their letters are drawn` : ''}`) : toast('They are there already, or their letters are not in the font.', { id: 'forms' })));
+    let need; try { need = await conjunctsToMake(project, everyday); } catch { toast.error(t('The font could not be tried out. Check the connection and try again.'), { id: 'forms' }); return; }
+    runTool(apply, p => makeConjuncts(p, need.texts, { shaped: need.shaped }), 'Made everyday conjuncts', r => (r.gids.length ? say(`${plural(r.gids.length, 'conjunct')} made${r.waiting ? `; ${r.waiting} of them fill in once their letters are drawn` : ''}`) : toast('They are there already, or their letters are not in the font.', { id: 'forms' })));
   };
   return (
     <>
@@ -223,9 +223,9 @@ const Ligatures = ({ project, apply, script, family, onOpen }) => {
   const rules = useMemo(() => (project.rules || []).filter(r => r.kind === 'sub' && r.input.length > 1 && ['liga', 'rlig', 'dlig', 'pres', 'clig'].includes(r.feature)).map(r => ({ r, gid: at.name.get(r.output), text: r.input.map((n) => { const c = project.glyphs[at.name.get(n.replace(/\.(isol|init|medi|fina)$/, ''))]?.unicodes[0]; return c ? ch(c) : '·'; }).join('') })).filter(x => x.gid !== undefined && [...x.text].some(c => scriptOf(c.codePointAt(0)) === script)), [project, at, script]);
   const make = (input) => {
     const words = input.split(/\s+/).filter(Boolean); const long = words.filter(w => [...w].length > 1);
-    runTool(apply, (p) => { let n = 0; const lack = []; if (!joins) { const plan = planLigatures(p, input); const r = makeLigatures(p, plan); return { project: r.project, n: r.gids.length, lack: plan.flatMap(x => x.missing) }; }
-      const project = long.reduce((q, w) => { if (/^ل[اأإآٱ]$/.test(w)) { const r = makeLamAlef(makeJoiningForms(q, [...w].map(c => c.codePointAt(0))).project); n += r.added; return r.project; } const r = joinedLigature(q, w, { feature: always ? 'rlig' : 'liga' }); n += r.gids.length; lack.push(...r.missing); return r.project; }, p); return { project, n, lack }; }, 'Made ligatures', ({ n, lack }) => {
-      const done = n ? `${plural(n, 'glyph')} made with their rules` : '';
+    runTool(apply, (p) => { let n = 0; const lack = []; if (!joins) { const plan = planLigatures(p, input); const r = makeLigatures(p, plan); return { project: r.project, n: r.gids.length, halves: r.halves?.length || 0, lack: plan.flatMap(x => x.missing) }; }
+      const project = long.reduce((q, w) => { if (/^ل[اأإآٱ]$/.test(w)) { const r = makeLamAlef(makeJoiningForms(q, [...w].map(c => c.codePointAt(0))).project); n += r.added; return r.project; } const r = joinedLigature(q, w, { feature: always ? 'rlig' : 'liga' }); n += r.gids.length; lack.push(...r.missing); return r.project; }, p); return { project, n, lack }; }, 'Made ligatures', ({ n, lack, halves = 0 }) => {
+      const done = n ? `${plural(n, 'glyph')} made with their rules${halves ? `; ${plural(halves, 'half form')} of them ${halves === 1 ? 'was' : 'were'} added too, ready to draw` : ''}` : '';
       if (lack.length) toast.error(`${done ? `${done}. ` : ''}Not in the font: ${[...new Set(lack)].join(' ')}`, { id: 'forms' }); else if (n) say(done); else toast(long.length ? 'That ligature is there already.' : 'Type two letters or more for each ligature.', { id: 'forms' });
     });
   };

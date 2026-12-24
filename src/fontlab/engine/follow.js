@@ -4,6 +4,7 @@
 import { followLive } from './live';
 import { followConjuncts } from './conjunctBuilder';
 import { followBuilt } from './families';
+import { followJoined } from './joining';
 import { followMarks } from './anchors';
 import { followMetrics } from './metricsExpr';
 import { followColours } from './color';
@@ -13,7 +14,7 @@ export const followAll = (prev, next) => {
   if (!prev || !next || next === prev) return next;
   // each step looks at what changed since it last ran, and one can give another more to do: a letter
   // that takes a linked width changes its conjuncts, and those the glyphs linked to them
-  const steps = [followMetrics, followConjuncts, followBuilt]; const seen = steps.map(() => prev);
+  const steps = [followMetrics, followConjuncts, followBuilt, followJoined]; const seen = steps.map(() => prev);
   let q = followLive(prev, next);
   for (let round = 0; round < 4; round++) {
     const before = q;

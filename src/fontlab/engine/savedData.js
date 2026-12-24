@@ -72,6 +72,7 @@ const n = (count, one) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 const mend = (s) => {
   const data = {}; const lost = [];
+  if (/^\{"v":\d+,"opened":true/.test(s)) data.opened = true;
   // each part begins where encodeSaved puts it
   const marks = [['rules', '"rules":['], ['anchors', ',"anchors":['], ['design', ',"design":{'], ['meta', ',"meta":{'], ['state', ',"state":{"n":']];
   let from = 0; const at = marks.map(([key, mark]) => { const i = key === 'state' ? s.lastIndexOf(mark) : s.indexOf(mark, from); if (i < 0) return -1; from = i; return i + mark.indexOf(':') + 1; });
@@ -95,7 +96,7 @@ const mend = (s) => {
 const seen = new WeakMap(); // the table is asked for its parts one by one
 /**
  * What a saved project's private table holds.
- * @returns {{ data: { rules?, anchors?, design?, meta?, state? }, lost: string[] }}  `lost`: what could not be read, in words
+ * @returns {{ data: { opened?, rules?, anchors?, design?, meta?, state? }, lost: string[] }}  `lost`: what could not be read, in words
  */
 export const readSaved = (bytes) => {
   if (seen.has(bytes)) return seen.get(bytes);

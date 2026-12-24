@@ -13,6 +13,7 @@ import { setKerning } from './kerning';
 import { ALL_PAIRS, readKerning } from './varLayout';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
 import { rightToLeftPairs } from './layoutMerge';
+import { asShaped } from './rules';
 
 const KERN1 = '@kern1.'; const KERN2 = '@kern2.';
 const isKernGroup = (n) => n.startsWith(KERN1) || n.startsWith(KERN2);
@@ -52,7 +53,8 @@ const rtlPairs = (p, groups = {}) => {
 /** A pair's value: in right-to-left text the first glyph moves as well as its advance. */
 const kernValue = (v, rtl) => (rtl ? `<${Math.round(v)} 0 ${Math.round(v)} 0>` : Math.round(v));
 
-/** The project's own rules and kerning as feature code. */
+const sameRule = (r) => JSON.stringify([r.feature, r.input, r.output, r.flag || 0, (r.lang || '').trim()]);
+/** The project's own rules and kerning as feature code: the rules as the font gets them, so that code used elsewhere does the same. */
 export const projectToFea = (p) => {
   const lines = [];
   const src = sourceOf(p);
@@ -76,7 +78,8 @@ export const projectToFea = (p) => {
   const setText = (names) => { const g = names.map(feaGlyph); if (g.some(x => !x)) return null; return g.length === 1 ? g[0] : `[${g.join(' ')}]`; };
   const made = { cycle: 'forms used in turn', edge: 'forms for the start or end of a word', fit: 'signs as wide as their letter' };
   // the rules for every language first: a language statement holds until the end of the feature
-  [...(p.rules || [])].sort((a, b) => ((a.lang || '') < (b.lang || '') ? -1 : (a.lang || '') > (b.lang || '') ? 1 : 0)).forEach((r) => {
+  const shaped = asShaped(p, p.rules || []).map((r, i) => { if (!r) lines.push(`# Kept until its conjunct is drawn: ${p.rules[i].input.map(feaGlyph).filter(Boolean).join(' ')}`); return r; });
+  shaped.filter(Boolean).sort((a, b) => ((a.lang || '') < (b.lang || '') ? -1 : (a.lang || '') > (b.lang || '') ? 1 : 0)).forEach((r) => {
     if (made[r.kind]) { lines.push(`# Made on the Design page and kept as it is: ${made[r.kind]} (${r.input.map(feaGlyph).filter(Boolean).join(' ')})`); return; }
     if (r.kind === 'ctx') {
       const parts = [...(r.backtrack || []).map(setText), ...r.input.map(x => { const t = setText(x); return t && `${t}'`; }), ...(r.lookahead || []).map(setText)];
@@ -407,10 +410,13 @@ export const parseFea = (text, p) => {
 /** Put parsed code into the project: replaces its rules, kerning, classes and kerning groups. */
 export const applyFea = (p, parsed) => {
   const src = sourceOf(p); const apart = leftOut(p);
+  // rules that are written as the font gets them go back to what they were made as
+  const old = p.rules || []; const shaped = asShaped(p, old); const as = new Map(); shaped.forEach((r, i) => { if (r && r !== old[i]) as.set(sameRule(r), old[i]); });
+  const waits = old.filter((r, i) => !shaped[i] && !apart.rules.includes(r)); const rules = parsed.rules.map(r => (r.kind === 'sub' && as.get(sameRule(r))) || r);
   const groups = { ...(parsed.classes || Object.fromEntries(Object.entries(src.groups || {}).filter(([n]) => !isKernGroup(n)))), ...parsed.groups };
   // what code can't hold was never in it, and stays: glyphs it can't name, and what the Design page made
   Object.entries(apart.members).forEach(([n, m]) => { if (groups[n] || apart.dropped.has(n)) groups[n] = [...new Set([...(groups[n] || []), ...m])]; });
   const kerning = { ...Object.fromEntries(Object.entries(apart.kerning).filter(([k]) => k.split('|').every(n => !n.startsWith('@') || groups[n]))), ...parsed.kerning };
-  return setKerning({ ...p, rules: [...parsed.rules, ...apart.rules, ...(p.rules || []).filter(r => DESIGNED.includes(r.kind))], design: { ...src, groups } }, kerning);
+  return setKerning({ ...p, rules: [...rules, ...waits, ...apart.rules, ...(p.rules || []).filter(r => DESIGNED.includes(r.kind))], design: { ...src, groups } }, kerning);
 };
 

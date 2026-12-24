@@ -2,7 +2,8 @@
 
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
 import { inkBounds, partsFirst, resolveContours } from './project';
-import { widthGrid, isBlank } from './newFont';
+import { widthGrid } from './newFont';
+import { needsDrawing } from './drawn';
 import { undrawnOutputs } from './rules';
 import { markReach } from './anchors';
 import { setVerticalMetrics, setSpacing, putGlyph, setOS2, setNames, setGlyphProps, setOutline } from './edits';
@@ -17,6 +18,7 @@ import { OUTLINE_CHECKS, glyphOutlineProblems, fixOutline } from './outlineCheck
 import { sourceOf, setSource } from './source';
 import { withMinus } from '../../utils/utils';
 import { keptWhile } from './keep';
+import { keepLinks } from './conjunctBuilder';
 
 
 // kept for each outline, so that after an edit only what changed is measured again
@@ -63,12 +65,12 @@ const n = (v) => v.toLocaleString();
 const isOff = (off, id) => !!off && off.has(id);
 
 /** Fix one kind of outline problem in the given glyphs. */
-export const fixOutlineIn = (p, gids, kind) => gids.reduce((acc, gid) => {
+export const fixOutlineIn = (p, gids, kind) => keepLinks(p, gids.reduce((acc, gid) => {
   const g = acc.glyphs[gid];
   if (!g || g.components?.length) return acc;
   const contours = fixOutline(g.contours, kind);
   return contours === g.contours ? acc : setOutline(acc, gid, { contours });
-}, p);
+}, p), gids, { tidy: true });
 
 /** Checks the user can turn off (outline kinds and a few font-wide groups). */
 export const CHECK_GROUPS = [
@@ -79,7 +81,7 @@ export const CHECK_GROUPS = [
 ];
 
 /**
- * Run every check.
+ * Run every check. `waits`: (glyph, project) → whether an empty glyph still needs a drawing.
  * @returns {{ id, severity: 'error'|'warning'|'info', title, detail, glyphs?: number[], fixes?: { label, apply: (p) => p }[] }[]}
  */
 export const checkProject = (p, { off = null, madeHere = false } = {}) => {
@@ -209,7 +211,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   }
 
   // 7. Mapped but empty
-  const empty = p.glyphs.map((g, i) => (g.unicodes.length && !bounds[i] && !g.unicodes.every(isBlank) ? i : -1)).filter(i => i >= 0);
+  const empty = p.glyphs.map((g, i) => (g.unicodes.length && !bounds[i] && needsDrawing(g, p) ? i : -1)).filter(i => i >= 0);
   if (empty.length) {
     if (madeHere) issues.push({ id: 'empty', severity: 'info', title: `${n(empty.length)} character${empty.length === 1 ? ' is' : 's are'} not drawn yet`, detail: 'They stay blank in text until you draw them. The Progress page shows what to draw next.', glyphs: empty });
     else issues.push({ id: 'empty', severity: 'warning', title: `${n(empty.length)} character${empty.length === 1 ? ' has' : 's have'} no shape`, detail: 'These have a code point but draw nothing, so the character disappears from text.', glyphs: empty });

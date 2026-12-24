@@ -1,4 +1,5 @@
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
+import { hasDrawing, needsDrawing } from '../fontlab/engine/drawn';
 import { FLAGS } from './editorUtils';
 import { isLink } from '../fontlab/engine/metricsExpr';
 
@@ -29,8 +30,8 @@ const wordMatch = (project, gid, w) => {
   const [, k, said] = /^([^:]*):?(.*)$/s.exec(w.toLowerCase()); // a tag may have colons and, in quotes, spaces
   const v = said.replace(/^"([^"]*)"?$/, '$1');
   if (k === 'is') {
-    if (v === 'empty') return !g.contours?.length && !g.components?.length;
-    if (v === 'drawn') return !!(g.contours?.length || g.components?.length);
+    if (v === 'empty') return needsDrawing(g, project);
+    if (v === 'drawn') return hasDrawing(project, g);
     if (v === 'component' || v === 'composite') return !!g.components?.length;
     if (v === 'changed' || v === 'edited') return !!g.edited;
     if (v === 'problem' || v === 'problems') return glyphOutlineProblems(g).length > 0;

@@ -48,7 +48,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo }
   const [last] = useState(() => lastChoices(`gsx-export-${doc.id}`));
   const [preset, setPreset] = useState(last.preset);
   const [typed, setTyped] = useState(last.stem || null);
-  const usual = joined ? `${sanitizeFileName(familyName(main)).replace(/\s+/g, '-') || 'font'}-Variable` : defaultFileStem(project);
+  const usual = joined ? defaultFileStem(main, true) : defaultFileStem(project);
   const stem = typed ?? usual;
   const [wanted, setHinting] = useState(last.hinting);
   const hinting = hintingChoices(project).includes(wanted) ? wanted : defaultHinting(project); // another master may not have the choice
@@ -57,7 +57,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo }
   const errors = issues.filter(i => i.severity === 'error');
   const live = project.glyphs.filter(g => !g.removed);
   const empty = useMemo(() => undrawnChars(project).length, [project]); // as Progress counts them
-  const [leaveOut, setLeaveOut] = useState(true);
+  const [leaveOut, setLeaveOut] = useState(!main.opened); // from a font that was opened nothing goes unasked
   const copies = useMemo(() => formsToDraw(project), [project]);
   const stay = useMemo(() => (joined ? stayingGlyphs(main).length : 0), [main, joined]);
   const [oldName, setOldName] = useState(false);
@@ -90,7 +90,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo }
     const name = sanitizeFileName(stem) || 'font';
     await new Promise((ok) => { setTimeout(ok, 30); }); // the button says "Building…" first
     try {
-      const font = joined ? buildFromMasters(main, { family: familyName(main) }).project : project;
+      const font = joined ? buildFromMasters(main).project : project;
       const out = leaveOut && preset !== 'ufo' ? withoutUndrawn(font) : font; const hints = joined ? 'keep' : hinting;
       if (preset === 'ufo') { const { blob, fileName, notes } = await buildUfoZip(project); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
       else if (preset === 'web') { const { blob, fileName } = await buildWebKit(out, { stem: name, hinting: hints, compact: true }); saveAs(blob, fileName); }
@@ -143,7 +143,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo }
                     <option value={ALL}>All of them: one variable font</option>
                   </select>
                 </label>
-                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">{joined ? 'Apps can pick every master, and every style between them, from this one file.' : `The file holds ${which || mainName} only. ${[mainName, ...masters.map(m => m.name)].filter(n => n !== (which || mainName)).join(', ')} can be downloaded on ${masters.length === 1 ? 'its' : 'their'} own, or all together as a variable font: choose it here.`}</p>
+                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">{joined || (!which && variable) ? 'Apps can pick every master, and every style between them, from this one file.' : `The file holds ${which || mainName} only. ${[mainName, ...masters.map(m => m.name)].filter(n => n !== (which || mainName)).join(', ')} can be downloaded on ${masters.length === 1 ? 'its' : 'their'} own, or all together as a variable font: choose it here.`}</p>
               </div>
             )}
             {preset !== 'ufo' && (

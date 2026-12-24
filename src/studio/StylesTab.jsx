@@ -100,7 +100,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
   const [format, setFormat] = useState('ttf');
   const [hinting, setHinting] = useState(() => defaultHinting(project));
   const empty = useMemo(() => undrawnChars(project).length, [project]);
-  const [leaveOut, setLeaveOut] = useState(true);
+  const [leaveOut, setLeaveOut] = useState(!project.opened);
   const [busy, setBusy] = useState(null); // { text, done }
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);

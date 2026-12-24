@@ -1,13 +1,13 @@
 // What goes in a downloaded font, and what to say before it does (the Export dialog and the family ZIP).
 
-import { hasInk, openProject, familyName } from '../fontlab/engine/project';
+import { openProject, familyName } from '../fontlab/engine/project';
 import { clearGlyphs } from '../fontlab/engine/edits';
 import { copiedForms } from '../fontlab/engine/conjuncts';
-import { isBlank } from './glyphSets';
+import { needsDrawing } from '../fontlab/engine/drawn';
 import { sameOutline } from './commands';
 
 /** Characters the font has a glyph for and no drawing: text set in it would show a gap there. */
-export const undrawnChars = (p) => p.glyphs.flatMap((g, i) => (i && !g.removed && g.unicodes.length && !isBlank(g) && !hasInk(p, g) ? [i] : []));
+export const undrawnChars = (p) => p.glyphs.flatMap((g, i) => (i && g.unicodes.length && needsDrawing(g, p) ? [i] : []));
 /** The font without the characters nobody drew, so that apps take them from another font. */
 export const withoutUndrawn = (p) => { const gone = undrawnChars(p); return gone.length ? clearGlyphs(p, gone) : p; };
 

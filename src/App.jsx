@@ -16,6 +16,7 @@ import PaginationControls from './components/PaginationControls';
 import { faceId, forgetClosedFonts } from './utils/testerFaces';
 import { searchGlyphs } from './utils/glyphSearch';
 import GlyphInspector from './components/GlyphInspector';
+import { colorsUnseen } from './utils/typeTester';
 import FontOverview from './components/FontOverview';
 import DownloadSheet from './components/DownloadSheet';
 import { SubsetDialog, SpriteDialog } from './components/ExportDialogs';
@@ -2819,7 +2820,7 @@ ${samples}
         zipLayout={zipLayout} setZipLayout={setZipLayout} includeManifest={includeManifest} setIncludeManifest={setIncludeManifest}
         exportOptions={exportOptions} setExportOptions={setExportOptions}
         rememberFonts={rememberFonts} setRememberFonts={setRememberFonts}
-        colorInfo={activeFont?.color || null}
+        colorInfo={activeFont?.color || null} colorsMissing={colorsUnseen(activeFont)}
         sampleGlyph={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => hasUnicode(g) && /\p{L}/u.test(String.fromCodePoint(g.unicode))) || glyphs[0] || null} sampleUnencoded={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => !hasUnicode(g) && g.index > 0) || [...glyphs, ...hiddenGlyphs].find(g => !hasUnicode(g) && g.seq) || [...glyphs, ...hiddenGlyphs].find(g => !hasUnicode(g) && g.index > 0) || null} exportFontName={font ? exportFontName() : 'font'} blockNameOf={blockNameOf}
       />
 

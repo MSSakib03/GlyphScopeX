@@ -9,6 +9,7 @@ import {
   positionOffset, plural, axisStep, axisValue,
 } from '../utils/utils';
 import { Button, SliderControl, AppLogo, Section, Segmented, DraftNumberInput } from './UIComponents';
+import { COLORS_UNSEEN } from '../utils/typeTester';
 import { keepTab } from '../utils/focus';
 import FontList from './FontList';
 
@@ -187,7 +188,7 @@ const Sidebar = ({
   handleAutoCanvasResize,
   variationCoords, instanceName, onVariationChange, onExportInstance, onExportAllInstances, isProcessing,
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, sampleUnencoded, exportFontName, blockNameOf,
-  exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
+  exportOptions, setExportOptions, colorInfo, colorsMissing = false, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
   testerOpen = false, compareOpen = false, compareTab = 'settings', setCompareTab, compareSlotRef, activeView, onHome, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
   handleLab, floats = false,
@@ -524,6 +525,7 @@ const Sidebar = ({
           {/* ---------------- Appearance ---------------- */}
           <Section id="appearance" title="Appearance" icon={Palette}>
             <Segmented ariaLabel="Fill or outline" value={currentSettings.renderMode} onChange={(v) => setAndCommit({ renderMode: v })} options={[{ value: 'fill', label: 'Fill' }, { value: 'outline', label: 'Outline' }, { value: 'negative', label: 'Negative' }]} />
+            {colorsMissing && <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">{COLORS_UNSEEN}</p>}
             {colorInfo && (
               <div className="space-y-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 p-2">
                 <label className="flex items-center gap-2 text-[11px] text-gray-700 dark:text-gray-200 cursor-pointer select-none">

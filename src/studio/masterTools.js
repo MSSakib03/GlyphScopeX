@@ -152,10 +152,12 @@ export const samePoints = (before, after, other) => {
 };
 
 /**
- * A list of actions, on glyphs that have other masters too. Where the change would leave a glyph with other points
- * than its masters, the same is done in them; what still doesn't fit is told in `lost`.
+ * A list of actions, on glyphs that have other masters too. Points that only came or went on the curves come and go
+ * in every master. When the actions would leave any glyph with other points than its masters in another way, they are
+ * done in every master, on all the glyphs: some slanted there and some upright would be no font. Else in none.
+ * What doesn't fit its masters afterwards is told in `lost`.
  * @param {object} p  the font as it is shown  @param {object} [whole]  the project, when another master than the main one is shown
- * @returns {{ project, changed: number[], failed: number[], lost: number[] }}
+ * @returns {{ project, changed: number[], failed: number[], lost: number[], also?: string[], not?: string[] }} `also`, `not`: the masters the actions were done in and those left as they were
  */
 export const runInMasters = (p, steps, gids, whole = p) => {
   const res = runActionSet(p, steps, gids); const { masters } = mastersOf(p);
@@ -164,20 +166,26 @@ export const runInMasters = (p, steps, gids, whole = p) => {
   if (whole !== p) return { ...res, lost: res.changed.filter(i => whole.glyphs[i] && sameShape(whole.glyphs[i].contours, p.glyphs[i].contours) && !sameShape(whole.glyphs[i].contours, res.project.glyphs[i].contours)) };
   const fits = (q, i, name) => glyphMasterStatus(q, i)[name] === 'same';
   const off = new Map(masters.map(({ name }) => [name, res.changed.filter(i => p.glyphs[i]?.contours.length && fits(p, i, name) && !fits(res.project, i, name))]));
-  const lost = new Set(); let q = res.project;
-  // a glyph varies only when every master fits, so it is changed in all of them or in none
-  const made = new Map();
-  off.forEach((ids, name) => {
-    if (!ids.length) return;
-    const there = runActionSet(masterAsProject(p, name), steps, ids).project;
-    ids.forEach((i) => {
-      const want = q.glyphs[i].contours; const g = there.glyphs[i]; const had = p.glyphs[i].meta.masters[name];
-      // new points go where the main master got them; a change of shape is made there by itself
-      let contours = samePoints(p.glyphs[i].contours, want, had.contours); let { advance } = had;
-      if (!contours || !sameShape(contours, want)) { contours = sameShape(g.contours, want) ? g.contours : matchContours(want, g.contours)?.contours; advance = g.advance; }
-      if (contours && sameShape(contours, want)) made.set(i, [...(made.get(i) || []), { name, contours, advance }]); else lost.add(i);
+  const names = masters.map(m => m.name);
+  // new points go where the main master got them
+  const same = new Map(names.map(name => [name, new Map(off.get(name).map((i) => { const want = res.project.glyphs[i].contours; const cs = samePoints(p.glyphs[i].contours, want, p.glyphs[i].meta.masters[name].contours); return [i, cs && sameShape(cs, want) ? cs : null]; }))]));
+  let q = res.project;
+  if (names.every(name => [...same.get(name).values()].every(Boolean))) {
+    names.forEach(name => same.get(name).forEach((contours, i) => { q = setMasterGlyph(q, i, name, { contours, advance: p.glyphs[i].meta.masters[name].advance }); }));
+    return { ...res, project: q, lost: [], also: [], not: names };
+  }
+  const lost = new Set(); const failed = new Set(res.failed);
+  names.forEach((name) => {
+    const own = gids.filter(i => p.glyphs[i]?.meta?.masters?.[name]?.contours?.length); if (!own.length) return;
+    const there = runActionSet(masterAsProject(p, name), steps, own); there.failed.forEach(i => failed.add(i));
+    const touched = new Set(there.changed);
+    own.forEach((i) => {
+      if (!touched.has(i) && res.project.glyphs[i].contours === p.glyphs[i].contours) return;
+      const want = q.glyphs[i].contours; const g = there.project.glyphs[i]; const fitted = fits(p, i, name);
+      const contours = !fitted || sameShape(g.contours, want) ? g.contours : same.get(name).get(i) && !touched.has(i) ? same.get(name).get(i) : matchContours(want, g.contours)?.contours;
+      const good = contours && (!fitted || sameShape(contours, want)); if (!good) lost.add(i);
+      q = setMasterGlyph(q, i, name, { contours: good ? contours : g.contours, advance: g.advance });
     });
   });
-  made.forEach((list, i) => { if (!lost.has(i)) q = list.reduce((acc, m) => setMasterGlyph(acc, i, m.name, m), q); });
-  return { ...res, project: q, lost: [...lost] };
+  return { ...res, project: q, failed: [...failed], lost: [...lost], also: names, not: [] };
 };

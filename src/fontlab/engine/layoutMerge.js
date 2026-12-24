@@ -500,6 +500,19 @@ export const placedAlike = (gpos, like, places = new Map()) => {
     const from = new DataView(a.buffer, a.byteOffset, 4); const out = new Uint8Array(4); const to = new DataView(out.buffer);
     [m.x, m.y].forEach(([k, d], i) => to.setInt16(i * 2, Math.round(from.getInt16(i * 2) * k + d))); return out;
   };
+  // pairs named one by one, in as many subtables as they need: rows of { firsts, recs: [second, value][] }
+  const pairSets = (rows, g1, g2) => {
+    const chunks = []; let size = Infinity;
+    rows.forEach((row) => { const bytes = 2 + row.recs.length * (2 + valueSize(g1) + valueSize(g2)) + row.firsts.length * 4; if (size + bytes > MOST) { chunks.push([]); size = 0; } chunks[chunks.length - 1].push(row); size += bytes; });
+    return chunks.map((list) => {
+      const w = new Writer(4096); const firsts = list.flatMap((row, k) => row.firsts.map(g => [g, k])).sort((a, b) => a[0] - b[0]);
+      w.u16(1).u16(0).u16(g1).u16(g2).u16(firsts.length); const rec = firsts.map(() => { const at = w.pos; w.u16(0); return at; });
+      w.setU16(2, w.pos); writeCoverage(w, firsts.map(x => x[0]));
+      const at = list.map(({ recs }) => { const p = w.pos; w.u16(recs.length); recs.sort((a, b) => a[0] - b[0]).forEach(([r, value]) => w.u16(r).bytes(value)); return p; });
+      firsts.forEach(([, k], i) => w.setU16(rec[i], at[k]));
+      return w.toBytes();
+    });
+  };
   const pairs = (s) => {
     const [f1, f2] = [u16(s + 4), u16(s + 6)]; const [n1, n2] = [valueSize(f1), valueSize(f2)]; const cov = readCoverage(gpos, s + u16(s + 2)); const covered = new Set(cov);
     const varies = !!((f1 | f2) & 0xF0); // values that vary have offsets from their own place: those stay as they are, and the forms get the plain values before them
@@ -515,30 +528,25 @@ export const placedAlike = (gpos, like, places = new Map()) => {
         else { if (more.length) rows.push({ firsts: [g], recs: more }); if (firsts.length) rows.push({ firsts, recs: [...all, ...more] }); }
       });
       if (!any) return null;
-      const chunks = []; let size = Infinity;
-      rows.forEach((row) => { const bytes = 2 + row.recs.length * (2 + valueSize(g1) + valueSize(g2)) + row.firsts.length * 4; if (size + bytes > MOST) { chunks.push([]); size = 0; } chunks[chunks.length - 1].push(row); size += bytes; });
-      return [...chunks.map((list) => {
-        const w = new Writer(4096); const firsts = list.flatMap((row, k) => row.firsts.map(g => [g, k])).sort((a, b) => a[0] - b[0]);
-        w.u16(1).u16(0).u16(g1).u16(g2).u16(firsts.length); const rec = firsts.map(() => { const at = w.pos; w.u16(0); return at; });
-        w.setU16(2, w.pos); writeCoverage(w, firsts.map(x => x[0]));
-        const at = list.map(({ recs }) => { const p = w.pos; w.u16(recs.length); recs.sort((a, b) => a[0] - b[0]).forEach(([r, value]) => w.u16(r).bytes(value)); return p; });
-        firsts.forEach(([, k], i) => w.setU16(rec[i], at[k]));
-        return w.toBytes();
-      }), ...(varies ? [s] : [])];
+      return [...pairSets(rows, g1, g2), ...(varies ? [s] : [])];
     }
     const [c1, c2] = [readClassDef(gpos, s + u16(s + 8)), readClassDef(gpos, s + u16(s + 10))]; const firsts = cov.flatMap(g => formsOf(g, x => covered.has(x)).map(f => [f, c1.get(g) || 0]));
     const seconds = [...c2].flatMap(([g, c]) => formsOf(g, x => c2.has(x)).map(f => [f, c]));
     if (!firsts.length && !seconds.length) return null;
-    const w = new Writer(4096); const [rows, cols] = [u16(s + 12), u16(s + 14)];
-    w.u16(2).u16(0).u16(g1).u16(g2).u16(0).u16(0).u16(rows).u16(cols);
-    for (let k = 0; k < rows * cols; k++) w.bytes(plain(s + 16 + k * (n1 + n2)));
-    w.setU16(2, w.pos); writeCoverage(w, [...(varies ? [] : cov), ...firsts.map(x => x[0])]);
-    if (w.pos > 0xFFFF) return null;
-    w.setU16(8, w.pos); writeClassDef(w, new Map([...c1, ...firsts]));
-    if (w.pos > 0xFFFF) return null;
-    w.setU16(10, w.pos); writeClassDef(w, new Map([...c2, ...seconds]));
-    if (varies && !firsts.length) return null;
-    return [w.toBytes(), ...(varies ? [s] : [])];
+    // the table itself stays (it can be as large as a table may be); beside it go small ones for the forms
+    const cols = u16(s + 14); const one = n1 + n2; const cell = (r, c) => plain(s + 16 + (r * cols + c) * one);
+    // on the right: pair by pair, as a table of classes would end the search for every other letter there
+    const same = (a, b) => a.every((x, i) => x === b[i]); const byRow = new Map(); if (seconds.length) cov.forEach((g) => { const r = c1.get(g) || 0; (byRow.get(r) || byRow.set(r, []).get(r)).push(g); });
+    const right = [...byRow].map(([r, gs]) => { const none = cell(r, 0); return { firsts: gs, recs: seconds.map(([f, c]) => [f, cell(r, c)]).filter(([, value]) => !same(value, none)) }; }).filter(x => x.recs.length);
+    // on the left: a table of classes with the rows of their letters only
+    const used = [...new Set(firsts.map(x => x[1]))]; const step = Math.max(1, Math.floor((MOST - firsts.length * 8) / (cols * (valueSize(g1) + valueSize(g2)) || 1))); const left = [];
+    for (let i = 0; i < used.length; i += step) {
+      const rows = used.slice(i, i + step); const own = firsts.filter(x => rows.includes(x[1])); const w = new Writer(4096);
+      w.u16(2).u16(0).u16(g1).u16(g2).u16(0).u16(0).u16(rows.length).u16(cols); rows.forEach((r) => { for (let c = 0; c < cols; c++) w.bytes(cell(r, c)); });
+      w.setU16(2, w.pos); writeCoverage(w, own.map(x => x[0])); w.setU16(8, w.pos); writeClassDef(w, new Map(own.map(([f, r]) => [f, rows.indexOf(r)])));
+      w.setU16(10, w.pos); writeClassDef(w, new Map([...c2, ...seconds])); left.push(w.toBytes());
+    }
+    return left.length || right.length ? [...left, ...pairSets(right, g1, g2), s] : null;
   };
   const markPlaces = (s) => {
     if (u16(s) !== 1) return null;
@@ -806,7 +814,7 @@ export const alternateSubtable = sequenceSubtable;
  * A whole GSUB or GPOS table: every script's default language system lists every feature;
  * every lookup is an Extension lookup.
  * @param {{ tag: string, lookups: number[] }[]} features
- * @param {{ type: number, flag?: number, subtables: (Uint8Array|Uint8Array[])[] }[]} list
+ * @param {{ type: number, flag?: number, markSet?: number|null, subtables: (Uint8Array|Uint8Array[])[] }[]} list
  */
 export const writeLayout = (tag, scriptTags, features, list) => {
   const lookups = list.map(l => ({ ...l, subtables: l.subtables.flat() }));
@@ -831,8 +839,8 @@ export const writeLayout = (tag, scriptTags, features, list) => {
   const ext = [];
   lookups.forEach((l, i) => {
     const L = w.pos; w.setU16(lRec[i], L - ll);
-    w.u16(EXT[tag]).u16(l.flag || 0).u16(l.subtables.length);
-    const subRec = l.subtables.map(() => { const at = w.pos; w.u16(0); return at; });
+    const sets = (l.markSet ?? null) !== null; w.u16(EXT[tag]).u16(sets ? l.flag | 0x10 : (l.flag || 0) & ~0x10).u16(l.subtables.length);
+    const subRec = l.subtables.map(() => { const at = w.pos; w.u16(0); return at; }); if (sets) w.u16(l.markSet);
     l.subtables.forEach((sub, j) => { const e = w.pos; w.setU16(subRec[j], e - L); w.u16(1).u16(l.type); ext.push({ e, at: w.pos, sub }); w.u32(0); });
   });
   ext.forEach(x => { w.pad(2); w.setU32(x.at, w.pos - x.e); w.bytes(x.sub); });
