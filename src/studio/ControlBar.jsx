@@ -7,7 +7,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlipHorizontal2, FlipVertical2, SquaresUnite, SquaresSubtract, SquaresIntersect, SquaresExclude,
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
-  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, ChevronUp, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Cloud, Rainbow, Type, MoveLeft, Undo2, Check, X, Pencil,
+  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Cloud, Rainbow, Type, MoveLeft, Undo2, Check, X, Pencil, Shapes,
 } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
@@ -23,6 +23,7 @@ import { alignChosen, distributeShapes, pickedContours, keysOfContours } from '.
 import { brushOf, rememberBrush } from '../fontlab/engine/brushes';
 import { shapesOf } from '../fontlab/engine/live';
 import { BrushButtons, BrushPanel } from './BrushPanel';
+import { AidsButton, AidsPanel, RulerBar } from './AidsPanel';
 
 const ORIGINS = [['tl', 'Top left'], ['tc', 'Top'], ['tr', 'Top right'], ['ml', 'Left'], ['mc', 'Centre'], ['mr', 'Right'], ['bl', 'Bottom left'], ['bc', 'Bottom'], ['br', 'Bottom right']];
 const toolKeys = radioKeys(); const originKeys = radioKeys(3);
@@ -34,19 +35,25 @@ const Hint = ({ children }) => <span className="text-[11px] leading-tight text-g
 
 const TextBtn = ({ icon: Icon, children, className, ...rest }) => <button type="button" {...rest} className={cn('flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 shrink-0', className)}>{Icon && <Icon size={13} />}{children}</button>;
 /** What can be done with a shape while the pen is drawing it. */
-const Drawing = ({ n, hint, onBack, onClose, onStop, phone }) => {
+const Drawing = ({ n, hint, onBack, onClose, onStop, phone, more = null }) => {
   const t = useT();
   const ends = <><TextBtn icon={Check} onClick={onClose} disabled={n < 3} title={t('Enter, a double click, or a click on the first point')} className="bg-brand-600 !text-white hover:!bg-brand-700">{t('Close')}</TextBtn>
     <TextBtn icon={X} onClick={onStop} title="Esc">{t('Stop')}</TextBtn></>;
   return (
     <>
       {phone && ends /* there are no keys there, so these stand in sight */}
+      {more}
       <span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400 shrink-0">{t(n === 1 ? '1 point' : '{n} points', { n })}</span>
       <TextBtn icon={Undo2} onClick={onBack} title={`${t('Take the last point back')} (Backspace)`}>{t('Undo point')}</TextBtn>
       {!phone && ends}
       <Hint>{t(hint)}</Hint>
     </>
   );
+};
+/** What kind of points the finger sets. */
+const PointKind = ({ corner, onCorner }) => {
+  const t = useT();
+  return <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0" role="radiogroup" aria-label={t('Kind of point')} onKeyDown={toolKeys}>{[[false, 'Smooth'], [true, 'Corner']].map(([is, label]) => <button key={label} type="button" role="radio" aria-checked={corner === is} tabIndex={corner === is ? 0 : -1} onClick={() => onCorner(is)} className={cn('h-6 px-2 rounded text-[11px]', corner === is ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300')}>{t(label)}</button>)}</div>;
 };
 /** The tools that share a button with the one in hand, side by side: one click to change over. */
 const Siblings = ({ tool, onTool }) => {
@@ -55,7 +62,7 @@ const Siblings = ({ tool, onTool }) => {
   if (list.length < 2 || !onTool) return null;
   return (
     <div className={cn('flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0 mr-1', group === 'paint' && 'lg:hidden')} role="radiogroup" aria-label={t('Tools like this')} onKeyDown={toolKeys}>
-      {list.map(x => <button key={x.id} type="button" role="radio" aria-checked={x.id === tool} tabIndex={x.id === tool ? 0 : -1} onClick={() => onTool(x.id)} title={`${t(x.label)} (${showKeys(x.keys)})`} className={cn('flex items-center gap-1 h-6 px-1.5 rounded text-[11px]', x.id === tool ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}><x.icon size={13} />{t(x.name)}</button>)}
+      {list.map(x => <button key={x.id} type="button" role="radio" aria-checked={x.id === tool} tabIndex={x.id === tool ? 0 : -1} onClick={() => onTool(x.id)} title={`${t(x.label)} (${showKeys(x.keys)})`} aria-label={t(x.name)} className={cn('flex items-center gap-1 h-6 px-1.5 rounded text-[11px]', x.id === tool ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}><x.icon size={13} /><span className={cn(x.id !== tool && 'max-sm:hidden')}>{t(x.name)}</span></button>)}
     </div>
   );
 };
@@ -72,19 +79,35 @@ const OriginPicker = ({ value, onChange }) => {
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
-const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, onGlyphPatch, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, rapid, strokes, onBottom, phone = false, low = false }) => {
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, onGlyphPatch, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null }) => {
   const t = useT();
   // the bar has as many rows as it needs: what floats under it is told where it ends
   const barRef = useRef(null);
-  // on a phone it is one row to push aside: its edge fades while there is more
-  const [more, setMore] = useState(false); const seeMore = () => { const el = barRef.current; if (el) setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 4); };
-  useEffect(seeMore);
+  // On a phone it is one row to push aside, with an arrow at the side where there is more. What does not
+  // fit as a whole waits unseen for its turn, so nothing ends in half a word
+  const rowRef = useRef(null); const oneRow = phone || low; const [more, setMore] = useState('');
+  const seeMore = () => {
+    const el = rowRef.current; if (!el) return;
+    const from = el.scrollLeft; const to = from + el.clientWidth;
+    if (oneRow) [...el.children].forEach((c) => { const x = c.offsetLeft - el.offsetLeft; const cut = c.offsetWidth < el.clientWidth && (x < from - 2 || x + c.offsetWidth > to + 2); c.style.opacity = cut ? '0' : ''; c.style.pointerEvents = cut ? 'none' : ''; });
+    setMore(!oneRow ? '' : (from > 4 ? 'l' : '') + (to < el.scrollWidth - 4 ? 'r' : ''));
+  };
+  useEffect(() => { const id = requestAnimationFrame(seeMore); return () => cancelAnimationFrame(id); }); // (once the row is laid out)
+  useEffect(() => { rowRef.current?.scrollTo?.({ left: 0 }); }, [tool]);
+  const turnTo = (way) => {
+    const el = rowRef.current; const items = [...el.children].filter(c => c.offsetWidth).map(c => ({ x: c.offsetLeft - el.offsetLeft, w: c.offsetWidth }));
+    const last = items.filter(q => q.x + q.w <= el.scrollLeft + el.clientWidth + 2).pop(); const next = items.find(q => q.x > (last?.x ?? -1));
+    const back = items.find(q => q.x >= el.scrollLeft - el.clientWidth); el.scrollTo({ left: way > 0 ? next?.x ?? el.scrollWidth : back?.x > 4 ? back.x : 0, behavior: 'smooth' });
+  };
   useEffect(() => {
     const el = barRef.current; if (!el || typeof ResizeObserver === 'undefined') { onBottom?.(0); return undefined; }
     const ro = new ResizeObserver(() => onBottom?.(el.parentElement.offsetTop + el.offsetHeight)); ro.observe(el);
     return () => ro.disconnect();
   }, [onBottom, tool]);
-  const [brushOpen, setBrushOpen] = useState(null);
+  const [brushOpen, openBrush] = useState(null); const [aidsOpen, setAidsOpen] = useState(false);
+  const setBrushOpen = (v) => { openBrush(v); setAidsOpen(false); };
+  const aidsHere = ['brush', 'pencil', 'eraser'].includes(tool);
+  const aidsButton = aidsHere && aids && <AidsButton aids={aids} onAids={onAids} axis={axis} rulers={rulers.list.length} open={aidsOpen} phone={oneRow} onOpen={() => { openBrush(null); setAidsOpen(o => !o); }} />;
   const glyphNames = useMemo(() => (brushOpen ? project.glyphs.filter(x => !x.removed && x.contours?.length).map(x => x.name) : []), [brushOpen, project.glyphs]);
   const shapeOf = useMemo(() => shapesOf(project), [project]);
   if (!g) return null;
@@ -200,20 +223,23 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       </>
     );
   } else if (tool === 'pen') {
-    left = pen?.drawing ? <Drawing phone={phone} n={pen.points} {...pen} hint="Click: corner · drag: curve · Alt: bend one side only · Space: move the point" />
-      : <>{pen?.canGoOn && <TextBtn icon={Pencil} onClick={pen.onGoOn} title={t('Take up the last shape where the pen left it')}>{t('Go on with the last shape')}</TextBtn>}<Hint>{t('Click for corners, drag for curves. On a line: add a point. Hold Ctrl to change points.')}</Hint></>;
+    left = pen?.drawing ? <Drawing phone={phone || pen.finger} n={pen.points} {...pen} more={pen.finger && <PointKind {...pen} />} hint={pen.finger ? 'Tap: the next point · drag a point: move it' : 'Click: corner · drag: curve · Alt: bend one side only · Space: move the point'} />
+      : <>{pen?.canGoOn && <TextBtn icon={Pencil} onClick={pen.onGoOn} title={t('Take up the last shape where the pen left it')}>{t('Go on with the last shape')}</TextBtn>}{pen?.finger && <PointKind {...pen} />}<Hint>{t('Click for corners, drag for curves. On a line: add a point. Hold Ctrl to change points.')}</Hint></>;
   }
   else if (tool === 'rapid') left = rapid?.points ? <Drawing phone={phone} n={rapid.points} {...rapid} hint="Click: corner · Alt-click: smooth point" /> : <Hint>{t('Click corners, Alt-click smooth points; the curves are worked out for you.')}</Hint>;
-  else if (tool === 'pencil') left = <><Num label={t('Smoothing')} value={tab.pencilTol ?? 4} min={1} max={40} onChange={v => set({ pencilTol: v })} /><Hint>{t('Draw a closed shape freehand; it becomes curves.')}</Hint></>;
+  else if (tool === 'ruler') left = rulers && <RulerBar key={rulers.pick || 'none'} {...rulers} upm={project.upm} aids={aids} onAids={onAids} />;
+  else if (tool === 'pencil') left = <>{phone && aidsButton}<Num label={t('Smoothing')} value={tab.pencilTol ?? 4} min={1} max={40} onChange={v => set({ pencilTol: v })} />{!phone && aidsButton}<Hint>{t('Draw a closed shape freehand; it becomes curves.')}</Hint></>;
   else if (tool === 'brush') {
     left = (
       <>
+        {phone && aidsButton}
         {!phone && <BrushButtons brush={brush} shapeOf={shapeOf} open={brushOpen} onOpen={setBrushOpen} />}
         <Num label={t('Width')} value={size} min={2} max={2000} onChange={v => set({ brush: v })} />
         <input type="range" min={10} max={Math.round(project.upm * 0.25)} value={Math.min(project.upm * 0.25, size)} onChange={(e) => set({ brush: Number(e.target.value) })} aria-label={t('Brush width')} title={t('Thinner or thicker: [ and ]')} className="w-24 shrink-0 accent-brand-600" />
         {phone && <BrushButtons brush={brush} shapeOf={shapeOf} open={brushOpen} onOpen={setBrushOpen} />}
         <Num label={t('Steady')} value={tab.brushSteady ?? 3} min={0} max={10} onChange={v => set({ brushSteady: v })} title={t('How much of the hand’s shake is taken out')} />
-        <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke that is almost straight becomes straight, and a level one meets the font’s lines')}><input type="checkbox" checked={tab.brushStraight !== false} onChange={(e) => set({ brushStraight: e.target.checked })} className="accent-brand-600" />{t('Straighten')}</label>
+        {!phone && aidsButton}
+        {(!aids || aids.tidy === 'off') && <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke that is almost straight becomes straight, and a level one meets the font’s lines')}><input type="checkbox" checked={tab.brushStraight !== false} onChange={(e) => set({ brushStraight: e.target.checked })} className="accent-brand-600" />{t('Straighten')}</label>}
         {contours.length > 1 && <button type="button" onClick={() => onEdit(cs => removeOverlaps(cs), t('Joined the strokes'), { pathOps: true, moved: true })} title={t('Overlapping strokes become one shape')} className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 shrink-0"><SquaresUnite size={13} /> {t('Join strokes')}</button>}
       </>
     );
@@ -231,7 +257,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={Trash2} label="Remove the stroke" keys="Delete" onClick={strokes.onRemove} className="w-7 h-7" size={14} />
       </>
     ) : <Hint>{strokes?.here ? t('Click a stroke to bend it, or to change its width or brush.') : t('No live strokes in this letter. Paint with the Brush: strokes stay live until their outline is changed by hand.')}</Hint>;
-  } else if (tool === 'eraser') left = <><Num label={t('Width')} value={tab.eraser || 40} min={4} max={400} onChange={v => set({ eraser: v })} /><Hint>{t('Rub out part of the outline.')}</Hint></>;
+  } else if (tool === 'eraser') left = <>{phone && aidsButton}<Num label={t('Width')} value={tab.eraser || 40} min={4} max={400} onChange={v => set({ eraser: v })} />{!phone && aidsButton}<Hint>{t('Rub out part of the outline.')}</Hint></>;
   else if (tool === 'rect') left = <><Num label={t('Corner radius')} value={tab.radius || 0} min={0} max={2000} onChange={v => set({ radius: v })} /><Hint>{t('Drag a rectangle; Shift for a square, Alt from the centre.')}</Hint></>;
   else if (tool === 'ellipse') left = <Hint>{t('Drag an ellipse; Shift for a circle, Alt from the centre.')}</Hint>;
   else if (tool === 'polygon') {
@@ -282,7 +308,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
 
   const toggles = [
     ['fill', PaintBucket, 'Fill the outline', true], ['points', Spline, 'Show points', true], ['comb', AudioWaveform, 'Curvature comb', false],
-    ['directions', MoveRight, 'Contour directions', false], ['inflections', Activity, 'Inflections', false], ['grid', Grid3x3, 'Grid', false], ['rulers', Ruler, 'Rulers', true], ['stems', MoveHorizontal, 'Stem thickness under the pointer', true], ['thick', Rainbow, 'Thickness in colour: one colour means even strokes', false], ['ghost', Type, 'Pale letter to draw over', true], ['cloud', Cloud, 'Marks at the anchors', tool === 'anchor'],
+    ['directions', MoveRight, 'Contour directions', false], ['inflections', Activity, 'Inflections', false], ['grid', Grid3x3, 'Grid', false], ['rulers', Ruler, 'Rulers at the window’s edge', true], ['stems', MoveHorizontal, 'Stem thickness under the pointer', true], ['thick', Rainbow, 'Thickness in colour: one colour means even strokes', false], ['ghost', Type, 'Pale letter to draw over', true], ['cloud', Cloud, 'Marks at the anchors', tool === 'anchor'],
   ];
   // the everyday switches; the rest open with the last button (one that was switched by hand stays in sight)
   const everyday = ['fill', 'points', 'rulers', 'ghost'];
@@ -292,7 +318,13 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     <>
       {left && (
         <div className={cn('absolute bottom-2 z-20 flex flex-col items-start gap-1 pointer-events-none', low ? 'top-1 left-1 right-1' : 'top-6 left-7 right-12')}>
-          <div ref={barRef} onScroll={seeMore} style={more ? { maskImage: 'linear-gradient(to right, #000 calc(100% - 28px), transparent)', WebkitMaskImage: 'linear-gradient(to right, #000 calc(100% - 28px), transparent)' } : undefined} className={cn(low && 'max-h-9 !flex-nowrap overflow-x-auto touch-pan-x', 'pointer-events-auto shrink-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2 py-1 min-h-9 min-w-0 max-w-full max-sm:flex-nowrap max-sm:overflow-x-auto no-scrollbar max-sm:touch-pan-x' /* one row to push aside on a phone, where five would cover the letter */, card)} role="toolbar" aria-label={t('Tool options')}>{!phone && <Siblings tool={tool} onTool={onTool} />}{left}{phone && !pen?.drawing && !rapid?.points && <Siblings tool={tool} onTool={onTool} />}</div>
+          <div ref={barRef} className={cn('pointer-events-auto shrink-0 flex items-center min-h-9 min-w-0 max-w-full', card, oneRow && '!bg-white dark:!bg-gray-900')}>
+            {more.includes('l') && <button type="button" onClick={() => turnTo(-1)} aria-label={t('Options before these')} className="shrink-0 w-7 h-9 flex items-center justify-center border-r border-gray-200 dark:border-gray-700 text-brand-700 dark:text-brand-300"><ChevronLeft size={16} /></button>}
+            {/* one row to push aside on a phone, where five would cover the letter */}
+            <div ref={rowRef} onScroll={seeMore} className={cn('flex-1 min-w-0 flex items-center gap-x-1.5 gap-y-1 px-2 py-1', oneRow ? 'overflow-x-auto overflow-y-hidden no-scrollbar touch-pan-x' : 'flex-wrap')} role="toolbar" aria-label={t('Tool options')}>{!phone && <Siblings tool={tool} onTool={onTool} />}{left}{phone && !pen?.drawing && !rapid?.points && <Siblings tool={tool} onTool={onTool} />}{onWays && !rapid?.points && <TextBtn icon={Shapes} onClick={onWays} title={t('Choose another way to draw this glyph')}>{t('Ways to draw')}</TextBtn>}</div>
+            {more.includes('r') && <button type="button" onClick={() => turnTo(1)} aria-label={t('More options')} className="shrink-0 w-7 h-9 flex items-center justify-center border-l border-gray-200 dark:border-gray-700 text-brand-700 dark:text-brand-300"><ChevronRight size={16} /></button>}
+          </div>
+          {aidsHere && aids && aidsOpen && <AidsPanel tool={tool} aids={aids} onAids={onAids} axis={axis} middle={middle} onAxis={onAxis} rulers={rulers.list.length} onRulerTool={() => { setAidsOpen(false); onTool('ruler'); }} onUsual={onUsual} onAgain={() => { setAidsOpen(false); onAgain(); }} canAgain={canAgain} onClose={() => setAidsOpen(false)} />}
           {tool === 'stroke' && brushOpen && strokes?.picked && <BrushPanel open={brushOpen} brush={strokes.picked.brush} glyphNames={glyphNames} shapeOf={shapeOf} onChange={(b) => strokes.onChange({ brush: b })} onClose={() => setBrushOpen(null)} />}
           {tool === 'brush' && brushOpen && <BrushPanel glyphNames={glyphNames} shapeOf={shapeOf} open={brushOpen} brush={brush} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onClose={() => setBrushOpen(null)} />}
         </div>

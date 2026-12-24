@@ -32,6 +32,8 @@ import { guideUrl } from '../utils/nav';
 import { clusterScriptsOf, copiedForms } from '../fontlab/engine/conjuncts';
 import { conjunctGlyph } from '../fontlab/engine/conjunctBuilder';
 import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
+import { AIDS, nextTidy, readAids } from '../fontlab/engine/aids';
+import { middleOfInk } from '../fontlab/engine/mirror';
 import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteContours, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline } from './commands';
 import { MenuBar, IconBtn, Popover, CommandList } from './ui';
 import { whenIdle } from './useProjectDoc';
@@ -95,7 +97,7 @@ const keptView = () => { const v = getPref(VIEW_PREF, null); return v && typeof 
 const startView = () => {
   const v = keptView(); const [w, h] = typeof window === 'undefined' ? [1400, 900] : [window.innerWidth, window.innerHeight];
   return {
-    toolNames: v.toolNames, snap: v.snap ?? true, map: v.map ?? true, preview: v.preview ?? h >= 700, inspector: w >= 768 && (v.inspector ?? true), // on phones it slides over the page, so it starts closed
+    toolNames: v.toolNames, snap: v.snap ?? true, aids: readAids(v.aids), map: v.map ?? true, preview: v.preview ?? h >= 700, inspector: w >= 768 && (v.inspector ?? true), // on phones it slides over the page, so it starts closed
     display: { fill: true, points: true, metrics: true, kerning: true, ...(v.display && typeof v.display === 'object' ? v.display : null) },
   };
 };
@@ -113,7 +115,7 @@ const Steps = ({ spacing = false }) => {
   return (
     <div className="flex items-center mr-1">
       <IconBtn icon={ArrowLeft} label={behind ? `Back to ${behind}` : behind === '' ? 'Close what is open' : 'Back'} keys={spacing ? undefined : 'Alt+←' /* there it moves the letter */} disabled={behind === null} onClick={() => trail.back()} />
-      <IconBtn icon={ArrowRight} label={ahead ? `Forward to ${ahead}` : 'Forward'} keys={spacing ? undefined : 'Alt+→'} disabled={ahead === null} onClick={() => trail.forward()} />
+      <IconBtn icon={ArrowRight} label={ahead ? `Forward to ${ahead}` : 'Forward'} keys={spacing ? undefined : 'Alt+→'} disabled={ahead === null} onClick={() => trail.forward()} className="max-[359px]:hidden" />
       <Popover menu={t('Where I have been')} button={({ toggle, aria }) => <IconBtn icon={ChevronDown} label="Where I have been" {...aria} onClick={toggle} className="w-5 max-sm:hidden" size={13} />} className="w-56 max-h-80 overflow-y-auto">
         {({ close }) => <div className="p-1"><p className="px-2 py-1 text-[11px] text-gray-500 dark:text-gray-400">{t('Where I have been')}</p>{trail.list().slice(-25).reverse().map(x => <button key={x.i} type="button" role="menuitem" aria-current={x.now ? 'step' : undefined} onClick={() => { close(); trail.jump(x.i); }} className={cn('block w-full truncate rounded-md px-2 py-1.5 text-left text-xs', x.now ? 'bg-brand-50 dark:bg-brand-900/40 font-medium text-brand-700 dark:text-brand-300' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800')}>{x.label}</button>)}</div>}
       </Popover>
@@ -145,11 +147,12 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   uiRef.current = ui;
   const madeHere = !doc.original; // a font begun in the Studio, not opened from a file
   const patchUi = useCallback((patch) => setUi(u => ({ ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
+  const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch } })), [patchUi]);
   const [gridPicked, setGridSelState] = useState(() => new Set(ui.current !== null ? [ui.current] : []));
   const [pointSel, setPointSel] = useState(() => new Set());
   const narrow = useNarrow(1100); const low = useLow(480); // low: no room for a preview or a status line, whatever was chosen for higher windows
-  const phone = useNarrow(768);
-  const viewNow = JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, preview: ui.preview, display: ui.display, ...(narrow ? {} : { map: ui.map, inspector: ui.inspector }) }); // (a narrow window shows one side panel at a time: that is no choice)
+  const phone = useNarrow(768); const tiny = useNarrow(640); // tiny: the status line has nothing to say on pages without a glyph
+  const viewNow = JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, aids: ui.aids, preview: ui.preview, display: ui.display, ...(narrow ? {} : { map: ui.map, inspector: ui.inspector }) }); // (a narrow window shows one side panel at a time: that is no choice)
   const viewWas = useRef(null);
   useEffect(() => { const was = viewWas.current; viewWas.current = { narrow, viewNow }; if (was && was.narrow === narrow && was.viewNow !== viewNow) setPref(VIEW_PREF, { ...keptView(), ...JSON.parse(viewNow) }); }, [narrow, viewNow]);
   const [palette, setPalette] = useState(false);
@@ -660,13 +663,17 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'show-points', label: 'Show points', checked: ui.display.points, run: () => patchUi(u => ({ display: { ...u.display, points: !u.display.points } })), noRepeat: true },
       { id: 'show-metrics', label: 'Show metric lines', checked: ui.display.metrics, run: () => patchUi(u => ({ display: { ...u.display, metrics: !u.display.metrics } })), noRepeat: true },
       { id: 'show-kerning', label: 'Show kerning values', checked: ui.display.kerning, run: () => patchUi(u => ({ display: { ...u.display, kerning: !u.display.kerning } })), noRepeat: true },
-      { id: 'show-rulers', label: 'Rulers', checked: ui.display.rulers !== false, run: () => patchUi(u => ({ display: { ...u.display, rulers: u.display.rulers === false } })), noRepeat: true },
+      { id: 'show-rulers', label: 'Rulers at the window’s edge', checked: ui.display.rulers !== false, run: () => patchUi(u => ({ display: { ...u.display, rulers: u.display.rulers === false } })), noRepeat: true },
       { id: 'show-comb', label: 'Curvature comb', checked: !!ui.display.comb, run: () => patchUi(u => ({ display: { ...u.display, comb: !u.display.comb } })), noRepeat: true },
       { id: 'show-directions', label: 'Contour directions', checked: !!ui.display.directions, run: () => patchUi(u => ({ display: { ...u.display, directions: !u.display.directions } })), noRepeat: true },
       { id: 'show-inflections', label: 'Inflections', checked: !!ui.display.inflections, run: () => patchUi(u => ({ display: { ...u.display, inflections: !u.display.inflections } })), noRepeat: true },
       { id: 'show-grid', label: 'Grid', checked: !!ui.display.grid, run: () => patchUi(u => ({ display: { ...u.display, grid: !u.display.grid } })), noRepeat: true },
       { id: 'show-color', label: 'Show colour layers', checked: ui.display.color !== false, run: () => patchUi(u => ({ display: { ...u.display, color: u.display.color === false } })), noRepeat: true },
       { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
+      { id: 'aid-tidy', label: `Tidy shapes: ${(ui.aids || AIDS).tidy}`, names: ['Tidy shapes'], keys: 'Q', hint: 'Off, gentle, exact: strokes become true lines, arcs and circles', checked: (ui.aids || AIDS).tidy !== 'off', run: () => { const tidy = nextTidy((ui.aids || AIDS).tidy); setAids({ tidy }); toast(`Tidy shapes: ${tidy}`, { id: 'aid' }); }, noRepeat: true },
+      { id: 'aid-rulers', label: 'Draw along the rulers', keys: 'Shift+R', checked: (ui.aids || AIDS).rulers, run: () => { const rulers = !(ui.aids || AIDS).rulers; setAids({ rulers }); toast(rulers ? 'Strokes follow the rulers' : 'The rulers are put away', { id: 'aid' }); }, noRepeat: true },
+      { id: 'aid-mirror', label: 'Mirror drawing', keys: 'X', checked: !!g?.meta?.mirror, when: () => (tab.type === 'text' && g ? true : noGlyph), run: () => { const on = !g.meta?.mirror; applyShown((p) => { const it = p.glyphs[current]; return setMeta(p, [current], { mirror: on ? { x: middleOfInk(it.contours)?.x ?? Math.round(shownAdvance(p, it) / 2), y: null } : undefined }); }, on ? 'Set the mirror' : 'Took the mirror away'); }, noRepeat: true },
+      { id: 'aid-steps', label: 'Lines in steps of 15°', hint: 'Every stroke of the brush is a straight line', checked: (ui.aids || AIDS).steps, run: () => setAids({ steps: !(ui.aids || AIDS).steps }), noRepeat: true },
       { id: 'map', label: 'Font map', keys: 'Alt+[', checked: mapShown && !full && !noPanel.map, when: () => (noPanel.map ? `No font map here: ${noPanel.map}` : true), run: () => togglePanel('map'), noRepeat: true },
       { id: 'preview', label: 'Preview', keys: 'Alt+V', checked: !!ui.preview && !full && !noPanel.preview, when: () => (noPanel.preview ? `No preview here: ${noPanel.preview}` : true), run: () => togglePanel('preview'), noRepeat: true },
       { id: 'inspector', label: 'Show the panels', keys: 'Alt+]', checked: ui.inspector && !full && !noPanel.inspector, when: () => (noPanel.inspector ? `No panels here: ${noPanel.inspector}` : true), run: () => togglePanel('inspector'), noRepeat: true },
@@ -780,7 +787,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     body = (
       <TextTab key={tab.id} stemsOf={ui.tool === 'stem' || ui.tool === 'rect' ? shown : null} project={shown} apply={applyShown} buffer={shownCompiled.buffer} current={current} setCurrent={(gid) => { setCurrent(gid); setGridSelState(new Set([gid])); }}
         tab={tab} setTab={(patch) => setTab(tab.id, patch)} tool={ui.tool}
-        pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} onStatus={setStatus} active={!dialog && !pictures && !palette && !docApi.leaving}
+        pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} aids={ui.aids || AIDS} onAids={setAids} onStatus={setStatus} active={!dialog && !pictures && !palette && !docApi.leaving}
         onDisplay={(k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } }))} onPlaceImage={() => openPictures([], current)} onImageFile={(f) => openPictures([f], current)} onTrace={tracePictureNow} tracing={tracing}
         onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} endDrawing={docApi.endDrawing} onSay={setSaid} onMarks={(mark) => openTab('features', { page: 'marks', mark })} />
     );
@@ -913,7 +920,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}
 
       {/* status bar */}
-      {!full && !low && <div className="flex items-center gap-3 px-3 h-6 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
+      {!full && !low && (!tiny || ['font', 'text', 'conjunct'].includes(tab.type) || masterInfo.masters.length > 0) && <div className="flex items-center gap-3 px-3 h-6 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
         {tab.type === 'conjunct' ? <span className="truncate">{conjunctShown}</span> : !['font', 'text'].includes(tab.type) ? null : g ? <span className="truncate"><span className="text-gray-800 dark:text-gray-200">{charOf(g) ? `${charOf(g)}  ` : ''}{g.name}</span>{g.unicodes[0] !== undefined && ` · U+${g.unicodes[0].toString(16).toUpperCase().padStart(4, '0')}`} · width {shownAdvance(seen, seen.glyphs[current])}</span> : <span>No glyph open</span>}
         {pointSel.size > 0 && tab.type === 'text' && <span>{plural(pointSel.size, 'point')} selected</span>}
         {onFontTab && gridSel.size > 1 && <span>{plural(gridSel.size, 'glyph')} selected</span>}

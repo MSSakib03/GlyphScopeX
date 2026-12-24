@@ -22,7 +22,7 @@ import { ENDS, putEnds } from './stemEnds';
 
 const r = Math.round;
 let seq = 0;
-const newId = () => `l${Date.now().toString(36)}${(seq++).toString(36)}`;
+export const newId = () => `l${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /** A contour's form, whatever its place: [hash, first x, first y]. */
 export const formOf = (c) => {
@@ -75,9 +75,9 @@ export const packLine = (pts, tol = 0.6) => {
 };
 export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null]) => ({ x, y, t: t || 0, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}) }));
 
-/** A stroke to be painted and kept. PathKit must have loaded for `drawPiece`. */
-export const strokePiece = ({ line, raw, size, brush, steadyBy = 0, tolerance = 1.5 }) => {
-  const L = packLine(line, 0.4); const straight = line.length === 2;
+/** A stroke to be painted and kept. PathKit must have loaded for `drawPiece`. `exact`: a line made by a ruler or a true shape, kept to a tenth of a unit. */
+export const strokePiece = ({ line, raw, size, brush, steadyBy = 0, tolerance = 1.5, exact = false }) => {
+  const L = packLine(line, exact ? 0.1 : 0.4); const straight = line.length === 2;
   return { id: newId(), kind: 'stroke', line: L, ...(straight && raw?.length > 2 ? { raw: packLine(raw) } : {}), size: r(size), brush, ...(steadyBy ? { steady: one(steadyBy) } : {}), tol: one(tolerance) };
 };
 
@@ -155,7 +155,9 @@ export const drawPiece = (p, item) => {
   const out = made.map(c => c.map(q => ({ ...q, x: r(item.x + (item.flipX ? b.xMax - q.x : q.x - b.xMin)), y: r(item.y + (item.flipY ? b.yMax - q.y : q.y - b.yMin)) })));
   return !!item.flipX !== !!item.flipY ? correctDirections(out) : out;
 };
-const placed = (item, contours) => ({ ...item, raw: item.raw || undefined, at: contours.map(formOf) });
+/** A piece that knows the contours it made. */
+export const placedPiece = (item, contours) => ({ ...item, raw: item.raw || undefined, at: contours.map(formOf) });
+const placed = placedPiece;
 
 /** Add a piece to a glyph (`contours`: its outline when it is drawn already). */
 export const addPiece = (p, gid, item, contours = null) => {

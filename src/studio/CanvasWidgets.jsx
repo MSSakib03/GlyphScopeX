@@ -3,6 +3,7 @@
 // the right-click menu, and what an empty glyph offers to begin with.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight, Eraser, Shapes, X } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
@@ -16,21 +17,23 @@ import { dialogOpen, useTakesFocus } from './tools';
 
 const box = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 shadow-md backdrop-blur-sm';
 const num = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!mt-0 !py-0.5 w-[3.6rem] text-center' };
+const slim = { className: 'flex items-center gap-0.5 shrink-0', inputClassName: '!mt-0 !py-0.5 !px-0.5 w-[2.6rem] text-center' }; // on a phone, so that the next letter stays inside the bar
 
 /** Name, code point, side bearings and width of the glyph being drawn. */
 export const GlyphWidget = ({ g, advance, lsb, rsb, onSpacing, onStep, upNext, onOpenGlyph, room = 999, low = false }) => {
   const t = useT();
+  const tight = room < 480; const field = tight ? slim : num; const sides = room >= 350;
   const title = useCharName(g.unicodes[0]) || (g.meta?.conjunct?.text ? `${t('Conjunct')} ${g.meta.conjunct.text}` : g.name);
   return (
-    <div className={cn(box, low ? 'absolute bottom-1 right-1 z-10 flex items-center gap-1 px-1 h-8' : 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 px-1.5 h-10 max-w-[calc(100%-1rem)]')} role="group" aria-label={t('Glyph')}>
+    <div className={cn(box, low ? 'absolute bottom-1 right-1 z-10 flex items-center gap-1 px-1 h-8' : 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center px-1.5 h-10 max-w-[calc(100%-1rem)]', !low && (tight ? 'gap-1.5' : 'gap-3'))} role="group" aria-label={t('Glyph')}>
       <button type="button" onClick={() => onStep(-1)} title={`${t('Previous glyph')} (,)`} aria-label={t('Previous glyph')} className="shrink-0 w-7 h-7 -mr-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white">‹</button>
-      <span className="text-xl leading-none text-gray-900 dark:text-white">{charOf(g) || g.meta?.conjunct?.text || ''}</span>
+      <span className={cn('text-xl leading-none text-gray-900 dark:text-white', tight && 'min-w-0 max-w-[3.5rem] whitespace-nowrap overflow-hidden leading-[2rem]')}>{charOf(g) || g.meta?.conjunct?.text || ''}</span>
       <span className={cn('min-w-0 leading-tight max-sm:hidden', (low || room < 620) && 'hidden')}><span className="block truncate max-w-[11rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{title}</span><span className="block truncate max-w-[11rem] text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{[title !== g.name && g.name, g.unicodes[0] !== undefined && hex(g.unicodes[0])].filter(Boolean).join(' · ') || t('No character')}</span></span>
-      {!low && lsb !== null && room >= 400 && <NumberField label="⇤" ariaLabel={t('Left side')} title={t('Left side')} value={lsb} onChange={(v) => onSpacing({ lsb: v, rsb })} {...num} />}
-      {!low && <NumberField label="↔" ariaLabel={t('Width')} title={t('Width')} value={advance ?? g.advance} min={0} onChange={(v) => onSpacing({ advance: v })} {...num} />}
-      {!low && rsb !== null && room >= 400 && <NumberField label="⇥" ariaLabel={t('Right side')} title={t('Right side')} value={rsb} onChange={(v) => onSpacing({ lsb, rsb: v })} {...num} />}
+      {!low && lsb !== null && sides && <NumberField label="⇤" ariaLabel={t('Left side')} title={t('Left side')} value={lsb} onChange={(v) => onSpacing({ lsb: v, rsb })} {...field} />}
+      {!low && <NumberField label="↔" ariaLabel={t('Width')} title={t('Width')} value={advance ?? g.advance} min={0} onChange={(v) => onSpacing({ advance: v })} {...field} />}
+      {!low && rsb !== null && sides && <NumberField label="⇥" ariaLabel={t('Right side')} title={t('Right side')} value={rsb} onChange={(v) => onSpacing({ lsb, rsb: v })} {...field} />}
       <button type="button" onClick={() => onStep(1)} title={`${t('Next glyph')} (.)`} aria-label={t('Next glyph')} className="shrink-0 w-7 h-7 -ml-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white">›</button>
-      {!low && upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="flex items-center gap-1 h-7 px-2.5 -mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none">{upNext.ch}</span><ArrowRight size={12} /></button>}
+      {!low && upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-7 px-2.5 max-sm:px-2 sm:-mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none">{upNext.ch}</span><ArrowRight size={12} /></button>}
     </div>
   );
 };
@@ -87,7 +90,7 @@ export const WaysButton = ({ onOpen, aside, top }) => {
 };
 
 /** The ways to draw a glyph: shown by itself while the glyph is empty, and from its button later. */
-export const StartCard = ({ tool, drawn, hasPicture, onBrush, onDraw, onPicture, onSheet, onConjuncts, onClear, onClose, top }) => {
+export const StartCard = ({ sheet = false, tool, drawn, hasPicture, onBrush, onDraw, onPicture, onSheet, onConjuncts, onClear, onClose, top }) => {
   const t = useT(); const card = useRef(null);
   useEffect(() => {
     // the card is open by itself, so it leaves Esc to a dialog, a field or a panel that is in use
@@ -104,8 +107,9 @@ export const StartCard = ({ tool, drawn, hasPicture, onBrush, onDraw, onPicture,
     ...(onConjuncts ? [[Combine, 'Build it from its letters', 'Place, resize and join the letters', onConjuncts]] : []),
     ...(drawn ? [[Eraser, 'Clear and start again', 'Takes this drawing away; Undo brings it back', onClear]] : []),
   ];
-  return (
-    <div ref={card} style={{ top, maxHeight: `calc(100% - ${top + 8}px)` }} className={cn(box, 'absolute right-14 z-20 w-64 p-2 max-sm:w-56 overflow-y-auto')} role="group" aria-label={t('Ways to draw')}>
+  // on a phone a sheet from the bottom, over the whole width: there all the choices are in sight
+  const body = (
+    <div ref={card} style={sheet ? undefined : { top, maxHeight: `calc(100% - ${top + 8}px)` }} className={cn(box, sheet ? 'fixed inset-x-0 bottom-0 z-[60] rounded-b-none !bg-white dark:!bg-gray-900 p-3 pb-5 max-h-[85dvh] overflow-y-auto overscroll-contain shadow-2xl' : 'absolute right-14 z-20 w-64 p-2 overflow-y-auto')} role="group" aria-label={t('Ways to draw')}>
       <div className="flex items-center justify-between pl-2 pt-1 pb-1.5 text-[13px] font-semibold text-gray-900 dark:text-white">{t(drawn ? 'How do you want to go on?' : 'How do you want to begin?')}
         <button type="button" onClick={onClose} title={`${t('Close')} (Esc)`} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white"><X size={14} /></button></div>
       {rows.map((row) => { const [, title, hint, go] = row; const RowIcon = row[0]; return (
@@ -116,6 +120,7 @@ export const StartCard = ({ tool, drawn, hasPicture, onBrush, onDraw, onPicture,
       ); })}
     </div>
   );
+  return sheet ? createPortal(<><div className="fixed inset-0 z-[59] bg-black/20" onClick={onClose} aria-hidden="true" />{body}</>, document.body) : body;
 };
 
 /** The right-click menu: rows of [label, action, disabled?] or '-'. */
