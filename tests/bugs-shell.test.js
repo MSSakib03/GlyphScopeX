@@ -146,6 +146,9 @@ describe('saving', () => {
     expect(got).toMatchObject({ name: 'My font', sourceName: 'a.ttf' }); expect(new Uint8Array(got.original)).toEqual(new Uint8Array(original));
     expect((await readGsx({ text: async () => text }, { parseCff })).glyphs.length).toBe(project.glyphs.length);
     await expect(readGsxFile({ text: async () => JSON.stringify({ ...JSON.parse(text), version: 9 }) }, { parseCff })).rejects.toThrow(/newer version/);
+    await expect(readGsxFile({ text: async () => text.slice(0, text.length / 2) }, { parseCff })).rejects.toThrow(/damaged/);
+    await expect(readGsxFile({ text: async () => JSON.stringify({ ...JSON.parse(text), font: 'AAEC*' }) }, { parseCff })).rejects.toThrow(/damaged/);
+    expect((await readGsxFile({ text: async () => JSON.stringify({ ...JSON.parse(text), original: '*' }) }, { parseCff })).lostOriginal).toBe(true);
     await expect(readGsxFile({ text: async () => 'not json' }, { parseCff })).rejects.toThrow(/not a GlyphScopeX/);
   });
 });

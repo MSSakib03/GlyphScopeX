@@ -2,7 +2,7 @@
 // counts, a search box with filter words, and the glyphs the font still lacks shown as grey ghosts.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, PanelLeft, LayoutGrid, List, Plus, X, Puzzle, SlidersHorizontal } from 'lucide-react';
+import { Search, PanelLeft, LayoutGrid, List, Plus, X, Puzzle, SlidersHorizontal, ListChecks } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { glyphPath, verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { colorDrawing } from '../fontlab/engine/color';
@@ -19,7 +19,7 @@ import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/u
 import { fieldCls } from './styles';
 import { pagesFor, scriptOfGroup } from './scriptTools';
 import { typingIn } from './commands';
-import { dialogOpen } from './tools';
+import { dialogOpen, onlyClicked } from './tools';
 
 const CAPTIONS = [
   { value: 'char', label: 'Character' }, { value: 'name', label: 'Name' }, { value: 'unicode', label: 'Code point' },
@@ -54,14 +54,14 @@ const SidebarRow = ({ label, count, total, title, active, onClick, swatch, inden
     className={cn('w-full flex items-center gap-2 pr-2 py-1 rounded-md text-left text-[13px]', indent ? 'pl-5' : 'pl-2', active ? 'bg-brand-100 text-brand-900 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
     {swatch && <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: swatch }} />}
     <span className="flex-1 truncate">{label}</span>
-    {count !== undefined && <span className={cn('text-[11px] tabular-nums whitespace-nowrap', total !== undefined && count >= total ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')}>{count.toLocaleString()}{total !== undefined ? `/${total.toLocaleString()}` : ''}</span>}
+    {count !== undefined && <span className={cn('text-[11px] tabular-nums whitespace-nowrap', total !== undefined && count >= total ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')}>{count.toLocaleString()}{total !== undefined ? `/${total.toLocaleString()}` : ''}</span>}
   </button>
 );
 
 /** How far down each view of the table was. */
 const scrolled = new Map();
 
-const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false, onScriptTools, onListed }) => {
+const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false, onScriptTools, onListed, onSay }) => {
   const tr = useT();
   const frame = useMemo(() => verticalFrame(project), [project]);
   const q = tab.query || '';
@@ -158,6 +158,10 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   // Select all takes what is listed here, not what the group or the search hides
   useEffect(() => { onListed?.(items.filter(it => !it.ghost).map(it => it.gid)); }, [items, onListed]);
   const there = useMemo(() => items.filter(it => !it.ghost).length, [items]);
+  const count = group === 'missing' ? `${items.length.toLocaleString()} missing` : `${plural(there, 'glyph')}${items.length > there ? ` · ${(items.length - there).toLocaleString()} missing` : ''}`;
+  // what a search or a group leaves is said aloud, once the typing pauses
+  const searched = useRef(`${group}|${q}`);
+  useEffect(() => { const now = `${group}|${q}`; if (searched.current === now) return undefined; const t = setTimeout(() => { searched.current = now; onSay?.(items.length ? count : tr('No glyph matches.')); }, 600); return () => clearTimeout(t); }, [group, q, count]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------------------
   // Virtual grid: only the rows in view are drawn
@@ -196,9 +200,12 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       return;
     }
     anchor.current = gid;
-    if (e.ctrlKey || e.metaKey) { const s = new Set(sel); const had = s.delete(gid); if (!had) s.add(gid); setSel(s, had ? null : gid); return; }
+    if (e.ctrlKey || e.metaKey || many) { const s = new Set(sel); const had = s.delete(gid); if (!had) s.add(gid); setSel(s, had ? null : gid); return; }
     setSel(new Set([gid]), gid);
   };
+  // a finger has no Ctrl key: a switch, or a glyph held down, makes each tap add one or take it away
+  const [many, setMany] = useState(false);
+  const hold = (e, idx) => { if (e.nativeEvent.pointerType !== 'touch') return; e.preventDefault(); const it = items[idx]; if (it.ghost || many) return; setMany(true); anchor.current = it.gid; setSel(new Set([...sel, it.gid]), it.gid); };
   const scrollToIndex = (n) => {
     const el = scrollRef.current;
     if (!el) return;
@@ -224,13 +231,21 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   };
   // a typed character jumps to its glyph, wherever on the page the focus is: before the tools, which are letters too
   const jump = useRef(null);
+  const jumpTo = useRef(null); // a glyph to show once all are listed
+  useEffect(() => { const gid = jumpTo.current; if (gid === null) return; jumpTo.current = null; const n = items.findIndex(it => it.gid === gid); if (n >= 0) scrollToIndex(n); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     jump.current = (e) => {
       if (e.defaultPrevented || [...e.key].length !== 1 || e.ctrlKey || e.metaKey || e.altKey || /[ ;=,.?]/.test(e.key) || typingIn(e) || dialogOpen() || e.target?.closest?.('[role="dialog"],[role="menu"]')) return; // (; = , . ? are commands)
-      const n = items.findIndex(it => !it.ghost && project.glyphs[it.gid].unicodes.includes(e.key.codePointAt(0)));
-      if (n >= 0) { e.preventDefault(); setSel(new Set([items[n].gid]), items[n].gid); anchor.current = items[n].gid; scrollToIndex(n); }
+      const cp = e.key.codePointAt(0); const has = (gid) => !project.glyphs[gid].removed && project.glyphs[gid].unicodes.includes(cp);
+      const n = items.findIndex(it => !it.ghost && has(it.gid)); const gid = n >= 0 ? items[n].gid : project.glyphs.findIndex((_, i) => has(i));
+      if (gid < 0) return; // the font has no such letter: the key may be a tool's
+      e.preventDefault(); setSel(new Set([gid]), gid); anchor.current = gid;
+      scrollRef.current?.focus({ preventScroll: true }); // the arrows and Enter go on from the glyph
+      if (n >= 0) scrollToIndex(n); else { jumpTo.current = gid; set({ group: 'all', query: '' }); } // not among those listed: all of them are shown
     };
   });
+  // the glyphs take the keyboard when the page opens and nothing else has it, or only the tab that was clicked
+  useEffect(() => { const at = document.activeElement; if (!dialogOpen() && (!at || at === document.body || (onlyClicked(at) && at.getAttribute('role') === 'tab'))) scrollRef.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => { const on = (e) => jump.current(e); window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on); }, []);
 
   const sideGroup = (title, rows, indent = false) => (rows.length ? (
@@ -277,7 +292,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       <div className="flex-1 min-w-0 flex flex-col" onKeyDown={onKey}>
         <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-gray-200 dark:border-gray-800">
           <IconBtn icon={PanelLeft} label={sidebar ? 'Hide the groups' : 'Show the groups'} active={sidebar} onClick={() => set({ sidebar: !sidebar })} className="hidden md:inline-flex" />
-          <select aria-label="Group" value={group} onChange={(e) => set({ group: e.target.value })} className={cn(fieldCls, 'md:hidden w-36')}>
+          <select aria-label="Group" value={group} onChange={(e) => set({ group: e.target.value })} className={cn(fieldCls, 'md:hidden', tight ? 'w-28' : 'w-36')}>
             {[...groups.main, ...groups.scripts, ...groups.sections].map(r => <option key={r.id} value={r.id}>{r.label} ({r.count})</option>)}
             {[['Tags', groups.tags], ['Flags', groups.flags]].map(([name, rows]) => rows.length > 0 && <optgroup key={name} label={tr(name)}>{rows.map(r => <option key={r.id} value={r.id}>{r.label} ({r.count})</option>)}</optgroup>)}
             {groups.blocks.length > 0 && <optgroup label={tr('Unicode blocks')}>{groups.blocks.map(r => <option key={r.id} value={r.id}>{r.label} ({r.count}/{r.total})</option>)}</optgroup>}
@@ -289,7 +304,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
             <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
             {q && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={13} /></button>}
           </div>
-          <span className={cn('text-[11px] text-gray-500 dark:text-gray-400 tabular-nums whitespace-nowrap', tight && 'hidden')}>{group === 'missing' ? `${items.length.toLocaleString()} missing` : `${plural(there, 'glyph')}${items.length > there ? ` · ${(items.length - there).toLocaleString()} missing` : ''}`}{selCount > 1 ? ` · ${selCount} selected` : ''}</span>
+          <span className={cn('text-[11px] text-gray-500 dark:text-gray-400 tabular-nums whitespace-nowrap', tight && 'hidden')}>{count}{selCount > 1 ? ` · ${selCount} selected` : ''}</span>
           {activeBlock && blockMissing.length > 0 && (
             <button type="button" onClick={addBlockMissing} title={`${activeBlock.name} · ${blockRangeLabel(activeBlock)}`}
               className="shrink-0 inline-flex items-center gap-1 px-2 h-7 rounded-md border border-dashed border-brand-400 text-[11px] text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 whitespace-nowrap">
@@ -306,13 +321,15 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
               </Popover>
             )}
             {!tight && viewButtons}
+            <IconBtn icon={ListChecks} label="Select several: each tap adds a glyph or takes it away" active={many} onClick={() => setMany(m => !m)} className="hidden [@media(pointer:coarse)]:inline-flex" />
             <IconBtn icon={Plus} label="Add glyphs" keys="Alt+N" onClick={onAddGlyphs} />
           </div>
         </div>
 
+        {(many || (tight && q.trim())) && <div className="flex items-center gap-2 px-3 min-h-7 border-b border-gray-200 dark:border-gray-800 text-[11px] text-gray-600 dark:text-gray-300 tabular-nums"><span className="flex-1">{[q.trim() && count, many && `${selCount} selected`].filter(Boolean).join(' · ')}</span>{many && <button type="button" onClick={() => setMany(false)} className="h-7 px-2 font-semibold text-brand-700 dark:text-brand-300">{tr('Done')}</button>}</div>}
         {scriptPages.length > 0 && <div className="flex items-center gap-1.5 px-2 py-1 border-b border-gray-200 dark:border-gray-800 overflow-x-auto" role="toolbar" aria-label={tr('Tools for {script}', { script: scriptName(toolScript) })}><span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">{tr('Tools for {script}', { script: scriptName(toolScript) })}</span>{scriptPages.map(p => <button key={p.id} type="button" title={tr(p.hint)} onClick={() => onScriptTools(toolScript, p.id)} className="shrink-0 px-2 h-6 rounded-md border border-gray-200 dark:border-gray-700 text-[11px] text-brand-700 dark:text-brand-300 hover:border-brand-400 whitespace-nowrap">{tr(p.label)}</button>)}</div>}
 
-        <div ref={scrollRef} tabIndex={0} role="listbox" aria-multiselectable="true" aria-activedescendant={current !== null ? `font-glyph-${current}` : undefined} aria-label="Glyphs" className="flex-1 min-h-0 overflow-y-auto custom-scrollbar focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400" onScroll={(e) => { const t = e.currentTarget.scrollTop; scrolled.set(scrollKey, t); setBox(b => ({ ...b, top: t })); }}>
+        <div ref={scrollRef} data-stage tabIndex={0} role="listbox" aria-multiselectable="true" aria-activedescendant={current !== null ? `font-glyph-${current}` : undefined} aria-label="Glyphs" className="flex-1 min-h-0 overflow-y-auto custom-scrollbar focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400" onScroll={(e) => { const t = e.currentTarget.scrollTop; scrolled.set(scrollKey, t); setBox(b => ({ ...b, top: t })); }}>
           {!items.length && <p className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">No glyph matches.</p>}
           <div role="presentation" style={{ height: rowCount * rowH + 16, position: 'relative' }}>
             {view === 'grid' ? Array.from({ length: Math.max(0, last - first) }, (_, k) => first + k).flatMap(row => items.slice(row * cols, row * cols + cols).map((it, c) => {
@@ -323,7 +340,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
               const style = { position: 'absolute', left: 8 + c * (cellW + gap), top: 8 + row * rowH, width: cellW, height: cellH };
               return (
                 <button key={it.key} type="button" {...optionOf(it, selected)} style={style}
-                  onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && onOpen(it.gid)}
+                  onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && !many && onOpen(it.gid)} onContextMenu={(e) => hold(e, idx)}
                   title={it.ghost ? `${String.fromCodePoint(it.cp)} ${hex(it.cp)}: missing. Click to add it.` : `${g.name}${g.unicodes[0] !== undefined ? ` · ${hex(g.unicodes[0])}` : ''} · width ${g.advance}${meta.note ? `\n${meta.note}` : ''}`}
                   className={cn('group flex flex-col rounded-lg border text-left overflow-hidden transition-colors',
                     it.ghost ? 'border-dashed border-gray-300 dark:border-gray-700 text-gray-300 dark:text-gray-700 hover:border-brand-400 hover:text-brand-400'
@@ -345,7 +362,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
               const selected = !it.ghost && sel.has(it.gid);
               const b = g ? inkBounds(project, it.gid) : null;
               return (
-                <button key={it.key} type="button" {...optionOf(it, selected)} onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && onOpen(it.gid)}
+                <button key={it.key} type="button" {...optionOf(it, selected)} onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && !many && onOpen(it.gid)} onContextMenu={(e) => hold(e, idx)}
                   style={{ position: 'absolute', left: 8, right: 8, top: 8 + idx * rowH, height: rowH - 2 }}
                   className={cn('flex items-center gap-3 px-2 rounded-md text-left text-xs', selected ? 'bg-brand-100 dark:bg-brand-900 text-gray-900 dark:text-white' : 'hover:bg-gray-50 dark:hover:bg-gray-900 text-gray-700 dark:text-gray-300', it.ghost && 'text-gray-500 dark:text-gray-400 italic')}>
                   <span className="w-6 h-6 shrink-0">{it.ghost ? String.fromCodePoint(it.cp) : info[it.gid]?.empty ? <span className="text-lg leading-6 text-gray-300 dark:text-gray-700">{charOf(g) || g.meta?.conjunct?.text || ''}</span> : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-6 h-6" />}</span>

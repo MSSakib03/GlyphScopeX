@@ -1,0 +1,183 @@
+// What the Masters, Styles, Export and Actions pages ask of a project with several masters: names
+// and places changed after the fact, one master as a font of its own, and which glyphs vary.
+
+import { checkMasters, nameInstance } from '../fontlab/engine/variable';
+import { mastersOf, masterAsProject, masterProjects, removeMaster, setMasterGlyph, glyphMasterStatus, sameShape } from '../fontlab/engine/masters';
+import { setMeta, setSource } from '../fontlab/engine/source';
+import { setPost } from '../fontlab/engine/edits';
+import { familyName } from '../fontlab/engine/project';
+import { matchContours } from '../fontlab/engine/matchmaker';
+import { runActionSet } from '../fontlab/engine/effects';
+import { fromSegments, ptAt, splitAny, toSegments } from '../fontlab/engine/contourOps';
+
+/** Where a new master usually sits on each axis, how far the axis may go, and where the main master stands. */
+export const PLACES = {
+  wght: { at: 700, min: 1, max: 1000, main: 400 }, wdth: { at: 75, min: 1, max: 1000, main: 100 }, ital: { at: 1, min: 0, max: 1, main: 0 },
+  slnt: { at: -10, min: -90, max: 90, main: 0 }, opsz: { at: 24, min: 1, max: 2000, main: 12 },
+};
+/** Where the main master stands on an axis nobody has used yet: what the font says of itself, else the usual place. */
+export const mainPlace = (p, tag) => {
+  if (tag === 'wght') return p.os2.usWeightClass || 400;
+  // (in twentieths of a point; 0 and 0xFFFF say nothing)
+  if (tag === 'opsz') { const low = p.os2.usLowerOpticalPointSize; return low >= 20 && low < 0xFFFF ? Math.round(low / 20) : PLACES.opsz.main; }
+  return PLACES[tag]?.main ?? 0;
+};
+
+/** Give a master (the main one too) another name; its drawings stay with it. */
+export const renameMaster = (p, from, to) => {
+  const name = String(to || '').trim(); const info = mastersOf(p);
+  if (!name) throw new Error('Give the master a name.');
+  if (name === from) return p;
+  if (info.all.some(m => m.name === name)) throw new Error(`There is already a master called ${name}.`);
+  if (info.mainName === from) return setSource(p, { mainMaster: name });
+  const q = setSource(p, { masters: info.masters.map(m => (m.name === from ? { ...m, name } : m)) });
+  return { ...q, glyphs: q.glyphs.map((g) => {
+    const own = g.meta?.masters; if (!own?.[from]) return g;
+    return { ...g, meta: { ...g.meta, masters: Object.fromEntries(Object.entries(own).map(([n, m]) => [n === from ? name : n, m])) } };
+  }) };
+};
+
+/** Put a master (the main one too) at another place on an axis. The axis ends at the outermost master again. */
+export const moveMaster = (p, name, tag, value) => {
+  const info = mastersOf(p); const main = info.mainName === name;
+  if (!Number.isFinite(value)) throw new Error('Type a number.');
+  const base = info.axes.map(a => (main && a.tag === tag ? { ...a, default: value } : a));
+  const masters = info.masters.map((m) => {
+    // a place that was not written down was the main master's; it stays where it was
+    const location = Object.fromEntries(info.axes.map(a => [a.tag, m.location[a.tag] ?? a.default]));
+    return { ...m, location: m.name === name ? { ...location, [tag]: value } : location };
+  });
+  const place = (l) => base.map(a => l[a.tag]).join();
+  const all = [base.map(a => a.default).join(), ...masters.map(m => place(m.location))];
+  if (new Set(all).size < all.length) throw new Error('Another master already sits there.');
+  const axes = base.map((a) => {
+    const at = [a.default, ...masters.map(m => m.location[a.tag])];
+    return { ...a, min: Math.min(...at), max: Math.max(...at) };
+  });
+  return setSource(p, { axes, masters });
+};
+
+/** Glyphs that stay as the main master has them everywhere in the variable font: their points or parts differ, or no other master has them. */
+export const stayingGlyphs = (p) => {
+  const info = mastersOf(p); if (!info.masters.length) return [];
+  const stay = new Set(checkMasters(masterProjects(p)).problems.map(x => x.gid));
+  p.glyphs.forEach((g, gid) => {
+    if (g.removed) return;
+    if (g.contours?.length && !g.components?.length && !info.masters.some(m => g.meta?.masters?.[m.name])) stay.add(gid);
+    else if (g.components?.length && Object.values(glyphMasterStatus(p, gid)).includes('differs')) stay.add(gid);
+  });
+  return [...stay].sort((a, b) => a - b);
+};
+
+/** The font without its other masters, in one go. */
+const alone = (p) => {
+  const names = new Set(mastersOf(p).masters.map(m => m.name)); if (!names.size) return p;
+  const bare = setMeta(p, p.glyphs.flatMap((g, i) => (g.meta?.masters ? [i] : [])), { masters: undefined });
+  return [...names].reduce(removeMaster, bare);
+};
+
+/** One of the other masters as a static font of its own, named `style` in the family. */
+export const masterFont = (p, name, style = name, weight = null) => {
+  const info = mastersOf(p); const m = info.masters.find(x => x.name === name); if (!m) return p;
+  const own = masterAsProject(p, name, { layout: true }); const raw = { ...own.raw };
+  ['fpgm', 'prep', 'cvt ', 'cvar', 'hdmx', 'LTSH', 'VDMX'].forEach(t => delete raw[t]); // hinting of the main master
+  const at = Object.fromEntries(info.axes.map(a => [a.tag, m.location[a.tag] ?? a.default]));
+  let q = alone({ ...own, raw, glyphs: own.glyphs.map(g => (g.instructions ? { ...g, instructions: null, edited: true } : g)) });
+  q = nameInstance(q, familyName(p), style, { ...(at.wdth !== undefined && { wdth: at.wdth }), wght: weight ?? at.wght ?? p.os2.usWeightClass ?? 400 });
+  return at.slnt ? setPost(q, { italicAngle: at.slnt }) : q;
+};
+
+const plain = (s) => s.toLowerCase().replace(/[\s-]+/g, '');
+/**
+ * The masters that are a weight or a slant of the font, and no other kind of change: { name, weight, italic }.
+ * @param {{ weight: number, italic: boolean }} now  the style the main master is
+ */
+export const styleMasters = (p, now) => {
+  const { axes, masters } = mastersOf(p);
+  return masters.flatMap((m) => {
+    const at = (t) => { const a = axes.find(x => x.tag === t); return a ? m.location[t] ?? a.default : null; };
+    if (axes.some(a => !['wght', 'ital', 'slnt'].includes(a.tag) && at(a.tag) !== a.default)) return [];
+    const wght = axes.find(a => a.tag === 'wght');
+    const weight = wght && at('wght') !== wght.default ? Math.round(at('wght')) : now.weight;
+    const italic = now.italic || !!at('ital') || !!at('slnt') || /italic|oblique/i.test(m.name);
+    return [{ name: m.name, weight, italic }];
+  });
+};
+/** The master somebody drew for a style: the one that sits there, else the one of that name. */
+export const masterForStyle = (list, s) => list.find(m => m.weight === s.weight && m.italic === s.italic) || list.find(m => plain(m.name) === plain(s.name) && !list.some(x => x !== m && x.weight === s.weight && x.italic === s.italic)) || null;
+
+/** Where on a segment a point stands: { t, d }, d = how far off it is. */
+const nearestOn = (seg, q) => {
+  const off = (t) => { const w = ptAt(seg, t); return Math.hypot(w.x - q.x, w.y - q.y); };
+  let t = 0; let d = Infinity; let step = 1 / 24;
+  for (let k = 0; k <= 24; k++) { const e = off(k * step); if (e < d) { d = e; t = k * step; } }
+  for (; step > 1e-4; step /= 2) for (const u of [t - step, t + step]) if (u > 0 && u < 1) { const e = off(u); if (e < d) { d = e; t = u; } }
+  return { t, d };
+};
+const near = (a, b) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
+const kind = (q) => (q.on ? 'o' : q.cubic ? 'c' : 'q');
+/**
+ * A change that only gave an outline points on its curves, or took needless ones away, made in another
+ * master too: the same points on the same part of the same curve. Null when the change did more than that.
+ */
+export const samePoints = (before, after, other) => {
+  if (before.length !== after.length || !sameShape(before, other)) return null;
+  const out = [];
+  for (const [ci, now] of after.entries()) {
+    if (sameShape([before[ci]], [now]) && now.every((q, i) => near(q, before[ci][i]))) { out.push(other[ci]); continue; }
+    const was = toSegments(before[ci]); const there = toSegments(other[ci]);
+    if (!was.length || was.length !== there.length) return null;
+    const cuts = was.map(() => []);
+    for (const q of now) {
+      if (!q.on || was.some(s => near(s.P[0], q))) continue;
+      let best = null; was.forEach((s, i) => { const e = nearestOn(s, q); if (!best || e.d < best.d) best = { i, ...e }; });
+      if (best.d > 1) return null;
+      cuts[best.i].push(best.t);
+    }
+    const cut = (segs) => fromSegments(segs.flatMap((s, i) => (cuts[i].length ? splitAny(s, cuts[i]) : [s])));
+    const full = cut(was); const twin = cut(there); if (full.length !== twin.length) return null;
+    // the points that are left, in their order round the contour
+    const n = full.length; const fits = (q, i) => kind(q) === kind(full[i]) && near(q, full[i]);
+    let got = null;
+    for (let from = 0; from < n && !got; from++) {
+      if (!fits(now[0], from)) continue;
+      const take = []; let k = 0;
+      for (const q of now) { while (k < n && !fits(q, (from + k) % n)) k++; if (k === n) break; take.push((from + k) % n); k++; }
+      if (take.length === now.length) got = take;
+    }
+    if (!got) return null;
+    out.push(got.map((i, k) => ({ ...now[k], x: Math.round(twin[i].x), y: Math.round(twin[i].y) })));
+  }
+  return out;
+};
+
+/**
+ * A list of actions, on glyphs that have other masters too. Where the change would leave a glyph with other points
+ * than its masters, the same is done in them; what still doesn't fit is told in `lost`.
+ * @param {object} p  the font as it is shown  @param {object} [whole]  the project, when another master than the main one is shown
+ * @returns {{ project, changed: number[], failed: number[], lost: number[] }}
+ */
+export const runInMasters = (p, steps, gids, whole = p) => {
+  const res = runActionSet(p, steps, gids); const { masters } = mastersOf(p);
+  if (!masters.length) return { ...res, lost: [] };
+  // another master is shown: it has to fit the main one, which this change leaves alone
+  if (whole !== p) return { ...res, lost: res.changed.filter(i => whole.glyphs[i] && sameShape(whole.glyphs[i].contours, p.glyphs[i].contours) && !sameShape(whole.glyphs[i].contours, res.project.glyphs[i].contours)) };
+  const fits = (q, i, name) => glyphMasterStatus(q, i)[name] === 'same';
+  const off = new Map(masters.map(({ name }) => [name, res.changed.filter(i => p.glyphs[i]?.contours.length && fits(p, i, name) && !fits(res.project, i, name))]));
+  const lost = new Set(); let q = res.project;
+  // a glyph varies only when every master fits, so it is changed in all of them or in none
+  const made = new Map();
+  off.forEach((ids, name) => {
+    if (!ids.length) return;
+    const there = runActionSet(masterAsProject(p, name), steps, ids).project;
+    ids.forEach((i) => {
+      const want = q.glyphs[i].contours; const g = there.glyphs[i]; const had = p.glyphs[i].meta.masters[name];
+      // new points go where the main master got them; a change of shape is made there by itself
+      let contours = samePoints(p.glyphs[i].contours, want, had.contours); let { advance } = had;
+      if (!contours || !sameShape(contours, want)) { contours = sameShape(g.contours, want) ? g.contours : matchContours(want, g.contours)?.contours; advance = g.advance; }
+      if (contours && sameShape(contours, want)) made.set(i, [...(made.get(i) || []), { name, contours, advance }]); else lost.add(i);
+    });
+  });
+  made.forEach((list, i) => { if (!lost.has(i)) q = list.reduce((acc, m) => setMasterGlyph(acc, i, m.name, m), q); });
+  return { ...res, project: q, lost: [...lost] };
+};

@@ -9,6 +9,9 @@
 import { Writer } from './binary';
 import { readSfnt, writeSfnt } from './sfnt';
 import { readClassDef, readCoverage } from './layout';
+import { readCmap } from './tables/cmap';
+import { readMaxp, readPost } from './tables/basic';
+import { SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
 
 const EXT = { GSUB: 7, GPOS: 9 };
 const clampI16 = (v) => Math.max(-32768, Math.min(32767, v));
@@ -290,7 +293,10 @@ export const readLayout = (bytes, tag) => {
 };
 
 /** The most glyphs a rule of the table looks at: what it changes and what has to follow (OS/2 usMaxContext). */
-export const maxContext = (bytes, tag) => {
+export const maxContext = (bytes, tag) => { try { return longestRule(bytes, tag); } catch { return 0; } }; // of a damaged table: only a hint
+/** Whether the rules of a GSUB or GPOS table can be read. */
+export const layoutReads = (bytes, tag) => { try { longestRule(bytes, tag); return true; } catch { return false; } };
+const longestRule = (bytes, tag) => {
   if (!bytes) return 0;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const u16 = (p) => v.getUint16(p);
   let most = 0; const see = (n) => { if (n > most) most = n; };
@@ -331,7 +337,7 @@ const pickScript = (scripts, tag) => {
  * @param {'GSUB'|'GPOS'} tag
  * @param {{ glyphOffset: number, scale?: number, markClassOffset?: number, markSetOffset?: number }} opts
  */
-export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset = 0, markSetOffset = 0, owners = {} }) => {
+export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset = 0, markSetOffset = 0, owners = {}, expand = null }) => {
   if (!b) return a || null;
   const A = readLayout(a, tag);
   const bCopy = b.slice();
@@ -344,6 +350,7 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
     ...A.lookups.map(l => ({ ...l, blob: 0 })),
     ...B0.lookups.map(l => ({
       ...l, blob: 1,
+      ...(expand && { subtables: l.subtables.flatMap(p => expand(l.type, p) || [p]) }), // new ones come as their bytes
       flag: (l.flag & 0xFF00) && markClassOffset ? ((((l.flag >> 8) + markClassOffset) & 0xFF) << 8) | (l.flag & 0xFF) : l.flag,
       markSet: l.markSet === null ? null : l.markSet + markSetOffset,
     })),
@@ -449,7 +456,10 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
   w.pad(4);
   blobAt[1] = w.pos;
   w.bytes(bCopy);
-  extFixups.forEach(f => w.setU32(f.at, blobAt[f.blob] + f.pos - f.ext));
+  extFixups.forEach((f) => {
+    if (typeof f.pos === 'number') { w.setU32(f.at, blobAt[f.blob] + f.pos - f.ext); return; }
+    w.pad(2); w.setU32(f.at, w.pos - f.ext); w.bytes(f.pos);
+  });
   if (nVar) {
     w.pad(4);
     const at = w.pos; const offset = varied === A ? 0 : A.lookups.length; w.setU32(10, at);
@@ -469,6 +479,88 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
     });
   }
   return w.toBytes();
+};
+
+// --- glyphs that stand in for others ---------------------------------------------------------
+/**
+ * A GPOS table in which forms of letters are kerned and carry marks as the letters do (pair
+ * lookups and mark-to-base ones; what a form has of its own stays).
+ * @param {Uint8Array} gpos
+ * @param {Map<number, number>} like  a form → the glyph it stands in for
+ */
+export const placedAlike = (gpos, like, places = new Map()) => {
+  const v = new DataView(gpos.buffer, gpos.byteOffset, gpos.byteLength); const u16 = (p) => v.getUint16(p); const MOST = 60000;
+  const forms = new Map(); like.forEach((of, g) => (forms.get(of) || forms.set(of, []).get(of)).push(g));
+  const formsOf = (g, has) => (forms.get(g) || []).filter(f => !has(f));
+  const twins = new Map(); places.forEach((m, g) => { if (!like.has(g)) (twins.get(m.of) || twins.set(m.of, []).get(m.of)).push([g, m]); });
+  // the forms of a letter that take its place for marks, each with that place as it is there
+  const placed = (g, has, a) => [...formsOf(g, has).map(f => [f, a(null)]), ...(twins.get(g) || []).filter(([f]) => !has(f)).map(([f, m]) => [f, a(m)])];
+  const moved = (a, m) => {
+    if (!a || !m?.x) return a;
+    const from = new DataView(a.buffer, a.byteOffset, 4); const out = new Uint8Array(4); const to = new DataView(out.buffer);
+    [m.x, m.y].forEach(([k, d], i) => to.setInt16(i * 2, Math.round(from.getInt16(i * 2) * k + d))); return out;
+  };
+  const pairs = (s) => {
+    const [f1, f2] = [u16(s + 4), u16(s + 6)]; const [n1, n2] = [valueSize(f1), valueSize(f2)]; const cov = readCoverage(gpos, s + u16(s + 2)); const covered = new Set(cov);
+    const varies = !!((f1 | f2) & 0xF0); // values that vary have offsets from their own place: those stay as they are, and the forms get the plain values before them
+    const [g1, g2] = varies ? [f1 & 0xF, f2 & 0xF] : [f1, f2]; const plain = (q) => [...gpos.subarray(q, q + valueSize(g1)), ...gpos.subarray(q + n1, q + n1 + valueSize(g2))];
+    if (u16(s) === 1) {
+      const rows = []; let any = false; // { firsts, recs }
+      cov.forEach((g, i) => {
+        const set = s + u16(s + 10 + i * 2); const own = Array.from({ length: u16(set) }, (_, k) => set + 2 + k * (2 + n1 + n2)); const has = new Set(own.map(u16));
+        const more = own.flatMap(q => formsOf(u16(q), x => has.has(x)).map(f => [f, plain(q + 2)])); const firsts = formsOf(g, x => covered.has(x));
+        if (more.length || firsts.length) any = true;
+        const all = own.map(q => [u16(q), plain(q + 2)]);
+        if (!varies) rows.push({ firsts: [g, ...firsts], recs: [...all, ...more] });
+        else { if (more.length) rows.push({ firsts: [g], recs: more }); if (firsts.length) rows.push({ firsts, recs: [...all, ...more] }); }
+      });
+      if (!any) return null;
+      const chunks = []; let size = Infinity;
+      rows.forEach((row) => { const bytes = 2 + row.recs.length * (2 + valueSize(g1) + valueSize(g2)) + row.firsts.length * 4; if (size + bytes > MOST) { chunks.push([]); size = 0; } chunks[chunks.length - 1].push(row); size += bytes; });
+      return [...chunks.map((list) => {
+        const w = new Writer(4096); const firsts = list.flatMap((row, k) => row.firsts.map(g => [g, k])).sort((a, b) => a[0] - b[0]);
+        w.u16(1).u16(0).u16(g1).u16(g2).u16(firsts.length); const rec = firsts.map(() => { const at = w.pos; w.u16(0); return at; });
+        w.setU16(2, w.pos); writeCoverage(w, firsts.map(x => x[0]));
+        const at = list.map(({ recs }) => { const p = w.pos; w.u16(recs.length); recs.sort((a, b) => a[0] - b[0]).forEach(([r, value]) => w.u16(r).bytes(value)); return p; });
+        firsts.forEach(([, k], i) => w.setU16(rec[i], at[k]));
+        return w.toBytes();
+      }), ...(varies ? [s] : [])];
+    }
+    const [c1, c2] = [readClassDef(gpos, s + u16(s + 8)), readClassDef(gpos, s + u16(s + 10))]; const firsts = cov.flatMap(g => formsOf(g, x => covered.has(x)).map(f => [f, c1.get(g) || 0]));
+    const seconds = [...c2].flatMap(([g, c]) => formsOf(g, x => c2.has(x)).map(f => [f, c]));
+    if (!firsts.length && !seconds.length) return null;
+    const w = new Writer(4096); const [rows, cols] = [u16(s + 12), u16(s + 14)];
+    w.u16(2).u16(0).u16(g1).u16(g2).u16(0).u16(0).u16(rows).u16(cols);
+    for (let k = 0; k < rows * cols; k++) w.bytes(plain(s + 16 + k * (n1 + n2)));
+    w.setU16(2, w.pos); writeCoverage(w, [...(varies ? [] : cov), ...firsts.map(x => x[0])]);
+    if (w.pos > 0xFFFF) return null;
+    w.setU16(8, w.pos); writeClassDef(w, new Map([...c1, ...firsts]));
+    if (w.pos > 0xFFFF) return null;
+    w.setU16(10, w.pos); writeClassDef(w, new Map([...c2, ...seconds]));
+    if (varies && !firsts.length) return null;
+    return [w.toBytes(), ...(varies ? [s] : [])];
+  };
+  const markPlaces = (s) => {
+    if (u16(s) !== 1) return null;
+    const mc = readCoverage(gpos, s + u16(s + 2)); const bc = readCoverage(gpos, s + u16(s + 4)); const n = u16(s + 6); const ma = s + u16(s + 8); const ba = s + u16(s + 10); const at = (q) => gpos.subarray(q + 2, q + 6);
+    const marks = mc.map((g, i) => [g, u16(ma + 2 + i * 4), at(ma + u16(ma + 4 + i * 4))]); const bases = bc.map((g, i) => [g, Array.from({ length: n }, (_, k) => { const off = u16(ba + 2 + (i * n + k) * 2); return off ? at(ba + off) : null; })]);
+    const [ms, bs] = [new Set(mc), new Set(bc)]; const newMarks = marks.flatMap(([g, c, a]) => placed(g, x => ms.has(x), m => moved(a, m)).map(([f, to]) => [f, c, to])); const newBases = bases.flatMap(([g, list]) => placed(g, x => bs.has(x), m => list.map(a => moved(a, m))));
+    const write = (m, all) => {
+      if (!m.length || !all.length || m.length * 12 > MOST / 2) return [];
+      const step = Math.max(1, Math.floor((MOST - m.length * 12) / (4 + n * 8))); const out = []; m.sort((a, b) => a[0] - b[0]); all.sort((a, b) => a[0] - b[0]);
+      for (let i = 0; i < all.length; i += step) {
+        const b = all.slice(i, i + step); const w = new Writer(4096); const anchor = (from, rec, a) => { w.setU16(rec, w.pos - from); w.u16(1).bytes(a); };
+        w.u16(1).u16(0).u16(0).u16(n).u16(0).u16(0); w.setU16(2, w.pos); writeCoverage(w, m.map(x => x[0])); w.setU16(4, w.pos); writeCoverage(w, b.map(x => x[0]));
+        const m0 = w.pos; w.setU16(8, m0); w.u16(m.length); const mr = m.map(([, c]) => { w.u16(c); const p = w.pos; w.u16(0); return p; }); m.forEach(([, , a], k) => anchor(m0, mr[k], a));
+        const b0 = w.pos; w.setU16(10, b0); w.u16(b.length); const br = b.map(() => { const p = w.pos; for (let k = 0; k < n; k++) w.u16(0); return p; }); b.forEach(([, list], k) => list.forEach((a, c) => { if (a) anchor(b0, br[k] + c * 2, a); }));
+        out.push(w.toBytes());
+      }
+      return out;
+    };
+    const more = [...write([...marks], newBases), ...write(newMarks, [...bases, ...newBases])];
+    return more.length ? [s, ...more] : null;
+  };
+  return mergeLayout('GPOS', null, gpos, { glyphOffset: 0, expand: (type, s) => (type === 2 ? pairs(s) : type === 4 ? markPlaces(s) : null) });
 };
 
 // --- GDEF ----------------------------------------------------------------------------------
@@ -540,7 +632,7 @@ export const mergeGdef = (a, b, glyphOffset, scale = 1) => {
 };
 
 // --- the old 'kern' table --------------------------------------------------------------------
-/** Horizontal pairs of a Windows 'kern' table (format 0 subtables). */
+/** Horizontal pairs of a Windows 'kern' table: lists of pairs (format 0) and values by class (format 2). */
 export const readKernPairs = (bytes) => {
   const pairs = new Map();
   if (!bytes || bytes.length < 4) return pairs;
@@ -558,27 +650,78 @@ export const readKernPairs = (bytes) => {
         const key = (v.getUint16(q) << 16) | v.getUint16(q + 2);
         pairs.set(key, (cov & 8 ? 0 : pairs.get(key) || 0) + v.getInt16(q + 4));
       }
+    } else if (format === 2 && horizontal && !minimum && !cross && p + 14 <= bytes.length) {
+      // each glyph has the place of its class: a row's start for the left one, a step along it for the right one
+      const values = v.getUint16(p + 12);
+      const classes = (at) => {
+        const out = new Map(); if (at + 4 > bytes.length) return out;
+        const first = v.getUint16(at); const count = v.getUint16(at + 2);
+        for (let i = 0; i < count && at + 6 + i * 2 <= bytes.length; i++) { const place = v.getUint16(at + 4 + i * 2); (out.get(place) || out.set(place, []).get(place)).push(first + i); }
+        return out;
+      };
+      const rights = classes(p + v.getUint16(p + 10));
+      classes(p + v.getUint16(p + 8)).forEach((ls, row) => rights.forEach((rs, step) => {
+        const at = p + row + step; const val = row + step >= values && at + 2 <= bytes.length ? v.getInt16(at) : 0;
+        if (val || cov & 8) ls.forEach(l => rs.forEach((r) => { const key = (l << 16) | r; pairs.set(key, (cov & 8 ? 0 : pairs.get(key) || 0) + val); }));
+      }));
     }
     p += len || 6;
   }
   return pairs;
 };
 
-/** PairPos format 1 subtables (XAdvance on the first glyph), split to stay under 64 KB. */
-export const pairPosSubtables = (byLeft) => {
+// digits read left to right in every script but N'Ko and Adlam
+const LTR_DIGIT = /(?![\u07C0-\u07C9\u{1E950}-\u{1E959}])\p{Nd}/u;
+/**
+ * Tells the pairs that stand in right-to-left text, by glyph id: their second glyph is on the left
+ * of the first, so closing them up moves the first one as well as shortening its advance.
+ * @param {{ name: string, unicodes: number[] }[]} glyphs
+ * @returns {(left: number, right: number) => boolean}
+ */
+export const rightToLeftPairs = (glyphs) => {
+  const known = new Map(); let byName = null;
+  const read = (g) => {
+    if (!g) return '';
+    let from = g;
+    if (!g.unicodes?.length) { // a form (reh.fina) reads as the letter it is of
+      byName ||= new Map(glyphs.filter(x => x?.unicodes?.length).map(x => [x.name, x]));
+      const root = byName.get((g.name || '').split('.')[0]);
+      if (!root) return SCRIPT_BY_ID[scriptOfName(g.name || '')]?.dir === 'rtl' ? 'rtl' : '';
+      from = root;
+    }
+    if (from.unicodes.some(cp => LTR_DIGIT.test(String.fromCodePoint(cp)))) return 'digit';
+    return from.unicodes.some(cp => SCRIPT_BY_ID[scriptOf(cp)]?.dir === 'rtl') ? 'rtl' : '';
+  };
+  const dir = (gid) => { if (!known.has(gid)) known.set(gid, read(glyphs[gid])); return known.get(gid); };
+  return (l, r) => { const a = dir(l); const b = dir(r); return a !== 'digit' && b !== 'digit' && (a === 'rtl' || b === 'rtl'); };
+};
+
+/**
+ * PairPos format 1 subtables, split to stay under 64 KB: the value is on the first glyph's advance,
+ * and in a pair that `rtl` tells (see rightToLeftPairs) on its place too.
+ */
+export const pairPosSubtables = (byLeft, rtl = null) => {
+  if (rtl) {
+    const parts = [new Map(), new Map()];
+    byLeft.forEach((list, l) => list.forEach((pair) => { const to = parts[rtl(l, pair[0]) ? 1 : 0]; (to.get(l) || to.set(l, []).get(l)).push(pair); }));
+    return parts.flatMap((m, k) => (m.size ? pairSets(m, !!k) : []));
+  }
+  return pairSets(byLeft, false);
+};
+const pairSets = (byLeft, moved) => {
   const lefts = [...byLeft.keys()].sort((x, y) => x - y);
   const chunks = []; let cur = []; let size = 0;
-  lefts.forEach(l => { const s = 2 + 2 + byLeft.get(l).length * 4 + 4; if (size + s > 60000 && cur.length) { chunks.push(cur); cur = []; size = 0; } cur.push(l); size += s; });
+  lefts.forEach(l => { const s = 2 + 2 + byLeft.get(l).length * (moved ? 6 : 4) + 4; if (size + s > 60000 && cur.length) { chunks.push(cur); cur = []; size = 0; } cur.push(l); size += s; });
   if (cur.length) chunks.push(cur);
   return chunks.map(ls => {
     const w = new Writer(1024);
-    w.u16(1).u16(0).u16(4).u16(0).u16(ls.length);
+    w.u16(1).u16(0).u16(moved ? 5 : 4).u16(0).u16(ls.length);
     const setRec = ls.map(() => { const at = w.pos; w.u16(0); return at; });
     w.setU16(2, w.pos); w.u16(1).u16(ls.length); ls.forEach(l => w.u16(l));
     ls.forEach((l, i) => {
       w.setU16(setRec[i], w.pos);
       const recs = byLeft.get(l).slice().sort((x, y) => x[0] - y[0]);
-      w.u16(recs.length); recs.forEach(([r, val]) => w.u16(r).i16(val));
+      w.u16(recs.length); recs.forEach(([r, val]) => { w.u16(r); if (moved) w.i16(val); w.i16(val); });
     });
     return w.toBytes();
   });
@@ -696,34 +839,46 @@ export const writeLayout = (tag, scriptTags, features, list) => {
   return w.toBytes();
 };
 
-/** A GPOS table with one 'kern' feature holding the pairs of an old 'kern' table. */
-export const kernToGpos = (kernBytes, scriptTags = ['DFLT', 'latn']) => {
+/** A GPOS table with one 'kern' feature holding the pairs of an old 'kern' table (`rtl`: see pairPosSubtables). */
+export const kernToGpos = (kernBytes, scriptTags = ['DFLT', 'latn'], rtl = null) => {
   const pairs = readKernPairs(kernBytes);
   if (!pairs.size) return null;
   const byLeft = new Map();
   pairs.forEach((val, key) => { if (!val) return; const l = key >>> 16; const r = key & 0xFFFF; (byLeft.get(l) || byLeft.set(l, []).get(l)).push([r, val]); });
   if (!byLeft.size) return null;
-  return writeLayout('GPOS', scriptTags, [{ tag: 'kern', lookups: [0] }], [{ type: 2, subtables: pairPosSubtables(byLeft) }]);
+  return writeLayout('GPOS', scriptTags, [{ tag: 'kern', lookups: [0] }], [{ type: 2, subtables: pairPosSubtables(byLeft, rtl) }]);
 };
 
 /**
  * Tables whose kerning is only in the old 'kern' table get it as a GPOS 'kern' feature, which
  * every shaper reads (next to the marks and the rest a GPOS may already hold).
  */
-export const kernAsGpos = (raw) => {
+export const kernAsGpos = (raw, rtl = null, tags = []) => {
   if (!raw.kern || readLayout(raw.GPOS, 'GPOS').features.some(f => f.tag === 'kern')) return raw;
   const scripts = ['GSUB', 'GPOS'].flatMap(t => readLayout(raw[t], t).scripts.map(s => s.tag));
-  const gpos = kernToGpos(raw.kern, [...new Set(['DFLT', 'latn', ...scripts])]);
+  const gpos = kernToGpos(raw.kern, [...new Set(['DFLT', 'latn', ...tags, ...scripts])], rtl);
   if (!gpos) return raw;
   const { kern, ...rest } = raw; // eslint-disable-line no-unused-vars
   return { ...rest, GPOS: raw.GPOS ? mergeLayout('GPOS', raw.GPOS, gpos, { glyphOffset: 0 }) : gpos };
+};
+
+/** The glyphs of a font file as far as their direction goes: names and characters. */
+const namedGlyphs = (tables) => {
+  const n = readMaxp(tables.get('maxp')).numGlyphs; let names = [];
+  if (tables.has('post')) try { ({ names } = readPost(tables.get('post'), n)); } catch { /* without names the characters tell */ }
+  const glyphs = Array.from({ length: n }, (_, i) => ({ name: names[i] || '', unicodes: [] }));
+  if (tables.has('cmap')) readCmap(tables.get('cmap')).map.forEach((g, cp) => glyphs[g]?.unicodes.push(cp));
+  return glyphs;
 };
 
 /** The same for a font file (before it is subset, so the pairs travel with the glyphs). */
 export const kernAsGposFile = (buffer) => {
   const { tables, flavor } = readSfnt(buffer);
   if (!tables.has('kern')) return buffer;
-  const raw = kernAsGpos(Object.fromEntries(tables));
+  let glyphs = null; // read only when there are pairs to place
+  // Hebrew text takes positions only from a table that names its script
+  const hebrew = tables.has('cmap') && readCmap(tables.get('cmap')).map.has(0x05D0);
+  const raw = kernAsGpos(Object.fromEntries(tables), (l, r) => { glyphs ||= rightToLeftPairs(namedGlyphs(tables)); return glyphs(l, r); }, hebrew ? ['hebr'] : []);
   if (raw.kern) return buffer;
   tables.delete('kern'); tables.set('GPOS', raw.GPOS);
   return writeSfnt(tables, flavor);

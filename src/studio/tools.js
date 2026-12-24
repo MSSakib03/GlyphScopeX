@@ -2,6 +2,7 @@
 // each does with the mouse and keys (`how`, for the help panel).
 
 import { useEffect, useRef } from 'react';
+import { focusStage } from './useDismiss';
 import {
   MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Eraser, Grid2x2, Waypoints, Brush, Hexagon,
   RotateCw, Scaling, Anchor, ImagePlus, MoveHorizontal, Columns2, UnfoldHorizontal, Tangent,
@@ -37,7 +38,7 @@ export const useTakesFocus = () => {
   useEffect(() => {
     const el = ref.current; const was = document.activeElement;
     (el?.querySelector('[data-first]') || el)?.focus({ preventScroll: true });
-    return () => { const now = document.activeElement; if (was?.isConnected && was !== document.body && (!now || now === document.body || el?.contains(now))) was.focus({ preventScroll: true }); };
+    return () => { const now = document.activeElement; if (now && now !== document.body && !el?.contains(now)) return; if (was?.isConnected && was !== document.body) was.focus({ preventScroll: true }); else focusStage(); };
   }, []);
   return ref;
 };
@@ -59,11 +60,11 @@ export const TOOLS = [
   { id: 'stroke', name: 'Stroke', label: 'Stroke: bend painted strokes, change their width or brush', icon: Tangent, keys: 'L', group: 'paint', about: 'Every brush stroke remembers the hand’s line. Bend it, make it thicker or give it another brush, in this letter or in the whole font.',
     how: [['Click a stroke', 'pick it'], ['Drag a round point', 'bend the stroke there'], ['Drag the stroke', 'move it'], ['Double-click the line', 'add a point to bend by'], ['Delete', 'remove the stroke'], ['Width and brush, at the top', 'change it; Same for: Letter or Font spreads it']] },
   { id: 'pencil', name: 'Pencil', label: 'Pencil: draw a shape freehand', icon: Pencil, keys: 'N', group: 'paint', about: 'Draw the edge of a shape by hand; it is smoothed into curves.',
-    how: [['Drag round the shape', 'it closes by itself'], ['Smoothing, at the top', 'fewer or more points']] },
+    how: [['Drag round the shape', 'it closes by itself'], ['Draw in the middle of a shape', 'cut a hole in it'], ['Smoothing, at the top', 'fewer or more points']] },
   { id: 'eraser', name: 'Eraser', label: 'Eraser: rub out part of the outline', icon: Eraser, keys: 'Shift+E', group: 'paint', about: 'Rub out ink.', how: [['Drag', 'erase'], ['Width, at the top', 'size of the eraser']] },
   { id: 'rect', name: 'Rectangle', label: 'Rectangle', icon: Square, keys: 'U', group: 'shape', about: 'Stems and bars. Near a width the font already uses, the rectangle snaps to it.',
     how: [['Drag', 'draw it'], ['Shift', 'square'], ['Alt', 'from the centre'], ['Corner radius, at the top', 'round corners']] },
-  { id: 'ellipse', name: 'Ellipse', label: 'Ellipse', icon: Circle, keys: 'O', group: 'shape', about: 'Dots and bowls.', how: [['Drag', 'draw it'], ['Shift', 'circle'], ['Alt', 'from the centre']] },
+  { id: 'ellipse', name: 'Ellipse', label: 'Ellipse', icon: Circle, keys: 'O', group: 'shape', about: 'Dots and bowls.', how: [['Drag', 'draw it'], ['In the middle of a shape', 'cut a hole in it'], ['Shift', 'circle'], ['Alt', 'from the centre']] },
   { id: 'polygon', name: 'Polygon', label: 'Polygon and star', icon: Hexagon, keys: 'Y', group: 'shape', about: 'Triangles, stars and the like.', how: [['Drag from the centre', 'draw it'], ['Shift', 'upright'], ['Sides and Star, at the top', 'its form']] },
   { id: 'scale', name: 'Scale', label: 'Scale', icon: Scaling, keys: 'S', group: 'change', about: 'Resize the selected points, or the whole letter.', how: [['Drag away from the centre', 'bigger'], ['Shift', 'keep proportions']] },
   { id: 'rotate', name: 'Rotate', label: 'Rotate', icon: RotateCw, keys: 'R', group: 'change', about: 'Turn the selected points, or the whole letter.', how: [['Drag round the centre', 'turn'], ['Shift', '15° steps']] },

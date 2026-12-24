@@ -3,7 +3,8 @@ import toast from 'react-hot-toast';
 import { CheckCircle2, AlertTriangle, PenTool, Wand2, Loader2 } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { CLUSTER_FORM, everydayClusters, testConjuncts, makeConjunct } from './engine/conjuncts';
+import { CLUSTER_FORM, conjunctGlyph, everydayClusters, testConjuncts, makeConjunct } from './engine/conjuncts';
+import { makeConjuncts } from './engine/conjunctBuilder';
 import { SCRIPT_BY_ID } from './engine/scripts';
 
 import { fieldCls, panelCls } from './labUtils';
@@ -40,7 +41,13 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
   // A glyph and rule for each conjunct that breaks; the new glyphs go at the end of the font, in order
   const make = (list, { draw = false } = {}) => {
     let q = project; const made = [];
-    list.forEach(r => { const out = makeConjunct(q, r); if (out) { q = out.project; made.push(out.gid); } });
+    list.forEach((r) => {
+      // built from its letters and following them; what that can't build starts as the letters side by side
+      const built = makeConjuncts(q, [r.text], { shaped: new Map([[r.text, r]]) });
+      if (built.gids.length) { q = built.project; made.push(built.gids[0]); return; }
+      if (built.kept && conjunctGlyph(q, r.text) >= 0) return;
+      const out = makeConjunct(q, r); if (out) { q = out.project; made.push(out.gid); }
+    });
     if (!made.length) { toast.error('Nothing to make: the glyph and its rule are there already, or a letter is missing.'); return; }
     apply(() => q, list.length === 1 ? `Made the conjunct ${list[0].text}` : `Made ${plural(made.length, 'conjunct')}`);
     if (draw && made.length === 1) onEditGlyph?.(made[0]);
@@ -89,7 +96,7 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
         </ul>
       )}
       <div className="flex gap-1.5">
-        <input value={extra} onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addOwn(); }} placeholder={script === 'Beng' ? 'Test more: ক্ষ্ম ন্ত্র …' : `Test more: ${base.slice(0, 2).join(' ')} …`} aria-label="More conjuncts to test" className={cn(fieldCls, 'text-sm')} />
+        <input value={extra} onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addOwn(); }} placeholder={script === 'Beng' ? 'Test more: ক্ষ্ম ন্ত্র …' : `Test more: ${base.slice(0, 2).join(' ')} …`} aria-label="More conjuncts to test" dir="auto" className={cn(fieldCls, 'text-sm')} />
         <Button size="sm" variant="secondary" onClick={addOwn} disabled={!extra.trim()}>Test</Button>
       </div>
     </div>

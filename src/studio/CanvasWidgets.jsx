@@ -18,19 +18,19 @@ const box = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 
 const num = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!mt-0 !py-0.5 w-[3.6rem] text-center' };
 
 /** Name, code point, side bearings and width of the glyph being drawn. */
-export const GlyphWidget = ({ g, advance, lsb, rsb, onSpacing, onStep, upNext, onOpenGlyph, room = 999 }) => {
+export const GlyphWidget = ({ g, advance, lsb, rsb, onSpacing, onStep, upNext, onOpenGlyph, room = 999, low = false }) => {
   const t = useT();
   const title = useCharName(g.unicodes[0]) || (g.meta?.conjunct?.text ? `${t('Conjunct')} ${g.meta.conjunct.text}` : g.name);
   return (
-    <div className={cn(box, 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 px-3 h-10 max-w-[calc(100%-1rem)]')} role="group" aria-label={t('Glyph')}>
-      <button type="button" onClick={() => onStep(-1)} title={`${t('Previous glyph')} (,)`} aria-label={t('Previous glyph')} className="text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white">‹</button>
+    <div className={cn(box, low ? 'absolute bottom-1 right-1 z-10 flex items-center gap-1 px-1 h-8' : 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 px-1.5 h-10 max-w-[calc(100%-1rem)]')} role="group" aria-label={t('Glyph')}>
+      <button type="button" onClick={() => onStep(-1)} title={`${t('Previous glyph')} (,)`} aria-label={t('Previous glyph')} className="shrink-0 w-7 h-7 -mr-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white">‹</button>
       <span className="text-xl leading-none text-gray-900 dark:text-white">{charOf(g) || g.meta?.conjunct?.text || ''}</span>
-      <span className={cn('min-w-0 leading-tight max-sm:hidden', room < 620 && 'hidden')}><span className="block truncate max-w-[11rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{title}</span><span className="block truncate max-w-[11rem] text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{[title !== g.name && g.name, g.unicodes[0] !== undefined && hex(g.unicodes[0])].filter(Boolean).join(' · ') || t('No character')}</span></span>
-      {lsb !== null && room >= 400 && <NumberField label="⇤" ariaLabel={t('Left side')} title={t('Left side')} value={lsb} onChange={(v) => onSpacing({ lsb: v, rsb })} {...num} />}
-      <NumberField label="↔" ariaLabel={t('Width')} title={t('Width')} value={advance ?? g.advance} min={0} onChange={(v) => onSpacing({ advance: v })} {...num} />
-      {rsb !== null && room >= 400 && <NumberField label="⇥" ariaLabel={t('Right side')} title={t('Right side')} value={rsb} onChange={(v) => onSpacing({ lsb, rsb: v })} {...num} />}
-      <button type="button" onClick={() => onStep(1)} title={`${t('Next glyph')} (.)`} aria-label={t('Next glyph')} className="text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white">›</button>
-      {upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="flex items-center gap-1 h-7 px-2.5 -mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none">{upNext.ch}</span><ArrowRight size={12} /></button>}
+      <span className={cn('min-w-0 leading-tight max-sm:hidden', (low || room < 620) && 'hidden')}><span className="block truncate max-w-[11rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{title}</span><span className="block truncate max-w-[11rem] text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{[title !== g.name && g.name, g.unicodes[0] !== undefined && hex(g.unicodes[0])].filter(Boolean).join(' · ') || t('No character')}</span></span>
+      {!low && lsb !== null && room >= 400 && <NumberField label="⇤" ariaLabel={t('Left side')} title={t('Left side')} value={lsb} onChange={(v) => onSpacing({ lsb: v, rsb })} {...num} />}
+      {!low && <NumberField label="↔" ariaLabel={t('Width')} title={t('Width')} value={advance ?? g.advance} min={0} onChange={(v) => onSpacing({ advance: v })} {...num} />}
+      {!low && rsb !== null && room >= 400 && <NumberField label="⇥" ariaLabel={t('Right side')} title={t('Right side')} value={rsb} onChange={(v) => onSpacing({ lsb, rsb: v })} {...num} />}
+      <button type="button" onClick={() => onStep(1)} title={`${t('Next glyph')} (.)`} aria-label={t('Next glyph')} className="shrink-0 w-7 h-7 -ml-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white">›</button>
+      {!low && upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="flex items-center gap-1 h-7 px-2.5 -mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none">{upNext.ch}</span><ArrowRight size={12} /></button>}
     </div>
   );
 };
@@ -57,7 +57,7 @@ export const VariationsWidget = ({ project, gid, frame, top }) => {
     <div style={{ top }} className={cn(box, 'absolute right-12 z-10 w-44 p-2 space-y-1.5 max-sm:hidden')} role="group" aria-label={t('Variations')}>
       <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"><SlidersHorizontal size={11} /> {t('Variations')}</span>
       {made ? <svg viewBox={`${made.advance / 2 - w / 2} ${-frame.top} ${w} ${h}`} className="w-full h-20 text-gray-950 dark:text-white"><path d={contoursToPath(made.contours, 1)} transform="scale(1,-1)" fill="currentColor" /></svg>
-        : <p className="text-[11px] text-amber-600">{t('Its points don’t match the main master')}</p>}
+        : <p className="text-[11px] text-amber-700 dark:text-amber-400">{t('Its points don’t match the main master')}</p>}
       {info.axes.map(a => (
         <label key={a.tag} className="flex items-center gap-1.5 text-[10px] text-gray-500 dark:text-gray-400"><span className="w-10 truncate" title={a.name}>{a.name || a.tag}</span>
           <input type="range" min={a.min} max={a.max} step={(a.max - a.min) / 100 || 1} value={loc[a.tag] ?? a.default} onChange={(e) => setLoc(l => ({ ...l, [a.tag]: Number(e.target.value) }))} className="flex-1 min-w-0 accent-brand-600" /><span className="w-7 text-right tabular-nums">{Math.round(loc[a.tag] ?? a.default)}</span></label>
@@ -119,8 +119,9 @@ export const StartCard = ({ tool, drawn, hasPicture, onBrush, onDraw, onPicture,
 };
 
 /** The right-click menu: rows of [label, action, disabled?] or '-'. */
-export const CanvasMenu = ({ x, y, rows, onClose }) => {
+export const CanvasMenu = ({ x, y, rows, held = false, onClose }) => {
   const t = useT();
+  const pressed = useRef(!held); // opened under a resting finger: lifting it chooses nothing
   const ref = useTakesFocus(); const first = rows.findIndex(row => row !== '-' && !row[2]);
   const move = (e) => {
     if (e.key === 'Tab') { onClose(); return; }
@@ -136,9 +137,9 @@ export const CanvasMenu = ({ x, y, rows, onClose }) => {
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', esc, true); };
   }, [onClose, ref]);
   return (
-    <div ref={ref} role="menu" tabIndex={-1} aria-label={t('What you can do here')} onKeyDown={move} style={{ left: x, top: y }} className={cn(box, 'absolute z-30 w-52 py-1 bg-white dark:bg-gray-900 focus:outline-none')}>
+    <div ref={ref} role="menu" tabIndex={-1} aria-label={t('What you can do here')} onKeyDown={move} onPointerDownCapture={() => { pressed.current = true; }} style={{ left: x, top: y }} className={cn(box, 'absolute z-30 w-52 py-1 bg-white dark:bg-gray-900 focus:outline-none')}>
       {rows.map((row, i) => (row === '-' ? <div key={i} className="my-1 border-t border-gray-100 dark:border-gray-800" /> : (
-        <button key={i} type="button" role="menuitem" tabIndex={-1} data-first={i === first ? '' : undefined} disabled={row[2]} onClick={() => { onClose(); row[1](); }} className="w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 focus-visible:bg-brand-50 dark:focus-visible:bg-gray-800 disabled:opacity-40">{t(row[0])}</button>
+        <button key={i} type="button" role="menuitem" tabIndex={-1} data-first={i === first ? '' : undefined} disabled={row[2]} onClick={(e) => { if (!pressed.current && e.detail) return; onClose(); row[1](); }} className="w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 focus-visible:bg-brand-50 dark:focus-visible:bg-gray-800 disabled:opacity-40">{t(row[0])}</button>
       )))}
     </div>
   );

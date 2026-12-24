@@ -145,7 +145,7 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
         <div className={cn('grid gap-4', originalFamily ? 'md:grid-cols-2' : '')}>
           {[['Now', family], ...(originalFamily ? [['Before', originalFamily]] : [])].map(([label, fam]) => (
             <div key={label} className="min-w-0">
-              {originalFamily && <div className="text-[10px] text-gray-400 mb-1">{label}</div>}
+              {originalFamily && <div className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">{label}</div>}
               <p className="text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-800/50 rounded-lg p-2" style={{ fontFamily: fam ? `"${fam}"` : undefined, fontSize: 22, lineHeight: 'normal' }}>
                 {sampleText}
               </p>

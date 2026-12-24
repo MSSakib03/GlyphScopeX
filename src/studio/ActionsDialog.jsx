@@ -3,7 +3,7 @@
 // undo step. Lists of steps can be saved, and shared as JSON files.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Plus, Trash2, ArrowUp, ArrowDown, Play, Save, Upload, Download, Wand2 } from 'lucide-react';
+import { X, Plus, Trash2, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Play, Save, Upload, Download, Wand2 } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, DialogPanel } from '../components/UIComponents';
@@ -16,6 +16,8 @@ import {
 import { loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
 import { resolveContours } from '../fontlab/engine/project';
 import { targetGlyphs, useEscape } from './toolHelpers';
+import { letterOrder } from './glyphSets';
+import { runInMasters } from './masterTools';
 import GlyphThumb from './GlyphThumb';
 import { fieldCls, labelCls } from './styles';
 
@@ -27,7 +29,8 @@ const NOT_KEPT = 'The browser did not let this be stored. Export the steps as a 
 // steps not run yet are still there when the dialog is opened again
 let draft = { steps: [], name: '' };
 
-const ActionsDialog = ({ project, apply, gids, onClose }) => {
+/** `whole`: the project itself, when `project` is the font as another of its masters draws it. */
+const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
   const t = useT();
   const picked = useMemo(() => (gids ? [...gids] : []).filter(i => project.glyphs[i] && !project.glyphs[i].removed), [gids, project]);
   const [scope, setScope] = useState(picked.length ? 'selected' : 'all');
@@ -50,7 +53,14 @@ const ActionsDialog = ({ project, apply, gids, onClose }) => {
   useEscape(onClose);
 
   const ids = useMemo(() => targetGlyphs(project, scope === 'selected' ? picked : null), [project, scope, picked]);
-  const sample = useMemo(() => ids.find(i => resolveContours(project, i).length) ?? null, [ids, project]);
+  // the glyphs that can be shown, letters first: .notdef or a space says nothing about a change
+  const samples = useMemo(() => {
+    const at = new Map(letterOrder(project).map((gid, i) => [gid, i])); const place = (i) => at.get(i) ?? (project.glyphs[i].unicodes.length ? 1e6 : 1e7);
+    const isLetter = (i) => project.glyphs[i].unicodes.some(cp => /\p{L}/u.test(String.fromCodePoint(cp)));
+    return ids.filter(i => project.glyphs[i].contours?.length || resolveContours(project, i).length).sort((a, b) => isLetter(b) - isLetter(a) || (a === 0) - (b === 0) || place(a) - place(b) || a - b);
+  }, [ids, project]);
+  const [seen, setSeen] = useState(0);
+  const sample = samples.length ? samples[((seen % samples.length) + samples.length) % samples.length] : null;
   const failedToLoad = needsPathOps && !ready && !!loadError;
   const waiting = needsPathOps && !ready && !failedToLoad;
   const wrong = steps.some(st => (actionById(st.id).settings || []).some(s => !settingOk(s, st.settings[s.key])));
@@ -77,13 +87,14 @@ const ActionsDialog = ({ project, apply, gids, onClose }) => {
       try { await loadPathOps(); setReady(true); } catch (err) { toast.error(t('The shape tools could not load: {e}', { e: err?.message || err })); return; }
     }
     const list = plain();
-    const res = runActionSet(project, list, ids);
+    const res = runInMasters(project, list, ids, whole);
     const failed = res.failed.length ? t('{n} could not be changed.', { n: plural(res.failed.length, 'glyph') }) : '';
     if (!res.changed.length) { toast(failed || t('Nothing changed.')); return; }
     const label = list.length === 1 ? actionById(list[0].id).label : 'Actions';
-    apply((p) => (p === project ? res.project : runActionSet(p, list, ids).project), label);
+    apply((p) => (p === project ? res.project : runInMasters(p, list, ids, whole === project ? p : whole).project), label);
     const msg = t('Changed {n}. Undo takes it back.', { n: plural(res.changed.length, 'glyph') });
-    if (failed) toast(`${msg} ${failed}`, { duration: 6000 }); else toast.success(msg);
+    const lost = res.lost.length ? t(res.lost.length === 1 ? '{n} no longer fits the other masters, so it will not vary: {list}. Font info › Masters shows it.' : '{n} no longer fit the other masters, so they will not vary: {list}. Font info › Masters shows them.', { n: plural(res.lost.length, 'glyph'), list: `${res.lost.slice(0, 8).map(i => project.glyphs[i].name).join(', ')}${res.lost.length > 8 ? '…' : ''}` }) : '';
+    if (failed || lost) toast([msg, lost, failed].filter(Boolean).join(' '), { duration: lost ? 12000 : 6000 }); else toast.success(msg);
     draft = { steps: [], name: '' };
     onClose();
   };
@@ -177,7 +188,7 @@ const ActionsDialog = ({ project, apply, gids, onClose }) => {
                   <div className="flex items-center gap-1">
                     <span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400 w-4">{i + 1}</span>
                     <span className="flex-1 min-w-0 truncate text-[13px] font-medium text-gray-800 dark:text-gray-100">{t(a.label)}</span>
-                    {a.needsPathOps && waiting && <span className="text-[10px] text-amber-600">{t('Loading…')}</span>}
+                    {a.needsPathOps && waiting && <span className="text-[10px] text-amber-700 dark:text-amber-400">{t('Loading…')}</span>}
                     <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t('Move up')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30"><ArrowUp size={13} /></button>
                     <button type="button" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label={t('Move down')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30"><ArrowDown size={13} /></button>
                     <button type="button" onClick={() => drop(st.key)} aria-label={t('Remove')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
@@ -205,7 +216,10 @@ const ActionsDialog = ({ project, apply, gids, onClose }) => {
 
           {/* before and after */}
           <div className="md:overflow-y-auto custom-scrollbar border-t md:border-t-0 md:border-l border-gray-100 dark:border-gray-800 p-3 space-y-2">
-            <div className={labelCls}>{t('Preview')}{sample !== null ? `: ${project.glyphs[sample].name}` : ''}</div>
+            <div className="flex items-center gap-1">
+              <span className={cn(labelCls, 'flex-1 min-w-0 truncate')}>{t('Preview')}{sample !== null ? `: ${project.glyphs[sample].name}` : ''}</span>
+              {samples.length > 1 && <><button type="button" onClick={() => setSeen(n => n - 1)} aria-label={t('Show the glyph before')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><ChevronLeft size={14} /></button><button type="button" onClick={() => setSeen(n => n + 1)} aria-label={t('Show the next glyph')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><ChevronRight size={14} /></button></>}
+            </div>
             {!preview && <p className="text-xs text-gray-500 dark:text-gray-400">{t('None of these glyphs is drawn yet.')}</p>}
             {preview && (
               <div className="grid grid-cols-2 md:grid-cols-1 gap-2">

@@ -58,10 +58,12 @@ describe('the rules page', () => {
       { kind: 'ctx', feature: 'calt', backtrack: [[A]], input: [[B]], lookahead: [], output: V },
       { kind: 'sub', feature: 'locl', input: [A], output: 'gone', lang: 'TRK' },
       { kind: 'cycle', feature: 'calt', input: [], sets: [[A, B]] },
+      { kind: 'ctx', feature: 'calt', backtrack: [Array.from({ length: 12 }, () => A)], input: [[V]], lookahead: [], output: B },
     ] }} apply={noop} onEditGlyph={noop} />);
-    expect(html).toContain('one of V, B'); expect(html).toContain('after A: '); expect(html).toContain(': Turkish');
+    expect(html).toContain('one of V, B'); expect(html).toContain('after A'); expect(html).toContain(': Turkish');
     expect(html).toContain('1 letter, its forms in turn'); expect(html).not.toContain('Draw gone');
     expect(html).toContain('text in Turkish');
+    expect(html).toContain('any of 12 glyphs');
   });
   it('gives rules from names like i.loclTRK their language', async () => {
     const p = addGlyph(await open(makeTestFontBuffer()), { name: 'i.loclTRK' }); const q = { ...p, glyphs: p.glyphs.map(g => (g.unicodes.includes(0x69) ? { ...g, name: 'i' } : g)) };

@@ -17,6 +17,8 @@ const findTable = (buffer, tag) => {
   return null;
 };
 
+import { readKernPairs } from '../fontlab/engine/layoutMerge';
+import { readSfnt } from '../fontlab/engine/sfnt';
 import { scriptOf } from './scriptRuns';
 import { mainCode } from './codepoints';
 
@@ -245,12 +247,12 @@ export const extractKerningPairs = (font, buffer, textOf = null) => {
     console.warn('GPOS kerning read failed', e);
     if (seen.size) { source = 'GPOS'; partial = true; }
   }
-  if (!source && font.kerningPairs && Object.keys(font.kerningPairs).length) {
-    Object.entries(font.kerningPairs).forEach(([key, val]) => {
-      const [l, r] = key.split(',').map(Number);
-      if (encodedSet.has(l) && encodedSet.has(r)) add(l, r, val);
-    });
-    source = "legacy 'kern' table";
+  if (!source) {
+    // the pairs opentype.js found are those of the first subtable only, whatever kind it is
+    let old = null; try { const kern = buffer && readSfnt(buffer).tables.get('kern'); if (kern) old = readKernPairs(kern); } catch { /* none that can be read */ }
+    old ||= new Map(Object.entries(font.kerningPairs || {}).map(([key, val]) => { const [l, r] = key.split(',').map(Number); return [(l << 16) | r, val]; }));
+    old.forEach((val, key) => { const l = key >>> 16; const r = key & 0xFFFF; if (encodedSet.has(l) && encodedSet.has(r)) add(l, r, val); });
+    if (old.size) source = "legacy 'kern' table";
   }
 
   const pairs = [];

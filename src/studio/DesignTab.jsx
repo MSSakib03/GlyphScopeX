@@ -40,17 +40,41 @@ const PAGES = [
 const SAMPLE = { Beng: 'আমার বাংলা কলমি ফুল', Deva: 'नमस्ते सुंदर कमल', Guru: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ', Arab: 'السلام عليكم ورحمة', Latn: 'handwritten banana letters', Cyrl: 'красивые письма', Grek: 'καλλιγραφία' };
 const drawnBy = (p, text) => { const by = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && g.contours?.length) g.unicodes.forEach(cp => by.has(cp) || by.set(cp, i)); }); return [...text].map(c => by.get(c.codePointAt(0))).filter(i => i !== undefined).map(i => p.glyphs[i]); };
 
+const keptCache = new WeakMap();
+/** The font as it was drawn, before a headline style was used: where the headline runs is read from this one. */
+const asDrawn = (p) => {
+  if (!p.glyphs.some(g => g.meta?.headed)) return p;
+  if (!keptCache.has(p.glyphs)) keptCache.set(p.glyphs, setHeadline(p, { style: 'plain' }).project);
+  return keptCache.get(p.glyphs);
+};
+
 const Headline = ({ project, apply, ready, sample, family }) => {
   const t = useT(); const now = useMemo(() => headlineNow(project), [project]); const [style, setStyle] = useState(now); const it = HEADLINE_STYLES.find(s => s.id === style); const [amounts, setAmounts] = useState({}); const amount = amounts[style] ?? it.amount?.[1];
-  const band = useMemo(() => headlineBand(project), [project]); const some = useMemo(() => [cp => /[কমলनमਕ]/.test(String.fromCodePoint(cp)), cp => LINED.has(scriptOf(cp)) && isConsonant(scriptOf(cp), cp)].map(ok => project.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(ok)).slice(0, 3)).find(l => l.length)?.map(g => (g.meta?.headed ? { ...g, contours: g.meta.headed.base } : g)) || [], [project]);
+  const drawn = useMemo(() => asDrawn(project), [project]); const band = useMemo(() => headlineBand(drawn), [drawn]); const some = useMemo(() => [cp => /[কমলनमਕ]/.test(String.fromCodePoint(cp)), cp => LINED.has(scriptOf(cp)) && isConsonant(scriptOf(cp), cp)].map(ok => drawn.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(ok)).slice(0, 3)).find(l => l.length) || [], [drawn]);
   const tiles = useMemo(() => (!ready || !band ? [] : HEADLINE_STYLES.map((s) => { const a = amounts[s.id] ?? s.amount?.[1]; return { ...s, items: some.map((g) => { let cs = null; if (s.id !== 'plain') try { cs = restyleHeadline(g.contours, g.advance, { ...band, upm: project.upm }, s.id, a); } catch { /* shown as drawn */ } return { advance: g.advance, contours: cs || g.contours }; }) }; })), [ready, band, some, amounts, project.upm]);
-  const go = () => runTool(apply, p => setHeadline(p, { style, amount }), `Headline: ${it.name}`, r => (r.changed ? toast.success(`${plural(r.changed, 'glyph')} changed`, { id: 'design' }) : toast(t('Nothing changed.'), { id: 'design' })));
+  const [busy, setBusy] = useState(null); const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const go = async () => { // a few letters at a time, so that the page never stops
+    setBusy(0); await new Promise(ok => setTimeout(ok, 30));
+    try {
+      const ids = project.glyphs.flatMap((g, i) => (!g.removed && g.contours?.length ? [i] : [])); let q = project; const done = new Set();
+      for (let i = 0, step = 4; i < ids.length;) {
+        const from = Date.now(); const part = ids.slice(i, i + step); const was = q; q = setHeadline(q, { style, amount, gids: part }).project; part.forEach(k => q.glyphs[k] !== was.glyphs[k] && done.add(k)); i += part.length;
+        const took = Date.now() - from; step = Math.max(1, Math.min(200, Math.round(step * (took < 20 ? 2 : took > 60 ? 0.5 : 1))));
+        setBusy(i / ids.length); await new Promise(ok => setTimeout(ok)); if (!live.current) return;
+      }
+      setBusy(1); await new Promise(ok => setTimeout(ok, 30)); if (!live.current) return;
+      // letters changed meanwhile are done from what they are now
+      const made = (p) => { const late = [...done].filter(k => p.glyphs[k] !== project.glyphs[k]); const r = { ...p, glyphs: p.glyphs.map((g, k) => (done.has(k) && g === project.glyphs[k] ? q.glyphs[k] : g)) }; return { project: late.length ? setHeadline(r, { style, amount, gids: late }).project : r, changed: done.size }; };
+      if (!done.size) { toast(t('Nothing changed.'), { id: 'design' }); return; }
+      runTool(apply, made, `Headline: ${it.name}`, r => toast.success(`${plural(r.changed, 'glyph')} changed`, { id: 'design' }));
+    } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`, { id: 'design' }); } finally { if (live.current) setBusy(null); }
+  };
   if (!band) return <Card title={t('Headline')} text={t('Draw a few letters with a headline first.')} />;
   return (
     <Card title={t('Headline')} text={t('The line letters hang from, in another style across the font. Your drawing is kept: “As drawn” brings it back, and another style starts from it again.')}>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-2">{tiles.map(s => <button key={s.id} type="button" aria-pressed={style === s.id} onClick={() => setStyle(s.id)} className={cn('text-left rounded-lg border p-2', style === s.id ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 dark:border-gray-800 hover:border-gray-400')}><Row items={s.items} upm={project.upm} className="w-full h-20 text-gray-900 dark:text-gray-100" /><span className="block text-xs font-medium text-gray-800 dark:text-gray-100">{t(s.name)}{now === s.id ? ` · ${t('now')}` : ''}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(s.about)}</span></button>)}</div>
       {it.amount && <Range label={t(it.amount[0])} value={amount} min={it.amount[2]} max={it.amount[3]} onChange={v => setAmounts(a => ({ ...a, [style]: v }))} />}
-      <Button size="sm" disabled={!ready} onClick={go}>{t('Use it in the whole font')}</Button>
+      <Button size="sm" disabled={!ready || busy !== null} onClick={go}>{busy !== null ? `${t('Working…')} ${Math.round(busy * 100)}%` : t('Use it in the whole font')}</Button>
       <Sample project={project} family={family} start={sample} />
     </Card>
   );
@@ -211,7 +235,7 @@ const Poster = ({ project, family, name, sample }) => {
 
 const DesignTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOpenGlyph, onShowGlyphs, onOpenMasters, name }) => {
   const t = useT(); const [ready, setReady] = useState(false); useEffect(() => { let on = true; loadPathOps().then(() => on && setReady(true)).catch(() => toast.error('The shape tools could not load.')); return () => { on = false; }; }, []);
-  const has = useMemo(() => ({ band: !!headlineBand(project) || LINED.has(mainScriptOf(project)), signs: signScripts(project).length > 0, joining: hasJoiningLetters(project) }), [project]); const pages = PAGES.filter(p => !p.when || has[p.when]); const page = pages.some(p => p.id === tab.page) ? tab.page : pages[0].id;
+  const has = useMemo(() => ({ band: !!headlineBand(asDrawn(project)) || LINED.has(mainScriptOf(project)), signs: signScripts(project).length > 0, joining: hasJoiningLetters(project) }), [project]); const pages = PAGES.filter(p => !p.when || has[p.when]); const page = pages.some(p => p.id === tab.page) ? tab.page : pages[0].id;
   const script = mainScriptOf(project); const sample = SAMPLE[script] || drawnBy(project, project.glyphs.filter(g => g.unicodes[0]).map(g => String.fromCodePoint(g.unicodes[0])).join('')).slice(1, 12).map(g => String.fromCodePoint(g.unicodes[0])).join('') || 'Aa';
   const onOpen = (n) => { const gid = project.glyphs.findIndex(g => g.name === n && !g.removed); if (gid >= 0) onOpenGlyph(gid); }; const shared = { project, apply, ready, sample, family: compiled.family, buffer: compiled.buffer, gridNames, onOpen };
   const empty = !project.glyphs.some((g, i) => i && !g.removed && g.contours?.length);

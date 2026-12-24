@@ -53,12 +53,12 @@ const PartsPanel = ({ project, apply, current, pointSel }) => {
   };
   const addSvg = (text) => {
     if (!g) { toast(t('Open a glyph to place a part in it.')); return false; }
-    let found; let strokes = 0;
-    try { ({ contours: found, strokes = 0 } = svgToContours(text)); } catch { found = []; }
+    let found; let strokes = 0; let background = false;
+    try { ({ contours: found, strokes = 0, background = false } = svgToContours(text)); } catch { found = []; }
     const cs = fitSvgToFont(project, found);
     if (!cs.length) { toast.error(strokes > 0 ? t('This drawing has only strokes. Turn them into outlines in your drawing program first.') : t('No filled shapes were found in that SVG.')); return false; }
     apply((p) => appendContours(p, current, cs), 'Imported SVG');
-    toast.success(`${plural(cs.length, 'contour')} added.`);
+    toast.success(`${plural(cs.length, 'contour')} added.${background ? ' The background was left out.' : ''}`);
     return true;
   };
   const readFile = async (file) => { if (file) addSvg(await file.text()); };

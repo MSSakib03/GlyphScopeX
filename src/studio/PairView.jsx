@@ -36,7 +36,7 @@ const PairView = ({ project, pair, onValue, onAuto, onStep, at, total }) => {
       </div>
       <div className="flex flex-wrap items-center justify-center gap-1.5">
         {[-10, -1].map(d => <button key={d} type="button" onClick={() => onValue(pair.value + d)} className={btn}>{d}</button>)}
-        <NumberField value={pair.value} onChange={onValue} ariaLabel="Kerning of the pair" className="shrink-0" inputClassName={cn('!mt-0 w-20 text-center !text-base !py-1 font-semibold', pair.value < 0 ? 'text-brand-700 dark:text-brand-300' : pair.value > 0 && 'text-amber-600')} />
+        <NumberField value={pair.value} onChange={onValue} ariaLabel="Kerning of the pair" className="shrink-0" inputClassName={cn('!mt-0 w-20 text-center !text-base !py-1 font-semibold', pair.value < 0 ? 'text-brand-700 dark:text-brand-300' : pair.value > 0 && 'text-amber-700 dark:text-amber-400')} />
         {[1, 10].map(d => <button key={d} type="button" onClick={() => onValue(pair.value + d)} className={btn}>+{d}</button>)}
         <Button size="sm" onClick={onAuto}><Wand2 size={14} /> Automatic <Kbd>;</Kbd></Button>
       </div>

@@ -2,11 +2,12 @@
 // what lies behind the outline (the background and the picture to trace), the places where marks
 // attach, and the glyph's own guides.
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Eye, EyeOff, Lock, Unlock, Trash2, ScanLine } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { setMeta, setSource, sourceOf } from '../fontlab/engine/source';
-import { setAnchors } from '../fontlab/engine/anchors';
+import { addAnchorClass, anchorsFromFont, readFontAnchors, setAnchors } from '../fontlab/engine/anchors';
+import { charOf } from '../fontlab/labUtils';
 import { useT } from '../fontlab/i18n';
 import NumberField from './NumberField';
 import { Panel, IconBtn } from './ui';
@@ -57,14 +58,37 @@ export const LayersPanel = ({ project, apply, current, onTrace }) => {
   );
 };
 
-export const AnchorsPanel = ({ project, apply, current }) => {
+/** `onMarks` opens Features › Marks. */
+export const AnchorsPanel = ({ project, apply, current, onMarks = null }) => {
   const t = useT();
   const g = project.glyphs[current];
   const list = [];
   (project.anchors || []).forEach(c => ['bases', 'marks'].forEach(role => { const at = c[role]?.[g.name]; if (at) list.push({ c, role, at }); }));
+  // the places the font came with (its GPOS table), left out once they were taken over
+  const found = useMemo(() => { try { return readFontAnchors(project.raw.GPOS); } catch { return []; } }, [project.raw.GPOS]);
+  const nameOf = (gid) => { const x = project.glyphs[gid]; return x && !x.removed ? charOf(x) || x.name : null; };
+  const some = (names) => `${names.slice(0, 4).join(' ')}${names.length > 4 ? '…' : ''}`;
+  const has = (points, gid) => !!points?.[project.glyphs[gid]?.name];
+  const own = found.flatMap((s, k) => {
+    const mine = s.marks.get(current); const rows = [];
+    if (mine) rows.push({ role: 'marks', cls: mine.cls, at: mine.at });
+    (s.bases.get(current) || []).forEach((at, cls) => at && rows.push({ role: 'bases', cls, at }));
+    return rows.flatMap((row) => {
+      const marks = [...s.marks].filter(([gid, m]) => m.cls === row.cls && nameOf(gid)).map(([gid]) => gid); const letters = row.role === 'marks' ? [...s.bases].filter(([gid, l]) => l[row.cls] && nameOf(gid)).map(([gid]) => gid) : [];
+      const taken = (project.anchors || []).some(c => c.kind === s.kind && has(c[row.role], current) && marks.every(gid => has(c.marks, gid)));
+      return marks.length && !taken ? [{ ...row, key: `${k} ${row.role} ${row.cls}`, text: row.role === 'marks' ? some(letters.map(nameOf)) : some(marks.map(nameOf)) }] : [];
+    });
+  });
+  const takeOver = () => apply((p) => {
+    const taken = (c, role) => (p.anchors || []).some(x => x.kind === c.kind && x[role]?.[g.name] && Object.keys(c.marks).every(n => x.marks[n]));
+    return anchorsFromFont(p).filter(c => (c.bases[g.name] && !taken(c, 'bases')) || (c.marks[g.name] && !taken(c, 'marks'))).reduce((q, c) => addAnchorClass(q, c), p);
+  }, t('Took over the font’s mark positions'));
+  const idle = list.filter(({ c, role }) => !Object.keys(c[role === 'marks' ? 'bases' : 'marks'] || {}).length);
+  const link = 'text-brand-700 dark:text-brand-300 hover:underline';
+  const where = onMarks ? <button type="button" onClick={onMarks} className={link}>{t('Features › Marks')}</button> : t('Features › Marks');
   return (
-    <Panel id="anchors" title="Anchors" summary={list.length ? String(list.length) : ''} defaultOpen={list.length > 0}>
-      {!list.length ? <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('No anchors. Use the Anchor tool (Shift+A) to place one where marks should attach.')}</p> : (
+    <Panel id="anchors" title="Anchors" summary={list.length + own.length ? String(list.length + own.length) : ''} defaultOpen={list.length > 0}>
+      {!list.length ? own.length === 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('No anchors. Use the Anchor tool (Shift+A) to place one where marks should attach.')}</p> : (
         <ul className="space-y-1.5">
           {list.map(({ c, role, at }) => (
             <li key={`${c.id}${role}`} className="flex items-end gap-1.5">
@@ -75,6 +99,15 @@ export const AnchorsPanel = ({ project, apply, current }) => {
             </li>
           ))}
         </ul>
+      )}
+      {idle.length > 0 && <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">{t(idle[0].role === 'bases' ? 'No mark uses {n} yet. Open the mark, take the Anchor tool and click where it attaches, or add it in' : 'No letter has {n} yet. Open a letter, take the Anchor tool and click where this mark goes, or add it in', { n: `“${idle[0].c.name}”` })} {where}.</p>}
+      {own.length > 0 && (
+        <div className={cn('space-y-1 text-[11px] text-gray-500 dark:text-gray-400', list.length > 0 && 'mt-2 pt-2 border-t border-gray-100 dark:border-gray-800')}>
+          <p>{t('Places the font came with:')}</p>
+          <ul className="space-y-0.5">{own.slice(0, 8).map(o => <li key={o.key} className="flex gap-2"><span className={cn('flex-1 min-w-0 truncate', o.role === 'marks' ? 'text-violet-700 dark:text-violet-300' : 'text-red-700 dark:text-red-300')} title={o.role === 'marks' ? t('This mark attaches here') : t('Marks attach here')}>{o.role === 'marks' ? t('on {n}', { n: o.text }) : t('for {n}', { n: o.text })}</span><span className="tabular-nums">X {o.at[0]} Y {o.at[1]}</span></li>)}</ul>
+          {own.length > 8 && <p>{t('and {n} more', { n: own.length - 8 })}</p>}
+          <p><button type="button" onClick={takeOver} className={link}>{t('Change them here')}</button> · {where}</p>
+        </div>
       )}
     </Panel>
   );

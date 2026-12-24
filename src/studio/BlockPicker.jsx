@@ -56,7 +56,7 @@ const BlockPicker = ({ project = null, selected = [], onToggle, className, listC
                   <span className="block truncate text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{blockRangeLabel(b)}</span>
                 </span>
                 <span className="hidden sm:block w-20 truncate text-right text-sm text-gray-500 dark:text-gray-400">{sampleOf(b)}</span>
-                <span className={cn('w-24 shrink-0 text-right text-[11px] tabular-nums', done ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')}>
+                <span className={cn('w-24 shrink-0 text-right text-[11px] tabular-nums', done ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')}>
                   {project ? `${have.toLocaleString()} / ${total.toLocaleString()}` : total.toLocaleString()}
                 </span>
               </button>

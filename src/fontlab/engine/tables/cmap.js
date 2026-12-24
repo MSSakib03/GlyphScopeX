@@ -36,6 +36,10 @@ const readSubtable = (bytes, at, map) => {
       const s = r.u32(); const e = r.u32(); const g = r.u32();
       for (let c = s; c <= e && c - s < 0x110000; c++) { const gid = format === 12 ? g + (c - s) : g; if (gid && !map.has(c)) map.set(c, gid); }
     }
+  } else if (format === 10) {
+    r.u16(); r.u32(); r.u32();
+    const first = r.u32(); const n = r.u32();
+    for (let i = 0; i < n && r.pos + 2 <= bytes.length; i++) { const g = r.u16(); if (g && !map.has(first + i)) map.set(first + i, g); }
   } else if (format === 6) {
     r.u16(); r.u16();
     const first = r.u16(); const n = r.u16();
@@ -124,6 +128,34 @@ const format12 = (entries) => {
   const w = new Writer(16 + groups.length * 12);
   w.u16(12).u16(0).u32(16 + groups.length * 12).u32(0).u32(groups.length);
   groups.forEach(x => w.u32(x.start).u32(x.end).u32(x.g));
+  return w.toBytes();
+};
+
+/** Variation sequences (format 14) as [selector, character, glyph id], the id null where the character keeps its usual glyph. */
+export const readUvs = (bytes) => {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const out = []; const u24 = (q) => (v.getUint8(q) << 16) | v.getUint16(q + 1);
+  for (let i = 0, n = v.getUint32(6); i < n; i++) {
+    const at = 10 + i * 11; const vs = u24(at); const usual = v.getUint32(at + 3); const other = v.getUint32(at + 7);
+    if (usual) for (let k = 0, m = v.getUint32(usual); k < m; k++) { const q = usual + 4 + k * 4; for (let c = 0; c <= v.getUint8(q + 3); c++) out.push([vs, u24(q) + c, null]); }
+    if (other) for (let k = 0, m = v.getUint32(other); k < m; k++) { const q = other + 4 + k * 5; out.push([vs, u24(q), v.getUint16(q + 3)]); }
+  }
+  return out;
+};
+/** The same back as a subtable, or null when there is none. */
+export const writeUvs = (list) => {
+  if (!list.length) return null;
+  const by = new Map(); list.forEach(([vs, cp, gid]) => (by.get(vs) || by.set(vs, []).get(vs)).push([cp, gid]));
+  const all = [...by].sort((a, b) => a[0] - b[0]); const w = new Writer(1024);
+  w.u16(14).u32(0).u32(all.length); const rec = all.map(([vs]) => { w.u24(vs); const at = w.pos; w.u32(0).u32(0); return at; });
+  all.forEach(([, entries], i) => {
+    entries.sort((a, b) => a[0] - b[0]); const usual = entries.filter(([, g]) => g === null); const other = entries.filter(([, g]) => g !== null);
+    if (usual.length) {
+      const runs = []; usual.forEach(([c]) => { const last = runs[runs.length - 1]; if (last && c === last[0] + last[1] + 1 && last[1] < 255) last[1]++; else runs.push([c, 0]); });
+      w.setU32(rec[i], w.pos); w.u32(runs.length); runs.forEach(([c, more]) => w.u24(c).u8(more));
+    }
+    if (other.length) { w.setU32(rec[i] + 4, w.pos); w.u32(other.length); other.forEach(([c, g]) => w.u24(c).u16(g)); }
+  });
+  w.setU32(2, w.pos);
   return w.toBytes();
 };
 

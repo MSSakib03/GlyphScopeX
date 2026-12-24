@@ -10,7 +10,11 @@ import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { charOf, verticalFrame } from '../fontlab/labUtils';
 import { contoursToPath } from '../fontlab/engine/outline';
-import { putGlyph, setOutline, setSpacing } from '../fontlab/engine/edits';
+import { putGlyph } from '../fontlab/engine/edits';
+import { putTraced } from './tracedGlyph';
+import { compileProject } from '../fontlab/engine/project';
+import { testConjuncts } from '../fontlab/engine/conjuncts';
+import { getHarfBuzz } from '../utils/hb';
 import { setMeta } from '../fontlab/engine/source';
 import { parseSvgName } from '../fontlab/engine/ligature';
 import { ensureConjunct } from '../fontlab/engine/conjunctBuilder';
@@ -41,6 +45,12 @@ const readTarget = (project, target) => {
   return chars.some(ch => ch.codePointAt(0) > 0x7F) ? { text: s, cp: chars[0].codePointAt(0), gid: -1 } : { bad: true };
 };
 
+/** What the font makes of texts with its own rules, by text (as the Conjuncts page asks): a conjunct it has already is not made again. */
+const shapeTexts = async (project, texts) => {
+  if (!texts.length) return new Map();
+  return new Map(testConjuncts(await getHarfBuzz(), compileProject(project), project, texts).map(x => [x.text, x]));
+};
+
 const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null, onClose, onDone }) => {
   const t = useT();
   const frame = useMemo(() => verticalFrame(project), [project]);
@@ -63,7 +73,24 @@ const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null,
   const began = useRef(false);
   useEffect(() => { if (!began.current) { began.current = true; add(files || []); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const resolve = (it) => (it.gid !== undefined ? { gid: it.gid, cp: project.glyphs[it.gid].unicodes[0] ?? it.target.codePointAt(0) } : readTarget(project, it.target));
+  const [shaped, setShaped] = useState({ project: null, by: new Map() });
+  const seenAs = shaped.project === project ? shaped.by : null;
+  const resolve = (it) => {
+    if (it.gid !== undefined) return { gid: it.gid, cp: project.glyphs[it.gid].unicodes[0] ?? it.target.codePointAt(0) };
+    const to = readTarget(project, it.target);
+    if (!to?.text) return to;
+    // the glyph it has in the font already, drawn or not
+    const have = ensureConjunct(project, to.text, seenAs?.get(to.text) || null);
+    return have.project === project && have.gid >= 0 ? { ...to, gid: have.gid } : to;
+  };
+  const texts = [...new Set(items.filter(it => it.gid === undefined).map(it => readTarget(project, it.target)?.text).filter(Boolean))];
+  const textKey = texts.join(' ');
+  useEffect(() => {
+    if (!texts.length || texts.every(tx => seenAs?.has(tx))) return undefined;
+    let live = true;
+    const id = setTimeout(() => shapeTexts(project, texts).then((by) => { if (live) setShaped({ project, by }); }).catch(console.error), 150);
+    return () => { live = false; clearTimeout(id); };
+  }, [textKey, project]); // eslint-disable-line react-hooks/exhaustive-deps
   // what a picture's place and its outline were made from: only those whose letter or settings changed are made again
   const placeKey = (it) => `${resolve(it)?.cp}|${invert}`;
   const traceKey = (it) => `${placeKey(it)}|${smooth}|${auto ? 'auto' : level}`;
@@ -111,27 +138,29 @@ const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null,
     setItems(old => { let k = 0; return old.map((it, i) => (targets[i] && !targets[i].bad ? it : { ...it, target: free[k++] ?? '' })); });
   };
 
-  const commit = (trace) => {
+  const going = useRef(false); // a second click while the font is asked does nothing
+  const commit = async (trace) => {
+    if (going.current) return;
+    going.current = true;
     let last = -1; let n = 0;
+    let seen = seenAs || new Map();
+    try { if (texts.some(tx => !seen.has(tx))) seen = await shapeTexts(project, texts); } catch (err) { console.error(err); } // the project's own rules still tell most
     const put = (p0) => {
       let p = p0; last = -1; n = 0;
       items.forEach((it, i) => {
         const to = targets[i];
         if (!to || to.bad || !it.im || (trace && !it.contours?.length)) return;
-        let { gid } = to;
-        if (gid < 0 && to.text) { const res = ensureConjunct(p, to.text); p = res.project; gid = res.gid; if (gid < 0) return; }
+        let { gid } = to; const added = gid < 0 && !to.text;
+        if (gid < 0 && to.text) { const res = ensureConjunct(p, to.text, seen.get(to.text)); p = res.project; gid = res.gid; if (gid < 0) return; }
         if (gid < 0) ({ project: p, gid } = putGlyph(p, { unicodes: [to.cp] }));
         // first, so that it moves with the outline when the sides are set
         if (keep || !trace) p = setMeta(p, [gid], { image: { ...it.im, opacity: 0.4 } });
-        if (trace) {
-          p = setOutline(p, gid, { contours: it.contours, components: [] });
-          // marks keep their zero width
-          if (p.glyphs[gid].advance > 0) { const side = letterSides(p, to.cp); p = setSpacing(p, gid, { lsb: side, rsb: side }); }
-        }
+        if (trace) p = putTraced(p, gid, it.contours, { cp: to.text ? undefined : to.cp, added });
         last = gid; n++;
       });
       return p;
     };
+    going.current = false;
     put(project); // counts, and finds the glyph to show
     if (!n) return;
     const count = n; const show = last;
@@ -156,7 +185,7 @@ const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null,
             <button type="button" onClick={() => fileRef.current?.click()} className={cn('w-full rounded-xl border-2 border-dashed py-14 px-6 flex flex-col items-center gap-2 text-center', over ? 'border-brand-500 bg-brand-50 dark:bg-brand-950/40' : 'border-gray-300 dark:border-gray-700 hover:border-brand-400')}>
               <ImagePlus size={30} className="text-brand-600" />
               <span className="text-sm font-medium text-gray-900 dark:text-white">{t('Choose photos or drop them here')}</span>
-              <span className="text-xs text-gray-500 dark:text-gray-400 max-w-md">{t('One letter in each picture. Name a file after its letter (ক.jpg, ক্ত.png, uni0995.png) and it finds its glyph by itself.')}</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400 max-w-md">{t('One letter in each picture. Name a file after its letter (ক.jpg, ক্ত.png, uni0995.png) and it finds its glyph by itself. Capitals beside small letters: A_.jpg. Signs by name: question.jpg.')}</span>
             </button>
           ) : (
             <>

@@ -3,6 +3,7 @@
 // friends); `apply` records it as one step.
 
 import { followAll } from '../fontlab/engine/follow';
+import { followSelections } from './savedPoints';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
@@ -14,7 +15,7 @@ export const parseCff = (buf) => opentype.parse(buf);
 export const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
 /** Waiting for a pause before saving: longer for a font that takes long to write, but never past half a minute of unsaved work. */
 export const saveWait = (tookMs, dirtyMs) => Math.max(0, Math.min(10000, Math.max(1200, tookMs * 8), 30000 - dirtyMs));
-const whenIdle = (fn) => { if (typeof requestIdleCallback !== 'function') { fn(); return () => {}; } const id = requestIdleCallback(fn, { timeout: 2000 }); return () => cancelIdleCallback(id); };
+export const whenIdle = (fn) => { if (typeof requestIdleCallback !== 'function') { fn(); return () => {}; } const id = requestIdleCallback(fn, { timeout: 2000 }); return () => cancelIdleCallback(id); };
 const isDesktopApp = () => /Electron/i.test(navigator.userAgent);
 const RETRY_MS = 15000;
 let seats = 0; // each project that is opened gets a seat of its own: the editor begins afresh for it
@@ -146,7 +147,9 @@ export default function useProjectDoc() {
   }, [S, docRef, isDirty, calm, change, showList]);
   const retrySave = useCallback(() => save(docRef.current), [save, docRef]);
   /** Before another project takes its place: true when nothing would be lost, or the person lets it go. */
+  const endDrawing = useRef(null); // set by the drawing: ends a shape the pen is in the middle of
   const settle = useCallback(async () => {
+    endDrawing.current?.();
     while (isDirty(docRef.current)) {
       const d = docRef.current;
       if (await save(d)) continue;
@@ -165,11 +168,11 @@ export default function useProjectDoc() {
     if (!isDirty(doc) && !S.saving) { calm(); return undefined; } // only opened, or undone back to what is kept
     setSaved(false);
     if (!S.dirtyAt) S.dirtyAt = Date.now();
-    if (S.failed) return undefined; // tried again by itself below, not once for every change
+    if (S.failed) return undefined; // tried again by itself below, not once for every change (once it is written, what changed meanwhile is seen to here)
     let stop = null;
     const t = setTimeout(() => { stop = whenIdle(() => save(docRef.current)); }, saveWait(S.tookMs, Date.now() - S.dirtyAt));
     return () => { clearTimeout(t); stop?.(); };
-  }, [doc?.project, doc?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [doc?.project, doc?.name, !saveError]); // eslint-disable-line react-hooks/exhaustive-deps
   // a save that failed is tried again by itself
   useEffect(() => {
     if (!saveError) return undefined;
@@ -202,6 +205,17 @@ export default function useProjectDoc() {
     const names = project.unreadable || [];
     if (names.length) toast.error(`${names.length === 1 ? '1 glyph' : `${names.length} glyphs`} could not be read and ${names.length === 1 ? 'is' : 'are'} empty: ${names.slice(0, 8).join(', ')}${names.length > 8 ? '…' : ''}`, { id: 'studio-unreadable', duration: 10000 });
   };
+  /** Say what of a damaged project is lost: `words` as openProject gives them. `kept`: the name of the copy that is open, when the damaged one stays as it was. */
+  const tellDamaged = (words, kept = null) => { if (words?.length) toast.error(`This project${kept ? '' : ' file'} is damaged. Lost: ${words.join(', ')}. The rest is open${kept ? ` as a copy, “${kept}”; the damaged project stays as it was` : ''}.`, { id: 'studio-damaged', duration: 15000 }); };
+  const TABLES = { GSUB: 'shaping rules (GSUB)', GPOS: 'kerning and mark places (GPOS)' };
+  /** What could not be read of a font or project that was opened. */
+  const tellLosses = (project, words = null, kept = null) => {
+    tellUnreadable(project); tellDamaged(words, kept);
+    const tables = (project.damagedTables || []).map(x => TABLES[x] || x);
+    if (tables.length) toast.error(`The font’s own ${tables.join(' and ')} are damaged and can’t be read. The rest can be edited and downloaded; rules you add take their place.`, { id: 'studio-tables', duration: 12000 });
+  };
+  /** The project without the list of what was lost, and that list: it is said once. */
+  const sound = ({ damaged = null, ...project }) => [project, damaged];
   const fresh = (project, extra = {}) => ({ id: newProjectId(), name: projectName(project), sourceName: '', sourceKey: '', createdAt: Date.now(), original: null, project, past: [], future: [], ...extra });
 
   /** Edit one of the open fonts, or a font file just read (its saved project if there is one). */
@@ -222,10 +236,10 @@ export default function useProjectDoc() {
     setBusy(true);
     try {
       if (!(await settle())) return null;
-      const project = await openProject(entry.buffer, { parseCff, fileName: entry.fileName });
+      const [project, words] = sound(await openProject(entry.buffer, { parseCff, fileName: entry.fileName }));
       if (!(await settle())) return null; // what was changed while the font was read
       const d = fresh(project, { sourceName: entry.fileName, sourceKey: key, original: entry.buffer.slice(0) });
-      begin(d); save(d); tellUnreadable(project);
+      begin(d); save(d); tellLosses(project, words);
       return d;
     } catch (err) {
       console.error(err); S.letGo = null;
@@ -242,10 +256,17 @@ export default function useProjectDoc() {
       if (!(await settle())) return null;
       const rec = await loadProject(id);
       if (!rec) throw new Error('it is no longer on this device');
-      const project = { ...(await openProject(rec.bytes, { parseCff })), id: rec.id };
+      const [read, words] = sound(await openProject(rec.bytes, { parseCff }));
       if (!(await settle())) return null;
+      if (words) { // a damaged record is never written over: what is whole goes on as a copy
+        const copy = newProjectId();
+        const d = fresh({ ...read, id: copy }, { id: copy, name: `${rec.name} (rescued)`, sourceName: rec.sourceName, sourceKey: rec.sourceKey, original: rec.original || null });
+        begin(d); save(d); tellLosses(d.project, words, d.name);
+        return d;
+      }
+      const project = { ...read, id: rec.id };
       const d = { id: rec.id, name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, base: rec.updatedAt, original: rec.original || null, project, past: [], future: [] };
-      begin(d, true);
+      begin(d, true); tellLosses(project);
       return d;
     } catch (err) {
       S.letGo = null;
@@ -257,18 +278,19 @@ export default function useProjectDoc() {
   /** Bytes the Studio made (a new font, a join, a variable font) open as a new project. */
   const openBytes = useCallback(async (bytes, { name, sourceName = '' } = {}) => {
     const buffer = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    const project = await openProject(buffer, { parseCff });
+    const [project, words] = sound(await openProject(buffer, { parseCff }));
     if (!(await settle())) return null;
     const d = fresh(project, { name: name || projectName(project), sourceName, original: buffer.slice(0) });
-    begin(d); save(d); tellUnreadable(project);
+    begin(d); save(d); tellLosses(project, words);
     return d;
   }, [save, settle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** A project object made in memory (new font, .gsx file). */
-  const openProjectObject = useCallback(async (project, { name, sourceName = '', id = newProjectId(), original = null } = {}) => {
+  const openProjectObject = useCallback(async (given, { name, sourceName = '', id = newProjectId(), original = null } = {}) => {
     if (!(await settle())) return null;
+    const [project, words] = sound(given);
     const d = fresh(project, { id, name: name || projectName(project), sourceName, original });
-    begin(d); save(d);
+    begin(d); save(d); tellLosses(project, words);
     return d;
   }, [save, settle]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -309,7 +331,7 @@ export default function useProjectDoc() {
     if (!d) return false;
     let next;
     // conjuncts built from letters and glyphs whose spacing is linked follow them, in the same undo step
-    try { next = fn(d.project); next = followAll(d.project, next); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return false; }
+    try { next = fn(d.project); next = followSelections(d.project, followAll(d.project, next)); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return false; }
     if (!next || next === d.project) return false;
     put(withStep(d, next, fn, label, { record, merge, sel: selectionRef.current }));
     return true;
@@ -323,11 +345,11 @@ export default function useProjectDoc() {
     const d = docRef.current;
     if (!d?.original) return;
     try {
-      const original = await openProject(d.original, { parseCff });
+      const [original] = sound(await openProject(d.original, { parseCff }));
       if (docRef.current?.id !== d.id) return; // another project was opened meanwhile
       apply(() => original, 'Back to the original font');
     } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
   }, [apply, docRef]);
 
-  return { doc, docRef, projects, saved, saveError, retrySave, leaving, busy, setBusy, refreshList, save, openFont, openSaved, openBytes, openProjectObject, close, remove, rename, duplicate, apply, undo, redo, jump, setName, revert, selectionRef, uiRef, resumedUi: resumedUi.current };
+  return { doc, docRef, projects, saved, saveError, retrySave, leaving, busy, setBusy, refreshList, save, openFont, openSaved, openBytes, openProjectObject, close, remove, rename, duplicate, apply, undo, redo, jump, setName, revert, endDrawing, selectionRef, uiRef, resumedUi: resumedUi.current };
 }

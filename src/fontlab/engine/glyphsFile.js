@@ -6,13 +6,13 @@
 // groups go into the project's source (editable in the Kerning tab), feature code goes through
 // the feature-code reader, and anchors make mark groups.
 
-import { readXml, readGlif, partsToProject, anchorsFromGlyphs, drawnOut } from './ufo';
-import { reverseContour } from './outline';
+import { readXml, readGlif, partsToProject, anchorsFromGlyphs, joinsFromGlyphs, feaNote, tidyPath, drawnOut } from './ufo';
+import { reverseContour, transformContours, applyPoint } from './outline';
 import { parseFea, applyFea } from './fea';
 import { setSource } from './source';
 import { setKerning } from './kerning';
 import { addMaster, setMasterGlyph } from './masters';
-import { AXIS_NAMES } from './variable';
+import { AXIS_NAMES, WEIGHT_NAMES, WIDTH_NAMES, WIDTH_CLASS_PERCENT, VariationModel, supportScalar } from './variable';
 
 // ---------------------------------------------------------------------------
 // OpenStep property lists (the .glyphs format)
@@ -126,15 +126,40 @@ const readComponent = (c) => {
   return { base: c.ref || c.name, a: r(a + lean * b), b: r(b + rise * a), c: r(cc + lean * d), d: r(d + rise * cc), dx, dy };
 };
 
-/** One layer as { advance, contours, components, anchors }; open paths (brush strokes) are left out. */
-const readLayer = (layer, notes) => {
+/**
+ * A smart part as one component sets it (`piece`: { Height: 80 }): its layers are the ends of its
+ * settings, and the drawing is between them. Null when it is the plain drawing, or its layers don't fit.
+ */
+const smartOutline = (g, piece, masterId, notes) => {
+  const axes = list(g?.partsSettings); if (!axes.length || !piece) return null;
+  const layers = list(g.layers).filter(l => (l.associatedMasterId || l.layerId) === masterId); const home = layers.find(l => l.layerId === masterId); if (!home) return null;
+  const end = (l, a) => num(l.partSelection?.[a.name], 1); // 1: the smallest value, 2: the largest
+  const at = Object.fromEntries(axes.map((a) => {
+    const low = num(a.bottomValue); const high = num(a.topValue, 100); const t = piece[a.name] === undefined || high === low ? null : Math.max(0, Math.min(1, (num(piece[a.name]) - low) / (high - low)));
+    return [a.name, t === null ? 0 : end(home, a) === 2 ? 1 - t : t];
+  }));
+  if (Object.values(at).every(t => !t)) return null;
+  const places = new Map(); // the ends drawn, the glyph's own first
+  [home, ...layers.filter(l => l !== home && l.partSelection)].forEach((l) => { const loc = Object.fromEntries(axes.map(a => [a.name, end(l, a) === end(home, a) ? 0 : 1])); const key = JSON.stringify(loc); if (!places.has(key)) places.set(key, { loc, layer: readLayer(l, {}) }); });
+  const all = [...places.values()]; const base = all[0].layer; const kinds = (cs) => cs.map(c => c.map(pt => (pt.on ? 'o' : pt.cubic ? 'c' : 'q')).join('')).join('/');
+  if (all.length < 2 || all.some(x => x.layer.components.length || kinds(x.layer.contours) !== kinds(base.contours))) { notes.unfit = (notes.unfit || 0) + 1; return null; }
+  const model = new VariationModel(all.map(x => x.loc), axes.map(a => a.name)); const deltas = model.getDeltas(all.map(x => x.layer.contours.flat().flatMap(pt => [pt.x, pt.y])));
+  const xy = deltas[0].map((_, i) => model.supports.reduce((s, sup, k) => s + supportScalar(at, sup) * deltas[k][i], 0)); let i = 0;
+  return base.contours.map(c => c.map((pt) => { const q = { ...pt, x: xy[i], y: xy[i + 1] }; i += 2; return q; }));
+};
+
+/** One layer as { advance, contours, components, anchors }; open paths (brush strokes) are left out. `parts`: the file's glyphs by name, for smart parts. */
+const readLayer = (layer, notes, parts = null, masterId = layer.layerId) => {
   const contours = []; const components = []; let open = 0;
   const shapes = layer.shapes ? list(layer.shapes) : [...list(layer.paths), ...list(layer.components)];
   shapes.forEach((sh) => {
     if (sh.nodes !== undefined) {
       if (String(sh.closed) === '0') { open++; return; }
       const c = readNodes(sh.nodes); if (c) contours.push(c);
-    } else if (sh.ref || sh.name) components.push(readComponent(sh));
+    } else if (sh.ref || sh.name) {
+      const c = readComponent(sh); const drawn = parts && smartOutline(parts.get(c.base), sh.piece, masterId, notes);
+      if (drawn) contours.push(...transformContours(drawn, [c.a, c.b, c.c, c.d, c.dx, c.dy])); else components.push(c);
+    }
   });
   if (open) notes.open = (notes.open || 0) + open;
   const anchors = list(layer.anchors).map(a => { const [x = 0, y = 0] = nums(a.pos ?? a.position); return { name: a.name || '', x, y }; });
@@ -171,7 +196,26 @@ const prop = (doc, key) => {
   return (vals.find(v => v.language === 'dflt' || v.language === 'ENG') || vals[0])?.value;
 };
 
-// axes and where each master sits on them (the "Axis Location" parameter when given)
+/** Straight from point to point ([from, to] pairs in order), and on in the same way past the ends. */
+const onward = (points, v) => {
+  if (points.length < 2) return points.length ? points[0][1] + v - points[0][0] : v;
+  const k = Math.max(1, Math.min(points.length - 1, points.findIndex(([a]) => a >= v) < 0 ? points.length - 1 : points.findIndex(([a]) => a >= v)));
+  const [a0, b0] = points[k - 1]; const [a1, b1] = points[k];
+  return Math.round((b0 + ((b1 - b0) * (v - a0)) / (a1 - a0)) * 1000) / 1000;
+};
+const plainName = (s) => String(s).toLowerCase().replace(/[^a-z]/g, '').replace('demi', 'semi').replace('heavy', 'black').replace(/^(?:normal|mediumnormal|book)$/, 'regular');
+/** The weight or width a style says it has, as a value of the axis (400, 87.5), or null. */
+const classValue = (inst, tag) => {
+  const [key, names, usual] = tag === 'wght' ? ['weightClass', WEIGHT_NAMES, 400] : tag === 'wdth' ? ['widthClass', WIDTH_NAMES, 100] : []; if (!key) return null;
+  const given = param(inst, key) ?? inst[key]; if (given === undefined || given === '') return usual;
+  if (Number.isFinite(Number(given))) return tag === 'wght' ? Number(given) : WIDTH_CLASS_PERCENT[Number(given)] ?? null;
+  if (tag === 'wdth' && /normal/i.test(given)) return 100;
+  return names.find(([, n]) => plainName(n) === plainName(given))?.[0] ?? null;
+};
+/** One value for each place, both going up; null when they don't. */
+const rising = (pairs) => { const out = [...new Map(pairs)].sort((x, y) => x[0] - y[0]); return out.length > 1 && out.every(([, u], i) => !i || u > out[i - 1][1]) ? out : null; };
+
+// axes, where each master and style sits on them in the drawing's own numbers, and what those stand for
 const axesOf = (doc, v3) => {
   let axes;
   if (v3) axes = list(doc.axes).map(a => ({ name: a.name, tag: a.tag }));
@@ -180,18 +224,103 @@ const axesOf = (doc, v3) => {
     axes = given ? list(given).map(a => ({ name: a.Name, tag: a.Tag })) : [{ name: 'Weight', tag: 'wght' }, { name: 'Width', tag: 'wdth' }];
   }
   const v2keys = ['weightValue', 'widthValue', 'customValue', 'customValue1', 'customValue2', 'customValue3'];
-  const locOf = (m) => {
-    const out = {};
-    const given = list(param(m, 'Axis Location'));
-    axes.forEach((a, idx) => {
-      const hit = given.find(x => x.Axis === a.name);
-      if (hit) out[a.tag] = num(hit.Location);
-      else if (v3) out[a.tag] = num(list(m.axesValues)[idx], 0);
-      else out[a.tag] = num(m[v2keys[idx]], idx === 0 ? 100 : idx === 1 ? 100 : 0);
+  const v2styles = ['interpolationWeight', 'interpolationWidth', 'interpolationCustom', 'interpolationCustom1', 'interpolationCustom2', 'interpolationCustom3'];
+  const placeIn = (m, keys) => Object.fromEntries(axes.map((a, idx) => [a.tag, v3 ? num(list(m.axesValues)[idx], 0) : num(m[keys[idx]], idx < 2 ? 100 : 0)]));
+  const designOf = (m) => placeIn(m, v2keys); const styleAt = (s) => placeIn(s, v2styles);
+  const masters = list(doc.fontMaster); const styles = list(doc.instances).filter(s => s.type !== 'variable');
+  const maps = {};
+  axes.forEach((a) => {
+    const said = (m, d) => { const hit = list(param(m, 'Axis Location')).find(x => x.Axis === a.name); return hit ? [[d[a.tag], num(hit.Location)]] : []; };
+    const located = masters.flatMap(m => said(m, designOf(m)));
+    const spots = masters.map(m => designOf(m)[a.tag]);
+    if (located.length) { maps[a.tag] = rising([...styles.flatMap(s => said(s, styleAt(s))), ...located]) || [...new Map(located)].sort((x, y) => x[0] - y[0]); return; }
+    // the "Axis Mappings" of the font, written from the values people see to the drawing's, or the other way round
+    const pairs = Object.entries(param(doc, 'Axis Mappings')?.[a.tag] || {}).map(([x, y]) => [num(x), num(y)]);
+    if (pairs.length > 1) { const known = (i) => spots.filter(s => pairs.some(x => x[i] === s)).length; maps[a.tag] = rising(known(0) > known(1) ? pairs : pairs.map(([x, y]) => [y, x])); }
+    // else the weights and widths the styles say they have
+    if (!maps[a.tag] && ['wght', 'wdth'].includes(a.tag)) maps[a.tag] = rising(styles.map(s => [styleAt(s)[a.tag], classValue(s, a.tag)]).filter(([, u]) => u !== null));
+  });
+  const [low, high] = [{ wght: 1, wdth: 1 }, { wght: 1000 }];
+  const toUser = (loc) => Object.fromEntries(axes.map(a => [a.tag, maps[a.tag] ? Math.max(low[a.tag] ?? -Infinity, Math.min(high[a.tag] ?? Infinity, onward(maps[a.tag], loc[a.tag]))) : loc[a.tag]]));
+  // two masters must not fall on one value
+  axes.forEach((a) => { const spots = [...new Set(masters.map(m => designOf(m)[a.tag]))]; if (maps[a.tag] && new Set(spots.map(s => toUser({ [a.tag]: s })[a.tag])).size < spots.length) delete maps[a.tag]; });
+  return { axes, designOf, locOf: m => toUser(designOf(m)), styles: styles.filter(s => String(s.exports ?? s.export ?? '1') !== '0').map(s => ({ name: s.name || 'Regular', style: s, design: styleAt(s), location: toUser(styleAt(s)) })), maps };
+};
+
+/** A place between masters goes by the axis's own map, not straight: [value, place] pairs for the axis (see masters.js), when that makes a difference. */
+const bend = (map, spots) => {
+  const at = [...new Map(spots)].sort((x, y) => x[0] - y[0]); if (!map || at.length < 2) return {};
+  const pairs = map.map(([u, d]) => [u, Math.round(along(at, d) * 1000) / 1000]).filter(([u]) => u >= at[0][1] && u <= at[at.length - 1][1]);
+  return pairs.some(([u, v]) => Math.abs(u - v) > 0.01) ? { map: pairs } : {};
+};
+
+/**
+ * Anchors as Glyphs hands them on: a letter made of parts has those of its letter, moved along, and
+ * where an accent sits on one, the accent's own in its place. Anchors drawn in the letter itself win.
+ */
+const withPartAnchors = (glifs) => {
+  const done = new Map();
+  const of = (name, depth = 0) => {
+    if (done.has(name)) return done.get(name);
+    const g = glifs.get(name); if (!g || depth > 8) return [];
+    if (!g.components.length) return g.anchors;
+    const parts = g.components.map(c => of(c.base, depth + 1).map((a) => { const [x, y] = applyPoint([c.a, c.b, c.c, c.d, c.dx, c.dy], a.x, a.y); return { ...a, x, y }; }));
+    const marks = parts.map(list1 => list1.some(a => a.name.startsWith('_'))); const letters = marks.filter(m => !m).length;
+    const out = new Map(); let nth = 0;
+    parts.forEach((as, i) => {
+      if (!marks[i]) { // each letter of a ligature has its own: top_1, top_2
+        nth++; as.forEach((a) => { const joins = a.name === 'entry' || a.name === 'exit'; const key = letters > 1 && !joins ? `${a.name}_${nth}` : a.name; if (a.name !== 'entry' || !out.has(key)) out.set(key, { ...a, name: key }); });
+        return;
+      }
+      const sits = (n) => as.some(a => a.name === `_${n}`);
+      as.forEach((a) => {
+        if (a.name.startsWith('_')) { if (!letters && !i) out.set(a.name, a); return; }
+        const key = letters > 1 && out.has(`${a.name}_${nth}`) ? `${a.name}_${nth}` : a.name;
+        if ((!letters && !i) || (out.has(key) && sits(a.name))) out.set(key, { ...a, name: key });
+      });
     });
-    return out;
+    g.anchors.forEach(a => out.set(a.name, a));
+    const list2 = [...out.values()]; done.set(name, list2);
+    return list2;
   };
-  return { axes, locOf };
+  return new Map([...glifs].map(([name, g]) => [name, { ...g, anchors: of(name) }]));
+};
+
+// parameters of the font or a master that have a place in fontinfo.plist
+const NUMBER_PARAMS = {
+  ...Object.fromEntries(['TypoAscender', 'TypoDescender', 'TypoLineGap', 'WinAscent', 'WinDescent', 'StrikeoutSize', 'StrikeoutPosition', ...['Subscript', 'Superscript'].flatMap(k => ['XSize', 'YSize', 'XOffset', 'YOffset'].map(s => k + s))].map(k => [k[0].toLowerCase() + k.slice(1), `openTypeOS2${k}`])),
+  hheaAscender: 'openTypeHheaAscender', hheaDescender: 'openTypeHheaDescender', hheaLineGap: 'openTypeHheaLineGap', underlinePosition: 'postscriptUnderlinePosition', underlineThickness: 'postscriptUnderlineThickness',
+};
+const CODE_PAGES = { 1252: 0, 1250: 1, 1251: 2, 1253: 3, 1254: 4, 1255: 5, 1256: 6, 1257: 7, 1258: 8, 874: 16, 932: 17, 936: 18, 949: 19, 950: 20, 1361: 21, 869: 48, 866: 49, 865: 50, 864: 51, 863: 52, 862: 53, 861: 54, 860: 55, 857: 56, 855: 57, 852: 58, 775: 59, 737: 60, 708: 61, 850: 62, 437: 63 };
+// names a file can give in several languages: [Glyphs 3 property, Glyphs 2 parameter, field of fontinfo.plist, name ID]
+const NAMES = [['copyrights', 'copyright', 'copyright', 0], ['trademarks', 'trademark', 'trademark', 7], ['manufacturers', 'manufacturer', 'openTypeNameManufacturer', 8], ['designers', 'designer', 'openTypeNameDesigner', 9], ['descriptions', 'description', 'openTypeNameDescription', 10],
+  ['manufacturerURL', 'manufacturerURL', 'openTypeNameManufacturerURL', 11], ['designerURL', 'designerURL', 'openTypeNameDesignerURL', 12], ['licenses', 'license', 'openTypeNameLicense', 13], ['licenseURL', 'licenseURL', 'openTypeNameLicenseURL', 14], ['sampleTexts', 'sampleText', 'openTypeNameSampleText', 19], ['postscriptFontName', 'postscriptFontName', 'postscriptFontName', 6], ['vendorID', 'vendorID', 'openTypeOS2VendorID', null], ['versionString', 'versionString', 'openTypeNameVersion', 5], ['uniqueID', 'uniqueID', 'openTypeNameUniqueID', 3]];
+const LANGUAGES = { ARA: 0x401, BGR: 0x402, CAT: 0x403, ZHT: 0x404, CSY: 0x405, DAN: 0x406, DEU: 0x407, ELL: 0x408, ESP: 0x40A, FIN: 0x40B, FRA: 0x40C, IWR: 0x40D, HEB: 0x40D, HUN: 0x40E, ISL: 0x40F, ITA: 0x410, JAN: 0x411, KOR: 0x412, NLD: 0x413, NOR: 0x414, PLK: 0x415, PTG: 0x816, PTB: 0x416, ROM: 0x418, RUS: 0x419, HRV: 0x41A, SKY: 0x41B, SVE: 0x41D, THA: 0x41E, TRK: 0x41F, URD: 0x420, IND: 0x421, UKR: 0x422, SLV: 0x424, ETI: 0x425, LVI: 0x426, LTH: 0x427, FAR: 0x429, VIT: 0x42A, HYE: 0x42B, AZE: 0x42C, KAT: 0x437, HIN: 0x439, KAZ: 0x43F, BEN: 0x845, PAN: 0x446, GUJ: 0x447, ORI: 0x448, TAM: 0x449, TEL: 0x44A, KAN: 0x44B, MLR: 0x44C, MAL: 0x44C, ASM: 0x44D, MAR: 0x44E, NEP: 0x461, SRB: 0xC1A, ZHS: 0x804, ZHH: 0xC04 };
+// parameters that say nothing about the font file, or are read elsewhere
+const QUIET = new Set([...Object.keys(NUMBER_PARAMS), ...NAMES.map(x => x[1]), 'Axes', 'Axis Location', 'Axis Mappings', 'Variable Font Origin', 'fsType', 'panose', 'unicodeRanges', 'codePageRanges', 'Use Typo Metrics', 'Has WWS Names', 'isFixedPitch', 'note', 'fileName', 'disablesNiceNames', 'disablesAutomaticAlignment', 'DisplayStrings', 'Master Name', 'Master Icon Glyph Name', 'Link Metrics With Master', 'Link Metrics With First Master', 'Disable Last Change', 'Write lastChange', 'Don\u2019t use Production Names', 'Don\'t use Production Names']);
+/** Metrics, permissions and names out of a file's parameters and properties, as fontinfo.plist has them. */
+const infoOf = (doc, main, v3, style, notes) => {
+  const own = (name) => param(main, name) ?? param(doc, name); const out = {}; const yes = (v) => v !== undefined && !/^(?:0|no|false)?$/i.test(String(v));
+  Object.entries(NUMBER_PARAMS).forEach(([k, to]) => { const v = parseFloat(own(k)); if (Number.isFinite(v)) out[to] = v; });
+  const bits = (k) => (own(k) === undefined ? undefined : list(own(k)).map(Number).filter(Number.isInteger));
+  out.openTypeOS2Type = bits('fsType'); if (bits('panose')?.length === 10) out.openTypeOS2Panose = bits('panose');
+  out.openTypeOS2UnicodeRanges = bits('unicodeRanges'); out.openTypeOS2CodePageRanges = bits('codePageRanges')?.map(n => CODE_PAGES[n] ?? n).filter(b => b < 64);
+  const flags = [['Use Typo Metrics', 7], ['Has WWS Names', 8]].filter(([k]) => yes(own(k))).map(x => x[1]); if (flags.length) out.openTypeOS2Selection = flags;
+  if (own('isFixedPitch') !== undefined) out.postscriptIsFixedPitch = yes(own('isFixedPitch'));
+  NAMES.forEach(([p3, p2, to]) => { const v = (v3 ? prop(doc, p3) ?? prop(doc, p2) : doc[p2]) ?? param(doc, p2); if (typeof v === 'string' && v) out[to] = v; });
+  const when = /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?: ?([+-]\d\d):?(\d\d))?/.exec(doc.date || ''); const ms = when ? Date.parse(`${when[1]}T${when[2]}${when[3] ? `${when[3]}:${when[4]}` : 'Z'}`) : NaN;
+  if (Number.isFinite(ms)) out.openTypeHeadCreated = new Date(ms).toISOString().slice(0, 19).replace(/-/g, '/').replace('T', ' ');
+  // the same names in other languages
+  const records = []; const strange = new Set(); const four = ['Regular', 'Bold', 'Italic', 'Bold Italic'].includes(style);
+  [...NAMES.filter(x => x[3] !== null), ['familyNames', '', '', four ? 1 : 16]].forEach(([p3, , , nameID]) => list(list(doc.properties).find(x => x.key === p3)?.values).forEach(({ language, value }) => {
+    if (!value || ['dflt', 'ENG', undefined].includes(language)) return;
+    if (LANGUAGES[language]) records.push({ nameID, platformID: 3, encodingID: 1, languageID: LANGUAGES[language], string: value }); else strange.add(language);
+  }));
+  if (records.length) out.openTypeNameRecords = records;
+  if (strange.size) notes.push(`Names in ${[...strange].join(', ')} were left out: this language is not known here.`);
+  const unused = [...new Set([...list(doc.customParameters), ...list(main.customParameters)].map(c => c.name).filter(n => n && !QUIET.has(n)))];
+  if (unused.length) notes.push(`Custom parameters not used here: ${unused.slice(0, 10).join(', ')}${unused.length > 10 ? ` and ${unused.length - 10} more` : ''}.`);
+  return out;
 };
 
 const kernName = (k) => (k.startsWith('@MMK_L_') ? `@kern1.${k.slice(7)}` : k.startsWith('@MMK_R_') ? `@kern2.${k.slice(7)}` : k);
@@ -219,21 +348,27 @@ export const glyphsToProject = async (text, deps) => {
 
   const order = []; const glifs = new Map(); const byMaster = new Map(masters.map(m => [m.id, new Map()]));
   const kern1 = {}; const kern2 = {};
-  let skippedLayers = 0;
+  let braces = 0; let coloured = 0; let unknown = 0; const corners = [];
+  const parts = new Map(doc.glyphs.map(g => [String(g.glyphname ?? ''), g]));
   doc.glyphs.forEach((g) => {
     const name = String(g.glyphname ?? '');
     if (!name || glifs.has(name)) return;
     const layers = list(g.layers);
     const mainLayer = layers.find(l => l.layerId === main.id) || layers[0];
     if (!mainLayer) return;
-    const own = readLayer(mainLayer, counts);
+    const own = readLayer(mainLayer, counts, parts, main.id);
+    if (list(mainLayer.hints).some(h => /^(?:corner|cap|segment|brush)$/i.test(h.type))) corners.push(name);
     glifs.set(name, { ...own, unicodes: codePoints(g, v3) });
     order.push(name);
     if (String(g.export) === '0') counts.noExport = [...(counts.noExport || []), name];
     layers.forEach((l) => {
       if (l === mainLayer) return;
-      if (l.associatedMasterId && l.associatedMasterId !== l.layerId) { skippedLayers++; return; }
-      byMaster.get(l.layerId)?.set(name, readLayer(l, {}));
+      if (l.associatedMasterId && l.associatedMasterId !== l.layerId) { // a backup needs no word, and the layers of a smart part are read with it
+        if (l.attr?.coordinates || l.attr?.axisRules || /[[{][^\]}]*\d[^\]}]*[\]}]/.test(l.name || '')) braces++;
+        else if (l.attr?.color || l.attr?.colorPalette !== undefined || l.attr?.sbixSize || l.attr?.svg || /^(?:color(?: \d+)?|sbix|iColor.*|svg)$/i.test(l.name || '')) coloured++;
+        return;
+      }
+      if (byMaster.has(l.layerId)) byMaster.get(l.layerId).set(name, readLayer(l, {}, parts, l.layerId)); else unknown++;
     });
     // Glyphs names a glyph's groups by side: the right group is what it shows on its right
     const right = v3 ? g.kernRight : g.rightKerningGroup; const left = v3 ? g.kernLeft : g.leftKerningGroup;
@@ -247,14 +382,13 @@ export const glyphsToProject = async (text, deps) => {
     familyName: family, styleName: styleOf(main), unitsPerEm: upm,
     ascender: metrics.ascender, descender: metrics.descender, xHeight: metrics.xHeight, capHeight: metrics.capHeight, italicAngle: -num(metrics.italicAngle, 0) || 0,
     versionMajor: num(doc.versionMajor, 1), versionMinor: num(doc.versionMinor, 0),
-    copyright: (v3 ? prop(doc, 'copyrights') : doc.copyright) || undefined,
-    openTypeNameDesigner: (v3 ? prop(doc, 'designers') || prop(doc, 'designer') : doc.designer) || undefined,
-    openTypeNameDesignerURL: (v3 ? prop(doc, 'designerURL') : doc.designerURL) || undefined,
-    openTypeNameManufacturer: (v3 ? prop(doc, 'manufacturers') || prop(doc, 'manufacturer') : doc.manufacturer) || undefined,
-    openTypeNameManufacturerURL: (v3 ? prop(doc, 'manufacturerURL') : doc.manufacturerURL) || undefined,
-    openTypeNameLicense: (v3 ? prop(doc, 'licenses') : param(doc, 'license')) || undefined,
-    openTypeOS2VendorID: param(doc, 'vendorID') || (v3 ? prop(doc, 'vendorID') : undefined),
+    ...infoOf(doc, main, v3, styleOf(main), notes),
   };
+  const space = axesOf(doc, v3); const mainAt = space.designOf(main);
+  const same = space.styles.find(s => space.axes.every(a => s.design[a.tag] === mainAt[a.tag]));
+  const weight = same ? classValue(same.style, 'wght') : space.maps.wght ? space.locOf(main).wght : null; const width = same && classValue(same.style, 'wdth');
+  if (weight) info.openTypeOS2WeightClass = Math.round(weight);
+  if (width) info.openTypeOS2WidthClass = Math.max(1, WIDTH_CLASS_PERCENT.indexOf(width));
   let p = await partsToProject({ info, order: ord, glifs, notes }, deps);
 
   // feature code: prefixes, classes, then features, as Glyphs writes them out
@@ -266,23 +400,25 @@ export const glyphsToProject = async (text, deps) => {
   if (fea.trim()) {
     const parsed = parseFea(fea, p);
     p = applyFea(p, { ...parsed, kerning: {}, groups: {} });
-    if (parsed.problems.length) notes.push(`${parsed.problems.length} line${parsed.problems.length === 1 ? '' : 's'} of the feature code could not be read and ${parsed.problems.length === 1 ? 'was' : 'were'} left out.`);
+    notes.push(...feaNote(parsed.problems));
   }
   // kerning groups and the main master's kerning
   const groups = { ...kern1, ...kern2 };
   const kernAll = v3 ? doc.kerningLTR : doc.kerning;
-  const kernMain = kernAll?.[main.id] || {};
   const known = new Set(p.glyphs.map(g => g.name));
-  const kerning = {};
-  Object.entries(kernMain).forEach(([l, rights]) => Object.entries(rights || {}).forEach(([r, v]) => {
-    const L = kernName(l); const R = kernName(r);
-    if ((L.startsWith('@') ? groups[L] : known.has(L)) && (R.startsWith('@') ? groups[R] : known.has(R)) && num(v)) kerning[`${L}|${R}`] = Math.round(num(v));
-  }));
-  const otherKern = masters.filter(m => m !== main && Object.values(kernAll?.[m.id] || {}).some(x => Object.keys(x || {}).length)).length;
-  if (otherKern) notes.push(`Kerning is ${styleOf(main)}'s: the kerning of ${otherKern === 1 ? 'the other master' : `${otherKern} other masters`} was left out.`);
+  const kernOf = (m) => {
+    const kerning = {};
+    Object.entries(kernAll?.[m.id] || {}).forEach(([l, rights]) => Object.entries(rights || {}).forEach(([r, v]) => {
+      const L = kernName(l); const R = kernName(r);
+      if ((L.startsWith('@') ? groups[L] : known.has(L)) && (R.startsWith('@') ? groups[R] : known.has(R)) && num(v)) kerning[`${L}|${R}`] = Math.round(num(v));
+    }));
+    return kerning;
+  };
   if (v3 && doc.kerningRTL && Object.keys(doc.kerningRTL).length) notes.push('Right-to-left kerning (kerningRTL) was left out; kern those pairs again in a text tab.');
-  p = setKerning(setSource(p, { groups: { ...(p.design?.groups || {}), ...groups } }), kerning);
-  p.anchors = anchorsFromGlyphs(ord, glifs);
+  p = setKerning(setSource(p, { groups: { ...(p.design?.groups || {}), ...groups } }), kernOf(main));
+  const placed = withPartAnchors(glifs);
+  p.anchors = anchorsFromGlyphs(ord, placed);
+  p = joinsFromGlyphs(p, placed); const whole = p;
   if (counts.noExport?.length) {
     const ids = new Set(counts.noExport);
     p = { ...p, glyphs: p.glyphs.map(g => (ids.has(g.name) ? { ...g, meta: { ...(g.meta || {}), noExport: true } } : g)) };
@@ -291,10 +427,14 @@ export const glyphsToProject = async (text, deps) => {
   // the other masters, on the file's axes
   const others = masters.filter(m => m !== main);
   if (others.length) {
-    const { axes, locOf } = axesOf(doc, v3);
+    const { axes, locOf, designOf, maps, styles } = space;
     const mainLoc = locOf(main);
     const used = axes.filter(a => others.some(m => locOf(m)[a.tag] !== mainLoc[a.tag]));
-    p = setSource(p, { mainMaster: styleOf(main), axes: used.map(a => ({ tag: a.tag, name: a.name || AXIS_NAMES[a.tag] || a.tag, min: mainLoc[a.tag], default: mainLoc[a.tag], max: mainLoc[a.tag] })) });
+    p = setSource(p, { mainMaster: styleOf(main), axes: used.map(a => ({ tag: a.tag, name: a.name || AXIS_NAMES[a.tag] || a.tag, min: mainLoc[a.tag], default: mainLoc[a.tag], max: mainLoc[a.tag], ...bend(maps[a.tag]?.map(([d, u]) => [u, d]), masters.map(m => [designOf(m)[a.tag], locOf(m)[a.tag]])) })) });
+    const named = used.length ? styles.map(s => ({ name: s.name, location: Object.fromEntries(used.map(a => [a.tag, s.location[a.tag]])) })) : [];
+    if (named.length) p = setSource(p, { styles: named });
+    const beyond = named.filter(s => used.some((a) => { const all = masters.map(m => locOf(m)[a.tag]); return s.location[a.tag] < Math.min(...all) || s.location[a.tag] > Math.max(...all); })).map(s => s.name);
+    if (beyond.length) notes.push(`${beyond.join(', ')}: ${beyond.length === 1 ? 'this style lies' : 'these styles lie'} outside the masters and won't be in the variable font.`);
     const gid = new Map(p.glyphs.map((g, i) => [g.name, i]));
     let added = 0;
     others.forEach((m) => {
@@ -303,8 +443,9 @@ export const glyphsToProject = async (text, deps) => {
       while (name === styleOf(main) || (p.design?.masters || []).some(x => x.name === name)) name = `${styleOf(m)} ${k++}`;
       try {
         // the master starts as a copy of the main one; then every glyph it draws its own way replaces the copy
-        p = addMaster(p, { name, location: loc }).project;
-        const own = byMaster.get(m.id); const odd = [];
+        const own = byMaster.get(m.id); const odd = []; const marks = withPartAnchors(new Map([...glifs, ...own]));
+        const layout = joinsFromGlyphs({ ...setKerning(whole, kernOf(m)), anchors: anchorsFromGlyphs(ord, marks) }, marks);
+        p = addMaster(p, { name, location: loc, layout }).project;
         own?.forEach((lay, gname) => {
           const i = gid.get(gname); const g = p.glyphs[i];
           if (!g) return;
@@ -324,7 +465,11 @@ export const glyphsToProject = async (text, deps) => {
     if (added) notes.push(`${added + 1} masters: ${styleOf(main)} is the main one; the others are in Font info → Masters.`);
   }
   if (counts.open) notes.push(`${counts.open} open path${counts.open === 1 ? '' : 's'} (brush or line strokes) left out.`);
-  if (skippedLayers) notes.push(`${skippedLayers} brace or bracket layer${skippedLayers === 1 ? '' : 's'} left out.`);
+  if (braces) notes.push(`${braces} brace or bracket layer${braces === 1 ? '' : 's'} left out.`);
+  if (coloured) notes.push(`${coloured} colour layer${coloured === 1 ? '' : 's'} left out.`);
+  if (unknown) notes.push(`${unknown} layer${unknown === 1 ? '' : 's'} of masters that are not in the file left out.`);
+  if (counts.unfit) notes.push(`${counts.unfit} smart component${counts.unfit === 1 ? '' : 's'} could not be drawn at ${counts.unfit === 1 ? 'its' : 'their'} own settings: the layers of the part don't match.`);
+  if (corners.length) notes.push(`${corners.length} glyph${corners.length === 1 ? ' misses its' : 's miss their'} corner, cap, segment or brush components (${corners.slice(0, 8).join(', ')}${corners.length > 8 ? '…' : ''}). Decompose them in Glyphs first to have them here.`);
   return { project: p, notes };
 };
 
@@ -409,11 +554,11 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
   const atDefault = (s) => axes.every(a => s.location[a.tag] === a.designDefault);
   const main = full.find(atDefault) || full.find(s => s.copiesInfo) || full[0];
   const filesOf = (s) => {
-    const path = []; `${dir}${s.filename}`.split(/[\\/]/).forEach((x) => { if (x === '..') path.pop(); else if (x && x !== '.') path.push(x); });
-    const folder = `${path.join('/')}/`;
+    const folder = `${tidyPath(`${dir}${s.filename}`)}/`;
     const out = new Map();
     files.forEach((v, k) => { if (k.startsWith(folder)) out.set(k, v); });
     if (!out.size) throw new Error(`${s.filename} is not in the files given. Put the .designspace and its UFO folders in one ZIP.`);
+    files.forEach((v, k) => { if (/\.fea$/i.test(k) && !out.has(k)) out.set(k, v); }); // feature code the UFOs share
     return out;
   };
   const first = await ufoToProject(filesOf(main), deps);
@@ -423,26 +568,23 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
   const userPlace = (loc) => Object.fromEntries(moving.map(a => [a.tag, a.toUser(loc[a.tag])]));
   const mainLoc = userPlace(main.location);
   // between the masters, the values people see follow the axis's map
-  const mapOf = (a) => {
-    const at = [...new Map(full.map(s => [s.location[a.tag], a.toUser(s.location[a.tag])]))].sort((x, y) => x[0] - y[0]);
-    const pairs = a.map.map(([u, d]) => [u, Math.round(along(at, d) * 1000) / 1000]).filter(([u]) => u >= at[0][1] && u <= at[at.length - 1][1]);
-    return pairs.some(([u, v]) => Math.abs(u - v) > 0.01) ? { map: pairs } : {};
-  };
+  const mapOf = (a) => bend(a.map, full.map(s => [s.location[a.tag], a.toUser(s.location[a.tag])]));
   const styles = instances.map(i => ({ name: i.name, location: userPlace(i.location) }));
   p = setSource(p, { mainMaster: main.name || 'Regular', axes: moving.map(a => ({ tag: a.tag, name: a.name, min: mainLoc[a.tag], default: mainLoc[a.tag], max: mainLoc[a.tag], ...mapOf(a) })), ...(styles.length && moving.length ? { styles } : {}) });
-  let kerned = 0;
   for (const s of full) {
     if (s === main) continue;
     try {
       const { project: src } = await ufoToProject(filesOf(s), deps);
-      if (Object.keys(src.design?.kerning || {}).length) kerned++;
       const name = s.name || `Master ${(p.design?.masters || []).length + 2}`;
       const r = addMaster(p, { name, location: userPlace(s.location), source: src });
       p = r.project;
       if (r.differs.length) notes.push(`${name}: ${r.differs.length} glyph${r.differs.length === 1 ? ' does' : 's do'} not match the main master's points.`);
+      const some = (names) => `${names.slice(0, 8).join(', ')}${names.length > 8 ? '…' : ''}`;
+      const missing = r.missing.filter(x => x !== '.notdef'); const has = new Set(p.glyphs.map(g => g.name)); const more = src.glyphs.filter(g => !g.removed && !has.has(g.name)).map(g => g.name);
+      if (missing.length) notes.push(`${name}: ${missing.length} glyph${missing.length === 1 ? ' is' : 's are'} not in its UFO and stay${missing.length === 1 ? 's' : ''} as in the main master (${some(missing)}).`);
+      if (more.length) notes.push(`${name}: ${more.length} glyph${more.length === 1 ? '' : 's'} the main master doesn't have ${more.length === 1 ? 'was' : 'were'} left out (${some(more)}).`);
     } catch (err) { notes.push(`${s.name || s.filename} was left out: ${err.message}`); }
   }
-  if (kerned) notes.push(`Kerning is the main master's: the kerning of ${kerned === 1 ? 'the other master' : `${kerned} other masters`} was left out.`);
   const n = (p.design?.masters || []).length;
   if (n) notes.push(`${n + 1} masters on ${moving.map(a => a.name).join(', ')}; they are in Font info → Masters.`);
   return { project: p, notes };

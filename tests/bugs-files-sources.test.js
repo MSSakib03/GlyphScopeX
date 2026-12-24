@@ -124,7 +124,7 @@ describe('designspace', () => {
     const fvar = readFvar(buildFromMasters(p).project.raw.fvar);
     expect(fvar.instances.map(i => i.coords?.[0] ?? i.location?.wght)).toContain(700);
     expect(notes.join(' ')).toMatch(/1 rule that swaps glyphs/);
-    expect(notes.join(' ')).toMatch(/kerning of the other master was left out/);
+    expect(notes.join(' ')).not.toMatch(/kerning/);
   });
 });
 

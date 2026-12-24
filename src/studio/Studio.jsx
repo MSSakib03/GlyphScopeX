@@ -143,8 +143,8 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       setBusy('file');
       try {
         const { readGsxFile } = await import('./gsxFile');
-        const { project, name, sourceName, original } = await readGsxFile(gsx[0], { parseCff });
-        await api.openProjectObject(project, { name, sourceName: original ? sourceName || gsx[0].name : gsx[0].name, original });
+        const { project, name, sourceName, original, lostOriginal } = await readGsxFile(gsx[0], { parseCff });
+        if (await api.openProjectObject(project, { name, sourceName: original ? sourceName || gsx[0].name : gsx[0].name, original }) && lostOriginal) toast('The original font in this file is damaged, so there is nothing to compare with or start over from.' + (project.damaged ? '' : ' The project itself is whole.'), { id: 'studio-original', duration: 8000 });
       } catch (err) { toast.error(`Could not open the project file: ${err?.message || err}`); }
       finally { setBusy(false); }
       return;

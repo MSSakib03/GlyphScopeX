@@ -11,8 +11,9 @@
 import { Writer } from './binary';
 import { readLayout, readGdef } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
-import { DAGESH_LEFT, SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
+import { DAGESH_LEFT, SCRIPT_BY_ID, extremeWords, scriptOf, scriptOfName } from './scripts';
 import { charClasses } from './gdef';
+import { joinsPastMarks } from './joining';
 import { inkBounds } from './project';
 
 /** Features the lookups go in: Indic shapers ask for abvm/blwm, others for mark/mkmk. */
@@ -142,6 +143,26 @@ export const readFontAnchors = (gpos) => {
       out.push({ kind: look.type === 4 ? 'base' : 'mark', lookup: li, sub: si, classCount: cc, flag: look.flag, marks, bases });
     });
   });
+  return out;
+};
+
+/**
+ * The same for marks on ligatures (type 5): `bases` holds one list for each ligature, the places of
+ * its first letter for each class, then those of the second, and so on.
+ */
+export const readLigAnchors = (gpos) => {
+  const out = []; if (!gpos) return out;
+  const v = new DataView(gpos.buffer, gpos.byteOffset, gpos.byteLength); const u16 = (q) => v.getUint16(q);
+  readLayout(gpos, 'GPOS').lookups.forEach((look, li) => look.type === 5 && look.subtables.forEach((p, si) => {
+    if (u16(p) !== 1) return;
+    const cc = u16(p + 6); const ma = p + u16(p + 8); const la = p + u16(p + 10); const marks = new Map(); const bases = new Map();
+    readCoverage(gpos, p + u16(p + 2)).forEach((g, i) => { const off = i < u16(ma) && u16(ma + 4 + i * 4); if (off) marks.set(g, { cls: u16(ma + 2 + i * 4), at: anchorAt(v, ma + off) }); });
+    readCoverage(gpos, p + u16(p + 4)).forEach((g, i) => {
+      if (i >= u16(la)) return;
+      const lig = la + u16(la + 2 + i * 2); bases.set(g, Array.from({ length: u16(lig) * cc }, (_, k) => { const off = u16(lig + 2 + k * 2); return off ? anchorAt(v, lig + off) : null; }));
+    });
+    out.push({ kind: 'lig', lookup: li, sub: si, classCount: cc, flag: look.flag, marks, bases });
+  }));
   return out;
 };
 
@@ -325,6 +346,42 @@ export const followMarks = (prev, next) => {
   return autos.reduce((q, c) => (Object.keys(c.bases).some(n => names.has(n)) ? autoPlaceAnchors(q, c.id, inkOf, { only: names, side: c.auto.side }) : q), next);
 };
 
+/**
+ * How far marks reach once they stand on letters and on each other, in the words of a font's
+ * scripts that go highest and lowest (ปิ๊, རྒྱུ, နှုတ်). A glyph's own box says nothing about that.
+ * Worked out from the anchors as a shaper would, a letter and its marks at a time.
+ * @param {(gid: number) => ({ yMin, yMax }|null)} inkOf
+ * @returns {{ gid: number, yMin: number, yMax: number }[]}  each mark where it stood furthest out
+ */
+export const markReach = (p, inkOf) => {
+  const classes = (p.anchors || []).filter(c => Object.keys(c.marks || {}).length); if (!classes.length) return [];
+  const byName = new Map(); const byCp = new Map(); const ids = new Set();
+  p.glyphs.forEach((g, i) => { if (g.removed) return; if (!byName.has(g.name)) byName.set(g.name, i); g.unicodes.forEach((cp) => { if (!byCp.has(cp)) byCp.set(cp, i); if (/\p{L}/u.test(String.fromCodePoint(cp))) ids.add(scriptOf(cp)); }); });
+  const out = new Map();
+  [...ids].filter(id => SCRIPT_BY_ID[id]).flatMap(id => extremeWords(id).map(w => [w, SCRIPT_BY_ID[id].virama])).forEach(([word, virama]) => {
+    const cps = [...word].map(ch => ch.codePointAt(0)); let base = null; let on = {}; let reph; // side → the mark placed last there
+    const place = (gid) => {
+      const { name } = p.glyphs[gid]; const own = classes.filter(c => c.marks[name]);
+      const first = own.filter(c => c.kind !== 'mark' && c.bases[base]).pop(); const side = (first || own[0]).auto?.side || (markSide(p, gid) === 'below' ? 'below' : 'above');
+      const before = on[side]; const next = before && own.filter(c => c.kind === 'mark' && c.bases[before.name]).pop();
+      const y = next ? before.y + next.bases[before.name][1] - next.marks[name][1] : first ? first.bases[base][1] - first.marks[name][1] : 0;
+      on[side] = { name, y }; const b = inkOf(gid); if (!b) return;
+      const had = out.get(gid); out.set(gid, { gid, yMin: Math.min(had?.yMin ?? Infinity, b.yMin + y), yMax: Math.max(had?.yMax ?? -Infinity, b.yMax + y) });
+    };
+    const isMark = (gid) => classes.some(c => c.marks[p.glyphs[gid].name]);
+    for (let i = 0; i < cps.length; i++) {
+      let gid = byCp.get(cps[i]); if (gid === undefined) { base = null; on = {}; continue; }
+      // a letter written below by the shaper, and a vowel sign that stands beside instead
+      if (cps[i] === virama && byCp.has(cps[i + 1])) { const low = byName.get(`${p.glyphs[byCp.get(cps[i + 1])].name}.below`); i++; if (low === undefined) continue; gid = low; }
+      const { name } = p.glyphs[gid]; const hook = cps[i + 1] === virama && cps[i + 2] !== undefined ? byName.get(`${name}.reph`) : undefined;
+      if (hook !== undefined && isMark(hook)) { reph = hook; i++; continue; }
+      if (!isMark(gid)) { base = name; on = {}; if (reph !== undefined) { place(reph); reph = undefined; } continue; }
+      if (!(on.below && byName.has(`${name}.tall`))) place(gid);
+    }
+  });
+  return [...out.values()];
+};
+
 // ---------------------------------------------------------------------------
 // Building the lookups
 // ---------------------------------------------------------------------------
@@ -357,13 +414,62 @@ export const markAttachSubtable = (marks, bases) => {
 };
 
 /**
+ * MarkLigPos (type 5) format 1 with one mark class: a place for each letter of a ligature.
+ * @param {Map<number, number[]>} marks  mark gid → anchor
+ * @param {Map<number, number[][]>} ligs  ligature gid → an anchor for each of its letters, first letter first
+ */
+const markLigSubtable = (marks, ligs) => {
+  const m = [...marks.keys()].sort((a, b) => a - b); const l = [...ligs.keys()].sort((a, b) => a - b);
+  const w = new Writer(256 + m.length * 12 + l.length * 40);
+  w.u16(1).u16(0).u16(0).u16(1).u16(0).u16(0);
+  w.setU16(2, w.pos); writeCoverage(w, m);
+  w.setU16(4, w.pos); writeCoverage(w, l);
+  const slots = (n) => Array.from({ length: n }, () => { const at = w.pos; w.u16(0); return at; });
+  const anchor = ([x, y]) => w.u16(1).i16(x).i16(y);
+  const ma = w.pos; w.setU16(8, ma); w.u16(m.length);
+  const mRec = m.map(() => { w.u16(0); return slots(1)[0]; });
+  m.forEach((g, i) => { w.setU16(mRec[i], w.pos - ma); anchor(marks.get(g)); });
+  const la = w.pos; w.setU16(10, la); w.u16(l.length); const lRec = slots(l.length);
+  l.forEach((g, i) => {
+    const at = w.pos; w.setU16(lRec[i], at - la); const places = ligs.get(g); w.u16(places.length); const rec = slots(places.length);
+    places.forEach((a, k) => { w.setU16(rec[k], w.pos - at); anchor(a); });
+  });
+  if (w.pos > 0xFFFF) throw new Error('Too many anchors in one group (the lookup is over 64 KB).');
+  return w.toBytes();
+};
+/**
+ * The places of a ligature's letters that came with a source (top_1, top_2…), first letter first, or
+ * null when it has none. They move along with the ligature's one place in the group (its last letter's).
+ */
+export const ligPlaces = (c, name) => {
+  const list = c.ligs?.[name]; const at = c.bases?.[name]; const last = list?.findLast(Boolean); if (!last || !at) return null;
+  return list.map((a) => { const [x, y] = a || last; return [x + at[0] - last[0], y + at[1] - last[1]]; });
+};
+/**
+ * The ligatures whose letters keep their own marks (لَا): name → { by, parts }. `by`: how far each
+ * letter's place lies from the ligature's one anchor, side by side over its ink in the direction of
+ * the script. `parts`: the letters it is still put together from, in reading order, or null.
+ */
+const spreadLigatures = (p, at) => {
+  const joined = joinsPastMarks(p); const out = new Map();
+  (p.rules || []).forEach((r) => {
+    if (out.has(r.output) || !at.has(r.output) || !joined(r)) return;
+    const b = inkBounds(p, at.get(r.output)); const n = r.input.length; const step = (b ? b.xMax - b.xMin : p.glyphs[at.get(r.output)].advance) / n;
+    const rtl = SCRIPT_BY_ID[scriptOfName(r.input[0])]?.dir === 'rtl' || r.input[0].split('.').slice(0, 1).some(root => p.glyphs[at.get(root)]?.unicodes.some(cp => SCRIPT_BY_ID[scriptOf(cp)]?.dir === 'rtl'));
+    const g = p.glyphs[at.get(r.output)]; const parts = g.components?.length === n && !g.contours?.length ? r.input.map(x => g.components.find(c => p.glyphs[c.glyph]?.name === x)) : [];
+    out.set(r.output, { by: r.input.map((_, i) => Math.round(step * ((n - 1) / 2 - i) * (rtl ? 1 : -1))), parts: parts.length && new Set(parts).size === n && parts.every(Boolean) ? parts : null });
+  });
+  return out;
+};
+
+/**
  * Lookups and features for a project's anchor groups.
  * @returns {{ lookups: { type: number, subtables: Uint8Array[] }[], features: { tag: string, lookups: number[] }[], problems: { id: string, message: string }[], marks: Set<number>, bases: Set<number> }}
  */
 export const buildAnchorLookups = (p, classes = p.anchors || [], lookupStart = 0) => {
   const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); });
   const lookups = []; const problems = []; const byFeature = new Map();
-  const allMarks = new Set(); const allBases = new Set();
+  const allMarks = new Set(); const allBases = new Set(); const spread = classes.length ? spreadLigatures(p, at) : new Map();
   classes.forEach(c => {
     const marks = new Map(); const bases = new Map(); const missing = [];
     Object.entries(c.marks || {}).forEach(([n, a]) => (at.has(n) ? marks.set(at.get(n), a) : missing.push(n)));
@@ -372,11 +478,19 @@ export const buildAnchorLookups = (p, classes = p.anchors || [], lookupStart = 0
     // a mark can't be its own base in mark-to-mark
     if (c.kind === 'mark') [...marks.keys()].forEach(g => { if (bases.has(g) && marks.size === 1) bases.delete(g); });
     if (!marks.size || !bases.size) return;
-    const index = lookupStart + lookups.length;
-    lookups.push({ type: c.kind === 'mark' ? 6 : 4, subtables: [markAttachSubtable(marks, bases)] });
-    (ANCHOR_FEATURES[c.kind] || ANCHOR_FEATURES.base).forEach(f => (byFeature.get(f) || byFeature.set(f, []).get(f)).push(index));
-    marks.forEach((_, g) => allMarks.add(g));
     if (c.kind === 'base') bases.forEach((_, g) => allBases.add(g));
+    marks.forEach((_, g) => allMarks.add(g));
+    const put = (type, subtable) => { const index = lookupStart + lookups.length; lookups.push({ type, subtables: [subtable] }); (ANCHOR_FEATURES[c.kind] || ANCHOR_FEATURES.base).forEach(f => (byFeature.get(f) || byFeature.set(f, []).get(f)).push(index)); };
+    // a ligature holds the marks of each letter in a place of its own: the one its source gave, where the
+    // letter it is put together from has it (unless it was moved by hand), or over the letter's part of the ink
+    const ligs = new Map(); if (c.kind === 'base') [...bases].forEach(([g, [x, y]]) => {
+      const { name } = p.glyphs[g]; const own = ligPlaces(c, name); const lig = spread.get(name); if (!own && !lig) return;
+      const parts = !own && c.auto && !c.own?.bases?.includes(name) && lig.parts?.every(q => c.bases[p.glyphs[q.glyph].name]) ? lig.parts : null;
+      ligs.set(g, own || (parts ? parts.map((q) => { const [ax, ay] = c.bases[p.glyphs[q.glyph].name]; return [q.a * ax + q.c * ay + q.dx, q.b * ax + q.d * ay + q.dy].map(Math.round); }) : lig.by.map(d => [x + d, y])));
+      bases.delete(g);
+    });
+    if (bases.size) put(c.kind === 'mark' ? 6 : 4, markAttachSubtable(marks, bases));
+    if (ligs.size) put(5, markLigSubtable(marks, ligs));
   });
   const features = [...byFeature].map(([tag, idx]) => ({ tag, lookups: idx }));
   return { lookups, features, problems, marks: allMarks, bases: allBases };

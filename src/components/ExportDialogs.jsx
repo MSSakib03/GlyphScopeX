@@ -2,15 +2,24 @@
 
 import { FileImage, FileType, FileJson } from 'lucide-react';
 import { ExportOptionsModal, CheckboxOption, ClampedNumberInput } from './UIComponents';
-import { cn, computeSpriteLayout } from '../utils/utils';
-import { badRangeTokens } from '../utils/fontBuild';
+import { cn, computeSpriteLayout, plural } from '../utils/utils';
+import { badRangeTokens, parseSubsetCodePoints } from '../utils/fontBuild';
 
-export const SubsetDialog = ({ state, setState, onConfirm, targetCount, scope, isVariable, instanceName }) => (
+/** Codes typed where the characters go ("U+0020-007E") would keep only the letters they are written with. */
+const looksLikeRanges = (text) => /u\+[0-9a-f]{2}|[0-9a-f]{4}\s*(-|–|\.\.)\s*[0-9a-f]{4}/i.test(text) && badRangeTokens(text).length === 0;
+
+/** How many characters of the font (`available`: its code points) the typed text and ranges keep. */
+const KeptCount = ({ state, available }) => {
+  const kept = [...parseSubsetCodePoints(state.text, state.ranges, available)].filter(c => available.has(c)).length;
+  return <p role="status" className="text-xs text-gray-600 dark:text-gray-300">Keeps {plural(kept, 'character')} of this font.</p>;
+};
+
+export const SubsetDialog = ({ state, setState, onConfirm, targetCount, available, scope, isVariable, instanceName }) => (
   <ExportOptionsModal isOpen={state.isOpen} title="Export subset font" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm}
     confirmDisabled={(!state.formats.sfnt && !state.formats.woff && !state.formats.woff2) || (state.source === 'text' && !state.text.trim() && !state.ranges.trim()) || (state.source === 'selection' && targetCount === 0)}>
     <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
       {[['selection', `Glyphs (${targetCount.toLocaleString()})`], ['text', 'Text & ranges']].map(([key, label]) => (
-        <button key={key} type="button" aria-pressed={state.source === key} onClick={() => setState(p => ({ ...p, source: key }))} className={cn('py-1.5 rounded-lg text-sm font-medium transition', state.source === key ? 'bg-white dark:bg-gray-900 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500')}>{label}</button>
+        <button key={key} type="button" aria-pressed={state.source === key} onClick={() => setState(p => ({ ...p, source: key }))} className={cn('py-1.5 rounded-lg text-sm font-medium transition', state.source === key ? 'bg-white dark:bg-gray-900 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-400')}>{label}</button>
       ))}
     </div>
     {state.source === 'selection' ? (
@@ -18,8 +27,11 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, scope, i
     ) : (
       <div className="space-y-3">
         <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400">Characters to keep (paste any text)
-          <textarea value={state.text} onChange={(e) => setState(p => ({ ...p, text: e.target.value }))} rows={3} placeholder="আমার সোনার বাংলা, ABC…" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-2 text-sm text-gray-800 dark:text-gray-100 font-normal" />
+          <textarea dir="auto" value={state.text} onChange={(e) => setState(p => ({ ...p, text: e.target.value }))} rows={3} placeholder="আমার সোনার বাংলা, ABC…" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-2 text-sm text-gray-800 dark:text-gray-100 font-normal" />
         </label>
+        {looksLikeRanges(state.text) && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">These look like Unicode ranges. <button type="button" className="font-semibold underline" onClick={() => setState(p => ({ ...p, text: '', ranges: [p.ranges.trim(), p.text.trim()].filter(Boolean).join(', ') }))}>Move them to Unicode ranges</button></p>
+        )}
         <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400">Unicode ranges
           <input value={state.ranges} onChange={(e) => setState(p => ({ ...p, ranges: e.target.value }))} placeholder="0020-007E, 0980-09FF, U+2013" className="mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-2 py-1.5 text-sm tabular-nums text-gray-800 dark:text-gray-100" />
         </label>
@@ -29,6 +41,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, scope, i
             <button key={label} type="button" onClick={() => setState(p => ({ ...p, ranges: p.ranges.includes(r) ? p.ranges : [p.ranges.trim(), r].filter(Boolean).join(', ') }))} className="px-2 py-0.5 rounded-md text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-brand-100 dark:hover:bg-brand-900/40">+ {label}</button>
           ))}
         </div>
+        {(state.text.trim() || state.ranges.trim()) && <KeptCount state={state} available={available} />}
       </div>
     )}
     <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase block">Formats</label>

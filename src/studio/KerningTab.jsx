@@ -31,7 +31,7 @@ const pairRtl = (p, l, r) => {
   return [...both.filter(g => g.unicodes.length).map(g => scriptOf(g.unicodes[0])), ...bare].map(id => SCRIPT_BY_ID[id]).find(Boolean)?.dir === 'rtl';
 };
 
-const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
+const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }) => {
   const src = sourceOf(project);
   const kerning = useMemo(() => src.kerning || {}, [src.kerning]);
   const groups = useMemo(() => src.groups || {}, [src.groups]);
@@ -142,13 +142,16 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
   const shownAt = row ? rows.indexOf(row) : -1;
   const pair = row ? gidsOf(row) && { ...gidsOf(row), value: valueOf(row) } : typed ? { ...typed, rtl: pairRtl(project, typed.left, typed.right), value: kernFor(project, project.glyphs[typed.left].name, project.glyphs[typed.right].name).value } : null;
   const from = Math.max(0, Math.floor(shownAt / PAGE) * PAGE);
-  const step = (d) => { const next = rows[Math.max(0, Math.min(rows.length - 1, shownAt + d))]; if (!next) return; setPicked(next.key); requestAnimationFrame(() => document.getElementById(`kp-${next.key}`)?.scrollIntoView({ block: 'nearest' })); };
+  /** For screen readers: the pair one stepped to, or its new value. */
+  const sayPair = (x, value) => onSay?.(`${show(x.left)} ${show(x.right)}: ${Math.round(value) || 0}`);
+  const step = (d) => { const next = rows[Math.max(0, Math.min(rows.length - 1, shownAt + d))]; if (!next) return; setPicked(next.key); sayPair(next, valueOf(next)); requestAnimationFrame(() => document.getElementById(`kp-${next.key}`)?.scrollIntoView({ block: 'nearest' })); };
   // a pair of 0 is kept: it can be an exception to its group. Removing has its own button
   const setValue = (x, value) => apply((p) => (x.own ? setKern(p, x.left, x.right, value) : setKerning(p, { ...sourceOf(p).kerning, [x.key]: Math.round(value) || 0 })), 'Changed a kerning pair');
   // a pair set to 0 stays in the list while it is worked on, so stepping goes on from there
   const setPair = (value) => {
     if (row) { setPicked(row.key); setValue(row, value); }
     else if (typed) apply((p) => setKern(p, project.glyphs[typed.left].name, project.glyphs[typed.right].name, value), 'Kerned a pair');
+    sayPair(row || { left: project.glyphs[typed.left].name, right: project.glyphs[typed.right].name }, value);
   };
   const autoOne = () => { if (!pair) return; const v = autoPair(project, pair.left, pair.right, frame); if (v === null) toast('Draw both letters and a straight letter of the script first.', { id: 'kern-auto' }); else setPair(v); };
   useEffect(() => {
@@ -225,7 +228,7 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [] }) => {
         <div className="space-y-1.5 rounded-lg border border-gray-200 dark:border-gray-800 p-2.5">
           <div className="text-xs font-semibold text-gray-800 dark:text-gray-100">{t('Kern automatically')}</div>
           <p className="text-[10px] text-gray-500 dark:text-gray-400">{t('Every pair of these letters is measured: the white between them is made like the usual white between these letters. Any script; right-to-left pairs are read right to left.')}</p>
-          <textarea value={akText ?? defaultLetters} onChange={(e) => setAkText(e.target.value)} rows={2} aria-label={t('Letters to kern')} className={cn(fieldCls, 'font-normal text-sm')} />
+          <textarea value={akText ?? defaultLetters} onChange={(e) => setAkText(e.target.value)} rows={2} aria-label={t('Letters to kern')} dir="auto" className={cn(fieldCls, 'font-normal text-sm')} />
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-600 dark:text-gray-400">
             <label className="flex items-center gap-1">{t('Strength')} <input type="range" min={20} max={120} value={akStrength} onChange={(e) => setAkStrength(Number(e.target.value))} className="w-24 accent-brand-600" /> {akStrength}%</label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={akReplace} onChange={(e) => setAkReplace(e.target.checked)} className="accent-brand-600" /> {t('Replace kerning that is there')}</label>

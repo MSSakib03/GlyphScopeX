@@ -37,17 +37,18 @@ const AddField = ({ project, placeholder, onAdd, ariaLabel }) => {
  * point, and a mark is drawn with its point on the letter's. Dragging the mark moves the
  * letter's point.
  */
-const AnchorsMode = ({ project, apply, family }) => {
+/** `start`: the letter and mark to open with, { base, mark } by glyph name. */
+const AnchorsMode = ({ project, apply, family, start = null }) => {
   const classes = useMemo(() => project.anchors || [], [project.anchors]);
-  const [classId, setClassId] = useState(null);
+  const [classId, setClassId] = useState(() => (start && classes.findLast(c => c.marks?.[start.mark] && c.bases?.[start.base])?.id) || null);
   const cls = classes.find(c => c.id === classId) || classes[0] || null;
   const gidOf = useMemo(() => { const m = new Map(); project.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); return m; }, [project.glyphs]);
   // a group keeps the points of deleted glyphs (they may come back); only what is there can be shown
   const inFont = (points) => Object.keys(points).filter(n => gidOf.has(n));
   const markNames = cls ? inFont(cls.marks) : [];
   const baseNames = cls ? inFont(cls.bases) : [];
-  const [markSel, setMarkSel] = useState(null);
-  const [baseSel, setBaseSel] = useState(null);
+  const [markSel, setMarkSel] = useState(start?.mark || null);
+  const [baseSel, setBaseSel] = useState(start?.base || null);
   const mark = markNames.includes(markSel) ? markSel : markNames[0] || null;
   const base = baseNames.includes(baseSel) ? baseSel : baseNames[0] || null;
   const [newKind, setNewKind] = useState('base');
@@ -205,7 +206,7 @@ const AnchorsMode = ({ project, apply, family }) => {
             <span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1 min-w-0 truncate max-sm:hidden">{cls.kind === 'mark' ? 'Marks on other marks' : 'Marks on letters'}</span><span className="flex-1 sm:hidden" />
             <Button variant="ghost" size="sm" onClick={() => { apply(p => removeAnchorClass(p, cls.id), `Removed the group “${cls.name}”`); setClassId(null); }}><Trash2 size={14} /> Remove group</Button>
           </div>
-          {problem && <p className="text-[11px] text-amber-600 dark:text-amber-400">{problem.message}</p>}
+          {problem && <p className="text-[11px] text-amber-700 dark:text-amber-400">{problem.message}</p>}
           <div className="grid md:grid-cols-2 gap-3">
             {[['marks', 'Marks', markNames, mark, setMarkSel, 'ু ূ ৃ or glyph names'], ['bases', cls.kind === 'mark' ? 'Marks they sit on' : 'Letters', baseNames, base, setBaseSel, cls.kind === 'mark' ? 'ু ্' : 'ক খ গ or কখগ']].map(([role, title, list, current, pick, ph]) => (
               <div key={role} className="space-y-1.5">
@@ -253,7 +254,7 @@ const AnchorsMode = ({ project, apply, family }) => {
               </g>
             </svg>
             <div className="space-y-3 text-xs">
-              {[['bases', base, `Point on ${label(project, base)}`, 'text-sky-600 dark:text-sky-400'], ['marks', mark, `Point on ${label(project, mark)} (all letters)`, 'text-amber-600 dark:text-amber-400']].map(([role, name, title, tint]) => (
+              {[['bases', base, `Point on ${label(project, base)}`, 'text-sky-600 dark:text-sky-400'], ['marks', mark, `Point on ${label(project, mark)} (all letters)`, 'text-amber-700 dark:text-amber-400']].map(([role, name, title, tint]) => (
                 <div key={role}>
                   <span className={cn(labelCls, tint)}>{title}</span>
                   <div className="grid grid-cols-2 gap-1.5 mt-0.5">
@@ -296,7 +297,7 @@ const AnchorsMode = ({ project, apply, family }) => {
       {cls && (
         <div className={cn(panelCls, 'p-4 space-y-2')}>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Try it</h3>
-          <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder={text || 'Type letters with marks: কু गृ é بِ'} aria-label="Text to try" className={fieldCls} />
+          <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder={text || 'Type letters with marks: কু गृ é بِ'} aria-label="Text to try" dir="auto" className={fieldCls} />
           {text && <div className="text-gray-900 dark:text-gray-100 break-words" style={{ fontFamily: family ? `"${family}"` : undefined, fontSize: 48, lineHeight: 1.6 }}>{text}</div>}
           <p className="text-[11px] text-gray-500 dark:text-gray-400">Shown with the font as it is now, your positions included.</p>
         </div>

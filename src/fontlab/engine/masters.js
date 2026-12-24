@@ -4,11 +4,16 @@
 // previewed at any point between them, and build a variable font.
 
 import { sourceOf, setSource, metaOf, setMeta } from './source';
-import { resolveContours, drawnOut } from './project';
+import { resolveContours, drawnOut, styleName } from './project';
 import { transformContours } from './outline';
 import { VariationModel, normalize, supportScalar, buildVariable, AXIS_NAMES } from './variable';
 import { matchContours } from './matchmaker';
 import { removeOverlapsIn } from './pathops';
+import { withRules } from './rules';
+import { anchorsFromFont } from './anchors';
+import { flattenKerning } from './kerning';
+import { ALL_PAIRS, readKerning } from './varLayout';
+import { kernAsGpos, mergeLayout, rightToLeftPairs } from './layoutMerge';
 
 const r = Math.round;
 const kinds = (c) => c.map(p => (p.on ? 'o' : p.cubic ? 'c' : 'q')).join('');
@@ -37,11 +42,12 @@ export const masterGlyph = (p, gid, name) => {
   return { contours: g.contours, advance: g.advance, own: false };
 };
 
-export const setMasterGlyph = (p, gid, name, { contours, advance, parts }) => {
+/** `other`: in that master the glyph is made of other parts, which can't vary. */
+export const setMasterGlyph = (p, gid, name, { contours, advance, parts, other = false }) => {
   const g = p.glyphs[gid];
   const all = { ...(metaOf(g).masters || {}) };
   const at = contours.length ? null : parts || all[name]?.parts;
-  all[name] = { contours: copyContours(contours), advance: r(advance ?? g.advance), ...(at && { parts: at.map(c => ({ dx: r(c.dx), dy: r(c.dy) })) }) };
+  all[name] = { contours: copyContours(contours), advance: r(advance ?? g.advance), ...(at && { parts: at.map(c => ({ dx: r(c.dx), dy: r(c.dy) })) }), ...(other && !at && !contours.length && { other: true }) };
   return setMeta(p, [gid], { masters: all });
 };
 
@@ -52,7 +58,7 @@ export const glyphMasterStatus = (p, gid) => {
   return Object.fromEntries(mastersOf(p).masters.map(m => {
     const own = metaOf(g).masters?.[m.name];
     if (!own) return [m.name, 'none'];
-    return [m.name, sig(own.contours) === want && (!own.parts || own.parts.length === (g.components?.length || 0)) ? 'same' : 'differs'];
+    return [m.name, !own.other && sig(own.contours) === want && (!own.parts || own.parts.length === (g.components?.length || 0)) ? 'same' : 'differs'];
   }));
 };
 
@@ -62,14 +68,33 @@ const axesFor = (axes, locations) => axes.map(a => {
   return { ...a, min: Math.min(a.min, ...vals), max: Math.max(a.max, ...vals) };
 });
 
+const toText = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const toBytes = (text) => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+/** A project's kerning, marks and joins as one table: the font's own with the project's in it. */
+const positionsOf = (p) => {
+  const own = { ...p, rules: (p.rules || []).filter(x => x.kind === 'kern') };
+  const { GPOS, GDEF } = withRules(own, { GSUB: null, GPOS: p.raw.GPOS || null, GDEF: p.raw.GDEF || null });
+  const raw = kernAsGpos({ ...(p.raw.kern && { kern: p.raw.kern }), ...(GPOS && { GPOS }) }, rightToLeftPairs(p.glyphs));
+  return { GPOS: raw.GPOS || null, GDEF };
+};
+/** The same of a master's own font, to be kept with the master: by glyph name, on the em of the main one. */
+const layoutFrom = (source, upm) => {
+  let { GPOS } = positionsOf(source); if (GPOS && source.upm !== upm) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, scale: upm / source.upm });
+  return { glyphs: source.glyphs.map(g => (g.removed ? '' : g.name)), ...(GPOS && { GPOS: toText(GPOS) }) };
+};
+
 /**
  * Add a master at `location` ({ wght: 700 }). Its glyphs come from `source` (another project,
  * matched by glyph name and made compatible where they can be), else copies of the main master.
- * `axis` names a new axis: { tag, name, default } (the main master sits at its default).
+ * `axis` names a new axis: { tag, name, default } (the main master sits at its default). Kerning and
+ * mark places come from `source` too, or from the project `layout`.
  * @returns {{ project, matched, differs, missing }}
  */
-export const addMaster = (p, { name, location, source = null, axis = null }) => {
+export const addMaster = (p, { name, location, source = null, axis = null, layout = source }) => {
   const clean = String(name || '').trim();
+  // the main master is called as its font is, unless a master has that name already
+  const style = styleName(p); const named = sourceOf(p).masters || [];
+  if (!sourceOf(p).mainMaster && style && !named.some(m => m.name === style)) p = setSource(p, { mainMaster: style });
   const info = mastersOf(p);
   if (!clean) throw new Error('Give the master a name.');
   if (info.all.some(m => m.name === clean)) throw new Error(`There is already a master called ${clean}.`);
@@ -79,7 +104,7 @@ export const addMaster = (p, { name, location, source = null, axis = null }) => 
   if (axes.every(a => loc[a.tag] === a.default)) throw new Error('Put the master somewhere else on an axis than the main master.');
   if (info.masters.some(m => axes.every(a => (m.location[a.tag] ?? a.default) === loc[a.tag]))) throw new Error('Another master already sits there.');
   axes = axesFor(axes, [loc, ...info.masters.map(m => m.location)]);
-  let q = setSource(p, { axes, masters: [...info.masters, { name: clean, location: loc }] });
+  let q = setSource(p, { axes, masters: [...info.masters, { name: clean, location: loc, ...(layout && { layout: layoutFrom(layout, p.upm) }) }] });
   const byName = source ? new Map(source.glyphs.map((g, i) => [g.name, i]).filter(([, i]) => !source.glyphs[i].removed)) : null;
   let matched = 0; const differs = []; const missing = [];
   const upmScale = source ? p.upm / (source.upm || p.upm) : 1;
@@ -90,9 +115,9 @@ export const addMaster = (p, { name, location, source = null, axis = null }) => 
       if (!byName) return;
       const own = source.glyphs[byName.get(g.name)];
       if (!own) { missing.push(g.name); return; }
-      let parts = null;
-      if (g.components?.length) { if (partNames(p, g) === partNames(source, own)) parts = own.components.map(c => ({ dx: c.dx * upmScale, dy: c.dy * upmScale })); else differs.push(g.name); }
-      q = setMasterGlyph(q, gid, clean, { contours: [], advance: own.advance * upmScale, parts });
+      let parts = null; let other = false;
+      if (g.components?.length) { if (partNames(p, g) === partNames(source, own)) parts = own.components.map(c => ({ dx: c.dx * upmScale, dy: c.dy * upmScale })); else { differs.push(g.name); other = true; } }
+      q = setMasterGlyph(q, gid, clean, { contours: [], advance: own.advance * upmScale, parts, other });
       return;
     }
     let contours = g.contours; let advance = g.advance;
@@ -238,8 +263,30 @@ export const masterProjects = (p) => {
   });
 };
 
-/** A project of one master on its own, to download as a static font. */
-export const masterAsProject = (p, name) => masterProjects(p)[mastersOf(p).all.findIndex(m => m.name === name)] || p;
+/** `q` (the project as the master `m` draws it) with that master's own kerning, marks and joins. What the master's font did not have keeps the project's. */
+const withLayoutOf = (q, m) => {
+  if (!m?.layout) return q;
+  const names = m.layout.glyphs; const has = new Set(names); const pick = (o, f) => Object.fromEntries(Object.entries(o || {}).filter(([n]) => f(n)));
+  const kerning = {}; flattenKerning(q, { zeros: true }).forEach((list, l) => list.forEach(([r2, v]) => { const [a, b] = [q.glyphs[l].name, q.glyphs[r2].name]; if (!has.has(a) || !has.has(b)) kerning[`${a}|${b}`] = v; }));
+  let anchors = (q.anchors || []).flatMap(c => [{ ...c, bases: pick(c.bases, n => !has.has(n)) }, { ...c, id: `${c.id}+`, marks: pick(c.marks, n => !has.has(n)), bases: pick(c.bases, n => has.has(n)) }]).filter(c => Object.keys(c.marks || {}).length && Object.keys(c.bases).length);
+  const { kern, GPOS: main, ...raw } = q.raw; const { GDEF } = positionsOf(q); if (GDEF) raw.GDEF = GDEF; // eslint-disable-line no-unused-vars
+  let GPOS = m.layout.GPOS ? toBytes(m.layout.GPOS) : null; let { glyphs } = q;
+  // its table speaks of glyph numbers: where they are not those of the project it is read by name
+  if (names.every((n, i) => (n ? q.glyphs[i]?.name === n : !q.glyphs[i] || q.glyphs[i].removed))) glyphs = glyphs.map(g => (g.meta?.curs && has.has(g.name) ? { ...g, meta: { ...g.meta, curs: undefined } } : g));
+  else if (GPOS) {
+    const cps = new Map(q.glyphs.filter(g => !g.removed).map(g => [g.name, g.unicodes])); const there = { glyphs: names.map(n => ({ name: n, unicodes: cps.get(n) || [] })), raw: { GPOS } };
+    readKerning(there, { limit: ALL_PAIRS }).forEach((v, key) => { if (v) kerning[key.replace(' ', '|')] = v; }); anchors = [...anchorsFromFont(there), ...anchors]; GPOS = null;
+  }
+  return { ...setSource(q, { kerning, kernOver: true, kernAdds: undefined }), glyphs, anchors, rules: (q.rules || []).filter(x => x.kind !== 'kern'), raw: { ...raw, ...(GPOS && { GPOS }) }, ...(q.damagedTables && { damagedTables: q.damagedTables.filter(t => t !== 'GPOS') }) };
+};
+/**
+ * One master on its own. `layout`: with its own kerning, marks and joins too, as a static font to
+ * download; the editor shows the project's, which are the ones changed there.
+ */
+export const masterAsProject = (p, name, { layout = false } = {}) => {
+  const { all } = mastersOf(p); const i = all.findIndex(m => m.name === name); const q = masterProjects(p)[i] || p;
+  return layout ? withLayoutOf(q, all[i]) : q;
+};
 
 /**
  * Join overlaps in a font with other masters: in every master at once. A glyph whose masters fitted
@@ -267,7 +314,13 @@ export const joinInMasters = (p, gids) => {
 export const buildFromMasters = (p, { family } = {}) => {
   const info = mastersOf(p);
   if (!info.masters.length) throw new Error('Add a second master first.');
-  const projects = masterProjects(p);
+  const projects = masterProjects(p); let layouts = null;
+  if (info.masters.some(m => m.layout)) {
+    // kerning, marks and joins of every master vary together, so those of the project go into the tables first
+    const { GPOS, GDEF } = positionsOf(p); const { kern, ...rest } = p.raw; // eslint-disable-line no-unused-vars
+    projects[0] = { ...setSource(p, { kerning: {} }), raw: { ...rest, ...(GPOS && { GPOS }), ...(GDEF && { GDEF }) }, anchors: [], rules: (p.rules || []).filter(x => x.kind !== 'kern'), glyphs: p.glyphs.map(g => (g.meta?.curs ? { ...g, meta: { ...g.meta, curs: undefined } } : g)) };
+    layouts = [projects[0], ...info.masters.map(m => (m.layout ? { raw: m.layout.GPOS ? { GPOS: toBytes(m.layout.GPOS) } : {}, glyphs: m.layout.glyphs.map(name => ({ name })) } : projects[0]))];
+  }
   const axes = info.axes.map(a => ({ tag: a.tag, name: a.name, min: a.min, default: a.default, max: a.max }));
   const instances = info.all.map(m => ({ name: m.name, location: m.location }));
   const place = (l) => axes.map(a => l[a.tag] ?? a.default).join(); const named = new Set(instances.map(i => place(i.location)));
@@ -276,5 +329,5 @@ export const buildFromMasters = (p, { family } = {}) => {
     named.add(place(s.location)); instances.push({ name: s.name, location: s.location });
   });
   const avar = Object.fromEntries(info.axes.filter(a => a.map?.length).map(a => [a.tag, a.map]));
-  return buildVariable(projects, { axes, locations: info.all.map(m => m.location), defaultIndex: 0, instances, family, avar });
+  return buildVariable(projects, { axes, locations: info.all.map(m => m.location), defaultIndex: 0, instances, family, avar, layouts });
 };

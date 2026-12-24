@@ -11,6 +11,7 @@ import { getHarfBuzz } from '../utils/hb';
 import { projectToFea, fontToFea, parseFea, applyFea } from '../fontlab/engine/fea';
 import { traceShape } from '../fontlab/engine/trace';
 import { testConjuncts, testJoining, makeConjunct, clusterScriptsOf, clusterList, makeClusterForms, CLUSTER_FORM } from '../fontlab/engine/conjuncts';
+import { conjunctGlyph, makeConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { hasJoiningLetters, makeJoiningForms } from '../fontlab/engine/joining';
 import { SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
 import { sourceOf, setGroup, setMeta } from '../fontlab/engine/source';
@@ -245,7 +246,7 @@ const TracePage = ({ project, buffer, family }) => {
   return (
     <Card title="Shaping trace" text="What happens to a piece of text, rule by rule: which lookup changed which glyphs. Use it to find why a conjunct or ligature doesn’t form.">
       <div className="grid sm:grid-cols-[1fr,14rem] gap-2">
-        <input value={text} onChange={(e) => setText(e.target.value)} aria-label="Text to shape" className={cn(fieldCls, 'text-base py-2')} style={{ fontFamily: family ? `"${family}"` : undefined }} />
+        <input value={text} onChange={(e) => setText(e.target.value)} aria-label="Text to shape" dir="auto" className={cn(fieldCls, 'text-base py-2')} style={{ fontFamily: family ? `"${family}"` : undefined }} />
         <input value={features} onChange={(e) => setFeatures(e.target.value)} placeholder="Features: -liga +ss01" aria-label="Features" className={fieldCls} />
       </div>
       {error && <p className="text-xs text-red-600">{error}</p>}
@@ -266,7 +267,7 @@ const TracePage = ({ project, buffer, family }) => {
 // ---------------------------------------------------------------------------
 // Shaping test: clusters of every virama script, and joining forms
 // ---------------------------------------------------------------------------
-const ConjunctsPage = ({ project, apply, buffer, onEditGlyph }) => {
+const ConjunctsPage = ({ project, apply, buffer, onEditGlyph, onConjunct }) => {
   const scripts = useMemo(() => clusterScriptsOf(project), [project]);
   const joins = useMemo(() => hasJoiningLetters(project), [project]);
   const options = [...scripts.map(sc => ({ id: sc.id, label: `${sc.name} clusters` })), ...(joins ? [{ id: 'joining', label: 'Joining forms (init, medi, fina)' }] : [])];
@@ -282,9 +283,17 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph }) => {
   const counts = results ? { ok: results.filter(r => r.status === 'ok').length, broken: results.filter(r => r.status === 'broken').length, missing: results.filter(r => r.status === 'missing').length } : null;
   const make = (r) => {
     if (mode === 'joining') { apply(p => makeJoiningForms(p, [r.cp]).project, `Made the joining forms of ${r.text}`); return; }
-    let gid = null;
-    apply(p => { const res = makeConjunct(p, r); if (!res) return p; gid = res.gid; return res.project; }, `Made the conjunct ${r.text}`);
-    setTimeout(() => { if (gid !== null) onEditGlyph(gid); }, 0);
+    let gid = null; let built = false;
+    apply(p => {
+      gid = null; built = false;
+      // built from its letters and following them, as on the Conjuncts page; what that can't build starts as the letters side by side
+      const made = makeConjuncts(p, [r.text], { shaped: new Map([[r.text, r]]) });
+      if (made.gids.length) { [gid] = made.gids; built = true; return made.project; }
+      if (made.kept) { gid = conjunctGlyph(p, r.text); if (gid >= 0) return p; }
+      const res = makeConjunct(p, r); if (!res) { gid = null; return p; }
+      gid = res.gid; return res.project;
+    }, `Made the conjunct ${r.text}`);
+    setTimeout(() => { if (gid === null) return; if (built && onConjunct) onConjunct(r.text); else onEditGlyph(gid); }, 0);
   };
   const makeAll = () => apply(p => makeJoiningForms(p, results.filter(r => r.status === 'broken').map(r => r.cp)).project, 'Made the missing joining forms');
   const formKind = mode && mode !== 'joining' ? (CLUSTER_FORM[mode] || 'below') : null;
@@ -305,13 +314,13 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph }) => {
           {options.map(o => <button key={o.id} type="button" onClick={() => setWhich(o.id)} aria-pressed={mode === o.id} className={cn('px-2.5 py-1 rounded-full border text-xs', mode === o.id ? 'border-brand-500 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{o.label}</button>)}
         </div>
       )}
-      {mode !== 'joining' && <textarea rows={2} value={list} onChange={(e) => setLists(l => ({ ...l, [mode]: e.target.value }))} aria-label="Clusters to test" className={cn(fieldCls, 'text-sm')} />}
+      {mode !== 'joining' && <textarea rows={2} value={list} onChange={(e) => setLists(l => ({ ...l, [mode]: e.target.value }))} aria-label="Clusters to test" dir="auto" className={cn(fieldCls, 'text-sm')} />}
       {counts && (
         <>
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <span className="text-green-700 dark:text-green-400">{counts.ok} {mode === 'joining' ? 'join in every position' : 'join'}</span>
             <span className="text-amber-700 dark:text-amber-300">{counts.broken} {mode === 'joining' ? 'lack forms' : 'don’t join'}</span>
-            {mode !== 'joining' && <span className="text-gray-500 dark:text-gray-400">{counts.missing} need letters</span>}
+            {mode !== 'joining' && <span className="text-gray-500 dark:text-gray-400">{counts.missing} wait for a drawing</span>}
             {mode === 'joining' && counts.broken > 0 && <Button size="sm" variant="secondary" onClick={makeAll}>Make all missing forms</Button>}
             {formKind && formKind !== 'visible' && counts.broken > 0 && <Button size="sm" variant="secondary" onClick={makeForms} title={formKind === 'half' ? 'A half form for each consonant (with the rule that uses it before another consonant), so every pair shapes' : 'A form under the line for each consonant (with its rule), so every pair stacks'}>Make {formKind} forms for every consonant</Button>}
             <label className="ml-auto flex items-center gap-1.5 text-gray-600 dark:text-gray-300"><input type="checkbox" checked={show === 'all'} onChange={(e) => setShow(e.target.checked ? 'all' : 'problems')} className="rounded text-brand-600" /> Show all</label>
@@ -343,7 +352,7 @@ const PAGES = [
   { id: 'conjuncts', label: 'Shaping test', hint: 'Conjuncts, joining forms' },
 ];
 
-const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onEditGlyph, fileBase }) => {
+const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onEditGlyph, onConjunct = null, fileBase }) => {
   const t = useT();
   const page = tab.page || 'rules';
   return (
@@ -366,10 +375,10 @@ const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], on
             {page === 'rules' && <RulesMode project={project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = project.glyphs.findIndex(x => !x.removed && x.name === name); if (gid >= 0) onEditGlyph(gid); }} />}
             {page === 'code' && <CodePage project={project} apply={apply} fileBase={fileBase} draft={tab.codeDraft ?? null} base={tab.codeBase ?? null} setDraft={(codeDraft, codeBase = null) => setTab({ codeDraft, codeBase })} />}
             {page === 'classes' && <ClassesPage project={project} apply={apply} gridNames={gridNames} drafts={tab.classDrafts || {}} setDrafts={(classDrafts) => setTab({ classDrafts })} />}
-            {page === 'marks' && <AnchorsMode project={project} apply={apply} family={compiled.family} />}
+            {page === 'marks' && <AnchorsMode project={project} apply={apply} family={compiled.family} start={tab.mark || null} />}
             {page === 'gdef' && <GlyphClassesPage project={project} apply={apply} />}
             {page === 'trace' && <TracePage project={project} buffer={compiled.buffer} family={compiled.family} />}
-            {page === 'conjuncts' && <ConjunctsPage project={project} apply={apply} buffer={compiled.buffer} onEditGlyph={onEditGlyph} />}
+            {page === 'conjuncts' && <ConjunctsPage project={project} apply={apply} buffer={compiled.buffer} onEditGlyph={onEditGlyph} onConjunct={onConjunct} />}
           </Suspense>
         </div>
       </div>

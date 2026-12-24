@@ -16,7 +16,7 @@ import { setSource, sourceOf } from '../fontlab/engine/source';
 import { importSvgSet, planLigatures, makeLigatures, kindOf, COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { makeJoiningForms } from '../fontlab/engine/joining';
 import { SCRIPTS, SCRIPT_BY_ID, CLUSTER_SEEDS, metricsForScripts, scriptName, scriptsOfText } from '../fontlab/engine/scripts';
-import { TARGET_SETS, LANGUAGES, targetSet, languageName, linkNukta } from './glyphSets';
+import { TARGET_SETS, LANGUAGES, targetSet, largerSet, languageName, linkNukta } from './glyphSets';
 import { makeConjuncts, lettersOf } from '../fontlab/engine/conjunctBuilder';
 import { viramaOf, makeClusterForms } from '../fontlab/engine/conjuncts';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
@@ -76,9 +76,10 @@ const Preview = ({ metrics, upm, samples }) => {
   );
 };
 
-const Chip = ({ label, hint, onRemove }) => (
+const Chip = ({ label, hint, more = null, onRemove }) => (
   <span className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full bg-brand-50 dark:bg-brand-950/60 border border-brand-200 dark:border-brand-800 text-xs text-brand-800 dark:text-brand-200">
     {label}{hint && <span className="text-brand-500/80 tabular-nums">{hint}</span>}
+    {more && <button type="button" onClick={more.onClick} aria-pressed={more.on} title={more.title} className={cn('px-1.5 rounded-full border border-brand-300 dark:border-brand-700 hover:bg-brand-100 dark:hover:bg-brand-900', more.on && 'bg-brand-600 border-brand-600 text-white hover:bg-brand-700')}>{more.label}</button>}
     <button type="button" onClick={onRemove} aria-label={`Remove ${label}`} className="p-0.5 rounded-full hover:bg-brand-100 dark:hover:bg-brand-900"><X size={11} /></button>
   </span>
 );
@@ -116,6 +117,9 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   const [joining, setJoining] = useState(true);
   const [begin, setBegin] = useState('empty'); // empty | copy | svg
   const [baseId, setBaseId] = useState('');
+  // the font opened from here to start from is the one that is meant
+  const noFont = useRef(!fontList.length);
+  useEffect(() => { if (noFont.current && fontList.length && begin === 'copy') setBaseId(id => id || String(fontList[0].id)); noFont.current = !fontList.length; }, [fontList, begin]);
   const [svgs, setSvgs] = useState([]);
   const [iconCount, setIconCount] = useState(24);
   const [busy, setBusy] = useState(false);
@@ -133,6 +137,11 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   };
   const addPick = (id) => { if (!picks.includes(id) && targetSet(id)) setPickList([...picks, id]); setQuery(''); };
   const removePick = (id) => setPickList(picks.filter(x => x !== id));
+  // a language's less common letters (Hebrew points, Persian harakat): with them or without
+  const moreOf = (id) => {
+    const plain = id.replace(/^lang\+:/, 'lang:'); const big = largerSet(plain); if (!big) return null; const on = id === big.id;
+    return { on, label: `${on ? '✓ ' : '+ '}${big.more}`, title: `${plural(big.more, 'less common letter')}`, onClick: () => { const to = on ? plain : big.id; setPickList([...new Set(picks.map(x => (x === id ? to : x)))]); } };
+  };
   const blockPicks = picks.filter(id => id.startsWith('block:')).map(id => id.slice(6));
   const toggleBlock = (name) => { const id = `block:${name}`; if (picks.includes(id)) removePick(id); else addPick(id); };
   // a set's name; blocks say that they are one
@@ -172,6 +181,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   const cps = useMemo(() => {
     const out = new Set();
     if (kind !== 'icons' || picks.length) picks.forEach(id => (targetSet(id)?.cps || []).forEach(cp => out.add(cp)));
+    if (kind === 'mono') for (let cp = 0x21; cp < 0x7F; cp++) out.add(cp); // code is written in ASCII, whatever the language
     [...extra].forEach(ch => { if (ch.trim()) out.add(ch.codePointAt(0)); });
     if (kind === 'icons') for (let i = 0; i < iconCount; i++) out.add(0xE000 + i);
     return [...out];
@@ -202,7 +212,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
       if (designer.trim()) p = setNames(p, { 9: designer.trim() });
       const notes = [];
       if (src) { const res = copyDrawingsFrom(p, src); p = res.project; notes.push(`${plural(res.copied, 'drawing')} copied (not the kerning, rules or other glyphs)`); }
-      if (begin === 'svg' && svgs.length) { const res = importSvgSet(p, svgs); p = res.project; notes.push(`${plural(res.done, 'drawing')} placed`); }
+      if (begin === 'svg' && svgs.length) { const res = importSvgSet(p, svgs); p = res.project; notes.push(`${plural(res.done, 'drawing')} placed${res.backgrounds ? ` (without the background of ${res.backgrounds})` : ''}`); }
       p = linkNukta(p);
       if (kind === 'mono') p = makeMonospaced(p, Math.round(600 * upm / 1000));
       if (joining && joiningScripts.length) { const res = makeJoiningForms(p); p = res.project; if (res.added) notes.push(`${plural(res.added, 'joining form')} with their rules`); }
@@ -288,7 +298,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
                   )}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {picks.map(id => <Chip key={id} label={pickLabel(id)} hint={(targetSet(id)?.cps.length || 0).toLocaleString()} onRemove={() => removePick(id)} />)}
+                  {picks.map(id => <Chip key={id} label={pickLabel(id)} hint={(targetSet(id)?.cps.length || 0).toLocaleString()} more={moreOf(id)} onRemove={() => removePick(id)} />)}
                   {!picks.length && <span className="text-xs text-gray-500 dark:text-gray-400">{t('No language yet: search above or pick one below.')}</span>}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Common languages">

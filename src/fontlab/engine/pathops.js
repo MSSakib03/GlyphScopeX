@@ -112,14 +112,25 @@ const run = (fn) => {
 // missing. So every result is compared with what it must cover, along level lines, and made again
 // from points moved by a fraction of a unit when it does not match.
 
-/** What is inked along the level line y, as [from, to, …] (non-zero fill). */
-const inkAt = (lines, y) => {
-  const hits = [];
-  lines.forEach(c => c.forEach((p, i) => { const q = c[(i + 1) % c.length]; if ((p.y <= y) !== (q.y <= y)) hits.push([p.x + ((y - p.y) * (q.x - p.x)) / (q.y - p.y), q.y > p.y ? 1 : -1]); }));
-  hits.sort((a, b) => a[0] - b[0]);
-  const out = []; let w = 0;
-  hits.forEach(([x, d]) => { const was = w; w += d; if (!was !== !w) out.push(x); });
-  return out;
+const ROWS = 23;
+/** What is inked along each of the ROWS level lines from y0 on, `gap` apart, as [from, to, …] (non-zero fill). */
+const inkRows = (lines, y0, gap) => {
+  const rows = Array.from({ length: ROWS }, () => []);
+  // each side of the outline knows which lines it crosses
+  lines.forEach(c => c.forEach((p, i) => {
+    const q = c[i + 1 < c.length ? i + 1 : 0]; if (p.y === q.y) return;
+    const lo = Math.min(p.y, q.y); const hi = Math.max(p.y, q.y);
+    for (let k = Math.max(0, Math.floor((lo - y0) / gap)); k < ROWS; k++) {
+      const y = y0 + gap * k; if (y >= hi) break;
+      if (y >= lo) rows[k].push([p.x + ((y - p.y) * (q.x - p.x)) / (q.y - p.y), q.y > p.y ? 1 : -1]);
+    }
+  }));
+  return rows.map((hits) => {
+    hits.sort((a, b) => a[0] - b[0]);
+    const out = []; let w = 0;
+    hits.forEach(([x, d]) => { const was = w; w += d; if (!was !== !w) out.push(x); });
+    return out;
+  });
 };
 /** How much of a line is in one of two sets of stretches and not where `rule` wants it. */
 const RULES = { union: (a, b) => a || b, difference: (a, b) => a && !b, intersect: (a, b) => a && b, xor: (a, b) => a !== b };
@@ -129,13 +140,14 @@ const strayAt = (a, b, got, rule) => {
   for (let i = 0; i + 1 < cuts.length; i++) { const d = cuts[i + 1] - cuts[i]; if (d < 1e-9) continue; const m = cuts[i] + d / 2; const want = rule(inside(a, m), inside(b, m)); if (want) all += d; if (want !== inside(got, m) && d > 4) bad += d; }
   return [bad, all];
 };
-const ROWS = 23;
 /** The share of the wanted shape that is wrong in `got` (0 for a good result). */
 const wrongShare = (a, b, got, op) => {
   const A = a.map(asLines); const B = b.map(asLines); const G = got.map(asLines);
   let lo = Infinity; let hi = -Infinity; [...A, ...B].forEach(c => c.forEach(p => { lo = Math.min(lo, p.y); hi = Math.max(hi, p.y); }));
+  if (!(hi > lo)) return 0;
+  const gap = (hi - lo) / ROWS; const [ra, rb, rg] = [A, B, G].map(l => inkRows(l, lo + gap * 0.4871, gap));
   let bad = 0; let all = 0;
-  for (let i = 0; i < ROWS; i++) { const y = lo + ((hi - lo) * (i + 0.4871)) / ROWS; const [x, z] = strayAt(inkAt(A, y), inkAt(B, y), inkAt(G, y), RULES[op]); bad += x; all += z; }
+  for (let i = 0; i < ROWS; i++) { const [x, z] = strayAt(ra[i], rb[i], rg[i], RULES[op]); bad += x; all += z; }
   return bad / Math.max(all, bad, 1);
 };
 const FINE = 0.02;

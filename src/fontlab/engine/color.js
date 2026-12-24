@@ -10,10 +10,11 @@
 
 import { sourceOf, setSource, setMeta, metaOf } from './source';
 import { addGlyph } from './edits';
-import { Reader } from './binary';
+import { Reader, Writer } from './binary';
 import { exactBounds } from './outline';
 import { resolveContours } from './project';
 import { gradientColr } from './colorGradients';
+import { shapeKey } from './variants';
 
 export const FOREGROUND = -1;
 const DEFAULT_PALETTE = ['#E63946FF', '#F4A261FF', '#2A9D8FFF', '#264653FF', '#8E44ADFF', '#F1C40FFF'];
@@ -46,8 +47,11 @@ export const keptColorTable = (p) => {
 /** Set every palette at once (each is padded or cut to the first one's length). */
 export const setPalettes = (p, palettes) => {
   const clean = (palettes || []).map(pl => pl.map(c => normColor(c) || '#000000FF'));
-  const n = clean[0]?.length || 0;
-  return setSource(p, { palettes: clean.map(pl => Array.from({ length: n }, (_, i) => pl[i] || pl[pl.length - 1] || '#000000FF')) });
+  const n = clean[0]?.length || 0; const { paletteInfo: info, palettes: old = [] } = sourceOf(p);
+  // what a palette is for and is called goes with it
+  let after = 0; // of palettes taken out, the ones left keep their order
+  const from = info && clean.map((pl, i) => { if (clean.length >= old.length) return i < old.length ? i : -1; const at = old.findIndex((o, k) => k >= after && o.join() === pl.join()); if (at >= 0) after = at + 1; return at; });
+  return setSource(p, { ...(info && { paletteInfo: { ...info, types: from.map(i => info.types?.[i] || 0), labels: from.map(i => info.labels?.[i] ?? 0xFFFF) } }), palettes: clean.map(pl => Array.from({ length: n }, (_, i) => pl[i] || pl[pl.length - 1] || '#000000FF')) });
 };
 
 /** The palettes, made when there are none (a starting palette of six colours). */
@@ -60,14 +64,16 @@ export const addPaletteColor = (p, color) => {
   return { project: setPalettes(p, pals.map(pl => [...pl, c])), index: pals[0].length };
 };
 
-export const setColorLayers = (p, gid, layers) => setMeta(p, [gid], { colorLayers: layers?.length ? layers.map(l => ({ glyph: l.glyph, color: Number.isInteger(l.color) ? l.color : FOREGROUND, ...(l.paint !== undefined ? { paint: l.paint } : {}) })) : undefined });
+export const setColorLayers = (p, gid, layers) => setMeta(p, [gid], { colorLayers: layers?.length ? layers.map(l => ({ glyph: l.glyph, color: Number.isInteger(l.color) ? l.color : FOREGROUND, ...(l.paint !== undefined ? { paint: l.paint } : {}), ...(l.made ? { made: l.made } : {}) })) : undefined });
 
 /**
  * Add a layer to a glyph: a new glyph (named after it: A.layer1, A.layer2…) with a copy of an
  * outline (the glyph's own by default) or nothing, filled with palette colour `color`.
+ * `made` tells how the outline comes from the glyph's ({ dx, dy } the whole moved, { shape } one of its
+ * shapes), so that the layer can follow the glyph (see followColours).
  * @returns {{ project, gid: number, name: string }}
  */
-export const addColorLayer = (p, gid, { contours, color = 0, advance } = {}) => {
+export const addColorLayer = (p, gid, { contours, color = 0, advance, made = contours ? null : { dx: 0, dy: 0 } } = {}) => {
   let q = ensurePalette(p);
   const g = q.glyphs[gid];
   const layers = colorLayersOf(q, gid);
@@ -78,7 +84,7 @@ export const addColorLayer = (p, gid, { contours, color = 0, advance } = {}) => 
   q = addGlyph(q, { name, advance: advance ?? g.advance, contours: src.map(c => c.map(pt => ({ ...pt }))) });
   const nid = q.glyphs.length - 1;
   q = setMeta(q, [nid], { tags: ['colour layer'] });
-  q = setColorLayers(q, gid, [...layers, { glyph: name, color }]);
+  q = setColorLayers(q, gid, [...layers, { glyph: name, color, ...(made && { made: { ...made, key: shapeKey(src) } }) }]);
   return { project: q, gid: nid, name };
 };
 
@@ -98,6 +104,8 @@ const shapesOf = (contours) => {
   return groups.map(gr => [gr.outer, ...gr.holes]);
 };
 
+const wholeUnits = (contours, dx = 0, dy = 0) => contours.map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x + dx), y: Math.round(pt.y + dy) })));
+
 /**
  * Make a glyph a colour glyph from its own drawing: every separate shape (an outer contour with
  * its holes) becomes a layer in the next palette colour. A glyph of one shape gets one layer.
@@ -105,12 +113,12 @@ const shapesOf = (contours) => {
  */
 export const splitIntoColorLayers = (p, gid) => {
   let q = ensurePalette(p);
-  const g = q.glyphs[gid];
-  if (!g.contours.length) return { project: p, layers: 0 };
+  const contours = wholeUnits(resolveContours(q, gid)); // a letter built from parts too
+  if (!contours.length) return { project: p, layers: 0 };
   const n = palettesOf(q)[0].length;
-  const shapes = shapesOf(g.contours);
+  const shapes = shapesOf(contours);
   q = setColorLayers(q, gid, []);
-  shapes.forEach((cs, i) => { q = addColorLayer(q, gid, { contours: cs, color: i % n }).project; });
+  shapes.forEach((cs, i) => { q = addColorLayer(q, gid, { contours: cs, color: i % n, made: { shape: i } }).project; });
   return { project: q, layers: shapes.length };
 };
 
@@ -126,11 +134,45 @@ export const addShadowLayer = (p, gid, { dx = 40, dy = -40, color = '#00000059' 
   let layers = colorLayersOf(q, gid);
   // a glyph that was not in colour keeps its own look on top, in the text colour
   if (!layers.length) { q = addColorLayer(q, gid, { color: FOREGROUND }).project; layers = colorLayersOf(q, gid); }
-  const moved = resolveContours(q, gid).map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x + dx), y: Math.round(pt.y + dy) })));
-  const r = addColorLayer(q, gid, { contours: moved, color: idx });
+  const r = addColorLayer(q, gid, { contours: wholeUnits(resolveContours(q, gid), dx, dy), color: idx, made: { dx, dy } });
   // the new layer goes to the back
   const all = colorLayersOf(r.project, gid);
   return { project: setColorLayers(r.project, gid, [all[all.length - 1], ...all.slice(0, -1)]), gid: r.gid };
+};
+
+/**
+ * Layers made from a glyph's drawing (its shapes, itself, a shadow) are made again when the glyph
+ * changes. A layer that was drawn on by hand since stays as it is.
+ */
+export const followColours = (prev, next) => {
+  if (!prev || prev.glyphs === next.glyphs) return next;
+  const moved = new Map(); // glyph id → whether its drawing or a part's is another
+  const changed = (i, depth = 0) => {
+    if (moved.has(i)) return moved.get(i);
+    const a = prev.glyphs[i]; const b = next.glyphs[i];
+    const yes = !!a && !!b && (a.contours !== b.contours || a.components !== b.components || a.advance !== b.advance || (depth < 8 && !!b.components?.some(c => changed(c.glyph, depth + 1))));
+    moved.set(i, yes); return yes;
+  };
+  let q = next; let ids = null;
+  next.glyphs.forEach((g, gid) => {
+    const layers = g.meta?.colorLayers; if (g.removed || !layers?.some(l => l.made) || !changed(gid)) return;
+    ids ||= new Map(next.glyphs.map((x, i) => [x.name, i]));
+    const drawing = resolveContours(next, gid); if (!drawing.length) return;
+    const untouched = (l) => { const lg = q.glyphs[ids.get(l.glyph)]; return !!l.made && !!lg && !lg.removed && shapeKey(lg.contours) === l.made.key; };
+    const shapes = layers.some(l => l.made?.shape !== undefined) ? shapesOf(wholeUnits(drawing)) : [];
+    const all = layers.slice(); const glyphs = q.glyphs.slice(); let any = false;
+    layers.forEach((l, k) => {
+      if (!untouched(l)) return;
+      const contours = l.made.shape === undefined ? wholeUnits(drawing, l.made.dx, l.made.dy) : shapes[l.made.shape] || []; const id = ids.get(l.glyph); const lg = glyphs[id]; const key = shapeKey(contours);
+      if (key === l.made.key && lg.advance === g.advance) return;
+      glyphs[id] = { ...lg, contours: contours.map(c => c.map(pt => ({ ...pt }))), advance: g.advance, instructions: null, vars: null, edited: true }; all[k] = { ...l, made: { ...l.made, key } }; any = true;
+    });
+    if (any) q = setColorLayers({ ...q, glyphs }, gid, all);
+    // shapes drawn since get a layer of their own
+    const had = layers.filter(l => l.made?.shape !== undefined).map(l => l.made.shape); const n = palettesOf(q)[0]?.length || 1;
+    if (had.length) for (let i = Math.max(...had) + 1; i < shapes.length; i++) q = addColorLayer(q, gid, { contours: shapes[i], color: i % n, made: { shape: i } }).project;
+  });
+  return q;
 };
 
 /** Move a layer up (towards the front, +1) or down (-1). */
@@ -184,10 +226,13 @@ export const writeColorTables = (p, { flat = false } = {}) => {
     b.layers.forEach(([lg, ci], j) => { const at = 14 + bases.length * 6 + (first + j) * 4; cv.setUint16(at, lg); cv.setUint16(at + 2, ci); });
     first += b.layers.length;
   });
-  const head = 12 + pals.length * 2;
-  const cpal = new Uint8Array(head + pals.length * nColors * 4);
+  // what each palette is for (dark or light ground) and the names of palettes and colours need version 1
+  const { types = [], labels = [], entries = [] } = sourceOf(p).paletteInfo || {}; const lists = [[types.some(Boolean), pals.map((_, i) => types[i] || 0), 4], [labels.some(x => x !== 0xFFFF), pals.map((_, i) => labels[i] ?? 0xFFFF), 2], [entries.some(x => x !== 0xFFFF), pals[0].map((_, i) => entries[i] ?? 0xFFFF), 2]];
+  const rich1 = lists.some(([has]) => has);
+  const head = 12 + pals.length * 2 + (rich1 ? 12 : 0);
+  let cpal = new Uint8Array(head + pals.length * nColors * 4);
   const pv = new DataView(cpal.buffer);
-  pv.setUint16(0, 0); pv.setUint16(2, nColors); pv.setUint16(4, pals.length); pv.setUint16(6, pals.length * nColors); pv.setUint32(8, head);
+  pv.setUint16(0, rich1 ? 1 : 0); pv.setUint16(2, nColors); pv.setUint16(4, pals.length); pv.setUint16(6, pals.length * nColors); pv.setUint32(8, head);
   pals.forEach((pl, i) => {
     pv.setUint16(12 + i * 2, i * nColors);
     pl.forEach((c, j) => {
@@ -195,6 +240,11 @@ export const writeColorTables = (p, { flat = false } = {}) => {
       cpal[at] = parseInt(s.slice(5, 7), 16); cpal[at + 1] = parseInt(s.slice(3, 5), 16); cpal[at + 2] = parseInt(s.slice(1, 3), 16); cpal[at + 3] = parseInt(s.slice(7, 9), 16);
     });
   });
+  if (rich1) {
+    const w = new Writer(cpal.length + 64); w.bytes(cpal);
+    lists.forEach(([has, list, size], k) => { if (!has) return; w.pad(4); w.setU32(12 + pals.length * 2 + k * 4, w.pos); list.forEach(x => (size === 4 ? w.u32(x) : w.u16(x))); });
+    cpal = w.toBytes();
+  }
   const ok = (i) => (i >= 0 && i < nColors ? i : 0xFFFF);
   const rich = flat ? [] : p.glyphs.flatMap((g, gid) => {
     if (g.removed) return [];
@@ -214,6 +264,15 @@ export const readCpal = (bytes) => {
     const at = recOff + (s + j) * 4;
     return `#${hex2(bytes[at + 2])}${hex2(bytes[at + 1])}${hex2(bytes[at])}${hex2(bytes[at + 3])}`;
   }));
+};
+
+/** What a version 1 CPAL says of its palettes: { types, labels, entries } (labels are name IDs, 0xFFFF: none), or null. */
+export const readPaletteInfo = (bytes) => {
+  const r = new Reader(bytes); if (!r.u16()) return null;
+  const colours = r.u16(); const n = r.u16(); const at = [0, 4, 8].map(o => r.u32At(12 + n * 2 + o));
+  const list = (from, count, size) => (from ? Array.from({ length: count }, (_, i) => (size === 4 ? r.u32At(from + i * 4) : r.u16At(from + i * 2))) : []);
+  const info = { types: list(at[0], n, 4), labels: list(at[1], n, 2), entries: list(at[2], colours, 2) };
+  return Object.values(info).some(l => l.length) ? info : null;
 };
 
 /** A COLR version 0 table's layers: Map base glyph id → [[layer glyph id, palette index]] (null for other versions). */
@@ -253,7 +312,8 @@ export const adoptColorTables = (p) => {
     if (colorLayers.length) glyphs[gid] = { ...g, meta: { ...(g.meta || {}), colorLayers } };
   });
   const raw = { ...p.raw }; delete raw.COLR; delete raw.CPAL;
-  return setSource({ ...p, glyphs, raw }, { palettes });
+  let info = null; try { info = readPaletteInfo(cpal); } catch { /* damaged: without it */ }
+  return setSource({ ...p, glyphs, raw }, { palettes, ...(info && { paletteInfo: info }) });
 };
 
 /** Layers to draw for a glyph: [{ gid, fill }] with CSS colours (fg is the text colour), or null. */
@@ -275,7 +335,8 @@ export const colorDrawing = (p, gid, { palette = 0, fg = 'currentColor', ids = n
 export const removePaletteColor = (p, index) => {
   const pals = palettesOf(p);
   if (!pals.length || pals[0].length <= 1) return p;
-  let q = setPalettes(p, pals.map(pl => pl.filter((_, i) => i !== index)));
+  let q = setPalettes(p, pals.map(pl => pl.filter((_, i) => i !== index))); const info = sourceOf(q).paletteInfo;
+  if (info?.entries?.length) q = setSource(q, { paletteInfo: { ...info, entries: info.entries.filter((_, i) => i !== index) } });
   const moved = (i) => (i === index ? FOREGROUND : i > index ? i - 1 : i);
   const glyphs = q.glyphs.map((g) => {
     const ls = g.meta?.colorLayers; const paints = g.meta?.paints; const ends = Object.entries(paints || {});
@@ -286,14 +347,14 @@ export const removePaletteColor = (p, index) => {
   return q;
 };
 
-/** Run a colour change on many glyphs (drawn ones without layers yet); returns { project, count }. */
+/** Run a colour change on many glyphs (drawn ones without layers yet, built from parts or not); returns { project, count, left }: left is how many are in colour already or a layer. */
 export const colorMany = (p, gids, make) => {
-  let q = p; let count = 0;
+  let q = p; let count = 0; let left = 0; const layers = new Set(p.glyphs.flatMap(g => (g.meta?.colorLayers || []).map(l => l.glyph)));
   gids.forEach((gid) => {
     const g = q.glyphs[gid];
-    if (!g || g.removed || gid === 0 || !g.contours.length || g.meta?.colorLayers?.length) return;
-    if (q.glyphs.some(x => x.meta?.colorLayers?.some(l => l.glyph === g.name))) return; // a layer itself
+    if (!g || g.removed || gid === 0 || !resolveContours(q, gid).length) return;
+    if (g.meta?.colorLayers?.length || layers.has(g.name)) { left++; return; }
     q = make(q, gid).project; count++;
   });
-  return { project: q, count };
+  return { project: q, count, left };
 };

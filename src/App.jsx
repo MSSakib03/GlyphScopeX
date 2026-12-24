@@ -32,7 +32,7 @@ import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption,
 import { initialSidebarWidth } from './utils/sidebarWidth';
 import { setThemeFavicon } from './utils/favicon';
 import { startClipSession, advanceClipSession, addToClipHistory, earlierFixes, withoutIndices } from './utils/clipSession';
-import { loadFontEdits, saveFontEdits, clearFontEdits, fontEditsKey, takeStoredEdits } from './utils/fontEdits';
+import { loadFontEdits, saveFontEdits, mergeFontEdits, clearFontEdits, fontEditsKey, takeStoredEdits } from './utils/fontEdits';
 import { pageOfLocation, addressForPage, PAGES } from './utils/route';
 import site from '../site/pages.json';
 
@@ -1044,14 +1044,17 @@ export default function GlyphScopeX() {
     if (!unicodeData) { toast('Still loading, please try again in a moment.'); return Promise.resolve(); }
     if (files.length === 0) return Promise.resolve();
     startBusy();
-    const run = loadQueueRef.current.then(() => loadFiles(files)).finally(endBusy);
-    loadQueueRef.current = run.catch(() => {});
+    const run = loadQueueRef.current.then(() => loadFiles(files))
+      .catch((err) => { console.error(err); toast.error(`Could not open ${files.length === 1 ? files[0].name : 'the fonts'}: ${err?.message || err}`); }).finally(endBusy);
+    loadQueueRef.current = run;
     return run;
   };
   // Edits kept on this device for fonts the user closed here: forgotten, as the remove dialog says
   const closedEditKeysRef = useRef(new Set());
+  const syncedEditsRef = useRef(new Map()); // font id → its edits as this tab last read or wrote them (another tab may store its own since)
   /** Bring back a font's stored adjustments, clipping fixes, removed glyphs and axis positions. */
   const applyStoredEdits = (fonts, edits) => {
+    fonts.forEach(f => syncedEditsRef.current.set(f.id, edits.get(fontEditsKey(f)) || {}));
     const { overrides: kept, fixes, axes } = takeStoredEdits(fonts, edits, latestRef.current.globalSettings?.positioning);
     kept.forEach(([id, o]) => overridesByFontRef.current.set(id, o));
     if (fixes.length) setClipHistory(h => { const next = new Map(h); fixes.forEach(([id, set]) => next.set(id, set)); return next; });
@@ -1069,6 +1072,7 @@ export default function GlyphScopeX() {
     const old = fontListRef.current[at];
     entry.id = old.id;
     entry.rev = (old.rev || 0) + 1;
+    syncedEditsRef.current.delete(old.id); // its glyphs have other numbers now
     const to = matchGlyphs([...old.glyphs, ...(old.removed || [])], entry.glyphs);
     const moved = (indices) => new Set([...indices].filter(i => to.has(i)).map(i => to.get(i)));
     const movedOne = (i) => (i === null ? null : to.get(i) ?? null);
@@ -1168,6 +1172,7 @@ export default function GlyphScopeX() {
     const newerId = newer.length ? fontListRef.current[openIndexOf(newer[0])].id : null;
     const show = () => {
       const at = fresh.length ? fontListRef.current.findIndex(f => f.id === fresh[0].id) : newerId !== null ? fontListRef.current.findIndex(f => f.id === newerId) : alreadyOpen;
+      if (fresh.length) setSearchInput(''); // what was looked for in the last font would hide most of this one
       if (at >= 0) showFont(at);
     };
     if (already > 0) toast(`${already === 1 ? 'A font was' : 'Some fonts were'} already open.`, { icon: 'ℹ️' });
@@ -1189,13 +1194,14 @@ export default function GlyphScopeX() {
         latestRef.current = { ...latestRef.current, overrides: first };
         resetHistory(latestRef.current.globalSettings, first);
         resetGlyphState();
-        setSearchInput('');
       }
       toast.success(newFonts.length === 1 ? `Opened ${newFonts[0].name}.` : `Opened ${newFonts.length} fonts. ${newFonts[0].name} is shown.`);
     }
     show();
   };
 
+  const lastLabFontRef = useRef(null);
+  const [testerFontId, setTesterFontId] = useState(null); // the font the Studio opened the Type Tester for
   /**
    * A font built by the Font Lab joins the open fonts; a newer build of the same project
    * takes the place of the older one. Resolves with the new entry's id.
@@ -1207,7 +1213,8 @@ export default function GlyphScopeX() {
     if (name) entry.name = name;
     const prev = fontListRef.current;
     const at = projectId ? prev.findIndex(f => f.projectId === projectId) : -1;
-    if (at >= 0) { replaceFont(at, entry); return entry.id; }
+    if (at >= 0) { replaceFont(at, entry); lastLabFontRef.current = entry.id; return entry.id; }
+    lastLabFontRef.current = entry.id;
     const next = [...prev, entry];
     fontListRef.current = next;
     setFontList(next);
@@ -1231,7 +1238,7 @@ export default function GlyphScopeX() {
   };
 
   // The pair asked for is only for that visit: coming back later, Compare shows its own choice
-  useEffect(() => { if (viewMode !== 'compare') setComparePair(null); }, [viewMode]);
+  useEffect(() => { if (viewMode !== 'compare') setComparePair(null); if (viewMode !== 'tester') setTesterFontId(null); }, [viewMode]);
 
   // A removed font's Type Tester faces are let go at once, even when the Type Tester is closed
   useEffect(() => { forgetClosedFonts(fontList.map(faceId)); }, [fontList]);
@@ -1345,7 +1352,7 @@ export default function GlyphScopeX() {
   const editsFullRef = useRef(false); // said once that they no longer fit
   useEffect(() => {
     if (!fontsRestored) return undefined;
-    if (!rememberFonts) { clearFontEdits(); return undefined; }
+    if (!rememberFonts) { clearFontEdits(); syncedEditsRef.current.clear(); return undefined; }
     // After a failed restore, keep what is stored until the user opens a font
     if (!keepStoreRef.current && fontList.length === 0) return undefined;
     let done = false;
@@ -1354,6 +1361,7 @@ export default function GlyphScopeX() {
       done = true;
       const activeId = fontList[activeFontIndex]?.id;
       const open = fontList.map(f => ({
+        id: f.id,
         key: fontEditsKey(f),
         overrides: f.id === activeId ? overrides : overridesByFontRef.current.get(f.id),
         history: [...(clipHistory.get(f.id) || [])],
@@ -1363,10 +1371,15 @@ export default function GlyphScopeX() {
       }));
       // Keep the edits of remembered fonts that aren't open (too big to store, or not readable this time)
       const openKeys = new Set(open.map(e => e.key));
-      const others = [...loadFontEdits()].filter(([key]) => !openKeys.has(key) && !closedEditKeysRef.current.has(key)).map(([key, e]) => ({ key, ...e }));
-      const saved = saveFontEdits([...open, ...others]);
-      if (!saved && !editsFullRef.current) toast.error('There is no room left on this device to keep your latest glyph changes. They will be gone after a reload.', { id: 'edits-full', duration: 8000 });
-      editsFullRef.current = !saved;
+      const stored = loadFontEdits();
+      const others = [...stored].filter(([key]) => !openKeys.has(key) && !closedEditKeysRef.current.has(key)).map(([key, e]) => ({ key, ...e }));
+      // A second tab may have the same fonts open: only what was changed in this one is written over
+      const merged = open.map(e => ({ ...mergeFontEdits(e, syncedEditsRef.current.get(e.id), stored.get(e.key)), key: e.key }));
+      const saved = saveFontEdits([...merged, ...others]);
+      if (saved) { open.forEach(e => syncedEditsRef.current.set(e.id, e)); closedEditKeysRef.current.clear(); }
+      const some = merged.some(e => Object.keys(e.overrides || {}).length || e.history?.length || e.removed?.length || e.variations);
+      if (!saved && some && !editsFullRef.current) toast.error('Your latest glyph changes can’t be kept on this device: there is no room left, or the browser doesn’t allow it. They will be gone after a reload.', { id: 'edits-full', duration: 8000 });
+      editsFullRef.current = !saved && some;
     };
     const t = setTimeout(save, 500);
     window.addEventListener('pagehide', save);
@@ -1811,6 +1824,12 @@ export default function GlyphScopeX() {
     setSubsetModal(p => ({ ...p, isOpen: true, source: selectedIndices.size > 0 || exportScope === 'matching' || isModified || !(p.text.trim() || p.ranges.trim()) ? 'selection' : 'text' }));
   };
 
+  // Every character the open font has, for the subset dialog
+  const fontCodes = useMemo(() => {
+    if (!subsetModal.isOpen || !activeFont) return new Set();
+    const mapped = new Set(Object.keys(font?.tables?.cmap?.glyphIndexMap || {}).map(Number));
+    return mapped.size ? mapped : codepointsOfGlyphs(activeFont.glyphs);
+  }, [subsetModal.isOpen, activeFont, font]);
   const executeSubsetExport = async () => {
     const { formats, source, text, ranges, staticInstance, dropHinting } = subsetModal;
     setSubsetModal(p => ({ ...p, isOpen: false }));
@@ -1823,8 +1842,7 @@ export default function GlyphScopeX() {
       let missing = []; // typed characters the font doesn't have
       if (source === 'text') {
         // Ranges cover everything the font maps, also glyphs taken out of the list (typed text isn't filtered either)
-        const mapped = new Set(Object.keys(font?.tables?.cmap?.glyphIndexMap || {}).map(Number));
-        const available = mapped.size ? mapped : codepointsOfGlyphs(activeFont.glyphs);
+        const available = fontCodes;
         unicodes = parseSubsetCodePoints(text, ranges, available);
         if (unicodes.size && ![...unicodes].some(c => available.has(c))) throw new Error('this font has none of these characters.');
         missing = [...unicodes].filter(c => !available.has(c)).map(c => String.fromCodePoint(c)).filter(ch => !/\p{Default_Ignorable_Code_Point}/u.test(ch))
@@ -2122,6 +2140,14 @@ ${samples}
   // Keyboard focus follows the view: into a tool view, the inspector or the phone sidebar when it
   // opens (the button that opened it may be gone), and back where it was when it closes
   const inspectByKeyRef = useRef(false);
+  // Turning the page with an arrow key takes the focused card away: the focus goes to the card reached
+  const refocusCardRef = useRef(false);
+  const noteCardFocus = () => { refocusCardRef.current = !!document.activeElement?.closest?.('[data-glyph-index]'); };
+  useEffect(() => {
+    if (!refocusCardRef.current) return;
+    refocusCardRef.current = false;
+    document.querySelector(`[data-glyph-index="${focusedGlyphIndex}"]`)?.focus({ preventScroll: true });
+  }, [focusedGlyphIndex]);
   const focusBeforeToolRef = useRef(null);
   const focusPrevRef = useRef({ tool: isToolView, inspect: inspectIndex, sidebar: isSidebarOpen });
   useEffect(() => {
@@ -2340,6 +2366,7 @@ ${samples}
         if (grids.length === 0) return false;
         const grid = dir > 0 ? grids[0] : grids[grids.length - 1];
         const target = dir > 0 ? grid[Math.min(col, grid.length - 1)] : grid[Math.min(Math.floor((grid.length - 1) / cols) * cols + col, grid.length - 1)];
+        noteCardFocus();
         setCurrentPage(p);
         setFocusedGlyphIndex(target.index);
         if (inspectGlyph) setInspectIndex(target.index);
@@ -2360,6 +2387,7 @@ ${samples}
         const next = at < 0 ? null : navOrder[Math.max(0, Math.min(navOrder.length - 1, at + newIndex - currentIndex))];
         const p = next ? pageOf(next.index) : null;
         if (!next || p === null || p === page) return false;
+        noteCardFocus();
         setCurrentPage(p);
         setFocusedGlyphIndex(next.index);
         if (inspectGlyph) setInspectIndex(next.index);
@@ -2661,7 +2689,7 @@ ${samples}
       </ExportOptionsModal>
 
       <SubsetDialog state={subsetModal} setState={setSubsetModal} onConfirm={() => withLicenseCheck('Subsetting', 'subset', executeSubsetExport)}
-        targetCount={subsetTargetCount} scope={exportScope === 'all' ? (activeFont && activeFont.glyphs.length < activeFont.originalCount ? 'remaining' : 'all') : exportScope} isVariable={isVariable} instanceName={instanceLabel} />
+        targetCount={subsetTargetCount} available={fontCodes} scope={exportScope === 'all' ? (activeFont && activeFont.glyphs.length < activeFont.originalCount ? 'remaining' : 'all') : exportScope} isVariable={isVariable} instanceName={instanceLabel} />
 
       <SpriteDialog state={spriteModal} setState={setSpriteModal} onConfirm={executeSpriteExport} glyphCount={exportPool.length} scope={exportScope} hiddenCount={hiddenGlyphs.length} hasColour={!!activeFont?.color} />
 
@@ -2869,11 +2897,11 @@ ${samples}
               {viewMode === 'lab' && (
                 <ViewErrorBoundary key="lab" onClose={showAll}>
                   <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
-                    <Studio fontList={fontList} activeFontId={fontList[activeFontIndex]?.id ?? null} onOpenFonts={handleFileUpload} onAddFont={addLabFont} onCompare={compareLabFont} onTester={() => goToView('tester')} request={labRequest} onRequestDone={() => setLabRequest(null)} onChrome={setLabChrome} darkMode={darkMode} onToggleDark={() => setDarkMode(d => !d)} />
+                    <Studio fontList={fontList} activeFontId={fontList[activeFontIndex]?.id ?? null} onOpenFonts={handleFileUpload} onAddFont={addLabFont} onCompare={compareLabFont} onTester={() => { setTesterFontId(lastLabFontRef.current); goToView('tester'); }} request={labRequest} onRequestDone={() => setLabRequest(null)} onChrome={setLabChrome} darkMode={darkMode} onToggleDark={() => setDarkMode(d => !d)} />
                   </Suspense>
                 </ViewErrorBoundary>
               )}
-              {viewMode === 'tester' && <ViewErrorBoundary key={`tester-${testerKey}`} onClose={showAll}><Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}><TypeTester key={testerKey} fontList={fontList} darkMode={darkMode} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} settingsSlot={testerSlot} exportSlot={testerExportSlot} onOpenFonts={handleFileUpload} onShowSettings={() => { setTesterTab('customize'); setIsSidebarOpen(true); }} /></Suspense></ViewErrorBoundary>}
+              {viewMode === 'tester' && <ViewErrorBoundary key={`tester-${testerKey}`} onClose={showAll}><Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}><TypeTester key={testerKey} fontList={fontList} mainFont={fontList.find(f => f.id === testerFontId) || activeFont || null} darkMode={darkMode} variations={variationsByFont} onVariationChange={(id, coords) => setVariationsByFont(prev => ({ ...prev, [id]: coords }))} settingsSlot={testerSlot} exportSlot={testerExportSlot} onOpenFonts={handleFileUpload} onShowSettings={() => { setTesterTab('customize'); setIsSidebarOpen(true); }} /></Suspense></ViewErrorBoundary>}
 
               {(viewMode === 'block' || viewMode === 'errors') && (
                 <div>

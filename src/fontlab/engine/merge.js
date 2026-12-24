@@ -3,7 +3,8 @@
 
 import { openProject, compileProject, isVariable, uniName, inkBounds } from './project';
 import { transformContours } from './outline';
-import { setOS2, renameFamily } from './edits';
+import { setOS2, setNames, renameFamily } from './edits';
+import { getName } from './tables/name';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { mergeLayout, mergeGdef, kernAsGpos, kernAsGposFile, INDIC_TAGS } from './layoutMerge';
 import { colorGlyphs } from './colorGradients';
@@ -57,6 +58,16 @@ export const matchScale = (a, b, match) => {
   return ha && hb ? ha / (hb * (a.upm / b.upm)) : 1;
 };
 
+// how much a font lets its file be put into documents, the strictest last: installable, editable, print and preview, not at all
+const embedding = (fsType) => (!(fsType & 0xE) ? 0 : fsType & 8 ? 1 : fsType & 4 ? 2 : 3);
+/** The notices of two fonts in one file: both copyrights, trademarks and licences, and the stricter embedding rights. */
+const joinNotices = (a, b) => {
+  const both = (id, between) => { const [x, y] = [a, b].map(p => (getName(p.names, id) || '').trim()); return !y || x.includes(y) ? null : x ? `${x}${between}${y}` : y; };
+  const names = Object.fromEntries(Object.entries({ 0: both(0, '; '), 7: both(7, '; '), 13: both(13, '\n\n'), 14: getName(a.names, 14)?.trim() ? null : getName(b.names, 14)?.trim() }).filter(([, v]) => v));
+  const [x, y] = [a.os2.fsType || 0, b.os2.fsType || 0];
+  return { names, fsType: (embedding(y) > embedding(x) ? y & 0xE : x & 0xE) | ((x | y) & 0x300) }; // no cutting down, pictures only: from either
+};
+
 /**
  * Join fonts. The first font keeps its names, metrics, hinting and shaping; the chosen characters
  * of the second come with everything their shaping needs (ligatures, alternates, kerning, marks).
@@ -69,7 +80,7 @@ export const matchScale = (a, b, match) => {
  * @param {string} [opts.family]    a new family name
  * @param {Function} opts.parseCff  reads CFF outlines
  * @param {Function} opts.subsetFont HarfBuzz subsetting
- * @returns {Promise<{ project, report }>}  report.colours: taken glyphs whose colours stayed behind; report.taller: the font's clipping limits were raised to the taken glyphs
+ * @returns {Promise<{ project, report }>}  report.colours: taken glyphs whose colours stayed behind; report.taller: the font's clipping limits were raised to the taken glyphs; report.notices: names (0 copyright, 13 licence…) that say what the second font's say too; report.stricter: embedding rights are the second font's
  */
 export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family = '', parseCff, subsetFont }) => {
   if (isVariable(a)) throw new Error('Make a static font from the variable one first (in its Axes view).');
@@ -133,6 +144,8 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
   const ink = glyphsB.map((g, i) => (g.removed ? null : inkBounds(project, go + i))).filter(Boolean);
   const usWinAscent = Math.max(a.os2.usWinAscent, ...ink.map(b2 => Math.ceil(b2.yMax))); const usWinDescent = Math.max(a.os2.usWinDescent, ...ink.map(b2 => Math.ceil(-b2.yMin)));
   project = setOS2(project, { usWinAscent, usWinDescent, ulUnicodeRange: unicodeRangeWords(cps).map((w, i) => (w | (a.os2.ulUnicodeRange?.[i] || 0)) >>> 0), ulCodePageRange: codePageWords(cps, a.os2.ulCodePageRange) });
+  const notices = joinNotices(a, bFull); const stricter = notices.fsType !== (a.os2.fsType || 0);
+  project = setNames(setOS2(project, { fsType: notices.fsType }), notices.names);
   if (family.trim()) {
     const style = (a.names.find(r => r.nameID === 17)?.value) || (a.names.find(r => r.nameID === 2)?.value) || 'Regular';
     project = renameFamily(project, family.trim(), style);
@@ -140,5 +153,5 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
   const replaced = glyphsA.filter((g, i) => g !== a.glyphs[i]).length;
   const inColour = b.raw.COLR ? colorGlyphs(b.raw.COLR) : new Set();
   const colours = b.glyphs.filter((g, i) => g.unicodes.length && inColour.has(i)).length;
-  return { project, report: { added: glyphsB.length - 1, characters: taken.size, replaced, scale: k, controls, bothComplex: bComplex && aComplex, colours, taller: usWinAscent > a.os2.usWinAscent || usWinDescent > a.os2.usWinDescent } };
+  return { project, report: { added: glyphsB.length - 1, characters: taken.size, replaced, scale: k, controls, bothComplex: bComplex && aComplex, colours, taller: usWinAscent > a.os2.usWinAscent || usWinDescent > a.os2.usWinDescent, notices: Object.keys(notices.names).map(Number), stricter } };
 };

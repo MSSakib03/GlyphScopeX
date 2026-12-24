@@ -1,11 +1,12 @@
 // What follows a change: live strokes and mirrored parts, glyphs whose spacing is linked, conjuncts
-// and letters built from others, then the marks on them.
+// and letters built from others, colour layers made from a glyph, then the marks on them.
 
 import { followLive } from './live';
 import { followConjuncts } from './conjunctBuilder';
 import { followBuilt } from './families';
 import { followMarks } from './anchors';
 import { followMetrics } from './metricsExpr';
+import { followColours } from './color';
 
 /** `next` with everything that depends on what changed since `prev` brought up to date. */
 export const followAll = (prev, next) => {
@@ -19,5 +20,5 @@ export const followAll = (prev, next) => {
     steps.forEach((step, i) => { q = step(seen[i], q); seen[i] = q; });
     if (q === before) break;
   }
-  return followMarks(prev, followMetrics(seen[0], q));
+  return followMarks(prev, followMetrics(seen[0], followColours(prev, q)));
 };

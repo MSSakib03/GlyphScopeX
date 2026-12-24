@@ -5,7 +5,7 @@ import React, { useMemo, useState } from 'react';
 import { PenTool, MoveHorizontal, Columns2, Replace, ShieldCheck, Download, Check, ChevronRight, Target, Languages, Search, Images, Combine, Shapes, Bold } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { sourceOf, setSource } from '../fontlab/engine/source';
-import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName, isBlank } from './glyphSets';
+import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName, largerSet, isBlank } from './glyphSets';
 import { scriptName } from '../fontlab/engine/scripts';
 import { useT } from '../fontlab/i18n';
 import { verticalFrame } from '../fontlab/labUtils';
@@ -15,6 +15,7 @@ import { readKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
 import { readLayoutSummary } from '../fontlab/engine/layout';
 import { missingJamo } from '../fontlab/engine/hangul';
 import { isVariable, hasInk } from '../fontlab/engine/project';
+import { formsToDraw } from './exportTools';
 import { Grid3x3 } from 'lucide-react';
 
 const Bar = ({ done, total }) => (
@@ -68,6 +69,25 @@ const Groups = ({ project, groups, onGo }) => {
   );
 };
 
+/** Forms the Studio made as small copies of their letters: signs of their own (a reph, a ya-phala) that still have to be drawn. */
+const Copies = ({ project, forms, onGo }) => {
+  const frame = useMemo(() => verticalFrame(project), [project]);
+  return (
+    <section>
+      <h2 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Combine size={15} /> Forms still to draw</h2>
+      <p className="mt-0.5 mb-2 text-xs text-gray-500 dark:text-gray-400">Each is only a small copy of its letter for now, and most have a shape of their own. They are used in very many words, so draw them soon after their letters.</p>
+      <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-white dark:bg-gray-900 p-3 flex flex-wrap gap-2">
+        {forms.slice(0, 60).map(f => (
+          <button key={f.gid} type="button" onClick={() => onGo('text', f.gid)} title={`Draw ${f.name}`} className="w-24 p-1 rounded-lg border border-dashed border-amber-300 dark:border-amber-700 text-gray-900 dark:text-white hover:border-brand-400">
+            <GlyphThumb project={project} gid={f.gid} frame={frame} className="w-full h-12 opacity-40" /><span className="block truncate text-[11px] text-gray-600 dark:text-gray-300">{f.label}</span>
+          </button>
+        ))}
+        {forms.length > 60 && <span className="self-center text-xs text-gray-500 dark:text-gray-400">and {forms.length - 60} more</span>}
+      </div>
+    </section>
+  );
+};
+
 /** Optional steps gone to from here, by project: nothing in the font tells that one is finished with, so "Next" moves past them. */
 const visited = new Map();
 const visit = (id, step) => visited.set(id, new Set([...(visited.get(id) || []), step]));
@@ -79,7 +99,8 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const targets = project.design?.targets || null;
   const rows = useMemo(() => targetProgress(project, targets), [project, targets]);
   const live = project.glyphs.filter((g, i) => i > 0 && !g.removed && !isBlank(g));
-  const drawn = live.filter(g => hasInk(project, g)).length;
+  const copies = useMemo(() => formsToDraw(project), [project]);
+  const drawn = live.filter(g => hasInk(project, g)).length - copies.length;
   const empty = live.filter(g => g.unicodes.length && !hasInk(project, g)).length;
   const pairs = Object.keys(src.kerning || {}).length;
   const rules = (project.rules || []).length;
@@ -104,6 +125,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const steps = [
     ...(empty ? [{ id: 'pictures', icon: Images, title: 'Bring letters drawn on paper', text: 'Photograph them; the Studio finds the ink and traces it into the glyphs.', done: false, action: 'Upload', go: () => onGo('command', 'pictures') }] : []),
     { id: 'draw', icon: PenTool, title: 'Draw the glyphs', text: empty ? `${plural(empty, 'character')} not drawn yet.` : 'Every character has a drawing.', done: !empty, action: 'Draw', go: () => onGo('font', 'empty') },
+    ...(copies.length ? [{ id: 'forms', icon: Combine, title: `Draw ${copies.length === 1 ? 'the form' : 'the forms'} that ${copies.length === 1 ? 'is' : 'are'} still a copy`, text: `${copies.slice(0, 4).map(f => f.label).join(', ')}${copies.length > 4 ? '…' : ''}`, done: false, action: 'Draw', go: () => onGo('text', copies[0].gid) }] : []),
     ...(korean ? [{ id: 'hangul', icon: Grid3x3, title: 'Build the Hangul syllables', text: jamoLeft ? `Draw ${plural(jamoLeft, 'more jamo', 'more jamo')} first; then the Studio makes the syllables from them.` : `${plural(syllables, 'syllable')} in the font. Build them again after changing a jamo.`, done: !jamoLeft && syllables > 0, action: jamoLeft ? 'Draw' : 'Build', go: () => (jamoLeft ? onGo('font', 'empty') : onGo('command', 'build-hangul')) }] : []),
     ...(joins.length ? [{ id: 'conjuncts', icon: Combine, title: 'Build the conjuncts from the letters', text: waiting ? `${plural(waiting, 'conjunct')} waiting for a letter.` : `${plural(joins.length, 'conjunct')} built. They follow when a letter changes.`, done: !waiting, action: 'Build', go: () => onGo('command', 'conjuncts') }] : []),
     { id: 'space', icon: MoveHorizontal, title: 'Space them', text: linked ? `${plural(linked, 'glyph')} ${linked === 1 ? 'follows' : 'follow'} others through spacing links.` : 'Set the side bearings in Metrics mode, or let the Studio space them (Metrics menu).', done: spaced, action: 'Space', go: () => onGo('space') },
@@ -156,6 +178,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
         </section>
 
         {groups.length > 0 && <Groups project={project} groups={groups} onGo={onGo} />}
+        {copies.length > 0 && <Copies project={project} forms={copies} onGo={onGo} />}
 
         <section>
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2 flex items-center gap-2"><Target size={15} /> Character sets</h2>
@@ -166,6 +189,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
                   <div className="flex items-center gap-2 mb-1.5">
                     <span className="flex-1 text-sm text-gray-800 dark:text-gray-100">{r.label}</span>
                     <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{r.done} / {r.total}</span>
+                    {largerSet(r.id) && !aimed(largerSet(r.id).id) && <button type="button" onClick={() => toggleSet(largerSet(r.id).id)} title="Aim for them as well" className="text-xs text-brand-700 dark:text-brand-300 hover:underline">+ {plural(largerSet(r.id).more, 'less common letter')}</button>}
                     {r.done >= r.total && <Check size={14} className="text-emerald-600" />}
                   </div>
                   <Bar done={r.done} total={r.total} />

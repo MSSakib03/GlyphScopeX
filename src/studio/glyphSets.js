@@ -5,6 +5,7 @@ import { uniName, hasInk } from '../fontlab/engine/project';
 import { isBlank as drawsNothing } from '../fontlab/engine/newFont';
 import { setMeta } from '../fontlab/engine/source';
 import { validGlyphName } from '../fontlab/engine/kerning';
+import { keptWhile } from '../fontlab/engine/keep';
 import { buildOwn } from '../fontlab/engine/families';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript, sharedByScript, mainScriptOf } from '../fontlab/engine/scripts';
 import LANGUAGES_DATA from '../data/languages.json';
@@ -80,7 +81,8 @@ export const sectionInfo = (id, main = null) => {
  * The glyphs in reading order, for the grids: the main script's letters, signs and digits, then the
  * other scripts, figures and punctuation; glyphs without a character (conjuncts first) at the end.
  */
-export const letterOrder = (p) => {
+export const letterOrder = (p) => orderOf(p, p.design?.settings?.scripts); // (the scripts chosen for the font decide which is the main one)
+const orderOf = keptWhile([g => g.unicodes, g => !!g.removed, g => !!g.meta?.conjunct], (p) => {
   const main = mainScriptOf(p);
   const key = (g, gid) => {
     const id = sectionOf(g); const { order } = sectionInfo(id, main);
@@ -91,7 +93,7 @@ export const letterOrder = (p) => {
   return p.glyphs.map((g, gid) => ({ g, gid })).filter(x => !x.g.removed)
     .map(x => ({ gid: x.gid, k: key(x.g, x.gid), cp: x.g.unicodes?.[0] ?? 0 }))
     .sort((a, b) => a.k - b.k || a.cp - b.cp || a.gid - b.gid).map(x => x.gid);
-};
+});
 
 /** Whether a glyph still waits for a drawing. Spaces, invisible characters and the dotted circle never need one. */
 export const needsDrawing = (g) => !g.removed && !g.contours?.length && !g.components?.length && !isBlank(g);
@@ -145,8 +147,8 @@ const capitalOf = (ch) => { const up = ch.toUpperCase(); const cp = up.codePoint
 // Letters with a dot below that keyboards type as one character (য় ড় ढ़ ਸ਼ ଡ଼), by their letter and dot
 const NUKTA = new Map([[0x0929, 0x0934], [0x0958, 0x095F], [0x09DC, 0x09DF], [0x0A33, 0x0A5E], [0x0B5C, 0x0B5D]].flatMap(([a, b]) => range(a, b))
   .map(cp => [String.fromCodePoint(cp).normalize('NFD'), cp]).filter(([parts, cp]) => parts !== String.fromCodePoint(cp)));
-// What any text needs, for the few languages whose lists have no sign of a kind
-const SIGN_KINDS = [[/\p{Nd}/u, '0123456789'], [/[.\u0964\u06D4\u0589\u1362\u104B]/, '.'], [/[,\u060C\u1363\u3001\u104A]/, ','], [/[:\u0589]/, ':'], [/[!\u055C]/, '!'], [/[?\u061F\u037E\u055E]/, '?'], [/\(/, '()'], [/[-\u2010]/, '-'], [/["\u201C\u201E\u201D\u2018\u00AB\u300C\u05F4]/, '“”‘’']];
+// Quotation marks, for the few languages whose lists have none
+const QUOTES = /[\u201C\u201E\u201D\u2018\u00AB\u300C\u05F4]/;
 
 /** Glyphs of letters with a dot below that wait for a drawing are made from their letter and the dot: now, or when both are drawn. */
 export const linkNukta = (p) => {
@@ -163,17 +165,33 @@ export const linkNukta = (p) => {
   return q;
 };
 
+// The signs on every keyboard: an email address, a price, a sum
+const ASCII_SIGNS = [...range(0x21, 0x40), ...range(0x5B, 0x60), ...range(0x7B, 0x7E)];
+const A_TO_Z = range(0x61, 0x7A);
+// Currency signs of the countries a language is most at home in ($ is in the list above; złoty, Kč and the like are letters)
+const CURRENCY = Object.fromEntries(Object.entries({
+  '€': 'ast bg br ca de dsb el el-polyton es et eu fi fr fur fy ga gl hr hsb it ksh lb lij lld lmo lt lv mt nds nds-NL nl oc pms pt sc scn se sk sl smn sr-Latn-ME sr-Latn-XK vec',
+  '£€': 'cy en gd gv kw', '¥': 'bo ii ja kk-Arab ug yue yue-Hans za zh zh-Hant zh-Hant-HK zh-Hant-MO zh-Hant-MY', '₩': 'ko',
+  '৳₹': 'bn', '৳': 'ccp', '₹': 'as bgc bho brx doi gu hi hi-Latn kn kok kok-Latn ks ks-Deva kxv kxv-Deva kxv-Orya kxv-Telu mai ml mni mr or pa raj sa sat sd-Deva ta te xnr',
+  '₪': 'he yi', '฿': 'th', '₭': 'lo', '៛': 'km', '₫': 'vi', '₮': 'mn', '₸': 'kk', '⃀': 'ky', '₺': 'ku tr', '₴': 'uk', '₼': 'az az-Cyrl', '₾': 'ka', '֏': 'hy',
+  '₽': 'ady ba bua ce cv kbd os ru sah tt tyv', '؋': 'ps uz-Arab', '₱': 'ceb fil', '₦': 'ff-Adlm-NG ha ig pcm yo', '₵': 'ak ee ff-Adlm-GH gaa',
+}).flatMap(([signs, codes]) => codes.split(' ').map(c => [c, signs])));
+/** The characters of the letters a list gives only as sequences (Yiddish פֿ, Uyghur ئه), in the form the font holds them. */
+const seqLetters = (row) => cpsOf((row[3] || '').split(' ').map(s => (NUKTA.has(s.normalize('NFD')) ? '' : s.normalize('NFC'))).join(''));
+/** The two parts of a vowel sign that stands on both sides of its letter (ৌ = ে + ৗ): a shaper takes it apart when the font has both. */
+const signParts = (cp) => { const ch = String.fromCodePoint(cp); return /\p{M}/u.test(ch) ? cpsOf(ch.normalize('NFD')) : []; };
+
 const langSet = (code, withAux) => {
   const row = LANGUAGES_DATA[code];
   if (!row) return null;
-  const out = new Set([0x20, ...cpsOf(row[0]), ...cpsOf(row[2])]);
-  if (withAux) cpsOf(row[1]).forEach(cp => out.add(cp));
+  const sc = scriptsOfText(row[0])[0];
+  const out = new Set([0x20, ...cpsOf(row[0]), ...cpsOf(row[2]), ...seqLetters(row), ...ASCII_SIGNS, ...cpsOf(CURRENCY[code]), ...(sc === 'Latn' ? A_TO_Z : [])]);
+  if (withAux) cpsOf(row[1]).forEach((cp) => { if (!/\p{Cf}/u.test(String.fromCodePoint(cp))) out.add(cp); });
   (row[3] || '').split(' ').forEach((s) => { const cp = NUKTA.get(s.normalize('NFD')); if (cp) out.add(cp); });
-  const signs = String.fromCodePoint(...out);
-  SIGN_KINDS.forEach(([kind, add]) => { if (!kind.test(signs)) cpsOf(add).forEach(cp => out.add(cp)); });
+  if (!QUOTES.test(row[2])) cpsOf('“”‘’').forEach(cp => out.add(cp));
+  [...out].forEach(cp => signParts(cp).forEach(x => out.add(x)));
   // Capitals of a cased alphabet (CLDR lists small letters only)
   [...out].forEach((cp) => { const up = capitalOf(String.fromCodePoint(cp)); if (up) out.add(up.codePointAt(0)); });
-  const sc = scriptsOfText(row[0])[0];
   if (NEEDS_CONTROLS.has(SCRIPT_BY_ID[sc]?.model)) [0x200C, 0x200D, 0x25CC].forEach(cp => out.add(cp));
   // Hangul: the 51 jamo (ㄱ…ㅣ) the syllables are built from
   if (sc === 'Hang') HANGUL_JAMO.forEach(cp => out.add(cp));
@@ -187,7 +205,7 @@ const SHARED_SKIP = /Presentation Forms|Compatibility|Halfwidth|Enclosed|Kangxi|
 const EUROPE = new Set(['Latn', 'Grek', 'Cyrl']);
 // accents typed after a letter: enough for Vietnamese, Yoruba, Lithuanian, Greek and Cyrillic stress marks
 const EUROPE_MARKS = [...Array.from({ length: 13 }, (_, i) => 0x300 + i), 0x30F, 0x311, 0x313, 0x314, 0x31B, 0x323, 0x324, 0x325, 0x326, 0x327, 0x328, 0x32D, 0x32E, 0x330, 0x331, 0x342, 0x345];
-const EVERYDAY_SIGNS = cpsOf('0123456789.,:;!?()[]-–—\'"‘’“”…/');
+const EVERYDAY_SIGNS = [...ASCII_SIGNS, ...cpsOf('–—‘’“”…')];
 const scriptSet = (id) => {
   if (id === 'Hani') return [...new Set([...langSet('zh', false), ...cpsOf(SCRIPT_BY_ID.Hani.sample)])].sort((a, b) => a - b); // tens of thousands of ideographs: start from everyday Chinese
   if (id === 'Hang') return [...new Set([...charactersOfScript(id, SKIP_BLOCK), ...HANGUL_JAMO])].sort((a, b) => a - b);
@@ -226,6 +244,12 @@ export const targetSet = (id) => {
   }
   setCache.set(id, set);
   return set;
+};
+
+/** The larger set of a language, with its less common letters (Hebrew points, Persian harakat): { id, more: how many are added }, or null when it has none. */
+export const largerSet = (id) => {
+  const m = /^lang:(.+)$/.exec(id || ''); const all = m && targetSet(`lang+:${m[1]}`); if (!all) return null;
+  const more = all.cps.length - targetSet(id).cps.length; return more > 0 ? { id: all.id, more } : null;
 };
 
 /** The target set id of a Unicode block ('block:Bengali'). */
@@ -341,9 +365,15 @@ export const parseGlyphList = (text, project) => {
   return out;
 };
 
+// Letters of the sequences count; their marks only where they are part of the spelling: not the stress
+// marks of Russian or Dutch, but the points of Yiddish and the tones on letters such as ɛ and ɔ
+const needed = (row) => {
+  const european = EUROPE.has(scriptsOfText(row[0])[0]);
+  return (row[3] || '').split(' ').filter(s => s && !NUKTA.has(s.normalize('NFD'))).flatMap((s) => { const l = [...s.normalize('NFC')]; return european && !/[\u0180-\u02AF]/.test(l[0]) ? l.filter(ch => !/\p{M}/u.test(ch)) : l; });
+};
 /**
  * Which languages a font writes (in the manner of Hyperglot): a language counts when every letter
- * of its main set is drawn, either as itself or as its letter and marks (NFD). `toDraw` has the
+ * of its main set, those given only as sequences included, is drawn, either as itself or as its letter and marks (NFD). `toDraw` has the
  * languages whose letters are all in the font, some of them still empty.
  * @returns {{ supported: { code, name, script }[], toDraw: { code, name, script }[], near: { code, name, script, missing: number[] }[] }}
  */
@@ -354,7 +384,7 @@ export const languageCoverage = (p, { nearLimit = 5 } = {}) => {
   const supported = []; const near = []; const toDraw = [];
   LANGUAGES.forEach((l) => {
     const row = LANGUAGES_DATA[l.code];
-    const letters = new Set([...row[0]].filter(ch => /[\p{L}\p{M}]/u.test(ch)));
+    const letters = new Set([...row[0], ...needed(row)].filter(ch => /[\p{L}\p{M}]/u.test(ch)));
     [...letters].forEach((ch) => { const up = capitalOf(ch); if (up) letters.add(up); });
     const missing = [...letters].filter(ch => !ok(ch, has)); const waits = [...letters].filter(ch => !ok(ch, drawn)).length > missing.length;
     if (!missing.length) (waits ? toDraw : supported).push(l);

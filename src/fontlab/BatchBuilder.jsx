@@ -72,8 +72,9 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
         // a blank box means the value it shows in grey
         : { top: custom.top === '' ? extent.top : Number(custom.top), bottom: custom.bottom === '' ? extent.bottom : Number(custom.bottom), lineGap: Number(custom.lineGap) || 0, upm };
       if (spacing && (!Number.isFinite(spacing.top) || !Number.isFinite(spacing.bottom) || spacing.top <= spacing.bottom)) throw new Error('Line spacing needs a top above the bottom.');
+      const newFamily = familyOn ? family.trim() || firstFamily : '';
       const ops = {
-        fixProblems: fix, spacing, family: familyOn ? family : '',
+        fixProblems: fix, spacing, family: newFamily,
         vendor: detailsOn ? vendor : '', version: detailsOn ? version : '', names: detailsOn ? names : {},
         fsType: fsTypeOn ? fsType : null,
       };
@@ -107,7 +108,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
       }
       setBusy('Making the ZIP…');
       const blob = await zipFiles(files);
-      const zipName = `${sanitizeFileName(familyOn && family.trim() ? family.trim() : firstFamily || 'fonts').replace(/\s+/g, '-')}-fonts.zip`;
+      const zipName = `${sanitizeFileName(newFamily || firstFamily || 'fonts').replace(/\s+/g, '-')}-fonts.zip`;
       saveAs(blob, zipName);
       const openFormat = formats.includes('ttf') ? 'ttf' : formats[0];
       if (openAfter && onAddFont) setOwn(o => [...o, ...files.map(f => f.fileName)]);
@@ -138,7 +139,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
               {fontList.map(f => (
                 <label key={f.id} className={checkRow}>
                   <input type="checkbox" className={checkCls} checked={chosen.includes(String(f.id))} onChange={(e) => setChosen(c => (e.target.checked ? [...c, String(f.id)] : c.filter(x => x !== String(f.id))))} />
-                  <span className="truncate">{f.name} <span className="text-gray-400">· {f.fileName}</span></span>
+                  <span className="truncate">{f.name} <span className="text-gray-500 dark:text-gray-400">· {f.fileName}</span></span>
                 </label>
               ))}
             </div>
@@ -148,7 +149,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
               {onOpenFonts && <OpenFontsButton onFiles={onOpenFonts} label="Open more fonts" />}
             </div>
             {chosen.length > 0 && !ready && <p className="text-xs text-gray-500 dark:text-gray-400">Reading the fonts…</p>}
-            {unreadable > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">{plural(unreadable, 'font')} can’t be changed here and will be left out.</p>}
+            {unreadable > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">{plural(unreadable, 'font')} can’t be changed here and will be left out.</p>}
           </>
         )}
       </div>

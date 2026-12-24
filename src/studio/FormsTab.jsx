@@ -17,7 +17,7 @@ import { MARKS, ONE_MARK, buildLetters, buildOwn, dotKind, ensureMark, familiesO
 import { formsOf, joinedLigature, joiningSamples, joiningType, makeJoiningForms, makeLamAlef, startForms } from '../fontlab/engine/joining';
 import { checkJoins } from '../fontlab/engine/joins';
 import { strokeWeight, makeConjuncts } from '../fontlab/engine/conjunctBuilder';
-import { everydayClusters, formsInFont, leavesHalves, makeClusterForms, missingJoiners, testConjuncts } from '../fontlab/engine/conjuncts';
+import { everydayClusters, formState, formsInFont, leavesHalves, makeClusterForms, missingJoiners, testConjuncts } from '../fontlab/engine/conjuncts';
 import { makeLigatures, planLigatures } from '../fontlab/engine/ligature';
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
@@ -38,16 +38,10 @@ const isRtl = (id) => SCRIPT_BY_ID[id]?.dir === 'rtl';
 /** Glyphs by character and by name. */
 const useIndex = (project) => useMemo(() => { const cp = new Map(); const name = new Map(); project.glyphs.forEach((g, i) => { if (g.removed) return; if (!name.has(g.name)) name.set(g.name, i); g.unicodes.forEach(c => { if (!cp.has(c)) cp.set(c, i); }); }); return { cp, name }; }, [project]);
 
-/** How a glyph stands: drawn, put together from parts, a copy waiting to be redrawn, or empty. */
-const stateOf = (project, gid) => {
-  const g = project.glyphs[gid]; if (!g || !hasInk(project, g)) return 'empty';
-  if (g.contours?.length) return 'drawn';
-  return g.meta?.built || g.components.length > 1 ? 'parts' : 'copy';
-};
 const STATE = { drawn: ['Drawn', 'border-gray-200 dark:border-gray-700'], parts: ['From parts', 'border-emerald-300 dark:border-emerald-800'], copy: ['A copy: draw it', 'border-amber-300 dark:border-amber-700 border-dashed'], empty: ['Not drawn', 'border-gray-300 dark:border-gray-700 border-dashed'] };
 /** One glyph as a button. */
 const Cell = ({ project, gid, char, label, active, onClick, size = 'w-16' }) => {
-  const t = useT(); const state = gid === undefined ? 'empty' : stateOf(project, gid); const g = project.glyphs[gid]; const [word, cls] = STATE[state];
+  const t = useT(); const state = gid === undefined ? 'empty' : formState(project, gid); const g = project.glyphs[gid]; const [word, cls] = STATE[state];
   return (
     <button type="button" onClick={onClick} aria-pressed={active} title={`${g?.name || char}: ${t(word)}`} className={cn('shrink-0 rounded-md border bg-white dark:bg-gray-900 hover:border-brand-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40', size, cls, active && 'ring-2 ring-brand-500')}>
       <span className="block h-14 px-1 pt-1">{state === 'empty' ? <span className={cn('h-full flex items-center justify-center text-gray-300 dark:text-gray-600 overflow-hidden whitespace-nowrap', [...char].length > 4 ? 'text-xs' : 'text-2xl')}>{char}</span> : <GlyphThumb contours={resolveContours(project, gid)} advance={g.advance} guides={false} label={g.name} className={cn('w-full h-full', state === 'copy' && 'opacity-40')} />}</span>
@@ -194,9 +188,9 @@ const Joining = ({ project, apply, script, family, onOpen, ready, gridNames }) =
 // Conjunct forms, ligatures, marks
 // ---------------------------------------------------------------------------
 
-const CLUSTER_NAMES = { half: ['Half forms', 'The first letter, without its last stroke'], below: ['Below forms', 'The second letter, small, under the first'], reph: ['Reph', 'Ra before a letter, a hook above it'], post: ['After forms', 'Ya and others after a letter'], pre: ['Before forms', 'Ra that moves in front'], kinzi: ['Kinzi', 'A small sign over the next letter'] };
+const CLUSTER_NAMES = { half: ['Half forms', 'The first letter, without its last stroke'], below: ['Below forms', 'The second letter, small, under the first'], reph: ['Reph', 'Ra before a letter, a hook above it'], post: ['After forms', 'Ya and others after a letter'], pre: ['Before forms', 'Ra that moves in front'], kinzi: ['Kinzi', 'A small sign over the next letter'], right: ['Right parts of vowel signs', 'Only the part after the letter: the part before it is written by itself'], tall: ['Tall vowel signs', 'A stroke at the right, where something stands below the letter'] };
 const Clusters = ({ project, apply, script, family, buffer, onOpen, onConjuncts, ready }) => {
-  const t = useT(); const at = useIndex(project); const kind = clusterKind(script); const groups = useMemo(() => { const out = {}; project.glyphs.forEach((g, i) => { if (g.removed) return; const m = /^(.*)\.(half|below|reph|post|pre|kinzi)$/.exec(g.name); const b = m && project.glyphs[at.name.get(m[1])]; if (b?.unicodes.some(cp => isConsonant(script, cp))) (out[m[2]] = out[m[2]] || []).push({ gid: i, char: ch(b.unicodes[0]) }); }); return out; }, [project, script, at]);
+  const t = useT(); const at = useIndex(project); const kind = clusterKind(script); const groups = useMemo(() => { const out = {}; project.glyphs.forEach((g, i) => { if (g.removed) return; const m = /^(.*)\.(half|below|reph|post|pre|kinzi|right|tall)$/.exec(g.name); const b = m && project.glyphs[at.name.get(m[1])]; if (b?.unicodes.some(cp => isConsonant(script, cp) || (['right', 'tall'].includes(m[2]) && scriptOf(cp) === script))) (out[m[2]] = out[m[2]] || []).push({ gid: i, char: ch(b.unicodes[0]) }); }); return out; }, [project, script, at]);
   const everyday = useMemo(() => everydayClusters(script), [script]);
   // an opened font may have forms of its own: they are tried out, so that no second ones are made
   const [inFont, setInFont] = useState(null); const opened = !!project.raw?.GSUB && !!buffer;
@@ -275,7 +269,7 @@ const Syllables = ({ project, apply, family, onOpen }) => {
   return (
     <Card title={t('Syllables from jamo')} text={t('Draw the 51 jamo; the Studio sets them into syllables, in the place and size each position asks for. Redraw a jamo and every syllable with it follows.')}>
       {need.length > 0 && <div><p className={labelCls}>{t('Still to draw')} ({need.length})</p><div className="flex flex-wrap gap-1 mt-1">{need.map(cp => <button key={cp} type="button" className={chip} onClick={() => { const gid = at.cp.get(cp); if (gid !== undefined) onOpen(gid); else runTool(apply, addChar(cp, project.upm), `Added ${ch(cp)}`, r => onOpen(r.gid)); }}>{ch(cp)}</button>)}</div></div>}
-      <div className="flex gap-2 max-w-md"><input value={text} onChange={e => setText(e.target.value)} aria-label={t('Syllables to build')} className={cn(fieldCls, 'text-base')} /><Button size="sm" disabled={!typed.length} onClick={() => go(typed)}>{t('Build these')} ({typed.length})</Button></div>
+      <div className="flex gap-2 max-w-md"><input value={text} onChange={e => setText(e.target.value)} aria-label={t('Syllables to build')} dir="auto" className={cn(fieldCls, 'text-base')} /><Button size="sm" disabled={!typed.length} onClick={() => go(typed)}>{t('Build these')} ({typed.length})</Button></div>
       <div className="flex flex-wrap gap-2">{inFont.length > 0 && <Button size="sm" variant="ghost" onClick={() => go(inFont)}>{t('Those in the font')} ({inFont.length.toLocaleString()})</Button>}<Button size="sm" variant="ghost" disabled={need.length > 0} onClick={() => go(null)}>{t('All 11,172')}</Button></div>
       <Sample project={project} family={family} start="한글 가나다라" />
     </Card>

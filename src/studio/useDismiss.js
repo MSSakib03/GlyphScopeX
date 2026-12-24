@@ -7,18 +7,24 @@ export const useNarrow = (px) => {
   return narrow;
 };
 
-/** After a menu closes: the focus goes back to its button when the keyboard was in it (a mouse needs no focus there). */
+/** Give the keys to what the Studio's page is about, the drawing or the table of glyphs: where they belong when nothing else has them. */
+export const focusStage = () => document.querySelector('#studio-view [data-stage]')?.focus({ preventScroll: true });
+
+/** After a menu closes: the focus goes back to its button when the keyboard was in it, and to the page's own work after a mouse. */
 export const backToButton = (root, always = false) => {
   const at = document.activeElement;
-  if (!root?.contains(at) || !(always || at.matches(':focus-visible'))) return;
+  if (!root?.contains(at)) return;
+  if (!(always || at.matches(':focus-visible'))) { focusStage(); return; }
   (root.querySelector('[aria-expanded="true"]') || root.querySelector('button'))?.focus({ preventScroll: true });
 };
 
-/** Close a pop-over when the pointer goes down outside it or Esc is pressed. */
+/** Close a pop-over when the pointer goes down outside it, the focus leaves it or Esc is pressed. */
 export const useDismiss = (open, close, ref) => {
   useEffect(() => {
     if (!open) return undefined;
     const down = (e) => { if (ref.current && !ref.current.contains(e.target)) close(); };
+    // (a question asked from it keeps it open)
+    const left = (e) => { const d = e.target.closest?.('[role="dialog"]'); if (!d || d.contains(ref.current)) down(e); };
     const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); 
       const at = document.activeElement; const field = /^(INPUT|TEXTAREA)$/.test(at?.tagName);
       if (!field) backToButton(ref.current, true);
@@ -27,7 +33,8 @@ export const useDismiss = (open, close, ref) => {
     } };
     window.addEventListener('pointerdown', down, true);
     window.addEventListener('keydown', key, true);
-    return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); };
+    document.addEventListener('focusin', left);
+    return () => { window.removeEventListener('pointerdown', down, true); document.removeEventListener('focusin', left); window.removeEventListener('keydown', key, true); };
   }, [open, close, ref]);
 };
 

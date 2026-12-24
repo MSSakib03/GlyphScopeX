@@ -51,11 +51,11 @@ const VariableMode = ({ project, family, buffer, onOpenBuilt, onAddFonts }) => {
             <label key={a.tag} className="block">
               <span className="flex justify-between text-[11px] text-gray-500 dark:text-gray-400"><span className="font-medium">{a.name} <span className="font-mono">{a.tag}</span></span><span className="tabular-nums">{loc[a.tag]}</span></span>
               <input type="range" min={a.min} max={a.max} step={axisStep(a)} value={loc[a.tag] ?? a.default} onChange={(e) => setLoc(l => ({ ...l, [a.tag]: axisValue(a, Number(e.target.value)) }))} className="w-full accent-brand-600" aria-label={a.name} />
-              <span className="flex justify-between text-[10px] text-gray-400 tabular-nums"><span>{a.min}</span><span>default {a.default}</span><span>{a.max}</span></span>
+              <span className="flex justify-between text-[10px] text-gray-500 dark:text-gray-400 tabular-nums"><span>{a.min}</span><span>default {a.default}</span><span>{a.max}</span></span>
             </label>
           ))}
         </div>
-        <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder={text} aria-label="Preview text" className={fieldCls} />
+        <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder={text} aria-label="Preview text" dir="auto" className={fieldCls} />
         <div className="text-gray-900 dark:text-gray-100 break-words leading-snug" style={{ fontFamily: family ? `"${family}"` : undefined, fontSize: 44, fontVariationSettings: settingsOf(loc) }}>{text}</div>
       </div>
 
@@ -113,14 +113,14 @@ const StaticFonts = ({ info, fam, loc, buffer, onAddFonts }) => {
         {extra.map((x, i) => (
           <span key={`x${i}`} className="inline-flex items-center gap-1 text-xs">
             <input value={x.name} onChange={(e) => setExtra(list2 => list2.map((y, k) => (k === i ? { ...y, name: e.target.value } : y)))} aria-label="Style name" className={cn(fieldCls, 'w-32 py-0.5')} />
-            <span className="text-[10px] text-gray-400">{Object.values(x.location).join(', ')}</span>
-            <button type="button" onClick={() => setExtra(list2 => list2.filter((_, k) => k !== i))} aria-label={`Remove ${x.name}`} className="text-gray-400 hover:text-red-500"><X size={13} /></button>
+            <span className="text-[10px] text-gray-500 dark:text-gray-400">{Object.values(x.location).join(', ')}</span>
+            <button type="button" onClick={() => setExtra(list2 => list2.filter((_, k) => k !== i))} aria-label={`Remove ${x.name}`} className="text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400"><X size={13} /></button>
           </span>
         ))}
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <Button variant="ghost" size="sm" onClick={addCurrent}><Plus size={14} /> Add the sliders' style</Button>
-        <span className="text-[11px] text-gray-400">{picked.size === info.instances.length ? '' : <button type="button" className="underline" onClick={() => setPicked(new Set(info.instances.map((_, i) => i)))}>Pick all</button>}</span>
+        <span className="text-[11px] text-gray-500 dark:text-gray-400">{picked.size === info.instances.length ? '' : <button type="button" className="underline" onClick={() => setPicked(new Set(info.instances.map((_, i) => i)))}>Pick all</button>}</span>
       </div>
       <div className="grid sm:grid-cols-[1fr_auto] gap-2 items-end">
         <label className="block"><span className={labelCls}>Family name</span><input value={family} onChange={(e) => setFamily(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
@@ -163,7 +163,7 @@ const NarrowAxes = ({ info, fam, buffer, onOpenBuilt }) => {
       <div className="space-y-2">
         {info.axes.map(a => { const s = spec[a.tag]; return (
           <div key={a.tag} className="flex flex-wrap items-center gap-2">
-            <span className="w-28 text-xs font-medium text-gray-700 dark:text-gray-200 truncate">{a.name} <span className="font-mono text-gray-400">{a.tag}</span></span>
+            <span className="w-28 text-xs font-medium text-gray-700 dark:text-gray-200 truncate">{a.name} <span className="font-mono text-gray-500 dark:text-gray-400">{a.tag}</span></span>
             <select value={s.mode} onChange={(e) => set(a.tag, { mode: e.target.value })} aria-label={`${a.name}: what to do`} className={cn(fieldCls, 'w-auto')}>
               <option value="keep">Keep all of it</option>
               <option value="range">Keep part</option>
@@ -171,14 +171,14 @@ const NarrowAxes = ({ info, fam, buffer, onOpenBuilt }) => {
             </select>
             {s.mode === 'range' && <>
               <input type="number" value={s.min} min={a.min} max={a.default} onChange={(e) => set(a.tag, { min: e.target.value })} aria-label={`${a.name} lowest`} className={cn(fieldCls, 'w-20')} />
-              <span className="text-xs text-gray-400">to</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400">to</span>
               <input type="number" value={s.max} min={a.default} max={a.max} onChange={(e) => set(a.tag, { max: e.target.value })} aria-label={`${a.name} highest`} className={cn(fieldCls, 'w-20')} />
             </>}
             {s.mode === 'fix' && <input type="number" value={s.at} min={a.min} max={a.max} onChange={(e) => set(a.tag, { at: e.target.value })} aria-label={`${a.name} value`} className={cn(fieldCls, 'w-20')} />}
           </div>
         ); })}
       </div>
-      {bad && <p className="text-[11px] text-amber-600 dark:text-amber-400">{bad.name}: {spec[bad.tag].mode === 'fix' ? `the value has to be within ${bad.min}–${bad.max}.` : `the part kept has to include the default (${bad.default}) and stay within ${bad.min}–${bad.max}.`}</p>}
+      {bad && <p className="text-[11px] text-amber-700 dark:text-amber-400">{bad.name}: {spec[bad.tag].mode === 'fix' ? `the value has to be within ${bad.min}–${bad.max}.` : `the part kept has to include the default (${bad.default}) and stay within ${bad.min}–${bad.max}.`}</p>}
       <Button size="sm" disabled={!changed || !!bad || busy || !buffer} onClick={make}><Scissors size={14} /> {busy ? 'Working…' : 'Make the smaller font'}</Button>
     </div>
   );

@@ -61,7 +61,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
     const own = conjunctGlyph(project, tx);
     if (own >= 0) return own;
     const seen = shaped.get(tx);
-    return seen?.status === 'ok' && seen.glyphs.length === 1 ? project.glyphs.findIndex(g => !g.removed && g.name === seen.glyphs[0]) : -1;
+    return seen?.joined && seen.glyphs.length === 1 ? project.glyphs.findIndex(g => !g.removed && g.name === seen.glyphs[0]) : -1;
   };
   const typed = readConjunct(query);
   const shownList = typed ? listed.filter(tx => tx.includes(typed) || lettersOf(typed).every(ch => tx.includes(ch))) : listed;
@@ -124,7 +124,10 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
     if (!el) return undefined;
     const ro = new ResizeObserver(() => setPx({ w: el.clientWidth || 600, h: el.clientHeight || 400 }));
     ro.observe(el);
-    return () => ro.disconnect();
+    // a finger on a part or a handle moves it, anywhere else it scrolls the page (Safari asks here, not in the style of the part)
+    const hold = (e) => { if (e.target.closest?.('[data-hold]')) e.preventDefault(); };
+    el.addEventListener('touchstart', hold, { passive: false });
+    return () => { ro.disconnect(); el.removeEventListener('touchstart', hold); };
   }, [canvas]);
   const unit = Math.max(vb.w / px.w, vb.h / px.h); // font units per pixel
   const toFont = (e) => { const m = svgRef.current.getScreenCTM().inverse(); const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return { x: q.x, y: -q.y }; };
@@ -202,7 +205,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
           {gl && isDrawn(gl) ? <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-full h-full" /> : <span className="text-5xl opacity-25">{name}</span>}
         </button>
         <div className="flex items-center gap-0.5 px-1.5 h-8 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-950/50">
-          <span className="flex-1 min-w-0 truncate text-xs font-medium text-gray-700 dark:text-gray-200">{name}{gl && !isDrawn(gl) && <span className="ml-1 text-amber-600 font-normal">{t('not drawn')}</span>}</span>
+          <span className="flex-1 min-w-0 truncate text-xs font-medium text-gray-700 dark:text-gray-200">{name}{gl && !isDrawn(gl) && <span className="ml-1 text-amber-700 dark:text-amber-400 font-normal">{t('not drawn')}</span>}</span>
           <IconBtn icon={PenTool} label="Draw this letter" disabled={!gl} onClick={() => onOpenGlyph(it.gid)} className="w-7 h-7" size={14} />
           <IconBtn icon={ImagePlus} label="Upload a picture of this letter" disabled={!gl} onClick={() => onFiles(null, it.gid)} className="w-7 h-7" size={14} />
         </div>
@@ -213,7 +216,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   return (
     <div className="h-full flex min-h-0 max-md:flex-wrap max-md:content-start max-md:overflow-y-auto">
       {/* the conjuncts */}
-      <aside className="w-[200px] shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 max-md:w-[128px] max-md:h-[460px]" aria-label={t('Conjuncts')}>
+      <aside className="w-[200px] shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 max-md:w-full max-md:border-r-0 max-md:border-b" aria-label={t('Conjuncts')}>
         <div className="p-2 space-y-1.5">
           <div className="relative">
             <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
@@ -222,13 +225,13 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
           </div>
           {canAdd && <button type="button" onClick={() => { setText(typed); setQuery(''); }} className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-brand-600 text-white text-xs font-medium"><Plus size={13} /> {t('Build {n}', { n: typed })}</button>}
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar grid grid-cols-3 max-md:grid-cols-2 content-start">
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar grid grid-cols-3 content-start max-md:flex max-md:flex-none max-md:overflow-x-auto max-md:overflow-y-hidden">
           {shownList.slice(0, 400).map((tx) => {
             const id = glyphFor(tx); const gl = id >= 0 ? project.glyphs[id] : null; const drawn = isDrawn(gl);
             const on = tx === active;
             return (
               <button key={tx} type="button" onClick={() => setText(tx)} aria-pressed={on} title={drawn ? t('In the font') : gl ? t('Waiting for its letters') : t('Not made yet')}
-                className={cn('relative h-14 flex items-center justify-center border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'bg-white dark:bg-gray-950 hover:bg-brand-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100')}>
+                className={cn('relative h-14 max-md:w-14 max-md:shrink-0 flex items-center justify-center border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'bg-white dark:bg-gray-950 hover:bg-brand-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100')}>
                 {drawn ? <GlyphThumb project={project} gid={id} frame={frame} className="w-11 h-11" /> : <span className={cn('text-lg', on ? 'text-white/60' : 'text-gray-500 dark:text-gray-600')}>{tx}</span>}
                 <span className={cn('absolute top-1 right-1 w-1.5 h-1.5 rounded-full', drawn ? 'bg-emerald-500' : gl ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-700')} />
               </button>
@@ -240,7 +243,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
         </div>
       </aside>
 
-      <div className="flex-1 min-w-0 flex flex-col max-md:h-[460px]">
+      <div className="flex-1 min-w-0 flex flex-col max-md:basis-full max-md:h-[460px]">
         {/* the letters it is made of */}
         <div className="flex items-center gap-2 px-3 py-2.5 overflow-x-auto border-b border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-900/60">
           <IconBtn icon={ChevronLeft} label="Previous conjunct" onClick={() => step(-1)} />
@@ -274,7 +277,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
           )}
           {canvas && (
             <>
-              <svg ref={svgRef} tabIndex={0} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} className="w-full h-full block touch-none select-none focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onKeyDown={onKey} aria-label={t('The conjunct: drag its parts')}>
+              <svg ref={svgRef} tabIndex={0} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} className="w-full h-full block touch-pan-y select-none focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onKeyDown={onKey} aria-label={t('The conjunct: drag its parts')}>
                 {lines.map(([y, label]) => (
                   <g key={label}>
                     <line x1={vb.x - 5000} x2={vb.x + vb.w + 5000} y1={-y} y2={-y} className={label === 'Headline' ? 'stroke-amber-400' : 'stroke-gray-200 dark:stroke-gray-800'} strokeWidth={unit} strokeDasharray={y ? `${4 * unit} ${4 * unit}` : undefined} />
@@ -283,7 +286,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
                 ))}
                 {all && [all.xMin - made.lsb, all.xMin - made.lsb + made.advance].map((x, i) => <line key={i} x1={x} x2={x} y1={-frame.top} y2={-frame.bottom} className="stroke-brand-400" strokeWidth={unit} />)}
                 {outlines.map((cs, i) => (
-                  <path key={i} d={contoursToPath(cs, 1)} transform="scale(1,-1)" fill={colorOf(i)} fillOpacity={i === at ? 0.75 : 0.5} stroke={colorOf(i)} strokeWidth={unit} style={{ cursor: 'move' }} onPointerDown={(e) => begin(e, 'move', i)} />
+                  <path key={i} d={contoursToPath(cs, 1)} transform="scale(1,-1)" fill={colorOf(i)} fillOpacity={i === at ? 0.75 : 0.5} stroke={colorOf(i)} strokeWidth={unit} data-hold="" style={{ cursor: 'move', touchAction: 'none' }} onPointerDown={(e) => begin(e, 'move', i)} />
                 ))}
                 {bounds[at] && (() => {
                   const b = bounds[at]; const cx = (b.xMin + b.xMax) / 2; const turned = (part.rot || 0) % 180 !== 0;
@@ -291,9 +294,9 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
                     <g stroke={colorOf(at)} strokeWidth={1.3 * unit}>
                       <rect x={b.xMin} y={-b.yMax} width={b.xMax - b.xMin} height={b.yMax - b.yMin} fill="none" strokeDasharray={`${3 * unit} ${3 * unit}`} pointerEvents="none" />
                       <line x1={cx} x2={cx} y1={-b.yMax} y2={-b.yMax - 22 * unit} />
-                      <circle cx={cx} cy={-b.yMax - 24 * unit} r={5.5 * unit} fill="#fff" style={{ cursor: 'grab' }} onPointerDown={(e) => begin(e, 'turn', at)}><title>{t('Turn (Shift for 15° steps)')}</title></circle>
+                      <circle cx={cx} cy={-b.yMax - 24 * unit} r={5.5 * unit} fill="#fff" data-hold="" style={{ cursor: 'grab', touchAction: 'none' }} onPointerDown={(e) => begin(e, 'turn', at)}><title>{t('Turn (Shift for 15° steps)')}</title></circle>
                       {HANDLES.filter(h => !turned || h[0].length === 2).map(([id, hx, hy]) => (
-                        <rect key={id} x={b.xMin + (b.xMax - b.xMin) * hx - 5 * unit} y={-(b.yMin + (b.yMax - b.yMin) * hy) - 5 * unit} width={10 * unit} height={10 * unit} fill="#fff" style={{ cursor: { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', ne: 'nesw-resize', sw: 'nesw-resize', nw: 'nwse-resize', se: 'nwse-resize' }[id] }} onPointerDown={(e) => begin(e, 'size', at, id)} />
+                        <rect key={id} x={b.xMin + (b.xMax - b.xMin) * hx - 5 * unit} y={-(b.yMin + (b.yMax - b.yMin) * hy) - 5 * unit} width={10 * unit} height={10 * unit} fill="#fff" data-hold="" style={{ touchAction: 'none', cursor: { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', ne: 'nesw-resize', sw: 'nesw-resize', nw: 'nwse-resize', se: 'nwse-resize' }[id] }} onPointerDown={(e) => begin(e, 'size', at, id)} />
                       ))}
                     </g>
                   );

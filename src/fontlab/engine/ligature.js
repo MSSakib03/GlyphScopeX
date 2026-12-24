@@ -29,12 +29,12 @@ const INDIC = [
 ];
 // every other script that joins through a virama
 SCRIPTS.forEach((s) => { if (s.virama && !INDIC.some(x => x.virama === s.virama)) INDIC.push({ script: s.id, virama: s.virama, ra: [], below: true }); });
-const LAM_ALEF = /^\u0644[\u0622\u0623\u0625\u0627\u0671-\u0673\u0675]$/u;
+const LAM_ALEF = /^[\u0644\u06B5-\u06B8\u076A\u08A6][\u0622\u0623\u0625\u0627\u0671-\u0673\u0675\u0773\u0774]$/u;
 const JOINING_SCRIPT = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Mongolian}\p{Script=Adlam}\p{Script=Mandaic}\p{Script=Phags_Pa}\p{Script=Manichaean}\p{Script=Hanifi_Rohingya}\p{Script=Sogdian}]/u;
 const indicOf = (ch) => INDIC.find((s) => { try { s.re ??= new RegExp(`\\p{Script=${s.script}}`, 'u'); } catch { s.re = /(?!)/; } return s.re.test(ch); }) || null;
 
-/** Common Bangla conjuncts, to make many at once. */
-export const COMMON_BANGLA_CONJUNCTS = 'ক্ক ক্ট ক্ত ক্ম ক্ল ক্ষ ক্স গ্ধ গ্ন গ্ম গ্ল ঙ্ক ঙ্খ ঙ্গ চ্চ চ্ছ জ্জ জ্ঞ জ্ব ঞ্চ ঞ্ছ ঞ্জ ট্ট ড্ড ণ্ট ণ্ঠ ণ্ড ত্ত ত্থ ত্ন ত্ম দ্দ দ্ধ দ্ব দ্ম ন্ট ন্ড ন্ত ন্থ ন্দ ন্ধ ন্ন ন্ম প্ট প্ত প্ন প্প প্ল ব্জ ব্দ ব্ধ ম্ন ম্প ম্ব ম্ভ ম্ম ল্ক ল্গ ল্ট ল্ড ল্প ল্ল শ্চ শ্ছ ষ্ক ষ্ট ষ্ঠ ষ্ণ ষ্প ষ্ম স্ক স্ট স্ত স্থ স্ন স্প স্ফ স্ম হ্ন হ্ম হ্ল ক্ষ্ম ন্ত্র ন্দ্র স্ত্র';
+/** Common Bangla conjuncts, to make many at once: with the reph, ra-phala and ya-phala they join all of everyday Bangla. */
+export const COMMON_BANGLA_CONJUNCTS = 'ক্ক ক্ট ক্ত ক্ন ক্ব ক্ম ক্ল ক্ষ ক্ষ্ণ ক্ষ্ব ক্ষ্ম ক্স গ্গ গ্ধ গ্ন গ্ব গ্ম গ্ল ঘ্ন ঙ্ক ঙ্ক্ত ঙ্ক্ষ ঙ্খ ঙ্গ ঙ্ঘ ঙ্ম চ্চ চ্ছ চ্ছ্ব চ্ঞ চ্ব জ্জ জ্জ্ব জ্ঝ জ্ঞ জ্ব ঞ্চ ঞ্ছ ঞ্জ ঞ্ঝ ট্ট ট্ব ট্ম ড়্গ ড্ড ণ্ট ণ্ঠ ণ্ড ণ্ঢ ণ্ণ ণ্ব ণ্ম ত্ত ত্ত্ব ত্থ ত্ন ত্ব ত্ম থ্ব দ্গ দ্ঘ দ্দ দ্দ্ব দ্ধ দ্ব দ্ভ দ্ম ধ্ন ধ্ব ধ্ম ন্ট ন্ঠ ন্ড ন্ত ন্ত্ব ন্ত্র ন্থ ন্দ ন্দ্ব ন্দ্র ন্ধ ন্ন ন্ব ন্ম ন্স প্ট প্ত প্ন প্প প্ল প্স ফ্ল ব্জ ব্দ ব্ধ ব্ব ব্ল ভ্ব ভ্ল ম্ন ম্প ম্ফ ম্ব ম্ভ ম্ম ম্ল ল্ক ল্গ ল্ট ল্ড ল্প ল্ফ ল্ব ল্ভ ল্ম ল্ল শ্চ শ্ছ শ্ন শ্ব শ্ম শ্ল ষ্ক ষ্ট ষ্ঠ ষ্ণ ষ্প ষ্ফ ষ্ব ষ্ম স্ক স্খ স্ট স্ত স্ত্ব স্ত্র স্থ স্ন স্প স্প্ল স্ফ স্ব স্ম স্ল হ্ণ হ্ন হ্ব হ্ম হ্ল';
 /** Common Latin ligatures. */
 export const COMMON_LATIN_LIGATURES = 'fi fl ff ffi ffl';
 
@@ -140,14 +140,41 @@ export const makeLigatures = (p, plan, { fromParts = true } = {}) => {
     if (rules.length) q = { ...q, rules: [...(q.rules || []), ...rules] };
     gids.push(gid);
   });
-  return { project: q, gids };
+  return { project: gids.length ? conjunctHalves(q).project : q, gids };
 };
+
+/**
+ * In a script whose letters have half forms, a conjunct needs one too: a conjunct takes its letters
+ * first, and the virama after it would be left standing (क्ष + ् + म). Made for every conjunct that
+ * has none, as a copy ready to redraw, once the font has half forms of letters.
+ * @returns {{ project, gids: number[] }}
+ */
+export const conjunctHalves = (p) => {
+  const halves = (p.rules || []).filter(r => r.kind === 'sub' && r.feature === 'half' && r.input.length === 2); if (!halves.length) return { project: p, gids: [] };
+  const viramas = new Set(halves.map(r => r.input[1])); const has = new Set(halves.map(r => r.input[0])); const at = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]])));
+  let q = p; const gids = []; const rules = [];
+  p.rules.forEach((r) => {
+    if (r.kind !== 'sub' || r.feature !== 'akhn' || r.input.length < 3 || viramas.has(r.input[r.input.length - 1]) || !at.has(r.output) || has.has(r.output)) return;
+    const virama = r.input.find(n => viramas.has(n)); if (!virama) return;
+    has.add(r.output); const name = `${r.output}.half`; const glyph = at.get(r.output);
+    const made = addNamed(q, { name, advance: Math.round(p.glyphs[glyph].advance * 0.7), components: [{ glyph, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] }); q = made.project; gids.push(made.gid);
+    rules.push({ kind: 'sub', feature: 'half', input: [r.output, virama], output: q.glyphs[made.gid].name });
+  });
+  return { project: rules.length ? { ...q, rules: [...q.rules, ...rules] } : q, gids };
+};
+
+/** Signs that can't be in a file name, or are easier to say: their plain names. */
+const SIGN_NAMES = Object.assign(Object.create(null), Object.fromEntries(Object.entries({
+  '?': 'question', '!': 'exclam exclamation', ',': 'comma', ':': 'colon', ';': 'semicolon', '.': 'period dot fullstop', '"': 'quotedbl quote', "'": 'quotesingle apostrophe',
+  '/': 'slash', '\\': 'backslash', '*': 'asterisk star', '%': 'percent', '@': 'at', '#': 'numbersign hash', $: 'dollar', '&': 'ampersand', '+': 'plus', '-': 'hyphen minus', '=': 'equal equals',
+  '<': 'less', '>': 'greater', '(': 'parenleft', ')': 'parenright', '[': 'bracketleft', ']': 'bracketright', _: 'underscore', '|': 'bar pipe',
+}).flatMap(([ch, names]) => names.split(' ').map(n => [n, ch]))), { 'full stop': '.' });
 
 /**
  * What a drawing's or picture's file name stands for: a code point (A.svg, ক.svg, U+0995.svg, uni0995.svg,
  * 0995.svg, "U+0995 KA.svg"), a sequence for a ligature (ক্ষ.svg, uni0995_uni09CD_uni09B7.svg),
  * or a glyph name.
- * @returns {{ cp?: number, seq?: string, name?: string }}
+ * @returns {{ cp?: number, seq?: string, name?: string, named?: string }} named: the word a sign was given by, which may be a glyph's name after all
  */
 export const parseSvgName = (fileName) => {
   const assigned = (cp) => !/[\p{Cn}\p{Cs}\p{Co}]/u.test(String.fromCodePoint(cp)); const lone = (cp) => cp >= 0xD800 && cp <= 0xDFFF;
@@ -166,6 +193,13 @@ export const parseSvgName = (fileName) => {
   // (a Mac writes é in a file name as e and its accent)
   const whole = [stem, stem.normalize('NFC')].find(s => [...s].length === 1);
   if (whole) return { cp: whole.codePointAt(0) };
+  // A and a can't lie in one folder on Windows and Mac, nor ? : / in a file name: A_.jpg, 'A (1).jpg', 'capital a.jpg', question.jpg
+  const again = /^(.)(?:_+|\s*\(\d+\))$/u.exec(stem.normalize('NFC'));
+  if (again) return { cp: again[1].codePointAt(0) };
+  const cased = /^(cap|capital|upper|uppercase|small|lower|lowercase)[\s_-]?([a-z])$/i.exec(stem);
+  if (cased) return { cp: (/^[cu]/i.test(cased[1]) ? cased[2].toUpperCase() : cased[2].toLowerCase()).codePointAt(0) };
+  const sign = SIGN_NAMES[stem.toLowerCase()];
+  if (sign) return { cp: sign.codePointAt(0), named: stem };
   if ([...stem].some(ch => ch.codePointAt(0) > 0x7F)) return { seq: stem.normalize('NFC') };
   return { name: stem };
 };
@@ -187,14 +221,15 @@ export const ruleFor = (p, text) => {
  * Put many SVG drawings into a font at once, matched by file name. A missing character gets a
  * new glyph; a sequence gets a ligature glyph and its rule.
  * @param {{ name: string, text: string }[]} files
- * @returns {{ project, done: number, skipped: string[], added: number }}
+ * @returns {{ project, done: number, skipped: string[], added: number, backgrounds: number }} backgrounds: drawings whose light sheet behind was left out
  */
 export const importSvgSet = (p, files) => {
-  let q = p; let done = 0; let added = 0; const skipped = [];
+  let q = p; let done = 0; let added = 0; let backgrounds = 0; const skipped = [];
   files.forEach(({ name, text }) => {
-    const what = parseSvgName(name);
-    let contours; let viewBox;
-    try { ({ contours, viewBox } = svgToContours(text)); } catch { skipped.push(name); return; }
+    let what = parseSvgName(name);
+    if (what.named && !q.glyphs.some(g => !g.removed && g.unicodes.includes(what.cp))) what = { name: what.named }; // star.svg among icons is an icon
+    let contours; let viewBox; let background;
+    try { ({ contours, viewBox, background } = svgToContours(text)); } catch { skipped.push(name); return; }
     if (!contours.length) { skipped.push(name); return; }
     let gid;
     if (what.cp !== undefined) {
@@ -215,7 +250,7 @@ export const importSvgSet = (p, files) => {
     }
     if (gid === undefined || gid < 0) { skipped.push(name); return; }
     q = importDrawing(q, gid, contours, { fit: viewBox ? 'em' : 'cap', viewBox });
-    done++;
+    done++; if (background) backgrounds++;
   });
-  return { project: q, done, skipped, added };
+  return { project: q, done, skipped, added, backgrounds };
 };

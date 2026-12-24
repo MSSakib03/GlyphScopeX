@@ -16,12 +16,12 @@ import { inkSpans } from './stems';
 import { replaceGlyphs } from './edits';
 import { setMeta, sourceOf } from './source';
 import { mastersOf, masterGlyph, setMasterGlyph, hasMasters } from './masters';
-import { planLigatures, makeLigatures, ruleFor } from './ligature';
-import { makeConjunct, viramaOf } from './conjuncts';
+import { planLigatures, makeLigatures } from './ligature';
+import { conjunctGlyph, makeConjunct, viramaOf } from './conjuncts';
 import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops';
 import { refit } from './curveFit';
 import { headlineBand, headlineIn } from './headline';
-import { fixedWidth } from './newFont';
+import { widthGrid } from './newFont';
 
 export const PRESETS = [
   { id: 'stack', label: 'One above the other' },
@@ -66,8 +66,11 @@ export const presetFor = (text) => {
   return 'stack';
 };
 
+/** Work a value out once for each outline (a letter in twenty conjuncts is looked at once). */
+const perOutline = (fn) => { const kept = new WeakMap(); return (contours) => { if (!kept.has(contours)) kept.set(contours, fn(contours)); return kept.get(contours); }; };
+
 /** How much of a letter's height its headline (matra) takes, from the top: 0–0.35, 0 with none. */
-export const headlineShare = (contours) => {
+export const headlineShare = perOutline((contours) => {
   const b = exactBounds(contours);
   if (!b) return 0;
   const w = b.xMax - b.xMin; const h = b.yMax - b.yMin;
@@ -94,14 +97,14 @@ export const headlineShare = (contours) => {
   while (end < far && row(end + 1) > row(end + 4) + 0.05) end++;
   const share = (end + 1) / steps;
   return share > 0.35 ? 0 : share;
-};
+});
 
 /**
  * The upright strokes a letter begins and ends with: { left, right }, each [from, to] or null.
  * An upright stroke keeps its place over most of the rows between the headline and the foot; the one
  * a letter begins with may be short, as in দ and ছ, and stand only under the headline.
  */
-export const outerStems = (contours) => {
+export const outerStems = perOutline((contours) => {
   const b = exactBounds(contours);
   if (!b) return { left: null, right: null };
   const w = b.xMax - b.xMin; const h = b.yMax - b.yMin; const rows = 15;
@@ -123,7 +126,7 @@ export const outerStems = (contours) => {
     left: begins(steady[0]) || begins(steadyIn(0.55, 0.85)[0]),
     right: last && b.xMax - last[1] < 0.3 * w && last[0] - b.xMin > 0.4 * w ? last : null,
   };
-};
+});
 
 /** The part's ink box with its crop, before it is placed. */
 const croppedBox = (b, crop = NO_CROP) => {
@@ -230,6 +233,13 @@ export const layoutPreset = (parts, boxes, preset, { bars = [], headline = null,
       out.push(q);
     });
     return out;
+  }
+  if (preset === 'after' && n > 2) {
+    // the letters before the last are a conjunct of their own (ক্ষ in ক্ষ্য): stacked, and the last one after them
+    const pairs = stack(clean.slice(0, -1).map((_, i) => i)); const i = n - 1;
+    const right = Math.max(...pairs.map(([k, part]) => placedBox(part, boxes[k]).xMax));
+    pairs.push([i, placeAt({ ...clean[i], sx: 0.6 }, boxes[i], { xMin: right - 0.02 * H, yMin: boxes[i].yMin })]);
+    return byIndex(pairs);
   }
   if (preset === 'side' || preset === 'shared' || preset === 'half' || preset === 'after') {
     let x = 0; const out = [];
@@ -346,6 +356,16 @@ const keepHeadline = (placed, { part, contours, box }, { band, upm, auto }) => {
 
 /** One part's outline cut to its crop and put in place. `head`: the font's headline, for a part that keeps its own. */
 export const partOutline = ({ part, contours, box }, { weight = false, head = null } = {}) => {
+  // cut and thickened about its own middle, which is the same wherever it goes: letters that did not change keep it
+  const forms = shapedParts.get(contours) || shapedParts.set(contours, new Map()).get(contours); const { t, r: right, b, l } = part.crop || NO_CROP;
+  const key = [part.sx, part.sy, part.rot || 0, !!part.flipX, !!part.flipY, t, right, b, l, weight && pathOpsReady()].join();
+  if (!forms.has(key)) forms.set(key, shapePart({ part: { ...part, x: 0, y: 0 }, contours, box }, weight));
+  let placed = transformContours(forms.get(key), [1, 0, 0, 1, part.x, part.y]);
+  if (head) placed = keepHeadline(placed, { part, contours, box }, head);
+  return placed.map(k => k.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
+};
+const shapedParts = new WeakMap();
+const shapePart = ({ part, contours, box }, weight) => {
   const c = part.crop || NO_CROP;
   let cs = contours;
   if ((c.t || c.r || c.b || c.l) && pathOpsReady()) {
@@ -355,10 +375,8 @@ export const partOutline = ({ part, contours, box }, { weight = false, head = nu
     const y0 = c.b ? k.yMin : k.yMin - far; const y1 = c.t ? k.yMax : k.yMax + far;
     cs = combine(cs, [[{ x: x0, y: y0, on: true }, { x: x0, y: y1, on: true }, { x: x1, y: y1, on: true }, { x: x1, y: y0, on: true }]], 'intersect');
   }
-  let placed = transformContours(cs, partMatrix(part, box));
-  if (weight) placed = thicken(placed, cs, Math.sqrt(Math.abs(part.sx * part.sy)));
-  if (head) placed = keepHeadline(placed, { part, contours, box }, head);
-  return placed.map(k => k.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
+  const placed = transformContours(cs, partMatrix(part, box));
+  return weight ? thicken(placed, cs, Math.sqrt(Math.abs(part.sx * part.sy))) : placed;
 };
 
 /** The finished outline, width and side bearings of a conjunct; null when a letter is not drawn yet. */
@@ -372,7 +390,7 @@ export const composeConjunct = (p, conj, opts = {}) => {
   if (conj.join !== false && items.length > 1 && !hasMasters(p) && pathOpsReady()) contours = removeOverlaps(contours);
   const b = exactBounds(contours);
   if (!b) return null;
-  const cell = fixedWidth(p);
+  const cell = widthGrid(p)?.fit(Math.max(...items.map(it => p.glyphs[it.gid].advance)));
   if (cell) { // every glyph of the font is as wide: the ink stands in the middle, narrower when it has no room
     const wide = b.xMax - b.xMin; const k = Math.min(1, (cell * 0.94) / wide); const x0 = r((cell - wide * k) / 2);
     const lsb = x0; const rsb = r(cell - x0 - wide * k);
@@ -410,16 +428,9 @@ export const newConjunct = (p, text, preset = presetFor(text)) => {
   return { text, preset, auto: true, live: true, join: true, weight: true, parts: gids.map(g => newPart(p.glyphs[g].name)) };
 };
 
-/** The glyph a conjunct has in this font: built here, or the output of its rule. -1 with none. */
-export const conjunctGlyph = (p, text) => {
-  const own = p.glyphs.findIndex(g => !g.removed && g.meta?.conjunct?.text === text);
-  if (own >= 0) return own;
-  const rule = ruleFor(p, text);
-  return rule ? p.glyphs.findIndex(g => !g.removed && g.name === rule.output) : -1;
-};
-
+export { conjunctGlyph };
 /** The glyph a font's own rules give for a conjunct (`seen`: its result from testConjuncts), or -1. */
-const shapedGlyph = (p, seen) => (seen?.status === 'ok' && seen.glyphs.length === 1 ? p.glyphs.findIndex(g => !g.removed && g.name === seen.glyphs[0]) : -1);
+const shapedGlyph = (p, seen) => (seen?.joined && seen.glyphs.length === 1 ? p.glyphs.findIndex(g => !g.removed && g.name === seen.glyphs[0]) : -1);
 
 /**
  * The glyph of a conjunct, added with its rule when the font has none.

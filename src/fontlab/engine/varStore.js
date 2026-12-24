@@ -53,6 +53,57 @@ export class StoreBuilder {
   }
 }
 
+/** An ItemVariationStore at `at`, to read deltas from: (outer, inner, place) → what is added there. `place` is the normalized value of every axis. */
+export const readStore = (bytes, at = 0) => {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const list = at + v.getUint32(at + 2); const axes = v.getUint16(list); const f = (q) => v.getInt16(q) / 16384;
+  const regions = Array.from({ length: v.getUint16(list + 2) }, (_, r) => Array.from({ length: axes }, (__, a) => { const q = list + 4 + (r * axes + a) * 6; return [f(q), f(q + 2), f(q + 4)]; }));
+  const scalar = (region, place) => region.reduce((s, [start, peak, end], a) => {
+    const x = place[a] || 0;
+    if (!peak || start > peak || peak > end || (start < 0 && end > 0) || x === peak) return s;
+    if (x <= start || x >= end) return 0;
+    return s * (x < peak ? (x - start) / (peak - start) : (end - x) / (end - peak));
+  }, 1);
+  const sets = Array.from({ length: v.getUint16(at + 6) }, (_, i) => at + v.getUint32(at + 8 + i * 4));
+  return (outer, inner, place) => {
+    const set = sets[outer]; if (set === undefined || inner >= v.getUint16(set)) return 0;
+    const long = v.getUint16(set + 2) & 0x8000; const wide = v.getUint16(set + 2) & 0x7FFF; const n = v.getUint16(set + 4);
+    let q = set + 6 + n * 2 + inner * (long ? 2 : 1) * (n + wide); let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const size = (i < wide ? 2 : 1) * (long ? 2 : 1); const d = size === 4 ? v.getInt32(q) : size === 2 ? v.getInt16(q) : v.getInt8(q); q += size;
+      if (d) sum += d * scalar(regions[v.getUint16(set + 6 + i * 2)] || [], place);
+    }
+    return sum;
+  };
+};
+
+/** A DeltaSetIndexMap at `at` as index → [outer, inner]; past its end the last entry goes on. Without a map (`at` 0) the number is both halves. */
+export const readIndexMap = (bytes, at) => {
+  if (!at) return (i) => [i >>> 16, i & 0xFFFF];
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const big = v.getUint8(at) === 1; const form = v.getUint8(at + 1);
+  const count = big ? v.getUint32(at + 2) : v.getUint16(at + 2); const from = at + (big ? 6 : 4); const size = ((form >> 4) & 3) + 1; const bits = (form & 15) + 1;
+  return (i) => {
+    if (!count) return [i >>> 16, i & 0xFFFF];
+    let x = 0; for (let k = 0, q = from + Math.min(i, count - 1) * size; k < size; k++) x = x * 256 + v.getUint8(q + k);
+    return [Math.floor(x / 2 ** bits), x % 2 ** bits];
+  };
+};
+
+/** The normalized place of a location ({ wght: 700 }; an axis it leaves out stands at its default), as a font's variation data counts it (avar included). */
+export const normalPlace = (axes, avar, location) => {
+  const v = avar && new DataView(avar.buffer, avar.byteOffset, avar.byteLength); let q = 8;
+  return axes.map((a, i) => {
+    const at = Math.max(a.min, Math.min(a.max, location[a.tag] ?? a.default));
+    const x = at === a.default ? 0 : at < a.default ? (at - a.default) / (a.default - a.min) : (at - a.default) / (a.max - a.default);
+    if (!v || i >= v.getUint16(6)) return x;
+    const map = Array.from({ length: v.getUint16(q) }, (_, k) => [v.getInt16(q + 2 + k * 4) / 16384, v.getInt16(q + 4 + k * 4) / 16384]); q += 2 + map.length * 4;
+    const k = map.findIndex(([from]) => from >= x);
+    if (k < 0) return x;
+    const [f1, t1] = map[k]; if (f1 === x || !k) return t1;
+    const [f0, t0] = map[k - 1]; return t0 + ((t1 - t0) * (x - f0)) / (f1 - f0);
+  });
+};
+
 // ---------------------------------------------------------------------------
 // HVAR from the outlines
 // ---------------------------------------------------------------------------

@@ -174,9 +174,9 @@ const ColorsPage = ({ project, apply, family }) => {
   const [sample, setSample] = useState('');
   const setColor = (pi, ci, rgb, alpha) => apply(p => setPalettes(p, palettesOf(p).map((pl, i) => (i !== pi ? pl : pl.map((c, j) => (j !== ci ? c : `${(rgb || c.slice(0, 7)).toUpperCase()}${alpha !== undefined ? Math.round(alpha * 255).toString(16).padStart(2, '0').toUpperCase() : c.slice(7, 9)}`))))), `Changed colour ${ci + 1} of palette ${pi + 1}`, { merge: true });
   const all = (make, label) => {
-    let n = 0;
-    apply((p) => { const r = colorMany(p, p.glyphs.map((_, i) => i), make); n = r.count; return r.project; }, label);
-    setTimeout(() => (n ? toast.success(`${plural(n, 'glyph')} ${n === 1 ? 'is' : 'are'} in colour now.`) : toast('Every drawn glyph is in colour already.')), 0);
+    let n = 0; let left = 0;
+    apply((p) => { const r = colorMany(p, p.glyphs.map((_, i) => i), make); n = r.count; left = r.left; return r.project; }, label);
+    setTimeout(() => (n ? toast.success(`${plural(n, 'glyph')} ${n === 1 ? 'is' : 'are'} in colour now.${left ? ` ${left.toLocaleString()} ${left === 1 ? 'was' : 'were'} left: in colour already, or a layer of another glyph.` : ''}`) : toast('Every drawn glyph is in colour already.')), 0);
   };
   const text = sample || project.glyphs.filter(g => g.meta?.colorLayers?.length && g.unicodes[0] !== undefined).slice(0, 24).map(g => String.fromCodePoint(g.unicodes[0])).join('') || 'Colour';
   return (
@@ -189,7 +189,7 @@ const ColorsPage = ({ project, apply, family }) => {
         </div>
         {(colored > 0 || hasColorGlyphs(project)) && family && (
           <div className="space-y-2">
-            <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder="Type to try the colours" aria-label="Sample text" className={fieldCls} />
+            <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder="Type to try the colours" aria-label="Sample text" dir="auto" className={fieldCls} />
             {pals.map((_, i) => (
               <div key={i} className="flex items-center gap-3">
                 <span className="w-16 text-[11px] text-gray-500 dark:text-gray-400 shrink-0">Palette {i + 1}</span>

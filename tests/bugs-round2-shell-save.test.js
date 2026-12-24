@@ -49,6 +49,14 @@ describe('saving', () => {
   it('coming back to a project that can’t be saved still says so', async () => {
     await begin(); store.fail = true; write('b'); leave(); await tick(); expect(render().saveError.message).toBe('storage is full');
   });
+  it('a change made while a retry is being written is saved too', async () => {
+    await begin(); store.fail = true; write('b'); render().save(render().docRef.current); await tick(); expect(render().saveError).toBeTruthy();
+    store.fail = false; const again = render().retrySave(); write('c'); await again; await tick(); render(); expect(store.recs.get('one').bytes.text).toBe('b');
+    await vi.advanceTimersByTimeAsync(5000); render(); expect(store.recs.get('one').bytes.text).toBe('c'); expect(render().saved).toBe(true);
+  });
+  it('a shape the pen is in the middle of ends before the project is closed', async () => {
+    await begin(); const api = render(); api.endDrawing.current = () => api.apply(p => ({ ...p, text: 'ended' }), 'Ended'); await api.close(); expect(store.recs.get('one').bytes.text).toBe('ended');
+  });
   it('two saves at once after another tab wrote make one copy', async () => {
     await begin(); store.recs.set('one', { ...store.recs.get('one'), other: true }); write('mine');
     window.fire('pagehide'); document.visibilityState = 'hidden'; document.fire('visibilitychange'); await tick();

@@ -1,6 +1,6 @@
 // Building the font file a project downloads as.
 
-import { compileProject, openProject, familyName, styleName } from './engine/project';
+import { compileProject, openProject, familyName, styleName, hasInk } from './engine/project';
 import { nameInstance, variationInfo, styleForLocation } from './engine/variable';
 import { readSfnt, writeSfnt } from './engine/sfnt';
 import { readName, writeName } from './engine/tables/name';
@@ -9,6 +9,7 @@ import { readHead, writeHead } from './engine/tables/basic';
 import { sourceOf } from './engine/source';
 import { getName } from './engine/tables/name';
 import { sanitizeFileName, plural } from '../utils/utils';
+import { sampleTexts } from '../utils/specimen';
 import { clearGlyphs, decompose } from './engine/edits';
 
 /** Glyphs marked "not in downloads" are left out; glyphs built from them get their outlines instead. */
@@ -67,7 +68,8 @@ export const defaultFileStem = (project) => sanitizeFileName(getName(project.nam
  */
 export const makeStaticFont = async (variableBuffer, { location, name, family }, { format = 'ttf' } = {}) => {
   const { subsetFont } = await import('../utils/hb');
-  const pinned = await openProject(await subsetFont(variableBuffer, { all: true, pin: location }));
+  const opentype = await import('opentype.js');
+  const pinned = await openProject(await subsetFont(variableBuffer, { all: true, pin: location }), { parseCff: (b) => (opentype.default || opentype).parse(b) });
   // every style of an italic font is italic, whatever it is called; one with an axis for it says so by its place
   const leans = Object.keys(location).some(t => t === 'ital' || t === 'slnt') ? location.ital || location.slnt : pinned.os2.fsSelection & 1;
   const style = leans && !/italic|oblique/i.test(name) ? (name === 'Regular' ? 'Italic' : `${name} Italic`) : name;
@@ -118,9 +120,12 @@ export const buildWebKit = async (project, { stem = defaultFileStem(project), hi
   const weight = wght ? `${Math.max(1, wght.min)} ${Math.min(1000, wght.max)}` : project.os2.usWeightClass || 400;
   const italic = !!(project.os2.fsSelection & 1) || /italic|oblique/i.test(styleName(project));
   const css = `/* ${family} ${styleName(project)}: made with GlyphScopeX */\n@font-face {\n  font-family: "${cssText(family)}";\n  src: url("${linkTo(`${stem}.woff2`)}") format("woff2"),\n       url("${linkTo(`${stem}.woff`)}") format("woff");\n  font-weight: ${weight};\n${wdth ? `  font-stretch: ${wdth.min}% ${wdth.max}%;\n` : ''}  font-style: ${italic ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
-  const bangla = project.glyphs.some(g => g.unicodes.includes(0x0995));
+  // samples in what the font writes, and the characters it really has
+  const inked = new Set(project.glyphs.flatMap(g => (g.removed || g.meta?.noExport || !hasInk(project, g) ? [] : g.unicodes)));
+  const samples = sampleTexts({ tables: { os2: { ulCodePageRange1: project.os2.ulCodePageRange?.[0] } } }, inked).slice(0, 4);
+  const listed = [...inked].sort((x, y) => x - y).map(cp => String.fromCodePoint(cp)).filter(c => /[\p{L}\p{N}\p{P}\p{S}\p{Co}]/u.test(c)).slice(0, 300);
   const esc = (t) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const html = `<!doctype html>\n<html lang="${bangla ? 'bn' : 'en'}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(family)}</title>\n<link rel="stylesheet" href="${linkTo(`${stem}.css`)}">\n<style>body{font-family:"${cssText(family)}",sans-serif;max-width:46rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#111}h1{font-size:3rem;margin:0 0 1rem}p.big{font-size:2rem}code{font-family:monospace;background:#f3f3f3;padding:.1rem .3rem}</style>\n</head>\n<body>\n<h1>${esc(family)}</h1>\n<p class="big">${bangla ? 'আমার সোনার বাংলা, আমি তোমায় ভালোবাসি।' : 'The quick brown fox jumps over the lazy dog.'}</p>\n<p>${bangla ? 'ক্ষ জ্ঞ ন্ত্র স্ত্র শ্রী রু কৃ র্ক ক্র ১২৩৪৫৬৭৮৯০ ' : ''}ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</p>\n<p>To use it, copy <code>${esc(stem)}.woff2</code>, <code>${esc(stem)}.woff</code> and <code>${esc(stem)}.css</code> to your site, link the CSS and set <code>font-family: "${esc(cssText(family))}"</code>.</p>\n</body>\n</html>\n`;
+  const html = `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(family)}</title>\n<link rel="stylesheet" href="${linkTo(`${stem}.css`)}">\n<style>body{font-family:system-ui,sans-serif;max-width:46rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#111}.f{font-family:"${cssText(family)}",sans-serif;overflow-wrap:anywhere}h1{font-size:1rem;margin:0 0 1rem}p.title{font-size:3rem;line-height:1.3;margin:0 0 1rem}p.big{font-size:2rem}code{font-family:monospace;background:#f3f3f3;padding:.1rem .3rem}</style>\n</head>\n<body>\n<h1>${esc(family)}</h1>\n${[...family].every(c => /\s/.test(c) || inked.has(c.codePointAt(0))) ? `<p class="f title">${esc(family)}</p>\n` : ''}${samples.map(s => `<p class="f big"${s.rtl ? ' dir="rtl"' : ''}>${esc(s.text)}</p>\n`).join('')}<p class="f">${esc(listed.join(' '))}</p>\n<p>To use it, copy <code>${esc(stem)}.woff2</code>, <code>${esc(stem)}.woff</code> and <code>${esc(stem)}.css</code> to your site, link the CSS and set <code>font-family: "${esc(cssText(family))}"</code>.</p>\n</body>\n</html>\n`;
   const log = sourceOf(project).fontlog?.trim();
   const blob = await zipFiles([
     { fileName: `${stem}.woff2`, buffer: woff2 }, { fileName: `${stem}.woff`, buffer: woff },

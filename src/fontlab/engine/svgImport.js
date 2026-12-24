@@ -102,17 +102,21 @@ export const pathToContours = (d) => {
   let x = 0; let y = 0; let sx = 0; let sy = 0; let lastC = null; let lastQ = null; let cmd = null;
   let i = 0;
   const num = () => Number(tokens[i++]);
+  const NEEDS = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7 };
+  // a path is drawn up to its first fault: a command without all its numbers, or one that is no command
+  const whole = (C) => { for (let k = 0; k < NEEDS[C]; k++) if (i + k >= tokens.length || !Number.isFinite(Number(tokens[i + k]))) return false; return !!NEEDS[C]; };
   const has = () => i < tokens.length && !/^[a-z]$/i.test(tokens[i]);
   const start = (nx, ny) => { if (cur && cur.length) contours.push(cur); cur = [{ x: nx, y: ny, on: true }]; sx = nx; sy = ny; };
   const line = (nx, ny) => { if (!cur) start(x, y); cur.push({ x: nx, y: ny, on: true }); };
   const cubic = (a, b, c, e, f, g) => { if (!cur) start(x, y); cur.push({ x: a, y: b, on: false, cubic: true }, { x: c, y: e, on: false, cubic: true }, { x: f, y: g, on: true }); };
-  while (i < tokens.length) {
+  path: while (i < tokens.length) {
     if (/^[a-z]$/i.test(tokens[i])) cmd = tokens[i++];
     if (!cmd) break;
     const rel = cmd === cmd.toLowerCase();
     const C = cmd.toUpperCase();
-    if (C === 'Z') { if (cur && cur.length) { const f = cur[0]; const l = cur[cur.length - 1]; if (cur.length > 1 && l.on && Math.abs(l.x - f.x) < 1e-6 && Math.abs(l.y - f.y) < 1e-6) cur.pop(); contours.push(cur); } cur = null; x = sx; y = sy; lastC = lastQ = null; if (!has()) continue; }
+    if (C === 'Z') { if (cur && cur.length) { const f = cur[0]; const l = cur[cur.length - 1]; if (cur.length > 1 && l.on && Math.abs(l.x - f.x) < 1e-6 && Math.abs(l.y - f.y) < 1e-6) cur.pop(); contours.push(cur); } cur = null; x = sx; y = sy; lastC = lastQ = null; if (!has()) continue; break; }
     do {
+      if (!whole(C)) break path;
       if (C === 'M') { const nx = num() + (rel ? x : 0); const ny = num() + (rel ? y : 0); start(nx, ny); x = nx; y = ny; cmd = rel ? 'l' : 'L'; lastC = lastQ = null; break; }
       if (C === 'L') { const nx = num() + (rel ? x : 0); const ny = num() + (rel ? y : 0); line(nx, ny); x = nx; y = ny; lastC = lastQ = null; }
       else if (C === 'H') { const nx = num() + (rel ? x : 0); line(nx, y); x = nx; lastC = lastQ = null; }
@@ -133,7 +137,7 @@ export const pathToContours = (d) => {
         const f = num() + (rel ? x : 0); const g = num() + (rel ? y : 0);
         arcToCubics(x, y, rx, ry, rot, large, sweep, f, g).forEach(c => cubic(...c));
         x = f; y = g; lastC = lastQ = null;
-      } else { i++; }
+      }
     } while (has());
   }
   if (cur && cur.length) contours.push(cur);
@@ -147,6 +151,39 @@ const rectContour = (x, y, w, h, rx = 0, ry = rx) => {
 };
 const ellipseContour = (cx, cy, rx, ry) => pathToContours(`M${cx + rx} ${cy}A${rx} ${ry} 0 0 1 ${cx} ${cy + ry}A${rx} ${ry} 0 0 1 ${cx - rx} ${cy}A${rx} ${ry} 0 0 1 ${cx} ${cy - ry}A${rx} ${ry} 0 0 1 ${cx + rx} ${cy}Z`)[0];
 const n = (v, d = 0) => { const x = parseFloat(v); return Number.isFinite(x) ? x : d; };
+const UNITS = { px: 1, pt: 4 / 3, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, q: 96 / 101.6, in: 96, em: 16, rem: 16, ex: 8, ch: 8 };
+/** A length in user units; `whole` is what 100% stands for. */
+const len = (v, whole = 0, d = 0) => { const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*(%|[a-z]*)\s*$/i.exec(v ?? ''); if (!m) return n(v, d); return m[2] === '%' ? (Number(m[1]) * whole) / 100 : Number(m[1]) * (UNITS[m[2].toLowerCase()] ?? 1); };
+
+/** The rules of the drawing's <style> elements, the strongest last: [{ fits(element), props }]. Selectors of one element only (.cls-1, #id, path, g.a). */
+const readStyles = (text) => {
+  const rules = []; let order = 0;
+  for (const [, css] of text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+    const plain = css.replace(/<!\[CDATA\[|\]\]>|<!--|-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@[^{};]*(?:;|\{(?:[^{}]*\{[^{}]*\})*[^{}]*\})/g, '');
+    for (const [, heads, body] of plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const props = {}; body.split(';').forEach((d) => { const at = d.indexOf(':'); if (at > 0) props[d.slice(0, at).trim().toLowerCase()] = d.slice(at + 1).replace(/!\s*important/i, '').trim(); });
+      heads.split(',').forEach((s) => {
+        const m = /^(\*|[a-z][\w-]*)?((?:[.#][\w-]+)*)$/i.exec(s.trim()); if (!m || !m[0]) return;
+        const more = m[2].match(/[.#][\w-]+/g) || []; const name = m[1] === '*' ? null : m[1];
+        const weight = more.reduce((w, x) => w + (x[0] === '#' ? 100 : 10), name ? 1 : 0);
+        rules.push({ props, weight, order: order++, fits: (el) => (!name || el.name === name) && more.every(x => (x[0] === '#' ? el.attrs.id === x.slice(1) : (el.attrs.class || '').split(/\s+/).includes(x.slice(1)))) });
+      });
+    }
+  }
+  return rules.sort((a, b) => a.weight - b.weight || a.order - b.order);
+};
+
+const COLOURS = { white: 1, snow: 0.99, ivory: 0.99, whitesmoke: 0.96, black: 0, currentcolor: 0, gray: 0.5, grey: 0.5, silver: 0.75, lightgray: 0.83, lightgrey: 0.83, red: 0.3, blue: 0.11, green: 0.29, yellow: 0.89, navy: 0.06, orange: 0.67 };
+/** How light a fill is (0 black to 1 white) and how much it covers; something in between for a gradient or a name not known here. */
+const shadeOf = (fill, opacity) => {
+  const s = String(fill).trim().toLowerCase(); const part = (v) => (/%$/.test(v) ? parseFloat(v) / 100 : parseFloat(v)); let rgb = null; let alpha = opacity === undefined ? 1 : part(String(opacity)); if (!Number.isFinite(alpha)) alpha = 1;
+  const hex = /^#([0-9a-f]{3,8})$/.exec(s)?.[1];
+  if (hex) { const h = hex.length < 6 ? [...hex].map(c => c + c).join('') : hex; rgb = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255); if (h.length === 8) alpha *= parseInt(h.slice(6, 8), 16) / 255; }
+  const fn = /^(rgb|hsl)a?\(([^)]*)\)$/.exec(s);
+  if (fn) { const v = fn[2].split(/[\s,/]+/).filter(Boolean); if (v[3] !== undefined) alpha *= part(v[3]); if (fn[1] === 'rgb') rgb = v.slice(0, 3).map(x => (/%$/.test(x) ? parseFloat(x) / 100 : parseFloat(x) / 255)); else return { light: parseFloat(v[2]) / 100, alpha }; }
+  if (s === 'transparent') return { light: 1, alpha: 0 };
+  return { light: rgb ? 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] : COLOURS[s] ?? 0.5, alpha };
+};
 
 /** Whether all points of a contour lie on one line: it has no inside, so it draws nothing. */
 export const isFlat = (c) => {
@@ -155,24 +192,28 @@ export const isFlat = (c) => {
   return long < 1e-9 || c.every(q => Math.abs((b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x)) / long < long * 1e-6);
 };
 
-/** A property of an element: from its style, else the attribute. */
-const styleOf = (el, name) => new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;!]+)`, 'i').exec(el.attrs.style || '')?.[1].trim() ?? el.attrs[name];
-
 /**
  * Every filled shape of an SVG document, in SVG user units (y down), with transforms applied.
- * @returns {{ contours, viewBox: {x,y,w,h}|null, strokes: number }}  strokes: shapes left out because only their line is drawn, or they are nothing but a line
+ * @returns {{ contours, viewBox: {x,y,w,h}|null, strokes: number, background: boolean }}  strokes: shapes left out because only their line is drawn, or they are nothing but a line; background: a lighter ground behind the drawing was left out
  */
 export const svgToContours = (text) => {
-  const root = parseXml(text);
+  const root = parseXml(text); const rules = readStyles(text);
+  /** A property of an element: from its style, else the drawing's style rules, else the attribute. */
+  const styleOf = (el, name) => {
+    const own = new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;!]+)`, 'i').exec(el.attrs.style || '')?.[1].trim(); if (own !== undefined) return own;
+    for (let k = rules.length - 1; k >= 0; k--) if (rules[k].props[name] !== undefined && rules[k].fits(el)) return rules[k].props[name];
+    return el.attrs[name];
+  };
   const svg = root.children.find(c => c.name === 'svg') || root;
   const vb = svg.attrs.viewBox ? nums(svg.attrs.viewBox) : null;
-  const viewBox = vb && vb.length === 4 ? { x: vb[0], y: vb[1], w: vb[2], h: vb[3] } : (svg.attrs.width && svg.attrs.height ? { x: 0, y: 0, w: n(svg.attrs.width), h: n(svg.attrs.height) } : null);
-  const out = []; let strokes = 0;
+  const viewBox = vb && vb.length === 4 ? { x: vb[0], y: vb[1], w: vb[2], h: vb[3] } : ([svg.attrs.width, svg.attrs.height].every(v => v && !/%/.test(v) && len(v) > 0) ? { x: 0, y: 0, w: len(svg.attrs.width), h: len(svg.attrs.height) } : null);
+  const across = viewBox?.w || 100; const down = viewBox?.h || 100; const span = Math.hypot(across, down) / Math.SQRT2; // what percentages are of
+  const out = []; let strokes = 0; // the shapes: their contours and how light they are
   const byId = new Map(); const index = (el) => { if (el.attrs.id && !byId.has(el.attrs.id)) byId.set(el.attrs.id, el); el.children.forEach(index); }; index(root);
   // `look`: fill, stroke and visibility as groups hand them down
   const walk = (el, m, look, depth = 0) => {
     if (['defs', 'clipPath', 'mask', 'style', 'title', 'desc', 'metadata', 'linearGradient', 'radialGradient', 'pattern', 'marker'].includes(el.name) || (el.name === 'symbol' && !depth)) return;
-    if (styleOf(el, 'display') === 'none') return;
+    if (styleOf(el, 'display') === 'none' || parseFloat(styleOf(el, 'opacity')) === 0) return;
     const now = Object.fromEntries(Object.entries(look).map(([k, v]) => { const own = styleOf(el, k); return [k, own === undefined || own === 'inherit' ? v : own]; }));
     const mm = multiply(m, parseTransform(el.attrs.transform));
     let cs = [];
@@ -180,27 +221,36 @@ export const svgToContours = (text) => {
     if (el.name === 'use') {
       const target = byId.get((a.href ?? a['xlink:href'] ?? '').replace(/^#/, ''));
       if (!target || depth > 8) return;
-      let at = multiply(mm, [1, 0, 0, 1, n(a.x), n(a.y)]);
+      let at = multiply(mm, [1, 0, 0, 1, len(a.x, across), len(a.y, down)]);
       const box = target.name === 'symbol' && nums(target.attrs.viewBox || '');
       if (box && box.length === 4 && a.width && a.height) { // a symbol fills the size it is used at, in its middle
-        const w = n(a.width); const h = n(a.height); const s = Math.min(w / box[2], h / box[3]);
+        const w = len(a.width, across); const h = len(a.height, down); const s = Math.min(w / box[2], h / box[3]);
         at = multiply(at, [s, 0, 0, s, (w - box[2] * s) / 2 - box[0] * s, (h - box[3] * s) / 2 - box[1] * s]);
       }
       walk(target, at, now, depth + 1);
       return;
     }
     if (el.name === 'path' && a.d) cs = pathToContours(a.d);
-    else if (el.name === 'rect') cs = [rectContour(n(a.x), n(a.y), n(a.width), n(a.height), n(a.rx, n(a.ry)), n(a.ry, n(a.rx)))];
-    else if (el.name === 'circle') cs = [ellipseContour(n(a.cx), n(a.cy), n(a.r), n(a.r))];
-    else if (el.name === 'ellipse') cs = [ellipseContour(n(a.cx), n(a.cy), n(a.rx), n(a.ry))];
+    else if (el.name === 'rect') cs = [rectContour(len(a.x, across), len(a.y, down), len(a.width, across), len(a.height, down), len(a.rx ?? a.ry, across), len(a.ry ?? a.rx, down))];
+    else if (el.name === 'circle') cs = [ellipseContour(len(a.cx, across), len(a.cy, down), len(a.r, span), len(a.r, span))];
+    else if (el.name === 'ellipse') cs = [ellipseContour(len(a.cx, across), len(a.cy, down), len(a.rx, across), len(a.ry, down))];
     else if (el.name === 'polygon' || el.name === 'polyline') { const v = nums(a.points || ''); const c = []; for (let k = 0; k + 1 < v.length; k += 2) c.push({ x: v[k], y: v[k + 1], on: true }); cs = [c]; }
     cs = cs.filter(c => c && c.length >= 2);
     if (cs.length && (now.visibility === 'hidden' || now.visibility === 'collapse')) cs = [];
-    if (cs.length && now.fill === 'none') { if (now.stroke !== 'none') strokes++; cs = []; }
+    const { light, alpha } = shadeOf(now.fill, now['fill-opacity']);
+    if (cs.length && (now.fill === 'none' || !alpha)) { if (now.stroke !== 'none') strokes++; cs = []; }
     const inside = cs.filter(c => !isFlat(c)); if (cs.length && !inside.length) strokes++;
-    inside.forEach(c => out.push(c.map(p => { const [x, y] = applyPoint(mm, p.x, p.y); return { ...p, x, y }; })));
+    const placed = inside.map(c => c.map(p => { const [x, y] = applyPoint(mm, p.x, p.y); return { ...p, x, y }; })).filter(c => c.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)));
+    if (placed.length) out.push({ contours: placed, light });
     el.children.forEach(ch => walk(ch, mm, now, depth));
   };
-  walk(svg, [1, 0, 0, 1, 0, 0], { fill: 'black', stroke: 'none', visibility: 'visible' });
-  return { contours: out, viewBox, strokes };
+  walk(svg, [1, 0, 0, 1, 0, 0], { fill: 'black', stroke: 'none', visibility: 'visible', 'fill-opacity': undefined });
+  // a sheet of paper behind the drawing is no ink: a plain rectangle, drawn first, as large as the picture and lighter than all on it
+  const first = out[0]; let background = false;
+  if (out.length > 1 && viewBox && first.contours.length === 1 && first.contours[0].every(p => p.on) && out.slice(1).every(s => s.light < first.light)) {
+    const c = first.contours[0]; const xs = c.map(p => p.x); const ys = c.map(p => p.y); const near = Math.max(viewBox.w, viewBox.h) * 0.01;
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    background = c.every(p => (p.x === x0 || p.x === x1) && (p.y === y0 || p.y === y1)) && x0 <= viewBox.x + near && y0 <= viewBox.y + near && x1 >= viewBox.x + viewBox.w - near && y1 >= viewBox.y + viewBox.h - near;
+  }
+  return { contours: out.slice(background ? 1 : 0).flatMap(s => s.contours), viewBox, strokes, background };
 };

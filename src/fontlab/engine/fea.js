@@ -12,6 +12,7 @@ import { sourceOf } from './source';
 import { setKerning } from './kerning';
 import { ALL_PAIRS, readKerning } from './varLayout';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
+import { rightToLeftPairs } from './layoutMerge';
 
 const KERN1 = '@kern1.'; const KERN2 = '@kern2.';
 const isKernGroup = (n) => n.startsWith(KERN1) || n.startsWith(KERN2);
@@ -42,6 +43,15 @@ const leftOut = (p) => {
 /** The script to name before a language: the one the rule's glyphs are written in. */
 const scriptFor = (p, r) => { const g = p.glyphs.find(x => !x.removed && x.unicodes.length && r.input.flat().includes(x.name)); return (g && SCRIPT_BY_ID[scriptOf(g.unicodes[0])]?.ot?.slice(-1)[0]) || 'latn'; };
 
+/** Tells the pairs (by glyph or class name) of right-to-left text: a class goes by its first glyph. */
+const rtlPairs = (p, groups = {}) => {
+  const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); });
+  const rtl = rightToLeftPairs(p.glyphs); const id = (n) => at.get(n.startsWith('@') ? groups[n]?.find(x => at.has(x)) : n);
+  return (l, r) => rtl(id(l), id(r));
+};
+/** A pair's value: in right-to-left text the first glyph moves as well as its advance. */
+const kernValue = (v, rtl) => (rtl ? `<${Math.round(v)} 0 ${Math.round(v)} 0>` : Math.round(v));
+
 /** The project's own rules and kerning as feature code. */
 export const projectToFea = (p) => {
   const lines = [];
@@ -56,7 +66,7 @@ export const projectToFea = (p) => {
   const skipped = [];
   const FLAG_NAMES = [[1, 'RightToLeft'], [2, 'IgnoreBaseGlyphs'], [4, 'IgnoreLigatures'], [8, 'IgnoreMarks']];
   const flagLine = (f) => `lookupflag ${f ? FLAG_NAMES.filter(([b]) => f & b).map(([, n]) => n).join(' ') : '0'};`;
-  const lastFlag = new Map(); const lastLang = new Map();
+  const lastFlag = new Map(); const lastLang = new Map(); const rtl = rtlPairs(p, groups);
   const pushRule = (r, line) => {
     const tag = r.feature; const flag = r.flag || 0; const lang = (r.lang || '').trim();
     if ((lastLang.get(tag) || '') !== lang) { push(tag, `script ${scriptFor(p, r)};`); push(tag, `language ${lang};`); lastLang.set(tag, lang); lastFlag.set(tag, 0); }
@@ -78,7 +88,7 @@ export const projectToFea = (p) => {
     const input = r.input.map(feaGlyph);
     if (r.kind === 'kern') {
       if (input.some(x => !x)) { skipped.push(r.input.join(' ')); return; }
-      push('kern', `pos ${input.join(' ')} ${Math.round(r.value)};`);
+      push('kern', `pos ${input.join(' ')} ${kernValue(r.value, rtl(...r.input))};`);
       return;
     }
     const outs = (r.kind === 'alt' ? r.alternates || [] : r.outputs?.length ? r.outputs : [r.output]).map(feaGlyph);
@@ -92,7 +102,7 @@ export const projectToFea = (p) => {
   kern.forEach(({ l, r, v, rank }) => {
     const a = ref(l); const b = ref(r);
     if (!a || !b) { skipped.push(`${l} ${r}`); return; }
-    push('kern', `${rank === 1 ? 'enum ' : ''}pos ${a} ${b} ${Math.round(v)};`);
+    push('kern', `${rank === 1 ? 'enum ' : ''}pos ${a} ${b} ${kernValue(v, rtl(l, r))};`);
   });
   [...byFeature.keys()].sort((a, b) => (a === 'kern') - (b === 'kern') || a.localeCompare(b)).forEach((tag) => {
     lines.push(`feature ${tag} {`, ...byFeature.get(tag).map(l => `  ${l}`), `} ${tag};`, '');
@@ -112,7 +122,8 @@ export const fontToFea = (p, { kernLimit = 400 } = {}) => {
   if (p.raw.GPOS) {
     const pairs = readKerning(p, { limit: ALL_PAIRS });
     if (pairs.size) {
-      const list = [...pairs].slice(0, kernLimit).map(([k, v]) => { const [a, b] = k.split(' ').map(feaGlyph); return a && b ? `  pos ${a} ${b} ${v};` : null; }).filter(Boolean);
+      const rtl = rtlPairs(p);
+      const list = [...pairs].slice(0, kernLimit).map(([k, v]) => { const names = k.split(' '); const [a, b] = names.map(feaGlyph); return a && b ? `  pos ${a} ${b} ${kernValue(v, rtl(...names))};` : null; }).filter(Boolean);
       parts.push(`# Kerning (GPOS): ${pairs.size.toLocaleString()} pair${pairs.size === 1 ? '' : 's'}${pairs.size > kernLimit ? `, the first ${kernLimit} shown` : ''}`, `feature kern {\n${list.join('\n')}\n} kern;`);
     }
   }
@@ -152,7 +163,7 @@ export const parseFea = (text, p) => {
   const ownName = new Map([...classNames(sourceOf(p).groups || {})].map(([n, code]) => [code, n]));
   const lookups = new Map(); // name → statements
   const uncalled = new Map(); // lookup written outside the features and not called yet → its line
-  const problems = [];
+  const problems = []; const rtl = rtlPairs(p);
   const rules = []; const kerning = {}; const groups = {};
   let i = 0;
   const peek = () => tokens[i]?.t; const line = () => tokens[i]?.line ?? tokens[tokens.length - 1]?.line ?? 0;
@@ -268,7 +279,8 @@ export const parseFea = (text, p) => {
       if (value?.startsWith('<')) {
         const nums = value.slice(1, -1).trim().split(/\s+/).map(Number);
         if (nums.length === 1 && Number.isFinite(nums[0])) value = String(nums[0]);
-        else if (nums.length === 4 && nums.every(Number.isFinite) && !nums[0] && !nums[1] && !nums[3]) value = String(nums[2]);
+        // <v 0 v 0> is kerning in right-to-left text, where the first glyph moves too
+        else if (nums.length === 4 && nums.every(Number.isFinite) && !nums[1] && !nums[3] && (!nums[0] || (nums[0] === nums[2] && sets.length === 2 && rtl(sets[0].names[0] || '', sets[1].names[0] || '')))) value = String(nums[2]);
         else { problems.push({ line: at, message: 'Only kerning values (one number) are supported.' }); skipStatement(); return; }
       }
       if (sets.length !== 2 || !NUMBER.test(value || '')) { problems.push({ line: at, message: sets.length === 2 ? 'This pair has no value; write kerning as: pos A V -40;' : 'Single adjustments aren’t supported; write kerning as: pos A V -40;' }); skipStatement(); return; }

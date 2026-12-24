@@ -137,10 +137,13 @@ export const Popover = ({ button, children, align = 'left', className, menu = nu
     ['translate', 'max-height', 'top', 'bottom', 'margin-bottom'].forEach(k => el.style.removeProperty(k));
     const b = el.getBoundingClientRect(); const over = b.right > window.innerWidth - 8 ? window.innerWidth - 8 - b.right : b.left < 8 ? 8 - b.left : 0;
     if (over) el.style.translate = `${over}px 0`;
-    if (b.bottom > window.innerHeight - 8) {
-      const home = ref.current.getBoundingClientRect(); const below = window.innerHeight - 8 - b.top; const above = home.top - 12; const up = above > below; const room = up ? above : below;
+    // what is around it can end before the window does (the main menu stands under the Studio on a phone)
+    let floor = window.innerHeight; let roof = 0;
+    for (let n = ref.current.parentElement; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).overflowY !== 'visible') { const q = n.getBoundingClientRect(); floor = Math.min(floor, q.bottom); roof = Math.max(roof, q.top); }
+    if (b.bottom > floor - 8) {
+      const home = ref.current.getBoundingClientRect(); const below = floor - 8 - b.top; const above = home.top - 12 - roof; const up = above > below; const room = up ? above : below;
       if (up) { el.style.top = 'auto'; el.style.bottom = '100%'; el.style.marginBottom = '4px'; }
-      if (b.height > room) { el.style.maxHeight = `${Math.max(120, room)}px`; el.style.overflowY = 'auto'; }
+      if (b.height > room) { el.style.maxHeight = `${Math.max(96, room)}px`; el.style.overflowY = 'auto'; }
     }
   }, [open]);
   useDismiss(open, () => setOpen(false), ref);

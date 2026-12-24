@@ -4,21 +4,45 @@
 // `axis` is the direction the stem is measured in: 'x' for an upright stroke, 'y' for a level one.
 
 import { explicitImplied, movingSet, nearestSegment, keyOf } from '../editorOps';
-import { lineHits, toSegments } from './contourOps';
+import { ptAt, toSegments } from './contourOps';
 
 const r = Math.round;
 const other = (axis) => (axis === 'x' ? 'y' : 'x');
 
+// an outline as short lines, segment by segment, with the box of each: one outline is looked through many times
+const flattened = new WeakMap();
+const flat = (contours, steps) => {
+  const had = flattened.get(contours); if (had?.steps === steps) return had.segs;
+  const segs = contours.flatMap(c => toSegments(c).map((s) => {
+    const n = s.kind === 'line' ? 1 : steps; const x = new Float64Array(n + 1); const y = new Float64Array(n + 1);
+    const box = { x: [Infinity, -Infinity], y: [Infinity, -Infinity] };
+    for (let k = 0; k <= n; k++) {
+      const q = n === 1 ? s.P[k] : ptAt(s, k / n); x[k] = q.x; y[k] = q.y;
+      if (q.x < box.x[0]) box.x[0] = q.x; if (q.x > box.x[1]) box.x[1] = q.x; if (q.y < box.y[0]) box.y[0] = q.y; if (q.y > box.y[1]) box.y[1] = q.y;
+    }
+    return { x, y, box };
+  }));
+  flattened.set(contours, { steps, segs }); return segs;
+};
+
 /** The ink a straight line passes through: [[from, to], …]. axis 'x' looks along the level line y = at. */
 export const inkSpans = (contours, axis, at, steps = 24) => {
-  const big = 1e5; const v = at + 0.07; // off the grid, so a line never runs along an edge
-  const hits = lineHits(contours, axis === 'x' ? { x: -big, y: v } : { x: v, y: -big }, axis === 'x' ? { x: big, y: v } : { x: v, y: big }, steps, true);
+  const v = at + 0.07; // off the grid, so a line never runs along an edge
+  const o = other(axis); const way = axis === 'x' ? 1 : -1; const hits = [];
+  flat(contours, steps).forEach((s) => {
+    if (s.box[o][0] > v || s.box[o][1] < v) return;
+    const A = s[axis]; const B = s[o];
+    for (let k = 0; k + 1 < A.length; k++) {
+      const d = B[k + 1] - B[k]; if (!d) continue;
+      const u = (v - B[k]) / d; if (u >= 0 && u < 1) hits.push([A[k] + (A[k + 1] - A[k]) * u, Math.sign(d) * way]);
+    }
+  });
   // ink is where the outline winds round, so shapes that overlap or touch are one stretch
   const out = []; let wind = 0; let from = 0;
-  hits.forEach((h) => {
-    const was = wind; wind += h.turn;
-    if (!was) from = h[axis];
-    else if (!wind) { const last = out[out.length - 1]; if (last && from - last[1] <= 0.5) last[1] = h[axis]; else if (h[axis] - from > 0.5) out.push([from, h[axis]]); }
+  hits.sort((a, b) => a[0] - b[0]).forEach(([p, turn]) => {
+    const was = wind; wind += turn;
+    if (!was) from = p;
+    else if (!wind) { const last = out[out.length - 1]; if (last && from - last[1] <= 0.5) last[1] = p; else if (p - from > 0.5) out.push([from, p]); }
   });
   return out;
 };

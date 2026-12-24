@@ -17,12 +17,14 @@ import { readGvar, writeGvar, flattenVariations } from './gvar';
 import { toQuadratic, boundsOfContours, exactBounds, commandsToContours, reverseContour, applyPoint, structureKey, flipsOrientation } from './outline';
 import { Reader, Writer } from './binary';
 import { buildHvar } from './varStore';
-import { maxContext } from './layoutMerge';
-import { withRules, hasUserLayout, RULES_TAG, decodeRules, decodeAnchors, decodeSourceData } from './rules';
-import { applySourceData, hasSourceData, encodeSaved, encodeGlyphState, decodeGlyphState, applyGlyphState } from './source';
+import { maxContext, layoutReads, kernAsGpos, placedAlike, readGdef, rightToLeftPairs } from './layoutMerge';
+import { withRules, hasUserLayout, ruleScriptsOf, RULES_TAG, decodeRules, decodeAnchors, decodeSourceData } from './rules';
+import { kernsByTable } from './kerning';
+import { readSaved } from './savedData';
+import { applySourceData, hasSourceData, encodeSaved, encodeGlyphState, applyGlyphState } from './source';
 
 // Tables that are rebuilt from the project
-const REBUILT = new Set(['head', 'hhea', 'maxp', 'OS/2', 'hmtx', 'cmap', 'glyf', 'loca', 'post', 'name', 'gvar', 'CFF ', 'VORG', 'DSIG', RULES_TAG]);
+const REBUILT = new Set(['head', 'hhea', 'maxp', 'OS/2', 'hmtx', 'cmap', 'glyf', 'loca', 'post', 'name', 'gvar', 'CFF ', 'CFF2', 'VORG', 'DSIG', RULES_TAG]);
 // Device-metric caches that go stale when outlines or advances change
 const CACHES = ['hdmx', 'LTSH', 'VDMX'];
 const HINTING = ['fpgm', 'prep', 'cvt ', 'cvar', 'hdmx', 'LTSH', 'VDMX'];
@@ -101,6 +103,14 @@ const defaultOS2 = (head, hhea) => ({
   sxHeight: 0, sCapHeight: 0, usDefaultChar: 0, usBreakChar: 32, usMaxContext: 0,
 });
 
+/** opentype.js looks for the variations and private values a static CFF2 font can do without: empty ones are put there. */
+export const fillCff2 = (font) => {
+  const top = font.tables?.cff2?.topDict; if (!top) return font;
+  top._vstore ||= {};
+  (top._fdArray || []).forEach((fd) => { fd._privateDict ||= {}; fd._subrs ||= []; fd._subrsBias ||= 0; });
+  return font;
+};
+
 /**
  * Open a font file as a project.
  * @param {ArrayBuffer|Uint8Array} data  sfnt (TTF/OTF); WOFF/WOFF2 must be decoded first
@@ -110,7 +120,7 @@ const defaultOS2 = (head, hhea) => ({
  */
 export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
   const { flavor, tables } = readSfnt(data);
-  if (tables.has('CFF2')) throw new Error('Variable CFF2 fonts can be viewed but not edited yet.');
+  if (tables.has('CFF2') && tables.has('fvar')) throw new Error('Variable CFF2 fonts can be viewed but not edited yet.');
   if (!tables.has('head') || !tables.has('hhea') || !tables.has('maxp')) throw new Error('This font is missing required tables (head, hhea or maxp).');
   const head = readHead(tables.get('head'));
   const hhea = readHhea(tables.get('hhea'));
@@ -136,16 +146,18 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
       const s = loca[i]; const e = loca[i + 1];
       try { outlines.push(e > s && e <= glyf.length ? parseGlyph(glyf.subarray(s, e)) : emptyGlyph()); } catch { outlines.push(emptyGlyph()); unreadable.push(i); }
     }
-  } else if (tables.has('CFF ')) {
+  } else if (tables.has('CFF ') || tables.has('CFF2')) {
     if (!parseCff) throw new Error('CFF outlines need opentype.js.');
     source = 'cff';
     const buf = data instanceof Uint8Array ? data.slice().buffer : data;
     const otf = parseCff(buf);
+    fillCff2(otf);
     outlines = [];
     glyphNames = [];
     for (let i = 0; i < numGlyphs; i++) {
       const g = otf.glyphs.get(i);
-      glyphNames.push(g?.name || null);
+      // the first kind of CID charset gives plain numbers, the others 'cid00034'
+      glyphNames.push(typeof g?.name === 'number' ? `cid${String(g.name).padStart(5, '0')}` : g?.name || null);
       // CFF contours run counter-clockwise; TrueType's run clockwise
       const contours = g?.path ? commandsToContours(g.path.commands).map(reverseContour) : [];
       outlines.push({ contours, components: [], instructions: null });
@@ -183,6 +195,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
   const raw = {};
   tables.forEach((bytes, tag) => { if (!REBUILT.has(tag)) raw[tag] = bytes.slice(); });
 
+  const damaged = ['GSUB', 'GPOS'].filter(t => raw[t] && !layoutReads(raw[t], t)); // rules that can't be read
   const opened = {
     id: newProjectId(),
     source, flavor, fileName,
@@ -197,6 +210,7 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
     glyphs,
     originalGlyphCount: numGlyphs,
     dirtyCaches: false,
+    ...(damaged.length && { damagedTables: damaged }),
     ...(unreadable.length && { unreadable: unreadable.map(i => glyphs[i].name) }),
   };
   // colour glyphs (COLR version 0) become layers the Studio can edit
@@ -204,7 +218,8 @@ export const openProject = async (data, { parseCff, fileName = '' } = {}) => {
   if (!tables.has(RULES_TAG)) return colored;
   const saved = tables.get(RULES_TAG);
   // the real names first: the rest of the source data goes by name
-  return applySourceData(applyGlyphState(colored, decodeGlyphState(saved)), decodeSourceData(saved));
+  const { data: kept, lost } = readSaved(saved); const whole = applySourceData(applyGlyphState(colored, kept.state || null), decodeSourceData(saved));
+  return lost.length ? { ...whole, damaged: lost } : whole; // what of the saved data could not be read
 };
 
 /**
@@ -295,6 +310,33 @@ export const hasInk = (p, g, depth = 0) => !!g && !g.removed && (!!g.contours?.l
 /** Bounds of the ink (curve extremes), for showing and checking glyphs. */
 export const inkBounds = (p, gid, cache = null) => exactBounds(resolveContours(p, gid, 0, cache));
 
+const alike = new WeakMap(); // a font's GPOS → the same with forms in it, and which
+/**
+ * The project as it is written: forms that rules put in the place of letters (in turn, at the start
+ * or end of a word, fitted) kern and carry marks as those letters do. Copies and small capitals
+ * (meta.like) carry the font's marks where their letter does.
+ */
+const withForms = (p) => {
+  const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); });
+  const of = new Map(); const put = (form, letter) => { if (form !== letter && at.has(form) && at.has(letter) && !of.has(form)) of.set(form, letter); };
+  (p.rules || []).forEach((r) => { if (r.kind === 'cycle') r.sets.forEach(s => s.slice(1).forEach(f => put(f, s[0]))); else if (r.kind === 'edge') r.pairs.forEach(([a, b]) => put(b, a)); else if (r.kind === 'fit') r.cases.forEach(c => put(c.to, r.sign)); });
+  const twins = new Map(); p.glyphs.forEach((g, i) => { const l = !g.removed && g.meta?.like; if (l && at.get(g.name) === i && at.has(l.glyph) && at.get(l.glyph) !== i && !of.has(g.name)) twins.set(i, { of: at.get(l.glyph), x: l.x, y: l.y }); });
+  if (!of.size && !twins.size) return p;
+  const like = new Map([...of].map(([form, letter]) => [at.get(form), at.get(letter)]));
+  const same = (places) => { const all = { ...places }; of.forEach((letter, form) => { if (places?.[letter] && !all[form]) all[form] = places[letter]; }); return all; };
+  let raw = p.raw;
+  if (of.size && kernsByTable(p)) raw = kernAsGpos(raw, rightToLeftPairs(p.glyphs), ruleScriptsOf(p));
+  if (raw.GPOS && !p.damagedTables?.includes('GPOS')) {
+    const key = `${[...like].join(';')}|${twins.size ? JSON.stringify([...twins]) : ''}`; let made = alike.get(raw.GPOS);
+    if (made?.key !== key) { made = { key, GPOS: placedAlike(raw.GPOS, like, twins) }; alike.set(raw.GPOS, made); }
+    raw = { ...raw, GPOS: made.GPOS };
+  }
+  // the form of a mark is a mark too
+  const classes = p.raw.GDEF ? readGdef(p.raw.GDEF).glyphClasses : new Map(); const marks = [...like, ...[...twins].map(([i, m]) => [i, m.of])].filter(([i, from]) => classes.get(from) === 3 && classes.get(i) !== 3 && !p.glyphs[i].meta?.gdef);
+  let { glyphs } = p; if (marks.length) { glyphs = glyphs.slice(); marks.forEach(([i]) => { glyphs[i] = { ...glyphs[i], meta: { ...glyphs[i].meta, gdef: 'mark' } }; }); }
+  return { ...p, glyphs, raw, anchors: (p.anchors || []).map(c => ({ ...c, marks: same(c.marks), bases: same(c.bases) })) };
+};
+
 export const safeName = (n, i) => (n || `glyph${i}`).replace(/[^\x21-\x7E]/g, '').replace(/[[\](){}<>/%]/g, '').slice(0, 63) || `glyph${i}`;
 
 /**
@@ -308,6 +350,7 @@ export const safeName = (n, i) => (n || `glyph${i}`).replace(/[^\x21-\x7E]/g, ''
  * so the saved project can be opened and edited again; otherwise they are joined into GSUB/GPOS.
  */
 export const compileProject = (p, { dropHinting = false, forStorage = false } = {}) => {
+  if (!forStorage) p = withForms(p);
   const n = p.glyphs.length;
   const glyphsChanged = n !== p.originalGlyphCount;
   const cache = new Map();
@@ -449,7 +492,9 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     const state = encodeGlyphState(p, written, qProject.glyphs);
     if (state || p.rules?.length || p.anchors?.length || hasSourceData(p)) tables.set(RULES_TAG, encodeSaved(p, state));
   } else if (hasUserLayout(p)) {
-    const joined = withRules(p, { GSUB: tables.get('GSUB') || null, GPOS: tables.get('GPOS') || null, GDEF: tables.get('GDEF') || null });
+    // rules of one's own can't be joined to a damaged table: they take its place
+    const own = (t) => (p.damagedTables?.includes(t) ? null : tables.get(t) || null);
+    const joined = withRules(p, { GSUB: own('GSUB'), GPOS: own('GPOS'), GDEF: tables.get('GDEF') || null });
     ['GSUB', 'GPOS', 'GDEF'].forEach(t => { if (joined[t]) tables.set(t, joined[t]); });
   }
   // how far the rules look: the font's own number, unless rules were added or it has none

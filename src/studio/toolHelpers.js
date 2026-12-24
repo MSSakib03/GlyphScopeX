@@ -4,7 +4,7 @@
 import { useEffect, useRef } from 'react';
 import { boundsOfContours, correctDirections } from '../fontlab/engine/outline';
 import { resolveContours } from '../fontlab/engine/project';
-import { undrawnRule } from '../fontlab/engine/rules';
+import { undrawnOutputs } from '../fontlab/engine/rules';
 import { contoursOfSelection } from '../fontlab/editorOps';
 import { setOutline, setGlyphProps } from '../fontlab/engine/edits';
 import { isBlank } from './glyphSets';
@@ -40,7 +40,7 @@ export const sheetLetters = (project, text) => {
 
 /** Glyphs without a drawing that the project's rules put in the place of drawn ones (a ligature or conjunct still to draw). */
 export const undrawnForms = (p) => {
-  const names = new Set((p.rules || []).filter(undrawnRule(p)).map(r => r.output));
+  const names = undrawnOutputs(p);
   return p.glyphs.filter(g => !g.removed && names.has(g.name));
 };
 

@@ -54,7 +54,7 @@ const themeInit = () => ({
 
 /**
  * A head of its own for each page of the app, the guide pages, sitemap.xml and robots.txt
- * (site/build.js). The service worker leaves them out: offline, every address opens the app.
+ * (site/build.js). Offline, the guides are kept too and every other address opens the app.
  */
 const sitePages = () => ({
   name: 'site-pages',
@@ -102,9 +102,12 @@ const serviceWorker = () => ({
       const made = bundle[f === './' ? 'index.html' : f];
       hash.update(`\n${f}\n`).update(made ? made.code ?? made.source : f === './' ? fs.readFileSync(path.join(__dirname, 'index.html')) : fs.readFileSync(path.join(pub, f)));
     });
+    const pictures = fs.readdirSync(path.join(pub, 'guide-img')).map(f => `guide-img/${f}`);
+    pictures.forEach(f => hash.update(`\n${f}\n`).update(fs.readFileSync(path.join(pub, f))));
+    const guides = Object.entries(site.guidePages()).map(([f, html]) => { hash.update(html); return `./${f.replace(/\.html$/, '')}`; });
     const version = hash.digest('hex').slice(0, 12);
     const template = fs.readFileSync(path.join(__dirname, 'src', 'sw-template.js'), 'utf8');
-    this.emitFile({ type: 'asset', fileName: 'sw.js', source: template.replace('__VERSION__', version).replace('[/* __FILES__ */]', JSON.stringify(files)) });
+    this.emitFile({ type: 'asset', fileName: 'sw.js', source: template.replace('__VERSION__', version).replace('[/* __FILES__ */]', JSON.stringify(files)).replace('[/* __GUIDES__ */]', JSON.stringify([...pictures, ...guides])) });
   },
 });
 

@@ -5,6 +5,7 @@
 import { SCRIPT_BY_ID, scriptOf, mainScriptOf } from '../fontlab/engine/scripts';
 import { hasInk } from '../fontlab/engine/project';
 import { needsDrawing } from './glyphSets';
+import { keptWhile } from '../fontlab/engine/keep';
 
 const cps = (...list) => String.fromCodePoint(...list);
 const ORDER = {
@@ -62,7 +63,8 @@ const letter = (g) => !g.removed && g.unicodes.length && /[\p{L}\p{M}\p{N}]/u.te
  * once those are drawn in a font with more, the next group with letters left.
  * @returns {{ script, title, glyphs: { gid, ch, drawn }[], done: number }[]}
  */
-export const drawGroups = (p, most = 40) => {
+export const drawGroups = (p, most = 40) => groupsOf(p, most, p.design?.settings?.scripts);
+const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, (g, p) => hasInk(p, g), g => needsDrawing(g)], (p, most) => {
   const byChar = new Map();
   p.glyphs.forEach((g, gid) => { if (!g.removed) g.unicodes.forEach(cp => { if (!byChar.has(cp)) byChar.set(cp, gid); }); });
   const count = new Map();
@@ -89,7 +91,7 @@ export const drawGroups = (p, most = 40) => {
   for (let i = 0; i < signs.length; i += SIZE) add(main, 'Signs and punctuation', signs.slice(i, i + SIZE));
   const first = out.slice(0, most); const left = (q) => q.done < q.glyphs.length;
   return first.some(left) ? first : [...first, ...out.slice(most).filter(left).slice(0, 1)];
-};
+});
 
 /** The next letter to draw after `gid`: the rest of its group first, then the first unfinished group. */
 export const nextToDraw = (groups, gid = null) => {

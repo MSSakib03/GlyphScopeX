@@ -31,7 +31,7 @@ export const MastersPanel = ({ project, current, info, master, onMaster, onManag
             <li key={m.name}>
               <button type="button" onClick={() => onMaster(m.main ? null : m.name)} aria-pressed={on} className={cn('w-full flex items-center gap-2 px-2 h-7 rounded-md text-left text-xs', on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')}>
                 <span className="flex-1 truncate">{m.name}</span>
-                {!m.main && status[m.name] === 'differs' && <span className={on ? 'text-white/80' : 'text-amber-600'} title={t('Its points don’t match the main master')}>≠</span>}
+                {!m.main && status[m.name] === 'differs' && <span className={on ? 'text-white/80' : 'text-amber-700 dark:text-amber-400'} title={t('Its points don’t match the main master')}>≠</span>}
               </button>
             </li>
           );

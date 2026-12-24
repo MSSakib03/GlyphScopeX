@@ -2,11 +2,14 @@
 // Style › Small Capitals / Superscript): scaled copies whose strokes keep the font's weight,
 // with the features that use them.
 
-import { boundsOfContours, transformContours } from './outline';
+import { boundsOfContours, correctDirections, transformContours } from './outline';
 import { offsetOutline } from './pathops';
 import { resolveContours } from './project';
-import { addGlyph } from './edits';
+import { addGlyph, placeLike } from './edits';
 import { stemWidth } from './effects';
+import { hasMasters, masterDrawnOut, masterProjects, mastersOf, sameShape, setMasterGlyph } from './masters';
+import { matchContours } from './matchmaker';
+import { pushOut } from './inkAxis';
 
 const r = Math.round;
 const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -19,6 +22,20 @@ const topOf = (p, cp) => {
 };
 const capHeight = (p) => p.os2.sCapHeight || topOf(p, 0x48) || r(p.upm * 0.7);
 
+/**
+ * For makers of glyphs from others, in a font with other masters: `put(q, gid, src, draw)` draws the
+ * new glyph `gid` in each master that has something of its own for the glyph `src`. `draw(there)` gets
+ * the project as that master has it and gives { contours, advance }, or null.
+ */
+export const drawnInMasters = (p) => {
+  const there = masterProjects(p).slice(1).map((mp, i) => ({ name: mastersOf(p).masters[i].name, mp }));
+  return (q, gid, src, draw) => there.reduce((acc, { name, mp }) => {
+    const own = masterDrawnOut(p, src, name) && draw(mp); if (!own?.contours?.length) return acc;
+    const main = acc.glyphs[gid].contours; const fit = sameShape(own.contours, main) ? null : matchContours(main, own.contours);
+    return setMasterGlyph(acc, gid, name, { ...own, contours: fit?.contours || own.contours });
+  }, q);
+};
+
 /** The outline of `gid` scaled by k (about the origin) and made heavier by what the scaling took off its stems. */
 const scaledCopy = (p, gid, k, { stem, compensate = 1 } = {}) => {
   const src = resolveContours(p, gid).map(c => c.map(pt => ({ ...pt })));
@@ -28,7 +45,8 @@ const scaledCopy = (p, gid, k, { stem, compensate = 1 } = {}) => {
   const d = (s * (1 - k) * compensate) / 2;
   if (d >= 1) {
     const before = boundsOfContours(out);
-    out = offsetOutline(out, d);
+    // (masters must keep the same points, so there the points move out instead)
+    out = hasMasters(p) ? pushOut(correctDirections(out), () => d) : offsetOutline(out, d);
     // back to the scaled height and left edge, so the copy sits where it should
     const after = boundsOfContours(out);
     const ky = (before.yMax - before.yMin) / ((after.yMax - after.yMin) || 1);
@@ -37,6 +55,8 @@ const scaledCopy = (p, gid, k, { stem, compensate = 1 } = {}) => {
   return out;
 };
 
+/** Work a value out once for each project (each master). */
+const perProject = (fn) => { const kept = new Map(); return (p) => { if (!kept.has(p)) kept.set(p, fn(p)); return kept.get(p); }; };
 const glyphByCode = (p, cp) => p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp));
 /** Rules added to the font's own, each only once. */
 const withRules = (p, rules) => { const key = (x) => JSON.stringify([x.kind, x.feature, x.input, x.output]); const has = new Set((p.rules || []).map(key)); return { ...p, rules: [...(p.rules || []), ...rules.filter(x => !has.has(key(x)))] }; };
@@ -53,7 +73,7 @@ export const makeSmallCaps = (p, { height = null, compensate = 0.85 } = {}) => {
   const k = target / cap;
   let q = p; const made = []; const rules = [];
   const H = glyphByCode(p, 0x48);
-  const stem = H >= 0 ? stemWidth(resolveContours(p, H)) : undefined;
+  const stemOf = perProject(at => (H >= 0 ? stemWidth(resolveContours(at, H)) : undefined)); const inMasters = drawnInMasters(p);
   for (let cp = 0x41; cp <= 0x5A; cp++) {
     const up = glyphByCode(q, cp); const low = glyphByCode(q, cp + 32);
     if (up < 0) continue;
@@ -61,12 +81,18 @@ export const makeSmallCaps = (p, { height = null, compensate = 0.85 } = {}) => {
     const name = `${lowName}.sc`;
     if (hasName(q, name)) continue;
     const g = q.glyphs[up];
-    const contours = scaledCopy(q, up, k, { stem, compensate });
-    if (!contours.length) continue;
-    const b0 = boundsOfContours(resolveContours(q, up)); const b1 = boundsOfContours(contours);
-    const lsb = r((b0?.xMin || 0) * k); const rsb = r((g.advance - (b0?.xMax || 0)) * k);
-    const shifted = contours.map(c => c.map(pt => ({ ...pt, x: pt.x - b1.xMin + lsb })));
-    q = addGlyph(q, { name, advance: r(lsb + (b1.xMax - b1.xMin) + rsb), contours: shifted });
+    const draw = (at) => {
+      const contours = scaledCopy(at, up, k, { stem: stemOf(at), compensate });
+      if (!contours.length) return null;
+      const b0 = boundsOfContours(resolveContours(at, up)); const b1 = boundsOfContours(contours);
+      const lsb = r((b0?.xMin || 0) * k); const rsb = r((at.glyphs[up].advance - (b0?.xMax || 0)) * k);
+      return { advance: r(lsb + (b1.xMax - b1.xMin) + rsb), contours: contours.map(c => c.map(pt => ({ ...pt, x: pt.x - b1.xMin + lsb }))) };
+    };
+    const cap1 = draw(p); if (!cap1) continue;
+    q = inMasters(addGlyph(q, { name, ...cap1 }), q.glyphs.length, up, draw);
+    // accents stand on it as on the capital, by its size
+    const [b0, b1] = [boundsOfContours(resolveContours(p, up)), boundsOfContours(cap1.contours)]; const kx = (b1.xMax - b1.xMin) / ((b0.xMax - b0.xMin) || 1);
+    q = placeLike(q, q.glyphs.length - 1, up, { x: [kx, b1.xMin - b0.xMin * kx], y: [k, 0] });
     made.push(name);
     if (low >= 0) rules.push({ kind: 'sub', feature: 'smcp', input: [lowName], output: name });
     rules.push({ kind: 'sub', feature: 'c2sc', input: [g.name], output: name });
@@ -83,19 +109,21 @@ export const makeFigures = (p, { scale = 0.6, compensate = 0.85 } = {}) => {
   const cap = capHeight(p);
   let q = p; const made = []; const rules = [];
   const zero = glyphByCode(p, 0x30);
-  const stem = zero >= 0 ? stemWidth(resolveContours(p, zero)) : undefined;
+  const stemOf = perProject(at => (zero >= 0 ? stemWidth(resolveContours(at, zero)) : undefined)); const inMasters = drawnInMasters(p);
   for (let i = 0; i < 10; i++) {
     const src = glyphByCode(q, 0x30 + i);
     if (src < 0) continue;
     const base = q.glyphs[src].name || DIGITS[i];
-    const contours = scaledCopy(q, src, scale, { stem, compensate });
-    if (!contours.length) continue;
-    const b = boundsOfContours(contours);
-    const adv = r(q.glyphs[src].advance * scale);
-    [['sups', cap - b.yMax], ['subs', -r(cap * scale * 0.25) - b.yMin]].forEach(([suffix, dy]) => {
+    const small = perProject(at => scaledCopy(at, src, scale, { stem: stemOf(at), compensate }));
+    if (!small(p).length) continue;
+    ['sups', 'subs'].forEach((suffix) => {
       const name = `${base}.${suffix}`;
       if (hasName(q, name)) return;
-      q = addGlyph(q, { name, advance: adv, contours: contours.map(c => c.map(pt => ({ ...pt, y: r(pt.y + dy) }))) });
+      const draw = (at) => {
+        const contours = small(at); const b = boundsOfContours(contours); if (!b) return null; const dy = suffix === 'sups' ? cap - b.yMax : -r(cap * scale * 0.25) - b.yMin;
+        return { advance: r(at.glyphs[src].advance * scale), contours: contours.map(c => c.map(pt => ({ ...pt, y: r(pt.y + dy) }))) };
+      };
+      q = inMasters(addGlyph(q, { name, ...draw(p) }), q.glyphs.length, src, draw);
       made.push(name);
       rules.push({ kind: 'sub', feature: suffix, input: [base], output: name });
     });

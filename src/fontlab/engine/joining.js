@@ -100,7 +100,22 @@ export const makeJoiningForms = (p, cps = null) => {
   return { project: q, added, rules };
 };
 
-const LAM = 0x0644; const ALEFS = [0x0627, 0x0622, 0x0623, 0x0625, 0x0671];
+/** The lookup flag of ligatures of joined letters: vowel marks between the letters are stepped over (لَا). */
+export const IGNORE_MARKS = 8;
+const isMarkChar = (cp) => /[\p{Mn}\p{Me}]/u.test(String.fromCodePoint(cp));
+/**
+ * Tells the rules that put one glyph in the place of several joined letters whatever marks stand
+ * between: those with the flag, and required ligatures made before rules had one.
+ */
+export const joinsPastMarks = (p) => {
+  const byName = new Map(); p.glyphs.forEach((g) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, g); });
+  const letter = (n) => { const g = byName.get(n); const cps = (g?.unicodes.length ? g : byName.get(n.split('.')[0]))?.unicodes || []; return cps.some(isJoiningScript) && !cps.some(isMarkChar); };
+  return (r) => r.kind === 'sub' && r.input.length > 1 && !(r.outputs?.length > 1) && (r.flag === undefined ? r.feature === 'rlig' : !!(r.flag & IGNORE_MARKS)) && r.input.every(letter);
+};
+
+const PLAIN_LAM = 0x0644; const ALEFS = [0x0627, 0x0622, 0x0623, 0x0625, 0x0671, 0x0672, 0x0673, 0x0675, 0x0773, 0x0774];
+// lams of other languages (Kurdish ڵ) and the alefs they stand before
+const LAMS = [PLAIN_LAM, 0x06B5, 0x06B6, 0x06B7, 0x06B8, 0x076A, 0x08A6]; const FEW_ALEFS = ALEFS.slice(0, 4);
 /**
  * Lam and alef are always written as one shape. The shaper picks the joining forms first, so the
  * rules replace those: lam's first form + alef's last → the pair, lam's middle form → the pair
@@ -109,11 +124,11 @@ const LAM = 0x0644; const ALEFS = [0x0627, 0x0622, 0x0623, 0x0625, 0x0671];
 export const makeLamAlef = (p) => {
   const byCp = new Map(); const byName = new Map();
   p.glyphs.forEach((g, i) => { if (g.removed) return; if (!byName.has(g.name)) byName.set(g.name, i); g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); });
-  const lam = p.glyphs[byCp.get(LAM)]?.name;
-  if (!lam || !byName.has(`${lam}.init`) || !byName.has(`${lam}.medi`)) return { project: p, added: 0, rules: 0 };
   let q = p; let added = 0; const rules = [];
   const ruled = ruleOutputs(p);
-  ALEFS.forEach((cp) => {
+  LAMS.forEach(one => (one === PLAIN_LAM ? ALEFS : FEW_ALEFS).forEach((cp) => {
+    const lam = p.glyphs[byCp.get(one)]?.name;
+    if (!lam || !byName.has(`${lam}.init`) || !byName.has(`${lam}.medi`)) return;
     const alef = p.glyphs[byCp.get(cp)]?.name;
     if (!alef || !byName.has(`${alef}.fina`)) return;
     [['init', ''], ['medi', '.fina']].forEach(([form, suffix]) => {
@@ -125,9 +140,9 @@ export const makeLamAlef = (p) => {
         const made = addNamed(q, { name, advance: wide + q.glyphs[l].advance, components: [part(a, 0), part(l, wide)] });
         q = made.project; byName.set(name, made.gid); added++;
       }
-      if (!had) rules.push({ kind: 'sub', feature: 'rlig', input, output: name });
+      if (!had) rules.push({ kind: 'sub', feature: 'rlig', flag: IGNORE_MARKS, input, output: name });
     });
-  });
+  }));
   if (rules.length) q = { ...q, rules: [...(q.rules || []), ...rules] };
   return { project: q, added, rules: rules.length };
 };
@@ -204,7 +219,7 @@ export const joinedLigature = (p, text, { feature = 'liga' } = {}) => {
     const ids = input.map(n => live.get(n) ?? -1); if (ids.some(i => i < 0)) return;
     let x = 0; const components = (runsLeft(cps[first]) ? [...ids].reverse() : ids).map((glyph) => { const c = { glyph, a: 1, b: 0, c: 0, d: 1, dx: x, dy: 0 }; x += q.glyphs[glyph].advance; return c; });
     const made = addNamed(q, { name: had || `${names.join('_')}${pre && post ? '.medi' : pre ? '.fina' : post ? '.init' : ''}`, advance: x, components }); q = made.project; gids.push(made.gid);
-    if (!had) rules.push({ kind: 'sub', feature, input, output: q.glyphs[made.gid].name });
+    if (!had) rules.push({ kind: 'sub', feature, ...(!types.includes('T') && { flag: IGNORE_MARKS }), input, output: q.glyphs[made.gid].name });
   }));
   // longer ligatures are looked for before shorter ones that they begin with
   return { project: rules.length ? { ...q, rules: [...rules, ...(q.rules || [])].sort((a, b) => (a.kind === 'sub' && b.kind === 'sub' && a.feature === feature && b.feature === feature ? b.input.length - a.input.length : 0)) } : q, gids, missing: [] };

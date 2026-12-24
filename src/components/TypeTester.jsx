@@ -9,6 +9,7 @@ import { capAndXHeight, getVariationAxes, getDefaultCoords, getNamedInstances, i
 import { NOTDEF_FAMILY, notdefFont, loadNotdefFace } from '../utils/notdefFont';
 import { faceId, registeredFaces, instanceFaces, dropInstance, forgetClosedFonts, cacheFor, cached } from '../utils/testerFaces';
 import { isRtlParagraph } from '../utils/scriptRuns';
+import { ownSample, sampleTexts } from '../utils/specimen';
 import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES } from '../utils/typeTester';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
@@ -203,15 +204,24 @@ const textToPath = (font, text, fontSize, x, baselineY, align, coords) => {
 // In a right-to-left line, start is the right edge
 const textAnchorFor = (align, rtl = false) => (align === 'center' ? 'middle' : (align === 'right') !== rtl ? 'end' : 'start');
 
+const fontSample = (f) => ownSample(f.fontObj, TESTER_DEFAULTS.text) || sampleTexts(f.fontObj)[0].text || TESTER_DEFAULTS.text;
+
 /**
  * Note: the parent re-mounts this component (via `key`) whenever the set of loaded
  * fonts changes, so per-font state can safely be initialised from props.
  */
-const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, settingsSlot = null, exportSlot = null, onShowSettings, onOpenFonts }) => {
+const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVariationChange, settingsSlot = null, exportSlot = null, onShowSettings, onOpenFonts }) => {
   const [allFormat, setAllFormat] = useState('png');
   const [zipping, setZipping] = useState(false);
   const coordsOf = (f) => (f ? variations[f.id] || null : null);
-  const [initial] = useState(() => savedState || loadTesterPrefs());
+  const [initial] = useState(() => {
+    const kept = savedState || loadTesterPrefs(); const usual = TESTER_DEFAULTS.text;
+    if (!mainFont) return kept;
+    if (kept.pangramKey === 'font') return { ...kept, text: fontSample(mainFont) };
+    // Nothing typed yet, and the font can't write the usual text: a sample of its own script
+    const own = kept.pangramKey === 'english' && kept.text === usual && ownSample(mainFont.fontObj, usual);
+    return own ? { ...kept, text: own, pangramKey: 'font' } : kept;
+  });
   const [text, setText] = useState(initial.text);
   const [pangramKey, setPangramKey] = useState(initial.pangramKey);
   const [fontSize, setFontSize] = useState(initial.fontSize);
@@ -942,7 +952,7 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
     }
   };
 
-  const segBtn = (active) => active ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200';
+  const segBtn = (active) => active ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200';
   const fieldLabel = 'text-xs font-medium text-gray-600 dark:text-gray-300';
   const sectionLabel = 'text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide';
   const fieldCls = 'w-full px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs text-gray-800 dark:text-gray-100 outline-none focus:border-brand-400 disabled:opacity-50';
@@ -1188,10 +1198,11 @@ const TypeTester = ({ fontList, darkMode, variations = {}, onVariationChange, se
           <select
             aria-label="Sample text"
             value={pangramKey}
-            onChange={(e) => { const k = e.target.value; setPangramKey(k); const sample = PANGRAMS[k] || SCRIPT_BY_ID[k.replace(/^script:/, '')]?.sample; if (sample) setText(sample); }}
+            onChange={(e) => { const k = e.target.value; setPangramKey(k); const sample = k === 'font' ? fontSample(mainFont || fontList[0]) : PANGRAMS[k] || SCRIPT_BY_ID[k.replace(/^script:/, '')]?.sample; if (sample) setText(sample); }}
             className="text-xs h-8 pl-2 pr-7 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 outline-none cursor-pointer"
           >
             <option value="custom" disabled>Your text</option>
+            {fontList.length > 0 && <option value="font">The font’s own script</option>}
             <option value="english">English pangram</option>
             <option value="bengali">Bangla (Bengali) pangram</option>
             <option value="bengali_complex">Bangla (Bengali) conjuncts</option>

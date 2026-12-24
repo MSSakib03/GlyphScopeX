@@ -3,7 +3,7 @@
 // a ZIP holding the .ufo folder.
 //
 // Written: fontinfo.plist (names, metrics, OS/2), glyphs (outlines, components, widths, code
-// points, anchors for mark positions), kerning.plist, features.fea (the font's substitutions
+// points, anchors for mark positions and joins), kerning.plist, features.fea (the font's substitutions
 // that can be written as feature code, and the project's own rules), lib.plist (glyph order, and the
 // project's source data: guides, notes, masters…), and the font's own GSUB, GPOS and GDEF under
 // data/, so a UFO made here comes back without loss.
@@ -12,12 +12,13 @@
 import { readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
 import { Reader } from './binary';
-import { readFontAnchors } from './anchors';
+import { ligPlaces, readFontAnchors } from './anchors';
 import { readKerning, ALL_PAIRS } from './varLayout';
 import { getName } from './tables/name';
+import { readUvs, writeUvs } from './tables/cmap';
 import { reverseContour, transformContours } from './outline';
-import { setSource, sourceOf, encodeSourceData, applySourceData } from './source';
-import { projectToFea } from './fea';
+import { setSource, sourceOf, encodeSourceData, applySourceData, cleanMeta } from './source';
+import { projectToFea, parseFea, applyFea } from './fea';
 import { setKerning } from './kerning';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { familyName, styleName, uniName } from './project';
@@ -136,7 +137,7 @@ export const writeGlif = (p, gid, anchors = [], height = undefined) => {
       if (!pt.on) { body.push(`      <point x="${num(pt.x)}" y="${num(pt.y)}"/>`); return; }
       const prev = c[(i - 1 + c.length) % c.length];
       const type = prev.on ? 'line' : prev.cubic ? 'curve' : 'qcurve';
-      body.push(`      <point x="${num(pt.x)}" y="${num(pt.y)}" type="${type}"/>`);
+      body.push(`      <point x="${num(pt.x)}" y="${num(pt.y)}" type="${type}"${pt.smooth ? ' smooth="yes"' : ''}/>`);
     });
     body.push('    </contour>');
   });
@@ -173,13 +174,13 @@ export const readGlif = (text) => {
           const a = o.attrs; const f = (k, d) => (a[k] !== undefined ? parseFloat(a[k]) : d);
           out.components.push({ base: a.base, a: f('xScale', 1), b: f('xyScale', 0), c: f('yxScale', 0), d: f('yScale', 1), dx: f('xOffset', 0), dy: f('yOffset', 0) });
         } else if (o.name === 'contour') {
-          const pts = o.children.filter(x => x.name === 'point').map(x => ({ x: parseFloat(x.attrs.x) || 0, y: parseFloat(x.attrs.y) || 0, type: x.attrs.type || 'offcurve' }));
+          const pts = o.children.filter(x => x.name === 'point').map(x => ({ x: parseFloat(x.attrs.x) || 0, y: parseFloat(x.attrs.y) || 0, type: x.attrs.type || 'offcurve', smooth: x.attrs.smooth === 'yes' }));
           if (pts.length === 1) { if (x0name(o)) out.anchors.push({ name: x0name(o), x: pts[0].x, y: pts[0].y }); return; }
           if (pts.length < 2) return;
           if (pts[0].type === 'move') { out.open = (out.open || 0) + 1; return; }
           const n = pts.length;
           const contour = pts.map((pt, i) => {
-            if (pt.type !== 'offcurve') return { x: pt.x, y: pt.y, on: true };
+            if (pt.type !== 'offcurve') return { x: pt.x, y: pt.y, on: true, ...(pt.smooth && { smooth: true }) };
             // an off-curve point belongs to the segment of the next on-curve point
             let j = (i + 1) % n; while (pts[j].type === 'offcurve' && j !== i) j = (j + 1) % n;
             return pts[j].type === 'curve' ? { x: pt.x, y: pt.y, on: false, cubic: true } : { x: pt.x, y: pt.y, on: false };
@@ -300,23 +301,30 @@ const rulesToFea = (p) => {
   return rules.length ? `# added in GlyphScopeX\n${projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {} } })}` : '';
 };
 
-/** `sub … by …;` rules inside feature blocks of feature code (the simple ones), as project rules. */
-export const feaToRules = (text) => {
-  const rules = [];
-  const src = text.replace(/#[^\n]*/g, '');
-  const featRe = /feature\s+(\w{4})\s*\{([\s\S]*?)\}\s*\1\s*;/g;
-  let m;
-  while ((m = featRe.exec(src))) {
-    const tag = m[1];
-    m[2].replace(/(?:sub|substitute)\s+([^;]*?)\s+by\s+([^;]+?)\s*;/g, (_, a, b) => {
-      if (/['[\]@]/.test(a) || /[[\]@]/.test(b)) return '';
-      const input = a.trim().split(/\s+/).map(x => x.replace(/^\\/, ''));
-      const output = b.trim().split(/\s+/).map(x => x.replace(/^\\/, ''));
-      if (output.length === 1) rules.push({ kind: 'sub', feature: tag, input, output: output[0] });
-      return '';
-    });
-  }
-  return rules;
+/** A path without its "." and ".." steps. */
+export const tidyPath = (path) => { const out = []; path.split(/[\\/]/).forEach((x) => { if (x === '..') out.pop(); else if (x && x !== '.') out.push(x); }); return out.join('/'); };
+/**
+ * Feature code with the files it includes put in.
+ * @param {(name: string, from: string) => { text: string, dir: string }|null} find  an included file; `from` is the folder of the one that asks
+ * @returns {{ code: string, places: string[], missing: { line: number, message: string }[] }} places: where each line came from
+ */
+const withIncludes = (text, find) => {
+  const code = []; const places = []; const missing = [];
+  const add = (src, name, dir, depth) => src.replace(/\r\n?/g, '\n').split('\n').forEach((l, i) => {
+    const put = (s) => { code.push(s); places.push(`${name ? `${name} ` : ''}line ${i + 1}`); };
+    const m = /^(.*?)\binclude\s*\(([^)]*)\)\s*;?(.*)$/.exec(l.replace(/#.*$/, '')); if (!m) { put(l); return; }
+    put(m[1]); const want = m[2].trim(); const got = depth < 8 ? find(want, dir) : null;
+    if (got) add(got.text, want, got.dir, depth + 1); else missing.push({ line: code.length, message: `The file ${want} is not here.` });
+    if (m[3].trim()) put(m[3]);
+  });
+  add(text, '', '', 0);
+  return { code: code.join('\n'), places, missing };
+};
+/** What feature code held that could not be read, as one note. `places` names the lines (see withIncludes). */
+export const feaNote = (problems, places = null) => {
+  if (!problems.length) return [];
+  const all = [...new Set(problems.map(x => (places ? `${places[x.line - 1] || `line ${x.line}`}: ${x.message}` : x.message).replace(/[.;]$/, '')))];
+  return [`Some of the feature code was left out (${all.slice(0, 5).join('; ')}${all.length > 5 ? `; and ${all.length - 5} more` : ''}).`];
 };
 
 // ---------------------------------------------------------------------------
@@ -328,6 +336,11 @@ const FS_BITS = [1, 2, 3, 8, 9];
 const LAYOUT = ['GSUB', 'GPOS', 'GDEF', 'kern'];
 // and those of vertical text, with the baselines, and the font's languages
 const OTHERS = ['vhea', 'vmtx', 'BASE', 'meta'];
+// colours and pictures the Studio keeps as they came, and formulas: they go by glyph number
+const BY_NUMBER = ['COLR', 'CPAL', 'sbix', 'CBDT', 'CBLC', 'SVG ', 'MATH'];
+const KEPT_NAMES = { COLR: 'colours', sbix: 'pictures', CBDT: 'pictures', 'SVG ': 'pictures', MATH: 'formula data' };
+const keptWords = (tags) => [...new Set(tags.map(t => KEPT_NAMES[t]).filter(Boolean))].join(', ').replace(/, ([^,]*)$/, ' and $1');
+const binOf = (t) => `data/com.glyphscopex/${t.trim()}.bin`;
 /** Each glyph's height in vertical text, or null for a font without vertical metrics. */
 const heightsOf = (p) => {
   if (!(p.raw.vhea?.length >= 36) || !p.raw.vmtx) return null;
@@ -400,7 +413,26 @@ const vheaInfo = (p) => {
   return { openTypeVheaVertTypoAscender: at(4), openTypeVheaVertTypoDescender: at(6), openTypeVheaVertTypoLineGap: at(8), openTypeVheaCaretSlopeRise: at(18), openTypeVheaCaretSlopeRun: at(20), openTypeVheaCaretOffset: at(22) };
 };
 
-/** Anchors for every glyph: the font's own mark positions and the project's groups. */
+/** What readFontAnchors leaves: marks on the letters of ligatures (GPOS type 5) and the places where letters join (type 3), by glyph id. */
+const joinAnchors = (gpos) => {
+  const marks = []; const joins = new Map(); if (!gpos) return { marks, joins };
+  const v = new DataView(gpos.buffer, gpos.byteOffset, gpos.byteLength); const u16 = (q) => v.getUint16(q); const at = (q) => [v.getInt16(q + 2), v.getInt16(q + 4)];
+  readLayout(gpos, 'GPOS').lookups.forEach((look, li) => look.subtables.forEach((s, si) => {
+    if (look.type === 3 && u16(s) === 1) readCoverage(gpos, s + u16(s + 2)).forEach((g, i) => {
+      const [entry, exit] = [u16(s + 6 + i * 4), u16(s + 8 + i * 4)]; if (!joins.has(g)) joins.set(g, { ...(entry && { entry: at(s + entry) }), ...(exit && { exit: at(s + exit) }) });
+    });
+    if (look.type !== 5 || u16(s) !== 1) return;
+    const key = `L${li}${si ? `s${si}` : ''}c`; const n = u16(s + 6); const ma = s + u16(s + 8); const la = s + u16(s + 10);
+    readCoverage(gpos, s + u16(s + 2)).forEach((g, i) => marks.push([g, `_${key}${u16(ma + 2 + i * 4)}`, at(ma + u16(ma + 4 + i * 4))]));
+    readCoverage(gpos, s + u16(s + 4)).forEach((g, i) => {
+      const lig = la + u16(la + 2 + i * 2);
+      for (let c = 0, m = u16(lig); c < m; c++) for (let k = 0; k < n; k++) { const off = u16(lig + 2 + (c * n + k) * 2); if (off) marks.push([g, `${key}${k}_${c + 1}`, at(lig + off)]); }
+    });
+  }));
+  return { marks, joins };
+};
+
+/** Anchors for every glyph: the font's own mark positions and joins, and the project's. */
 const anchorsByGlyph = (p) => {
   const out = new Map();
   const put = (gid, a) => { if (gid === undefined || gid < 0) return; (out.get(gid) || out.set(gid, []).get(gid)).push(a); };
@@ -409,11 +441,16 @@ const anchorsByGlyph = (p) => {
     s.marks.forEach(({ cls, at }, g) => put(g, { name: `_${key(cls)}`, x: at[0], y: at[1] }));
     s.bases.forEach((list, g) => list.forEach((at, cls) => { if (at) put(g, { name: key(cls), x: at[0], y: at[1] }); }));
   });
+  // a copy or a small capital carries the font's marks where its letter does
+  const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); }); const placed = new Map(out);
+  p.glyphs.forEach((g, i) => { const l = !g.removed && g.meta?.like; if (l && !placed.has(i)) placed.get(at.get(l.glyph))?.slice().forEach(a => put(i, { ...a, ...(l.x && { x: Math.round(a.x * l.x[0] + l.x[1]), y: Math.round(a.y * l.y[0] + l.y[1]) }) })); });
+  const own = joinAnchors(p.raw.GPOS); own.marks.forEach(([g, name, [x, y]]) => put(g, { name, x, y }));
+  p.glyphs.forEach((g, i) => { const c = g.meta?.curs || own.joins.get(i); ['entry', 'exit'].forEach((name) => { if (c?.[name]) put(i, { name, x: c[name][0], y: c[name][1] }); }); });
   const gidOf = new Map(); p.glyphs.forEach((g, i) => { if (!gidOf.has(g.name)) gidOf.set(g.name, i); });
   (p.anchors || []).forEach(c => {
     const nm = (c.name || 'anchor').replace(/[^A-Za-z0-9_.-]+/g, '_');
     Object.entries(c.marks || {}).forEach(([n, at]) => put(gidOf.get(n), { name: `_${nm}`, x: at[0], y: at[1] }));
-    Object.entries(c.bases || {}).forEach(([n, at]) => put(gidOf.get(n), { name: nm, x: at[0], y: at[1] }));
+    Object.entries(c.bases || {}).forEach(([n, a]) => { const each = ligPlaces(c, n); if (each) each.forEach(([x, y], i) => put(gidOf.get(n), { name: `${nm}_${i + 1}`, x, y })); else put(gidOf.get(n), { name: nm, x: a[0], y: a[1] }); });
   });
   return out;
 };
@@ -467,6 +504,7 @@ export const projectToUfo = (project) => {
     openTypeOS2TypoAscender: os2.sTypoAscender, openTypeOS2TypoDescender: os2.sTypoDescender, openTypeOS2TypoLineGap: os2.sTypoLineGap,
     openTypeOS2WinAscent: os2.usWinAscent, openTypeOS2WinDescent: os2.usWinDescent,
     openTypeOS2WeightClass: os2.usWeightClass, openTypeOS2WidthClass: os2.usWidthClass,
+    openTypeOS2FamilyClass: os2.sFamilyClass ? [(os2.sFamilyClass >> 8) & 255, os2.sFamilyClass & 255] : undefined,
     openTypeOS2VendorID: (os2.achVendID || '').trim() || undefined, openTypeOS2Type: fsBits,
     openTypeOS2Selection: [7, 8, 9].filter(b => os2.fsSelection & (1 << b)),
     openTypeOS2Panose: os2.panose, openTypeOS2UnicodeRanges: bitsOf(os2.ulUnicodeRange, 128), openTypeOS2CodePageRanges: bitsOf(os2.ulCodePageRange, 64),
@@ -509,7 +547,9 @@ export const projectToUfo = (project) => {
   if (made) notes.push(`${made} rule${made === 1 ? '' : 's'} from the Design page (forms in turn, at the start or end of a word, or fitted) can't be written as feature code: other apps won't see ${made === 1 ? 'it' : 'them'}.`);
   if (p.raw.GPOS) notes.push('Kerning is in kerning.plist and mark positions are anchors in the glyphs; the font\'s own GPOS is kept under data/.');
   // the font's own layout tables, for a UFO that comes back here
-  [...LAYOUT, ...OTHERS].forEach(t => { if (p.raw[t]) add(`data/com.glyphscopex/${t}.bin`, p.raw[t].slice()); });
+  [...LAYOUT, ...OTHERS, ...BY_NUMBER].forEach(t => { if (p.raw[t]) add(binOf(t), p.raw[t].slice()); });
+  const kept = keptWords(BY_NUMBER.filter(t => p.raw[t]));
+  if (kept) notes.push(`The font's ${kept} are kept under data/ for GlyphScopeX: other apps won't see them.`);
   if (p.cmapOptions?.uvs) add('data/com.glyphscopex/uvs.bin', p.cmapOptions.uvs.slice());
   if (p.raw.fvar) notes.push('A UFO holds one style: this one has the variable font\'s default style only.');
   // colour layers as ufo2ft reads them (fontmake builds COLR/CPAL from these)
@@ -529,6 +569,7 @@ export const projectToUfo = (project) => {
     // the tables under data/ count deleted glyphs too: their places are kept as empty names
     'com.glyphscopex.slots': p.glyphs.map((g) => { if (g.removed || slots.has(g.name)) return ''; slots.add(g.name); return g.name; }),
     ...(p.cmapOptions?.symbol ? { 'com.glyphscopex.symbolFont': true } : {}),
+    'public.unicodeVariationSequences': sequencesOf(p) || undefined,
     'com.glyphscopex.featuresHash': textHash(fea),
     'com.glyphscopex.kerningHash': kerningHash(kerning, groups),
     'com.glyphscopex.anchorsHash': anchorsHash(p.glyphs.map((g, i) => [g.name, g.removed ? [] : anchors.get(i) || []])),
@@ -537,6 +578,22 @@ export const projectToUfo = (project) => {
     'com.glyphscopex.anchors': JSON.stringify(p.anchors || []),
   }));
   return { folder, files, notes };
+};
+const hexOf = (cp) => cp.toString(16).toUpperCase().padStart(4, '0');
+/** The project's variation sequences as lib.plist has them, { FE00: { 0061: glyph name } }, or null. */
+const sequencesOf = (p) => {
+  let list = []; try { list = p.cmapOptions?.uvs ? readUvs(p.cmapOptions.uvs) : []; } catch { /* damaged: left out */ }
+  const usual = new Map(); p.glyphs.forEach(g => g.unicodes.forEach((cp) => { if (!usual.has(cp)) usual.set(cp, g.name); })); const out = {};
+  list.forEach(([vs, cp, gid]) => { const g = gid === null ? null : p.glyphs[gid]; const name = gid === null ? usual.get(cp) : g?.removed ? undefined : g?.name; if (name) (out[hexOf(vs)] ||= {})[hexOf(cp)] = name; });
+  return Object.keys(out).length ? out : null;
+};
+/** And back: a cmap subtable for this project's glyphs. */
+const sequencesFrom = (p, given) => {
+  const ids = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !ids.has(g.name)) ids.set(g.name, i); });
+  return writeUvs(Object.entries(given).flatMap(([vs, map]) => Object.entries(map || {}).flatMap(([hex, name]) => {
+    const cp = parseInt(hex, 16); const gid = ids.get(name); const sel = parseInt(vs, 16);
+    return gid === undefined || !Number.isFinite(cp) || !Number.isFinite(sel) ? [] : [[sel, cp, p.glyphs[gid].unicodes.includes(cp) ? null : gid]];
+  })));
 };
 const bitsOf = (words, count) => { const out = []; for (let b = 0; b < count; b++) if ((words?.[b >> 5] >>> (b & 31)) & 1) out.push(b); return out; };
 const wordsOf = (bits, count) => { const w = new Array(count / 32).fill(0); (bits || []).forEach(b => { if (b >= 0 && b < count) w[b >> 5] = (w[b >> 5] | (1 << (b & 31))) >>> 0; }); return w; };
@@ -608,16 +665,21 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   }
 
   if (sameGlyphs) {
-    OTHERS.forEach(t => { const b = read(`data/com.glyphscopex/${t}.bin`); if (b) p.raw[t] = b.slice(); });
+    [...OTHERS, ...BY_NUMBER].forEach(t => { const b = read(binOf(t)); if (b) p.raw[t] = b.slice(); });
     const uvs = read('data/com.glyphscopex/uvs.bin'); if (uvs) p = { ...p, cmapOptions: { ...p.cmapOptions, uvs: uvs.slice() } };
+  } else {
+    const lost = keptWords(BY_NUMBER.filter(t => read(binOf(t))));
+    if (lost) notes.push(`Glyphs were added, taken out or put in another order in another app, so the font’s own ${lost} no longer fit and were left out.`);
   }
+  const sequences = lib['public.unicodeVariationSequences'];
+  if (sequences && typeof sequences === 'object' && steady(sequences) !== steady(sequencesOf(p))) p = { ...p, cmapOptions: { ...p.cmapOptions, uvs: sequencesFrom(p, sequences) } };
   // heights changed in another app, or written there, win over the kept ones
   const heights = heightsOf(p);
   p = { ...p, glyphs: p.glyphs.map((g, i) => { const h = glifs.get(g.name)?.height; return h && Math.round(h) !== (heights ? heights[i] : p.upm) ? { ...g, meta: { ...(g.meta || {}), vadvance: Math.round(h) } } : g; }) };
   if (lib['com.glyphscopex.symbolFont'] === true) p = { ...p, cmapOptions: { ...p.cmapOptions, symbol: true } };
 
   // layout: the tables a GlyphScopeX UFO carries, while its feature code is as written
-  const fea = text('features.fea') || '';
+  const fea = text('features.fea') || ''; let coded = null; // what the feature code says, when it is read
   const ours = lib['com.glyphscopex.featuresHash'] && lib['com.glyphscopex.featuresHash'] === textHash(fea);
   const gidByName = new Map(p.glyphs.map((g, i) => [g.name, i]));
   const kerning = plist('kerning.plist') || {};
@@ -633,20 +695,27 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
     // in older UFOs a kerning rule was added to the font's own pair
     if (!slots) p.rules = p.rules.map(r => (r.kind === 'kern' && r.adds === undefined ? { ...r, adds: true } : r));
   } else {
-    // simple substitutions from the feature code, kerning and anchors as the project's own
-    const rules = feaToRules(fea).filter(r => [...r.input, r.output].every(n => gidByName.has(n)));
-    if (fea.trim() && /\b(?:sub|substitute|pos|position)\b/.test(fea)) {
-      const all = (fea.match(/\b(?:sub|substitute)\b/g) || []).length;
-      const left = all - rules.length;
-      if (left > 0) notes.push(`${left} rule${left === 1 ? '' : 's'} in features.fea ${left === 1 ? 'is' : 'are'} beyond the simple “sub … by …;” kind and ${left === 1 ? 'was' : 'were'} left out.`);
-    }
-    p.rules = rules;
+    // the rules of the feature code, kerning and anchors as the project's own; an included file is
+    // looked for from the folder the UFO is in, then from the UFO's own, then beside the file that asks
+    const { code, places, missing } = withIncludes(fea, (name, from) => {
+      for (const dir of [`${root}../`, root, from]) { const path = tidyPath(dir + name); const key = files.has(path) ? path : files.has(`/${path}`) ? `/${path}` : null; if (key) return { text: dec.decode(files.get(key)), dir: path.slice(0, path.lastIndexOf('/') + 1) }; }
+      return null;
+    });
+    coded = parseFea(code, p); const kerned = Object.keys(kerning).length && Object.keys(coded.kerning).length;
+    p = { ...p, rules: applyFea({ ...p, rules: [] }, coded).rules };
+    notes.push(...feaNote([...missing, ...coded.problems].sort((a, b) => a.line - b.line), places));
+    if (kerned) notes.push('The kerning written in the feature code was left out: the one in kerning.plist is used.');
   }
   if (!samePlaces) {
     const { kernAdds, ...design } = sourceOf(p); // eslint-disable-line no-unused-vars
     const found = kerningFrom(kerning, groups, gidByName);
+    if (coded) {
+      const byCode = !Object.keys(found.kerning).length;
+      found.groups = { ...coded.classes, ...(byCode && coded.groups), ...found.groups }; if (byCode) found.kerning = coded.kerning;
+    }
     if (Object.keys(found.kerning).length || Object.keys(found.groups).length || p.design) p = setKerning(setSource({ ...p, design }, { groups: found.groups }), found.kerning);
     p.anchors = anchorsFromGlyphs(order, glifs);
+    p = joinsFromGlyphs(p, glifs);
     if (ours && sameGlyphs && (read('data/com.glyphscopex/GPOS.bin') || read('data/com.glyphscopex/kern.bin'))) notes.push('Kerning or anchors were changed in another app: those are used, and the font’s own GPOS and kern tables were left out.');
   }
   return { project: p, notes };
@@ -709,6 +778,7 @@ export const partsToProject = async ({ info, order, glifs, notes = [] }, { creat
   if (info.openTypeOS2WeightClass) os2.usWeightClass = info.openTypeOS2WeightClass;
   if (info.openTypeOS2WidthClass) os2.usWidthClass = info.openTypeOS2WidthClass;
   if (info.openTypeOS2VendorID) os2.achVendID = String(info.openTypeOS2VendorID).slice(0, 4).padEnd(4, ' ');
+  if (Array.isArray(info.openTypeOS2FamilyClass)) os2.sFamilyClass = ((info.openTypeOS2FamilyClass[0] & 255) << 8) | (info.openTypeOS2FamilyClass[1] & 255);
   if (Array.isArray(info.openTypeOS2Type)) os2.fsType = info.openTypeOS2Type.reduce((s, b) => s | (1 << b), 0);
   if (Array.isArray(info.openTypeOS2Panose) && info.openTypeOS2Panose.length === 10) os2.panose = info.openTypeOS2Panose;
   if (Array.isArray(info.openTypeOS2UnicodeRanges)) os2.ulUnicodeRange = wordsOf(info.openTypeOS2UnicodeRanges, 128);
@@ -738,10 +808,27 @@ export const partsToProject = async ({ info, order, glifs, notes = [] }, { creat
   return p;
 };
 
+/** The places where letters join, from anchors called entry and exit. A source without any leaves the project's as they are. */
+export const joinsFromGlyphs = (p, glifs) => {
+  const of = (name) => { const list = (glifs.get(name)?.anchors || []).filter(a => a.name === 'entry' || a.name === 'exit'); return list.length ? Object.fromEntries(list.map(a => [a.name, [Math.round(a.x), Math.round(a.y)]])) : undefined; };
+  if (!p.glyphs.some(g => of(g.name))) return p;
+  return { ...p, glyphs: p.glyphs.map((g) => { const curs = of(g.name); return curs || g.meta?.curs ? { ...g, meta: cleanMeta({ ...(g.meta || {}), curs }) || undefined } : g; }) };
+};
+
 /** Mark groups from named anchors: "top" on letters with "_top" on marks make one group. */
 export const anchorsFromGlyphs = (order, glifs) => {
+    // a ligature has top_1, top_2…, one for each letter: kept in `ligs`, with the last letter's as its place in the group
+    const wanted = new Set(order.flatMap(n => (glifs.get(n)?.anchors || []).filter(a => a.name.startsWith('_')).map(a => a.name.slice(1)))); const ligs = new Map();
+    const anchorsOf = (n) => {
+      const list = glifs.get(n)?.anchors || []; const last = new Map(); const each = {};
+      list.forEach((a) => { const m = /^([^_].*)_([1-9]\d?)$/.exec(a.name); if (!m || wanted.has(a.name) || !wanted.has(m[1]) || list.some(x => x.name === m[1])) return;
+        const [, key, nth] = m; (each[key] ||= [])[nth - 1] = [Math.round(a.x), Math.round(a.y)]; if (!(last.get(key)?.at > +nth)) last.set(key, { at: +nth, a }); });
+      if (!last.size) return list;
+      Object.entries(each).forEach(([key, l]) => { if (l.length > 1) (ligs.get(key) || ligs.set(key, {}).get(key))[n] = Array.from(l, x => x || null); });
+      return [...list, ...[...last].map(([name, { a }]) => ({ ...a, name }))];
+    };
     const byName = new Map();
-    order.forEach(n => (glifs.get(n)?.anchors || []).forEach(a => {
+    order.forEach(n => anchorsOf(n).forEach(a => {
       const mark = a.name.startsWith('_'); const key = mark ? a.name.slice(1) : a.name;
       if (!key) return;
       const grp = byName.get(key) || byName.set(key, { marks: {}, bases: {}, baseIsMark: false }).get(key);
@@ -753,7 +840,7 @@ export const anchorsFromGlyphs = (order, glifs) => {
       const letters = Object.fromEntries(Object.entries(g.bases).filter(([n]) => !isMark(n)));
       const marksAsBases = Object.fromEntries(Object.entries(g.bases).filter(([n]) => isMark(n)));
       const out = [];
-      if (Object.keys(letters).length) out.push({ id: `u${id++}`, name: key, kind: 'base', marks: g.marks, bases: letters });
+      if (Object.keys(letters).length) out.push({ id: `u${id++}`, name: key, kind: 'base', marks: g.marks, bases: letters, ...(ligs.has(key) && { ligs: ligs.get(key) }) });
       if (Object.keys(marksAsBases).length) out.push({ id: `u${id++}`, name: `${key} on marks`, kind: 'mark', marks: g.marks, bases: marksAsBases });
       return out;
     });

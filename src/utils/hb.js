@@ -9,10 +9,15 @@
 import hbWasmBase64 from 'harfbuzzjs/dist/harfbuzz.wasm?base64';
 import subsetWasmBase64 from 'harfbuzzjs/dist/harfbuzz-subset.wasm?base64';
 import { splitScriptRuns, visualRunOrder } from './scriptRuns';
-import { kernAsGposFile, dropLostVariations } from '../fontlab/engine/layoutMerge';
+import { kernAsGposFile, dropLostVariations, readLayout, writeLayout } from '../fontlab/engine/layoutMerge';
 import { readSfnt, writeSfnt } from '../fontlab/engine/sfnt';
 import { readCmap, writeCmap } from '../fontlab/engine/tables/cmap';
-import { colorParts, subsetColr } from '../fontlab/engine/colorGradients';
+import { colorParts, colrStore, subsetColr } from '../fontlab/engine/colorGradients';
+import { subsetSbix, subsetCbdt, subsetSvg } from '../fontlab/engine/tables/pictures';
+import { normalPlace, readIndexMap, readStore } from '../fontlab/engine/varStore';
+import { readFvar } from '../fontlab/engine/variable';
+import { gdefWithStore } from '../fontlab/engine/varLayout';
+import { Writer } from '../fontlab/engine/binary';
 
 const base64ToBytes = (b64) => {
   const bin = atob(b64);
@@ -308,7 +313,9 @@ export const subsetFont = async (buffer, { split = true, ...opts } = {}) => {
   if (tables.has('fvar') && tables.has('GPOS')) try { const mended = dropLostVariations(own.get('GPOS'), own.get('GDEF')); if (mended) { own.set('GPOS', mended); source = writeSfnt(own, kind); } } catch { /* unreadable: as it is */ }
   const cmap = own.has('cmap') ? readCmap(own.get('cmap')) : null;
   if (split && cmap && !opts.all && opts.unicodes) opts = { ...opts, unicodes: shapedAs(opts.unicodes, cmap.map) };
-  if (!tables.has('COLR') || !tables.has('CPAL')) {
+  const place = newDefault(own, opts); const colored = tables.has('COLR') && tables.has('CPAL');
+  const pictured = ['sbix', 'CBDT', 'SVG '].some(t => own.has(t)); const widths = !!place && own.has('CFF2') && own.has('HVAR');
+  if (!colored && !pictured && !widths) {
     const result = await runSubset(source, opts);
     if (!cmap?.map.size || sfntTables(new Uint8Array(result)).has('cmap')) return result;
     const { tables: made, flavor } = readSfnt(result);
@@ -316,21 +323,76 @@ export const subsetFont = async (buffer, { split = true, ...opts } = {}) => {
     return writeSfnt(made, flavor);
   }
 
-  // This build leaves the colour tables out, so they are made again for the glyphs that are kept
-  const colr = own.get('COLR');
+  // This build leaves the colour tables and the pictures out, so they are made again for the glyphs that are kept
+  const colr = colored ? own.get('COLR') : null;
   let ids = null; let glyphIds = new Set(opts.glyphIds || []);
   if (opts.all) ids = new Map(Array.from({ length: glyphCount(own) }, (_, i) => [i, i]));
   else for (;;) { // the kept glyphs can bring colour layers, and those (by the font's rules) more glyphs
     ids = await keptGlyphs(source, { ...opts, glyphIds });
-    const missing = [...colorParts(colr, ids.keys())].filter(g => !ids.has(g) && !glyphIds.has(g));
+    const missing = !colr ? [] : [...colorParts(colr, ids.keys())].filter(g => !ids.has(g) && !glyphIds.has(g));
     if (!missing.length) break;
     glyphIds = new Set([...glyphIds, ...missing]);
   }
   const { tables: out, flavor } = readSfnt(await runSubset(source, { ...opts, glyphIds }));
-  const made = subsetColr(colr, ids);
-  if (made) { out.set('COLR', made); out.set('CPAL', own.get('CPAL')); }
+  if (colr) {
+    const made = subsetColr(colr, ids, place && colrStore(colr) ? await variedColours(source, colr, ids, place, opts, out.has('fvar')) : null);
+    if (made) { out.set('COLR', made); out.set('CPAL', own.get('CPAL')); }
+  }
+  if (pictured) await keepPictures(own, out, ids);
+  if (widths) moveWidths(own, out, ids, place);
   if (cmap?.map.size && !out.has('cmap')) out.set('cmap', keptCmap(cmap, ids));
   return writeSfnt(out, flavor);
+};
+
+/** The place of the new default style in the old variation data, or null when no axis was fixed or narrowed. */
+const newDefault = (own, { pin, ranges }) => {
+  if (!own.has('fvar') || !(Object.keys(pin || {}).length || Object.keys(ranges || {}).length)) return null;
+  const { axes } = readFvar(own.get('fvar'));
+  return normalPlace(axes, own.get('avar'), Object.fromEntries(axes.map((a) => { const r = ranges?.[a.tag]; return [a.tag, pin?.[a.tag] ?? (r ? Math.max(r[0], Math.min(r[1], r[2] ?? a.default)) : a.default)]; })));
+};
+
+/** How the colours change when axes are fixed or narrowed (see subsetColr). `varies`: the new font has axes left. */
+const variedColours = async (source, colr, ids, place, opts, varies) => {
+  const at = colrStore(colr); const read = readStore(colr, at); const delta = (outer, inner) => read(outer, inner, place);
+  if (!varies) return { delta };
+  // HarfBuzz fits variation data to narrower axes, but not that of the colours: every value they use
+  // goes through it as the position of a glyph
+  const used = new Map(); subsetColr(colr, ids, { delta: () => 0, store: new Uint8Array(0), index: (o, i) => { used.set(`${o}:${i}`, [o, i]); return null; } });
+  const { tables, flavor } = readSfnt(source); const glyph = glyphCount(tables) > 1 ? 1 : 0;
+  const subtables = [...used.values()].map(([o, i]) => new Writer(22).u16(1).u16(10).u16(0x11).u16(0).u16(16).u16(1).u16(1).u16(glyph).u16(o).u16(i).u16(0x8000).toBytes());
+  if (!subtables.length) return { delta };
+  const lookups = []; for (let i = 0; i < subtables.length; i += 2000) lookups.push({ type: 1, subtables: subtables.slice(i, i + 2000) });
+  ['GSUB', 'COLR', 'CPAL', 'gvar', 'cvar', 'HVAR', 'MVAR', 'VVAR', 'STAT', 'sbix', 'CBDT', 'CBLC', 'SVG '].forEach(t => tables.delete(t));
+  tables.set('GPOS', writeLayout('GPOS', ['DFLT'], [{ tag: 'kern', lookups: lookups.map((_, i) => i) }], lookups)); tables.set('GDEF', gdefWithStore(null, colr.slice(at)));
+  const { tables: made } = readSfnt(await runSubset(writeSfnt(tables, flavor), { glyphIds: [glyph], pin: opts.pin, ranges: opts.ranges }));
+  const now = new Map(); const gdef = made.get('GDEF'); const store = gdef && u16At(gdef, 2) >= 3 ? new DataView(gdef.buffer, gdef.byteOffset, gdef.byteLength).getUint32(14) : 0;
+  if (!store || !made.has('GPOS')) return { delta }; // nothing varies any more
+  const gpos = made.get('GPOS'); const places = readLayout(gpos, 'GPOS').lookups.flatMap(l => l.subtables);
+  if (places.length !== used.size) throw new Error('The colours of this font could not be fitted to the narrower axes.');
+  [...used.keys()].forEach((key, i) => {
+    const s = places[i]; const form = u16At(gpos, s + 4); if (!(form & 0x10)) return; // no longer varies
+    const d = s + u16At(gpos, s + 6 + (form & 1 ? 2 : 0)); if (d !== s && u16At(gpos, d + 4) === 0x8000) now.set(key, [u16At(gpos, d), u16At(gpos, d + 2)]);
+  });
+  return { delta, store: gdef.slice(store), index: (o, i) => now.get(`${o}:${i}`) || null };
+};
+
+/** Pictures of the kept glyphs (sbix, CBDT, SVG), under their new numbers. */
+const keepPictures = async (own, out, ids) => {
+  if (own.has('sbix') && !out.has('sbix')) { const t = subsetSbix(own.get('sbix'), ids, glyphCount(out)); if (t) out.set('sbix', t); }
+  if (own.has('CBDT') && own.has('CBLC') && !out.has('CBDT')) { const t = subsetCbdt(own.get('CBLC'), own.get('CBDT'), ids); if (t) { out.set('CBLC', t.CBLC); out.set('CBDT', t.CBDT); } }
+  if (own.has('SVG ') && !out.has('SVG ')) { const t = await subsetSvg(own.get('SVG '), ids); if (t) out.set('SVG ', t); }
+};
+
+/** HarfBuzz leaves the widths of CFF2 fonts at the old default: they move to the new one. */
+const moveWidths = (own, out, ids, place) => {
+  const hvar = own.get('HVAR'); const at = new DataView(hvar.buffer, hvar.byteOffset, hvar.byteLength); const read = readStore(hvar, at.getUint32(4)); const map = readIndexMap(hvar, at.getUint32(8));
+  const n = glyphCount(out); const hhea = out.get('hhea').slice(); const hmtx = out.get('hmtx'); const m = u16At(hhea, 34); const w = new Writer(n * 4); const back = new Map([...ids].map(([a, b]) => [b, a])); let most = 0;
+  for (let g = 0; g < n; g++) {
+    const old = back.get(g); const adv = Math.max(0, Math.round(u16At(hmtx, Math.min(g, m - 1) * 4) + (old === undefined ? 0 : read(...map(old), place)))); most = Math.max(most, adv);
+    w.u16(adv).u16(u16At(hmtx, g < m ? g * 4 + 2 : m * 4 + (g - m) * 2));
+  }
+  hhea[10] = most >> 8; hhea[11] = most & 255; hhea[34] = n >> 8; hhea[35] = n & 255;
+  out.set('hmtx', w.toBytes()); out.set('hhea', hhea);
 };
 
 /** The character map of a symbol or old Macintosh font, which HarfBuzz leaves out, for the kept glyphs (`ids`: old → new, null when all are). */
@@ -344,11 +406,12 @@ const keptGlyphs = async (buffer, opts) => {
   if (tables.has('kern') && !tables.has('GPOS')) { const ids = await keptGlyphs(writeSfnt(new Map([...tables].filter(([t]) => t !== 'kern')), flavor), opts); return new Map([...ids.keys()].map(g => [g, g])); } // numbers stay (see runSubset)
   const hmtx = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { hmtx[i * 4] = i >> 8; hmtx[i * 4 + 1] = i & 255; }
   const hhea = tables.get('hhea').slice(); hhea[34] = n >> 8; hhea[35] = n & 255;
-  ['HVAR', 'gvar', 'avar', 'MVAR', 'cvar', 'COLR', 'CPAL'].forEach(t => tables.delete(t));
+  ['HVAR', 'gvar', 'avar', 'MVAR', 'cvar', 'COLR', 'CPAL', 'sbix', 'CBDT', 'CBLC', 'SVG '].forEach(t => tables.delete(t));
   tables.set('hmtx', hmtx); tables.set('hhea', hhea);
   const { tables: out } = readSfnt(await runSubset(writeSfnt(tables, flavor), opts));
   const count = glyphCount(out); const m = u16At(out.get('hhea'), 34); const w = out.get('hmtx');
-  return new Map(Array.from({ length: count }, (_, i) => [u16At(w, Math.min(i, m - 1) * 4), i]));
+  // with `keepIds` the glyphs left out have places too, 0 wide
+  return new Map(Array.from({ length: count }, (_, i) => [u16At(w, Math.min(i, m - 1) * 4), i]).filter(([g, i]) => g || !i));
 };
 
 const runSubset = async (buffer, { unicodes = [], glyphIds = [], pin = null, ranges = null, all = false, dropHinting = false, closure = true, keepIds = false } = {}) => {

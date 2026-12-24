@@ -2,7 +2,8 @@ import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import * as opentype from 'opentype.js';
 import { readGlyfTables, glyfShift, glyfVariator } from './glyfOutlines';
-import { writeSfnt } from '../fontlab/engine/sfnt';
+import { readSfnt, writeSfnt } from '../fontlab/engine/sfnt';
+import { readCmap, writeCmap } from '../fontlab/engine/tables/cmap';
 
 export function cn(...inputs) { return twMerge(clsx(inputs)); }
 
@@ -537,10 +538,30 @@ const hardenFont = (font, buffer) => {
   return font;
 };
 
+/** opentype.js looks for variations and private values that a static CFF2 font can do without (as fillCff2 in fontlab/engine/project.js). */
+const parseSfnt = (buffer) => {
+  const font = opentype.parse(buffer); const top = font.tables?.cff2?.topDict;
+  if (top) {
+    top._vstore ||= {};
+    (top._fdArray || []).forEach((fd) => { fd._privateDict ||= {}; fd._subrs ||= []; fd._subrsBias ||= 0; });
+  }
+  return font;
+};
+
+/** The font with its character map written the usual way, or null when it can't be read: opentype.js knows formats 0 (Macintosh), 4, 12 and 14 only. */
+const withUsualCmap = (buffer) => {
+  try {
+    const { tables, flavor } = readSfnt(buffer); const { map, symbol, uvs } = readCmap(tables.get('cmap')); if (!map.size) return null;
+    tables.set('cmap', writeCmap(map, { symbol, uvs })); return writeSfnt(tables, flavor);
+  } catch { return null; }
+};
+
 export const parseFontBuffer = (buffer) => {
   try {
-    return hardenFont(opentype.parse(buffer), buffer);
+    return hardenFont(parseSfnt(buffer), buffer);
   } catch (err) {
+    const plain = withUsualCmap(buffer);
+    if (plain) try { return hardenFont(parseSfnt(plain), plain); } catch { /* something else is wrong */ }
     const view = new DataView(buffer);
     const numTables = view.getUint16(4);
     for (let i = 0; i < numTables; i++) {
@@ -548,7 +569,7 @@ export const parseFontBuffer = (buffer) => {
       if (String.fromCharCode(...new Uint8Array(buffer, r, 4)) !== 'CPAL') continue;
       const copy = buffer.slice(0);
       new Uint8Array(copy).set([0x78, 0x50, 0x41, 0x4C], r); // 'xPAL': ignored by opentype.js
-      const font = hardenFont(opentype.parse(copy), buffer);
+      const font = hardenFont(parseSfnt(copy), buffer);
       try { font.tables.cpal = readCpal(buffer, view.getUint32(r + 8)); } catch { /* no colours */ }
       return font;
     }
@@ -1202,6 +1223,8 @@ const transformGlyph = (font, glyph, coords) => {
       return glyph;
     }
   }
+  // opentype.js can vary a CFF2 outline only once it has read the default one
+  if (font.tables.cff2) try { void glyph.path; } catch { /* said when it is drawn */ }
   const { advanceWidth, leftSideBearing } = glyph;
   let varied;
   try {

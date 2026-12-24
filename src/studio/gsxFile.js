@@ -30,13 +30,18 @@ export const downloadGsx = (doc) => {
   saveAs(new Blob([writeGsx(doc)], { type: 'application/json' }), `${stem}.gsx`);
 };
 
-/** Read a .gsx file: { project, name, sourceName, original }. */
+/** Read a .gsx file: { project, name, sourceName, original, lostOriginal }. */
 export const readGsxFile = async (file, { parseCff }) => {
-  let data = null;
-  try { data = JSON.parse(await file.text()); } catch { /* not JSON: said below */ }
-  if (data?.format !== 'gsx' || !data.font) throw new Error('this is not a GlyphScopeX Studio project');
+  const broken = () => new Error('the file is damaged or was not copied to its end. Download it or copy it again');
+  let data = null; const text = await file.text();
+  try { data = JSON.parse(text); } catch { if (/^\s*\{\s*"format"\s*:\s*"gsx"/.test(text)) throw broken(); /* else not JSON: said below */ }
+  if (data?.format !== 'gsx') throw new Error('this is not a GlyphScopeX Studio project');
   if (data.version > VERSION) throw new Error('it was made by a newer version of the Studio. Reload the page to get the newest one, then open it again');
-  return { project: await openProject(fromBase64(data.font), { parseCff }), name: data.name || '', sourceName: data.sourceName || '', original: data.original ? fromBase64(data.original) : null };
+  let project; try { project = await openProject(fromBase64(data.font || ''), { parseCff }); } catch (err) { console.error(err); throw broken(); }
+  // the drawings are worth more than the font they began from: without that they still open
+  let original = null; let lostOriginal = false;
+  try { original = data.original ? fromBase64(data.original) : null; } catch { lostOriginal = true; }
+  return { project, name: data.name || '', sourceName: data.sourceName || '', original, lostOriginal };
 };
 /** Just the project of a .gsx file. */
 export const readGsx = async (file, opts) => (await readGsxFile(file, opts)).project;

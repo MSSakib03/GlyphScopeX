@@ -6,10 +6,11 @@
 
 import { clearGlyphs, decompose, setOutline, setSpacing } from '../fontlab/engine/edits';
 import { masterAsProject, masterDrawnOut, mastersOf, setMasterGlyph } from '../fontlab/engine/masters';
-import { asLines, reverseContour, signedArea, wrongDirection } from '../fontlab/engine/outline';
+import { asLines, boundsOfContours, pointInPolygon, reverseContour, signedArea, wrongDirection } from '../fontlab/engine/outline';
 import { shapeAt } from '../fontlab/engine/canvasOps';
 import { resolveContours } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
+import { buildConjunct } from '../fontlab/engine/conjunctBuilder';
 
 export const MENUS = [
   { id: 'file', label: 'File' },
@@ -117,14 +118,44 @@ export const pickAgain = (before, after, sel) => {
   spots.forEach((want, ci) => { const same = at.get(whole(before[ci])); (same === undefined ? fresh : [same]).forEach(i => after[i].forEach((q, pi) => { if (want.has(spot(q))) out.add(`${i}:${pi}`); })); });
   return out;
 };
-/** A contour just drawn (number `ci`) adds ink whichever way round the hand went; only one that lies wholly in ink stays the hole it was drawn as. */
-export const asInk = (contours, ci) => {
-  const c = contours[ci];
-  if (!c || c.length < 3 || signedArea(c) <= 0 || !wrongDirection(contours).includes(ci)) return contours;
-  const rest = contours.filter((_, i) => i !== ci);
-  if (asLines(c).every(q => shapeAt(rest, q.x, q.y).length)) return contours;
-  return contours.map((x, i) => (i === ci ? reverseContour(x) : x));
+/** Places spread over the inside of a contour given as lines. */
+const spreadIn = (line) => {
+  const b = boundsOfContours([line]); const n = 14; const out = [];
+  for (let i = 1; i < n; i++) for (let k = 1; k < n; k++) { const x = b.xMin + ((b.xMax - b.xMin) * i) / n; const y = b.yMin + ((b.yMax - b.yMin) * k) / n; if (pointInPolygon(x, y, line)) out.push({ x, y }); }
+  return out;
 };
+/**
+ * A contour just drawn (number `ci`), whichever way round the hand went: it adds ink, or cuts a hole when there is
+ * nothing but ink under it (it could do nothing else there; round a counter it fills the counter).
+ * @returns {{ contours, hole: boolean }} the same contours when nothing had to be turned
+ */
+export const drawnShape = (contours, ci) => {
+  const c = contours[ci]; const area = c && c.length > 2 ? signedArea(c) : 0;
+  if (!area) return { contours, hole: false };
+  const rest = contours.filter((_, i) => i !== ci); const line = asLines(c); const under = (q) => shapeAt(rest, q.x, q.y);
+  const within = (area > 0) !== wrongDirection(contours).includes(ci); // in another shape, though it may touch its edge
+  const places = within || line.every(q => under(q).length) ? spreadIn(line) : [];
+  const hole = places.length > 0 && places.every(q => under(q).length);
+  const way = hole ? -Math.sign(signedArea(rest[under(places[0])[0]])) : -1; // ink goes clockwise, a hole against the shape it is in
+  return { contours: Math.sign(area) === way ? contours : contours.map((x, i) => (i === ci ? reverseContour(x) : x)), hole };
+};
+export const asInk = (contours, ci) => drawnShape(contours, ci).contours;
+/** The outline when the pen is put down in the middle of contour `ci`: one or two points hold no ink and go, more are a shape. */
+export const penLeft = (contours, ci) => {
+  const c = contours[ci]; if (!c) return { contours, label: '' };
+  if (c.length < 3) return { contours: contours.filter((_, i) => i !== ci), label: 'Removed an unfinished contour' };
+  const { contours: made, hole } = drawnShape(contours, ci); return { contours: made, label: hole ? 'Cut a hole' : 'Drew with the pen' };
+};
+/** Whether an outline is another moved as a whole. */
+const onlyMoved = (a, b) => { if (!a?.length || a.length !== b.length || !b[0].length) return false; const dx = b[0][0].x - a[0][0]?.x; const dy = b[0][0].y - a[0][0]?.y; return a.every((c, i) => c.length === b[i].length && c.every((q, k) => q.x + dx === b[i][k].x && q.y + dy === b[i][k].y)); };
+/**
+ * The conjuncts built since `at`, while the shape tools were not there to cut and join them, built again. The rest stay as
+ * they were saved. Each gets its description anew, so that this is not taken for a change by hand (followConjuncts).
+ */
+export const rebuildEarly = (p, at) => p.glyphs.reduce((acc, g, gid) => {
+  const conj = g.meta?.conjunct; const was = at.glyphs[gid]?.contours;
+  return g.removed || !conj || conj.live === false || !g.contours.length || g.contours === was || onlyMoved(was, g.contours) ? acc : buildConjunct(acc, gid, { ...conj });
+}, p);
 export { joinInMasters } from '../fontlab/engine/masters';
 
 // ---------------------------------------------------------------------------

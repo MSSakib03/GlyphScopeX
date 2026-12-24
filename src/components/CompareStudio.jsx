@@ -15,8 +15,9 @@ import { getHarfBuzz, layoutLine, linePathData } from '../utils/hb';
 import {
   codepointsOf, featuresOf, scriptNamesOf, splitSets, signedPercent, missingInLine, widestRatio, verticalMetrics, matchScales, glyphMeasures, glyphForCodepoint,
   widthDifferences, averageWidthRatio, coverageByBlock, fontFacts, metricRows, compareReportCsv, compareReportJson,
-  loadComparePrefs, saveComparePrefs, COMPARE_SAMPLES, keyDifferences, sharedSample, inBlock,
+  loadComparePrefs, saveComparePrefs, COMPARE_DEFAULTS, COMPARE_SAMPLES, keyDifferences, sharedSample, inBlock,
 } from '../utils/compare';
+import { ownSample } from '../utils/specimen';
 
 // A combining mark on its own sits on a dotted circle; controls and spaces read as nothing
 const shownChar = (cp) => {
@@ -28,9 +29,9 @@ const shownChar = (cp) => {
 // One colour per font: on screen through the theme's text colours, in downloads as fixed colours
 const TONES = [
   { text: 'text-brand-600 dark:text-brand-400', chip: 'bg-brand-50 text-brand-700 border-brand-200 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-900', hex: '#1e3a5f', label: 'A' },
-  { text: 'text-amber-600 dark:text-amber-400', chip: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900', hex: '#d97706', label: 'B' },
+  { text: 'text-amber-700 dark:text-amber-400', chip: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900', hex: '#d97706', label: 'B' },
   { text: 'text-rose-600 dark:text-rose-400', chip: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900', hex: '#e11d48', label: 'C' },
-  { text: 'text-teal-600 dark:text-teal-400', chip: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-900', hex: '#0d9488', label: 'D' },
+  { text: 'text-teal-700 dark:text-teal-400', chip: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-900', hex: '#0d9488', label: 'D' },
   { text: 'text-violet-600 dark:text-violet-400', chip: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900', hex: '#7c3aed', label: 'E' },
   { text: 'text-lime-700 dark:text-lime-400', chip: 'bg-lime-50 text-lime-700 border-lime-200 dark:bg-lime-950/40 dark:text-lime-300 dark:border-lime-900', hex: '#4d7c0f', label: 'F' },
 ];
@@ -108,7 +109,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const [prefs, setPrefs] = useState(loadComparePrefs);
   const set = (patch) => setPrefs(p => ({ ...p, ...patch }));
   useEffect(() => { saveComparePrefs(prefs); }, [prefs]);
-  const { mode, text, size, lineHeight, layout, match, guides, opacity, allFonts, glyphView, cellSize, glyphFilter, onlyDiffBlocks, blockOrder, fit } = prefs;
+  const { mode, size, lineHeight, layout, match, guides, opacity, allFonts, glyphView, cellSize, glyphFilter, onlyDiffBlocks, blockOrder, fit } = prefs;
   const [factsDiffOnly, setFactsDiffOnly] = useState(false);
   const [licenceOpen, setLicenceOpen] = useState(false);
   const [textCut, setTextCut] = useState(false); // the text just typed or pasted was longer than is kept
@@ -125,6 +126,11 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   // A font closed while this page is open: fall back to fonts still open, never the same one twice
   const a = fontList.find(f => f.id === aId) || fontList[0] || null;
   const b = fontList.find(f => f.id === bId && f.id !== a?.id) || fontList.find(f => f.id !== a?.id) || null;
+  // Nothing typed yet, and neither font can write the usual text: a sample of their own script
+  const text = useMemo(() => {
+    const usual = prefs.text === COMPARE_DEFAULTS.text; const [ownA, ownB] = usual && a && b ? [a, b].map(f => ownSample(f.fontObj, prefs.text)) : [];
+    return ownA && ownB ? ownA : prefs.text;
+  }, [prefs.text, a, b]);
   const coordsOf = (f) => (f && isVariableFont(f.fontObj) ? variations[f.id] || null : null);
   /** The style a variable font is set to, where it isn't its default. */
   const styleOf = (f) => { const c = coordsOf(f); return c && !isDefaultCoords(f.fontObj, c) ? getInstanceName(f.fontObj, c) || positionLabel(c) : ''; };
@@ -452,7 +458,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         <>
           <div className="space-y-1.5">
             <label htmlFor="cmp-sample" className={fieldLabel}>Sample text</label>
-            <textarea id="cmp-sample" value={text} onChange={(e) => setText(e.target.value)} rows={3} className={cn(fieldCls, 'resize-y')} />
+            <textarea id="cmp-sample" dir="auto" value={text} onChange={(e) => setText(e.target.value)} rows={3} className={cn(fieldCls, 'resize-y')} />
             {sampleChips}
           </div>
           {sizeSlider}
@@ -666,7 +672,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     <div className="space-y-3">
       {inline && <div className={cn(panelCls, 'p-3 space-y-3')}>
         <div className="space-y-1.5">
-          <textarea aria-label="Sample text" value={text} onChange={(e) => setText(e.target.value)} rows={2} className={cn(fieldCls, 'text-sm resize-y')} />
+          <textarea aria-label="Sample text" dir="auto" value={text} onChange={(e) => setText(e.target.value)} rows={2} className={cn(fieldCls, 'text-sm resize-y')} />
           {sampleChips}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-x-4 gap-y-3 items-end">
@@ -818,7 +824,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     const openBlock = (name) => showGlyphs('all', name);
     const bar = (n, total, i) => (
       <div>
-        <div className="tabular-nums">{n.toLocaleString()}{total ? <span className="text-gray-400"> / {total.toLocaleString()}</span> : ''}</div>
+        <div className="tabular-nums">{n.toLocaleString()}{total ? <span className="text-gray-500 dark:text-gray-400"> / {total.toLocaleString()}</span> : ''}</div>
         {total > 0 && <div className="mt-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden"><div className={cn('h-full rounded-full', i ? 'bg-amber-500' : 'bg-brand-600 dark:bg-brand-400')} style={{ width: `${Math.min(100, (n / total) * 100)}%` }} /></div>}
       </div>
     );
@@ -956,7 +962,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
                   <tr key={label} className="border-t border-gray-100 dark:border-gray-800">
                     <td className="px-3 py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
                     {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums', String(va) !== String(vb) ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{fmt(v)}</td>)}
-                    <td className={cn('px-2 sm:px-3 py-1.5 tabular-nums whitespace-nowrap', dl ? 'text-gray-800 dark:text-gray-200' : 'text-gray-400 dark:text-gray-600')}>{dl ? <>{dl}{UNIT_ROWS.has(label) && <span className="text-[10px] text-gray-400 dark:text-gray-500"> /1000</span>}</> : '–'}</td>
+                    <td className={cn('px-2 sm:px-3 py-1.5 tabular-nums whitespace-nowrap', dl ? 'text-gray-800 dark:text-gray-200' : 'text-gray-500 dark:text-gray-400')}>{dl ? <>{dl}{UNIT_ROWS.has(label) && <span className="text-[10px] text-gray-500 dark:text-gray-400"> /1000</span>}</> : '–'}</td>
                   </tr>
                 );
               })}
@@ -986,7 +992,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
           <div className="sticky -top-3 sm:-top-4 lg:-top-6 z-20 py-2 -my-2 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur-sm">
             <div role="tablist" aria-label="Comparison views" onKeyDown={tabKeys} className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
               {MODES.map(({ value: v, label, icon, title }) => { const Icon = icon; return (
-                <button key={v} type="button" role="tab" id={`cmp-tab-${v}`} aria-controls="cmp-panel" aria-selected={mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => set({ mode: v })} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200')}>
+                <button key={v} type="button" role="tab" id={`cmp-tab-${v}`} aria-controls="cmp-panel" aria-selected={mode === v} tabIndex={mode === v ? 0 : -1} onClick={() => set({ mode: v })} title={title} className={cn('flex-1 min-w-0 rounded-md flex items-center justify-center gap-1.5 px-1 py-1.5 text-[11px] sm:text-xs font-medium transition-all', mode === v ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-600 dark:text-brand-300' : 'text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200')}>
                   <Icon size={13} className="shrink-0 max-[420px]:hidden" /><span className="truncate">{label}</span>
                 </button>
               ); })}

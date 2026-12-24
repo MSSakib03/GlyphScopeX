@@ -50,7 +50,7 @@
       "short": "Make a Bangla font",
       "summary": "From the first letter to conjuncts and a font file you can install.",
       "alternate": "/bangla-font-toiri",
-      "updated": "2026-12-23"
+      "updated": "2026-12-24"
     },
     {
       "path": "/handwriting-to-font",
@@ -59,7 +59,7 @@
       "description": "Write the letters on paper, take a photo and get a font you can type with. Works for English, Bangla and other scripts, with no template and no upload.",
       "short": "Turn your handwriting into a font",
       "summary": "From a photo of a notebook page to a font you can install.",
-      "updated": "2026-12-23"
+      "updated": "2026-12-24"
     },
     {
       "path": "/font-to-svg",
@@ -68,7 +68,7 @@
       "description": "Turn the glyphs of a TTF, OTF, WOFF or WOFF2 font into separate SVG or PNG files, one at a time or all together in a ZIP. In the browser, nothing uploaded.",
       "short": "Turn a font into SVG or PNG files",
       "summary": "One glyph, a selection or the whole font, named the way you want.",
-      "updated": "2026-12-23"
+      "updated": "2026-12-24"
     },
     {
       "path": "/merge-fonts",
@@ -77,7 +77,7 @@
       "description": "Join two fonts into one file in the browser: add English letters to a Bangla font, or any script to another, matched in size, with kerning and shaping kept.",
       "short": "Join two fonts into one",
       "summary": "English letters in a Bangla font, or any two scripts, matched in size.",
-      "updated": "2026-12-23"
+      "updated": "2026-12-24"
     },
     {
       "path": "/ttf-to-woff2",
@@ -86,7 +86,7 @@
       "description": "Convert TTF or OTF to WOFF2 in the browser, get the CSS, and make the font smaller by keeping only the characters you use, with shaping rules intact.",
       "short": "Convert TTF to WOFF2 and make it smaller",
       "summary": "A webfont kit, a subset, and the CSS to go with them.",
-      "updated": "2026-12-23"
+      "updated": "2026-12-24"
     },
     {
       "path": "/bangla-font-toiri",
@@ -97,7 +97,7 @@
       "description": "ব্রাউজারেই নিজের বাংলা ফন্ট বানান। অক্ষর আঁকা বা খাতার ছবি থেকে নেওয়া, যুক্তাক্ষর তৈরি, পরীক্ষা ও TTF ফাইল নামানো, ধাপে ধাপে।",
       "short": "বাংলা ফন্ট তৈরি করার নিয়ম",
       "summary": "প্রথম অক্ষর থেকে যুক্তাক্ষর ও ফন্ট ফাইল পর্যন্ত।",
-      "updated": "2026-12-23"
+      "updated": "2026-12-24"
     }
   ],
   "index": {

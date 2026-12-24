@@ -9,7 +9,8 @@ import { Button, DialogPanel, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { imageToMask, inkMask, segmentSheet, traceSheetBox } from '../fontlab/engine/imageTrace';
-import { putGlyph, setOutline, setSpacing, setGlyphProps } from '../fontlab/engine/edits';
+import { putGlyph } from '../fontlab/engine/edits';
+import { putTraced } from './tracedGlyph';
 import { pageScale, letterSides } from '../fontlab/engine/pictureFit';
 import { needsDrawing } from './glyphSets';
 import { sheetLetters, useEscape } from './toolHelpers';
@@ -168,13 +169,13 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
       for (let i = 0; i < count; i++) {
         const cp = letters[i].codePointAt(0);
         let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(cp));
-        if (gid < 0) ({ project: p, gid } = putGlyph(p, { unicodes: [cp] }));
+        const added = gid < 0;
+        if (added) ({ project: p, gid } = putGlyph(p, { unicodes: [cp] }));
         const { box, line } = boxes[i];
         const sb = letterSides(p, cp);
         const r = traceSheetBox(mask.mask, mask.width, mask.height, box, line, { unitsPerPixel, sidebearing: sb, advance: p.upm, middle, labels: seg.labels });
         if (!r.contours.length) continue;
-        p = setOutline(p, gid, { contours: roundContours(r.contours), components: [] });
-        p = line.vertical ? setGlyphProps(p, gid, { advance: r.advance }) : setSpacing(p, gid, { lsb: sb, rsb: sb });
+        p = putTraced(p, gid, roundContours(r.contours), { cp, added, vertical: !!line.vertical, advance: r.advance });
         set++;
       }
       return p;
@@ -268,10 +269,10 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
             <textarea rows={2} value={chars} onChange={(e) => setChars(e.target.value)} placeholder="abc কখগ ابت 永字 ᠠᠡᠢ" className={cn(fieldCls, 'mt-1 text-sm')} />
           </label>
           {empty.length > MANY && !chars.trim() && <p className="text-xs text-gray-500 dark:text-gray-400">{t('{n} characters of this font have no drawing yet: type the ones on this sheet.', { n: empty.length.toLocaleString() })}</p>}
-          {loose && <p className="text-xs text-amber-600 dark:text-amber-400">{t('A mark typed after a letter counts as a box of its own.')}</p>}
-          {replacing > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">{t(replacing === 1 ? '1 letter is drawn already; its outline will be replaced (you can undo).' : '{n} letters are drawn already; their outlines will be replaced (you can undo).', { n: replacing })}</p>}
+          {loose && <p className="text-xs text-amber-700 dark:text-amber-400">{t('A mark typed after a letter counts as a box of its own.')}</p>}
+          {replacing > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">{t(replacing === 1 ? '1 letter is drawn already; its outline will be replaced (you can undo).' : '{n} letters are drawn already; their outlines will be replaced (you can undo).', { n: replacing })}</p>}
           {mask && (
-            <p className={cn('text-xs', boxes.length === letters.length ? 'text-gray-500 dark:text-gray-400' : 'text-amber-600 dark:text-amber-400')}>
+            <p className={cn('text-xs', boxes.length === letters.length ? 'text-gray-500 dark:text-gray-400' : 'text-amber-700 dark:text-amber-400')}>
               {t('{b} found on the sheet; {c} typed.', { b: plural(boxes.length, 'letter'), c: plural(letters.length, 'character') })}
               {boxes.length !== letters.length && ` ${t('The first {n} will be traced. Click a box that is no letter to leave it out, or correct the characters.', { n: count })}`}
             </p>

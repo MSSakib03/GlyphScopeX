@@ -85,7 +85,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
                 <span className="w-16 shrink-0 text-[11px] text-gray-500 dark:text-gray-400 truncate">{t(c.menuLabel || '')}</span>
                 <span className="flex-1 min-w-0">
                   <span className="block truncate text-gray-800 dark:text-gray-100">{t(c.label)}</span>
-                  {typeof ok === 'string' && i === at && <span className="block text-[11px] text-amber-600 dark:text-amber-400 truncate">{ok}</span>}
+                  {typeof ok === 'string' && i === at && <span className="block text-[11px] text-amber-700 dark:text-amber-400 truncate">{ok}</span>}
                 </span>
                 {c.keys && <span className="text-[11px] text-gray-500 dark:text-gray-400">{showKeys([].concat(c.keys)[0])}</span>}
                 {i === at && ok === true && <CornerDownLeft size={13} className="text-gray-500 dark:text-gray-400" />}

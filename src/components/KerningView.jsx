@@ -143,7 +143,7 @@ const KerningView = ({ fontEntry, coords = null, styleLabel = '' }) => {
                 <div className="h-20 p-2 text-gray-900 dark:text-gray-100"><PairPreview font={font} coords={coords} left={p.left} right={p.right} value={p.value} showGhost={showGhost} rtl={!p.aName && !p.bName && isRtlLetter(p.a) && isRtlLetter(p.b)} /></div>
                 <div className="px-2 py-1 border-t border-gray-100 dark:border-gray-800 flex justify-between text-[11px]">
                   <span className="font-medium text-gray-700 dark:text-gray-300 min-w-0 truncate mr-1">{pairLabel(p)}</span>
-                  <span className={cn('tabular-nums', p.value < 0 ? 'text-brand-600 dark:text-brand-400' : 'text-amber-600 dark:text-amber-400')}>{p.value > 0 ? '+' : p.value < 0 ? '\u2212' : ''}{Math.abs(p.value)}</span>
+                  <span className={cn('tabular-nums', p.value < 0 ? 'text-brand-600 dark:text-brand-400' : 'text-amber-700 dark:text-amber-400')}>{p.value > 0 ? '+' : p.value < 0 ? '\u2212' : ''}{Math.abs(p.value)}</span>
                 </div>
               </div>
             ))}

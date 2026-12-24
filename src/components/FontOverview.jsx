@@ -215,7 +215,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, coords = null, st
             {data.languages.map(lang => (
               <li key={lang.name} className="group">
                 <div className="flex items-center justify-between text-xs mb-1 gap-2">
-                  <span className={cn('font-medium', lang.pct === 0 ? 'text-gray-400' : 'text-gray-700 dark:text-gray-300')}>{lang.name}</span>
+                  <span className={cn('font-medium', lang.pct === 0 ? 'text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300')}>{lang.name}</span>
                   <span className="flex items-center gap-2 text-gray-500 dark:text-gray-400 tabular-nums">
                     {lang.missing.length > 0 && lang.have > 0 && (
                       <button type="button" onClick={() => copyMissing(lang)} className="hover-reveal flex items-center gap-1 text-[10px] text-brand-600 dark:text-brand-400 hover:underline" title={`Missing: ${lang.missing.slice(0, 40).map(c => String.fromCodePoint(c)).join(' ')}`}>

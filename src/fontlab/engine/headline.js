@@ -13,6 +13,7 @@ import { combine } from './pathops';
 import { exactBounds, correctDirections } from './outline';
 import { inkSpans } from './stems';
 import { SCRIPT_BY_ID, scriptOf, scriptOfName, isConsonant } from './scripts';
+import { drawnInMasters } from './generators';
 
 const r = Math.round;
 export const LINED = new Set(['Beng', 'Deva', 'Guru']);
@@ -21,11 +22,21 @@ const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s[Math
 const linedLetter = (g) => g.unicodes.some(cp => LINED.has(scriptOf(cp)) && /\p{L}/u.test(String.fromCodePoint(cp)));
 
 const bandCache = new WeakMap();
+// what each letter's outline says about it: most changes leave these letters as they are
+const topsOf = new WeakMap();
+const letterTops = (g, upm) => {
+  const had = topsOf.get(g.contours); if (had && had.advance === g.advance && had.upm === upm) return had.seen;
+  const seen = []; for (let k = 1; k < 10; k++) inkSpans(g.contours, 'y', (g.advance * k) / 10).forEach(([a, b]) => { if (b - a < upm * 0.2 && a > upm * 0.2) seen.push([a, b]); });
+  topsOf.set(g.contours, { advance: g.advance, upm, seen }); return seen;
+};
+let lastBand = { upm: 0, tops: [], out: null };
 /** Where the headline runs: { lo, hi, thick } from the letters drawn, or null without one. */
 export const headlineBand = (p) => {
   if (bandCache.has(p.glyphs)) return bandCache.get(p.glyphs);
-  const letters = p.glyphs.filter(g => inked(g) && linedLetter(g)).slice(0, 24); const seen = [];
-  letters.forEach((g) => { for (let k = 1; k < 10; k++) inkSpans(g.contours, 'y', (g.advance * k) / 10).forEach(([a, b]) => { if (b - a < p.upm * 0.2 && a > p.upm * 0.2) seen.push([a, b]); }); });
+  const letters = []; for (const g of p.glyphs) { if (inked(g) && linedLetter(g)) letters.push(g); if (letters.length === 24) break; }
+  const tops = letters.map(g => letterTops(g, p.upm)); const same = lastBand.upm === p.upm && lastBand.tops.length === tops.length && tops.every((t, i) => t === lastBand.tops[i]);
+  if (same) { bandCache.set(p.glyphs, lastBand.out); return lastBand.out; }
+  const seen = tops.flat();
   let out = null;
   if (seen.length) {
     const bins = new Map(); const step = p.upm / 100; seen.forEach(s => { const k = Math.round(s[1] / step); bins.set(k, (bins.get(k) || 0) + 1); });
@@ -33,12 +44,18 @@ export const headlineBand = (p) => {
     const near = seen.filter(s => Math.abs(s[1] - top * step) <= step * 1.5);
     if (n >= letters.length * 2) { const lo = r(median(near.map(s => s[0]))); const hi = r(median(near.map(s => s[1]))); out = { lo, hi, thick: hi - lo }; }
   }
-  bandCache.set(p.glyphs, out); return out;
+  lastBand = { upm: p.upm, tops, out }; bandCache.set(p.glyphs, out); return out;
 };
 
+const headIn = new WeakMap(); // contours → its headline in the last band asked for
 /** The headline of one drawing: where it runs, and the columns where a stroke crosses or meets it. */
 export const headlineIn = (contours, band) => {
-  const b = exactBounds(contours); if (!b || !band) return null;
+  if (!band) return null;
+  const had = headIn.get(contours); if (had && had.lo === band.lo && had.hi === band.hi) return had.head;
+  const head = findHeadline(contours, band); headIn.set(contours, { lo: band.lo, hi: band.hi, head }); return head;
+};
+const findHeadline = (contours, band) => {
+  const b = exactBounds(contours); if (!b) return null;
   const { lo, hi, thick } = band; const mid = (lo + hi) / 2; const step = Math.max(2, thick / 12); const cols = [];
   for (let x = b.xMin + step / 2; x < b.xMax; x += step) {
     const s = inkSpans(contours, 'y', x).find(([a, c]) => a <= mid && c >= mid); if (!s) { cols.push([x, 0]); continue; }
@@ -144,7 +161,7 @@ const reachTo = (a, side, by) => {
  * @returns {{ project, signs: string[], short: string[], made: number }} short: signs whose arch does not reach over the letter
  */
 export const makeSignWidths = (p, { steps = 4 } = {}) => {
-  let q = p; const signs = []; const short = []; let made = 0;
+  let q = p; const signs = []; const short = []; let made = 0; const inMasters = drawnInMasters(p);
   ARCHED.forEach(([cp, side]) => {
     const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); if (gid < 0) return;
     const ch = String.fromCodePoint(cp); const g = p.glyphs[gid]; const a = archOf(p, gid, side); if (!a) return;
@@ -162,6 +179,7 @@ export const makeSignWidths = (p, { steps = 4 } = {}) => {
       const name = `${g.name}.wide${k + 1}`; const contours = reachTo(a, side, by); const old = q.glyphs.findIndex(x => x.name === name && !x.removed);
       if (old >= 0) q = setOutline(q, old, { contours }); else q = addGlyph(q, { name, advance: g.advance, contours });
       const id = old >= 0 ? old : q.glyphs.length - 1; q = setMeta(q, [id], { tags: ['sign width'] }); made++;
+      q = inMasters(q, id, gid, (m) => { const there = archOf(m, gid, side); return there && { contours: reachTo(there, side, by), advance: m.glyphs[gid].advance }; });
       cases.push({ to: name, near: near.map(x => x.name) });
     }
     if (!cases.length) return;

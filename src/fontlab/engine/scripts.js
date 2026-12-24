@@ -223,13 +223,19 @@ export const CLUSTER_SEEDS = {
   Gujr: 'ક્ષ જ્ઞ ત્ર શ્ર દ્દ દ્ધ દ્વ દ્ય દ્મ ક્ર પ્ર ત્ત ટ્ટ ટ્ઠ ડ્ડ હ્ન હ્મ હ્ય હ્ર શ્વ શ્ચ સ્ત્ર',
   Orya: 'କ୍ଷ ଜ୍ଞ ତ୍ର ଶ୍ର ନ୍ତ ସ୍ତ ଙ୍କ ଙ୍ଗ ଞ୍ଚ ଞ୍ଜ ଣ୍ଟ ଣ୍ଡ ତ୍ତ ନ୍ଦ ମ୍ପ ମ୍ବ ଷ୍ଟ ଷ୍ଣ',
   Taml: 'க்ஷ ஸ்ரீ',
-  Telu: 'క్ష జ్ఞ త్ర శ్ర న్త క్క త్త స్త్ర',
-  Knda: 'ಕ್ಷ ಜ್ಞ ತ್ರ ಶ್ರ ನ್ತ ಕ್ಕ ತ್ತ ಸ್ತ್ರ',
   Mlym: 'ക്ക ക്ഷ ങ്ക ങ്ങ ച്ച ഞ്ച ഞ്ഞ ജ്ഞ ട്ട ണ്ട ണ്ണ ത്ത ത്ഥ ദ്ദ ദ്ധ ന്ത ന്ദ ന്ധ ന്ന ന്റ പ്പ ബ്ബ മ്പ മ്മ യ്യ ല്ല വ്വ ശ്ച സ്ഥ സ്സ ള്ള റ്റ',
   Sinh: 'ක්‍ෂ ඤ්‍ඤ ත්‍ථ ත්‍ව න්‍ථ න්‍ද න්‍ධ ද්‍ධ ද්‍ව',
+};
+/** Everyday clusters of each script to try a font with. Telugu, Kannada, Khmer and Myanmar need no conjuncts to begin with: their below forms join every pair, with every vowel sign. */
+export const EVERYDAY_CLUSTERS = {
+  ...CLUSTER_SEEDS,
+  Telu: 'క్ష జ్ఞ త్ర శ్ర న్త క్క త్త స్త్ర',
+  Knda: 'ಕ್ಷ ಜ್ಞ ತ್ರ ಶ್ರ ನ್ತ ಕ್ಕ ತ್ತ ಸ್ತ್ರ',
   Khmr: 'ក្ក ស្ត ន្ត ក្រ',
   Mymr: 'က္က မ္ဘ',
 };
+/** Scripts whose shapers join through the below forms before anything else: a conjunct there takes the place of a letter and a below form. */
+export const JOINS_BELOW = new Set(['Telu', 'Knda', 'Khmr', 'Mymr']);
 
 /**
  * Proportions for a font that writes several scripts: the tallest ascender and deepest descender
@@ -279,10 +285,13 @@ export const spacingText = (id, p = null) => {
 
 // Letters that reach highest and lowest in each script: what a line-height check needs to see
 const EXTREMES = {
-  Beng: '১২৩ ক্ষ ক্ক র্কি শ্রী রূপ ঋণ ঐ ঔ।', Deva: 'क्ष र्कि श्री रूप ऋण ऐ औ ॐ।', Arab: 'إلى ﷲ كِتَابٌ لَجٌ ۝١٢٣', Hebr: 'שָׁלוֹם לְךָ ק ך ף',
-  Thai: 'ปฏิบัติ ญี่ปุ่น ฐ ฎ ฤ ๑๒๓', Khmr: 'ស្ត្រី ក្ខ ញ្ញ ៗ', Mymr: 'မြန်မာ ကျွန်ုပ် ဿ', Tibt: 'བོད་ཡིག་ སྒྲ་ ཀྵ', Sinh: 'ශ්‍රී ක්‍ෂ ඥ',
+  Beng: '১২৩ ক্ষ ক্ক র্কি শ্রী রূপ ঋণ ঐ ঔ।', Deva: 'क्ष र्कि श्री रूप ऋण ऐ औ ॐ।', Arab: 'إلى ﷲ كِتَابٌ لَجٌ أَلَّا ۝١٢٣', Hebr: 'שָׁלוֹם לְךָ ק ך ף',
+  Thai: 'ปฏิบัติ ญี่ปุ่น เปี๊ยะ ปิ๊ ฐ ฎ ฤ ๑๒๓', Laoo: 'ເຈົ້າ ປີ້ ປູ່ ໝູ່ ຫຼ', Khmr: 'ស្ត្រី ក្ខ ញ្ញ ខ្ញុំ ប៉ុន្តែ ៗ', Mymr: 'မြန်မာ ကျွန်ုပ် နှုတ် ရွှေ ဿ', Tibt: 'བོད་ཡིག་ སྒྲ་ ཀྵ རྒྱུ ཧཱུྃ', Sinh: 'ශ්‍රී ක්‍ෂ ඥ',
   Viet: 'Ỡ ỡ Ậ ậ Ể ể', Latn: 'Ýy Ǻǻ Hxgjy 1234',
 };
+
+/** Words of a script with its highest and lowest letters and marks. */
+export const extremeWords = (id) => (EXTREMES[id] || SCRIPT_BY_ID[id]?.sample || '').split(/\s+/).filter(Boolean);
 
 /** A line for checking line spacing: the tallest and deepest letters of the font's scripts, then Latin. */
 export const extremesText = (p) => {

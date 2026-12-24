@@ -18,7 +18,7 @@ const Item = ({ item, active, disabled, onClick, compact }) => {
       className={cn(
         'group relative flex flex-col items-center justify-center gap-1 rounded-xl font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-40 disabled:cursor-not-allowed',
         compact ? 'flex-1 min-w-0 py-1.5 text-[10px]' : 'w-14 py-1.5 [@media(max-height:720px)]:py-0.5 text-[10px] leading-tight',
-        active ? 'text-brand-700 dark:text-brand-200' : 'text-gray-500 dark:text-gray-400', !active && !disabled && 'hover:text-gray-900 dark:hover:text-gray-100',
+        active ? 'text-brand-700 dark:text-brand-200' : 'text-gray-600 dark:text-gray-400', !active && !disabled && 'hover:text-gray-900 dark:hover:text-gray-100',
       )}
     >
       <span className={cn('flex items-center justify-center rounded-xl transition-colors', compact ? 'w-11 h-7' : 'w-10 h-8 [@media(max-height:720px)]:h-7', active ? 'bg-brand-100 dark:bg-brand-900/60' : !disabled && 'group-hover:bg-gray-100 dark:group-hover:bg-gray-800')}>
@@ -37,7 +37,7 @@ const RailButton = ({ icon, label, title, onClick, active, pressed, badge, ...re
   return (
     <button type="button" onClick={onClick} title={title} aria-pressed={pressed} {...rest}
       className={cn('group relative w-14 flex flex-col items-center gap-1 py-1.5 rounded-xl text-[10px] font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
-        active ? 'text-brand-700 dark:text-brand-200' : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100')}>
+        active ? 'text-brand-700 dark:text-brand-200' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100')}>
       <span className={cn('relative w-10 h-8 flex items-center justify-center rounded-xl', active ? 'bg-brand-100 dark:bg-brand-900/60' : 'group-hover:bg-gray-100 dark:group-hover:bg-gray-800')}>
         <Icon size={19} />
         {badge ? <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-brand-600 text-white text-[9px] font-semibold flex items-center justify-center">{badge}</span> : null}

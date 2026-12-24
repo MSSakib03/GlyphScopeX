@@ -2,12 +2,13 @@
 
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
 import { inkBounds, partsFirst, resolveContours } from './project';
-import { fixedWidth, isBlank } from './newFont';
-import { undrawnRule } from './rules';
+import { widthGrid, isBlank } from './newFont';
+import { undrawnOutputs } from './rules';
+import { markReach } from './anchors';
 import { setVerticalMetrics, setSpacing, putGlyph, setOS2, setNames, setGlyphProps, setOutline } from './edits';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
-import { wrongDirection } from './outline';
+import { exactBounds, wrongDirection } from './outline';
 import { dottedCircle, rect, notdefBox } from './shapes';
 import { getName, psName } from './tables/name';
 import { kernsByTable, validGlyphName, GLYPH_NAME_RULE } from './kerning';
@@ -15,12 +16,39 @@ import { FS } from './tables/os2';
 import { OUTLINE_CHECKS, glyphOutlineProblems, fixOutline } from './outlineChecks';
 import { sourceOf, setSource } from './source';
 import { withMinus } from '../../utils/utils';
+import { keptWhile } from './keep';
 
 
+// kept for each outline, so that after an edit only what changed is measured again
+const boundsOf = new WeakMap(); const directions = new WeakMap();
+const kept = (store, contours, fn) => { if (!store.has(contours)) store.set(contours, fn(contours)); return store.get(contours); };
+/**
+ * Measure the glyphs of a font in short stretches before its first check, so that a font of many
+ * thousand glyphs does not stop the page. Gives the glyph to go on from, or -1 when all are done.
+ */
+export const measureAhead = (p, from = 0, ms = 30) => {
+  const end = performance.now() + ms;
+  for (let i = from; i < p.glyphs.length; i++) {
+    const g = p.glyphs[i]; if (g.components?.length || !g.contours?.length) continue;
+    kept(boundsOf, g.contours, exactBounds); if (!p.raw.fvar) { kept(directions, g.contours, wrongDirection); glyphOutlineProblems(g); }
+    if (performance.now() > end) return i + 1 < p.glyphs.length ? i + 1 : -1;
+  }
+  return -1;
+};
+/** What the checks ask of the characters of a font, kept until a glyph gets others. */
+const charsOf = keptWhile([g => g.unicodes], (p) => {
+  const cps = new Set(p.glyphs.flatMap(g => g.unicodes)); const perScript = new Map(); const at = new Map();
+  cps.forEach(c => { const id = scriptOf(c); if (SCRIPT_BY_ID[id]) perScript.set(id, (perScript.get(id) || 0) + 1); });
+  p.glyphs.forEach((g, i) => g.unicodes.forEach((c) => { if (!at.has(c)) at.set(c, i); }));
+  // every set of decimal digits: sets follow each other without a gap in places (five of mathematical digits), ten to a set
+  const isDigit = (c) => /\p{Nd}/u.test(String.fromCodePoint(c));
+  const zeros = [...cps].filter((c) => { if (!isDigit(c)) return false; let first = c; while (isDigit(first - 1)) first--; return (c - first) % 10 === 0; });
+  return { cps, perScript, at, zeros, words: unicodeRangeWords(cps) };
+});
 /** Every glyph's resolved bounds (null for empty glyphs). */
 export const allBounds = (p) => {
   const cache = new Map();
-  return p.glyphs.map((_, i) => inkBounds(p, i, cache));
+  return p.glyphs.map((g, i) => (g.components?.length ? inkBounds(p, i, cache) : kept(boundsOf, g.contours, exactBounds)));
 };
 
 /** Where browsers cut a line with `line-height: 1`: the em box centred on hhea's ascent and descent. */
@@ -30,7 +58,6 @@ export const lineHeightOneBox = (p) => {
   return { top: asc - half, bottom: desc + half };
 };
 
-const glyphFor = (p, cp) => p.glyphs.findIndex(g => g.unicodes.includes(cp));
 const listOf = (gids) => gids.slice().sort((a, b) => a - b);
 const n = (v) => v.toLocaleString();
 const isOff = (off, id) => !!off && off.has(id);
@@ -58,21 +85,25 @@ export const CHECK_GROUPS = [
 export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   const issues = [];
   const bounds = allBounds(p);
-  const cps = new Set(p.glyphs.flatMap(g => g.unicodes));
+  const { cps, perScript, at, zeros, words } = charsOf(p); const glyphFor = (cp) => at.get(cp) ?? -1;
   const { os2, hhea, upm } = p;
   const inked = bounds.map((b, i) => (b ? i : -1)).filter(i => i >= 0);
-  const yMax = Math.max(0, ...inked.map(i => bounds[i].yMax));
-  const yMin = Math.min(0, ...inked.map(i => bounds[i].yMin));
+  // where marks end up on their letters counts as well as each glyph by itself
+  const placed = new Map(markReach(p, i => bounds[i]).map(m => [m.gid, m]));
+  const topOf = (i) => Math.max(bounds[i].yMax, placed.get(i)?.yMax ?? -Infinity); const footOf = (i) => Math.min(bounds[i].yMin, placed.get(i)?.yMin ?? Infinity);
+  const yMax = Math.max(0, ...inked.map(topOf));
+  const yMin = Math.min(0, ...inked.map(footOf));
+  const onLetters = (list) => (list.some(i => placed.has(i)) ? ' Marks are measured where they stand on their letters.' : '');
   const variable = !!p.raw.fvar;
 
   // 1. Cut off on Windows: outside usWinAscent / usWinDescent
   const winTop = os2.usWinAscent ?? hhea.ascender; const winBottom = -(os2.usWinDescent ?? -hhea.descender);
-  const winCut = inked.filter(i => bounds[i].yMax > winTop + 1 || bounds[i].yMin < winBottom - 1);
+  const winCut = inked.filter(i => topOf(i) > winTop + 1 || footOf(i) < winBottom - 1);
   if (winCut.length) {
     issues.push({
       id: 'win-clip', severity: 'error',
       title: `${n(winCut.length)} glyph${winCut.length === 1 ? ' is' : 's are'} cut off on Windows`,
-      detail: `Windows draws nothing above the font's win ascent (${winTop}) or below its win descent (${-winBottom}). Raise the limits, or move or shrink these glyphs.`,
+      detail: `Windows draws nothing above the font's win ascent (${winTop}) or below its win descent (${-winBottom}). Raise the limits, or move or shrink these glyphs.${onLetters(winCut)}`,
       glyphs: listOf(winCut),
       fixes: [{ label: `Raise the limits to ${Math.ceil(yMax)} / ${Math.ceil(-yMin)}`, apply: (q) => setVerticalMetrics(q, { usWinAscent: Math.ceil(Math.max(winTop, yMax)), usWinDescent: Math.ceil(Math.max(-winBottom, -yMin)) }) }],
     });
@@ -82,12 +113,12 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   const useTypo = !!(os2.fsSelection & FS.USE_TYPO_METRICS);
   const lineTop = useTypo ? os2.sTypoAscender : hhea.ascender;
   const lineBottom = useTypo ? os2.sTypoDescender : hhea.descender;
-  const lineCut = inked.filter(i => bounds[i].yMax > lineTop + 1 || bounds[i].yMin < lineBottom - 1);
+  const lineCut = inked.filter(i => topOf(i) > lineTop + 1 || footOf(i) < lineBottom - 1);
   if (lineCut.length) {
     issues.push({
       id: 'line-clip', severity: 'warning',
       title: `${n(lineCut.length)} glyph${lineCut.length === 1 ? ' reaches' : 's reach'} outside the line`,
-      detail: `With line-height: normal a line runs from ${lineTop} to ${lineBottom} (${useTypo ? 'typo' : 'hhea'} metrics). In a box that hides overflow, such as a button or a one-line field, these glyphs get cut.`,
+      detail: `With line-height: normal a line runs from ${lineTop} to ${lineBottom} (${useTypo ? 'typo' : 'hhea'} metrics). In a box that hides overflow, such as a button or a one-line field, these glyphs get cut.${onLetters(lineCut)}`,
       glyphs: listOf(lineCut),
       fixes: [{
         label: 'Make the line fit every glyph',
@@ -131,15 +162,13 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   }
 
   // 5. Characters a script needs (counted per script: 20 letters make a script "in" the font)
-  const perScript = new Map();
-  cps.forEach(c => { const id = scriptOf(c); if (SCRIPT_BY_ID[id]) perScript.set(id, (perScript.get(id) || 0) + 1); });
   const inFont = new Set([...perScript].filter(([, n]) => n >= 20).map(([id]) => id));
   const models = new Set([...inFont].map(id => SCRIPT_BY_ID[id].model));
   const bengali = perScript.get('Beng') || 0;
-  const headCp = [0x0995, 0x0915, 0x0A15].find(cp => glyphFor(p, cp) >= 0);
-  const kaBounds = headCp ? bounds[glyphFor(p, headCp)] : null;
+  const headCp = [0x0995, 0x0915, 0x0A15].find(cp => glyphFor(cp) >= 0);
+  const kaBounds = headCp ? bounds[glyphFor(headCp)] : null;
   const headline = kaBounds ? Math.round(kaBounds.yMax) : Math.round(upm * 0.6);
-  const space = p.glyphs[glyphFor(p, 0x20)];
+  const space = p.glyphs[glyphFor(0x20)];
   const needed = [];
   const zero = (cp, label) => [cp, label, (q) => putGlyph(q, { unicodes: [cp], name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`, advance: 0 }).project];
   const bar = (cp, label, name, bars = 1) => [cp, label, (q) => { const w = Math.round(upm * 0.075); const sb = Math.round(upm * 0.09); const gap = Math.round(upm * 0.1); return putGlyph(q, { unicodes: [cp], name, advance: bars * w + (bars - 1) * gap + 2 * sb, contours: Array.from({ length: bars }, (_, k) => rect(sb + k * (w + gap), 0, sb + k * (w + gap) + w, headline)) }).project; }];
@@ -187,7 +216,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   }
 
   // 7b. Rules that wait for a drawing (they are left out until then, see rules.js)
-  const waits = undrawnRule(p); const awaited = new Set((p.rules || []).filter(waits).map(x => x.output));
+  const awaited = undrawnOutputs(p);
   if (awaited.size) issues.push({ id: 'rules-undrawn', severity: 'info', title: `${n(awaited.size)} glyph${awaited.size === 1 ? '' : 's'} your rules use ${awaited.size === 1 ? 'is' : 'are'} not drawn yet`, detail: 'Their rules do nothing until they are drawn, so the letters stay in the text.', glyphs: p.glyphs.flatMap((g, i) => (!g.removed && awaited.has(g.name) ? [i] : [])) });
 
   // 8. Marks with width
@@ -203,8 +232,9 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   }
 
   // 8b. A font for code: every glyph as wide as the others
-  const cell = fixedWidth(p);
-  const offGrid = cell ? listOf(p.glyphs.flatMap((g, i) => (i > 0 && !g.removed && g.advance && g.advance !== cell && bounds[i] ? [i] : []))) : [];
+  // (glyphs without a character that came with the font can belong to its proportional sister, as in MS Gothic)
+  const grid = widthGrid(p); const cell = grid?.cell;
+  const offGrid = grid ? listOf(p.glyphs.flatMap((g, i) => (i > 0 && !g.removed && (g.unicodes.length || g.edited) && g.advance && g.advance !== grid.fit(g.advance) && bounds[i] ? [i] : []))) : [];
   if (offGrid.length) {
     issues.push({
       id: 'mono-width', severity: 'warning', title: `${n(offGrid.length)} glyph${offGrid.length === 1 ? ' is' : 's are'} not ${n(cell)} wide, as the others of this monospaced font`,
@@ -216,11 +246,8 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
 
   // 9. Digits of different widths
   // every set of decimal digits in the font: Latin, Arabic-Indic, Persian, Devanagari, Bangla, Thai…
-  const isDigit = (c) => /\p{Nd}/u.test(String.fromCodePoint(c));
-  // sets follow each other without a gap in places (five of mathematical digits), ten to a set
-  const zeros = [...cps].filter((c) => { if (!isDigit(c)) return false; let first = c; while (isDigit(first - 1)) first--; return (c - first) % 10 === 0; });
   zeros.map(z => [z, z === 0x30 ? 'Latin' : z === 0xFF10 ? 'Full-width' : z >= 0x1D7CE && z < 0x1D800 ? ['Bold', 'Double-struck', 'Sans-serif', 'Sans-serif bold', 'Monospace'][(z - 0x1D7CE) / 10] : SCRIPT_BY_ID[scriptOf(z)]?.name || 'Other']).forEach(([zero, label]) => {
-    const ids = Array.from({ length: 10 }, (_, k) => glyphFor(p, zero + k)).filter(i => i >= 0);
+    const ids = Array.from({ length: 10 }, (_, k) => glyphFor(zero + k)).filter(i => i >= 0);
     if (ids.length < 10) return;
     const widths = new Set(ids.map(i => p.glyphs[i].advance));
     if (widths.size > 1) {
@@ -236,7 +263,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
 
   // 10. Contour direction
   if (!variable) {
-    const wrong = p.glyphs.map((g, i) => (!g.components?.length && g.contours.length && wrongDirection(g.contours).length ? i : -1)).filter(i => i >= 0);
+    const wrong = p.glyphs.map((g, i) => (!g.components?.length && g.contours.length && kept(directions, g.contours, wrongDirection).length ? i : -1)).filter(i => i >= 0);
     if (wrong.length) {
       issues.push({
         id: 'direction', severity: 'info', title: `${n(wrong.length)} glyph${wrong.length === 1 ? ' has' : 's have'} contours drawn the wrong way round`,
@@ -248,7 +275,6 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   }
 
   // 11. OS/2 Unicode ranges (Windows uses them to pick fonts for a script)
-  const words = unicodeRangeWords(cps);
   const missingBits = words.some((w, k) => (w & ~(os2.ulUnicodeRange?.[k] || 0)) !== 0);
   if (missingBits) {
     issues.push({

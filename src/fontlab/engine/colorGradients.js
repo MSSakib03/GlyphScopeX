@@ -3,6 +3,7 @@
 // Also here: a colour table of either version for a font cut down to some of its glyphs.
 
 import { Writer } from './binary';
+import { readIndexMap } from './varStore';
 
 /**
  * @param {Uint8Array} v0  the COLR version 0 table of the same font
@@ -72,18 +73,24 @@ export const colorParts = (colr, gids) => {
   return out;
 };
 
+const FIXED = -1; // of a paint that does not vary: no index
+/** Where a COLR table keeps its variation data (0: none). */
+export const colrStore = (colr) => colrParts(colr).varStore;
 /**
  * A COLR table for a font that keeps only some glyphs.
  * @param {Uint8Array} colr
  * @param {Map<number, number>} ids  old glyph id → new one; it holds every glyph the kept colours need (see colorParts)
+ * @param {{ delta: (outer: number, inner: number) => number, index?: (outer: number, inner: number) => number[]|null, store?: Uint8Array }|null} [vary]
+ *   for a font whose axes were fixed or narrowed: what the new default adds to a value, and where in
+ *   the new `store` it goes on varying from there. Without a store the colours vary no more.
  * @returns {Uint8Array|null} null when no kept glyph has colours
  */
-export const subsetColr = (colr, ids) => {
+export const subsetColr = (colr, ids, vary = null) => {
   const { v, v1, flat, rich, layerPaint, clips, varMap, varStore } = colrParts(colr);
   const kept = (map) => [...map].filter(([g]) => ids.has(g)).map(([g, x]) => [ids.get(g), x]).sort((a, b) => a[0] - b[0]);
   const plain = kept(flat); const paints = kept(rich);
   if (!plain.length && !paints.length) return null;
-  const w = new Writer(1024); const to = (g) => ids.get(g) ?? 0;
+  let w = new Writer(1024); const to = (g) => ids.get(g) ?? 0;
   const layers = plain.flatMap(([, ls]) => ls); const start = v1 ? 34 : 14;
   w.u16(v1 ? 1 : 0).u16(plain.length).u32(start).u32(start + plain.length * 6).u16(layers.length);
   if (v1) w.u32(0).u32(0).u32(0).u32(0).u32(0);
@@ -91,17 +98,47 @@ export const subsetColr = (colr, ids) => {
   plain.forEach(([g, ls]) => { w.u16(g).u16(first).u16(ls.length); first += ls.length; });
   layers.forEach(([lg, ci]) => w.u16(to(lg)).u16(ci));
   if (!v1) return w.toBytes();
+  const place = readIndexMap(colr, varMap); const entries = []; // the new index map
+  // the `n` values from `field` on (`size` bytes each) with the index of their variations after them, as they are at the new default
+  const settle = (from, field, n, size, indexAt, first0 = 0) => {
+    const base = v.getUint32(indexAt); if (base === 0xFFFFFFFF) return FIXED;
+    const spots = Array.from({ length: n }, (_, i) => place(base + first0 + i));
+    spots.forEach(([outer, inner], i) => {
+      const q = from + i * size; const add = Math.round(vary.delta(outer, inner)); if (!add) return;
+      if (size === 4) w.view.setInt32(field + i * size, v.getInt32(q) + add); else w.view.setInt16(field + i * size, Math.max(-32768, Math.min(32767, v.getInt16(q) + add)));
+    });
+    return spots;
+  };
+  const goOn = (at, spots) => { // the index of what varies from here on
+    const next = spots === FIXED ? [] : spots.map(([outer, inner]) => vary.index(outer, inner));
+    if (!next.some(Boolean)) { w.setU32(at, 0xFFFFFFFF); return; }
+    w.setU32(at, entries.length); entries.push(...next);
+  };
   const wanted = []; // the layer list: old paint offsets, runs shared by several glyphs once
   const runs = new Map();
   const layerRun = (at, n) => { const key = `${at}:${n}`; if (!runs.has(key)) { runs.set(key, wanted.length); for (let i = 0; i < n; i++) wanted.push(layerPaint(at + i)); } return runs.get(key); };
   const copy = (p) => {
-    const f = v.getUint8(p); const at = w.pos; w.bytes(colr.subarray(p, p + PAINT_SIZE[f]));
+    const f = v.getUint8(p); const at = w.pos; const varies = !!vary && f % 2 === 1 && f !== 1 && f !== 11; const still = varies && !vary.store;
+    const size = PAINT_SIZE[f] - (still && f !== 13 ? 4 : 0); w.bytes(colr.subarray(p, p + size));
+    if (still) w.setU8(at, f - 1); // the kind without variations
+    if (varies && f !== 13) { const from = f === 3 ? 3 : 4; const end = PAINT_SIZE[f] - 4; const spots = settle(p + from, at + from, (end - from) / 2, 2, p + end); if (!still) goOn(at + end, spots); }
     const sub = (field, from) => { const d = w.pos - at; w.setU16(at + field + 1, d & 0xFFFF); w.setU8(at + field, d >> 16); return from; };
     if (f === 1) w.setU32(at + 2, layerRun(v.getUint32(p + 2), v.getUint8(p + 1)));
     if (f === 10) w.setU16(at + 4, to(v.getUint16(p + 4)));
     if (f === 11) w.setU16(at + 1, to(v.getUint16(p + 1)));
-    if (f >= 4 && f <= 9) { const line = sub(1, p + u24(v, p + 1)); w.bytes(colr.subarray(line, line + 3 + v.getUint16(line + 1) * (f % 2 ? 10 : 6))); }
-    if (f === 12 || f === 13) { const m = sub(4, p + u24(v, p + 4)); w.bytes(colr.subarray(m, m + (f === 13 ? 28 : 24))); }
+    if (f >= 4 && f <= 9) {
+      const line = sub(1, p + u24(v, p + 1)); const n = v.getUint16(line + 1);
+      if (!varies) w.bytes(colr.subarray(line, line + 3 + n * (f % 2 ? 10 : 6)));
+      else {
+        w.bytes(colr.subarray(line, line + 3));
+        for (let i = 0; i < n; i++) { // a stop: its place, its colour, its opacity; the first and the last vary
+          const s = line + 3 + i * 10; const to2 = w.pos; w.bytes(colr.subarray(s, s + (still ? 6 : 10)));
+          const a = settle(s, to2, 1, 2, s + 6); const b = settle(s + 4, to2 + 4, 1, 2, s + 6, 1);
+          if (!still) goOn(to2 + 6, a === FIXED ? FIXED : [...a, ...b]);
+        }
+      }
+    }
+    if (f === 12 || f === 13) { const m = sub(4, p + u24(v, p + 4)); const to2 = w.pos; w.bytes(colr.subarray(m, m + (f === 13 && !still ? 28 : 24))); if (varies) { const spots = settle(m, to2, 6, 4, m + 24); if (!still) goOn(to2 + 24, spots); } }
     childrenAt(f).forEach(field => copy(sub(field, p + u24(v, p + field))));
   };
   if (paints.length) {
@@ -115,6 +152,7 @@ export const subsetColr = (colr, ids) => {
     const size = 4 + at.length * 4; const body = w.toBytes(); const from = at[0];
     const shifted = new Writer(body.length + size); shifted.bytes(body.subarray(0, from)); shifted.u32(at.length); at.forEach(p => shifted.u32(p - from + size)); shifted.bytes(body.subarray(from));
     shifted.setU32(18, from);
+    w = shifted;
     return finish(shifted);
   }
   return finish(w);
@@ -131,8 +169,19 @@ export const subsetColr = (colr, ids) => {
       if (list.length) {
         const base = out.pos; out.setU32(22, base); out.u8(1).u32(list.length);
         const rec = list.map(c => { out.u16(c.s).u16(c.e); const at = out.pos; out.u24(0); return at; });
-        list.forEach((c, i) => { const d = out.pos - base; out.setU8(rec[i], d >> 16); out.setU16(rec[i] + 1, d & 0xFFFF); out.bytes(colr.subarray(c.box, c.box + (v.getUint8(c.box) === 2 ? 13 : 9))); });
+        list.forEach((c, i) => { const d = out.pos - base; out.setU8(rec[i], d >> 16); out.setU16(rec[i] + 1, d & 0xFFFF); 
+          const varies = v.getUint8(c.box) === 2; const at = out.pos; out.bytes(colr.subarray(c.box, c.box + (varies && (!vary || vary.store) ? 13 : 9)));
+          if (!vary || !varies) return;
+          const spots = settle(c.box + 1, at + 1, 4, 2, c.box + 9); if (vary.store) goOn(at + 9, spots); else out.setU8(at, 1);
+        });
       }
+    }
+    if (vary) {
+      if (!vary.store || !entries.length) return out.toBytes();
+      // entries of four bytes: which set, which row in it (none: 0xFFFF twice)
+      out.pad(4); out.setU32(26, out.pos); out.u8(1).u8(0x3F).u32(entries.length); entries.forEach((e) => { const [outer, inner] = e || [0xFFFF, 0xFFFF]; out.u16(outer).u16(inner); });
+      out.pad(4); out.setU32(30, out.pos); out.bytes(vary.store);
+      return out.toBytes();
     }
     [[varMap, 26], [varStore, 30]].forEach(([from, field]) => { if (from) { out.pad(4); out.setU32(field, out.pos); out.bytes(colr.subarray(from)); } });
     return out.toBytes();

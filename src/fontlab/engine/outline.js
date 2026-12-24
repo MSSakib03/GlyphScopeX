@@ -129,7 +129,7 @@ export const toQuadratic = (contours, tolerance = 1) => contours.map(c => {
 
 /** SVG path data (y up, as in the font; flip with a transform when drawing). */
 export const contoursToPath = (contours, digits = 1) => {
-  const f = (v) => +v.toFixed(digits);
+  const f = (v) => (Number.isInteger(v) ? v : +v.toFixed(digits));
   let d = '';
   contours.forEach(c => {
     if (!c.length) return;
@@ -206,10 +206,14 @@ export const asLines = (contour) => {
   for (let k = 1; k <= n;) {
     const p = c[(first + k) % n]; out.push(prev);
     if (p.on) { prev = p; k++; continue; }
-    const q = c[(first + k + 1) % n]; let f; let end; let used;
-    if (p.cubic) { end = c[(first + k + 2) % n]; used = 3; const a = prev; f = (t) => { const u = 1 - t; return (ax) => u * u * u * a[ax] + 3 * u * u * t * p[ax] + 3 * u * t * t * q[ax] + t * t * t * end[ax]; }; }
-    else { end = q.on ? q : { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; used = q.on ? 2 : 1; const a = prev; f = (t) => { const u = 1 - t; return (ax) => u * u * a[ax] + 2 * u * t * p[ax] + t * t * end[ax]; }; }
-    for (let j = 1; j < 10; j++) { const at = f(j / 10); out.push({ x: at('x'), y: at('y') }); }
+    const q = c[(first + k + 1) % n]; const a = prev; let end; let used;
+    if (p.cubic) {
+      end = c[(first + k + 2) % n]; used = 3;
+      for (let j = 1; j < 10; j++) { const t = j / 10; const u = 1 - t; const A = u * u * u; const B = 3 * u * u * t; const C = 3 * u * t * t; const D = t * t * t; out.push({ x: A * a.x + B * p.x + C * q.x + D * end.x, y: A * a.y + B * p.y + C * q.y + D * end.y }); }
+    } else {
+      end = q.on ? q : { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; used = q.on ? 2 : 1;
+      for (let j = 1; j < 10; j++) { const t = j / 10; const u = 1 - t; const A = u * u; const B = 2 * u * t; const D = t * t; out.push({ x: A * a.x + B * p.x + D * end.x, y: A * a.y + B * p.y + D * end.y }); }
+    }
     prev = end; k += used;
   }
   return out;

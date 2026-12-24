@@ -192,7 +192,7 @@ const finish = (p, glyphs, plan) => {
   let q = mastersOf(p).masters.reduce((acc, m) => removeMaster(acc, m.name), { ...p, glyphs });
   const byName = new Map(p.glyphs.map(g => [g.name, g]));
   const moved = (list) => Object.fromEntries(Object.entries(list || {}).map(([n, a]) => { const g = byName.get(n); return [n, g ? point(g, a[0], a[1]).map(r) : a]; }));
-  if (q.anchors?.length) q = { ...q, anchors: q.anchors.map(c => ({ ...c, marks: moved(c.marks), bases: moved(c.bases) })) };
+  if (q.anchors?.length) q = { ...q, anchors: q.anchors.map(c => ({ ...c, marks: moved(c.marks), bases: moved(c.bases), ...(c.ligs && { ligs: Object.fromEntries(Object.entries(c.ligs).map(([n, list]) => { const g = byName.get(n); return [n, g ? list.map(a => a && point(g, a[0], a[1]).map(r)) : list]; })) }) })) };
   // so do the points where cursive letters join and the cursor's places inside ligatures (at the baseline)
   q = { ...q, glyphs: q.glyphs.map((g, gid) => {
     const { curs, carets } = g.meta || {}; const from = p.glyphs[gid];

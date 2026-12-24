@@ -185,7 +185,9 @@ cannot bring back a removed font); removals get their own transaction; each font
 its own transaction, so a `QuotaExceededError` affects only that font (`StoreFullError` toast);
 a tab deletes only keys it has read or written; `pagehide` triggers a synchronous
 `saveStoredFontsNow`; after a failed restore nothing is written until a font is opened; turning
-off "Keep fonts" (`rememberFonts`) clears both stores.
+off "Keep fonts" (`rememberFonts`) clears both stores. The per-glyph edits are saved with `mergeFontEdits`:
+only what changed in this tab since it last read or wrote (`syncedEditsRef`) goes over what is stored, so two tabs
+with the same font don't wipe each other's changes.
 
 Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterPrefs`,
 `cleanComparePrefs`), so damaged or outdated data falls back to defaults instead of breaking the app.
@@ -351,9 +353,10 @@ lazily loads wawoff2's compress or decompress binding as raw source, runs it wit
   `unsafe-eval` and `wasm-unsafe-eval` for the WASM modules).
 - `theme-init`: adds `public/theme-init.js` to the page head.
 - `service-worker`: writes `sw.js` from `src/sw-template.js` with every file of the build and of
-  `public/` and a cache name from a hash of their names and contents. The worker keeps them all on install,
-  answers pages network first (the kept start page offline) and other files from the cache, and
-  drops older caches when it takes over. `src/pwa.js` registers it (built site over https or
+  `public/`, the guide pages, and a cache name from a hash of their names and contents. The worker keeps them
+  all on install, answers pages network first and other files from the cache, and drops older caches when it
+  takes over. A page that has not come after 2.5 s (a network that takes the request and never answers) or
+  can't be had at all is answered from the cache: a guide with its own page, any other address with the app. `src/pwa.js` registers it (built site over https or
   localhost only, never the desktop app's `file://`), says once that the app works offline, offers
   a reload when a new version is waiting, and keeps the browser's install prompt for the install
   button in the top bar. `public/manifest.webmanifest` and the 192/512 icons make it installable.
@@ -412,7 +415,9 @@ auto-fit/auto-canvas tools also change clipping.
   text case, OpenType feature toggles, guides, missing-character warnings.
 - Exports per canvas or all as a ZIP: PNG (scale limited by `safeCanvasScale`) and SVG as text
   (font embedded) or outlines.
-- Settings: `TESTER_DEFAULTS`, validated by `cleanTesterPrefs`, saved after a 400 ms pause.
+- Settings: `TESTER_DEFAULTS`, validated by `cleanTesterPrefs`, saved after a 400 ms pause. While nothing has
+  been typed, a font that can't write the usual text starts with a sample of its own script
+  (`ownSample` in `utils/specimen.js`; Compare does the same when neither font can).
 
 ### Compare (`CompareStudio.jsx`, `utils/compare.js`)
 
@@ -571,8 +576,11 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   one undo step.
 - **Joining fonts**: the glyphs taken from font B are appended to font A; B's GSUB, GPOS and GDEF
   lookups are moved to the new glyph IDs (and scaled), wrapped in Extension lookups and merged
-  feature by feature into A's script and language lists.
-- **Variable fonts**: masters are matched glyph by glyph, deltas come from a port of fontTools'
+  feature by feature into A's script and language lists. A script whose letters both fonts have is never taken by
+  itself: the page lets the person choose whose letters stay. `StaticsNeeded.jsx` (also on the Variable font page)
+  makes a static font from an open variable one.
+- **Variable fonts**: `matchMasters` reorders contours and first points where that is all that differs, masters
+  are matched glyph by glyph, deltas come from a port of fontTools'
   `VariationModel`, and `fvar`, `STAT` and `gvar` are written (width changes travel in the
   phantom points of `gvar`); statics and
   narrowed ranges are made with hb-subset's instancer.
@@ -637,7 +645,7 @@ plugin in `vite.config.js`, gives it one HTML file for each address people may s
 - **`vercel.json`** leads addresses to files, sends old and doubled addresses (`/lab`,
   `/studio.html`) to the one that counts, and lets browsers keep `/assets/` for a year, since those
   names change with their content.
-- The service worker leaves all these files out: offline, every address opens the app.
+- Of these files the service worker keeps only the guides: offline, every other address opens the app.
 
 To add a guide: write `site/guides/name.html`, add it to `guides` in `pages.json`, and add its
 address in `vercel.json` (rewrite and `.html` redirect). `tests/sitePages.test.js` fails if one is

@@ -23,6 +23,7 @@ import { setOwnWidth, shownAdvance } from './ghost';
 import { parseCodePoints } from './glyphSets';
 import { validGlyphName, GLYPH_NAME_RULE } from '../fontlab/engine/kerning';
 import { LayersPanel, AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
+import { findPoints, savePoints } from './savedPoints';
 import { Panel, IconBtn } from './ui';
 import { fieldCls, labelCls } from './styles';
 
@@ -265,7 +266,7 @@ const SelectionsPanel = ({ project, apply, current, pointSel, setPointSel }) => 
   const save = () => {
     let k = names.length + 1; while (saved[`Selection ${k}`]) k++;
     const n = name.trim() || `Selection ${k}`;
-    apply(p => setMeta(p, [current], { selections: { ...(p.glyphs[current].meta?.selections || {}), [n]: [...pointSel] } }), `Saved the selection “${n}”`);
+    apply(p => setMeta(p, [current], { selections: { ...(p.glyphs[current].meta?.selections || {}), [n]: savePoints(g.contours, pointSel) } }), `Saved the selection “${n}”`);
     setName('');
   };
   const remove = (n) => apply(p => { const next = { ...(p.glyphs[current].meta?.selections || {}) }; delete next[n]; return setMeta(p, [current], { selections: Object.keys(next).length ? next : undefined }); }, `Removed the selection “${n}”`);
@@ -281,11 +282,11 @@ const SelectionsPanel = ({ project, apply, current, pointSel, setPointSel }) => 
         )}
         {!names.length && <p className="text-[11px] text-gray-500 dark:text-gray-400">Select points (a stem, a serif) and save them, to pick the same points again in one click.</p>}
         {names.map(n => {
-          const keys = saved[n].filter(k => { const [ci, pi] = parseKey(k); return g.contours[ci]?.[pi]; });
+          const { keys, missing } = findPoints(g.contours, saved[n]);
           return (
             <div key={n} className="flex items-center gap-2 text-xs">
               <button type="button" onClick={() => setPointSel(new Set(keys))} className="flex-1 text-left truncate text-brand-700 dark:text-brand-300 hover:underline" title={`${keys.length} of ${count} points`}>{n}</button>
-              <span className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{keys.length}</span>
+              <span className={cn('text-[10px] tabular-nums', missing ? 'text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400')}>{missing ? `${keys.length}, ${missing} gone` : keys.length}</span>
               <button type="button" onClick={() => remove(n)} aria-label={`Remove the selection ${n}`} className="text-gray-500 dark:text-gray-400 hover:text-red-600">×</button>
             </div>
           );
@@ -353,7 +354,7 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
 };
 
 /** `shown` and `applyShown` are the font as the master picked on a text tab draws it, and a change made to that master. */
-const Inspector = ({ firstUp = null, doc, apply, shown = null, applyShown = null, undo, redo, jump, current, pointSel, setPointSel, gridSel: picked, onFontTab, topPanels, extraPanels, onOpenGlyph, onTrace }) => {
+const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, applyShown = null, undo, redo, jump, current, pointSel, setPointSel, gridSel: picked, onFontTab, topPanels, extraPanels, onOpenGlyph, onTrace }) => {
   const project = doc.project;
   const seen = onFontTab || !shown ? project : shown; const applySeen = onFontTab || !applyShown ? apply : applyShown;
   const g = current !== null ? project.glyphs[current] : null; const sg = g && seen.glyphs[current];
@@ -392,7 +393,7 @@ const Inspector = ({ firstUp = null, doc, apply, shown = null, applyShown = null
       {(many || (sg && (sg.contours.length > 0 || sg.components?.length > 0))) && <TransformPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} />}
       {!onFontTab && sg?.contours.length > 0 && !sg.components?.length && setPointSel && <SelectionsPanel project={seen} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
       {!onFontTab && g && <LayersPanel project={seen} apply={apply} current={current} onTrace={onTrace} />}
-      {!onFontTab && g && <AnchorsPanel project={project} apply={apply} current={current} />}
+      {!onFontTab && g && <AnchorsPanel project={project} apply={apply} current={current} onMarks={onMarks} />}
       {!onFontTab && g && <GuidesPanel project={project} apply={apply} current={current} />}
       {!onFontTab && g && <PartsLibraryPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} />}
       {g && !many && current > 0 && <ColorPanel project={project} apply={apply} current={current} onOpenGlyph={onOpenGlyph} />}

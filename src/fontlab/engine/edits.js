@@ -118,8 +118,9 @@ const inverse = ([a, b, c, d, e, f]) => { const k = a * d - b * c; return Math.a
 /**
  * Letters built on a letter whose sides changed: their accents go along with its outline, and their
  * width follows. One as wide as the letter stays as wide; another keeps the white after it.
+ * `still`: the other masters in which the letter has places of its own, so nothing moved there.
  */
-const carryParts = (p, gid, dx, before, after, changes, depth = 0) => {
+const carryParts = (p, gid, dx, before, after, changes, still, depth = 0) => {
   p.glyphs.forEach((g, i) => {
     const first = g.components?.[0];
     if (!first || first.glyph !== gid || first.match || changes.has(i) || g.removed || depth > 8) return;
@@ -127,8 +128,16 @@ const carryParts = (p, gid, dx, before, after, changes, depth = 0) => {
     const advance = !g.advance ? 0 : g.advance === before ? after : d && first.a > 0 ? Math.max(0, g.advance + d) : g.advance;
     if (!d && advance === g.advance) return;
     // a part made from the same letter has moved with it
-    changes.set(i, { ...g, advance, edited: true, ...(d && { components: g.components.map((c, k) => (k && !c.match && !madeFrom(p, c.glyph, gid) ? { ...c, dx: c.dx + d } : c)), instructions: null }) });
-    carryParts(p, i, d, g.advance, advance, changes, depth + 1);
+    const moves = g.components.map((c, k) => (d && k && !c.match && !madeFrom(p, c.glyph, gid) ? d : 0));
+    const own = { ...(g.meta?.masters || {}) }; const stays = new Set();
+    mastersOf(p).masters.forEach(({ name }) => {
+      const m = own[name]; const parts = m?.parts?.length === moves.length ? m.parts : null;
+      if (m?.contours.length) stays.add(name);
+      else if (still.has(name)) { own[name] = { contours: [], advance: m?.advance ?? g.advance, parts: parts || g.components.map(c => ({ dx: c.dx, dy: c.dy })) }; stays.add(name); }
+      else if (parts) own[name] = { ...m, parts: parts.map((c, k) => ({ ...c, dx: c.dx + moves[k] })) };
+    });
+    changes.set(i, { ...g, advance, edited: true, ...(d && { components: g.components.map((c, k) => (moves[k] ? { ...c, dx: c.dx + d } : c)), instructions: null }), ...(Object.keys(own).length && { meta: { ...g.meta, masters: own } }) });
+    carryParts(p, i, d, g.advance, advance, changes, stays, depth + 1);
   });
 };
 
@@ -153,7 +162,8 @@ export const setSpacing = (p, gid, { advance, lsb, rsb }) => {
   }
   next.edited = true;
   const changes = new Map([[gid, next]]);
-  if (dx || next.advance !== g.advance) carryParts(p, gid, dx, g.advance, next.advance, changes);
+  const still = new Set(Object.entries(g.meta?.masters || {}).filter(([, m]) => m.contours.length || m.parts).map(([name]) => name));
+  if (dx || next.advance !== g.advance) carryParts(p, gid, dx, g.advance, next.advance, changes, still);
   return replaceGlyphs(p, changes);
 };
 
@@ -186,7 +196,7 @@ export const renameGlyph = (p, gid, name) => {
       if (r.cases) next.cases = r.cases.map(c => ({ to: swap(c.to), near: c.near.map(swap) }));
       return next;
     }),
-    anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases), ...(c.own && { own: Object.fromEntries(Object.entries(c.own).map(([role, list]) => [role, list.map(swap)])) }) })),
+    anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases), ...(c.ligs && { ligs: keys(c.ligs) }), ...(c.own && { own: Object.fromEntries(Object.entries(c.own).map(([role, list]) => [role, list.map(swap)])) }) })),
   }, old, name);
 };
 
@@ -381,12 +391,31 @@ export const copyGlyphFrom = (p, gid, src, srcGid, { keepWidth = false, scale = 
   return { ...p, glyphs };
 };
 
+/**
+ * Give glyph `gid`, made from glyph `from`, that one's places for marks (or its place on letters, for
+ * a mark). `move`: { x: [scale, shift], y: [scale, shift] } from the one drawing to the other.
+ * Places the font came with are looked up by meta.like when the font is built.
+ */
+export const placeLike = (p, gid, from, move = null) => {
+  const { name } = p.glyphs[gid]; const of = p.glyphs[from]; const on = (k, d, v) => Math.round(v * k + d);
+  const at = (a) => (a && move ? [on(...move.x, a[0]), on(...move.y, a[1])] : a);
+  const anchors = (p.anchors || []).map(c => ['marks', 'bases'].reduce((q, role) => {
+    const a = c[role]?.[of.name]; if (!a || q[role][name]) return q;
+    const lig = role === 'bases' && c.ligs?.[of.name];
+    return { ...q, [role]: { ...q[role], [name]: at(a) }, ...(lig && { ligs: { ...q.ligs, [name]: lig.map(at) } }), ...(c.own?.[role]?.includes(of.name) && { own: { ...q.own, [role]: [...q.own[role], name] } }) };
+  }, c));
+  const q = anchors.some((c, i) => c !== p.anchors[i]) ? { ...p, anchors } : p; if (!p.raw?.GPOS) return q;
+  const far = of.meta?.like; const join = (s) => { const [k, d] = move?.[s] || [1, 0]; const [k0, d0] = far?.[s] || [1, 0]; return [k * k0, k * d0 + d]; };
+  const like = { glyph: far?.glyph || of.name, ...((move || far?.x) && { x: join('x'), y: join('y') }) };
+  return { ...q, glyphs: q.glyphs.map((g, i) => (i === gid ? { ...g, meta: { ...g.meta, like } } : g)) };
+};
+
 /** Copies of glyphs, added at the end without code points (and without being the conjunct the glyph is). */
 export const duplicateGlyphs = (p, gids) => gids.reduce((acc, gid) => {
   const g = acc.glyphs[gid];
   const q = addGlyph(acc, { name: `${g.name}.copy`, advance: g.advance, contours: g.contours, components: g.components });
   const { conjunct, madeAs, ...meta } = g.meta || {}; // eslint-disable-line no-unused-vars
-  return setGlyphProps(q, q.glyphs.length - 1, { vars: g.vars, instructions: g.instructions, overlap: g.overlap, ...(g.meta && { meta }) });
+  return placeLike(setGlyphProps(q, q.glyphs.length - 1, { vars: g.vars, instructions: g.instructions, overlap: g.overlap, ...(g.meta && { meta }) }), q.glyphs.length - 1, gid);
 }, p);
 
 const FS_ITALIC = 1; const FS_BOLD = 32; const FS_REGULAR = 64;

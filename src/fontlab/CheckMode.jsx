@@ -15,13 +15,16 @@ import { hasMasters, joinInMasters } from './engine/masters';
 const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
 const TONE = {
   error: 'text-red-600 dark:text-red-400',
-  warning: 'text-amber-600 dark:text-amber-400',
+  warning: 'text-amber-700 dark:text-amber-400',
   info: 'text-brand-600 dark:text-brand-400',
 };
 
 /** Problems in the font, each with what it means and a way to fix it. */
 const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffer, onEditGlyph, madeHere = false }) => {
-  const issues = useMemo(() => checkProject(project, { madeHere }).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [project, madeHere]);
+  // looked at in a pause: the list may be a moment behind the drawing
+  const [seen, setSeen] = useState(project);
+  useEffect(() => { if (seen === project) return undefined; const t = setTimeout(() => setSeen(project), 350); return () => clearTimeout(t); }, [project, seen]);
+  const issues = useMemo(() => checkProject(seen, { madeHere }).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [seen, madeHere]);
   const [showInfo, setShowInfo] = useState(true);
   const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
   const fixAll = () => apply((p) => recommended.reduce((acc, issue) => {

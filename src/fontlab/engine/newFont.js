@@ -115,14 +115,23 @@ export const makeMonospaced = (p, width) => {
   return setOS2(setPost({ ...p, glyphs }, { isFixedPitch: 1 }), { panose });
 };
 
-/** The one width of a font made for code, or null: its fixed pitch flag is on and most of its characters have it. */
-export const fixedWidth = (p) => {
+/**
+ * The grid of a font made for code, or null: its fixed pitch flag is on and most of its characters
+ * have one width, `cell`. `fit` gives the width a glyph should have: its own when it takes whole
+ * cells, or half ones in a font that has them (Latin letters beside ideographs), else the cell.
+ * @returns {{ cell: number, fit: (advance: number) => number }|null}
+ */
+export const widthGrid = (p) => {
   if (!p.post?.isFixedPitch) return null;
   const n = new Map(); let all = 0;
   p.glyphs.forEach((g) => { if (g.removed || !g.unicodes.length || !g.advance) return; all++; n.set(g.advance, (n.get(g.advance) || 0) + 1); });
   const [width, count] = [...n].sort((a, b) => b[1] - a[1])[0] || [0, 0];
-  return count > all * 0.6 ? width : null;
+  if (count <= all * 0.6) return null;
+  const half = [...n].filter(([w, c]) => Math.abs(w - width / 2) <= 1 && c >= Math.max(10, all * 0.002)).sort((a, b) => b[1] - a[1])[0]?.[0];
+  return { cell: width, fit: (advance) => (advance > 0 && (advance % width === 0 || (half && advance % half === 0)) ? advance : width) };
 };
+/** The one width of a font made for code, or null. */
+export const fixedWidth = (p) => widthGrid(p)?.cell ?? null;
 
 /** Another font's vertical measures, at 1000 units per em (the form createFont takes). */
 export const metricsOf = (src) => {

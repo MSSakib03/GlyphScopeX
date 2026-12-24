@@ -2,6 +2,21 @@
 // plain text, /glyphname for any glyph, /? for the glyph being edited (as in Fontra),
 // \uXXXX (four digits) or \u{X…} for a code point. Plain runs are shaped with HarfBuzz, so conjuncts and kerning show.
 
+import { rightToLeftPairs } from '../fontlab/engine/layoutMerge';
+
+const rtlOf = new WeakMap();
+/**
+ * Two neighbours on a line (items of layoutEditText, left and right) as the font stores a pair: in
+ * reading order, so in right-to-left text the one on the right comes first.
+ */
+export const pairInOrder = (project, a, b) => {
+  const { glyphs } = project;
+  let rtl;
+  if (a.run === b.run && a.cluster !== undefined && b.cluster !== undefined && a.cluster !== b.cluster) rtl = a.cluster > b.cluster;
+  else { if (!rtlOf.has(glyphs)) rtlOf.set(glyphs, rightToLeftPairs(glyphs)); rtl = rtlOf.get(glyphs)(a.gid, b.gid); }
+  return rtl ? [b.gid, a.gid] : [a.gid, b.gid];
+};
+
 /**
  * Split edit text into runs.
  * @returns {{ type: 'text', text: string } | { type: 'glyph', gid: number|null, name: string }}[]
@@ -45,7 +60,7 @@ export const plainText = (runs, project) => runs.map((q) => {
 
 /**
  * Lay the runs out in font units. `layout(text)` shapes plain text and returns { glyphs: [{ id, x, y, cluster }], width };
- * `between(gid, gid)` is the kerning of a pair whose glyphs come from two runs.
+ * `between(gid, gid)` is the kerning of a pair (in reading order) whose glyphs come from two runs.
  * @returns {{ items: { gid, x, y, advance, kern, line, textIndex }[], lines: number }}
  */
 export const layoutEditText = (runs, project, layout, between = null) => {
@@ -53,7 +68,7 @@ export const layoutEditText = (runs, project, layout, between = null) => {
   let x = 0;
   let line = 0;
   // the pair where two runs meet (the glyph being edited and its neighbours) is kerned as well
-  const meet = (gid) => { const a = items[items.length - 1]; const k = between && a && a.line === line ? between(a.gid, gid) : 0; if (k) { a.kern += k; x += k; } };
+  const meet = (gid) => { const a = items[items.length - 1]; const k = between && a && a.line === line ? between(...pairInOrder(project, a, { gid })) : 0; if (k) { a.kern += k; x += k; } };
   runs.forEach((r, ri) => {
     if (r.type === 'break') { line++; x = 0; return; }
     if (r.type === 'glyph') {

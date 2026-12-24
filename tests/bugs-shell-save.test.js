@@ -17,13 +17,14 @@ vi.mock('../src/fontlab/projectStore', () => ({
   saveProject: async (rec, { base } = {}) => { if (store.fail) throw new Error('storage is full'); if (store.clash && base !== undefined) throw Object.assign(new Error('changed'), { code: 'clash' }); const r = { ...rec, updatedAt: store.time++ }; store.recs.set(r.id, r); return r; },
   keepLabSession() {}, takeLabSession: () => null,
 }));
-vi.mock('../src/fontlab/engine/project', () => ({ openProject: async (b) => ({ glyphs: [], text: b.text ?? '' }), compileProject: (p) => ({ text: p.text }), familyName: () => 'F', styleName: () => 'Regular', newProjectId: () => `p${store.time++}` }));
+vi.mock('../src/fontlab/engine/project', () => ({ openProject: async (b) => ({ glyphs: [], text: b.text ?? '', ...(b.damaged && { damaged: b.damaged }), ...(b.tables && { damagedTables: b.tables }) }), compileProject: (p) => ({ text: p.text }), familyName: () => 'F', styleName: () => 'Regular', newProjectId: () => `p${store.time++}` }));
 vi.mock('../src/fontlab/engine/live', () => ({ followLive: (a, b) => b }));
 vi.mock('../src/fontlab/engine/conjunctBuilder', () => ({ followConjuncts: (a, b) => b }));
 vi.mock('../src/fontlab/engine/families', () => ({ followBuilt: (a, b) => b }));
 vi.mock('../src/fontlab/engine/anchors', () => ({ followMarks: (a, b) => b }));
 vi.mock('../src/fontlab/engine/metricsExpr', () => ({ followMetrics: (a, b) => b }));
-vi.mock('react-hot-toast', () => ({ default: Object.assign(() => {}, { error() {}, success() {} }) }));
+const said = vi.hoisted(() => []);
+vi.mock('react-hot-toast', () => ({ default: Object.assign(() => {}, { error(m) { said.push(m); }, success() {} }) }));
 const { default: useProjectDoc } = await import('../src/studio/useProjectDoc.js');
 
 const render = () => { let api; for (let k = 0; k < 3; k++) { h.at = 0; h.effects = []; api = useProjectDoc(); h.effects.forEach(f => f()); } return api; };
@@ -56,6 +57,13 @@ describe('a project is never lost on the way to another', () => {
     store.recs.set('one', { id: 'one', name: 'One', bytes: { text: 'theirs' }, updatedAt: -5 });
     await render().openSaved('one'); write('mine'); store.clash = true; expect(await render().close()).toBe(true);
     expect([...store.recs.values()].map(r => r.bytes.text).sort()).toEqual(['mine', 'theirs']);
+  });
+  it('opens a damaged project as a copy and leaves the kept one as it was (2126)', async () => {
+    const bytes = { text: 'a', damaged: ['1 rule or more', 'some kerning'], tables: ['GPOS'] }; store.recs.set('one', { id: 'one', name: 'One', bytes, updatedAt: -5 }); said.length = 0;
+    await render().openSaved('one'); await tick(); const { doc } = render();
+    expect(doc.id).not.toBe('one'); expect(doc.name).toBe('One (rescued)'); expect(doc.project.id).toBe(doc.id); expect(doc.project.damaged).toBeUndefined();
+    expect(said[0]).toBe('This project is damaged. Lost: 1 rule or more, some kerning. The rest is open as a copy, “One (rescued)”; the damaged project stays as it was.'); expect(said[1]).toContain('kerning and mark places (GPOS)');
+    write('b'); expect(await render().close()).toBe(true); expect(store.recs.get('one')).toEqual({ id: 'one', name: 'One', bytes, updatedAt: -5 }); expect(store.recs.get(doc.id).bytes.text).toBe('b');
   });
   it('opens the saved project of a font instead of beginning a new one', async () => {
     const font = { fileName: 'a.ttf', fileSize: 9, sourceFormat: 'TTF', buffer: Object.assign(new ArrayBuffer(4), { text: 'font' }), name: 'A' };

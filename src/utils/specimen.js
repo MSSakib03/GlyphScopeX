@@ -90,6 +90,17 @@ export const sampleTexts = (font, mapped = mappedCharacters(font)) => {
   return samples;
 };
 
+/** What a page starts with when the font can't write its usual `text`: the sample of the font's own script; null when it can. */
+export const ownSample = (font, text) => {
+  const map = font.tables?.cmap?.glyphIndexMap || {};
+  // a letter of a font still being drawn may have a place and no shape yet
+  const drawn = (cp) => { const g = font.glyphs?.get?.(map[cp]); return !g || (g.path?.commands?.length ?? 1) > 0; };
+  const mapped = mappedCharacters(font);
+  if (coverage(text, new Set(Array.from(text, c => c.codePointAt(0)).filter(cp => mapped.has(cp) && drawn(cp)))) >= 0.95) return null;
+  const shown = new Set([...mapped].filter(drawn));
+  return sampleTexts(font, shown.size ? shown : mapped)[0].text || null;
+};
+
 /**
  * @param {object} p
  * @param {object} p.fontEntry   { name, buffer, fontObj }

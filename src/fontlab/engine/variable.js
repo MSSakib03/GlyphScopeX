@@ -9,7 +9,7 @@ import { cubicsToQuadratic } from './cu2qu';
 import { familyName, styleName } from './project';
 import { buildMvar, buildAvar } from './varStore';
 import { buildVariableLayout } from './varLayout';
-import { readLayout, mergeLayout, kernToGpos } from './layoutMerge';
+import { readLayout, mergeLayout, kernToGpos, rightToLeftPairs } from './layoutMerge';
 
 // --- names for axis values ----------------------------------------------------------------
 export const WEIGHT_NAMES = [[100, 'Thin'], [200, 'ExtraLight'], [300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'SemiBold'], [700, 'Bold'], [800, 'ExtraBold'], [900, 'Black']];
@@ -302,7 +302,7 @@ const atUpm = (p, upm) => {
   const k = upm / p.upm; const s = (v) => Math.round(v * k);
   const each = (o, keys) => ({ ...o, ...Object.fromEntries(keys.filter(f => Number.isFinite(o[f])).map(f => [f, s(o[f])])) });
   const raw = { ...p.raw };
-  if (raw.kern && !readLayout(raw.GPOS, 'GPOS').features.some(f => f.tag === 'kern')) { const own = kernToGpos(raw.kern); if (own) { raw.GPOS = mergeLayout('GPOS', raw.GPOS || null, own, { glyphOffset: 0 }); delete raw.kern; } }
+  if (raw.kern && !readLayout(raw.GPOS, 'GPOS').features.some(f => f.tag === 'kern')) { const own = kernToGpos(raw.kern, undefined, rightToLeftPairs(p.glyphs)); if (own) { raw.GPOS = mergeLayout('GPOS', raw.GPOS || null, own, { glyphOffset: 0 }); delete raw.kern; } }
   if (raw.GPOS) raw.GPOS = mergeLayout('GPOS', null, raw.GPOS, { glyphOffset: 0, scale: k });
   return { ...p, upm, raw, head: { ...p.head, unitsPerEm: upm }, hhea: each(p.hhea, ['ascender', 'descender', 'lineGap']), os2: each(p.os2, OS2_LENGTHS), post: each(p.post, ['underlinePosition', 'underlineThickness']),
     glyphs: p.glyphs.map(g => ({ ...g, advance: s(g.advance), contours: g.contours.map(c => c.map(pt => ({ ...pt, x: s(pt.x), y: s(pt.y) }))), components: g.components?.map(c => ({ ...c, dx: s(c.dx), dy: s(c.dy) })) })) };
@@ -320,10 +320,11 @@ const nextNameID = (names) => Math.max(255, ...names.map(r => r.nameID)) + 1;
  * @param {{name: string, location: Object<string, number>}[]} spec.instances
  * @param {string} [spec.family]
  * @param {Object<string, number[][]>} [spec.avar]  per axis, [style value, design value] pairs
+ * @param {{ raw: object, glyphs: { name: string }[] }[]} [spec.layouts]  where each master's kerning and marks are, when not in the masters themselves (on the default one's em)
  * @param {boolean} [spec.layout]  vary kerning and mark positions between masters (default true)
  * @returns {{ project, report }}  report.hinting: the default master had hinting, which was left out
  */
-export const buildVariable = (masters, { axes, locations, defaultIndex, instances, family, avar = {}, layout = true }) => {
+export const buildVariable = (masters, { axes, locations, defaultIndex, instances, family, avar = {}, layout = true, layouts = null }) => {
   const base = masters[defaultIndex];
   const projects = masters.map(p => atUpm(p, base.upm));
   const tags = axes.map(a => a.tag);
@@ -398,7 +399,7 @@ export const buildVariable = (masters, { axes, locations, defaultIndex, instance
   // kerning and mark positions per master
   report.layout = { kerning: 0, anchors: 0, skipped: [] };
   if (layout && projects.length > 1) {
-    const lay = buildVariableLayout(projects, defaultIndex, model, tags);
+    const lay = buildVariableLayout(layouts || projects, defaultIndex, model, tags, new Set(base.glyphs.filter((g, i) => !report.matches[i]).map(g => g.name)));
     if (lay.GPOS) raw.GPOS = lay.GPOS;
     if (lay.GDEF) raw.GDEF = lay.GDEF;
     report.layout = lay.report;

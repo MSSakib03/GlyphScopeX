@@ -31,7 +31,7 @@ const ToolGroup = ({ tools, last, active, onPick, names, className }) => {
         <button type="button" onClick={() => onPick(shown.id)} aria-pressed={!!on} aria-label={t(shown.label)} title={`${t(shown.label)} (${showKeys(shown.keys)})`} className={cn('flex items-center gap-1.5 h-8', on ? 'pl-2.5' : 'pl-2', tools.length > 1 ? 'pr-0.5' : on ? 'pr-3' : 'pr-2', names && NAMED_BTN)}>
           <Icon size={17} />{names && <span className={NAME}>{t(shown.name)}</span>}{on && <span className={cn(names && 'xl:hidden', 'max-sm:hidden text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap')}>{t(shown.name)}</span>}
         </button>
-        {tools.length > 1 && <button type="button" onClick={toggle} {...aria} aria-label={t('More tools like {n}', { n: t(shown.name) })} className={cn('h-8 pr-1.5 opacity-60 hover:opacity-100', on && 'pr-2')}><ChevronDown size={11} /></button>}
+        {tools.length > 1 && <button type="button" onClick={toggle} {...aria} aria-label={t('More tools like {n}', { n: t(shown.name) })} className={cn('h-8 pr-1.5 opacity-60 hover:opacity-100 [@media(pointer:coarse)]:pl-1.5 [@media(pointer:coarse)]:min-w-6', on && 'pr-2')}><ChevronDown size={11} /></button>}
       </div>
     )}>
       {({ close }) => tools.map(x => (
