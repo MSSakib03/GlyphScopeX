@@ -1,12 +1,31 @@
 // One key for good spacing (FontLab's ";"): side bearings worked out from the shape, against a
 // straight letter of the glyph's own script, and the same for the kerning of one pair.
 
-import { resolveContours } from './project';
-import { autoSpace } from './spacing';
+import { inkBounds, partsFirst, resolveContours } from './project';
+import { setSpacing } from './edits';
+import { widthGrid } from './newFont';
+import { autoSpace, sideEdges, spacingZone } from './spacing';
 import { autoKernValues } from './autoKern';
+import { readGlyphClasses, GLYPH_CLASS } from './layout';
 import { SCRIPT_BY_ID, scriptOf, scriptOfName, mainScriptOf } from './scripts';
 
 const drawn = (g) => !g.removed && (g.contours?.length || g.components?.length);
+/**
+ * What hangs on the letter beside it: `mark` (gid) a combining mark, or a form without a width of its own (a
+ * reph, a letter below), which would be pushed off its letter by sides; `over` (gid) a vowel sign with a width,
+ * whose arch may reach over its letter. Another form of a sign (uni09BF.alt) counts as the sign.
+ */
+const hangersOf = (p) => {
+  const classes = readGlyphClasses(p.raw?.GDEF); const placed = new Set((p.anchors || []).flatMap(c => Object.keys(c.marks || {})));
+  const chars = new Map(p.glyphs.flatMap(g => (!g.removed && g.unicodes.length ? [[g.name, String.fromCodePoint(g.unicodes[0])]] : [])));
+  const charOf = (g) => (g.unicodes.length ? String.fromCodePoint(g.unicodes[0]) : chars.get(g.name.split('.')[0]) || '');
+  const over = (gid) => /\p{Mc}/u.test(charOf(p.glyphs[gid]));
+  const mark = (gid) => {
+    const g = p.glyphs[gid]; const is = g.meta?.gdef ? g.meta.gdef === 'mark' : classes.get(gid) === GLYPH_CLASS.MARK || placed.has(g.name);
+    return g.advance <= 0 ? is || /\p{M}/u.test(charOf(g)) || (!g.unicodes.length && /\.(reph|below|kinzi)$/.test(g.name)) : is && !over(gid);
+  };
+  return { mark, over };
+};
 const scriptOfGlyph = (p, g) => {
   const id = g.unicodes.length ? scriptOf(g.unicodes[0]) : scriptOfName(g.name);
   return SCRIPT_BY_ID[id] || SCRIPT_BY_ID[mainScriptOf(p)] || SCRIPT_BY_ID.Latn;
@@ -23,19 +42,23 @@ export const spacingRef = (p, gid) => {
 };
 
 /**
- * Space glyphs by their shapes, each against its own script's reference letter.
+ * Space glyphs by their shapes, each against its own script's reference letter. Combining marks stay as they are.
  * @returns {{ project, changed: number[], missing: string[][], refs: number[] }} missing: letters to draw first; refs: asked for, but the others are measured against them
  */
 export const autoSides = (p, gids) => {
   const groups = new Map(); const missing = []; const refs = [];
-  gids.filter(i => drawn(p.glyphs[i])).forEach((gid) => {
+  const { mark, over } = hangersOf(p);
+  gids.filter(i => drawn(p.glyphs[i]) && !mark(i)).forEach((gid) => {
     const { ref, letters } = spacingRef(p, gid);
     if (ref < 0) { if (!missing.some(m => m[0] === letters[0])) missing.push(letters); return; }
     if (ref === gid) { refs.push(gid); return; }
     groups.set(ref, [...(groups.get(ref) || []), gid]);
   });
   let project = p; const changed = [];
-  groups.forEach((list, ref) => { const res = autoSpace(project, list, { ref }); project = res.project; changed.push(...res.changed); });
+  groups.forEach((list, ref) => { const res = autoSpace(project, list, { ref, over }); project = res.project; changed.push(...res.changed); });
+  // a font for code keeps its grid: the letters stand in the middle of their cells
+  const grid = widthGrid(p);
+  if (grid) partsFirst(project, changed).forEach((gid) => { const cell = grid.fit(p.glyphs[gid].advance); const b = inkBounds(project, gid); if (!b) return; const { left, right } = over(gid) ? sideEdges(project, gid, spacingZone(p)) : { left: b.xMin, right: b.xMax }; project = setSpacing(project, gid, { lsb: Math.round((cell - (right - left)) / 2 - (left - b.xMin)), advance: cell }); });
   return { project, changed, missing, refs };
 };
 

@@ -6,9 +6,20 @@ import { fitPicture } from '../fontlab/engine/pictureFit';
 
 const MAX_SIDE = 1600; // px kept with the glyph (enough to trace from, small enough to save)
 
+const SVG_SIDE = 1200; // px an SVG is drawn at: it has no pixels of its own
+/** An SVG drawn on paper; createImageBitmap does not take one. */
+const decodeSvg = async (blob) => {
+  const url = URL.createObjectURL(blob);
+  try {
+    const im = new Image(); im.src = url;
+    try { await im.decode(); } catch { throw new Error('This SVG picture could not be read.'); }
+    const w = im.naturalWidth || 1; const h = im.naturalHeight || 1; const k = SVG_SIDE / Math.max(w, h);
+    return draw(im, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))).c;
+  } finally { URL.revokeObjectURL(url); }
+};
 const decode = async (blobOrUrl) => {
   const blob = typeof blobOrUrl === 'string' ? await (await fetch(blobOrUrl)).blob() : blobOrUrl;
-  return createImageBitmap(blob);
+  return /^image\/svg/i.test(blob.type) ? decodeSvg(blob) : createImageBitmap(blob);
 };
 
 const draw = (bmp, w, h) => {

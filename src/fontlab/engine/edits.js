@@ -2,10 +2,14 @@
 // so it can serve as an undo step); glyphs that don't change keep their objects.
 
 import { renameInSource } from './source';
-import { makeMatrix, multiply, transformContours, structureKey, boundsOfContours, applyPoint, isIdentity, correctDirections } from './outline';
+import { isFlat } from './svgImport';
+import { makeMatrix, multiply, transformContours, structureKey, boundsOfContours, exactBounds, isIdentity, correctDirections } from './outline';
 import { expandGlyphVariations, encodeGlyphVariations } from './gvar';
-import { resolveContours, glyphBounds, inkBounds, uniName } from './project';
-import { setName } from './tables/name';
+import { resolveContours, drawnOut, inkBounds, uniName } from './project';
+import { mastersOf, masterDrawnOut, setMasterGlyph, sameShape } from './masters';
+import { madeFrom } from './joining';
+import { withOwnLayers } from './color';
+import { setName, familyNames, uniqueName } from './tables/name';
 
 export const replaceGlyphs = (p, changes) => {
   const glyphs = p.glyphs.slice();
@@ -63,32 +67,40 @@ export const setOutline = (p, gid, { contours, components }, { matrix = null } =
 
 /**
  * Move, scale, rotate or flip glyphs. `spec(bounds, glyph)` returns makeMatrix options, so the
- * origin can depend on each glyph (e.g. its own centre).
+ * origin can depend on each glyph (e.g. its own centre). A letter built from parts that are changed
+ * at the same time ends up where its own change puts it, not changed twice.
  * @param {{ keepSidebearings?: boolean, scaleAdvance?: boolean }} opts
  */
 export const transformGlyphs = (p, gids, spec, { scaleAdvance = false, keepSidebearings = false } = {}) => {
   const changes = new Map();
   const cache = new Map();
+  const plans = new Map();
   gids.forEach(gid => {
     const g = p.glyphs[gid];
     if (!g || (!g.contours.length && !g.components?.length)) return;
-    const b = glyphBounds(p, gid, cache);
+    const b = inkBounds(p, gid, cache); // side bearings go by the ink, not by the handles
     const opts = typeof spec === 'function' ? spec(b, g) : spec;
     let m = makeMatrix(opts);
     let widthChange = null;
     if (keepSidebearings && b) {
-      const nb = boundsOfContours(transformContours(resolveContours(p, gid, 0, cache), m));
+      const nb = exactBounds(transformContours(resolveContours(p, gid, 0, cache), m));
       if (nb) {
         m = multiply([1, 0, 0, 1, b.xMin - nb.xMin, 0], m);
         widthChange = (nb.xMax - nb.xMin) - (b.xMax - b.xMin);
       }
     }
+    plans.set(gid, { m, widthChange });
+  });
+  const tidy = (v) => +v.toFixed(9);
+  plans.forEach(({ m, widthChange }, gid) => {
+    const g = p.glyphs[gid];
     let next;
     if (g.components?.length) {
       next = { ...g, components: g.components.map(c => {
-        const [dx, dy] = applyPoint(m, c.dx, c.dy);
-        // compose the component's own matrix with the linear part of m
-        return { ...c, dx: Math.round(dx), dy: Math.round(dy), a: m[0] * c.a + m[2] * c.b, b: m[1] * c.a + m[3] * c.b, c: m[0] * c.c + m[2] * c.d, d: m[1] * c.c + m[3] * c.d };
+        const done = plans.get(c.glyph)?.m; const back = done && inverse(done);
+        const own = [c.a, c.b, c.c, c.d, c.dx, c.dy];
+        const t = multiply(m, back ? multiply(own, back) : own);
+        return { ...c, dx: Math.round(t[4]), dy: Math.round(t[5]), a: tidy(t[0]), b: tidy(t[1]), c: tidy(t[2]), d: tidy(t[3]) };
       }) };
     } else next = { ...g, contours: transformContours(g.contours, m).map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y) }))) };
     const sx = Math.hypot(m[0], m[1]);
@@ -102,35 +114,79 @@ export const transformGlyphs = (p, gids, spec, { scaleAdvance = false, keepSideb
   return replaceGlyphs(p, changes);
 };
 
+const inverse = ([a, b, c, d, e, f]) => { const k = a * d - b * c; return Math.abs(k) < 1e-9 ? null : [d / k, -b / k, -c / k, a / k, (c * f - d * e) / k, (b * e - a * f) / k]; };
+
+/**
+ * Letters built on a letter whose sides changed: their accents go along with its outline, and their
+ * width follows. One as wide as the letter stays as wide; another keeps the white after it.
+ * `still`: the other masters in which the letter has places of its own, so nothing moved there.
+ */
+const carryParts = (p, gid, dx, before, after, changes, still, depth = 0) => {
+  p.glyphs.forEach((g, i) => {
+    const first = g.components?.[0];
+    if (!first || first.glyph !== gid || first.match || changes.has(i) || g.removed || depth > 8) return;
+    const d = Math.round(dx * first.a);
+    const advance = !g.advance ? 0 : g.advance === before ? after : d && first.a > 0 ? Math.max(0, g.advance + d) : g.advance;
+    if (!d && advance === g.advance) return;
+    // a part made from the same letter has moved with it
+    const moves = g.components.map((c, k) => (d && k && !c.match && !madeFrom(p, c.glyph, gid) ? d : 0));
+    const own = { ...(g.meta?.masters || {}) }; const stays = new Set();
+    mastersOf(p).masters.forEach(({ name }) => {
+      const m = own[name]; const parts = m?.parts?.length === moves.length ? m.parts : null;
+      if (m?.contours.length) stays.add(name);
+      else if (still.has(name)) { own[name] = { contours: [], advance: m?.advance ?? g.advance, parts: parts || g.components.map(c => ({ dx: c.dx, dy: c.dy })) }; stays.add(name); }
+      else if (parts) own[name] = { ...m, parts: parts.map((c, k) => ({ ...c, dx: c.dx + moves[k] })) };
+    });
+    changes.set(i, { ...g, advance, edited: true, ...(d && { components: g.components.map((c, k) => (moves[k] ? { ...c, dx: c.dx + d } : c)), instructions: null }), ...(Object.keys(own).length && { meta: { ...g.meta, masters: own } }) });
+    carryParts(p, i, d, g.advance, advance, changes, stays, depth + 1);
+  });
+};
+
 /** Set advance widths, or side bearings (moving the outline). */
 export const setSpacing = (p, gid, { advance, lsb, rsb }) => {
   const g = p.glyphs[gid];
-  const b = glyphBounds(p, gid);
+  const b = inkBounds(p, gid);
   let next = { ...g };
+  let dx = 0;
   if (b && lsb !== undefined && Math.round(lsb) !== Math.round(b.xMin)) {
-    const dx = Math.round(lsb - b.xMin);
+    dx = Math.round(lsb) - Math.round(b.xMin);
     next = transformGlyphs(p, [gid], { dx }).glyphs[gid];
-    next.advance = g.advance + dx;
+    next.advance = Math.max(0, g.advance + dx);
     // what the letter is drawn over moves with it
     const { guide, image } = next.meta || {};
     if (guide || image) next.meta = { ...next.meta, ...(guide && { guide: { ...guide, x: guide.x + dx } }), ...(image && Number.isFinite(image.x) && { image: { ...image, x: image.x + dx } }) };
   }
   if (advance !== undefined) next.advance = Math.max(0, Math.round(advance));
   if (b && rsb !== undefined) {
-    const xMin = lsb !== undefined ? lsb : b.xMin;
-    next.advance = Math.max(0, Math.round(xMin + (b.xMax - b.xMin) + rsb));
+    // a curve can end between two units: rounded so that the bearing reads as it was typed
+    next.advance = Math.max(0, Math.round(rsb) + Math.ceil(b.xMax + dx - 0.5));
   }
+  if (!dx && next.advance === g.advance) return p; // as it stands already
   next.edited = true;
-  return replaceGlyphs(p, new Map([[gid, next]]));
+  const changes = new Map([[gid, next]]);
+  const still = new Set(Object.entries(g.meta?.masters || {}).filter(([, m]) => m.contours.length || m.parts).map(([name]) => name));
+  carryParts(p, gid, dx, g.advance, next.advance, changes, still);
+  return replaceGlyphs(p, changes);
 };
 
 export const setGlyphProps = (p, gid, patch) => replaceGlyphs(p, new Map([[gid, { ...p.glyphs[gid], ...patch }]]));
+
+/** The glyphs, with a deleted one of this name called something else. */
+const withoutName = (glyphs, name) => {
+  const old = glyphs.findIndex(g => g.removed && g.name === name);
+  if (old < 0) return glyphs;
+  const every = new Set(glyphs.map(g => g.name)); let free = `${name}.old`;
+  for (let i = 2; every.has(free); i++) free = `${name}.old${i}`;
+  const all = glyphs.slice(); all[old] = { ...all[old], name: free };
+  return all;
+};
 
 /** Rename a glyph; the project's own rules and mark positions follow the new name. */
 export const renameGlyph = (p, gid, name) => {
   const old = p.glyphs[gid]?.name;
   if (!old || !name || old === name) return p;
-  const q = setGlyphProps(p, gid, { name });
+  if (p.glyphs.some((g, i) => i !== gid && !g.removed && g.name === name)) return p; // rules and kerning go by name: two alike would share them
+  const q = setGlyphProps({ ...p, glyphs: withoutName(p.glyphs, name) }, gid, { name });
   const swap = (n) => (n === old ? name : n);
   const keys = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [swap(k), v]));
   return renameInSource({
@@ -142,7 +198,7 @@ export const renameGlyph = (p, gid, name) => {
       if (r.cases) next.cases = r.cases.map(c => ({ to: swap(c.to), near: c.near.map(swap) }));
       return next;
     }),
-    anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases) })),
+    anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases), ...(c.ligs && { ligs: keys(c.ligs) }), ...(c.own && { own: Object.fromEntries(Object.entries(c.own).map(([role, list]) => [role, list.map(swap)])) }) })),
   }, old, name);
 };
 
@@ -158,31 +214,66 @@ export const setUnicodes = (p, gid, unicodes) => {
   return replaceGlyphs(p, changes);
 };
 
-/** Add a glyph at the end. */
+/**
+ * Add a glyph, in the place of a deleted one of the same name or character when there is one: the
+ * font's own rules, kerning and marks go by place, so they work for it again.
+ * @returns {{ project, gid: number }}
+ */
+export const putGlyph = (p, spec = {}) => {
+  const { unicodes = [], ...rest } = spec;
+  const live = new Set(p.glyphs.filter(g => !g.removed).map(g => g.name));
+  let at = spec.name && !live.has(spec.name) ? p.glyphs.findIndex(g => g.removed && g.name === spec.name) : -1;
+  if (at < 0 && unicodes.length && (!spec.name || spec.name === uniName(unicodes[0]))) at = p.glyphs.findIndex(g => g.removed && g.had?.includes(unicodes[0]) && !live.has(g.name));
+  if (at < 0) { const project = addGlyph(p, spec); return { project, gid: project.glyphs.length - 1 }; }
+  const { vorg } = p.glyphs[at];
+  const g = { advance: Math.round(p.upm / 2), contours: [], components: [], ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)), name: p.glyphs[at].name, unicodes: [], overlap: false, instructions: null, vars: null, edited: true, ...(vorg !== undefined && { vorg }) };
+  const q = replaceGlyphs(p, new Map([[at, g]]));
+  return { project: unicodes.length ? setUnicodes(q, at, unicodes) : q, gid: at };
+};
+
+/** Add a glyph at the end. A deleted glyph gives its name up: rules and kerning kept for it are for the new one. */
 export const addGlyph = (p, { name, unicodes = [], advance = Math.round(p.upm / 2), contours = [], components = [] } = {}) => {
-  const taken = new Set(p.glyphs.map(g => g.name));
+  const taken = new Set(p.glyphs.filter(g => !g.removed).map(g => g.name));
   let base = name || (unicodes.length ? uniName(unicodes[0]) : `glyph${p.glyphs.length}`);
   let n = base; let k = 1;
   while (taken.has(n)) n = `${base}.${k++}`;
-  const g = { name: n, unicodes: [], advance, contours, components, overlap: false, instructions: null, vars: null, edited: true, lsbDelta: 0 };
-  const q = { ...p, glyphs: [...p.glyphs, g] };
+  const g = { name: n, unicodes: [], advance, contours, components, overlap: false, instructions: null, vars: null, edited: true };
+  const q = { ...p, glyphs: [...withoutName(p.glyphs, n), g] };
   return unicodes.length ? setUnicodes(q, q.glyphs.length - 1, unicodes) : q;
 };
 
-/** Remove glyphs: their code points and outlines go; the slot stays until export compacts the font. */
-export const clearGlyphs = (p, gids) => {
+/**
+ * Remove glyphs: their code points and outlines go; the slot stays until export compacts the font.
+ * Glyphs built from them keep their look: they become plain outlines.
+ */
+export const clearGlyphs = (project, gids) => {
+  const gone = new Set(gids.filter(gid => gid > 0 && project.glyphs[gid]));
+  const masters = mastersOf(project).masters.map(m => m.name);
+  const blank = (gid) => !resolveContours(project, gid).length && masters.every(m => !masterDrawnOut(project, gid, m)?.contours.length);
+  const p = project.glyphs.reduce((q, g, i) => {
+    if (gone.has(i) || !g.components?.some(c => gone.has(c.glyph))) return q;
+    // a part that was never drawn is only let go
+    if (g.components.every(c => !gone.has(c.glyph) || blank(c.glyph))) {
+      const stays = (_, k) => !gone.has(g.components[k].glyph);
+      const own = g.meta?.masters && Object.fromEntries(Object.entries(g.meta.masters).map(([name, m]) => [name, m.parts?.length === g.components.length ? { ...m, parts: m.parts.filter(stays) } : m]));
+      return replaceGlyphs(q, new Map([[i, { ...g, components: g.components.filter(stays), edited: true, vars: null, ...(own && { meta: { ...g.meta, masters: own } }) }]]));
+    }
+    return decompose(q, i);
+  }, project);
   const changes = new Map();
-  gids.forEach(gid => { if (gid > 0) changes.set(gid, { ...p.glyphs[gid], unicodes: [], contours: [], components: [], vars: null, instructions: null, edited: true, removed: true }); });
+  gone.forEach(gid => { changes.set(gid, { ...p.glyphs[gid], unicodes: [], contours: [], components: [], vars: null, instructions: null, edited: true, removed: true, ...(p.glyphs[gid].unicodes.length && { had: p.glyphs[gid].unicodes }) }); });
   return replaceGlyphs(p, changes);
 };
 
-/** Turn components into plain contours. */
+/** Turn components into plain contours, in every master. */
 export const decompose = (p, gid) => {
   const g = p.glyphs[gid];
   if (!g.components?.length) return p;
-  const contours = resolveContours(p, gid).map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y) })));
-  const next = { ...g, contours, components: [], edited: true, instructions: null, vars: null };
-  return replaceGlyphs(p, new Map([[gid, next]]));
+  const next = { ...g, ...drawnOut(p, gid), components: [], edited: true, instructions: null };
+  return mastersOf(p).masters.reduce((q, { name }) => {
+    const there = masterDrawnOut(p, gid, name);
+    return there ? setMasterGlyph(q, gid, name, { ...there, parts: [] }) : q;
+  }, replaceGlyphs(p, new Map([[gid, next]])));
 };
 
 export const setNames = (p, entries) => {
@@ -258,18 +349,21 @@ export const fitTarget = (p, gid, fit) => {
 };
 
 /**
- * Put drawn contours (in a drawing's own units, y down as in SVG) into a glyph.
+ * Put drawn contours (in a drawing's own units, y down as in SVG) into a glyph. A drawing with no
+ * filled shape in it (only lines) changes nothing.
  * @param {{ fit?: 'glyph'|'cap'|'x'|'em', keepWidth?: boolean, viewBox?: {x,y,w,h}|null }} opts
  */
-export const importDrawing = (p, gid, contours, { fit = 'glyph', keepWidth = false, viewBox = null } = {}) => {
+export const importDrawing = (p, gid, drawing, { fit = 'glyph', keepWidth = false, viewBox = null } = {}) => {
+  const contours = drawing.filter(c => c.length && !isFlat(c));
   if (!contours.length) return p;
   const g = p.glyphs[gid];
   const up = contours.map(c => c.map(pt => ({ ...pt, y: -pt.y })));
   const ink = boundsOfContours(up);
   const target = fitTarget(p, gid, fit);
   const src = target.useViewBox && viewBox ? { xMin: viewBox.x, xMax: viewBox.x + viewBox.w, yMin: -(viewBox.y + viewBox.h), yMax: -viewBox.y } : ink;
-  const h = src.yMax - src.yMin || 1;
-  const s = target.height / h;
+  const h = src.yMax - src.yMin; const w = src.xMax - src.xMin;
+  // something almost without a height (a dash) goes by its width
+  const s = target.height / (h * 50 < w ? w : h);
   const sb = Math.round(p.upm * 0.06);
   const left = target.left ?? (target.useViewBox ? 0 : sb);
   const m = [s, 0, 0, s, left - src.xMin * s, target.bottom - src.yMin * s];
@@ -299,30 +393,41 @@ export const copyGlyphFrom = (p, gid, src, srcGid, { keepWidth = false, scale = 
   return { ...p, glyphs };
 };
 
-/** Copies of glyphs, added at the end without code points. */
-export const duplicateGlyphs = (p, gids) => gids.reduce((acc, gid) => {
-  const g = acc.glyphs[gid];
-  return addGlyph(acc, { name: `${g.name}.copy`, advance: g.advance, contours: g.contours, components: g.components });
-}, p);
+/**
+ * Give glyph `gid`, made from glyph `from`, that one's places for marks (or its place on letters, for
+ * a mark). `move`: { x: [scale, shift], y: [scale, shift] } from the one drawing to the other.
+ * Places the font came with are looked up by meta.like when the font is built.
+ */
+export const placeLike = (p, gid, from, move = null) => {
+  const { name } = p.glyphs[gid]; const of = p.glyphs[from]; const on = (k, d, v) => Math.round(v * k + d);
+  const at = (a) => (a && move ? [on(...move.x, a[0]), on(...move.y, a[1])] : a);
+  const anchors = (p.anchors || []).map(c => ['marks', 'bases'].reduce((q, role) => {
+    const a = c[role]?.[of.name]; if (!a || q[role][name]) return q;
+    const lig = role === 'bases' && c.ligs?.[of.name];
+    return { ...q, [role]: { ...q[role], [name]: at(a) }, ...(lig && { ligs: { ...q.ligs, [name]: lig.map(at) } }), ...(c.own?.[role]?.includes(of.name) && { own: { ...q.own, [role]: [...q.own[role], name] } }) };
+  }, c));
+  const q = anchors.some((c, i) => c !== p.anchors[i]) ? { ...p, anchors } : p; if (!p.raw?.GPOS) return q;
+  const far = of.meta?.like; const join = (s) => { const [k, d] = move?.[s] || [1, 0]; const [k0, d0] = far?.[s] || [1, 0]; return [k * k0, k * d0 + d]; };
+  const like = { glyph: far?.glyph || of.name, ...((move || far?.x) && { x: join('x'), y: join('y') }) };
+  return { ...q, glyphs: q.glyphs.map((g, i) => (i === gid ? { ...g, meta: { ...g.meta, like } } : g)) };
+};
 
-const psSafe = (s) => s.replace(/[^\x21-\x7E]|[[\](){}<>/%\s]/g, '').slice(0, 63);
+/** Copies of glyphs, added at the end without code points (and without being the conjunct the glyph is). */
+export const duplicateGlyphs = (p, gids) => gids.reduce((acc, _, k) => withOwnLayers(acc, p.glyphs.length + k), gids.reduce((acc, gid) => {
+  const g = acc.glyphs[gid];
+  const q = addGlyph(acc, { name: `${g.name}.copy`, advance: g.advance, contours: g.contours, components: g.components });
+  const { conjunct, madeAs, ...meta } = g.meta || {}; // eslint-disable-line no-unused-vars
+  return placeLike(setGlyphProps(q, q.glyphs.length - 1, { vars: g.vars, instructions: g.instructions, overlap: g.overlap, ...(g.meta && { meta }) }), q.glyphs.length - 1, gid);
+}, p));
+
 const FS_ITALIC = 1; const FS_BOLD = 32; const FS_REGULAR = 64;
 /**
  * Rename a font everywhere it matters: family and style names (with the four-style legacy names
  * older apps use), full and PostScript names, and the style flags that go with the style.
  */
 export const renameFamily = (p, fam, sty) => {
-  const RIBBI = ['Regular', 'Italic', 'Bold', 'Bold Italic'];
-  const ribbi = RIBBI.includes(sty);
-  const italic = /italic|oblique/i.test(sty);
-  const legacyFamily = ribbi ? fam : `${fam} ${sty.replace(/\s*(italic|oblique)\s*/i, ' ').trim()}`;
-  const legacyStyle = ribbi ? sty : italic ? 'Italic' : 'Regular';
-  const bold = /bold/i.test(sty) && !/semi|demi|extra|ultra/i.test(sty);
-  let q = setNames(p, {
-    1: legacyFamily, 2: legacyStyle, 4: sty === 'Regular' ? fam : `${fam} ${sty}`, 6: psSafe(`${fam}-${sty.replace(/\s+/g, '')}`),
-    3: `${(p.head.fontRevision || 1).toFixed(3)};${psSafe(p.os2.achVendID || 'NONE')};${psSafe(`${fam}-${sty.replace(/\s+/g, '')}`)}`,
-    16: ribbi ? '' : fam, 17: ribbi ? '' : sty,
-  });
+  const { names, bold, italic } = familyNames(fam, sty);
+  let q = setNames(p, { ...names, 3: uniqueName(p, names[6]) });
   let sel = q.os2.fsSelection & ~(FS_BOLD | FS_ITALIC | FS_REGULAR);
   if (bold) sel |= FS_BOLD; if (italic) sel |= FS_ITALIC; if (!bold && !italic) sel |= FS_REGULAR;
   q = setOS2(q, { fsSelection: sel });
@@ -381,5 +486,13 @@ export const contoursToComponent = (p, gid, picked, { name } = {}) => {
   }
   comps.push({ glyph: partGid, dx: 0, dy: 0, a: 1, b: 0, c: 0, d: 1, flags: 0x0004, match: null });
   q = setOutline(q, gid, { contours: [], components: comps });
+  // the other masters' drawings are split the same way; one with other contours stays as it is
+  Object.entries(g.meta?.masters || {}).forEach(([m, own]) => {
+    if (!sameShape(own.contours, g.contours)) return;
+    const give = (id, contours, parts) => { q = setMasterGlyph(q, id, m, { contours, advance: own.advance, parts }); };
+    give(partGid, own.contours.filter((_, i) => set.has(i)));
+    if (rest.length) give(comps[0].glyph, own.contours.filter((_, i) => !set.has(i)));
+    give(gid, [], comps.map(() => ({ dx: 0, dy: 0 })));
+  });
   return { project: q, part: partGid };
 };

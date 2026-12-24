@@ -5,14 +5,14 @@
 // over the heights where letters meet), and each glyph gets the side bearing that makes that
 // area match a reference glyph's (n for Latin, ক for Bangla, H for capitals).
 
-import { resolveContours, glyphBounds } from './project';
+import { resolveContours, inkBounds, partsFirst } from './project';
 import { lineHits } from './contourOps';
 import { setSpacing } from './edits';
 
 /** Left and right edges of the outline at evenly spaced heights between `bottom` and `top`. */
 export const sideProfile = (p, gid, bottom, top, steps = 24) => {
   const contours = resolveContours(p, gid);
-  const b = glyphBounds(p, gid);
+  const b = inkBounds(p, gid);
   if (!b || !contours.length) return null;
   const rows = [];
   for (let k = 0; k <= steps; k++) {
@@ -27,8 +27,8 @@ export const sideProfile = (p, gid, bottom, top, steps = 24) => {
  * How much white space a side adds beyond its bearing: the average depth of the outline from the
  * glyph's edge, with each depth capped at `cap` (open counters like in c or ক don't count fully).
  */
-const sideDepth = (profile, side, cap) => {
-  const ds = profile.rows.map(r => (r.left === null ? cap : side === 'l' ? Math.min(cap, r.left - profile.xMin) : Math.min(cap, profile.xMax - r.right)));
+const sideDepth = (profile, side, cap, { left, right } = { left: profile.xMin, right: profile.xMax }) => {
+  const ds = profile.rows.map(r => (r.left === null ? cap : side === 'l' ? Math.min(cap, r.left - left) : Math.min(cap, right - r.right)));
   return ds.reduce((s, d) => s + d, 0) / ds.length;
 };
 
@@ -39,11 +39,23 @@ export const spacingZone = (p) => {
 };
 
 /**
+ * The edges a sign is spaced by. An arch drawn to reach over the letter beside it (ি ী) lies outside the sign's own
+ * width: on that side the edge is that of the ink where letters meet, so that the arch reaches as far as it was drawn to.
+ */
+export const sideEdges = (p, gid, { bottom, top }, prof = sideProfile(p, gid, bottom, top)) => {
+  const rows = prof.rows.filter(r => r.left !== null); const { xMin, xMax } = prof;
+  return {
+    left: rows.length && xMin < 0 ? Math.min(...rows.map(r => r.left)) : xMin,
+    right: rows.length && xMax > p.glyphs[gid].advance ? Math.max(...rows.map(r => r.right)) : xMax,
+  };
+};
+
+/**
  * Optical spacing of glyphs against a reference glyph.
- * @param {{ ref: number, factor?: number, cap?: number, zone?: { bottom, top } }} opts factor scales the result (0.9 = tighter)
+ * @param {{ ref: number, factor?: number, cap?: number, zone?: { bottom, top }, over?: (gid) => boolean }} opts factor scales the result (0.9 = tighter); `over`: the signs that may reach over the letter beside them
  * @returns {{ project, changed: number[] }}
  */
-export const autoSpace = (p, gids, { ref, factor = 1, cap = null, zone = null } = {}) => {
+export const autoSpace = (p, gids, { ref, factor = 1, cap = null, zone = null, over = () => false } = {}) => {
   const z = zone || spacingZone(p);
   const depthCap = cap || Math.round(p.upm * 0.12);
   const refProfile = sideProfile(p, ref, z.bottom, z.top);
@@ -54,12 +66,14 @@ export const autoSpace = (p, gids, { ref, factor = 1, cap = null, zone = null } 
   const targetR = (refR + sideDepth(refProfile, 'r', depthCap)) * factor;
   let q = p;
   const changed = [];
-  gids.forEach((gid) => {
+  // a letter takes the glyphs built from it along, so their own sides are set after its
+  partsFirst(p, gids).forEach((gid) => {
     if (gid === ref) return;
     const prof = sideProfile(q, gid, z.bottom, z.top);
     if (!prof) return;
-    const lsb = Math.round(targetL - sideDepth(prof, 'l', depthCap));
-    const rsb = Math.round(targetR - sideDepth(prof, 'r', depthCap));
+    const edges = over(gid) ? sideEdges(q, gid, z, prof) : { left: prof.xMin, right: prof.xMax };
+    const lsb = Math.round(targetL - sideDepth(prof, 'l', depthCap, edges) - (edges.left - prof.xMin));
+    const rsb = Math.round(targetR - sideDepth(prof, 'r', depthCap, edges) - (prof.xMax - edges.right));
     q = setSpacing(q, gid, { lsb, rsb });
     changed.push(gid);
   });

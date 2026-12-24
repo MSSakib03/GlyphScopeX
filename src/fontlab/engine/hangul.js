@@ -76,10 +76,11 @@ export const missingJamo = (p) => {
 
 /**
  * Builds syllables from the font's jamo, as components. Syllables the font has and has drawn by
- * hand are left alone unless `redo` is set; missing ones are added when `add` is set.
+ * hand, or whose parts were moved by hand, are left alone unless `redo` is set; missing ones are
+ * added when `add` is set.
  * @param {object} p the project
  * @param {{ cps?: number[], add?: boolean, redo?: boolean }} opts cps defaults to every syllable
- * @returns {{ project, built: number, added: number, skipped: number }}
+ * @returns {{ project, built: number, added: number, skipped: number, drawn: number }} drawn: those of `skipped` left alone because they are the person's own
  */
 export const buildHangul = (p, { cps = null, add = true, redo = false } = {}) => {
   const f = jamoFinder(p);
@@ -93,7 +94,9 @@ export const buildHangul = (p, { cps = null, add = true, redo = false } = {}) =>
     return { glyph: gid, a: +a.toFixed(4), b: 0, c: 0, d: +d.toFixed(4), dx: Math.round(x0 * u), dy: Math.round(y0 * u + 0.12 * u * d) };
   };
   const changes = new Map(); const fresh = [];
-  let skipped = 0;
+  let skipped = 0; let drawn = 0;
+  // the places depend only on the syllable, so parts that stand elsewhere were moved (or added) by hand
+  const moved = (g, want) => g.components.length !== want.length || g.components.some((c, i) => c.b || c.c || Math.abs(c.dx - want[i].dx) > 1.5 || Math.abs(c.dy - want[i].dy) > 1.5 || Math.abs(c.d - want[i].d) > 0.002);
   list.forEach((cp) => {
     const parts = decomposeSyllable(cp);
     if (!parts) return;
@@ -104,18 +107,23 @@ export const buildHangul = (p, { cps = null, add = true, redo = false } = {}) =>
     const gid = byCp.get(cp);
     if (gid !== undefined) {
       const g = p.glyphs[gid];
-      const drawn = g.contours?.length || (g.components?.length && !g.meta?.hangul);
-      if (drawn && !redo) { skipped++; return; }
+      const own = g.contours?.length || (g.components?.length && (!g.meta?.hangul || moved(g, components)));
+      if (own && !redo) { skipped++; drawn++; return; }
       changes.set(gid, { ...g, contours: [], components, advance: u, meta: { ...(g.meta || {}), hangul: true } });
     } else if (add) {
       fresh.push({ name: `uni${cp.toString(16).toUpperCase()}`, unicodes: [cp], advance: u, components, meta: { hangul: true } });
     } else skipped++;
   });
+  // new syllables have no glyph yet, so their code points are free: append them in one go; one that was deleted comes back in its own place
+  const taken = new Set(); const gone = new Map(); const more = [];
+  p.glyphs.forEach((g, i) => { if (g.removed) gone.set(g.name, i); else taken.add(g.name); });
+  fresh.forEach((g) => {
+    const made = { ...g, contours: [], overlap: false, instructions: null, vars: null, edited: true, lsbDelta: 0 };
+    if (taken.has(g.name)) { let k = 1; while (taken.has(`${g.name}.${k}`)) k++; made.name = `${g.name}.${k}`; }
+    taken.add(made.name);
+    if (gone.has(made.name)) changes.set(gone.get(made.name), made); else more.push(made);
+  });
   let q = changes.size ? replaceGlyphs(p, changes) : p;
-  // new syllables have no glyph yet, so their code points are free: append them in one go
-  if (fresh.length) {
-    const taken = new Set(q.glyphs.map(g => g.name));
-    q = { ...q, glyphs: [...q.glyphs, ...fresh.map(g => ({ ...g, name: taken.has(g.name) ? `${g.name}.hangul` : g.name, contours: [], overlap: false, instructions: null, vars: null, edited: true, lsbDelta: 0 }))] };
-  }
-  return { project: q, built: changes.size + fresh.length, added: fresh.length, skipped };
+  if (more.length) q = { ...q, glyphs: [...q.glyphs, ...more] };
+  return { project: q, built: changes.size + more.length, added: fresh.length, skipped, drawn };
 };

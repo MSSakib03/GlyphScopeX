@@ -8,6 +8,9 @@ export const FONT_EDITS_KEY = 'glyphscopex.fontEdits.v1';
 export const MAX_FONTS_KEPT = 30;
 const MAX_GLYPH_INDEX = 1 << 20;
 
+/** The browser's storage, or null where site data is blocked: there even asking for it throws. */
+export const safeStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
+
 /** The key a font's edits are kept under: the same as the font store's key (utils/fontStore). */
 export const fontEditsKey = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
 
@@ -56,7 +59,7 @@ export const cleanVariations = (raw) => {
 };
 
 /** Everything stored: font key → { overrides, history, removed, variations, positioning } (positioning: the shared glyph positioning the overrides were saved under; removed: glyph indices taken out of the working set; variations: the chosen axis positions). */
-export const loadFontEdits = (storage = globalThis.localStorage) => {
+export const loadFontEdits = (storage = safeStorage()) => {
   const out = new Map();
   try {
     const parsed = JSON.parse(storage?.getItem(FONT_EDITS_KEY) || 'null');
@@ -79,7 +82,7 @@ export const loadFontEdits = (storage = globalThis.localStorage) => {
  * Store the adjustments and fixes of the given fonts (in order, at most MAX_FONTS_KEPT), replacing
  * what was stored. Fonts with nothing to keep are left out. Returns false when it could not be saved.
  */
-export const saveFontEdits = (entries, storage = globalThis.localStorage) => {
+export const saveFontEdits = (entries, storage = safeStorage()) => {
   const data = {};
   let count = 0;
   for (const { key, overrides, history, removed, variations, positioning } of entries) {
@@ -92,6 +95,7 @@ export const saveFontEdits = (entries, storage = globalThis.localStorage) => {
     data[key] = { ...(o ? { o } : {}), ...(o && positioning ? { p: positioning } : {}), ...(h ? { h } : {}), ...(r ? { r } : {}), ...(v ? { v } : {}) };
     count += 1;
   }
+  if (!storage) return false;
   try {
     if (count === 0) storage?.removeItem(FONT_EDITS_KEY);
     else storage?.setItem(FONT_EDITS_KEY, JSON.stringify(data));
@@ -99,8 +103,40 @@ export const saveFontEdits = (entries, storage = globalThis.localStorage) => {
   } catch { return false; }
 };
 
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** What another tab stored, with the glyphs added and taken out here since `base`. */
+const mergeSet = (own = [], base = [], stored = []) => {
+  const now = new Set(own); const before = new Set(base);
+  return [...new Set([...stored.filter(i => now.has(i) || !before.has(i)), ...own.filter(i => !before.has(i))])];
+};
+
+/**
+ * A font's edits to store when another tab may have stored newer ones: only what was changed in this tab
+ * since `base` (what it last read or wrote) goes over the stored entry. No entry means there are no edits
+ * any more: another tab reset them all or closed the font, so the old ones must not come back from here.
+ * Without `base` (a font just opened) this tab's edits are taken whole.
+ */
+export const mergeFontEdits = (own, base, entry) => {
+  if (!base) return own;
+  const stored = entry || {};
+  // moves saved under another shared positioning are shifted to this tab's before they are compared
+  const here = (e) => (own.positioning && e.positioning && e.positioning !== own.positioning ? applyPositioning({ global: { positioning: e.positioning, translateY: 0 }, overrides: e.overrides || {}, mode: own.positioning }).overrides : e.overrides || {});
+  const mine = own.overrides || {}; const was = here(base); const theirs = here(stored);
+  const out = {
+    ...own,
+    history: mergeSet(own.history, base.history, stored.history),
+    removed: mergeSet(own.removed, base.removed, stored.removed),
+    variations: same(own.variations || {}, base.variations || {}) ? stored.variations : own.variations,
+  };
+  const changed = [...new Set([...Object.keys(mine), ...Object.keys(was)])].filter(i => !same(mine[i], was[i]));
+  if (!changed.length) return { ...out, overrides: stored.overrides || {}, positioning: stored.positioning };
+  const overrides = { ...theirs };
+  changed.forEach((i) => { if (mine[i]) overrides[i] = mine[i]; else delete overrides[i]; });
+  return { ...out, overrides };
+};
+
 /** Forget every stored adjustment (fonts are no longer remembered). */
-export const clearFontEdits = (storage = globalThis.localStorage) => {
+export const clearFontEdits = (storage = safeStorage()) => {
   try { storage?.removeItem(FONT_EDITS_KEY); } catch { /* storage unavailable */ }
 };
 

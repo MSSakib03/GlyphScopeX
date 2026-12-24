@@ -1,19 +1,29 @@
 // Joined writing: where strokes meet the next letter, whether they meet at the same height, weight
 // and angle, letters that step down as they join (Nastaliq), and the kashida that stretches a join.
 
-import { setOutline, addGlyph } from './edits';
+import { setOutline } from './edits';
 import { setMeta, metaOf } from './source';
 import { resolveContours } from './project';
 import { inkSpans } from './stems';
 import { correctDirections } from './outline';
 import { Writer } from './binary';
-import { joiningType } from './joining';
-import { scriptOf } from './scripts';
+import { addNamed, joiningType, runsLeft } from './joining';
+import { SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
 import { LINED, headlineBand, headlineIn } from './headline';
 import { smooth, warp } from './warps';
+import { drawnSince, shapeKey } from './variants';
 
 const r = Math.round;
 const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+/** Tells whether a joining form belongs to a script written from right to left: by its letter, or for a ligature by the letters of its rule or in its name. With no letter to tell it is taken for Arabic. */
+const rtlForms = (p, byName) => {
+  const parts = new Map(); (p.rules || []).forEach((x) => { if (x.kind === 'sub' && x.input.length > 1 && typeof x.output === 'string' && !parts.has(x.output)) parts.set(x.output, x.input); });
+  return (form, root) => {
+    const names = [root, ...(parts.get(form) || []), ...(parts.get(root) || []), ...root.split('_')].flatMap(n => [n, n.split('.')[0]]);
+    const letter = names.map(n => byName.get(n)).find(g => g?.unicodes.some(cp => joiningType(cp) !== 'U')) || byName.get(root); if (letter?.unicodes.length) return letter.unicodes.some(runsLeft);
+    return SCRIPT_BY_ID[scriptOfName(root)]?.dir !== undefined ? SCRIPT_BY_ID[scriptOfName(root)].dir === 'rtl' || scriptOfName(root) === 'Latn' : true;
+  };
+};
 const inked = (g) => !g.removed && (g.contours?.length || g.components?.length);
 
 /**
@@ -22,13 +32,14 @@ const inked = (g) => !g.removed && (g.contours?.length || g.components?.length);
  */
 export const joinGroups = (p) => {
   const out = { joined: [], latin: [], headline: [] }; const byName = new Map(p.glyphs.map(g => [g.name, g]));
-  const band = headlineBand(p);
+  const band = headlineBand(p); const formRtl = rtlForms(p, byName);
   p.glyphs.forEach((g, gid) => {
     if (!inked(g)) return;
     const m = /^(.*)\.(init|medi|fina)$/.exec(g.name); const root = m && byName.get(m[1]);
     if (m && (!root || !root.unicodes.length || root.unicodes.some(cp => joiningType(cp) !== 'U'))) {
-      if (m[2] !== 'fina') out.joined.push({ gid, side: 'left', role: 'exit' }); // written right to left
-      if (m[2] !== 'init') out.joined.push({ gid, side: 'right', role: 'entry' });
+      const [before, after] = formRtl(g.name, m[1]) ? ['right', 'left'] : ['left', 'right'];
+      if (m[2] !== 'fina') out.joined.push({ gid, side: after, role: 'exit' });
+      if (m[2] !== 'init') out.joined.push({ gid, side: before, role: 'entry' });
     } else if (g.unicodes.some(cp => cp < 0x250 && /\p{Ll}/u.test(String.fromCodePoint(cp)))) out.latin.push({ gid, side: 'left', role: 'entry' }, { gid, side: 'right', role: 'exit' });
     else if (band && g.contours.length && (g.unicodes.some(cp => LINED.has(scriptOf(cp)) && /\p{Lo}/u.test(String.fromCodePoint(cp))) || metaOf(g).conjunct) && headlineIn(g.contours, band)) out.headline.push({ gid, side: 'left', role: 'entry' }, { gid, side: 'right', role: 'exit' });
   });
@@ -49,15 +60,17 @@ export const strokeAtSide = (contours, advance, side, near = null) => {
  */
 export const checkJoins = (p, group) => {
   const seen = (joinGroups(p)[group] || []).map(x => { const cs = resolveContours(p, x.gid); return { ...x, s: strokeAtSide(cs, p.glyphs[x.gid].advance, x.side) }; });
-  const some = seen.filter(x => x.s); if (some.length < 2) return { usual: null, rows: [], checked: seen.length };
+  // letters say what is usual; conjuncts are made from them
+  const letters = seen.filter(x => !metaOf(p.glyphs[x.gid]).conjunct); const some = (letters.length > 1 ? letters : seen).filter(x => x.s); if (some.length < 2) return { usual: null, rows: [], checked: seen.length };
   const mid = median(some.map(x => x.s.mid));
   const again = seen.map(x => ({ ...x, s: strokeAtSide(resolveContours(p, x.gid), p.glyphs[x.gid].advance, x.side, mid) }));
-  const ok = again.filter(x => x.s); const usual = { mid: median(ok.map(x => x.s.mid)), thick: median(ok.map(x => x.s.thick)), slope: { left: median(ok.filter(x => x.side === 'left').map(x => x.s.slope)), right: median(ok.filter(x => x.side === 'right').map(x => x.s.slope)) } };
+  const ok = again.filter(x => x.s && some.some(o => o.gid === x.gid)); const usual = { mid: median(ok.map(x => x.s.mid)), thick: median(ok.map(x => x.s.thick)), slope: { left: median(ok.filter(x => x.side === 'left').map(x => x.s.slope)), right: median(ok.filter(x => x.side === 'right').map(x => x.s.slope)) } };
   usual.lo = usual.mid - usual.thick / 2; usual.hi = usual.mid + usual.thick / 2;
   const tol = p.upm * 0.006; const rows = [];
   again.forEach(({ gid, side, role, s }) => {
     const row = (kind, by) => rows.push({ gid, side, role, kind, by: r(by) });
     if (metaOf(p.glyphs[gid]).curs && group === 'joined') return; // its joins have places of their own
+    const { conjunct } = metaOf(p.glyphs[gid]); if (conjunct && conjunct.live !== false) return; // built again with its letters: bending it would not last
     if (!s) { if (group !== 'headline') row('gap', 0); return; } // some letters end their headline early, as খ and গ do
     if (Math.abs(s.mid - usual.mid) > tol) row('height', s.mid - usual.mid);
     else if (Math.abs(s.thick - usual.thick) > Math.max(tol, usual.thick * 0.12)) row('weight', s.thick - usual.thick);
@@ -119,7 +132,8 @@ export const cursLookup = (p) => {
   w.setU16(2, w.pos); w.u16(1).u16(list.length); list.forEach(([i]) => w.u16(i));
   list.forEach(([, c], k) => ['entry', 'exit'].forEach((n, j) => { if (!c[n]) return; w.setU16(at[k] + j * 2, w.pos); w.u16(1).i16(r(c[n][0])).i16(r(c[n][1])); }));
   if (w.pos > 0xFFFF) return null;
-  const rtl = list.some(([i]) => /\.(init|medi|fina)$/.test(p.glyphs[i].name) || p.glyphs[i].unicodes.some(cp => joiningType(cp) !== 'U'));
+  const byName = new Map(p.glyphs.map(g => [g.name, g]));
+  const formRtl = rtlForms(p, byName); const rtl = list.some(([i]) => { const g = p.glyphs[i]; const m = /^(.*)\.(init|medi|fina)$/.exec(g.name); return m ? formRtl(g.name, m[1]) : g.unicodes.some(cp => joiningType(cp) !== 'U' && runsLeft(cp)); });
   return { type: 3, flag: rtl ? 9 : 8, subtables: [w.toBytes()] };
 };
 
@@ -132,23 +146,26 @@ const kashidaShape = (w, lo, hi, sag) => {
   if (!sag) return correctDirections([[o(-over, lo), o(-over, hi), o(w + over, hi), o(w + over, lo)]]);
   return correctDirections([[o(-over, lo), o(-over, hi), o(0, hi), c(k * 0.6, hi), c(w / 2 - k * 0.5, hi - sag), o(w / 2, hi - sag), c(w / 2 + k * 0.5, hi - sag), c(w - k * 0.6, hi), o(w, hi), o(w + over, hi), o(w + over, lo), o(w, lo), c(w - k * 0.6, lo), c(w / 2 + k * 0.5, lo - sag * 0.9), o(w / 2, lo - sag * 0.9), c(w / 2 - k * 0.5, lo - sag * 0.9), c(k * 0.6, lo), o(0, lo)]]);
 };
+/** Whether a tatweel is one made here: a plain bar a little wider than its glyph. */
+const plainBar = (g) => { const c = g.contours; if (g.components?.length || c.length !== 1 || c[0].length !== 4) return false; const xs = c[0].map(q => q.x); return Math.min(...xs) === -6 && Math.max(...xs) === g.advance + 6; };
 /**
  * The tatweel (ـ) and longer kashidas (two, three and four typed together become one long curve),
- * as thick as the joins of the letters.
+ * as thick as the joins of the letters. A tatweel that is drawn already stays.
  */
 export const makeKashida = (p, { width = null, sag = 12 } = {}) => {
   const { usual } = checkJoins(p, 'joined'); if (!usual) return { project: p, made: 0 };
   const w = r(width || p.upm * 0.18); const lo = r(usual.lo); const hi = r(usual.hi); const deep = (usual.thick * sag) / 100;
-  let q = p; let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(TATWEEL));
-  const put = (id, adv, cs) => { q = setOutline(q, id, { contours: cs }); q = { ...q, glyphs: q.glyphs.map((g, i) => (i === id ? { ...g, advance: adv, edited: true } : g)) }; };
-  if (gid < 0) { q = addGlyph(q, { name: 'uni0640', unicodes: [TATWEEL], advance: w }); gid = q.glyphs.length - 1; }
-  put(gid, w, kashidaShape(w, lo, hi, 0)); const base = q.glyphs[gid].name; const rules = [];
+  let q = p; let made = 3; let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(TATWEEL));
+  const put = (id, adv, cs) => { q = setOutline(q, id, { contours: cs, components: [] }); q = { ...q, glyphs: q.glyphs.map((g, i) => (i === id ? { ...g, advance: adv, edited: true } : g)) }; };
+  if (gid < 0) ({ project: q, gid } = addNamed(q, { name: 'uni0640', unicodes: [TATWEEL], advance: w }));
+  if (!inked(q.glyphs[gid]) || plainBar(q.glyphs[gid])) { put(gid, w, kashidaShape(w, lo, hi, 0)); made++; }
+  const base = q.glyphs[gid].name; const rules = [];
   [2, 3, 4].forEach((n) => {
-    const name = `${base}.long${n}`; let id = q.glyphs.findIndex(g => g.name === name && !g.removed); if (id < 0) { q = addGlyph(q, { name, advance: w * n }); id = q.glyphs.length - 1; }
-    put(id, w * n, kashidaShape(w * n, lo, hi, deep * n)); rules.push({ kind: 'sub', feature: 'rlig', input: Array(n).fill(base), output: name });
+    const name = `${base}.long${n}`; let id = q.glyphs.findIndex(g => g.name === name && !g.removed); if (id < 0) ({ project: q, gid: id } = addNamed(q, { name, advance: w * n }));
+    if (!drawnSince(q.glyphs[id])) { const cs = kashidaShape(w * n, lo, hi, deep * n); put(id, w * n, cs); q = setMeta(q, [id], { madeAs: shapeKey(cs) }); } rules.push({ kind: 'sub', feature: 'rlig', input: Array(n).fill(base), output: q.glyphs[id].name });
   });
   const mine = new Set(rules.map(x => x.output));
-  return { project: { ...q, rules: [...(q.rules || []).filter(x => !mine.has(x.output)), ...rules] }, made: 4 };
+  return { project: { ...q, rules: [...(q.rules || []).filter(x => !mine.has(x.output)), ...rules] }, made };
 };
 
 const set = (s) => new Set(s);

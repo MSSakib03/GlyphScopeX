@@ -3,7 +3,7 @@
 // made from, so they can be made again with another width, brush, end or size, in one glyph or in
 // all of them.
 //
-//   { id, kind: 'stroke', line, raw, size, brush, steady, tol, at }
+//   { id, kind: 'stroke', line, raw, bends: places in the line added by hand, size, brush, steady, tol, at }
 //   { id, kind: 'ends', base: contour, ends: [{ i, end, size, flip }], at }
 //   { id, kind: 'part', part: glyph name, x, y, w, h, flipX, flipY, at }
 //
@@ -15,7 +15,7 @@ import { setOutline } from './edits';
 import { setMeta, metaOf } from './source';
 import { paintStroke } from './brushes';
 import { pathOpsReady } from './pathops';
-import { simplifyLine } from './drawTools';
+import { simplifyLine, simplifyLoop } from './drawTools';
 import { correctDirections, exactBounds } from './outline';
 import { inkSpans } from './stems';
 import { ENDS, putEnds } from './stemEnds';
@@ -69,10 +69,11 @@ export const packLine = (pts, tol = 0.6) => {
   const keep = new Set(simplifyLine(pts.map((p, i) => ({ ...p, i })), tol).map(p => p.i));
   if (pts.some(p => p.p != null)) { let last = pts[0].p; pts.forEach((p, i) => { if (Math.abs((p.p ?? 0) - (last ?? 0)) > 0.04) { keep.add(i); last = p.p; } }); }
   if (pts.some(p => p.t)) pts.forEach((_, i) => { if (i % 6 === 0) keep.add(i); });
-  const t0 = pts[0].t || 0;
-  return pts.filter((_, i) => keep.has(i)).map(p => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, p.t ? r(p.t - t0) : 0, p.turn == null ? null : r(p.turn)]; while (a.length > 2 && !a[a.length - 1]) a.pop(); return a; });
+  const t0 = pts[0].t || 0; const timed = pts.some(p => p.t);
+  // only what is unknown is left off the end: a pressure or turn of 0 is said
+  return pts.filter((_, i) => keep.has(i)).map(p => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, timed ? r((p.t || t0) - t0) : null, p.turn == null ? null : r(p.turn)]; while (a.length > 2 && a[a.length - 1] === null) a.pop(); return a; });
 };
-export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null]) => ({ x, y, t, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}) }));
+export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null]) => ({ x, y, t: t || 0, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}) }));
 
 /** A stroke to be painted and kept. PathKit must have loaded for `drawPiece`. */
 export const strokePiece = ({ line, raw, size, brush, steadyBy = 0, tolerance = 1.5 }) => {
@@ -80,18 +81,27 @@ export const strokePiece = ({ line, raw, size, brush, steadyBy = 0, tolerance = 
   return { id: newId(), kind: 'stroke', line: L, ...(straight && raw?.length > 2 ? { raw: packLine(raw) } : {}), size: r(size), brush, ...(steadyBy ? { steady: one(steadyBy) } : {}), tol: one(tolerance) };
 };
 
+// a ring: the line comes back to where it began
+const isRing = (l) => l.length > 3 && Math.hypot(l[0][0] - l[l.length - 1][0], l[0][1] - l[l.length - 1][1]) < 1;
 /** The points a stroke is bent by, as places in its line. */
 export const strokeKnots = (item) => {
   const pts = item.line.map(([x, y], i) => ({ x, y, i })); const b = exactBounds([pts.map(p => ({ ...p, on: true }))]);
   const span = b ? Math.max(b.xMax - b.xMin, b.yMax - b.yMin) : 0;
-  return simplifyLine(pts, Math.max(3, span * 0.045));
+  const tol = Math.max(3, span * 0.045);
+  const found = isRing(item.line) ? simplifyLoop(pts.slice(0, -1), tol) : simplifyLine(pts, tol);
+  // bends added by hand count wherever they lie, also on a straight stretch
+  const all = new Set([...found.map(p => p.i), ...(item.bends || [])]);
+  return pts.filter(p => all.has(p.i));
 };
 /** Bend a stroke's line: the knot goes along, its neighbours stay, what lies between follows softly. */
 export const bendStroke = (item, knots, k, dx, dy) => {
   const l = item.line; const s = [0]; for (let i = 1; i < l.length; i++) s.push(s[i - 1] + Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]));
-  const at = knots[k].i; const lo = k ? knots[k - 1].i : at; const hi = k < knots.length - 1 ? knots[k + 1].i : at;
+  // in a ring the start is also the end, and the last knot's neighbour
+  const ring = isRing(l); const end = l.length - 1;
+  const at = knots[k].i; const lo = k ? knots[k - 1].i : at; const hi = k < knots.length - 1 ? knots[k + 1].i : ring ? end : at;
+  const back = ring && k === 0 && knots.length > 1 ? knots[knots.length - 1].i : -1; // from here on the line runs back to the start
   // a straight stroke gets places in between, or it could not bend
-  const weight = (i) => { if (i === at) return 1; const [from, to] = i < at ? [lo, at] : [hi, at]; if (from === to || (i < at ? i <= from : i >= from)) return 0; const t = (s[i] - s[from]) / (s[to] - s[from] || 1); return t * t * (3 - 2 * t); };
+  const weight = (i) => { if (i === at) return 1; if (back >= 0 && i > back) { const t = (s[i] - s[back]) / (s[end] - s[back] || 1); return t * t * (3 - 2 * t); } const [from, to] = i < at ? [lo, at] : [hi, at]; if (from === to || (i < at ? i <= from : i >= from)) return 0; const t = (s[i] - s[from]) / (s[to] - s[from] || 1); return t * t * (3 - 2 * t); };
   return { ...item, raw: undefined, line: l.map(([x, y, ...more], i) => { const w = weight(i); return [one(x + dx * w), one(y + dy * w), ...more]; }) };
 };
 /** A line with a new place in its longest straight stretch near (x, y), so it can be bent there. */
@@ -100,7 +110,9 @@ export const addKnot = (item, x, y) => {
   for (let i = 0; i < l.length - 1; i++) { const [ax, ay] = l[i]; const [bx, by] = l[i + 1]; const L2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1; const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L2)); const d = Math.hypot(ax + (bx - ax) * t - x, ay + (by - ay) * t - y); if (!best || d < best.d) best = { i, t, d }; }
   if (!best) return item;
   const a = l[best.i]; const b = l[best.i + 1]; const mid = [2, 3, 4].map(k => (a[k] == null || b[k] == null ? null : a[k] + (b[k] - a[k]) * best.t));
-  return { ...item, raw: undefined, line: [...l.slice(0, best.i + 1), [one(x), one(y), ...mid], ...l.slice(best.i + 1)] };
+  // on the line itself, wherever in the stroke's width the pointer was: the stroke looks as before
+  const n = best.i + 1;
+  return { ...item, raw: undefined, bends: [...(item.bends || []).map(i => (i >= n ? i + 1 : i)), n], line: [...l.slice(0, n), [one(a[0] + (b[0] - a[0]) * best.t), one(a[1] + (b[1] - a[1]) * best.t), ...mid], ...l.slice(n)] };
 };
 
 // --- parts that stretch ------------------------------------------------------------------------------
@@ -165,9 +177,9 @@ export const changePieces = (p, gids, fn) => {
     if (!pieces.length) return;
     const items = []; let contours = g.contours; let any = false; const gone = new Set(); const put = new Map();
     pieces.forEach((x) => {
-      const next = fn(pieceNow(x), gid);
+      const now = pieceNow(x); const next = fn(now, gid);
       if (next === null) { any = true; return; }
-      if (next === x.item || next === undefined || (!x.dx && !x.dy && next === pieceNow(x))) { items.push(x.item); return; }
+      if (next === now || next === undefined) { items.push(x.item); return; }
       const made = drawPiece(q, next); if (!made.length) { items.push(x.item); return; }
       any = true; items.push(placed(next, made)); put.set(x.idx[0], made); x.idx.slice(1).forEach(i => gone.add(i));
     });
@@ -218,5 +230,15 @@ export const followLive = (prev, next) => {
   if (!users.length) return next;
   const changed = new Set(); next.glyphs.forEach((g, i) => { if (prev.glyphs[i] && prev.glyphs[i] !== g && prev.glyphs[i].contours !== g.contours) changed.add(g.name); });
   if (!changed.size) return next;
-  return changePieces(next, users.filter(i => !changed.has(next.glyphs[i].name)), it => (madeFrom(it).some(n => changed.has(n)) && (it.kind !== 'stroke' || pathOpsReady()) ? { ...it } : it));
+  // a glyph comes after those it is made from, so parts of parts follow too; each is made once, also in a circle
+  const byName = new Map(users.map(i => [next.glyphs[i].name, i])); const seen = new Set(); const order = [];
+  const visit = (i) => { if (seen.has(i)) return; seen.add(i); next.glyphs[i].meta.live.flatMap(madeFrom).forEach(n => { if (byName.has(n)) visit(byName.get(n)); }); order.push(i); };
+  users.forEach(visit);
+  const byHand = new Set(changed); let q = next;
+  order.filter(i => !byHand.has(next.glyphs[i].name)).forEach((i) => {
+    const before = q.glyphs[i];
+    q = changePieces(q, [i], it => (madeFrom(it).some(n => changed.has(n)) && (it.kind !== 'stroke' || pathOpsReady()) ? { ...it } : it));
+    if (q.glyphs[i].contours !== before.contours) changed.add(before.name);
+  });
+  return q;
 };

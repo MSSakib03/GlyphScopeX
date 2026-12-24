@@ -1,6 +1,10 @@
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import * as opentype from 'opentype.js';
+import { readGlyfTables, glyfShift, glyfVariator } from './glyfOutlines';
+import { readSfnt, writeSfnt } from '../fontlab/engine/sfnt';
+import { plainLetters } from '../fontlab/engine/tables/name';
+import { readCmap, writeCmap } from '../fontlab/engine/tables/cmap';
 
 export function cn(...inputs) { return twMerge(clsx(inputs)); }
 
@@ -84,29 +88,17 @@ export const extractCollectionFaces = (buffer) => {
     const records = [];
     for (let t = 0; t < numTables; t++) {
       const r = off + 12 + t * 16;
-      const rec = { tag: tagAt(view, r), checksum: view.getUint32(r + 4), offset: view.getUint32(r + 8), length: view.getUint32(r + 12) };
+      const rec = { tag: tagAt(view, r), offset: view.getUint32(r + 8), length: view.getUint32(r + 12) };
       assertInFile(buffer, rec.offset, rec.length, `table '${rec.tag}'`);
       records.push(rec);
     }
-    const headerSize = 12 + numTables * 16;
-    const total = records.reduce((sum, r) => sum + ((r.length + 3) & ~3), headerSize);
-    const out = new Uint8Array(total);
-    const outView = new DataView(out.buffer);
-    out.set(new Uint8Array(buffer, off, 12), 0); // sfnt version + search params
-    let cursor = headerSize;
-    records.forEach((r, t) => {
-      const rec = 12 + t * 16;
-      for (let i = 0; i < 4; i++) outView.setUint8(rec + i, r.tag.charCodeAt(i));
-      outView.setUint32(rec + 4, r.checksum);
-      outView.setUint32(rec + 8, cursor);
-      outView.setUint32(rec + 12, r.length);
-      out.set(new Uint8Array(buffer, r.offset, r.length), cursor);
-      cursor += (r.length + 3) & ~3;
-    });
-    faces.push(out.buffer);
+    faces.push(standalone(view.getUint32(off), records.map(r => [r.tag, new Uint8Array(buffer, r.offset, r.length)])));
   }
   return faces;
 };
+
+/** Tables laid out as a file of their own, with its own checksums. A signature was made for the old layout: it is left out. */
+const standalone = (flavor, tables) => writeSfnt(new Map(tables.filter(([tag, data]) => tag !== 'DSIG' && !(tag === 'head' && data.length < 12))), flavor);
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -134,7 +126,10 @@ export const isLightColor = (color) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6;
 };
 
+// Control characters are not allowed in XML at all, not even escaped: one would break the whole file
 export const escapeXml = (s) => String(s)
+  // eslint-disable-next-line no-control-regex
+  .replace(/[\0-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '')
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
   .replace(/>/g, '&gt;')
@@ -158,6 +153,9 @@ export const sanitizeFileName = (s, maxLength = 120) => {
   return out || 'file';
 };
 
+/** A safe file name that always keeps its end (" (2).ttf"): a long base is cut, never the extension. */
+export const fileNameWithEnd = (base, end) => sanitizeFileName(base, 120 - end.length) + end;
+
 // ---------------------------------------------------------------------------
 // Export file naming
 // ---------------------------------------------------------------------------
@@ -174,14 +172,15 @@ export const FILENAME_TOKENS = [
   { token: '{fontName}', help: 'Font (and instance) name' },
 ];
 
+// `other` names the glyphs without a character: a conjunct by the text that makes it, unless the preset is about glyph names
 export const FILENAME_PRESETS = [
-  { label: 'U+0041', unicode: 'U+{hex}', other: '{glyph}' },
+  { label: 'U+0041', unicode: 'U+{hex}', other: '{char}' }, // the default
   { label: 'uni0041', unicode: 'uni{hex}', other: '{glyph}' },
-  { label: 'A (character)', unicode: '{char}', other: '{glyph}' },
+  { label: 'A (character)', unicode: '{char}', other: '{char}' },
   { label: 'Glyph name', unicode: '{glyph}', other: '{glyph}' },
-  { label: 'U+0041 Latin Capital Letter A', unicode: 'U+{hex} {uniname}', other: '{glyph}' },
-  { label: 'U+0041 Latin Capital Letter A in XYZ font', unicode: 'U+{hex} {uniname} in {fontName} font', other: '{glyph} in {fontName} font' },
-  { label: '0065_U+0041 (sortable)', unicode: '{index}_U+{hex}', other: '{index}_{glyph}' },
+  { label: 'U+0041 Latin Capital Letter A', unicode: 'U+{hex} {uniname}', other: '{char}' },
+  { label: 'U+0041 Latin Capital Letter A in XYZ font', unicode: 'U+{hex} {uniname} in {fontName} font', other: '{char} in {fontName} font' },
+  { label: '0065_U+0041 (sortable)', unicode: '{index}_U+{hex}', other: '{index}_{char}' },
 ];
 
 /** Characters that make poor file names (controls, spaces, marks on their own). */
@@ -255,7 +254,8 @@ export const buildGlyphFileName = (pattern, g, { fontName = 'font', blockName = 
 export const getGlyphInfo = (g) => {
   const uni = g.unicode !== undefined && g.unicode !== null;
   const ch = uni ? String.fromCodePoint(g.unicode) : '';
-  const bbox = g.glyph?.path?.commands?.length ? g.glyph.getBoundingBox() : null;
+  // A colour glyph is what its layers draw: its own outline is often empty
+  const bbox = g.colorLayers?.length ? glyphBoundingBox(g) : g.glyph?.path?.commands?.length ? g.glyph.getBoundingBox() : null;
   const utf8 = uni ? Array.from(new TextEncoder().encode(ch)).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ') : '';
   const utf16 = uni ? Array.from({ length: ch.length }, (_, i) => ch.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')).join(' ') : '';
   return {
@@ -284,7 +284,7 @@ export const getGlyphInfo = (g) => {
       ['Left side bearing', g.glyph?.leftSideBearing ?? (bbox ? Math.round(bbox.x1) : '—')],
       ['Bounding box', bbox ? `${Math.round(bbox.x1)}, ${Math.round(bbox.y1)} → ${Math.round(bbox.x2)}, ${Math.round(bbox.y2)}` : 'empty'],
       ['Ink size', bbox ? `${Math.round(bbox.x2 - bbox.x1)} × ${Math.round(bbox.y2 - bbox.y1)}` : '—'],
-      ['Contours', g.glyph?.path?.commands ? g.glyph.path.commands.filter(c => c.type === 'M').length : 0],
+      ['Contours', outlineGlyphs(g).reduce((n, gl) => n + (gl?.path?.commands || []).filter(c => c.type === 'M').length, 0)],
       ['Units per em', g.fontMetrics?.unitsPerEm ?? '—'],
     ],
   };
@@ -352,9 +352,13 @@ export const fontFormatFromBuffer = (buffer) => {
 export const getFontName = (font, key) => {
   const names = font?.names;
   if (!names) return '';
-  const pick = (rec) => (rec ? rec.en || Object.values(rec)[0] || '' : '');
+  // A name of only spaces is no name
+  const pick = (rec) => (rec ? [rec.en, ...Object.values(rec)].map(s => (typeof s === 'string' ? s.trim() : '')).find(Boolean) || '' : '');
   return pick(names.windows?.[key]) || pick(names.macintosh?.[key]) || pick(names.unicode?.[key]) || pick(names[key]);
 };
+
+/** The version of a font without the word most fonts begin it with: "Version 7.07" → "7.07". */
+export const fontVersion = (font) => getFontName(font, 'version').replace(/^Version\s*/i, '');
 
 export const getFontFamilyName = (font, fallback = 'Font') =>
   getFontName(font, 'preferredFamily') || getFontName(font, 'fontFamily') || getFontName(font, 'fullName') || fallback;
@@ -431,6 +435,9 @@ const getBaselineY = (g, settings, padFactor, bboxY1, bboxY2) => {
   return (settings.canvasHeight * 0.75) + settings.translateY - positionOffset('baseline');
 };
 
+/** A glyph whose outline in the file can't be read, so it is shown empty. Known once its outline has been asked for. */
+export const isDamagedGlyph = (g) => !!g?.glyph?.damaged;
+
 const hasPath = (g) => {
   if (g?.colorLayers?.length) return true;
   const p = g?.glyph?.path;
@@ -461,14 +468,37 @@ const readCpal = (buffer, offset) => {
  */
 const validCodePoint = (u) => Number.isInteger(u) && u >= 0 && u <= 0x10FFFF;
 
+/** opentype.js divides the fraction of a 16.16 number by 65535: 10.5 comes out as 10.5000076. */
+const fixedValue = (v) => (Number.isFinite(v) ? Math.round((Math.floor(v) + Math.round((v - Math.floor(v)) * 65535) / 65536) * 10000) / 10000 : v);
+const exactFixed = (font) => {
+  const { fvar, post } = font.tables || {};
+  fvar?.axes?.forEach((a) => { ['minValue', 'defaultValue', 'maxValue'].forEach((k) => { a[k] = fixedValue(a[k]); }); });
+  fvar?.instances?.forEach((i) => { Object.keys(i.coordinates || {}).forEach((t) => { i.coordinates[t] = fixedValue(i.coordinates[t]); }); });
+  if (post && post.italicAngle !== undefined) post.italicAngle = fixedValue(post.italicAngle);
+};
+
+/** Move an outline by its left side bearing − xMin (nothing for most fonts, where the two are the same). */
+const shiftPath = (path, glyf, index) => {
+  let by = 0;
+  try { by = glyfShift(glyf, index); } catch { /* as it stands */ }
+  if (by) path.commands.forEach((c) => { ['x', 'x1', 'x2'].forEach((k) => { if (c[k] !== undefined) c[k] += by; }); });
+};
+
 /**
  * Make a parsed font safe to show when parts of it are damaged:
  * - a character map entry past U+10FFFF (String.fromCodePoint would throw) is dropped;
  * - a glyph whose outline can't be read (bad offset, a component that doesn't exist) is
  *   shown as an empty glyph instead of stopping the app. opentype.js reads outlines only
  *   when they are first used, so this has to be done for each glyph as it is handed out.
+ *   Such a glyph is marked `damaged`.
+ * and to draw it as browsers do: TrueType outlines start at their left side bearing.
  */
-const hardenFont = (font) => {
+const glyfOf = new WeakMap(); // font → its outline tables, for glyphs of a variable font
+const hardenFont = (font, buffer) => {
+  exactFixed(font);
+  let glyf = null;
+  try { glyf = font.outlinesFormat === 'truetype' ? readGlyfTables(buffer) : null; } catch { /* damaged tables: outlines as opentype.js reads them */ }
+  if (glyf) glyfOf.set(font, glyf);
   const map = font.tables?.cmap?.glyphIndexMap;
   if (map) Object.keys(map).forEach(k => { if (!validCodePoint(Number(k))) delete map[k]; });
   const glyphs = font.glyphs;
@@ -483,19 +513,25 @@ const hardenFont = (font) => {
     if (glyph.unicode !== undefined && !validCodePoint(glyph.unicode)) glyph.unicode = glyph.unicodes?.[0];
     const desc = Object.getOwnPropertyDescriptor(glyph, 'path');
     if (desc?.get && desc.configurable) {
+      let shift = !!glyf; // still to be done, once, on the outline read from the file
       Object.defineProperty(glyph, 'path', {
         configurable: true,
         get() {
           try {
-            return desc.get.call(this);
+            const path = desc.get.call(this);
+            if (shift) { shift = false; shiftPath(path, glyf, index); }
+            return path;
           } catch (e) {
             console.warn(`Glyph ${index} has a damaged outline and is shown empty:`, e?.message);
             const empty = new opentype.Path();
+            empty.unitsPerEm = font.unitsPerEm;
+            shift = false;
+            glyph.damaged = true;
             desc.set?.call(this, empty);
             return empty;
           }
         },
-        set(p) { desc.set?.call(this, p); },
+        set(p) { shift = false; desc.set?.call(this, p); },
       });
     }
     return glyph;
@@ -503,10 +539,30 @@ const hardenFont = (font) => {
   return font;
 };
 
+/** opentype.js looks for variations and private values that a static CFF2 font can do without (as fillCff2 in fontlab/engine/project.js). */
+const parseSfnt = (buffer) => {
+  const font = opentype.parse(buffer); const top = font.tables?.cff2?.topDict;
+  if (top) {
+    top._vstore ||= {};
+    (top._fdArray || []).forEach((fd) => { fd._privateDict ||= {}; fd._subrs ||= []; fd._subrsBias ||= 0; });
+  }
+  return font;
+};
+
+/** The font with its character map written the usual way, or null when it can't be read: opentype.js knows formats 0 (Macintosh), 4, 12 and 14 only. */
+const withUsualCmap = (buffer) => {
+  try {
+    const { tables, flavor } = readSfnt(buffer); const { map, symbol, uvs } = readCmap(tables.get('cmap')); if (!map.size) return null;
+    tables.set('cmap', writeCmap(map, { symbol, uvs })); return writeSfnt(tables, flavor);
+  } catch { return null; }
+};
+
 export const parseFontBuffer = (buffer) => {
   try {
-    return hardenFont(opentype.parse(buffer));
+    return hardenFont(parseSfnt(buffer), buffer);
   } catch (err) {
+    const plain = withUsualCmap(buffer);
+    if (plain) try { return hardenFont(parseSfnt(plain), plain); } catch { /* something else is wrong */ }
     const view = new DataView(buffer);
     const numTables = view.getUint16(4);
     for (let i = 0; i < numTables; i++) {
@@ -514,7 +570,7 @@ export const parseFontBuffer = (buffer) => {
       if (String.fromCharCode(...new Uint8Array(buffer, r, 4)) !== 'CPAL') continue;
       const copy = buffer.slice(0);
       new Uint8Array(copy).set([0x78, 0x50, 0x41, 0x4C], r); // 'xPAL': ignored by opentype.js
-      const font = hardenFont(opentype.parse(copy));
+      const font = hardenFont(parseSfnt(copy), buffer);
       try { font.tables.cpal = readCpal(buffer, view.getUint32(r + 8)); } catch { /* no colours */ }
       return font;
     }
@@ -573,6 +629,34 @@ export const glyphBoundingBox = (g) => {
   return { ...box };
 };
 
+/** Width and height of a glyph in font units as it stands on the canvas, turned; `spread` is how much a margin round it grows by the turn. */
+export const turnedSize = (g, settings) => {
+  const b = glyphBoundingBox(g);
+  const angle = ((settings.rotate || 0) * Math.PI) / 180;
+  const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+  const w = b.x2 - b.x1, h = b.y2 - b.y1;
+  return w > 0 && h > 0 ? { w: w * c + h * s, h: w * s + h * c, spread: c + s } : { w: 0, h: 0, spread: 1 };
+};
+
+/**
+ * Old glyph index → index of the same glyph in a newer version of the font: by name, else by
+ * character. Glyphs with neither keep their number while the number of glyphs is the same.
+ */
+export const matchGlyphs = (before, after) => {
+  const byName = new Map(), byCode = new Map();
+  after.forEach(g => {
+    if (g.name && !byName.has(g.name)) byName.set(g.name, g.index);
+    codesOf(g).forEach(c => { if (!byCode.has(c)) byCode.set(c, g.index); });
+  });
+  const out = new Map();
+  before.forEach(g => {
+    const to = (g.name ? byName.get(g.name) : undefined) ?? (hasUnicode(g) ? byCode.get(g.unicode) : undefined)
+      ?? (!g.name && !hasUnicode(g) && before.length === after.length ? g.index : undefined);
+    if (to !== undefined) out.set(g.index, to);
+  });
+  return out;
+};
+
 /** Split "#rrggbbaa" into a 6-digit colour and an opacity (for SVG tools that lack hex8). */
 export const splitHexAlpha = (c) => {
   const m = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(c || '');
@@ -580,11 +664,11 @@ export const splitHexAlpha = (c) => {
   return { color: `#${m[1]}`, opacity: Math.round((parseInt(m[2], 16) / 255) * 1000) / 1000 };
 };
 
-/** Colour of one layer for the chosen palette (0xFFFF = the text colour). */
-const layerColor = (g, layer, settings) => {
-  if (layer.paletteIndex === 0xFFFF) return settings.color;
+/** Colour of one layer in the chosen palette, or null where it takes the text colour (index 0xFFFF). */
+const paletteColor = (g, layer, settings) => {
+  if (layer.paletteIndex === 0xFFFF) return null;
   const pal = g.palettes?.[settings.palette || 0] || g.palettes?.[0];
-  return pal?.[layer.paletteIndex] || settings.color;
+  return pal?.[layer.paletteIndex] || null;
 };
 
 /**
@@ -621,7 +705,10 @@ export const computeGlyphLayout = (g, settings, decimals = 2) => {
   return {
     d: pathToD(finalPath, decimals),
     layers: usesColor(g, settings)
-      ? g.colorLayers.map(l => ({ d: pathToD(l.glyph.getPath(xPos, yPos, fontSize), decimals), ...splitHexAlpha(layerColor(g, l, settings)) }))
+      ? g.colorLayers.map(l => {
+        const own = paletteColor(g, l, settings);
+        return { d: pathToD(l.glyph.getPath(xPos, yPos, fontSize), decimals), ...splitHexAlpha(own || settings.color), textColor: !own };
+      })
       : null,
     bbox: { x1: bb.x1, y1: bb.y1, x2: bb.x2, y2: bb.y2 },
     yPos,
@@ -731,7 +818,8 @@ export const buildGlyphExport = (g, settings, opts = {}) => {
   let path = '';
   if (layout?.layers) {
     path = layout.layers.map(l => {
-      const c = o.currentColor && l.color === settings.color ? 'currentColor' : l.color;
+      // Only a layer that takes the text colour follows it: a black part of the drawing stays black
+      const c = o.currentColor && l.textColor ? 'currentColor' : l.color;
       return `<path d="${l.d}" fill="${escapeXml(c)}"${l.opacity < 1 ? ` fill-opacity="${l.opacity}"` : ''}/>`;
     }).join('');
   } else if (layout) {
@@ -816,7 +904,7 @@ export const isGlyphClipping = (g, settings) => clippedSides(g, settings).length
  * rotation and the rest stay as they are. The glyph's own scale when it already fits; null when it
  * would still be cut off at minScale (it sits too far out, or the canvas is too small for it).
  */
-export const fitScale = (g, settings, minScale = 0.1) => {
+export const fitScale = (g, settings, minScale = 0.01) => {
   const at = (scale) => isGlyphClipping(g, { ...settings, scale });
   const current = settings.scale;
   if (!at(current)) return current;
@@ -831,11 +919,47 @@ export const fitScale = (g, settings, minScale = 0.1) => {
   return tidy >= minScale && !at(tidy) ? tidy : lo;
 };
 
+/** The scale at which a glyph, turned and stroked as its settings say, fills the canvas inside its padding; null for no outline. */
+export const fillScale = (g, settings) => {
+  const { w, h, spread } = turnedSize(g, settings);
+  if (!(w > 0 && h > 0)) return null;
+  const room = getFontSize({ ...settings, scale: 1 }).fontSize;
+  const stroke = usesColor(g, settings) ? 0 : 2 * strokeReach(settings) * spread;
+  const scale = (g.fontMetrics.unitsPerEm / Math.max(w, h)) * Math.max(0, 1 - stroke / room);
+  return Math.min(50, Math.max(0.01, Math.floor(scale * 100 + 1e-6) / 100));
+};
+
 /**
- * The move (translateX / translateY) that brings a cut-off glyph just inside its canvas, at its
- * current size. The glyph's own move when it already fits; null when it is too big for the canvas
- * on some side, so no move can make it fit.
+ * These settings on a canvas of another size. The glyph size follows the shorter side: when that
+ * grows, the scale is made smaller to match, so the glyph itself stays the size it was.
  */
+export const onCanvas = (settings, canvasWidth, canvasHeight) => {
+  const by = Math.min(canvasWidth, canvasHeight) / Math.min(settings.canvasWidth, settings.canvasHeight);
+  return { ...settings, canvasWidth, canvasHeight, scale: by > 1 ? Math.max(0.01, Math.floor((settings.scale / by) * 1000) / 1000) : settings.scale };
+};
+
+/** The canvas size, at least width × height and at most `max` a side, on which none of these glyphs ({ g, settings }) is cut off. */
+export const roomyCanvas = (items, width, height, max = 4096) => {
+  let w = width, h = height;
+  let left = items;
+  // A glyph takes its share of the new room on each side, so the size is reached in a few steps
+  for (let pass = 0; pass < 40 && left.length; pass++) {
+    let x = 0, y = 0;
+    left = left.filter(({ g, settings }) => {
+      const o = glyphOverflow(g, onCanvas(settings, w, h));
+      if (!o || Math.max(o.left, o.right, o.top, o.bottom) <= CLIP_TOLERANCE) return false;
+      x = Math.max(x, o.left, o.right);
+      y = Math.max(y, o.top, o.bottom);
+      return true;
+    });
+    const nw = x > CLIP_TOLERANCE ? Math.min(max, w + Math.ceil(x)) : w;
+    const nh = y > CLIP_TOLERANCE ? Math.min(max, h + Math.ceil(y)) : h;
+    if (nw === w && nh === h) break;
+    w = nw; h = nh;
+  }
+  return { width: w, height: h };
+};
+
 /**
  * Turn a shift seen on the canvas into a change of the Move X / Move Y values.
  * The move is applied before the flips and the rotation, so those are undone here.
@@ -850,15 +974,21 @@ export const screenToMove = (sx, sy, settings) => {
   return { dx, dy };
 };
 
+/**
+ * The move (translateX / translateY) that brings a cut-off glyph just inside its canvas, at its
+ * current size. The glyph's own move when it already fits; null when it is too big for the canvas
+ * on some side, so no move can make it fit.
+ */
 export const moveInside = (g, settings) => {
   const current = { translateX: settings.translateX, translateY: settings.translateY };
   const o = glyphOverflow(g, settings);
   if (!o || !isGlyphClipping(g, settings)) return current;
   const cut = (v) => v > CLIP_TOLERANCE;
   if ((cut(o.left) && cut(o.right)) || (cut(o.top) && cut(o.bottom))) return null;
-  // Wanted shift on screen: push away from each cut edge, but never past the opposite one
-  const sx = o.left > 0 ? o.left : (o.right > 0 ? -o.right : 0);
-  const sy = o.top > 0 ? o.top : (o.bottom > 0 ? -o.bottom : 0);
+  // Wanted shift on screen: away from the edge it passes; past both edges, share what is over between them
+  const away = (a, b) => (a > 0 && b > 0 ? (a - b) / 2 : a - b);
+  const sx = away(o.left, o.right);
+  const sy = away(o.top, o.bottom);
   const { dx: tx, dy: ty } = screenToMove(sx, sy, settings);
   const exact = { translateX: settings.translateX + tx, translateY: settings.translateY + ty };
   // Tidy numbers for the Move fields, as long as the glyph still fits with them
@@ -938,8 +1068,11 @@ export const computeSpriteLayout = (count, preferredCell = 90) => {
   return { cell, fontSize, cols, rows, width: cols * cell, height: rows * cell };
 };
 
-/** Position of each glyph centred inside its sprite cell. */
-export const getSpriteCells = (targets, layout) => targets.map((g, i) => {
+/**
+ * Position of each glyph centred inside its sprite cell. A glyph drawn in colours by its settings also
+ * gives `layers`: { path, color, opacity }, with no colour where a layer takes the colour of the sheet.
+ */
+export const getSpriteCells = (targets, layout, getSettings = () => null) => targets.map((g, i) => {
   const x = (i % layout.cols) * layout.cell;
   const y = Math.floor(i / layout.cols) * layout.cell;
   if (!hasPath(g)) return { g, x, y, path: null };
@@ -953,7 +1086,11 @@ export const getSpriteCells = (targets, layout) => targets.map((g, i) => {
   }
   const px = x + (layout.cell - (bbox.x2 - bbox.x1)) / 2 - bbox.x1;
   const py = y + (layout.cell - (bbox.y2 - bbox.y1)) / 2 - bbox.y1;
-  return { g, x, y, path: glyphPathAt(g, px, py, size) };
+  const settings = getSettings(g);
+  const layers = settings && usesColor(g, settings)
+    ? g.colorLayers.map((l) => { const own = paletteColor(g, l, settings); return { path: l.glyph.getPath(px, py, size), ...(own ? splitHexAlpha(own) : { color: null, opacity: 1 }) }; })
+    : null;
+  return { g, x, y, path: glyphPathAt(g, px, py, size), ...(layers ? { layers } : {}) };
 });
 
 export const spriteKey = (g) => (hasUnicode(g) ? `U+${toHex(g.unicode)}` : (g.name || `glyph_${g.index}`));
@@ -1035,13 +1172,60 @@ export const getInstanceName = (font, coords) => {
 
 export const isDefaultCoords = (font, coords) => !coords || sameCoords(coords, getDefaultCoords(font));
 
+/** A name for a position no named instance has: "wdth90 wght650". */
+export const positionLabel = (coords) => coordsToKey(coords).replace(/=/g, '').replace(/,/g, ' ');
+const POSITION_LABEL = /^[ -~]{4}-?\d+(\.\d+)?( [ -~]{4}-?\d+(\.\d+)?)*$/;
+
+/** Slider step of an axis: whole numbers on a wide one, finer where its default or end lies between them (width 62.5 to 125, default 100). */
+export const axisStep = ({ minValue, maxValue, defaultValue, min = minValue, max = maxValue, default: def = defaultValue }) => {
+  const range = max - min;
+  let step = range > 50 ? 1 : range > 5 ? 0.1 : 0.01;
+  const reached = (v) => Math.abs((v - min) / step - Math.round((v - min) / step)) < 1e-3;
+  while (step > 0.01 && !(reached(def) && reached(max))) step /= 10;
+  return Number(step.toFixed(2));
+};
+
+/** A slider's or typed value for an axis: inside its range, and at its end when the last step stops just short of it. */
+export const axisValue = ({ minValue, maxValue, min = minValue, max = maxValue }, v) => (max - v < 0.01 ? max : Math.max(min, v));
+
 /**
  * opentype.js' getTransform() also writes the varied advance width / LSB back onto
  * the *source* glyph (when the font has an HVAR table). Restore them so the default
  * instance stays untouched.
  */
+const variators = new WeakMap(); // font → its glyfVariator, or null
+const variatorOf = (font) => {
+  if (!variators.has(font)) {
+    let vary = null;
+    try { vary = glyfVariator(glyfOf.get(font), font.tables.fvar.axes); } catch (e) { console.warn('The variation data could not be read', e); }
+    variators.set(font, vary);
+  }
+  return variators.get(font);
+};
 const transformGlyph = (font, glyph, coords) => {
   if (!font?.variation) return glyph; // a static font: nothing to vary
+  const vary = variatorOf(font);
+  if (vary) {
+    try {
+      const { commands, advanceWidth, leftSideBearing } = vary(glyph.index, coords);
+      const path = new opentype.Path();
+      path.commands = commands;
+      path.unitsPerEm = font.unitsPerEm;
+      // Widths come from HVAR where the font has it, as browsers take them
+      let width = advanceWidth;
+      if (font.tables.hvar) try { width = Math.round(glyph.advanceWidth + font.variation.process.getVariableAdjustment(glyph.index, 'hvar', 'advanceWidth', coords)); } catch { /* unreadable: the width the outline gives */ }
+      const varied = new opentype.Glyph({ index: glyph.index, name: glyph.name, advanceWidth: width, leftSideBearing, path });
+      varied.unicode = glyph.unicode; // set afterwards: the constructor refuses U+0000
+      varied.unicodes = [...(glyph.unicodes || [])];
+      if (glyph.damaged) varied.damaged = true;
+      return varied;
+    } catch (e) {
+      console.warn(`Glyph ${glyph.index} could not be varied; showing its default shape`, e);
+      return glyph;
+    }
+  }
+  // opentype.js can vary a CFF2 outline only once it has read the default one
+  if (font.tables.cff2) try { void glyph.path; } catch { /* said when it is drawn */ }
   const { advanceWidth, leftSideBearing } = glyph;
   let varied;
   try {
@@ -1056,6 +1240,7 @@ const transformGlyph = (font, glyph, coords) => {
   if (varied !== glyph) {
     glyph.advanceWidth = advanceWidth;
     glyph.leftSideBearing = leftSideBearing;
+    varied.path.unitsPerEm = font.unitsPerEm; // or it is drawn as if the font had 1,000 units
   }
   return varied;
 };
@@ -1071,6 +1256,11 @@ export const getVariedGlyph = (font, glyph, coords) => (isVariableFont(font) && 
 export const createInstanceEntries = (entries, font, coords) => entries.map(base => {
   let varied = null;
   const entry = { ...base };
+  // the layers of a colour glyph vary as the glyph does
+  if (base.colorLayers) {
+    let layers = null;
+    Object.defineProperty(entry, 'colorLayers', { enumerable: true, get() { layers ||= base.colorLayers.map(l => ({ ...l, glyph: transformGlyph(font, l.glyph, coords) })); return layers; } });
+  }
   Object.defineProperty(entry, 'glyph', {
     enumerable: true,
     get() {
@@ -1102,7 +1292,7 @@ export const woffToSfnt = async (buffer) => {
   const tables = [];
   for (let i = 0; i < numTables; i++) {
     const r = 44 + i * 20;
-    const t = { tag: view.getUint32(r), offset: view.getUint32(r + 4), compLength: view.getUint32(r + 8), origLength: view.getUint32(r + 12), checksum: view.getUint32(r + 16) };
+    const t = { tag: tagAt(view, r), offset: view.getUint32(r + 4), compLength: view.getUint32(r + 8), origLength: view.getUint32(r + 12) };
     assertInFile(buffer, t.offset, t.compLength, `WOFF table ${i + 1}`);
     tables.push(t);
   }
@@ -1110,27 +1300,7 @@ export const woffToSfnt = async (buffer) => {
     const raw = new Uint8Array(buffer, t.offset, t.compLength);
     return t.compLength < t.origLength ? inflate(raw) : Promise.resolve(raw);
   }));
-  const headerSize = 12 + numTables * 16;
-  const total = datas.reduce((sum, d) => sum + ((d.byteLength + 3) & ~3), headerSize);
-  const out = new Uint8Array(total);
-  const o = new DataView(out.buffer);
-  const maxPow2 = 2 ** Math.floor(Math.log2(numTables));
-  o.setUint32(0, flavor);
-  o.setUint16(4, numTables);
-  o.setUint16(6, maxPow2 * 16);
-  o.setUint16(8, Math.log2(maxPow2));
-  o.setUint16(10, numTables * 16 - maxPow2 * 16);
-  let cursor = headerSize;
-  tables.forEach((t, i) => {
-    const rec = 12 + i * 16;
-    o.setUint32(rec, t.tag);
-    o.setUint32(rec + 4, t.checksum);
-    o.setUint32(rec + 8, cursor);
-    o.setUint32(rec + 12, datas[i].byteLength);
-    out.set(datas[i], cursor);
-    cursor += (datas[i].byteLength + 3) & ~3;
-  });
-  return out.buffer;
+  return standalone(flavor, tables.map((t, i) => [t.tag, datas[i]]));
 };
 
 // ---------------------------------------------------------------------------
@@ -1185,7 +1355,8 @@ const RIBBI = ['regular', 'bold', 'italic', 'bold italic'];
 
 /**
  * Give a font its own family/style names (e.g. a static instance cut from a variable
- * font), so several instances can be installed side by side.
+ * font), so several instances can be installed side by side. A style that only names a position
+ * ("wght550") says nothing of the slope, so an italic font keeps its Italic there.
  */
 export const renameSfnt = (buffer, family, style) => {
   const view = new DataView(buffer);
@@ -1203,6 +1374,12 @@ export const renameSfnt = (buffer, family, style) => {
     }
     return null;
   };
+
+  if (POSITION_LABEL.test(style)) {
+    const at = (tag, o) => { const t = tableRange(tag); return t && t.length >= o + 2 ? view.getInt16(t.offset + o) : 0; };
+    const ital = /(?:^| )ital(\S+)/.exec(style);
+    if (ital ? Number(ital[1]) > 0 : at('OS/2', 62) & 1 || at('post', 4) || at('post', 6)) style = `${style} Italic`;
+  }
 
   const count = view.getUint16(nameOff + 2);
   const storage = nameOff + view.getUint16(nameOff + 4);
@@ -1226,7 +1403,7 @@ export const renameSfnt = (buffer, family, style) => {
   const legacyFamily = isRibbi ? family : `${family} ${style.replace(/\s*\bitalic\b\s*/gi, ' ').trim()}`.trim();
   const legacyStyle = isRibbi ? (isBold && isItalic ? 'Bold Italic' : isBold ? 'Bold' : isItalic ? 'Italic' : 'Regular') : (isItalic ? 'Italic' : 'Regular');
   // PostScript names allow printable ASCII only: never let a non-Latin name leave it empty
-  const psPart = (s, fallback) => s.replace(/[^A-Za-z0-9]/g, '') || fallback;
+  const psPart = (s, fallback) => plainLetters(s).replace(/[^A-Za-z0-9]/g, '') || fallback;
   const ps = `${psPart(family, 'Font')}-${psPart(style, 'Regular')}`.slice(0, 63);
   const values = {
     1: legacyFamily,
@@ -1392,7 +1569,9 @@ export const generateCSS = (font, fileName, coords = null) => {
 
   const fontFamily = getFontFamilyName(font, 'CustomFont');
   const subFamily = getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily') || 'Regular';
-  const className = (fontFamily + '-' + subFamily)
+  // The class carries the style it sets, also a chosen instance of a variable font
+  const chosen = coords && isVariableFont(font) && !isDefaultCoords(font, coords) ? getInstanceName(font, coords) || positionLabel(coords) : subFamily;
+  const className = plainLetters(fontFamily + '-' + chosen)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '') || 'custom'; // a non-Latin name leaves nothing for a class name
@@ -1470,7 +1649,9 @@ export const capAndXHeight = (font) => {
   return result;
 };
 
-/** "1 glyph", "2,048 glyphs": a count with its word in the right number. */
+/** A file size as people read it: "812 bytes", "48 KB", "12.05 MB". */
+export const formatBytes = (n) => (n ? (n > 1048576 ? `${(n / 1048576).toFixed(2)} MB` : n < 1024 ? plural(n, 'byte') : `${Math.round(n / 1024)} KB`) : '—');
+
 /**
  * True when loading a part of the app failed because the site was updated while this page was open:
  * the files this page asks for belong to the old version and are gone. Reloading fixes it.
@@ -1480,6 +1661,7 @@ export const isStaleChunkError = (err) => /dynamically imported module|Importing
 // A negative number shown with a true minus sign, as type is set
 export const withMinus = (v) => String(v).replace(/(^|[^\w])-(?=\d)/g, '$1\u2212');
 
+/** "1 glyph", "2,048 glyphs": a count with its word in the right number. */
 export const plural = (n, word, many = `${word}s`) => `${Number(n).toLocaleString()} ${n === 1 ? word : many}`;
 
 /** Arrow keys, Home and End move between the tabs of a role="tablist" row and pick the tab. */

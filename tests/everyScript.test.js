@@ -72,7 +72,8 @@ describe('every script', () => {
     expect(ids.length).toBeGreaterThan(35);
     for (const id of ids) {
       const p = await ready(id); const few = consonantsOf(id).filter((_, i, l) => i % Math.ceil(l.length / 7) === 0).map(c => String.fromCodePoint(c));
-      const pairs = id === 'Beng' ? clusterList(p, id).slice(0, 60) : few.flatMap(a => few.map(b => a + joinerOf(id) + b));
+      // Sinhala joins only the letters with a form of their own
+      const pairs = id === 'Beng' ? clusterList(p, id).slice(0, 60) : CLUSTER_FORM[id] === 'own' ? clusterList(p, id).filter(t => /^\u0DBB|[\u0DBA\u0DBB]$/.test(t)) : few.flatMap(a => few.map(b => a + joinerOf(id) + b));
       expect(testConjuncts(hb, compileProject(p), p, pairs).filter(r => r.status !== 'ok').map(r => `${id} ${r.text} ${r.reason}`)).toEqual([]);
     }
   });

@@ -3,12 +3,16 @@
 // the baseline for ু), and gets the side bearings its script uses.
 
 import { sourceOf } from './source';
+import { drawnMark, placeOf } from './accentSpots';
 
-const LATIN_SHORT = 'aceimnorsuvwxz'; const LATIN_LOW = 'gpqy';
+// Small letters of Latin, Greek and Cyrillic that go above the x-height and below the baseline; the others stand between the two
+const TALL = new Set('bdfhijkltßþðđħłŧƀƃɓɗƙſβδζθλξбђћіјѣфѱ'); const LOW = new Set('gjpqyþŋƞɋβγζημξρφχψςруфјђҙ'); const TAIL = new Set('QДЦЩдцщџЏ');
 // Signs of the Indic blocks by their place in the block (the blocks share their layout)
 const INDIC_BELOW = new Set([0x3C, 0x41, 0x42, 0x43, 0x44, 0x4D, 0x62, 0x63]);
 const INDIC_ABOVE = new Set([0x00, 0x01, 0x02]);
 const INDIC_TALL = new Set([0x3F, 0x40, 0x4C, 0x57]); // signs with a flourish above the headline
+const INDIC_RINGS = new Set([0x982, 0xC02, 0xC82, 0xD02]); // an anusvara that stands on the baseline: Bangla, Telugu, Kannada, Malayalam
+const HIGH = new Set(['"', "'", '*', '`', '^', '°', '‘', '’', '“', '”', '‛', '‟', '′', '″', 'ª', 'º'].map(ch => ch.codePointAt(0)));
 const isIndic = (cp) => cp >= 0x900 && cp < 0xD80;
 
 /** The bottom and top (font units) a character's ink usually reaches. */
@@ -20,15 +24,21 @@ export const letterSpan = (p, cp) => {
   if (isIndic(cp)) {
     const top = head || cap; const at = cp & 0x7F;
     if (INDIC_BELOW.has(at)) return { bottom: desc * 0.85, top: -0.02 * p.upm };
-    if (INDIC_ABOVE.has(at) && !(cp >= 0x980 && cp < 0xA00 && at === 0x02)) return { bottom: top + 0.03 * p.upm, top: Math.max(asc, top + 0.2 * p.upm) };
+    if (INDIC_ABOVE.has(at) && !INDIC_RINGS.has(cp)) return { bottom: top + 0.03 * p.upm, top: Math.max(asc, top + 0.2 * p.upm) };
     if (INDIC_TALL.has(at)) return { bottom: 0, top: Math.max(asc, top * 1.2) };
     return { bottom: 0, top };
   }
   const ch = String.fromCodePoint(cp);
-  if (LATIN_SHORT.includes(ch) && ch !== 'i') return { bottom: 0, top: xh };
-  if (LATIN_LOW.includes(ch)) return { bottom: desc * 0.9, top: xh };
-  if (ch === 'j') return { bottom: desc * 0.9, top: cap };
-  if (cp === 0x2C || cp === 0x3B) return { bottom: desc * 0.4, top: cp === 0x3B ? xh : p.upm * 0.12 };
+  if (/[\p{Ll}\p{Lu}]/u.test(ch)) {
+    // a letter with accents: the letter's own span, and room for each of them
+    const [base, ...marks] = ch.normalize('NFD'); const at = marks.map(m => placeOf(base.codePointAt(0), drawnMark(cp, m.codePointAt(0)))); const above = at.filter(x => x === 'above').length; const below = at.some(x => x === 'below' || x === 'touch' || x === 'foot');
+    const small = /\p{Ll}/u.test(base); const dotless = above > 0 && 'ijі'.includes(base);
+    const top = !small || (TALL.has(base) && !dotless) ? cap : xh; const bottom = small && LOW.has(base) ? desc * 0.9 : TAIL.has(base) ? cap * (base === 'Q' ? -0.07 : -0.18) : 0;
+    return { bottom: below ? Math.min(bottom, cap * -0.27) : bottom, top: top + above * cap * 0.23 };
+  }
+  if (HIGH.has(cp)) return { bottom: cap * (cp === 0x2A ? 0.55 : 0.65), top: cap };
+  if (cp === 0x3A) return { bottom: 0, top: xh };
+  if (cp === 0x2C || cp === 0x3B || cp === 0x201A || cp === 0x201E) return { bottom: desc * 0.4, top: cp === 0x3B ? xh : p.upm * 0.12 };
   if (cp === 0x2E) return { bottom: 0, top: p.upm * 0.12 };
   if (cp === 0x2D || cp === 0x2013 || cp === 0x2014) return { bottom: xh * 0.42, top: xh * 0.56 };
   if (cp >= 0x300 && cp < 0x370) return { bottom: cap * 1.05, top: cap * 1.25 };

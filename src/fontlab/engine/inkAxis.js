@@ -1,7 +1,7 @@
 // Slider axes of a variable font made from the drawings alone: a flourish that grows, ink that
 // spreads, a hand that shakes. Each is a master with the same points as the letters, moved.
 
-import { addMaster, setMasterGlyph, mastersOf, removeMaster } from './masters';
+import { addMaster, setMasterGlyph, mastersOf, removeMaster, sameShape } from './masters';
 import { exactBounds } from './outline';
 import { explicitContours } from './stems';
 import { setOutline } from './edits';
@@ -15,7 +15,7 @@ export const AXES = [
 ];
 
 /** Every point pushed out from the ink by `by(x, y)`; the outline keeps its points. */
-const push = (contours, by) => contours.map(c => c.map((p, i) => {
+export const pushOut = (contours, by) => contours.map(c => c.map((p, i) => {
   const n = c.length; let a = i; let b = i; do { a = (a - 1 + n) % n; } while (a !== i && c[a].x === p.x && c[a].y === p.y); do { b = (b + 1) % n; } while (b !== i && c[b].x === p.x && c[b].y === p.y);
   const A = c[a]; const B = c[b]; const u = [p.x - A.x, p.y - A.y]; const v = [B.x - p.x, B.y - p.y]; const lu = Math.hypot(...u) || 1; const lv = Math.hypot(...v) || 1;
   // ink lies to the right of the way an outline runs, so the paper is to the left
@@ -35,7 +35,7 @@ export const atAxisEnd = (id, contours, advance, { upm, top, bottom = 0, amount 
   }
   const rand = rng(seed); const wave = Array.from({ length: 4 }, () => (id === 'ink' ? [rand() * 6 + 3, rand() * 6 + 3, rand() * 6.28, rand() * 2 - 1] : [rand() * 2.2 + 0.8, rand() * 2.2 + 0.8, rand() * 6.28, rand() * 2 - 1]));
   const f = (x, y) => wave.reduce((s, [fx, fy, ph, a]) => s + a * Math.sin((x / upm) * fx * 6.28 + (y / upm) * fy * 6.28 + ph), 0) / 2;
-  if (id === 'ink') return push(contours, (x, y) => upm * 0.016 * k * (1 + 0.55 * f(x, y)));
+  if (id === 'ink') return pushOut(contours, (x, y) => upm * 0.016 * k * (1 + 0.55 * f(x, y)));
   const side = Math.max(10, advance * 0.08); const fade = (x) => smooth(x / side) * smooth((advance - x) / side);
   return warp(contours, (x, y) => { const d = upm * 0.02 * k * fade(x); return [d * f(x, y), d * f(y + 137, x + 71)]; });
 };
@@ -45,7 +45,13 @@ export const addInkAxis = (p, id, { amount = 100 } = {}) => {
   const ax = AXES.find(a => a.id === id); const info = mastersOf(p);
   let q = p; if (info.masters.some(m => m.name === ax.name)) q = removeMaster(q, ax.name);
   // corners between two curves are written out, so that every master has the same points
-  q.glyphs.forEach((g, gid) => { if (g.removed || !g.contours?.length) return; const e = explicitContours(g.contours); if (e !== g.contours) q = setOutline(q, gid, { contours: e }); });
+  q.glyphs.forEach((g, gid) => {
+    if (g.removed || !g.contours?.length) return; const e = explicitContours(g.contours); if (e === g.contours) return;
+    // the masters that fitted the letter so far get the same points; where that can't be, it keeps its own
+    const fits = Object.entries(g.meta?.masters || {}).filter(([, m]) => sameShape(m.contours, g.contours)).map(([name, m]) => [name, { ...m, contours: explicitContours(m.contours) }]);
+    if (fits.some(([, m]) => !sameShape(m.contours, e))) return;
+    q = setOutline(q, gid, { contours: e }); fits.forEach(([name, m]) => { q = setMasterGlyph(q, gid, name, m); });
+  });
   const { project } = addMaster(q, { name: ax.name, location: { [ax.tag]: 100 }, axis: { tag: ax.tag, name: ax.name, default: 0 } }); q = project;
   const band = headlineBand(q); const x = q.os2?.sxHeight || q.upm * 0.5; let glyphs = 0;
   q.glyphs.forEach((g, gid) => {

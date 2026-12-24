@@ -3,6 +3,7 @@
 
 import { readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
+import { isConsonant, scriptOf, SCRIPT_BY_ID } from './scripts';
 
 /** Suffix → feature. */
 const SUFFIX = {
@@ -72,14 +73,16 @@ const COMMON_LIGA = new Set(['ff', 'fi', 'fl', 'ffi', 'ffl', 'fj', 'ffj', 'ft', 
 export const autoFeatureRules = (p) => {
   const names = new Set(p.glyphs.filter(g => !g.removed).map(g => g.name));
   const have = ownSubs(p);
-  (p.rules || []).forEach(r => { if (r.kind === 'sub') have.add(`${r.feature}|${r.input.join(' ')}|${r.output}`); });
-  const taken = new Set((p.rules || []).filter(r => r.kind === 'sub' || r.kind === 'alt').map(r => `${r.feature}|${r.input.join(' ')}`));
+  const taken = new Set((p.rules || []).filter(r => r.kind === 'sub' || r.kind === 'alt').map(r => `${r.feature}${r.lang || ''}|${r.input.join(' ')}`));
   const rules = [];
-  const add = (feature, input, output) => {
-    const key = `${feature}|${input.join(' ')}`;
-    if (have.has(`${key}|${output}`) || taken.has(key)) return;
+  // glyphs that several others become already, and conjuncts, which have rules of their own
+  const joined = new Set([...(p.rules || []).filter(r => r.kind === 'sub' && r.input.length > 1).map(r => r.output), ...[...have].filter(x => x.split('|')[1].includes(' ')).map(x => x.split('|')[2]), ...p.glyphs.filter(g => g.meta?.conjunct).map(g => g.name)]);
+  const charOf = new Map(p.glyphs.flatMap(g => (g.removed || !g.unicodes.length ? [] : [[g.name, g.unicodes[0]]])));
+  const add = (feature, input, output, lang) => {
+    const key = `${feature}${lang || ''}|${input.join(' ')}`;
+    if (have.has(`${feature}|${input.join(' ')}|${output}`) || taken.has(key)) return;
     taken.add(key);
-    rules.push({ kind: 'sub', feature, input, output });
+    rules.push({ kind: 'sub', feature, input, output, ...(lang && { lang }) });
   };
   [...names].sort().forEach((n) => {
     if (n.startsWith('.') || n === '.notdef') return;
@@ -87,15 +90,19 @@ export const autoFeatureRules = (p) => {
     const dot = n.lastIndexOf('.');
     if (dot > 0) {
       const base = n.slice(0, dot); const feature = featureFor(n.slice(dot + 1));
-      if (feature && names.has(base)) add(feature, [base], n);
+      if (feature && names.has(base)) add(feature, [base], n, feature === 'locl' ? n.slice(-3) : undefined);
       return;
     }
     // ligatures: f_i, f_f_i (Latin letters only; Bangla conjuncts have their own rules)
-    if (n.includes('_')) {
-      const parts = n.split('_');
-      if (parts.length >= 2 && parts.every(x => names.has(x) && LATIN.test(x))) add(COMMON_LIGA.has(parts.join('')) ? 'liga' : 'dlig', parts, n);
+    if (n.includes('_') && !joined.has(n)) {
+      const parts = n.split('_'); const chars = parts.map(x => charOf.get(x)); const known = chars.every(cp => cp !== undefined);
+      const scripts = chars.map(cp => (cp === undefined ? null : scriptOf(cp)));
+      // two consonants side by side are two letters: a conjunct is typed with the virama between them
+      if (chars.some((cp, i) => i && SCRIPT_BY_ID[scripts[i]]?.virama && scripts[i - 1] === scripts[i] && isConsonant(scripts[i], cp) && isConsonant(scripts[i], chars[i - 1]))) return;
+      if (parts.length >= 2 && parts.every(x => names.has(x)) && known && scripts.every(s => s === 'Latn')) add(COMMON_LIGA.has(String.fromCodePoint(...chars)) ? 'liga' : 'dlig', parts, n);
+      else if (parts.length >= 2 && parts.every(x => names.has(x) && LATIN.test(x))) add(COMMON_LIGA.has(parts.join('')) ? 'liga' : 'dlig', parts, n);
       // lam_alef-ar and other non-Latin pairs: required in joining scripts, else optional
-      else if (parts.length >= 2 && parts.every(x => names.has(x) && PART.test(x))) add(/-(ar|syr|nko|mong)$/.test(n) || /^lam/.test(n) ? 'rlig' : 'dlig', parts, n);
+      else if (parts.length >= 2 && parts.every(x => names.has(x) && PART.test(x))) add(/-(ar|syr|nko|mong)$/.test(n) || /^lam/.test(n) || (known && scripts.every(s => SCRIPT_BY_ID[s]?.model === 'arabic')) ? 'rlig' : 'dlig', parts, n);
     }
   });
   const byFeature = {};

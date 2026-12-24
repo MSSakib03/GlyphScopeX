@@ -1,10 +1,48 @@
 // The Studio's drawing tools: names, icons and keys (FontLab's where it has the tool), and what
 // each does with the mouse and keys (`how`, for the help panel).
 
+import { useEffect, useRef } from 'react';
+import { focusStage } from './useDismiss';
 import {
   MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Eraser, Grid2x2, Waypoints, Brush, Hexagon,
   RotateCw, Scaling, Anchor, ImagePlus, MoveHorizontal, Columns2, UnfoldHorizontal, Tangent,
 } from 'lucide-react';
+
+/** Whether a dialog, the palette or another window stands over the drawing window: its keys are not for the canvas. */
+export const dialogOpen = () => typeof document !== 'undefined' && !!document.querySelector('[role="dialog"][aria-modal="true"]');
+
+// the control the mouse pressed last, until the focus goes elsewhere (:focus-visible does not tell: it turns true with the first key, before that key is handed out)
+let clicked = null;
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('pointerdown', (e) => { clicked = e.target?.closest?.('button,a,input,select,textarea,summary,[tabindex]') || null; }, true);
+  window.addEventListener('focusin', (e) => { if (e.target !== clicked) clicked = null; }, true);
+}
+/** Whether a control has the focus only because it was clicked. */
+export const onlyClicked = (el) => !!el && el === clicked;
+/** Whether the keys are for the drawing though a control has the focus: it was only clicked, and stands in no panel or menu of its own. */
+export const keysForCanvas = (el) => onlyClicked(el) && !el.closest('[role="dialog"],[role="menu"]') && !!document.querySelector('svg[role="application"]');
+
+/** Arrow keys, Home and End in a role="radiogroup": they move to the next choice and take it. `across`: choices in a row, for a grid. */
+export const radioKeys = (across = 1) => (e) => {
+  const all = [...e.currentTarget.querySelectorAll('[role="radio"]:not([disabled])')]; const at = all.indexOf(document.activeElement);
+  if (at < 0 || keysForCanvas(all[at])) return;
+  const by = { ArrowRight: 1, ArrowDown: across, ArrowLeft: -1, ArrowUp: -across }[e.key];
+  const to = by ? (at + by + all.length) % all.length : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : -1;
+  if (to < 0) return;
+  e.preventDefault(); all[to].focus(); all[to].click();
+};
+
+/** A panel or menu that opens takes the keyboard (its `[data-first]`, or itself), and gives it back when it closes. */
+export const useTakesFocus = () => {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current; const was = document.activeElement;
+    (el?.querySelector('[data-first]') || el)?.focus({ preventScroll: true });
+    return () => { const now = document.activeElement; if (now && now !== document.body && !el?.contains(now)) return; if (was?.isConnected && was !== document.body) was.focus({ preventScroll: true }); else focusStage(); };
+  }, []);
+  return ref;
+};
+
 /** Every tool, with the short name the pill shows and FontLab's keys. */
 export const TOOLS = [
   { id: 'points', name: 'Contour', label: 'Contour: nodes and handles', icon: Spline, keys: 'A', group: 'pick', about: 'Change the shape point by point.',
@@ -22,11 +60,11 @@ export const TOOLS = [
   { id: 'stroke', name: 'Stroke', label: 'Stroke: bend painted strokes, change their width or brush', icon: Tangent, keys: 'L', group: 'paint', about: 'Every brush stroke remembers the hand’s line. Bend it, make it thicker or give it another brush, in this letter or in the whole font.',
     how: [['Click a stroke', 'pick it'], ['Drag a round point', 'bend the stroke there'], ['Drag the stroke', 'move it'], ['Double-click the line', 'add a point to bend by'], ['Delete', 'remove the stroke'], ['Width and brush, at the top', 'change it; Same for: Letter or Font spreads it']] },
   { id: 'pencil', name: 'Pencil', label: 'Pencil: draw a shape freehand', icon: Pencil, keys: 'N', group: 'paint', about: 'Draw the edge of a shape by hand; it is smoothed into curves.',
-    how: [['Drag round the shape', 'it closes by itself'], ['Smoothing, at the top', 'fewer or more points']] },
+    how: [['Drag round the shape', 'it closes by itself'], ['Draw in the middle of a shape', 'cut a hole in it'], ['Smoothing, at the top', 'fewer or more points']] },
   { id: 'eraser', name: 'Eraser', label: 'Eraser: rub out part of the outline', icon: Eraser, keys: 'Shift+E', group: 'paint', about: 'Rub out ink.', how: [['Drag', 'erase'], ['Width, at the top', 'size of the eraser']] },
   { id: 'rect', name: 'Rectangle', label: 'Rectangle', icon: Square, keys: 'U', group: 'shape', about: 'Stems and bars. Near a width the font already uses, the rectangle snaps to it.',
     how: [['Drag', 'draw it'], ['Shift', 'square'], ['Alt', 'from the centre'], ['Corner radius, at the top', 'round corners']] },
-  { id: 'ellipse', name: 'Ellipse', label: 'Ellipse', icon: Circle, keys: 'O', group: 'shape', about: 'Dots and bowls.', how: [['Drag', 'draw it'], ['Shift', 'circle'], ['Alt', 'from the centre']] },
+  { id: 'ellipse', name: 'Ellipse', label: 'Ellipse', icon: Circle, keys: 'O', group: 'shape', about: 'Dots and bowls.', how: [['Drag', 'draw it'], ['In the middle of a shape', 'cut a hole in it'], ['Shift', 'circle'], ['Alt', 'from the centre']] },
   { id: 'polygon', name: 'Polygon', label: 'Polygon and star', icon: Hexagon, keys: 'Y', group: 'shape', about: 'Triangles, stars and the like.', how: [['Drag from the centre', 'draw it'], ['Shift', 'upright'], ['Sides and Star, at the top', 'its form']] },
   { id: 'scale', name: 'Scale', label: 'Scale', icon: Scaling, keys: 'S', group: 'change', about: 'Resize the selected points, or the whole letter.', how: [['Drag away from the centre', 'bigger'], ['Shift', 'keep proportions']] },
   { id: 'rotate', name: 'Rotate', label: 'Rotate', icon: RotateCw, keys: 'R', group: 'change', about: 'Turn the selected points, or the whole letter.', how: [['Drag round the centre', 'turn'], ['Shift', '15° steps']] },
@@ -42,9 +80,9 @@ export const TOOLS = [
 /** The two ways to work on the line of text. */
 export const LINE_TOOLS = [
   { id: 'space', name: 'Metrics', label: 'Metrics: side bearings and widths', icon: MoveHorizontal, keys: 'M', about: 'The white on each side of a letter. Even white is what makes a font read well.',
-    how: [[';', 'let the Studio set both sides from the shape'], ['Drag the left or right of a letter', 'change that side'], ['Drag the middle', 'move the letter in its width'], ['← →', 'move by 1, Shift 10; Ctrl left side, Alt right side'], ['Tab', 'next letter in the line']] },
+    how: [[';', 'let the Studio set both sides from the shape'], ['Drag the left or right of a letter', 'change that side'], ['Drag the middle', 'move the letter in its width'], ['← →', 'move by 1, Shift 10; Ctrl left side, Alt right side'], ['Tab', 'next letter in the line; Esc, then Tab, leaves the drawing'], ['Back', 'by the arrow at the top left; Alt+← is the right side here']] },
   { id: 'kern', name: 'Kerning', label: 'Kerning: the space of a pair', icon: Columns2, keys: 'K', about: 'Mend single pairs that still look too open or too tight, after the side bearings are right.',
-    how: [[';', 'let the Studio kern the pair'], ['Drag a letter', 'closer to or further from the one before'], ['← →', 'by 1, Shift 10, Ctrl 100'], ['Alt', 'only this pair, not its whole group'], ['Tab', 'next pair']] },
+    how: [[';', 'let the Studio kern the pair'], ['Drag a letter', 'closer to or further from the one before'], ['← →', 'by 1, Shift 10, Ctrl 100'], ['Alt', 'only this pair, not its whole group'], ['Tab', 'next pair; Esc, then Tab, leaves the drawing'], ['Back', 'by the arrow at the top left; Alt+← kerns here']] },
 ];
 /** Help for the pages that have no tool. */
 export const PAGE_HELP = {
@@ -54,9 +92,9 @@ export const PAGE_HELP = {
   kerning: { name: 'Kerning', about: 'Every kerned pair. Step through them and judge each one large.', how: [['↑ ↓', 'previous or next pair'], ['← →', 'closer or further by 1, Shift 10'], [';', 'work the value out from the shapes'], ['Type AV in the search', 'find or start a pair']] },
   features: { name: 'Features', about: 'Rules that swap letters while typing: conjuncts, joining forms, ligatures, alternates.', how: [['Conjuncts', 'test which ones the font makes'], ['Rules', 'add or change one']] },
   forms: { name: 'Forms', about: 'What the script needs beyond single letters. Pick the script at the top left; the tools change with it.', how: [['Shared shapes', 'draw ٮ and one dot: ب ت ث پ are made, in every joining form'], ['Drag the blue marks', 'to place them, on one letter or on all of its shape'], ['Joining forms', 'begin the first, middle and last forms from the letter, then bend them'], ['Conjunct forms', 'half, below, reph: any two consonants join'], ['Ligatures', 'type the letters as they are written']] },
-  design: { name: 'Design', about: 'What gives a font its character beyond single letters.', how: [['Natural writing', 'several forms of a letter, used in turn'], ['Word starts and ends', 'their own forms, chosen by the font'], ['Headline, Sign widths', 'for Bangla, Hindi and Punjabi'], ['Joins, Kashida', 'for joined writing'], ['Look over', 'hints a trained eye would give'], ['Poster', 'a picture to share']] },
+  design: { name: 'Design', about: 'What gives a font its character beyond single letters.', how: [['Natural writing', 'several forms of a letter, used in turn'], ['Word starts and ends', 'their own forms, chosen by the font'], ['Headline, Sign widths', 'for Bangla, Hindi and Punjabi; Headline is there once a few letters with one are drawn'], ['Joins, Kashida', 'for joined writing'], ['Look over', 'hints a trained eye would give'], ['Poster', 'a picture to share']] },
   styles: { name: 'Styles', about: 'Bold, Italic and other weights, made from the letters you drew.', how: [['Click a style', 'add it to the family and adjust it; click again to leave it out'], ['How bold', 'make that weight thicker or thinner'], ['Finish it by hand', 'open the style as its own project; the family then uses your letters'], ['Download', 'every ticked style in one ZIP']] },
   info: { name: 'Font info', about: 'Names, line spacing and licence that go into the font file.', how: [] },
 };
 /** Keys that work with every drawing tool. */
-export const EVERYWHERE = [['Hold a tool’s key', 'use it for a moment; let go to return'], ['Hold Space', 'see the letter solid, drag to move the view'], ['Right-click', 'what you can do here'], [', and .', 'previous and next letter'], ['Ctrl+Z', 'undo, as far back as you like'], ['Ctrl+K', 'find any command']];
+export const EVERYWHERE = [['Hold a tool’s key', 'use it for a moment; let go to return'], ['Tab', 'next letter in the line; Esc, then Tab, leaves the drawing'], ['Hold Space', 'see the letter solid, drag to move the view'], ['Right-click', 'what you can do here'], [', and .', 'previous and next letter'], ['Ctrl+Z', 'undo, up to 200 steps'], ['Ctrl+K', 'find any command']];

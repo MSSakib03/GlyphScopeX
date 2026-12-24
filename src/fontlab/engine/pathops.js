@@ -5,7 +5,7 @@
 // synchronously, so they can be used inside an undo step. Results come back as contours with
 // TrueType directions (outer clockwise, holes counter-clockwise) and whole-unit coordinates.
 
-import { contoursToPath, correctDirections } from './outline';
+import { asLines, contoursToPath, correctDirections } from './outline';
 import { refit, steady, steadyLoop, fitLine, fitLoop } from './curveFit';
 
 let PK = null;
@@ -49,14 +49,29 @@ const isSliver = (c) => {
   return Math.abs(a / 2) < 16 && (xMax - xMin <= 6 || yMax - yMin <= 6);
 };
 
-/** Skia path → contours (quadratic and cubic segments kept as they are). */
-const fromSk = (path) => correctDirections(contoursOf(path));
-const contoursOf = (path) => {
+/** Points where a curve runs on in line are smooth again (Skia keeps no such mark). */
+const markSmooth = (c) => c.map((p, i) => {
+  const a = c[(i - 1 + c.length) % c.length]; const b = c[(i + 1) % c.length];
+  if (!p.on || (a.on && b.on)) return p;
+  const x1 = p.x - a.x; const y1 = p.y - a.y; const x2 = b.x - p.x; const y2 = b.y - p.y;
+  const l1 = Math.hypot(x1, y1); const l2 = Math.hypot(x2, y2); const L = l1 * l2;
+  if (!L || x1 * x2 + y1 * y2 <= 0) return p;
+  const off = Math.abs(x1 * y2 - y1 * x2) / L;
+  // whole units turn a short handle a little
+  return off < 0.02 || (off < 0.12 && off * Math.min(l1, l2) <= 1) ? { ...p, smooth: true } : p;
+});
+/** A small contour that was there before (a dot in a font with a small square) is no sliver. */
+const cameIn = (c, boxes) => { const b = boxOf(c); return b[2] - b[0] >= 2 && b[3] - b[1] >= 2 && boxes().some(o => o.every((v, k) => Math.abs(v - b[k]) <= 1)); };
+
+/** Skia path → contours (quadratic and cubic segments kept as they are). `from`: what it was made from. */
+const fromSk = (path, from = []) => correctDirections(contoursOf(path, from));
+const contoursOf = (path, from = []) => {
   const cmds = path.toCmds();
   const contours = [];
   let cur = null;
   let last = null;
   const r = (v) => Math.round(v);
+  let given = null; const boxes = () => (given ||= from.map(boxOf));
   const close = () => {
     if (cur && cur.length > 2) {
       const a = cur[0]; const b = cur[cur.length - 1];
@@ -64,7 +79,7 @@ const contoursOf = (path) => {
       // drop points that repeat the one before (rounding can make them)
       const clean = cur.filter((p, i) => { const q = cur[(i - 1 + cur.length) % cur.length]; return !(p.on && q.on && p.x === q.x && p.y === q.y); });
       // a sliver of a few units left by rounding is dropped
-      if (clean.length > 2 && !isSliver(clean)) contours.push(clean);
+      if (clean.length > 2 && (!isSliver(clean) || cameIn(clean, boxes))) contours.push(markSmooth(clean));
     }
     cur = null;
   };
@@ -97,29 +112,25 @@ const run = (fn) => {
 // missing. So every result is compared with what it must cover, along level lines, and made again
 // from points moved by a fraction of a unit when it does not match.
 
-/** A contour as short straight lines, for measuring. */
-const asLines = (c) => {
-  const n = c.length; const first = c.findIndex(p => p.on); if (first < 0) return c;
-  const out = []; let prev = c[first];
-  for (let k = 1; k <= n;) {
-    const p = c[(first + k) % n]; out.push(prev);
-    if (p.on) { prev = p; k++; continue; }
-    const q = c[(first + k + 1) % n]; let f; let end; let used;
-    if (p.cubic) { end = c[(first + k + 2) % n]; used = 3; const a = prev; f = (t) => { const u = 1 - t; return (ax) => u * u * u * a[ax] + 3 * u * u * t * p[ax] + 3 * u * t * t * q[ax] + t * t * t * end[ax]; }; }
-    else { end = q.on ? q : { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; used = q.on ? 2 : 1; const a = prev; f = (t) => { const u = 1 - t; return (ax) => u * u * a[ax] + 2 * u * t * p[ax] + t * t * end[ax]; }; }
-    for (let j = 1; j < 10; j++) { const at = f(j / 10); out.push({ x: at('x'), y: at('y') }); }
-    prev = end; k += used;
-  }
-  return out;
-};
-/** What is inked along the level line y, as [from, to, …] (non-zero fill). */
-const inkAt = (lines, y) => {
-  const hits = [];
-  lines.forEach(c => c.forEach((p, i) => { const q = c[(i + 1) % c.length]; if ((p.y <= y) !== (q.y <= y)) hits.push([p.x + ((y - p.y) * (q.x - p.x)) / (q.y - p.y), q.y > p.y ? 1 : -1]); }));
-  hits.sort((a, b) => a[0] - b[0]);
-  const out = []; let w = 0;
-  hits.forEach(([x, d]) => { const was = w; w += d; if (!was !== !w) out.push(x); });
-  return out;
+const ROWS = 23;
+/** What is inked along each of the ROWS level lines from y0 on, `gap` apart, as [from, to, …] (non-zero fill). */
+const inkRows = (lines, y0, gap) => {
+  const rows = Array.from({ length: ROWS }, () => []);
+  // each side of the outline knows which lines it crosses
+  lines.forEach(c => c.forEach((p, i) => {
+    const q = c[i + 1 < c.length ? i + 1 : 0]; if (p.y === q.y) return;
+    const lo = Math.min(p.y, q.y); const hi = Math.max(p.y, q.y);
+    for (let k = Math.max(0, Math.floor((lo - y0) / gap)); k < ROWS; k++) {
+      const y = y0 + gap * k; if (y >= hi) break;
+      if (y >= lo) rows[k].push([p.x + ((y - p.y) * (q.x - p.x)) / (q.y - p.y), q.y > p.y ? 1 : -1]);
+    }
+  }));
+  return rows.map((hits) => {
+    hits.sort((a, b) => a[0] - b[0]);
+    const out = []; let w = 0;
+    hits.forEach(([x, d]) => { const was = w; w += d; if (!was !== !w) out.push(x); });
+    return out;
+  });
 };
 /** How much of a line is in one of two sets of stretches and not where `rule` wants it. */
 const RULES = { union: (a, b) => a || b, difference: (a, b) => a && !b, intersect: (a, b) => a && b, xor: (a, b) => a !== b };
@@ -129,27 +140,30 @@ const strayAt = (a, b, got, rule) => {
   for (let i = 0; i + 1 < cuts.length; i++) { const d = cuts[i + 1] - cuts[i]; if (d < 1e-9) continue; const m = cuts[i] + d / 2; const want = rule(inside(a, m), inside(b, m)); if (want) all += d; if (want !== inside(got, m) && d > 4) bad += d; }
   return [bad, all];
 };
-const ROWS = 23;
 /** The share of the wanted shape that is wrong in `got` (0 for a good result). */
 const wrongShare = (a, b, got, op) => {
   const A = a.map(asLines); const B = b.map(asLines); const G = got.map(asLines);
   let lo = Infinity; let hi = -Infinity; [...A, ...B].forEach(c => c.forEach(p => { lo = Math.min(lo, p.y); hi = Math.max(hi, p.y); }));
+  if (!(hi > lo)) return 0;
+  const gap = (hi - lo) / ROWS; const [ra, rb, rg] = [A, B, G].map(l => inkRows(l, lo + gap * 0.4871, gap));
   let bad = 0; let all = 0;
-  for (let i = 0; i < ROWS; i++) { const y = lo + ((hi - lo) * (i + 0.4871)) / ROWS; const [x, z] = strayAt(inkAt(A, y), inkAt(B, y), inkAt(G, y), RULES[op]); bad += x; all += z; }
+  for (let i = 0; i < ROWS; i++) { const [x, z] = strayAt(ra[i], rb[i], rg[i], RULES[op]); bad += x; all += z; }
   return bad / Math.max(all, bad, 1);
 };
 const FINE = 0.02;
 const nudged = (contours, seed) => contours.map((c, ci) => c.map((p, i) => ({ ...p, x: p.x + 0.23 * Math.sin(seed * 12.9898 + ci * 7.1 + i * 78.233), y: p.y + 0.23 * Math.cos(seed * 39.346 + ci * 3.7 + i * 11.135) })));
 /** `make` a shape from `a` and `b`, again from nudged points until it covers what it must; the best try. */
 const checked = (a, b, op, make) => {
-  let best = null; let least = Infinity;
+  let best = null; let least = Infinity; let last = Infinity;
   for (let k = 0; k < 6; k++) {
     let got = null;
     try { got = make(k ? nudged(a, k) : a, k && b.length ? nudged(b, k) : b); } catch { got = null; }
     if (!got) continue;
     const e = wrongShare(a, b, got, op);
     if (e < least) { best = got; least = e; }
-    if (e <= FINE) break;
+    // two tries alike and nearly right: whole units on thin shapes, not a part that is missing
+    if (e <= FINE || (e < 0.1 && Math.abs(e - last) < 0.01)) break;
+    last = e;
   }
   return { got: best, wrong: least };
 };
@@ -157,7 +171,7 @@ const checked = (a, b, op, make) => {
 /** The outline with overlapping contours merged into one (holes kept). */
 export const removeOverlaps = (contours) => {
   if (!contours.length) return contours;
-  const { got, wrong } = checked(contours, [], 'union', (cs) => run(keep => { const p = keep(toSk(cs)); return p.simplify() ? fromSk(p) : null; }));
+  const { got, wrong } = checked(contours, [], 'union', (cs) => run(keep => { const p = keep(toSk(cs)); return p.simplify() ? fromSk(p, cs) : null; }));
   if (!got) throw new Error('These contours could not be joined.');
   // overlapping contours are still a good glyph; one with parts missing is not
   return wrong > 0.1 ? contours : got;
@@ -177,7 +191,7 @@ export const combine = (a, b, op) => {
     const pa = keep(toSk(x)); const pb = keep(toSk(y));
     // each side on its own first, so a shape's own overlaps don't count as the other side
     pa.simplify(); pb.simplify();
-    return pa.op(pb, OP) ? fromSk(pa) : null;
+    return pa.op(pb, OP) ? fromSk(pa, [...x, ...y]) : null;
   }));
   if (!got) throw new Error('These shapes could not be combined.');
   return got;
@@ -190,6 +204,21 @@ const boxOf = (c) => {
   c.forEach(p => { xMin = Math.min(xMin, p.x); yMin = Math.min(yMin, p.y); xMax = Math.max(xMax, p.x); yMax = Math.max(yMax, p.y); });
   return [xMin, yMin, xMax, yMax];
 };
+/** Whether a contour's line runs across itself. */
+const crossesItself = (c) => {
+  const l = asLines(c); const n = l.length; const side = (a, b, p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  for (let i = 0; i < n; i++) {
+    const a = l[i]; const b = l[(i + 1) % n]; const x0 = Math.min(a.x, b.x); const x1 = Math.max(a.x, b.x); const y0 = Math.min(a.y, b.y); const y1 = Math.max(a.y, b.y);
+    for (let j = i + 2; j < n; j++) {
+      const p = l[j]; const q = l[(j + 1) % n];
+      if ((p.x < x0 && q.x < x0) || (p.x > x1 && q.x > x1) || (p.y < y0 && q.y < y0) || (p.y > y1 && q.y > y1)) continue;
+      if (side(a, b, p) * side(a, b, q) < 0 && side(p, q, a) * side(p, q, b) < 0) return true;
+    }
+  }
+  return false;
+};
+/** Whether a contour's points cover some area, also when its loops run opposite ways and add up to nothing. */
+const coversSome = (c) => { let a = 0; for (let i = 1; i + 1 < c.length; i++) a += Math.abs((c[i].x - c[0].x) * (c[i + 1].y - c[0].y) - (c[i + 1].x - c[0].x) * (c[i].y - c[0].y)); return a / 2 > 1; };
 const polyArea = (c) => { let a = 0; for (let i = 0; i < c.length; i++) { const p = c[i]; const q = c[(i + 1) % c.length]; a += p.x * q.y - q.x * p.y; } return a / 2; };
 
 /**
@@ -198,10 +227,12 @@ const polyArea = (c) => { let a = 0; for (let i = 0; i < c.length; i++) { const 
  * where they reach; a contour can't have moved more than the rounding).
  */
 export const hasOverlaps = (contours) => {
-  const real = contours.filter(c => c.length > 2 && Math.abs(polyArea(c)) > 1 && !isSliver(c));
-  if (real.length < 2) return false;
+  const real = contours.filter(c => c.length > 2 && coversSome(c) && !isSliver(c));
+  if (!real.length || (real.length === 1 && !crossesItself(real[0]))) return false;
   const joined = run(keep => { const p = keep(toSk(real)); p.simplify(); return fromSk(p); });
   if (joined.length !== real.length) return true;
+  // a contour over itself: joining takes away what was inked twice
+  if (real.length === 1) return Math.abs(Math.abs(polyArea(asLines(real[0]))) - Math.abs(polyArea(asLines(joined[0])))) > 4;
   const key = (b) => b.map(v => Math.round(v / 2)).join(',');
   const before = real.map(c => boxOf(c)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const after = joined.map(c => boxOf(c)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -220,7 +251,7 @@ export const removeOverlapsIn = (p, gids) => {
   const glyphs = p.glyphs.slice(); const changed = [];
   gids.forEach(gid => {
     const g = glyphs[gid];
-    if (!g || g.removed || g.components?.length || g.contours.length < 2 || !hasOverlaps(g.contours)) return;
+    if (!g || g.removed || g.components?.length || !g.contours.length || !hasOverlaps(g.contours)) return;
     glyphs[gid] = { ...g, contours: removeOverlaps(g.contours), overlap: false, edited: true, instructions: null, vars: null };
     changed.push(gid);
   });
@@ -228,7 +259,7 @@ export const removeOverlapsIn = (p, gids) => {
 };
 
 /** Glyphs whose contours overlap each other. */
-export const glyphsWithOverlaps = (p) => p.glyphs.map((g, i) => (!g.removed && !g.components?.length && g.contours.length > 1 && hasOverlaps(g.contours) ? i : -1)).filter(i => i >= 0);
+export const glyphsWithOverlaps = (p) => p.glyphs.map((g, i) => (!g.removed && !g.components?.length && g.contours.length > 0 && hasOverlaps(g.contours) ? i : -1)).filter(i => i >= 0);
 
 /**
  * Combine contours of one outline. `picked` are contour indices; for difference and intersect
@@ -338,5 +369,10 @@ export const eraseAlong = (contours, points, width) => {
   const pts = points.length === 1 ? [points[0], { x: points[0].x + 0.5, y: points[0].y }] : points;
   const path = [...pts, ...pts.slice(1, -1).reverse()].map(p => ({ x: p.x, y: p.y, on: true }));
   const band = strokeContours([path], width, { join: 'round' });
-  return band.length ? combine(contours, band, 'difference') : contours;
+  // only shapes the band reaches are cut; the others stay point for point
+  const [x0, y0, x1, y1] = boxOf(band.flat());
+  const hit = contours.map((c) => { const b = c.length > 2 ? boxOf(c) : null; return !!b && b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0 && combine([c], band, 'intersect').length > 0; });
+  const touched = contours.filter((_, i) => hit[i]);
+  if (!touched.length || !combine(touched, band, 'intersect').length) return contours;
+  return [...contours.filter((_, i) => !hit[i]), ...combine(touched, band, 'difference')];
 };

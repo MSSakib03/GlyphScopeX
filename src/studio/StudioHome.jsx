@@ -2,11 +2,11 @@
 // project kept on this device.
 
 import { useT } from '../fontlab/i18n';
-import React, { useRef, useState } from 'react';
-import { Plus, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Pencil, PenTool, BookOpen } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Plus, LoaderCircle, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Download, Pencil, PenTool, BookOpen } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { useDismiss } from './useDismiss';
+import { menuKeys, useDismiss, useMenuFocus } from './useDismiss';
 
 const when = (t) => {
   if (!t) return '';
@@ -15,23 +15,25 @@ const when = (t) => {
   return d.toDateString() === today.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 };
 
-const ProjectCard = ({ pr, onOpen, onRename, onDuplicate, onDelete }) => {
+const ProjectCard = ({ pr, busy, onOpen, onRename, onDuplicate, onDownload, onDelete }) => {
   const [menu, setMenu] = useState(false);
   const ref = useRef(null);
   useDismiss(menu, () => setMenu(false), ref);
+  const list = useRef(null); useMenuFocus(list, menu);
+  const opening = busy === pr.id;
   return (
     <div className="group relative rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors">
-      <button type="button" onClick={onOpen} className="w-full text-left p-4 pr-10">
-        <span className="block w-10 h-10 mb-3 rounded-lg bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 flex items-center justify-center text-lg font-semibold">{(pr.name || '?').trim()[0]?.toUpperCase()}</span>
+      <button type="button" onClick={onOpen} disabled={!!busy} aria-busy={opening || undefined} className="w-full text-left p-4 pr-10 disabled:cursor-default">
+        <span className="block w-10 h-10 mb-3 rounded-lg bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 flex items-center justify-center text-lg font-semibold">{opening ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : [...(pr.name || '').trim()][0]?.toUpperCase() || '?'}</span>
         <span className="block text-sm font-semibold text-gray-900 dark:text-white truncate">{pr.name}</span>
         <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{plural(pr.glyphCount || 0, 'glyph')} · {when(pr.updatedAt)}</span>
-        {pr.sourceName && <span className="block text-[11px] text-gray-400 truncate mt-0.5">from {pr.sourceName}</span>}
+        {pr.sourceName && <span className="block text-[11px] text-gray-500 dark:text-gray-400 truncate mt-0.5">from {pr.sourceName}</span>}
       </button>
       <div ref={ref} className="absolute top-2 right-2">
-        <button type="button" aria-label={`More for ${pr.name}`} onClick={() => setMenu(m => !m)} className="p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200"><MoreHorizontal size={16} /></button>
+        <button type="button" aria-haspopup="menu" aria-expanded={menu} aria-label={`More for ${pr.name}`} onClick={() => setMenu(m => !m)} className="p-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200"><MoreHorizontal size={16} /></button>
         {menu && (
-          <div role="menu" className="absolute right-0 top-full mt-1 z-20 w-40 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl text-[13px]">
-            {[[Pencil, 'Rename', onRename], [Copy, 'Duplicate', onDuplicate], [Trash2, 'Delete', onDelete]].map(([menuIcon, label, fn]) => { const MenuIcon = menuIcon; return (
+          <div ref={list} role="menu" onKeyDown={menuKeys} className="absolute right-0 top-full mt-1 z-20 w-40 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl text-[13px]">
+            {[[Pencil, 'Rename', onRename], [Copy, 'Duplicate', onDuplicate], [Download, 'Download (.gsx)', onDownload], [Trash2, 'Delete', onDelete]].map(([menuIcon, label, fn]) => { const MenuIcon = menuIcon; return (
               <button key={label} type="button" role="menuitem" onClick={() => { setMenu(false); fn(); }} className={cn('w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800', label === 'Delete' ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-gray-200')}><MenuIcon size={14} /> {label}</button>
             )})}
           </div>
@@ -41,19 +43,25 @@ const ProjectCard = ({ pr, onOpen, onRename, onDuplicate, onDelete }) => {
   );
 };
 
-const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onSample, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDelete, onJoin, onVariable, onBatch }) => {
+const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, onSample, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDownload, onDelete, onJoin, onVariable, onBatch }) => {
   const t = useT();
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList.find(f => f.id === activeFontId) || fontList[fontList.length - 1] || null;
   const fileRef = useRef(null);
   const [drag, setDrag] = useState(false);
+  // a drag given up with Esc, or let go elsewhere, leaves no ring
+  useEffect(() => { const off = () => setDrag(false); ['dragend', 'drop'].forEach(k => window.addEventListener(k, off)); return () => ['dragend', 'drop'].forEach(k => window.removeEventListener(k, off)); }, []);
 
   return (
     <div
       className={cn('h-full overflow-y-auto custom-scrollbar', drag && 'ring-2 ring-inset ring-brand-400')}
-      onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDrag(true); } }}
-      onDragLeave={(e) => { if (e.currentTarget === e.target) setDrag(false); }}
-      onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files?.length) onOpenFiles([...e.dataTransfer.files]); }}
+      onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); e.stopPropagation(); setDrag(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false); }}
+      onDrop={(e) => {
+        // the Studio opens it: not the app too, which takes fonts only (it is told that the dragging is over)
+        e.preventDefault(); e.stopPropagation(); setDrag(false); window.dispatchEvent(new Event('dragend'));
+        if (e.dataTransfer.files?.length) onOpenFiles([...e.dataTransfer.files]);
+      }}
     >
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8 animate-fade-in">
         <header className="flex items-center gap-3">
@@ -78,18 +86,18 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onSample, o
                 <select aria-label="Font to edit" value={chosen ? String(chosen.id) : ''} onChange={(e) => setPick(e.target.value)} className="flex-1 min-w-0 text-sm px-2 py-1.5 rounded-lg bg-white dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100">
                   {fontList.map(f => <option key={f.id} value={f.id}>{f.name}{f.projectId ? ' (edited)' : ''}</option>)}
                 </select>
-                <Button size="sm" onClick={() => chosen && onEditFont(chosen)} disabled={!chosen || busy}>{t('Edit')}</Button>
+                <Button size="sm" onClick={() => chosen && onEditFont(chosen)} disabled={!chosen || !!busy} aria-busy={busy === 'font' || undefined}>{busy === 'font' ? <><LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> {t('Opening…')}</> : t('Edit')}</Button>
               </div>
             </div>
           )}
-          <button type="button" onClick={onSample} disabled={busy} className={cn('text-left p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors', fontList.length > 0 && 'sm:col-span-3 sm:order-last sm:py-3')}>
+          <button type="button" onClick={onSample} disabled={!!busy} className={cn('text-left p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors', fontList.length > 0 && 'sm:col-span-3 sm:order-last sm:py-3')}>
             <BookOpen size={22} className="text-brand-600 dark:text-brand-400" />
             <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Look inside a finished font')}</span>
             <span className="block text-sm text-gray-500 dark:text-gray-400">{t('Kolmi, a Bangla font made here, opens as your own copy. Try the tools on it; nothing can break.')}</span>
           </button>
-          <button type="button" onClick={() => fileRef.current?.click()} className="text-left p-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 bg-white/50 dark:bg-gray-900/50 transition-colors">
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy} className="text-left p-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 bg-white/50 dark:bg-gray-900/50 transition-colors">
             <FolderOpen size={22} className="text-brand-600 dark:text-brand-400" />
-            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Open a file')}</span>
+            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{busy === 'file' && share > 0 ? t('Reading glyphs… {n}%', { n: Math.round(share * 100) }) : t(busy === 'file' ? 'Opening…' : 'Open a file')}</span>
             <span className="block text-sm text-gray-500 dark:text-gray-400">{t('A font (TTF, OTF, WOFF, WOFF2), a Glyphs file, a UFO or designspace zip, or a Studio project (.gsx). Or drop it here.')}</span>
           </button>
           <input ref={fileRef} type="file" multiple hidden accept=".ttf,.otf,.woff,.woff2,.ttc,.otc,.zip,.ufoz,.glyphs,.gsx,.json" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) onOpenFiles(f); }} />
@@ -100,7 +108,7 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, onNew, onSample, o
           {projects.length ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {projects.map(pr => (
-                <ProjectCard key={pr.id} pr={pr} onOpen={() => onOpenProject(pr.id)} onRename={() => onRename(pr)} onDuplicate={() => onDuplicate(pr.id)} onDelete={() => onDelete(pr)} />
+                <ProjectCard key={pr.id} pr={pr} busy={busy} onOpen={() => onOpenProject(pr.id)} onRename={() => onRename(pr)} onDuplicate={() => onDuplicate(pr.id)} onDownload={() => onDownload(pr.id)} onDelete={() => onDelete(pr)} />
               ))}
             </div>
           ) : <p className="text-sm text-gray-500 dark:text-gray-400">{t('Fonts you make or edit appear here, saved as you work.')}</p>}

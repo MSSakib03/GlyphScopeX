@@ -4,12 +4,16 @@
 import { setKernGroup, kernGroupOf } from './source';
 
 const baseLetter = (cp) => {
+  if (cp >= 0xAC00 && cp <= 0xD7A3) return null; // a Hangul syllable is a drawing of its own, not its first jamo with a mark
   const ch = String.fromCodePoint(cp);
   const nfd = ch.normalize('NFD');
   if (nfd === ch || [...nfd].length < 2) return null;
   const b = nfd.codePointAt(0);
   return /\p{L}/u.test(String.fromCodePoint(b)) ? b : null;
 };
+
+// their caron is an apostrophe at the right, so on that side they don't end like d, l, L and t
+const RIGHT_CARON = [0x10F, 0x13E, 0x13D, 0x165];
 
 /**
  * Groups for every letter that has accented forms in the font. A glyph already in a group on a
@@ -20,6 +24,7 @@ export const groupAccented = (p) => {
   const byCp = new Map();
   p.glyphs.forEach((g, i) => { if (!g.removed) g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); });
   const families = new Map(); // base name → [names]
+  const beside = new Set(p.glyphs.filter(g => !g.removed && g.unicodes.some(cp => RIGHT_CARON.includes(cp))).map(g => g.name));
   p.glyphs.forEach((g) => {
     if (g.removed) return;
     const b = g.unicodes.map(baseLetter).find(x => x !== null);
@@ -27,15 +32,17 @@ export const groupAccented = (p) => {
     const base = p.glyphs[byCp.get(b)].name;
     (families.get(base) || families.set(base, [base]).get(base)).push(g.name);
   });
-  let out = p; let glyphs = 0;
-  families.forEach((names, base) => {
+  let out = p; let glyphs = 0; const filled = new Set();
+  families.forEach((all, base) => {
     ['left', 'right'].forEach((side) => {
+      const names = side === 'left' ? all.filter(n => !beside.has(n)) : all;
+      if (names.length < 2) return;
       const ch = String.fromCodePoint(p.glyphs.find(g => g.name === base).unicodes[0]);
       const group = kernGroupOf(out, base, side) || (/^[A-Za-z]$/.test(ch) ? ch : base);
-      names.forEach((n) => { if (!kernGroupOf(out, n, side)) { out = setKernGroup(out, n, side, group); glyphs++; } });
+      names.forEach((n) => { if (!kernGroupOf(out, n, side)) { out = setKernGroup(out, n, side, group); glyphs++; filled.add(base); } });
     });
   });
-  return { project: out, groups: families.size, glyphs };
+  return { project: out, groups: filled.size, glyphs };
 };
 
 // ---------------------------------------------------------------------------
@@ -43,14 +50,13 @@ export const groupAccented = (p) => {
 // ---------------------------------------------------------------------------
 
 // a contour as a polygon (curves sampled), for finding where the outline crosses a height
-const polygonOf = (c) => {
-  const n = c.length; const out = [];
+const polygonOf = (contour) => {
+  const n = contour.length; const out = [];
   if (n < 2) return out;
-  const start = c.findIndex(p => p.on);
-  if (start < 0) { // all off-curve quadratic: implied points between them
-    for (let i = 0; i < n; i++) out.push({ x: (c[i].x + c[(i + 1) % n].x) / 2, y: (c[i].y + c[(i + 1) % n].y) / 2 });
-    return out;
-  }
+  const on = contour.findIndex(p => p.on);
+  // all off-curve quadratic: start from the implied point between the last and the first
+  const c = on < 0 ? [{ x: (contour[n - 1].x + contour[0].x) / 2, y: (contour[n - 1].y + contour[0].y) / 2, on: true }, ...contour] : contour;
+  const start = Math.max(0, on);
   const pts = [...c.slice(start), ...c.slice(0, start), c[start]];
   let prev = pts[0]; out.push(prev);
   for (let i = 1; i < pts.length;) {

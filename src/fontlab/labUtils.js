@@ -35,7 +35,33 @@ export const verticalFrame = (p) => {
   return { top, bottom };
 };
 
+// A big font that was opened and not changed is the file it came from: writing it again takes seconds and gives the same
+const MANY = 3000; const files = new WeakMap();
+/** Remember the file a project was just read from (only of a font with very many glyphs, read without a loss). */
+export const keepFile = (project, buffer) => { if (project.glyphs.length > MANY && !project.unreadable?.length && !project.damagedTables?.length) files.set(project, buffer); };
+export const fileOf = (project) => files.get(project) || null;
+/** About how long such a project will take to write once it is changed (ms). */
+export const writeMs = (project) => project.glyphs.length / 8;
+
+/**
+ * The font for the preview and the text tabs, set as the download will be: an opened font's own rules
+ * no longer make glyphs that were deleted here. Glyph numbers are those of the project.
+ */
+export const shownFont = async (project) => {
+  const buffer = compileProject(project);
+  if (!project.raw?.GSUB || !project.glyphs.some((g, i) => g.removed && i)) return buffer;
+  try {
+    const { subsetFont } = await import('../utils/hb');
+    const glyphIds = project.glyphs.flatMap((g, i) => (g.removed && i ? [] : [i]));
+    const cut = await subsetFont(buffer, { unicodes: new Set(project.glyphs.flatMap(g => (g.removed ? [] : g.unicodes))), glyphIds, closure: false, split: false, keepIds: true });
+    // only when every glyph kept its number
+    const v = new DataView(cut); const at = Array.from({ length: v.getUint16(4) }, (_, i) => 12 + i * 16).find(q => v.getUint32(q) === 0x6D617870); // maxp
+    return at !== undefined && v.getUint16(v.getUint32(at + 8) + 4) === glyphIds[glyphIds.length - 1] + 1 ? cut : buffer;
+  } catch { return buffer; }
+};
+
 let faceCounter = 0;
+let compileMs = 0; // how long the last compile took: a big font waits longer, so drawing stays smooth
 /**
  * Compile the project in the background (after a short pause) and register it as a FontFace.
  * @returns {{ family: string|null, buffer: ArrayBuffer|null, error: string|null }}
@@ -48,10 +74,13 @@ export const useCompiledFont = (project, delay = 250) => {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const buffer = compileProject(project);
+        const began = performance.now();
+        let buffer = fileOf(project) || await shownFont(project);
+        compileMs = fileOf(project) ? writeMs(project) : performance.now() - began;
         const family = `GSXLab${++faceCounter}`;
-        const face = new FontFace(family, buffer);
-        await face.load();
+        let face = new FontFace(family, buffer);
+        // the browser may refuse the file as it came, and take it written anew
+        try { await face.load(); } catch (err) { if (!fileOf(project)) throw err; files.delete(project); buffer = await shownFont(project); face = new FontFace(family, buffer); await face.load(); }
         if (cancelled) return;
         document.fonts.add(face);
         const old = faceRef.current;
@@ -61,7 +90,7 @@ export const useCompiledFont = (project, delay = 250) => {
       } catch (err) {
         if (!cancelled) setState(s => ({ ...s, error: err?.message || String(err) }));
       }
-    }, delay);
+    }, Math.max(delay, Math.min(3000, compileMs * 3)));
     return () => { cancelled = true; clearTimeout(timer); };
   }, [project, delay]);
   useEffect(() => () => { if (faceRef.current) document.fonts.delete(faceRef.current); }, []);
@@ -96,7 +125,7 @@ export const namesFrom = (project, text) => {
   if (!t) return { names: [], missing: [] };
   const byName = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
   const byCp = new Map(); project.glyphs.forEach(g => { if (!g.removed) g.unicodes.forEach(cp => byCp.set(cp, g.name)); });
-  const tokens = /\s/.test(t) ? t.split(/\s+/) : [...t];
+  const tokens = /\s/.test(t) ? t.split(/\s+/) : byName.has(t) ? [t] : [...t]; // one name alone (f_i, a.ss01) is that glyph
   const names = []; const missing = [];
   tokens.forEach(tok => {
     if (byName.has(tok)) names.push(tok);

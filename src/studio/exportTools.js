@@ -1,0 +1,28 @@
+// What goes in a downloaded font, and what to say before it does (the Export dialog and the family ZIP).
+
+import { openProject, familyName } from '../fontlab/engine/project';
+import { clearGlyphs } from '../fontlab/engine/edits';
+import { copiedForms } from '../fontlab/engine/conjuncts';
+import { needsDrawing } from '../fontlab/engine/drawn';
+import { sameOutline } from './commands';
+
+/** Characters the font has a glyph for and no drawing: text set in it would show a gap there. */
+export const undrawnChars = (p) => p.glyphs.flatMap((g, i) => (i && g.unicodes.length && needsDrawing(g, p) ? [i] : []));
+/** The font without the characters nobody drew, so that apps take them from another font. */
+export const withoutUndrawn = (p) => { const gone = undrawnChars(p); return gone.length ? clearGlyphs(p, gone) : p; };
+
+const FORM_NAMES = { reph: 'reph', below: 'below form', post: 'form after the letter', pre: 'form before the letter', half: 'half form', kinzi: 'kinzi', right: 'form on the right', tall: 'tall form' };
+const BANGLA = { '2480 reph': 'reph', '2480 below': 'ra-phala', '2479 post': 'ya-phala' };
+/** Forms that are still the shrunken copy of their letter: { gid, label: 'র: reph' }. */
+export const formsToDraw = (p) => copiedForms(p).map(f => ({ ...f, label: `${String.fromCodePoint(f.cp)}: ${BANGLA[`${f.cp} ${f.suffix}`] || FORM_NAMES[f.suffix]}` }));
+
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** Whether an opened font was changed and still has the name it came with. `original` is the file it came from. */
+export const changedUnderOldName = async (doc, parseCff) => {
+  if (!doc.original) return false;
+  const p = doc.project; const was = await openProject(doc.original, { parseCff });
+  if (familyName(was).toLowerCase() !== familyName(p).toLowerCase()) return false;
+  if (doc.past?.length || p.glyphs.length !== was.glyphs.length || p.rules?.length || p.anchors?.length) return true;
+  return !same(p.names, was.names) || !same(p.os2, was.os2) || !same(p.hhea, was.hhea) || !same(p.design?.kerning ?? {}, was.design?.kerning ?? {})
+    || p.glyphs.some((g, i) => { const o = was.glyphs[i]; return !!g.removed !== !!o.removed || g.advance !== o.advance || !sameOutline(g.contours, o.contours) || !same(g.components, o.components) || !same(g.unicodes, o.unicodes); });
+};

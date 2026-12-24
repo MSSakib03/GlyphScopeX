@@ -2,12 +2,12 @@
 // editor window.
 
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
-import { ConfirmationModal } from '../components/UIComponents';
+import { Button, ConfirmationModal, DialogPanel } from '../components/UIComponents';
 import { openProject, compileProject, newProjectId } from '../fontlab/engine/project';
 import { readUfo } from '../fontlab/labExport';
+import { loadProject } from '../fontlab/projectStore';
 import useProjectDoc, { parseCff } from './useProjectDoc';
 import StudioHome from './StudioHome';
 import StudioEditor from './StudioEditor';
@@ -23,27 +23,63 @@ const SAMPLE = 'the sample that comes with the Studio, version 2';
 
 const SCREENS = { new: 'New font', merge: 'Join two fonts', variable: 'Variable font', batch: 'Many fonts at once' };
 
-const Back = ({ onClick }) => (
-  <button type="button" onClick={onClick} className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"><ChevronLeft size={16} /> Studio</button>
+const Ask = ({ title, onClose, children }) => (
+  <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-950/50 backdrop-blur-sm overflow-y-auto" role="dialog" aria-modal="true" aria-label={title} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } e.stopPropagation(); }}>
+    <DialogPanel className="w-full max-w-md my-auto p-6 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-2xl space-y-4">
+      <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{title}</h2>
+      {children}
+    </DialogPanel>
+  </div>
+);
+
+/** A new name for a project (the desktop app has no prompt of its own). */
+const RenameDialog = ({ name, onClose, onRename }) => {
+  const [value, setValue] = useState(name);
+  return (
+    <Ask title="Rename the project" onClose={onClose}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (value.trim()) onRename(value.trim()); }}>
+        <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.target.select()} aria-label="Project name" className="w-full text-sm px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100" />
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={!value.trim()}>Rename</Button></div>
+      </form>
+    </Ask>
+  );
+};
+
+/** The project could not be saved and something else is about to open: nothing goes without a yes. */
+const LeaveDialog = ({ leaving: { doc, message, answer } }) => (
+  <Ask title="This project is not saved" onClose={() => answer(false)}>
+    <p className="text-sm text-gray-600 dark:text-gray-300">“{doc.name}” could not be saved on this device: {message.replace(/\.+$/, '')}. If you leave it now, the changes since the last save are lost. Download the project to keep them.</p>
+    <div className="flex flex-col gap-2">
+      <Button autoFocus onClick={() => import('./gsxFile').then(m => m.downloadGsx(doc)).catch(err => toast.error(`The project could not be downloaded: ${err?.message || err}`))}>Download the project (.gsx)</Button>
+      <Button variant="secondary" onClick={() => answer(false)}>Stay in the project</Button>
+      <Button variant="danger" onClick={() => answer(true)}>Leave without saving</Button>
+    </div>
+  </Ask>
 );
 
 const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone, onChrome, darkMode, onToggleDark }) => {
   const api = useProjectDoc();
-  const { doc, projects, busy, setBusy, openFont, openSaved, openBytes, close, remove, rename, duplicate } = api;
+  const { doc, projects, busy, setBusy, openFont, openSaved, openBytes, close, remove, rename, duplicate, leaving } = api;
+  const docKey = doc ? doc.key || doc.id : null;
   const [screen, setScreen] = useState(null); // 'new' | 'merge' | 'variable' | 'batch'
   const [ask, setAsk] = useState(null);
+  const [renaming, setRenaming] = useState(null);
   const [startWith, setStartWith] = useState(null); // what a new font opens with: 'pictures' | 'sheet'
   const [openAt, setOpenAt] = useState(null); // a glyph to show once the project is open
-  const sourceCache = useRef(new Map());
+  const sourceCache = useRef(new WeakMap());
+  const [share, setShare] = useState(0); // how much of a source file is read
   const [place, setPlace] = useState(null); // where Back or Forward leads inside the project
+  const [arriving, setArriving] = useState(!!request); // on the way to what the rest of the app asked for: nothing before it is a place one has been
   const [settled, setSettled] = useState(false); // the place one returned to has been opened
 
   // Back and Forward move through the Studio (trail.js). The editor records its own places.
   const goTo = useRef(null);
   useEffect(() => {
     goTo.current = async (to) => {
-      if (to.doc) { setScreen(null); if (await openSaved(to.doc)) setPlace({ ...to, at: Date.now() }); return; }
-      if (doc) await close();
+      // staying with a project that can't be saved: this step stands for the place it is at
+      const stay = () => setPlace({ doc: docKey, at: Date.now() });
+      if (to.doc) { setScreen(null); if (to.doc === docKey || await openSaved(to.doc)) setPlace({ ...to, at: Date.now() }); else if (doc) stay(); return; }
+      if (doc && !(await close())) { stay(); return; }
       setScreen(to.screen || null);
     };
   });
@@ -52,87 +88,120 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     if (was && !request) Promise.resolve(goTo.current(was)).finally(() => setSettled(true)); else setSettled(true);
     return stop;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (settled && !doc) trail.record({ key: `home:${screen || ''}`, label: SCREENS[screen] || 'All projects', screen }); }, [settled, doc, screen]);
+  useEffect(() => { if (settled && !doc && !arriving) trail.record({ key: `home:${screen || ''}`, label: SCREENS[screen] || 'All projects', screen }); }, [settled, doc, screen, arriving]);
 
   /** A project of an open font, for the builders. */
   const openSource = useCallback(async (fontId) => {
     const entry = fontList.find(f => String(f.id) === String(fontId));
     if (!entry) return null;
-    if (!sourceCache.current.has(entry.id)) sourceCache.current.set(entry.id, openProject(entry.buffer, { parseCff }).catch(() => null));
-    return sourceCache.current.get(entry.id);
+    if (!sourceCache.current.has(entry.buffer)) sourceCache.current.set(entry.buffer, openProject(entry.buffer, { parseCff }).catch(() => null)); // (a newer version of a font keeps its id)
+    return sourceCache.current.get(entry.buffer);
   }, [fontList]);
 
   // requests from the rest of the app: "edit this font", "go to the Studio home", "start a new font"
   useEffect(() => {
     if (!request) return;
     onRequestDone?.();
-    if (request.home) { close(); setScreen(null); return; }
-    if (request.screen) { close(); setScreen(request.screen === 'create' ? null : request.screen); return; }
+    const there = () => setArriving(false);
+    if (request.home || request.screen) { setScreen(!request.screen || request.screen === 'create' ? null : request.screen); close().finally(there); return; } // (the screen shows once the project is closed)
     const entry = fontList.find(f => f.id === request.fontId);
-    if (!entry) return;
+    if (!entry) { there(); return; }
     setScreen(null);
-    setOpenAt(request.glyphs?.length ? { gid: request.glyphs[0], at: Date.now() } : null);
-    openFont(entry);
+    openFont(entry).finally(there).then((d) => {
+      if (!d || !request.glyphs?.length) return;
+      // glyph numbers move when a font leaves out hidden glyphs: go by the character, then the name
+      const want = entry.glyphs?.find(x => x.index === request.glyphs[0]); const find = (f) => d.project.glyphs.findIndex(x => !x.removed && f(x));
+      const byChar = want?.unicode === undefined ? -1 : find(x => x.unicodes.includes(want.unicode)); const byName = byChar < 0 && want?.name ? find(x => x.name === want.name) : byChar;
+      setOpenAt({ doc: d.id, gid: byName >= 0 ? byName : request.glyphs[0], at: Date.now() });
+    });
   }, [request]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // what a font opens with is for once: the next time it opens where it was left
+  useEffect(() => { if (doc) { setStartWith(s => (s?.id === doc.id ? null : s)); setOpenAt(o => (o?.doc === doc.id ? null : o)); } }, [doc?.id, openAt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Open what was picked or dropped: one project or font in the editor, and say what was left out. */
   const openFiles = async (files) => {
     const fonts = files.filter(f => /\.(ttf|otf|woff2?|ttc|otc)$/i.test(f.name));
     const zips = files.filter(f => /\.(zip|ufoz|glyphs)$/i.test(f.name));
     const gsx = files.filter(f => /\.(gsx|json)$/i.test(f.name));
+    const known = new Set([...fonts, ...zips, ...gsx]); const unknown = files.filter(f => !known.has(f));
+    if (unknown.length) toast.error(`The Studio can’t open ${unknown.map(f => f.name).join(', ')}. It takes fonts (TTF, OTF, WOFF, WOFF2), Glyphs files, UFO or designspace ZIPs and .gsx projects.`, { id: 'studio-files' });
+    const opened = zips.length ? [zips[0]] : gsx.length ? [gsx[0]] : fonts;
+    const left = [...known].filter(f => !opened.includes(f));
+    if (left.length) toast(`Only ${opened[0].name} is opened. Open ${left.map(f => f.name).join(', ')} after it, one at a time.`, { id: 'studio-left', duration: 7000 });
     if (zips.length) {
-      setBusy(true);
+      setBusy('file');
       try {
         const { createFont } = await import('../fontlab/engine/newFont');
-        const { project, notes, name } = await readUfo(zips, { createFont, opentype, parseCff });
-        await openBytes(compileProject(project, { forStorage: true }), { name, sourceName: zips[0].name });
-        toast.success(`${name} is open${notes.length ? `. ${notes.join(' ')}` : '.'}`, { duration: notes.length ? 8000 : 4000 });
+        const { project, notes, name } = await readUfo(zips, { createFont, opentype, parseCff, onProgress: setShare });
+        if (await openBytes(compileProject(project, { forStorage: true }), { name, sourceName: zips[0].name })) toast.success(`${name} is open${notes.length ? `. ${notes.join(' ')}` : '.'}`, { duration: notes.length ? 8000 : 4000 });
       } catch (err) { console.error(err); toast.error(`Could not open ${zips[0].name}: ${err?.message || err}`); }
-      finally { setBusy(false); }
+      finally { setBusy(false); setShare(0); }
       return;
     }
     if (gsx.length) {
+      setBusy('file');
       try {
-        const { readGsx } = await import('./gsxFile');
-        const project = await readGsx(gsx[0], { parseCff });
-        await api.openProjectObject(project, { sourceName: gsx[0].name });
+        const { readGsxFile } = await import('./gsxFile');
+        const { project, name, sourceName, original, lostOriginal } = await readGsxFile(gsx[0], { parseCff });
+        if (await api.openProjectObject(project, { name, sourceName: original ? sourceName || gsx[0].name : gsx[0].name, original }) && lostOriginal) toast('The original font in this file is damaged, so there is nothing to compare with or start over from.' + (project.damaged ? '' : ' The project itself is whole.'), { id: 'studio-original', duration: 8000 });
       } catch (err) { toast.error(`Could not open the project file: ${err?.message || err}`); }
+      finally { setBusy(false); }
       return;
     }
     if (fonts.length) {
       // the font joins the open fonts too, so the rest of the app can show it
       onOpenFonts?.(fonts);
+      const f = fonts[0];
+      setBusy('file');
       try {
-        const buffer = await fonts[0].arrayBuffer();
-        await openBytes(buffer, { sourceName: fonts[0].name });
-      } catch (err) { toast.error(`${fonts[0].name} can’t be edited: ${err?.message || err}`); }
+        const { decodeFontFile, fileExtension } = await import('../utils/fontLoader');
+        const [face] = await decodeFontFile(await f.arrayBuffer(), fileExtension(f.name));
+        if (!face) throw new Error('the collection holds no fonts');
+        const d = await openFont({ name: f.name, fileName: f.name, fileSize: f.size, sourceFormat: face.sourceFormat, buffer: face.buffer });
+        if (d && fonts.length > 1) toast(`${f.name} is open here; the others are with your open fonts.`, { id: 'studio-left', duration: 7000 });
+      } catch (err) { toast.error(`${f.name} can’t be edited: ${err?.message || err}`); }
+      finally { setBusy(false); }
     }
+  };
+
+  /** A kept project as a .gsx file, without opening it. */
+  const download = async (id) => {
+    try {
+      const rec = await loadProject(id); if (!rec) throw new Error('it is no longer on this device');
+      const { downloadGsx } = await import('./gsxFile');
+      downloadGsx({ name: rec.name, sourceName: rec.sourceName, original: rec.original || null, project: await openProject(rec.bytes, { parseCff }) });
+    } catch (err) { toast.error(`The project could not be downloaded: ${err?.message || err}`); }
   };
 
   /** Kolmi, the finished Bangla font that comes with the app: a copy to look round in. */
   const openSample = async () => {
-    const had = projects.find(p => p.sourceName === SAMPLE);
-    if (had) { openSaved(had.id); return; }
-    setBusy(true);
+    setBusy('sample');
     try {
+      const had = (await api.refreshList()).find(p => p.sourceName === SAMPLE);
+      if (had) { await openSaved(had.id); return; }
       const [{ default: text }, { readGsx }] = await Promise.all([import('../../fonts/kolmi/dist/Kolmi.gsx?raw'), import('./gsxFile')]);
       await api.openProjectObject(await readGsx({ text: async () => text }, { parseCff }), { name: 'Kolmi', sourceName: SAMPLE });
     } catch (err) { console.error(err); toast.error(`Could not open the sample: ${err?.message || err}`); }
     finally { setBusy(false); }
   };
 
+  const fallback = <div className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>;
+  if (arriving && !leaving) return fallback;
   if (doc) {
     if (!settled) return null;
-    return <StudioEditor key={doc.id} docApi={api} place={place?.doc === doc.id ? place : null} openAt={openAt} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} onChrome={onChrome} darkMode={darkMode} onToggleDark={onToggleDark} />;
+    return <>
+      <StudioEditor key={doc.seat || docKey} docApi={api} place={place?.doc === docKey ? place : null} openAt={openAt?.doc === doc.id ? openAt : null} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} onChrome={onChrome} darkMode={darkMode} onToggleDark={onToggleDark} />
+      {leaving && <LeaveDialog leaving={leaving} />}
+    </>;
   }
-  const fallback = <div className="p-10 text-center text-sm text-gray-500">Loading…</div>;
   const back = () => { if (!trail.back()) setScreen(null); };
   if (screen) {
     return (
       <div className="h-full overflow-y-auto custom-scrollbar">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
-          {screen !== 'new' && <Back onClick={back} />}
           <Suspense fallback={fallback}>
-            {screen === 'new' && <NewFontWizard fontList={fontList} openSource={openSource} onBack={back} onCreated={async (project, { name, start }) => { const id = project.id || newProjectId(); setStartWith(start ? { id, what: start } : null); await api.openProjectObject(project, { name, id }); setScreen(null); }} />}
+            {screen === 'new' && <NewFontWizard fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBack={back} onCreated={async (project, { name, start }) => { const id = project.id || newProjectId(); setStartWith(start ? { id, what: start } : null); await api.openProjectObject(project, { name, id }); setScreen(null); }} />}
             {screen === 'merge' && <MergeBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
             {screen === 'variable' && <VariableBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
             {screen === 'batch' && <BatchBuilder fontList={fontList} openSource={openSource} onOpenFonts={onOpenFonts} onAddFont={onAddFont} onBack={back} />}
@@ -144,12 +213,13 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   return (
     <>
       <StudioHome
-        fontList={fontList} activeFontId={activeFontId} projects={projects} busy={busy}
+        fontList={fontList} activeFontId={activeFontId} projects={projects} busy={busy} share={share}
         onNew={() => setScreen('new')} onSample={openSample} onEditFont={(f) => openFont(f)} onOpenFiles={openFiles} onOpenProject={(id) => openSaved(id)}
-        onRename={(pr) => { const name = window.prompt('Project name', pr.name); if (name && name.trim()) rename(pr.id, name.trim()); }}
-        onDuplicate={duplicate} onDelete={(pr) => setAsk(pr)}
+        onRename={(pr) => setRenaming(pr)}
+        onDuplicate={duplicate} onDownload={download} onDelete={(pr) => setAsk(pr)}
         onJoin={() => setScreen('merge')} onVariable={() => setScreen('variable')} onBatch={() => setScreen('batch')}
       />
+      {renaming && <RenameDialog name={renaming.name} onClose={() => setRenaming(null)} onRename={(name) => { rename(renaming.id, name); setRenaming(null); }} />}
       <ConfirmationModal isOpen={!!ask} title="Delete this project?" message={`“${ask?.name}” is removed from this device. Fonts you downloaded are not affected.`} confirmText="Delete" isDangerous onConfirm={() => { remove(ask.id); setAsk(null); }} onCancel={() => setAsk(null)} />
     </>
   );

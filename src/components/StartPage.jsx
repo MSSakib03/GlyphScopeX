@@ -44,11 +44,11 @@ const Card = ({ icon, title, text, children, accent }) => {
  * what it does, so the Studio and the other tools are easy to find from the start.
  */
 const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
-  const needsFont = ['tester', 'compare', 'overview'].includes(view);
+  const needsFont = ['tester', 'compare', 'overview', 'kerning', 'specimen'].includes(view);
   return (
     <div className="max-w-5xl mx-auto py-2 sm:py-6 space-y-5 animate-fade-in">
       {needsFont && (
-        <p className="rounded-xl border border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950/40 px-3 py-2 text-xs text-brand-800 dark:text-brand-200">Open a font first to use {view === 'compare' ? 'Compare (two or more fonts)' : navItem(view).title}.</p>
+        <p className="rounded-xl border border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950/40 px-3 py-2 text-xs text-brand-800 dark:text-brand-200">Open a font first to use {view === 'compare' ? 'Compare (two or more fonts)' : { kerning: 'Kerning', specimen: 'the Specimen' }[view] || navItem(view).title}.</p>
       )}
       <label className="group relative block cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-8 text-center transition-all hover:shadow-md has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
         {/* A few glyph cards, as the Glyphs view shows them: what the app is first of all for */}

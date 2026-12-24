@@ -61,11 +61,11 @@ const DownloadSheet = ({
 
         <div className="p-4 space-y-4">
           <div className="space-y-2">
-            <Segmented value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'SVG + PNG' }]} />
+            <Segmented ariaLabel="Download format" value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'SVG + PNG' }]} />
             {wantPng && (
               <div className="flex items-center gap-2">
                 <span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">PNG scale</span>
-                <div className="flex-1"><Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} /></div>
+                <div className="flex-1"><Segmented ariaLabel="PNG scale" size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} /></div>
               </div>
             )}
             <p className="text-[11px] text-gray-500 dark:text-gray-400">{sizeLabel}</p>
@@ -74,7 +74,7 @@ const DownloadSheet = ({
           <div className="space-y-2">
             {counts.selection > 0 && <Choice primary label="Selected glyphs" count={counts.selection} onClick={run(() => onDownload('selection'))} disabled={isProcessing} />}
             {counts.results !== null && <Choice primary={counts.selection === 0} label="Search results" count={counts.results} onClick={run(() => onDownload('results'))} disabled={isProcessing} />}
-            <Choice primary={counts.selection === 0 && counts.results === null} label="All glyphs" hint="One ZIP file" count={counts.all} onClick={run(() => onDownload('all'))} disabled={isProcessing} />
+            <Choice primary={counts.selection === 0 && counts.results === null} label={counts.hidden ? 'All glyphs with a character' : 'All glyphs'} hint={counts.hidden ? `One ZIP file. ${counts.hidden.toLocaleString()} without a character are left out (Unicode only is on)` : 'One ZIP file'} count={counts.all} onClick={run(() => onDownload('all'))} disabled={isProcessing} />
             <Choice label="This page" hint={counts.pageLabel} count={counts.page} onClick={run(() => onDownload('view'))} disabled={isProcessing} />
             {counts.errors > 0 && <Choice label="Clipping glyphs" hint="Glyphs cut off by the canvas" count={counts.errors} onClick={run(() => onDownload('errors'))} disabled={isProcessing} />}
             {isProcessing && <p className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400"><Loader2 size={14} className="animate-spin" /> An export is already running…</p>}

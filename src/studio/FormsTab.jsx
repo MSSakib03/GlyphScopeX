@@ -9,51 +9,47 @@ import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { Button } from '../components/UIComponents';
 import { loadPathOps } from '../fontlab/engine/pathops';
-import { addGlyph } from '../fontlab/engine/edits';
+import { putGlyph } from '../fontlab/engine/edits';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { hasInk, resolveContours } from '../fontlab/engine/project';
-import { SCRIPT_BY_ID, scriptOf, scriptName, consonantsOf, isConsonant } from '../fontlab/engine/scripts';
-import { MARKS, buildLetters, buildOwn, ensureMark, familiesOf, markStyle, moreLetters, nudgeMarks, setDot, setMarkStyle, shapeFromLetter, splitLetter } from '../fontlab/engine/families';
+import { SCRIPT_BY_ID, scriptOf, scriptName, isConsonant } from '../fontlab/engine/scripts';
+import { MARKS, ONE_MARK, buildLetters, buildOwn, dotKind, ensureMark, familiesOf, markStyle, moreLetters, nudgeMarks, setDot, setMarkStyle, shapeFromLetter, splitLetter } from '../fontlab/engine/families';
 import { formsOf, joinedLigature, joiningSamples, joiningType, makeJoiningForms, makeLamAlef, startForms } from '../fontlab/engine/joining';
 import { checkJoins } from '../fontlab/engine/joins';
 import { strokeWeight, makeConjuncts } from '../fontlab/engine/conjunctBuilder';
-import { everydayClusters, makeClusterForms } from '../fontlab/engine/conjuncts';
+import { everydayClusters, formState, formsInFont, leavesHalves, makeClusterForms, missingJoiners } from '../fontlab/engine/conjuncts';
 import { makeLigatures, planLigatures } from '../fontlab/engine/ligature';
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { LAYOUTS, composeCharacter, parseIds } from '../fontlab/engine/compose';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import { LIGATURES, clusterKind, pagesFor, scriptsInFont } from './scriptTools';
+import { LIGATURES, clusterKind, pagesFor, conjunctsToMake, runTool, scriptsInFont } from './scriptTools';
 import { Card, Range, Sample } from './pageBits';
 import KeptScroll from './KeptScroll';
 import GlyphThumb from './GlyphThumb';
 import { fieldCls, labelCls } from './styles';
 
 const ch = (cp) => String.fromCodePoint(cp);
-const say = (text) => setTimeout(() => toast.success(text, { id: 'forms' }), 0);
+const say = (text) => toast.success(text, { id: 'forms' });
+const addChar = (cp, advance) => (p) => putGlyph(p, { unicodes: [cp], advance });
 const chip = 'px-2 py-1 rounded-md border text-sm border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-100 hover:border-brand-400';
+const chipOn = 'border-brand-500 ring-1 ring-brand-500';
 const isRtl = (id) => SCRIPT_BY_ID[id]?.dir === 'rtl';
 /** Glyphs by character and by name. */
 const useIndex = (project) => useMemo(() => { const cp = new Map(); const name = new Map(); project.glyphs.forEach((g, i) => { if (g.removed) return; if (!name.has(g.name)) name.set(g.name, i); g.unicodes.forEach(c => { if (!cp.has(c)) cp.set(c, i); }); }); return { cp, name }; }, [project]);
 
-/** How a glyph stands: drawn, put together from parts, a copy waiting to be redrawn, or empty. */
-const stateOf = (project, gid) => {
-  const g = project.glyphs[gid]; if (!g || !hasInk(project, g)) return 'empty';
-  if (g.contours?.length) return 'drawn';
-  return g.meta?.built || g.components.length > 1 ? 'parts' : 'copy';
-};
 const STATE = { drawn: ['Drawn', 'border-gray-200 dark:border-gray-700'], parts: ['From parts', 'border-emerald-300 dark:border-emerald-800'], copy: ['A copy: draw it', 'border-amber-300 dark:border-amber-700 border-dashed'], empty: ['Not drawn', 'border-gray-300 dark:border-gray-700 border-dashed'] };
 /** One glyph as a button. */
 const Cell = ({ project, gid, char, label, active, onClick, size = 'w-16' }) => {
-  const t = useT(); const state = gid === undefined ? 'empty' : stateOf(project, gid); const g = project.glyphs[gid]; const [word, cls] = STATE[state];
+  const t = useT(); const state = gid === undefined ? 'empty' : formState(project, gid); const g = project.glyphs[gid]; const [word, cls] = STATE[state];
   return (
     <button type="button" onClick={onClick} aria-pressed={active} title={`${g?.name || char}: ${t(word)}`} className={cn('shrink-0 rounded-md border bg-white dark:bg-gray-900 hover:border-brand-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40', size, cls, active && 'ring-2 ring-brand-500')}>
       <span className="block h-14 px-1 pt-1">{state === 'empty' ? <span className={cn('h-full flex items-center justify-center text-gray-300 dark:text-gray-600 overflow-hidden whitespace-nowrap', [...char].length > 4 ? 'text-xs' : 'text-2xl')}>{char}</span> : <GlyphThumb contours={resolveContours(project, gid)} advance={g.advance} guides={false} label={g.name} className={cn('w-full h-full', state === 'copy' && 'opacity-40')} />}</span>
-      <span className="block px-1 pb-0.5 text-[10px] text-gray-500 truncate">{label ?? char}</span>
+      <span className="block px-1 pb-0.5 text-[10px] text-gray-500 dark:text-gray-400 truncate">{label ?? char}</span>
     </button>
   );
 };
-const Key = () => { const t = useT(); return <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-500">{Object.values(STATE).map(([w, c]) => <span key={w} className="inline-flex items-center gap-1"><span className={cn('w-3 h-3 rounded-sm border', c)} />{t(w)}</span>)}</p>; };
+const Key = () => { const t = useT(); return <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">{Object.values(STATE).map(([w, c]) => <span key={w} className="inline-flex items-center gap-1"><span className={cn('w-3 h-3 rounded-sm border', c)} />{t(w)}</span>)}</p>; };
 
 // ---------------------------------------------------------------------------
 // Shared shapes
@@ -62,22 +58,23 @@ const Key = () => { const t = useT(); return <p className="flex flex-wrap gap-x-
 /** A letter large, its marks to be dragged. */
 const Stage = ({ project, apply, gid, onOpen, onPick, at, onRemake }) => {
   const t = useT(); const g = project.glyphs[gid]; const built = g.meta?.built; const [all, setAll] = useState(true); const [d, setD] = useState(null); const svg = useRef(null); const from = useRef(null);
-  const parts = g.components || []; const base = built ? resolveContours(project, parts[0]?.glyph) : resolveContours(project, gid); const marks = built ? parts.slice(1).map(c => resolveContours(project, c.glyph).map(k => k.map(pt => ({ ...pt, x: pt.x + c.dx, y: pt.y + c.dy })))) : [];
+  const parts = g.components || []; const placed = (c) => resolveContours(project, c.glyph).map(k => k.map(pt => ({ ...pt, x: pt.x + c.dx, y: pt.y + c.dy }))); const base = built ? (parts[0] ? placed(parts[0]) : []) : resolveContours(project, gid); const marks = built ? parts.slice(1).map(placed) : [];
   const b = exactBounds([...base, ...marks.flat()]) || { xMin: 0, xMax: g.advance, yMin: 0, yMax: project.upm }; const pad = project.upm * 0.22; const [x0, y0, w, h] = [Math.min(0, b.xMin) - pad, -b.yMax - pad, Math.max(g.advance, b.xMax) - Math.min(0, b.xMin) + pad * 2, b.yMax - b.yMin + pad * 2];
   const where = (e) => { const m = svg.current.getScreenCTM().inverse(); const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return { x: q.x, y: -q.y }; };
-  const move = (x, y) => apply(p => nudgeMarks(p, gid, x, y, { all }), all ? 'Moved marks on every letter of this shape' : 'Moved a mark');
+  const move = (x, y, opts) => apply(p => nudgeMarks(p, gid, x, y, { all }), all ? 'Moved marks on every letter of this shape' : 'Moved a mark', opts);
+  const letGo = () => { from.current = null; setD(null); };
   const down = (e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); from.current = where(e); setD({ x: 0, y: 0 }); };
   const drag = (e) => { if (!from.current) return; const q = where(e); setD({ x: Math.round(q.x - from.current.x), y: Math.round(q.y - from.current.y) }); };
-  const up = (e) => { if (!from.current) return; const q = where(e); const by = { x: q.x - from.current.x, y: q.y - from.current.y }; from.current = null; setD(null); if (Math.hypot(by.x, by.y) > 1) move((built.dx || 0) + by.x, (built.dy || 0) + by.y); };
-  const key = (e) => { const s = e.shiftKey ? 10 : 1; const by = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[e.key]; if (!by) return; e.preventDefault(); e.stopPropagation(); move((built.dx || 0) + by[0], (built.dy || 0) + by[1]); };
+  const up = (e) => { if (!from.current) return; const q = where(e); const by = { x: q.x - from.current.x, y: q.y - from.current.y }; letGo(); if (Math.hypot(by.x, by.y) > 1) move((built.dx || 0) + by.x, (built.dy || 0) + by.y); };
+  const key = (e) => { const s = e.shiftKey ? 10 : 1; const by = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[e.key]; if (!by) return; e.preventDefault(); e.stopPropagation(); move((built.dx || 0) + by[0], (built.dy || 0) + by[1], { merge: `marks${gid}` }); };
   const letter = g.name.replace(/\.(init|medi|fina)$/, ''); const forms = [['', 'Alone'], ['.init', 'First'], ['.medi', 'Middle'], ['.fina', 'Last']].filter(([s]) => at.name.has(letter + s));
   return (
     <div className="flex flex-wrap gap-4 items-start">
-      <svg ref={svg} viewBox={`${x0} ${y0} ${w} ${h}`} className="w-72 h-56 shrink-0 rounded-md border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 touch-none" role="img" aria-label={g.name}>
+      <svg ref={svg} viewBox={`${x0} ${y0} ${w} ${h}`} className="w-72 h-56 shrink-0 rounded-md border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 touch-none" role="group" aria-label={g.name}>
         <g transform="scale(1,-1)">
           <line x1={x0} x2={x0 + w} y1={0} y2={0} className="stroke-gray-300 dark:stroke-gray-700" vectorEffect="non-scaling-stroke" />{[0, g.advance].map(x => <line key={x} x1={x} x2={x} y1={-y0} y2={-y0 - h} className="stroke-gray-200 dark:stroke-gray-800" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />)}
           <path d={contoursToPath(base, 1)} className={built ? 'fill-gray-500 dark:fill-gray-400' : 'fill-gray-900 dark:fill-gray-100'} />
-          {marks.length > 0 && <g transform={d ? `translate(${d.x},${d.y})` : undefined} tabIndex={0} role="button" aria-label={t('Drag the marks, or move them with the arrow keys')} onPointerDown={down} onPointerMove={drag} onPointerUp={up} onKeyDown={key} className="cursor-move focus:outline-none group">
+          {marks.length > 0 && <g transform={d ? `translate(${d.x},${d.y})` : undefined} tabIndex={0} role="button" aria-label={t('Drag the marks, or move them with the arrow keys')} onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={letGo} onKeyDown={key} className="cursor-move focus:outline-none group">
             {marks.map((m, i) => <path key={i} d={contoursToPath(m, 1)} strokeWidth={12} vectorEffect="non-scaling-stroke" className="fill-brand-600 dark:fill-brand-400 stroke-transparent group-focus-visible:stroke-brand-300" />)}</g>}
         </g>
       </svg>
@@ -89,7 +86,7 @@ const Stage = ({ project, apply, gid, onOpen, onPick, at, onRemake }) => {
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} className="accent-brand-600" />{t('Move them on every letter of this shape')}</label>
           {(built.dx || built.dy) && <button type="button" onClick={() => move(0, 0)} className="flex items-center gap-1 text-brand-700 dark:text-brand-300 hover:underline"><RotateCcw size={12} /> {t('Put them back')}</button>}
         </> : <p>{built ? t('This form is the shape itself, without marks.') : t('This glyph is drawn by hand. It does not follow the shape.')}</p>}
-        {!built && g.unicodes.length > 0 && <Button size="sm" onClick={() => onRemake(g.unicodes[0])}>{t('Make it from the shape instead')}</Button>}
+        {!built && g.unicodes.length > 0 && <Button size="sm" onClick={() => onRemake(g.unicodes[0], g.name)}>{t('Make it from the shape instead')}</Button>}
         <Button size="sm" variant="ghost" onClick={() => onOpen(built ? parts[0].glyph : gid)}><PenTool size={13} /> {built ? t('Edit the shape') : t('Edit')}</Button>
       </div>
     </div>
@@ -98,15 +95,17 @@ const Stage = ({ project, apply, gid, onOpen, onPick, at, onRemake }) => {
 
 const Shapes = ({ project, apply, script, family, onOpen }) => {
   const t = useT(); const at = useIndex(project); const rows = useMemo(() => familiesOf(project, script), [project, script]); const [pick, setPick] = useState(null); const [more, setMore] = useState(false); const [own, setOwn] = useState({ to: '', base: '', mark: '', n: 1, at: 'above' });
-  const arab = script === 'Arab'; const style = markStyle(project); const dot = at.name.get(MARKS.dot.name); const dotBox = dot !== undefined ? exactBounds(resolveContours(project, dot)) : null; const [shape, setShape] = useState('diamond'); const dotSize = dotBox ? Math.round(dotBox.yMax - dotBox.yMin) : Math.round(project.upm * 0.1);
+  const arab = script === 'Arab'; const style = markStyle(project); const dot = at.name.get(MARKS.dot.name); const dotDrawing = dot !== undefined ? resolveContours(project, dot) : []; const dotBox = exactBounds(dotDrawing); const shape = dotBox ? dotKind(dotDrawing) : 'diamond'; const dotSize = dotBox ? Math.round(dotBox.yMax - dotBox.yMin) : Math.round(project.upm * 0.1);
   const picked = pick !== null && project.glyphs[pick] && !project.glyphs[pick].removed ? pick : null; const extra = useMemo(() => (arab && more ? moreLetters(project) : []), [arab, more, project]);
   const letterGid = picked === null ? undefined : at.name.get(project.glyphs[picked].name.replace(/\.(init|medi|fina)$/, '')); const pickedRow = rows.find(f => f.letters.some(l => l.gid !== undefined && l.gid === letterGid))?.base; // beside its own shape
-  const make = (cps, redo = false) => { let r; apply((p) => { r = buildLetters(p, cps, { redo }); return r.project; }, 'Built letters from shared shapes'); setTimeout(() => { if (r.waits.length) toast(`${r.built ? `${plural(r.built, 'glyph')} made. ` : ''}Draw first: ${r.waits.join(' ')}`, { id: 'forms', duration: 6000 }); else toast.success(`${plural(r.built, 'glyph')} made${r.kept.length ? `; ${r.kept.length} drawn by hand left alone` : ''}`, { id: 'forms' }); }, 0); };
-  const openChar = (cp) => { const gid = at.cp.get(cp); if (gid !== undefined) onOpen(gid); else { let id; apply((p) => { const q = addGlyph(p, { unicodes: [cp], advance: Math.round(p.upm * 0.8) }); id = q.glyphs.length - 1; return q; }, `Added ${ch(cp)}`); setTimeout(() => onOpen(id), 0); } };
-  const openMark = (k) => { let id; apply((p) => { const r = ensureMark(p, k); id = r.gid; return r.project; }, `Added the ${MARKS[k].label.toLowerCase()}`); setTimeout(() => onOpen(id), 0); };
-  const used = arab ? Object.keys(MARKS).filter(k => rows.some(f => f.letters.some(l => l.how.mark === k || l.how.narrow?.mark === k))) : [];
-  const goOwn = () => { let r; apply((p) => { r = buildOwn(p, own); return r.project; }, `Built ${own.to}`); setTimeout(() => { if (r.error) toast.error(r.error, { id: 'forms' }); else { say(`${own.to} made`); setPick(r.gid); } }, 0); };
-  const allLetters = rows.flatMap(f => f.letters.map(l => l.cp));
+  const make = (cps, redo = false) => runTool(apply, p => buildLetters(p, cps, { redo }), 'Built letters from shared shapes', (r) => { if (r.waits.length) toast(`${r.built ? `${plural(r.built, 'glyph')} made. ` : ''}Draw first: ${r.waits.join(' ')}`, { id: 'forms', duration: 6000 }); else toast.success(`${plural(r.built, 'glyph')} made${r.kept.length ? `; ${r.kept.length} drawn by hand left alone` : ''}`, { id: 'forms' }); });
+  const openChar = (cp) => { const gid = at.cp.get(cp); if (gid !== undefined) onOpen(gid); else runTool(apply, addChar(cp, Math.round(project.upm * 0.8)), `Added ${ch(cp)}`, r => onOpen(r.gid)); };
+  const openMark = (k) => runTool(apply, p => ensureMark(p, k), `Added the ${MARKS[k].label.toLowerCase()}`, r => onOpen(r.gid));
+  const used = arab ? Object.keys(MARKS).filter(k => rows.some(f => f.letters.some(l => l.how.mark === k || l.how.narrow?.mark === k || l.how.also?.mark === k))) : [];
+  const goOwn = (redo = false) => runTool(apply, p => buildOwn(p, { ...own, redo }), `Built ${own.to}`, (r) => {
+    if (r.drawn) { if (window.confirm(t('{n} is drawn by hand. Replace the drawing? You can undo this.', { n: own.to }))) goOwn(true); } else if (r.error) toast.error(r.error, { id: 'forms' }); else { say(`${own.to} made`); setPick(r.gid); }
+  });
+  const allLetters = rows.flatMap(f => f.letters.map(l => l.cp)); const stage = () => <Stage key={picked} project={project} apply={apply} gid={picked} onOpen={onOpen} onPick={setPick} at={at} onRemake={(cp, name) => make([cp], new Set([name]))} />;
   return (
     <>
       <Card title={t('Draw a shape once, make many letters')} text={arab ? t('ب ت ث پ ٹ are one bowl with different dots. Draw the bowl (ٮ) and one dot; the letters are made from them, in every joining form. Redraw either and all of them follow.') : t('Letters with accents, dots or signs are made from the letter and the mark. Redraw either and all of them follow.')}>
@@ -115,7 +114,7 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
         {arab && (
           <div className="flex flex-wrap items-start gap-4 pt-3 border-t border-gray-100 dark:border-gray-800">
             <div><p className={labelCls}>{t('Marks, each drawn once')}</p><div className="flex flex-wrap gap-1.5 mt-1">{used.map(k => <Cell key={k} project={project} gid={MARKS[k].name ? at.name.get(MARKS[k].name) : at.cp.get(MARKS[k].cp)} char={MARKS[k].char} label={t(MARKS[k].label)} size="w-20" onClick={() => openMark(k)} />)}</div></div>
-            <div className="space-y-1.5"><p className={labelCls}>{t('Dot')}</p><div className="flex gap-1">{[['diamond', 'Diamond'], ['round', 'Round'], ['square', 'Square']].map(([id, l]) => <button key={id} type="button" aria-pressed={shape === id} onClick={() => { setShape(id); apply(p => setDot(p, { shape: id, size: dotSize }), 'Changed the dot'); }} className={chip}>{t(l)}</button>)}</div>
+            <div className="space-y-1.5"><p className={labelCls}>{t('Dot')}</p><div className="flex gap-1">{[['diamond', 'Diamond'], ['round', 'Round'], ['square', 'Square']].map(([id, l]) => <button key={id} type="button" aria-pressed={shape === id} onClick={() => apply(p => setDot(p, { shape: id, size: dotSize }), 'Changed the dot')} className={cn(chip, shape === id && chipOn)}>{t(l)}</button>)}</div>
               <Range label={t('Size of the dot')} value={dotSize} min={20} max={Math.round(project.upm * 0.25)} onChange={v => apply(p => setDot(p, { shape, size: v }), 'Changed the dot', { merge: 'dot' })} />
               <Range label={t('Distance from the letter')} value={Math.round(style.gap * 100)} min={0} max={200} suffix="%" onChange={v => apply(p => setMarkStyle(p, { gap: v / 100 }), 'Moved the marks', { merge: 'gap' })} />
               <Range label={t('Between the dots')} value={Math.round(style.between * 100)} min={-20} max={100} suffix="%" onChange={v => apply(p => setMarkStyle(p, { between: v / 100 }), 'Spaced the dots', { merge: 'between' })} /></div>
@@ -127,12 +126,12 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
           const whole = !f.drawn && f.letters.find(l => l.gid !== undefined && project.glyphs[l.gid].contours?.length && splitLetter(project.glyphs[l.gid].contours));
           return (
             <li key={f.base} className="py-2 flex flex-wrap items-center gap-2">
-              <Cell project={project} gid={f.gid} char={ch(f.base)} label={f.drawn ? t('Shape') : t('Draw it')} size="w-20" onClick={() => openChar(f.base)} /><ArrowRight size={14} className="text-gray-400" />
+              <Cell project={project} gid={f.gid} char={ch(f.base)} label={f.drawn ? t('Shape') : t('Draw it')} size="w-20" onClick={() => openChar(f.base)} /><ArrowRight size={14} className="text-gray-500 dark:text-gray-400" />
               {f.letters.map(l => <Cell key={l.cp} project={project} gid={l.gid} char={ch(l.cp)} active={letterGid !== undefined && letterGid === l.gid} onClick={() => (letterGid !== undefined && letterGid === l.gid ? setPick(null) : l.gid !== undefined && hasInk(project, project.glyphs[l.gid]) ? setPick(l.gid) : make([l.cp]))} />)}
-              {f.letters.length === 0 && <span className="text-xs text-gray-500">{t('Used in the first and middle forms of other letters')}</span>}
-              {whole && <Button size="sm" variant="ghost" onClick={() => { let r; apply((p) => { r = shapeFromLetter(p, whole.cp); return r.project; }, `Took the shape of ${ch(whole.cp)}`); say(`The shape is taken from ${ch(whole.cp)}`); }}>{t('Take the shape from')} {ch(whole.cp)}</Button>}
+              {f.letters.length === 0 && <span className="text-xs text-gray-500 dark:text-gray-400">{t('Used in the first and middle forms of other letters')}</span>}
+              {whole && <Button size="sm" variant="ghost" onClick={() => runTool(apply, p => shapeFromLetter(p, whole.cp), `Took the shape of ${ch(whole.cp)}`, () => say(`The shape is taken from ${ch(whole.cp)}`))}>{t('Take the shape from')} {ch(whole.cp)}</Button>}
               {f.drawn && f.letters.length > 0 && <Button size="sm" variant="ghost" onClick={() => make(f.letters.map(l => l.cp))}>{t('Make these')}</Button>}
-              {pickedRow === f.base && <div className="w-full pt-2"><Stage key={picked} project={project} apply={apply} gid={picked} onOpen={onOpen} onPick={setPick} at={at} onRemake={(cp) => make([cp], true)} /></div>}
+              {pickedRow === f.base && <div className="w-full pt-2">{stage()}</div>}
             </li>
           );
         })}</ul>
@@ -140,10 +139,11 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
       <Card title={t('Your own combination')} text={t('Any letter from any two glyphs of the font. Type a character, or the name of a glyph.')}>
         <div className="flex flex-wrap items-end gap-2">
           {[['to', 'Letter to make'], ['base', 'Shape'], ['mark', 'Mark']].map(([k, l]) => <label key={k} className="block w-28"><span className={labelCls}>{t(l)}</span><input value={own[k]} onChange={e => setOwn({ ...own, [k]: e.target.value.trim() })} className={fieldCls} /></label>)}
-          <label className="block w-16"><span className={labelCls}>{t('How many')}</span><select value={own.n} onChange={e => setOwn({ ...own, n: Number(e.target.value) })} className={fieldCls}>{[1, 2, 3, 4].map(n => <option key={n}>{n}</option>)}</select></label>
+          {!ONE_MARK.includes(own.at) && <label className="block w-16"><span className={labelCls}>{t('How many')}</span><select value={own.n} onChange={e => setOwn({ ...own, n: Number(e.target.value) })} className={fieldCls}>{[1, 2, 3, 4].map(n => <option key={n}>{n}</option>)}</select></label>}
           <label className="block w-28"><span className={labelCls}>{t('Where')}</span><select value={own.at} onChange={e => setOwn({ ...own, at: e.target.value })} className={fieldCls}>{[['above', 'Above'], ['below', 'Below'], ['in', 'Inside'], ['side', 'After it'], ['corner', 'Upper right'], ['on', 'As drawn']].map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}</select></label>
-          <Button size="sm" disabled={!own.to || !own.base || !own.mark} onClick={goOwn}><Plus size={13} /> {t('Make it')}</Button>
+          <Button size="sm" disabled={!own.to || !own.base || !own.mark} onClick={() => goOwn()}><Plus size={13} /> {t('Make it')}</Button>
         </div>
+        {picked !== null && pickedRow === undefined && stage()}
       </Card>
       {arab && <Sample project={project} family={family} start="بتثپٹ تثبیت پتنگ چشم گلاب" rtl />}
     </>
@@ -160,18 +160,19 @@ const Joining = ({ project, apply, script, family, onOpen, ready, gridNames }) =
   const made = useMemo(() => { const s = new Set(); familiesOf(project, script).forEach(f => f.letters.forEach(l => s.add(l.cp))); return s; }, [project, script]); const [only, setOnly] = useState(true); const list = only && made.size ? inScript.filter(cp => !made.has(cp)) : inScript;
   const usual = useMemo(() => checkJoins(project, 'joined').usual, [project]); const pen = useMemo(() => { const w = inScript.map(cp => project.glyphs[at.cp.get(cp)]).filter(g => g.contours?.length).slice(0, 8).map(g => strokeWeight(g.contours)).sort((a, b) => a - b); return Math.round(w[w.length >> 1] || project.upm * 0.08); }, [inScript, at, project]);
   const [set, setSet] = useState({}); const thick = set.thick ?? Math.round(usual?.thick || pen); const height = set.height ?? Math.round(usual?.mid ?? thick / 2); const [keep, setKeep] = useState(50);
-  const missing = inScript.filter(cp => formsOf(cp).some(f => !at.name.has(`${project.glyphs[at.cp.get(cp)].name}.${f}`))); const chosen = new Set(gridNames); const some = list.filter(cp => chosen.has(project.glyphs[at.cp.get(cp)].name));
-  const begin = (cps) => { let r; apply((p) => { r = startForms(p, cps, { height, thick, keep: keep / 100 }); return r.project; }, 'Began joining forms'); setTimeout(() => (r.made ? toast.success(`${plural(r.made, 'form')} begun. Open each and bend it into shape.`, { id: 'forms' }) : toast('Nothing to begin: draw the letters first; forms already drawn stay.', { id: 'forms' })), 0); };
+  const missing = inScript.reduce((n, cp) => n + formsOf(cp).filter(f => !at.name.has(`${project.glyphs[at.cp.get(cp)].name}.${f}`)).length, 0); const chosen = new Set(gridNames); const some = list.filter(cp => chosen.has(project.glyphs[at.cp.get(cp)].name));
+  const begin = (cps) => runTool(apply, p => startForms(p, cps, { height, thick, keep: keep / 100 }), 'Began joining forms', r => (r.made ? toast.success(`${plural(r.made, 'form')} begun. Open each and bend it into shape.`, { id: 'forms' }) : toast('Nothing to begin: draw the letters first; forms already drawn stay.', { id: 'forms' })));
+  const addMissing = () => runTool(apply, (p) => { const a = makeJoiningForms(p, inScript); const b = script === 'Arab' ? makeLamAlef(a.project) : { project: a.project, added: 0 }; return { project: b.project, added: a.added + b.added }; }, 'Made joining forms', r => say(`${plural(r.added, 'form')} added with their rules`));
   return (
     <>
       <Card title={t('A letter alone, first, in the middle and last')} text={t('The font picks the form from the letters beside it. Click a form to draw it. A pale one is only a copy of the letter that stands alone.')}>
-        {missing.length > 0 && <Button size="sm" onClick={() => { let r; apply((p) => { r = makeJoiningForms(p); return r.project; }, 'Made joining forms'); setTimeout(() => say(`${plural(r.added, 'form')} added with their rules`), 0); }}>{t('Add the missing forms')} ({missing.length})</Button>}
+        {missing > 0 && <Button size="sm" onClick={addMissing}>{t('Add the missing forms')} ({missing})</Button>}
         <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2"><p className="text-xs text-gray-600 dark:text-gray-400">{t('Begin the forms from the letters you drew: a joining stroke at the right for the last and middle forms, the right part of the letter for the first. Then bend them into shape.')}</p>
           <Range label={t('Height of the join')} value={height} min={Math.round(-project.upm * 0.2)} max={Math.round(project.upm * 0.4)} onChange={v => setSet({ ...set, height: v })} /><Range label={t('Its thickness')} value={thick} min={10} max={Math.round(project.upm * 0.25)} onChange={v => setSet({ ...set, thick: v })} /><Range label={t('Kept in the first form')} value={keep} min={20} max={100} suffix="%" onChange={setKeep} />
-          <Button size="sm" disabled={!ready} onClick={() => begin(some.length > 1 ? some : list)}>{some.length > 1 ? t('Begin the forms of the {n} selected letters', { n: some.length }) : t('Begin the forms of all these letters')}</Button></div>
+          <Button size="sm" disabled={!ready} onClick={() => begin(some.length ? some : list)}>{some.length > 1 ? t('Begin the forms of the {n} selected letters', { n: some.length }) : some.length ? t('Begin the forms of the selected letter') : t('Begin the forms of all these letters')}</Button></div>
       </Card>
       <Card title={t('The forms')}><div className="flex flex-wrap items-center justify-between gap-2"><Key />{made.size > 0 && <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)} className="accent-brand-600" />{t('Only shapes to draw (the rest come from Shared shapes)')}</label>}</div>
-        <table className="text-xs"><thead><tr className="text-gray-500 text-left"><th scope="col" className="font-medium pr-3 py-1">{t('Letter')}</th>{FORMS.map(([f, l]) => <th key={f} scope="col" className="font-medium pr-2">{t(l)}</th>)}<td /></tr></thead>
+        <table className="text-xs"><thead><tr className="text-gray-500 dark:text-gray-400 text-left"><th scope="col" className="font-medium pr-3 py-1">{t('Letter')}</th>{FORMS.map(([f, l]) => <th key={f} scope="col" className="font-medium pr-2">{t(l)}</th>)}<td /></tr></thead>
           <tbody>{list.map((cp) => { const gid = at.cp.get(cp); const name = project.glyphs[gid].name; const need = formsOf(cp); const like = joiningSamples(cp); return (
             <tr key={cp}><th scope="row" className="pr-3 text-2xl font-normal text-gray-700 dark:text-gray-200">{ch(cp)}</th>
               {FORMS.map(([f, l]) => { const id = f === 'isol' ? gid : at.name.get(`${name}.${f}`); return <td key={f} className="pr-2 py-1">{f === 'isol' || need.includes(f) ? <Cell project={project} gid={id} char={like[f] || ch(cp)} label={t(l)} size="w-20" onClick={() => (id !== undefined ? onOpen(id) : apply(p => makeJoiningForms(p, [cp]).project, `Made the forms of ${ch(cp)}`))} /> : <span className="text-gray-300 dark:text-gray-700" title={t('This letter does not join on')}>—</span>}</td>; })}
@@ -187,16 +188,24 @@ const Joining = ({ project, apply, script, family, onOpen, ready, gridNames }) =
 // Conjunct forms, ligatures, marks
 // ---------------------------------------------------------------------------
 
-const CLUSTER_NAMES = { half: ['Half forms', 'The first letter, without its last stroke'], below: ['Below forms', 'The second letter, small, under the first'], reph: ['Reph', 'Ra before a letter, a hook above it'], post: ['After forms', 'Ya and others after a letter'], pre: ['Before forms', 'Ra that moves in front'], kinzi: ['Kinzi', 'A small sign over the next letter'] };
-const Clusters = ({ project, apply, script, family, onOpen, onConjuncts, ready }) => {
-  const t = useT(); const kind = clusterKind(script); const groups = useMemo(() => { const out = {}; project.glyphs.forEach((g, i) => { if (g.removed) return; const m = /^(.*)\.(half|below|reph|post|pre|kinzi)$/.exec(g.name); const b = m && project.glyphs.find(x => !x.removed && x.name === m[1]); if (b?.unicodes.some(cp => isConsonant(script, cp))) (out[m[2]] = out[m[2]] || []).push({ gid: i, char: ch(b.unicodes[0]) }); }); return out; }, [project, script]);
-  const everyday = useMemo(() => everydayClusters(script), [script]); const virama = SCRIPT_BY_ID[script].virama; const hasVirama = project.glyphs.some(g => !g.removed && g.unicodes.includes(virama));
-  const go = (essential) => { let r; apply((p) => { const q = hasVirama ? p : addGlyph(p, { unicodes: [virama], advance: 0 }); r = makeClusterForms(q, script, { essential }); return r.project; }, 'Made conjunct forms'); setTimeout(() => say(r.added ? `${plural(r.added, 'form')} added with their rules` : 'Every form is there already'), 0); };
-  const common = () => { let n = 0; apply((p) => { const r = makeConjuncts(p, everyday); n = r.gids.length; return r.project; }, 'Made everyday conjuncts'); setTimeout(() => (n ? say(`${plural(n, 'conjunct')} made`) : toast('They are there already, or their letters are not in the font.', { id: 'forms' })), 0); };
+const CLUSTER_NAMES = { half: ['Half forms', 'The first letter, without its last stroke'], below: ['Below forms', 'The second letter, small, under the first'], reph: ['Reph', 'Ra before a letter, a hook above it'], post: ['After forms', 'Ya and others after a letter'], pre: ['Before forms', 'Ra that moves in front'], kinzi: ['Kinzi', 'A small sign over the next letter'], right: ['Right parts of vowel signs', 'Only the part after the letter: the part before it is written by itself'], tall: ['Tall vowel signs', 'A stroke at the right, where something stands below the letter'] };
+const Clusters = ({ project, apply, script, family, buffer, onOpen, onConjuncts, ready }) => {
+  const t = useT(); const at = useIndex(project); const kind = clusterKind(script); const groups = useMemo(() => { const out = {}; project.glyphs.forEach((g, i) => { if (g.removed) return; const m = /^(.*)\.(half|below|reph|post|pre|kinzi|right|tall)$/.exec(g.name); const b = m && project.glyphs[at.name.get(m[1])]; if (b?.unicodes.some(cp => isConsonant(script, cp) || (['right', 'tall'].includes(m[2]) && scriptOf(cp) === script))) (out[m[2]] = out[m[2]] || []).push({ gid: i, char: ch(b.unicodes[0]) }); }); return out; }, [project, script, at]);
+  const everyday = useMemo(() => everydayClusters(script), [script]);
+  // an opened font may have forms of its own: they are tried out, so that no second ones are made
+  const [inFont, setInFont] = useState(null); const opened = !!project.raw?.GSUB && !!buffer;
+  useEffect(() => { let on = true; setInFont(null); if (opened && kind !== 'visible') import('../utils/hb').then(m => m.getHarfBuzz()).then((hb) => { if (on) setInFont(formsInFont(hb, buffer, project, script)); }).catch(() => { /* none are left out */ }); return () => { on = false; }; }, [buffer, script]); // eslint-disable-line react-hooks/exhaustive-deps
+  const forms = (p, essential) => makeClusterForms(missingJoiners(p, script).reduce((q, cp) => putGlyph(q, { unicodes: [cp], advance: 0 }).project, p), script, { essential, inFont });
+  const more = kind === 'half' && leavesHalves(script); const count = useMemo(() => (kind === 'visible' ? [0, 0] : [forms(project, true).added, more ? forms(project, false).added : 0]), [project, script, inFont]); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (essential) => runTool(apply, p => forms(p, essential), 'Made conjunct forms', r => say(r.added ? `${plural(r.added, 'form')} added with their rules${inFont?.size ? '; those the font makes itself were left out' : ''}` : 'Every form is there already'));
+  const common = async () => {
+    let need; try { need = await conjunctsToMake(project, everyday); } catch { toast.error(t('The font could not be tried out. Check the connection and try again.'), { id: 'forms' }); return; }
+    runTool(apply, p => makeConjuncts(p, need.texts, { shaped: need.shaped }), 'Made everyday conjuncts', r => (r.gids.length ? say(`${plural(r.gids.length, 'conjunct')} made${r.waiting ? `; ${r.waiting} of them fill in once their letters are drawn` : ''}`) : toast('They are there already, or their letters are not in the font.', { id: 'forms' })));
+  };
   return (
     <>
       <Card title={t('How {script} joins its consonants', { script: scriptName(script) })} text={kind === 'visible' ? t('Most pairs are written with a visible sign; only a few are one shape.') : t('With these forms any two consonants join, even those without a conjunct of their own. They begin as copies of the letters; draw them once and every pair uses them.')}>
-        <div className="flex flex-wrap gap-2">{kind !== 'visible' && <><Button size="sm" onClick={() => go(true)}>{t('Make the forms needed most')}</Button><Button size="sm" variant="ghost" onClick={() => go(false)}>{kind === 'half' ? t('Half forms of every letter too') : t('Below forms of every letter too')} ({consonantsOf(script).length})</Button></>}</div>
+        <div className="flex flex-wrap gap-2">{kind !== 'visible' && <><Button size="sm" onClick={() => go(true)}>{more ? t('Make the forms needed most') : t('Make the forms')} ({count[0]})</Button>{more && <Button size="sm" variant="ghost" onClick={() => go(false)}>{t('Half forms of every letter too')} ({count[1]})</Button>}</>}</div>
       </Card>
       <Card title={t('Whole conjuncts')} text={t('A conjunct with a shape of its own is built from its letters: both stay on screen while you place them, and it follows when a letter is redrawn.')}>
         <div className="flex flex-wrap gap-1">{everyday.slice(0, 24).map(c => <button key={c} type="button" onClick={() => onConjuncts(c)} className={chip}>{c}</button>)}</div>
@@ -212,10 +221,14 @@ const Ligatures = ({ project, apply, script, family, onOpen }) => {
   const t = useT(); const at = useIndex(project); const [text, setText] = useState(''); const joins = ['arabic', 'mongolian'].includes(SCRIPT_BY_ID[script]?.model); const [always, setAlways] = useState(false);
   const has = (s) => [...s].every(c => at.cp.has(c.codePointAt(0))); const offered = (LIGATURES[script] || '').split(' ').filter(s => s && has(s));
   const rules = useMemo(() => (project.rules || []).filter(r => r.kind === 'sub' && r.input.length > 1 && ['liga', 'rlig', 'dlig', 'pres', 'clig'].includes(r.feature)).map(r => ({ r, gid: at.name.get(r.output), text: r.input.map((n) => { const c = project.glyphs[at.name.get(n.replace(/\.(isol|init|medi|fina)$/, ''))]?.unicodes[0]; return c ? ch(c) : '·'; }).join('') })).filter(x => x.gid !== undefined && [...x.text].some(c => scriptOf(c.codePointAt(0)) === script)), [project, at, script]);
-  const make = (input) => { let n = 0; let lack = [];
-    apply((p) => { n = 0; lack = []; if (!joins) { const plan = planLigatures(p, input); lack = plan.flatMap(x => x.missing); const r = makeLigatures(p, plan); n = r.gids.length; return r.project; }
-      return input.split(/\s+/).filter(Boolean).reduce((q, w) => { if (/^ل[اأإآٱ]$/.test(w)) { const r = makeLamAlef(makeJoiningForms(q, [...w].map(c => c.codePointAt(0))).project); n += r.added; return r.project; } const r = joinedLigature(q, w, { feature: always ? 'rlig' : 'liga' }); n += r.gids.length; lack.push(...r.missing); return r.project; }, p); }, 'Made ligatures');
-    setTimeout(() => { if (lack.length) toast.error(`Not in the font: ${[...new Set(lack)].join(' ')}`, { id: 'forms' }); else if (n) say(`${plural(n, 'glyph')} made with their rules`); else toast('That ligature is there already.', { id: 'forms' }); }, 0); };
+  const make = (input) => {
+    const words = input.split(/\s+/).filter(Boolean); const long = words.filter(w => [...w].length > 1);
+    runTool(apply, (p) => { let n = 0; const lack = []; if (!joins) { const plan = planLigatures(p, input); const r = makeLigatures(p, plan); return { project: r.project, n: r.gids.length, halves: r.halves?.length || 0, lack: plan.flatMap(x => x.missing) }; }
+      const project = long.reduce((q, w) => { if (/^ل[اأإآٱ]$/.test(w)) { const r = makeLamAlef(makeJoiningForms(q, [...w].map(c => c.codePointAt(0))).project); n += r.added; return r.project; } const r = joinedLigature(q, w, { feature: always ? 'rlig' : 'liga' }); n += r.gids.length; lack.push(...r.missing); return r.project; }, p); return { project, n, lack }; }, 'Made ligatures', ({ n, lack, halves = 0 }) => {
+      const done = n ? `${plural(n, 'glyph')} made with their rules${halves ? `; ${plural(halves, 'half form')} of them ${halves === 1 ? 'was' : 'were'} added too, ready to draw` : ''}` : '';
+      if (lack.length) toast.error(`${done ? `${done}. ` : ''}Not in the font: ${[...new Set(lack)].join(' ')}`, { id: 'forms' }); else if (n) say(done); else toast(long.length ? 'That ligature is there already.' : 'Type two letters or more for each ligature.', { id: 'forms' });
+    });
+  };
   return (
     <>
       <Card title={t('Several letters written as one')} text={joins ? t('Type the letters as they are written. The Studio makes the ligature for every place it can stand: alone, after a joining letter, and before one.') : t('Type the letters as they are written, with a space between ligatures. Each begins as its letters side by side.')}>
@@ -230,13 +243,13 @@ const Ligatures = ({ project, apply, script, family, onOpen }) => {
 };
 
 const Marks = ({ project, apply, script, family, onAnchors }) => {
-  const t = useT(); const can = scriptsWithMarks(project).includes(script); const classes = (project.anchors || []).filter(c => Object.keys(c.bases || {}).length);
+  const t = useT(); const can = scriptsWithMarks(project).includes(script); const any = (project.anchors || []).length > 0; const classes = (project.anchors || []).filter(c => c.auto?.scripts?.includes(script) && Object.keys(c.bases || {}).length);
   return (
     <Card title={t('Where vowel signs and accents sit')} text={t('Every letter gets a place above and below, and every mark a point that lands on it. Open a letter with the Anchor tool to move one.')}>
-      <Button size="sm" disabled={!can} onClick={() => { let r; apply((p) => { r = placeMarks(p, [script]); return r.project; }, 'Placed the marks'); setTimeout(() => say(`${plural(r.marks ?? 0, 'mark')} placed on ${plural(r.bases ?? 0, 'letter')}`), 0); }}>{classes.length ? t('Work the places out again') : t('Work the places out')}</Button>
-      {!can && <p className="text-xs text-gray-500">{t('Draw a letter and a mark of this script first.')}</p>}
+      <Button size="sm" disabled={!can} onClick={() => runTool(apply, p => placeMarks(p, [script]), 'Placed the marks', r => say(`${plural(r.marks, 'mark')} placed on ${plural(r.bases, 'letter')}`))}>{classes.length ? t('Work the places out again') : t('Work the places out')}</Button>
+      {!can && <p className="text-xs text-gray-500 dark:text-gray-400">{t('Draw a letter and a mark of this script first.')}</p>}
       {classes.length > 0 && <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-0.5">{classes.map(c => <li key={c.id}>{c.name}: {plural(Object.keys(c.bases).length, 'letter')}, {plural(Object.keys(c.marks || {}).length, 'mark')}</li>)}</ul>}
-      {classes.length > 0 && <Button size="sm" variant="ghost" onClick={onAnchors}>{t('Move them on a letter')}</Button>}
+      {any && <Button size="sm" variant="ghost" onClick={onAnchors}>{t('Move them on a letter')}</Button>}
       <Sample project={project} key={script} family={family} start={{ Arab: 'بِسْمِ ٱللَّٰهِ', Latn: 'á ê ñ ö ṣ', Hebr: 'שָׁלוֹם', Thai: 'ที่ นี้ ปู่', Beng: 'কিঁ কুঁ র্কি', Deva: 'किं कु र्की' }[script] || SCRIPT_BY_ID[script].sample} rtl={isRtl(script)} />
     </Card>
   );
@@ -248,13 +261,16 @@ const Marks = ({ project, apply, script, family, onAnchors }) => {
 
 const Syllables = ({ project, apply, family, onOpen }) => {
   const t = useT(); const at = useIndex(project); const miss = useMemo(() => missingJamo(project), [project]); const need = [...new Set([...miss.l, ...miss.v, ...miss.t])]; const [text, setText] = useState('한글 가나다라');
-  const go = (cps, all) => { let r; apply((p) => { r = buildHangul(p, { cps }); return r.project; }, 'Built Hangul syllables'); setTimeout(() => (r.built ? say(`${plural(r.built, 'syllable')} built${r.skipped ? `; ${r.skipped} wait for their jamo or are drawn by hand` : ''}`) : toast(all ? 'Nothing to build.' : 'Draw the jamo of these syllables first.', { id: 'forms' })), 0); };
+  const go = (cps) => runTool(apply, p => buildHangul(p, { cps }), 'Built Hangul syllables', (r) => {
+    const waiting = r.skipped - r.drawn; const rest = [r.drawn ? `${plural(r.drawn, 'syllable')} drawn or adjusted by hand left alone` : '', waiting ? `not built until the jamo are drawn: ${waiting}` : ''].filter(Boolean).join('; ');
+    if (r.built) say(`${plural(r.built, 'syllable')} built${rest ? `; ${rest}` : ''}`); else toast(waiting ? 'Draw the jamo of these syllables first.' : rest || 'Nothing to build.', { id: 'forms' });
+  });
   const inFont = [...at.cp.keys()].filter(cp => cp >= 0xAC00 && cp <= 0xD7A3); const typed = [...new Set([...text].map(c => c.codePointAt(0)).filter(cp => cp >= 0xAC00 && cp <= 0xD7A3))];
   return (
     <Card title={t('Syllables from jamo')} text={t('Draw the 51 jamo; the Studio sets them into syllables, in the place and size each position asks for. Redraw a jamo and every syllable with it follows.')}>
-      {need.length > 0 && <div><p className={labelCls}>{t('Still to draw')} ({need.length})</p><div className="flex flex-wrap gap-1 mt-1">{need.map(cp => <button key={cp} type="button" className={chip} onClick={() => { const gid = at.cp.get(cp); if (gid !== undefined) onOpen(gid); else { let id; apply((p) => { const q = addGlyph(p, { unicodes: [cp], advance: p.upm }); id = q.glyphs.length - 1; return q; }, `Added ${ch(cp)}`); setTimeout(() => onOpen(id), 0); } }}>{ch(cp)}</button>)}</div></div>}
-      <div className="flex gap-2 max-w-md"><input value={text} onChange={e => setText(e.target.value)} aria-label={t('Syllables to build')} className={cn(fieldCls, 'text-base')} /><Button size="sm" disabled={!typed.length} onClick={() => go(typed)}>{t('Build these')} ({typed.length})</Button></div>
-      <div className="flex flex-wrap gap-2">{inFont.length > 0 && <Button size="sm" variant="ghost" onClick={() => go(inFont, true)}>{t('Those in the font')} ({inFont.length.toLocaleString()})</Button>}<Button size="sm" variant="ghost" disabled={need.length > 0} onClick={() => go(null, true)}>{t('All 11,172')}</Button></div>
+      {need.length > 0 && <div><p className={labelCls}>{t('Still to draw')} ({need.length})</p><div className="flex flex-wrap gap-1 mt-1">{need.map(cp => <button key={cp} type="button" className={chip} onClick={() => { const gid = at.cp.get(cp); if (gid !== undefined) onOpen(gid); else runTool(apply, addChar(cp, project.upm), `Added ${ch(cp)}`, r => onOpen(r.gid)); }}>{ch(cp)}</button>)}</div></div>}
+      <div className="flex gap-2 max-w-md"><input value={text} onChange={e => setText(e.target.value)} aria-label={t('Syllables to build')} dir="auto" className={cn(fieldCls, 'text-base')} /><Button size="sm" disabled={!typed.length} onClick={() => go(typed)}>{t('Build these')} ({typed.length})</Button></div>
+      <div className="flex flex-wrap gap-2">{inFont.length > 0 && <Button size="sm" variant="ghost" onClick={() => go(inFont)}>{t('Those in the font')} ({inFont.length.toLocaleString()})</Button>}<Button size="sm" variant="ghost" disabled={need.length > 0} onClick={() => go(null)}>{t('All 11,172')}</Button></div>
       <Sample project={project} family={family} start="한글 가나다라" />
     </Card>
   );
@@ -263,17 +279,28 @@ const Syllables = ({ project, apply, family, onOpen }) => {
 const Compose = ({ project, apply, onOpen, family }) => {
   const t = useT(); const at = useIndex(project); const [char, setChar] = useState(''); const [layout, setLayout] = useState('⿰'); const [parts, setParts] = useState(''); const lay = LAYOUTS.find(l => l.id === layout); const [share, setShare] = useState(null); const [ids, setIds] = useState('');
   const n = lay.boxes(lay.share).length; const list = [...parts.replace(/\s/g, '')]; const k = share ?? Math.round(lay.share * 100); const gid = char ? at.cp.get(char.codePointAt(0)) : undefined;
-  const go = () => { let r; apply((p) => { r = composeCharacter(p, char, layout, list, { share: k / 100 }); return r.project; }, `Built ${char}`); setTimeout(() => (r.error ? toast.error(r.error, { id: 'forms' }) : say(`${char} made`)), 0); };
-  const many = () => { let made = 0; let errs = []; apply((p) => { made = 0; errs = []; return ids.split(/[\n,;]+/).filter(x => x.trim()).reduce((q, line) => { const d = parseIds(line); if (!d?.char) { errs.push(line.trim()); return q; } const r = composeCharacter(q, d.char, d.layout, d.parts); if (r.error) errs.push(`${d.char}: ${r.error}`); else made++; return r.project; }, p); }, 'Built characters from parts'); setTimeout(() => { if (made) say(`${plural(made, 'character')} made`); if (errs.length) toast.error(errs.slice(0, 4).join('\n'), { id: 'forms-err', duration: 7000 }); }, 0); };
+  const replace = (chars) => window.confirm(t('Drawn by hand: {n}. Replace the drawing? You can undo this.', { n: chars.join(' ') }));
+  const go = (redo = false) => runTool(apply, p => composeCharacter(p, char, layout, list, { share: k / 100, redo }), `Built ${char}`, (r) => { if (r.drawn) { if (replace([char])) go(true); } else if (r.error) toast.error(r.error, { id: 'forms' }); else say(`${char} made`); });
+  const many = (lines, redo = false) => runTool(apply, (p) => {
+    let made = 0; const errs = []; const drawn = [];
+    const project = lines.reduce((q, line) => {
+      const d = parseIds(line); if (!d?.char) { errs.push(`${line}: ${/[⿰-⿻].*[⿰-⿻]/u.test(line) ? 'one arrangement on a line; make the inner part first' : 'not a description'}`); return q; }
+      const r = composeCharacter(q, d.char, d.layout, d.parts, { redo }); if (r.drawn) drawn.push([d.char, line]); else if (r.error) errs.push(`${d.char}: ${r.error}`); else made++; return r.project;
+    }, p);
+    return { project, made, errs, drawn };
+  }, 'Built characters from parts', ({ made, errs, drawn }) => {
+    if (made) say(`${plural(made, 'character')} made`); if (errs.length) toast.error(errs.slice(0, 4).join('\n'), { id: 'forms-err', duration: 7000 });
+    if (drawn.length && replace(drawn.map(x => x[0]))) many(drawn.map(x => x[1]), true);
+  });
   return (
     <>
       <Card title={t('A character from simpler ones')} text={t('明 is 日 beside 月. Choose the arrangement and the parts; the character follows when a part is redrawn. Parts are scaled, so look at stroke weight afterwards.')}>
         <div className="flex flex-wrap gap-1">{LAYOUTS.map(l => <button key={l.id} type="button" aria-pressed={layout === l.id} title={t(l.label)} onClick={() => { setLayout(l.id); setShare(null); }} className={cn('p-1.5 rounded-md border', layout === l.id ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 dark:border-gray-700')}><svg viewBox="0 0 20 20" className="w-7 h-7" aria-hidden="true">{l.boxes(l.share).map(([a, b, c, d], i) => <rect key={i} x={a * 18 + 1.5} y={(1 - d) * 18 + 1.5} width={(c - a) * 18 - 1} height={(d - b) * 18 - 1} className="fill-brand-500/15 stroke-brand-600" strokeWidth={0.8} />)}</svg></button>)}</div>
-        <div className="flex flex-wrap items-end gap-2"><label className="block w-24"><span className={labelCls}>{t('Character')}</span><input value={char} onChange={e => setChar([...e.target.value.trim()].slice(-1).join(''))} className={cn(fieldCls, 'text-base')} placeholder="明" /></label><label className="block w-32"><span className={labelCls}>{t('Its {n} parts, in order', { n })}</span><input value={parts} onChange={e => setParts(e.target.value)} className={cn(fieldCls, 'text-base')} placeholder={n === 3 ? '木木木' : '日月'} /></label><Button size="sm" disabled={!char || list.length !== n} onClick={go}><Plus size={13} /> {t('Make it')}</Button></div>
-        <Range label={t('Room for the first part')} value={k} min={10} max={70} suffix="%" onChange={setShare} />
+        <div className="flex flex-wrap items-end gap-2"><label className="block w-24"><span className={labelCls}>{t('Character')}</span><input value={char} onChange={e => setChar([...e.target.value.trim()].slice(-1).join(''))} className={cn(fieldCls, 'text-base')} placeholder="明" /></label><label className="block w-32"><span className={labelCls}>{t('Its {n} parts, in order', { n })}</span><input value={parts} onChange={e => setParts(e.target.value)} className={cn(fieldCls, 'text-base')} placeholder={n === 3 ? '木木木' : '日月'} /></label><Button size="sm" disabled={!char || list.length !== n} onClick={() => go()}><Plus size={13} /> {t('Make it')}</Button></div>
+        <Range label={t('Room for the first part')} value={k} min={10} max={Math.round((lay.most ?? 0.7) * 100)} suffix="%" onChange={setShare} />
         {gid !== undefined && hasInk(project, project.glyphs[gid]) && <Cell project={project} gid={gid} char={char} size="w-28" onClick={() => onOpen(gid)} />}
       </Card>
-      <Card title={t('Many at once')} text={t('One on a line, as Unicode describes them: 明=⿰日月')}><textarea value={ids} onChange={e => setIds(e.target.value)} rows={4} aria-label={t('Descriptions')} placeholder={'明=⿰日月\n林=⿰木木'} className={cn(fieldCls, 'text-base max-w-md')} /><div><Button size="sm" disabled={!ids.trim()} onClick={many}>{t('Make them')}</Button></div></Card>
+      <Card title={t('Many at once')} text={t('One on a line, as Unicode describes them: 明=⿰日月')}><textarea value={ids} onChange={e => setIds(e.target.value)} rows={4} aria-label={t('Descriptions')} placeholder={'明=⿰日月\n林=⿰木木'} className={cn(fieldCls, 'text-base max-w-md')} /><div><Button size="sm" disabled={!ids.trim()} onClick={() => many(ids.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean))}>{t('Make them')}</Button></div></Card>
       <Sample project={project} family={family} start="明林森" />
     </>
   );
@@ -283,7 +310,7 @@ const Vertical = ({ project, apply, onOpen }) => {
   const t = useT(); const at = useIndex(project); const charOf = (n) => { const c = project.glyphs[at.name.get(n)]?.unicodes[0]; return c ? ch(c) : n; }; const rules = (project.rules || []).filter(r => r.kind === 'sub' && r.feature === 'vert').map(r => ({ r, gid: project.glyphs.findIndex(g => g.name === r.output && !g.removed) })).filter(x => x.gid >= 0);
   return (
     <Card title={t('Forms for vertical lines')} text={t('Brackets and long marks turn, commas and small kana move to the upper right. Each begins as a turned or moved copy.')}>
-      <Button size="sm" onClick={() => { let r; apply((p) => { r = makeVerticalForms(p); return r.project; }, 'Made vertical forms'); setTimeout(() => (r.rules ? say(`${plural(r.rules, 'vertical form')} made`) : toast('No punctuation, brackets or small kana without a vertical form.', { id: 'forms' })), 0); }}>{t('Make the vertical forms')}</Button>
+      <Button size="sm" onClick={() => runTool(apply, makeVerticalForms, 'Made vertical forms', r => (r.rules ? say(`${plural(r.rules, 'vertical form')} made`) : toast('No punctuation, brackets or small kana without a vertical form.', { id: 'forms' })))}>{t('Make the vertical forms')}</Button>
       {rules.length > 0 && <div className="flex flex-wrap gap-1.5">{rules.map(({ r, gid }) => <Cell key={r.output} project={project} gid={gid} char={charOf(r.input[0])} label={charOf(r.input[0])} size="w-20" onClick={() => onOpen(gid)} />)}</div>}
     </Card>
   );
@@ -298,7 +325,7 @@ const FormsTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOpe
   return (
     <div className="h-full flex min-h-0">
       <nav aria-label={t('Forms of the script')} className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block"><div className="pb-2">{picker}</div>
-        {pages.map(p => <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined} className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm border border-gray-200 dark:border-gray-800' : 'border border-transparent hover:bg-white/70 dark:hover:bg-gray-900/60')}><span className="block text-xs font-medium text-gray-800 dark:text-gray-100">{t(p.label)}</span><span className="block text-[11px] leading-snug text-gray-500">{t(p.hint)}</span></button>)}</nav>
+        {pages.map(p => <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined} className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm border border-gray-200 dark:border-gray-800' : 'border border-transparent hover:bg-white/70 dark:hover:bg-gray-900/60')}><span className="block text-xs font-medium text-gray-800 dark:text-gray-100">{t(p.label)}</span><span className="block text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(p.hint)}</span></button>)}</nav>
       <KeptScroll key={page} id={`forms ${script} ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4"><div className="sm:hidden mb-3 space-y-2">{picker}<select value={page} onChange={e => setTab({ page: e.target.value })} aria-label={t('Forms of the script')} className={fieldCls}>{pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</select></div>
         <div className="max-w-4xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} onOpen={onOpenGlyph} />}</div></KeptScroll>
     </div>

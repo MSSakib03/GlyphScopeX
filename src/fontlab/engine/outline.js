@@ -53,6 +53,12 @@ export const boundsOfContours = (contours) => {
   return Number.isFinite(xMin) ? { xMin, yMin, xMax, yMax } : null;
 };
 
+/** A contour that begins on the curve: one of handles only gets the point midway between its last and first. */
+const fromOn = (c) => {
+  const start = c.findIndex(p => p.on); const z = c[c.length - 1];
+  return start >= 0 ? [...c.slice(start), ...c.slice(0, start)] : [{ x: (c[0].x + z.x) / 2, y: (c[0].y + z.y) / 2, on: true }, ...c];
+};
+
 /** Bounds of the drawn curves (tighter than the control points when curves bulge less). */
 export const exactBounds = (contours) => {
   let xMin = Infinity; let yMin = Infinity; let xMax = -Infinity; let yMax = -Infinity;
@@ -71,11 +77,8 @@ export const exactBounds = (contours) => {
     roots.forEach(t => { if (t > 0 && t < 1) { const u = 1 - t; add(u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x, u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y); } });
   };
   contours.forEach(c => {
-    const n = c.length;
-    if (!n) return;
-    const start = c.findIndex(p => p.on);
-    if (start < 0) { c.forEach(p => add(p.x, p.y)); return; }
-    const pts = [...c.slice(start), ...c.slice(0, start)];
+    if (!c.length) return;
+    const pts = fromOn(c); const n = pts.length;
     for (let i = 0; i < n;) {
       const p = pts[i];
       add(p.x, p.y);
@@ -126,7 +129,7 @@ export const toQuadratic = (contours, tolerance = 1) => contours.map(c => {
 
 /** SVG path data (y up, as in the font; flip with a transform when drawing). */
 export const contoursToPath = (contours, digits = 1) => {
-  const f = (v) => +v.toFixed(digits);
+  const f = (v) => (Number.isInteger(v) ? v : +v.toFixed(digits));
   let d = '';
   contours.forEach(c => {
     if (!c.length) return;
@@ -186,7 +189,7 @@ export const pointCount = (outline) => (outline.components?.length ? outline.com
 /** "3:4,12,5" — contour lengths, to tell whether variation deltas still fit an edited outline. */
 export const structureKey = (outline) => (outline.components?.length ? `c${outline.components.length}` : outline.contours.map(c => c.length).join(','));
 
-const pointInPolygon = (x, y, poly) => {
+export const pointInPolygon = (x, y, poly) => {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i]; const b = poly[j];
@@ -195,16 +198,46 @@ const pointInPolygon = (x, y, poly) => {
   return inside;
 };
 
+/** A contour as short straight lines, for measuring. */
+export const asLines = (contour) => {
+  if (contour.length < 2) return contour;
+  const c = contour.some(p => p.on) ? contour : fromOn(contour); const n = c.length; const first = c.findIndex(p => p.on);
+  const out = []; let prev = c[first];
+  for (let k = 1; k <= n;) {
+    const p = c[(first + k) % n]; out.push(prev);
+    if (p.on) { prev = p; k++; continue; }
+    const q = c[(first + k + 1) % n]; const a = prev; let end; let used;
+    if (p.cubic) {
+      end = c[(first + k + 2) % n]; used = 3;
+      for (let j = 1; j < 10; j++) { const t = j / 10; const u = 1 - t; const A = u * u * u; const B = 3 * u * u * t; const C = 3 * u * t * t; const D = t * t * t; out.push({ x: A * a.x + B * p.x + C * q.x + D * end.x, y: A * a.y + B * p.y + C * q.y + D * end.y }); }
+    } else {
+      end = q.on ? q : { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; used = q.on ? 2 : 1;
+      for (let j = 1; j < 10; j++) { const t = j / 10; const u = 1 - t; const A = u * u; const B = 2 * u * t; const D = t * t; out.push({ x: A * a.x + B * p.x + D * end.x, y: A * a.y + B * p.y + D * end.y }); }
+    }
+    prev = end; k += used;
+  }
+  return out;
+};
+const offLine = (p, a, b) => { const dx = b.x - a.x; const dy = b.y - a.y; const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y); };
+
 /** Contours drawn the wrong way round (TrueType: outer clockwise, holes counter-clockwise). */
 export const wrongDirection = (contours) => {
   const wrong = [];
+  const areas = contours.map(c => signedArea(c)); const lines = []; const boxes = contours.map(c => boundsOfContours([c]));
+  const inBox = (i, k) => { const a = boxes[i]; const b = boxes[k]; return a.xMin >= b.xMin - 1 && a.xMax <= b.xMax + 1 && a.yMin >= b.yMin - 1 && a.yMax <= b.yMax + 1; };
+  const linesOf = (k) => { if (!lines[k]) lines[k] = asLines(contours[k]); return lines[k]; };
   contours.forEach((c, i) => {
     if (c.length < 3) return;
-    const area = signedArea(c);
+    const area = areas[i];
     if (Math.abs(area) < 1) return;
-    const probe = c.find(pt => pt.on) || c[0];
+    // a hole lies wholly in its shape (it may touch the edge); a contour that reaches out of it only overlaps
+    const probes = c.some(pt => pt.on) ? c.filter(pt => pt.on) : asLines(c);
+    const within = (k) => {
+      const o = linesOf(k); let some = false;
+      return probes.every((q) => { if (pointInPolygon(q.x, q.y, o)) { some = true; return true; } return o.some((a, j) => offLine(q, a, o[(j + 1) % o.length]) <= 1); }) && some;
+    };
     let depth = 0;
-    contours.forEach((o, k) => { if (k !== i && o.length >= 3 && Math.abs(signedArea(o)) > Math.abs(area) && pointInPolygon(probe.x, probe.y, o)) depth++; });
+    contours.forEach((o, k) => { if (k !== i && o.length >= 3 && Math.abs(areas[k]) > Math.abs(area) && inBox(i, k) && within(k)) depth++; });
     const shouldBeClockwise = depth % 2 === 0;
     if ((area < 0) !== shouldBeClockwise) wrong.push(i);
   });

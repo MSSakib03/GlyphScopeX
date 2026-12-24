@@ -2,24 +2,25 @@
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { cn } from '../utils/utils';
-import { useDismiss } from './useDismiss';
+import { backToButton, menuKeys, useDismiss, useMenuFocus } from './useDismiss';
 import { MENUS, canRun, showKeys } from './commands';
 import { useT } from '../fontlab/i18n';
 
 
-/** A square icon button with a tooltip; `active` shows it pressed. */
-export const IconBtn = ({ icon, label: rawLabel, keys, active = false, disabled = false, onClick, className, size = 16, ...rest }) => {
+/** A square icon button with a tooltip; `active` shows it pressed. `why`: it can't be used now, for this reason; a press says so. */
+export const IconBtn = ({ icon, label: rawLabel, keys, active = false, disabled = false, why = null, onClick, className, size = 16, ...rest }) => {
   const Icon = icon;
   const t = useT();
   const label = t(rawLabel);
   return (
   <button
-    type="button" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={active || undefined}
-    title={keys ? `${label} (${showKeys(keys)})` : label}
+    type="button" onClick={why ? () => toast(`${label}: ${t(why)}`, { id: 'cmd-why' }) : onClick} disabled={disabled} aria-disabled={why ? true : undefined} aria-label={label} aria-pressed={active || undefined}
+    title={`${keys ? `${label} (${showKeys(keys)})` : label}${why ? `: ${t(why)}` : ''}`}
     className={cn('shrink-0 inline-flex items-center justify-center rounded-md transition-colors disabled:opacity-35 disabled:pointer-events-none',
       'w-8 h-8 text-gray-600 dark:text-gray-300 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-gray-800 dark:hover:text-white',
-      active && 'bg-brand-100 text-brand-800 hover:bg-brand-100 dark:bg-brand-800 dark:text-white dark:hover:bg-brand-700', className)}
+      active && 'bg-brand-100 text-brand-800 hover:bg-brand-100 dark:bg-brand-800 dark:text-white dark:hover:bg-brand-700', why && 'opacity-35', className)}
     {...rest}
   ><Icon size={size} /></button>
   );
@@ -47,7 +48,7 @@ export const Panel = ({ id, title, summary, children, actions, defaultOpen = tru
         <button type="button" onClick={toggle} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-1 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200">
           {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           <span className="truncate">{t(title)}</span>
-          {!open && summary && <span className="ml-1 normal-case tracking-normal font-normal text-gray-400 truncate">{summary}</span>}
+          {!open && summary && <span className="ml-1 normal-case tracking-normal font-normal text-gray-500 dark:text-gray-400 truncate">{summary}</span>}
         </button>
         {open && actions}
       </div>
@@ -56,24 +57,25 @@ export const Panel = ({ id, title, summary, children, actions, defaultOpen = tru
   );
 };
 
-/** A list of commands as menu items; disabled ones say why. */
-export const CommandList = ({ items, ctx, onDone }) => {
-  const t = useT();
+/** A list of commands as menu items; disabled ones say why. `onRun` runs one (the editor's own, which remembers it for Repeat). */
+export const CommandList = ({ items, ctx, onDone, onRun = (c) => c.run(ctx) }) => {
+  const t = useT(); const ref = useRef(null);
+  useMenuFocus(ref);
   return (
-  <div role="menu" className="py-1">
+  <div ref={ref} role="menu" onKeyDown={menuKeys} className="py-1">
     {items.map((c, i) => {
-      if (c === '-') return <div key={`s${i}`} className="my-1 border-t border-gray-100 dark:border-gray-800" />;
-      if (c.heading) return <div key={`h${i}`} className="px-3 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-400">{c.heading}</div>;
+      if (c === '-' || c.sep) return <div key={`s${i}`} role="separator" className="my-1 border-t border-gray-100 dark:border-gray-800" />;
+      if (c.heading) return <div key={`h${i}`} className="px-3 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{c.heading}</div>;
       const ok = canRun(c, ctx);
       return (
         <button
-          key={`${c.id ?? ''}${i}`} type="button" role="menuitem" disabled={ok !== true}
+          key={`${c.id ?? ''}${i}`} type="button" role={c.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={c.checked === undefined ? undefined : !!c.checked} disabled={ok !== true}
           title={ok === true ? c.hint : typeof ok === 'string' ? ok : c.hint}
-          onClick={() => { onDone?.(); c.run(ctx); }}
+          onClick={() => { onDone?.(); onRun(c); }}
           className="w-full flex items-center gap-3 px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:hover:bg-transparent"
         >
-          <span className="flex-1 truncate">{t(c.label)}{c.checked && <span className="ml-1 text-brand-600 dark:text-brand-300">✓</span>}</span>
-          {c.keys && <span className="text-[11px] text-gray-400 tabular-nums">{showKeys([].concat(c.keys)[0])}</span>}
+          <span className="flex-1 truncate">{t(c.label)}{c.checked && <span aria-hidden="true" className="ml-1 text-brand-600 dark:text-brand-300">✓</span>}</span>
+          {c.keys && <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{showKeys([].concat(c.keys)[0])}</span>}
         </button>
       );
     })}
@@ -82,24 +84,34 @@ export const CommandList = ({ items, ctx, onDone }) => {
 };
 
 /** The menu bar: File, Edit, Glyph… Each menu lists its commands (`menuItems[id]`). */
-export const MenuBar = ({ menuItems, ctx }) => {
+export const MenuBar = ({ menuItems, ctx, onRun }) => {
   const [open, setOpen] = useState(null);
   const ref = useRef(null);
   const t = useT();
   useDismiss(!!open, () => setOpen(null), ref);
+  const menus = MENUS.filter(m => menuItems[m.id]?.length);
+  // Left and Right go from menu to menu, Down opens the one in focus
+  const onKeyDown = (e) => {
+    const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; const down = e.key === 'ArrowDown' && !open;
+    if (e.altKey || (!by && !down)) return;
+    const at = menus.findIndex(m => m.id === (open || document.activeElement?.dataset.menu)); if (at < 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const to = menus[(at + (by || 0) + menus.length) % menus.length];
+    if (open || down) setOpen(to.id); else ref.current.querySelector(`[data-menu="${to.id}"]`)?.focus();
+  };
   return (
-    <nav ref={ref} className="hidden lg:flex items-center" aria-label="Menus">
-      {MENUS.filter(m => menuItems[m.id]?.length).map(m => (
+    <nav ref={ref} onKeyDown={onKeyDown} className="hidden xl:flex items-center" aria-label="Menus">
+      {menus.map(m => (
         <div key={m.id} className="relative">
           <button
-            type="button" aria-haspopup="menu" aria-expanded={open === m.id}
+            type="button" data-menu={m.id} aria-haspopup="menu" aria-expanded={open === m.id}
             onClick={() => setOpen(o => (o === m.id ? null : m.id))}
             onPointerEnter={() => { if (open && open !== m.id) setOpen(m.id); }}
             className={cn('px-2 h-7 rounded-md text-[13px] text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', open === m.id && 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white')}
           >{t(m.label)}</button>
           {open === m.id && (
-            <div className="absolute left-0 top-full mt-1 z-50 w-72 max-h-[75vh] overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
-              <CommandList items={menuItems[m.id]} ctx={ctx} onDone={() => setOpen(null)} />
+            <div className="absolute left-0 top-full mt-1 z-50 w-72 max-h-[calc(100vh-3.5rem)] overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
+              <CommandList items={menuItems[m.id]} ctx={ctx} onRun={onRun} onDone={() => { backToButton(ref.current); setOpen(null); }} />
             </div>
           )}
         </div>
@@ -108,8 +120,15 @@ export const MenuBar = ({ menuItems, ctx }) => {
   );
 };
 
-/** A small pop-over attached to a button. */
-export const Popover = ({ button, children, align = 'left', className }) => {
+const acrossKeys = (e) => { // choices side by side: Left and Right as well
+  const key = { ArrowLeft: 'ArrowUp', ArrowRight: 'ArrowDown' }[e.key];
+  if (key) menuKeys({ key, currentTarget: e.currentTarget, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() }); else menuKeys(e);
+};
+/**
+ * A small pop-over attached to a button. `button` is given { open, toggle, aria }: `aria` goes on the button that opens it.
+ * `menu` is the name of a list of choices (children with a menuitem role): the keyboard moves through it.
+ */
+export const Popover = ({ button, children, align = 'left', className, menu = null, across = false }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef(null); const card = useRef(null);
   // a menu that would leave the window is moved back into it, and opens upwards when there is more room there
@@ -118,19 +137,24 @@ export const Popover = ({ button, children, align = 'left', className }) => {
     ['translate', 'max-height', 'top', 'bottom', 'margin-bottom'].forEach(k => el.style.removeProperty(k));
     const b = el.getBoundingClientRect(); const over = b.right > window.innerWidth - 8 ? window.innerWidth - 8 - b.right : b.left < 8 ? 8 - b.left : 0;
     if (over) el.style.translate = `${over}px 0`;
-    if (b.bottom > window.innerHeight - 8) {
-      const home = ref.current.getBoundingClientRect(); const below = window.innerHeight - 8 - b.top; const above = home.top - 12; const up = above > below; const room = up ? above : below;
+    // what is around it can end before the window does (the main menu stands under the Studio on a phone)
+    let floor = window.innerHeight; let roof = 0;
+    for (let n = ref.current.parentElement; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).overflowY !== 'visible') { const q = n.getBoundingClientRect(); floor = Math.min(floor, q.bottom); roof = Math.max(roof, q.top); }
+    if (b.bottom > floor - 8) {
+      const home = ref.current.getBoundingClientRect(); const below = floor - 8 - b.top; const above = home.top - 12 - roof; const up = above > below; const room = up ? above : below;
       if (up) { el.style.top = 'auto'; el.style.bottom = '100%'; el.style.marginBottom = '4px'; }
-      if (b.height > room) { el.style.maxHeight = `${Math.max(120, room)}px`; el.style.overflowY = 'auto'; }
+      if (b.height > room) { el.style.maxHeight = `${Math.max(96, room)}px`; el.style.overflowY = 'auto'; }
     }
   }, [open]);
   useDismiss(open, () => setOpen(false), ref);
+  useMenuFocus(card, open && !!menu);
+  const close = () => { backToButton(document.activeElement?.closest('[data-pop]')); setOpen(false); };
   return (
-    <div ref={ref} className="relative">
-      {button({ open, toggle: () => setOpen(o => !o) })}
+    <div ref={ref} data-pop className="relative">
+      {button({ open, toggle: () => setOpen(o => !o), aria: { 'aria-haspopup': 'menu', 'aria-expanded': open } })}
       {open && (
-        <div ref={card} className={cn('absolute top-full mt-1 z-50 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl', align === 'right' ? 'right-0' : 'left-0', className)}>
-          {typeof children === 'function' ? children({ close: () => setOpen(false) }) : children}
+        <div ref={card} {...(menu && { role: 'menu', 'aria-label': menu, onKeyDown: across ? acrossKeys : menuKeys })} className={cn('absolute top-full mt-1 z-50 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl', align === 'right' ? 'right-0' : 'left-0', className)}>
+          {typeof children === 'function' ? children({ close }) : children}
         </div>
       )}
     </div>

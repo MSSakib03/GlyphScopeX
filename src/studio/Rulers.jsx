@@ -61,7 +61,7 @@ const Rulers = ({ view, size, at, cursor, onGuide }) => {
   const end = () => {
     if (!drag) return;
     const d = drag; setDrag(null);
-    if (d.px <= RULER) return; // dropped back on the ruler
+    if (d.px <= RULER || d.px > (d.axis === 'y' ? size.h : size.w)) return; // dropped back on the ruler, or out of sight
     if (d.axis === 'y') onGuide({ y: Math.round((oy - d.px) / s - zy) });
     else onGuide({ x: Math.round((d.px - ox) / s - zx) });
   };

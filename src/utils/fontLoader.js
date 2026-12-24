@@ -14,6 +14,12 @@ const GLYPH_PARSE_BATCH = 500;
 export const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0));
 export const fileExtension = (name) => name.split('.').pop().toLowerCase();
 
+// The control characters have no names of their own in Unicode, only these aliases
+const CONTROLS = ['Null', 'Start of Heading', 'Start of Text', 'End of Text', 'End of Transmission', 'Enquiry', 'Acknowledge', 'Alert', 'Backspace', 'Character Tabulation', 'Line Feed', 'Line Tabulation', 'Form Feed', 'Carriage Return', 'Shift Out', 'Shift In', 'Data Link Escape', 'Device Control One', 'Device Control Two', 'Device Control Three', 'Device Control Four', 'Negative Acknowledge', 'Synchronous Idle', 'End of Transmission Block', 'Cancel', 'End of Medium', 'Substitute', 'Escape', 'Information Separator Four', 'Information Separator Three', 'Information Separator Two', 'Information Separator One'];
+const CONTROLS_1 = ['Delete', 'Padding Character', 'High Octet Preset', 'Break Permitted Here', 'No Break Here', 'Index', 'Next Line', 'Start of Selected Area', 'End of Selected Area', 'Character Tabulation Set', 'Character Tabulation with Justification', 'Line Tabulation Set', 'Partial Line Forward', 'Partial Line Backward', 'Reverse Line Feed', 'Single Shift Two', 'Single Shift Three', 'Device Control String', 'Private Use One', 'Private Use Two', 'Set Transmit State', 'Cancel Character', 'Message Waiting', 'Start of Guarded Area', 'End of Guarded Area', 'Start of String', 'Single Graphic Character Introducer', 'Single Character Introducer', 'Control Sequence Introducer', 'String Terminator', 'Operating System Command', 'Privacy Message', 'Application Program Command'];
+/** The name of a control character (U+0000–001F, U+007F–009F), or undefined. */
+export const controlName = (cp) => CONTROLS[cp] ?? CONTROLS_1[cp - 0x7F];
+
 /** Binary search in the (sorted, non-overlapping) Unicode block table. */
 export const findBlockIndex = (blocks, cp) => {
   let lo = 0, hi = blocks.length - 1;
@@ -88,7 +94,7 @@ export const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }
         unicode,
         ...(alts.length ? { alts } : {}),
         name: glyph.name,
-        unicodeName: (hexStr && unicodeNames(hexStr))
+        unicodeName: (hexStr && (unicodeNames(hexStr) || controlName(unicode)))
           || (source ? `${SOURCE_KINDS[source.kind]} ${source.seq}${source.feature ? ` (${source.feature})` : ''}` : null)
           || glyph.name || (hexStr ? 'Unnamed' : `Glyph ${i}`),
         hex: hexStr ? `U+${hexStr}` : 'No Unicode',

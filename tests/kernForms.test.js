@@ -10,7 +10,7 @@ import { getHarfBuzz, layoutLine } from '../src/utils/hb.js';
 describe('kerning of forms that stand in for a letter', () => {
   it('kerns a second form of a letter as the letter, unless it has a pair of its own', async () => {
     let p = await openProject(makeTestFontBuffer({ kerning: false }), { parseCff: (b) => opentype.parse(b) }); const hb = await getHarfBuzz(); const adv = p.glyphs.find(g => g.name === 'A').advance;
-    p = addGlyph(p, { name: 'A.var1', advance: adv });
+    p = addGlyph(p, { name: 'A.var1', advance: adv, contours: [[{ x: 0, y: 0, on: true }, { x: 9, y: 90, on: true }, { x: 90, y: 0, on: true }]] });
     p = { ...p, rules: [...(p.rules || []), { kind: 'cycle', feature: 'calt', sets: [['A', 'A.var1']], input: ['A'], output: 'A.var1' }] };
     const width = (q) => layoutLine(hb, compileProject(q), 'AA', { fontSize: q.upm }).width; const plain = width(p);
     const q = setKern(p, 'A', 'A.var1', -40); // dragged on the second form: kept on the letter

@@ -7,6 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { additionsFor } from './language-additions.mjs';
 
 const root = process.argv[2];
 if (!root) { console.error('usage: node tools/build-languages.mjs <cldr-misc-full folder>'); process.exit(1); }
@@ -58,10 +59,13 @@ for (const loc of fs.readdirSync(main).sort()) {
   const aux = parseSet(ch.auxiliary);
   const punct = parseSet(ch.punctuation); const nums = parseSet(ch.numbers);
   const marks = new Set([...punct.chars, ...nums.chars]);
+  const { letters, signs, seqs } = additionsFor(loc);
+  for (const c of letters) { base.chars.add(c); aux.chars.delete(c); }
+  for (const c of signs) { marks.add(c); aux.chars.delete(c); }
   const en = new Intl.DisplayNames(['en'], { type: 'language' }).of(loc);
   let own = '';
   try { own = new Intl.DisplayNames([loc], { type: 'language' }).of(loc); } catch { own = ''; }
-  const row = [join(base.chars), join(aux.chars), join(marks), [...base.seqs, ...aux.seqs].join(' '), en === loc ? '' : en, own === loc || own === en ? '' : own];
+  const row = [join(base.chars), join(aux.chars), join(marks), [...new Set([...base.seqs, ...aux.seqs, ...seqs])].join(' '), en === loc ? '' : en, own === loc || own === en ? '' : own];
   if (loc.includes('-')) {
     const parent = out[loc.split('-')[0]];
     if (parent && parent[0] === row[0]) continue;

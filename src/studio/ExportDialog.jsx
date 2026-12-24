@@ -1,17 +1,23 @@
 // Export: pick what the font is for (web, desktop, another font app), check the report, download.
 
-import React, { useState } from 'react';
-import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, Bold } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, Bold, Save } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
-import { Button } from '../components/UIComponents';
+import { Button, DialogPanel } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
-import { isVariable } from '../fontlab/engine/project';
+import { familyName, isVariable } from '../fontlab/engine/project';
+import { buildFromMasters, mastersOf } from '../fontlab/engine/masters';
+import { masterFont, stayingGlyphs } from './masterTools';
+import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
+import { changedUnderOldName, formsToDraw, undrawnChars, withoutUndrawn } from './exportTools';
+import { parseCff } from './useProjectDoc';
 import HintingField from './HintingField';
-import { defaultHinting } from './hinting';
+import { defaultHinting, hintingChoices } from './hinting';
 import { glyphsWithOverlaps, pathOpsReady } from '../fontlab/engine/pathops';
 import { buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
-import { fieldCls, labelCls } from './styles';
+import { undrawnForms, useEscape } from './toolHelpers';
+import { dialogBody, dialogFit, fieldCls, labelCls } from './styles';
 
 const PRESETS = [
   { id: 'web', label: 'For websites', icon: Globe, text: 'WOFF2 and WOFF with a CSS file and a demo page, in a ZIP.' },
@@ -21,30 +27,76 @@ const PRESETS = [
   { id: 'ufo', label: 'For other font apps', icon: FileArchive, text: 'UFO source (Glyphs, FontForge, FontLab, RoboFont, fontmake), in a ZIP.' },
 ];
 
-const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles }) => {
-  const project = doc.project;
-  const variable = isVariable(project);
-  const [preset, setPreset] = useState(() => localStorage.getItem(`gsx-export-${doc.id}`) || 'ttf');
-  const [stem, setStem] = useState(() => defaultFileStem(project));
-  const [hinting, setHinting] = useState(() => defaultHinting(project));
-  const [overlaps, setOverlaps] = useState(true);
+/** The choices made for this project last time: { preset, hinting, overlaps, stem }. Older ones are only the preset's id. */
+const lastChoices = (key) => {
+  try {
+    const kept = localStorage.getItem(key) || ''; const c = kept.startsWith('{') ? JSON.parse(kept) : { preset: kept };
+    return { ...c, preset: PRESETS.some(p => p.id === c.preset) ? c.preset : 'ttf' };
+  } catch { return { preset: 'ttf' }; }
+};
+
+const ALL = '*'; // every master, as one variable font
+
+/** `onInfo(page)` opens a page of Font info. */
+const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo }) => {
+  const main = doc.project;
+  const { masters, mainName } = useMemo(() => mastersOf(main), [main]);
+  const [which, setWhich] = useState(''); // the main master, another one by its name, or ALL
+  const joined = which === ALL;
+  // what is said below is of the master that goes in the file
+  const project = useMemo(() => (which && !joined ? masterFont(main, which) : main), [main, which, joined]);
+  const variable = joined || isVariable(project);
+  const [last] = useState(() => lastChoices(`gsx-export-${doc.id}`));
+  const [preset, setPreset] = useState(last.preset);
+  const [typed, setTyped] = useState(last.stem || null);
+  const usual = joined ? defaultFileStem(main, true) : defaultFileStem(project);
+  const stem = typed ?? usual;
+  const [wanted, setHinting] = useState(last.hinting);
+  const hinting = hintingChoices(project).includes(wanted) ? wanted : defaultHinting(project); // another master may not have the choice
+  const [overlaps, setOverlaps] = useState(last.overlaps !== false);
   const [busy, setBusy] = useState(false);
   const errors = issues.filter(i => i.severity === 'error');
   const live = project.glyphs.filter(g => !g.removed);
-  const empty = live.filter(g => !g.contours?.length && !g.components?.length && g.unicodes.length && !/[\p{Z}\p{Cf}\p{Cc}]/u.test(String.fromCodePoint(g.unicodes[0]))).length;
+  const empty = useMemo(() => undrawnChars(project).length, [project]); // as Progress counts them
+  const [leaveOut, setLeaveOut] = useState(!main.opened); // from a font that was opened nothing goes unasked
+  const copies = useMemo(() => formsToDraw(project), [project]); const drafts = useMemo(() => draftConjuncts(project), [project]);
+  const stay = useMemo(() => (joined ? stayingGlyphs(main).length : 0), [main, joined]);
+  const [oldName, setOldName] = useState(false);
+  useEffect(() => {
+    let live = true;
+    changedUnderOldName(doc, parseCff).then((yes) => { if (live) setOldName(yes); }).catch(() => {}); // an original that can't be read says nothing
+    return () => { live = false; };
+  }, [doc]);
+  const forms = useMemo(() => undrawnForms(project), [project]);
   const hidden = live.filter(g => g.meta?.noExport).length;
-  const overlapping = pathOpsReady() ? glyphsWithOverlaps(project).length : null;
+  const canTell = pathOpsReady();
+  const overlapping = useMemo(() => (canTell ? glyphsWithOverlaps(project).length : null), [project, canTell]);
   const otfVariable = preset === 'otf' && variable;
+
+  useEscape(() => { if (!busy) onClose(); });
+
+  // one stop for Tab, arrows to choose, as radio buttons do
+  const pickKeys = (e) => {
+    const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (!d || e.target.getAttribute('role') !== 'radio') return;
+    e.preventDefault();
+    const at = (PRESETS.findIndex(p => p.id === preset) + d + PRESETS.length) % PRESETS.length;
+    setPreset(PRESETS[at].id);
+    e.currentTarget.querySelectorAll('[role="radio"]')[at].focus();
+  };
 
   const go = async () => {
     setBusy(true);
-    localStorage.setItem(`gsx-export-${doc.id}`, preset);
+    try { localStorage.setItem(`gsx-export-${doc.id}`, JSON.stringify({ preset, hinting, overlaps, ...(which ? last.stem && { stem: last.stem } : stem.trim() && stem !== usual && { stem }) })); } catch { /* private mode, or full */ }
     const name = sanitizeFileName(stem) || 'font';
+    await new Promise((ok) => { setTimeout(ok, 30); }); // the button says "Building…" first
     try {
+      const font = joined ? buildFromMasters(main).project : project;
+      const out = leaveOut && preset !== 'ufo' ? withoutUndrawn(font) : font; const hints = joined ? 'keep' : hinting;
       if (preset === 'ufo') { const { blob, fileName, notes } = await buildUfoZip(project); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
-      else if (preset === 'web') { const { blob, fileName } = await buildWebKit(project, { stem: name, hinting }); saveAs(blob, fileName); }
+      else if (preset === 'web') { const { blob, fileName } = await buildWebKit(out, { stem: name, hinting: hints, compact: true }); saveAs(blob, fileName); }
       else {
-        const buf = await buildFontFile(project, { format: preset, hinting, compact: true, removeOverlaps: overlaps });
+        const buf = await buildFontFile(out, { format: preset, hinting: hints, compact: true, removeOverlaps: overlaps && !joined });
         saveAs(new Blob([buf], { type: `font/${preset}` }), `${name}.${preset}`);
       }
       toast.success('Downloaded.');
@@ -53,35 +105,54 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles }) => {
     finally { setBusy(false); }
   };
 
+  const saveProject = () => import('./gsxFile').then((m) => { m.downloadGsx(doc); onClose(); }).catch(err => toast.error(`The project could not be downloaded: ${err?.message || err}`));
+
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[7vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div role="dialog" aria-label="Export the font" className="w-full max-w-3xl rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
-        <div className="flex items-center px-4 h-11 border-b border-gray-100 dark:border-gray-800">
+      <DialogPanel role="dialog" aria-modal="true" aria-label="Export the font" className={cn(dialogFit, 'w-full max-w-3xl rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden')}>
+        <div className="shrink-0 flex items-center px-4 h-11 border-b border-gray-100 dark:border-gray-800">
           <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">Export the font</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="p-1 rounded text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-40"><X size={16} /></button>
         </div>
-        <div className="grid md:grid-cols-[15rem,1fr]">
-          <div className="p-2 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800 space-y-1" role="radiogroup" aria-label="What for">
+        <div className={cn(dialogBody, 'grid content-start md:grid-cols-[15rem,1fr]')}>
+          <div className="p-2 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800 space-y-1" role="radiogroup" aria-label="What for" onKeyDown={pickKeys}>
             {PRESETS.map(p => (
-              <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} onClick={() => setPreset(p.id)}
+              <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} tabIndex={preset === p.id ? 0 : -1} onClick={() => setPreset(p.id)}
                 className={cn('w-full flex gap-2.5 p-2.5 rounded-lg text-left', preset === p.id ? 'bg-brand-50 dark:bg-brand-950/60 ring-1 ring-brand-300 dark:ring-brand-700' : 'hover:bg-gray-50 dark:hover:bg-gray-800')}>
-                <p.icon size={17} className={cn('shrink-0 mt-0.5', preset === p.id ? 'text-brand-600 dark:text-brand-300' : 'text-gray-400')} />
+                <p.icon size={17} className={cn('shrink-0 mt-0.5', preset === p.id ? 'text-brand-600 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400')} />
                 <span><span className="block text-sm font-medium text-gray-900 dark:text-white">{p.label}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{p.text}</span></span>
               </button>
             ))}
             {!variable && onStyles && (
               <button type="button" onClick={onStyles} className="w-full flex gap-2.5 p-2.5 rounded-lg text-left hover:bg-gray-50 dark:hover:bg-gray-800">
-                <Bold size={17} className="shrink-0 mt-0.5 text-gray-400" />
+                <Bold size={17} className="shrink-0 mt-0.5 text-gray-500 dark:text-gray-400" />
                 <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Bold, Italic, whole family…</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">Make the other styles from this one and download them together.</span></span>
               </button>
             )}
+            <button type="button" onClick={saveProject} disabled={busy} className="w-full flex gap-2.5 p-2.5 rounded-lg text-left hover:bg-gray-50 dark:hover:bg-gray-800">
+              <Save size={17} className="shrink-0 mt-0.5 text-gray-500 dark:text-gray-400" />
+              <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Project file (.gsx)</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">To keep the project elsewhere, or move it to another computer.</span></span>
+            </button>
           </div>
           <div className="p-4 space-y-4">
+            {masters.length > 0 && (
+              <div>
+                <label className="block"><span className={labelCls}>Master</span>
+                  <select value={which} onChange={(e) => { setWhich(e.target.value); setTyped(e.target.value ? null : last.stem || null); }} className={cn(fieldCls, 'mt-0.5')}>
+                    <option value="">{mainName} (main)</option>
+                    {masters.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
+                    <option value={ALL}>All of them: one variable font</option>
+                  </select>
+                </label>
+                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">{joined || (!which && variable) ? 'Apps can pick every master, and every style between them, from this one file.' : `The file holds ${which || mainName} only. ${[mainName, ...masters.map(m => m.name)].filter(n => n !== (which || mainName)).join(', ')} can be downloaded on ${masters.length === 1 ? 'its' : 'their'} own, or all together as a variable font: choose it here.`}</p>
+              </div>
+            )}
             {preset !== 'ufo' && (
               <div className="grid sm:grid-cols-2 gap-3">
-                <label className="block"><span className={labelCls}>File name</span><input value={stem} onChange={(e) => setStem(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
-                <HintingField project={project} value={hinting} onChange={setHinting} format={preset} />
-                {preset !== 'web' && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
+                <label className="block"><span className={labelCls}>File name</span><input value={stem} onChange={(e) => setTyped(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
+                {!joined && <HintingField project={project} value={hinting} onChange={setHinting} format={preset} />}
+                {preset !== 'web' && !variable && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
+                {empty > 0 && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={leaveOut} onChange={(e) => setLeaveOut(e.target.checked)} className="rounded text-brand-600" /> Leave out the {plural(empty, 'character')} not drawn yet, so that apps show {empty === 1 ? 'it' : 'them'} in another font</label>}
               </div>
             )}
             <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-1.5 text-xs">
@@ -89,19 +160,25 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles }) => {
               {errors.length ? (
                 <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(errors.length, 'problem')} that will show in apps: {errors.map(e => e.title).join('; ')}. <button type="button" className="underline" onClick={onShowProblems}>Show the problems</button></span></div>
               ) : <div className="flex gap-2 text-emerald-700 dark:text-emerald-400"><CheckCircle2 size={14} className="shrink-0" /> No serious problems found.</div>}
-              {empty > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /> {plural(empty, 'character')} still have no drawing; they show as blank spaces.</div>}
-              {hidden > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(hidden, 'glyph')} marked “leave out of downloads” are left out.</div>}
-              {overlapping > 0 && preset !== 'ufo' && <div className="text-gray-600 dark:text-gray-400">{plural(overlapping, 'glyph')} have overlapping shapes{overlaps && preset !== 'web' ? ': they are merged in the file.' : '.'}</div>}
+              {empty > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /> {plural(empty, 'character')} still {empty === 1 ? 'has' : 'have'} no drawing{preset === 'ufo' ? '.' : leaveOut ? `; ${empty === 1 ? 'it is' : 'they are'} left out of the file.` : `; ${empty === 1 ? 'it shows as a blank space' : 'they show as blank spaces'} in text.`}</div>}
+              {copies.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(copies.length, 'form')} {copies.length === 1 ? 'is still a copy of its letter' : 'are still copies of their letters'}, made smaller: {copies.slice(0, 6).map(f => f.label).join(', ')}{copies.length > 6 ? '…' : ''}. In text {copies.length === 1 ? 'it looks' : 'they look'} wrong until you draw {copies.length === 1 ? 'it' : 'them'}.</span></div>}
+              {stay > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(stay, 'glyph')} {stay === 1 ? 'stays' : 'stay'} as in {mainName} in every style: {stay === 1 ? 'its' : 'their'} points differ between the masters, or no other master has {stay === 1 ? 'it' : 'them'}. Font info › Masters shows {stay === 1 ? 'it' : 'them'}.</span></div>}
+              {joined && preset === 'ufo' && <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /> A UFO holds one master. Download each master as its own UFO.</div>}
+              {oldName && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>It is still called {familyName(main)}, like the font it was made from. A computer that has {familyName(main)} may go on showing that one. {onInfo ? <button type="button" className="underline" onClick={() => onInfo('names')}>Give it another name</button> : 'Give it another name in Font info.'}</span></div>}
+              {forms.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(forms.length, 'glyph')} your rules put in the text {forms.length === 1 ? 'has' : 'have'} no drawing yet: {forms.slice(0, 6).map(g => g.meta?.conjunct?.text || g.name).join(', ')}{forms.length > 6 ? '…' : ''}. The letters stay as they are until {forms.length === 1 ? 'it is' : 'they are'} drawn.</span></div>}
+              {drafts.length > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(drafts.length, 'conjunct')} {drafts.length === 1 ? 'is a draft' : 'are drafts'}, better drawn by hand: {drafts.slice(0, 12).map(d => d.text).join(' ')}{drafts.length > 12 ? '…' : ''}. {drafts.length === 1 ? 'It has a shape of its own' : 'They have shapes of their own'}, which letters put together do not give.</div>}
+              {hidden > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(hidden, 'glyph')} marked “leave out of downloads” {hidden === 1 ? 'is' : 'are'} {preset === 'ufo' ? 'kept in the UFO, as it is a source to go on working from.' : 'left out.'}</div>}
+              {overlapping > 0 && preset !== 'ufo' && <div className="text-gray-600 dark:text-gray-400">{plural(overlapping, 'glyph')} {overlapping === 1 ? 'has' : 'have'} overlapping shapes{variable ? ': they are kept in a variable font.' : overlaps && preset !== 'web' ? ': they are merged in the file.' : '.'}</div>}
               {otfVariable && <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /> Variable fonts can be exported as TTF, WOFF2 or for websites only.</div>}
-              {project.source === 'cff' && preset === 'ttf' && <div className="text-gray-600 dark:text-gray-400">The outlines are turned into TrueType curves.</div>}
+              {doc.original && project.source === 'cff' && preset === 'ttf' && <div className="text-gray-600 dark:text-gray-400">The outlines are turned into TrueType curves.</div>}
             </div>
           </div>
         </div>
-        <div className="flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
+        <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button onClick={go} disabled={busy || otfVariable}><Download size={15} /> {busy ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
+          <Button onClick={go} disabled={busy || otfVariable || (joined && preset === 'ufo')}><Download size={15} /> {busy ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
         </div>
-      </div>
+      </DialogPanel>
     </div>
   );
 };

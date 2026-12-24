@@ -37,20 +37,23 @@ const AddField = ({ project, placeholder, onAdd, ariaLabel }) => {
  * point, and a mark is drawn with its point on the letter's. Dragging the mark moves the
  * letter's point.
  */
-const AnchorsMode = ({ project, apply, family }) => {
+/** `start`: the letter and mark to open with, { base, mark } by glyph name. */
+const AnchorsMode = ({ project, apply, family, start = null }) => {
   const classes = useMemo(() => project.anchors || [], [project.anchors]);
-  const [classId, setClassId] = useState(null);
+  const [classId, setClassId] = useState(() => (start && classes.findLast(c => c.marks?.[start.mark] && c.bases?.[start.base])?.id) || null);
   const cls = classes.find(c => c.id === classId) || classes[0] || null;
-  const markNames = cls ? Object.keys(cls.marks) : [];
-  const baseNames = cls ? Object.keys(cls.bases) : [];
-  const [markSel, setMarkSel] = useState(null);
-  const [baseSel, setBaseSel] = useState(null);
+  const gidOf = useMemo(() => { const m = new Map(); project.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); return m; }, [project.glyphs]);
+  // a group keeps the points of deleted glyphs (they may come back); only what is there can be shown
+  const inFont = (points) => Object.keys(points).filter(n => gidOf.has(n));
+  const markNames = cls ? inFont(cls.marks) : [];
+  const baseNames = cls ? inFont(cls.bases) : [];
+  const [markSel, setMarkSel] = useState(start?.mark || null);
+  const [baseSel, setBaseSel] = useState(start?.base || null);
   const mark = markNames.includes(markSel) ? markSel : markNames[0] || null;
   const base = baseNames.includes(baseSel) ? baseSel : baseNames[0] || null;
   const [newKind, setNewKind] = useState('base');
   const [sample, setSample] = useState('');
 
-  const gidOf = useMemo(() => { const m = new Map(); project.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); return m; }, [project.glyphs]);
   const fontAnchors = useMemo(() => readFontAnchors(project.raw.GPOS), [project.raw.GPOS]);
   const fontGroups = fontAnchors.length;
   const { anchorProblems } = useMemo(() => buildRuleTables(project), [project]);
@@ -76,7 +79,7 @@ const AnchorsMode = ({ project, apply, family }) => {
   };
   // A new mark keeps its present place on the group's first letter; a new letter keeps the present place of the group's first mark
   const addMarks = (p, c, names) => {
-    const firstBase = Object.keys(c.bases)[0];
+    const firstBase = inFont(c.bases)[0];
     const entries = names.filter(n => !c.marks[n]).map(n => {
       if (!firstBase) { const fp = fontAnchors.length ? fontPlacementAny(n, 'mark') : null; return [n, fp || [0, 0]]; }
       return [n, sub(c.bases[firstBase], currentOrigin(firstBase, n))];
@@ -84,7 +87,7 @@ const AnchorsMode = ({ project, apply, family }) => {
     return setAnchors(p, c.id, 'marks', entries);
   };
   const addBases = (p, c, names) => {
-    const firstMark = Object.keys(c.marks)[0];
+    const firstMark = inFont(c.marks)[0];
     const entries = names.filter(n => !c.bases[n]).map(n => [n, firstMark ? add(currentOrigin(n, firstMark), c.marks[firstMark]) : [project.glyphs[gidOf.get(n)]?.advance || 0, 0]]);
     return setAnchors(p, c.id, 'bases', entries);
   };
@@ -149,12 +152,13 @@ const AnchorsMode = ({ project, apply, family }) => {
     if (d?.last && (d.last[0] !== d.from[0] || d.last[1] !== d.from[1])) apply(p => setAnchors(p, cls.id, 'bases', [[base, d.last]]), `Moved ${label(project, mark)} on ${label(project, base)}`);
     setLive(null);
   };
+  const cancel = () => { drag.current = null; setLive(null); };
   const nudge = (e) => {
     const step = e.shiftKey ? 10 : 1;
     const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
     if (!d || !baseAt) return;
     e.preventDefault();
-    apply(p => setAnchors(p, cls.id, 'bases', [[base, add(baseAt, d)]]), `Moved ${label(project, mark)} on ${label(project, base)}`);
+    apply(p => setAnchors(p, cls.id, 'bases', [[base, add(p.anchors.find(c => c.id === cls.id)?.bases[base] || baseAt, d)]]), `Moved ${label(project, mark)} on ${label(project, base)}`, { merge: `nudge${cls.id}${base}` });
   };
   const setPoint = (role, name, axis, value) => {
     const cur = cls[role][name];
@@ -177,13 +181,13 @@ const AnchorsMode = ({ project, apply, family }) => {
           {classes.map(c => (
             <button key={c.id} type="button" onClick={() => setClassId(c.id)} aria-pressed={cls?.id === c.id}
               className={cn(chipCls, 'pr-2', cls?.id === c.id ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>
-              {c.name} <span className="text-gray-400">{Object.keys(c.marks).length}·{Object.keys(c.bases).length}</span>
+              {c.name} <span className="text-gray-500 dark:text-gray-400">{Object.keys(c.marks).length}·{Object.keys(c.bases).length}</span>
             </button>
           ))}
         </div>
         <div className="flex flex-wrap gap-1.5">
           {starts.flatMap(st => ['below', 'above'].filter(w => st[w].length).map(w => (
-            <Button key={`${st.id}-${w}`} size="sm" variant="outline" onClick={() => startScript(st, w)} title={`${st[w].length} marks and ${st.bases.length} letters`}>Start: {st.name} {w} ({st[w].slice(0, 3).map(n => { const g = project.glyphs[gidOf.get(n)]; return g?.unicodes?.[0] ? `◌${String.fromCodePoint(g.unicodes[0])}` : n; }).join(' ')})</Button>
+            <Button key={`${st.id}-${w}`} size="sm" variant="outline" onClick={() => startScript(st, w)} title={`${plural(st[w].length, 'mark')} and ${plural(st.bases.length, 'letter')}`}>Start: {st.name} {w} ({st[w].slice(0, 3).map(n => { const g = project.glyphs[gidOf.get(n)]; return g?.unicodes?.[0] ? `◌${String.fromCodePoint(g.unicodes[0])}` : n; }).join(' ')})</Button>
           )))}
           {fontGroups > 0 && <Button size="sm" variant="outline" onClick={importFont} title="Copy the font's own mark positions here to change them"><Download size={14} /> Bring in the font’s positions</Button>}
         </div>
@@ -202,7 +206,7 @@ const AnchorsMode = ({ project, apply, family }) => {
             <span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1 min-w-0 truncate max-sm:hidden">{cls.kind === 'mark' ? 'Marks on other marks' : 'Marks on letters'}</span><span className="flex-1 sm:hidden" />
             <Button variant="ghost" size="sm" onClick={() => { apply(p => removeAnchorClass(p, cls.id), `Removed the group “${cls.name}”`); setClassId(null); }}><Trash2 size={14} /> Remove group</Button>
           </div>
-          {problem && <p className="text-[11px] text-amber-600 dark:text-amber-400">{problem.message}</p>}
+          {problem && <p className="text-[11px] text-amber-700 dark:text-amber-400">{problem.message}</p>}
           <div className="grid md:grid-cols-2 gap-3">
             {[['marks', 'Marks', markNames, mark, setMarkSel, 'ু ূ ৃ or glyph names'], ['bases', cls.kind === 'mark' ? 'Marks they sit on' : 'Letters', baseNames, base, setBaseSel, cls.kind === 'mark' ? 'ু ্' : 'ক খ গ or কখগ']].map(([role, title, list, current, pick, ph]) => (
               <div key={role} className="space-y-1.5">
@@ -214,7 +218,7 @@ const AnchorsMode = ({ project, apply, family }) => {
                   {list.map(n => (
                     <span key={n} className={cn(chipCls, n === current ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/15' : 'border-gray-200 dark:border-gray-700')}>
                       <button type="button" onClick={() => pick(n)} aria-pressed={n === current} className="text-sm leading-6 text-gray-800 dark:text-gray-100" style={family ? { fontFamily: `"${family}", sans-serif` } : undefined} title={n}>{label(project, n)}</button>
-                      <button type="button" onClick={() => apply(p => setAnchors(p, cls.id, role, [[n, null]]), `Took ${label(project, n)} out of the group`)} aria-label={`Take ${n} out of the group`} className="p-0.5 rounded-full text-gray-400 hover:text-red-500"><X size={11} /></button>
+                      <button type="button" onClick={() => apply(p => setAnchors(p, cls.id, role, [[n, null]]), `Took ${label(project, n)} out of the group`)} aria-label={`Take ${n} out of the group`} className="p-0.5 rounded-full text-gray-500 dark:text-gray-400 hover:text-red-500"><X size={11} /></button>
                     </span>
                   ))}
                 </div>
@@ -235,8 +239,8 @@ const AnchorsMode = ({ project, apply, family }) => {
           </div>
           <div className="grid lg:grid-cols-[minmax(0,1fr)_14rem] gap-3">
             <svg ref={svgRef} viewBox={`${view.left} ${-view.top} ${vw} ${vh}`} className="w-full h-[min(52vh,420px)] touch-none select-none rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-100 dark:border-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-              tabIndex={0} role="img" aria-label={`${label(project, mark)} on ${label(project, base)}. Drag the mark, or use the arrow keys (Shift for 10 units).`} onKeyDown={nudge}
-              onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+              tabIndex={0} role="application" aria-label={`${label(project, mark)} on ${label(project, base)}. Drag the mark, or use the arrow keys (Shift for 10 units).`} onKeyDown={nudge}
+              onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}>
               <line x1={view.left} x2={view.right} y1={0} y2={0} className="stroke-gray-300 dark:stroke-gray-700" strokeWidth={stroke} />
               <rect x={0} y={-view.top} width={Math.max(1, project.glyphs[bGid].advance)} height={vh} className="fill-gray-100/70 dark:fill-gray-800/40" />
               <path d={glyphPath(project, bGid)} transform="scale(1 -1)" className="fill-gray-900 dark:fill-gray-100" />
@@ -250,12 +254,12 @@ const AnchorsMode = ({ project, apply, family }) => {
               </g>
             </svg>
             <div className="space-y-3 text-xs">
-              {[['bases', base, `Point on ${label(project, base)}`, 'text-sky-600 dark:text-sky-400'], ['marks', mark, `Point on ${label(project, mark)} (all letters)`, 'text-amber-600 dark:text-amber-400']].map(([role, name, title, tint]) => (
+              {[['bases', base, `Point on ${label(project, base)}`, 'text-sky-600 dark:text-sky-400'], ['marks', mark, `Point on ${label(project, mark)} (all letters)`, 'text-amber-700 dark:text-amber-400']].map(([role, name, title, tint]) => (
                 <div key={role}>
                   <span className={cn(labelCls, tint)}>{title}</span>
                   <div className="grid grid-cols-2 gap-1.5 mt-0.5">
                     {['X', 'Y'].map((ax, i) => (
-                      <label key={ax} className="flex items-center gap-1"><span className="text-gray-400 w-3">{ax}</span>
+                      <label key={ax} className="flex items-center gap-1"><span className="text-gray-500 dark:text-gray-400 w-3">{ax}</span>
                         <input key={`${role}${name}${cls[role][name]?.[i]}${role === 'bases' ? live?.at[i] ?? '' : ''}`} type="number" defaultValue={role === 'bases' && live ? live.at[i] : cls[role][name][i]} onBlur={(e) => setPoint(role, name, i, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={fieldCls} aria-label={`${title}, ${ax}`} />
                       </label>
                     ))}
@@ -293,7 +297,7 @@ const AnchorsMode = ({ project, apply, family }) => {
       {cls && (
         <div className={cn(panelCls, 'p-4 space-y-2')}>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Try it</h3>
-          <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder={text || 'Type letters with marks: কু गृ é بِ'} aria-label="Text to try" className={fieldCls} />
+          <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder={text || 'Type letters with marks: কু गृ é بِ'} aria-label="Text to try" dir="auto" className={fieldCls} />
           {text && <div className="text-gray-900 dark:text-gray-100 break-words" style={{ fontFamily: family ? `"${family}"` : undefined, fontSize: 48, lineHeight: 1.6 }}>{text}</div>}
           <p className="text-[11px] text-gray-500 dark:text-gray-400">Shown with the font as it is now, your positions included.</p>
         </div>

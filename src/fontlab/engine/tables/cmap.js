@@ -1,6 +1,7 @@
 // cmap: read every Unicode mapping into one Map (code point → glyph id), write formats 4 and 12.
 
 import { Reader, Writer } from '../binary';
+import { MAC_ROMAN } from './name';
 
 const readSubtable = (bytes, at, map) => {
   const r = new Reader(bytes, at);
@@ -35,6 +36,10 @@ const readSubtable = (bytes, at, map) => {
       const s = r.u32(); const e = r.u32(); const g = r.u32();
       for (let c = s; c <= e && c - s < 0x110000; c++) { const gid = format === 12 ? g + (c - s) : g; if (gid && !map.has(c)) map.set(c, gid); }
     }
+  } else if (format === 10) {
+    r.u16(); r.u32(); r.u32();
+    const first = r.u32(); const n = r.u32();
+    for (let i = 0; i < n && r.pos + 2 <= bytes.length; i++) { const g = r.u16(); if (g && !map.has(first + i)) map.set(first + i, g); }
   } else if (format === 6) {
     r.u16(); r.u16();
     const first = r.u16(); const n = r.u16();
@@ -69,18 +74,33 @@ export const readCmap = (bytes) => {
     uvs = bytes.slice(v.off, v.off + len);
   }
   // Old Mac-only fonts
-  if (!map.size) { const mac = recs.find(x => x.p === 1 && x.e === 0); if (mac) readSubtable(bytes, mac.off, map); }
+  if (!map.size) {
+    const mac = recs.find(x => x.p === 1 && x.e === 0); const codes = new Map();
+    if (mac) readSubtable(bytes, mac.off, codes);
+    codes.forEach((gid, c) => { const cp = c < 256 ? MAC_ROMAN[c].codePointAt(0) : c; if (!map.has(cp)) map.set(cp, gid); });
+  }
   return { map, symbol, uvs };
 };
 
-const format4 = (entries) => {
-  const bmp = entries.filter(([c]) => c <= 0xFFFF);
+/** Runs of characters with glyph ids in a row; with `lists`, short runs side by side share one list of ids. */
+const segmentsOf = (bmp, lists) => {
   const segs = [];
   for (const [c, g] of bmp) {
     const last = segs[segs.length - 1];
     if (last && c === last.end + 1 && g === last.gEnd + 1) { last.end = c; last.gEnd = g; }
     else segs.push({ start: c, end: c, g, gEnd: g });
   }
+  if (!lists) return segs;
+  const out = [];
+  const ids = (s) => s.list || Array.from({ length: s.end - s.start + 1 }, (_, i) => s.g + i);
+  segs.forEach(s => {
+    const last = out[out.length - 1]; const short = s.end - s.start < 4;
+    if (last?.short && short && last.end + 1 === s.start) { last.list = ids(last); last.list.push(...ids(s)); last.end = s.end; } else out.push({ ...s, short });
+  });
+  return out;
+};
+const format4 = (entries, lists = false) => {
+  const segs = segmentsOf(entries.filter(([c]) => c < 0xFFFF), lists);
   segs.push({ start: 0xFFFF, end: 0xFFFF, g: 1, gEnd: 1 });
   const n = segs.length;
   let pow = 1; let log = 0; while (pow * 2 <= n) { pow *= 2; log++; }
@@ -88,8 +108,10 @@ const format4 = (entries) => {
   w.u16(4).u16(0).u16(0).u16(n * 2).u16(pow * 2).u16(log).u16(n * 2 - pow * 2);
   segs.forEach(s => w.u16(s.end)); w.u16(0);
   segs.forEach(s => w.u16(s.start));
-  segs.forEach(s => w.u16(s.start === 0xFFFF ? 1 : (s.g - s.start) & 0xFFFF));
-  segs.forEach(() => w.u16(0));
+  segs.forEach(s => w.u16(s.start === 0xFFFF ? 1 : s.list ? 0 : (s.g - s.start) & 0xFFFF));
+  let listed = 0; // ids written so far; an offset counts from its own place in this array
+  segs.forEach((s, i) => { w.u16(s.list ? (n - i + listed) * 2 : 0); listed += s.list?.length || 0; });
+  segs.forEach(s => s.list?.forEach(g => w.u16(g)));
   const out = w.toBytes();
   if (out.length > 65535) return null;
   new DataView(out.buffer).setUint16(2, out.length);
@@ -109,15 +131,47 @@ const format12 = (entries) => {
   return w.toBytes();
 };
 
+/** Variation sequences (format 14) as [selector, character, glyph id], the id null where the character keeps its usual glyph. */
+export const readUvs = (bytes) => {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const out = []; const u24 = (q) => (v.getUint8(q) << 16) | v.getUint16(q + 1);
+  for (let i = 0, n = v.getUint32(6); i < n; i++) {
+    const at = 10 + i * 11; const vs = u24(at); const usual = v.getUint32(at + 3); const other = v.getUint32(at + 7);
+    if (usual) for (let k = 0, m = v.getUint32(usual); k < m; k++) { const q = usual + 4 + k * 4; for (let c = 0; c <= v.getUint8(q + 3); c++) out.push([vs, u24(q) + c, null]); }
+    if (other) for (let k = 0, m = v.getUint32(other); k < m; k++) { const q = other + 4 + k * 5; out.push([vs, u24(q), v.getUint16(q + 3)]); }
+  }
+  return out;
+};
+/** The same back as a subtable, or null when there is none. */
+export const writeUvs = (list) => {
+  if (!list.length) return null;
+  const by = new Map(); list.forEach(([vs, cp, gid]) => (by.get(vs) || by.set(vs, []).get(vs)).push([cp, gid]));
+  const all = [...by].sort((a, b) => a[0] - b[0]); const w = new Writer(1024);
+  w.u16(14).u32(0).u32(all.length); const rec = all.map(([vs]) => { w.u24(vs); const at = w.pos; w.u32(0).u32(0); return at; });
+  all.forEach(([, entries], i) => {
+    entries.sort((a, b) => a[0] - b[0]); const usual = entries.filter(([, g]) => g === null); const other = entries.filter(([, g]) => g !== null);
+    if (usual.length) {
+      const runs = []; usual.forEach(([c]) => { const last = runs[runs.length - 1]; if (last && c === last[0] + last[1] + 1 && last[1] < 255) last[1]++; else runs.push([c, 0]); });
+      w.setU32(rec[i], w.pos); w.u32(runs.length); runs.forEach(([c, more]) => w.u24(c).u8(more));
+    }
+    if (other.length) { w.setU32(rec[i] + 4, w.pos); w.u32(other.length); other.forEach(([c, g]) => w.u24(c).u16(g)); }
+  });
+  w.setU32(2, w.pos);
+  return w.toBytes();
+};
+
 /** @param {Map<number, number>} map  @param {{ symbol?: boolean, uvs?: Uint8Array|null }} opts */
 export const writeCmap = (map, { symbol = false, uvs = null } = {}) => {
   const entries = [...map.entries()].filter(([c, g]) => g > 0 && c >= 0 && c <= 0x10FFFF).sort((a, b) => a[0] - b[0]);
-  const needs12 = entries.some(([c]) => c > 0xFFFF);
-  let f4 = format4(entries);
+  let needs12 = entries.some(([c]) => c > 0xFFFF);
+  let f4 = format4(entries) || format4(entries, true);
+  if (!f4) { // more than this format can hold: as many characters as fit, and all of them in format 12
+    needs12 = true;
+    let lo = 0; let hi = entries.length;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; const t = format4(entries.slice(0, mid), true); if (t) { lo = mid; f4 = t; } else hi = mid; }
+  }
   const subtables = [];
-  if (!f4 || needs12) {
+  if (needs12) {
     const f12 = format12(entries);
-    if (!f4) f4 = format4(entries.slice(0, 1));
     subtables.push({ p: 0, e: 4, data: f12 }, { p: 3, e: 10, data: f12 });
   }
   if (symbol) subtables.push({ p: 3, e: 0, data: f4 });

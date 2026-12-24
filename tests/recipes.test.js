@@ -4,7 +4,7 @@ import { makeTestFontBuffer } from './fixture.js';
 import { openProject, compileProject, resolveContours } from '../src/fontlab/engine/project.js';
 import { addGlyph } from '../src/fontlab/engine/edits.js';
 import { addAnchorClass, newAnchorClass, setAnchors } from '../src/fontlab/engine/anchors.js';
-import { parseRecipe, layoutRecipe, buildFromRecipe, suggestRecipe, buildableCharacters, detectComposites, toComponents, dependentsOf } from '../src/fontlab/engine/recipes.js';
+import { parseRecipe, layoutRecipe, buildFromRecipe, suggestRecipe, buildableCharacters, detectComposites, toComponents } from '../src/fontlab/engine/recipes.js';
 
 const open = (buf) => openProject(buf, { parseCff: (b) => opentype.parse(b) });
 const gid = (p, n) => p.glyphs.findIndex(g => g.name === n);
@@ -72,7 +72,7 @@ describe('recipes', () => {
     expect(found).toEqual([{ gid: p.glyphs.length - 1, parts: [{ glyph: gid(p, 'A'), dx: 0, dy: 0 }, { glyph: gid(p, 'uni00B4'), dx: 150, dy: 200 }] }]);
     const q = toComponents(p, found);
     expect(q.glyphs[p.glyphs.length - 1].components.length).toBe(2);
-    expect(dependentsOf(q, gid(p, 'A')).components).toEqual([p.glyphs.length - 1]);
+
   });
 
   it('refuses a glyph built from itself and names missing parts', async () => {

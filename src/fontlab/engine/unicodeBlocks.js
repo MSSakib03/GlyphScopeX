@@ -1,6 +1,6 @@
 // Unicode blocks, for building or growing a font block by block (like FontLab's Font Map or the
 // categories of Glyphs' sidebar), for any script. The block list itself lives in src/blocks.js
-// (every block of Unicode 16.0 and the newer ones, planes 0 to 16); which code points are
+// (every block of Unicode 17.0, planes 0 to 16); which code points are
 // assigned characters comes from the browser's own Unicode data (\p{Cn}), so no table is needed.
 
 import { UNICODE_BLOCKS as BLOCKS } from '../../blocks';

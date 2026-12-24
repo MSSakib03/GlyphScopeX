@@ -1,5 +1,8 @@
 // A picture that shows the font: posters set in the font itself, drawn on a canvas.
 
+import { mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
+import { letterOrder } from './glyphSets';
+
 export const SIZES = [{ id: 'post', name: 'Post 4:5', w: 1080, h: 1350 }, { id: 'square', name: 'Square', w: 1080, h: 1080 }, { id: 'wide', name: 'Wide 16:9', w: 1600, h: 900 }, { id: 'a4', name: 'Page (A4)', w: 1240, h: 1754 }];
 export const LAYOUTS = [{ id: 'letter', name: 'One big letter' }, { id: 'words', name: 'Words' }, { id: 'grid', name: 'All letters' }, { id: 'text', name: 'Text in sizes' }];
 export const COLOURS = [['#F6F1E7', '#1C1917', '#B4532A'], ['#12263F', '#F4F1EA', '#E9B949'], ['#FFFFFF', '#111827', '#2563EB'], ['#173F35', '#F2F5EC', '#E8A87C'], ['#F2C14E', '#1F1A17', '#A3320B'], ['#1B1B1E', '#F5F5F5', '#EF476F']];
@@ -21,7 +24,7 @@ export const drawPoster = (canvas, { family, layout, size, colours: [paper, ink,
   ctx.fillStyle = accent; ctx.fillRect(m, m + 42 * u, w - m * 2, 3 * u); ctx.fillStyle = ink; ctx.direction = rtl ? 'rtl' : 'ltr'; if (rtl) ctx.textAlign = 'left';
   const top = m + 80 * u; const room = foot - top - (credit ? 50 * u : 0); const width = w - m * 2; ctx.direction = rtl ? 'rtl' : 'ltr'; ctx.textAlign = 'left'; const start = () => { ctx.textAlign = rtl ? 'right' : 'left'; return rtl ? w - m : m; };
   if (layout === 'letter') {
-    const one = segs(text.trim())[0] || title[0]; const big = room * (letters.length ? 0.74 : 1); ctx.fillStyle = accent; ctx.font = font(fit(ctx, font, one, width, big * 0.96, h * 2)); ctx.direction = 'ltr'; centred(ctx, one, w / 2, top, big);
+    const one = segs(text.trim())[0] || segs(title.trim())[0] || ''; const big = room * (letters.length ? 0.74 : 1); ctx.fillStyle = accent; ctx.font = font(fit(ctx, font, one, width, big * 0.96, h * 2)); ctx.direction = 'ltr'; centred(ctx, one, w / 2, top, big);
     if (letters.length) { ctx.fillStyle = ink; const n = Math.min(letters.length, 18); const cell = width / Math.ceil(n / 2); ctx.font = font(Math.min(cell * 0.6, room * 0.09)); letters.slice(0, n).forEach((c, i) => centred(ctx, c, m + cell * ((i % Math.ceil(n / 2)) + 0.5), top + big + room * 0.02 + Math.floor(i / Math.ceil(n / 2)) * room * 0.12, room * 0.12)); }
   } else if (layout === 'words') {
     const words = text.trim().split(/\s+/).slice(0, 6); const row = room / words.length; words.forEach((word, i) => { ctx.fillStyle = i % 2 ? accent : ink; ctx.font = font(fit(ctx, font, word, width, row * 0.8, h)); const b = ctx.measureText(word); const x = start(); ctx.fillText(word, x, top + row * i + row / 2 + (b.actualBoundingBoxAscent - b.actualBoundingBoxDescent) / 2); });
@@ -35,3 +38,11 @@ export const drawPoster = (canvas, { family, layout, size, colours: [paper, ink,
   return canvas;
 };
 export { segs as clustersOf };
+
+const MOST = 220;
+/** The letters a poster shows, the font's own script first; when they are too many, that script alone. */
+export const posterLetters = (p) => {
+  const all = letterOrder(p).map(i => p.glyphs[i]).filter(g => g.contours?.length && g.unicodes.some(cp => /[\p{Lo}\p{Lu}\p{Ll}]/u.test(String.fromCodePoint(cp))));
+  const main = mainScriptOf(p); const own = all.filter(g => scriptOf(g.unicodes[0]) === main);
+  return (all.length <= MOST ? [...own, ...all.filter(g => !own.includes(g))] : own.length ? own : all).slice(0, MOST).map(g => String.fromCodePoint(g.unicodes[0]));
+};

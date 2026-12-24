@@ -12,7 +12,7 @@ const win = () => (typeof window === 'undefined' ? null : window);
 const load = () => { try { const v = JSON.parse(win()?.sessionStorage.getItem(STORE) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
 
 export const createTrail = (w = win()) => {
-  let entries = load(); let at = -1; let onGo = null; let landing = false; let last = 0;
+  let entries = load(); let at = -1; let onGo = null; let landing = false; let last = 0; let onWay = null;
   const stops = []; const subs = new Set();
   const save = () => { try { w.sessionStorage.setItem(STORE, JSON.stringify(entries.map((e, i) => (i < entries.length - 150 ? null : e)))); } catch { /* private window: only labels are lost after a reload */ } };
   const tell = () => { save(); subs.forEach(f => f()); };
@@ -21,30 +21,38 @@ export const createTrail = (w = win()) => {
   const push = (e) => { entries = entries.slice(0, at + 1); entries.push(e); at = entries.length - 1; write('pushState'); };
   const skipped = (e) => !e || e.skip;
 
-  /** Say where one is now. A new place becomes a step; `soft` ones in quick succession become one. */
+  /** Say where one is now. A new place becomes a step; `soft` ones in quick succession become one, and what a `blank` page picks to show by itself is the same step. */
   const record = (place) => {
+    onWay = null;
     const cur = here(); const now = Date.now();
     if (!cur) { entries.push({ ...place, base: true }); at = entries.length - 1; write('replaceState'); last = now; tell(); return; }
     if (cur.key === place.key && !cur.skip) { entries[at] = { ...place, base: cur.base }; landing = false; save(); return; }
-    if (landing || cur.skip || (place.soft && cur.soft && now - last < 700)) entries[at] = { ...place, base: cur.base };
+    if (landing || cur.skip || (place.soft && cur.soft && now - last < 700) || (cur.blank && cur.tab?.id === place.tab?.id)) entries[at] = { ...place, base: cur.base };
     else push({ ...place });
     landing = false; last = now; tell();
   };
+  const covered = () => stops.length > 0 && !!entries[at]?.skip; // something is open and nothing was visited since: Back closes it
   const step = (dir) => { // the nearest place that way, over what was closed since
     let i = at + dir; while (i >= 0 && i < entries.length && skipped(entries[i])) i += dir;
     if (dir < 0) for (let k = at; k > i; k--) if (entries[k]?.base) return null;
     if (dir > 0) for (let k = at + 1; k <= i; k++) if (entries[k]?.base) return null;
     return entries[i] && !skipped(entries[i]) ? i : null;
   };
-  const go = (dir) => { const i = step(dir); if (i === null) return false; w.history.go(stops.length && dir < 0 ? -1 : i - at); return true; };
+  const go = (dir) => { const i = step(dir); if (i === null) return false; w.history.go(dir < 0 && covered() ? -1 : i - at); return true; };
   const jump = (i) => { if (i !== at && entries[i]) w.history.go(i - at); };
 
   const onPop = (e) => {
     const to = e.state?.gsx; if (to === undefined || to === null) return;
-    const dir = to < at ? -1 : 1; const from = entries[at];
-    if (stops.length && dir < 0) { const s = stops[stops.length - 1]; at = to; s.popped = true; s.close(); tell(); return; }
+    const dir = to < at ? -1 : 1; let i0 = at; while (i0 > 0 && skipped(entries[i0])) i0--;
+    const from = onWay || entries[i0]; onWay = null; // the place on screen (also while an empty step is passed over)
     at = to; const place = entries[to];
-    if (skipped(place) || (from && place.key === from.key)) { const i = step(dir); if (i !== null) { w.history.go(i - at); return; } }
+    if (stops.length && dir < 0) {
+      // what was opened after the place one goes back to closes; places visited while it was open are steps of their own
+      const over = stops.filter(s => (s.at ?? Infinity) > to).reverse();
+      over.forEach((s) => { stops.splice(stops.indexOf(s), 1); s.popped = true; s.close(); });
+      if (over.length) { if (!skipped(place) && from && place.key !== from.key) { landing = true; onGo?.(place); } tell(); return; }
+    }
+    if (skipped(place) || (from && place.key === from.key)) { const i = step(dir); if (i !== null) { onWay = from || null; w.history.go(i - at); return; } }
     if (!skipped(place)) { landing = true; onGo?.(place); }
     tell();
   };
@@ -66,7 +74,7 @@ export const createTrail = (w = win()) => {
     };
   };
   const list = () => { const out = []; let i = at; while (i > 0 && !entries[i]?.base && entries[i - 1]) i--; for (; i < entries.length && !(i > at && entries[i]?.base); i++) if (!skipped(entries[i])) out.push({ i, label: entries[i].label, now: i === at }); return out; };
-  return { record, back: () => go(-1), forward: () => go(1), jump, start, open, list, labelAt: (dir) => { if (dir < 0 && stops.length) return ''; const i = step(dir); return i === null ? null : entries[i].label; }, subscribe: (f) => { subs.add(f); return () => subs.delete(f); } };
+  return { record, back: () => go(-1), forward: () => go(1), jump, start, open, list, labelAt: (dir) => { if (dir < 0 && covered()) return ''; const i = step(dir); return i === null ? null : entries[i].label; }, subscribe: (f) => { subs.add(f); return () => subs.delete(f); } };
 };
 
 export const trail = win() ? createTrail() : null;

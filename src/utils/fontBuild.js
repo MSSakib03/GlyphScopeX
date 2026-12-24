@@ -6,10 +6,17 @@ import { createSubset, getVariedGlyph, renameSfnt, getEmbeddingPermissions, code
 /** 'OTTO' = CFF outlines (→ .otf), otherwise TrueType (→ .ttf) */
 export const isCffData = (buffer) => new DataView(buffer).getUint32(0) === 0x4F54544F;
 
+// "0980 - 09FF" → "0980-09FF", so a range with spaces stays one token
+const rangeTokens = (ranges) => (ranges || '').replace(/\s*(-|–|\.\.)\s*/g, '$1').split(/[\s,;]+/).filter(Boolean)
+  .map(token => ({ token, m: /^(?:u\+)?([0-9a-f]{1,6})(?:(?:-|–|\.\.)(?:u\+)?([0-9a-f]{1,6}))?$/i.exec(token) }));
+/** The parts of typed ranges that are not code points or ranges, to tell the person about ("0980-09FG"). */
+export const badRangeTokens = (ranges) => rangeTokens(ranges).filter(t => !t.m).map(t => t.token);
+
 /**
  * Code points from typed text plus ranges such as "0980-09FF, U+0041".
  * With `available` (the font's own code points), ranges keep just those, however wide the
- * range; without it, each range is limited to its first 0x30000 code points.
+ * range; without it, each range is limited to its first 0x30000 code points. Parts that are not
+ * a range are left out (see badRangeTokens).
  */
 export const parseSubsetCodePoints = (text, ranges, available = null) => {
   const cps = new Set();
@@ -17,9 +24,7 @@ export const parseSubsetCodePoints = (text, ranges, available = null) => {
   // breaks and tabs, and ignore text that is only whitespace.
   const chars = Array.from(text || '');
   if (chars.some(ch => ch.trim())) chars.forEach(ch => { if (!/[\n\r\t]/.test(ch)) cps.add(ch.codePointAt(0)); });
-  // "0980 - 09FF" → "0980-09FF", so a range with spaces stays one token
-  (ranges || '').replace(/\s*(-|–|\.\.)\s*/g, '$1').split(/[\s,;]+/).filter(Boolean).forEach(token => {
-    const m = /^(?:u\+)?([0-9a-f]{1,6})(?:(?:-|–|\.\.)(?:u\+)?([0-9a-f]{1,6}))?$/i.exec(token);
+  rangeTokens(ranges).forEach(({ m }) => {
     if (!m) return;
     const a = parseInt(m[1], 16);
     const b = m[2] ? parseInt(m[2], 16) : a;

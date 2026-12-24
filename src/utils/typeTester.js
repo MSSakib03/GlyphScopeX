@@ -21,6 +21,13 @@ const graphemes = (s) => {
   return Array.from(s);
 };
 
+// Where a line may break: spaces, but not the no-break ones (U+00A0, U+2007, U+202F, U+FEFF),
+// and the zero-width space that Khmer, Thai or Lao text puts between words
+const BREAKS = '\\t\\n\\v\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200B\\u2028\\u2029\\u205F\\u3000';
+const WORDS = new RegExp(`[^${BREAKS}]+[${BREAKS}]*|[${BREAKS}]+`, 'g');
+const IS_BREAK = new RegExp(`[${BREAKS}]`);
+const trimBreaks = (s) => { let n = s.length; while (n && IS_BREAK.test(s[n - 1])) n--; return s.slice(0, n); };
+
 /**
  * Word-wrap each line of `text` so that no line is wider than `maxWidth`, as measured by
  * `measure(string) → width`. A word wider than a whole line is broken between characters.
@@ -31,27 +38,30 @@ export const wrapLines = (text, maxWidth, measure) => {
   String(text).split(/\r?\n/).forEach((para) => {
     if (!(maxWidth > 0) || measure(para) <= maxWidth) { out.push(para); return; }
     // Words with the spaces after them, so that spacing is kept as typed
-    const words = para.match(/\S+\s*|\s+/g) || [''];
+    const words = para.match(WORDS) || [''];
     let line = '';
     words.forEach((word) => {
       const candidate = line + word;
-      if (!line || measure(candidate.trimEnd()) <= maxWidth) {
+      if (!line || measure(trimBreaks(candidate)) <= maxWidth) {
         line = candidate;
+      } else if (!trimBreaks(line)) {
+        // only the spaces at the start so far: no empty line for them
+        line = measure(trimBreaks(word)) <= maxWidth ? word : candidate;
       } else {
-        out.push(line.trimEnd());
+        out.push(trimBreaks(line));
         line = word;
       }
       // A single word that is too wide on its own: break it between characters
-      if (measure(line.trimEnd()) > maxWidth) {
+      if (measure(trimBreaks(line)) > maxWidth) {
         let piece = '';
         graphemes(line).forEach((g) => {
-          if (piece && measure((piece + g).trimEnd()) > maxWidth) { out.push(piece.trimEnd()); piece = ''; }
+          if (piece && measure(trimBreaks(piece + g)) > maxWidth) { out.push(trimBreaks(piece)); piece = ''; }
           piece += g;
         });
         line = piece;
       }
     });
-    out.push(line.trimEnd());
+    out.push(trimBreaks(line));
   });
   return out;
 };
@@ -64,8 +74,8 @@ export const wrapLines = (text, maxWidth, measure) => {
 export const DEFAULT_ON_FEATURES = new Set([
   'abvf', 'abvm', 'abvs', 'akhn', 'blwf', 'blwm', 'blws', 'calt', 'ccmp', 'cfar', 'cjct', 'clig', 'curs', 'dist',
   'fin2', 'fin3', 'fina', 'half', 'haln', 'init', 'isol', 'kern', 'liga', 'ljmo', 'locl', 'ltra', 'ltrm', 'mark',
-  'med2', 'medi', 'mkmk', 'mset', 'nukt', 'pref', 'pres', 'pstf', 'psts', 'rclt', 'rkrf', 'rlig', 'rphf', 'rtla',
-  'rtlm', 'tjmo', 'vatu', 'vjmo',
+  'med2', 'medi', 'mkmk', 'mset', 'nukt', 'pref', 'pres', 'pstf', 'psts', 'rand', 'rclt', 'rkrf', 'rlig', 'rphf', 'rtla',
+  'rtlm', 'rvrn', 'tjmo', 'vatu', 'vjmo',
 ]);
 
 // Features that a script's shaping needs (conjuncts, joining, mark placement). Turning one off
@@ -74,7 +84,7 @@ const SHAPING_FEATURES = new Set([
   'abvf', 'abvm', 'abvs', 'akhn', 'blwf', 'blwm', 'blws', 'ccmp', 'cfar', 'cjct', 'curs', 'dist', 'fin2', 'fin3',
   'fina', 'half', 'haln', 'init', 'isol', 'ljmo', 'locl', 'ltra', 'ltrm', 'mark', 'med2', 'medi', 'mkmk', 'mset',
   'nukt', 'pref', 'pres', 'pstf', 'psts', 'rclt', 'rkrf', 'rlig', 'rphf', 'rtla', 'rtlm', 'tjmo', 'vatu', 'vjmo',
-  'vert', 'vrt2', 'vkrn', 'vpal', 'valt', 'vhal', 'aalt', 'size',
+  'vert', 'vrt2', 'vkrn', 'vpal', 'valt', 'vhal', 'aalt', 'size', 'rvrn',
 ]);
 export const isShapingFeature = (tag) => SHAPING_FEATURES.has(tag);
 
@@ -100,7 +110,7 @@ const FEATURE_NAMES = {
   haln: 'Halant forms', init: 'Initial forms', medi: 'Medial forms', fina: 'Terminal forms', isol: 'Isolated forms',
   curs: 'Cursive positioning', abvm: 'Above-base mark positioning', blwm: 'Below-base mark positioning',
   dist: 'Distances', cjct: 'Conjunct forms', vatu: 'Vattu variants', rkrf: 'Rakar forms', pref: 'Pre-base forms',
-  cfar: 'Conjunct form after ro', aalt: 'Access all alternates', size: 'Optical size',
+  rvrn: 'Required variation alternates', cfar: 'Conjunct form after ro', aalt: 'Access all alternates', size: 'Optical size',
 };
 
 /** A readable name for a feature tag; `fontName` is the name the font itself gives (stylistic sets). */
@@ -127,6 +137,9 @@ export const featureString = (choices, available = null) => Object.keys(choices 
   .map(tag => `${tag}=${choices[tag] ? 1 : 0}`)
   .join(' ');
 
+/** The feature string for spaced-out text: like CSS letter spacing, it turns the common ligatures off. */
+export const spacedFeatures = (feats, spacing) => (spacing ? ['liga=0', 'clig=0', feats].filter(Boolean).join(' ') : feats);
+
 /** The same choices for CSS (SVG text export): "'liga' 0, 'ss01' 1". */
 export const featureCss = (choices, available = null) => featureString(choices, available)
   .split(' ').filter(Boolean)
@@ -149,9 +162,23 @@ export const isColorFont = (buffer) => {
   return false;
 };
 
+/** Whether an open font has colours that only the browser draws: gradients (COLR version 1), SVG drawings or bitmaps. */
+export const colorsUnseen = (f) => !!f?.buffer && !f.color && isColorFont(f.buffer);
+export const COLORS_UNSEEN = 'This font has colours of its own (gradients, SVG drawings or bitmaps) that are not drawn on the glyph pages: its glyphs show, and download, in one colour. The Type Tester shows them in colour.';
+
 // ---------------------------------------------------------------------------
 // Text
 // ---------------------------------------------------------------------------
+
+/**
+ * Text without control characters, which fonts have no glyph for and SVG files may not hold:
+ * the line breaks of other apps (Word's U+000B, U+2028) become new lines, tabs and the rest a space.
+ */
+// eslint-disable-next-line no-control-regex
+export const plainText = (text) => String(text).replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n').replace(/[\0-\x09\x0E-\x1F\x7F-\x9F]/g, ' ');
+
+// Letters whose capital at the start of a word is not their capital in all-capital text
+const TITLE_FORMS = { 'ǆ': 'ǅ', 'ǉ': 'ǈ', 'ǌ': 'ǋ', 'ǳ': 'ǲ', 'ŉ': 'ʼN' };
 
 /** The text in the case chosen: 'none' (as typed), 'upper', 'lower' or 'title'. */
 export const applyCase = (text, mode, language = '') => {
@@ -161,9 +188,13 @@ export const applyCase = (text, mode, language = '') => {
   try { lang = language ? Intl.getCanonicalLocales(language)[0] : undefined; } catch { lang = undefined; }
   const up = (x) => x.toLocaleUpperCase(lang);
   const low = (x) => x.toLocaleLowerCase(lang);
+  // a ligature or ß grows into several letters, of which only the first is a capital: ﬁne → Fine
+  const first = (ch) => { if (TITLE_FORMS[ch]) return TITLE_FORMS[ch]; const [head, ...rest] = up(ch); return head + low(rest.join('')); };
   if (mode === 'upper') return up(t);
   if (mode === 'lower') return low(t);
-  if (mode === 'title') return low(t).replace(/(^|[^\p{L}\p{M}\p{N}'’])(\p{L})/gu, (m, before, ch) => before + up(ch));
+  // An apostrophe between letters is inside the word; one before it is a quote. Georgian has no capitals
+  // inside running text (Mtavruli is for whole words only).
+  if (mode === 'title') return low(t).replace(/[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu, (word) => { const [ch] = word; return /\p{L}/u.test(ch) && !/\p{Script=Georgian}/u.test(ch) ? first(ch) + word.slice(ch.length) : word; });
   return t;
 };
 
@@ -179,13 +210,15 @@ export const missingChars = (text, hasChar) => {
   return out;
 };
 
-/** "12, 16 24" → [12, 16, 24]: sizes from 1 to 2000 px, at most 20, in the order typed. */
-export const parseSizes = (input) => String(input)
-  .split(/[\s,;]+/)
-  .map(Number)
+const sizeWords = (input) => String(input).split(/[\s,;]+/).filter(w => w && !/^px$/i.test(w));
+/** "12, 16px 24" → [12, 16, 24]: sizes from 1 to 2000 px, at most 20, in the order typed. */
+export const parseSizes = (input) => sizeWords(input)
+  .map(w => (/^[\d.]+(px)?$/i.test(w) ? parseFloat(w) : NaN))
   .filter(n => Number.isFinite(n) && n >= 1 && n <= 2000)
   .map(n => Math.round(n * 10) / 10)
   .slice(0, 20);
+/** How many of the sizes typed are not used. */
+export const unusedSizes = (input) => sizeWords(input).length - parseSizes(input).length;
 
 /**
  * Baselines of rows of text that may differ in size, from the top of the block.
@@ -214,7 +247,7 @@ export const rowBaselines = (sizes, lineHeight, { ascent, descent }) => {
  */
 export const TESTER_LANGUAGES = Object.freeze([
   ['', 'From the text'],
-  ['bn', 'Bengali'], ['as', 'Assamese'], ['hi', 'Hindi'], ['mr', 'Marathi'], ['ne', 'Nepali'], ['sa', 'Sanskrit'],
+  ['bn', 'Bangla (Bengali)'], ['as', 'Assamese'], ['hi', 'Hindi'], ['mr', 'Marathi'], ['ne', 'Nepali'], ['sa', 'Sanskrit'],
   ['ar', 'Arabic'], ['fa', 'Persian'], ['ur', 'Urdu'], ['sd', 'Sindhi'],
   ['en', 'English'], ['ca', 'Catalan'], ['nl', 'Dutch'], ['pl', 'Polish'], ['ro', 'Romanian'], ['tr', 'Turkish'], ['az', 'Azerbaijani'],
   ['ru', 'Russian'], ['uk', 'Ukrainian'], ['bg', 'Bulgarian'], ['sr', 'Serbian'], ['mk', 'Macedonian'], ['el', 'Greek'], ['vi', 'Vietnamese'],

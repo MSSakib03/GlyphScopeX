@@ -1,9 +1,17 @@
 // Building the font file a project downloads as.
 
-import { compileProject, openProject, familyName, styleName } from './engine/project';
-import { nameInstance } from './engine/variable';
+import { compileProject, openProject, familyName, styleName, hasInk, isVariable } from './engine/project';
+import { stylesFromMasters } from './engine/masters';
+import { variableFamily } from './builtNames';
+import { nameInstance, variationInfo, styleForLocation } from './engine/variable';
+import { readSfnt, writeSfnt } from './engine/sfnt';
+import { readName, writeName } from './engine/tables/name';
+import { readOS2, writeOS2 } from './engine/tables/os2';
+import { readHead, writeHead } from './engine/tables/basic';
+import { sourceOf } from './engine/source';
 import { getName } from './engine/tables/name';
-import { sanitizeFileName } from '../utils/utils';
+import { sanitizeFileName, plural } from '../utils/utils';
+import { sampleTexts } from '../utils/specimen';
 import { clearGlyphs, decompose } from './engine/edits';
 
 /** Glyphs marked "not in downloads" are left out; glyphs built from them get their outlines instead. */
@@ -20,6 +28,7 @@ export const withoutHidden = (project) => {
  * hinting made here (static fonts), 'smooth' to ask for smoothing at every size without any, or 'none'. `dropHinting` is the older way to say 'none'.
  */
 export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false, removeOverlaps = false } = {}) => {
+  project = stylesFromMasters(project);
   let source = withoutHidden(project);
   if (removeOverlaps) {
     // FontLab "Remove overlaps on export": the project keeps its overlapping shapes
@@ -34,24 +43,29 @@ export const buildFontFile = async (project, { format = 'ttf', dropHinting = fal
     source = hinting === 'auto' ? autohint(source).project : smoothOnly(source);
   }
   dropHinting = hinting === 'none';
-  if (format === 'otf') {
-    // PostScript (CFF) outlines; removed glyphs stay as empty slots so glyph ids don't move
+  let buffer;
+  if (format === 'otf') { // PostScript (CFF) outlines
     const [{ buildOtf }, opentype] = await Promise.all([import('./engine/otf'), import('opentype.js')]);
-    return buildOtf(source, opentype.default || opentype);
-  }
-  let buffer = compileProject(source, { dropHinting });
+    buffer = buildOtf(source, opentype.default || opentype);
+  } else buffer = compileProject(source, { dropHinting });
   if (compact && source.glyphs.some(g => g.removed)) {
     const { subsetFont } = await import('../utils/hb');
     const unicodes = new Set(source.glyphs.flatMap(g => g.unicodes));
-    buffer = await subsetFont(buffer, { unicodes, glyphIds: [0], dropHinting });
+    // every glyph that was not deleted stays, with or without a character or a rule; and no
+    // feature brings a deleted one back, empty (closure)
+    const glyphIds = source.glyphs.map((g, i) => (g.removed && i ? -1 : i)).filter(i => i >= 0);
+    buffer = await subsetFont(buffer, { unicodes, glyphIds, dropHinting, closure: false });
   }
   if (format === 'woff') { const { sfntToWoff } = await import('../utils/utils'); buffer = await sfntToWoff(buffer); }
   if (format === 'woff2') { const { sfntToWoff2 } = await import('../utils/woff2'); buffer = await sfntToWoff2(buffer); }
   return buffer;
 };
 
-export const defaultFileStem = (project) => sanitizeFileName(getName(project.names, 6) || `${familyName(project)}-${styleName(project)}`).replace(/\s+/g, '-') || 'font';
-
+/** The name a font is saved under. `variable`: it holds every style, so it is not called as its default one, which can be a file of its own beside it. */
+export const defaultFileStem = (project, variable = isVariable(project)) => {
+  const name = variable ? `${variableFamily(familyName(project))}${/italic|oblique/i.test(styleName(project)) ? '-Italic' : ''}` : getName(project.names, 6) || `${familyName(project)}-${styleName(project)}`;
+  return sanitizeFileName(name).replace(/\s+/g, '-') || 'font';
+};
 
 /**
  * One static font from a variable font: HarfBuzz pins the axes, then the names, weight and width
@@ -60,34 +74,69 @@ export const defaultFileStem = (project) => sanitizeFileName(getName(project.nam
  */
 export const makeStaticFont = async (variableBuffer, { location, name, family }, { format = 'ttf' } = {}) => {
   const { subsetFont } = await import('../utils/hb');
-  const pinned = await subsetFont(variableBuffer, { all: true, pin: location });
-  const project = nameInstance(await openProject(pinned), family, name, location);
+  const opentype = await import('opentype.js');
+  const pinned = await openProject(await subsetFont(variableBuffer, { all: true, pin: location }), { parseCff: (b) => (opentype.default || opentype).parse(b) });
+  // every style of an italic font is italic, whatever it is called; one with an axis for it says so by its place
+  const leans = Object.keys(location).some(t => t === 'ital' || t === 'slnt') ? location.ital || location.slnt : pinned.os2.fsSelection & 1;
+  const style = leans && !/italic|oblique/i.test(name) ? (name === 'Regular' ? 'Italic' : `${name} Italic`) : name;
+  const project = nameInstance(pinned, family, style, location);
   const buffer = await buildFontFile(project, { format });
-  return { buffer, fileName: `${defaultFileStem(project)}.${format}`, name: `${family} ${name}`.replace(/ Regular$/, '') };
+  return { buffer, fileName: `${defaultFileStem(project)}.${format}`, name: `${family} ${style}`.replace(/ Regular$/, '') };
 };
 
-/** A variable font with some axes narrowed (ranges) or fixed (pin); the rest stay as they are. */
+/** The tables naming needs, as a project without glyphs. */
+const namingOf = (tables) => ({ names: readName(tables.get('name')), os2: readOS2(tables.get('OS/2')), head: readHead(tables.get('head')), raw: Object.fromEntries(tables), glyphs: [] });
+
+/** A variable font with some axes narrowed (ranges) or fixed (pin); the rest stay as they are. The font is named for the style it shows now. */
 export const limitAxes = async (variableBuffer, { ranges = {}, pin = {} }) => {
   const { subsetFont } = await import('../utils/hb');
-  return subsetFont(variableBuffer, { all: true, ranges, pin });
+  const limited = await subsetFont(variableBuffer, { all: true, ranges, pin });
+  const was = readSfnt(variableBuffer).tables;
+  if (!Object.keys(pin).length || !['name', 'OS/2', 'head', 'fvar'].every(t => was.has(t))) return limited;
+  const { axes, italic } = variationInfo(namingOf(was));
+  const { tables, flavor } = readSfnt(limited);
+  const varies = tables.has('fvar');
+  const location = Object.fromEntries(axes.map(a => [a.tag, pin[a.tag] ?? ranges[a.tag]?.[2] ?? a.default]));
+  if (axes.some(a => location[a.tag] !== a.default)) { // at the font's own default its names are right already
+    const p = namingOf(tables);
+    const q = nameInstance(p, familyName(p), styleForLocation(location, axes, { italic }), location, { varies });
+    tables.set('name', writeName(q.names)); tables.set('OS/2', writeOS2(q.os2)); tables.set('head', writeHead(q.head));
+  }
+  if (!varies) ['STAT', 'avar', 'HVAR', 'MVAR', 'gvar', 'cvar'].forEach(t => tables.delete(t));
+  return writeSfnt(tables, flavor);
 };
 
+/** A file name in a link: a # or ? in it would end the address. */
+const linkTo = (fileName) => encodeURIComponent(fileName);
+
+/** Text inside a CSS string in double quotes (also safe in a page's <style>). */
+const cssText = (s) => s.replace(/[\n\r]+/g, ' ').replace(/[\\"]/g, '\\$&').replace(/</g, '\\3c ');
+
 /**
- * A web font kit: WOFF2 and WOFF, a CSS file with the @font-face rule, and a page that shows it.
+ * A web font kit: WOFF2 and WOFF, a CSS file with the @font-face rule, and a page that shows it
+ * (and the font log, when one is written).
  * @returns {Promise<{ blob: Blob, fileName: string }>}
  */
 export const buildWebKit = async (project, { stem = defaultFileStem(project), hinting = 'keep' } = {}) => {
-  const [woff2, woff] = [await buildFontFile(project, { format: 'woff2', hinting }), await buildFontFile(project, { format: 'woff', hinting })];
+  const [woff2, woff] = [await buildFontFile(project, { format: 'woff2', hinting, compact: true }), await buildFontFile(project, { format: 'woff', hinting, compact: true })];
   const family = familyName(project);
-  const weight = project.os2.usWeightClass || 400;
+  // a variable font covers a range of weights and widths
+  const axis = (tag) => variationInfo(project)?.axes.find(a => a.tag === tag);
+  const wght = axis('wght'); const wdth = axis('wdth');
+  const weight = wght ? `${Math.max(1, wght.min)} ${Math.min(1000, wght.max)}` : project.os2.usWeightClass || 400;
   const italic = !!(project.os2.fsSelection & 1) || /italic|oblique/i.test(styleName(project));
-  const css = `/* ${family} ${styleName(project)}: made with GlyphScopeX */\n@font-face {\n  font-family: "${family}";\n  src: url("${stem}.woff2") format("woff2"),\n       url("${stem}.woff") format("woff");\n  font-weight: ${weight};\n  font-style: ${italic ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
-  const bangla = project.glyphs.some(g => g.unicodes.includes(0x0995));
+  const css = `/* ${family} ${styleName(project)}: made with GlyphScopeX */\n@font-face {\n  font-family: "${cssText(family)}";\n  src: url("${linkTo(`${stem}.woff2`)}") format("woff2"),\n       url("${linkTo(`${stem}.woff`)}") format("woff");\n  font-weight: ${weight};\n${wdth ? `  font-stretch: ${wdth.min}% ${wdth.max}%;\n` : ''}  font-style: ${italic ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
+  // samples in what the font writes, and the characters it really has
+  const inked = new Set(project.glyphs.flatMap(g => (g.removed || g.meta?.noExport || !hasInk(project, g) ? [] : g.unicodes)));
+  const samples = sampleTexts({ tables: { os2: { ulCodePageRange1: project.os2.ulCodePageRange?.[0] } } }, inked).slice(0, 4);
+  const listed = [...inked].sort((x, y) => x - y).map(cp => String.fromCodePoint(cp)).filter(c => /[\p{L}\p{N}\p{P}\p{S}\p{Co}]/u.test(c)).slice(0, 300);
   const esc = (t) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const html = `<!doctype html>\n<html lang="${bangla ? 'bn' : 'en'}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(family)}</title>\n<link rel="stylesheet" href="${stem}.css">\n<style>body{font-family:"${esc(family)}",sans-serif;max-width:46rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#111}h1{font-size:3rem;margin:0 0 1rem}p.big{font-size:2rem}code{font-family:monospace;background:#f3f3f3;padding:.1rem .3rem}</style>\n</head>\n<body>\n<h1>${esc(family)}</h1>\n<p class="big">${bangla ? 'আমার সোনার বাংলা, আমি তোমায় ভালোবাসি।' : 'The quick brown fox jumps over the lazy dog.'}</p>\n<p>${bangla ? 'ক্ষ জ্ঞ ন্ত্র স্ত্র শ্রী রু কৃ র্ক ক্র ১২৩৪৫৬৭৮৯০ ' : ''}ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</p>\n<p>To use it, copy <code>${stem}.woff2</code>, <code>${stem}.woff</code> and <code>${stem}.css</code> to your site, link the CSS and set <code>font-family: "${esc(family)}"</code>.</p>\n</body>\n</html>\n`;
+  const html = `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(family)}</title>\n<link rel="stylesheet" href="${linkTo(`${stem}.css`)}">\n<style>body{font-family:system-ui,sans-serif;max-width:46rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#111}.f{font-family:"${cssText(family)}",sans-serif;overflow-wrap:anywhere}h1{font-size:1rem;margin:0 0 1rem}p.title{font-size:3rem;line-height:1.3;margin:0 0 1rem}p.big{font-size:2rem}code{font-family:monospace;background:#f3f3f3;padding:.1rem .3rem}</style>\n</head>\n<body>\n<h1>${esc(family)}</h1>\n${[...family].every(c => /\s/.test(c) || inked.has(c.codePointAt(0))) ? `<p class="f title">${esc(family)}</p>\n` : ''}${samples.map(s => `<p class="f big"${s.rtl ? ' dir="rtl"' : ''}>${esc(s.text)}</p>\n`).join('')}<p class="f">${esc(listed.join(' '))}</p>\n<p>To use it, copy <code>${esc(stem)}.woff2</code>, <code>${esc(stem)}.woff</code> and <code>${esc(stem)}.css</code> to your site, link the CSS and set <code>font-family: "${esc(cssText(family))}"</code>.</p>\n</body>\n</html>\n`;
+  const log = sourceOf(project).fontlog?.trim();
   const blob = await zipFiles([
     { fileName: `${stem}.woff2`, buffer: woff2 }, { fileName: `${stem}.woff`, buffer: woff },
     { fileName: `${stem}.css`, buffer: new TextEncoder().encode(css) }, { fileName: 'index.html', buffer: new TextEncoder().encode(html) },
+    ...(log ? [{ fileName: 'FONTLOG.txt', buffer: new TextEncoder().encode(`${log}\n`) }] : []),
   ]);
   return { blob, fileName: `${stem}-webfont.zip` };
 };
@@ -104,7 +153,7 @@ export const buildFamilyZip = async (styles, { family, format = 'ttf', hinting =
   for (const { project, name } of styles) {
     const fileName = `${stem}-${name.replace(/\s+/g, '')}.${ext}`;
     files.push({ fileName, buffer: await buildFontFile(project, { format: ext, hinting, compact: true, removeOverlaps: true }) });
-    css += `@font-face {\n  font-family: "${family.replace(/"/g, '')}";\n  src: url("${fileName}") format("woff2");\n  font-weight: ${project.os2.usWeightClass || 400};\n  font-style: ${/italic|oblique/i.test(name) ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
+    css += `@font-face {\n  font-family: "${cssText(family)}";\n  src: url("${linkTo(fileName)}") format("woff2");\n  font-weight: ${project.os2.usWeightClass || 400};\n  font-style: ${/italic|oblique/i.test(name) ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
   }
   if (web) files.push({ fileName: `${stem}.css`, buffer: new TextEncoder().encode(css) });
   return { blob: await zipFiles(files), fileName: `${stem}-family.zip` };
@@ -137,7 +186,7 @@ export const buildUfoZip = async (project) => {
  * @param {File[]} picked
  * @returns {Promise<{ project, notes: string[], name: string }>}
  */
-export const readUfo = async (picked, { createFont, opentype, parseCff }) => {
+export const readUfo = async (picked, { createFont, opentype, parseCff, onProgress }) => {
   const { ufoToProject } = await import('./engine/ufo');
   const files = new Map();
   const zips = picked.filter(f => /\.(zip|ufoz)$/i.test(f.name));
@@ -148,7 +197,7 @@ export const readUfo = async (picked, { createFont, opentype, parseCff }) => {
   } else {
     await Promise.all(picked.map(async f => files.set(f.webkitRelativePath || f.name, new Uint8Array(await f.arrayBuffer()))));
   }
-  const deps = { createFont, opentype, parseCff };
+  const deps = { createFont, opentype, parseCff, onProgress };
   // a designspace (several UFO masters) or a Glyphs package can come in the same ZIP
   const keys = [...files.keys()];
   let result;
@@ -162,6 +211,10 @@ export const readUfo = async (picked, { createFont, opentype, parseCff }) => {
     const { glyphsToProject } = await import('./engine/glyphsFile');
     result = await glyphsToProject(new TextDecoder().decode(files.get(keys.find(k => /\.glyphs$/i.test(k)))), deps);
   } else result = await ufoToProject(files, deps);
-  const { project, notes } = result;
+  const { project } = result;
+  // one project comes out of this: say so when more was picked
+  const glyphsFiles = keys.filter(k => /\.glyphs$/i.test(k));
+  const [first, more] = zips.length > 1 ? [zips[0].name, zips.length - 1] : [glyphsFiles[0], glyphsFiles.length - 1];
+  const notes = more > 0 ? [`Only ${first.split('/').pop()} was opened. Open the other ${more === 1 ? 'file' : plural(more, 'file')} separately.`, ...result.notes] : result.notes;
   return { project, notes, name: `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '') };
 };

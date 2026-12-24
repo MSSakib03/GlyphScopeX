@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useLayoutEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { PanelLeftClose, Upload, FileType, X, Download, Layers, Baseline, Maximize, MoveHorizontal, MoveVertical, Palette, Grid, LayoutGrid, Eye, Trash2, CheckSquare, Square, Focus, ArrowUpDown, SplitSquareHorizontal, Ruler, FileArchive, ImageIcon, FileCode, Scaling, Info, Sliders, MousePointerClick, Wrench, Move, RotateCcw, Package, Sparkles, FolderTree, FileText, Shapes, Columns2, Printer, ChevronDown, Type, Archive, SlidersHorizontal, FlaskConical, FolderOpen, PenTool } from 'lucide-react';
 import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_STEP, clampSidebarWidth } from '../utils/sidebarWidth';
 import {
@@ -6,9 +6,11 @@ import {
   FILENAME_TOKENS, FILENAME_PRESETS, buildGlyphFileName, fileIndexWidth,
   pngScaleFor,
   hasUnicode, sanitizeFileName,
-  positionOffset, plural,
+  positionOffset, plural, axisStep, axisValue,
 } from '../utils/utils';
 import { Button, SliderControl, AppLogo, Section, Segmented, DraftNumberInput } from './UIComponents';
+import { COLORS_UNSEEN } from '../utils/typeTester';
+import { keepTab } from '../utils/focus';
 import FontList from './FontList';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
@@ -67,7 +69,7 @@ const ToolButton = ({ onClick, icon, label, title, disabled = false, active, cla
 };
 
 /** Text input with clickable tokens that are inserted at the cursor. */
-const PatternInput = ({ value, onChange, placeholder }) => {
+const PatternInput = ({ value, onChange, placeholder, label }) => {
   const ref = useRef(null);
   const insert = (token) => {
     const el = ref.current;
@@ -79,15 +81,16 @@ const PatternInput = ({ value, onChange, placeholder }) => {
   };
   return (
     <div className="space-y-1.5">
-      <input ref={ref} type="text" value={value} onChange={(e) => onChange(e.target.value)} className={cn(inputCls, "tabular-nums")} placeholder={placeholder} spellCheck={false} />
+      <input ref={ref} type="text" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={cn(inputCls, "tabular-nums")} placeholder={placeholder} spellCheck={false} />
       <div className="flex flex-wrap gap-1">
         {FILENAME_TOKENS.map(t => (
-          <button type="button" key={t.token} onClick={() => insert(t.token)} title={t.help} className="tabular-nums text-[10px] bg-gray-100 dark:bg-gray-800 hover:bg-brand-100 hover:text-brand-700 dark:hover:bg-brand-900/40 dark:hover:text-brand-300 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded transition-colors">{t.token}</button>
+          <button type="button" key={t.token} onClick={() => insert(t.token)} title={t.help} className="tabular-nums text-[10px] bg-gray-100 dark:bg-gray-800 hover:bg-brand-100 hover:text-brand-700 dark:hover:bg-brand-900/40 dark:hover:text-brand-300 text-gray-600 dark:text-gray-400 px-1.5 py-0.5 rounded transition-colors">{t.token}</button>
         ))}
       </div>
     </div>
   );
 };
+
 
 /** The sidebar's three tabs: what the font holds, how each glyph is drawn, and what goes out */
 const SIDEBAR_TABS = [
@@ -131,7 +134,7 @@ const TabBar = ({ tabs = SIDEBAR_TABS, label = 'Sidebar', idPrefix = 'sb-tab-', 
             key={id} ref={(el) => { refs.current[id] = el; }} type="button" role="tab" id={`${idPrefix}${id}`}
             aria-selected={active} aria-controls="sb-panel" tabIndex={active ? 0 : -1} title={hint} aria-label={badges[id] ? `${label} (${badges[id]})` : undefined} onClick={() => onChange(id)}
             className={cn("flex-1 min-w-0 min-h-9 sm:min-h-8 flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors",
-              active ? "bg-white dark:bg-gray-700 shadow-sm text-brand-700 dark:text-brand-300" : "text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200")}
+              active ? "bg-white dark:bg-gray-700 shadow-sm text-brand-700 dark:text-brand-300" : "text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200")}
           >
             {/* The count sits on the icon so it never squeezes the tab's name */}
             <span className="relative shrink-0 flex">
@@ -185,10 +188,10 @@ const Sidebar = ({
   handleAutoCanvasResize,
   variationCoords, instanceName, onVariationChange, onExportInstance, onExportAllInstances, isProcessing,
   zipLayout, setZipLayout, includeManifest, setIncludeManifest, sampleGlyph, sampleUnencoded, exportFontName, blockNameOf,
-  exportOptions, setExportOptions, colorInfo, rememberFonts, setRememberFonts,
+  exportOptions, setExportOptions, colorInfo, colorsMissing = false, rememberFonts, setRememberFonts,
   sidebarTab, setSidebarTab, sidebarWidth = SIDEBAR_WIDTH_DEFAULT, setSidebarWidth,
   testerOpen = false, compareOpen = false, compareTab = 'settings', setCompareTab, compareSlotRef, activeView, onHome, testerSlotRef, testerExportSlotRef, testerTab = 'customize', setTesterTab,
-  handleLab,
+  handleLab, floats = false,
 }) => {
   const [blockQuery, setBlockQuery] = useState('');
   const scrollRef = useRef(null);
@@ -210,6 +213,9 @@ const Sidebar = ({
   // While dragging only the CSS variable changes; the width is saved when the drag ends.
   const asideRef = useRef(null);
   const [resizing, setResizing] = useState(false);
+  // The panel can go away mid-drag (B hides it): end the drag then, or the page keeps its drag cursor
+  const endResizeRef = useRef(null);
+  useEffect(() => () => endResizeRef.current?.(), [isSidebarOpen, fontsOnly]);
   const startResize = (e) => {
     if (e.button !== 0 || !setSidebarWidth) return;
     e.preventDefault();
@@ -228,6 +234,7 @@ const Sidebar = ({
       if (asideRef.current) asideRef.current.style.setProperty('--sb-w', `${w}px`);
     };
     const end = () => {
+      endResizeRef.current = null;
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', end);
       handle.removeEventListener('pointercancel', end);
@@ -236,6 +243,7 @@ const Sidebar = ({
       setResizing(false);
       setSidebarWidth(w);
     };
+    endResizeRef.current = end;
     handle.addEventListener('pointermove', move);
     handle.addEventListener('pointerup', end);
     handle.addEventListener('pointercancel', end);
@@ -275,7 +283,8 @@ const Sidebar = ({
   if (!isSidebarOpen) return null;
 
   return (
-    <aside ref={asideRef} data-sidebar tabIndex={-1} style={{ '--sb-w': `${sidebarWidth}px` }} className={cn("outline-none w-80 md:w-[var(--sb-w)] max-w-[88vw] md:max-w-[50vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm", fontsOnly && 'md:hidden')}>
+    // On a phone it lies over the page like a dialog, and keeps Tab inside
+    <aside ref={asideRef} data-sidebar tabIndex={-1} {...(floats ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Side panel', onKeyDown: keepTab } : {})} style={{ '--sb-w': `${sidebarWidth}px` }} className={cn("outline-none w-80 md:w-[var(--sb-w)] max-w-[88vw] md:max-w-[50vw] h-full bg-white/95 dark:bg-gray-900/95 backdrop-blur border-r border-gray-200 dark:border-gray-800 flex flex-col shrink-0 fixed md:relative inset-y-0 left-0 z-50 md:z-20 shadow-2xl md:shadow-sm", fontsOnly && 'md:hidden')}>
       {setSidebarWidth && !fontsOnly && (
         <div
           role="separator"
@@ -374,7 +383,7 @@ const Sidebar = ({
                       const active = coordsToKey(inst.coordinates) === currentCoordsKey;
                       return (
                         <button
-                          type="button" key={inst.index}
+                          type="button" key={inst.index} aria-pressed={active}
                           onClick={() => onVariationChange(inst.coordinates)}
                           title={Object.entries(inst.coordinates).map(([k, v]) => `${k} ${v}`).join(' · ')}
                           className={cn("px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all",
@@ -393,16 +402,14 @@ const Sidebar = ({
 
               <div className="space-y-3 bg-gray-50 dark:bg-gray-800/50 p-3 rounded-xl border border-gray-100 dark:border-gray-800">
                 {variableAxes.map((axis) => {
-                  const range = axis.maxValue - axis.minValue;
-                  const step = range > 50 ? 1 : range > 5 ? 0.1 : 0.01;
                   return (
                     <SliderControl
                       key={axis.tag}
                       ariaLabel={`${axis.name?.en || axis.tag} (${axis.tag})`}
                       label={<span>{axis.name?.en || axis.tag} <span className="tabular-nums text-gray-500 dark:text-gray-400">{axis.tag}</span></span>}
                       value={variationCoords[axis.tag] ?? axis.defaultValue}
-                      min={axis.minValue} max={axis.maxValue} typedMax={axis.maxValue} step={step}
-                      onChange={(v) => onVariationChange({ ...variationCoords, [axis.tag]: Math.min(axis.maxValue, Math.max(axis.minValue, v)) })}
+                      min={axis.minValue} max={axis.maxValue} typedMax={axis.maxValue} step={axisStep(axis)}
+                      onChange={(v) => onVariationChange({ ...variationCoords, [axis.tag]: axisValue(axis, v) })}
                     />
                   );
                 })}
@@ -417,8 +424,8 @@ const Sidebar = ({
           {/* ---------------- Blocks ---------------- */}
           {font && (
             <Section id="blocks" title="Unicode blocks" icon={Grid} badge={blocks.length}>
-              <Segmented value={filterMode} onChange={handleModeSwitch} options={[{ value: 'unicode', label: 'Unicode only', icon: Grid }, { value: 'all', label: 'All glyphs', icon: LayoutGrid }]} />
-              {blocks.length > 12 && (
+              <Segmented ariaLabel="Glyphs to show" value={filterMode} onChange={handleModeSwitch} options={[{ value: 'unicode', label: 'Unicode only', icon: Grid }, { value: 'all', label: 'All glyphs', icon: LayoutGrid }]} />
+              {(blocks.length > 12 || blockQuery) && (
                 <input type="search" value={blockQuery} onChange={(e) => setBlockQuery(e.target.value)} placeholder="Find a block…" aria-label="Find a block" className={inputCls} />
               )}
               <div className="space-y-1">
@@ -434,7 +441,7 @@ const Sidebar = ({
                           <div className={cn("text-xs font-medium truncate", blockHasError ? "text-red-600 dark:text-red-400" : "text-gray-700 dark:text-gray-200")}>{block.name}</div>
                           <div className="text-[10px] tabular-nums text-gray-500 dark:text-gray-400">{formatRange(block.start, block.end)}</div>
                         </button>
-                        <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-500 dark:text-gray-400">{block.count.toLocaleString()}</span>
+                        <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full text-gray-600 dark:text-gray-400">{block.count.toLocaleString()}</span>
                         {/* With a mouse: a floating toolbar shown on hover, so the list never changes height
                             under the pointer. On touch screens: small buttons at the end of the row (see index.css) */}
                         <div className="block-row-actions items-center gap-0.5">
@@ -494,12 +501,12 @@ const Sidebar = ({
               </span>
             </button>
             <Segmented
-              value={currentSettings.positioning}
+              ariaLabel="Position" value={currentSettings.positioning}
               // Each glyph's Move Y follows the new mode's default only where it still holds the old one (see updateSettings)
               onChange={(v) => setAndCommit({ positioning: v })}
               options={[{ value: 'baseline', label: 'Base', icon: Baseline }, { value: 'center', label: 'Centre', icon: Focus }, { value: 'metrics', label: 'Metrics', icon: ArrowUpDown }]}
             />
-            <Button variant="outline" size="sm" onClick={performAutoFit} disabled={!font} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title={!font ? 'Open a font first' : selectedIndices.size > 0 ? "Scale and centre each selected glyph to fill its canvas" : "Scale and centre each glyph on this page to fill its canvas"}><Maximize size={14} /> Auto fit &amp; center</Button>
+            <Button variant="outline" size="sm" onClick={performAutoFit} disabled={!font} className="w-full text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/40" title={!font ? 'Open a font first' : selectedIndices.size > 0 ? "Scale and centre each selected glyph to fill its canvas" : "Scale and centre each glyph on this page to fill its canvas"}><Maximize size={14} /> Auto fit &amp; centre</Button>
             <SliderControl label="Scale" value={currentSettings.scale} min={0.1} max={5} typedMin={0.01} typedMax={50} step={0.05} unit="x" onChange={(v) => set('scale', v)} onAfterChange={commitSettingChange} />
             <SliderControl label="Padding" value={currentSettings.padding} min={0} max={60} typedMax={95} step={1} unit="%" onChange={(v) => set('padding', v)} onAfterChange={commitSettingChange} />
             <MoreOptions id="transform" label="Move, rotate & flip" note={moved ? 'In use' : null}>
@@ -517,7 +524,8 @@ const Sidebar = ({
 
           {/* ---------------- Appearance ---------------- */}
           <Section id="appearance" title="Appearance" icon={Palette}>
-            <Segmented value={currentSettings.renderMode} onChange={(v) => setAndCommit({ renderMode: v })} options={[{ value: 'fill', label: 'Fill' }, { value: 'outline', label: 'Outline' }, { value: 'negative', label: 'Negative' }]} />
+            <Segmented ariaLabel="Fill or outline" value={currentSettings.renderMode} onChange={(v) => setAndCommit({ renderMode: v })} options={[{ value: 'fill', label: 'Fill' }, { value: 'outline', label: 'Outline' }, { value: 'negative', label: 'Negative' }]} />
+            {colorsMissing && <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">{COLORS_UNSEEN}</p>}
             {colorInfo && (
               <div className="space-y-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 p-2">
                 <label className="flex items-center gap-2 text-[11px] text-gray-700 dark:text-gray-200 cursor-pointer select-none">
@@ -529,7 +537,7 @@ const Sidebar = ({
                     <FieldLabel>Palette</FieldLabel>
                     <div className="flex flex-wrap gap-1.5">
                       {colorInfo.palettes.map((pal, i) => (
-                        <button key={i} type="button" onClick={() => setAndCommit({ palette: i })} title={`Palette ${i + 1}`}
+                        <button key={i} type="button" onClick={() => setAndCommit({ palette: i })} title={`Palette ${i + 1}`} aria-label={`Palette ${i + 1}`} aria-pressed={(currentSettings.palette || 0) === i}
                           className={cn('flex rounded-md overflow-hidden border-2 h-5', (currentSettings.palette || 0) === i ? 'border-brand-500' : 'border-transparent hover:border-gray-300 dark:hover:border-gray-600')}>
                           {pal.slice(0, 8).map((c, k) => <span key={k} className="w-2.5 h-full" style={{ background: c }} />)}
                         </button>
@@ -589,11 +597,11 @@ const Sidebar = ({
           {(
             <Section id="format" title="Download format" icon={Download}>
               <div className="space-y-2">
-                <Segmented value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'SVG + PNG' }]} />
+                <Segmented ariaLabel="Download format" value={exportFormat} onChange={setExportFormat} options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }, { value: 'both', label: 'SVG + PNG' }]} />
                 {(exportFormat === 'png' || exportFormat === 'both') && (
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">PNG scale</span>
-                    <div className="w-44"><Segmented size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} /></div>
+                    <div className="w-44"><Segmented ariaLabel="PNG scale" size="xs" value={pngScale} onChange={setPngScale} options={[1, 2, 3, 4, 8].map(v => ({ value: v, label: `${v}x` }))} /></div>
                   </div>
                 )}
                 {(exportFormat === 'png' || exportFormat === 'both') && (() => {
@@ -630,18 +638,18 @@ const Sidebar = ({
                     </select>
                   </span>
                 </div>
-                <PatternInput value={filenamePattern} onChange={setFilenamePattern} placeholder="U+{hex}" />
-                {filterMode === 'all' && (
+                <PatternInput value={filenamePattern} onChange={setFilenamePattern} placeholder="U+{hex}" label="File name pattern for glyphs with Unicode" />
+                {sampleUnencoded && (
                   <div className="space-y-1 pt-1">
-                    <FieldLabel>Glyphs without Unicode (ligatures, alternates)</FieldLabel>
-                    <PatternInput value={ligaturePattern} onChange={setLigaturePattern} placeholder="{glyph}" />
+                    <FieldLabel>Glyphs without Unicode (ligatures, conjuncts){filterMode === 'unicode' ? ': hidden now, Unicode only is on' : ''}</FieldLabel>
+                    <PatternInput value={ligaturePattern} onChange={setLigaturePattern} placeholder="{glyph}" label="File name pattern for glyphs without Unicode" />
                   </div>
                 )}
                 {(sampleGlyph || sampleUnencoded) && (
                   <div className="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800 rounded-lg px-2 py-1.5 tabular-nums break-all space-y-0.5" title="Example file names, as they appear in the ZIP">
                     {[
                       sampleGlyph && hasUnicode(sampleGlyph) ? [sampleGlyph, filenamePattern] : null,
-                      filterMode === 'all' && sampleUnencoded ? [sampleUnencoded, ligaturePattern] : null,
+                      sampleUnencoded ? [sampleUnencoded, ligaturePattern] : null,
                     ].filter(Boolean).flatMap(([g, pattern]) => {
                       const dir = zipLayout === 'blocks' ? `${sanitizeFileName(blockNameOf(g))}/` : '';
                       const name = buildGlyphFileName(pattern, g, { fontName: exportFontName, blockName: blockNameOf(g), indexWidth: fileIndexWidth(font) });
@@ -659,7 +667,7 @@ const Sidebar = ({
             <Section id="output" title="ZIP & SVG output" icon={Archive} defaultOpen={false} badge={outputOn ? `${outputOn} on` : null}>
               <div className="space-y-1.5">
                 <FieldLabel>ZIP layout</FieldLabel>
-                <Segmented size="xs" value={zipLayout} onChange={setZipLayout} options={[{ value: 'flat', label: 'One folder' }, { value: 'blocks', label: 'Folder per block', icon: FolderTree }]} />
+                <Segmented ariaLabel="ZIP layout" size="xs" value={zipLayout} onChange={setZipLayout} options={[{ value: 'flat', label: 'One folder' }, { value: 'blocks', label: 'Folder per block', icon: FolderTree }]} />
                 <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer select-none pt-1">
                   <input type="checkbox" checked={includeManifest} onChange={(e) => setIncludeManifest(e.target.checked)} className="rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500" />
                   Include manifest (CSV + JSON list of files)

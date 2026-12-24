@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { saveAs } from 'file-saver';
 import { ChevronLeft, Layers, Download, CheckCircle2, Loader2 } from 'lucide-react';
@@ -8,6 +8,7 @@ import { familyName, styleName, isVariable } from './engine/project';
 import { applyBatch, familyExtent, EMBEDDING, BATCH_NAMES } from './engine/batch';
 import { buildFontFile, defaultFileStem, zipFiles } from './labExport';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
+import { useOpenProjects, revOf } from './useOpenProjects';
 
 const FORMATS = [{ value: 'ttf', label: 'TTF' }, { value: 'woff2', label: 'WOFF2' }, { value: 'woff', label: 'WOFF' }];
 
@@ -25,13 +26,16 @@ const Step = ({ on, setOn, title, hint, children }) => (
  * files in one ZIP and, if wanted, opened with the other fonts.
  */
 const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) => {
-  const [chosen, setChosen] = useState(() => fontList.map(f => String(f.id)));
-  const [loaded, setLoaded] = useState({});
-  useEffect(() => {
-    let live = true;
-    chosen.filter(id => !loaded[id]).forEach(id => openSource(id).then(p => { if (live) setLoaded(l => ({ ...l, [id]: p || false })); }));
-    return () => { live = false; };
-  }, [chosen, loaded, openSource]);
+  const ids = fontList.map(f => String(f.id));
+  const [chosen, setChosen] = useState(ids);
+  const [known, setKnown] = useState(ids);
+  const [own, setOwn] = useState([]); // files made here and opened again: not ticked, or a second run would change them too
+  if (known.join() !== ids.join()) {
+    // a font opened while the page is up is ticked; a closed one is let go
+    setKnown(ids);
+    setChosen(c => [...c.filter(id => ids.includes(id)), ...fontList.filter(f => !known.includes(String(f.id)) && !own.includes(f.fileName)).map(f => String(f.id))]);
+  }
+  const loaded = useOpenProjects(fontList, chosen, openSource);
   const fonts = chosen.map(id => ({ id, entry: fontList.find(f => String(f.id) === id), project: loaded[id] })).filter(f => f.entry && f.project);
   const unreadable = chosen.filter(id => loaded[id] === false).length;
   const ready = fonts.length > 0 && fonts.length + unreadable === chosen.length;
@@ -55,7 +59,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
   const [busy, setBusy] = useState(null); // progress text
   const [done, setDone] = useState(null); // [{ name, changes, files }]
 
-  const extent = useMemo(() => (ready ? familyExtent(fonts.map(f => f.project)) : null), [ready, fonts.map(f => f.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const extent = useMemo(() => (ready ? familyExtent(fonts.map(f => f.project)) : null), [ready, fonts.map(f => revOf(f.entry.buffer)).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const upm = fonts[0]?.project.upm || 1000;
   const firstFamily = fonts[0] ? familyName(fonts[0].project) : '';
   const anyVariable = fonts.some(f => isVariable(f.project));
@@ -65,10 +69,12 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
     try {
       const spacing = !spacingOn ? null : spacingMode === 'fit'
         ? { top: extent.top, bottom: extent.bottom, lineGap: 0, upm }
-        : { top: Number(custom.top), bottom: Number(custom.bottom), lineGap: Number(custom.lineGap) || 0, upm };
+        // a blank box means the value it shows in grey
+        : { top: custom.top === '' ? extent.top : Number(custom.top), bottom: custom.bottom === '' ? extent.bottom : Number(custom.bottom), lineGap: Number(custom.lineGap) || 0, upm };
       if (spacing && (!Number.isFinite(spacing.top) || !Number.isFinite(spacing.bottom) || spacing.top <= spacing.bottom)) throw new Error('Line spacing needs a top above the bottom.');
+      const newFamily = familyOn ? family.trim() || firstFamily : '';
       const ops = {
-        fixProblems: fix, spacing, family: familyOn ? family : '',
+        fixProblems: fix, spacing, family: newFamily,
         vendor: detailsOn ? vendor : '', version: detailsOn ? version : '', names: detailsOn ? names : {},
         fsType: fsTypeOn ? fsType : null,
       };
@@ -92,8 +98,8 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
         const made = [];
         for (const format of formats) {
           let name = `${stem}.${format}`; let k = 2;
-          while (taken.has(name)) name = `${stem}-${k++}.${format}`;
-          taken.add(name);
+          while (taken.has(name.toLowerCase())) name = `${stem}-${k++}.${format}`; // Windows and Mac ignore case
+          taken.add(name.toLowerCase());
           const buffer = await buildFontFile(project, { format, hinting: hint, compact: true });
           files.push({ fileName: name, buffer, format, name: `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '') });
           made.push(name);
@@ -102,9 +108,11 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
       }
       setBusy('Making the ZIP…');
       const blob = await zipFiles(files);
-      const zipName = `${sanitizeFileName(familyOn && family.trim() ? family.trim() : firstFamily || 'fonts').replace(/\s+/g, '-')}-fonts.zip`;
+      const zipName = `${sanitizeFileName(newFamily || firstFamily || 'fonts').replace(/\s+/g, '-')}-fonts.zip`;
       saveAs(blob, zipName);
-      if (openAfter && onAddFont) for (const file of files.filter(x => x.format === 'ttf' || formats.length === 1)) await onAddFont({ buffer: file.buffer, fileName: file.fileName, projectId: null, name: file.name });
+      const openFormat = formats.includes('ttf') ? 'ttf' : formats[0];
+      if (openAfter && onAddFont) setOwn(o => [...o, ...files.map(f => f.fileName)]);
+      if (openAfter && onAddFont) for (const file of files.filter(x => x.format === openFormat)) await onAddFont({ buffer: file.buffer, fileName: file.fileName, projectId: null, name: file.name });
       setDone({ report, zipName, count: files.length });
       toast.success(`${plural(files.length, 'file')} ready in ${zipName}.`);
     } catch (err) { console.error(err); toast.error(`Could not finish: ${err?.message || err}`); }
@@ -131,7 +139,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
               {fontList.map(f => (
                 <label key={f.id} className={checkRow}>
                   <input type="checkbox" className={checkCls} checked={chosen.includes(String(f.id))} onChange={(e) => setChosen(c => (e.target.checked ? [...c, String(f.id)] : c.filter(x => x !== String(f.id))))} />
-                  <span className="truncate">{f.name} <span className="text-gray-400">· {f.fileName}</span></span>
+                  <span className="truncate">{f.name} <span className="text-gray-500 dark:text-gray-400">· {f.fileName}</span></span>
                 </label>
               ))}
             </div>
@@ -141,7 +149,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
               {onOpenFonts && <OpenFontsButton onFiles={onOpenFonts} label="Open more fonts" />}
             </div>
             {chosen.length > 0 && !ready && <p className="text-xs text-gray-500 dark:text-gray-400">Reading the fonts…</p>}
-            {unreadable > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">{plural(unreadable, 'font')} can’t be changed here and will be left out.</p>}
+            {unreadable > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">{plural(unreadable, 'font')} can’t be changed here and will be left out.</p>}
           </>
         )}
       </div>
@@ -149,9 +157,9 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
       {ready && (
         <div className={cn(panelCls, 'p-4 space-y-2')}>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">2. What to change</h3>
-          <Step on={fix} setOn={setFix} title="Fix the problems Check finds" hint="Each font gets the fixes the Check view recommends: cut-off glyphs, missing characters, wrong flags and the like." />
+          <Step on={fix} setOn={setFix} title="Fix the problems found" hint="Each font gets the fixes that Problems recommends in the Studio: cut-off glyphs, missing characters, wrong flags and the like." />
           <Step on={spacingOn} setOn={setSpacingOn} title="The same line spacing for every font" hint="Windows, Mac and web values all agree, so lines are the same height in every app and every style.">
-            <div className="max-w-sm"><Segmented value={spacingMode} onChange={setSpacingMode} options={[{ value: 'fit', label: 'Fit every glyph' }, { value: 'custom', label: 'These values' }]} /></div>
+            <div className="max-w-sm"><Segmented ariaLabel="Spacing" value={spacingMode} onChange={setSpacingMode} options={[{ value: 'fit', label: 'Fit every glyph' }, { value: 'custom', label: 'These values' }]} /></div>
             {spacingMode === 'fit' ? (
               <p className="text-[11px] text-gray-600 dark:text-gray-300">Top {extent.top}, bottom {extent.bottom}, no extra gap (in units of a {upm}-unit em; other em sizes are scaled). No glyph of any font is cut off.</p>
             ) : (
@@ -206,7 +214,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
             <div className="space-y-1.5">
               <p className="text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5"><CheckCircle2 size={14} /> {plural(done.count, 'file')} in {done.zipName}.</p>
               <ul className="text-[11px] text-gray-600 dark:text-gray-300 space-y-0.5">
-                {done.report.map(r => <li key={r.name}><span className="font-medium text-gray-800 dark:text-gray-100">{r.name}:</span> {r.changes.length ? r.changes.join(', ') : 'nothing to change'}{r.skipped.length ? ` (left as they were: ${r.skipped.join(', ')})` : ''}</li>)}
+                {done.report.map((r, i) => <li key={i}><span className="font-medium text-gray-800 dark:text-gray-100">{r.name}:</span> {r.changes.length ? r.changes.join(', ') : 'nothing to change'}{r.skipped.length ? ` (left as they were: ${r.skipped.join(', ')})` : ''}</li>)}
               </ul>
             </div>
           )}

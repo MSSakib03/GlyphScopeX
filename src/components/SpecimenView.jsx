@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Printer, Download } from 'lucide-react';
 import { saveAs } from 'file-saver';
-import { getFontName, getNamedInstances, isVariableFont, sanitizeFileName } from '../utils/utils';
+import { fontVersion, getFontName, getNamedInstances, isVariableFont, sanitizeFileName } from '../utils/utils';
 import { buildSpecimenHtml } from '../utils/specimen';
+import StyleChip from './StyleChip';
+
+let ownText = ''; // kept while the app is open, so several fonts can be seen with one sentence
 
 const featureTags = (font) => {
   const tags = new Set();
@@ -10,13 +13,14 @@ const featureTags = (font) => {
   return [...tags].sort();
 };
 
-const SpecimenView = ({ fontEntry }) => {
+const SpecimenView = ({ fontEntry, coords = null, styleLabel = '' }) => {
   const font = fontEntry.fontObj;
   const frameRef = useRef(null);
-  const [customText, setCustomText] = useState('');
+  const [customText, setCustomText] = useState(ownText);
   // The preview reloads the whole document (font included): wait until typing pauses
-  const [previewText, setPreviewText] = useState('');
+  const [previewText, setPreviewText] = useState(ownText);
   useEffect(() => {
+    ownText = customText;
     const t = setTimeout(() => setPreviewText(customText), 400);
     return () => clearTimeout(t);
   }, [customText]);
@@ -26,10 +30,12 @@ const SpecimenView = ({ fontEntry }) => {
     instances: isVariableFont(font) ? getNamedInstances(font) : [],
     features: featureTags(font),
     customText: text,
+    coords: isVariableFont(font) ? coords : null,
+    styleLabel,
     meta: [
       ['Family', getFontName(font, 'preferredFamily') || getFontName(font, 'fontFamily')],
-      ['Style', getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily')],
-      ['Version', getFontName(font, 'version')],
+      ['Style', styleLabel || getFontName(font, 'preferredSubfamily') || getFontName(font, 'fontSubfamily')],
+      ['Version', fontVersion(font)],
       ['Designer', getFontName(font, 'designer')],
       ['Manufacturer', getFontName(font, 'manufacturer')],
       ['Glyphs', font.glyphs.length.toLocaleString()],
@@ -38,8 +44,8 @@ const SpecimenView = ({ fontEntry }) => {
       ['Copyright', getFontName(font, 'copyright')],
     ],
   });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt only when the font or the (debounced) text changes
-  const html = useMemo(() => buildHtml(previewText), [fontEntry, font, previewText]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt only when the font, its style or the (debounced) text changes
+  const html = useMemo(() => buildHtml(previewText), [fontEntry, font, coords, previewText]);
 
   // Printing right after typing waits for the preview to show the new text first
   const printWhenLoaded = useRef(false);
@@ -73,7 +79,8 @@ const SpecimenView = ({ fontEntry }) => {
     doc?.fonts?.ready?.then(fitFrame);
     if (!printWhenLoaded.current) return;
     printWhenLoaded.current = false;
-    printNow();
+    // the embedded font may still be loading when the page itself is ready
+    if (doc?.fonts?.ready) doc.fonts.ready.then(printNow); else printNow();
   };
 
   return (
@@ -81,7 +88,7 @@ const SpecimenView = ({ fontEntry }) => {
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><Printer size={14} /> Specimen</div>
-          <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{fontEntry.name}</h2>
+          <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1 flex items-center flex-wrap gap-2">{fontEntry.name}<StyleChip label={styleLabel} /></h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">A printable sheet. Print it, save it as a PDF, or download one HTML file with the font inside.</p>
         </div>
       </div>
@@ -93,7 +100,7 @@ const SpecimenView = ({ fontEntry }) => {
         {/* The two buttons wrap as one row, not one under the other */}
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={print} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"><Printer size={15} /> Print / Save as PDF</button>
-          <button type="button" onClick={() => saveAs(new Blob([customText === previewText ? html : buildHtml(customText)], { type: 'text/html;charset=utf-8' }), `${sanitizeFileName(fontEntry.name || 'font')} specimen.html`)} className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800"><Download size={15} /> HTML</button>
+          <button type="button" onClick={() => saveAs(new Blob([customText === previewText ? html : buildHtml(customText)], { type: 'text/html;charset=utf-8' }), `${sanitizeFileName([fontEntry.name || 'font', styleLabel].filter(Boolean).join(' '))} specimen.html`)} className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800"><Download size={15} /> HTML</button>
         </div>
       </div>
 

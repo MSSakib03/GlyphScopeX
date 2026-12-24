@@ -2,12 +2,15 @@
 // each takes a glyph's contours and settings and returns new contours. Applying keeps the
 // glyph's side bearings, so the spacing stays as it was.
 
-import { boundsOfContours, correctDirections, transformContours, makeMatrix } from './outline';
+import { evalMath } from '../../editor/numberMath';
+import { boundsOfContours, exactBounds, correctDirections, transformContours, makeMatrix, multiply, IDENTITY } from './outline';
 import { offsetOutline, strokeContours, combine, removeOverlaps, pathOpsReady } from './pathops';
-import { addExtrema, cleanUp, harmonize, roundPoints, lineHits } from './contourOps';
+import { addExtrema, cleanUp, harmonize, roundPoints, lineHits, toSegments, splitAny } from './contourOps';
 import { fixOutline, OUTLINE_CHECK_IDS } from './outlineChecks';
 import { setOutline, replaceGlyphs, decompose, transformGlyphs, setSpacing } from './edits';
-import { glyphBounds } from './project';
+import { inkBounds, resolveContours } from './project';
+import { hasMasters, joinInMasters } from './masters';
+import { keepLean, keepLinks } from './conjunctBuilder';
 
 const r = Math.round;
 
@@ -55,6 +58,35 @@ export const roughen = (contours, amount, seed = 7) => {
   return contours.map(c => c.map(p => ({ ...p, x: r(p.x + (rand() * 2 - 1) * amount), y: r(p.y + (rand() * 2 - 1) * amount) })));
 };
 
+/**
+ * What the outline passes over on its way to (dx, dy): the edges facing one way together, so a
+ * straight side gives one four-sided shape. All run the same way round, so none cuts into another.
+ */
+const sweep = (contours, dx, dy) => contours.flatMap((c) => {
+  const k = (a, b) => (b.x - a.x) * dy - (b.y - a.y) * dx;
+  // where a curve runs along the move it turns from one side to the other
+  const turns = ({ kind, P }) => {
+    if (kind === 'line') return [];
+    const a = k(P[0], P[1]); const b = k(P[1], P[2]);
+    if (kind === 'quad') return [a / (a - b)];
+    const e = k(P[2], P[3]); const q = a - 2 * b + e; const h = b - a;
+    if (Math.abs(q) < 1e-9) return [-a / (2 * h)];
+    const d = h * h - q * a;
+    return d < 0 ? [] : [(-h + Math.sqrt(d)) / q, (-h - Math.sqrt(d)) / q];
+  };
+  const parts = toSegments(c).flatMap(s => splitAny(s, turns(s).filter(t => t > 0.001 && t < 0.999)))
+    .map(s => ({ ...s, side: Math.sign(k(s.P[0], s.P[s.P.length - 1])) }));
+  const first = Math.max(0, parts.findIndex((s, i) => s.side !== parts[(i - 1 + parts.length) % parts.length].side));
+  const chains = [];
+  [...parts.slice(first), ...parts.slice(0, first)].forEach((s, i, all) => { if (i && all[i - 1].side === s.side) chains[chains.length - 1].push(s); else chains.push([s]); });
+  return chains.filter(ch => ch[0].side).map((ch) => {
+    const there = ch.flatMap(({ kind, P }) => P.slice(0, -1).map((p, i) => ({ x: p.x, y: p.y, on: i === 0, ...(i && kind === 'cubic' ? { cubic: true } : {}) })));
+    const end = ch[ch.length - 1].P; there.push({ x: end[end.length - 1].x, y: end[end.length - 1].y, on: true });
+    const shape = [...there, ...there.map(p => ({ ...p, x: p.x + dx, y: p.y + dy })).reverse()];
+    return ch[0].side > 0 ? shape : shape.reverse();
+  });
+});
+
 /** The actions, by group. Each has settings (with defaults) and `run(contours, settings, ctx)`. */
 export const ACTIONS = [
   { id: 'weight', group: 'Effects', label: 'Bolder or lighter', help: 'Adds (or takes away) the same amount all round each stroke. Keep the height pulls the top and bottom back to where they were.', needsPathOps: true,
@@ -74,13 +106,12 @@ export const ACTIONS = [
     settings: [{ key: 'dx', label: 'Across (units)', value: 30 }, { key: 'dy', label: 'Down (units)', value: 30 }, { key: 'solid', label: 'Fill the gap (extrude)', value: true, type: 'bool' }],
     run: (cs, s) => {
       const dx = Number(s.dx) || 0; const dy = -(Number(s.dy) || 0);
-      const steps = s.solid ? Math.max(1, Math.ceil(Math.hypot(dx, dy) / 6)) : 1;
-      let acc = cs;
-      for (let k = 1; k <= steps; k++) acc = combine(acc, transformContours(cs, makeMatrix({ dx: (dx * k) / steps, dy: (dy * k) / steps })).map(c => c.map(p => ({ ...p, x: r(p.x), y: r(p.y) }))), 'union');
-      return acc;
+      if (!dx && !dy) return cs;
+      const both = combine(cs, cs.map(c => c.map(p => ({ ...p, x: r(p.x + dx), y: r(p.y + dy) }))), 'union');
+      return s.solid ? combine(both, sweep(cs, dx, dy), 'union') : both;
     } },
   { id: 'condense', group: 'Effects', label: 'Condense or extend, keeping stems', help: 'Makes the glyphs narrower or wider and then puts back the weight of their upright strokes, which plain scaling thins or thickens.', needsPathOps: true,
-    settings: [{ key: 'width', label: 'Width (%)', value: 90 }, { key: 'keepStems', label: 'Keep the stems as thick as they were', value: true, type: 'bool' }],
+    settings: [{ key: 'width', label: 'Width (%)', value: 90, min: 1 }, { key: 'keepStems', label: 'Keep the stems as thick as they were', value: true, type: 'bool' }],
     run: (cs, s) => {
       const k = (Number(s.width) || 100) / 100;
       const b = boundsOfContours(cs);
@@ -111,13 +142,13 @@ export const ACTIONS = [
   { id: 'slant', group: 'Transform', label: 'Slant (oblique)', kind: 'glyph',
     settings: [{ key: 'angle', label: 'Angle (degrees, to the right)', value: 10 }] },
   { id: 'scale', group: 'Transform', label: 'Scale', kind: 'glyph',
-    settings: [{ key: 'x', label: 'Across (%)', value: 100 }, { key: 'y', label: 'Up (%)', value: 100 }] },
+    settings: [{ key: 'x', label: 'Across (%)', value: 100, notZero: true }, { key: 'y', label: 'Up (%)', value: 100, notZero: true }] },
   { id: 'width', group: 'Metrics', label: 'Set the width', kind: 'glyph',
     settings: [{ key: 'width', label: 'Width (units)', value: 600 }, { key: 'centre', label: 'Centre the drawing in it', value: true, type: 'bool' }] },
   { id: 'xheight', group: 'Metrics', label: 'Change the x-height', help: 'Moves everything above half the old x-height up or down so its top sits at the new one; the lower half and the baseline stay. Stems keep their width. Use it on lowercase letters.',
     settings: [{ key: 'from', label: 'Now (units)', value: 500 }, { key: 'to', label: 'New (units)', value: 520 }],
     run: (cs, s) => moveHeight(cs, Number(s.from) || 0, Number(s.to) || 0) },
-  { id: 'sides', group: 'Metrics', label: 'Set the side bearings', kind: 'glyph', settings: [{ key: 'lsb', label: 'Left (units, empty keeps it)', value: '' }, { key: 'rsb', label: 'Right (units, empty keeps it)', value: '' }] },
+  { id: 'sides', group: 'Metrics', label: 'Set the side bearings', kind: 'glyph', settings: [{ key: 'lsb', label: 'Left (units, empty keeps it)', value: '', optional: true }, { key: 'rsb', label: 'Right (units, empty keeps it)', value: '', optional: true }] },
 ];
 
 /** Stretch only the upper part of an outline: points above half of `from` move by up to to−from. */
@@ -134,61 +165,118 @@ export const moveHeight = (contours, from, to) => {
 export const actionById = (id) => ACTIONS.find(a => a.id === id);
 export const defaultsOf = (a) => Object.fromEntries((a.settings || []).map(s => [s.key, s.value]));
 
+const blank = (v) => v === undefined || v === null || String(v).trim() === '';
+/** A typed setting as a number: 40, 40,5, -3 or 80 %. */
+const toNumber = (v) => (typeof v === 'number' ? v : evalMath(String(v).replace(/,/g, '.').replace(/%\s*$/, '')));
+/** Whether a setting's value can be used as it is typed. */
+export const settingOk = (s, v) => {
+  if (s.type === 'bool') return true;
+  if (blank(v)) return !!s.optional;
+  const n = toNumber(v);
+  return Number.isFinite(n) && !(s.notZero && n === 0) && !(s.min !== undefined && n < s.min);
+};
+/** The settings with their numbers read, or null when one of them is no number. */
+const readSettings = (a, settings) => {
+  const all = { ...defaultsOf(a), ...settings }; const list = a.settings || [];
+  if (!list.every(s => settingOk(s, all[s.key]))) return null;
+  list.forEach((s) => { if (s.type !== 'bool') all[s.key] = blank(all[s.key]) ? undefined : toNumber(all[s.key]); });
+  return all;
+};
+
 /** Whether an action can run now (the PathKit ones need it loaded). */
 export const actionReady = (a) => !a.needsPathOps || pathOpsReady();
 
-/** Apply an action to glyphs. Composites are made plain outlines first for outline actions. Returns { project, changed, failed }. */
+const sameContours = (a, b) => a === b || (a.length === b.length && a.every((c, i) => c.length === b[i].length && c.every((pt, k) => { const o = b[i][k]; return pt.x === o.x && pt.y === o.y && !!pt.on === !!o.on && !!pt.cubic === !!o.cubic && !!pt.smooth === !!o.smooth; })));
+const PART = ['glyph', 'a', 'b', 'c', 'd', 'dx', 'dy'];
+const sameParts = (a = [], b = []) => a === b || (a.length === b.length && a.every((c, i) => PART.every(k => c[k] === b[i][k])));
+
+/**
+ * Apply an action to glyphs; a setting that is no number changes nothing. Every glyph is made from
+ * the project as it came in, so one built from others in the run doesn't get the action twice.
+ * Composites are made plain outlines for outline actions, unless the outline stays as it was.
+ * Conjuncts keep the link to their letters where they can be built from them as they are now; `cut` counts
+ * those that can't (letters made hollow, a conjunct changed by itself).
+ * Returns { project, changed, failed, cut? }.
+ */
 export const runAction = (p, action, settings, gids) => {
-  let q = p; const changed = []; const failed = [];
-  gids.forEach((gid) => {
-    const g = q.glyphs[gid];
-    if (!g || g.removed) return;
+  const s = readSettings(action, settings);
+  const changes = new Map(); const failed = []; let changed = null;
+  if (!s) return { project: p, changed: [], failed };
+  const live = gids.filter(gid => p.glyphs[gid] && !p.glyphs[gid].removed);
+  if (action.id === 'overlaps' && hasMasters(p)) { // in every master at once, so that the glyph still varies
     try {
-      if (action.kind === 'glyph') {
-        const before = q;
-        q = glyphAction(q, gid, action.id, settings);
-        if (q !== before) changed.push(gid);
-        return;
-      }
-      if (!g.contours.length && !g.components?.length) return;
-      if (g.components?.length) q = decompose(q, gid);
-      const cs = q.glyphs[gid].contours;
-      const next = action.run(cs, settings);
+      const res = joinInMasters(live.reduce((q, gid) => (q.glyphs[gid].components?.length ? decompose(q, gid) : q), p), live);
+      res.changed.forEach(gid => changes.set(gid, res.project.glyphs[gid])); failed.push(...res.left);
+    } catch { failed.push(...live); }
+  } else if (action.kind === 'glyph') {
+    const made = new Map(live.map(gid => [gid, glyphAction(p, gid, action.id, s)]).filter(([, m]) => m));
+    made.forEach(({ g, m }, gid) => {
+      const was = p.glyphs[gid];
+      const next = !g.components?.length ? g : { ...g, components: g.components.map((c, i) => { const part = made.get(c.glyph); return part ? replaced(was.components[i], m, part.m) : c; }) };
+      if (next.advance !== was.advance || !sameContours(next.contours, was.contours) || !sameParts(next.components, was.components)) changes.set(gid, next);
+    });
+    changed = [...changes.keys()];
+    // letters outside the run that stand on one whose drawing moved sideways: their accents go along
+    if (action.group === 'Metrics') p.glyphs.forEach((g, i) => {
+      if (made.has(i) || g.removed || !g.components?.length) return;
+      let on = i; for (let k = 0; k < 16 && on !== undefined && !made.has(on); k++) on = p.glyphs[on]?.components?.[0]?.glyph;
+      const to = made.get(on)?.to; const next = to ? setSpacing(p, on, to).glyphs[i] : g;
+      if (next !== g) changes.set(i, next);
+    });
+  } else live.forEach((gid) => {
+    const g = p.glyphs[gid]; const built = !!g.components?.length;
+    try {
+      const q = built ? decompose(p, gid) : p; const cs = q.glyphs[gid].contours;
+      if (!cs.length) return;
+      const next = action.run(cs, s);
       if (!next || next === cs) return;
-      const b0 = boundsOfContours(cs); const b1 = boundsOfContours(next);
+      // thinned away to nothing: the letter stays as it was
+      if (!next.length) { failed.push(gid); return; }
+      const b0 = exactBounds(cs); const b1 = exactBounds(next);
       // keep the side bearings: the drawing starts where it did, the width grows or shrinks with it
-      const dx = b0 && b1 ? b0.xMin - b1.xMin : 0;
+      // (a mark takes no room before or after: it grows about its middle)
+      const dx = g.advance ? r(b0.xMin - b1.xMin) : r((b0.xMin + b0.xMax - b1.xMin - b1.xMax) / 2);
       const moved = dx ? next.map(c => c.map(pt => ({ ...pt, x: pt.x + dx }))) : next;
-      q = setOutline(q, gid, { contours: moved });
-      if (b0 && b1) q = replaceGlyphs(q, new Map([[gid, { ...q.glyphs[gid], advance: Math.max(0, r(g.advance + (b1.xMax - b1.xMin) - (b0.xMax - b0.xMin))) }]]));
-      changed.push(gid);
+      const advance = g.advance && Math.max(0, r(g.advance + (b1.xMax - b1.xMin) - (b0.xMax - b0.xMin)));
+      if (advance === g.advance && sameContours(moved, cs)) return;
+      changes.set(gid, { ...setOutline(q, gid, { contours: moved }).glyphs[gid], advance });
     } catch { failed.push(gid); }
   });
-  return { project: q, changed, failed };
+  let project = changes.size ? replaceGlyphs(p, changes) : p; const linked = (i) => { const c = project.glyphs[i].meta?.conjunct; return c && c.live !== false; };
+  const tidy = action.group === 'Contours'; const by = { slant: { slant: Math.max(-60, Math.min(60, s.angle)) }, scale: { sx: s.x / 100, sy: s.y / 100 }, condense: { sx: (s.width || 100) / 100 }, weight: {} }[action.id];
+  const ran = [...new Set([...changes.keys(), ...live])]; if (by?.slant !== undefined) project = keepLean(p, project, ran, by.slant); else if (tidy || by) project = keepLinks(p, project, ran, { tidy, ...by });
+  const cut = [...changes.keys()].filter(i => linked(i) && project.glyphs[i].meta.conjunct === p.glyphs[i].meta?.conjunct && !['width', 'sides'].includes(action.id) && !sameContours(project.glyphs[i].contours, p.glyphs[i].contours)).length;
+  return { project, changed: changed || [...changes.keys()], failed, ...(cut && { cut }) };
 };
 
+/** A part of a glyph that moves by `m`, when the part's own glyph has moved by `by` already: only what is left to do. */
+const replaced = (c, m, by) => {
+  const [a, b, cc, d, e, f] = by; const det = a * d - b * cc;
+  const back = [d / det, -b / det, -cc / det, a / det, (cc * f - d * e) / det, (b * e - a * f) / det];
+  const n = multiply(multiply(m, [c.a, c.b, c.c, c.d, c.dx || 0, c.dy || 0]), back);
+  const [na, nb, nc, nd] = n.map(v => +v.toFixed(9));
+  return { ...c, a: na, b: nb, c: nc, d: nd, dx: r(n[4]), dy: r(n[5]) };
+};
+
+/** One glyph after a Transform or Metrics action, and the matrix its drawing moved by; null when it has nothing to change. */
 const glyphAction = (p, gid, id, s) => {
   const g = p.glyphs[gid];
-  const b = glyphBounds(p, gid);
+  const b = inkBounds(p, gid);
+  const spaced = (to) => ({ to, g: setSpacing(p, gid, to).glyphs[gid], m: [1, 0, 0, 1, to.lsb !== undefined && r(to.lsb) !== r(b.xMin) ? r(to.lsb - b.xMin) : 0, 0] });
   if (id === 'slant' || id === 'scale') {
-    if (!b) return p;
-    // a positive angle leans to the right, as in FontLab
-    const spec = id === 'slant' ? { skewX: Number(s.angle) || 0, ox: 0, oy: 0 } : { sx: (Number(s.x) || 100) / 100, sy: (Number(s.y) || 100) / 100, ox: b.xMin, oy: 0 };
-    return transformGlyphs(p, [gid], spec, { keepSidebearings: true });
+    if (!b) return null;
+    // a positive angle leans to the right, as in FontLab; near 90 degrees nothing is left of a letter
+    const spec = id === 'slant' ? { skewX: Math.max(-60, Math.min(60, s.angle)), ox: 0, oy: 0 } : { sx: s.x / 100, sy: s.y / 100, ox: b.xMin, oy: 0 };
+    const m = makeMatrix(spec);
+    const made = transformGlyphs(p, [gid], spec, { keepSidebearings: true }).glyphs[gid];
+    return { g: g.advance ? made : { ...made, advance: 0 }, m: multiply([1, 0, 0, 1, b.xMin - exactBounds(transformContours(resolveContours(p, gid), m)).xMin, 0], m) };
   }
   if (id === 'width') {
-    const w = Math.max(0, Number(s.width) || 0);
-    if (!b || !s.centre) return replaceGlyphs(p, new Map([[gid, { ...g, advance: w, edited: true }]]));
-    const ink = b.xMax - b.xMin; const lsb = r((w - ink) / 2);
-    return setSpacing(p, gid, { lsb, advance: w });
+    const w = Math.max(0, r(s.width));
+    if (!b || !s.centre) return { g: { ...g, advance: w, edited: true }, m: IDENTITY };
+    return spaced({ lsb: r((w - (b.xMax - b.xMin)) / 2), advance: w });
   }
-  if (id === 'sides') {
-    const lsb = s.lsb === '' || s.lsb === undefined ? undefined : Number(s.lsb);
-    const rsb = s.rsb === '' || s.rsb === undefined ? undefined : Number(s.rsb);
-    if (!b || (lsb === undefined && rsb === undefined)) return p;
-    return setSpacing(p, gid, { lsb, rsb });
-  }
-  return p;
+  return !b || (s.lsb === undefined && s.rsb === undefined) ? null : spaced({ lsb: s.lsb, rsb: s.rsb });
 };
 
 
@@ -196,14 +284,14 @@ const glyphAction = (p, gid, id, s) => {
 
 /** Run several actions one after the other, as one change. Steps are { id, settings }. */
 export const runActionSet = (p, steps, gids) => {
-  let q = p; const changed = new Set(); const failed = new Set(); const skipped = [];
+  let q = p; const changed = new Set(); const failed = new Set(); const skipped = []; let cut = 0;
   steps.forEach((step) => {
     const a = actionById(step.id);
-    if (!a || !actionReady(a)) { skipped.push(step.id); return; }
-    const res = runAction(q, a, { ...defaultsOf(a), ...(step.settings || {}) }, gids);
-    q = res.project; res.changed.forEach(g => changed.add(g)); res.failed.forEach(g => failed.add(g));
+    if (!a || !actionReady(a) || !readSettings(a, step.settings)) { skipped.push(step.id); return; }
+    const res = runAction(q, a, step.settings, gids);
+    q = res.project; cut = Math.max(cut, res.cut || 0); res.changed.forEach(g => changed.add(g)); res.failed.forEach(g => failed.add(g));
   });
-  return { project: q, changed: [...changed], failed: [...failed], skipped };
+  return { project: q, changed: [...changed], failed: [...failed], skipped, ...(cut && { cut }) };
 };
 
 const SETS_KEY = 'gsx.lab.actionSets';
@@ -213,7 +301,9 @@ const cleanSteps = (steps) => (Array.isArray(steps) ? steps : []).filter(s => s 
 export const listActionSets = (store = store0()) => {
   try { const v = JSON.parse(store?.getItem(SETS_KEY) || '[]'); return Array.isArray(v) ? v.filter(x => x?.name).map(x => ({ name: String(x.name), steps: cleanSteps(x.steps) })) : []; } catch { return []; }
 };
-const writeSets = (list, store) => { try { store?.setItem(SETS_KEY, JSON.stringify(list)); } catch { /* keep what is there */ } return list; };
+/** The list as stored, or null when the browser refused to keep it. */
+const writeSets = (list, store) => { try { store.setItem(SETS_KEY, JSON.stringify(list)); return list; } catch { return null; } };
+/** Save a set (one of the same name is replaced). Returns the sets, or null when they could not be stored. */
 export const saveActionSet = (name, steps, store = store0()) => {
   const n = String(name || '').trim();
   if (!n || !steps?.length) return listActionSets(store);

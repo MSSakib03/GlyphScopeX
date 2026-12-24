@@ -159,6 +159,52 @@ const iup = (x, y, touched, coords, ends) => {
   return { x: nx, y: ny };
 };
 
+/**
+ * How each point of a glyph moves, its parts drawn out as plain contours.
+ * @returns {{ n: number, tuples: Map<string, { peak, start, end, x, y }> }} n outline points; the 4 phantom points come last
+ */
+export const flatDeltas = (p, gid) => {
+  const { axisCount, shared } = p.gvarInfo;
+  const flat = (id, depth) => {
+    const g = p.glyphs[id]; const parts = depth < 16 ? g?.components || [] : [];
+    if (!g) return { n: 0, tuples: new Map() };
+    const own = (coords, ends) => (g.vars ? expandGlyphVariations(g.vars, axisCount, shared, coords.length + 4, coords, ends) : []);
+    const tuples = new Map();
+    const at = (t, n) => { const k = JSON.stringify([t.peak, t.start, t.end]); if (!tuples.has(k)) tuples.set(k, { peak: t.peak, start: t.start, end: t.end, x: new Array(n + 4).fill(0), y: new Array(n + 4).fill(0) }); return tuples.get(k); };
+    if (!parts.length) {
+      const coords = g.contours.flat(); let e = -1;
+      own(coords, g.contours.map(c => (e += c.length))).forEach(t => { const o = at(t, coords.length); t.x.forEach((v, i) => { o.x[i] += v; o.y[i] += t.y[i]; }); });
+      return { n: coords.length, tuples };
+    }
+    const subs = parts.map(c => flat(c.glyph, depth + 1));
+    const n = subs.reduce((s, b) => s + b.n, 0); const starts = []; let from = 0;
+    subs.forEach((b, i) => {
+      const { a, b: bb, c, d } = parts[i]; starts.push(from);
+      b.tuples.forEach(t => { const o = at(t, n); for (let k = 0; k < b.n; k++) { o.x[from + k] += a * t.x[k] + c * t.y[k]; o.y[from + k] += bb * t.x[k] + d * t.y[k]; } });
+      from += b.n;
+    });
+    own(parts.map(c => ({ x: c.dx, y: c.dy })), []).forEach(t => {
+      const o = at(t, n);
+      parts.forEach((c, i) => { for (let k = 0; k < subs[i].n; k++) { o.x[starts[i] + k] += t.x[i]; o.y[starts[i] + k] += t.y[i]; } });
+      for (let k = 0; k < 4; k++) { o.x[n + k] += t.x[parts.length + k]; o.y[n + k] += t.y[parts.length + k]; }
+    });
+    return { n, tuples };
+  };
+  return flat(gid, 0);
+};
+/** The variation data of a glyph built from parts, once it is drawn out as plain contours. `turned`: which of them run the other way round then (their first point stays first). */
+export const flattenVariations = (p, gid, turned = []) => {
+  if (!p.gvarInfo) return null;
+  const tuples = [...flatDeltas(p, gid).tuples.values()];
+  if (turned.some(Boolean)) {
+    const order = []; let k = 0;
+    const count = (id, depth = 0) => { const g = p.glyphs[id]; if (g?.components?.length && depth < 16) g.components.forEach(c => count(c.glyph, depth + 1)); else (g?.contours || []).forEach((c) => { const own = c.map((_, i) => order.length + i); order.push(...(turned[k++] && own.length > 1 ? [own[0], ...own.slice(1).reverse()] : own)); }); };
+    count(gid);
+    tuples.forEach((t) => { ['x', 'y'].forEach((ax) => { t[ax] = [...order.map(i => t[ax][i]), ...t[ax].slice(order.length)]; }); });
+  }
+  return encodeGlyphVariations(tuples);
+};
+
 const packDeltas = (w, values) => {
   const v = values.map(n => Math.round(n));
   for (let i = 0; i < v.length;) {

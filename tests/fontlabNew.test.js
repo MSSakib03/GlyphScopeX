@@ -3,13 +3,15 @@ import * as opentype from 'opentype.js';
 import { makeTestFontBuffer } from './fixture.js';
 import { openProject, compileProject } from '../src/fontlab/engine/project.js';
 import { addGlyph, setOutline } from '../src/fontlab/engine/edits.js';
-import { createFont, CHARACTER_SETS, METRIC_PRESETS } from '../src/fontlab/engine/newFont.js';
+import { createFont, METRIC_PRESETS } from '../src/fontlab/engine/newFont.js';
 import { buildRuleTables } from '../src/fontlab/engine/rules.js';
 import { getName } from '../src/fontlab/engine/tables/name.js';
 import { readSfnt } from '../src/fontlab/engine/sfnt.js';
 import { getHarfBuzz, layoutLine } from '../src/utils/hb.js';
 
 const parseCff = (b) => opentype.parse(b);
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const BANGLA = [...range(0x0980, 0x09FE).filter(cp => /\p{Script=Bengali}/u.test(String.fromCodePoint(cp))), 0x0964, 0x0965];
 const open = (b) => openProject(b, { parseCff });
 const names = async (buf, text) => {
   const hb = await getHarfBuzz(); const p = await open(buf);
@@ -19,7 +21,7 @@ const square = [[{ x: 50, y: 0, on: true }, { x: 450, y: 0, on: true }, { x: 450
 
 describe('Font Lab: a new font', () => {
   it('starts with named, measured, empty glyphs and the glyphs every font needs', async () => {
-    const cps = CHARACTER_SETS.filter(s => ['latin', 'bangla'].includes(s.id)).flatMap(s => s.cps);
+    const cps = [...range(0x20, 0x7E), ...BANGLA];
     const p = await createFont({ family: 'Nirob', style: 'Bold', upm: 2048, metrics: METRIC_PRESETS.bangla, cps, opentype, parseCff });
     expect(p.upm).toBe(2048);
     expect(p.os2.sxHeight).toBe(Math.round(520 * 2.048));
@@ -39,7 +41,7 @@ describe('Font Lab: a new font', () => {
 
 describe('Font Lab: rules you write', () => {
   it('adds ligatures, conjuncts and kerning that HarfBuzz uses, and keeps them editable in a saved project', async () => {
-    let p = await createFont({ family: 'Rules', upm: 1000, metrics: METRIC_PRESETS.bangla, cps: CHARACTER_SETS.find(s => s.id === 'bangla').cps.concat([0x66, 0x69, 0x41, 0x56]), opentype, parseCff });
+    let p = await createFont({ family: 'Rules', upm: 1000, metrics: METRIC_PRESETS.bangla, cps: BANGLA.concat([0x66, 0x69, 0x41, 0x56]), opentype, parseCff });
     // draw a few glyphs so they have widths and shapes
     ['uni0995', 'uni09B7', 'f', 'i', 'A', 'V'].forEach(n => { const gid = p.glyphs.findIndex(g => g.name === n || g.unicodes.includes({ f: 0x66, i: 0x69, A: 0x41, V: 0x56 }[n])); p = setOutline(p, gid, { contours: square }); });
     p = addGlyph(p, { name: 'ka_ssa', contours: square, advance: 600 });

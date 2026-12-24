@@ -4,7 +4,11 @@
 // background layers…) and build the font from it. Here the project stays the model, and that
 // extra data rides along: font-wide parts in `p.design` (`p.source` already names the outline format), per-glyph parts in `glyph.meta`.
 // It is saved with the project inside the private GSXr table (version 3) and never goes into a
-// downloaded font.
+// downloaded font. What the saved font file itself cannot hold (cubic curves, smooth points, glyph
+// names in any script, which glyphs were deleted or changed) goes there too, by glyph number.
+
+import { structureKey } from './outline';
+import { renameInLink, renameInRecipe } from './glyphRefs';
 
 /** A fresh, empty source block. */
 export const emptySource = () => ({
@@ -20,7 +24,7 @@ export const emptySource = () => ({
 });
 
 /** Per-glyph fields, all optional. */
-export const META_KEYS = ['built', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints'];
+export const META_KEYS = ['built', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints', 'widthSet', 'hangul', 'vadvance', 'like'];
 
 /** Keep only known, non-empty fields. */
 export const cleanMeta = (m) => {
@@ -39,12 +43,9 @@ export const cleanMeta = (m) => {
 export const sourceOf = (p) => p.design || emptySource();
 export const metaOf = (g) => g?.meta || {};
 
+const filled = (v) => (v && typeof v === 'object' ? Object.keys(v).length > 0 : !!v);
 /** Is there anything worth saving? */
-export const hasSourceData = (p) => {
-  const s = p.design;
-  const font = s && (s.guides?.length || Object.keys(s.groups || {}).length || Object.keys(s.kerning || {}).length || s.notes || s.fontlog || Object.keys(s.settings || {}).length || Object.keys(s.lib || {}).length || s.textHistory?.length || s.masters?.length || s.palettes?.length);
-  return !!(font || p.glyphs.some(g => cleanMeta(g.meta)));
-};
+export const hasSourceData = (p) => Object.entries(p.design || {}).some(([k, v]) => k !== 'version' && filled(v)) || p.glyphs.some(g => cleanMeta(g.meta));
 
 /** The JSON stored in GSXr (rules and anchors as before, plus source and glyph meta by name). */
 export const encodeSourceData = (p) => {
@@ -64,6 +65,50 @@ export const applySourceData = (p, data) => {
   };
 };
 
+// A contour as plain numbers: x, y, kind of each point (1 on the curve, 2 cubic, 4 smooth)
+const packContour = (c) => c.flatMap(pt => [pt.x, pt.y, (pt.on ? 1 : 0) | (pt.cubic ? 2 : 0) | (pt.smooth ? 4 : 0)]);
+const openContour = (a) => Array.from({ length: a.length / 3 }, (_, i) => { const k = a[i * 3 + 2]; return { x: a[i * 3], y: a[i * 3 + 1], on: !!(k & 1), ...(k & 2 && { cubic: true }), ...(k & 4 && { smooth: true }) }; });
+const needsSource = (contours) => contours.some(c => !c.length || c.some(pt => pt.cubic || pt.smooth || !Number.isInteger(pt.x) || !Number.isInteger(pt.y)));
+
+/**
+ * What the saved font file cannot say about its glyphs, by glyph number.
+ * @param {string[]} names    the names written in the file
+ * @param {object[]} written  the outlines written in the file; one is put back only while it still fits
+ */
+export const encodeGlyphState = (p, names, written) => {
+  const state = { n: p.glyphs.length, names: {}, removed: [], had: {}, edited: [], outlines: {} };
+  p.glyphs.forEach((g, i) => {
+    if (g.name !== names[i]) state.names[i] = g.name;
+    if (g.removed) { state.removed.push(i); if (g.had) state.had[i] = g.had; }
+    if (g.edited) state.edited.push(i);
+    const k = structureKey(written[i]);
+    if (g.components?.length) { if (!written[i].components?.length && !p.gvarInfo) state.outlines[i] = { k, parts: g.components }; }
+    else if (needsSource(g.contours)) state.outlines[i] = { k, c: g.contours.map(packContour) };
+  });
+  return Object.values(state).some(v => typeof v === 'object' && filled(v)) ? state : null;
+};
+
+/** Put it back on a freshly opened project (glyph numbers don't move between saving and opening). */
+export const applyGlyphState = (p, state) => {
+  if (!state || state.n !== p.glyphs.length) return p;
+  const removed = new Set(state.removed); const edited = new Set(state.edited);
+  return {
+    ...p,
+    glyphs: p.glyphs.map((g, i) => {
+      const o = state.outlines?.[i]; const fits = o && o.k === structureKey(g);
+      return {
+        ...g, name: state.names?.[i] ?? g.name,
+        ...(edited.has(i) && { edited: true }), ...(removed.has(i) && { removed: true, ...(state.had?.[i] && { had: state.had[i] }) }),
+        ...(fits && (o.parts ? { contours: [], components: o.parts } : { contours: o.c.map(openContour) })),
+      };
+    }),
+  };
+};
+
+/** The bytes of the private table: rules, anchors, source data and glyph state together. */
+export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? encodeSourceData(p) : {}), ...(state ? { state } : {}) }));
+export const decodeGlyphState = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes))?.state || null; } catch { return null; } };
+
 // ---------------------------------------------------------------------------
 // Edits
 // ---------------------------------------------------------------------------
@@ -72,14 +117,17 @@ const withGlyph = (p, gid, g) => { const glyphs = p.glyphs.slice(); glyphs[gid] 
 
 /** Change some meta fields of glyphs (undefined or '' removes a field). */
 export const setMeta = (p, gids, patch) => {
-  const glyphs = p.glyphs.slice();
+  const glyphs = p.glyphs.slice(); let changed = false;
   gids.forEach((gid) => {
     const g = glyphs[gid];
     if (!g) return;
     const next = cleanMeta({ ...(g.meta || {}), ...patch });
-    glyphs[gid] = { ...g, meta: next || undefined };
+    // what is there already is no change: no undo step, and the steps to redo stay. A new object with the same
+    // content does count: followConjuncts takes a conjunct's new description for a sign that it was just built
+    if (Object.keys(patch).every(k => Object.is(next?.[k], g.meta?.[k]))) return;
+    changed = true; glyphs[gid] = { ...g, meta: next || undefined };
   });
-  return { ...p, glyphs };
+  return changed ? { ...p, glyphs } : p;
 };
 
 export const setSource = (p, patch) => ({ ...p, design: { ...sourceOf(p), ...patch } });
@@ -107,23 +155,31 @@ export const renameInSource = (p, oldName, newName) => {
   const s = p.design;
   const groups = s ? Object.fromEntries(Object.entries(s.groups || {}).map(([k, v]) => [k, v.map(swap)])) : null;
   const kerning = s?.kerning ? Object.fromEntries(Object.entries(s.kerning).map(([k, v]) => [k.split('|').map(swap).join('|'), v])) : undefined;
-  const ref = new RegExp(`(^|[^\\w.])${oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.])`, 'g');
-  const fixExpr = (e) => (typeof e === 'string' ? e.replace(ref, `$1${newName}`) : e);
+  const names = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); names.add(oldName);
+  const fixLink = (e) => (typeof e === 'string' && e.includes(oldName) ? renameInLink(e, oldName, newName, n => names.has(n)) : e);
   const glyphs = p.glyphs.map((g) => {
     const m = g.meta;
     if (!m) return g;
-    const metrics = m.metrics ? Object.fromEntries(Object.entries(m.metrics).map(([k, v]) => [k, fixExpr(v)])) : m.metrics;
-    const recipe = fixExpr(m.recipe);
+    const links = m.metrics && Object.entries(m.metrics).map(([k, v]) => [k, fixLink(v)]); const metrics = links?.some(([k, v]) => v !== m.metrics[k]) ? Object.fromEntries(links) : m.metrics;
+    const recipe = typeof m.recipe === 'string' && m.recipe.includes(oldName) ? renameInRecipe(m.recipe, oldName, newName) : m.recipe;
     const colorLayers = m.colorLayers?.some(l => l.glyph === oldName) ? m.colorLayers.map(l => (l.glyph === oldName ? { ...l, glyph: newName } : l)) : m.colorLayers;
     const paints = m.paints?.[oldName] ? Object.fromEntries(Object.entries(m.paints).map(([k, v]) => [swap(k), v])) : m.paints;
     const own = (v) => (v === `glyph:${oldName}` ? `glyph:${newName}` : v);
     const live = m.live && JSON.stringify(m.live).includes(oldName) ? m.live.map(it => ({ ...it, ...(it.part ? { part: swap(it.part) } : {}), ...(it.brush?.motif ? { brush: { ...it.brush, motif: own(it.brush.motif) } } : {}), ...(it.ends ? { ends: it.ends.map(e => ({ ...e, end: own(e.end) })) } : {}) })) : m.live;
     const conjunct = m.conjunct?.parts?.some(x => x.glyph === oldName) ? { ...m.conjunct, parts: m.conjunct.parts.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)) } : m.conjunct;
-    const built = m.built && [m.built.base, m.built.mark, m.built.ref].includes(oldName) ? { ...m.built, base: swap(m.built.base), ...(m.built.mark ? { mark: swap(m.built.mark) } : {}), ...(m.built.ref ? { ref: swap(m.built.ref) } : {}) } : m.built;
-    if (built === m.built && metrics === m.metrics && recipe === m.recipe && colorLayers === m.colorLayers && conjunct === m.conjunct && live === m.live && paints === m.paints) return g;
-    return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(live ? { live } : {}), ...(built ? { built } : {}), ...(paints ? { paints } : {}) } };
+    const built = m.built && [m.built.base, m.built.mark, m.built.ref, m.built.also?.mark].includes(oldName) ? { ...m.built, base: swap(m.built.base), ...(m.built.mark ? { mark: swap(m.built.mark) } : {}), ...(m.built.ref ? { ref: swap(m.built.ref) } : {}), ...(m.built.also ? { also: { ...m.built.also, mark: swap(m.built.also.mark) } } : {}) } : m.built;
+    const like = m.like?.glyph === oldName ? { ...m.like, glyph: newName } : m.like;
+    if (like === m.like && built === m.built && metrics === m.metrics && recipe === m.recipe && colorLayers === m.colorLayers && conjunct === m.conjunct && live === m.live && paints === m.paints) return g;
+    return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(live ? { live } : {}), ...(built ? { built } : {}), ...(like ? { like } : {}), ...(paints ? { paints } : {}) } };
   });
-  return { ...p, glyphs, ...(s ? { design: { ...s, groups, ...(kerning ? { kerning } : {}) } } : {}) };
+  // the kerning and mark places another master brought go by name too
+  const keys = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [swap(k), v]));
+  const since = (q) => ({
+    ...(q.kerning && { kerning: Object.fromEntries(Object.entries(q.kerning).map(([k, v]) => [k.split('|').map(swap).join('|'), v])) }), ...(q.groups && { groups: Object.fromEntries(Object.entries(q.groups).map(([k, v]) => [k, v.map(swap)])) }),
+    ...(q.rules && { rules: q.rules.map(x => ({ ...x, input: x.input.map(swap) })) }), ...(q.curs && { curs: keys(q.curs) }), ...(q.anchors && { anchors: q.anchors.map(c => ({ ...c, marks: keys(c.marks || {}), bases: keys(c.bases || {}), ...(c.ligs && { ligs: keys(c.ligs) }) })) }),
+  });
+  const masters = s?.masters?.some(m => m.layout) ? s.masters.map(m => (m.layout ? { ...m, layout: { ...m.layout, glyphs: m.layout.glyphs.map(swap), ...(m.layout.since && { since: since(m.layout.since) }) } } : m)) : s?.masters;
+  return { ...p, glyphs, ...(s ? { design: { ...s, groups, ...(kerning ? { kerning } : {}), ...(masters ? { masters } : {}) } } : {}) };
 };
 
 /** Kerning group of a glyph on one side ('left' = the glyph is on the left of the pair). */

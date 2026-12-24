@@ -234,10 +234,10 @@ describe('Designspace', () => {
     expect(getName(p.names, 2)).toBe('Regular');
     const info = mastersOf(p);
     expect(info.mainName).toBe('Regular');
-    expect(info.masters.map(m => [m.name, m.location.wght])).toEqual([['Light', 20], ['Black', 200]]);
+    expect(info.masters.map(m => [m.name, m.location.wght])).toEqual([['Light', 100], ['Black', 900]]);
     const I = p.glyphs.findIndex(g => g.name === 'I');
     expect(p.glyphs[I].advance).toBe(360);
     expect(masterGlyph(p, I, 'Black').advance).toBe(500);
-    expect(info.axes[0]).toMatchObject({ min: 20, default: 80, max: 200 });
+    expect(info.axes[0]).toMatchObject({ min: 100, default: 400, max: 900 });
   });
 });

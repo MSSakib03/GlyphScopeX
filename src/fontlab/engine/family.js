@@ -4,7 +4,7 @@
 // lines up in the new one. It is a starting point a designer can correct, like FontForge's
 // "Change Weight" and "Italic", but for the whole font at once.
 
-import { boundsOfContours, transformContours } from './outline';
+import { boundsOfContours, exactBounds, transformContours } from './outline';
 import { offsetOutline, removeOverlaps } from './pathops';
 import { decompose, setOS2, setPost } from './edits';
 import { familyName, isVariable, styleName } from './project';
@@ -15,6 +15,12 @@ import { findZones } from './autohint';
 import { nameInstance } from './variable';
 import { readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
+import { slantSum } from './conjunctBuilder';
+import { followColours } from './color';
+import { settleBuilt } from './families';
+import { headedBase, headedMeta } from './headline';
+import { shapeKey } from './variants';
+import { sourceOf, setSource } from './source';
 
 const r = Math.round;
 
@@ -157,7 +163,7 @@ export const planStyle = (p, { weight = 400, italic = false, strength = 1, angle
   // wide glyphs grow by dx on both sides; a mark without a width stays in the middle of what it sits on
   const shift = (g) => (g.advance > 0 ? dx : -dx);
   const slant = (x, y) => x + tan * (y - pivot);
-  return { weight, italic: italic || now.italic, dx, dy, ky, lean, tan, shift, stems,
+  return { weight, italic: italic || now.italic, dx, dy, ky, lean, tan, pivot, shift, stems,
     point: (g, x, y) => { const v = (y + dy) * ky; return [slant(x + shift(g), v), v]; } };
 };
 
@@ -178,21 +184,44 @@ const styleGlyph = (p, gid, plan) => {
     });
     return { glyph: next, eased: false };
   }
-  const { contours, eased } = change(g.contours, dx, dy);
-  next.contours = contours.map(c => c.map((q) => { const [x, y] = point(g, q.x, q.y); return { ...q, x: r(x), y: r(y) }; }));
+  const drawn = (from) => { const { contours, eased } = change(from, dx, dy); return { eased, contours: contours.map(c => c.map((q) => { const [x, y] = point(g, q.x, q.y); return { ...q, x: r(x), y: r(y) }; })) }; };
+  const { contours, eased } = drawn(g.contours); next.contours = contours;
+  // what was made from a drawing stays so: another form of a letter, and a headline style with the drawing it came from
+  const { madeAs } = g.meta || {}; const base = headedBase(g);
+  if (madeAs !== undefined && madeAs === shapeKey(g.contours)) next.meta = { ...next.meta, madeAs: shapeKey(contours) };
+  if (base && contours.length) next.meta = { ...next.meta, headed: headedMeta(g.meta.headed, drawn(base).contours, contours) };
   return { glyph: next, eased };
 };
 
 /** Parts that are turned or resized can't just be moved: those glyphs become plain outlines first. */
 const readyFor = (p) => p.glyphs.reduce((q, g, gid) => (g.components?.some(c => c.a !== 1 || c.b || c.c || c.d !== 1) ? decompose(q, gid) : q), p);
 
+/** Conjuncts go on following their letters: how they lean now, and where parts and sides set by hand are. */
+const linked = (g, { dy, ky, lean, pivot }) => {
+  const conj = g.meta?.conjunct; if (!conj || conj.live === false || !g.contours?.length || (!lean && !dy)) return g;
+  const slant = slantSum(conj.slant, lean, ky); const stays = conj.slant ? (lean || conj.pivot === undefined ? undefined : (conj.pivot + dy) * ky) : pivot; const { pivot: _, ...rest } = conj; const b = exactBounds(g.contours);
+  return { ...g, meta: { ...g.meta, conjunct: { ...rest, ...((slant || conj.slant) && { slant }), ...(slant && stays !== undefined && { pivot: stays }), ...(dy && { parts: conj.parts.map(x => ({ ...x, y: r((x.y + dy) * ky) })) }),
+    ...(conj.lsb != null && { lsb: r(b.xMin) }), ...(conj.rsb != null && { rsb: r(g.advance - b.xMax) }) } } };
+};
+
 /** Names, flags, anchors and numbers of the style; the outlines are done glyph by glyph. */
 const finish = (p, glyphs, plan) => {
   const { weight, italic, ky, dy, lean, tan, point } = plan;
-  let q = mastersOf(p).masters.reduce((acc, m) => removeMaster(acc, m.name), { ...p, glyphs });
+  // colour layers made from a glyph are made again from what it has become
+  const layers = new Set(p.glyphs.flatMap(g => (g.removed ? [] : (g.meta?.colorLayers || []).flatMap(l => (l.made ? [l.glyph] : []))))); const made = (g, i) => { const was = p.glyphs[i]; return layers.has(g.name) && was.contours !== g.contours ? was : linked(g, plan); };
+  let q = mastersOf(p).masters.reduce((acc, m) => removeMaster(acc, m.name), { ...p, glyphs: glyphs.map(made) });
+  if (layers.size) q = followColours(p, q);
+  const said = sourceOf(q).settings?.slant; if (said) q = setSource(q, { settings: { ...sourceOf(q).settings, slant: slantSum(said, lean, ky) } });
   const byName = new Map(p.glyphs.map(g => [g.name, g]));
   const moved = (list) => Object.fromEntries(Object.entries(list || {}).map(([n, a]) => { const g = byName.get(n); return [n, g ? point(g, a[0], a[1]).map(r) : a]; }));
-  if (q.anchors?.length) q = { ...q, anchors: q.anchors.map(c => ({ ...c, marks: moved(c.marks), bases: moved(c.bases) })) };
+  if (q.anchors?.length) q = { ...q, anchors: q.anchors.map(c => ({ ...c, marks: moved(c.marks), bases: moved(c.bases), ...(c.ligs && { ligs: Object.fromEntries(Object.entries(c.ligs).map(([n, list]) => { const g = byName.get(n); return [n, g ? list.map(a => a && point(g, a[0], a[1]).map(r)) : list]; })) }) })) };
+  // so do the points where cursive letters join and the cursor's places inside ligatures (at the baseline)
+  q = { ...q, glyphs: q.glyphs.map((g, gid) => {
+    const { curs, carets } = g.meta || {}; const from = p.glyphs[gid];
+    if ((!curs && !carets?.length) || g.removed || !from || blank(from)) return g;
+    const at = (a) => (Array.isArray(a) ? point(from, a[0], a[1]).map(r) : a);
+    return { ...g, meta: { ...g.meta, ...(curs && { curs: { ...curs, entry: at(curs.entry), exit: at(curs.exit) } }), ...(carets?.length && { carets: carets.map(x => r(point(from, x, 0)[0])) }) } };
+  }) };
   const raw = { ...q.raw };
   ['fpgm', 'prep', 'cvt ', 'cvar', 'hdmx', 'LTSH', 'VDMX'].forEach(t => delete raw[t]); // hinting of the old outlines
   if (raw.GPOS) raw.GPOS = moveFontAnchors(raw.GPOS, (gid, x, y) => (p.glyphs[gid] ? point(p.glyphs[gid], x, y) : [x, y]));
@@ -237,5 +266,5 @@ export const makeStyle = async (p, style, { gids = null, onProgress = null, stop
       since = Date.now();
     }
   }
-  return { project: finish(src, glyphs, plan), eased };
+  const made = finish(src, glyphs, plan); return { project: want ? made : settleBuilt(made), eased };
 };

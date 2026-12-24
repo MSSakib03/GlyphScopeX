@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertOctagon, AlertTriangle, Info, CheckCircle2, Wand2, Eye } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { checkProject, SEVERITY_ORDER } from './engine/health';
@@ -8,18 +9,22 @@ import WebPreview from './WebPreview';
 import ConjunctCheck from './ConjunctCheck';
 import { clusterScriptsOf, everydayClusters } from './engine/conjuncts';
 import { extremesText } from './engine/scripts';
-import { loadPathOps, glyphsWithOverlaps, removeOverlapsIn } from './engine/pathops';
+import { loadPathOps, hasOverlaps, removeOverlapsIn } from './engine/pathops';
+import { hasMasters, joinInMasters } from './engine/masters';
 
 const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
 const TONE = {
   error: 'text-red-600 dark:text-red-400',
-  warning: 'text-amber-600 dark:text-amber-400',
+  warning: 'text-amber-700 dark:text-amber-400',
   info: 'text-brand-600 dark:text-brand-400',
 };
 
 /** Problems in the font, each with what it means and a way to fix it. */
 const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffer, onEditGlyph, madeHere = false }) => {
-  const issues = useMemo(() => checkProject(project, { madeHere }).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [project, madeHere]);
+  // looked at in a pause: the list may be a moment behind the drawing
+  const [seen, setSeen] = useState(project);
+  useEffect(() => { if (seen === project) return undefined; const t = setTimeout(() => setSeen(project), 350); return () => clearTimeout(t); }, [project, seen]);
+  const issues = useMemo(() => checkProject(seen, { madeHere }).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [seen, madeHere]);
   const [showInfo, setShowInfo] = useState(true);
   const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
   const fixAll = () => apply((p) => recommended.reduce((acc, issue) => {
@@ -89,19 +94,41 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
   );
 };
 
+const overlaps = new WeakMap(); // contours → whether they overlap (an edit makes new ones)
+
 /** Glyphs whose contours overlap: fine for most apps, but some tools and older printers draw them wrongly. */
 const OverlapNote = ({ project, apply, onShowGlyphs, family }) => {
   const [found, setFound] = useState(null); // { project, gids }
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
     if (project.gvarInfo) return undefined;
-    const t = setTimeout(() => {
-      loadPathOps().then(() => { if (live) setFound({ project, gids: glyphsWithOverlaps(project) }); }).catch(() => {});
-    }, 400);
+    // a few glyphs at a time, so a large font doesn't hold up the page
+    const check = async () => {
+      await loadPathOps();
+      const gids = []; let from = performance.now();
+      for (let i = 0; i < project.glyphs.length && live; i++) {
+        const g = project.glyphs[i];
+        if (g.removed || g.components?.length || !g.contours.length) continue;
+        if (!overlaps.has(g.contours)) {
+          if (performance.now() - from > 12) { await new Promise((next) => { setTimeout(next, 0); }); from = performance.now(); }
+          overlaps.set(g.contours, hasOverlaps(g.contours));
+        }
+        if (overlaps.get(g.contours)) gids.push(i);
+      }
+      if (live) { setFound({ project, gids }); setFailed(false); }
+    };
+    const t = setTimeout(() => { check().catch((err) => { console.error(err); if (live) setFailed(true); }); }, 400);
     return () => { live = false; clearTimeout(t); };
   }, [project]);
+  if (failed) return <p className={cn(panelCls, 'p-4 flex items-center gap-2.5 text-xs text-gray-600 dark:text-gray-400')}><AlertTriangle size={18} className={cn('shrink-0', TONE.warning)} /> Overlaps could not be checked: the outline tools did not load. Reload the page to try again.</p>;
   if (project.gvarInfo || !found || found.project !== project || !found.gids.length) return null;
   const { gids } = found;
+  const join = () => {
+    const r = hasMasters(project) ? joinInMasters(project, gids) : removeOverlapsIn(project, gids); const left = r.left?.length || 0;
+    if (r.changed.length) apply(() => r.project, `Removed overlaps in ${plural(r.changed.length, 'glyph')}`);
+    if (left) toast(`${plural(left, 'glyph')} left as drawn: joined, ${left === 1 ? 'its' : 'their'} masters would no longer fit each other.`, { id: 'overlap', duration: 6000 });
+  };
   return (
     <div className={cn(panelCls, 'p-4 space-y-2')}>
       <div className="flex items-start gap-2.5">
@@ -113,7 +140,7 @@ const OverlapNote = ({ project, apply, onShowGlyphs, family }) => {
         </div>
       </div>
       <div className="flex flex-wrap gap-1.5 pl-7">
-        <Button size="sm" variant="outline" onClick={() => { const r = removeOverlapsIn(project, gids); if (r.changed.length) apply(() => r.project, `Removed overlaps in ${plural(r.changed.length, 'glyph')}`); }}><Wand2 size={13} /> Remove overlaps</Button>
+        <Button size="sm" variant="outline" onClick={join}><Wand2 size={13} /> Remove overlaps</Button>
         <Button size="sm" variant="outline" onClick={() => onShowGlyphs(gids, 'Overlapping contours')}><Eye size={13} /> Show the {gids.length === 1 ? 'glyph' : `${gids.length} glyphs`}</Button>
       </div>
     </div>

@@ -3,12 +3,13 @@
 // so masters anywhere in the design space give the same deltas fontmake would.
 
 import { Reader, Writer } from './binary';
-import { getName, setName } from './tables/name';
+import { getName, setName, psName, familyNames, uniqueName } from './tables/name';
 import { encodeGlyphVariations } from './gvar';
 import { cubicsToQuadratic } from './cu2qu';
 import { familyName, styleName } from './project';
 import { buildMvar, buildAvar } from './varStore';
 import { buildVariableLayout } from './varLayout';
+import { readLayout, mergeLayout, kernToGpos, rightToLeftPairs } from './layoutMerge';
 
 // --- names for axis values ----------------------------------------------------------------
 export const WEIGHT_NAMES = [[100, 'Thin'], [200, 'ExtraLight'], [300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'SemiBold'], [700, 'Bold'], [800, 'ExtraBold'], [900, 'Black']];
@@ -24,15 +25,22 @@ export const widthClassOf = (percent) => {
 };
 export const AXIS_NAMES = { wght: 'Weight', wdth: 'Width', ital: 'Italic', slnt: 'Slant', opsz: 'Optical size' };
 
-/** Style name for a location: "SemiBold", "Bold Condensed", "Regular". */
-export const styleForLocation = (loc, axes) => {
+/**
+ * Style name for a location: "SemiBold", "Bold Condensed", "Italic", "Regular".
+ * @param {{ italic?: boolean }} [opts] italic: the font is an italic one, whatever its axes say
+ */
+export const styleForLocation = (loc, axes, { italic = false } = {}) => {
   const parts = [];
   axes.forEach(a => {
     const v = loc[a.tag];
+    // leaning letters are the italic; a lean on the way there is named too
+    if ((a.tag === 'ital' || a.tag === 'slnt') && v) { italic = true; if (v === 1 || v === a.min || (a.tag === 'slnt' && a.min === undefined)) return; }
+    if (v === 0 && (a.tag === 'ital' || a.tag === 'slnt')) return;
     if (a.tag === 'wdth') { const n = widthName(v); if (n && n !== 'Normal') parts.push(n); else if (!n) parts.push(`Width ${v}`); }
     else if (a.tag === 'wght') { const n = weightName(v); if (n && n !== 'Regular') parts.push(n); else if (!n) parts.push(`Weight ${v}`); }
     else if (v !== a.default) parts.push(`${a.name || a.tag} ${v}`);
   });
+  if (italic) parts.push('Italic');
   return parts.length ? parts.join(' ') : 'Regular';
 };
 
@@ -78,9 +86,11 @@ export const writeFvar = (axes, instances) => {
 export const variationInfo = (p) => {
   if (!p.raw.fvar) return null;
   const { axes, instances } = readFvar(p.raw.fvar);
+  const italic = !!(p.os2?.fsSelection & 1) && !axes.some(a => a.tag === 'ital' || a.tag === 'slnt');
   return {
+    italic,
     axes: axes.map(a => ({ ...a, name: getName(p.names, a.nameID) || AXIS_NAMES[a.tag] || a.tag })),
-    instances: instances.map(i => ({ ...i, name: getName(p.names, i.nameID) || styleForLocation(i.location, axes) })),
+    instances: instances.map(i => ({ ...i, name: getName(p.names, i.nameID) || styleForLocation(i.location, axes, { italic }) })),
   };
 };
 
@@ -271,6 +281,8 @@ export const checkMasters = (projects, defaultIndex = 0) => {
       const sig = (p, x) => (x.components || []).map(c => p.glyphs[c.glyph]?.name).join('|');
       const want = sig(base, g);
       const off = gs.map((x, m) => (sig(projects[m], x) !== want ? m : -1)).filter(m => m >= 0);
+      // a part's place can vary, its size and turn can't
+      gs.forEach((x, m) => { if (!off.includes(m) && x.components.some((c, k) => ['a', 'b', 'c', 'd'].some(f => Math.abs(c[f] - g.components[k][f]) > 1e-4))) off.push(m); });
       if (off.length) { problems.push({ gid: gi, name: g.name, kind: 'components', masters: off }); return null; }
       return { gid: gi, ids, composite: true };
     }
@@ -282,7 +294,20 @@ export const checkMasters = (projects, defaultIndex = 0) => {
   return { matches, problems, varying: matches.filter(Boolean).length };
 };
 
-const psSafe = (s) => s.replace(/[^\x21-\x7E]|[[\](){}<>/%\s]/g, '').slice(0, 63);
+const OS2_LENGTHS = ['xAvgCharWidth', 'ySubscriptXSize', 'ySubscriptYSize', 'ySubscriptXOffset', 'ySubscriptYOffset', 'ySuperscriptXSize', 'ySuperscriptYSize', 'ySuperscriptXOffset', 'ySuperscriptYOffset',
+  'yStrikeoutSize', 'yStrikeoutPosition', 'sTypoAscender', 'sTypoDescender', 'sTypoLineGap', 'usWinAscent', 'usWinDescent', 'sxHeight', 'sCapHeight'];
+/** A master drawn on another em, scaled to the em of the default master: outlines, metrics, kerning and marks. */
+const atUpm = (p, upm) => {
+  if (p.upm === upm) return p;
+  const k = upm / p.upm; const s = (v) => Math.round(v * k);
+  const each = (o, keys) => ({ ...o, ...Object.fromEntries(keys.filter(f => Number.isFinite(o[f])).map(f => [f, s(o[f])])) });
+  const raw = { ...p.raw };
+  if (raw.kern && !readLayout(raw.GPOS, 'GPOS').features.some(f => f.tag === 'kern')) { const own = kernToGpos(raw.kern, undefined, rightToLeftPairs(p.glyphs)); if (own) { raw.GPOS = mergeLayout('GPOS', raw.GPOS || null, own, { glyphOffset: 0 }); delete raw.kern; } }
+  if (raw.GPOS) raw.GPOS = mergeLayout('GPOS', null, raw.GPOS, { glyphOffset: 0, scale: k });
+  return { ...p, upm, raw, head: { ...p.head, unitsPerEm: upm }, hhea: each(p.hhea, ['ascender', 'descender', 'lineGap']), os2: each(p.os2, OS2_LENGTHS), post: each(p.post, ['underlinePosition', 'underlineThickness']),
+    glyphs: p.glyphs.map(g => ({ ...g, advance: s(g.advance), contours: g.contours.map(c => c.map(pt => ({ ...pt, x: s(pt.x), y: s(pt.y) }))), components: g.components?.map(c => ({ ...c, dx: s(c.dx), dy: s(c.dy) })) })) };
+};
+
 const nextNameID = (names) => Math.max(255, ...names.map(r => r.nameID)) + 1;
 
 /**
@@ -295,21 +320,25 @@ const nextNameID = (names) => Math.max(255, ...names.map(r => r.nameID)) + 1;
  * @param {{name: string, location: Object<string, number>}[]} spec.instances
  * @param {string} [spec.family]
  * @param {Object<string, number[][]>} [spec.avar]  per axis, [style value, design value] pairs
+ * @param {{ raw: object, glyphs: { name: string }[] }[]} [spec.layouts]  where each master's kerning and marks are, when not in the masters themselves (on the default one's em)
  * @param {boolean} [spec.layout]  vary kerning and mark positions between masters (default true)
- * @returns {{ project, report }}
+ * @returns {{ project, report }}  report.hinting: the default master had hinting, which was left out
  */
-export const buildVariable = (projects, { axes, locations, defaultIndex, instances, family, avar = {}, layout = true }) => {
-  const base = projects[defaultIndex];
+export const buildVariable = (masters, { axes, locations, defaultIndex, instances, family, avar = {}, layout = true, layouts = null }) => {
+  const base = masters[defaultIndex];
+  const projects = masters.map(p => atUpm(p, base.upm));
   const tags = axes.map(a => a.tag);
-  locations.forEach((l, m) => {
-    if (m !== defaultIndex && tags.every(t => l[t] === locations[defaultIndex][t])) throw new Error('Two masters sit at the same place on every axis.');
-  });
+  const places = locations.map(l => axes.map(a => l[a.tag] ?? a.default).join());
+  if (new Set(places).size < places.length) throw new Error('Two masters sit at the same place on every axis.');
   const norm = locations.map(l => Object.fromEntries(axes.map(a => [a.tag, normalize(l[a.tag] ?? a.default, a)])));
   const model = new VariationModel(norm, tags);
   const tupleShapes = model.tuples(tags);
   const report = checkMasters(projects, defaultIndex);
 
-  const glyphs = base.glyphs.map(g => ({ ...g, vars: null, edited: true, lsbDelta: 0 }));
+  // hinting made for one style would pull every other style to its stem widths, so it stays out
+  const HINTS = ['cvt ', 'fpgm', 'prep'];
+  report.hinting = HINTS.some(t => base.raw[t]) || base.glyphs.some(g => g.instructions?.length);
+  const glyphs = base.glyphs.map(g => ({ ...g, vars: null, instructions: null, edited: true, lsbDelta: 0 }));
   report.matches.forEach(mt => {
     if (!mt) return;
     const gs = mt.ids.map((id, m) => projects[m].glyphs[id]);
@@ -337,14 +366,15 @@ export const buildVariable = (projects, { axes, locations, defaultIndex, instanc
     return named.get(text);
   };
   const fvarAxes = axes.map(a => ({ tag: a.tag, min: a.min, default: a.default, max: a.max, nameID: nameFor(a.name || AXIS_NAMES[a.tag] || a.tag) }));
-  const fvarInstances = instances.map(inst => ({ nameID: nameFor(inst.name), location: inst.location, psNameID: nameFor(psSafe(`${fam}-${inst.name.replace(/\s+/g, '')}`)) }));
+  const fvarInstances = instances.map(inst => ({ nameID: nameFor(inst.name), location: inst.location, psNameID: nameFor(psName(fam, inst.name)) }));
   const statAxes = axes.map(a => {
     const stops = [...new Set(instances.map(i => i.location[a.tag] ?? a.default))].sort((x, y) => x - y);
     return {
       tag: a.tag, nameID: fvarAxes.find(f => f.tag === a.tag).nameID,
       values: stops.map(v => {
         const text = a.tag === 'wght' ? weightName(v) || String(v) : a.tag === 'wdth' ? widthName(v) || String(v) : String(v);
-        const elidable = v === a.default;
+        // apps leave an elidable name out, so of weights and widths only the normal one is
+        const elidable = v === a.default && (!['wght', 'wdth'].includes(a.tag) || text === 'Regular' || text === 'Normal');
         return { value: v, nameID: elidable && (text === 'Regular' || text === 'Normal') ? 2 : nameFor(text === 'Normal' ? 'Normal' : text), elidable };
       }),
     };
@@ -353,11 +383,11 @@ export const buildVariable = (projects, { axes, locations, defaultIndex, instanc
   names = setName(names, 1, fam); names = setName(names, 2, 'Regular');
   names = setName(names, 16, ''); names = setName(names, 17, '');
   names = setName(names, 4, defStyle === 'Regular' ? fam : `${fam} ${defStyle}`);
-  names = setName(names, 6, psSafe(`${fam}-${defStyle.replace(/\s+/g, '')}`));
-  names = setName(names, 25, psSafe(fam));
+  names = setName(names, 6, psName(fam, defStyle));
+  names = setName(names, 25, psName(fam));
 
   const raw = { ...base.raw };
-  ['fvar', 'gvar', 'avar', 'STAT', 'HVAR', 'MVAR', 'cvar', 'hdmx', 'LTSH', 'VDMX', 'DSIG'].forEach(t => delete raw[t]);
+  ['fvar', 'gvar', 'avar', 'STAT', 'HVAR', 'MVAR', 'cvar', 'hdmx', 'LTSH', 'VDMX', 'DSIG', ...HINTS].forEach(t => delete raw[t]);
   raw.fvar = writeFvar(fvarAxes, fvarInstances);
   raw.STAT = writeStat(statAxes);
   // line spacing and other font-wide metrics that differ between masters
@@ -369,42 +399,56 @@ export const buildVariable = (projects, { axes, locations, defaultIndex, instanc
   // kerning and mark positions per master
   report.layout = { kerning: 0, anchors: 0, skipped: [] };
   if (layout && projects.length > 1) {
-    const lay = buildVariableLayout(projects, defaultIndex, model, tags);
+    const lay = buildVariableLayout(layouts || projects, defaultIndex, model, tags, new Set(base.glyphs.filter((g, i) => !report.matches[i]).map(g => g.name)));
     if (lay.GPOS) raw.GPOS = lay.GPOS;
     if (lay.GDEF) raw.GDEF = lay.GDEF;
     report.layout = lay.report;
   }
 
-  const project = { ...base, glyphs, names, raw, gvarInfo: { axisCount: axes.length, shared: [] }, source: 'glyf' };
+  // the styles are in the tables now: masters kept beside them would be changed without the font changing
+  const { axes: _a, masters: _m, mainMaster: _n, styles: _s, ...design } = base.design || {};
+  glyphs.forEach((g, i) => { if (g.meta?.masters) { const { masters: _, ...meta } = g.meta; glyphs[i] = { ...g, meta: Object.keys(meta).length ? meta : undefined }; } });
+  const project = { ...base, ...(base.design && { design }), glyphs, names, raw, gvarInfo: { axisCount: axes.length, shared: [] }, source: 'glyf' };
   return { project, report };
+};
+
+/** Name IDs above 255 that something else than the axes uses: stylistic sets, character variants, size and palettes. */
+const namesInUse = (raw) => {
+  const ids = new Set();
+  ['GSUB', 'GPOS'].forEach(t => readLayout(raw[t], t).features.forEach(({ tag, params }) => {
+    if (!params) return;
+    const v = new DataView(params.buffer, params.byteOffset, params.byteLength);
+    if (tag.startsWith('ss')) ids.add(v.getUint16(2));
+    else if (tag === 'size') ids.add(v.getUint16(4));
+    else { [2, 4, 6].forEach(at => ids.add(v.getUint16(at))); for (let i = 0; i < v.getUint16(8); i++) ids.add(v.getUint16(10) + i); }
+  }));
+  const cpal = raw.CPAL;
+  if (cpal?.length >= 12) {
+    const v = new DataView(cpal.buffer, cpal.byteOffset, cpal.byteLength); const at = 12 + v.getUint16(4) * 2;
+    if (v.getUint16(0) >= 1 && at + 12 <= cpal.length) [[v.getUint32(at + 4), v.getUint16(4)], [v.getUint32(at + 8), v.getUint16(2)]].forEach(([off, n]) => { if (off) for (let i = 0; i < n && off + i * 2 + 2 <= cpal.length; i++) ids.add(v.getUint16(off + i * 2)); });
+  }
+  return ids;
 };
 
 /**
  * Names, classes and flags for one static instance (after HarfBuzz has pinned the axes).
  * @param {object} p  the instance as a project
+ * @param {{ varies?: boolean }} [opts] varies: some axes are left, so what belongs to them stays
  */
-export const nameInstance = (p, family, style, location) => {
-  const RIBBI = ['Regular', 'Bold', 'Italic', 'Bold Italic'];
-  const italic = /italic|oblique/i.test(style);
-  const bold = /^bold( italic)?$/i.test(style);
-  const ribbi = RIBBI.includes(style);
-  const legacyStyle = ribbi ? style : italic ? 'Italic' : 'Regular';
-  const legacyFamily = ribbi ? family : `${family} ${style.replace(/\s*(italic|oblique)\s*/i, ' ').trim()}`;
-  let names = p.names.filter(r => r.nameID < 256 || r.nameID > 32767);
-  const set = (nid, v) => { names = setName(names, nid, v); };
-  set(1, legacyFamily); set(2, legacyStyle);
-  set(4, style === 'Regular' ? family : `${family} ${style}`);
-  set(6, psSafe(`${family}-${style.replace(/\s+/g, '')}`));
-  set(3, `${(p.head.fontRevision || 1).toFixed(3)};${psSafe(p.os2.achVendID || 'NONE')};${psSafe(`${family}-${style.replace(/\s+/g, '')}`)}`);
-  set(16, ribbi ? '' : family); set(17, ribbi ? '' : style);
-  set(25, '');
+export const nameInstance = (p, family, style, location, { varies = false } = {}) => {
+  const { names: styled, bold, italic } = familyNames(family, style);
+  const used = varies ? null : namesInUse(p.raw);
+  let names = varies ? p.names : p.names.filter(r => r.nameID < 256 || r.nameID > 32767 || used.has(r.nameID));
+  Object.entries({ ...styled, 3: uniqueName(p, styled[6]), ...(!varies && { 25: '' }) }).forEach(([nid, v]) => { names = setName(names, Number(nid), v); });
   const FS_ITALIC = 1; const FS_BOLD = 32; const FS_REGULAR = 64;
   let sel = p.os2.fsSelection & ~(FS_ITALIC | FS_BOLD | FS_REGULAR);
   if (italic) sel |= FS_ITALIC; if (bold) sel |= FS_BOLD; if (!italic && !bold) sel |= FS_REGULAR;
   const os2 = { ...p.os2, fsSelection: sel };
   if (location.wght !== undefined) os2.usWeightClass = Math.max(1, Math.min(1000, Math.round(location.wght)));
   if (location.wdth !== undefined) os2.usWidthClass = widthClassOf(location.wdth);
+  const head = { ...p.head, macStyle: (bold ? 1 : 0) | (italic ? 2 : 0) };
+  if (varies) return { ...p, names, os2, head };
   const raw = { ...p.raw };
   ['fvar', 'gvar', 'avar', 'STAT', 'HVAR', 'MVAR', 'cvar'].forEach(t => delete raw[t]);
-  return { ...p, names, os2, raw, gvarInfo: null, head: { ...p.head, macStyle: (bold ? 1 : 0) | (italic ? 2 : 0) }, glyphs: p.glyphs.map(g => ({ ...g, vars: null })) };
+  return { ...p, names, os2, raw, gvarInfo: null, head, glyphs: p.glyphs.map(g => ({ ...g, vars: null })) };
 };

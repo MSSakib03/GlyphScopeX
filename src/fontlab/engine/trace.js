@@ -3,6 +3,10 @@
 
 const LOOKUP_RE = /^(start|end) lookup (\d+)(?: feature '(.{4})')?/;
 
+// one HarfBuzz font per compiled file: its copy of the file is large, and the trace runs on every key press
+const fonts = new WeakMap(); // ArrayBuffer -> hb.Font
+const fontOf = (hb, buffer) => { if (!fonts.has(buffer)) fonts.set(buffer, new hb.Font(new hb.Face(new hb.Blob(buffer)))); return fonts.get(buffer); };
+
 /**
  * @param {object} hb      the harfbuzzjs API (getHarfBuzz())
  * @param {ArrayBuffer} buffer  the compiled font
@@ -11,7 +15,7 @@ const LOOKUP_RE = /^(start|end) lookup (\d+)(?: feature '(.{4})')?/;
  * @returns {{ steps: { table: 'GSUB'|'GPOS'|null, lookup: number|null, feature: string|null, glyphs: { g: number, cl: number, dx?: number, dy?: number, ax?: number }[], changed: number[] }[], final: object[] }}
  */
 export const traceShape = (hb, buffer, text, { features = '' } = {}) => {
-  const font = new hb.Font(new hb.Face(new hb.Blob(buffer)));
+  const font = fontOf(hb, buffer);
   const buf = new hb.Buffer();
   buf.addText(text);
   buf.guessSegmentProperties();
@@ -38,6 +42,5 @@ export const traceShape = (hb, buffer, text, { features = '' } = {}) => {
     steps.push({ table, lookup: Number(mm[2]), feature: mm[3] || null, glyphs: t, changed });
     prev = t;
   });
-  buf.destroy?.(); font.destroy?.();
   return { steps, final };
 };

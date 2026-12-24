@@ -6,14 +6,14 @@ import { useSyncExternalStore } from 'react';
 const EVENT = 'gsx-lab-pref';
 const read = (key) => { try { return globalThis.localStorage?.getItem(key) ?? null; } catch { return null; } };
 
-/** A stored value, JSON when it parses, else the raw string; `fallback` when unset. */
+/** A stored value (JSON; texts kept by older versions are raw); `fallback` when unset. */
 export const getPref = (key, fallback) => {
   const raw = read(key);
   if (raw === null) return fallback;
   try { return JSON.parse(raw); } catch { return raw; }
 };
 export const setPref = (key, value) => {
-  try { globalThis.localStorage?.setItem(key, typeof value === 'string' ? value : JSON.stringify(value)); } catch { /* private mode */ }
+  try { globalThis.localStorage?.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
   try { globalThis.dispatchEvent?.(new CustomEvent(EVENT, { detail: key })); } catch { /* no window */ }
 };
 const subscribe = (fn) => {

@@ -48,6 +48,14 @@
     outline: 2px solid rgb(var(--brand-500));
     outline-offset: 2px;
   }
+  /* The example of what to type has to be readable too (5:1 on the grey fields) */
+  input::placeholder, textarea::placeholder {
+    color: #6b6560;
+    opacity: 1;
+  }
+  html.dark :is(input, textarea)::placeholder {
+    color: theme('colors.gray.400');
+  }
   input[type='number']::-webkit-inner-spin-button {
     opacity: 0.4;
   }
@@ -328,6 +336,16 @@ button, a, label, select, summary, [role="button"], input {
 @media (hover: none) {
   .hover-reveal {
     opacity: 1;
+  }
+  /* on the small glyph cards they would cover the glyph: only the selected card shows them */
+  .glyph-card-actions.hover-reveal {
+    opacity: 0;
+    pointer-events: none;
+  }
+  [data-selected] > .glyph-card-actions.hover-reveal,
+  .glyph-card-actions.hover-reveal:focus-within {
+    opacity: 1;
+    pointer-events: auto;
   }
 }
 [tabindex="-1"]:focus:not(:focus-visible) { outline: none; }

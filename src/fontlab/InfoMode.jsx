@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { setNames, setOS2, setHead, setPost, renameFamily } from './engine/edits';
-import { getName } from './engine/tables/name';
+import { getName, MAX_NAME } from './engine/tables/name';
 import { FS } from './engine/tables/os2';
 import { familyName, styleName } from './engine/project';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
@@ -22,12 +22,21 @@ const FieldInner = ({ label, value, onCommit, multiline = false, type = 'text', 
   const Tag = multiline ? 'textarea' : 'input';
   return (
     <label className="block min-w-0"><span className={labelCls}>{label}</span>
-      <Tag type={multiline ? undefined : type} rows={multiline ? 3 : undefined} maxLength={maxLength} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { if (String(v) !== String(value ?? '')) onCommit(v); }} onKeyDown={(e) => { if (e.key === 'Enter' && !multiline) e.currentTarget.blur(); }} className={cn(fieldCls, 'mt-0.5', multiline && 'resize-y')} />
+      <Tag type={multiline ? undefined : type} rows={multiline ? 3 : undefined} maxLength={maxLength} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { if (String(v) !== String(value ?? '') && onCommit(v) === false) setV(value ?? ''); }} onKeyDown={(e) => { if (e.key === 'Enter' && !multiline) e.currentTarget.blur(); }} className={cn(fieldCls, 'mt-0.5', multiline && 'resize-y')} />
     </label>
   );
 };
 
 const Field = (props) => <FieldInner key={String(props.value ?? '')} {...props} />;
+
+/** A new version number, with the version text and the start of the unique ID that repeat it. */
+const setVersion = (p, v) => {
+  const text = getName(p.names, 5); const id = getName(p.names, 3); const old = `${(p.head.fontRevision ?? 1).toFixed(3)};`;
+  return setNames(setHead(p, { fontRevision: v }), {
+    5: /^Version \d+(\.\d+)?/i.test(text) ? text.replace(/^Version \d+(\.\d+)?/i, `Version ${v.toFixed(3)}`) : `Version ${v.toFixed(3)}`,
+    ...(id.startsWith(old) ? { 3: `${v.toFixed(3)};${id.slice(old.length)}` } : {}),
+  });
+};
 
 /** Names, style and licence fields. */
 const InfoMode = ({ project, apply }) => <InfoForm key={`${familyName(project)}|${styleName(project)}`} project={project} apply={apply} />;
@@ -36,7 +45,11 @@ const InfoForm = ({ project, apply }) => {
   const [fam, setFam] = useState(familyName(project));
   const [sty, setSty] = useState(styleName(project));
   const n = (id) => getName(project.names, id);
-  const renameAll = () => apply((p) => renameFamily(p, fam, sty), `Renamed the font to ${fam} ${sty}`);
+  const renameAll = () => {
+    const f = fam.trim(); const s = sty.trim();
+    setFam(f); setSty(s);
+    apply((p) => renameFamily(p, f, s), `Renamed the font to ${f} ${s}`);
+  };
   const pending = fam !== familyName(project) || sty !== styleName(project);
 
   return (
@@ -68,11 +81,14 @@ const InfoForm = ({ project, apply }) => {
           </label>
           <label className="block"><span className={labelCls}>Width</span>
             <select value={project.os2.usWidthClass} onChange={(e) => apply((p) => setOS2(p, { usWidthClass: Number(e.target.value) }), 'Changed the width class')} className={cn(fieldCls, 'mt-0.5')}>
+              {!WIDTHS[project.os2.usWidthClass] && <option value={project.os2.usWidthClass}>{project.os2.usWidthClass}</option>}
               {WIDTHS.map((l, i) => (i ? <option key={i} value={i}>{i} {l}</option> : null))}
             </select>
           </label>
-          <Field label="Version number" type="number" value={(project.head.fontRevision || 1).toFixed(3)} onCommit={(v) => { const x = Number(v); if (Number.isFinite(x) && x >= 0) apply((p) => setHead(p, { fontRevision: Math.round(x * 1000) / 1000 }), 'Changed the version'); }} />
-          <Field label="Italic angle" type="number" value={project.post.italicAngle || 0} onCommit={(v) => { const x = Number(v); if (Number.isFinite(x)) apply((p) => setPost(p, { italicAngle: x }), 'Changed the italic angle'); }} />
+          <Field label="Version number" type="number" value={(project.head.fontRevision ?? 1).toFixed(3)} onCommit={(v) => { const x = v.trim() === '' ? NaN : Number(v); if (!(x >= 0 && x < 32768)) return false; apply((p) => setVersion(p, Math.round(x * 1000) / 1000), 'Changed the version'); return true; }} />
+          <Field label="Italic angle" type="number" value={project.post.italicAngle || 0} onCommit={(v) => { const x = v.trim() === '' ? NaN : Number(v); if (!(Math.abs(x) <= 90)) return false; apply((p) => setPost(p, { italicAngle: x }), 'Changed the italic angle'); return true; }} />
+          <Field label="Underline position" type="number" value={project.post.underlinePosition || 0} onCommit={(v) => { const x = v.trim() === '' ? NaN : Math.round(Number(v)); if (!(Math.abs(x) <= 32767)) return false; apply((p) => setPost(p, { underlinePosition: x }), 'Changed the underline position'); return true; }} />
+          <Field label="Underline thickness" type="number" value={project.post.underlineThickness || 0} onCommit={(v) => { const x = v.trim() === '' ? NaN : Math.round(Number(v)); if (!(x >= 0 && x <= 32767)) return false; apply((p) => setPost(p, { underlineThickness: x }), 'Changed the underline thickness'); return true; }} />
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {[[FS.ITALIC, 'Italic'], [FS.BOLD, 'Bold'], [FS.OBLIQUE, 'Oblique']].map(([bit, label]) => (
@@ -83,6 +99,7 @@ const InfoForm = ({ project, apply }) => {
           <Field label="Vendor ID (4 letters)" maxLength={4} value={project.os2.achVendID?.trim()} onCommit={(v) => apply((p) => setOS2(p, { achVendID: (v || 'NONE').slice(0, 4).padEnd(4, ' ') }), 'Changed the vendor ID')} />
           <label className="block"><span className={labelCls}>Embedding</span>
             <select value={project.os2.fsType & 0xE} onChange={(e) => apply((p) => setOS2(p, { fsType: (p.os2.fsType & ~0xE) | Number(e.target.value) }), 'Changed the embedding permission')} className={cn(fieldCls, 'mt-0.5')}>
+              {!EMBEDDING.some(([v]) => v === (project.os2.fsType & 0xE)) && <option value={project.os2.fsType & 0xE}>{EMBEDDING.filter(([v]) => v & project.os2.fsType).map(([, l]) => l.split(':')[0]).join(' + ')}</option>}
               {EMBEDDING.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </label>
@@ -93,7 +110,7 @@ const InfoForm = ({ project, apply }) => {
       <div className={cn(panelCls, 'p-4 space-y-2')}>
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Credits and licence</h3>
         <div className="grid sm:grid-cols-2 gap-2">
-          {NAME_FIELDS.map(([id, label]) => <Field key={id} label={label} value={n(id)} multiline={id === 0 || id === 13 || id === 10} onCommit={(v) => apply((p) => setNames(p, { [id]: v }), `Changed the ${label.toLowerCase()}`)} />)}
+          {NAME_FIELDS.map(([id, label]) => <Field key={id} label={label} value={n(id)} multiline={id === 0 || id === 13 || id === 10} maxLength={MAX_NAME} onCommit={(v) => apply((p) => setNames(p, { [id]: v }), `Changed the ${label.toLowerCase()}`)} />)}
         </div>
       </div>
     </div>

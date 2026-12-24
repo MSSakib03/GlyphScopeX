@@ -20,6 +20,36 @@ export const movingSet = (contours, sel) => {
 
 export const movePoints = (contours, keys, dx, dy) => contours.map((c, ci) => c.map((p, pi) => (keys.has(keyOf(ci, pi)) ? { ...p, x: Math.round(p.x + dx), y: Math.round(p.y + dy) } : p)));
 
+/**
+ * Keep smooth points smooth while one handle is dragged: the handle on the point's other side stays
+ * in line with it; beside a straight line the dragged handle itself keeps to the line's direction.
+ */
+export const keepSmooth = (contours, keys) => {
+  if (keys.size !== 1) return contours;
+  const [ci, pi] = parseKey([...keys][0]);
+  const c = contours[ci];
+  if (!c || !c[pi] || c[pi].on) return contours;
+  const n = c.length; const cc = c.slice(); let changed = false;
+  const sides = [-1, 1].map(d => ({ node: c[(pi + d + n) % n], i: (pi + 2 * d + 2 * n) % n })).filter(q => q.node.on && q.node.smooth && q.i !== pi);
+  const straight = sides.find(q => c[q.i].on);
+  if (straight) {
+    const { node, i } = straight; const L = Math.hypot(node.x - c[i].x, node.y - c[i].y);
+    if (L > 1e-6) {
+      const ux = (node.x - c[i].x) / L; const uy = (node.y - c[i].y) / L; const far = Math.max(1, (c[pi].x - node.x) * ux + (c[pi].y - node.y) * uy);
+      cc[pi] = { ...c[pi], x: Math.round(node.x + ux * far), y: Math.round(node.y + uy * far) }; changed = true;
+    }
+  }
+  sides.filter(q => !c[q.i].on).forEach(({ node, i }) => {
+    const vx = node.x - cc[pi].x; const vy = node.y - cc[pi].y; const len = Math.hypot(vx, vy);
+    if (len < 1e-6) return;
+    const olen = Math.hypot(c[i].x - node.x, c[i].y - node.y);
+    cc[i] = { ...c[i], x: Math.round(node.x + (vx / len) * olen), y: Math.round(node.y + (vy / len) * olen) }; changed = true;
+  });
+  if (!changed) return contours;
+  const next = contours.slice(); next[ci] = cc;
+  return next;
+};
+
 /** Quadratic runs with implied on-curve points get them as real points (so a split keeps the shape). */
 export const explicitImplied = (c) => {
   const out = [];
@@ -62,12 +92,22 @@ export const nearestSegment = (contours, x, y) => {
   contours.forEach((raw, ci) => {
     const c = explicitImplied(raw);
     segmentsOf(c).forEach(seg => {
-      for (let s = 0; s <= 40; s++) {
-        const t = s / 40;
-        const q = pointOnSegment(c, seg, t);
-        const d = Math.hypot(q.x - x, q.y - y);
-        if (!best || d < best.dist) best = { ci, seg, t, dist: d };
+      const far = (t) => { const q = pointOnSegment(c, seg, t); return Math.hypot(q.x - x, q.y - y); };
+      let t;
+      if (seg.kind === 'line') {
+        const [a, b] = seg.pts.map(i => c[i]); const dx = b.x - a.x; const dy = b.y - a.y;
+        t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      } else {
+        // the best of 41 places, then closer and closer round it
+        let s = 0; let least = Infinity;
+        for (let k = 0; k <= 40; k++) { const d = far(k / 40); if (d < least) { least = d; s = k; } }
+        let lo = Math.max(0, s - 1) / 40; let hi = Math.min(40, s + 1) / 40;
+        for (let k = 0; k < 14; k++) { const a = lo + (hi - lo) / 3; const b = hi - (hi - lo) / 3; if (far(a) < far(b)) hi = b; else lo = a; }
+        t = (lo + hi) / 2;
+        if (far(t) > least) t = s / 40;
       }
+      const d = far(t);
+      if (!best || d < best.dist) best = { ci, seg, t, dist: d };
     });
   });
   return best;
@@ -81,11 +121,11 @@ export const insertPoint = (contours, ci, seg, t) => {
   if (seg.kind === 'line') { insert = [{ ...lerp(P[0], P[1], t), on: true }]; replace = []; }
   else if (seg.kind === 'quad') {
     const c0 = lerp(P[0], P[1], t); const c1 = lerp(P[1], P[2], t); const m = lerp(c0, c1, t);
-    insert = [{ ...c0, on: false }, { ...m, on: true }, { ...c1, on: false }]; replace = [seg.pts[1]];
+    insert = [{ ...c0, on: false }, { ...m, on: true, smooth: true }, { ...c1, on: false }]; replace = [seg.pts[1]];
   } else {
     const a = lerp(P[0], P[1], t); const b = lerp(P[1], P[2], t); const d = lerp(P[2], P[3], t);
     const ab = lerp(a, b, t); const bd = lerp(b, d, t); const m = lerp(ab, bd, t);
-    insert = [{ ...a, on: false, cubic: true }, { ...ab, on: false, cubic: true }, { ...m, on: true }, { ...bd, on: false, cubic: true }, { ...d, on: false, cubic: true }];
+    insert = [{ ...a, on: false, cubic: true }, { ...ab, on: false, cubic: true }, { ...m, on: true, smooth: true }, { ...bd, on: false, cubic: true }, { ...d, on: false, cubic: true }];
     replace = [seg.pts[1], seg.pts[2]];
   }
   const round = (p) => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) });
@@ -101,22 +141,35 @@ export const insertPoint = (contours, ci, seg, t) => {
   return { contours: next, key: keyOf(ci, onAt) };
 };
 
+/**
+ * A contour, as [{ p, at (its place), picked }], without one of its on-curve points. The curves on
+ * both sides become one: of two cubics the handles next to the point go; of a cubic and a
+ * quadratic, the quadratic is made a cubic first.
+ */
+const withoutOn = (list, item) => {
+  const k = list.indexOf(item); const rest = [...list.slice(k + 1), ...list.slice(0, k)];
+  const quad = (x) => !!x && !x.p.on && !x.p.cubic; const cubic = (x) => !!x?.p.cubic;
+  // quadratic handles that are to be deleted too don't count
+  while (quad(rest[0]) && rest[0].picked) rest.shift();
+  while (quad(rest[rest.length - 1]) && rest[rest.length - 1].picked) rest.pop();
+  const last = rest.length - 1; const before = rest[last]; const after = rest[0];
+  if (last < 1) return rest;
+  if (cubic(before) && cubic(after)) return rest.slice(1, -1);
+  if (!(cubic(before) && quad(after)) && !(quad(before) && cubic(after))) return rest;
+  const d = quad(after) ? 1 : -1; const q = d > 0 ? after : before; const far = rest[d > 0 ? 1 : last - 1].p;
+  const end = far.on ? far : { x: Math.round((q.p.x + far.x) / 2), y: Math.round((q.p.y + far.y) / 2), on: true, smooth: true };
+  const handle = { x: Math.round(end.x + ((q.p.x - end.x) * 2) / 3), y: Math.round(end.y + ((q.p.y - end.y) * 2) / 3), on: false, cubic: true };
+  const made = [{ p: handle, at: q.at }, ...(far.on ? [] : [{ p: end, at: q.at + d / 2 }])];
+  return d > 0 ? [...made, ...rest.slice(1, -1)] : [...rest.slice(1, -1), ...made.reverse()];
+};
+
 /** Delete points. On-curve points take their cubic handles along; contours left with fewer than 2 points go. */
 export const deletePoints = (contours, sel) => {
   const out = [];
   contours.forEach((c, ci) => {
-    const gone = new Set();
-    const n = c.length;
-    c.forEach((p, pi) => {
-      if (!sel.has(keyOf(ci, pi))) return;
-      gone.add(pi);
-      if (p.on) {
-        const a = (pi - 1 + n) % n; const b = (pi + 1) % n;
-        // between two cubic segments: drop the handles next to the point so one cubic remains
-        if (c[a].cubic && c[b].cubic) { gone.add(a); gone.add(b); }
-      }
-    });
-    let kept = c.filter((_, pi) => !gone.has(pi));
+    const items = c.map((p, at) => ({ p, at, picked: sel.has(keyOf(ci, at)) }));
+    if (!items.some(x => x.picked)) { if (c.length) out.push(c); return; }
+    let kept = items.filter(x => x.picked && x.p.on).reduce(withoutOn, items).filter(x => !x.picked).sort((a, b) => a.at - b.at).map(x => x.p);
     // a lone cubic handle becomes a quadratic control point
     kept = kept.map((p, i) => {
       if (!p.cubic) return p;

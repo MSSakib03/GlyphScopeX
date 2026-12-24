@@ -1,41 +1,16 @@
 // Joining two fonts: characters from a second font are added to a first one (say, Latin from one
 // font into a Bangla font), with their shaping and positioning rules, scaled and placed to fit.
 
-import { readSfnt, writeSfnt } from './sfnt';
 import { openProject, compileProject, isVariable, uniName, inkBounds } from './project';
 import { transformContours } from './outline';
-import { setOS2, renameFamily } from './edits';
+import { setOS2, setNames, renameFamily } from './edits';
+import { getName } from './tables/name';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
-import { mergeLayout, mergeGdef, kernToGpos, INDIC_TAGS } from './layoutMerge';
-import { readLayoutSummary } from './layout';
+import { mergeLayout, mergeGdef, kernAsGpos, kernAsGposFile, INDIC_TAGS } from './layoutMerge';
+import { colorGlyphs } from './colorGradients';
 import { scriptOf } from '../../utils/scriptRuns';
 
-/** Script tags a font's GSUB and GPOS use, for a 'kern' table turned into GPOS. */
-const scriptTagsOf = (raw) => {
-  const tags = new Set(['DFLT', 'latn']);
-  ['GSUB', 'GPOS'].forEach(t => { if (raw[t]) readLayoutSummary(raw[t]).scripts.forEach(s => tags.add(s.tag)); });
-  return [...tags];
-};
-
-/** A font whose kerning is only in the old 'kern' table gets it as GPOS, which every shaper reads. */
-const kernAsGpos = (raw) => {
-  if (!raw.kern || raw.GPOS) return raw;
-  const gpos = kernToGpos(raw.kern, scriptTagsOf(raw));
-  if (!gpos) return raw;
-  const { kern, ...rest } = raw; // eslint-disable-line no-unused-vars
-  return { ...rest, GPOS: gpos };
-};
-
-/** The same for a font file (before it is subset, so the pairs travel with the glyphs). */
-export const kernAsGposFile = (buffer) => {
-  const { tables, flavor } = readSfnt(buffer);
-  if (!tables.has('kern') || tables.has('GPOS')) return buffer;
-  const raw = Object.fromEntries(tables);
-  const gpos = kernToGpos(raw.kern, scriptTagsOf(raw));
-  if (!gpos) return buffer;
-  tables.delete('kern'); tables.set('GPOS', gpos);
-  return writeSfnt(tables, flavor);
-};
+export { kernAsGposFile };
 
 // --- what to take ---------------------------------------------------------------------------
 /** Characters that shaping rules of Indic and other complex scripts use: ZWNJ, ZWJ, dotted circle, dandas, NBSP. */
@@ -69,18 +44,28 @@ export const groupCharacters = (a, b) => {
     .sort((x, y) => (order.indexOf(x.id) + 1 || 99) - (order.indexOf(y.id) + 1 || 99) || x.label.localeCompare(y.label));
 };
 
-/** The scale that makes the second font's capitals or x-height as tall as the first's. */
+/** A font's capital ('cap') or small letter ('x') height, 0 when it has none: OS/2 gives it, older fonts leave it out, so H or x is measured. */
+export const matchHeight = (p, match) => {
+  const [key, cp] = { cap: ['sCapHeight', 0x48], x: ['sxHeight', 0x78] }[match] || [];
+  if (!key) return 0;
+  if (p.os2[key]) return p.os2[key];
+  const gid = p.glyphs.findIndex(g => g.unicodes.includes(cp));
+  return gid > 0 ? inkBounds(p, gid)?.yMax || 0 : 0;
+};
+/** The scale that makes the second font's capitals or x-height as tall as the first's (1 when either has no such height). */
 export const matchScale = (a, b, match) => {
-  const em = a.upm / b.upm;
-  // OS/2 gives the heights; older fonts leave them out, so measure H or x instead
-  const height = (p, key, cp) => {
-    if (p.os2[key]) return p.os2[key];
-    const gid = p.glyphs.findIndex(g => g.unicodes.includes(cp));
-    return gid > 0 ? inkBounds(p, gid)?.yMax || 0 : 0;
-  };
-  const ha = match === 'cap' ? height(a, 'sCapHeight', 0x48) : match === 'x' ? height(a, 'sxHeight', 0x78) : 0;
-  const hb = match === 'cap' ? height(b, 'sCapHeight', 0x48) : match === 'x' ? height(b, 'sxHeight', 0x78) : 0;
-  return ha && hb ? ha / (hb * em) : 1;
+  const ha = matchHeight(a, match); const hb = matchHeight(b, match);
+  return ha && hb ? ha / (hb * (a.upm / b.upm)) : 1;
+};
+
+// how much a font lets its file be put into documents, the strictest last: installable, editable, print and preview, not at all
+const embedding = (fsType) => (!(fsType & 0xE) ? 0 : fsType & 8 ? 1 : fsType & 4 ? 2 : 3);
+/** The notices of two fonts in one file: both copyrights, trademarks and licences, and the stricter embedding rights. */
+const joinNotices = (a, b) => {
+  const both = (id, between) => { const [x, y] = [a, b].map(p => (getName(p.names, id) || '').trim()); return !y || x.includes(y) ? null : x ? `${x}${between}${y}` : y; };
+  const names = Object.fromEntries(Object.entries({ 0: both(0, '; '), 7: both(7, '; '), 13: both(13, '\n\n'), 14: getName(a.names, 14)?.trim() ? null : getName(b.names, 14)?.trim() }).filter(([, v]) => v));
+  const [x, y] = [a.os2.fsType || 0, b.os2.fsType || 0];
+  return { names, fsType: (embedding(y) > embedding(x) ? y & 0xE : x & 0xE) | ((x | y) & 0x300) }; // no cutting down, pictures only: from either
 };
 
 /**
@@ -95,6 +80,7 @@ export const matchScale = (a, b, match) => {
  * @param {string} [opts.family]    a new family name
  * @param {Function} opts.parseCff  reads CFF outlines
  * @param {Function} opts.subsetFont HarfBuzz subsetting
+ * @returns {Promise<{ project, report }>}  report.colours: taken glyphs whose colours stayed behind; report.taller: the font's clipping limits were raised to the taken glyphs; report.notices: names (0 copyright, 13 licence…) that say what the second font's say too; report.stricter: embedding rights are the second font's
  */
 export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family = '', parseCff, subsetFont }) => {
   if (isVariable(a)) throw new Error('Make a static font from the variable one first (in its Axes view).');
@@ -117,7 +103,7 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
 
   // the second font cut down to what is taken, with the glyphs its shaping reaches
   // (rebuilt first: some fonts carry several character maps that disagree, and HarfBuzz may read the wrong one)
-  const sub = await subsetFont(kernAsGposFile(compileProject(bFull)), { unicodes, glyphIds: [0], dropHinting: true });
+  const sub = await subsetFont(kernAsGposFile(compileProject(bFull)), { unicodes, glyphIds: [0], dropHinting: true, split: false }); // just the picked characters: the others are the first font's
   const b = await openProject(sub, { parseCff });
   const go = a.glyphs.length;
   if (go + b.glyphs.length > 0xFFFF) throw new Error('The joined font would have more than 65,535 glyphs.');
@@ -132,17 +118,17 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
     ...g,
     name: unique(i === 0 ? '.notdef.b' : g.name || (g.unicodes.length ? uniName(g.unicodes[0]) : `glyph${i}`)),
     contours: transformContours(g.contours, m).map(c => c.map(p => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) }))),
-    // the parts carry the raise, so a component's own offset is only scaled
-    components: (g.components || []).map(c => ({ ...c, glyph: c.glyph + go, dx: Math.round(c.dx * k), dy: Math.round(c.dy * k) })),
+    // the parts carry the raise, so a component's own offset takes back what its scale or turn makes of it
+    components: (g.components || []).map(c => ({ ...c, glyph: c.glyph + go, dx: Math.round(c.dx * k - c.c * dy), dy: Math.round(c.dy * k + dy * (1 - c.d)) })),
     advance: Math.round(g.advance * k),
-    instructions: null, vars: null, edited: true, lsbDelta: 0,
+    instructions: null, vars: null, vorg: undefined, edited: true, lsbDelta: 0,
     removed: i === 0 ? true : g.removed,
     unicodes: i === 0 ? [] : g.unicodes,
   }));
 
   // layout
   const rawA = kernAsGpos(a.raw);
-  const gdef = mergeGdef(rawA.GDEF || null, b.raw.GDEF || null, go);
+  const gdef = mergeGdef(rawA.GDEF || null, b.raw.GDEF || null, go, k);
   // who draws each Indic script's letters in the joined font
   const owners = {};
   INDIC_TAGS.forEach(([, , name]) => { if (unicodes.some(cp => scriptOf(String.fromCodePoint(cp))?.name === name)) owners[name] = 'b'; });
@@ -154,11 +140,18 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
 
   let project = { ...a, glyphs: [...glyphsA, ...glyphsB], raw };
   const cps = new Set(project.glyphs.flatMap(g => g.unicodes));
-  project = setOS2(project, { ulUnicodeRange: unicodeRangeWords(cps), ulCodePageRange: codePageWords(cps, a.os2.ulCodePageRange) });
+  // Windows cuts off what is above or below these
+  const ink = glyphsB.map((g, i) => (g.removed ? null : inkBounds(project, go + i))).filter(Boolean);
+  const usWinAscent = Math.max(a.os2.usWinAscent, ...ink.map(b2 => Math.ceil(b2.yMax))); const usWinDescent = Math.max(a.os2.usWinDescent, ...ink.map(b2 => Math.ceil(-b2.yMin)));
+  project = setOS2(project, { usWinAscent, usWinDescent, ulUnicodeRange: unicodeRangeWords(cps).map((w, i) => (w | (a.os2.ulUnicodeRange?.[i] || 0)) >>> 0), ulCodePageRange: codePageWords(cps, a.os2.ulCodePageRange) });
+  const notices = joinNotices(a, bFull); const stricter = notices.fsType !== (a.os2.fsType || 0);
+  project = setNames(setOS2(project, { fsType: notices.fsType }), notices.names);
   if (family.trim()) {
     const style = (a.names.find(r => r.nameID === 17)?.value) || (a.names.find(r => r.nameID === 2)?.value) || 'Regular';
     project = renameFamily(project, family.trim(), style);
   }
   const replaced = glyphsA.filter((g, i) => g !== a.glyphs[i]).length;
-  return { project, report: { added: glyphsB.length - 1, characters: taken.size, replaced, scale: k, controls, bothComplex: bComplex && aComplex } };
+  const inColour = b.raw.COLR ? colorGlyphs(b.raw.COLR) : new Set();
+  const colours = b.glyphs.filter((g, i) => g.unicodes.length && inColour.has(i)).length;
+  return { project, report: { added: glyphsB.length - 1, characters: taken.size, replaced, scale: k, controls, bothComplex: bComplex && aComplex, colours, taller: usWinAscent > a.os2.usWinAscent || usWinDescent > a.os2.usWinDescent, notices: Object.keys(notices.names).map(Number), stricter } };
 };

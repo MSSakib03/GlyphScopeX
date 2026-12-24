@@ -145,6 +145,10 @@ Unencoded glyphs (ligatures, conjuncts, alternates) get the character sequence t
 them from `buildGlyphSources` (reverse GSUB). Colour fonts get COLR v0 layers and CPAL palettes.
 For variable fonts, `instanceGlyphs` builds glyphs at the chosen axis values with
 `createInstanceEntries`; slider changes go through `useDeferredValue` so the UI stays responsive.
+Their outlines come from `utils/glyfOutlines.js` (glyf, gvar and avar read from the file, checked against
+HarfBuzz), because opentype.js interpolates many glyphs wrongly. The same file gives the shift by left side
+bearing − xMin that browsers apply to TrueType outlines. A glyph whose outline can't be read is marked
+`damaged`.
 
 ### Loading fonts
 
@@ -168,7 +172,7 @@ face for collections). Parsing yields every 500 glyphs; damaged files get a read
 
 | What | Where | Module |
 |---|---|---|
-| Open fonts (raw sfnt bytes) | IndexedDB `glyphscopex`, store `fonts`, key `fileName|fileSize|sourceFormat` | `utils/fontStore.js` |
+| Open fonts (raw sfnt bytes) | IndexedDB `glyphscopex`, store `fonts`, key `fileName|fileSize|sourceFormat`, for a font built in the Studio also `|projectId` | `utils/fontStore.js` |
 | Font order and active font | localStorage `glyphscopex-fonts-v1` | `utils/fontStore.js` |
 | Per-glyph overrides, removed glyphs, clipping fixes, axis positions (up to 30 fonts) | localStorage `glyphscopex.fontEdits.v1` | `utils/fontEdits.js` |
 | App preferences (glyph settings without moves, export options, sidebar, card size…) | localStorage `glyphscopex-prefs-v1` | `loadPrefs` / `savePrefs` in `utils/utils.js` |
@@ -181,7 +185,9 @@ cannot bring back a removed font); removals get their own transaction; each font
 its own transaction, so a `QuotaExceededError` affects only that font (`StoreFullError` toast);
 a tab deletes only keys it has read or written; `pagehide` triggers a synchronous
 `saveStoredFontsNow`; after a failed restore nothing is written until a font is opened; turning
-off "Keep fonts" (`rememberFonts`) clears both stores.
+off "Keep fonts" (`rememberFonts`) clears both stores. The per-glyph edits are saved with `mergeFontEdits`:
+only what changed in this tab since it last read or wrote (`syncedEditsRef`) goes over what is stored, so two tabs
+with the same font don't wipe each other's changes.
 
 Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterPrefs`,
 `cleanComparePrefs`), so damaged or outdated data falls back to defaults instead of breaking the app.
@@ -347,9 +353,10 @@ lazily loads wawoff2's compress or decompress binding as raw source, runs it wit
   `unsafe-eval` and `wasm-unsafe-eval` for the WASM modules).
 - `theme-init`: adds `public/theme-init.js` to the page head.
 - `service-worker`: writes `sw.js` from `src/sw-template.js` with every file of the build and of
-  `public/` and a cache name from a hash of that list. The worker keeps them all on install,
-  answers pages network first (the kept start page offline) and other files from the cache, and
-  drops older caches when it takes over. `src/pwa.js` registers it (built site over https or
+  `public/`, the guide pages, and a cache name from a hash of their names and contents. The worker keeps them
+  all on install, answers pages network first and other files from the cache, and drops older caches when it
+  takes over. A page that has not come after 2.5 s (a network that takes the request and never answers) or
+  can't be had at all is answered from the cache: a guide with its own page, any other address with the app. `src/pwa.js` registers it (built site over https or
   localhost only, never the desktop app's `file://`), says once that the app works offline, offers
   a reload when a new version is waiting, and keeps the browser's install prompt for the install
   button in the top bar. `public/manifest.webmanifest` and the 192/512 icons make it installable.
@@ -408,12 +415,14 @@ auto-fit/auto-canvas tools also change clipping.
   text case, OpenType feature toggles, guides, missing-character warnings.
 - Exports per canvas or all as a ZIP: PNG (scale limited by `safeCanvasScale`) and SVG as text
   (font embedded) or outlines.
-- Settings: `TESTER_DEFAULTS`, validated by `cleanTesterPrefs`, saved after a 400 ms pause.
+- Settings: `TESTER_DEFAULTS`, validated by `cleanTesterPrefs`, saved after a 400 ms pause. While nothing has
+  been typed, a font that can't write the usual text starts with a sample of its own script
+  (`ownSample` in `utils/specimen.js`; Compare does the same when neither font can).
 
 ### Compare (`CompareStudio.jsx`, `utils/compare.js`)
 
 - Fonts A and B (each at its own instance; optionally every open font for text and reports).
-- Modes: Overview, Text (side by side, stacked or overlay; sizes matched by em, x-height or cap
+- Modes: Summary, Text (side by side, stacked or overlay; sizes matched by em, x-height or cap
   height), Glyphs (overlay or side by side; filters such as only in A/B, different), Coverage
   (by Unicode block) and Metrics (vertical metrics to scale). Pure helpers in `compare.js`
   compute the sets, metrics, width differences, coverage and the CSV/JSON reports.
@@ -441,8 +450,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   into GSUB and GPOS.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
-  palette from one command list (`commands.js`), tabs (Progress, Font, Kerning, Features, Info and
-  text tabs where glyphs are drawn, `TextTab.jsx`, `drawTools.js`), the inspector and the status
+  palette from one command list (`commands.js`), tabs (Progress, Font, Conjuncts, Forms, Features, Kerning,
+  Design, Styles, Info and text tabs where glyphs are drawn, `TextTab.jsx`, `drawTools.js`), the inspector and the status
   bar. Masters are drawn through `masterAsProject` and written back with `setMasterGlyph`. The
   builders `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`) and `VariableBuilder`
   (`engine/variable.js`) still make new projects. The interface is English only;
@@ -454,7 +463,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   Back; `KeptScroll.jsx` and the font table remember how far they were scrolled.
 - **Forms page** (`FormsTab.jsx`): `scriptTools.js` says which tools a script gets
   (`pagesFor`). `engine/families.js` builds letters from a shared shape and marks as components and
-  keeps the recipe in `meta.built`; `followBuilt` lays them out again after every change.
+  keeps the recipe in `meta.built`; `followBuilt` lays them out again after every change. What a letter
+  has of its own is kept in the recipe too (marks moved, side bearings set by hand, in a style made from the
+  font the places the marks have there) and given back by `putBuilt`.
   `startForms` and `joinedLigature` are in `engine/joining.js`, characters from parts in
   `engine/compose.js`.
 - **Editor layout**: `StudioToolbar.jsx` (tools from `tools.js`, grouped), `FontMapPanel.jsx`,
@@ -488,7 +499,12 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Conjuncts from letters** (`engine/conjunctBuilder.js`, `ConjunctTab.jsx`): `meta.conjunct` keeps
   the text, the preset and each part's place, size, turn, flip and cut. `buildConjunct` makes the
   contours from it; `followConjuncts` runs inside `apply` and makes a conjunct again when a glyph it
-  uses changed, unless the conjunct was drawn by hand (`live: false`).
+  uses changed, unless the conjunct was drawn by hand (`live: false`). The main master is built from its
+  own letters alone; every other master works out its numbers from its letters and takes the main outline
+  there point by point (`engine/carry.js`), so it always fits and a change in one master never touches
+  another. `conjunct.masters[name]` keeps what was set by hand in one master, `conjunct.slant` how its letters
+  lean. A master or a style made a font of its own (`masterFont`, `makeStyle`) goes on following from where it stands.
+- **Spacing links** (`engine/metricsExpr.js`): worked out in each master by the sides the letters have there.
 - **Pictures of letters** (`PicturesDialog.jsx`, `engine/pictureFit.js`, `inkMask` in
   `engine/imageTrace.js`): a threshold that follows the light on the paper, ruled lines and shadows
   dropped, then the ink scaled to where that letter sits (`letterSpan`; `pageScale` for a page).
@@ -519,7 +535,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   in a lazy chunk) for union, difference, intersection and simplify under the non-zero rule.
   Results are rounded to units, slivers from rounding dropped, and directions set for TrueType.
   An outline overlaps when simplify changes its contours. Refused for variable fonts.
-- **Every script** (`engine/scripts.js`): a table of 60 scripts by ISO 15924 id with their
+- **Every script** (`engine/scripts.js`, with the rarer ones in `engine/moreScripts.js`): a table of
+  166 scripts by ISO 15924 id with their
   OpenType tags, direction, shaping model (simple, arabic, hebrew, indic, use, thai, hangul, cjk,
   mongolian), virama, vowel and consonant ranges, default proportions, a sample and the letters
   spacing is measured against. `scriptOf(cp)` reads a character's script from the JS regex
@@ -542,7 +559,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   text tab (`VerticalColumn.jsx`).
 - **Colour** (`engine/color.js`): palettes in `design.palettes`, layers in `glyph.meta.colorLayers`
   (glyph names, back to front, palette index or -1 for the text colour). `compileProject` writes
-  COLR v0 and CPAL from them; `openProject` turns a font's COLR v0/CPAL back into layers
+  COLR v0 and CPAL from them (COLR v1 when a layer has a gradient, `colorGradients.js`); `openProject` turns a font's COLR v0/CPAL back into layers
   (`adoptColorTables`), and a COLR of another version stays raw. UFOs carry them in ufo2ft's lib keys.
 - **Sources** (`engine/glyphsFile.js`): an OpenStep plist reader, `.glyphs`/`.glyphspackage` and
   `.designspace` to a project through `partsToProject` (shared with the UFO reader in `ufo.js`);
@@ -560,14 +577,23 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   covers; GDEF gets the marks classed as marks (a new ClassDef appended to the font's GDEF, or a
   GDEF built from the characters when the font has none). The font's own anchors can be read
   back into groups to change them.
+  Where an accent goes on a Latin, Greek or Cyrillic letter is worked out in one place,
+  `engine/accentSpots.js`, for the letters built from parts (`families.js`, `recipes.js`) and for these groups
+  alike; an ogonek, a cedilla and a horn have groups of their own.
+  In Bangla the reph, the ra-phala and the chandrabindu after ি have automatic groups of their own
+  (`auto.place`, `engine/signSpots.js`), with ী and ৗ carrying the reph after their arch as glyphs of parts.
+  Places that follow the outlines are worked out again on the drawings of each master (`placesThere`); one moved by hand is as far from its place in each.
 - **Glyph editor**: points, pen and shape tools, smooth points, line/curve toggle, transforms of
   the selection, copy and paste across glyphs and fonts, parts from other glyphs (copied or as
   components), a tracing picture and another font's glyph shown behind. Every finished action is
   one undo step.
 - **Joining fonts**: the glyphs taken from font B are appended to font A; B's GSUB, GPOS and GDEF
   lookups are moved to the new glyph IDs (and scaled), wrapped in Extension lookups and merged
-  feature by feature into A's script and language lists.
-- **Variable fonts**: masters are matched glyph by glyph, deltas come from a port of fontTools'
+  feature by feature into A's script and language lists. A script whose letters both fonts have is never taken by
+  itself: the page lets the person choose whose letters stay. `StaticsNeeded.jsx` (also on the Variable font page)
+  makes a static font from an open variable one.
+- **Variable fonts**: `matchMasters` reorders contours and first points where that is all that differs, masters
+  are matched glyph by glyph, deltas come from a port of fontTools'
   `VariationModel`, and `fvar`, `STAT` and `gvar` are written (width changes travel in the
   phantom points of `gvar`); statics and
   narrowed ranges are made with hb-subset's instancer.
@@ -632,7 +658,7 @@ plugin in `vite.config.js`, gives it one HTML file for each address people may s
 - **`vercel.json`** leads addresses to files, sends old and doubled addresses (`/lab`,
   `/studio.html`) to the one that counts, and lets browsers keep `/assets/` for a year, since those
   names change with their content.
-- The service worker leaves all these files out: offline, every address opens the app.
+- Of these files the service worker keeps only the guides: offline, every other address opens the app.
 
 To add a guide: write `site/guides/name.html`, add it to `guides` in `pages.json`, and add its
 address in `vercel.json` (rewrite and `.html` redirect). `tests/sitePages.test.js` fails if one is
@@ -667,7 +693,8 @@ missing, a title is doubled or too long, or a link leads nowhere.
 1. The user drops files or uses the file picker (`handleFileUpload` / `handleDrop`).
 2. `processFiles` queues the load; `decodeFontFile` unwraps WOFF/WOFF2 and splits collections.
 3. `parseFontFile` builds the entry; stored edits for the same key are applied.
-4. The entry joins `fontList`; if it is the first font it becomes active with a fresh history.
+4. The entry joins `fontList` and becomes the font shown. A newer version of an open font takes its place
+   and its `id` (`replaceFont`); `rev` goes up, and what is worked out per font is keyed by `faceId`.
 5. The store effects save the font to IndexedDB and its edits to localStorage; the clipping scan runs.
 
 ### Exporting glyphs
@@ -687,13 +714,13 @@ missing, a title is doubled or too long, or a link leads nowhere.
 ### Comparing two fonts
 
 1. Open two or more fonts and press Compare (or C, or go to `/compare`).
-2. Pick A and B and their instances in the Fonts tab; choose sample text and matching in Settings.
-3. Switch between Overview, Text, Glyphs, Coverage and Metrics.
+2. Pick A and B at the top of the page; choose their instances, sample text and matching in Settings.
+3. Switch between Summary, Text, Glyphs, Coverage and Metrics.
 4. Download reports, images or "only in" character lists from the Export tab.
 
 ### Testing type
 
-1. Open the Type Tester (T, the sidebar button, or `/typetester`).
+1. Open the Type Tester (T, Tester in the main menu, or `/typetester`).
 2. Enter text or a pangram, then set size, spacing, language, features and layout in Customize.
 3. Pick list, overlay or waterfall; adjust axes for variable fonts.
 4. Export a canvas or all canvases as PNG or SVG (text or outlines) from the Export tab.

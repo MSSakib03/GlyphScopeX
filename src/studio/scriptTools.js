@@ -3,7 +3,10 @@
 
 import { SCRIPTS, SCRIPT_BY_ID, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
 import { hasJoiningLetters } from '../fontlab/engine/joining';
-import { CLUSTER_FORM } from '../fontlab/engine/conjuncts';
+import { CLUSTER_FORM, conjunctGlyph, testConjuncts } from '../fontlab/engine/conjuncts';
+import { compileProject } from '../fontlab/engine/project';
+import { sameOutline } from './commands';
+
 import { familiesOf } from '../fontlab/engine/families';
 
 const CJK = new Set(['Hani', 'Hira', 'Kana', 'Bopo']);
@@ -38,5 +41,30 @@ export const LIGATURES = {
   Latn: 'fi fl ff ffi ffl fj tt ft ct st Th', Arab: 'لا لأ لإ لآ لله الله لم لج لح لخ لمح لمج محمد بج بح نج نح تج تح في كا كل كم', Armn: 'մն մե մի վն մխ', Hebr: 'אל', Thai: 'ฤๅ ฦๅ',
   Grek: 'αι ει ου', Cyrl: 'тт гг', Taml: 'கு கூ சு சூ டு டூ', Mlym: 'ക്ക ങ്ക', Syrc: 'ܬܐ', Geor: 'და', Beng: 'রু রূ শু গু হু হৃ ন্তু স্তু', Deva: 'रु रू हृ दृ', Gujr: 'રુ રૂ જી હૃ',
 };
+/**
+ * Which of these conjuncts the font has no way to write yet. One that comes out joined by the reph, ra-phala and the
+ * like the maker drew is not made again from whole letters: its glyph would push those forms out of every word.
+ * @returns {Promise<{ texts: string[], shaped: Map<string, object> }>} `shaped`: how the font sets each now (testConjuncts)
+ */
+export const conjunctsToMake = async (p, texts) => {
+  const { getHarfBuzz } = await import('../utils/hb');
+  const shaped = new Map(testConjuncts(await getHarfBuzz(), compileProject(p), p, texts).map(x => [x.text, x]));
+  return { shaped, texts: texts.filter((x) => { const s = shaped.get(x); return conjunctGlyph(p, x) >= 0 || !(s?.joined && s.glyphs.length > 1); }) };
+};
+
+/**
+ * Whether what a tool would make (`made`: the project it gives) may take the place of what is there. A glyph that knows
+ * how it was made is left alone by the tool once it is redrawn; one from an older project can't tell, so the person is asked.
+ */
+export const mayReplace = (t, p, made) => {
+  const gone = p.glyphs.flatMap((g, i) => (!g.removed && g.contours?.length && g.meta?.madeAs === undefined && made.glyphs[i] && !sameOutline(g.contours, made.glyphs[i].contours) ? [g.name] : []));
+  return !gone.length || window.confirm(t(gone.length === 1 ? '{list} is there already. Make it again? If you redrew it, your drawing is lost; Undo brings it back.' : '{list} are there already. Make them again? If you redrew any, your drawings are lost; Undo brings them back.', { list: `${gone.slice(0, 6).join(', ')}${gone.length > 6 ? '…' : ''}` }));
+};
 /** What a script calls the way it joins consonants. */
 export const clusterKind = (id) => CLUSTER_FORM[id] || 'below';
+
+/**
+ * Change the project with a tool that gives { project, … }, and tell the page what it did (`then`
+ * gets the tool's answer). When the tool fails, apply has said why and `then` is left out.
+ */
+export const runTool = (apply, tool, label, then, opts) => { let r; apply((p) => { r = undefined; r = tool(p); return r.project; }, label, opts); setTimeout(() => { if (r) then?.(r); }, 0); };

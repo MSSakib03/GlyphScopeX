@@ -5,11 +5,17 @@
 import { cursLookup, hasCurs } from './joins';
 import { formSubtables } from './variants';
 import { fitSubtables } from './headline';
-import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout } from './layoutMerge';
-import { buildAnchorLookups, gdefWithMarks } from './anchors';
+import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout, kernToGpos, rightToLeftPairs } from './layoutMerge';
+import { Writer } from './binary';
+import { buildAnchorLookups, gdefWithMarks, markGlyphs } from './anchors';
 import { gdefWithDesign, hasGdefEdits } from './gdef';
-import { flattenKerning, hasKerning } from './kerning';
-import { scriptOf, SCRIPT_BY_ID } from './scripts';
+import { flattenKerning, hasKerning, ownKern, kernsByTable } from './kerning';
+import { scriptOf, SCRIPT_BY_ID, JOINS_BELOW } from './scripts';
+import { IGNORE_MARKS, joinsPastMarks } from './joining';
+import { resolveContours } from './project';
+import { exactBounds } from './outline';
+import { hasDrawing, needsDrawing } from './drawn';
+import { readSaved } from './savedData';
 
 /** Features a rule can go in, grouped by what they are for. `indic` marks forms that act only in Indic (and similar) text. */
 export const RULE_FEATURES = [
@@ -64,12 +70,9 @@ export const RULE_FEATURES = [
   { tag: 'hwid', label: 'Half width', kind: 'sub', group: 'East Asian' },
   { tag: 'kern', label: 'Kerning pair', kind: 'kern', group: 'Spacing' },
 ];
-// Scripts a rule is always registered for; scripts the font has letters of are added when it is built
-export const RULE_SCRIPTS = ['DFLT', 'latn', 'grek', 'cyrl', 'beng', 'bng2', 'deva', 'dev2', 'guru', 'gur2', 'gujr', 'gjr2', 'orya', 'ory2', 'taml', 'tml2', 'telu', 'tel2', 'knda', 'knd2', 'mlym', 'mlm2', 'arab', 'hebr', 'syrc', 'thaa', 'nko '];
-
-/** The script tags a font's rules are registered for: the usual ones plus every script it has letters of. */
+/** The script tags a font's rules are registered for: the default, Latin, and every script it has letters of. */
 export const ruleScriptsOf = (p) => {
-  const tags = new Set(RULE_SCRIPTS);
+  const tags = new Set(['DFLT', 'latn']);
   const seen = new Set();
   p.glyphs.forEach((g) => {
     if (g.removed) return;
@@ -78,10 +81,158 @@ export const ruleScriptsOf = (p) => {
   return [...tags];
 };
 
-/** Glyph ids for names (first match), or null where a name isn't in the font. */
-const idsOf = (p, names) => {
-  const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); });
-  return names.map(n => (at.has(n) ? at.get(n) : null));
+/** Languages whose text asks for letterforms of its own (locl), by OpenType tag, with the code to test them with. */
+export const RULE_LANGUAGES = [
+  ['TRK', 'Turkish', 'tr'], ['AZE', 'Azerbaijani', 'az'], ['CRT', 'Crimean Tatar', 'crh'], ['KAZ', 'Kazakh', 'kk'], ['TAT', 'Tatar', 'tt'],
+  ['ROM', 'Romanian', 'ro'], ['MOL', 'Moldavian', 'ro-MD'], ['CAT', 'Catalan', 'ca'], ['NLD', 'Dutch', 'nl'], ['PLK', 'Polish', 'pl'], ['DEU', 'German', 'de'], ['LTH', 'Lithuanian', 'lt'], ['VIT', 'Vietnamese', 'vi'],
+  ['SRB', 'Serbian', 'sr'], ['MKD', 'Macedonian', 'mk'], ['BGR', 'Bulgarian', 'bg'],
+  ['BEN', 'Bengali', 'bn'], ['ASM', 'Assamese', 'as'], ['HIN', 'Hindi', 'hi'], ['MAR', 'Marathi', 'mr'], ['NEP', 'Nepali', 'ne'],
+  ['ARA', 'Arabic', 'ar'], ['FAR', 'Persian', 'fa'], ['URD', 'Urdu', 'ur'], ['SND', 'Sindhi', 'sd'], ['KUR', 'Kurdish', 'ku'],
+  ['ZHS', 'Chinese, simplified', 'zh-Hans'], ['ZHT', 'Chinese, traditional', 'zh-Hant'], ['ZHH', 'Chinese, Hong Kong', 'zh-HK'], ['JAN', 'Japanese', 'ja'], ['KOR', 'Korean', 'ko'],
+].map(([tag, label, code]) => ({ tag, label, code }));
+
+// The order features act in, whatever order the rules were made in: what the text is made of
+// first, then the forms a script needs (a ya-phala before half forms, or the virama is gone when
+// it is looked for: the Universal Shaping Engine takes both in one go), figures and small capitals, ligatures, and style sets.
+const FEATURE_ORDER = ('rvrn ltra ltrm rtla rtlm locl ccmp ljmo vjmo tjmo nukt akhn rphf rkrf pref blwf abvf pstf half vatu cjct cfar stch isol fina fin2 fin3 medi med2 init rlig pres abvs blws psts haln '
+  + 'numr dnom frac ordn sups subs sinf pnum lnum tnum onum zero c2sc smcp c2pc pcap unic titl case calt clig liga dlig hlig * fwid hwid vert vrt2').split(' ');
+const featureRank = (tag) => { const i = FEATURE_ORDER.indexOf(tag); return i < 0 ? FEATURE_ORDER.indexOf('*') : i; };
+
+/**
+ * The rules of one feature as lookups in the order they are written. Neighbours of one kind share
+ * a lookup, and a rule joins an earlier one of its kind when nothing in between touches its
+ * glyphs. A rule for a glyph that a plain rule before it has already replaced could never act, so
+ * it goes before that one.
+ */
+const placeRule = (list, r) => {
+  const looks = r.kind === 'ligs' || r.kind === 'ctx';
+  const gone = (i) => ['singles', 'multi', 'alts'].includes(list[i].kind) && r.needs.some(set => set.every(g => list[i].ins.has(g) && !list.some((t, j) => j >= i && t.outs.has(g))));
+  let end = list.length;
+  if (looks) for (let i = 0; i < list.length; i++) if (gone(i)) { end = i; break; }
+  const meets = (a, b) => { const [x, y] = a.size < b.size ? [a, b] : [b, a]; for (const g of x) if (y.has(g)) return true; return false; };
+  for (let i = end - 1; i >= 0; i--) {
+    const t = list[i];
+    if (t.kind === r.kind && t.flag === r.flag && r.kind !== 'ctx') { r.ins.forEach(g => t.ins.add(g)); r.outs.forEach(g => t.outs.add(g)); t.rules.push(r.rule); return; }
+    if (meets(r.ins, t.outs) || meets(r.ins, t.ins) || meets(r.outs, t.ins)) break;
+  }
+  list.splice(end, 0, { kind: r.kind, flag: r.flag, ins: r.ins, outs: r.outs, rules: [r.rule] });
+};
+
+/** Put languages into a table from writeLayout: a feature with `lang` acts only in that language (`features` in the table's order). */
+const withLanguages = (table, scriptTags, features) => {
+  if (!features.some(f => f.lang)) return table;
+  const v = new DataView(table.buffer, table.byteOffset, table.byteLength);
+  const w = new Writer(1024); const tags = [...new Set(scriptTags)].sort();
+  const langSys = (lang) => { const at = w.pos; const idx = features.flatMap((f, i) => (!f.lang || f.lang === lang ? [i] : [])); w.u16(0).u16(0xFFFF).u16(idx.length); idx.forEach(i => w.u16(i)); return at; };
+  w.u16(tags.length); const rec = tags.map((t) => { w.tag(t); const at = w.pos; w.u16(0); return at; });
+  tags.forEach((t, i) => {
+    const s = w.pos; w.setU16(rec[i], s);
+    const langs = t === 'DFLT' ? [] : [...new Set(features.filter(f => f.lang && f.scripts.has(t)).map(f => f.lang))].sort();
+    w.u16(0).u16(langs.length); const at = langs.map((l) => { w.tag(l); const q = w.pos; w.u16(0); return q; });
+    w.setU16(s, langSys(null) - s); langs.forEach((l, k) => w.setU16(at[k], langSys(l) - s));
+  });
+  w.pad(4);
+  // the list stands right after the header: the feature and lookup lists move along behind it
+  const list = w.toBytes(); const from = v.getUint16(6); const by = 10 + list.length - from;
+  if (v.getUint16(8) + by > 0xFFFF) throw new Error('Too many rules for one font.');
+  const out = new Uint8Array(table.length + by); out.set(table.subarray(0, 10)); out.set(list, 10); out.set(table.subarray(from), 10 + list.length);
+  const o = new DataView(out.buffer); o.setUint16(6, from + by); o.setUint16(8, v.getUint16(8) + by);
+  return out;
+};
+
+/**
+ * What a rule puts in the place of drawn letters, without the glyphs that have no drawing yet.
+ * @returns {(r) => { rule: object|null, waits: string[] }}  the rule as it can act now (null: not at all), and the glyphs it waits for
+ */
+const drawnPart = (p) => {
+  const byName = new Map(); p.glyphs.forEach((g) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, g); });
+  const drawn = (n) => hasDrawing(p, byName.get(n));
+  const empty = (n) => { const g = byName.get(n); return !!g && needsDrawing(g, p); };
+  return (r) => {
+    const waits = [];
+    const fits = (from, to) => { if (!empty(to) || !from.some(drawn)) return true; waits.push(to); return false; };
+    const kept = (list, ok) => { const l = list.filter(ok); return l.length === list.length ? list : l; };
+    let rule = r;
+    if (r.kind === 'edge') { const pairs = kept(r.pairs, ([a, b]) => fits([a], b)); if (pairs !== r.pairs) rule = pairs.length ? { ...r, pairs } : null; }
+    else if (r.kind === 'cycle') { const sets = r.sets.map(s => kept(s, (n, i) => !i || fits([s[0]], n))); if (sets.some((s, i) => s !== r.sets[i])) rule = sets.some(s => s.length > 1) ? { ...r, sets: sets.filter(s => s.length > 1) } : null; }
+    else if (r.kind === 'fit') { const cases = kept(r.cases, c => fits([r.sign], c.to)); if (cases !== r.cases) rule = cases.length ? { ...r, cases } : null; }
+    else if (r.kind === 'alt') { const alternates = kept(r.alternates || [], n => fits(r.input, n)); if (waits.length) rule = alternates.length ? { ...r, alternates } : null; }
+    else if (r.kind === 'ctx' && r.input.length === 1) {
+      const from = r.input[0]; const to = [].concat(r.output); const at = (i) => (to.length === 1 ? to[0] : to[i]);
+      const stay = from.map((n, i) => i).filter(i => at(i) === undefined || fits([from[i]], at(i)));
+      if (stay.length < from.length) rule = stay.length ? { ...r, input: [stay.map(i => from[i])], output: to.length === 1 ? r.output : stay.map(i => to[i]) } : null;
+    } else if (r.kind === 'sub' && r.outputs?.length > 1) { if (r.outputs.every(n => !fits(r.input, n))) rule = null; else waits.length = 0; }
+    else if (r.kind === 'sub' && typeof r.output === 'string' && !fits(r.input, r.output)) rule = null;
+    return { rule, waits };
+  };
+};
+/** The glyphs without a drawing that the project's rules wait for: they would take the place of drawn letters. */
+export const undrawnOutputs = (p) => { const part = drawnPart(p); return new Set((p.rules || []).flatMap(r => part(r).waits)); };
+
+// Features that act without being asked for: a step in one of them can be skipped over
+const ALWAYS_ON = new Set('rvrn locl ccmp nukt akhn rphf rkrf pref blwf abvf half pstf vatu cjct cfar isol fina fin2 fin3 medi med2 init rlig pres abvs blws psts haln calt clig liga ljmo vjmo tjmo'.split(' '));
+/**
+ * Whether a glyph is still only these letters side by side: as wide as they are together, each drawn with
+ * the points it has and in its own place (the letters may have been drawn on since).
+ */
+const lettersBeside = (p, gid, letters) => {
+  const g = p.glyphs[gid]; const cs = resolveContours(p, gid); if (!cs.length || letters.length < 2 || Math.abs(g.advance - letters.reduce((s, i) => s + p.glyphs[i].advance, 0)) > 2) return false;
+  let x = 0; let at = 0; const near = p.upm * 0.06;
+  const ok = letters.every((i) => {
+    const own = resolveContours(p, i); const mine = cs.slice(at, at + own.length); at += own.length; const a = exactBounds(own); const b = exactBounds(mine); const from = x; x += p.glyphs[i].advance;
+    return mine.length === own.length && mine.every((c, k) => c.length === own[k].length) && (a ? ['xMin', 'xMax'].every(k => Math.abs(b[k] - from - a[k]) < near) && ['yMin', 'yMax'].every(k => Math.abs(b[k] - a[k]) < near) : !b);
+  });
+  return ok && at === cs.length;
+};
+/**
+ * Conjuncts of the scripts that join through below forms (JOINS_BELOW), on the glyphs their shapers
+ * have by then: ក + ្ + ក → ក + ក.below → the conjunct. As typed, they would never act in Khmer
+ * and Myanmar, and in Telugu and Kannada they would take the end of a longer cluster (స్త్రీ).
+ * And required ligatures of joined letters, which step over the marks between them.
+ * A conjunct of theirs that is still its letters side by side, as it was made, gives null: it would
+ * take the place of the letter and its below form, which are right.
+ */
+export const asShaped = (p, rules) => {
+  const past = joinsPastMarks(p); if (rules.some(r => r.flag === undefined && past(r))) return asShaped(p, rules.map(r => (r.flag === undefined && past(r) ? { ...r, flag: IGNORE_MARKS } : r)));
+  const viramas = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes.some(cp => JOINS_BELOW.has(scriptOf(cp)) && SCRIPT_BY_ID[scriptOf(cp)].virama === cp) ? [g.name] : [])));
+  if (!viramas.size) return rules;
+  const forms = new Map(); rules.forEach((r) => { if (r.kind === 'sub' && ['blwf', 'pref', 'rphf'].includes(r.feature)) forms.set(r.input.join(' '), [r.output, r.feature]); });
+  const byName = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); const waiting = (r) => { const gid = byName.get(r.output); return gid !== undefined && lettersBeside(p, gid, r.input.map(n => byName.get(n)).filter(i => i !== undefined && !/\p{Mn}/u.test(String.fromCodePoint(p.glyphs[i].unicodes[0] ?? 0x20)))); };
+  return rules.map((r) => {
+    if (r.kind !== 'sub' || r.feature !== 'akhn' || !r.input.some(n => viramas.has(n))) return r;
+    const kinzi = r.input.length > 3 && forms.get(r.input.slice(0, 3).join(' ')); let rest = kinzi ? r.input.slice(3) : r.input;
+    const first = rest[0]; const front = []; const after = []; rest = rest.slice(1);
+    for (let i = 0; i < rest.length; i++) {
+      if (!viramas.has(rest[i])) { after.push(rest[i]); continue; }
+      const f = forms.get(`${rest[i]} ${rest[i + 1]}`); if (!f) return r;
+      (f[1] === 'pref' ? front : after).push(f[0]); i++;
+    }
+    if (waiting(r)) return null;
+    return { ...r, feature: 'blws', input: [...front, first, ...after, ...(kinzi ? [kinzi[0]] : [])] };
+  });
+};
+/**
+ * The rules that can act now. A step whose glyph is not drawn is left out, and a rule that goes on
+ * from it takes what the step was made of (ক + ্ → half form, not drawn; half form + ষ → ক্ষ, drawn: then ক + ্ + ষ → ক্ষ).
+ * @returns {{ r: object, index: number, quiet?: boolean }[]}
+ */
+const activeRules = (p, rules) => {
+  const shaped = asShaped(p, rules);
+  const part = drawnPart(p); const out = []; const steps = new Map(); // glyph not drawn → the rules that would put it there
+  shaped.forEach((r, index) => { if (!r) return; const { rule } = part(r); if (rule) out.push({ r: rule, index }); else if (r.kind === 'sub' && !(r.outputs?.length > 1)) (steps.get(r.output) || steps.set(r.output, []).get(r.output)).push(r); });
+  if (!steps.size) return out;
+  const MOST = 64;
+  // every way to write a glyph with those that do come up: [names, lang]
+  const ways = (name, feature, seen) => {
+    if (!steps.has(name)) return [[[name], '']];
+    return seen.includes(name) ? [] : steps.get(name).filter(s => s.feature === feature || ALWAYS_ON.has(s.feature)).flatMap(s => spelled(s.input, s.lang || '', feature, [...seen, name]));
+  };
+  const spelled = (input, lang, feature, seen) => input.reduce((all, n) => all.flatMap(([l, la]) => ways(n, feature, seen).flatMap(([more, lb]) => (la && lb && la !== lb ? [] : [[[...l, ...more], la || lb]]))).slice(0, MOST), [[[], lang]]);
+  return out.flatMap((x) => {
+    const { r } = x;
+    if (r.kind !== 'sub' || r.outputs?.length > 1 || !r.input.some(n => steps.has(n))) return [x];
+    return [x, ...spelled(r.input, r.lang || '', r.feature, []).map(([input, lang]) => ({ r: { ...r, input, ...(lang && { lang }) }, index: x.index, quiet: true }))];
+  });
 };
 
 /**
@@ -90,75 +241,79 @@ const idsOf = (p, names) => {
  */
 export const buildRuleTables = (p, rules = p.rules || []) => {
   const problems = [];
-  const sub = new Map(); // feature|flag → { ligs: [], singles: Map, multi, alts, ctx: [] }
-  const slot = (r) => { const k = `${r.feature}|${r.flag || 0}`; if (!sub.has(k)) sub.set(k, { tag: r.feature, flag: r.flag || 0, ligs: [], singles: new Map(), multi: new Map(), alts: new Map(), ctx: [], runs: [] }); return sub.get(k); };
+  const sub = new Map(); // feature|language → { runs: [], list: lookups in order, seen: what is replaced already }
   const byName = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, i); });
+  const idsOf = (names) => names.map(n => byName.get(n) ?? null);
+  const slot = (r) => {
+    const lang = r.lang ? r.lang.trim().padEnd(4) : ''; const k = `${r.feature}|${lang}`;
+    if (!sub.has(k)) sub.set(k, { tag: r.feature, lang, scripts: new Set(), runs: [], list: [], seen: new Set() });
+    const s = sub.get(k);
+    if (lang) { const own = ruleScripts(p, r.input.flat().map(n => p.glyphs[byName.get(n)])); (own.length ? own : ruleScriptsOf(p)).forEach(t => s.scripts.add(t)); }
+    return s;
+  };
+  const taken = (r, kind, input) => { const { seen } = slot(r); const k = `${kind}|${r.flag || 0}|${input.join()}`; if (seen.has(k)) return true; seen.add(k); return false; };
+  const put = (r, kind, needs, outs, rule, around = []) => placeRule(slot(r).list, { kind, flag: r.flag || 0, needs, ins: new Set([...needs, ...around].flat()), outs: new Set(outs), rule });
   // kerning from the source data (groups expanded), then pairs written as rules
-  const pairs = flattenKerning(p); // left → [[right, value]]
-  rules.forEach((r, index) => {
+  const pairs = flattenKerning(p, { zeros: true }); // left → [[right, value]]
+  const own = ownKern(p);
+  // the letters stay until what takes their place is drawn
+  activeRules(p, rules).forEach(({ r, index, quiet }) => {
     if (['cycle', 'edge', 'fit'].includes(r.kind)) { // several subtables tried in order, in one lookup
       const subs = r.kind === 'fit' ? fitSubtables(p, r, byName) : formSubtables(p, r, byName);
-      if (!subs.length) problems.push({ index, message: 'The glyphs of this rule are no longer in the font.' }); else slot(r).runs.push({ rank: r.kind === 'edge' ? 0 : 1, subs });
+      if (!subs.length) problems.push({ index, message: 'The glyphs of this rule are no longer in the font.' }); else slot(r).runs.push({ rank: r.kind === 'edge' ? 0 : 1, flag: r.flag || 0, subs });
       return;
     }
+    if (r.feature === 'locl' && !r.lang) problems.push({ index, message: 'This has no language, so it changes the text of every language. Remove it and add it again with one.' });
     if (r.kind === 'ctx') {
-      const sets = (list) => (list || []).map(names => idsOf(p, names));
+      const sets = (list) => (list || []).map(idsOf);
       const all = [...(r.backtrack || []), ...r.input, ...(r.lookahead || [])].flat();
       const outNames = [].concat(r.output);
-      const missing = [...all, ...outNames].filter(n => idsOf(p, [n])[0] === null);
+      const missing = [...all, ...outNames].filter(n => !byName.has(n));
       if (missing.length) { problems.push({ index, message: `Not in the font: ${[...new Set(missing)].join(', ')}` }); return; }
       if (r.input.length !== 1) { problems.push({ index, message: 'A rule in context replaces one marked glyph (or class).' }); return; }
-      const from = idsOf(p, r.input[0]); const to = idsOf(p, outNames);
+      const from = idsOf(r.input[0]); const to = idsOf(outNames);
       if (to.length !== 1 && to.length !== from.length) { problems.push({ index, message: 'The marked class and the result need the same number of glyphs.' }); return; }
       const map = new Map(from.map((g, k) => [g, to.length === 1 ? to[0] : to[k]]));
-      slot(r).ctx.push({ backtrack: sets(r.backtrack), input: [from], lookahead: sets(r.lookahead), map });
+      const c = { backtrack: sets(r.backtrack), input: [from], lookahead: sets(r.lookahead), map };
+      put(r, 'ctx', [...c.backtrack, from, ...c.lookahead], to, c);
       return;
     }
     const outs = r.kind === 'alt' ? (r.alternates || []) : r.kind === 'sub' ? (r.outputs?.length ? r.outputs : [r.output]) : [];
-    const ids = idsOf(p, [...r.input, ...outs]);
+    const ids = idsOf([...r.input, ...outs]);
     const missing = [...r.input, ...outs].filter((_, i) => ids[i] === null);
     if (missing.length) { problems.push({ index, message: `Not in the font: ${missing.join(', ')}` }); return; }
     if (r.kind === 'alt' || (r.kind === 'sub' && r.outputs?.length > 1)) {
       if (r.input.length !== 1 || !outs.length) { problems.push({ index, message: r.kind === 'alt' ? 'Alternates replace one glyph.' : 'Only one glyph can become several.' }); return; }
-      const f = slot(r); const key = r.kind === 'alt' ? 'alts' : 'multi';
-      f[key] ||= new Map();
-      if (f[key].has(ids[0])) { problems.push({ index, message: 'An earlier rule in this feature already replaces that glyph.' }); return; }
-      f[key].set(ids[0], ids.slice(1));
+      const kind = r.kind === 'alt' ? 'alts' : 'multi';
+      if (taken(r, kind, [ids[0]])) { problems.push({ index, message: 'An earlier rule in this feature already replaces that glyph.' }); return; }
+      put(r, kind, [[ids[0]]], ids.slice(1), [ids[0], ids.slice(1)]);
       return;
     }
     if (r.kind === 'kern') {
       if (r.input.length !== 2 || !Number.isFinite(r.value)) { problems.push({ index, message: 'A kerning pair needs two glyphs and a number.' }); return; }
       const [l, rt] = ids;
       const list = pairs.get(l) || pairs.set(l, []).get(l);
-      const at = list.findIndex(([x]) => x === rt);
-      if (at >= 0) list[at] = [rt, Math.round(r.value)]; else list.push([rt, Math.round(r.value)]);
+      const at = list.findIndex(([x]) => x === rt); const value = Math.round(r.value) + (r.adds && own ? own(l, rt)[0] : 0);
+      if (at >= 0) list[at] = [rt, value]; else list.push([rt, value]);
       return;
     }
     const input = ids.slice(0, r.input.length); const out = ids[ids.length - 1];
     if (!input.length) { problems.push({ index, message: 'Nothing to replace.' }); return; }
-    const f = slot(r);
-    if (input.length === 1) {
-      if (f.singles.has(input[0])) { problems.push({ index, message: 'An earlier rule in this feature already replaces that glyph.' }); return; }
-      f.singles.set(input[0], out);
-    } else {
-      if (f.ligs.some(l => l.input.join() === input.join())) { problems.push({ index, message: 'An earlier rule in this feature already replaces those glyphs.' }); return; }
-      f.ligs.push({ input, out });
-    }
+    const kind = input.length === 1 ? 'singles' : 'ligs';
+    if (taken(r, kind, input)) { if (!quiet) problems.push({ index, message: `An earlier rule in this feature already replaces ${input.length === 1 ? 'that glyph' : 'those glyphs'}.` }); return; }
+    put(r, kind, input.map(g => [g]), [out], kind === 'ligs' ? { input, out } : [input[0], out]);
   });
 
   let GSUB = null;
   if (sub.size) {
-    const lookups = []; const byTag = new Map(); const nested = [];
-    [...sub.keys()].sort().forEach(k => {
-      const f = sub.get(k); const idx = byTag.get(f.tag) || byTag.set(f.tag, []).get(f.tag);
-      const flag = f.flag;
-      // rules in context first: they look at the glyphs before the plain rules change them
-      f.runs.sort((a, b) => a.rank - b.rank).forEach((c) => { idx.push(lookups.length); lookups.push({ type: 6, flag, runs: c.subs }); });
-      f.ctx.forEach((c) => { idx.push(lookups.length); lookups.push({ type: 6, flag, ctx: c }); });
-      if (f.ligs.length) { idx.push(lookups.length); lookups.push({ type: 4, flag, subtables: [ligatureSubtable(f.ligs)] }); }
-      if (f.singles.size) { idx.push(lookups.length); lookups.push({ type: 1, flag, subtables: [singleSubtable(f.singles)] }); }
-      if (f.multi?.size) { idx.push(lookups.length); lookups.push({ type: 2, flag, subtables: [multipleSubtable(f.multi)] }); }
-      if (f.alts?.size) { idx.push(lookups.length); lookups.push({ type: 3, flag, subtables: [alternateSubtable(f.alts)] }); }
+    const lookups = []; const features = []; const nested = [];
+    const WRITE = { ligs: [4, ligatureSubtable], singles: [1, l => singleSubtable(new Map(l))], multi: [2, l => multipleSubtable(new Map(l))], alts: [3, l => alternateSubtable(new Map(l))] };
+    // within a feature the rules of one language come before the ones for all
+    [...sub.values()].sort((a, b) => featureRank(a.tag) - featureRank(b.tag) || (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0) || !a.lang - !b.lang).forEach((f) => {
+      const idx = []; const add = (l) => { idx.push(lookups.length); lookups.push(l); };
+      f.runs.sort((a, b) => a.rank - b.rank).forEach(c => add({ type: 6, flag: c.flag, runs: c.subs }));
+      f.list.forEach((l) => { if (l.kind === 'ctx') add({ type: 6, flag: l.flag, ctx: l.rules[0] }); else add({ type: WRITE[l.kind][0], flag: l.flag, subtables: [WRITE[l.kind][1](l.rules)] }); });
+      if (idx.length) features.push({ tag: f.tag, lang: f.lang, scripts: f.scripts, lookups: idx });
     });
     // the single substitutions that rules in context call go after every feature's lookups
     const single = (map) => { nested.push({ type: 1, flag: 0, subtables: [singleSubtable(map)] }); return lookups.length + nested.length - 1; };
@@ -171,29 +326,58 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
       delete l.ctx;
     });
     lookups.push(...nested);
-    const features = [...byTag].map(([tag, ls]) => ({ tag, lookups: ls }));
-    GSUB = writeLayout('GSUB', ruleScriptsOf(p), features, lookups);
+    features.sort((a, b) => (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0));
+    const scripts = [...new Set([...ruleScriptsOf(p), ...features.flatMap(f => [...f.scripts])])];
+    if (features.length) GSUB = withLanguages(writeLayout('GSUB', scripts, features, lookups), scripts, features);
   }
   // GPOS: kerning, then the mark anchors (each anchor group is a lookup)
-  const posLookups = pairs.size ? [{ type: 2, subtables: pairPosSubtables(pairs) }] : [];
-  const posFeatures = pairs.size ? [{ tag: 'kern', lookups: [0] }] : [];
+  const posLookups = kernLookups(p, pairs, own);
+  const posFeatures = posLookups.length ? [{ tag: 'kern', lookups: posLookups.map((_, i) => i) }] : [];
   const anchors = buildAnchorLookups(p, p.anchors || [], posLookups.length);
   posLookups.push(...anchors.lookups);
   anchors.features.forEach(f => posFeatures.push(f));
   const curs = cursLookup(p); // letters that join at places of their own
   if (curs) { posFeatures.push({ tag: 'curs', lookups: [posLookups.length] }); posLookups.push(curs); }
   const GPOS = posLookups.length ? writeLayout('GPOS', ruleScriptsOf(p), posFeatures, posLookups) : null;
-  return { GSUB, GPOS, problems, anchorProblems: anchors.problems, marks: anchors.marks, bases: anchors.bases };
+  return { GSUB, GPOS, kerns: posFeatures.some(f => f.tag === 'kern'), problems, anchorProblems: anchors.problems, marks: anchors.marks, bases: anchors.bases };
+};
+
+/** The OpenType scripts some glyphs are written in (none for glyphs without a character). */
+const ruleScripts = (p, glyphs) => [...new Set(glyphs.flatMap(g => (g?.unicodes || []).flatMap(cp => SCRIPT_BY_ID[scriptOf(cp)]?.ot || [])))].filter(t => t !== 'DFLT');
+
+/**
+ * Pair lookups for the kerning. They come on top of the font's own, so a pair the font kerns
+ * already gets the difference only. Letters with a mark between them kern too, unless a mark
+ * takes up room of its own.
+ */
+const kernLookups = (p, pairs, own) => {
+  if (!pairs.size) return [];
+  const marks = markGlyphs(p); (p.anchors || []).forEach(c => Object.keys(c.marks || {}).forEach(n => marks.add(n)));
+  const isMark = (gid) => { const g = p.glyphs[gid]; return g.meta?.gdef ? g.meta.gdef === 'mark' : marks.has(gid) || marks.has(g.name); };
+  const over = !p.glyphs.some((g, i) => !g.removed && g.advance > 0 && isMark(i));
+  const plain = new Map(); const past = new Map();
+  pairs.forEach((list, l) => list.forEach(([rt, value]) => {
+    const [had, skips] = own ? own(l, rt) : [0, false];
+    if (value === had) return;
+    const to = (had ? skips : over && !isMark(l) && !isMark(rt)) ? past : plain;
+    (to.get(l) || to.set(l, []).get(l)).push([rt, value - had]);
+  }));
+  const rtl = rightToLeftPairs(p.glyphs);
+  return [[past, 8], [plain, 0]].filter(([m]) => m.size).map(([m, flag]) => ({ type: 2, flag, subtables: pairPosSubtables(m, rtl) }));
 };
 
 /** The font's own GSUB and GPOS with the rules joined in (glyph ids already match). */
 export const withRules = (p, tables) => {
   if (!hasUserLayout(p)) return tables;
   if (!(p.rules?.length || hasKerning(p) || p.anchors?.length || hasCurs(p))) { const own = gdefWithDesign(p, tables.GDEF || null); return own ? { ...tables, GDEF: own } : tables; }
-  const { GSUB, GPOS, marks, bases } = buildRuleTables(p);
+  const { GSUB, GPOS, kerns, marks, bases } = buildRuleTables(p);
   const out = { ...tables };
   if (GSUB) out.GSUB = mergeLayout('GSUB', tables.GSUB || null, GSUB, { glyphOffset: 0 });
-  if (GPOS) out.GPOS = mergeLayout('GPOS', tables.GPOS || null, GPOS, { glyphOffset: 0 });
+  if (GPOS) {
+    // kerning in GPOS makes apps leave the old 'kern' table alone, so its pairs come along
+    const old = kerns && ownKern(p) && kernsByTable(p) ? kernToGpos(p.raw.kern, ruleScriptsOf(p), rightToLeftPairs(p.glyphs)) : null;
+    out.GPOS = mergeLayout('GPOS', old ? mergeLayout('GPOS', tables.GPOS || null, old, { glyphOffset: 0 }) || old : tables.GPOS || null, GPOS, { glyphOffset: 0 });
+  }
   const gdef = gdefWithMarks(p, tables.GDEF || null, marks, bases);
   if (gdef) out.GDEF = gdef;
   const own = gdefWithDesign(p, out.GDEF || null);
@@ -206,11 +390,11 @@ export const hasUserLayout = (p) => !!(hasGdefEdits(p) || p.rules?.length || has
 
 // Rules travel inside the saved project as a private table, never in a downloaded font.
 export const RULES_TAG = 'GSXr';
-export const encodeRules = (rules, anchors = [], extra = null) => new TextEncoder().encode(JSON.stringify(
-  extra && (extra.design || extra.meta) ? { v: 3, rules, anchors, ...extra } : anchors.length ? { v: 2, rules, anchors } : { v: 1, rules },
-));
-const decoded = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes)) || {}; } catch { return {}; } };
-export const decodeRules = (bytes) => { const d = decoded(bytes); return Array.isArray(d.rules) ? d.rules : []; };
+// It is written by encodeSaved in source.js. A project's pairs replace the font's own (`kernOver`;
+// for a kerning rule, `adds: false`). In projects saved before that the two were added up, and
+// they stay so (`kernAdds`, `adds: true`) to keep their look.
+const decoded = (bytes) => readSaved(bytes).data;
+export const decodeRules = (bytes) => { const d = decoded(bytes); return Array.isArray(d.rules) ? d.rules.map(r => (r.kind === 'kern' && r.adds === undefined ? { ...r, adds: true } : r)) : []; };
 export const decodeAnchors = (bytes) => { const d = decoded(bytes); return Array.isArray(d.anchors) ? d.anchors : []; };
 /** Source data (version 3): font-wide `design` and per-glyph `meta` by glyph name. */
-export const decodeSourceData = (bytes) => { const d = decoded(bytes); return { design: d.design || null, meta: d.meta || null }; };
+export const decodeSourceData = (bytes) => { const d = decoded(bytes); return { design: d.design && !d.design.kernOver && Object.keys(d.design.kerning || {}).length ? { ...d.design, kernAdds: true } : d.design || null, meta: d.meta || null }; };

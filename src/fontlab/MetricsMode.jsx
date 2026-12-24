@@ -4,6 +4,8 @@ import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { setVerticalMetrics } from './engine/edits';
 import { allBounds } from './engine/health';
+import { styleExtent } from './engine/styleExtent';
+import { SCRIPT_BY_ID, mainScriptOf } from './engine/scripts';
 import { FS } from './engine/tables/os2';
 import { glyphPath, fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 
@@ -39,9 +41,12 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
   if (stale) setDraft({ base: current, values: current });
   const useTypo = !!(project.os2.fsSelection & FS.USE_TYPO_METRICS);
   const commit = (key) => {
-    const v = Math.round(Number(draft[key]));
-    if (!Number.isFinite(v) || v === read(project)[key]) return;
-    apply((p) => setVerticalMetrics(p, { [key]: key === 'usWinAscent' || key === 'usWinDescent' ? Math.max(0, v) : v }), 'Changed the line metrics');
+    const typed = String(draft[key]).trim() === '' ? NaN : Math.round(Number(draft[key]));
+    // The bottom is often typed as a negative number, as in the boxes beside it. Values stay within
+    // what the font file can hold, or they would wrap round to something else.
+    const v = key === 'usWinDescent' ? Math.min(65535, Math.abs(typed)) : key === 'usWinAscent' ? Math.max(0, Math.min(65535, typed)) : Math.max(-32768, Math.min(32767, typed));
+    if (!Number.isFinite(v) || v === current[key]) { setDraft(d => ({ ...d, values: { ...d.values, [key]: current[key] } })); return; }
+    apply((p) => setVerticalMetrics(p, { [key]: v }), 'Changed the line metrics');
   };
   const bounds = useMemo(() => allBounds(project), [project]);
   const inked = bounds.map((b, i) => (b ? i : -1)).filter(i => i >= 0);
@@ -71,23 +76,33 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
     return [...acc, { y, at: Math.min(y, prev - project.upm * 0.045), text: byY.get(y).join(', ') }];
   }, []);
 
+  // The presets cover every style of a variable font, which can reach further than the default one drawn here.
+  // Worked out when one is pressed, as it takes a moment.
+  const reach = (p) => { const e = styleExtent(p); return e ? { yMax: Math.max(yMax, e.yMax), yMin: Math.min(yMin, e.yMin) } : { yMax, yMin }; };
   const presets = [
     {
       label: 'Stop clipping, keep spacing',
       title: 'Windows limits cover every glyph; line spacing stays as it is',
-      fn: (p) => setVerticalMetrics(p, { usWinAscent: Math.max(p.os2.usWinAscent, yMax), usWinDescent: Math.max(p.os2.usWinDescent, -yMin) }),
+      fn: (p) => { const r = reach(p); return setVerticalMetrics(p, { usWinAscent: Math.max(p.os2.usWinAscent, r.yMax), usWinDescent: Math.max(p.os2.usWinDescent, -r.yMin) }); },
     },
     {
       label: 'Same spacing everywhere',
       title: 'Typo metrics take the hhea values and USE_TYPO_METRICS is turned on, so Windows, Mac and browsers agree',
-      fn: (p) => setVerticalMetrics(p, { sTypoAscender: p.hhea.ascender, sTypoDescender: p.hhea.descender, sTypoLineGap: p.hhea.lineGap, fsSelection: p.os2.fsSelection | FS.USE_TYPO_METRICS, usWinAscent: Math.max(p.os2.usWinAscent, yMax, p.hhea.ascender), usWinDescent: Math.max(p.os2.usWinDescent, -yMin, -p.hhea.descender) }),
+      fn: (p) => { const r = reach(p); return setVerticalMetrics(p, { sTypoAscender: p.hhea.ascender, sTypoDescender: p.hhea.descender, sTypoLineGap: p.hhea.lineGap, fsSelection: p.os2.fsSelection | FS.USE_TYPO_METRICS, usWinAscent: Math.max(p.os2.usWinAscent, r.yMax, p.hhea.ascender), usWinDescent: Math.max(p.os2.usWinDescent, -r.yMin, -p.hhea.descender) }); },
     },
     {
       label: 'Lines fit every glyph',
       title: 'Ascender and descender reach the tallest and lowest glyph, so nothing can be cut by a line box. Lines get further apart.',
-      fn: (p) => setVerticalMetrics(p, { ascender: yMax, descender: yMin, lineGap: 0, sTypoAscender: yMax, sTypoDescender: yMin, sTypoLineGap: 0, usWinAscent: yMax, usWinDescent: -yMin, fsSelection: p.os2.fsSelection | FS.USE_TYPO_METRICS }),
+      // the baseline stays inside the line, even when all the ink is above it (icons)
+      fn: (p) => { const r = reach(p); const up = Math.max(0, r.yMax); const down = Math.min(0, r.yMin); return setVerticalMetrics(p, { ascender: up, descender: down, lineGap: 0, sTypoAscender: up, sTypoDescender: down, sTypoLineGap: 0, usWinAscent: up, usWinDescent: Math.abs(down), fsSelection: p.os2.fsSelection | FS.USE_TYPO_METRICS }); },
     },
   ];
+
+  const script = mainScriptOf(project);
+  const LATIN = 'The quick brown fox jumps over the lazy dog 1234.';
+  // long enough to wrap, so the space between lines shows
+  const sampleText = script === 'Beng' ? `আমার সোনার বাংলা, আমি তোমায় ভালোবাসি। চিরদিন তোমার আকাশ, তোমার বাতাস, আমার প্রাণে বাজায় বাঁশি। ${LATIN}`
+    : [...(script === 'Latn' || !SCRIPT_BY_ID[script]?.sample ? [] : Array(3).fill(SCRIPT_BY_ID[script].sample)), ...(script === 'Latn' || project.glyphs.some(g => g.unicodes.includes(0x61)) ? [LATIN, LATIN] : [])].join(' ');
 
   return (
     <div className="space-y-4">
@@ -95,7 +110,7 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
         <div className="flex flex-wrap gap-1.5">
           {presets.map(pr => <Button key={pr.label} variant="outline" size="sm" title={pr.title} onClick={() => apply(pr.fn, pr.label)}><Wand2 size={13} /> {pr.label}</Button>)}
         </div>
-        <p className="text-[11px] text-gray-500 dark:text-gray-400">Tallest glyph reaches {yMax}, lowest {yMin}. {project.upm} units to the em.</p>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">Tallest glyph reaches {yMax}, lowest {yMin}{project.raw.fvar ? ' in the default style; the buttons cover the other styles too' : ''}. {project.upm} units to the em.</p>
       </div>
       <div className={cn(panelCls, 'p-3 overflow-x-auto')}>
         <svg viewBox={`${-pad} ${-top - pad} ${width + pad * 2 + project.upm * 1.6} ${top - bottom + pad * 2}`} className="w-full min-w-[520px] max-h-[360px]" role="img" aria-label="Glyphs against the line metrics">
@@ -130,9 +145,9 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
         <div className={cn('grid gap-4', originalFamily ? 'md:grid-cols-2' : '')}>
           {[['Now', family], ...(originalFamily ? [['Before', originalFamily]] : [])].map(([label, fam]) => (
             <div key={label} className="min-w-0">
-              {originalFamily && <div className="text-[10px] text-gray-400 mb-1">{label}</div>}
+              {originalFamily && <div className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">{label}</div>}
               <p className="text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-800/50 rounded-lg p-2" style={{ fontFamily: fam ? `"${fam}"` : undefined, fontSize: 22, lineHeight: 'normal' }}>
-                আমার সোনার বাংলা, আমি তোমায় ভালোবাসি। চিরদিন তোমার আকাশ, তোমার বাতাস, আমার প্রাণে বাজায় বাঁশি। The quick brown fox jumps over the lazy dog 1234.
+                {sampleText}
               </p>
             </div>
           ))}

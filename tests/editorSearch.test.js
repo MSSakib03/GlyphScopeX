@@ -18,7 +18,7 @@ describe('glyph search words', () => {
     expect(found(p, 'U+0056')).toEqual(['V']);
     expect(found(p, 'f*')).toEqual(['f', 'f_i']);
     expect(found(p, 'is:unencoded')).toEqual(['.notdef', 'f_i']);
-    expect(found(p, 'is:empty')).toEqual(['space']);
+    expect(found(p, 'is:empty')).toEqual([]); // a space needs no drawing
     expect(found(p, 'flag:red')).toEqual(['A']);
     expect(found(p, 'tag:done has:note')).toEqual(['A']);
     expect(found(p, 'width<350')).toEqual(['space', 'i']);

@@ -10,6 +10,7 @@ import { setMeta, metaOf } from './source';
 import { resolveContours } from './project';
 import { handVary, seedOf } from './warps';
 import { headlineBand } from './headline';
+import { drawnInMasters } from './generators';
 
 const isLetter = (cp) => /\p{L}/u.test(String.fromCodePoint(cp));
 const inked = (g) => !g.removed && (g.contours?.length || g.components?.length);
@@ -35,7 +36,7 @@ export const makeForms = (p, gids, { count = 2, amount = 30, again = false } = {
   let q = p; let made = 0; let letters = 0;
   const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed) at.set(g.name, i); });
   const band = headlineBand(p); const still = band ? [[band.lo, band.hi]] : [];
-  const sets = new Map((cycleRule(p)?.sets || []).map(s => [s[0], s]));
+  const sets = new Map((cycleRule(p)?.sets || []).map(s => [s[0], s])); const inMasters = drawnInMasters(p);
   gids.forEach((gid) => {
     const g = q.glyphs[gid]; if (!inked(g)) return;
     const base = resolveContours(q, gid); if (!base.length) return;
@@ -43,12 +44,13 @@ export const makeForms = (p, gids, { count = 2, amount = 30, again = false } = {
     const names = [g.name];
     for (let k = 1; k <= count; k++) {
       const name = `${g.name}.var${k}`; let id = at.get(name);
-      const drawing = () => handVary(base, g.advance, { amount, seed: seedOf(g.name, k), still });
+      const vary = (cs, advance) => handVary(cs, advance, { amount, seed: seedOf(g.name, k), still });
+      const there = (acc) => inMasters(acc, id, gid, m => ({ contours: vary(resolveContours(m, gid), m.glyphs[gid].advance), advance: m.glyphs[gid].advance }));
       if (id === undefined) {
-        const cs = drawing(); q = addGlyph(q, { name, advance: g.advance, contours: cs }); id = q.glyphs.length - 1; at.set(name, id); made++;
-        q = setMeta(q, [id], { tags: ['another form'], madeAs: shapeKey(cs) });
+        const cs = vary(base, g.advance); q = addGlyph(q, { name, advance: g.advance, contours: cs }); id = q.glyphs.length - 1; at.set(name, id); made++;
+        q = there(setMeta(q, [id], { tags: ['another form'], madeAs: shapeKey(cs) }));
       } else if (again && metaOf(q.glyphs[id]).madeAs === shapeKey(q.glyphs[id].contours)) {
-        const cs = drawing(); q = setMeta(setOutline(q, id, { contours: cs }), [id], { madeAs: shapeKey(cs) }); made++;
+        const cs = vary(base, g.advance); q = there(setMeta(setOutline(q, id, { contours: cs }), [id], { madeAs: shapeKey(cs) })); made++;
       }
       names.push(name);
     }
@@ -57,18 +59,20 @@ export const makeForms = (p, gids, { count = 2, amount = 30, again = false } = {
   const list = [...sets.values()];
   return { project: list.length ? putRule(q, r => r.kind === 'cycle', { kind: 'cycle', feature: 'calt', sets: list, ...summary(list.map(s => s[0])) }) : q, made, letters };
 };
+/** Whether a glyph a tool made was changed by hand since (one made before that was kept says no). */
+export const drawnSince = (g) => { const key = metaOf(g).madeAs; return key !== undefined && !!g.contours?.length && key !== shapeKey(g.contours); };
 /** A short key of an outline, to tell whether it was changed since. */
 export const shapeKey = (contours) => { let h = 2166136261; contours.forEach(c => c.forEach((pt) => { h = Math.imul(h ^ (Math.round(pt.x) & 0xFFFF), 16777619); h = Math.imul(h ^ (Math.round(pt.y) & 0xFFFF), 16777619) >>> 0; })); return h >>> 0; };
 
 /** Forms for the start or the end of a word (`.beg`, `.end`), copies of the letters, ready to redraw. */
 export const makeWordForms = (p, gids, where) => {
-  let q = p; let made = 0; const suffix = where === 'start' ? 'beg' : 'end';
+  let q = p; let made = 0; const suffix = where === 'start' ? 'beg' : 'end'; const inMasters = drawnInMasters(p);
   const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed) at.set(g.name, i); });
   const pairs = new Map((edgeRule(p, where)?.pairs || []).map(x => [x[0], x]));
   gids.forEach((gid) => {
     const g = q.glyphs[gid]; if (!inked(g)) return;
     const name = `${g.name}.${suffix}`;
-    if (!at.has(name)) { q = addGlyph(q, { name, advance: g.advance, contours: resolveContours(q, gid).map(c => c.map(pt => ({ ...pt }))) }); at.set(name, q.glyphs.length - 1); q = setMeta(q, [q.glyphs.length - 1], { tags: [where === 'start' ? 'word start' : 'word end'] }); made++; }
+    if (!at.has(name)) { q = addGlyph(q, { name, advance: g.advance, contours: resolveContours(q, gid).map(c => c.map(pt => ({ ...pt }))) }); at.set(name, q.glyphs.length - 1); q = setMeta(q, [q.glyphs.length - 1], { tags: [where === 'start' ? 'word start' : 'word end'] }); q = inMasters(q, q.glyphs.length - 1, gid, m => ({ contours: resolveContours(m, gid), advance: m.glyphs[gid].advance })); made++; }
     pairs.set(g.name, [g.name, name]);
   });
   const list = [...pairs.values()];

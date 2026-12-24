@@ -21,7 +21,7 @@ const WebPreview = ({ family, originalFamily, sample: initial = DEFAULT_SAMPLE }
   return (
     <div className={cn(panelCls, 'p-4 space-y-3')}>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex-1 min-w-[200px]"><span className={labelCls}>Text</span><input value={text} onChange={(e) => setText(e.target.value)} className={cn(fieldCls, 'mt-0.5 text-sm')} /></label>
+        <label className="flex-1 min-w-[200px]"><span className={labelCls}>Text</span><input value={text} onChange={(e) => setText(e.target.value)} dir="auto" className={cn(fieldCls, 'mt-0.5 text-sm')} /></label>
         <label className="w-36"><span className={labelCls}>Size {size}px</span><input type="range" min={16} max={96} value={size} onChange={(e) => setSize(Number(e.target.value))} className="w-full accent-brand-600" aria-label="Preview size" /></label>
       </div>
       <div className="space-y-4">
@@ -31,7 +31,7 @@ const WebPreview = ({ family, originalFamily, sample: initial = DEFAULT_SAMPLE }
             <div className={cn('grid gap-3', fonts.length > 1 ? 'md:grid-cols-2' : '')}>
               {fonts.map(([label, fam]) => (
                 <div key={label} className="min-w-0">
-                  {fonts.length > 1 && <div className="text-[10px] text-gray-400 mb-0.5">{label}</div>}
+                  {fonts.length > 1 && <div className="text-[10px] text-gray-500 dark:text-gray-400 mb-0.5">{label}</div>}
                   <div className="py-3">
                     <div className="break-words bg-brand-50/60 dark:bg-brand-950/30 shadow-[inset_0_0_0_1px] shadow-brand-400/60 text-gray-900 dark:text-gray-100" style={{ fontFamily: fam ? `"${fam}"` : undefined, fontSize: size, ...box.style }}>
                       {fam ? text : '…'}

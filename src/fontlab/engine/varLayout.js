@@ -8,9 +8,9 @@
 // GSUB can't vary, so the default master's substitutions are kept for every style.
 
 import { Writer } from './binary';
-import { readLayout, writeLayout, readKernPairs, kernToGpos, mergeLayout } from './layoutMerge';
+import { readLayout, writeLayout, readKernPairs, kernToGpos, mergeLayout, rightToLeftPairs } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
-import { readFontAnchors } from './anchors';
+import { ligPlaces, readFontAnchors, readLigAnchors } from './anchors';
 import { StoreBuilder } from './varStore';
 
 const valueSize = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n++; return n * 2; };
@@ -23,8 +23,10 @@ const xAdvanceAt = (v, p, vf) => {
 /**
  * Horizontal kerning (x advance of the first glyph) of every pair the 'kern' feature holds,
  * by glyph name, plus an old 'kern' table's pairs when the font has no GPOS kerning.
- * @returns {Map<string, number>} "left right" → value
+ * `limit` keeps a font that kerns whole classes from filling the memory; what is written to a file asks for ALL_PAIRS.
+ * @returns {Map<string, number>} "left right" → value; its `truncated` is true when the limit left some out
  */
+export const ALL_PAIRS = 4e6;
 export const readKerning = (p, { limit = 300000 } = {}) => {
   const out = new Map();
   const name = (g) => p.glyphs[g]?.name;
@@ -38,11 +40,13 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
       const look = L.lookups[li];
       if (!look || look.type !== 2) return;
       const done = new Set(); // pairs this lookup already decided (first subtable wins)
+      const closed = new Set(); // first glyphs a class subtable covers: it decides all their pairs, 0 for the rest
       look.subtables.forEach(st => {
         const fmt = u16(st); const cov = readCoverage(gpos, st + u16(st + 2));
         const vf1 = u16(st + 4); const vf2 = u16(st + 6); const s1 = valueSize(vf1); const s2 = valueSize(vf2);
         if (fmt === 1) {
           cov.forEach((first, i) => {
+            if (closed.has(first)) return;
             const ps = st + u16(st + 10 + i * 2); const n = u16(ps);
             for (let j = 0; j < n; j++) {
               const rec = ps + 2 + j * (2 + s1 + s2);
@@ -58,6 +62,8 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
           const c1n = u16(st + 12); const c2n = u16(st + 14);
           const byClass2 = new Map(); cd2.forEach((c, g) => (byClass2.get(c) || byClass2.set(c, []).get(c)).push(g));
           cov.forEach(first => {
+            if (closed.has(first)) return;
+            closed.add(first);
             const c1 = cd1.get(first) || 0;
             if (c1 >= c1n) return;
             for (let c2 = 1; c2 < c2n; c2++) {
@@ -66,7 +72,8 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
                 const key = `${name(first)} ${name(second)}`;
                 if (done.has(key)) return;
                 done.add(key);
-                if (val && out.size < limit) out.set(key, (out.get(key) || 0) + val);
+                if (!val) return;
+                if (out.size < limit || out.has(key)) out.set(key, (out.get(key) || 0) + val); else out.truncated = true;
               });
             }
           });
@@ -82,15 +89,15 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
 /** A VariationIndex device table. */
 const writeVarIdx = (w, inner) => w.u16(0).u16(inner).u16(0x8000);
 
-/** PairPos format 1 subtables: x advance 0 plus a device table into the variation store. */
-const variablePairSubtables = (byLeft) => {
+/** PairPos format 1 subtables: x advance 0 plus a device table into the variation store; right-to-left pairs (`moved`) move as much. */
+const variablePairSubtables = (byLeft, moved = false) => {
   const lefts = [...byLeft.keys()].sort((a, b) => a - b);
   const chunks = []; let cur = []; let size = 0;
-  lefts.forEach(l => { const s = 6 + byLeft.get(l).length * 12; if (size + s > 50000 && cur.length) { chunks.push(cur); cur = []; size = 0; } cur.push(l); size += s; });
+  lefts.forEach(l => { const s = 6 + byLeft.get(l).length * (moved ? 16 : 12); if (size + s > 50000 && cur.length) { chunks.push(cur); cur = []; size = 0; } cur.push(l); size += s; });
   if (cur.length) chunks.push(cur);
   return chunks.map(ls => {
     const w = new Writer(1024);
-    w.u16(1).u16(0).u16(0x0044).u16(0).u16(ls.length);
+    w.u16(1).u16(0).u16(moved ? 0x0055 : 0x0044).u16(0).u16(ls.length);
     const setRec = ls.map(() => { const at = w.pos; w.u16(0); return at; });
     w.setU16(2, w.pos); w.u16(1).u16(ls.length); ls.forEach(l => w.u16(l));
     // a device table's offset counts from the start of its PairSet (OpenType spec)
@@ -99,7 +106,7 @@ const variablePairSubtables = (byLeft) => {
       const recs = byLeft.get(l).slice().sort((x, y) => x[0] - y[0]);
       w.u16(recs.length);
       const fix = [];
-      recs.forEach(([r, inner]) => { w.u16(r).i16(0); fix.push({ at: w.pos, inner }); w.u16(0); });
+      recs.forEach(([r, inner]) => { w.u16(r).i16(0); if (moved) w.i16(0); fix.push({ at: w.pos, inner }); w.u16(0); if (moved) { fix.push({ at: w.pos, inner }); w.u16(0); } });
       const devAt = new Map();
       fix.forEach(({ at, inner }) => {
         if (!devAt.has(inner)) { devAt.set(inner, w.pos - set); writeVarIdx(w, inner); }
@@ -119,8 +126,8 @@ const writeAnchor = (w, at, inner) => {
   if (inner.y !== null) { w.setU16(start + 8, w.pos - start); writeVarIdx(w, inner.y); }
 };
 
-/** MarkBasePos / MarkMarkPos format 1 with several classes; anchors may vary. */
-const variableMarkSubtable = (marks, bases, classCount) => {
+/** MarkBasePos / MarkMarkPos (or, `lig`, MarkLigPos: see readLigAnchors) format 1 with several classes; anchors may vary. */
+const variableMarkSubtable = (marks, bases, classCount, lig = false) => {
   const m = [...marks.keys()].sort((a, b) => a - b); const b = [...bases.keys()].sort((x, y) => x - y);
   const w = new Writer(512);
   w.u16(1).u16(0).u16(0).u16(classCount).u16(0).u16(0);
@@ -130,10 +137,24 @@ const variableMarkSubtable = (marks, bases, classCount) => {
   const mRec = m.map(g => { w.u16(marks.get(g).cls); const at = w.pos; w.u16(0); return at; });
   m.forEach((g, i) => { w.setU16(mRec[i], w.pos - ma); writeAnchor(w, marks.get(g).at, marks.get(g).inner); });
   const ba = w.pos; w.setU16(10, ba); w.u16(b.length);
-  const bRec = b.map(() => { const at = w.pos; for (let c = 0; c < classCount; c++) w.u16(0); return at; });
-  b.forEach((g, i) => bases.get(g).forEach((a, c) => { if (!a) return; w.setU16(bRec[i] + c * 2, w.pos - ba); writeAnchor(w, a.at, a.inner); }));
-  if (w.pos > 0xFFFF) throw new Error('A mark lookup that varies is too large.');
-  return w.toBytes();
+  if (lig) {
+    const rec = b.map(() => { const at = w.pos; w.u16(0); return at; });
+    b.forEach((g, i) => {
+      const list = bases.get(g); const from = w.pos; w.setU16(rec[i], from - ba); w.u16(list.length / classCount); list.forEach(() => w.u16(0));
+      list.forEach((a, k) => { if (!a) return; w.setU16(from + 2 + k * 2, w.pos - from); writeAnchor(w, a.at, a.inner); });
+    });
+  } else {
+    const bRec = b.map(() => { const at = w.pos; for (let c = 0; c < classCount; c++) w.u16(0); return at; });
+    b.forEach((g, i) => bases.get(g).forEach((a, c) => { if (!a) return; w.setU16(bRec[i] + c * 2, w.pos - ba); writeAnchor(w, a.at, a.inner); }));
+  }
+  return w.pos > 0xFFFF ? null : w.toBytes();
+};
+/** The same in as many subtables as it needs, each with some of the bases; null when the marks alone are too many for one. */
+const variableMarkSubtables = (marks, bases, classCount, lig) => {
+  const one = variableMarkSubtable(marks, bases, classCount, lig); if (one) return [one];
+  if (bases.size < 2) return null;
+  const all = [...bases]; const half = all.length >> 1; const parts = [all.slice(0, half), all.slice(half)].map(list => variableMarkSubtables(marks, new Map(list), classCount, lig));
+  return parts.every(Boolean) ? parts.flat() : null;
 };
 
 /** GDEF with an ItemVariationStore (version 1.3); the table's other parts are kept. */
@@ -159,14 +180,47 @@ export const gdefWithStore = (gdef, store) => {
 };
 
 /**
+ * A GSUB, GPOS or GDEF table without what changes along the axes of a variable font: every value as in its default style.
+ * @param {Uint8Array} bytes
+ * @param {'GSUB'|'GPOS'|'GDEF'} tag
+ */
+export const plainTable = (bytes, tag) => {
+  if (!bytes || bytes.length < 10) return bytes;
+  const out = bytes.slice(); const v = new DataView(out.buffer); const u16 = (q) => v.getUint16(q); const minor = u16(2);
+  if (tag === 'GDEF') { if (minor >= 3 && out.length >= 18) v.setUint32(14, 0); return out; }
+  if (minor >= 1 && out.length >= 14) v.setUint32(10, 0);
+  if (tag !== 'GPOS') return out;
+  // offsets to device tables that point into the font's variation store
+  const drop = (at, from) => { const off = u16(at); if (off && from + off + 6 <= out.length && u16(from + off + 4) === 0x8000) v.setUint16(at, 0); };
+  const value = (q, vf, from) => { let at = q; for (let b = 0; b < 8; b++) if (vf & (1 << b)) { if (b >= 4) drop(at, from); at += 2; } return at; };
+  const anchor = (from, at) => { const off = u16(at); if (off && u16(from + off) === 3) { drop(from + off + 6, from + off); drop(from + off + 8, from + off); } };
+  readLayout(out, 'GPOS').lookups.forEach(({ type, subtables }) => subtables.forEach((s) => {
+    if (type === 1) { const n = u16(s) === 2 ? u16(s + 6) : 1; let q = s + (u16(s) === 2 ? 8 : 6); for (let i = 0; i < n; i++) q = value(q, u16(s + 4), s); return; }
+    if (type === 2) {
+      const [f1, f2] = [u16(s + 4), u16(s + 6)]; if (!((f1 | f2) & 0xF0)) return;
+      if (u16(s) === 2) { let q = s + 16; for (let i = u16(s + 12) * u16(s + 14); i > 0; i--) q = value(value(q, f1, s), f2, s); return; }
+      for (let i = 0; i < u16(s + 8); i++) { const set = s + u16(s + 10 + i * 2); let q = set + 2; for (let k = u16(set); k > 0; k--) q = value(value(q + 2, f1, set), f2, set); }
+      return;
+    }
+    if (type === 3) { for (let i = 0; i < u16(s + 4) * 2; i++) anchor(s, s + 6 + i * 2); return; }
+    if (type < 4 || type > 6) return;
+    const cc = u16(s + 6); const ma = s + u16(s + 8); const ba = s + u16(s + 10); for (let i = 0; i < u16(ma); i++) anchor(ma, ma + 4 + i * 4);
+    if (type !== 5) { for (let i = 0; i < u16(ba) * cc; i++) anchor(ba, ba + 2 + i * 2); return; }
+    for (let i = 0; i < u16(ba); i++) { const lig = ba + u16(ba + 2 + i * 2); for (let k = 0; k < u16(lig) * cc; k++) anchor(lig, lig + 2 + k * 2); }
+  }));
+  return out;
+};
+
+/**
  * The default master's GPOS and GDEF with kerning and mark positions that vary.
- * @param {object[]} projects  masters
+ * @param {object[]} projects  masters; `kerning`: a master's pairs as readKerning gives them, when they are known; `places`: anchor groups by glyph name that replace places of its table, `hot` ({ marks, bases }: sets of names) telling which of theirs are new
  * @param {number} defaultIndex
  * @param {object} model  VariationModel over the masters
  * @param {string[]} axisTags
+ * @param {Set<string>} [still]  glyphs whose drawing does not vary: marks stay where they are on them
  * @returns {{ GPOS: Uint8Array|null, GDEF: Uint8Array|null, report: { kerning: number, anchors: number, skipped: string[] } }}
  */
-export const buildVariableLayout = (projects, defaultIndex, model, axisTags) => {
+export const buildVariableLayout = (projects, defaultIndex, model, axisTags, still = new Set()) => {
   const base = projects[defaultIndex];
   const report = { kerning: 0, anchors: 0, skipped: [] };
   const store = new StoreBuilder(axisTags.length);
@@ -181,7 +235,8 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags) => 
   const gidOf = new Map(); base.glyphs.forEach((g, i) => { if (!gidOf.has(g.name)) gidOf.set(g.name, i); });
 
   // --- kerning: deltas from the default's values, in a lookup of their own -----------------
-  const kerns = projects.map(p => readKerning(p));
+  const kerns = projects.map(p => p.kerning || readKerning(p, { limit: ALL_PAIRS })); const have = projects.map(p => new Set(p.glyphs.map(g => g.name)));
+  if (kerns.some(k => k.truncated)) report.skipped.push('some of the kerning, which has too many pairs');
   const keys = new Set(kerns.flatMap(k => [...k.keys()]));
   const byLeft = new Map();
   keys.forEach(key => {
@@ -189,7 +244,8 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags) => 
     if (!gidOf.has(l) || !gidOf.has(r)) return;
     const base0 = kerns[defaultIndex].get(key) || 0;
     // the lookup adds to the default's own kerning, so it holds the difference
-    const inner = rowFor(kerns.map(k => (k.get(key) || 0) - base0));
+    // (a master without one of the two glyphs says nothing of the pair)
+    const inner = rowFor(kerns.map((k, m) => (have[m].has(l) && have[m].has(r) ? k.get(key) || 0 : base0) - base0));
     if (inner === null) return;
     const lg = gidOf.get(l);
     (byLeft.get(lg) || byLeft.set(lg, []).get(lg)).push([gidOf.get(r), inner]);
@@ -197,21 +253,34 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags) => 
   });
 
   // --- marks: a varying copy of each mark lookup that changes --------------------------------
-  const found = projects.map(p => readFontAnchors(p.raw.GPOS));
+  const found = projects.map(p => [...readFontAnchors(p.raw.GPOS), ...readLigAnchors(p.raw.GPOS)]);
   const idIn = projects.map(p => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!m.has(g.name)) m.set(g.name, i); }); return m; });
-  const anchorLookups = []; // { features, subtable }
+  const inLookups = new Map(); // lookup number → its subtables, with what varies in them
   const L0 = base.raw.GPOS ? readLayout(base.raw.GPOS, 'GPOS') : null;
   found[defaultIndex].forEach(s => {
-    // the same subtable in every master: same lookup and subtable number and kind
-    const twins = found.map((list, m) => (m === defaultIndex ? s : list.find(x => x.lookup === s.lookup && x.sub === s.sub && x.kind === s.kind && x.classCount === s.classCount) || null));
-    const missing = twins.map((t, m) => (t ? -1 : m)).filter(m => m >= 0);
+    // the same subtable in every master: of the same kind, for the same marks (at least half of them); of several the one with the same number
+    const names = [...s.marks].map(([g, { cls }]) => [base.glyphs[g]?.name, cls]);
+    const shared = (x, m) => names.filter(([n, cls]) => x.marks.get(idIn[m].get(n))?.cls === cls).length;
+    const twins = found.map((list, m) => {
+      if (m === defaultIndex) return s;
+      const fit = list.filter(x => x.kind === s.kind && x.classCount === s.classCount).map(x => ({ x, n: shared(x, m), near: x.lookup === s.lookup && x.sub === s.sub ? 1 : 0 })).filter(({ n }) => n && n * 2 >= names.length);
+      return fit.sort((a, b) => b.n - a.n || b.near - a.near)[0]?.x || null;
+    });
+    // the groups that replace places of a master's own table, the last ones first, each for the class of this subtable that has most of its marks
+    const later = projects.map(p => [...(p.places || [])].reverse().filter(c => (c.kind === 'mark') === (s.kind === 'mark')).flatMap((c) => {
+      const count = new Map(); names.forEach(([n, cls]) => { if (c.marks[n]) count.set(cls, (count.get(cls) || 0) + 1); });
+      return count.size ? [{ c, cls: [...count].sort((a, b) => b[1] - a[1])[0][0] }] : [];
+    }));
+    const missing = twins.map((t, m) => (t || later[m].length ? -1 : m)).filter(m => m >= 0);
     if (missing.length) { report.skipped.push(`mark lookup ${s.lookup + 1}`); }
     let varies = false;
-    const anchorIn = (role, g, cls) => twins.map((t, m) => {
-      if (!t) return null;
-      const id = idIn[m].get(base.glyphs[g]?.name);
-      if (role === 'marks') { const e = t.marks.get(id); return e && e.cls === cls ? e.at : null; }
-      return t.bases.get(id)?.[cls] || null;
+    const anchorIn = (role, g, cls, slot = cls) => twins.map((t, m) => {
+      if (still.has(base.glyphs[g]?.name)) return null;
+      const { name } = base.glyphs[g] || {}; const id = idIn[m].get(name);
+      const has = later[m].filter(x => x.cls === cls && x.c[role][name]); const at = (x) => (x && role === 'bases' && s.kind === 'lig' && ligPlaces(x.c, name)?.[Math.floor(slot / s.classCount)]) || x?.c[role][name] || null;
+      const set = has.find(x => x.c.hot[role].has(name)); if (set) return at(set);
+      const e = role === 'marks' ? t?.marks.get(id) : null; const own = role === 'marks' ? (e?.cls === cls ? e.at : null) : t?.bases.get(id)?.[slot];
+      return own || at(has[0]);
     });
     const resolve = (values, def) => {
       const full = values.map(v => v || def);
@@ -221,25 +290,39 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags) => 
     };
     const marks = new Map(); const bases = new Map();
     s.marks.forEach(({ cls, at }, g) => marks.set(g, { cls, at, inner: resolve(anchorIn('marks', g, cls), at) }));
-    s.bases.forEach((list, g) => bases.set(g, list.map((at, cls) => (at ? { at, inner: resolve(anchorIn('bases', g, cls), at) } : null))));
-    if (!varies) return;
-    const features = L0 ? L0.features.filter(f => f.lookups.includes(s.lookup)).map(f => f.tag) : [];
-    anchorLookups.push({ type: s.kind === 'mark' ? 6 : 4, flag: s.flag || 0, features: features.length ? [...new Set(features)] : [s.kind === 'mark' ? 'mkmk' : 'mark'], subtable: variableMarkSubtable(marks, bases, s.classCount) });
-    report.anchors++;
+    s.bases.forEach((list, g) => bases.set(g, list.map((at, k) => (at ? { at, inner: resolve(anchorIn('bases', g, k % s.classCount, k), at) } : null))));
+    (inLookups.get(s.lookup) || inLookups.set(s.lookup, []).get(s.lookup)).push({ s, marks, bases, varies });
+  });
+  // The copies come after all of the font's own lookups. So a lookup is copied whole (of its subtables the first
+  // that has a pair decides), and one that replaces places of a copied one is copied after it.
+  const anchorLookups = []; const copied = []; const meet = (a, b) => a.kind === b.kind && [...a.marks.keys()].some(g => b.marks.has(g)) && [...a.bases.keys()].some(g => b.bases.has(g));
+  [...inLookups].sort((a, b) => a[0] - b[0]).forEach(([lookup, subs]) => {
+    if (!subs.some(x => x.varies) && !copied.some(e => subs.some(x => meet(e, x.s)))) return;
+    const subtables = subs.map(({ s, marks, bases }) => variableMarkSubtables(marks, bases, s.classCount, s.kind === 'lig'));
+    if (!subtables.every(Boolean)) { report.skipped.push(`mark lookup ${lookup + 1}, which is too large`); return; }
+    copied.push(...subs.map(x => x.s)); const { kind, flag } = subs[0].s;
+    const features = L0 ? L0.features.filter(f => f.lookups.includes(lookup)).map(f => f.tag) : [];
+    anchorLookups.push({ type: { mark: 6, lig: 5 }[kind] || 4, flag: flag || 0, markSet: L0?.lookups[lookup]?.markSet ?? null, features: features.length ? [...new Set(features)] : [kind === 'mark' ? 'mkmk' : 'mark'], subtables: subtables.flat() });
+    report.anchors += subs.filter(x => x.varies).length;
   });
 
   if (!byLeft.size && !anchorLookups.length) return { GPOS: null, GDEF: null, report };
 
   // --- the new lookups, after the default's own --------------------------------------------
   const lookups = []; const feats = new Map();
-  if (byLeft.size) { feats.set('kern', [0]); lookups.push({ type: 2, subtables: variablePairSubtables(byLeft) }); }
-  anchorLookups.forEach(a => { a.features.forEach(t => (feats.get(t) || feats.set(t, []).get(t)).push(lookups.length)); lookups.push({ type: a.type, flag: a.flag & ~0x10, subtables: [a.subtable] }); });
+  const rtl = rightToLeftPairs(base.glyphs);
+  if (byLeft.size) {
+    const parts = [new Map(), new Map()];
+    byLeft.forEach((list, l) => list.forEach((pair) => { const to = parts[rtl(l, pair[0]) ? 1 : 0]; (to.get(l) || to.set(l, []).get(l)).push(pair); }));
+    feats.set('kern', [0]); lookups.push({ type: 2, subtables: parts.flatMap((m, k) => (m.size ? variablePairSubtables(m, !!k) : [])) });
+  }
+  anchorLookups.forEach(a => { a.features.forEach(t => (feats.get(t) || feats.set(t, []).get(t)).push(lookups.length)); lookups.push({ type: a.type, flag: a.flag, markSet: a.markSet, subtables: a.subtables }); });
   const scripts = L0 && L0.scripts.length ? L0.scripts.map(s => s.tag) : ['DFLT', 'latn'];
   const added = writeLayout('GPOS', scripts, [...feats].map(([tag, idx]) => ({ tag, lookups: idx })), lookups);
   // an old 'kern' table stops working once the font has GPOS kerning: turn it into GPOS first
   let own = base.raw.GPOS || null;
   if (byLeft.size && base.raw.kern && !(L0 && L0.features.some(f => f.tag === 'kern'))) {
-    const fromKern = kernToGpos(base.raw.kern, scripts);
+    const fromKern = kernToGpos(base.raw.kern, scripts, rtl);
     if (fromKern) own = mergeLayout('GPOS', own, fromKern, { glyphOffset: 0 });
   }
   const GPOS = mergeLayout('GPOS', own, added, { glyphOffset: 0 });

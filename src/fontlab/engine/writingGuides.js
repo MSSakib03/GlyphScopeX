@@ -1,8 +1,12 @@
 // Guides a calligrapher rules before writing: lines at the pen's angle, heights counted in nib
 // widths, and dots of the pen (nuqta) to measure letters by, plus the order of the strokes.
 
+import { livePieces, pieceNow } from './live';
+
 const r = (v) => Math.round(v * 10) / 10;
 export const GUIDE_DEFAULTS = { angle: 40, nib: 80, up: 5, down: 3, body: 0, angles: true, ladder: true, dots: false, order: true };
+/** The guides as chosen, the rest as usual; the pen's width goes by the size of the font's square. */
+export const guidesOf = (chosen, upm = 1000) => ({ ...GUIDE_DEFAULTS, nib: Math.round(upm * 0.08), ...(chosen || {}) });
 
 /** Parallel lines at the pen's angle through a box, `gap` apart. */
 export const penAngleLines = (box, angle, gap) => {
@@ -16,4 +20,4 @@ export const nibLadder = (x, nib, up, down) => [...Array.from({ length: up }, (_
 /** Dots of the pen on their corner, one above the other, as Arabic letters are measured. */
 export const nuqtas = (x, y, nib, count, angle) => { const a = (angle * Math.PI) / 180; const h = nib * (Math.abs(Math.sin(a)) + Math.abs(Math.cos(a))); const u = [Math.cos(a) * nib / 2, Math.sin(a) * nib / 2]; return Array.from({ length: count }, (_, i) => { const cy = y + h * (i + 0.5); return [[x - u[0] + u[1], cy - u[1] - u[0]], [x + u[0] + u[1], cy + u[1] - u[0]], [x + u[0] - u[1], cy + u[1] + u[0]], [x - u[0] - u[1], cy - u[1] + u[0]]].map(q => q.map(r)); }); };
 /** Where each live stroke begins, in the order they were painted: [{ n, x, y, dx, dy }]. */
-export const strokeOrder = (g) => (g.meta?.live || []).filter(it => it.kind === 'stroke').map((it, i) => { const [x, y] = it.line[0]; const q = it.line[Math.min(it.line.length - 1, Math.max(1, Math.floor(it.line.length / 6)))]; const L = Math.hypot(q[0] - x, q[1] - y) || 1; return { n: i + 1, x, y, dx: (q[0] - x) / L, dy: (q[1] - y) / L, id: it.id, at: it.at }; });
+export const strokeOrder = (g) => livePieces(g).map(pieceNow).filter(it => it.kind === 'stroke').map((it, i) => { const [x, y] = it.line[0]; const q = it.line[Math.min(it.line.length - 1, Math.max(1, Math.floor(it.line.length / 6)))]; const L = Math.hypot(q[0] - x, q[1] - y) || 1; return { n: i + 1, x, y, dx: (q[0] - x) / L, dy: (q[1] - y) / L, id: it.id, at: it.at }; });

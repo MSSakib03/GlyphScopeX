@@ -27,6 +27,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Check that the tag is the version in package.json
+        shell: bash
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "$version" ]; then echo "::error::The release tag is $TAG, but package.json says $version"; exit 1; fi
       - run: npm ci
       - run: npm test
       - run: npm run electron:build -- --publish never

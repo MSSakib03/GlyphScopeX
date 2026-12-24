@@ -4,7 +4,7 @@
 // Works for any script; in right-to-left scripts the first glyph of a pair stands on the right.
 
 import { sideProfile } from './kernGroups';
-import { kernFor, setKern } from './kerning';
+import { kernFor, setKerns } from './kerning';
 
 const r = Math.round;
 
@@ -37,11 +37,12 @@ export const pairGap = (leftProf, rightProf, { smear = 2 } = {}) => {
  *   target?: white to aim for (default: the gap of the reference pair, or the median gap),
  *   reference?: [gid, gid] two straight-sided letters (H H, n n, ন ন…),
  *   strength = 0.8, min = upm/100 (smaller values are left out), max = upm/4,
+ *   zeros = false (give measured pairs that need nothing as 0 instead of leaving them out),
  *   rtl?(gid) → boolean
  * }
  * @returns {{ left: number, right: number, value: number }[]}
  */
-export const autoKernValues = (p, pairs, { resolve, bottom, top, target = null, reference = null, strength = 0.8, min = null, max = null, rtl = () => false } = {}) => {
+export const autoKernValues = (p, pairs, { resolve, bottom, top, target = null, reference = null, strength = 0.8, min = null, max = null, zeros = false, rtl = () => false } = {}) => {
   const bands = 40;
   const cache = new Map();
   const prof = (gid) => {
@@ -72,14 +73,18 @@ export const autoKernValues = (p, pairs, { resolve, bottom, top, target = null, 
     // and opened only a little: touching diagonals (A A, V V) read fine slightly close
     if (v > 0) v = Math.min(v * 0.5, p.upm * 0.03);
     v = Math.max(-hi, Math.min(hi, r(v / 5) * 5));
-    if (Math.abs(v) >= lo) out.push({ left: a, right: b, value: v });
+    if (Math.abs(v) >= lo) out.push({ left: a, right: b, value: v }); else if (zeros) out.push({ left: a, right: b, value: 0 });
   });
   return out;
 };
 
-/** Write the values (only pairs with no kerning yet, unless `replace`). */
-export const applyAutoKern = (p, values, { replace = false } = {}) => values.reduce((acc, { left, right, value }) => {
-  const L = acc.glyphs[left].name; const R = acc.glyphs[right].name;
-  if (!replace && kernFor(acc, L, R).value) return acc;
-  return setKern(acc, L, R, value);
-}, p);
+/**
+ * Write the values (only pairs with no kerning yet, unless `replace`; a pair set to 0 by hand has
+ * kerning). A value of 0 takes away what is there; those go first, so a group keeps what another
+ * of its letters needs.
+ */
+export const applyAutoKern = (p, values, { replace = false } = {}) => setKerns(p, [...values.filter(v => !v.value), ...values.filter(v => v.value)], (q, { left, right, value }) => {
+  const L = q.glyphs[left].name; const R = q.glyphs[right].name;
+  const now = kernFor(q, L, R);
+  return (value ? !replace && (now.key !== null || now.value) : !replace || !now.value) ? null : [L, R, value];
+});

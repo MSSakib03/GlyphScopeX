@@ -56,6 +56,25 @@ export const OUTLINE_CHECK_IDS = OUTLINE_CHECKS.map(c => c.id);
 const MANY = 400;
 
 /**
+ * A contour without points closer than 2 units and without handles on their own points; the same
+ * contour when there is nothing to merge or too little would be left. A cubic handle on its point
+ * is an ordinary way to draw a corner, and a curve needs both of its handles, so those stay.
+ */
+const mergeClose = (c) => {
+  if (c.length < 4) return c;
+  const e = explicitImplied(c);
+  const keep = [];
+  e.forEach((p, i) => {
+    const prev = keep[keep.length - 1];
+    if (prev && prev.on && p.on && dist(prev, p) < 2) return;
+    if (!p.on && !p.cubic) { const a = e[(i - 1 + e.length) % e.length]; const b = e[(i + 1) % e.length]; if ((a.on && dist(a, p) < 0.5) || (b.on && dist(b, p) < 0.5)) return; }
+    keep.push(p);
+  });
+  if (keep.length > 2 && keep[0].on && keep[keep.length - 1].on && dist(keep[0], keep[keep.length - 1]) < 2) keep.pop();
+  return keep.length >= 3 && keep.length < e.length ? keep : c;
+};
+
+/**
  * Problems in one glyph's contours: [{ kind, x, y, ci }].
  * `off` is a Set of kinds not to look for.
  */
@@ -75,11 +94,9 @@ export const outlineProblems = (contours, off = null) => {
       if (Math.max(w, h) < 3) { out.push({ kind: 'tiny', x: e[0].x, y: e[0].y, ci }); return; }
     }
     // too close: consecutive on-curve points, or a handle on its own point
-    if (on('close')) {
-      for (let i = 0; i < n; i++) {
-        const p = e[i]; const q = e[(i + 1) % n];
-        if (n > 2 && dist(p, q) < (p.on && q.on ? 2 : 0.5)) out.push({ kind: 'close', x: p.x, y: p.y, ci });
-      }
+    if (on('close') && n > 3) {
+      const spots = e.filter((p, i) => { const q = e[(i + 1) % n]; return !p.cubic && !q.cubic && dist(p, q) < (p.on && q.on ? 2 : 0.5); });
+      if (spots.length && mergeClose(c) !== c) spots.forEach(p => out.push({ kind: 'close', x: p.x, y: p.y, ci }));
     }
     const segs = segmentsOf(e);
     if (on('flat')) flatCurves(e, segs).forEach(({ a, b }) => out.push({ kind: 'flat', x: (e[a].x + e[b].x) / 2, y: (e[a].y + e[b].y) / 2, ci }));
@@ -103,7 +120,7 @@ export const outlineProblems = (contours, off = null) => {
           if (s.kind === 'quad') {
             const d = P[0][k] - 2 * P[1][k] + P[2][k];
             if (Math.abs(d) > 1e-9) { const t = (P[0][k] - P[1][k]) / d; if (t > 0.02 && t < 0.98) ext = (1 - t) ** 2 * P[0][k] + 2 * (1 - t) * t * P[1][k] + t * t * P[2][k]; }
-          } else {
+          } else if (Math.max(P[1][k], P[2][k]) > hi + 2 || Math.min(P[1][k], P[2][k]) < lo - 2) { // a curve stays within its handles
             for (let t = 0.02; t < 0.98; t += 0.02) {
               const v = (1 - t) ** 3 * P[0][k] + 3 * (1 - t) ** 2 * t * P[1][k] + 3 * (1 - t) * t * t * P[2][k] + t ** 3 * P[3][k];
               if (v > hi + 2 || v < lo - 2) { ext = v; break; }
@@ -150,7 +167,9 @@ const same = (a, b) => a.length === b.length && a.every((c, i) => c.length === b
 
 /** Fix one kind of problem in a glyph's contours. Returns new contours (or the same ones if nothing changed). */
 export const fixOutline = (contours, kind) => {
-  const next = fixKind(contours, kind);
+  let next = fixKind(contours, kind);
+  // turning a handle can bend the next point a little: go round until all lines up
+  if (kind === 'kink') for (let k = 0; k < 8; k++) { const more = fixKind(next, kind); if (same(more, next)) break; next = more; }
   if (next === contours) return contours;
   const tidy = kind === 'extrema' || kind === 'tiny' ? next : dropImplied(next);
   return same(tidy, contours) ? contours : tidy;
@@ -159,21 +178,7 @@ export const fixOutline = (contours, kind) => {
 const fixKind = (contours, kind) => {
   if (kind === 'extrema') return addExtrema(contours).contours;
   if (kind === 'close') {
-    // merge close on-curve points (cleanUp with a wider tolerance), drop handles on their points
-    const merged = contours.map((c) => {
-      if (c.length < 4) return c;
-      const e = explicitImplied(c);
-      const keep = [];
-      e.forEach((p, i) => {
-        const prev = keep[keep.length - 1];
-        if (prev && prev.on && p.on && dist(prev, p) < 2) return;
-        if (!p.on) { const a = e[(i - 1 + e.length) % e.length]; const b = e[(i + 1) % e.length]; if ((a.on && dist(a, p) < 0.5) || (b.on && dist(b, p) < 0.5)) return; }
-        keep.push(p);
-      });
-      if (keep.length > 2 && keep[0].on && keep[keep.length - 1].on && dist(keep[0], keep[keep.length - 1]) < 2) keep.pop();
-      return keep.length >= 3 ? keep : c;
-    });
-    return cleanUp(merged).contours;
+    return cleanUp(contours.map(mergeClose)).contours;
   }
   if (kind === 'straight') {
     return contours.map((c) => {
@@ -186,7 +191,9 @@ const fixKind = (contours, kind) => {
         if (Math.hypot(dx, dy) < 8 || Math.min(dx, dy) < 1) continue;
         const a = deg(Math.atan2(Math.min(dx, dy), Math.max(dx, dy)));
         if (a <= 0 || a >= 2) continue;
-        if (dx > dy) { const y = Math.round((p.y + q.y) / 2); p.y = y; q.y = y; } else { const x = Math.round((p.x + q.x) / 2); p.x = x; q.x = x; }
+        // the handles beside the line move with its ends, so a smooth join stays smooth
+        const k = dx > dy ? 'y' : 'x'; const v = Math.round((p[k] + q[k]) / 2);
+        [[p, e[(i - 1 + n) % n]], [q, e[(i + 2) % n]]].forEach(([end, h]) => { if (!h.on) h[k] += v - end[k]; end[k] = v; });
       }
       return e;
     });
@@ -203,13 +210,22 @@ const fixKind = (contours, kind) => {
     return contours.map((c) => {
       const e = explicitImplied(c).map(p => ({ ...p }));
       const n = e.length;
+      const bend = (i) => { const p = e[i]; let d = Math.abs(deg(angleOf(e[(i - 1 + n) % n], p) - angleOf(p, e[(i + 1) % n]))); if (d > 180) d = 360 - d; return d; };
       for (let i = 0; i < n; i++) {
         const p = e[i]; const a = e[(i - 1 + n) % n]; const b = e[(i + 1) % n];
         if (!p.on || a.on || b.on || dist(a, p) < 12 || dist(b, p) < 12) continue;
-        let d = Math.abs(deg(angleOf(a, p) - angleOf(p, b))); if (d > 180) d = 360 - d;
+        const d = bend(i);
         if (d <= 0.3 || d >= 3) continue;
         // keep the longer handle, turn the shorter one to line up with it
         const [long, short] = dist(a, p) >= dist(b, p) ? [a, b] : [b, a];
+        // a TrueType handle belongs to the point at its other end too: where that one is smooth,
+        // turning the handle would bend it there, so the point itself moves onto the line
+        const far = (i + (short === b ? 2 : -2) + n) % n;
+        if (!short.cubic && !e[(far + (short === b ? 1 : -1) + n) % n].on && bend(far) < 3) {
+          const dx = b.x - a.x; const dy = b.y - a.y; const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy);
+          p.x = Math.round(a.x + t * dx); p.y = Math.round(a.y + t * dy); p.smooth = true;
+          continue;
+        }
         const ang = angleOf(long, p); const L = dist(short, p);
         short.x = Math.round(p.x + Math.cos(ang) * L); short.y = Math.round(p.y + Math.sin(ang) * L);
         p.smooth = true;

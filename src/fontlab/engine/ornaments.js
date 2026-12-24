@@ -2,7 +2,8 @@
 // takes the weight of the font's own strokes and lands on its Unicode character, or in the private
 // area when there is none, so it can be typed.
 
-import { addGlyph, setOutline } from './edits';
+import { setOutline } from './edits';
+import { addNamed } from './joining';
 import { setMeta } from './source';
 import { correctDirections, transformContours, makeMatrix, exactBounds } from './outline';
 import { combine } from './pathops';
@@ -43,6 +44,12 @@ export const ORNAMENTS = [
   { id: 'underloop', name: 'Underline with a loop', cp: 0xE187, wide: 2.4, low: true, make: ({ e, t, w }) => pen(line((u) => { const x = w * (u - 0.5); const l = Math.max(0, 1 - Math.abs(u - 0.5) / 0.14); const a = (u - 0.36) / 0.28 * TAU; return l > 0 ? [w * -0.14 + (u - 0.36) * w + Math.sin(a) * e * 0.24, -e * 0.12 - (1 - Math.cos(a)) * e * 0.08] : [x, -e * 0.12 + (u < 0.5 ? 1 : -1) * 0]; }, 140), t * 0.8, { start: 75, end: 75 }) },
 ];
 
+const PRIVATE = [0xE000, 0xF8FF];
+/** The glyph of an ornament in a font, or -1. In the private area a character says nothing, so there it is known by its name. */
+export const ornamentGid = (p, it) => p.glyphs.findIndex(g => !g.removed && (it.cp < PRIVATE[0] ? g.unicodes.includes(it.cp) : g.name === `orn.${it.id}` || (g.unicodes.includes(it.cp) && g.meta?.tags?.includes('ornament'))));
+/** Its character, or another free private one when the font has a glyph of its own there. */
+const codeFor = (p, it) => { const used = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes))); let cp = it.cp; if (cp >= PRIVATE[0]) while (used.has(cp) && cp < PRIVATE[1]) cp++; return cp; };
+
 /** An ornament's contours, standing on the baseline (dividers in the middle of the small letters). */
 export const drawOrnament = (p, id) => {
   const it = ORNAMENTS.find(x => x.id === id); if (!it) return null;
@@ -55,10 +62,10 @@ export const drawOrnament = (p, id) => {
 export const addOrnaments = (p, ids, { again = false } = {}) => {
   let q = p; let made = 0; const gids = [];
   ids.forEach((id) => {
-    const it = ORNAMENTS.find(x => x.id === id); let gid = q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(it.cp));
+    const it = ORNAMENTS.find(x => x.id === id); let gid = ornamentGid(q, it);
     if (gid >= 0 && q.glyphs[gid].contours.length && !again) { gids.push(gid); return; }
     const d = drawOrnament(q, id); if (!d) return;
-    if (gid < 0) { q = addGlyph(q, { name: `orn.${it.id}`, unicodes: [it.cp], advance: d.advance }); gid = q.glyphs.length - 1; }
+    if (gid < 0) ({ project: q, gid } = addNamed(q, { name: `orn.${it.id}`, unicodes: [codeFor(q, it)], advance: d.advance }));
     q = setOutline(q, gid, { contours: d.contours }); q = { ...q, glyphs: q.glyphs.map((g, i) => (i === gid ? { ...g, advance: d.advance } : g)) }; q = setMeta(q, [gid], { tags: ['ornament'] }); made++; gids.push(gid);
   });
   return { project: q, made, gids };

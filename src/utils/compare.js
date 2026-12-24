@@ -1,7 +1,9 @@
 // The facts the Compare page puts side by side: which characters, features and scripts each
 // font has, its vertical metrics, how its glyphs are spaced, and the reports it can download.
 // Everything here works on opentype.js fonts and plain data, so it can be tested without a page.
-import { capAndXHeight, getFontName } from './utils';
+import { capAndXHeight, fontVersion, getFontName, getVariedGlyph } from './utils';
+import { missingChars } from './typeTester';
+import { SCRIPTS } from '../fontlab/engine/scripts';
 import { findBlockIndex } from './fontLoader';
 
 /** Characters a font maps (glyph 0, the missing-glyph box, doesn't count). */
@@ -27,6 +29,42 @@ export const scriptsOf = (font) => {
   const tags = new Set();
   ['gsub', 'gpos'].forEach(t => (font?.tables?.[t]?.scripts || []).forEach(s => tags.add(s.tag)));
   return tags;
+};
+
+const SCRIPT_NAMES = new Map(SCRIPTS.flatMap(sc => (sc.ot || []).map(tag => [tag, sc.name])));
+/** The same as names ("Greek"), without DFLT, which stands for no particular script. */
+export const scriptNamesOf = (font) => new Set([...scriptsOf(font)].filter(t => t.toUpperCase() !== 'DFLT').map(t => SCRIPT_NAMES.get(t) || t.trim()));
+
+/** How far a ratio is from 1, in percent and with its sign: "+4.2%", "−30.0%", "0.0%". */
+export const signedPercent = (ratio) => {
+  const v = Math.abs((ratio - 1) * 100).toFixed(1);
+  return `${Number(v) === 0 ? '' : ratio > 1 ? '+' : '−'}${v}%`;
+};
+
+/**
+ * The characters of a line that a placed line (layoutLine) shows as the missing-glyph box. A sign is set together
+ * with its letter, so where a box stands all that is set there is looked up (`hasChar`: whether the font has one).
+ */
+export const missingInLine = (line, layout, hasChar = () => true) => {
+  const starts = [...new Set(layout.glyphs.map(g => g.cluster))].sort((a, b) => a - b);
+  const boxes = new Set(layout.glyphs.filter(g => g.id === 0).map(g => g.cluster));
+  const found = starts.flatMap((at, i) => {
+    if (!boxes.has(at)) return [];
+    const set = line.slice(at, starts[i + 1]); const lacks = missingChars(set, hasChar);
+    return lacks.length ? lacks : [...set].slice(0, 1);
+  });
+  return [...new Set(found)].filter(ch => !/[\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(ch));
+};
+
+/**
+ * The widest line of one set text against another's, over the lines both fonts have every character of.
+ * @param {{ width: number, missing: string[] }[]} a, b  one row per line, in the same order
+ * @returns {{ ratio: number, all: boolean } | null} `all`: no line was left out
+ */
+export const widestRatio = (a, b) => {
+  const both = a.map((r, i) => i).filter(i => !a[i].missing.length && !b[i].missing.length);
+  const wa = Math.max(0, ...both.map(i => a[i].width)); const wb = Math.max(0, ...both.map(i => b[i].width));
+  return wa > 0 ? { ratio: wb / wa, all: both.length === a.length } : null;
 };
 
 /** A and B's tags split three ways, each sorted. */
@@ -120,11 +158,12 @@ export const glyphForCodepoint = (font, cp) => {
 
 /**
  * Advance widths of the characters both fonts have, per 1000 units of em, and how far apart
- * they are (B minus A). Sorted by code point.
+ * they are (B minus A). Sorted by code point. `coords`: the axis values each font is set to.
  */
-export const widthDifferences = (a, b, cps) => cps.map(cp => {
-  const ga = glyphForCodepoint(a, cp);
-  const gb = glyphForCodepoint(b, cp);
+export const widthDifferences = (a, b, cps, coords = [null, null]) => cps.map(cp => {
+  const glyphIn = (f, at) => { const g = glyphForCodepoint(f, cp); return g && getVariedGlyph(f, g, at); };
+  const ga = glyphIn(a, coords[0]);
+  const gb = glyphIn(b, coords[1]);
   const wa = ga ? Math.round((ga.advanceWidth || 0) * 1000 / a.unitsPerEm) : null;
   const wb = gb ? Math.round((gb.advanceWidth || 0) * 1000 / b.unitsPerEm) : null;
   return { cp, a: wa, b: wb, diff: wa !== null && wb !== null ? wb - wa : null };
@@ -161,6 +200,24 @@ export const coverageByBlock = (ca, cb, blocks) => {
   return rows;
 };
 
+/** The characters of `cps` in one row of coverageByBlock; "Other" holds those of no named block. */
+export const inBlock = (cps, row, blocks) => (row.start === Infinity
+  ? cps.filter(cp => findBlockIndex(blocks, cp) < 0)
+  : cps.filter(cp => cp >= row.start && cp <= row.end));
+
+/** For any number of fonts: how many characters of each block every font has, and which only it has. */
+const coverageOfAll = (sets, blocks) => {
+  if (!blocks?.length) return [];
+  const rows = new Map();
+  sets.forEach((set, i) => [...set].sort((x, y) => x - y).forEach((cp) => {
+    const at = findBlockIndex(blocks, cp); const name = at < 0 ? 'Other' : blocks[at].name;
+    if (!rows.has(name)) rows.set(name, { name, start: at < 0 ? Infinity : blocks[at].start, counts: sets.map(() => 0), only: sets.map(() => []) });
+    const r = rows.get(name); r.counts[i] += 1;
+    if (sets.every((s, k) => k === i || !s.has(cp))) r.only[i].push(cp);
+  }));
+  return [...rows.values()].sort((x, y) => x.start - y.start);
+};
+
 /** Name-table facts for the Overview. */
 export const fontFacts = (entry) => {
   const f = entry.fontObj;
@@ -169,7 +226,7 @@ export const fontFacts = (entry) => {
   return {
     family: name('preferredFamily') || name('fontFamily') || entry.name,
     style: name('preferredSubfamily') || name('fontSubfamily'),
-    version: name('version').replace(/^Version\s*/i, ''),
+    version: fontVersion(f),
     designer: name('designer'),
     manufacturer: name('manufacturer'),
     license: name('license'),
@@ -229,19 +286,21 @@ const hex = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
 
 /** The comparison as CSV: the metrics, then coverage by Unicode block. */
 export const compareReportCsv = (entries, blocks) => {
-  const [a, b] = entries;
   const head = ['', ...entries.map(e => e.name)];
   const metrics = metricRows(entries);
   const out = [['Metrics'], head, ...metrics, []];
-  if (b) {
-    const rows = coverageByBlock(codepointsOf(a.fontObj), codepointsOf(b.fontObj), blocks);
-    out.push(['Coverage by Unicode block'], ['Block', `${a.name} characters`, `${b.name} characters`, `Only in ${a.name}`, `Only in ${b.name}`]);
-    rows.forEach(r => out.push([r.name, r.a, r.b, r.onlyA.map(hex).join(' '), r.onlyB.map(hex).join(' ')]));
+  if (entries.length > 1) {
+    out.push(['Coverage by Unicode block'], ['Block', ...entries.map(e => `${e.name} characters`), ...entries.map(e => `Only in ${e.name}`)]);
+    coverageOfAll(entries.map(e => codepointsOf(e.fontObj)), blocks).forEach(r => out.push([r.name, ...r.counts, ...r.only.map(cps => cps.map(hex).join(' '))]));
   }
   return toCsv(out);
 };
 
-/** The comparison as JSON, for scripts and other tools. */
+/**
+ * The comparison as JSON, for scripts and other tools. The characters, features, scripts and
+ * blocks compare the first two fonts; with more fonts, `compared` names those two and
+ * `blocksOfAll` counts every font.
+ */
 export const compareReportJson = (entries, blocks) => {
   const [a, b] = entries;
   const ca = codepointsOf(a.fontObj);
@@ -250,6 +309,10 @@ export const compareReportJson = (entries, blocks) => {
   const fb = b ? featuresOf(b.fontObj) : new Set();
   return JSON.stringify({
     fonts: entries.map(e => ({ name: e.name, file: e.fileName, ...fontFacts(e), metrics: verticalMetrics(e.fontObj) })),
+    ...(entries.length > 2 ? {
+      compared: [a.name, b.name],
+      blocksOfAll: coverageOfAll(entries.map(e => codepointsOf(e.fontObj)), blocks).map(r => ({ name: r.name, counts: r.counts, only: r.only.map(cps => cps.map(hex)) })),
+    } : {}),
     ...(b ? {
       characters: { both: [...ca].filter(c => cb.has(c)).length, onlyA: [...ca].filter(c => !cb.has(c)).sort((x, y) => x - y).map(hex), onlyB: [...cb].filter(c => !ca.has(c)).sort((x, y) => x - y).map(hex) },
       features: splitSets(fa, fb),

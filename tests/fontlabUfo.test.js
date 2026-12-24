@@ -4,7 +4,7 @@ import { makeTestFontBuffer } from './fixture.js';
 import { openProject, compileProject } from '../src/fontlab/engine/project.js';
 import { createFont } from '../src/fontlab/engine/newFont.js';
 import { renameGlyph } from '../src/fontlab/engine/edits.js';
-import { readPlist, writePlist, glyphFileName, readGlif, writeGlif, projectToUfo, ufoToProject, feaToRules, usableNames } from '../src/fontlab/engine/ufo.js';
+import { readPlist, writePlist, glyphFileName, readGlif, writeGlif, projectToUfo, ufoToProject, usableNames } from '../src/fontlab/engine/ufo.js';
 import { getName } from '../src/fontlab/engine/tables/name.js';
 import { getHarfBuzz } from '../src/utils/hb.js';
 
@@ -112,7 +112,7 @@ describe('Font Lab: UFO', () => {
       { path: 'X.ufo/glyphs/f_i.glif', data: glif('<advance width="1000"/><outline><component base="f"/><component base="i" xOffset="600"/></outline>', 'f_i') },
       { path: 'X.ufo/groups.plist', data: writePlist({ 'public.kern1.round': ['O'] }) },
       { path: 'X.ufo/kerning.plist', data: writePlist({ A: { V: -160 }, 'public.kern1.round': { V: -100 } }) },
-      { path: 'X.ufo/features.fea', data: 'languagesystem DFLT dflt;\nfeature liga {\n  sub f i by f_i;\n  sub [f i]\' f by f; # not simple\n} liga;\n' },
+      { path: 'X.ufo/features.fea', data: 'languagesystem DFLT dflt;\nfeature liga {\n  sub f i by f_i;\n  sub [f i]\' f by f;\n  rsub f i\' by f;\n} liga;\n' },
     ];
     const { project: p, notes } = await back(files);
     expect(p.upm).toBe(2048);
@@ -127,11 +127,12 @@ describe('Font Lab: UFO', () => {
     expect(fi.components.map(c => [p.glyphs[c.glyph].name, c.dx])).toEqual([['f', 0], ['i', 600]]);
     expect(p.rules).toEqual([
       { kind: 'sub', feature: 'liga', input: ['f', 'i'], output: 'f_i' },
-      { kind: 'kern', feature: 'kern', input: ['A', 'V'], value: -160 },
-      { kind: 'kern', feature: 'kern', input: ['O', 'V'], value: -100 },
+      { kind: 'ctx', feature: 'liga', backtrack: [], input: [['f', 'i']], lookahead: [['f']], output: 'f' },
     ]);
+    expect(p.design.groups).toEqual({ '@kern1.round': ['O'] });
+    expect(p.design.kerning).toEqual({ 'A|V': -160, '@kern1.round|V': -100 });
     expect(p.anchors).toEqual([{ id: 'u0', name: 'top', kind: 'base', marks: { acute: [0, 1400] }, bases: { A: [600, 1400] } }]);
-    expect(notes.join(' ')).toMatch(/1 rules in features\.fea/);
+    expect(notes.join(' ')).toMatch(/feature code was left out \(line 5: rsub/);
     const font = new Uint8Array(compileProject(p));
     const out = await shapeText(font, 'AV OV fi A\u0301');
     const id = (n) => p.glyphs.findIndex(g => g.name === n);
@@ -139,13 +140,6 @@ describe('Font Lab: UFO', () => {
     expect(out[0].ax).toBe(1200 - 160);
     expect(out[3].ax).toBe(1300 - 100);
     expect(out[9].dx).toBe(600 - 1200);
-  });
-
-  it('feature code: only plain substitutions become rules', () => {
-    expect(feaToRules('feature liga { sub a b by c; sub \\d by e; sub x\' y by z; } liga;\nfeature ss02{sub [a b] by c;}ss02;')).toEqual([
-      { kind: 'sub', feature: 'liga', input: ['a', 'b'], output: 'c' },
-      { kind: 'sub', feature: 'liga', input: ['d'], output: 'e' },
-    ]);
   });
 
   it('gives glyphs names other apps can use', async () => {

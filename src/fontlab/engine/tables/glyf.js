@@ -29,7 +29,8 @@ export const parseGlyph = (data) => {
   const r = new Reader(data);
   const n = r.i16();
   const headerXMin = r.i16();
-  r.skip(6);
+  r.skip(4);
+  const headerYMax = r.i16();
   if (n >= 0) {
     const ends = [];
     for (let i = 0; i < n; i++) ends.push(r.u16());
@@ -63,7 +64,7 @@ export const parseGlyph = (data) => {
       contours.push(c);
       start = end + 1;
     });
-    return { contours, components: [], instructions, overlap: count > 0 && !!(flags[0] & OVERLAP), headerXMin };
+    return { contours, components: [], instructions, overlap: count > 0 && !!(flags[0] & OVERLAP), headerXMin, headerYMax };
   }
   const components = [];
   let flags; let hasInstr = false;
@@ -87,7 +88,7 @@ export const parseGlyph = (data) => {
     const il = r.u16();
     instructions = il ? data.slice(r.pos, r.pos + il) : null;
   }
-  return { contours: [], components, instructions, headerXMin };
+  return { contours: [], components, instructions, headerXMin, headerYMax };
 };
 
 const fits8 = (v) => v >= -128 && v <= 127;
@@ -157,5 +158,6 @@ export const writeGlyfLoca = (records) => {
   const loca = new Writer((records.length + 1) * (long ? 4 : 2));
   records.forEach(rec => { if (long) loca.u32(glyf.pos); else loca.u16(glyf.pos / 2); glyf.bytes(rec); });
   if (long) loca.u32(glyf.pos); else loca.u16(glyf.pos / 2);
+  if (!total) glyf.u8(0); // browsers refuse a table of no bytes
   return { glyf: glyf.toBytes(), loca: loca.toBytes(), longFormat: long };
 };

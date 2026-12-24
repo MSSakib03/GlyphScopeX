@@ -17,6 +17,8 @@ const findTable = (buffer, tag) => {
   return null;
 };
 
+import { readKernPairs } from '../fontlab/engine/layoutMerge';
+import { readSfnt } from '../fontlab/engine/sfnt';
 import { scriptOf } from './scriptRuns';
 import { mainCode } from './codepoints';
 
@@ -74,7 +76,8 @@ const readClassDef = (v, off) => {
 /** Byte offset of xAdvance inside a ValueRecord (or -1 when the format has none). */
 const xAdvanceAt = (fmt) => (fmt & 0x0004 ? popcount(fmt & 0x0003) * 2 : -1);
 
-const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
+/** Reads the pairs; true when the font has a 'kern' feature in GPOS (then the old kern table is not used). */
+const readGposPairs = (buffer, encodedSet, textOf, addPair) => {
   const t = findTable(buffer, 'GPOS');
   if (!t) return false;
   const v = new DataView(buffer, t.offset, t.length);
@@ -122,20 +125,20 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
     }
     return lookupsFor.get(name);
   };
-  // The script a pair is shaped in: its letters' script; letters of two scripts are never kerned together
+  const kernLookups = new Set();
+  byScriptTag.forEach(set => set.forEach(x => kernLookups.add(x)));
+  // The script a pair is shaped in: its letters' script; letters of two scripts are never kerned together.
+  // A glyph no character leads to may belong to any script (undefined).
   const scriptOfGlyph = new Map();
-  encodedSet.forEach(g => scriptOfGlyph.set(g, scriptOf(String.fromCodePoint(unicodeOf(g)))?.name ?? null));
+  encodedSet.forEach((g) => { const text = textOf(g); scriptOfGlyph.set(g, text ? scriptOf(text)?.name ?? null : undefined); });
   const pairLookups = (l, r) => {
     const a = scriptOfGlyph.get(l), b = scriptOfGlyph.get(r);
     if (a && b && a !== b) return null;
-    return lookupsOfScript(a || b);
+    return !a && !b && (a === undefined || b === undefined) ? kernLookups : lookupsOfScript(a || b || null);
   };
 
-  const kernLookups = new Set();
-  byScriptTag.forEach(set => set.forEach(x => kernLookups.add(x)));
   if (!kernLookups.size) return false;
 
-  let found = false;
   [...kernLookups].sort((a, b) => a - b).forEach(li => {
     const add = (l, r, val) => { if (pairLookups(l, r)?.has(li)) addPair(l, r, val); };
     // Within one lookup only the first subtable that applies to a pair counts; separate
@@ -160,8 +163,9 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
       const firsts = readCoverage(v, so + v.getUint16(so + 2));
       const vf1 = v.getUint16(so + 4), vf2 = v.getUint16(so + 6);
       const size1 = popcount(vf1 & 0xFF) * 2, size2 = popcount(vf2 & 0xFF) * 2;
+      // No advance change on the first glyph is not kerning as such, but such a subtable still
+      // ends the lookup for its pairs: they count as 0
       const xa = xAdvanceAt(vf1);
-      if (xa < 0) continue; // no advance change on the first glyph: not kerning as such
       if (format === 1) {
         firsts.forEach((left, ci) => {
           if (!encodedSet.has(left) || leftDone.has(left)) return;
@@ -175,8 +179,7 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
             const key = left * 65536 + right;
             if (pairDone.has(key)) continue;
             pairDone.add(key);
-            add(left, right, v.getInt16(r + 2 + xa));
-            found = true;
+            if (xa >= 0) add(left, right, v.getInt16(r + 2 + xa));
           }
         });
       } else if (format === 2) {
@@ -193,6 +196,7 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
         firsts.forEach(left => {
           if (!encodedSet.has(left) || leftDone.has(left)) return;
           leftDone.add(left);
+          if (xa < 0) return;
           const c1 = cd1.get(left) || 0;
           if (c1 >= c1n) return;
           for (let c2 = 0; c2 < c2n; c2++) {
@@ -202,25 +206,29 @@ const readGposPairs = (buffer, encodedSet, unicodeOf, addPair) => {
             (byClass2.get(c2) || []).forEach(right => {
               if (pairDone.size && pairDone.has(left * 65536 + right)) return;
               add(left, right, val);
-              found = true;
             });
           }
         });
       }
     }
   });
-  return found;
+  return true;
 };
 
 /**
- * @returns {{ pairs: {left:number, right:number, value:number}[], source: string, truncated: boolean }}
- * Only glyphs that have a Unicode value are listed (those are the ones you can type).
+ * @returns {{ pairs: {left:number, right:number, value:number}[], source: string, truncated: boolean, partial: boolean }}
+ * `partial`: the GPOS table is damaged and only some of its pairs could be read.
+ * Only glyphs that have a Unicode value are listed (those are the ones you can type), unless `textOf` is
+ * given: then every glyph is, and textOf(glyph) says which characters make one without a value of its own
+ * (undefined when that isn't known).
  */
-export const extractKerningPairs = (font, buffer) => {
+export const extractKerningPairs = (font, buffer, textOf = null) => {
   const encodedSet = new Set();
-  for (let i = 0; i < font.glyphs.length; i++) {
-    if (i > 0 && font.glyphs.get(i).unicode !== undefined) encodedSet.add(i);
+  for (let i = 1; i < font.glyphs.length; i++) {
+    if (textOf || font.glyphs.get(i).unicode !== undefined) encodedSet.add(i);
   }
+  const charOf = (g) => { const u = mainCode(font.glyphs.get(g), font); return u === undefined ? undefined : String.fromCodePoint(u); };
+  const letterOf = (g) => charOf(g) ?? Array.from(textOf?.(g) || '')[0];
   const seen = new Map(); // key → summed value
   let truncated = false;
   const add = (l, r, val) => {
@@ -232,20 +240,22 @@ export const extractKerningPairs = (font, buffer) => {
   };
 
   let source = '';
+  let partial = false;
   try {
-    if (buffer && readGposPairs(buffer, encodedSet, (g) => mainCode(font.glyphs.get(g), font), add)) source = 'GPOS';
+    if (buffer && readGposPairs(buffer, encodedSet, letterOf, add)) source = 'GPOS';
   } catch (e) {
     console.warn('GPOS kerning read failed', e);
+    if (seen.size) { source = 'GPOS'; partial = true; }
   }
-  if (!seen.size && font.kerningPairs && Object.keys(font.kerningPairs).length) {
-    Object.entries(font.kerningPairs).forEach(([key, val]) => {
-      const [l, r] = key.split(',').map(Number);
-      if (encodedSet.has(l) && encodedSet.has(r)) add(l, r, val);
-    });
-    source = "legacy 'kern' table";
+  if (!source) {
+    // the pairs opentype.js found are those of the first subtable only, whatever kind it is
+    let old = null; try { const kern = buffer && readSfnt(buffer).tables.get('kern'); if (kern) old = readKernPairs(kern); } catch { /* none that can be read */ }
+    old ||= new Map(Object.entries(font.kerningPairs || {}).map(([key, val]) => { const [l, r] = key.split(',').map(Number); return [(l << 16) | r, val]; }));
+    old.forEach((val, key) => { const l = key >>> 16; const r = key & 0xFFFF; if (encodedSet.has(l) && encodedSet.has(r)) add(l, r, val); });
+    if (old.size) source = "legacy 'kern' table";
   }
 
   const pairs = [];
   seen.forEach((value, key) => value && pairs.push({ left: Math.floor(key / 65536), right: key % 65536, value }));
-  return { pairs, source, truncated };
+  return { pairs, source, truncated, partial };
 };

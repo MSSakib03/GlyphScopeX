@@ -1,10 +1,10 @@
 // Kolmi (কলমি) put together with the Studio's own engine: glyphs, rules, anchors, names, kerning.
 import * as opentype from 'opentype.js';
 import { loadPathOps } from '../../src/fontlab/engine/pathops.js';
-import { createFont, CHARACTER_SETS } from '../../src/fontlab/engine/newFont.js';
+import { createFont } from '../../src/fontlab/engine/newFont.js';
 import { addGlyph, setGlyphProps, setNames, setOS2, setVerticalMetrics, renameGlyph } from '../../src/fontlab/engine/edits.js';
 import { nameFor } from '../../src/fontlab/engine/ligature.js';
-import { newAnchorClass } from '../../src/fontlab/engine/anchors.js';
+import { markReach, newAnchorClass } from '../../src/fontlab/engine/anchors.js';
 import { autoKernValues, applyAutoKern } from '../../src/fontlab/engine/autoKern.js';
 import { inkSpans } from '../../src/fontlab/engine/stems.js';
 import { exactBounds } from '../../src/fontlab/engine/outline.js';
@@ -33,7 +33,7 @@ export const buildKolmi = async () => {
   const latin = { ...CAPS, ...SMALL, ...NUMBERS, ...POINTS, ...ACCENTED };
   const chars = { ...LETTERS, ...DIGITS, ...MARKS_AND_POINTS, ...latin };
   const signs = Object.fromEntries(Object.entries(SIGNS).filter(([k]) => [...k].length === 1));
-  const bangla = CHARACTER_SETS.find(s => s.id === 'bangla').cps;
+  const bangla = [...Array.from({ length: 0x7F }, (_, i) => 0x0980 + i).filter(c => /\p{Script=Bengali}/u.test(String.fromCodePoint(c))), 0x0964, 0x0965];
   const cps = [...new Set([...bangla, ...[...Object.keys(chars), ...Object.keys(signs)].map(cp)])];
   let p = await createFont({ family: 'Kolmi', style: 'Regular', metrics: { ascender: 900, descender: -330, lineGap: 90, xHeight: 430, capHeight: 604, winAscent: 1100, winDescent: 450 }, cps, opentype: otl, parseCff: b => otl.parse(b) });
   const empty = new Set(bangla);
@@ -115,9 +115,11 @@ export const buildKolmi = async () => {
   });
   p = { ...p, rules };
 
-  // the numbers and names of the font
+  // the numbers and names of the font. The line is as tall as the glyphs by themselves. Signs hang from letters and from each other
+  // and reach further (স্ক্রু, ঝাড়ু, টিঁকে), so the win limits, where Windows cuts, hold that too, and what no word has (ড়্রৢ, 32 units lower)
   let hi = 0; let lo = 0; p.glyphs.forEach((g) => { const b = g.contours?.length && exactBounds(g.contours); if (b) { hi = Math.max(hi, b.yMax); lo = Math.min(lo, b.yMin); } });
-  p = setOS2(p, { usWinAscent: Math.ceil(hi) + 10, usWinDescent: Math.ceil(-lo) + 10, usWeightClass: 400, achVendID: 'GSX ', sTypoAscender: Math.ceil(hi), sTypoDescender: Math.floor(lo), sTypoLineGap: 0 });
+  const placed = markReach(p, i => (p.glyphs[i].contours?.length ? exactBounds(p.glyphs[i].contours) : null)); const winTop = Math.max(hi, ...placed.map(m => m.yMax)); const winFoot = Math.min(lo, ...placed.map(m => m.yMin));
+  p = setOS2(p, { usWinAscent: Math.ceil(winTop) + 10, usWinDescent: Math.ceil(-winFoot) + 42, usWeightClass: 400, achVendID: 'GSX ', sTypoAscender: Math.ceil(hi), sTypoDescender: Math.floor(lo), sTypoLineGap: 0 });
   p = setVerticalMetrics(p, { ascender: Math.ceil(hi), descender: Math.floor(lo), lineGap: 0 });
   p = setSource(p, { settings: { ...sourceOf(p).settings, headline: 622 } });
   p = setNames(p, Object.fromEntries([[0, 'Copyright © 2026 MSSakib03'], [8, 'GlyphScopeX'], [9, 'MSSakib03'], [10, 'Kolmi (কলমি) is an original Bangla typeface drawn with one slanted pen, its curls ending in buds. Made in GlyphScopeX Studio.'], [11, 'https://glyphscopex.vercel.app'], [5, 'Version 1.000'], [19, 'কলমিলতা জলে ভাসে, শাপলা ফোটে শরতে']]));

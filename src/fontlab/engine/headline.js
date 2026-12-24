@@ -12,7 +12,9 @@ import { resolveContours } from './project';
 import { combine } from './pathops';
 import { exactBounds, correctDirections } from './outline';
 import { inkSpans } from './stems';
-import { SCRIPT_BY_ID, scriptOf, isConsonant } from './scripts';
+import { SCRIPT_BY_ID, scriptOf, scriptOfName, isConsonant } from './scripts';
+import { drawnInMasters } from './generators';
+import { drawnSince, shapeKey } from './variants';
 
 const r = Math.round;
 export const LINED = new Set(['Beng', 'Deva', 'Guru']);
@@ -21,11 +23,21 @@ const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s[Math
 const linedLetter = (g) => g.unicodes.some(cp => LINED.has(scriptOf(cp)) && /\p{L}/u.test(String.fromCodePoint(cp)));
 
 const bandCache = new WeakMap();
+// what each letter's outline says about it: most changes leave these letters as they are
+const topsOf = new WeakMap();
+const letterTops = (g, upm) => {
+  const had = topsOf.get(g.contours); if (had && had.advance === g.advance && had.upm === upm) return had.seen;
+  const seen = []; for (let k = 1; k < 10; k++) inkSpans(g.contours, 'y', (g.advance * k) / 10).forEach(([a, b]) => { if (b - a < upm * 0.2 && a > upm * 0.2) seen.push([a, b]); });
+  topsOf.set(g.contours, { advance: g.advance, upm, seen }); return seen;
+};
+let lastBand = { upm: 0, tops: [], out: null };
 /** Where the headline runs: { lo, hi, thick } from the letters drawn, or null without one. */
 export const headlineBand = (p) => {
   if (bandCache.has(p.glyphs)) return bandCache.get(p.glyphs);
-  const letters = p.glyphs.filter(g => inked(g) && linedLetter(g)).slice(0, 24); const seen = [];
-  letters.forEach((g) => { for (let k = 1; k < 10; k++) inkSpans(g.contours, 'y', (g.advance * k) / 10).forEach(([a, b]) => { if (b - a < p.upm * 0.2 && a > p.upm * 0.2) seen.push([a, b]); }); });
+  const letters = []; for (const g of p.glyphs) { if (inked(g) && linedLetter(g)) letters.push(g); if (letters.length === 24) break; }
+  const tops = letters.map(g => letterTops(g, p.upm)); const same = lastBand.upm === p.upm && lastBand.tops.length === tops.length && tops.every((t, i) => t === lastBand.tops[i]);
+  if (same) { bandCache.set(p.glyphs, lastBand.out); return lastBand.out; }
+  const seen = tops.flat();
   let out = null;
   if (seen.length) {
     const bins = new Map(); const step = p.upm / 100; seen.forEach(s => { const k = Math.round(s[1] / step); bins.set(k, (bins.get(k) || 0) + 1); });
@@ -33,12 +45,18 @@ export const headlineBand = (p) => {
     const near = seen.filter(s => Math.abs(s[1] - top * step) <= step * 1.5);
     if (n >= letters.length * 2) { const lo = r(median(near.map(s => s[0]))); const hi = r(median(near.map(s => s[1]))); out = { lo, hi, thick: hi - lo }; }
   }
-  bandCache.set(p.glyphs, out); return out;
+  lastBand = { upm: p.upm, tops, out }; bandCache.set(p.glyphs, out); return out;
 };
 
+const headIn = new WeakMap(); // contours → its headline in the last band asked for
 /** The headline of one drawing: where it runs, and the columns where a stroke crosses or meets it. */
 export const headlineIn = (contours, band) => {
-  const b = exactBounds(contours); if (!b || !band) return null;
+  if (!band) return null;
+  const had = headIn.get(contours); if (had && had.lo === band.lo && had.hi === band.hi) return had.head;
+  const head = findHeadline(contours, band); headIn.set(contours, { lo: band.lo, hi: band.hi, head }); return head;
+};
+const findHeadline = (contours, band) => {
+  const b = exactBounds(contours); if (!b) return null;
   const { lo, hi, thick } = band; const mid = (lo + hi) / 2; const step = Math.max(2, thick / 12); const cols = [];
   for (let x = b.xMin + step / 2; x < b.xMax; x += step) {
     const s = inkSpans(contours, 'y', x).find(([a, c]) => a <= mid && c >= mid); if (!s) { cols.push([x, 0]); continue; }
@@ -89,21 +107,49 @@ export const restyleHeadline = (contours, advance, band, style, amount) => {
   return out?.length ? out : null;
 };
 
+/** Whether a glyph can have a headline: by its character, or for a form or conjunct by the letters it is made from. */
+const canHang = (byName) => (g) => {
+  const lined = (cp) => LINED.has(scriptOf(cp)); if (g.unicodes.length) return g.unicodes.some(lined); if (g.name.startsWith('.')) return false;
+  const text = metaOf(g).conjunct?.text; if (text) return [...text].some(c => lined(c.codePointAt(0)));
+  const roots = g.name.split('.')[0].split('_').map(n => byName.get(n)).filter(x => x?.unicodes.length); if (roots.length) return roots.some(x => x.unicodes.some(lined));
+  const id = scriptOfName(g.name); return !id || LINED.has(id) || (id === 'Latn' && !/^[A-Za-z]([._]|$)/.test(g.name)); // (a plain name, "kassa", reads as Latin; "a.ss01" is Latin)
+};
+const bareOf = new WeakMap(); // glyph → its drawing before the style
+/** The drawing a glyph's headline style was made from, where the glyph stands now, or null: it has no style, or was drawn on since. */
+export const headedBase = (g) => {
+  const m = metaOf(g).headed; if (!m || !g.contours?.length) return null;
+  if (!bareOf.has(g)) {
+    const { x, y } = g.contours[0][0]; const dx = m.at ? x - m.at[0] : 0; const dy = m.at ? y - m.at[1] : 0; // (moved by its side bearings)
+    bareOf.set(g, m.key !== keyOf(g.contours, dx, dy) ? null : dx || dy ? m.base.map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy }))) : m.base);
+  }
+  return bareOf.get(g);
+};
+/** What is kept of a style with a glyph: `made`, drawn from `base`. */
+export const headedMeta = ({ style, amount }, base, made) => ({ style, amount, base, key: keyOf(made), at: [made[0][0].x, made[0][0].y] });
+const bareFonts = new WeakMap();
+/** The font with every glyph as it was before its headline style. */
+export const beforeHeadline = (p) => {
+  if (!p.glyphs.some(g => g.meta?.headed)) return p;
+  if (!bareFonts.has(p.glyphs)) bareFonts.set(p.glyphs, p.glyphs.map((g) => { const base = headedBase(g); return base ? { ...g, contours: base } : g; }));
+  return { ...p, glyphs: bareFonts.get(p.glyphs) };
+};
 /** Give glyphs a headline style. @returns {{ project, changed: number }} */
 export const setHeadline = (p, { style, amount, gids = null }) => {
-  const kept = p.glyphs.map(g => { const m = metaOf(g).headed; return m && m.key === keyOf(g.contours) ? { ...g, contours: m.base } : g; });
+  const kept = beforeHeadline(p).glyphs;
   const band = headlineBand({ ...p, glyphs: kept }); if (!band && style !== 'plain') return { project: p, changed: 0 };
-  let q = p; let changed = 0; const want = gids && new Set(gids);
+  // a colour layer made from a glyph is no letter of its own: it is made again from what the glyph becomes (followColours)
+  const layers = new Set(p.glyphs.flatMap(g => (g.removed ? [] : (g.meta?.colorLayers || []).flatMap(l => (l.made ? [l.glyph] : [])))));
+  let q = p; let changed = 0; const want = gids && new Set(gids); const hangs = canHang(new Map(p.glyphs.flatMap(g => (g.removed ? [] : [[g.name, g]]))));
   kept.forEach((g, gid) => {
-    if (!inked(g) || (want && !want.has(gid)) || !(g.unicodes.length ? g.unicodes.some(cp => LINED.has(scriptOf(cp))) : !g.name.startsWith('.'))) return;
-    if (style === 'plain') { if (g !== p.glyphs[gid]) { q = setMeta(setOutline(q, gid, { contours: g.contours }), [gid], { headed: undefined }); changed++; } return; }
+    const plain = style === 'plain' || layers.has(g.name); if (!inked(g) || (want && !want.has(gid)) || (!plain && !hangs(g))) return;
+    if (plain) { if (g !== p.glyphs[gid]) { q = setMeta(setOutline(q, gid, { contours: g.contours }), [gid], { headed: undefined }); changed++; } return; }
     let made = null; try { made = restyleHeadline(g.contours, g.advance, { ...band, upm: p.upm }, style, amount); } catch { /* left as it is */ }
     if (!made) return;
-    q = setOutline(q, gid, { contours: made }); q = setMeta(q, [gid], { headed: { style, amount, base: g.contours, key: keyOf(q.glyphs[gid].contours) } }); changed++;
+    q = setOutline(q, gid, { contours: made }); q = setMeta(q, [gid], { headed: headedMeta({ style, amount }, g.contours, q.glyphs[gid].contours) }); changed++;
   });
   return { project: q, changed };
 };
-const keyOf = (cs) => { let h = 5381; (cs || []).forEach(c => c.forEach((q) => { h = (Math.imul(h, 33) ^ (r(q.x) * 7 + r(q.y))) >>> 0; })); return h; };
+const keyOf = (cs, dx = 0, dy = 0) => { let h = 5381; (cs || []).forEach(c => c.forEach((q) => { h = (Math.imul(h, 33) ^ (r(q.x - dx) * 7 + r(q.y - dy))) >>> 0; })); return h; };
 /** The style most glyphs have now. */
 export const headlineNow = (p) => { const n = new Map(); p.glyphs.forEach(g => { const m = metaOf(g).headed; if (m) n.set(m.style, (n.get(m.style) || 0) + 1); }); return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] || 'plain'; };
 
@@ -137,7 +183,7 @@ const reachTo = (a, side, by) => {
  * @returns {{ project, signs: string[], short: string[], made: number }} short: signs whose arch does not reach over the letter
  */
 export const makeSignWidths = (p, { steps = 4 } = {}) => {
-  let q = p; const signs = []; const short = []; let made = 0;
+  let q = p; const signs = []; const short = []; let made = 0; const inMasters = drawnInMasters(p);
   ARCHED.forEach(([cp, side]) => {
     const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); if (gid < 0) return;
     const ch = String.fromCodePoint(cp); const g = p.glyphs[gid]; const a = archOf(p, gid, side); if (!a) return;
@@ -153,8 +199,10 @@ export const makeSignWidths = (p, { steps = 4 } = {}) => {
       if (Math.abs(by) < p.upm * 0.015) continue; // the sign as drawn fits these
       if (a.reach + by < a.stem) continue;
       const name = `${g.name}.wide${k + 1}`; const contours = reachTo(a, side, by); const old = q.glyphs.findIndex(x => x.name === name && !x.removed);
+      if (old >= 0 && drawnSince(q.glyphs[old])) { cases.push({ to: name, near: near.map(x => x.name) }); continue; }
       if (old >= 0) q = setOutline(q, old, { contours }); else q = addGlyph(q, { name, advance: g.advance, contours });
-      const id = old >= 0 ? old : q.glyphs.length - 1; q = setMeta(q, [id], { tags: ['sign width'] }); made++;
+      const id = old >= 0 ? old : q.glyphs.length - 1; q = setMeta(q, [id], { tags: ['sign width'], madeAs: shapeKey(contours) }); made++;
+      q = inMasters(q, id, gid, (m) => { const there = archOf(m, gid, side); return there && { contours: reachTo(there, side, by), advance: m.glyphs[gid].advance }; });
       cases.push({ to: name, near: near.map(x => x.name) });
     }
     if (!cases.length) return;
