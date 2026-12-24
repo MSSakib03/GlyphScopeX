@@ -3,6 +3,8 @@
 // the contour it adds to, the handle that leaves its last point, and the handle that left the point
 // before at every length the contour had, so taking a point back (or undoing) gives the handle back.
 
+import { throughPoints } from './rulers';
+
 const r = Math.round;
 const off = (p) => ({ x: r(p.x), y: r(p.y), on: false, cubic: true });
 const same = (a, b) => Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
@@ -85,3 +87,41 @@ export const penNext = (cs, pen, to) => {
   if (!a) return '';
   return pen.handle ? `M${a.x} ${a.y}C${pen.handle.x} ${pen.handle.y} ${to.x} ${to.y} ${to.x} ${to.y}` : `M${a.x} ${a.y}L${to.x} ${to.y}`;
 };
+
+// --- the pen for a finger ----------------------------------------------------------------------------
+// A finger sets points only: { finger: true, pulled: { place of the point: [dx, dy] }, pick }. The curve goes
+// through them by itself; a point may be a corner, and one that was dragged keeps the handle it was given.
+
+/** The points of a shape the finger is drawing: [{ x, y, corner }]. */
+export const fingerKnots = (c) => (c || []).filter(p => p.on).map(p => ({ x: p.x, y: p.y, ...(p.smooth ? {} : { corner: true }) }));
+/** The contour through the points. */
+export const fingerCurve = (knots, { closed = false, pulled = {} } = {}) => {
+  const n = knots.length; const node = (k) => ({ x: r(k.x), y: r(k.y), on: true, ...(k.corner ? {} : { smooth: true }) }); if (n < 2) return knots.map(node);
+  const out = [node(knots[0])];
+  throughPoints(knots, closed && n > 2).forEach((q, i) => {
+    const a = knots[i]; const j = (i + 1) % n; const b = knots[j]; const pa = pulled[i]; const pb = pulled[j];
+    if (q.kind === 'cubic' || pa || pb) { const [h, e] = q.kind === 'cubic' ? [q.P[1], q.P[2]] : [a, b]; out.push(off(pa ? { x: a.x + pa[0], y: a.y + pa[1] } : h), off(pb ? { x: b.x - pb[0], y: b.y - pb[1] } : e)); }
+    if (j) out.push(node(b));
+  });
+  return out;
+};
+/** The given handles that are still in the contour: an Undo may have taken one back. */
+const stillPulled = (c, pulled) => {
+  const at = c.flatMap((p, i) => (p.on ? [i] : [])); const is = (q, k, d, way) => !!q && !q.on && Math.abs(q.x - k.x - d[0] * way) <= 1 && Math.abs(q.y - k.y - d[1] * way) <= 1;
+  return Object.fromEntries(Object.entries(pulled || {}).filter(([i, d]) => { const k = c[at[i]]; return k && (c.length === 1 || is(c[at[i] + 1], k, d, 1) || is(c[at[i] - 1], k, d, -1)); }));
+};
+const redrawn = (cs, pen, knots, pulled, pick) => { const c = fingerCurve(knots, { pulled }); return { contours: put(cs, pen.ci, c), pen: { ...pen, handle: null, handles: {}, pulled, pick, n: c.length } }; };
+const without = (pulled, i) => Object.fromEntries(Object.entries(pulled || {}).filter(([k]) => Number(k) < i)); // (a point taken back by Undo leaves its handle behind)
+export const fingerStart = (cs, at, corner = false) => { const c = fingerCurve([{ ...at, corner }]); return { contours: [...cs, c], pen: { ci: cs.length, handle: null, handles: {}, n: 1, finger: true, pulled: {}, pick: 0 } }; };
+export const fingerAdd = (cs, pen, at, corner = false) => { const knots = fingerKnots(cs[pen.ci]); return redrawn(cs, pen, [...knots, { x: at.x, y: at.y, corner }], without(stillPulled(cs[pen.ci], pen.pulled), knots.length), knots.length); };
+export const fingerMove = (cs, pen, i, at) => redrawn(cs, pen, fingerKnots(cs[pen.ci]).map((k, j) => (j === i ? { ...k, x: at.x, y: at.y } : k)), stillPulled(cs[pen.ci], pen.pulled), i);
+/** Give a point the handle the finger drags out of it. */
+export const fingerPull = (cs, pen, i, to) => { const knots = fingerKnots(cs[pen.ci]).map((k, j) => (j === i ? { x: k.x, y: k.y } : k)); return redrawn(cs, pen, knots, { ...stillPulled(cs[pen.ci], pen.pulled), [i]: [r(to.x - knots[i].x), r(to.y - knots[i].y)] }, i); };
+/** Make a point a corner or smooth; either way the handle it was given goes. */
+export const fingerTurn = (cs, pen, i, corner) => { const { [i]: _gone, ...pulled } = stillPulled(cs[pen.ci], pen.pulled); return redrawn(cs, pen, fingerKnots(cs[pen.ci]).map((k, j) => (j === i ? { x: k.x, y: k.y, corner } : k)), pulled, i); };
+export const fingerBack = (cs, pen) => {
+  const knots = fingerKnots(cs[pen.ci]).slice(0, -1); if (!knots.length) return { contours: cs.filter((_, i) => i !== pen.ci), pen: null };
+  return redrawn(cs, pen, knots, without(stillPulled(cs[pen.ci], pen.pulled), knots.length), knots.length - 1);
+};
+/** The shape closed with a curve; one of fewer than three points holds no ink and goes. */
+export const fingerClose = (cs, pen) => { const knots = fingerKnots(cs[pen.ci]); return knots.length < 3 ? cs.filter((_, i) => i !== pen.ci) : put(cs, pen.ci, fingerCurve(knots, { closed: true, pulled: stillPulled(cs[pen.ci], pen.pulled) })); };

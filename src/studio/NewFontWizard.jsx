@@ -28,7 +28,7 @@ import { fieldCls, labelCls } from './styles';
 import { useT } from '../fontlab/i18n';
 import { getPref, setPref } from '../fontlab/labPrefs';
 import { useBackCloses } from './trail';
-import { useDismiss } from './useDismiss';
+import { useDismiss, useNarrow } from './useDismiss';
 
 const parseCff = (b) => opentype.parse(b);
 const readSvgs = (files) => Promise.all(files.filter(f => /\.svg$/i.test(f.name)).map(async f => ({ name: f.name, text: await f.text() })));
@@ -102,7 +102,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   useEffect(() => { if (step === 2) heading.current?.focus(); }, [step]);
   const [kind, setKind] = useState('text');
   const [picks, setPicks] = useState(lastPicks);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(''); const phone = useNarrow(640);
   const [showScripts, setShowScripts] = useState(false);
   const [showBlocks, setShowBlocks] = useState(false);
   const [family, setFamily] = useState('');
@@ -284,7 +284,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
                 <div ref={searchBox} className="relative mt-1">
                   <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
                   <input ref={searchField} autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && results[0]) addPick(results[0].id); }}
-                    placeholder={t('Search {l} languages and {s} scripts: Arabic, हिन्दी, Yoruba, Thai…', { l: LANGUAGES.length, s: SCRIPTS.length - 1 })} aria-label="Search languages and scripts" className={cn(fieldCls, 'pl-8 text-sm py-2')} />
+                    placeholder={phone ? t('Search a language or script') : t('Search {l} languages and {s} scripts: Arabic, हिन्दी, Yoruba, Thai…', { l: LANGUAGES.length, s: SCRIPTS.length - 1 })} aria-label="Search languages and scripts" className={cn(fieldCls, 'pl-8 text-sm py-2')} />
                   {results.length > 0 && (
                     <ul className="absolute z-20 left-0 right-0 mt-1 max-h-72 overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl py-1" aria-label="Languages and scripts found">
                       {results.map(r => (

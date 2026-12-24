@@ -481,6 +481,14 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   crossings), `moveEdges` moves its edges with their handles, `commonStems` lists the widths the font
   uses (for the Stem tool and for rectangles that snap to them) and `thicknessMap` measures the
   thickness all along the outline for the colour view.
+- **Drawing aids** (`engine/aids.js`, on the screen `AidsPanel.jsx` and `CanvasAids.jsx`): `lineFor` says which line a
+  stroke is painted along; the first that answers wins: a ruler (`rulers.js`), a straight line asked for, a
+  tidy shape (`assist.js`), the hand's own. A tidy stroke is two undo steps, the hand's line and then `swapDrawn`.
+  `mirror.js` gives a stroke its other sides. The switches are kept with the view of the device, rulers in
+  `design.settings.rulers`, the axis of a mirror in `meta.mirror`, a person's own rulers on the device.
+- **Touch** (`engine/touchGuard.js`): a finger that is down for less than 180 ms, or joined by a second one,
+  leaves no mark; the side of a hand is passed over. For fingers the Pen has its own points
+  (`finger…` in `penTool.js`): taps, with a curve through them. Mouse and stylus draw as they always did.
 - **Spacing with one key** (`engine/autoSides.js`): `autoSides` spaces glyphs against a straight
   letter of their own script, `autoPair` kerns one pair to the same aim as kerning the whole font.
 - **What a new font shows** (`glyphSets.js`): `letterOrder` puts the main script's letters first in
