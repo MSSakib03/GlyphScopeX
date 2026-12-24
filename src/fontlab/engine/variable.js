@@ -9,7 +9,7 @@ import { cubicsToQuadratic } from './cu2qu';
 import { familyName, styleName } from './project';
 import { buildMvar, buildAvar } from './varStore';
 import { buildVariableLayout } from './varLayout';
-import { readLayout, mergeLayout, kernToGpos, rightToLeftPairs } from './layoutMerge';
+import { readLayout, mergeLayout, kernAsGpos, rightToLeftPairs } from './layoutMerge';
 
 // --- names for axis values ----------------------------------------------------------------
 export const WEIGHT_NAMES = [[100, 'Thin'], [200, 'ExtraLight'], [300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'SemiBold'], [700, 'Bold'], [800, 'ExtraBold'], [900, 'Black']];
@@ -265,7 +265,7 @@ export const compatibleQuadratic = (sets) => sets[0].map((_, ci) => {
 
 /**
  * Which glyphs can vary. A glyph varies when every master has it, with the same contours and
- * points (or the same components); other glyphs stay as the default master draws them.
+ * points (or the same components, all of which vary); other glyphs stay as the default master draws them.
  */
 export const checkMasters = (projects, defaultIndex = 0) => {
   const base = projects[defaultIndex];
@@ -291,6 +291,9 @@ export const checkMasters = (projects, defaultIndex = 0) => {
     if (off.length) { problems.push({ gid: gi, name: g.name, kind: 'points', masters: off }); return null; }
     return { gid: gi, ids, composite: false };
   });
+  // a glyph of parts stays when one of its parts does: the places and the width of a bold ơ don't go with a regular o
+  const stays = (g) => g.components?.some(c => base.glyphs[c.glyph] && !base.glyphs[c.glyph].removed && !matches[c.glyph]);
+  for (let more = true; more;) { more = false; matches.forEach((m, gid) => { if (m?.composite && stays(base.glyphs[gid])) { matches[gid] = null; problems.push({ gid, name: base.glyphs[gid].name, kind: 'parts', masters: [] }); more = true; } }); }
   return { matches, problems, varying: matches.filter(Boolean).length };
 };
 
@@ -301,8 +304,7 @@ const atUpm = (p, upm) => {
   if (p.upm === upm) return p;
   const k = upm / p.upm; const s = (v) => Math.round(v * k);
   const each = (o, keys) => ({ ...o, ...Object.fromEntries(keys.filter(f => Number.isFinite(o[f])).map(f => [f, s(o[f])])) });
-  const raw = { ...p.raw };
-  if (raw.kern && !readLayout(raw.GPOS, 'GPOS').features.some(f => f.tag === 'kern')) { const own = kernToGpos(raw.kern, undefined, rightToLeftPairs(p.glyphs)); if (own) { raw.GPOS = mergeLayout('GPOS', raw.GPOS || null, own, { glyphOffset: 0 }); delete raw.kern; } }
+  const raw = { ...kernAsGpos(p.raw, rightToLeftPairs(p.glyphs)) };
   if (raw.GPOS) raw.GPOS = mergeLayout('GPOS', null, raw.GPOS, { glyphOffset: 0, scale: k });
   return { ...p, upm, raw, head: { ...p.head, unitsPerEm: upm }, hhea: each(p.hhea, ['ascender', 'descender', 'lineGap']), os2: each(p.os2, OS2_LENGTHS), post: each(p.post, ['underlinePosition', 'underlineThickness']),
     glyphs: p.glyphs.map(g => ({ ...g, advance: s(g.advance), contours: g.contours.map(c => c.map(pt => ({ ...pt, x: s(pt.x), y: s(pt.y) }))), components: g.components?.map(c => ({ ...c, dx: s(c.dx), dy: s(c.dy) })) })) };

@@ -207,7 +207,7 @@ const AnchorsMode = ({ project, apply, family, start = null }) => {
             <Button variant="ghost" size="sm" onClick={() => { apply(p => removeAnchorClass(p, cls.id), `Removed the group “${cls.name}”`); setClassId(null); }}><Trash2 size={14} /> Remove group</Button>
           </div>
           {problem && <p className="text-[11px] text-amber-700 dark:text-amber-400">{problem.message}</p>}
-          <div className="grid md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {[['marks', 'Marks', markNames, mark, setMarkSel, 'ু ূ ৃ or glyph names'], ['bases', cls.kind === 'mark' ? 'Marks they sit on' : 'Letters', baseNames, base, setBaseSel, cls.kind === 'mark' ? 'ু ্' : 'ক খ গ or কখগ']].map(([role, title, list, current, pick, ph]) => (
               <div key={role} className="space-y-1.5">
                 <div className="flex items-center gap-2">

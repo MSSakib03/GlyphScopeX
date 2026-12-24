@@ -5,13 +5,14 @@
 
 import { replaceGlyphs } from './edits';
 import { resolveContours, inkBounds, hasInk, uniName } from './project';
-import { sourceOf, setSource } from './source';
+import { metaOf, sourceOf, setSource } from './source';
 import { lineHits } from './contourOps';
 import { asLines, boundsOfContours, exactBounds, pointInPolygon, signedArea } from './outline';
 import { addNamed, formsOf, joiningType, madeFrom, makeJoiningForms } from './joining';
 import { scriptOf } from './scripts';
 import { NUKTA, SPACING, drawnMark, letterOf, markStyle, placeOf, spotFor } from './accentSpots';
-import { strokeWeight } from './conjunctBuilder';
+import { strokeWeight } from './stems';
+import { masterDrawnOut, masterProjects, mastersOf, setMasterGlyph } from './masters';
 
 const r = Math.round;
 const hex = (cp) => cp.toString(16).toUpperCase().padStart(4, '0');
@@ -139,16 +140,29 @@ export const ensureMark = (p, key) => {
   const m = MARKS[key]; const at = index(p); let gid = m.name ? at.name.get(m.name) : at.cp.get(m.cp); let q = p;
   if (gid === undefined) ({ project: q, gid } = addNamed(p, { name: m.name || uniName(m.cp), unicodes: m.cp ? [m.cp] : [], advance: m.cp ? 0 : r(p.upm * 0.3) }));
   if (inked(q, gid)) return { project: q, gid };
-  let fresh = null;
-  if (key === 'dot') { const size = Math.max(p.upm * 0.07, penOf(p) * 1.35); fresh = { contours: dotShape('diamond', size).map(c => c.map(pt => ({ ...pt, x: pt.x + r(p.upm * 0.15) }))), components: [] }; }
-  if (key === 'ring') { const pen = penOf(p); const size = Math.max(p.upm * 0.12, pen * 2.2); const at15 = (cs) => cs.map(c => c.map(pt => ({ ...pt, x: pt.x + r(p.upm * 0.15) }))); fresh = { contours: [...at15(dotShape('round', size)), ...at15(dotShape('round', size * 0.5)).map(c => [c[0], ...c.slice(1).reverse()])], components: [] }; }
+  const drawn = (pen) => {
+    if (key === 'dot') { const size = Math.max(p.upm * 0.07, pen * 1.35); return { contours: dotShape('diamond', size).map(c => c.map(pt => ({ ...pt, x: pt.x + r(p.upm * 0.15) }))), components: [] }; }
+    if (key === 'ring') { const size = Math.max(p.upm * 0.12, pen * 2.2); const at15 = (cs) => cs.map(c => c.map(pt => ({ ...pt, x: pt.x + r(p.upm * 0.15) }))); return { contours: [...at15(dotShape('round', size)), ...at15(dotShape('round', size * 0.5)).map(c => [c[0], ...c.slice(1).reverse()])], components: [] }; }
+    return null;
+  };
+  let fresh = drawn(penOf(p));
   const from = m.from ? at.cp.get(m.from) : undefined;
   if (inked(p, from)) { const b = inkBounds(p, from); fresh = { contours: [], components: [{ glyph: from, a: m.size, b: 0, c: 0, d: m.size, dx: r(-((b.xMin + b.xMax) / 2) * m.size + (m.cp ? 0 : p.upm * 0.15)), dy: 0 }] }; }
-  return fresh ? { project: replaceGlyphs(q, new Map([[gid, { ...q.glyphs[gid], ...fresh, edited: true }]])), gid } : { project: q, gid };
+  if (!fresh) return { project: q, gid };
+  q = replaceGlyphs(q, new Map([[gid, { ...q.glyphs[gid], ...fresh, edited: true }]])); // (one that goes with the pen is as heavy in every master as the letters there)
+  return { project: fresh.contours.length ? masterProjects(p).slice(1).reduce((acc, mp, i) => setMasterGlyph(acc, gid, mastersOf(p).masters[i].name, { contours: drawn(penOf(mp)).contours }), q) : q, gid };
 };
 /** Draw the dot again in another shape or size (without a shape the drawing it has is made larger or smaller); every letter follows. */
 export const setDot = (p, { shape, size }) => {
-  const { project, gid } = ensureMark(p, 'dot'); const g = project.glyphs[gid];
+  const { project, gid } = ensureMark(p, 'dot'); const q = dotIn(project, gid, { shape, size }); const old = inkBounds(project, gid); if (!old) return q;
+  // in a master with a dot of its own: the same one, as much larger or smaller as its dot was before
+  return mastersOf(q).masters.reduce((acc, { name }) => {
+    if (!metaOf(project.glyphs[gid]).masters?.[name]) return acc; const own = masterDrawnOut(project, gid, name); const b = own && exactBounds(own.contours); if (!b) return acc; const k = (b.yMax - b.yMin) / ((old.yMax - old.yMin) || 1);
+    const there = { ...project, glyphs: project.glyphs.map((x, i) => (i === gid ? { ...x, contours: own.contours, components: [], advance: own.advance } : x)) }; return setMasterGlyph(acc, gid, name, { contours: dotIn(there, gid, { shape, size: size * k }).glyphs[gid].contours, advance: own.advance });
+  }, q);
+};
+const dotIn = (project, gid, { shape, size }) => {
+  const g = project.glyphs[gid];
   if (!shape) {
     const cs = resolveContours(project, gid); const b = exactBounds(cs); if (!b || b.yMax <= b.yMin) return project; const k = size / (b.yMax - b.yMin); const cx = (b.xMin + b.xMax) / 2; const cy = (b.yMin + b.yMax) / 2;
     return replaceGlyphs(project, new Map([[gid, { ...g, contours: cs.map(c => c.map(pt => ({ ...pt, x: r(cx + (pt.x - cx) * k), y: r(cy + (pt.y - cy) * k) }))), components: [], edited: true, instructions: null, vars: null }]]));
@@ -232,8 +246,8 @@ export const layoutBuilt = (p, built, at = index(p)) => {
 
 /**
  * What a letter has of its own, kept in meta.built: the marks' places (dx, dy), and its room: how far all of it stands to the
- * right of where it would (`shift`), and how much wider it is (`wider`). In a Bold or Italic made from a font, `off` is how far each
- * mark is from where it would be put there. All that is made again keeps it.
+ * right of where it would (`shift`), and how much wider it is (`wider`). In a Bold or Italic made from a font, and in projects from before the
+ * marks were placed as they are now, `off` is how far each mark is from where it would be put. All that is made again keeps it.
  */
 const ownKept = ({ dx, dy, shift, wider, off }) => ({ ...(dx ? { dx } : {}), ...(dy ? { dy } : {}), ...(shift ? { shift } : {}), ...(wider ? { wider } : {}), ...(off ? { off } : {}) });
 const placeBuilt = (p, built, at) => {
@@ -262,7 +276,7 @@ export const buildLetters = (p, cps, { forms = true, redo = false } = {}) => {
   shapes.forEach(add);
   const keys = new Set(); how.forEach((h) => { if (h.mark) keys.add(h.mark); if (h.narrow) keys.add(h.narrow.mark); if (h.also) keys.add(h.also.mark); }); keys.forEach((k) => { q = ensureMark(q, k).project; });
   if (forms) { const join = [...how.keys(), ...shapes].filter(cp => joiningType(cp) !== 'U'); if (join.length) q = makeJoiningForms(q, join).project; }
-  const at = index(q); let built = 0; const grown = q !== p; q = { ...q, glyphs: q.glyphs.slice() }; const kept = []; const waits = new Set();
+  const at = index(q); let then = null; const sidesOf = (i) => { const { shift, wider } = roomOf(p, i, then ||= index(p)); return { shift, wider }; }; let built = 0; const grown = q !== p; q = { ...q, glyphs: q.glyphs.slice() }; const kept = []; const waits = new Set();
   how.forEach((h, cp) => {
     const letter = q.glyphs[at.cp.get(cp)].name;
     ['', ...(forms ? formsOf(cp) : [])].forEach((form) => {
@@ -273,7 +287,7 @@ export const buildLetters = (p, cps, { forms = true, redo = false } = {}) => {
       if (own(q, q.glyphs[gid]) && !(redo === true || (redo && redo.has(q.glyphs[gid].name)))) { kept.push(q.glyphs[gid].name); return; }
       const mark = use.n ? findMark(at, use) : undefined; const was = q.glyphs[gid].meta?.built;
       const second = use.also && { ...use.also, mark: MARKS[use.also.mark].name };
-      const plan = { base: at.name.has(baseName) ? baseName : base, ...(use.n ? { mark: mark === undefined ? null : q.glyphs[mark].name, n: use.n } : {}), at: use.at, ...(use.stacked ? { stacked: use.stacked } : {}), ...(second ? { also: second } : {}), ...(h.shape && !['beh', 'noon', 'yeh'].includes(h.shape) ? { over: 'head' } : {}), ...(use.at === 'on' ? { ref: base } : {}), ...(was && was.at === use.at ? ownKept(was) : {}), ...(h.shape || (was && was.at === use.at && !was.ink && (was.dx || was.dy)) ? {} : { ink: true }) };
+      const plan = { base: at.name.has(baseName) ? baseName : base, ...(use.n ? { mark: mark === undefined ? null : q.glyphs[mark].name, n: use.n } : {}), at: use.at, ...(use.stacked ? { stacked: use.stacked } : {}), ...(second ? { also: second } : {}), ...(h.shape && !['beh', 'noon', 'yeh'].includes(h.shape) ? { over: 'head' } : {}), ...(use.at === 'on' ? { ref: base } : {}), ...(was && was.at === use.at ? ownKept({ ...was, ...sidesOf(gid) }) : {}), ...(h.shape || (was && was.at === use.at && !was.ink && (was.dx || was.dy)) ? {} : { ink: true }) };
       if (!inked(q, at.name.get(plan.base))) { waits.add(String.fromCodePoint(shape)); return; }
       if (use.n && !inked(q, mark)) { waits.add(markLabel(use)); return; }
       const g = putBuilt(q, gid, plan, at); if (g) { q.glyphs[gid] = g; built++; } // at once, for the letters made from this one
@@ -299,26 +313,31 @@ export const buildOwn = (p, { to, base, mark, n = 1, at: where = 'above', redo =
 export const nudgeMarks = (p, gid, dx, dy, { all = false } = {}) => {
   const me = p.glyphs[gid]?.meta?.built; if (!me) return p;
   const at = index(p); const changes = new Map();
-  p.glyphs.forEach((g, i) => { const b = g.meta?.built; if (!b || g.removed || !(i === gid || (all && b.base === me.base && b.at === me.at))) return; const n = putBuilt(p, i, { ...b, dx: r(dx) || undefined, dy: r(dy) || undefined }, at); if (n) changes.set(i, n); });
+  p.glyphs.forEach((g, i) => { const b = g.meta?.built; if (!b || g.removed || !(i === gid || (all && b.base === me.base && b.at === me.at))) return;
+    // (they go as far as is asked from where they stand, in a project from before too)
+    const to = { ...withRoom(b, roomOf(p, i, at)), dx: r(dx) || undefined, dy: r(dy) || undefined }; const room = roomFor(p, to, g.components.map((c, k) => (k ? { ...c, dx: c.dx + r(dx) - (b.dx || 0), dy: c.dy + r(dy) - (b.dy || 0) } : c)), 0, at); const n = putBuilt(p, i, room ? { ...to, off: room.off } : to, at); if (n) changes.set(i, n); });
   return changes.size ? replaceGlyphs(p, changes) : p;
 };
 /** How far marks stand off the letters, and from each other, in the whole font. */
 export const setMarkStyle = (p, patch) => rebuild(setSource(p, { settings: { ...sourceOf(p).settings, marks: { ...markStyle(p), ...patch } } }), () => true, p);
 
-/** The room a letter has of its own ({ shift, wider }): what is kept of it, or in projects from before that was kept, what it stands off its parts' places. */
+/** How parts that stand somewhere, and a width, differ from what `built` gives: { shift, wider, off }, as kept in meta.built; null when they are other parts. */
+const roomFor = (p, built, components, advance, at) => {
+  const lay = layoutBuilt(p, built, at); const parts = lay?.components; if (parts?.length !== components.length || components.some((c, i) => ['glyph', 'a', 'b', 'c', 'd'].some(k => c[k] !== parts[i][k]))) return null;
+  const x = components[0].dx - parts[0].dx; const y = components[0].dy - parts[0].dy; const off = components.slice(1).map((c, i) => [c.dx - parts[i + 1].dx - x, c.dy - parts[i + 1].dy - y]);
+  return { shift: x, wider: advance - lay.advance, off: off.some(o => o[0] || o[1]) ? off : undefined };
+};
+/** The room a letter has of its own ({ shift, wider, off }): what it stands off its parts' places. Projects from before that was kept don't tell of it, and there marks can stand elsewhere than they would be put now. */
 const roomOf = (p, gid, at) => {
-  const g = p.glyphs[gid]; const b = g?.meta?.built; const none = { shift: 0, wider: 0 }; if (!b || g.contours?.length || !g.components?.length) return none;
-  if (b.shift || b.wider) return { shift: b.shift || 0, wider: b.wider || 0 };
-  const lay = placeBuilt(p, b, at); const parts = lay?.components; if (parts?.length !== g.components.length) return none; const shift = g.components[0].dx - parts[0].dx;
-  return g.components.every((c, i) => c.glyph === parts[i].glyph && c.dx === parts[i].dx + shift && c.dy === parts[i].dy) ? { shift, wider: g.advance - lay.advance } : none;
+  const g = p.glyphs[gid]; const b = g?.meta?.built; const kept = { shift: b?.shift || 0, wider: b?.wider || 0, off: b?.off }; if (!b || g.contours?.length || !g.components?.length) return kept;
+  const room = roomFor(p, b, g.components, g.advance, at); return room ? { ...room, wider: g.advance ? room.wider : kept.wider } : kept;
 };
 /** A font made from another in one go: its built letters stand as they are now, and from there they follow their parts. */
 export const settleBuilt = (p) => {
   if (!p.glyphs.some(g => g.meta?.built && !g.removed)) return p; const at = index(p); let glyphs = null;
   p.glyphs.forEach((g, i) => {
-    const b = g.meta?.built; if (!b || g.removed || g.contours?.length || !g.components?.length) return; const lay = layoutBuilt(p, b, at); if (lay?.components.length !== g.components.length || g.components.some((c, k) => c.glyph !== lay.components[k].glyph)) return;
-    const shift = g.components[0].dx - lay.components[0].dx; const wider = g.advance - lay.advance; const off = g.components.slice(1).map((c, k) => [c.dx - lay.components[k + 1].dx - shift, c.dy - lay.components[k + 1].dy]);
-    glyphs ||= p.glyphs.slice(); glyphs[i] = { ...g, meta: { ...g.meta, built: { ...b, shift: shift || undefined, wider: wider || undefined, off: off.some(([x, y]) => x || y) ? off : undefined } } };
+    const b = g.meta?.built; if (!b || g.removed || g.contours?.length || !g.components?.length) return; const room = roomFor(p, b, g.components, g.advance, at); if (!room) return;
+    glyphs ||= p.glyphs.slice(); glyphs[i] = { ...g, meta: { ...g.meta, built: { ...b, shift: room.shift || undefined, wider: room.wider || undefined, off: room.off } } };
   });
   return glyphs ? { ...p, glyphs } : p;
 };
@@ -328,8 +347,7 @@ const rebuild = (p, which, was) => {
   const redo = (i) => { // the letter it is made from first: its marks go on what that has become
     const g = q.glyphs[i]; const b = g?.meta?.built; if (!b || seen.has(i) || g.removed || g.contours?.length || !which(b)) return;
     seen.add(i); redo(at.name.get(b.base)); redo(at.name.get(b.mark));
-    const room = b.shift || b.wider || was.glyphs[i]?.meta?.built !== b ? b : roomOf(was, i, then ||= index(was));
-    const n = putBuilt(q, i, room !== b && (room.shift || room.wider) ? { ...b, shift: room.shift || undefined, wider: room.wider || undefined } : b, at); if (n && (n.advance !== g.advance || JSON.stringify(n.components) !== JSON.stringify(g.components))) { q.glyphs[i] = n; changed = true; }
+    const n = putBuilt(q, i, was.glyphs[i]?.meta?.built === b ? withRoom(b, roomOf(was, i, then ||= index(was))) : b, at); if (n && (n.advance !== g.advance || JSON.stringify(n.components) !== JSON.stringify(g.components))) { q.glyphs[i] = n; changed = true; }
   };
   p.glyphs.forEach((_, i) => redo(i));
   return changed ? q : p;
@@ -338,9 +356,9 @@ const rebuild = (p, which, was) => {
  * How a built letter whose parts were changed by hand is made from now on: marks that were all moved
  * by the same amount keep that as their place; anything else (a part added, turned, taken away)
  * leaves the letter on its own (null). The letter moved as a whole is no change of its marks.
- * `room`: what it stands off the places its parts give it, from now on.
+ * `withRoom`: with what it stands off the places its parts give it, from now on.
  */
-const withRoom = (built, had, shift, wider) => ((built.shift || 0) === shift && (built.wider || 0) === wider && !((had.shift || had.wider) && !(built.shift || built.wider)) ? built : { ...built, shift: shift || undefined, wider: wider || undefined });
+const withRoom = (built, { shift, wider, off }) => ((built.shift || 0) === shift && (built.wider || 0) === wider && String(built.off || '') === String(off || '') ? built : { ...built, shift: shift || undefined, wider: wider || undefined, off });
 const partsMoved = (was, now, built) => {
   const same = was.length === now.length && now.length > 0 && now.every((c, i) => { const o = was[i]; return c.glyph === o.glyph && c.a === o.a && c.b === o.b && c.c === o.c && c.d === o.d; }); if (!same) return null;
   const by = now.map((c, i) => [c.dx - was[i].dx, c.dy - was[i].dy]); const [bx, by0] = by[0]; const marks = by.slice(1).map(([x, y]) => [x - bx, y - by0]); if (!marks.length) return built;
@@ -354,9 +372,45 @@ const spacedToo = (prev, next, was, g) => {
   const [d] = by; const i = g.components[0].glyph; const wide = prev.glyphs[i].advance;
   return g.advance !== (was.advance === wide ? next.glyphs[i].advance : was.advance + d) || g.components.some((c, k) => c.dx !== was.components[k].dx + (k ? d : 0));
 };
-/** After a change: letters whose shape or mark was redrawn get their marks set again; one redrawn by hand is on its own, and marks moved by hand stay where they were put, as do side bearings set by hand. */
+/** After a change, in every master: letters whose shape or mark was redrawn get their marks set again; one redrawn by hand is on its own, and marks moved by hand stay where they were put, as do side bearings set by hand. */
 export const followBuilt = (prev, next) => {
   if (!prev || prev.glyphs === next.glyphs || !next.glyphs.some(g => g.meta?.built && !g.removed)) return next;
+  const q = followMain(prev, next); return mastersOf(q).masters.reduce((acc, { name }) => followThere(prev, acc, name), q);
+};
+const sameOutline = (a, b) => a === b || (a.length === b.length && a.every((c, i) => c.length === b[i].length && c.every((q, k) => { const o = b[i][k]; return q.x === o.x && q.y === o.y && !!q.on === !!o.on && !!q.cubic === !!o.cubic; })));
+const samePlaces = (a = [], b = []) => a === b || (a.length === b.length && a.every((c, i) => c.glyph === b[i].glyph && c.dx === b[i].dx && c.dy === b[i].dy));
+/**
+ * The same in another master, from the drawings there: how a letter is made is told once for the whole font, but where its
+ * marks stand and how wide it is are its own there. One that still has the main master's places there (nobody has
+ * set it there) is put together anew; any other keeps what it stands off the places its parts gave it there.
+ */
+const followThere = (prev, next, name) => {
+  const views = (p) => { const i = mastersOf(p).all.findIndex(m => m.name === name); return i < 0 ? null : masterProjects(p)[i]; };
+  const then = views(prev); const now = views(next); const was = (i) => then?.glyphs[i]; const mine = { ...now, glyphs: now.glyphs.slice() }; const at = index(now); let old = null; let q = next;
+  // what is drawn in another way than it was there
+  const moved = new Set(); now.glyphs.forEach((g, i) => { const a = was(i); if (a !== g && !g.removed && !(a && a.advance === g.advance && sameOutline(a.contours, g.contours) && samePlaces(a.components, g.components))) moved.add(i); });
+  const asked = new Set(moved); for (let more = true; more;) { more = false; now.glyphs.forEach((g, i) => { if (!moved.has(i) && g.components?.some(c => moved.has(c.glyph))) { moved.add(i); more = true; } }); }
+  const style = JSON.stringify(markStyle(prev)) !== JSON.stringify(markStyle(next)); const how = ({ shift, wider, off, ...b }) => JSON.stringify(b); // eslint-disable-line no-unused-vars
+  const seen = new Set();
+  const redo = (i) => {
+    const g = now.glyphs[i]; const b = g?.meta?.built; if (!b || seen.has(i) || g.removed || g.contours?.length || !g.components?.length) return; seen.add(i);
+    const parts = [b.base, b.mark, b.ref, b.also?.mark].map(n => at.name.get(n)).filter(n => n !== undefined); parts.forEach(redo);
+    const own = next.glyphs[i].meta?.masters?.[name]; if (own?.other) return; const main = next.glyphs[i]; const before = prev.glyphs[i]; const had = before?.meta?.masters?.[name]; const b0 = before?.meta?.built;
+    const bare = (o, x) => !o?.parts || (o.advance === x.advance && x.components?.length === o.parts.length && o.parts.every((c, k) => c.dx === x.components[k].dx && c.dy === x.components[k].dy));
+    const touched = parts.some(n => moved.has(n)); const again = style || !b0 || how(b0) !== how(b);
+    if (then && !touched && !again && !(!own?.parts && asked.has(i))) return;
+    if (own?.parts && (!then || (own !== had && !(touched && !spacedToo(then, now, then.glyphs[i], g))))) return; // set there in this step, or as the font that came as this master has it
+    let lay;
+    if (!b0 || !then || bare(had, before)) lay = placeBuilt(mine, b, at);
+    else { const room = roomFor(then, b0, then.glyphs[i].components, then.glyphs[i].advance, old ||= index(then)); if (!room) return; lay = placeBuilt(mine, { ...b, ...room }, at); }
+    if (!lay || (lay.advance === g.advance && samePlaces(lay.components, g.components))) return;
+    if (lay.components.length !== main.components?.length) return;
+    mine.glyphs[i] = { ...g, components: lay.components, advance: lay.advance }; moved.add(i); q = setMasterGlyph(q, i, name, { contours: [], advance: lay.advance, parts: lay.components });
+  };
+  now.glyphs.forEach((_, i) => redo(i));
+  return q;
+};
+const followMain = (prev, next) => {
   const changed = new Set(); let loose = null; const byHand = [];
   next.glyphs.forEach((g, i) => {
     const was = prev.glyphs[i]; if (was === g) return;
@@ -372,10 +426,10 @@ export const followBuilt = (prev, next) => {
     const had = roomOf(prev, i, then); let built;
     if (g.components.some(c => changed.has(next.glyphs[c.glyph]?.name))) {
       if (!had.shift && !had.wider && !spacedToo(prev, next, was, g)) return; const lay = layoutBuilt(next, g.meta.built, now); if (!lay) return;
-      built = withRoom(g.meta.built, had, g.components[0].dx - lay.components[0].dx, g.advance - lay.advance);
+      built = withRoom(g.meta.built, { shift: g.components[0].dx - lay.components[0].dx, wider: g.advance - lay.advance, off: had.off }); if (built === g.meta.built && (had.shift || had.wider)) built = { ...built }; // (told now, so that rebuild doesn't look at how it was)
     } else {
       built = partsMoved(was.components, g.components, g.meta.built);
-      built &&= withRoom(built, had, had.shift + g.components[0].dx - was.components[0].dx, had.wider + g.advance - was.advance);
+      built &&= withRoom(built, roomFor(next, built, g.components, g.advance, now) || { ...had, shift: had.shift + g.components[0].dx - was.components[0].dx, wider: had.wider + g.advance - was.advance });
     }
     if (built !== g.meta.built) (loose = loose || new Map()).set(i, built ? { ...g, meta: { ...g.meta, built } } : free());
   });

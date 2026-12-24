@@ -2,7 +2,7 @@
 // same design in one project. Each glyph keeps one outline per master; masters with matching
 // points vary between each other and make a variable font.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { Plus, Trash2, Wand2, Sparkles, Upload } from 'lucide-react';
@@ -18,6 +18,14 @@ import { fieldCls, labelCls } from './styles';
 
 const parseCff = (b) => opentype.parse(b);
 const AXES = Object.entries(AXIS_NAMES);
+
+/** Why a glyph could not be matched. */
+const LEFT = {
+  points: 'the outlines have different numbers or kinds of points. Give both the same ones.',
+  letters: 'the letters they are made of have different points in the two masters. Match those letters first.',
+  hand: 'drawn by hand there, so the drawing was left alone.',
+  far: 'the drawing there is not what the letters give now, so it may be your own and was left alone.',
+};
 
 /** A master's name, to be typed over: Enter or leaving the field gives it, Esc puts the old one back. */
 const NameField = ({ name, onName }) => {
@@ -38,9 +46,11 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
   const typed = String(value).trim() === '' ? NaN : Number(value);
   const fits = Number.isFinite(typed) && !(typed < min) && !(typed > max);
   const [source, setSource] = useState(null); // { project, file }
-  const [busy, setBusy] = useState(false);
+  const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const [busy, setBusy] = useState(false); const [building, setBuilding] = useState(false);
   const [ask, setAsk] = useState(null); // { at, gids }: glyphs that would stay the same, while the person decides
   const asking = ask?.at === project ? ask.gids : null; // after a change they are others
+  const [left, setLeft] = useState(null); // { m, why: { reason: gids } }: what “Match points” could not match
   const fresh = !info.axes.some(a => a.tag === tag); // nobody uses this axis yet: say where the main master stands on it
   const [mainAt, setMainAt] = useState({}); const main = mainAt[tag] ?? mainPlace(project, tag);
   /** A change that can be refused (a name or place that is taken): the reason is said, and nothing changes. */
@@ -74,14 +84,24 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
     try { const [face] = await decodeFontFile(await file.arrayBuffer()); const p = await openProject(face.buffer, { parseCff, fileName: file.name }); setSource({ project: p, file: file.name }); if (name === 'Bold') setName(familyName(p) === familyName(project) ? (p.names.find(n => n.nameID === 2)?.value || name) : name); }
     catch (err) { toast.error(`Could not open ${file.name}: ${err.message}`); }
   };
-  const matchAll = async (m) => {
-    const id = 'match-points'; toast.loading(`Matching the points of ${m}…`, { id }); await new Promise((ok) => { setTimeout(ok, 30); }); // (many conjuncts take a few seconds)
-    let fixed = 0; const built = status[m].differs.filter(gid => project.glyphs[gid].components?.length).length;
-    apply((p) => status[m].differs.filter(gid => !project.glyphs[gid].components?.length).reduce((acc, gid) => { const r = matchGlyph(acc, gid, m); if (r.ok) fixed++; return r.project; }, p), `Matched the points of ${m}`);
-    setTimeout(() => toast(`${plural(fixed, 'glyph')} of ${status[m].differs.length} now match.${built ? ` ${plural(built, 'glyph')} ${built === 1 ? 'is' : 'are'} built from other parts there: build ${built === 1 ? 'it' : 'them'} from the same parts in both.` : ''}`, { id, duration: built ? 8000 : 4000 }), 0);
+  /** Match the glyphs that differ in a master, or only `gids`, then built from their letters whatever stands there. */
+  const matchAll = async (m, gids = null) => {
+    const id = 'match-points'; const list = (gids || status[m].differs).filter(gid => !project.glyphs[gid].components?.length); const say = (i) => toast.loading(`Matching the points of ${m}… ${Math.round((i / Math.max(1, list.length)) * 100)}%`, { id }); setBusy(true); say(0); await new Promise((ok) => { setTimeout(ok, 30); });
+    if (!live.current) { toast.dismiss(id); return; } let fixed = 0; const made = []; const why = {}; const built = gids ? 0 : status[m].differs.length - list.length;
+    const one = (p, gid) => { const g = p.glyphs[gid]; if (!g || g.name !== project.glyphs[gid].name || !g.meta?.masters?.[m]) return p; const r = matchGlyph(p, gid, m, { anyway: !!gids }); if (r.ok) fixed++; else (why[r.why] ||= []).push(gid); if (r.made) made.push(g.meta.conjunct.text); return r.project; };
+    try {
+      // a few at a time, so that the page goes on (many conjuncts take a few seconds)
+      let done = project; let from = performance.now();
+      for (let i = 0; i < list.length; i++) { done = one(done, list[i]); if (performance.now() - from > 60) { say(i + 1); await new Promise((ok) => { setTimeout(ok); }); if (!live.current) { toast.dismiss(id); return; } from = performance.now(); } }
+      apply((p) => { if (p === project) return done; fixed = 0; made.length = 0; Object.keys(why).forEach(k => delete why[k]); return list.reduce(one, p); }, `Matched the points of ${m}`); // (changed meanwhile: from what it is now)
+      setLeft(Object.keys(why).length ? { m, why } : null);
+    } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`, { id }); return; } finally { setBusy(false); }
+    setTimeout(() => toast(`${plural(fixed, 'glyph')} of ${gids ? list.length : status[m].differs.length} now match.${made.length ? ` ${plural(made.length, 'conjunct')} ${made.length === 1 ? 'was' : 'were'} built again: ${made.slice(0, 8).join(' ')}${made.length > 8 ? '…' : ''}` : ''}${built ? ` ${plural(built, 'glyph')} ${built === 1 ? 'is' : 'are'} built from other parts there: build ${built === 1 ? 'it' : 'them'} from the same parts in both.` : ''}`, { id, duration: built || made.length ? 8000 : 4000 }), 0);
   };
+  const unmatched = left && status[left.m] ? Object.entries(left.why).map(([k, l]) => [k, l.filter(gid => status[left.m].differs.includes(gid))]).filter(([, l]) => l.length) : []; // (those mended since are gone)
+  const labelOf = (i) => { const g = project.glyphs[i]; return g.meta?.conjunct?.text || (g.unicodes[0] > 32 ? String.fromCodePoint(g.unicodes[0]) : g.name); };
   const build = async (anyway = false) => {
-    setBusy(true); setAsk(null);
+    setBusy(true); setBuilding(true); setAsk(null);
     await new Promise((ok) => { setTimeout(ok, 30); }); // the button says so first
     try {
       const stay = stayingGlyphs(project);
@@ -90,7 +110,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
       if (!(await onOpenProject(vf, { name: `${familyName(project)} Variable` }))) return;
       toast.success(`The variable font is open as a new project${stay.length ? `; ${plural(stay.length, 'glyph')} ${stay.length === 1 ? 'stays' : 'stay'} as in ${info.mainName} in every style` : ''}. To change a master, draw it here and make the font again.`, { duration: 8000 });
     } catch (err) { toast.error(err.message); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setBuilding(false); }
   };
 
   return (
@@ -101,12 +121,22 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
             <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Masters</h3>
             <p className="text-xs text-gray-500 dark:text-gray-400">Other weights or widths of this design. Switch master at the bottom of a text tab to draw it. Glyphs whose points match in every master vary smoothly in the variable font.</p>
           </div>
-          {info.masters.length > 0 && <Button size="sm" onClick={() => build()} disabled={busy}><Sparkles size={14} /> {busy ? 'Building…' : 'Make the variable font'}</Button>}
+          {info.masters.length > 0 && <Button size="sm" onClick={() => build()} disabled={busy}><Sparkles size={14} /> {building ? 'Building…' : 'Make the variable font'}</Button>}
         </div>
         {asking && (
           <div role="alert" className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 space-y-2 text-xs text-amber-900 dark:text-amber-200">
-            <p>{plural(asking.length, 'glyph')} will stay as in {info.mainName} in every style, because {asking.length === 1 ? 'its' : 'their'} points or parts differ between the masters or no other master has {asking.length === 1 ? 'it' : 'them'}: {asking.slice(0, 12).map(i => (project.glyphs[i].unicodes[0] > 32 ? String.fromCodePoint(project.glyphs[i].unicodes[0]) : project.glyphs[i].name)).join(' ')}{asking.length > 12 ? '…' : ''} The other letters change beside {asking.length === 1 ? 'it' : 'them'}.</p>
+            <p>{plural(asking.length, 'glyph')} will stay as in {info.mainName} in every style, because {asking.length === 1 ? 'its' : 'their'} points or parts differ between the masters or no other master has {asking.length === 1 ? 'it' : 'them'}: {asking.slice(0, 12).map(labelOf).join(' ')}{asking.length > 12 ? '…' : ''} The other letters change beside {asking.length === 1 ? 'it' : 'them'}.</p>
             <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => onShowGlyphs(asking)}>Show {asking.length === 1 ? 'it' : 'them'}</Button><Button size="sm" onClick={() => build(true)}>Make it anyway</Button><Button size="sm" variant="ghost" onClick={() => setAsk(null)}>Not now</Button></div>
+          </div>
+        )}
+        {unmatched.length > 0 && (
+          <div role="status" className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 space-y-2 text-xs text-amber-900 dark:text-amber-200">
+            <p>These still differ in {left.m}, and stay as in {info.mainName} in the variable font:</p>
+            <ul className="space-y-1.5">{unmatched.map(([k, l]) => (
+              <li key={k}><b>{l.slice(0, 20).map(labelOf).join(' ')}{l.length > 20 ? '…' : ''}</b>: {LEFT[k]} <button type="button" onClick={() => onShowGlyphs(l)} className="underline">Show {l.length === 1 ? 'it' : 'them'}</button>
+                {(k === 'hand' || k === 'far') && <> · <button type="button" disabled={busy} onClick={() => matchAll(left.m, l)} className="underline">Build {l.length === 1 ? 'it' : 'them'} from {l.length === 1 ? 'its' : 'their'} letters there</button></>}</li>
+            ))}</ul>
+            <Button size="sm" variant="ghost" onClick={() => setLeft(null)}>Close</Button>
           </div>
         )}
         <ul className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -123,7 +153,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
                   <span className="text-green-700 dark:text-green-400">{status[m.name].same.length} match</span>
                   {status[m.name].differs.length > 0 && <button type="button" onClick={() => onShowGlyphs(status[m.name].differs)} className="text-amber-700 dark:text-amber-300 hover:underline">{status[m.name].differs.length} differ</button>}
                   {status[m.name].none.length > 0 && <button type="button" onClick={() => onShowGlyphs(status[m.name].none)} className="text-gray-500 dark:text-gray-400 hover:underline">{status[m.name].none.length} not drawn</button>}
-                  {status[m.name].differs.length > 0 && <Button size="sm" variant="outline" onClick={() => matchAll(m.name)}><Wand2 size={13} /> Match points</Button>}
+                  {status[m.name].differs.length > 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => matchAll(m.name)}><Wand2 size={13} /> Match points</Button>}
                   <button type="button" onClick={() => apply(p => removeMaster(p, m.name), `Removed the master ${m.name}`)} aria-label={`Remove the master ${m.name}`} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-red-600"><Trash2 size={14} /></button>
                 </span>
               )}

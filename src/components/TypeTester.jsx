@@ -10,7 +10,8 @@ import { NOTDEF_FAMILY, notdefFont, loadNotdefFace } from '../utils/notdefFont';
 import { faceId, registeredFaces, instanceFaces, dropInstance, forgetClosedFonts, cacheFor, cached } from '../utils/testerFaces';
 import { isRtlParagraph } from '../utils/scriptRuns';
 import { ownSample, sampleTexts } from '../utils/specimen';
-import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES } from '../utils/typeTester';
+import { glyphIdOf } from '../utils/codepoints';
+import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES, colorNote, hasFlatColors } from '../utils/typeTester';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -191,7 +192,7 @@ const textToPath = (font, text, fontSize, x, baselineY, align, coords) => {
   } catch (e) {
     console.warn('Shaped outline failed, using unshaped layout:', e?.message);
     const scale = fontSize / font.unitsPerEm;
-    const glyphs = Array.from(text).filter(ch => !/\p{Default_Ignorable_Code_Point}/u.test(ch)).map(ch => getVariedGlyph(font, font.charToGlyph(ch), coords));
+    const glyphs = Array.from(text).filter(ch => !/\p{Default_Ignorable_Code_Point}/u.test(ch)).map(ch => getVariedGlyph(font, font.glyphs.get(glyphIdOf(font, ch.codePointAt(0))), coords));
     const advance = glyphs.reduce((sum, g) => sum + (g.advanceWidth || 0) * scale, 0);
     let cursor = place(advance);
     const d = glyphs.map(g => {
@@ -706,7 +707,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   const missingByFont = Object.fromEntries(fontList.map((f) => {
     const map = f.fontObj?.tables?.cmap?.glyphIndexMap;
     const built = (ch) => !!shaper && !drawnByBrowser(f) && cached(cacheFor(faceId(f)).chars, ch, () => { const { glyphs } = shaper.mod.layoutLine(shaper.hb, f.buffer, ch, { fontSize: 100 }); return glyphs.length > 0 && glyphs.every(g => g.id !== 0); }, Infinity);
-    return [f.id, map ? missingChars(shownText, ch => map[ch.codePointAt(0)] > 0 || built(ch)) : []];
+    return [f.id, map ? missingChars(shownText, ch => glyphIdOf(f.fontObj, ch.codePointAt(0)) > 0 || built(ch)) : []];
   }));
 
   const updateFontStyle = (index, key, value) => {
@@ -759,6 +760,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   const svgNoteRef = useRef(''); // what the last outlined SVG had to leave out
   const UNSHAPED_NOTE = 'The text shaper could not load, so the outlines leave out spacing, feature choices and colours.';
   const NO_PICTURES_NOTE = 'The pictures of this colour font are not made of plain colour layers (they are bitmaps, SVG or gradients), so they are left out of the outlines or show in one colour.';
+  const FLAT_NOTE = 'This font has shaded colours (gradients) and a flat version of them: the outlines are in the flat one.';
   /** Outlines of a line of a colour font: its layers in their colours, the rest in the text colour. */
   const colourLine = (f, coords, layout, { size, x, y, fill }) => {
     const colour = readColorFont(f.fontObj);
@@ -814,7 +816,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
             const layout = shapedLine(f, row.text, row.size, row.rtl);
             const x0 = startX(layout.width, w);
             if (!colorFonts.has(f.id)) { parts.push(shaper.mod.linePathData(shaper.hb, f.buffer, layout, { fontSize: row.size, coords, x: x0, baselineY: y })); return; }
-            if (!f.color) svgNoteRef.current = NO_PICTURES_NOTE;
+            if (!f.color) svgNoteRef.current = NO_PICTURES_NOTE; else if (hasFlatColors(f)) svgNoteRef.current = FLAT_NOTE;
             const group = colourLine(f, coords, layout, { size: row.size, x: x0, y, fill });
             body += opacity < 1 ? `<g opacity="${opacity}">${group.replaceAll(fill, `fill="${escapeXml(color)}"`)}</g>` : group;
           } else {
@@ -1162,7 +1164,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
             { value: 'text', label: 'Text', icon: Type, title: 'Live text with the font embedded' },
             { value: 'outline', label: 'Outlines', icon: SplinePointer, title: 'Outlines: the sample text needs no font (size labels stay as text)' },
           ]} />
-          {svgExportType === 'outline' && (shaperFailed || fontList.some(f => colorFonts.has(f.id) && !f.color)) && <p className="text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed">{shaperFailed ? UNSHAPED_NOTE : NO_PICTURES_NOTE}</p>}
+          {svgExportType === 'outline' && (shaperFailed || fontList.some(f => colorFonts.has(f.id) && colorNote(f))) && <p className="text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed">{shaperFailed ? UNSHAPED_NOTE : fontList.some(f => colorFonts.has(f.id) && !f.color) ? NO_PICTURES_NOTE : FLAT_NOTE}</p>}
         </div>
       </Section>
 

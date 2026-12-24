@@ -20,6 +20,7 @@ import { autoPair } from '../fontlab/engine/autoSides';
 import { kernFor, setKern, setKerning, glyphNamesIn } from '../fontlab/engine/kerning';
 import { readKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
 import { fieldCls } from './styles';
+import { sheetLetters } from './toolHelpers';
 
 const show = (name) => (name.startsWith('@kern1.') || name.startsWith('@kern2.') ? `@${name.slice(7)}` : name);
 const PAGE = 1000; // rows drawn at a time
@@ -82,7 +83,7 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }
   const [akReplace, setAkReplace] = useState(false);
   const [atWork, setAtWork] = useState(false);
   const autoKern = async () => {
-    const chars = [...new Set([...(akText ?? defaultLetters)].filter(c => c.trim()))];
+    const chars = [...new Set(sheetLetters(project, akText ?? defaultLetters).letters)];
     const gids = chars.map(c => project.glyphs.findIndex(g => !g.removed && g.unicodes.includes(c.codePointAt(0)))).filter(i => i >= 0);
     if (gids.length < 2) { toast.error(t('Type at least two letters the font has.')); return; }
     const pairs = gids.flatMap(a => gids.map(b => [a, b]));

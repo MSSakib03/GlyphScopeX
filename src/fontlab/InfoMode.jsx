@@ -95,7 +95,7 @@ const InfoForm = ({ project, apply }) => {
             <label key={label} className={checkRow}><input type="checkbox" className={checkCls} checked={!!(project.os2.fsSelection & bit)} onChange={(e) => apply((p) => { let sel = e.target.checked ? p.os2.fsSelection | bit : p.os2.fsSelection & ~bit; sel = (sel & (FS.BOLD | FS.ITALIC)) ? sel & ~FS.REGULAR : sel | FS.REGULAR; return setHead(setOS2(p, { fsSelection: sel }), { macStyle: (sel & FS.BOLD ? 1 : 0) | (sel & FS.ITALIC ? 2 : 0) }); }, `Turned ${e.target.checked ? 'on' : 'off'} ${label}`)} /> {label}</label>
           ))}
         </div>
-        <div className="grid sm:grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Field label="Vendor ID (4 letters)" maxLength={4} value={project.os2.achVendID?.trim()} onCommit={(v) => apply((p) => setOS2(p, { achVendID: (v || 'NONE').slice(0, 4).padEnd(4, ' ') }), 'Changed the vendor ID')} />
           <label className="block"><span className={labelCls}>Embedding</span>
             <select value={project.os2.fsType & 0xE} onChange={(e) => apply((p) => setOS2(p, { fsType: (p.os2.fsType & ~0xE) | Number(e.target.value) }), 'Changed the embedding permission')} className={cn(fieldCls, 'mt-0.5')}>
@@ -109,7 +109,7 @@ const InfoForm = ({ project, apply }) => {
 
       <div className={cn(panelCls, 'p-4 space-y-2')}>
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Credits and licence</h3>
-        <div className="grid sm:grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {NAME_FIELDS.map(([id, label]) => <Field key={id} label={label} value={n(id)} multiline={id === 0 || id === 13 || id === 10} maxLength={MAX_NAME} onCommit={(v) => apply((p) => setNames(p, { [id]: v }), `Changed the ${label.toLowerCase()}`)} />)}
         </div>
       </div>

@@ -2,6 +2,7 @@
 // so it can be previewed, printed / saved as PDF, or downloaded and opened anywhere.
 
 import { escapeXml } from './utils';
+import { glyphIdOf } from './codepoints';
 import { NOTDEF_FAMILY, notdefFont } from './notdefFont';
 import { SCRIPTS } from '../fontlab/engine/scripts';
 
@@ -92,11 +93,10 @@ export const sampleTexts = (font, mapped = mappedCharacters(font)) => {
 
 /** What a page starts with when the font can't write its usual `text`: the sample of the font's own script; null when it can. */
 export const ownSample = (font, text) => {
-  const map = font.tables?.cmap?.glyphIndexMap || {};
   // a letter of a font still being drawn may have a place and no shape yet
-  const drawn = (cp) => { const g = font.glyphs?.get?.(map[cp]); return !g || (g.path?.commands?.length ?? 1) > 0; };
+  const drawn = (cp) => { const id = glyphIdOf(font, cp); const g = id ? font.glyphs?.get?.(id) : null; return !g || (g.path?.commands?.length ?? 1) > 0; };
   const mapped = mappedCharacters(font);
-  if (coverage(text, new Set(Array.from(text, c => c.codePointAt(0)).filter(cp => mapped.has(cp) && drawn(cp)))) >= 0.95) return null;
+  if (coverage(text, new Set(Array.from(text, c => c.codePointAt(0)).filter(cp => (mapped.has(cp) || glyphIdOf(font, cp)) && drawn(cp)))) >= 0.95) return null;
   const shown = new Set([...mapped].filter(drawn));
   return sampleTexts(font, shown.size ? shown : mapped)[0].text || null;
 };

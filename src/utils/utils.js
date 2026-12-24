@@ -5,6 +5,7 @@ import { readGlyfTables, glyfShift, glyfVariator } from './glyfOutlines';
 import { readSfnt, writeSfnt } from '../fontlab/engine/sfnt';
 import { plainLetters } from '../fontlab/engine/tables/name';
 import { readCmap, writeCmap } from '../fontlab/engine/tables/cmap';
+import { hasSymbolMap } from './codepoints';
 
 export function cn(...inputs) { return twMerge(clsx(inputs)); }
 
@@ -496,6 +497,7 @@ const shiftPath = (path, glyf, index) => {
 const glyfOf = new WeakMap(); // font → its outline tables, for glyphs of a variable font
 const hardenFont = (font, buffer) => {
   exactFixed(font);
+  if (hasSymbolMap(buffer)) font.symbolMap = true; // see glyphIdOf
   let glyf = null;
   try { glyf = font.outlinesFormat === 'truetype' ? readGlyfTables(buffer) : null; } catch { /* damaged tables: outlines as opentype.js reads them */ }
   if (glyf) glyfOf.set(font, glyf);

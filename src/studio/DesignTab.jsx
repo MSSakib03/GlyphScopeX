@@ -11,6 +11,8 @@ import { loadPathOps } from '../fontlab/engine/pathops';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { hasInk, styleName } from '../fontlab/engine/project';
 import { HEADLINE_STYLES, LINED, headlineBand, headlineNow, makeSignWidths, restyleHeadline, setHeadline, signScripts } from '../fontlab/engine/headline';
+import { drawnOf, headlineMaker } from '../fontlab/engine/headStyle';
+import { placesAhead } from '../fontlab/engine/anchors';
 import { cycleRule, dropForms, edgeRule, letterGids, makeForms, makeWordForms } from '../fontlab/engine/variants';
 import { cascade, checkJoins, cursFromDrawings, fixJoins, hasCurs, joinGroups, justifyLine, makeKashida, setCurs } from '../fontlab/engine/joins';
 import { OPTICAL_KINDS, fixOvershoot, opticalCheck } from '../fontlab/engine/optical';
@@ -40,31 +42,23 @@ const PAGES = [
 const SAMPLE = { Beng: 'আমার বাংলা কলমি ফুল', Deva: 'नमस्ते सुंदर कमल', Guru: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ', Arab: 'السلام عليكم ورحمة', Latn: 'handwritten banana letters', Cyrl: 'красивые письма', Grek: 'καλλιγραφία' };
 const drawnBy = (p, text) => { const by = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && g.contours?.length) g.unicodes.forEach(cp => by.has(cp) || by.set(cp, i)); }); return [...text].map(c => by.get(c.codePointAt(0))).filter(i => i !== undefined).map(i => p.glyphs[i]); };
 
-const keptCache = new WeakMap();
-/** The font as it was drawn, before a headline style was used: where the headline runs is read from this one. */
-const asDrawn = (p) => {
-  if (!p.glyphs.some(g => g.meta?.headed)) return p;
-  if (!keptCache.has(p.glyphs)) keptCache.set(p.glyphs, setHeadline(p, { style: 'plain' }).project);
-  return keptCache.get(p.glyphs);
-};
-
 const Headline = ({ project, apply, ready, sample, family }) => {
   const t = useT(); const now = useMemo(() => headlineNow(project), [project]); const [style, setStyle] = useState(now); const it = HEADLINE_STYLES.find(s => s.id === style); const [amounts, setAmounts] = useState({}); const amount = amounts[style] ?? it.amount?.[1];
-  const drawn = useMemo(() => asDrawn(project), [project]); const band = useMemo(() => headlineBand(drawn), [drawn]); const some = useMemo(() => [cp => /[কমলनमਕ]/.test(String.fromCodePoint(cp)), cp => LINED.has(scriptOf(cp)) && isConsonant(scriptOf(cp), cp)].map(ok => drawn.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(ok)).slice(0, 3)).find(l => l.length) || [], [drawn]);
+  const drawn = useMemo(() => drawnOf(project), [project]); const band = useMemo(() => headlineBand(drawn), [drawn]); const some = useMemo(() => [cp => /[কমলनमਕ]/.test(String.fromCodePoint(cp)), cp => LINED.has(scriptOf(cp)) && isConsonant(scriptOf(cp), cp)].map(ok => drawn.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(ok)).slice(0, 3)).find(l => l.length) || [], [drawn]);
   const tiles = useMemo(() => (!ready || !band ? [] : HEADLINE_STYLES.map((s) => { const a = amounts[s.id] ?? s.amount?.[1]; return { ...s, items: some.map((g) => { let cs = null; if (s.id !== 'plain') try { cs = restyleHeadline(g.contours, g.advance, { ...band, upm: project.upm }, s.id, a); } catch { /* shown as drawn */ } return { advance: g.advance, contours: cs || g.contours }; }) }; })), [ready, band, some, amounts, project.upm]);
   const [busy, setBusy] = useState(null); const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const go = async () => { // a few letters at a time, so that the page never stops
     setBusy(0); await new Promise(ok => setTimeout(ok, 30));
     try {
-      const ids = project.glyphs.flatMap((g, i) => (!g.removed && g.contours?.length ? [i] : [])); let q = project; const done = new Set();
+      const ids = project.glyphs.flatMap((g, i) => (!g.removed && g.contours?.length ? [i] : [])); const put = headlineMaker(project, { style, amount }); const glyphs = project.glyphs.slice(); const done = new Set();
       for (let i = 0, step = 4; i < ids.length;) {
-        const from = Date.now(); const part = ids.slice(i, i + step); const was = q; q = setHeadline(q, { style, amount, gids: part }).project; part.forEach(k => q.glyphs[k] !== was.glyphs[k] && done.add(k)); i += part.length;
+        const from = Date.now(); const part = ids.slice(i, i + step); const got = put(part); got.forEach(([k, g]) => { glyphs[k] = g; done.add(k); }); i += part.length; placesAhead({ ...project, glyphs }, got.map(x => x[0]));
         const took = Date.now() - from; step = Math.max(1, Math.min(200, Math.round(step * (took < 20 ? 2 : took > 60 ? 0.5 : 1))));
         setBusy(i / ids.length); await new Promise(ok => setTimeout(ok)); if (!live.current) return;
       }
       setBusy(1); await new Promise(ok => setTimeout(ok, 30)); if (!live.current) return;
       // letters changed meanwhile are done from what they are now
-      const made = (p) => { const late = [...done].filter(k => p.glyphs[k] !== project.glyphs[k]); const r = { ...p, glyphs: p.glyphs.map((g, k) => (done.has(k) && g === project.glyphs[k] ? q.glyphs[k] : g)) }; return { project: late.length ? setHeadline(r, { style, amount, gids: late }).project : r, changed: done.size }; };
+      const made = (p) => { const late = [...done].filter(k => p.glyphs[k] !== project.glyphs[k]); const r = { ...p, glyphs: p.glyphs.map((g, k) => (done.has(k) && g === project.glyphs[k] ? glyphs[k] : g)) }; return { project: late.length ? setHeadline(r, { style, amount, gids: late }).project : r, changed: done.size }; };
       if (!done.size) { toast(t('Nothing changed.'), { id: 'design' }); return; }
       runTool(apply, made, `Headline: ${it.name}`, r => toast.success(`${plural(r.changed, 'glyph')} changed`, { id: 'design' }));
     } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`, { id: 'design' }); } finally { if (live.current) setBusy(null); }
@@ -235,7 +229,7 @@ const Poster = ({ project, family, name, sample }) => {
 
 const DesignTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOpenGlyph, onShowGlyphs, onOpenMasters, name }) => {
   const t = useT(); const [ready, setReady] = useState(false); useEffect(() => { let on = true; loadPathOps().then(() => on && setReady(true)).catch(() => toast.error('The shape tools could not load.')); return () => { on = false; }; }, []);
-  const has = useMemo(() => ({ band: !!headlineBand(asDrawn(project)) || LINED.has(mainScriptOf(project)), signs: signScripts(project).length > 0, joining: hasJoiningLetters(project) }), [project]); const pages = PAGES.filter(p => !p.when || has[p.when]); const page = pages.some(p => p.id === tab.page) ? tab.page : pages[0].id;
+  const has = useMemo(() => ({ band: !!headlineBand(project) || LINED.has(mainScriptOf(project)), signs: signScripts(project).length > 0, joining: hasJoiningLetters(project) }), [project]); const pages = PAGES.filter(p => !p.when || has[p.when]); const page = pages.some(p => p.id === tab.page) ? tab.page : pages[0].id;
   const script = mainScriptOf(project); const sample = SAMPLE[script] || drawnBy(project, project.glyphs.filter(g => g.unicodes[0]).map(g => String.fromCodePoint(g.unicodes[0])).join('')).slice(1, 12).map(g => String.fromCodePoint(g.unicodes[0])).join('') || 'Aa';
   const onOpen = (n) => { const gid = project.glyphs.findIndex(g => g.name === n && !g.removed); if (gid >= 0) onOpenGlyph(gid); }; const shared = { project, apply, ready, sample, family: compiled.family, buffer: compiled.buffer, gridNames, onOpen };
   const empty = !project.glyphs.some((g, i) => i && !g.removed && g.contours?.length);

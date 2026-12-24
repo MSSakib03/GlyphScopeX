@@ -18,6 +18,8 @@ import {
   loadComparePrefs, saveComparePrefs, COMPARE_DEFAULTS, COMPARE_SAMPLES, keyDifferences, sharedSample, inBlock,
 } from '../utils/compare';
 import { ownSample } from '../utils/specimen';
+import { glyphIdOf } from '../utils/codepoints';
+import { typedCodes } from '../utils/glyphSearch';
 
 // A combining mark on its own sits on a dotted circle; controls and spaces read as nothing
 const shownChar = (cp) => {
@@ -193,7 +195,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         try {
           rows = lines.map(line => {
             const lay = layoutLine(hb, f.buffer, line, { fontSize, coords });
-            return { width: lay.width, layout: lay, rtl: isRtlParagraph(line), missing: missingInLine(line, lay, ch => f.fontObj.charToGlyphIndex(ch) > 0) };
+            return { width: lay.width, layout: lay, rtl: isRtlParagraph(line), missing: missingInLine(line, lay, ch => glyphIdOf(f.fontObj, ch.codePointAt(0)) > 0) };
           });
         } catch (err) {
           console.error('Could not shape the text', err);
@@ -271,7 +273,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     const q = glyphQuery.trim();
     if (q) {
       const hexQ = q.replace(/^(u\+|0x)/i, '');
-      const chars = new Set(Array.from(q).map(c => c.codePointAt(0)));
+      const chars = typedCodes(q, list);
       list = list.filter(cp => chars.has(cp) || (/^[0-9a-f]{2,6}$/i.test(hexQ) && cp.toString(16).toUpperCase().padStart(4, '0').includes(hexQ.toUpperCase())));
     }
     if (glyphFilter === 'different') {
@@ -621,7 +623,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
           onClick={widthRatio ? () => showGlyphs('different') : undefined} title="Show the characters whose widths differ most"
         />
       </div>
-      <div className="grid lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
         <div className={cn('min-w-0', notes.length ? 'lg:col-span-3' : 'lg:col-span-5')}>{specimen}</div>
         {notes.length > 0 && <div className={cn(panelCls, 'lg:col-span-2 p-4 space-y-2')}>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">What differs</h3>
@@ -661,7 +663,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
           </tbody>
         </table>
       </div>
-      <div className="grid md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <TagDiff title="OpenType features" a={data.features[0]} b={data.features[1]} names={names} explain={(t) => (featureLabel(t) !== t ? featureLabel(t) : undefined)} />
         <TagDiff title="Scripts" a={data.scripts[0]} b={data.scripts[1]} names={names} />
       </div>
@@ -737,7 +739,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
               <Button variant="ghost" size="icon" onClick={() => setDetailCp(null)} title="Close (Esc)" autoFocus><X size={18} /></Button>
             </div>
           </div>
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <svg viewBox="0 0 300 300" className={cn(panelCls, 'w-full aspect-square')} role="img" aria-label="Both glyphs overlaid">{glyphPair(detailCp, 300, { side: false })}</svg>
             <svg viewBox="0 0 300 300" className={cn(panelCls, 'w-full aspect-square')} role="img" aria-label="Both glyphs side by side">{glyphPair(detailCp, 300, { side: true })}</svg>
           </div>
@@ -918,7 +920,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     return (
       <div className="space-y-4">
         {inline && <div className="flex flex-wrap items-center justify-end gap-2"><span className={fieldLabel}>Match the size by</span><div className="w-full sm:w-64">{matchControl}</div></div>}
-        <div className="grid lg:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           {panels.map(p => (
             <div key={p.i} className={cn(panelCls, 'p-3')}>
               <div className={cn('text-[11px] font-semibold mb-1 truncate', tone(p.i).text)}>{letter(p.i)} · {names[p.i]}</div>

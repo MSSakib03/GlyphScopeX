@@ -67,7 +67,7 @@ const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
         <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={onOpenFonts} />
       </label>
 
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Card accent icon={LayoutGrid} title="See and download glyphs" text="Every glyph of a font in a grid, by Unicode block. Search by character, code or name, look at one up close, and download SVG or PNG, sprite sheets, icon packs, subsets and webfont CSS.">
           <Action icon={FolderOpen} label="Open fonts" file onFiles={onOpenFonts} />
         </Card>

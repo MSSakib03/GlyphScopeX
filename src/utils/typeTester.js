@@ -165,6 +165,22 @@ export const isColorFont = (buffer) => {
 /** Whether an open font has colours that only the browser draws: gradients (COLR version 1), SVG drawings or bitmaps. */
 export const colorsUnseen = (f) => !!f?.buffer && !f.color && isColorFont(f.buffer);
 export const COLORS_UNSEEN = 'This font has colours of its own (gradients, SVG drawings or bitmaps) that are not drawn on the glyph pages: its glyphs show, and download, in one colour. The Type Tester shows them in colour.';
+const COLORS_FLAT = 'This font has its coloured glyphs twice: shaded (gradients) and flat. The glyph pages show, and download, the flat ones; the Type Tester shows the shaded ones.';
+/** Whether a font with plain colour layers (`color`) has shaded drawings (COLR version 1) as well, which the browser prefers. */
+export const hasFlatColors = (f) => {
+  if (!f?.buffer || !f.color) return false;
+  try {
+    const v = new DataView(f.buffer);
+    for (let i = 0, n = v.getUint16(4); i < n; i++) {
+      if (v.getUint32(12 + i * 16) !== 0x434F4C52 /* COLR */) continue;
+      const at = v.getUint32(12 + i * 16 + 8); const list = v.getUint16(at) >= 1 ? v.getUint32(at + 14) : 0;
+      return list > 0 && v.getUint32(at + list) > 0;
+    }
+  } catch { /* damaged */ }
+  return false;
+};
+/** What to say on the glyph pages about colours that are not drawn there, or ''. */
+export const colorNote = (f) => (colorsUnseen(f) ? COLORS_UNSEEN : hasFlatColors(f) ? COLORS_FLAT : '');
 
 // ---------------------------------------------------------------------------
 // Text

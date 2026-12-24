@@ -2,6 +2,7 @@ import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { hasDrawing, needsDrawing } from '../fontlab/engine/drawn';
 import { FLAGS } from './editorUtils';
 import { isLink } from '../fontlab/engine/metricsExpr';
+import { typedCodes } from '../utils/glyphSearch';
 
 // One search box, like FontLab's and Glyphs' smart filters. Plain text finds characters, names
 // and code points; these words narrow it down and can be combined:
@@ -15,13 +16,18 @@ export const SEARCH_WORDS = [
 // whether the text is a glyph's own name: then it means that glyph, not its letters one by one
 const names = new WeakMap();
 const isName = (project, s) => { let set = names.get(project.glyphs); if (!set) { set = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name)); names.set(project.glyphs, set); } return set.has(s); };
+const typed = new WeakMap(); // the glyphs → the last text and its characters
+/** The characters of a typed text as the font has them: a base and its mark (ড + ়, e + ´) are the one letter for both. */
+const codesIn = (project, s) => { let had = typed.get(project.glyphs); if (had?.s !== s) { had = { s, codes: typedCodes(s, project.glyphs.flatMap(g => (g.removed ? [] : g.unicodes))) }; typed.set(project.glyphs, had); } return had.codes; };
+/** The one character a text stands for, or null when it is more than one. */
+export const oneCode = (project, text) => { const s = text.trim(); if ([...s].length === 1) return s.codePointAt(0); if (!/^\P{M}\p{M}+$/u.test(s)) return null; const whole = s.normalize('NFC'); if ([...whole].length === 1) return whole.codePointAt(0); const codes = codesIn(project, s); return codes.size === 1 ? [...codes][0] : null; };
 const plainMatch = (project, g, s) => {
   const said = /^(?:u\+|0x)([0-9a-f]{1,6})$/i.exec(s); if (said && !isName(project, s)) return g.unicodes.includes(parseInt(said[1], 16)); // written as a code point, it is one
   const u = /^([0-9a-f]{4,6})$/i.exec(s);
   if (u && g.unicodes.includes(parseInt(u[1], 16))) return true;
   // one character means that character (or a glyph named just that)
   if ([...s].length === 1) return g.unicodes.includes(s.codePointAt(0)) || g.name === s;
-  if ([...s].length > 1 && !/[*?]/.test(s) && !isName(project, s) && g.unicodes.some(cp => s.includes(String.fromCodePoint(cp)))) return true;
+  if ([...s].length > 1 && !/[*?]/.test(s) && !isName(project, s) && (/\p{M}/u.test(s) ? [...codesIn(project, s)].some(cp => g.unicodes.includes(cp)) : g.unicodes.some(cp => s.includes(String.fromCodePoint(cp))))) return true;
   if (/[*?]/.test(s)) return new RegExp(`^${s.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i').test(g.name);
   return g.name.toLowerCase().includes(s.toLowerCase());
 };

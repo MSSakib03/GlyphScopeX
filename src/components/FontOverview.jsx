@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, Globe2, Layers, Type, Copy, Check, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { buildGlyphSources } from '../utils/ligatures';
-import { COLORS_UNSEEN, colorsUnseen, featureLabel } from '../utils/typeTester';
+import { colorNote, featureLabel } from '../utils/typeTester';
 import { cn, capAndXHeight, fontVersion, formatBytes, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange, plural, withMinus } from '../utils/utils';
 import { NOTDEF_FAMILY, loadNotdefFace } from '../utils/notdefFont';
 import StyleChip from './StyleChip';
@@ -184,7 +184,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, coords = null, st
           <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><BarChart3 size={14} /> Font overview</div>
           <h2 className="text-2xl md:text-3xl font-semibold text-gray-900 dark:text-white mt-1 flex items-center gap-2 min-w-0"><span className="truncate">{fontEntry.name}</span><StyleChip label={styleLabel} /></h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 truncate">{fontEntry.fileName} · {formatBytes(fontEntry.fileSize)} · {data.format}</p>
-          {colorsUnseen(fontEntry) && <p className="text-sm text-amber-700 dark:text-amber-300 mt-1">{COLORS_UNSEEN}</p>}
+          {colorNote(fontEntry) && <p className="text-sm text-amber-700 dark:text-amber-300 mt-1">{colorNote(fontEntry)}</p>}
         </div>
       </div>
 
@@ -208,7 +208,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, coords = null, st
           : <div className="h-28 rounded-xl bg-gray-100 dark:bg-gray-800 animate-pulse" />}
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Language support */}
         <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-4"><Globe2 size={16} className="text-brand-500 dark:text-brand-400" /> Language support</h3>
@@ -256,7 +256,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, coords = null, st
         </section>
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">OpenType features</h3>
           {data.features.length === 0 ? <p className="text-xs text-gray-500 dark:text-gray-400">This font has no GSUB/GPOS features.</p> : (

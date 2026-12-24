@@ -10,6 +10,10 @@ import { exactBounds, correctDirections } from './outline';
 import { lineHits } from './contourOps';
 import { combine } from './pathops';
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
+import { masterDrawnOut, mastersOf, sameShape, setMasterGlyph } from './masters';
+import { matchContours } from './matchmaker';
+import { carry } from './carry';
+import { strokeWeight } from './stems';
 
 /** Add a glyph under a name. One that was removed comes back in its own slot, so the rules and parts that name it work again. */
 export { addNamed };
@@ -189,30 +193,41 @@ export const isJoiningScript = (cp) => ['arabic', 'mongolian'].includes(SCRIPT_B
  * the letter before it (at its right); the first form keeps the right part of the letter and runs
  * on to the left; the middle form is the first with the stroke at its right too. Forms that have
  * a drawing already stay. Scripts laid left to right get the same the other way round. The shape
- * tools (loadPathOps) must be ready.
+ * tools (loadPathOps) must be ready. A master that draws the letter its own way gets forms from that drawing, with a stroke as much heavier.
  * @param {{ height, thick, keep }} join the joining stroke: its middle and thickness in units; how much of the letter its first form keeps (0–1)
  * @returns {{ project, made: number }}
  */
 export const startForms = (p, cps, { height, thick, keep = 0.5 }) => {
   let q = makeJoiningForms(p, cps).project; let made = 0; const r = Math.round;
-  const byName = new Map(q.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); const [y0, y1] = [r(height - thick / 2), r(height + thick / 2)];
-  const box = (x0, x1, a = y0, b = y1) => [[{ x: r(x0), y: a, on: true }, { x: r(x0), y: b, on: true }, { x: r(x1), y: b, on: true }, { x: r(x1), y: a, on: true }]];
+  const byName = new Map(q.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); const box = (x0, x1, a, b) => [[{ x: r(x0), y: a, on: true }, { x: r(x0), y: b, on: true }, { x: r(x1), y: b, on: true }, { x: r(x1), y: a, on: true }]];
   // where the ink begins at the height of the join, seen from one side
-  const edge = (cs, right) => { const xs = lineHits(cs, { x: -1e4, y: height + 0.17 }, { x: 1e4, y: height + 0.17 }).map(h => h.x); const b = exactBounds(cs); return xs.length ? (right ? Math.max(...xs) : Math.min(...xs)) : right ? b.xMax - thick : b.xMin + thick; };
-  const move = (cs, dx) => cs.map(c => c.map(pt => ({ ...pt, x: pt.x + r(dx) }))); const reach = thick * 0.9;
+  const edge = (cs, right, thick) => { const xs = lineHits(cs, { x: -1e4, y: height + 0.17 }, { x: 1e4, y: height + 0.17 }).map(h => h.x); const b = exactBounds(cs); return xs.length ? (right ? Math.max(...xs) : Math.min(...xs)) : right ? b.xMax - thick : b.xMin + thick; };
+  const move = (cs, dx) => cs.map(c => c.map(pt => ({ ...pt, x: pt.x + r(dx) })));
+  /** The forms of one drawing: each its outline, its width and the `pieces` it was put together from. */
+  const begun = (whole, advance, thick) => {
+    const reach = thick * 0.9; const [y0, y1] = [r(height - thick / 2), r(height + thick / 2)]; const stroke = (x0, x1) => box(x0, x1, y0, y1); const b = exactBounds(whole);
+    const toRight = ({ contours, pieces }) => { const x = edge(contours, true, thick); const end = Math.max(exactBounds(contours).xMax, x + reach); const s = stroke(x - Math.min(thick * 0.5, 30), end); return { contours: combine(contours, s, 'union'), pieces: [...pieces, s], advance: end }; };
+    const cut = b.xMax - (b.xMax - b.xMin) * keep; const half = box(cut, b.xMax + 9, -1e4, 1e4); const part = move(combine(whole, half, 'intersect'), reach - cut);
+    const s = part.length ? stroke(0, Math.max(reach + thick * 0.4, edge(part, false, thick) + thick * 0.4)) : null; const first = s && { contours: combine(part, s, 'union'), pieces: [move(whole, reach - cut), move(half, reach - cut), s] };
+    return { fina: toRight({ contours: whole, pieces: [whole] }), init: first && { ...first, advance: exactBounds(first.contours).xMax + advance - b.xMax }, medi: first && toRight(first) };
+  };
+  const { masters } = mastersOf(p);
   cps.forEach((cp) => {
     const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); const drawn = gid >= 0 ? resolveContours(p, gid) : []; if (!drawn.length) return;
-    const flip = (cs, w) => (runsLeft(cp) ? cs : cs.map(c => c.map(pt => ({ ...pt, x: w - pt.x })))); const whole = flip(drawn, p.glyphs[gid].advance);
+    const flip = (cs, w) => (runsLeft(cp) ? cs : cs.map(c => c.map(pt => ({ ...pt, x: w - pt.x })))); const { advance } = p.glyphs[gid];
     const name = p.glyphs[gid].name; const free = (form) => { const i = byName.get(`${name}.${form}`); const g = i !== undefined && q.glyphs[i]; return g && !g.contours?.length && !g.meta?.built && g.components?.length === 1 && g.components[0].glyph === gid ? i : null; };
-    const put = (i, contours, advance) => { const c = correctDirections(flip(contours, r(advance))); q = replaceGlyphs(q, new Map([[i, { ...q.glyphs[i], contours: c, components: [], advance: r(advance), edited: true }]])); made++; };
-    const b = exactBounds(whole); const fina = free('fina'); const init = free('init'); const medi = free('medi');
-    const toRight = (cs) => { const x = edge(cs, true); const end = Math.max(exactBounds(cs).xMax, x + reach); return [combine(cs, box(x - Math.min(thick * 0.5, 30), end), 'union'), end]; };
-    if (fina !== null) { const [cs, end] = toRight(whole); put(fina, cs, end); }
-    if (init === null && medi === null) return;
-    const cut = b.xMax - (b.xMax - b.xMin) * keep; const part = move(combine(whole, box(cut, b.xMax + 9, -1e4, 1e4), 'intersect'), reach - cut); if (!part.length) return;
-    const first = combine(part, box(0, Math.max(reach + thick * 0.4, edge(part, false) + thick * 0.4)), 'union'); const side = p.glyphs[gid].advance - b.xMax;
-    if (init !== null) put(init, first, exactBounds(first).xMax + side);
-    if (medi !== null) { const [cs, end] = toRight(first); put(medi, cs, end); }
+    const list = ['fina', 'init', 'medi'].flatMap((form) => { const i = free(form); return i === null ? [] : [[form, i]]; }); if (!list.length) return;
+    const shaped = (x) => correctDirections(flip(x.contours, r(x.advance))); const forms = begun(flip(drawn, advance), advance, thick);
+    const there = masters.flatMap(({ name: n }) => { const own = masterDrawnOut(p, gid, n); if (!own?.contours.length) return []; const k = strokeWeight(own.contours) / (strokeWeight(drawn) || 1); return [{ n, forms: begun(flip(own.contours, own.advance), own.advance, thick * (k > 0 ? Math.max(0.4, Math.min(2.5, k)) : 1)) }]; });
+    list.forEach(([form, i]) => {
+      const x = forms[form]; if (!x) return; const contours = shaped(x); const had = q.glyphs[i].meta?.masters; q = replaceGlyphs(q, new Map([[i, { ...q.glyphs[i], contours, components: [], advance: r(x.advance), edited: true }]])); made++;
+      there.forEach(({ n, forms: own }) => {
+        const y = own[form]; if (!y || had?.[n]?.contours?.length) return; let cs = shaped(y);
+        // the same points as in the main master, so that the form varies: as they came, else carried over piece by piece
+        if (!sameShape(cs, contours)) { const fit = matchContours(contours, cs)?.contours; const at = x.pieces.every((c, k) => sameShape(c, y.pieces[k])) && shaped({ contours: carry(x.contours, x.pieces.map((from, k) => ({ from, to: y.pieces[k] }))), advance: y.advance }); cs = fit && sameShape(fit, contours) ? fit : at && sameShape(at, contours) ? at : cs; }
+        q = setMasterGlyph(q, i, n, { contours: cs, advance: r(y.advance) });
+      });
+    });
   });
   return { project: q, made };
 };

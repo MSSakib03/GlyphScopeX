@@ -34,8 +34,8 @@ const guard = ({ S, isDirty, save, settle = null }) => {
   window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', ask); document.addEventListener('visibilitychange', hidden);
   return () => { window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', ask); document.removeEventListener('visibilitychange', hidden); };
 };
-/** Why a save failed, in words: browsers give a full device no message of its own. */
-export const saveFault = (err) => (err?.name === 'QuotaExceededError' ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
+/** Why a save failed, in words: browsers give a full device no message of its own (Chrome says DataError when the disk is full). */
+export const saveFault = (err) => (['QuotaExceededError', 'DataError'].includes(err?.name) ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
 /** A project of a font that was opened, not begun here, knows it: what came empty is not waiting for a drawing (drawn.js). */
 const asOpened = (project, original) => (original ? { ...project, opened: true } : project);
 /** Wait until the page has drawn what was just set, so that a long piece of work does not hide it. */

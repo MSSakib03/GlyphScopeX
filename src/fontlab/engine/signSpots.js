@@ -6,6 +6,7 @@ import { exactBounds } from './outline';
 import { inkSpans, outerStems, perOutline, strokeWeight } from './stems';
 import { resolveContours } from './project';
 import { headlineBand } from './headline';
+import { leanOf } from './anchors';
 import { setMeta } from './source';
 
 const r = Math.round;
@@ -93,7 +94,7 @@ const afterArch = (p, sign, reph) => {
     const y = b.yMin + ((b.yMax - b.yMin) * (k + 0.5)) / 13; const own = inkSpans(reph, 'x', y)[0]; if (!own) continue;
     const row = inkSpans(sign, 'x', y + dy); if (row.length) dx = Math.max(dx, row[row.length - 1][1] - own[0]);
   }
-  const foot = inkSpans(sign, 'x', (band ? band.lo : dy + b.yMin) * 0.6); const stem = foot[foot.length - 1]; const hold = holdOf('reph', reph)[0];
+  const low = (band ? band.lo : dy + b.yMin) * 0.6; const foot = inkSpans(sign, 'x', low); const stem = foot[foot.length - 1]; const hold = holdOf('reph', reph)[0] - leanOf(p) * (b.yMin + dy - low); // (over the stem along its lean)
   return [r(Math.max(Number.isFinite(dx) ? dx + gap : -Infinity, (stem ? (stem[0] + stem[1]) / 2 : s.xMax) - hold)), dy];
 };
 

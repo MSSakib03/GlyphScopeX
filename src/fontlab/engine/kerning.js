@@ -1,7 +1,7 @@
 // Kerning kept in the project's source data: pairs of glyph names or @groups, compiled to GPOS.
 
 import { sourceOf, setSource } from './source';
-import { readLayout, readKernPairs } from './layoutMerge';
+import { readLayout, readKernPairs, kernAsGpos, kernTableUsed } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
 import { SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
 
@@ -82,12 +82,15 @@ const pairReader = (bytes) => {
   };
 };
 const readers = new WeakMap(); // table bytes → reader (tables never change in place)
-const readerOf = (raw) => {
+const filled = new WeakMap(); // a GPOS table → the same with the pairs of the font's old 'kern' table, for the scripts it doesn't kern itself
+const withOldTable = (raw) => { if (!raw?.GPOS || !raw.kern) return raw; const had = filled.get(raw.GPOS); if (had?.kern === raw.kern) return had.to; let to = raw; try { to = kernAsGpos(raw); } catch { /* damaged: as it is */ } filled.set(raw.GPOS, { kern: raw.kern, to }); return to; };
+const readerOf = (font) => {
+  const raw = withOldTable(font);
   const read = (bytes, make) => { if (!bytes) return null; if (!readers.has(bytes)) { let r = null; try { r = make(bytes); } catch { /* a damaged table has no kerning */ } readers.set(bytes, r); } return readers.get(bytes); };
   return read(raw?.GPOS, pairReader) || read(raw?.kern, (bytes) => { const pairs = readKernPairs(bytes); return pairs.size ? (a, b) => { const x = pairs.get((a << 16) | b); return x ? [x, false] : NO_KERN; } : null; });
 };
-/** Whether the font's kerning is only in its old 'kern' table. */
-export const kernsByTable = (p) => !!p.raw?.kern && !(p.raw.GPOS && readerOf({ GPOS: p.raw.GPOS }));
+/** Whether some of the font's text is kerned by its old 'kern' table. */
+export const kernsByTable = (p) => { try { return kernTableUsed(p.raw); } catch { return !!p.raw?.kern; } };
 
 /** The OpenType scripts a pair is written in: by its characters, else by a glyph's name; null when nothing says. */
 const pairTags = (a, b) => {

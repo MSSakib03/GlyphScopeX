@@ -169,7 +169,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
       <div className={cn(panelCls, 'p-4 space-y-2')}>
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">1. The fonts to join</h3>
         {statics.length >= 2 && (
-          <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
             {statics.map(f => (
               <label key={f.id} className={checkRow}>
                 <input type="checkbox" className={checkCls} checked={chosen.includes(String(f.id))} onChange={(e) => setChosen(c => (e.target.checked ? [...c, String(f.id)] : c.filter(x => x !== String(f.id))))} />

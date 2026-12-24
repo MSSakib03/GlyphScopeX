@@ -135,7 +135,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
           <div className="flex flex-wrap items-center gap-2"><p className="text-xs text-gray-500 dark:text-gray-400">Open the fonts to change first.</p>{onOpenFonts && <OpenFontsButton onFiles={onOpenFonts} />}</div>
         ) : (
           <>
-            <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
               {fontList.map(f => (
                 <label key={f.id} className={checkRow}>
                   <input type="checkbox" className={checkCls} checked={chosen.includes(String(f.id))} onChange={(e) => setChosen(c => (e.target.checked ? [...c, String(f.id)] : c.filter(x => x !== String(f.id))))} />
@@ -174,7 +174,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
             <input value={family} onChange={(e) => setFamily(e.target.value)} placeholder={firstFamily} aria-label="Family name" className={cn(fieldCls, 'max-w-sm')} />
           </Step>
           <Step on={detailsOn} setOn={setDetailsOn} title="Version, vendor, designer and licence" hint="Fields left empty are not changed.">
-            <div className="grid sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label className="block"><span className={labelCls}>Version</span><input type="number" step="0.001" min="0" value={version} onChange={(e) => setVersion(e.target.value)} placeholder="1.000" className={cn(fieldCls, 'mt-0.5')} /></label>
               <label className="block"><span className={labelCls}>Vendor ID (4 letters)</span><input value={vendor} maxLength={4} onChange={(e) => setVendor(e.target.value)} placeholder="NONE" className={cn(fieldCls, 'mt-0.5 font-mono')} /></label>
               {BATCH_NAMES.map(n => (

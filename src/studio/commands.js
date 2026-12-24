@@ -243,7 +243,9 @@ export const editMaster = (p, master, fn) => {
     // (a letter's own data that moved with its outline is the main master's: it stays there. A new picture is for them all)
     const only = (k) => k === 'guide' || (k === 'image' && !!was.meta?.image && was.meta.image.src === now.meta?.image?.src);
     const keys = [...new Set([...Object.keys(was.meta || {}), ...Object.keys(now.meta || {})])].filter(k => k !== 'masters' && k !== 'live' && !(drawn && only(k)) && now.meta?.[k] !== was.meta?.[k]);
-    if (keys.length) out = setMeta(out, [gid], Object.fromEntries(keys.map(k => [k, k === 'conjunct' ? linkIn(was.meta?.conjunct, now.meta?.conjunct) : now.meta?.[k]])));
+    // (the style of a headline is the main master's, with the drawing it was made from here)
+    const headed = (there) => { const all = out.glyphs[gid].meta?.headed; if (!all || !there) return all; const { base, key, at, own } = there; return { ...all, masters: { ...all.masters, [master]: { base, key, at, ...(own && { own }) } } }; };
+    if (keys.length) out = setMeta(out, [gid], Object.fromEntries(keys.map(k => [k, k === 'headed' ? headed(now.meta?.headed) : k === 'conjunct' ? linkIn(was.meta?.conjunct, now.meta?.conjunct) : now.meta?.[k]])));
   });
   if (next.glyphs.length > mp.glyphs.length) out = { ...out, glyphs: [...out.glyphs, ...next.glyphs.slice(mp.glyphs.length)] };
   return { project: out, left };

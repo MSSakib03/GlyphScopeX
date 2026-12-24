@@ -7,7 +7,7 @@ import { cn, plural } from '../utils/utils';
 import { glyphPath, verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { colorDrawing } from '../fontlab/engine/color';
 import ColorPaths from './ColorPaths';
-import { matches, SEARCH_WORDS } from '../editor/glyphSearch';
+import { matches, oneCode, SEARCH_WORDS } from '../editor/glyphSearch';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { inkBounds } from '../fontlab/engine/project';
 import { FLAGS } from '../editor/editorUtils';
@@ -178,7 +178,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
 
   // one character looked for that no glyph has
   const lacks = useMemo(() => {
-    const s = q.trim(); const hex = /^(?:u\+|0x)([0-9a-f]{1,6})$/i.exec(s); const cp = hex ? parseInt(hex[1], 16) : [...s].length === 1 ? s.codePointAt(0) : null;
+    const s = q.trim(); const hex = /^(?:u\+|0x)([0-9a-f]{1,6})$/i.exec(s); const cp = hex ? parseInt(hex[1], 16) : oneCode(project, s);
     return cp === null || cp < 0x20 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) || project.glyphs.some(x => !x.removed && x.unicodes.includes(cp)) ? null : cp;
   }, [q, project]);
   // Select all takes what is listed here, not what the group or the search hides

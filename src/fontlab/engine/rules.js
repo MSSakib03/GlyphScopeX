@@ -5,7 +5,7 @@
 import { cursLookup, hasCurs } from './joins';
 import { formSubtables } from './variants';
 import { fitSubtables } from './headline';
-import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout, kernToGpos, rightToLeftPairs } from './layoutMerge';
+import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout, kernAsGpos, rightToLeftPairs } from './layoutMerge';
 import { Writer } from './binary';
 import { buildAnchorLookups, gdefWithMarks, markGlyphs } from './anchors';
 import { gdefWithDesign, hasGdefEdits } from './gdef';
@@ -375,8 +375,8 @@ export const withRules = (p, tables) => {
   if (GSUB) out.GSUB = mergeLayout('GSUB', tables.GSUB || null, GSUB, { glyphOffset: 0 });
   if (GPOS) {
     // kerning in GPOS makes apps leave the old 'kern' table alone, so its pairs come along
-    const old = kerns && ownKern(p) && kernsByTable(p) ? kernToGpos(p.raw.kern, ruleScriptsOf(p), rightToLeftPairs(p.glyphs)) : null;
-    out.GPOS = mergeLayout('GPOS', old ? mergeLayout('GPOS', tables.GPOS || null, old, { glyphOffset: 0 }) || old : tables.GPOS || null, GPOS, { glyphOffset: 0 });
+    const own = kerns && ownKern(p) && kernsByTable(p) ? kernAsGpos({ ...tables, kern: p.raw.kern }, rightToLeftPairs(p.glyphs), ruleScriptsOf(p)).GPOS : tables.GPOS;
+    out.GPOS = mergeLayout('GPOS', own || null, GPOS, { glyphOffset: 0 });
   }
   const gdef = gdefWithMarks(p, tables.GDEF || null, marks, bases);
   if (gdef) out.GDEF = gdef;

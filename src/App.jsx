@@ -16,7 +16,8 @@ import PaginationControls from './components/PaginationControls';
 import { faceId, forgetClosedFonts } from './utils/testerFaces';
 import { searchGlyphs } from './utils/glyphSearch';
 import GlyphInspector from './components/GlyphInspector';
-import { colorsUnseen } from './utils/typeTester';
+import { colorNote } from './utils/typeTester';
+import { watchPacking } from './utils/woff2';
 import FontOverview from './components/FontOverview';
 import DownloadSheet from './components/DownloadSheet';
 import { SubsetDialog, SpriteDialog } from './components/ExportDialogs';
@@ -243,6 +244,16 @@ export default function GlyphScopeX() {
     return true;
   };
   const endProcessing = () => { processingRef.current = false; setIsProcessing(false); };
+  // Making a WOFF2 of a large font takes a minute and more, here and in the Studio: say so, with a way out
+  useEffect(() => watchPacking((p) => {
+    if (!p) { toast.dismiss('woff2'); return; }
+    toast.loading(p.stop ? (
+      <span className="flex items-center gap-3">
+        <span>Packing WOFF2…<span aria-hidden="true"> {p.seconds} s</span></span>
+        <button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={p.stop}>Stop</button>
+      </span>
+    ) : 'Packing WOFF2… The page may stand still until it is done.', { id: 'woff2' });
+  }), []);
 
   const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', confirmText: 'Confirm', onConfirm: () => {}, isDangerous: false });
   const closeConfirm = useCallback(() => setConfirmState(prev => ({ ...prev, isOpen: false })), []);
@@ -1847,7 +1858,7 @@ export default function GlyphScopeX() {
       if (source === 'text') {
         // Ranges cover everything the font maps, also glyphs taken out of the list (typed text isn't filtered either)
         const available = fontCodes;
-        unicodes = parseSubsetCodePoints(text, ranges, available);
+        unicodes = parseSubsetCodePoints(text, ranges, available, font.symbolMap);
         if (unicodes.size && ![...unicodes].some(c => available.has(c))) throw new Error('this font has none of these characters.');
         missing = [...unicodes].filter(c => !available.has(c)).map(c => String.fromCodePoint(c)).filter(ch => !/\p{Default_Ignorable_Code_Point}/u.test(ch))
           .map(ch => (/[\p{L}\p{N}\p{P}\p{S}]/u.test(ch) ? ch : `U+${toHex(ch.codePointAt(0))}`));
@@ -1886,6 +1897,7 @@ export default function GlyphScopeX() {
       const left = missing.length ? ` Not in this font: ${missing.slice(0, 12).join(' ')}${missing.length > 12 ? ` and ${missing.length - 12} more` : ''}.` : '';
       toast.success(message + left, { id: toastId, duration: left ? 8000 : 5000 });
     } catch (e) {
+      if (e?.name === 'AbortError') { toast(`Stopped. ${formats.sfnt || formats.woff ? 'Only the WOFF2 file is missing.' : 'Nothing was downloaded.'}`, { id: toastId }); return; }
       console.error(e);
       toast.error(`Failed to create subset: ${e?.message || 'unknown error'}`, { id: toastId });
     } finally {
@@ -2061,7 +2073,7 @@ export default function GlyphScopeX() {
         try {
           const [{ subsetFont }, { sfntToWoff2 }] = await Promise.all([import('./utils/hb'), import('./utils/woff2')]);
           woff2 = await sfntToWoff2(await subsetFont(activeFont.buffer, { unicodes, pin: isVariable ? activeCoords : null }));
-        } catch (e) { console.warn('Icon font subset failed; CSS classes skipped', e); }
+        } catch (e) { if (e?.name === 'AbortError') throw e; console.warn('Icon font subset failed; CSS classes skipped', e); }
       }
       const { buildIconPack } = await import('./utils/iconPack');
       const fontName = exportFontName();
@@ -2077,6 +2089,7 @@ export default function GlyphScopeX() {
       const from = exportScope === 'selected' ? ' (the selected glyphs)' : exportScope === 'matching' ? ' (the search results)' : hiddenGlyphs.length ? ` (the ${hiddenGlyphs.length.toLocaleString()} without a character are left out, as Unicode only is on)` : '';
       toast.success(`Icon pack with ${plural(targets.length, 'icon')}${from} downloaded.${woff2 ? '' : ' CSS classes were skipped: the icons have no Unicode characters or the font could not be packed.'}`, { id: toastId, duration: woff2 ? 4000 : 6000 });
     } catch (e) {
+      if (e?.name === 'AbortError') { toast('Stopped. Nothing was downloaded.', { id: toastId }); return; }
       console.error(e);
       toast.error(`Icon pack failed: ${e?.message || 'unknown error'}`, { id: toastId });
     } finally {
@@ -2113,6 +2126,7 @@ ${samples}
       saveAs(await zip.generateAsync({ type: 'blob' }), `${base} webfont.zip`);
       toast.success('Webfont kit downloaded.', { id: toastId });
     } catch (e) {
+      if (e?.name === 'AbortError') { toast('Stopped. Nothing was downloaded.', { id: toastId }); return; }
       console.error(e);
       toast.error(`Could not build the kit: ${e?.message || 'unknown error'}`, { id: toastId });
     } finally {
@@ -2693,7 +2707,7 @@ ${samples}
       </ExportOptionsModal>
 
       <SubsetDialog state={subsetModal} setState={setSubsetModal} onConfirm={() => withLicenseCheck('Subsetting', 'subset', executeSubsetExport)}
-        targetCount={subsetTargetCount} available={fontCodes} scope={exportScope === 'all' ? (activeFont && activeFont.glyphs.length < activeFont.originalCount ? 'remaining' : 'all') : exportScope} isVariable={isVariable} instanceName={instanceLabel} />
+        targetCount={subsetTargetCount} available={fontCodes} symbolMap={!!font?.symbolMap} scope={exportScope === 'all' ? (activeFont && activeFont.glyphs.length < activeFont.originalCount ? 'remaining' : 'all') : exportScope} isVariable={isVariable} instanceName={instanceLabel} />
 
       <SpriteDialog state={spriteModal} setState={setSpriteModal} onConfirm={executeSpriteExport} glyphCount={exportPool.length} scope={exportScope} hiddenCount={hiddenGlyphs.length} hasColour={!!activeFont?.color} />
 
@@ -2823,7 +2837,7 @@ ${samples}
         zipLayout={zipLayout} setZipLayout={setZipLayout} includeManifest={includeManifest} setIncludeManifest={setIncludeManifest}
         exportOptions={exportOptions} setExportOptions={setExportOptions}
         rememberFonts={rememberFonts} setRememberFonts={setRememberFonts}
-        colorInfo={activeFont?.color || null} colorsMissing={colorsUnseen(activeFont)}
+        colorInfo={activeFont?.color || null} colorsNote={colorNote(activeFont)}
         sampleGlyph={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => hasUnicode(g) && /\p{L}/u.test(String.fromCodePoint(g.unicode))) || glyphs[0] || null} sampleUnencoded={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => !hasUnicode(g) && g.index > 0) || [...glyphs, ...hiddenGlyphs].find(g => !hasUnicode(g) && g.seq) || [...glyphs, ...hiddenGlyphs].find(g => !hasUnicode(g) && g.index > 0) || null} exportFontName={font ? exportFontName() : 'font'} blockNameOf={blockNameOf}
       />
 

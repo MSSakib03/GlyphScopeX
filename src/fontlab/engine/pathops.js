@@ -5,7 +5,7 @@
 // synchronously, so they can be used inside an undo step. Results come back as contours with
 // TrueType directions (outer clockwise, holes counter-clockwise) and whole-unit coordinates.
 
-import { asLines, contoursToPath, correctDirections } from './outline';
+import { asLines, asNumbers, correctDirections } from './outline';
 import { refit, steady, steadyLoop, fitLine, fitLoop } from './curveFit';
 
 let PK = null;
@@ -37,8 +37,25 @@ export const loadPathOps = () => {
 export const pathOpsReady = () => !!PK;
 const need = () => { if (!PK) throw new Error('The outline tools are still loading. Try again in a moment.'); return PK; };
 
+const fine = (v) => (Number.isInteger(v) ? v : Math.round(v * 1000) / 1000);
+/** Contours → Skia path, handed over as numbers: as SVG text it takes thirty times as long to read. */
 const toSk = (contours) => {
-  const p = need().FromSVGString(contoursToPath(contours, 3) || 'M0 0Z');
+  need(); const v = []; const [M, L, Q, C, Z] = [PK.MOVE_VERB, PK.LINE_VERB, PK.QUAD_VERB, PK.CUBIC_VERB, PK.CLOSE_VERB]; const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  contours.forEach((c) => {
+    const n = c.length; if (!n) return; const start = c.findIndex(p => p.on); const from = Math.max(0, start); const at = (i) => c[(from + i) % n];
+    // one of handles only starts between its first two
+    const shift = start < 0 ? 1 : 0; const first = shift ? mid(c[0], c[1 % n]) : c[start]; v.push(M, fine(first.x), fine(first.y));
+    const end = n + shift; const point = (i) => (i === end || (!shift && i % n === 0) ? first : at(i));
+    for (let i = 1; i <= n;) {
+      const p = point(i); if (p === first) break;
+      if (p.on) { v.push(L, fine(p.x), fine(p.y)); i++; continue; }
+      if (p.cubic) { const q = point(i + 1); const e = point(i + 2); v.push(C, fine(p.x), fine(p.y), fine(q.x), fine(q.y), fine(e.x), fine(e.y)); i += 3; continue; }
+      const next = point(i + 1); const on = next === first || next.on; const to = on ? next : mid(p, next); v.push(Q, fine(p.x), fine(p.y), fine(to.x), fine(to.y)); i += on ? 2 : 1;
+    }
+    v.push(Z);
+  });
+  if (!v.length) v.push(M, 0, 0, Z);
+  const at = PK._malloc(v.length * 4); PK.HEAPF32.set(v, at / 4); const p = PK._FromCmds(at, v.length); PK._free(at);
   p.setFillType(PK.FillType.WINDING);
   return p;
 };
@@ -113,18 +130,18 @@ const run = (fn) => {
 // from points moved by a fraction of a unit when it does not match.
 
 const ROWS = 23;
-/** What is inked along each of the ROWS level lines from y0 on, `gap` apart, as [from, to, …] (non-zero fill). */
+/** What is inked (`lines`: contours as numbers) along each of the ROWS level lines from y0 on, `gap` apart, as [from, to, …] (non-zero fill). */
 const inkRows = (lines, y0, gap) => {
   const rows = Array.from({ length: ROWS }, () => []);
   // each side of the outline knows which lines it crosses
-  lines.forEach(c => c.forEach((p, i) => {
-    const q = c[i + 1 < c.length ? i + 1 : 0]; if (p.y === q.y) return;
-    const lo = Math.min(p.y, q.y); const hi = Math.max(p.y, q.y);
+  for (const c of lines) for (let i = 0; i < c.length; i += 2) {
+    const j = i + 2 < c.length ? i + 2 : 0; const py = c[i + 1]; const qy = c[j + 1]; if (py === qy) continue;
+    const lo = py < qy ? py : qy; const hi = py < qy ? qy : py;
     for (let k = Math.max(0, Math.floor((lo - y0) / gap)); k < ROWS; k++) {
       const y = y0 + gap * k; if (y >= hi) break;
-      if (y >= lo) rows[k].push([p.x + ((y - p.y) * (q.x - p.x)) / (q.y - p.y), q.y > p.y ? 1 : -1]);
+      if (y >= lo) rows[k].push([c[i] + ((y - py) * (c[j] - c[i])) / (qy - py), qy > py ? 1 : -1]);
     }
-  }));
+  }
   return rows.map((hits) => {
     hits.sort((a, b) => a[0] - b[0]);
     const out = []; let w = 0;
@@ -140,10 +157,12 @@ const strayAt = (a, b, got, rule) => {
   for (let i = 0; i + 1 < cuts.length; i++) { const d = cuts[i + 1] - cuts[i]; if (d < 1e-9) continue; const m = cuts[i] + d / 2; const want = rule(inside(a, m), inside(b, m)); if (want) all += d; if (want !== inside(got, m) && d > 4) bad += d; }
   return [bad, all];
 };
+const known = new WeakMap(); // a contour Skia gave → its lines as numbers: one step's shape is what the next begins with
+const numbers = (c) => known.get(c) || asNumbers(c);
 /** The share of the wanted shape that is wrong in `got` (0 for a good result). */
 const wrongShare = (a, b, got, op) => {
-  const A = a.map(asLines); const B = b.map(asLines); const G = got.map(asLines);
-  let lo = Infinity; let hi = -Infinity; [...A, ...B].forEach(c => c.forEach(p => { lo = Math.min(lo, p.y); hi = Math.max(hi, p.y); }));
+  const A = a.map(numbers); const B = b.map(numbers); const G = got.map((c) => { const v = asNumbers(c); known.set(c, v); return v; });
+  let lo = Infinity; let hi = -Infinity; for (const c of [...A, ...B]) for (let i = 1; i < c.length; i += 2) { if (c[i] < lo) lo = c[i]; if (c[i] > hi) hi = c[i]; }
   if (!(hi > lo)) return 0;
   const gap = (hi - lo) / ROWS; const [ra, rb, rg] = [A, B, G].map(l => inkRows(l, lo + gap * 0.4871, gap));
   let bad = 0; let all = 0;

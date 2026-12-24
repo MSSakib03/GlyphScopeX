@@ -1,6 +1,6 @@
 // Kerning pairs, read straight from the binary GPOS table (pair adjustment, lookup type 2,
 // including class kerning and extension lookups, which opentype.js does not parse),
-// with the legacy 'kern' table as a fallback.
+// with the legacy 'kern' table for the scripts that GPOS doesn't kern, as in browsers.
 
 // Enough for the largest Latin families (Inter has about 450,000 pairs); a safety limit only
 export const MAX_PAIRS = 1000000;
@@ -17,7 +17,7 @@ const findTable = (buffer, tag) => {
   return null;
 };
 
-import { readKernPairs } from '../fontlab/engine/layoutMerge';
+import { kernAsGposFile, readKernPairs, readLayout } from '../fontlab/engine/layoutMerge';
 import { readSfnt } from '../fontlab/engine/sfnt';
 import { scriptOf } from './scriptRuns';
 import { mainCode } from './codepoints';
@@ -76,10 +76,11 @@ const readClassDef = (v, off) => {
 /** Byte offset of xAdvance inside a ValueRecord (or -1 when the format has none). */
 const xAdvanceAt = (fmt) => (fmt & 0x0004 ? popcount(fmt & 0x0003) * 2 : -1);
 
-/** Reads the pairs; true when the font has a 'kern' feature in GPOS (then the old kern table is not used). */
+/** Reads the pairs; returns the numbers of the lookups that gave some, or null when GPOS has no 'kern' feature. */
 const readGposPairs = (buffer, encodedSet, textOf, addPair) => {
   const t = findTable(buffer, 'GPOS');
-  if (!t) return false;
+  if (!t) return null;
+  const used = new Set();
   const v = new DataView(buffer, t.offset, t.length);
   const featureList = v.getUint16(6);
   const lookupList = v.getUint16(8);
@@ -137,10 +138,10 @@ const readGposPairs = (buffer, encodedSet, textOf, addPair) => {
     return !a && !b && (a === undefined || b === undefined) ? kernLookups : lookupsOfScript(a || b || null);
   };
 
-  if (!kernLookups.size) return false;
+  if (!kernLookups.size) return null;
 
   [...kernLookups].sort((a, b) => a - b).forEach(li => {
-    const add = (l, r, val) => { if (pairLookups(l, r)?.has(li)) addPair(l, r, val); };
+    const add = (l, r, val) => { if (pairLookups(l, r)?.has(li)) { if (val) used.add(li); addPair(l, r, val); } };
     // Within one lookup only the first subtable that applies to a pair counts; separate
     // lookups add up (as when the text is shaped). A class subtable (format 2) applies to
     // every pair whose first glyph it covers, so that first glyph is then finished for this
@@ -212,7 +213,17 @@ const readGposPairs = (buffer, encodedSet, textOf, addPair) => {
       }
     }
   });
-  return true;
+  return used;
+};
+
+const OLD_TABLE = "legacy 'kern' table";
+/** The font with the pairs of its old table put into GPOS for the scripts that go by them, and the number of the lookup they are in. */
+const withOldTable = (buffer) => {
+  try {
+    const kerned = kernAsGposFile(buffer); const gpos = kerned !== buffer && readSfnt(buffer).tables.get('GPOS');
+    if (gpos) return { kerned, old: readLayout(gpos, 'GPOS').lookups.length };
+  } catch { /* a table it can't read: the font as it is */ }
+  return { kerned: buffer, old: -1 };
 };
 
 /**
@@ -242,7 +253,9 @@ export const extractKerningPairs = (font, buffer, textOf = null) => {
   let source = '';
   let partial = false;
   try {
-    if (buffer && readGposPairs(buffer, encodedSet, letterOf, add)) source = 'GPOS';
+    const { kerned, old } = buffer ? withOldTable(buffer) : {};
+    const used = buffer && readGposPairs(kerned, encodedSet, letterOf, add);
+    if (used) source = !used.has(old) ? 'GPOS' : used.size > 1 ? `GPOS and the ${OLD_TABLE}` : OLD_TABLE;
   } catch (e) {
     console.warn('GPOS kerning read failed', e);
     if (seen.size) { source = 'GPOS'; partial = true; }
@@ -252,7 +265,7 @@ export const extractKerningPairs = (font, buffer, textOf = null) => {
     let old = null; try { const kern = buffer && readSfnt(buffer).tables.get('kern'); if (kern) old = readKernPairs(kern); } catch { /* none that can be read */ }
     old ||= new Map(Object.entries(font.kerningPairs || {}).map(([key, val]) => { const [l, r] = key.split(',').map(Number); return [(l << 16) | r, val]; }));
     old.forEach((val, key) => { const l = key >>> 16; const r = key & 0xFFFF; if (encodedSet.has(l) && encodedSet.has(r)) add(l, r, val); });
-    if (old.size) source = "legacy 'kern' table";
+    if (old.size) source = OLD_TABLE;
   }
 
   const pairs = [];

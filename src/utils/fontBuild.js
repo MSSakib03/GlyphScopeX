@@ -2,6 +2,7 @@
 // HarfBuzz (keeps every OpenType feature) with an opentype.js fallback (outlines only).
 
 import { createSubset, getVariedGlyph, renameSfnt, getEmbeddingPermissions, codesOf } from './utils';
+import { symbolCode } from './codepoints';
 
 /** 'OTTO' = CFF outlines (→ .otf), otherwise TrueType (→ .ttf) */
 export const isCffData = (buffer) => new DataView(buffer).getUint32(0) === 0x4F54544F;
@@ -18,12 +19,16 @@ export const badRangeTokens = (ranges) => rangeTokens(ranges).filter(t => !t.m).
  * range; without it, each range is limited to its first 0x30000 code points. Parts that are not
  * a range are left out (see badRangeTokens).
  */
-export const parseSubsetCodePoints = (text, ranges, available = null) => {
+export const parseSubsetCodePoints = (text, ranges, available = null, symbolMap = false) => {
   const cps = new Set();
   // Keep the spaces of real text (a subset for "Hello world" needs U+0020), but skip line
   // breaks and tabs, and ignore text that is only whitespace.
   const chars = Array.from(text || '');
-  if (chars.some(ch => ch.trim())) chars.forEach(ch => { if (!/[\n\r\t]/.test(ch)) cps.add(ch.codePointAt(0)); });
+  if (chars.some(ch => ch.trim())) chars.forEach((ch) => {
+    if (/[\n\r\t]/.test(ch)) return;
+    const cp = ch.codePointAt(0); const other = symbolMap && !available?.has(cp) ? symbolCode(cp) : undefined;
+    cps.add(available?.has(other) ? other : cp);
+  });
   rangeTokens(ranges).forEach(({ m }) => {
     if (!m) return;
     const a = parseInt(m[1], 16);

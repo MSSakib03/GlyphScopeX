@@ -15,6 +15,8 @@ import { DAGESH_LEFT, SCRIPT_BY_ID, consonantsOf, extremeWords, scriptOf, script
 import { charClasses } from './gdef';
 import { addNamed, joinsPastMarks } from './joining';
 import { inkBounds, resolveContours } from './project';
+import { exactBounds } from './outline';
+import { sourceOf } from './source';
 import { SPOTS, SPOT_NAMES, archBefore, holdOf, seatOf, signForms, spotMarks, spotSigns } from './signSpots';
 import { ACCENT_SPOTS, accentHold, accentMarks, accentOnMark, letterOf, spotFor } from './accentSpots';
 
@@ -243,27 +245,35 @@ export const spreadAnchor = (p, id, refName, names, inkOf) => {
   return setAnchors(p, id, 'bases', entries);
 };
 
+/** How far the letters of a font lean, across for each unit up. */
+export const leanOf = (p) => { const deg = sourceOf(p).settings?.slant ?? -(p.post?.italicAngle || 0); return Math.abs(deg) >= 1 ? Math.tan((deg * Math.PI) / 180) : 0; };
+const stood = new WeakMap(); // outline → stood upright
+const standing = (cs, tan) => { if (!tan) return cs; const had = stood.get(cs); if (had?.tan === tan) return had.made; const made = cs.map(c => c.map(q => ({ ...q, x: q.x - tan * q.y }))); stood.set(cs, { tan, made }); return made; };
 /**
  * Every anchor of a group placed from the outlines: marks above attach at the bottom centre of
  * their ink to the top centre of each letter (a small gap between), marks below the other way
- * round, a dagesh to the middle of the letter. Glyphs not drawn yet get the centre of their width at the cap height or the baseline.
+ * round, a dagesh to the middle of the letter. In a font that leans the places are worked out on the letters and marks
+ * stood upright, and lean with them: so they are where those of the upright font went when it was slanted. Glyphs not drawn yet get the centre of their width at the cap height or the baseline.
  * @param {(name: string) => ({xMin, yMin, xMax, yMax}|null)} inkOf
  */
-export const autoPlaceAnchors = (p, id, inkOf, { only = null, side = null } = {}) => {
+export const autoPlaceAnchors = (p, id, inked, { only = null, side = null } = {}) => {
   const c = (p.anchors || []).find(x => x.id === id);
   if (!c) return p;
   const gid = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !gid.has(g.name)) gid.set(g.name, i); });
+  const tan = leanOf(p); const drawn = (n) => standing(resolveContours(p, gid.get(n)), tan);
   const marks = Object.keys(c.marks);
   const sides = marks.map(n => (gid.has(n) ? markSide(p, gid.get(n)) : 'above'));
+  const inkOf = !tan ? inked : (n) => (gid.has(n) ? exactBounds(drawn(n)) : null);
   const inside = (side || c.auto?.side) === 'inside';
   const below = side ? side === 'below' : sides.filter(x => x === 'below').length > sides.length / 2;
   const gap = Math.round(p.upm * 0.02);
   const top = p.os2?.sCapHeight || Math.round(p.upm * 0.7);
   const wide = (b) => (b ? b.xMax - b.xMin : 0); const shin = p.glyphs.find(g => !g.removed && g.unicodes.includes(0x05E9));
-  const spot = c.auto?.place; const drawn = (n) => resolveContours(p, gid.get(n)); const how = spot && spotWays(p, c, marks.map(n => (gid.has(n) ? drawn(n) : [])).find(cs => cs.length));
+  const spot = c.auto?.place; const how = spot && spotWays(p, c, marks.map(n => (gid.has(n) ? drawn(n) : [])).find(cs => cs.length));
   const accents = c.auto && !inside && c.auto.scripts.some(id => EUROPE.includes(id)) && accentPlaces(p, c, below, gid, marks);
-  const place = (n, role) => {
-    const b = inkOf(n); if (b && accents) return [n, accents(n, role)];
+  const place = (n, role) => { if (accents && inkOf(n)) return [n, accents(n, role)]; const [, [x, y]] = upright(n, role); return [n, [x + tan * y, y]]; };
+  const upright = (n, role) => {
+    const b = inkOf(n);
     const g = p.glyphs[gid.get(n)];
     if (inside) {
       if (!b) return [n, [Math.round((g?.advance || 0) / 2), role === 'bases' ? Math.round(top / 2) : 0]];
@@ -307,21 +317,22 @@ const accentPlaces = (p, c, below, gid, marks) => {
 };
 
 /** What the place of a reph, ra-phala or raised chandrabindu goes by besides the letter. */
-const spotWays = (p, c, mark) => ({ gap: Math.round(p.upm * 0.02), upm: p.upm, mark, leans: c.auto.scripts[0] !== 'Beng', arch: c.auto.place === 'high' ? archBefore(p, c.auto.scripts[0]) : null });
+const spotWays = (p, c, mark) => ({ gap: Math.round(p.upm * 0.02), upm: p.upm, mark, leans: c.auto.scripts[0] !== 'Beng', arch: c.auto.place === 'high' ? archThere(p, c.auto.scripts[0]) : null });
+const archThere = (p, id) => { const arch = archBefore(p, id); return arch && { ...arch, contours: standing(arch.contours, leanOf(p)) }; };
 /**
  * How far a mark with the box `ink` moves when it is set on a letter with the box `on`, by the groups that hold both, or
  * null when none does. Points that follow the outlines are worked out from the ink; one placed by hand
- * keeps its place against the ink of the glyph it belongs to.
+ * keeps its place against the ink of the glyph it belongs to. In a font that leans, `on` and `ink` are of outlines stood upright.
  * @param {string[]} letters  names of the letter: the first that a group holds counts
  * @param {{ on: object, ink: object, drawn?: () => object[], mark?: object[] }} o  `drawn`, `mark`: their outlines, for the marks that go by more than a box
  */
 export const markMove = (p, letters, mark, { on, ink, drawn = null, mark: outline = null }) => {
   const groups = (p.anchors || []).filter(c => c.kind !== 'mark' && c.marks?.[mark]);
   const letter = letters.find(n => groups.some(c => c.bases?.[n])); const c = groups.filter(x => x.bases?.[letter]).pop(); if (!c) return null;
-  const gap = Math.round(p.upm * 0.02); const mid = (b) => (b.xMin + b.xMax) / 2; const inkOf = inkByName(p); const by = c.auto && c.auto.side !== 'inside';
-  const at = c.bases[letter]; const own = inkOf(letter); const below = by ? c.auto.side === 'below' : !!own && at[1] < (own.yMin + own.yMax) / 2;
+  const gap = Math.round(p.upm * 0.02); const mid = (b) => (b.xMin + b.xMax) / 2; const tan = leanOf(p); const inkOf = tan ? uprightInk(p, tan) : inkByName(p); const un = ([x, y]) => [x - tan * y, y]; const by = c.auto && c.auto.side !== 'inside';
+  const at = un(c.bases[letter]); const own = inkOf(letter); const below = by ? c.auto.side === 'below' : !!own && at[1] < (own.yMin + own.yMax) / 2;
   const to = (by && !c.own?.bases?.includes(letter)) || !own ? [mid(on), below ? on.yMin - gap : on.yMax + gap] : [mid(on) + at[0] - mid(own), below ? on.yMin + at[1] - own.yMin : on.yMax + at[1] - own.yMax];
-  const from = by && !c.own?.marks?.includes(mark) ? [mid(ink), below ? ink.yMax : ink.yMin] : [...c.marks[mark]];
+  const from = by && !c.own?.marks?.includes(mark) ? [mid(ink), below ? ink.yMax : ink.yMin] : un(c.marks[mark]);
   if (by && c.auto.place && drawn && outline) {
     const host = drawn(); if (!c.own?.bases?.includes(letter)) { const at = seatOf(c.auto.place, host, spotWays(p, c, outline)); to[0] = at[0]; to[1] = at[1]; }
     if (!c.own?.marks?.includes(mark)) { const at = holdOf(c.auto.place, outline); from[0] = at[0]; from[1] = at[1]; }
@@ -344,6 +355,7 @@ const withHand = (p, c, hand) => {
 };
 /** The groups of a project with the places that follow the outlines worked out on the drawings of `mp`, the same project as another master draws it. One moved by hand is moved as far there. */
 export const placesThere = (p, mp) => (p.anchors || []).filter(c => c.auto).reduce((q, c) => { const hand = byHand(p, c); const there = autoPlaceAnchors(q, c.id, inkByName(mp), { side: c.auto.side }); return hand ? withClass(there, c.id, x => withHand(mp, x, hand)) : there; }, { ...mp, anchors: p.anchors }).anchors;
+const uprightInk = (p, tan) => (n) => { const i = p.glyphs.findIndex(g => !g.removed && g.name === n); return i < 0 ? null : exactBounds(standing(resolveContours(p, i), tan)); };
 const inkByName = (p) => { const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); }); return (n) => (at.has(n) ? inkBounds(p, at.get(n)) : null); };
 const EUROPE = ['Latn', 'Grek', 'Cyrl'];
 
@@ -435,9 +447,17 @@ export const followMarks = (prev, next, others = {}) => {
   for (let pass = 0; pass < 4; pass++) { const n = changed.size; next.glyphs.forEach((g, i) => { if (!changed.has(i) && g.components?.some(c => changed.has(c.glyph))) { changed.add(i); names.add(g.name); } }); if (changed.size === n) break; }
   // a new glyph, or a mark that may now sit on the other side: work the groups out afresh
   if (more || [...signs].some(n => names.has(n)) || autos.some(c => Object.keys(c.marks).some(n => names.has(n)))) return placeMarks(next, [...new Set(autos.flatMap(c => c.auto.scripts))], { since: prev, ...others }).project;
-  const inkOf = inkByName(next);
-  return autos.reduce((q, c) => (Object.keys(c.bases).some(n => names.has(n)) ? autoPlaceAnchors(q, c.id, inkOf, { only: names, side: c.auto.side }) : q), next);
+  const inkOf = inkByName(next); const how = (c) => ({ only: names, side: c.auto.side }); const then = leanOf(next) ? inkByName(prev) : null;
+  return autos.reduce((q, c) => {
+    if (!Object.keys(c.bases).some(n => names.has(n))) return q; const now = autoPlaceAnchors(q, c.id, inkOf, how(c)); if (!then) return now;
+    // in an Italic the places came slanted with the outlines, or from an older rule: they move by what the change moves them, or they would part from those of the other letters
+    const was = autoPlaceAnchors({ ...prev, anchors: [c] }, c.id, then, how(c)).anchors[0]; const set = now.anchors.find(x => x.id === c.id).bases;
+    return withClass(now, c.id, x => ({ ...x, bases: Object.fromEntries(Object.entries(set).map(([n, at]) => [n, names.has(n) && at !== c.bases[n] && was.bases[n] && c.bases[n] ? at.map((v, k) => v + c.bases[n][k] - was.bases[n][k]) : at])) }));
+  }, next);
 };
+
+/** Work out the marks' places on glyphs that are about to be put in the font: they are remembered by outline, so that followMarks has little left to do then. */
+export const placesAhead = (p, gids) => { const names = new Set(gids.map(i => p.glyphs[i]?.name)); const inkOf = inkByName(p); (p.anchors || []).filter(c => c.auto).forEach(c => autoPlaceAnchors(p, c.id, inkOf, { only: names, side: c.auto.side })); };
 
 // vowel signs written before the letter they are typed after, and the viramas of scripts whose reph stands on the sign after the letter (र्टी)
 const BEFORE_LETTER = new Set([0x093F, 0x094E, 0x09BF, 0x09C7, 0x09C8, 0x0A3F, 0x0ABF, 0x0B47, 0x0BC6, 0x0BC7, 0x0BC8, 0x0D46, 0x0D47, 0x0D48]); const LATE_REPH = new Set([0x094D, 0x0ACD]);

@@ -327,8 +327,10 @@ export const lineHits = (contours, a, b, steps = 32, every = false) => {
     const u = ((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / d;
     if (t >= 0 && t <= 1 && u >= 0 && u < 1) hits.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, t, turn: Math.sign(d) });
   };
+  const side = (q) => (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x); const off = 1e-6 * (1 + Math.abs(b.x - a.x) + Math.abs(b.y - a.y));
   contours.forEach((c) => {
     toSegments(c).forEach((s) => {
+      const sides = s.P.map(side); if (sides.every(d => d > off) || sides.every(d => d < -off)) return; // all on one side of the line
       const pts = [];
       if (s.kind === 'line') pts.push(s.P[0], s.P[1]);
       else for (let k = 0; k <= steps; k++) {

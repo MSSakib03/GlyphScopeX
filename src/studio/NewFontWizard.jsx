@@ -70,7 +70,7 @@ const Preview = ({ metrics, upm, samples }) => {
       <line x1={0} x2={w} y1={y(0)} y2={y(0)} className="stroke-gray-600 dark:stroke-gray-300" strokeWidth={h / 200} />
       <text x={w - h / 60} y={y(0) - h / 90} textAnchor="end" className="fill-gray-500 dark:fill-gray-400" fontSize={h / 32}>Baseline 0</text>
       {samples.slice(0, 1).map(s => (
-        <text key={s.id} x={RTL.has(s.id) ? w - h / 20 : h / 20} y={y(0)} textAnchor={RTL.has(s.id) ? 'end' : 'start'} direction={RTL.has(s.id) ? 'rtl' : 'ltr'} className="fill-gray-800/85 dark:fill-gray-100/85" fontSize={size} fontFamily="system-ui, sans-serif">{s.text}</text>
+        <text key={s.id} x={RTL.has(s.id) ? w - h / 20 : h / 20} y={y(0)} textAnchor="start" direction={RTL.has(s.id) ? 'rtl' : 'ltr'} className="fill-gray-800/85 dark:fill-gray-100/85" fontSize={size} fontFamily="system-ui, sans-serif">{s.text}</text>
       ))}
     </svg>
   );

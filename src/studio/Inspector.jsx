@@ -170,7 +170,7 @@ const GlyphSection = ({ project, apply, seen, applySeen, current }) => {
   return (
     <div className="space-y-2.5">
       <div className="grid grid-cols-3 gap-2">
-        <NumberField label="Left" value={lsb} allowLink link={links.l || ''} linkHint={hint('l')} onLink={(t) => setLink('l', t)} min={-32768} max={32767} disabled={!b} title="Left side bearing. Type a glyph (n, o+10, |o) to link it." onChange={(v) => applySeen((p) => setSpacing(p, current, { lsb: v, rsb }), `Left side of ${g.name}`)} />
+        <NumberField label="Left" value={lsb} allowLink link={links.l || ''} linkHint={hint('l')} onLink={(t) => setLink('l', t)} min={-32768} max={32767} disabled={!b} title="Left side bearing. Type a glyph (n, o+10, or =r(o) for the right side of o) to link it." onChange={(v) => applySeen((p) => setSpacing(p, current, { lsb: v, rsb }), `Left side of ${g.name}`)} />
         <NumberField label="Width" value={shownAdvance(seen, sg)} allowLink link={links.w || ''} linkHint={hint('w')} onLink={(t) => setLink('w', t)} min={0} max={65535} onChange={(v) => applySeen((p) => setOwnWidth(p, current, v), `Width of ${g.name}`)} />
         <NumberField label="Right" value={rsb} allowLink link={links.r || ''} linkHint={hint('r')} onLink={(t) => setLink('r', t)} min={-32768} max={32767} disabled={!b} onChange={(v) => applySeen((p) => setSpacing(p, current, { lsb, rsb: v }), `Right side of ${g.name}`)} />
       </div>
