@@ -366,7 +366,7 @@ const SHORTCUT_GROUPS = [
 
 export const ShortcutsModal = ({ isOpen, onClose }) => (
   <ExportOptionsModal isOpen={isOpen} title="Keyboard shortcuts" onClose={onClose} wide>
-    <div className="grid sm:grid-cols-2 gap-x-8 gap-y-5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5">
       {SHORTCUT_GROUPS.map(([group, items]) => (
         <section key={group} className={group === 'Selection' ? 'sm:row-span-2' : ''}>
           <h4 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">{group}</h4>

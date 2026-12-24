@@ -16,13 +16,14 @@ import { kernAsGpos, mergeLayout, readLayout, rightToLeftPairs } from './layoutM
 import { readCoverage } from './layout';
 import { readFvar } from './variable';
 import { variableFamily } from '../builtNames';
+import { onDrawings, drawnOf, toolOnDrawings } from './headStyle';
 
 const r = Math.round;
 const kinds = (c) => c.map(p => (p.on ? 'o' : p.cubic ? 'c' : 'q')).join('');
 const sig = (cs) => cs.map(kinds).join('/');
 const copyContours = (cs) => cs.map(c => c.map(p => ({ ...p })));
 /** Whether two outlines have the same contours and points (so they can vary between each other). */
-export const sameShape = (a, b) => sig(a) === sig(b);
+export const sameShape = (a, b) => a === b || (a.length === b.length && a.every((c, i) => { const d = b[i]; if (c.length !== d.length) return false; for (let k = 0; k < c.length; k++) { const p = c[k]; const q = d[k]; if (!p.on !== !q.on || (!p.on && !p.cubic !== !q.cubic)) return false; } return true; }));
 const drawn = (g) => g && !g.removed && !g.components?.length && g.contours.length;
 
 /** { axes, masters, mainName, mainLocation } — the main master first in `all`. */
@@ -104,7 +105,8 @@ const madeSoFar = (p) => {
  * mark places come from `source` too, or from the project `layout`; those the project gets later hold for the master as well.
  * @returns {{ project, matched, differs, missing }}
  */
-export const addMaster = (p, { name, location, source = null, axis = null, layout = source }) => {
+export const addMaster = (p, o) => toolOnDrawings(p, d => masterAdded(d, o.source ? { ...o, source: drawnOf(o.source) } : o));
+const masterAdded = (p, { name, location, source = null, axis = null, layout = source }) => {
   const clean = String(name || '').trim();
   // the main master is called as its font is, unless a master has that name already
   const style = styleName(p); const named = sourceOf(p).masters || [];
@@ -155,16 +157,17 @@ export const removeMaster = (p, name) => {
   const axes = axesFor(info.axes.map(a => ({ ...a, min: a.default, max: a.default })), masters.map(m => m.location)).filter(a => a.min < a.max);
   let q = setSource(p, { masters, axes });
   p.glyphs.forEach((g, gid) => {
-    const own = metaOf(g).masters; const { conjunct } = metaOf(g);
-    if (!own?.[name] && !conjunct?.masters?.[name]) return;
+    const own = metaOf(g).masters; const { conjunct, headed } = metaOf(g);
+    if (!own?.[name] && !conjunct?.masters?.[name] && !headed?.masters?.[name]) return;
     const without = (o) => { const rest = { ...o }; delete rest[name]; return Object.keys(rest).length ? rest : undefined; };
-    q = setMeta(q, [gid], { ...(own && { masters: without(own) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: without(conjunct.masters) } }) });
+    q = setMeta(q, [gid], { ...(own && { masters: without(own) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: without(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: without(headed.masters) } }) });
   });
   return q;
 };
 
 /** Try to make one glyph's master outline compatible with the main one (reorder, reverse, restart). */
-export const matchMasterGlyph = (p, gid, name) => {
+export const matchMasterGlyph = (p, gid, name) => { let ok = false; const project = onDrawings(p, (d) => { const res = matchedThere(d, gid, name); ({ ok } = res); return res.project; }); return { project, ok }; };
+const matchedThere = (p, gid, name) => {
   const g = p.glyphs[gid]; const own = metaOf(g).masters?.[name];
   if (!own || sig(own.contours) === sig(g.contours)) return { project: p, ok: !!own };
   const m = matchContours(g.contours, own.contours);
@@ -258,11 +261,13 @@ const thereOf = new WeakMap(); // glyph → master → the glyph there: the same
 const inMaster = (g, name) => {
   const own = metaOf(g).masters?.[name];
   if (!own) return g;
-  const had = thereOf.get(g) || thereOf.set(g, new Map()).get(g); if (!had.has(name)) had.set(name, drawnThere(g, own)); return had.get(name);
+  const had = thereOf.get(g) || thereOf.set(g, new Map()).get(g); if (!had.has(name)) had.set(name, drawnThere(g, own, name)); return had.get(name);
 };
-const drawnThere = (g, own) => {
+const drawnThere = (g, own, name) => {
   const parts = own.contours.length ? [] : own.parts && own.parts.length === g.components?.length ? g.components.map((c, i) => ({ ...c, ...own.parts[i] })) : g.components;
-  return { ...g, contours: copyContours(own.contours), advance: own.advance, components: parts, edited: true, instructions: null };
+  // (a headline style is the one of that master, with the drawing it was made from there)
+  const { headed } = metaOf(g); const meta = headed && { ...g.meta, headed: headed.masters?.[name] && { style: headed.style, amount: headed.amount, ...headed.masters[name] } };
+  return { ...g, contours: copyContours(own.contours), advance: own.advance, components: parts, edited: true, instructions: null, ...(meta && { meta }) };
 };
 /** A glyph drawn out as plain contours in another master, or null when that master has nothing of its own for it or its parts. */
 export const masterDrawnOut = (p, gid, name) => {
@@ -419,7 +424,8 @@ export const masterAsProject = (p, name, { layout = false } = {}) => {
  * each other and would no longer do so is left as it is.
  * @returns {{ project, changed: number[], left: number[] }}
  */
-export const joinInMasters = (p, gids) => {
+export const joinInMasters = (p, gids) => toolOnDrawings(p, d => joinedInMasters(d, gids));
+const joinedInMasters = (p, gids) => {
   const main = removeOverlapsIn(p, gids);
   const there = mastersOf(p).masters.map(({ name }) => ({ name, ...removeOverlapsIn(masterAsProject(p, name), gids.filter(i => p.glyphs[i]?.meta?.masters?.[name])) }));
   const changed = []; const left = []; let out = p;

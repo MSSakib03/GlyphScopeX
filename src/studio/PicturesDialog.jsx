@@ -22,6 +22,7 @@ import { letterSpan, letterSides } from '../fontlab/engine/pictureFit';
 import { placeForLetter, tracePicture } from './imageLayer';
 import { placeImage } from '../fontlab/engine/canvasOps';
 import { useEscape } from './toolHelpers';
+import { oneCode } from '../editor/glyphSearch';
 import { fieldCls } from './styles';
 
 let seq = 0;
@@ -39,7 +40,8 @@ const readTarget = (project, target) => {
   const s = target.trim();
   if (!s) return null;
   const chars = [...s];
-  if (chars.length === 1) { const cp = chars[0].codePointAt(0); return { cp, gid: project.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)) }; }
+  const cp = oneCode(project, s); // (files from a Mac are named with é as e and its accent)
+  if (cp !== null) { return { cp, gid: project.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)) }; }
   const gid = project.glyphs.findIndex(g => !g.removed && g.name === s);
   if (gid >= 0) return { gid, cp: project.glyphs[gid].unicodes[0] };
   return chars.some(ch => ch.codePointAt(0) > 0x7F) ? { text: s, cp: chars[0].codePointAt(0), gid: -1 } : { bad: true };

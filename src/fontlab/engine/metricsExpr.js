@@ -185,6 +185,8 @@ const resolveHere = (p, { only = null, keep = [] } = {}) => {
 
 /** The links worked out in another master, by the drawings there, and put into it. */
 const resolveThere = (p, name, opts) => {
+  // a letter that is not drawn there goes on being the main one's: a copy of it would stay behind when that is changed
+  const bare = p.glyphs.flatMap((g, i) => (g.contours?.length && !g.meta?.masters?.[name] ? [i] : [])); if (bare.length) opts = { ...opts, keep: [...(opts?.keep || []), ...bare] };
   const there = masterProjects(p)[mastersOf(p).all.findIndex(m => m.name === name)]; const res = resolveHere(there, opts); const keep = new Set(opts?.keep); if (!res.changed.length) return { ...res, project: p };
   const moved = (g, was) => g.components?.some((c, k) => c.dx !== was.components[k].dx || c.dy !== was.components[k].dy); // (parts that stay go on standing as in the main master)
   const project = res.project.glyphs.reduce((q, g, i) => (g === there.glyphs[i] || keep.has(i) ? q : setMasterGlyph(q, i, name, { contours: g.contours, advance: g.advance, ...(moved(g, there.glyphs[i]) && { parts: g.components }) })), p);

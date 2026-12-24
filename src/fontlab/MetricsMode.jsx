@@ -123,7 +123,7 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
           {placed.map(([gid, at]) => <path key={gid} d={glyphPath(project, gid)} transform={`translate(${at} 0) scale(1 -1)`} className="fill-gray-900/85 dark:fill-gray-100/85" />)}
         </svg>
       </div>
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {FIELDS.map(([, title, fields]) => (
           <div key={title} className={cn(panelCls, 'p-3 space-y-2')}>
             <h3 className="text-xs font-semibold text-gray-800 dark:text-gray-200">{title}</h3>

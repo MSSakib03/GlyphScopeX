@@ -46,7 +46,7 @@ const VariableMode = ({ project, family, buffer, onOpenBuilt, onAddFonts }) => {
             </button>
           ))}
         </div>
-        <div className="grid sm:grid-cols-2 gap-x-6 gap-y-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
           {info.axes.map(a => (
             <label key={a.tag} className="block">
               <span className="flex justify-between text-[11px] text-gray-500 dark:text-gray-400"><span className="font-medium">{a.name} <span className="font-mono">{a.tag}</span></span><span className="tabular-nums">{loc[a.tag]}</span></span>

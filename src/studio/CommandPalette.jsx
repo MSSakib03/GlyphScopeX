@@ -6,7 +6,7 @@ import { Search, CornerDownLeft } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { DialogPanel } from '../components/UIComponents';
 import { canRun, searchCommands, showKeys } from './commands';
-import { matches } from '../editor/glyphSearch';
+import { matches, oneCode } from '../editor/glyphSearch';
 import { charOf, hex } from '../fontlab/labUtils';
 
 // A word like "extremes" means a command, not its letters: glyphs match by one character, a
@@ -34,7 +34,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
       }
     }
     // a lone character or glyph name: glyphs first
-    const glyphFirst = q.trim() && ([...q.trim()].length === 1 || /^[/\\]|^u\+/i.test(q.trim()));
+    const glyphFirst = q.trim() && ([...q.trim()].length === 1 || (project && oneCode(project, q) !== null) || /^[/\\]|^u\+/i.test(q.trim()));
     return glyphFirst ? [...glyphs, ...cmds] : [...cmds, ...glyphs];
   }, [commands, ctx, project, q, t]);
   useEffect(() => { listRef.current?.querySelector(`[data-i="${at}"]`)?.scrollIntoView({ block: 'nearest' }); }, [at]);

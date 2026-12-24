@@ -3,12 +3,12 @@
 // differs from the default one, the font gets:
 //   - kerning: one more pair lookup in 'kern' whose values are 0 at the default and vary (a
 //     device table pointing into GDEF's variation store), added to the default master's own;
-//   - marks: a copy of the default master's mark lookup with varying anchors, placed after it,
-//     so it wins for the same marks and letters.
+//   - marks: the default master's mark lookups themselves, with anchors that vary. They keep their number and
+//     their place among the others: some only act where a contextual lookup calls them, or before one that does.
 // GSUB can't vary, so the default master's substitutions are kept for every style.
 
 import { Writer } from './binary';
-import { readLayout, writeLayout, readKernPairs, kernToGpos, mergeLayout, rightToLeftPairs } from './layoutMerge';
+import { readLayout, writeLayout, readKernPairs, kernAsGpos, mergeLayout, rightToLeftPairs } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
 import { ligPlaces, readFontAnchors, readLigAnchors } from './anchors';
 import { StoreBuilder } from './varStore';
@@ -252,11 +252,11 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags, sti
     report.kerning++;
   });
 
-  // --- marks: a varying copy of each mark lookup that changes --------------------------------
+  // --- marks: places that vary in each mark lookup that changes -------------------------------
   const found = projects.map(p => [...readFontAnchors(p.raw.GPOS), ...readLigAnchors(p.raw.GPOS)]);
   const idIn = projects.map(p => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!m.has(g.name)) m.set(g.name, i); }); return m; });
-  const inLookups = new Map(); // lookup number → its subtables, with what varies in them
-  const L0 = base.raw.GPOS ? readLayout(base.raw.GPOS, 'GPOS') : null;
+  const L0 = base.raw.GPOS ? readLayout(base.raw.GPOS, 'GPOS') : null; const listed = new Set(L0?.features.flatMap(f => f.lookups));
+  const varied = new Map(); // where a subtable stands in the default's table → the ones it becomes
   found[defaultIndex].forEach(s => {
     // the same subtable in every master: of the same kind, for the same marks (at least half of them); of several the one with the same number
     const names = [...s.marks].map(([g, { cls }]) => [base.glyphs[g]?.name, cls]);
@@ -267,7 +267,8 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags, sti
       return fit.sort((a, b) => b.n - a.n || b.near - a.near)[0]?.x || null;
     });
     // the groups that replace places of a master's own table, the last ones first, each for the class of this subtable that has most of its marks
-    const later = projects.map(p => [...(p.places || [])].reverse().filter(c => (c.kind === 'mark') === (s.kind === 'mark')).flatMap((c) => {
+    // (a lookup that only a contextual one calls has places of its own)
+    const later = projects.map(p => (listed.has(s.lookup) ? [...(p.places || [])] : []).reverse().filter(c => (c.kind === 'mark') === (s.kind === 'mark')).flatMap((c) => {
       const count = new Map(); names.forEach(([n, cls]) => { if (c.marks[n]) count.set(cls, (count.get(cls) || 0) + 1); });
       return count.size ? [{ c, cls: [...count].sort((a, b) => b[1] - a[1])[0][0] }] : [];
     }));
@@ -291,41 +292,25 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags, sti
     const marks = new Map(); const bases = new Map();
     s.marks.forEach(({ cls, at }, g) => marks.set(g, { cls, at, inner: resolve(anchorIn('marks', g, cls), at) }));
     s.bases.forEach((list, g) => bases.set(g, list.map((at, k) => (at ? { at, inner: resolve(anchorIn('bases', g, k % s.classCount, k), at) } : null))));
-    (inLookups.get(s.lookup) || inLookups.set(s.lookup, []).get(s.lookup)).push({ s, marks, bases, varies });
+    if (!varies) return;
+    const subtables = variableMarkSubtables(marks, bases, s.classCount, s.kind === 'lig');
+    if (!subtables) { report.skipped.push(`mark lookup ${s.lookup + 1}, which is too large`); return; }
+    varied.set(L0.lookups[s.lookup].subtables[s.sub], subtables); report.anchors++;
   });
-  // The copies come after all of the font's own lookups. So a lookup is copied whole (of its subtables the first
-  // that has a pair decides), and one that replaces places of a copied one is copied after it.
-  const anchorLookups = []; const copied = []; const meet = (a, b) => a.kind === b.kind && [...a.marks.keys()].some(g => b.marks.has(g)) && [...a.bases.keys()].some(g => b.bases.has(g));
-  [...inLookups].sort((a, b) => a[0] - b[0]).forEach(([lookup, subs]) => {
-    if (!subs.some(x => x.varies) && !copied.some(e => subs.some(x => meet(e, x.s)))) return;
-    const subtables = subs.map(({ s, marks, bases }) => variableMarkSubtables(marks, bases, s.classCount, s.kind === 'lig'));
-    if (!subtables.every(Boolean)) { report.skipped.push(`mark lookup ${lookup + 1}, which is too large`); return; }
-    copied.push(...subs.map(x => x.s)); const { kind, flag } = subs[0].s;
-    const features = L0 ? L0.features.filter(f => f.lookups.includes(lookup)).map(f => f.tag) : [];
-    anchorLookups.push({ type: { mark: 6, lig: 5 }[kind] || 4, flag: flag || 0, markSet: L0?.lookups[lookup]?.markSet ?? null, features: features.length ? [...new Set(features)] : [kind === 'mark' ? 'mkmk' : 'mark'], subtables: subtables.flat() });
-    report.anchors += subs.filter(x => x.varies).length;
-  });
+  if (!byLeft.size && !varied.size) return { GPOS: null, GDEF: null, report };
 
-  if (!byLeft.size && !anchorLookups.length) return { GPOS: null, GDEF: null, report };
-
-  // --- the new lookups, after the default's own --------------------------------------------
-  const lookups = []; const feats = new Map();
-  const rtl = rightToLeftPairs(base.glyphs);
+  let GPOS = base.raw.GPOS || null;
+  if (varied.size) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, expand: (_, at) => varied.get(at) });
+  // --- the kerning that varies, after the default's own ------------------------------------
   if (byLeft.size) {
-    const parts = [new Map(), new Map()];
+    const rtl = rightToLeftPairs(base.glyphs); const parts = [new Map(), new Map()];
     byLeft.forEach((list, l) => list.forEach((pair) => { const to = parts[rtl(l, pair[0]) ? 1 : 0]; (to.get(l) || to.set(l, []).get(l)).push(pair); }));
-    feats.set('kern', [0]); lookups.push({ type: 2, subtables: parts.flatMap((m, k) => (m.size ? variablePairSubtables(m, !!k) : [])) });
+    const scripts = L0 && L0.scripts.length ? L0.scripts.map(s => s.tag) : ['DFLT', 'latn'];
+    const added = writeLayout('GPOS', scripts, [{ tag: 'kern', lookups: [0] }], [{ type: 2, subtables: parts.flatMap((m, k) => (m.size ? variablePairSubtables(m, !!k) : [])) }]);
+    // an old 'kern' table stops working once the font has GPOS kerning: turn it into GPOS first
+    if (base.raw.kern) GPOS = kernAsGpos({ kern: base.raw.kern, ...(GPOS && { GPOS }) }, rtl, scripts).GPOS || null;
+    GPOS = mergeLayout('GPOS', GPOS, added, { glyphOffset: 0 });
   }
-  anchorLookups.forEach(a => { a.features.forEach(t => (feats.get(t) || feats.set(t, []).get(t)).push(lookups.length)); lookups.push({ type: a.type, flag: a.flag, markSet: a.markSet, subtables: a.subtables }); });
-  const scripts = L0 && L0.scripts.length ? L0.scripts.map(s => s.tag) : ['DFLT', 'latn'];
-  const added = writeLayout('GPOS', scripts, [...feats].map(([tag, idx]) => ({ tag, lookups: idx })), lookups);
-  // an old 'kern' table stops working once the font has GPOS kerning: turn it into GPOS first
-  let own = base.raw.GPOS || null;
-  if (byLeft.size && base.raw.kern && !(L0 && L0.features.some(f => f.tag === 'kern'))) {
-    const fromKern = kernToGpos(base.raw.kern, scripts, rtl);
-    if (fromKern) own = mergeLayout('GPOS', own, fromKern, { glyphOffset: 0 });
-  }
-  const GPOS = mergeLayout('GPOS', own, added, { glyphOffset: 0 });
   const GDEF = gdefWithStore(base.raw.GDEF || null, store.write());
   return { GPOS, GDEF, report };
 };

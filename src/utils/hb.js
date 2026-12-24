@@ -9,6 +9,7 @@
 import hbWasmBase64 from 'harfbuzzjs/dist/harfbuzz.wasm?base64';
 import subsetWasmBase64 from 'harfbuzzjs/dist/harfbuzz-subset.wasm?base64';
 import { splitScriptRuns, visualRunOrder } from './scriptRuns';
+import { hasSymbolMap, symbolCode } from './codepoints';
 import { kernAsGposFile, dropLostVariations, readLayout, writeLayout } from '../fontlab/engine/layoutMerge';
 import { readSfnt, writeSfnt } from '../fontlab/engine/sfnt';
 import { readCmap, writeCmap } from '../fontlab/engine/tables/cmap';
@@ -44,6 +45,13 @@ const loadHarfBuzz = () => {
 /** The harfbuzzjs API, loaded on first use. Once it has resolved, the functions below that take `hb` run synchronously. */
 export const getHarfBuzz = loadHarfBuzz;
 
+/** A symbol font whose glyphs also answer to plain letters, as in browsers and Word; this build of HarfBuzz doesn't look them up so. */
+const withSymbolText = (buffer) => {
+  const { tables, flavor } = readSfnt(buffer); const { map } = readCmap(tables.get('cmap'));
+  for (let cp = 0x20; cp <= 0xFF; cp++) { const g = map.get(symbolCode(cp)); if (g && !map.has(cp)) map.set(cp, g); }
+  tables.set('cmap', writeCmap(map)); return writeSfnt(tables, flavor);
+};
+
 const fontCache = new WeakMap(); // ArrayBuffer -> hb.Font
 
 const fontFor = (hb, buffer) => {
@@ -51,6 +59,7 @@ const fontFor = (hb, buffer) => {
   if (!font) {
     // this build of HarfBuzz doesn't read the old 'kern' table, as browsers do
     let kerned = buffer; try { kerned = kernAsGposFile(buffer); } catch { /* a table it can't read: shaped as it is */ }
+    if (hasSymbolMap(kerned)) try { kerned = withSymbolText(kerned); } catch { /* the same */ }
     font = new hb.Font(new hb.Face(new hb.Blob(kerned)));
     fontCache.set(buffer, font);
   }
@@ -316,10 +325,11 @@ export const subsetFont = async (buffer, { split = true, ...opts } = {}) => {
   const place = newDefault(own, opts); const colored = tables.has('COLR') && tables.has('CPAL');
   const pictured = ['sbix', 'CBDT', 'SVG '].some(t => own.has(t)); const widths = !!place && own.has('CFF2') && own.has('HVAR');
   if (!colored && !pictured && !widths) {
-    const result = await runSubset(source, opts);
-    if (!cmap?.map.size || sfntTables(new Uint8Array(result)).has('cmap')) return result;
+    const result = await runSubset(source, opts); const mapped = !cmap?.map.size || sfntTables(new Uint8Array(result)).has('cmap');
+    if (mapped && !(place && own.has('CFF2'))) return result;
     const { tables: made, flavor } = readSfnt(result);
-    made.set('cmap', keptCmap(cmap, opts.all ? null : await keptGlyphs(source, opts)));
+    if (!mapped) made.set('cmap', keptCmap(cmap, opts.all ? null : await keptGlyphs(source, opts)));
+    if (place) await mendBox(made, flavor);
     return writeSfnt(made, flavor);
   }
 
@@ -341,7 +351,26 @@ export const subsetFont = async (buffer, { split = true, ...opts } = {}) => {
   if (pictured) await keepPictures(own, out, ids);
   if (widths) moveWidths(own, out, ids, place);
   if (cmap?.map.size && !out.has('cmap')) out.set('cmap', keptCmap(cmap, ids));
+  if (place) await mendBox(out, flavor);
   return writeSfnt(out, flavor);
+};
+
+/**
+ * With axes fixed or narrowed HarfBuzz works out the bounding box of the font anew, but only from
+ * TrueType outlines: with others it is left inside out, and browsers refuse such a font.
+ */
+const mendBox = async (out, flavor) => {
+  const head = out.get('head'); const at = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  if (at.getInt16(36) <= at.getInt16(40)) return;
+  const hb = await loadHarfBuzz(); const font = new hb.Font(new hb.Face(new hb.Blob(writeSfnt(out, flavor))));
+  let box = null;
+  for (let g = 0, n = glyphCount(out); g < n; g++) {
+    const e = font.glyphExtents(g); if (!e || (!e.width && !e.height)) continue;
+    const b = [e.xBearing, e.yBearing + e.height, e.xBearing + e.width, e.yBearing]; // heights go down
+    box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
+  }
+  const made = head.slice(); const to = new DataView(made.buffer);
+  (box || [0, 0, 0, 0]).forEach((v, i) => to.setInt16(36 + i * 2, v)); out.set('head', made);
 };
 
 /** The place of the new default style in the old variation data, or null when no axis was fixed or narrowed. */

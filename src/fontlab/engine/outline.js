@@ -30,7 +30,7 @@ export const isIdentity = (m) => m.every((v, i) => Math.abs(v - IDENTITY[i]) < 1
 export const flipsOrientation = (m) => m[0] * m[3] - m[1] * m[2] < 0;
 
 export const transformContours = (contours, m) => {
-  const out = contours.map(c => c.map(p => { const [x, y] = applyPoint(m, p.x, p.y); return { ...p, x, y }; }));
+  const [a, b, c, d, e, f] = m; const out = contours.map(k => k.map(p => ({ ...p, x: a * p.x + c * p.y + e, y: b * p.x + d * p.y + f })));
   return flipsOrientation(m) ? out.map(reverseContour) : out;
 };
 
@@ -76,22 +76,24 @@ export const exactBounds = (contours) => {
     const roots = Math.abs(a) < 1e-9 ? (Math.abs(b) < 1e-9 ? [] : [-c / b]) : (() => { const d = b * b - 4 * a * c; if (d < 0) return []; const s = Math.sqrt(d); return [(-b + s) / (2 * a), (-b - s) / (2 * a)]; })();
     roots.forEach(t => { if (t > 0 && t < 1) { const u = 1 - t; add(u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x, u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y); } });
   };
+  // a curve reaches no further than its handles: one that lies within what was found already is passed over
+  const inside = (q) => q.x >= xMin && q.x <= xMax && q.y >= yMin && q.y <= yMax;
   contours.forEach(c => {
     if (!c.length) return;
-    const pts = fromOn(c); const n = pts.length;
+    const pts = c[0].on ? c : fromOn(c); const n = pts.length;
     for (let i = 0; i < n;) {
       const p = pts[i];
       add(p.x, p.y);
       const q = pts[(i + 1) % n];
       if (q.on) { i++; continue; }
-      if (q.cubic) { const r = pts[(i + 2) % n]; const e = pts[(i + 3) % n]; ['x', 'y'].forEach(ax => cubicExt(p, q, r, e, ax)); i += 3; continue; }
+      if (q.cubic) { const r = pts[(i + 2) % n]; const e = pts[(i + 3) % n]; add(e.x, e.y); if (!inside(q) || !inside(r)) { cubicExt(p, q, r, e, 'x'); cubicExt(p, q, r, e, 'y'); } i += 3; continue; }
       // run of quadratic off-curve points with implied on-curve points between them
       let j = i + 1; let prev = p;
       while (j < i + n && !pts[j % n].on) {
         const off = pts[j % n]; const nx = pts[(j + 1) % n];
         const end = nx.on ? nx : { x: (off.x + nx.x) / 2, y: (off.y + nx.y) / 2 };
-        ['x', 'y'].forEach(ax => quadExt(prev, off, end, ax));
         add(end.x, end.y);
+        if (!inside(off)) { quadExt(prev, off, end, 'x'); quadExt(prev, off, end, 'y'); }
         prev = end; j++;
       }
       i = j;
@@ -129,7 +131,7 @@ export const toQuadratic = (contours, tolerance = 1) => contours.map(c => {
 
 /** SVG path data (y up, as in the font; flip with a transform when drawing). */
 export const contoursToPath = (contours, digits = 1) => {
-  const f = (v) => (Number.isInteger(v) ? v : +v.toFixed(digits));
+  const k = 10 ** digits; const f = (v) => (Number.isInteger(v) ? v : (Math.sign(v) * Math.round(Math.abs(v) * k)) / k); // (toFixed is many times slower)
   let d = '';
   contours.forEach(c => {
     if (!c.length) return;
@@ -218,14 +220,42 @@ export const asLines = (contour) => {
   }
   return out;
 };
-const offLine = (p, a, b) => { const dx = b.x - a.x; const dy = b.y - a.y; const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y); };
+const TENTHS = Array.from({ length: 9 }, (_, i) => { const t = (i + 1) / 10; const u = 1 - t; return [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t, u * u, 2 * u * t, t * t]; });
+/** The same as numbers one after the other (x, y, x, y, …), for the places that look through many. */
+export const asNumbers = (contour) => {
+  if (contour.length < 2) return contour.flatMap(q => [q.x, q.y]);
+  const c = contour.some(p => p.on) ? contour : fromOn(contour); const n = c.length; const first = c.findIndex(p => p.on); const out = [];
+  let ax = c[first].x; let ay = c[first].y;
+  for (let k = 1; k <= n;) {
+    const p = c[(first + k) % n]; out.push(ax, ay);
+    if (p.on) { ax = p.x; ay = p.y; k++; continue; }
+    const q = c[(first + k + 1) % n]; let ex; let ey;
+    if (p.cubic) {
+      ({ x: ex, y: ey } = c[(first + k + 2) % n]); k += 3;
+      for (let j = 0; j < 9; j++) { const w = TENTHS[j]; out.push(w[0] * ax + w[1] * p.x + w[2] * q.x + w[3] * ex, w[0] * ay + w[1] * p.y + w[2] * q.y + w[3] * ey); }
+    } else {
+      ex = q.on ? q.x : (p.x + q.x) / 2; ey = q.on ? q.y : (p.y + q.y) / 2; k += q.on ? 2 : 1;
+      for (let j = 0; j < 9; j++) { const w = TENTHS[j]; out.push(w[4] * ax + w[5] * p.x + w[6] * ex, w[4] * ay + w[5] * p.y + w[6] * ey); }
+    }
+    ax = ex; ay = ey;
+  }
+  return out;
+};
+/** Whether a place lies in a polygon of such numbers, or not more than one unit off its line. */
+const inOrOn = (x, y, v, seen) => {
+  let inside = false; const n = v.length;
+  for (let i = 0, j = n - 2; i < n; j = i, i += 2) { const ay = v[i + 1]; const by = v[j + 1]; if ((ay > y) !== (by > y) && x < ((v[j] - v[i]) * (y - ay)) / (by - ay) + v[i]) inside = !inside; }
+  if (inside) { seen.inside = true; return true; }
+  for (let i = 0; i < n; i += 2) { const j = i + 2 < n ? i + 2 : 0; const ax = v[i]; const ay = v[i + 1]; const dx = v[j] - ax; const dy = v[j + 1] - ay; const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); const ex = ax + dx * t - x; const ey = ay + dy * t - y; if (Math.sqrt(ex * ex + ey * ey) <= 1) return true; }
+  return false;
+};
 
 /** Contours drawn the wrong way round (TrueType: outer clockwise, holes counter-clockwise). */
 export const wrongDirection = (contours) => {
   const wrong = [];
   const areas = contours.map(c => signedArea(c)); const lines = []; const boxes = contours.map(c => boundsOfContours([c]));
   const inBox = (i, k) => { const a = boxes[i]; const b = boxes[k]; return a.xMin >= b.xMin - 1 && a.xMax <= b.xMax + 1 && a.yMin >= b.yMin - 1 && a.yMax <= b.yMax + 1; };
-  const linesOf = (k) => { if (!lines[k]) lines[k] = asLines(contours[k]); return lines[k]; };
+  const linesOf = (k) => { if (!lines[k]) lines[k] = asNumbers(contours[k]); return lines[k]; };
   contours.forEach((c, i) => {
     if (c.length < 3) return;
     const area = areas[i];
@@ -233,8 +263,8 @@ export const wrongDirection = (contours) => {
     // a hole lies wholly in its shape (it may touch the edge); a contour that reaches out of it only overlaps
     const probes = c.some(pt => pt.on) ? c.filter(pt => pt.on) : asLines(c);
     const within = (k) => {
-      const o = linesOf(k); let some = false;
-      return probes.every((q) => { if (pointInPolygon(q.x, q.y, o)) { some = true; return true; } return o.some((a, j) => offLine(q, a, o[(j + 1) % o.length]) <= 1); }) && some;
+      const o = linesOf(k); const seen = { inside: false };
+      return probes.every(q => inOrOn(q.x, q.y, o, seen)) && seen.inside;
     };
     let depth = 0;
     contours.forEach((o, k) => { if (k !== i && o.length >= 3 && Math.abs(areas[k]) > Math.abs(area) && inBox(i, k) && within(k)) depth++; });

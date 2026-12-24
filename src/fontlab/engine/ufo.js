@@ -659,8 +659,8 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
     const n = pals[0].length;
     // the gradients of a UFO made here are in its source data, and how a layer is made from its letter: a layer that is still there keeps its own
     p = { ...p, glyphs: p.glyphs.map(g => (Array.isArray(clayers[g.name]) ? { ...g, meta: { ...(g.meta || {}), colorLayers: clayers[g.name].filter(l => Array.isArray(l)).map(([glyph, ci], i) => {
-      const color = ci < n ? ci : -1; const had = g.meta?.colorLayers?.[i];
-      return { glyph, color, ...(had?.paint !== undefined && had.glyph === glyph && had.color === color && { paint: had.paint }), ...(had?.made && had.glyph === glyph && { made: had.made }) };
+      const color = ci < n ? ci : -1; const list = g.meta?.colorLayers || []; const had = list[i]?.glyph === glyph ? list[i] : list.find(l => l.glyph === glyph); // (they may have another order now)
+      return { glyph, color, ...(had?.paint !== undefined && had.color === color && { paint: had.paint }), ...(had?.made && { made: had.made }) };
     }) } } : g)) };
   }
 

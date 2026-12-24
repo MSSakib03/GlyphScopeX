@@ -9,12 +9,12 @@ import { badRangeTokens, parseSubsetCodePoints } from '../utils/fontBuild';
 const looksLikeRanges = (text) => /u\+[0-9a-f]{2}|[0-9a-f]{4}\s*(-|–|\.\.)\s*[0-9a-f]{4}/i.test(text) && badRangeTokens(text).length === 0;
 
 /** How many characters of the font (`available`: its code points) the typed text and ranges keep. */
-const KeptCount = ({ state, available }) => {
-  const kept = [...parseSubsetCodePoints(state.text, state.ranges, available)].filter(c => available.has(c)).length;
+const KeptCount = ({ state, available, symbolMap }) => {
+  const kept = [...parseSubsetCodePoints(state.text, state.ranges, available, symbolMap)].filter(c => available.has(c)).length;
   return <p role="status" className="text-xs text-gray-600 dark:text-gray-300">Keeps {plural(kept, 'character')} of this font.</p>;
 };
 
-export const SubsetDialog = ({ state, setState, onConfirm, targetCount, available, scope, isVariable, instanceName }) => (
+export const SubsetDialog = ({ state, setState, onConfirm, targetCount, available, symbolMap = false, scope, isVariable, instanceName }) => (
   <ExportOptionsModal isOpen={state.isOpen} title="Export subset font" onClose={() => setState(p => ({ ...p, isOpen: false }))} onConfirm={onConfirm}
     confirmDisabled={(!state.formats.sfnt && !state.formats.woff && !state.formats.woff2) || (state.source === 'text' && !state.text.trim() && !state.ranges.trim()) || (state.source === 'selection' && targetCount === 0)}>
     <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
@@ -41,7 +41,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, availabl
             <button key={label} type="button" onClick={() => setState(p => ({ ...p, ranges: p.ranges.includes(r) ? p.ranges : [p.ranges.trim(), r].filter(Boolean).join(', ') }))} className="px-2 py-0.5 rounded-md text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-brand-100 dark:hover:bg-brand-900/40">+ {label}</button>
           ))}
         </div>
-        {(state.text.trim() || state.ranges.trim()) && <KeptCount state={state} available={available} />}
+        {(state.text.trim() || state.ranges.trim()) && <KeptCount state={state} available={available} symbolMap={symbolMap} />}
       </div>
     )}
     <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase block">Formats</label>

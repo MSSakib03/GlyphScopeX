@@ -7,6 +7,7 @@ import { explicitContours } from './stems';
 import { setOutline } from './edits';
 import { warp, smooth, rng, seedOf } from './warps';
 import { headlineBand } from './headline';
+import { toolOnDrawings } from './headStyle';
 
 export const AXES = [
   { id: 'flourish', tag: 'FLRS', name: 'Flourish', about: 'Tails and tall strokes grow longer and swing out.' },
@@ -41,7 +42,8 @@ export const atAxisEnd = (id, contours, advance, { upm, top, bottom = 0, amount 
 };
 
 /** Add such an axis to the project. @returns {{ project, glyphs: number }} */
-export const addInkAxis = (p, id, { amount = 100 } = {}) => {
+export const addInkAxis = (p, id, o) => toolOnDrawings(p, d => axisAdded(d, id, o));
+const axisAdded = (p, id, { amount = 100 } = {}) => {
   const ax = AXES.find(a => a.id === id); const info = mastersOf(p);
   let q = p; if (info.masters.some(m => m.name === ax.name)) q = removeMaster(q, ax.name);
   // corners between two curves are written out, so that every master has the same points

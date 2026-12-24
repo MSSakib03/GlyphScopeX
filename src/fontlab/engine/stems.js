@@ -4,40 +4,60 @@
 // `axis` is the direction the stem is measured in: 'x' for an upright stroke, 'y' for a level one.
 
 import { explicitImplied, movingSet, nearestSegment, keyOf } from '../editorOps';
-import { ptAt, toSegments } from './contourOps';
+import { toSegments } from './contourOps';
 import { exactBounds } from './outline';
 
 const r = Math.round;
 const other = (axis) => (axis === 'x' ? 'y' : 'x');
 
-// an outline as short lines, segment by segment, with the box of each: one outline is looked through many times
+// an outline segment by segment, with the box of its points: one outline is looked through many times
 const flattened = new WeakMap();
-const flat = (contours, steps) => {
-  const had = flattened.get(contours); if (had?.steps === steps) return had.segs;
+const flat = (contours) => {
+  const had = flattened.get(contours); if (had) return had;
   const segs = contours.flatMap(c => toSegments(c).map((s) => {
-    const n = s.kind === 'line' ? 1 : steps; const x = new Float64Array(n + 1); const y = new Float64Array(n + 1);
-    const box = { x: [Infinity, -Infinity], y: [Infinity, -Infinity] };
-    for (let k = 0; k <= n; k++) {
-      const q = n === 1 ? s.P[k] : ptAt(s, k / n); x[k] = q.x; y[k] = q.y;
-      if (q.x < box.x[0]) box.x[0] = q.x; if (q.x > box.x[1]) box.x[1] = q.x; if (q.y < box.y[0]) box.y[0] = q.y; if (q.y > box.y[1]) box.y[1] = q.y;
-    }
-    return { x, y, box };
+    let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
+    for (const { x, y } of s.P) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    return { s, x: [x0, x1], y: [y0, y1], steps: 0, lines: null };
   }));
-  flattened.set(contours, { steps, segs }); return segs;
+  segs.asked = { x: 0, y: 0 }; segs.rows = {}; flattened.set(contours, segs); return segs;
+};
+const ROWS = 32;
+/** The segments that can reach the line at `v`: an outline that is asked often has them sorted into rows (or columns), each in their order. */
+const near = (segs, o, v) => {
+  if (segs.asked[o]++ < 4) return segs; let rows = segs.rows[o];
+  if (!rows) {
+    let lo = Infinity; let hi = -Infinity; for (const s of segs) { if (s[o][0] < lo) lo = s[o][0]; if (s[o][1] > hi) hi = s[o][1]; }
+    rows = segs.rows[o] = { lo, hi, k: hi > lo ? (ROWS - 1) / (hi - lo) : 0, lists: Array.from({ length: ROWS }, () => []) };
+    for (const s of segs) for (let i = Math.floor((s[o][0] - lo) * rows.k), till = Math.floor((s[o][1] - lo) * rows.k); i <= till; i++) rows.lists[i].push(s);
+  }
+  return v >= rows.lo && v <= rows.hi ? rows.lists[Math.floor((v - rows.lo) * rows.k)] : [];
+};
+const shares = new Map(); // steps → what each point of a curve gives at each of them: [of a cubic, of a quadratic]
+const sharesOf = (steps) => {
+  if (!shares.has(steps)) { const c = []; const q = []; for (let k = 0; k <= steps; k++) { const t = k / steps; const u = 1 - t; c.push(u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t); q.push(u * u, 2 * u * t, t * t); } shares.set(steps, [c, q]); }
+  return shares.get(steps);
+};
+/** A segment as short lines, made when a line first comes near it. */
+const linesOf = (seg, steps) => {
+  if (seg.steps === steps) return seg.lines; const { kind, P } = seg.s; const x = []; const y = []; const [a, b, c, d] = P;
+  if (kind === 'line') { x.push(a.x, b.x); y.push(a.y, b.y); } else if (kind === 'cubic') {
+    const w = sharesOf(steps)[0]; for (let i = 0; i < w.length; i += 4) { x.push(w[i] * a.x + w[i + 1] * b.x + w[i + 2] * c.x + w[i + 3] * d.x); y.push(w[i] * a.y + w[i + 1] * b.y + w[i + 2] * c.y + w[i + 3] * d.y); }
+  } else { const w = sharesOf(steps)[1]; for (let i = 0; i < w.length; i += 3) { x.push(w[i] * a.x + w[i + 1] * b.x + w[i + 2] * c.x); y.push(w[i] * a.y + w[i + 1] * b.y + w[i + 2] * c.y); } }
+  seg.steps = steps; seg.lines = { x, y }; return seg.lines;
 };
 
 /** The ink a straight line passes through: [[from, to], …]. axis 'x' looks along the level line y = at. */
 export const inkSpans = (contours, axis, at, steps = 24) => {
   const v = at + 0.07; // off the grid, so a line never runs along an edge
   const o = other(axis); const way = axis === 'x' ? 1 : -1; const hits = [];
-  flat(contours, steps).forEach((s) => {
-    if (s.box[o][0] > v || s.box[o][1] < v) return;
-    const A = s[axis]; const B = s[o];
+  for (const s of near(flat(contours), o, v)) {
+    if (s[o][0] > v || s[o][1] < v) continue;
+    const lines = linesOf(s, steps); const A = lines[axis]; const B = lines[o];
     for (let k = 0; k + 1 < A.length; k++) {
       const d = B[k + 1] - B[k]; if (!d) continue;
       const u = (v - B[k]) / d; if (u >= 0 && u < 1) hits.push([A[k] + (A[k + 1] - A[k]) * u, Math.sign(d) * way]);
     }
-  });
+  }
   // ink is where the outline winds round, so shapes that overlap or touch are one stretch
   const out = []; let wind = 0; let from = 0;
   hits.sort((a, b) => a[0] - b[0]).forEach(([p, turn]) => {

@@ -11,6 +11,7 @@ import { conjunctsAlone, matchConjunct } from '../fontlab/engine/conjunctBuilder
 import { settleBuilt } from '../fontlab/engine/families';
 import { layersAlone } from '../fontlab/engine/color';
 import { actionById, runActionSet } from '../fontlab/engine/effects';
+import { drawnOf, toolOnDrawings } from '../fontlab/engine/headStyle';
 import { fromSegments, ptAt, splitAny, toSegments } from '../fontlab/engine/contourOps';
 
 /** Where a new master usually sits on each axis, how far the axis may go, and where the main master stands. */
@@ -35,9 +36,9 @@ export const renameMaster = (p, from, to) => {
   if (info.mainName === from) return setSource(p, { mainMaster: name });
   const q = setSource(p, { masters: info.masters.map(m => (m.name === from ? { ...m, name } : m)) });
   return { ...q, glyphs: q.glyphs.map((g) => {
-    const own = g.meta?.masters; const conjunct = g.meta?.conjunct; if (!own?.[from] && !conjunct?.masters?.[from]) return g;
+    const own = g.meta?.masters; const { conjunct, headed } = g.meta || {}; if (!own?.[from] && !conjunct?.masters?.[from] && !headed?.masters?.[from]) return g;
     const named = (o) => Object.fromEntries(Object.entries(o).map(([n, m]) => [n === from ? name : n, m]));
-    return { ...g, meta: { ...g.meta, ...(own && { masters: named(own) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: named(conjunct.masters) } }) } };
+    return { ...g, meta: { ...g.meta, ...(own && { masters: named(own) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: named(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: named(headed.masters) } }) } };
   }) };
 };
 
@@ -93,9 +94,10 @@ export const masterFont = (p, name, style = name, weight = null) => {
   return settleBuilt(at.slnt ? setPost(q, { italicAngle: at.slnt }) : q);
 };
 
-/** Make one glyph fit the main master in another one: a conjunct is built there by the main drawing, any other has its points put in the same order. Returns { project, ok }. */
-export const matchGlyph = (p, gid, name) => {
-  const conj = p.glyphs[gid].meta?.conjunct; const res = conj && conj.live !== false ? matchConjunct(p, gid, name) : null; return res?.ok ? res : matchMasterGlyph(p, gid, name);
+/** Make one glyph fit the main master in another one: its points are put in the same order; a conjunct for which that is not enough is built there by the main drawing, unless it was drawn by hand there. Returns { project, ok, made, why }: `made` when it was built again, `why` it was left ('points', or as matchConjunct says). `anyway`: also over what stands there. */
+export const matchGlyph = (p, gid, name, o) => {
+  const kept = matchMasterGlyph(p, gid, name); const conj = p.glyphs[gid].meta?.conjunct; if (kept.ok || !conj || conj.live === false) return kept.ok ? kept : { ...kept, why: 'points' };
+  const res = matchConjunct(p, gid, name, o); return res.ok ? { ...res, made: true } : { ...kept, why: res.why };
 };
 
 const plain = (s) => s.toLowerCase().replace(/[\s-]+/g, '');
@@ -170,7 +172,8 @@ export const samePoints = (before, after, other) => {
  * @param {object} p  the font as it is shown  @param {object} [whole]  the project, when another master than the main one is shown
  * @returns {{ project, changed: number[], failed: number[], lost: number[], also?: string[], not?: string[] }} `also`, `not`: the masters the actions were done in and those left as they were
  */
-export const runInMasters = (p, steps, gids, whole = p) => {
+export const runInMasters = (p, steps, gids, whole = p) => toolOnDrawings(p, d => runDrawn(d, steps, gids, whole === p ? d : drawnOf(whole)));
+const runDrawn = (p, steps, gids, whole) => {
   const res = runActionSet(p, steps, gids); const { masters } = mastersOf(p);
   if (!masters.length) return { ...res, lost: [] };
   // another master is shown: it has to fit the main one, which this change leaves alone

@@ -95,7 +95,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
     }, label, opts);
     setTimeout(() => { if (lack) toast.error(t('The font has no {n}. Add it first.', { n: lack.join(' ') })); }, 0);
   };
-  /** The parts as they stand, ready to be placed by hand. */
+  /** The parts as they stand, ready to be placed by hand. (What was cut by itself says so in its crop, and goes on following the letter.) */
   const handParts = () => solved.items.map(it => ({ ...it.part, crop: { ...NO_CROP, ...it.part.crop } }));
   const patchPart = (patch, label) => { if (!part) return; save({ ...conj, live: true, auto: false, parts: handParts().map((q, i) => (i === at ? { ...q, ...patch } : q)) }, label); };
   const patchAll = (patch, label) => save({ ...conj, live: true, ...patch }, label);
@@ -364,7 +364,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
                     <span className={labelCls}>{t('Cut away')}</span>
                     {[['t', 'Top'], ['b', 'Bottom'], ['l', 'Left'], ['r', 'Right']].map(([k, label]) => (
                       <label key={k} className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400 h-6"><span className="w-12">{t(label)}</span>
-                        <input type="range" min={0} max={80} value={r((part.crop?.[k] || 0) * 100)} onChange={(e) => setDraft({ ...conj, live: true, auto: false, parts: handParts().map((q, i) => (i === at ? { ...q, crop: { ...q.crop, [k]: Number(e.target.value) / 100 } } : q)) })}
+                        <input type="range" min={0} max={80} value={r((part.crop?.[k] || 0) * 100)} onChange={(e) => setDraft({ ...conj, live: true, auto: false, parts: handParts().map((q, i) => (i === at ? { ...q, crop: { ...q.crop, [k]: Number(e.target.value) / 100, ...((k === 't' || k === 'r') && { auto: undefined }) } } : q)) })}
                           onPointerUp={() => { if (draft) save(draft, 'Cut a part'); }} onKeyUp={() => { if (draft) save(draft, 'Cut a part'); }} onBlur={() => { if (draft) save(draft, 'Cut a part'); }} className="flex-1 accent-brand-600" />
                         <span className="w-8 text-right tabular-nums">{r((part.crop?.[k] || 0) * 100)}%</span></label>
                     ))}

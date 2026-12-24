@@ -8,8 +8,10 @@
 // parts of the ink box (0–0.9). While `auto` is on the preset places the parts, so a letter drawn
 // in another size still fits; moving a part by hand turns it off. While `weight` is on, a letter made
 // smaller is thickened again, so its strokes are nearly as dark as the letters around it. The reph,
-// ra-phala and ya-phala are the font's own drawings of them, once there are any. A headline style is
-// left out while the letters are put together and given to the finished conjunct. `slant` is what a
+// ra-phala and ya-phala are the font's own drawings of them, once there are any. All here works on the letters
+// as they were drawn: a headline style is put on the finished conjunct (headStyle.js). In a part placed by hand
+// `crop.auto` says that a cut is still the program's own, its headline ('t') or the stem it shares ('s'): it is worked
+// out from the letter as it is, in every font and master. `slant` is what a
 // tool leaned the letters and the conjunct by, in degrees; `pivot` the height that stayed in place, when it
 // was one for the whole font (an Italic made from it). Without it every glyph kept its left side.
 //
@@ -20,20 +22,21 @@
 // by hand in one of them: { [name]: { lsb, rsb } } or { [name]: { hand: true } }, a drawing that is left alone.
 
 import { resolveContours, inkBounds } from './project';
-import { transformContours, multiply, makeMatrix, exactBounds, wrongDirection } from './outline';
+import { asLines, transformContours, multiply, makeMatrix, exactBounds, wrongDirection } from './outline';
 import { lineHits } from './contourOps';
 import { inkSpans, outerStems, perOutline, strokeWeight } from './stems';
 import { replaceGlyphs } from './edits';
 import { setMeta, setSource, sourceOf } from './source';
 import { mastersOf, masterGlyph, masterDrawnOut, sameShape, setMasterGlyph } from './masters';
-import { carry, pushed, strayFrom } from './carry';
+import { carry, distanceTo, pushed, strayFrom } from './carry';
 import { planLigatures, makeLigatures } from './ligature';
 import { conjunctGlyph, formState, makeConjunct, viramaOf } from './conjuncts';
 import { SCRIPTS, consonantsOf } from './scripts';
 import { markMove } from './anchors';
 import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops';
 import { refit } from './curveFit';
-import { beforeHeadline, headedBase, headedMeta, headlineBand, headlineIn, restyleHeadline } from './headline';
+import { bandIn, headlineBand, headlineIn, keepBands } from './headline';
+import { drawnOf, headedBase, onDrawings, toolOnDrawings } from './headStyle';
 import { widthGrid } from './newFont';
 
 export const PRESETS = [
@@ -53,6 +56,8 @@ export const newPart = (glyph) => ({ glyph, x: 0, y: 0, sx: 1, sy: 1, rot: 0, fl
 
 const namesOf = new WeakMap();
 const nameMap = (p) => { if (!namesOf.has(p.glyphs)) { const m = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); namesOf.set(p.glyphs, m); } return namesOf.get(p.glyphs); };
+/** `to` came of `from` by another drawing of the conjunct `gid`: what is known of the names and the letters' headline goes on. */
+const redrawn = (from, to, gid) => { if (from.glyphs !== to.glyphs) { if (!namesOf.has(to.glyphs)) namesOf.set(to.glyphs, nameMap(from)); if (!to.glyphs[gid].unicodes.length) keepBands(from.glyphs, to.glyphs); } return to; };
 const codeMap = (p) => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed) g.unicodes.forEach(cp => { if (!m.has(cp)) m.set(cp, i); }); }); return m; };
 
 const isNukta = (cp) => cp >= 0x900 && cp < 0xD80 && (cp & 0x7F) === 0x3C;
@@ -167,7 +172,7 @@ export const layoutPreset = (parts, boxes, preset, { bars = [], cuts = [], headl
   const top = headline ?? Math.max(...boxes.map(b => b.yMax));
   const bottom = Math.min(...boxes.map(b => b.yMin));
   const H = Math.max(1, top - bottom);
-  const cut = (p, i) => ({ ...p, crop: { ...p.crop, t: cuts[i] ? cuts[i].t : Math.min(0.35, bars[i] || 0), r: cuts[i]?.r || p.crop.r } });
+  const cut = (p, i) => ({ ...p, crop: { ...p.crop, t: cuts[i] ? cuts[i].t : Math.min(0.35, bars[i] || 0), r: cuts[i]?.r || p.crop.r, ...((cuts[i] ? cuts[i].t || cuts[i].r : bars[i]) && { auto: 't' }) } });
   const height = (i, part) => { const c = croppedBox(boxes[i], part.crop); return Math.max(1, c.yMax - c.yMin); };
   if (n === 1) return [placeAt(clean[0], boxes[0], { xMin: boxes[0].xMin, yMin: boxes[0].yMin })];
 
@@ -200,7 +205,7 @@ export const layoutPreset = (parts, boxes, preset, { bars = [], cuts = [], headl
   if (preset === 'shared' && n === 2 && stems[1]?.left) {
     // the first letter without its own stem, smaller and raised, its strokes running into the second's
     const own = stems[0]?.right; const b = boxes[0]; const w = Math.max(1, b.xMax - b.xMin);
-    let small = { ...clean[0], sx: 0.8, crop: { ...NO_CROP, r: own ? Math.min(0.6, Math.max(0, (b.xMax - own[0]) / w)) : 0 } };
+    let small = { ...clean[0], sx: 0.8, crop: { ...NO_CROP, r: own ? Math.min(0.6, Math.max(0, (b.xMax - own[0]) / w)) : 0, ...(own && { auto: 's' }) } };
     small = { ...small, sy: (0.66 * H) / height(0, small) };
     small = placeAt(small, b, { xMin: 0, yMax: over[0] ? top + over[0] * small.sy : Math.min(top, b.yMax) });
     const stem = stems[1].left;
@@ -276,14 +281,6 @@ export const layoutPreset = (parts, boxes, preset, { bars = [], cuts = [], headl
   return byIndex(stack(clean.map((_, i) => i)));
 };
 
-const bandsOf = new WeakMap(); // glyphs → master → its headline
-const bandIn = (p, master) => {
-  if (!master) return headlineBand(p);
-  const m = bandsOf.get(p.glyphs) || bandsOf.set(p.glyphs, new Map()).get(p.glyphs);
-  if (!m.has(master)) m.set(master, headlineBand({ upm: p.upm, glyphs: p.glyphs.map((g, i) => (g.meta?.masters?.[master] ? { ...g, ...masterGlyph(p, i, master) } : g)) }));
-  return m.get(master);
-};
-
 const usedBy = (p, gid, out = []) => { const g = p.glyphs[gid]; if (g && !out.includes(g)) { out.push(g); g.components?.forEach(c => usedBy(p, c.glyph, out)); } return out; };
 const drawnFrom = new WeakMap(); // a glyph of parts → master → its outline, and the glyphs it came from
 /** The outline and width of a part's glyph, in one master. */
@@ -306,9 +303,14 @@ const codeOf = (g) => g?.unicodes?.[0] ?? 0;
 const isMn = (cp) => cp > 0 && /\p{Mn}/u.test(String.fromCodePoint(cp));
 /** The form a letter takes in a cluster, once it is drawn: by the rule that makes it, or by its name. */
 const FORM_RULE = { reph: ['rphf', 0], below: ['blwf', 1], post: ['pstf', 1] };
+const formRules = new WeakMap(); // rules → suffix and letter → the form
+const formRule = (rules, suffix, name) => {
+  if (!rules) return undefined; let by = formRules.get(rules);
+  if (!by) { by = new Map(); formRules.set(rules, by); Object.entries(FORM_RULE).forEach(([s, [feature, last]]) => rules.forEach((x) => { if (x.kind !== 'sub' || x.feature !== feature || !(x.input.length > 1)) return; const key = `${s} ${x.input[last ? x.input.length - 1 : 0]}`; if (!by.has(key)) by.set(key, x.output); })); }
+  return by.get(`${suffix} ${name}`);
+};
 const formOf = (p, names, name, suffix) => {
-  const [feature, last] = FORM_RULE[suffix]; const rule = (p.rules || []).find(x => x.kind === 'sub' && x.feature === feature && x.input.length > 1 && x.input[last ? x.input.length - 1 : 0] === name);
-  const gid = names.get(rule?.output) ?? names.get(`${name}.${suffix}`); return gid !== undefined && ['drawn', 'parts'].includes(formState(p, gid)) ? gid : undefined;
+  const gid = names.get(formRule(p.rules, suffix, name)) ?? names.get(`${name}.${suffix}`); return gid !== undefined && ['drawn', 'parts'].includes(formState(p, gid)) ? gid : undefined;
 };
 /**
  * The parts of a conjunct that stand as they are drawn instead of as a small letter, part → glyph:
@@ -337,18 +339,6 @@ const joinDots = (p, conj, names) => {
   return parts.length === conj.parts.length ? conj : { ...conj, parts, preset: conj.preset === 'stack' ? presetFor(conj.text) : conj.preset };
 };
 
-/**
- * The headline style a conjunct takes, and the font to build it from: its letters as they were before
- * the style, or as they are when its first letter was drawn on since.
- */
-const styleOf = (p, gid) => { const g = p.glyphs[gid]; if (!g) return undefined; if (g.components?.length) return styleOf(p, g.components[0].glyph); return g.meta?.headed ? (headedBase(g) ? g.meta.headed : null) : undefined; };
-const styled = (p, conj, own) => {
-  if (!p.glyphs.some(g => g.meta?.headed)) return { from: p, style: null };
-  const names = nameMap(p); const gids = conj.parts.map(x => names.get(x.glyph)); const mine = own !== undefined && p.glyphs[own]?.meta?.conjunct ? styleOf(p, own) : undefined;
-  const first = styleOf(p, gids[conj.preset === 'reph' && gids.length > 1 ? 1 : 0]);
-  return first === null ? { from: p, style: null } : { from: beforeHeadline(p), style: mine || first || null };
-};
-
 /** How far a letter's ink stands from the end of its width, for a conjunct that begins or ends with it. */
 const bearing = (p, it, end) => { const b = it.own || it.box; const v = end === 'l' ? b.xMin : it.advance - b.xMax; return r(Math.max(-0.1 * p.upm, Math.min(0.2 * p.upm, v))); };
 /**
@@ -364,8 +354,20 @@ const headOff = ({ contours, box }, band) => {
 };
 const union = (boxes) => boxes.reduce((a, b) => ({ xMin: Math.min(a.xMin, b.xMin), xMax: Math.max(a.xMax, b.xMax), yMin: Math.min(a.yMin, b.yMin), yMax: Math.max(a.yMax, b.yMax) }));
 
+/** What the program cuts from a letter by itself: 't' its headline, 's' the stem it shares with the next one. */
+const ownCut = (kind, { cut, bar, stem }, box) => (kind === 's' ? { r: stem.right ? Math.min(0.6, Math.max(0, (box.xMax - stem.right[0]) / Math.max(1, box.xMax - box.xMin))) : 0 } : { t: cut ? cut.t : Math.min(0.35, bar), r: cut?.r || 0 });
+/** Which of these a cut is, in a project from before that was kept: the one with the same numbers. */
+const cutKind = (crop, look, box) => (!crop || crop.b || crop.l || !(crop.t || crop.r) ? undefined : ['t', 's'].find((k) => { const own = ownCut(k, look, box); return Math.abs((own.t || 0) - (crop.t || 0)) < 0.003 && Math.abs((own.r || 0) - (crop.r || 0)) < 0.003; }));
+/** A conjunct placed by hand that knows which of its cuts are the program's own, seen on the letters of `p`. */
+export const withCuts = (p, conj) => {
+  if (conj.auto !== false || !conj.parts.some(x => (x.crop?.t || x.crop?.r) && !x.crop.auto)) return conj;
+  const { items, missing } = resolved(drawnOf(p), conj); if (missing.length || items.length !== conj.parts.length || !items.some((it, i) => it.part.crop?.auto && !conj.parts[i].crop?.auto)) return conj;
+  return { ...conj, parts: conj.parts.map((x, i) => (items[i].part.crop?.auto && !x.crop.auto ? { ...x, crop: { ...x.crop, auto: items[i].part.crop.auto } } : x)) };
+};
+
 /** What the layout goes by in a letter: how far it reaches above its headline, what it loses under another, its headline and its outer stems. */
-const lookAt = ({ contours, box }, band, cutting) => ({
+const lookAt = (it, band, cutting) => keep(it.contours, `look ${band ? `${band.lo} ${band.hi} ${band.thick}` : ''} ${cutting}`, () => lookNow(it, band, cutting));
+const lookNow = ({ contours, box }, band, cutting) => ({
   over: band && box.yMax > band.hi + band.thick * 0.35 && headlineIn(contours, band) ? box.yMax - band.hi : 0,
   cut: band && cutting ? headOff({ contours, box }, band) : null, bar: headlineShare(contours), stem: outerStems(contours),
 });
@@ -397,11 +399,11 @@ const slantThere = (p, conj, gids, master) => {
 };
 /** What a master's conjuncts are told when it becomes a font of its own: what was done by hand there, and how its letters lean. `p`: the project with the masters. */
 export const conjunctsAlone = (p, glyphs, master) => {
-  const names = nameMap(p);
+  p = drawnOf(p); const names = nameMap(p);
   return glyphs.map((g, gid) => {
-    const conj = g.meta?.conjunct; if (g.removed || !conj) return g; const { masters, ...rest } = conj; const { hand, lsb, rsb } = masters?.[master] || {}; const slant = conj.live === false ? conj.slant : slantThere(p, conj, conj.parts.map(x => names.get(x.glyph)), master);
+    if (g.removed || !g.meta?.conjunct) return g; const conj = withCuts(p, g.meta.conjunct); const { masters, ...rest } = conj; const { hand, lsb, rsb } = masters?.[master] || {}; const slant = conj.live === false ? conj.slant : slantThere(p, conj, conj.parts.map(x => names.get(x.glyph)), master);
     // (side bearings set by hand in the main master are as much wider or tighter here: where they are now)
-    const ink = conj.lsb != null || conj.rsb != null ? inkBounds({ ...p, glyphs }, gid) : null; const side = (own, main, now) => own ?? (main != null && ink ? r(now) : undefined); const sides = { lsb: side(lsb, conj.lsb, ink?.xMin), rsb: side(rsb, conj.rsb, g.advance - ink?.xMax) };
+    const ink = conj.lsb != null || conj.rsb != null ? exactBounds(headedBase(g) || resolveContours({ ...p, glyphs }, gid)) : null; const side = (own, main, now) => own ?? (main != null && ink ? r(now) : undefined); const sides = { lsb: side(lsb, conj.lsb, ink?.xMin), rsb: side(rsb, conj.rsb, g.advance - ink?.xMax) };
     return { ...g, meta: { ...g.meta, conjunct: { ...rest, ...sides, ...(slant !== (conj.slant || 0) && { slant, pivot: undefined }), ...(hand && { live: false }) } } };
   });
 };
@@ -410,10 +412,12 @@ export const conjunctsAlone = (p, glyphs, master) => {
  * A conjunct's parts with where they go now: their glyphs, ink boxes and outlines, laid out by
  * the preset while `auto` is on. `missing` names letters that are not in the font or not drawn.
  * `asOnce`: as they were laid out before the reph and the phalas were the drawn ones and a lower ট lost its hook.
- * 2: also before they were laid out by the letters' own headline. `like`: the same conjunct in the main master, whose choices another master takes over. `asIs`: from the letters with their headline style.
+ * 2: also before they were laid out by the letters' own headline. `like`: the same conjunct in the main master, whose choices another master takes over.
  */
-export const resolveConjunct = (whole, asked, { master = null, own, asOnce = false, asIs = false, like = null } = {}) => {
-  const p = asIs ? whole : styled(whole, asked, own).from; const names = nameMap(p); const conj = asOnce ? asked : joinDots(p, asked, names); const forms = asOnce ? new Map() : formsIn(p, conj, names);
+export const resolveConjunct = (whole, asked, opts) => resolved(drawnOf(whole), asked, opts);
+const resolved = (p, asked, { master = null, asOnce = false, like = null } = {}) => {
+  if (master && !like && asked.auto === false) asked = withCuts(p, asked);
+  const names = nameMap(p); const conj = asOnce ? asked : joinDots(p, asked, names); const forms = asOnce ? new Map() : formsIn(p, conj, names);
   const missing = [];
   const gids = conj.parts.map((part, i) => forms.get(i) ?? names.get(part.glyph)); const letters = gids.map(gid => (gid === undefined ? { contours: [], advance: 0 } : letterIn(p, gid, master)));
   const slant = master ? slantThere(p, conj, gids, master) : conj.slant || 0;
@@ -429,7 +433,11 @@ export const resolveConjunct = (whole, asked, { master = null, own, asOnce = fal
   if (conj.auto === false) {
     // placed by hand: as far apart as the letters of this master are wider and taller
     if (like) { const size = (l, a, b) => l.items.reduce((n, it) => n + it.box[b] - it.box[a], 0); const [kx, ky] = [['xMin', 'xMax'], ['yMin', 'yMax']].map(([a, b]) => size({ items }, a, b) / Math.max(1, size(like, a, b))); items.forEach((it) => { it.part = { ...it.part, x: it.part.x * kx, y: it.part.y * ky }; }); }
-    return { items, missing, slant, pivot };
+    if (!items.some(it => it.part.crop?.t || it.part.crop?.r)) return { items, missing, slant, pivot };
+    const band = like && !like.band ? null : bandIn(p, master) || like?.band || null;
+    const looks = items.map((it, i) => { const now = lookAt(it, band, true); return like?.looks ? lookLike(now, like.looks[i], it, like.items[i], band) : now; });
+    items.forEach((it, i) => { const { crop } = it.part; const kind = like ? like.items[i].part.crop?.auto : crop?.auto || cutKind(crop, looks[i], it.box); if (kind) it.part = { ...it.part, crop: { ...crop, ...ownCut(kind, looks[i], it.box), auto: kind } }; });
+    return { items, missing, slant, pivot, band, looks };
   }
   const band = asOnce === 2 || (like && !like.band) ? null : bandIn(p, master) || like?.band || null; const lay = items.slice();
   // the dots of letters the font has no whole glyph for go with their letters
@@ -485,17 +493,19 @@ const thicken = (placed, before, scale) => {
 
 /**
  * What brings a placed part's headline to the thickness and the line of the letters' headline, which scaling (and
- * making the strokes thicker) took it from: a new height for each height, or null where there is nothing to do.
+ * making the strokes thicker) took it from: a new height for each height, or null where there is nothing to do. `shape`: the part's outline about its own middle.
  */
-const headlineShift = (placed, { part, contours, box }, { band, upm, auto }) => {
+const headlineShift = (shape, { part, contours, box }, { band, upm, auto }) => {
   if (!band || part.crop?.t || part.rot || part.flipY || (part.sx === 1 && part.sy === 1) || !headlineIn(contours, band)) return null;
   const m = partMatrix(part, box); const lo = m[3] * band.lo + m[5]; const hi = m[3] * band.hi + m[5];
   if (Math.abs(hi - band.hi) > upm * (auto ? 0.2 : 0.03)) return null; // it isn't the conjunct's own headline
   // where it runs now: the stretches of ink at its height that are about as thick
-  const b = exactBounds(placed); const mid = (lo + hi) / 2; const seen = [];
-  for (let k = 1; k < 40; k++) inkSpans(placed, 'y', b.xMin + ((b.xMax - b.xMin) * k) / 40).forEach(([from, to]) => { if (from <= mid && to >= mid && to - from < band.thick * 1.6) seen.push([from, to]); });
-  if (seen.length < 4) return null;
-  const middle = (l) => l.sort((x, y) => x - y)[Math.floor(l.length / 2)]; return shiftTo(band, middle(seen.map(s => s[0])), middle(seen.map(s => s[1])), b.yMin);
+  const mid = (lo + hi) / 2 - part.y; const line = keep(shape, `line ${mid} ${band.thick}`, () => {
+    const b = exactBounds(shape); const seen = []; const middle = (l) => l.sort((x, y) => x - y)[Math.floor(l.length / 2)];
+    for (let k = 1; k < 40; k++) inkSpans(shape, 'y', b.xMin + ((b.xMax - b.xMin) * k) / 40).forEach(([from, to]) => { if (from <= mid && to >= mid && to - from < band.thick * 1.6) seen.push([from, to]); });
+    return seen.length < 4 ? null : [middle(seen.map(s => s[0])), middle(seen.map(s => s[1])), b.yMin];
+  });
+  return line && shiftTo(band, ...line.map(v => v + part.y));
 };
 const shiftTo = (band, from, to, foot) => {
   if (from - foot < band.thick || band.lo - foot < band.thick) return null;
@@ -507,9 +517,8 @@ const raised = (contours, y) => (y ? contours.map(c => c.map(pt => ({ ...pt, y: 
 export const partOutline = ({ part, contours, box }, { weight = false, head = null } = {}) => {
   // cut and thickened about its own middle, which is the same wherever it goes: letters that did not change keep it
   const key = [part.sx, part.sy, part.rot || 0, !!part.flipX, !!part.flipY, cropKey(part.crop), !!weight, pathOpsReady()].join();
-  let placed = transformContours(keep(contours, `s ${key}`, () => shapePart({ part: { ...part, x: 0, y: 0 }, contours, box }, weight)), [1, 0, 0, 1, part.x, part.y]);
-  if (head) placed = raised(placed, headlineShift(placed, { part, contours, box }, head));
-  return placed.map(k => k.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
+  const shape = keep(contours, `s ${key}`, () => shapePart({ part: { ...part, x: 0, y: 0 }, contours, box }, weight)); const up = head && headlineShift(shape, { part, contours, box }, head);
+  return shape.map(k => k.map((pt) => { const y = pt.y + part.y; return { ...pt, x: r(pt.x + part.x), y: r(up ? up(y) : y) }; }));
 };
 const uncut = (c = NO_CROP) => !(c.t || c.r || c.b || c.l) || !pathOpsReady();
 /** The box a part is cut with. Only the sides that are cut stop at the ink; the others reach well past it. */
@@ -542,7 +551,7 @@ const partInMasters = (it, { weight, head }, like = null) => {
     return { cs: by.d ? pushed(drawnIn(placed, by), by.d, wrong) : placed, wrong, by };
   });
   let placed = transformContours(made.cs, [1, 0, 0, 1, part.x, part.y]); let y = null;
-  if (like ? like.made.y && head?.band : head && headlineShift(placed, it, head)) {
+  if (like ? like.made.y && head?.band : head && headlineShift(made.cs, it, head)) {
     // where the headline went is known from how the part was placed; to look for it among strokes that run together in a heavy master is less sure
     const { d, h, b } = made.by; const m = partMatrix(part, box); const went = (v) => { const at = m[3] * v + m[5]; const mid = d ? (b.yMin + b.yMax) / 2 + part.y : 0; return d ? mid + ((at - mid) * (h - 2 * d)) / h : at; };
     y = shiftTo(head.band, went(head.band.lo) - d, went(head.band.hi) + d, exactBounds(placed).yMin); placed = raised(placed, y);
@@ -551,18 +560,13 @@ const partInMasters = (it, { weight, head }, like = null) => {
 };
 
 /**
- * The finished outline, width and side bearings of a conjunct; null when a letter is not drawn yet.
- * With a headline style, `headed` is what is kept of it. `own`: the glyph it is built in.
+ * The finished outline, width and side bearings of a conjunct; null when a letter is not drawn yet. Without a headline
+ * style: that is put on the finished conjunct (headStyle.js).
  */
-export const composeConjunct = (whole, conj, opts = {}) => {
-  const { from: p, style } = opts.master ? { from: whole, style: null } : styled(whole, conj, opts.own); const made = composePlain(p, conj, opts); if (!made || !style || !pathOpsReady()) return made;
-  const band = headlineBand(p); let contours = null;
-  try { contours = band && restyleHeadline(made.contours, made.advance, { ...band, upm: p.upm }, style.style, style.amount); } catch { /* left as it is */ }
-  return contours ? { ...made, contours, headed: headedMeta(style, made.contours, contours) } : made;
-};
+export const composeConjunct = (whole, conj, opts = {}) => compose(drawnOf(whole), conj, opts);
 const rounded = (contours) => contours.map(c => c.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
-const composePlain = (p, conj, opts) => {
-  const { items, missing, slant, pivot } = resolveConjunct(p, conj, { ...opts, asIs: true });
+const compose = (p, conj, opts = {}) => {
+  const { items, missing, slant, pivot } = resolved(p, conj, opts);
   if (missing.length || !items.length) return null;
   const head = conj.weight ? { band: bandIn(p, opts.master), upm: p.upm, auto: conj.auto !== false } : null;
   const placed = items.map(it => partOutline(it, { weight: !!conj.weight, head })); let contours = placed.flat(); if (slant) contours = rounded(lean(contours, slant, pivot));
@@ -597,11 +601,11 @@ const waysOf = new WeakMap(); // main outline → the way it was made
  */
 const carriedTo = (p, gid, conj, master) => {
   const main = p.glyphs[gid]; if (!main.contours.length) return null;
-  const at = { own: gid, asIs: true }; const box = exactBounds(main.contours); const auto = conj.auto !== false; let from = null;
+  const box = exactBounds(main.contours); const auto = conj.auto !== false; let from = null;
   // an outline saved by an older version was made in another way: which one is seen from how near its points lie
   const known = waysOf.get(main.contours); let way = null;
   for (const [asOnce, lined, weight] of known ? [known] : WAYS) {
-    const one = resolveConjunct(p, conj, { ...at, asOnce }); if (one.missing.length || !one.items.length) return null;
+    const one = resolved(p, conj, { asOnce }); if (one.missing.length || !one.items.length) return null;
     const head = conj.weight && lined ? { band: bandIn(p), upm: p.upm, auto } : null; const parts = one.items.map(it => partInMasters(it, { weight: conj.weight && weight, head }));
     const up = parts.map(x => x.cs); const cs = up.map(c => (one.slant ? lean(c, one.slant, one.pivot) : c)); const b = exactBounds(cs.flat()); const k = widthGrid(p) ? (box.xMax - box.xMin) / Math.max(1, b.xMax - b.xMin) : 1;
     const put = cs.map(c => transformContours(c, [k, 0, 0, 1, box.xMin - b.xMin * k, 0])); const off = known ? 0 : strayFrom(main.contours, put);
@@ -609,7 +613,7 @@ const carriedTo = (p, gid, conj, master) => {
     if (off < p.upm * 0.002) break;
   }
   waysOf.set(main.contours, way);
-  const { one, parts, put } = from; const two = resolveConjunct(p, conj, { ...at, asOnce: from.asOnce, master, like: one });
+  const { one, parts, put } = from; const two = resolved(p, conj, { asOnce: from.asOnce, master, like: one });
   if (two.missing.length || !one.items.every((it, i) => sameShape(it.contours, two.items[i].contours))) return null;
   const head = conj.weight && from.lined ? { band: (auto ? two.band : null) || bandIn(p, master) || bandIn(p), upm: p.upm, auto } : null;
   const flat = two.items.map((it, i) => partInMasters(it, { weight: conj.weight && from.weight, head }, { it: one.items[i], made: parts[i] }).cs); const there = flat.map(cs => (two.slant ? lean(cs, two.slant, two.pivot) : cs)); const up = two.pivot === undefined ? null : flat;
@@ -624,19 +628,19 @@ const carriedTo = (p, gid, conj, master) => {
 };
 
 /** Set how a glyph is built and build it (in every master). It stays as it is while letters are missing. */
-export const buildConjunct = (p, gid, asked) => {
+export const buildConjunct = (p, gid, asked) => onDrawings(p, d => buildIn(d, gid, asked));
+const buildIn = (p, gid, asked) => {
   const out = buildMain(p, gid, asked);
   if (!out) { const conj = joinDots(p, asked, nameMap(p)); return conj === p.glyphs[gid].meta?.conjunct ? p : setMeta(p, [gid], { conjunct: conj }); }
   return buildThere(out, gid, mastersOf(p).masters.map(m => m.name));
 };
 const buildMain = (p, gid, asked) => {
   const conj = joinDots(p, asked, nameMap(p));
-  const q = conj === p.glyphs[gid].meta?.conjunct ? p : setMeta(p, [gid], { conjunct: conj });
-  const made = composeConjunct(q, conj, { own: gid });
+  const q = conj === p.glyphs[gid].meta?.conjunct ? p : redrawn(p, setMeta(p, [gid], { conjunct: conj }), gid);
+  const made = compose(q, conj);
   if (!made) return null;
   const g = q.glyphs[gid]; waysOf.set(made.contours, WAYS[0]);
-  const out = replaceGlyphs(q, new Map([[gid, { ...g, contours: made.contours, components: [], advance: made.advance, edited: true, instructions: null, vars: null }]]));
-  return made.headed || g.meta?.headed ? setMeta(out, [gid], { headed: made.headed }) : out;
+  return redrawn(q, replaceGlyphs(q, new Map([[gid, { ...g, contours: made.contours, components: [], advance: made.advance, edited: true, instructions: null, vars: null }]])), gid);
 };
 /** Whether two drawings with the same points are nowhere more than `by` units apart. */
 const within = (a, b, by) => sameShape(a, b) && a.every((c, i) => c.every((q, k) => Math.abs(q.x - b[i][k].x) <= by && Math.abs(q.y - b[i][k].y) <= by));
@@ -648,9 +652,9 @@ const buildThere = (p, gid, names, { quiet = [] } = {}) => names.reduce((q, name
   const { conjunct: conj, masters } = q.glyphs[gid].meta; const had = masters?.[name]; const still = quiet.includes(name);
   if (conj.masters?.[name]?.hand || (still && !had)) return q;
   if (!had && !conj.parts.some(x => { const i = nameMap(q).get(x.glyph); return i !== undefined && usedBy(q, i).some(g => g.meta?.masters?.[name]); })) return q; // it draws nothing of its own there
-  const made = carriedTo(q, gid, conj, name) || (still ? null : composeConjunct(q, conj, { own: gid, master: name })); if (!made) return q;
+  const made = carriedTo(q, gid, conj, name) || (still ? null : compose(q, conj, { master: name })); if (!made) return q;
   if (still && Math.abs(had.advance - made.advance) <= 3 && within(had.contours, made.contours, 3)) return q;
-  return setMasterGlyph(q, gid, name, made);
+  return redrawn(q, setMasterGlyph(q, gid, name, made), gid);
 }, p);
 
 /** How a new conjunct of these letters leans ({ slant, pivot }): as those of the font do that share a letter with it, else as the others, else as the letters were leaned by a tool or the font says. */
@@ -660,18 +664,22 @@ const leaning = (p, names) => {
   const n = new Map(); (kin.length ? kin : all).forEach(c => { const how = { slant: c.slant ?? said, pivot: c.pivot }; const key = `${Math.round(how.slant)} ${how.pivot}`; const had = n.get(key) || n.set(key, { how, n: 0 }).get(key); had.n++; });
   const { slant, pivot } = [...n.values()].sort((a, b) => b.n - a.n)[0]?.how || { slant: said }; return slant ? { slant, ...(pivot !== undefined && { pivot }) } : {};
 };
+/** How far two outlines are apart where they are farthest. */
+const farApart = (a, b) => { const [A, B] = [a, b].map(cs => cs.map(asLines)); const far = (from, to) => { const off = distanceTo(to); return Math.max(0, ...from.flat().map(off)); }; return A.length && B.length ? Math.max(far(A, B), far(B, A)) : Infinity; };
 /**
  * A conjunct that does not vary in a master, given the points of the main one there: built by the main drawing as it stands. One drawn
- * by hand there stays, and so does a drawing nobody would build.
- * @returns {{ project, ok: boolean }}
+ * by hand there stays, and so does a drawing that is anywhere more than a few units off what is built.
+ * `anyway`: it is built whatever stands there.
+ * @returns {{ project, ok: boolean, why?: 'hand'|'letters'|'far' }} `why` it was left: drawn by hand there, its letters have other points there, or the drawing is not what its letters give
  */
-export const matchConjunct = (p, gid, master) => {
-  const { conjunct: conj, masters } = p.glyphs[gid].meta; const had = masters?.[master]; if (conj.masters?.[master]?.hand || !had?.contours.length) return { project: p, ok: false };
-  const made = carriedTo(p, gid, conj, master); if (!made || !sameShape(made.contours, p.glyphs[gid].contours)) return { project: p, ok: false };
-  // one an older version built is as far from what is built today as the main one is
-  const once = () => [false, 1, 2].some((asOnce) => { const [own, main] = [master, null].map(m => composeConjunct(p, conj, { own: gid, master: m, asOnce })); return own && main && inkOff(had.contours, own.contours) < Math.max(0.08, inkOff(p.glyphs[gid].contours, main.contours) + 0.05); });
-  if (!alike(had.contours, made.contours) && !once()) return { project: p, ok: false };
-  const same = { ...conj }; tidied.add(same); return { project: setMeta(setMasterGlyph(p, gid, master, made), [gid], { conjunct: same }), ok: true };
+export const matchConjunct = (p, gid, master, { anyway = false } = {}) => { let out = null; const project = onDrawings(p, (d) => { out = matchIn(d, gid, master, anyway); return out.project; }); return { ...out, project }; };
+const matchIn = (p, gid, master, anyway) => {
+  const { conjunct: conj, masters } = p.glyphs[gid].meta; const had = masters?.[master]; const left = (why) => ({ project: p, ok: false, why }); if (!had?.contours.length || (!anyway && conj.masters?.[master]?.hand)) return left('hand');
+  const made = carriedTo(p, gid, conj, master); if (!made || !sameShape(made.contours, p.glyphs[gid].contours)) return left('letters');
+  // the main one taken there is what stands there, but for how an older version rounded and thickened it; farther off, in one place even, it was drawn by hand
+  if (!anyway && farApart(had.contours, made.contours) > p.upm * 0.02) return left('far');
+  const { [master]: own, ...rest } = conj.masters || {}; const { hand: _, ...sides } = own || {}; const kept = { ...rest, ...(Object.keys(sides).length && { [master]: sides }) };
+  const same = { ...conj, ...(conj.masters && { masters: Object.keys(kept).length ? kept : undefined }) }; tidied.add(same); return { project: setMeta(setMasterGlyph(p, gid, master, made), [gid], { conjunct: same }), ok: true };
 };
 
 /** A new conjunct description for some text, or null when the font lacks one of its letters. */
@@ -720,7 +728,8 @@ const isDrawn = (g) => !!(g?.contours?.length || g?.components?.length);
  * @param {Map<string, object>} [shaped]  results of testConjuncts, for fonts with rules of their own
  * @returns {{ project, gids: number[], waiting: number, kept: number, missing: string[] }}
  */
-export const makeConjuncts = (p, texts, { force = false, preset, shaped = null } = {}) => {
+export const makeConjuncts = (p, texts, o) => toolOnDrawings(p, d => makeIn(d, texts, o));
+const makeIn = (p, texts, { force = false, preset, shaped = null } = {}) => {
   let q = p; const gids = []; const missing = new Set(); let waiting = 0; let kept = 0;
   [...new Set(texts)].forEach((text) => {
     const conj = newConjunct(q, text, preset);
@@ -732,19 +741,19 @@ export const makeConjuncts = (p, texts, { force = false, preset, shaped = null }
     res.missing.forEach(ch => missing.add(ch));
     if (res.gid < 0) return;
     q = res.project; const { gid } = res;
-    q = buildConjunct(q, gid, conj);
-    if (resolveConjunct(q, conj).missing.length) waiting++;
+    q = buildIn(q, gid, conj);
+    if (resolved(q, conj).missing.length) waiting++;
     gids.push(gid);
   });
   return { project: q, gids, waiting, kept, missing: [...missing] };
 };
 
 /** Build every live conjunct again (after the shape tools have loaded, or on request). */
-export const refreshConjuncts = (p, { only = null } = {}) => p.glyphs.reduce((acc, g, gid) => {
+export const refreshConjuncts = (whole, { only = null } = {}) => onDrawings(whole, p => p.glyphs.reduce((acc, g, gid) => {
   const conj = g.meta?.conjunct;
   if (g.removed || !conj || conj.live === false || (only && !only(g, gid))) return acc;
-  return buildConjunct(acc, gid, conj);
-}, p);
+  return buildIn(acc, gid, conj);
+}, p));
 
 /** How far an outline was moved as a whole: { dx, dy }, or null when its shape changed. */
 const movedBy = (a, b) => {
@@ -782,7 +791,7 @@ export const keepLinks = (prev, next, gids, { tidy = false, slant = 0, sx = 1, s
  */
 const withSlant = (p, gid, conj) => {
   const angle = -(p.post?.italicAngle || 0); const band = Math.abs(angle) >= 1 && conj.slant === undefined ? headlineBand(p) : null; const g = p.glyphs[gid]; if (!band || !g?.contours.length) return conj;
-  const leans = { ...conj, slant: angle, pivot: band.hi / 2 }; const [flat, tilted] = [conj, leans].map((c) => { const made = composeConjunct(p, c, { own: gid }); return made ? strayFrom(g.contours, [made.contours]) : Infinity; });
+  const leans = { ...conj, slant: angle, pivot: band.hi / 2 }; const [flat, tilted] = [conj, leans].map((c) => { const made = compose(p, c); return made ? strayFrom(g.contours, [made.contours]) : Infinity; });
   return tilted < flat ? leans : conj;
 };
 /** After a tool leaned glyphs by `slant` degrees: conjuncts keep their link, and when every letter was among them the next conjuncts lean as well. */
@@ -792,16 +801,12 @@ export const keepLean = (prev, next, gids, slant) => {
   const { settings } = sourceOf(q); return setSource(q, { settings: { ...settings, slant: slantSum(settings?.slant, slant) } });
 };
 
-/** What a conjunct is built from: a glyph's drawing without its headline style. */
-const plainOf = (g) => headedBase(g) || g.contours;
 const near = (a, b) => a.length === b.length && a.every((c, i) => c.length === b[i].length && c.every((pt, k) => Math.abs(pt.x - b[i][k].x) <= 1 && Math.abs(pt.y - b[i][k].y) <= 1));
-/** Whether a conjunct and its letters only took, or lost, the same headline style. */
-const onlyStyled = (prev, next, gid, parts) => {
-  const names = nameMap(next); const g = next.glyphs[gid]; const same = (i) => { const a = prev.glyphs[i]; const b = next.glyphs[i]; return a === b || (!!a && a.name === b.name && a.advance === b.advance && a.components === b.components && plainOf(a) === plainOf(b)); };
-  if (prev.glyphs[gid]?.meta?.conjunct !== g.meta.conjunct || !g.contours.length || !same(gid)) return false;
-  const gids = parts.map(n => names.get(n)); if (gids.some(i => i === undefined || next.glyphs[i].components?.length || !same(i))) return false;
-  const { from, style } = styled(next, g.meta.conjunct, gid); if (!style && from !== next) return !g.meta.headed; return style ? !!headedBase(g) && style.style === g.meta.headed.style && style.amount === g.meta.headed.amount : gids.every(i => !next.glyphs[i].meta?.headed);
-};
+/** Conjuncts that an older version took for drawn by hand when they got a headline style: linked again once the style goes. */
+export const linkAgain = (prev, next) => next.glyphs.reduce((q, g, gid) => {
+  const conj = g.meta?.conjunct; const was = prev.glyphs[gid]; if (conj?.live !== false || !was?.meta?.headed || g.meta.headed || was.meta.conjunct !== conj || was.contours === g.contours) return q;
+  return [false, true].some((asOnce) => { const made = compose(drawnOf(q), conj, { asOnce }); return made && near(made.contours, g.contours); }) ? setMeta(q, [gid], { conjunct: { ...conj, live: true } }) : q;
+}, next);
 /** Marks whose place was changed by hand, for the conjuncts that have them drawn in. */
 const placedAgain = (prev, next) => {
   const out = new Set(); if (prev.anchors === next.anchors) return out;
@@ -819,7 +824,7 @@ const equal = (a, b) => a === b || within(a, b, 0);
 /** Whether a drawing is what would be built, though maybe with other points. */
 const alike = (a, b) => inkOff(a, b) < 0.08;
 /** How much ink two drawings do not share, beside the ink of the first. */
-const inkOff = (a, b) => {
+export const inkOff = (a, b) => {
   const [p, q] = [a, b].map(exactBounds); if (!p || !q) return Infinity; const lo = Math.min(p.yMin, q.yMin); const hi = Math.max(p.yMax, q.yMax); let off = 0; let ink = 0;
   for (let k = 0; k < 24; k++) {
     // what one of them inks and the other leaves white, along a row
@@ -837,7 +842,7 @@ const changedIn = (prev, next, names) => {
     if (!was || was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance || was.name !== g.name) main.add(g.name);
     names.forEach((n) => {
       const a = was?.meta?.masters?.[n]; const b = g.meta?.masters?.[n];
-      if (b ? a !== b : a || main.has(g.name)) { if (!old.has(n) && b && b.advance === g.advance && equal(b.contours, g.contours)) return; out.get(n).add(g.name); } // (a new master is a copy at first)
+      if (b ? !a || a.contours !== b.contours || a.advance !== b.advance || a.parts !== b.parts : a || main.has(g.name)) { if (!old.has(n) && b && b.advance === g.advance && equal(b.contours, g.contours)) return; out.get(n).add(g.name); } // (a new master is a copy at first)
     });
   });
   out.forEach((set) => { if (set.size) for (let k = 0; k < 4; k++) { const n = set.size; next.glyphs.forEach((g) => { if (!set.has(g.name) && g.components?.some(c => set.has(next.glyphs[c.glyph]?.name))) set.add(g.name); }); if (set.size === n) break; } });
@@ -846,8 +851,8 @@ const changedIn = (prev, next, names) => {
 
 /**
  * After a change: conjuncts whose letters changed are built again, in the master whose letters did, and a conjunct redrawn by
- * hand stops following its letters (new side bearings are kept as its own), there too. A headline style is no
- * change by hand: the conjunct keeps its link, and one that lost it to a style gets it back with the drawing.
+ * hand stops following its letters (new side bearings are kept as its own), there too. Works on the drawings: a headline
+ * style is no change here.
  */
 export const followConjuncts = (prev, next) => {
   if (!prev || (prev.glyphs === next.glyphs && prev.anchors === next.anchors) || !next.glyphs.some(g => g.meta?.conjunct && !g.removed)) return next;
@@ -856,19 +861,17 @@ export const followConjuncts = (prev, next) => {
   if (![...changed.values()].some(set => set.size) && !pins.size && names.every(n => old.has(n))) return next;
   next.glyphs.forEach((g, gid) => {
     const conj = g.meta?.conjunct; const was = prev.glyphs[gid];
-    if (conj?.live === false && was?.meta?.headed && !g.meta.headed && was.meta.conjunct === conj && was.contours !== g.contours) {
-      if ([false, true].some((asOnce) => { const made = composeConjunct(q, conj, { own: gid, asOnce }); return made && near(made.contours, g.contours); })) q = setMeta(q, [gid], { conjunct: { ...conj, live: true } });
-      return;
-    }
     if (!conj || conj.live === false || !was || was.meta?.conjunct !== conj) return;
     followHand(gid, was, g);
     if (was.contours === g.contours && was.advance === g.advance) return;
-    if (was.advance === g.advance && was.contours.length && plainOf(was) === plainOf(g)) return;
     const by = was.contours.length ? movedBy(was.contours, g.contours) : g.contours.length ? null : { dx: 0, dy: 0 };
     if (!by) { q = setMeta(q, [gid], { conjunct: { ...conj, live: false } }); return; }
     const b = inkBounds(q, gid);
     if (!b) return;
-    q = setMeta(q, [gid], { conjunct: { ...q.glyphs[gid].meta.conjunct, lsb: r(b.xMin), rsb: r(g.advance - b.xMax), ...(by.dy ? { auto: false, parts: resolveConjunct(q, conj, { own: gid }).items.map(it => ({ ...it.part, y: it.part.y + by.dy })) } : {}) } });
+    // the other masters keep the sides they have, as those of any letter: where they stand is noted, or they would take these at their next change
+    const now = q.glyphs[gid].meta; const sides = Object.fromEntries(Object.entries(now.masters || {}).flatMap(([n, m]) => { const box = names.includes(n) && exactBounds(m.contours); const own = now.conjunct.masters?.[n]; return box && !own?.hand ? [[n, { lsb: r(box.xMin), rsb: r(m.advance - box.xMax), ...own }]] : []; }));
+    q = setMeta(q, [gid], { conjunct: { ...now.conjunct, lsb: r(b.xMin), rsb: r(g.advance - b.xMax), ...(Object.keys(sides).length && { masters: { ...now.conjunct.masters, ...sides } }), ...(by.dy ? { auto: false, parts: resolved(q, withCuts(prev, conj)).items.map(it => ({ ...it.part, y: it.part.y + by.dy })) } : {}) } });
+    if (by.dy) q = buildThere(q, gid, names);
   });
   // what was done by hand to a conjunct in another master, or came with it, stays in that master
   function followHand(gid, was, g) {
@@ -878,7 +881,7 @@ export const followConjuncts = (prev, next) => {
       if (by && !by.dy) { if (!by.dx && a.advance === b.advance) return; const box = exactBounds(b.contours); set = { lsb: r(box.xMin), rsb: r(b.advance - box.xMax) }; } else if (a) set = { hand: true };
       else {
         if (equal(b.contours, g.contours)) return;
-        const made = carriedTo(next, gid, g.meta.conjunct, n) || composeConjunct(next, g.meta.conjunct, { own: gid, master: n });
+        const made = carriedTo(next, gid, g.meta.conjunct, n) || compose(next, g.meta.conjunct, { master: n });
         if (made && alike(b.contours, made.contours)) { q = setMasterGlyph(q, gid, n, made); return; }
         set = { hand: true };
       }
@@ -895,12 +898,11 @@ export const followConjuncts = (prev, next) => {
       const at = nameMap(q); const forms = [...formsIn(q, conj, at).values()].map(i => q.glyphs[i].name); const uses = [...conj.parts.map(x => x.glyph), ...forms];
       const pinned = forms.length > 0 && !pass && uses.some(n => pins.has(n)); const hit = (n) => pinned || uses.some(u => wave.get(n).has(u));
       const there = names.filter(hit); let main = hit(''); if (!main && !there.length) continue;
-      // letters that only took a headline style, which the conjunct has already: it is as it would be built
+      // (a tool did the same to it and its letters)
       if (!pass && tidied.has(conj) && prev.glyphs[gid]?.meta?.conjunct !== conj) continue;
-      if (main && !pass && onlyStyled(prev, q, gid, uses)) main = false;
-      const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, pass ? conj : withSlant(prev, gid, conj)) : was.contours.length ? q : null; if (!done) continue;
+      const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, withCuts(prev, pass ? conj : withSlant(prev, gid, conj))) : was.contours.length ? q : null; if (!done) continue;
       // (built as it was: the same drawing stays)
-      if (main && was.contours.length && was.advance === done.glyphs[gid].advance && equal(was.contours, done.glyphs[gid].contours) && was.meta.headed === done.glyphs[gid].meta.headed && was.meta.conjunct === done.glyphs[gid].meta.conjunct) { done = q; main = false; }
+      if (main && was.contours.length && was.advance === done.glyphs[gid].advance && equal(was.contours, done.glyphs[gid].contours) && was.meta.conjunct === done.glyphs[gid].meta.conjunct) { done = q; main = false; }
       // the other masters keep theirs when the main one has the same points and none of them went far
       done = buildThere(done, gid, main && !within(was.contours, done.glyphs[gid].contours, 3) ? names : there, { quiet: names.filter(n => !there.includes(n)) });
       if (done === q) continue;

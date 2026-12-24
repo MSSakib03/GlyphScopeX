@@ -54,7 +54,7 @@ export const fontKey = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || '
 
 const recordOf = (f) => ({ key: fontKey(f), fileName: f.fileName, fileSize: f.fileSize, sourceFormat: f.sourceFormat, buffer: f.buffer, ...(f.projectId ? { projectId: f.projectId } : {}) });
 
-/** Raised when some fonts could not be kept because the device's storage is full. */
+/** Raised when some fonts could not be kept because the device's storage is full (or its disk doesn't take them). */
 export class StoreFullError extends Error {
   constructor(names) {
     super(`Not enough storage to keep ${names.join(', ')} on this device`);
@@ -86,22 +86,22 @@ const writeStore = async (fontList, activeKey) => {
   existing.forEach(k => { if (keep.has(k) && !known.has(k)) known.set(k, null); });
   [...known.keys()].forEach(k => { if (!existing.includes(k)) known.delete(k); }); // removed by another tab
   // One transaction per font: one that doesn't fit doesn't stop the others
-  const failed = [];
+  const failed = []; let reason = null;
   for (const f of fontList.filter(x => !isStored(x) && !isTooBig(x))) {
     writing.add(fontKey(f));
     try {
       await tx('readwrite', s => s.put(recordOf(f)));
       known.set(fontKey(f), f.buffer); // only once it is really stored
     } catch (err) {
-      if (err?.name !== 'QuotaExceededError') throw err;
-      didNotFit.set(fontKey(f), f.buffer);
-      failed.push(f.fileName);
+      // Chrome says DataError when the disk itself is full; that and the like can pass, so those fonts are tried again next time
+      if (err?.name === 'QuotaExceededError') didNotFit.set(fontKey(f), f.buffer);
+      failed.push(f.fileName); reason ||= err;
     } finally {
       writing.delete(fontKey(f));
     }
   }
   try { localStorage.setItem(META_KEY, JSON.stringify({ order: keys, active: activeKey })); } catch { /* storage full */ }
-  if (failed.length) throw new StoreFullError(failed);
+  if (failed.length) throw Object.assign(new StoreFullError(failed), { cause: reason });
 };
 
 // Saves run one after another, so an older save can't put back a font removed since

@@ -339,7 +339,9 @@ table untouched with retained glyph IDs. If HarfBuzz fails, an opentype.js fallb
 
 Container conversion: `woffToSfnt` and `sfntToWoff` (in `utils.js`) handle WOFF; `utils/woff2.js`
 lazily loads wawoff2's compress or decompress binding as raw source, runs it with its own
-`Module` object, and waits for the embedded WASM, so no fetch is needed.
+`Module` object, and waits for the embedded WASM, so no fetch is needed. That happens in a worker
+(`utils/woff2Worker.js`, which gets the source from the page), as packing a large font takes a
+minute and more; where no worker starts it runs on the page. `watchPacking` feeds the toast with Stop.
 
 ### Bundling WebAssembly
 
@@ -371,13 +373,15 @@ The large chunks (Unicode names, HarfBuzz, WOFF2) load on demand, so `chunkSizeW
   (between clusters, so conjuncts and marks stay together), word spacing and a BCP 47 language.
 - `utils/scriptRuns.js` splits text into single-script runs (Common and Inherited characters join
   their neighbours), detects right-to-left paragraphs, and orders runs visually, so mixed text
-  such as Latin with Bengali is shaped with the right shaper.
+  such as Latin with Bengali is shaped with the right shaper. Directions are resolved with the
+  Unicode bidi algorithm (without embeddings and isolates).
 - `utils/ligatures.js` walks GSUB (including lookups nested in contextual lookups) to find the
   input sequence and feature for each unencoded glyph; the grid labels these glyphs as
   Ligature, Variant, Alternate or "Part of", and search by text also finds them.
 - `utils/kerning.js` reads pair adjustment lookups (type 2, formats 1 and 2, extension lookups)
-  directly from the GPOS binary, since opentype.js does not expose class kerning; it falls back
-  to the legacy `kern` table and stops at one million pairs.
+  directly from the GPOS binary, since opentype.js does not expose class kerning, and stops at one
+  million pairs. As in browsers, scripts that GPOS doesn't kern go by the legacy `kern` table
+  (`kernAsGpos` in `engine/layoutMerge.js` puts its pairs into GPOS for them).
 
 ## 8. Clipping scan
 
@@ -496,6 +500,13 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Help and what comes next**: each tool carries its own help (`how` in `tools.js`, shown by
   `HelpPanel.jsx`); `drawingOrder.js` puts letters in small groups for Progress and the Next button;
   `ghost.js` sizes the pale letter behind an empty glyph; `PairView.jsx` shows a kerning pair large.
+- **Headline styles** (`engine/headStyle.js`, the Design page): `g.contours` is what a glyph shows, `meta.headed.base` (and
+  `meta.headed.masters[name].base`) the drawing its style was made from. `drawnOf(p)` is the font as drawn, in every master;
+  what is made from letters is made from that, and `dress` puts the styles on again. `followAll` first carries a change of a shown
+  outline to its drawing (`followHeadline`). A tool for the whole font runs inside `toolOnDrawings`. What is worked out from an
+  outline (its lines, stems, thickened parts, the places of marks) is remembered by the outline itself in a `WeakMap`, so an
+  edit works again only on what hangs on the changed letter: contours are never changed in place, always made anew. A style
+  for the whole font is put on a few glyphs at a time (`headlineMaker`, then `placesAhead` for their marks).
 - **Conjuncts from letters** (`engine/conjunctBuilder.js`, `ConjunctTab.jsx`): `meta.conjunct` keeps
   the text, the preset and each part's place, size, turn, flip and cut. `buildConjunct` makes the
   contours from it; `followConjuncts` runs inside `apply` and makes a conjunct again when a glyph it

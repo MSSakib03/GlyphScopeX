@@ -10,6 +10,7 @@ import { setMeta, metaOf } from './source';
 import { resolveContours } from './project';
 import { handVary, seedOf } from './warps';
 import { headlineBand } from './headline';
+import { headedBase, toolOnDrawings } from './headStyle';
 import { drawnInMasters } from './generators';
 
 const isLetter = (cp) => /\p{L}/u.test(String.fromCodePoint(cp));
@@ -32,7 +33,8 @@ const putRule = (p, match, rule) => {
  * and never when they were changed by hand.
  * @returns {{ project, made: number, letters: number }}
  */
-export const makeForms = (p, gids, { count = 2, amount = 30, again = false } = {}) => {
+export const makeForms = (p, gids, o) => toolOnDrawings(p, d => formsMade(d, gids, o));
+const formsMade = (p, gids, { count = 2, amount = 30, again = false } = {}) => {
   let q = p; let made = 0; let letters = 0;
   const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed) at.set(g.name, i); });
   const band = headlineBand(p); const still = band ? [[band.lo, band.hi]] : [];
@@ -60,12 +62,13 @@ export const makeForms = (p, gids, { count = 2, amount = 30, again = false } = {
   return { project: list.length ? putRule(q, r => r.kind === 'cycle', { kind: 'cycle', feature: 'calt', sets: list, ...summary(list.map(s => s[0])) }) : q, made, letters };
 };
 /** Whether a glyph a tool made was changed by hand since (one made before that was kept says no). */
-export const drawnSince = (g) => { const key = metaOf(g).madeAs; return key !== undefined && !!g.contours?.length && key !== shapeKey(g.contours); };
+export const drawnSince = (g) => { const key = metaOf(g).madeAs; return key !== undefined && !!g.contours?.length && key !== shapeKey(headedBase(g) || g.contours); };
 /** A short key of an outline, to tell whether it was changed since. */
 export const shapeKey = (contours) => { let h = 2166136261; contours.forEach(c => c.forEach((pt) => { h = Math.imul(h ^ (Math.round(pt.x) & 0xFFFF), 16777619); h = Math.imul(h ^ (Math.round(pt.y) & 0xFFFF), 16777619) >>> 0; })); return h >>> 0; };
 
 /** Forms for the start or the end of a word (`.beg`, `.end`), copies of the letters, ready to redraw. */
-export const makeWordForms = (p, gids, where) => {
+export const makeWordForms = (p, gids, where) => toolOnDrawings(p, d => wordFormsMade(d, gids, where));
+const wordFormsMade = (p, gids, where) => {
   let q = p; let made = 0; const suffix = where === 'start' ? 'beg' : 'end'; const inMasters = drawnInMasters(p);
   const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed) at.set(g.name, i); });
   const pairs = new Map((edgeRule(p, where)?.pairs || []).map(x => [x[0], x]));

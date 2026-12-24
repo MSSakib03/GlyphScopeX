@@ -29,6 +29,7 @@ const Thumb = ({ project, gid, size, title }) => (gid < 0 ? null : (
 ));
 import { useT } from '../fontlab/i18n';
 import { fieldCls, labelCls } from './styles';
+import { oneCode } from '../editor/glyphSearch';
 
 const RulesMode = lazy(() => import('../fontlab/RulesMode'));
 const AnchorsMode = lazy(() => import('../fontlab/AnchorsMode'));
@@ -178,7 +179,7 @@ const GlyphClassesPage = ({ project, apply }) => {
   const [find, setFind] = useState('');
   const rows = useMemo(() => project.glyphs.map((g, gid) => ({ g, gid, cls: glyphClassOf(project, gid, fontClasses) }))
     .filter(r => !r.g.removed && r.g.name !== '.notdef' && (filter === 'all' || r.cls === filter || (filter === 'none' && !r.cls)))
-    .filter(r => { const s = find.trim(); return !s || r.g.name.toLowerCase().includes(s.toLowerCase()) || ([...s].length === 1 && r.g.unicodes.includes(s.codePointAt(0))); }), [project, fontClasses, filter, find]);
+    .filter(r => { const s = find.trim(); return !s || r.g.name.toLowerCase().includes(s.toLowerCase()) || r.g.unicodes.includes(oneCode(project, s)); }), [project, fontClasses, filter, find]);
   const guessLigatures = () => {
     const ids = project.glyphs.map((g, i) => (!g.removed && !g.meta?.gdef && !fontClasses.get(i) && /_/.test(g.name.replace(/^_+/, '')) ? i : -1)).filter(i => i >= 0);
     if (!ids.length) { toast('No unclassed glyphs with a ligature name (like f_i).'); return; }

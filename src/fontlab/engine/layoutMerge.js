@@ -332,12 +332,17 @@ const pickScript = (scripts, tag) => {
   return null;
 };
 
+/** The same for the positions of one font: Hebrew text takes them only from a table that names its script. */
+const ownScript = (scripts, tag) => (tag === 'hebr' && !scripts.some(s => s.tag === tag) ? null : pickScript(scripts, tag));
+const lacksFeature = (L, ls, tag) => !ls?.features.some(i => L.features[i]?.tag === tag);
+
 /**
  * Join two GSUB or GPOS tables. `b` is the second font's table as it is in its own font.
  * @param {'GSUB'|'GPOS'} tag
- * @param {{ glyphOffset: number, scale?: number, markClassOffset?: number, markSetOffset?: number }} opts
+ * @param {{ glyphOffset: number, scale?: number, markClassOffset?: number, markSetOffset?: number, fill?: string }} opts
+ *        `fill`: a feature tag; `b` then goes only to the languages in which `a` lacks that feature (see kernAsGpos)
  */
-export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset = 0, markSetOffset = 0, owners = {}, expand = null }) => {
+export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset = 0, markSetOffset = 0, owners = {}, expand = null, fill = '' }) => {
   if (!b) return a || null;
   const A = readLayout(a, tag);
   const bCopy = b.slice();
@@ -371,7 +376,8 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
   };
   const featureAt = (L, i, offset) => (L.features[i] ? [{ ...L.features[i], L, index: i, lookups: L.features[i].lookups.map(x => x + offset) }] : []);
   const featuresOf = (L, ls, offset) => (ls ? ls.features.flatMap(i => featureAt(L, i, offset)) : []);
-  const joinLangSys = (la, lb) => {
+  const joinLangSys = (la, other) => {
+    const lb = fill && !lacksFeature(A, la, fill) ? null : other;
     if (!la && !lb) return null;
     const fa = featuresOf(A, la, 0); const fb = featuresOf(B0, lb, A.lookups.length);
     const ra = la && la.required !== 0xFFFF ? featureAt(A, la.required, 0) : []; const rb = lb && lb.required !== 0xFFFF ? featureAt(B0, lb.required, A.lookups.length) : [];
@@ -392,7 +398,7 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
   });
   scriptTags.sort(tagCmp);
   const scripts = scriptTags.map(st => {
-    const sa = pickScript(A.scripts, st); const sb = pickScript(B0.scripts, st);
+    const sa = fill ? ownScript(A.scripts, st) : pickScript(A.scripts, st); const sb = pickScript(B0.scripts, st);
     const langTags = [...new Set([...(sa ? sa.langs.keys() : []), ...(sb ? sb.langs.keys() : [])])].sort(tagCmp);
     return {
       tag: st,
@@ -854,20 +860,28 @@ export const kernToGpos = (kernBytes, scriptTags = ['DFLT', 'latn'], rtl = null)
   const byLeft = new Map();
   pairs.forEach((val, key) => { if (!val) return; const l = key >>> 16; const r = key & 0xFFFF; (byLeft.get(l) || byLeft.set(l, []).get(l)).push([r, val]); });
   if (!byLeft.size) return null;
-  return writeLayout('GPOS', scriptTags, [{ tag: 'kern', lookups: [0] }], [{ type: 2, subtables: pairPosSubtables(byLeft, rtl) }]);
+  return writeLayout('GPOS', scriptTags, [{ tag: 'kern', lookups: [0] }], [{ type: 2, flag: 8 /* with the old table shapers look past marks */, subtables: pairPosSubtables(byLeft, rtl) }]);
 };
 
+// The scripts whose kerning matters beside the font's old 'kern' table: the defaults, `tags` and those its tables name
+const kernScripts = (raw, tags) => [...new Set(['DFLT', 'latn', ...tags, ...['GSUB', 'GPOS'].flatMap(t => readLayout(raw[t], t).scripts.map(s => s.tag))])];
+/** Whether some text goes by the font's old 'kern' table: that of every script or language which GPOS doesn't kern. */
+export const kernTableUsed = (raw, tags = []) => {
+  if (!raw?.kern || !raw.GPOS) return !!raw?.kern;
+  const own = readLayout(raw.GPOS, 'GPOS'); const lacks = (ls) => lacksFeature(own, ls, 'kern');
+  return kernScripts(raw, tags).some((t) => { const s = ownScript(own.scripts, t); return !s || lacks(s.dflt) || [...s.langs.values()].some(lacks); });
+};
 /**
- * Tables whose kerning is only in the old 'kern' table get it as a GPOS 'kern' feature, which
- * every shaper reads (next to the marks and the rest a GPOS may already hold).
+ * Tables with an old 'kern' table get its pairs as a GPOS 'kern' feature, which every shaper reads
+ * (next to the marks and the rest a GPOS may already hold). As in browsers, each script and language
+ * goes by itself: one that GPOS kerns keeps just that, the others get the pairs of the old table.
  */
 export const kernAsGpos = (raw, rtl = null, tags = []) => {
-  if (!raw.kern || readLayout(raw.GPOS, 'GPOS').features.some(f => f.tag === 'kern')) return raw;
-  const scripts = ['GSUB', 'GPOS'].flatMap(t => readLayout(raw[t], t).scripts.map(s => s.tag));
-  const gpos = kernToGpos(raw.kern, [...new Set(['DFLT', 'latn', ...tags, ...scripts])], rtl);
+  if (!kernTableUsed(raw, tags)) return raw;
+  const gpos = kernToGpos(raw.kern, kernScripts(raw, tags), rtl);
   if (!gpos) return raw;
   const { kern, ...rest } = raw; // eslint-disable-line no-unused-vars
-  return { ...rest, GPOS: raw.GPOS ? mergeLayout('GPOS', raw.GPOS, gpos, { glyphOffset: 0 }) : gpos };
+  return { ...rest, GPOS: raw.GPOS ? mergeLayout('GPOS', raw.GPOS, gpos, { glyphOffset: 0, fill: 'kern' }) : gpos };
 };
 
 /** The glyphs of a font file as far as their direction goes: names and characters. */
@@ -879,14 +893,19 @@ const namedGlyphs = (tables) => {
   return glyphs;
 };
 
+/** Whether an old 'kern' table has pairs of Hebrew letters (`chars`: character → glyph id): these need a script of their own in GPOS (see ownScript). */
+export const kernsHebrew = (kern, chars) => {
+  const letters = new Set([...chars].filter(([cp]) => (cp >= 0x05D0 && cp <= 0x05F4) || (cp >= 0xFB1D && cp <= 0xFB4F)).map(([, g]) => g));
+  return letters.size > 0 && [...readKernPairs(kern).keys()].some(k => letters.has(k >>> 16) || letters.has(k & 0xFFFF));
+};
+
 /** The same for a font file (before it is subset, so the pairs travel with the glyphs). */
 export const kernAsGposFile = (buffer) => {
   const { tables, flavor } = readSfnt(buffer);
   if (!tables.has('kern')) return buffer;
   let glyphs = null; // read only when there are pairs to place
-  // Hebrew text takes positions only from a table that names its script
-  const hebrew = tables.has('cmap') && readCmap(tables.get('cmap')).map.has(0x05D0);
-  const raw = kernAsGpos(Object.fromEntries(tables), (l, r) => { glyphs ||= rightToLeftPairs(namedGlyphs(tables)); return glyphs(l, r); }, hebrew ? ['hebr'] : []);
+  const chars = tables.has('cmap') ? readCmap(tables.get('cmap')).map : new Map();
+  const raw = kernAsGpos(Object.fromEntries(tables), (l, r) => { glyphs ||= rightToLeftPairs(namedGlyphs(tables)); return glyphs(l, r); }, kernsHebrew(tables.get('kern'), chars) ? ['hebr'] : []);
   if (raw.kern) return buffer;
   tables.delete('kern'); tables.set('GPOS', raw.GPOS);
   return writeSfnt(tables, flavor);

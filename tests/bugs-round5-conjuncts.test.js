@@ -105,8 +105,8 @@ describe('what follows and what stays', () => {
     const p = followAll(font, addMaster(font, { ...BOLD, source: alone }).project); expect(p.glyphs[i].meta.conjunct.masters?.Bold).toEqual({ hand: true }); expect(p.glyphs[i].meta.masters.Bold.contours).toHaveLength(mine.length);
     expect(p.glyphs[j].meta.conjunct.masters).toBeUndefined(); expect(glyphMasterStatus(p, j).Bold).toBe('same');
   });
-  it('a headline style in Regular leaves Bold as it is, and saving keeps all of it', async () => {
-    const p = followAll(two, setHeadline(two, { style: 'none' }).project); expect(changed(two, p, thereOf('Bold'))).toEqual([]);
+  it('a headline style is given to Bold too and taken off again there, and saving keeps all of it', async () => {
+    const p = followAll(two, setHeadline(two, { style: 'none' }).project); expect(changed(two, p, thereOf('Bold'))).toEqual(changed(two, p, mainOf)); const back = followAll(p, setHeadline(p, { style: 'plain' }).project); expect(changed(two, back, thereOf('Bold'))).toEqual([]); expect(changed(two, back, mainOf)).toEqual([]);
     const s = await readGsx(new File([writeGsx({ name: 'x', project: two })], 'x.gsx'), { parseCff }); expect(changed(two, s, mainOf)).toEqual([]); expect(followAll(s, { ...s, glyphs: s.glyphs.slice() }).glyphs).toEqual(s.glyphs);
   });
   it('an outline carried between equal letters is the same outline', () => {

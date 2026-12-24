@@ -10,6 +10,7 @@ import { fixOutline, OUTLINE_CHECK_IDS } from './outlineChecks';
 import { setOutline, replaceGlyphs, decompose, transformGlyphs, setSpacing } from './edits';
 import { inkBounds, resolveContours } from './project';
 import { hasMasters, joinInMasters } from './masters';
+import { followingLayers } from './color';
 import { keepLean, keepLinks } from './conjunctBuilder';
 
 const r = Math.round;
@@ -202,7 +203,8 @@ export const runAction = (p, action, settings, gids) => {
   const s = readSettings(action, settings);
   const changes = new Map(); const failed = []; let changed = null;
   if (!s) return { project: p, changed: [], failed };
-  const live = gids.filter(gid => p.glyphs[gid] && !p.glyphs[gid].removed);
+  // colour layers whose letter is in the run too are made again from what that becomes (followColours), not changed by themselves
+  const layers = followingLayers(p, gids); const live = gids.filter(gid => p.glyphs[gid] && !p.glyphs[gid].removed && !layers.has(gid));
   if (action.id === 'overlaps' && hasMasters(p)) { // in every master at once, so that the glyph still varies
     try {
       const res = joinInMasters(live.reduce((q, gid) => (q.glyphs[gid].components?.length ? decompose(q, gid) : q), p), live);
@@ -284,7 +286,7 @@ const glyphAction = (p, gid, id, s) => {
 
 /** Run several actions one after the other, as one change. Steps are { id, settings }. */
 export const runActionSet = (p, steps, gids) => {
-  let q = p; const changed = new Set(); const failed = new Set(); const skipped = []; let cut = 0;
+  let q = p; const changed = new Set(); const failed = new Set(); const skipped = []; let cut = 0; const layers = followingLayers(p, gids); if (layers.size) gids = gids.filter(i => !layers.has(i)); // (told before the first step changes their letters)
   steps.forEach((step) => {
     const a = actionById(step.id);
     if (!a || !actionReady(a) || !readSettings(a, step.settings)) { skipped.push(step.id); return; }

@@ -6,7 +6,7 @@ import { transformContours } from './outline';
 import { setOS2, setNames, renameFamily } from './edits';
 import { getName } from './tables/name';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
-import { mergeLayout, mergeGdef, kernAsGpos, kernAsGposFile, INDIC_TAGS } from './layoutMerge';
+import { mergeLayout, mergeGdef, kernAsGpos, kernAsGposFile, kernsHebrew, rightToLeftPairs, INDIC_TAGS } from './layoutMerge';
 import { colorGlyphs } from './colorGradients';
 import { scriptOf } from '../../utils/scriptRuns';
 
@@ -127,7 +127,7 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
   }));
 
   // layout
-  const rawA = kernAsGpos(a.raw);
+  const rawA = !a.raw.kern ? a.raw : kernAsGpos(a.raw, rightToLeftPairs(a.glyphs), kernsHebrew(a.raw.kern, new Map(a.glyphs.flatMap((g, i) => (g.removed ? [] : g.unicodes.map(cp => [cp, i]))))) ? ['hebr'] : []);
   const gdef = mergeGdef(rawA.GDEF || null, b.raw.GDEF || null, go, k);
   // who draws each Indic script's letters in the joined font
   const owners = {};

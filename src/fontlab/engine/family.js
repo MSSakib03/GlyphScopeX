@@ -16,7 +16,7 @@ import { nameInstance } from './variable';
 import { readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
 import { slantSum } from './conjunctBuilder';
-import { followColours } from './color';
+import { followColours, followingLayers, shapeCount } from './color';
 import { settleBuilt } from './families';
 import { headedBase, headedMeta } from './headline';
 import { shapeKey } from './variants';
@@ -208,7 +208,8 @@ const linked = (g, { dy, ky, lean, pivot }) => {
 const finish = (p, glyphs, plan) => {
   const { weight, italic, ky, dy, lean, tan, point } = plan;
   // colour layers made from a glyph are made again from what it has become
-  const layers = new Set(p.glyphs.flatMap(g => (g.removed ? [] : (g.meta?.colorLayers || []).flatMap(l => (l.made ? [l.glyph] : []))))); const made = (g, i) => { const was = p.glyphs[i]; return layers.has(g.name) && was.contours !== g.contours ? was : linked(g, plan); };
+  // (one changed by hand since is a drawing of its own, and takes the style as every glyph does; so do those of a letter whose shapes grew into one, which would lose a colour)
+  const layers = followingLayers(p, null, (g, i) => glyphs[i].contours !== g.contours && shapeCount(glyphs[i].contours) !== shapeCount(g.contours)); const made = (g, i) => { const was = p.glyphs[i]; return layers.has(i) && was.contours !== g.contours ? was : linked(g, plan); };
   let q = mastersOf(p).masters.reduce((acc, m) => removeMaster(acc, m.name), { ...p, glyphs: glyphs.map(made) });
   if (layers.size) q = followColours(p, q);
   const said = sourceOf(q).settings?.slant; if (said) q = setSource(q, { settings: { ...sourceOf(q).settings, slant: slantSum(said, lean, ky) } });

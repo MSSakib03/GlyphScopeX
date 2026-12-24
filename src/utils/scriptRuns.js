@@ -65,117 +65,117 @@ export const scriptOf = (ch) => {
   return { name: 'Other', rtl };
 };
 
-/**
- * @returns {{ text: string, start: number, rtl: boolean, level: number }[]} runs in logical
- *          order; `start` is the UTF-16 offset of the run in `text` and `level` its bidi level.
- */
+// ---------------------------------------------------------------------------
+// Direction: the Unicode bidi algorithm (UAX #9) for one line, without embeddings and isolates
+// ---------------------------------------------------------------------------
+
+// Bidi classes: L; R, AL (letters of right-to-left scripts); EN, AN (digits); ES, CS (separators between
+// digits); ET (%, $, ° beside digits); NSM (marks); BN (invisible); WS, ON (what follows its surroundings)
+const BN = /[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}]/u;
+const EN = /[0-9²³¹\u06F0-\u06F9\u2070\u2074-\u2079\u2080-\u2089\u2488-\u249B\uFF10-\uFF19\u{1D7CE}-\u{1D7FF}\u{1FBF0}-\u{1FBF9}]/u;
+const AN = /[\u0600-\u0605\u0660-\u0669\u066B\u066C\u06DD\u0890\u0891\u08E2\u{10D30}-\u{10D39}\u{10E60}-\u{10E7E}]/u;
+const ES = /[+\-\u207A\u207B\u208A\u208B\u2212\uFB29\uFE62\uFE63\uFF0B\uFF0D]/u;
+const CS = /[,./:\u00A0\u060C\u202F\u2044\uFE50\uFE52\uFE55\uFF0C\uFF0E\uFF0F\uFF1A]/u;
+const ET = /[#%°±\u0609\u060A\u066A\u2030-\u2034\u212E\u2213\uA839\uFE5F\uFE6A\uFF03\uFF05]|(?![\u060B\u07FE\u07FF\uFDFC\u{1ECB0}])\p{Sc}/u;
+// Neutral though they are letters, or of a script that is written left to right
+const ALSO_ON = /[\u02B9\u02BA\u02C2-\u02CF\u02D2-\u02DF\u02EC\u02ED\u02EF-\u02FF\u0374\u0375\u037E\u0384\u0385\u0387\u058A\u058D\u058E\u0606\u0607\u060E\u060F\u06DE\u06E9\u07F6-\u07F9\u0BF3-\u0BF8\u0BFA\u0C78-\u0C7E\u0F3A-\u0F3D\u1390-\u1399\u1400\u169B\u169C\u17F0-\u17F9\u1800-\u180A\uFD3E\uFD3F]/u;
+const LETTER = /[\u0900-\u167F\u16A0-\u17FF\u200E\p{L}\p{Mc}\p{Nl}\p{Nd}\p{Alphabetic}]|\p{RI}/u;
+const ARABIC_KIND = new Set(['Arabic', 'Syriac', 'Thaana', 'HanifiRohingya', 'Sogdian']);
+const classes = new Map(); // character → class: asked for again and again while a text is wrapped
+const classOf = (ch) => {
+  if (ch === '\u200E') return 'L'; if (ch === '\u200F') return 'R'; if (ch === '\u061C') return 'AL';
+  if (EN.test(ch)) return 'EN'; if (AN.test(ch)) return 'AN'; if (ES.test(ch)) return 'ES'; if (CS.test(ch)) return 'CS'; if (ET.test(ch)) return 'ET';
+  if (/\p{White_Space}/u.test(ch)) return 'WS'; if (/[\p{Mn}\p{Me}]/u.test(ch)) return 'NSM'; if (BN.test(ch)) return 'BN';
+  if (ALSO_ON.test(ch)) return 'ON';
+  const script = scriptOf(ch); if (script?.rtl) return ARABIC_KIND.has(script.name) ? 'AL' : 'R';
+  if (/[\u061B\u061F\u066D]/.test(ch)) return 'AL'; // Arabic marks that several scripts share
+  return LETTER.test(ch) ? 'L' : 'ON';
+};
+const bidiClass = (ch) => { let c = classes.get(ch); if (!c) { if (classes.size > 20000) classes.clear(); c = classOf(ch); classes.set(ch, c); } return c; };
+
+const PAIRS = '()[]{}\u0F3A\u0F3B\u0F3C\u0F3D\u169B\u169C\u2045\u2046\u207D\u207E\u208D\u208E\u2308\u2309\u230A\u230B\u2329\u232A\u2768\u2769\u276A\u276B\u276C\u276D\u276E\u276F\u2770\u2771\u2772\u2773\u2774\u2775\u27C5\u27C6\u27E6\u27E7\u27E8\u27E9\u27EA\u27EB\u27EC\u27ED\u27EE\u27EF\u2983\u2984\u2985\u2986\u2987\u2988\u2989\u298A\u298B\u298C\u2991\u2992\u2993\u2994\u2995\u2996\u2997\u2998\u29FC\u29FD\u2E22\u2E23\u2E24\u2E25\u2E26\u2E27\u2E28\u2E29\u3008\u3009\u300A\u300B\u300C\u300D\u300E\u300F\u3010\u3011\u3014\u3015\u3016\u3017\u3018\u3019\u301A\u301B\uFE59\uFE5A\uFE5B\uFE5C\uFE5D\uFE5E\uFF08\uFF09\uFF3B\uFF3D\uFF5B\uFF5D\uFF5F\uFF60\uFF62\uFF63';
+const CLOSER_OF = new Map(); for (let i = 0; i < PAIRS.length; i += 2) CLOSER_OF.set(PAIRS[i], PAIRS[i + 1]);
+const CLOSERS = new Set(CLOSER_OF.values());
+/** Pairs of brackets as [opening, closing] places, in the order they open (rule BD16). */
+const bracketPairs = (chars, at, types) => {
+  const open = []; const pairs = [];
+  at.forEach((c, i) => {
+    if (types[i] !== 'ON') return;
+    const closer = CLOSER_OF.get(chars[c]);
+    if (closer) open.push([closer, i]);
+    else if (CLOSERS.has(chars[c])) for (let k = open.length - 1; k >= 0; k--) if (open[k][0] === chars[c]) { pairs.push([open[k][1], i]); open.length = k; break; }
+  });
+  return pairs.sort((x, y) => x[0] - y[0]);
+};
+
+/** The bidi level of each character of a line: even left to right, odd right to left. */
+const bidiLevels = (chars, baseRtl) => {
+  const base = baseRtl ? 1 : 0; const was = chars.map(bidiClass);
+  if (!baseRtl && !was.some(c => c === 'R' || c === 'AL' || c === 'AN')) return chars.map(() => 0);
+  const at = []; was.forEach((c, i) => { if (c !== 'BN') at.push(i); }); // invisible characters go with what stands before them
+  const t = at.map(i => was[i]); const n = t.length; const edge = baseRtl ? 'R' : 'L';
+  for (let i = 0; i < n; i++) if (t[i] === 'NSM') t[i] = i ? t[i - 1] : edge; // W1
+  for (let i = 0, strong = edge; i < n; i++) { if (/^(L|R|AL)$/.test(t[i])) strong = t[i]; else if (t[i] === 'EN' && strong === 'AL') t[i] = 'AN'; } // W2
+  for (let i = 0; i < n; i++) if (t[i] === 'AL') t[i] = 'R'; // W3
+  for (let i = 1; i < n - 1; i++) if (t[i - 1] === t[i + 1] && ((t[i] === 'ES' && t[i - 1] === 'EN') || (t[i] === 'CS' && /^[EA]N$/.test(t[i - 1])))) t[i] = t[i - 1]; // W4
+  for (let i = 0; i < n; i++) { // W5
+    if (t[i] !== 'ET') continue;
+    let j = i; while (j < n && t[j] === 'ET') j++;
+    if (t[i - 1] === 'EN' || t[j] === 'EN') t.fill('EN', i, j);
+    i = j - 1;
+  }
+  for (let i = 0; i < n; i++) if (/^(E[ST]|CS)$/.test(t[i])) t[i] = 'ON'; // W6
+  for (let i = 0, strong = edge; i < n; i++) { if (t[i] === 'L' || t[i] === 'R') strong = t[i]; else if (t[i] === 'EN' && strong === 'L') t[i] = 'L'; } // W7
+
+  // N0: a pair of brackets goes one way: the line's own when something inside does, else that of the text inside where the text before agrees
+  const side = (c) => (c === 'L' ? 'L' : c === 'R' || c === 'EN' || c === 'AN' ? 'R' : null);
+  bracketPairs(chars, at, t).forEach(([a, b]) => {
+    let other = false; let dir = null;
+    for (let i = a + 1; i < b && !dir; i++) { const s = side(t[i]); if (s === edge) dir = edge; else if (s) other = true; }
+    if (!dir && other) { dir = edge; for (let i = a - 1; i >= 0; i--) { const s = side(t[i]); if (s) { dir = s; break; } } }
+    if (!dir) return;
+    [a, b].forEach((i) => { t[i] = dir; for (let k = i + 1; k < n && was[at[k]] === 'NSM'; k++) t[k] = dir; });
+  });
+  // N1, N2: what stands between text of one direction takes it, the rest the line's
+  for (let i = 0; i < n; i++) {
+    if (side(t[i])) continue;
+    let j = i; while (j < n && !side(t[j])) j++;
+    const before = i ? side(t[i - 1]) : edge; const after = j < n ? side(t[j]) : edge;
+    t.fill(before === after ? before : edge, i, j); i = j - 1;
+  }
+  const levels = chars.map(() => -1);
+  at.forEach((c, i) => { levels[c] = baseRtl ? (t[i] === 'R' ? 1 : 2) : t[i] === 'L' ? 0 : t[i] === 'R' ? 1 : 2; });
+  for (let i = 0; i < chars.length; i++) if (levels[i] < 0) levels[i] = i ? levels[i - 1] : base;
+  for (let i = chars.length - 1; i >= 0 && (was[i] === 'WS' || was[i] === 'BN'); i--) levels[i] = base; // L1: spaces at the end of the line
+  return levels;
+};
+
 /** A paragraph's direction: that of its first letter with a direction, as in the Unicode bidi rules. */
 export const isRtlParagraph = (text) => {
-  for (const ch of String(text)) { const s = scriptOf(ch); if (s) return s.rtl; }
+  for (const ch of String(text)) { const c = bidiClass(ch); if (c === 'L') return false; if (c === 'R' || c === 'AL') return true; }
   return false;
 };
 
-/** `paragraphRtl`: the direction of the whole paragraph, for a line that wrapping cut out of it. */
+/**
+ * `paragraphRtl`: the direction of the whole paragraph, for a line that wrapping cut out of it.
+ * @returns {{ text: string, start: number, rtl: boolean, level: number }[]} runs in logical
+ *          order, each of one direction and one script; `start` is the UTF-16 offset of the run
+ *          in `text` and `level` its bidi level.
+ */
 export const splitScriptRuns = (text, paragraphRtl) => {
+  const chars = Array.from(String(text));
+  const levels = bidiLevels(chars, typeof paragraphRtl === 'boolean' ? paragraphRtl : isRtlParagraph(text));
   const runs = [];
-  let current = null;
-  let offset = 0;
-  for (const ch of String(text)) {
-    const script = scriptOf(ch);
-    if (!current) {
-      current = { text: ch, start: offset, script: script?.name ?? null, rtl: script?.rtl ?? false };
-    } else if (script && current.script && script.name !== current.script) {
-      runs.push(current);
-      current = { text: ch, start: offset, script: script.name, rtl: script.rtl };
-    } else {
-      current.text += ch;
-      if (script && !current.script) { current.script = script.name; current.rtl = script.rtl; }
+  let run = null; let script = null; let offset = 0;
+  chars.forEach((ch, i) => {
+    const own = scriptOf(ch)?.name ?? null;
+    if (!run || run.level !== levels[i] || (own && script && own !== script)) {
+      run = { text: '', start: offset, rtl: levels[i] % 2 === 1, level: levels[i] }; runs.push(run); script = null;
     }
-    offset += ch.length;
-  }
-  if (current) runs.push(current);
-
-  // Spaces and punctuation between a left-to-right and a right-to-left run follow the line's
-  // own direction (the direction of its first script), as in the Unicode bidi rules
-  const baseRtl = typeof paragraphRtl === 'boolean' ? paragraphRtl : (runs.find(r => r.script)?.rtl ?? false);
-  for (let i = 0; i < runs.length - 1; i++) {
-    const a = runs[i];
-    const b = runs[i + 1];
-    if (a.rtl === b.rtl || a.rtl === baseRtl) continue;
-    const tail = movableTail(a.text);
-    if (!tail || tail.length === a.text.length) continue;
-    a.text = a.text.slice(0, -tail.length);
-    b.text = tail + b.text;
-    b.start -= tail.length;
-  }
-  // ...and so do those at the very end of the line
-  const last = runs[runs.length - 1];
-  if (last && last.rtl !== baseRtl) {
-    const tail = movableTail(last.text);
-    if (tail && tail.length < last.text.length) {
-      last.text = last.text.slice(0, -tail.length);
-      runs.push({ text: tail, start: last.start + last.text.length, script: null, rtl: baseRtl });
-    }
-  }
-
-  // Numbers inside right-to-left text still read left to right
-  const out = [];
-  for (const run of runs) {
-    if (!run.rtl || !NUMBER.test(run.text)) { out.push({ text: run.text, start: run.start, rtl: run.rtl, level: run.rtl ? 1 : (baseRtl ? 2 : 0) }); continue; }
-    let pos = 0;
-    // Digits count as Arabic numbers only after an Arabic-script letter; before it they are
-    // ordinary numbers that keep their signs ("50% خصم")
-    const firstArabic = ARABIC_LETTER_SCRIPTS.has(run.script) ? run.text.search(ARABIC_LETTER) : -1;
-    const matches = firstArabic < 0
-      ? [...run.text.matchAll(NUMBERS)]
-      : [...run.text.slice(0, firstArabic).matchAll(NUMBERS),
-        ...[...run.text.slice(firstArabic).matchAll(ARABIC_NUMBERS)].map(m => Object.assign(m, { index: m.index + firstArabic }))];
-    for (const m of matches) {
-      if (m.index > pos) out.push({ text: run.text.slice(pos, m.index), start: run.start + pos, rtl: true, level: 1 });
-      out.push({ text: m[0], start: run.start + m.index, rtl: false, level: 2 });
-      pos = m.index + m[0].length;
-    }
-    if (pos < run.text.length) out.push({ text: run.text.slice(pos), start: run.start + pos, rtl: true, level: 1 });
-  }
-  return out;
+    run.text += ch; script ||= own; offset += ch.length;
+  });
+  return runs;
 };
-
-// Trailing spaces and punctuation; combining marks are left with the letter they belong to
-const MOVABLE_TAIL = /[\p{White_Space}\p{P}\p{S}]+$/u;
-const OPENERS = { ')': '(', ']': '[', '}': '{', '»': '«', '›': '‹' };
-/** The trailing neutrals of a run that may move to the next run; a bracket that closes one opened in the run stays with it. */
-const movableTail = (text) => {
-  const m = text.match(MOVABLE_TAIL);
-  if (!m) return '';
-  const open = [];
-  for (const ch of text.slice(0, -m[0].length)) {
-    if (Object.values(OPENERS).includes(ch)) open.push(ch);
-    else if (OPENERS[ch] && open[open.length - 1] === OPENERS[ch]) open.pop();
-  }
-  // Everything up to the last bracket that closes one opened in the run stays
-  let keep = 0;
-  let pos = 0;
-  for (const ch of m[0]) {
-    pos += ch.length;
-    if (OPENERS[ch] && open.includes(OPENERS[ch])) {
-      while (open.length && open.pop() !== OPENERS[ch]);
-      keep = pos;
-    }
-  }
-  return m[0].slice(keep);
-};
-// A number: digits, with one separator between digits (1,234.5, 12:30, 3-4 or the Arabic ١٢٫٥),
-// and the percent, currency and degree signs that the Unicode bidi rules keep with it (50%, ₪50)
-// Digits that read left to right; N'Ko and Adlam digits are right-to-left letters in the bidi rules
-const D = '(?![\\u07C0-\\u07C9\\u{1E950}-\\u{1E959}])\\p{Nd}';
-const NUMBER = new RegExp(D, 'u');
-const NUMBERS = new RegExp(`[\\p{Sc}%\\u066A\\u2030\\u2031\\u00B0#]*(?:${D})+(?:[.,:/+\\-\\u2212\\u00A0\\u066B\\u066C](?:${D})+)*[\\p{Sc}%\\u066A\\u2030\\u2031\\u00B0]*`, 'gu');
-// After Arabic-script letters digits are Arabic numbers: only a separator joins them, and
-// signs (%, $, +, -) stay on their own (Unicode bidi rules W2, W4, W5)
-const ARABIC_LETTER_SCRIPTS = new Set(['Arabic', 'Syriac', 'Thaana']);
-// Letters only: the Arabic digits, ٪ and separators (٫ ٬) are Arabic-script characters too
-const ARABIC_LETTER = /(?=\p{L})[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}]/u;
-const ARABIC_NUMBERS = new RegExp(`(?:${D})+(?:[.,:/\\u00A0\\u066B\\u066C](?:${D})+)*`, 'gu');
 
 /**
  * Put runs in the order they are drawn from left to right, using each run's bidi level

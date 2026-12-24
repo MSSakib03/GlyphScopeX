@@ -116,7 +116,7 @@ module.exports = defineConfig({
   base: './',
   // Pre-bundling would skip the transform above
   optimizeDeps: { exclude: ['harfbuzzjs'] },
-  // the script runner's worker (src/studio/scriptWorker.js) imports the same engine modules
+  // the script runner's worker (src/studio/scriptWorker.js) imports the same engine modules; src/utils/woff2Worker.js is the other one
   worker: { format: 'es', plugins: () => [wasmBase64(), harfbuzzEmbeddedWasm()] },
   // fonts are built and shaped for real in the tests: on a busy computer that takes longer than vitest's 5 s
   test: { dir: 'tests', testTimeout: 30000 },
