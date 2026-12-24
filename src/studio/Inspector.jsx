@@ -7,6 +7,7 @@ import { cn, plural } from '../utils/utils';
 import { inkBounds } from '../fontlab/engine/project';
 import { setOutline, setSpacing, renameGlyph, setUnicodes, transformGlyphs } from '../fontlab/engine/edits';
 import { makeMatrix } from '../fontlab/engine/outline';
+import { keepLean } from '../fontlab/engine/conjunctBuilder';
 import { setMeta, kernGroupOf, setKernGroup } from '../fontlab/engine/source';
 import { isLink, resolveMetrics, previewLink } from '../fontlab/engine/metricsExpr';
 import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
@@ -111,7 +112,7 @@ const TransformPanel = ({ project, apply, current, pointSel, gridSel, onFontTab 
       return;
     }
     if (!gids.length) return;
-    apply((p) => transformGlyphs(p, gids, (b) => { const o = b ? originOf(b, t.origin) : { x: 0, y: 0 }; return { ...spec, ox: o.x, oy: o.y }; }, { keepSidebearings: spec.keepSb ?? false }), `${label}: ${target}`);
+    apply((p) => keepLean(p, transformGlyphs(p, gids, (b) => { const o = b ? originOf(b, t.origin) : { x: 0, y: 0 }; return { ...spec, ox: o.x, oy: o.y }; }, { keepSidebearings: spec.keepSb ?? false }), gids, spec.skewX || 0), `${label}: ${target}`);
   };
   const can = usePoints || gids.length > 0;
   return (
@@ -165,7 +166,7 @@ const GlyphSection = ({ project, apply, seen, applySeen, current }) => {
     const q = setMeta(p, [current], { metrics: { ...(p.glyphs[current].meta?.metrics || {}), [field]: text || undefined } });
     return text ? resolveMetrics(q, { only: [current] }).project : q;
   }, text ? `Linked the ${field === 'l' ? 'left side' : field === 'r' ? 'right side' : 'width'} of ${g.name}` : 'Removed a spacing link');
-  const hint = (field) => (isLink(links[field]) ? previewLink(project, current, field, links[field]) : null);
+  const hint = (field) => (isLink(links[field]) ? previewLink(seen, current, field, links[field]) : null);
   return (
     <div className="space-y-2.5">
       <div className="grid grid-cols-3 gap-2">

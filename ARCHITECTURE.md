@@ -463,7 +463,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   Back; `KeptScroll.jsx` and the font table remember how far they were scrolled.
 - **Forms page** (`FormsTab.jsx`): `scriptTools.js` says which tools a script gets
   (`pagesFor`). `engine/families.js` builds letters from a shared shape and marks as components and
-  keeps the recipe in `meta.built`; `followBuilt` lays them out again after every change.
+  keeps the recipe in `meta.built`; `followBuilt` lays them out again after every change. What a letter
+  has of its own is kept in the recipe too (marks moved, side bearings set by hand, in a style made from the
+  font the places the marks have there) and given back by `putBuilt`.
   `startForms` and `joinedLigature` are in `engine/joining.js`, characters from parts in
   `engine/compose.js`.
 - **Editor layout**: `StudioToolbar.jsx` (tools from `tools.js`, grouped), `FontMapPanel.jsx`,
@@ -500,7 +502,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   uses changed, unless the conjunct was drawn by hand (`live: false`). The main master is built from its
   own letters alone; every other master works out its numbers from its letters and takes the main outline
   there point by point (`engine/carry.js`), so it always fits and a change in one master never touches
-  another. `conjunct.masters[name]` keeps what was set by hand in one master.
+  another. `conjunct.masters[name]` keeps what was set by hand in one master, `conjunct.slant` how its letters
+  lean. A master or a style made a font of its own (`masterFont`, `makeStyle`) goes on following from where it stands.
+- **Spacing links** (`engine/metricsExpr.js`): worked out in each master by the sides the letters have there.
 - **Pictures of letters** (`PicturesDialog.jsx`, `engine/pictureFit.js`, `inkMask` in
   `engine/imageTrace.js`): a threshold that follows the light on the paper, ruled lines and shadows
   dropped, then the ink scaled to where that letter sits (`letterSpan`; `pageScale` for a page).
@@ -578,7 +582,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   alike; an ogonek, a cedilla and a horn have groups of their own.
   In Bangla the reph, the ra-phala and the chandrabindu after ি have automatic groups of their own
   (`auto.place`, `engine/signSpots.js`), with ী and ৗ carrying the reph after their arch as glyphs of parts.
-  Places that follow the outlines are worked out again on the drawings of each master (`placesThere`).
+  Places that follow the outlines are worked out again on the drawings of each master (`placesThere`); one moved by hand is as far from its place in each.
 - **Glyph editor**: points, pen and shape tools, smooth points, line/curve toggle, transforms of
   the selection, copy and paste across glyphs and fonts, parts from other glyphs (copied or as
   components), a tracing picture and another font's glyph shown behind. Every finished action is

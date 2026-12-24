@@ -2,12 +2,15 @@
 // and places changed after the fact, one master as a font of its own, and which glyphs vary.
 
 import { checkMasters, nameInstance } from '../fontlab/engine/variable';
-import { mastersOf, masterAsProject, masterDrawnOut, masterProjects, removeMaster, setMasterGlyph, glyphMasterStatus, sameShape } from '../fontlab/engine/masters';
+import { mastersOf, masterAsProject, masterDrawnOut, matchMasterGlyph, masterProjects, removeMaster, setMasterGlyph, glyphMasterStatus, sameShape } from '../fontlab/engine/masters';
 import { setMeta, setSource } from '../fontlab/engine/source';
 import { setPost } from '../fontlab/engine/edits';
 import { familyName, resolveContours } from '../fontlab/engine/project';
 import { matchContours } from '../fontlab/engine/matchmaker';
-import { runActionSet } from '../fontlab/engine/effects';
+import { conjunctsAlone, matchConjunct } from '../fontlab/engine/conjunctBuilder';
+import { settleBuilt } from '../fontlab/engine/families';
+import { layersAlone } from '../fontlab/engine/color';
+import { actionById, runActionSet } from '../fontlab/engine/effects';
 import { fromSegments, ptAt, splitAny, toSegments } from '../fontlab/engine/contourOps';
 
 /** Where a new master usually sits on each axis, how far the axis may go, and where the main master stands. */
@@ -83,9 +86,16 @@ export const masterFont = (p, name, style = name, weight = null) => {
   const own = masterAsProject(p, name, { layout: true }); const raw = { ...own.raw };
   ['fpgm', 'prep', 'cvt ', 'cvar', 'hdmx', 'LTSH', 'VDMX'].forEach(t => delete raw[t]); // hinting of the main master
   const at = Object.fromEntries(info.axes.map(a => [a.tag, m.location[a.tag] ?? a.default]));
-  let q = alone({ ...own, raw, glyphs: own.glyphs.map(g => (g.instructions ? { ...g, instructions: null, edited: true } : g)) });
+  // what was made from other glyphs goes on following them, from where it stands in this master
+  const glyphs = layersAlone(p, conjunctsAlone(p, own.glyphs, name));
+  let q = alone({ ...own, raw, glyphs: glyphs.map(g => (g.instructions ? { ...g, instructions: null, edited: true } : g)) });
   q = nameInstance(q, familyName(p), style, { ...(at.wdth !== undefined && { wdth: at.wdth }), wght: weight ?? at.wght ?? p.os2.usWeightClass ?? 400 });
-  return at.slnt ? setPost(q, { italicAngle: at.slnt }) : q;
+  return settleBuilt(at.slnt ? setPost(q, { italicAngle: at.slnt }) : q);
+};
+
+/** Make one glyph fit the main master in another one: a conjunct is built there by the main drawing, any other has its points put in the same order. Returns { project, ok }. */
+export const matchGlyph = (p, gid, name) => {
+  const conj = p.glyphs[gid].meta?.conjunct; const res = conj && conj.live !== false ? matchConjunct(p, gid, name) : null; return res?.ok ? res : matchMasterGlyph(p, gid, name);
 };
 
 const plain = (s) => s.toLowerCase().replace(/[\s-]+/g, '');
@@ -154,7 +164,7 @@ export const samePoints = (before, after, other) => {
 
 /**
  * A list of actions, on glyphs that have other masters too. Points that only came or went on the curves come and go
- * in every master. When the actions would leave any glyph with other points than its masters in another way, they are
+ * in every master, glyph by glyph. When the actions would leave any glyph with other points than its masters in another way, they are
  * done in every master, on all the glyphs: some slanted there and some upright would be no font. Else in none.
  * What doesn't fit its masters afterwards is told in `lost`.
  * @param {object} p  the font as it is shown  @param {object} [whole]  the project, when another master than the main one is shown
@@ -174,7 +184,7 @@ export const runInMasters = (p, steps, gids, whole = p) => {
   const names = masters.map(m => m.name);
   // new points go where the main master got them
   const same = new Map(names.map(name => [name, new Map(off.get(name).map((i) => { const want = res.project.glyphs[i].contours; const cs = samePoints(resolveContours(p, i), want, inkOf(i, name).contours); return [i, cs && sameShape(cs, want) ? cs : null]; }))]));
-  let q = res.project;
+  let q = res.project; const tidy = steps.every(s => !actionById(s.id) || actionById(s.id).group === 'Contours'); // (each shape stays as it is)
   if (names.every(name => [...same.get(name).values()].every(Boolean))) {
     names.forEach(name => same.get(name).forEach((contours, i) => { q = setMasterGlyph(q, i, name, { contours, advance: inkOf(i, name).advance }); }));
     return { ...res, project: q, lost: [], also: [], not: names };
@@ -192,7 +202,9 @@ export const runInMasters = (p, steps, gids, whole = p) => {
       }
       if (!touched.has(i) && now.contours === was.contours && now.components === was.components) return;
       const want = q.glyphs[i].contours; const drawn = g.components?.length ? resolveContours(there.project, i) : g.contours;
-      const contours = !fit || sameShape(drawn, want) ? drawn : same.get(name).get(i) && !touched.has(i) ? same.get(name).get(i) : matchContours(want, drawn)?.contours;
+      const twin = same.get(name).get(i); if (tidy && twin) { q = setMasterGlyph(q, i, name, { contours: twin, advance: inkOf(i, name).advance }); return; }
+      const matched = () => { const cs = matchContours(want, drawn)?.contours; return cs && sameShape(cs, want) ? cs : null; };
+      const contours = !fit || sameShape(drawn, want) ? drawn : twin && !touched.has(i) ? twin : matched() || twin || (tidy && sameShape(inkOf(i, name).contours, want) && inkOf(i, name).contours); // (the main one got no new points: none there either)
       const good = contours && (!fit || sameShape(contours, want)); if (!good) lost.add(i);
       q = setMasterGlyph(q, i, name, { contours: good ? contours : drawn, advance: g.advance });
     });

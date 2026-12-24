@@ -10,43 +10,23 @@
 
 import { inkBounds, partsFirst } from './project';
 import { setSpacing } from './edits';
+import { formulaParts, linkCall, linkParts } from './glyphRefs';
+import { mastersOf, masterProjects, setMasterGlyph } from './masters';
 
 const FIELD = { l: 'lsb', r: 'rsb', w: 'width' };
 
 /** Is a stored value a link (text) rather than nothing? */
 export const isLink = (v) => typeof v === 'string' && v.trim() !== '' && !/^[-+]?\d+(\.\d+)?$/.test(v.trim());
 
-/** The parts of a formula. `known(name)` tells n-o the glyph from n minus o. */
-const tokenize = (s, known) => {
-  const out = [];
-  const re = /\s*(\d+(?:\.\d+)?|"[^"]*"|'[^']*'|[A-Za-z_.][\w.-]*(?:\([^)]*\))?|\||[-+*/(),]|[^\s\d"'()+\-*/|,]+)/gy;
-  let m;
-  let pos = 0;
-  while (pos < s.length) {
-    re.lastIndex = pos;
-    m = re.exec(s);
-    if (!m) throw new Error(`Can't read "${s.slice(pos)}"`);
-    if (m[1] === undefined) break;
-    let t = m[1];
-    // "-" can be in a name: the longest name the font has, or else it is a minus
-    if (/^[A-Za-z_.][\w.-]*$/.test(t) && t.includes('-') && !known(t)) {
-      const cuts = [...t.matchAll(/-/g)].map(x => x.index).reverse();
-      t = t.slice(0, cuts.find(c => known(t.slice(0, c))) ?? cuts[cuts.length - 1]);
-    }
-    out.push(t);
-    pos = re.lastIndex - m[1].length + t.length;
-    if (/^\s*$/.test(s.slice(pos))) break;
-  }
-  return out;
-};
+const tokenize = (s, known) => formulaParts(s, known).map(x => x.t);
 
 /**
- * Work out every link in the project and move glyphs to match.
+ * Work out every link in one master's drawings and move glyphs to match.
  * @param {object} p project
  * @param {{ only?: number[], keep?: number[] }} [opts] only these glyphs and the ones that follow them; `keep`: stay as they are
  * @returns {{ project: object, problems: { gid: number, field: string, message: string }[], changed: number[] }}
  */
-export const resolveMetrics = (p, { only = null, keep = [] } = {}) => {
+const resolveHere = (p, { only = null, keep = [] } = {}) => {
   const byName = new Map();
   const byChar = new Map();
   p.glyphs.forEach((g, i) => {
@@ -85,7 +65,7 @@ export const resolveMetrics = (p, { only = null, keep = [] } = {}) => {
     const other = field === 'l' ? 'r' : field === 'r' ? 'l' : 'w';
     if (!t.startsWith('=')) {
       // simple form: ref [op number] | "|" [op number]
-      const m = t.match(/^(\||.+?)\s*(?:([-+*/])\s*(\d+(?:\.\d+)?))?$/u);
+      const m = linkParts(t);
       if (!m) throw new Error(`Can't read "${t}"`);
       let base;
       if (m[1] === '|') {
@@ -115,7 +95,7 @@ export const resolveMetrics = (p, { only = null, keep = [] } = {}) => {
       if (tk === '(') { const v = expr(); if (take() !== ')') throw new Error('A ")" is missing'); return v; }
       if (/^\d/.test(tk)) return +tk;
       if (tk === '|') { if (field === 'w') throw new Error('"|" only works for a side'); return value(gid, other); }
-      const fn = tk.match(/^(lsb|rsb|width|l|r|w)\((.*)\)$/);
+      const fn = linkCall(tk);
       if (fn) {
         const f = { lsb: 'l', l: 'l', rsb: 'r', r: 'r', width: 'w', w: 'w' }[fn[1]];
         const arg = fn[2].trim();
@@ -203,34 +183,54 @@ export const resolveMetrics = (p, { only = null, keep = [] } = {}) => {
   return { project: q, problems: problems.filter((x, i, a) => a.findIndex(y => y.gid === x.gid && y.message === x.message) === i), changed };
 };
 
+/** The links worked out in another master, by the drawings there, and put into it. */
+const resolveThere = (p, name, opts) => {
+  const there = masterProjects(p)[mastersOf(p).all.findIndex(m => m.name === name)]; const res = resolveHere(there, opts); const keep = new Set(opts?.keep); if (!res.changed.length) return { ...res, project: p };
+  const moved = (g, was) => g.components?.some((c, k) => c.dx !== was.components[k].dx || c.dy !== was.components[k].dy); // (parts that stay go on standing as in the main master)
+  const project = res.project.glyphs.reduce((q, g, i) => (g === there.glyphs[i] || keep.has(i) ? q : setMasterGlyph(q, i, name, { contours: g.contours, advance: g.advance, ...(moved(g, there.glyphs[i]) && { parts: g.components }) })), p);
+  return { ...res, project };
+};
+/** Work out every link in the project, in each of its masters by the sides the letters have there. Options and result as above. */
+export const resolveMetrics = (p, opts = {}) => {
+  const main = resolveHere(p, opts); const changed = new Set(main.changed); if (!p.glyphs.some(hasLinks)) return main;
+  const project = mastersOf(p).masters.reduce((q, { name }) => { const res = resolveThere(q, name, opts); res.changed.forEach(i => changed.add(i)); return res.project; }, main.project);
+  return { ...main, project, changed: [...changed] };
+};
+const hasLinks = (g) => !!g.meta?.metrics && Object.values(g.meta.metrics).some(isLink);
+
+/** Whether a glyph is drawn or spaced in another way than it was: in the main master, or in the one called `name`. */
+const redrawn = (was, g, name) => {
+  const main = was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance; if (!name) return main;
+  const a = was.meta?.masters?.[name]; const b = g.meta?.masters?.[name]; return b ? a !== b || (!b.contours.length && was.components !== g.components) : !!a || main;
+};
 /**
- * After a change: glyphs linked to one that changed move with it. The changed glyphs themselves
- * stay as they were set (a letter must not jump while it is drawn).
+ * After a change: glyphs linked to one that changed move with it, in the master it changed in. The changed glyphs themselves
+ * stay as they were set (a letter must not jump while it is drawn); one that only went along with its parts was not set.
  */
 export const followMetrics = (prev, next) => {
-  if (!prev || prev.glyphs === next.glyphs || !next.glyphs.some(g => g.meta?.metrics && Object.values(g.meta.metrics).some(isLink))) return next;
-  const changed = new Set();
-  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (was && was !== g && (was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance)) changed.add(i); });
-  if (!changed.size) return next;
-  const own = [...changed];
-  for (let n = 0; n !== changed.size;) { n = changed.size; next.glyphs.forEach((g, i) => { if (g.components?.some(c => changed.has(c.glyph))) changed.add(i); }); }
-  const res = resolveMetrics(next, { only: [...changed], keep: own });
-  if (!res.changed.length) return next;
-  const glyphs = res.project.glyphs.slice(); own.forEach((i) => { glyphs[i] = next.glyphs[i]; });
-  return { ...res.project, glyphs };
+  if (!prev || prev.glyphs === next.glyphs || !next.glyphs.some(hasLinks)) return next;
+  const old = new Set(mastersOf(prev).masters.map(m => m.name));
+  return [null, ...mastersOf(next).masters.map(m => m.name).filter(n => old.has(n))].reduce((q, name) => {
+    const list = (p) => new Set(p.glyphs.flatMap((g, i) => (prev.glyphs[i] && prev.glyphs[i] !== g && redrawn(prev.glyphs[i], g, name) ? [i] : []))); const by = list(next); const changed = q === next ? new Set(by) : list(q); if (!changed.size) return q;
+    const keep = [...by].filter((i) => { const g = next.glyphs[i]; return !(g.meta?.built && g.meta.built !== prev.glyphs[i].meta?.built) && !g.components?.some(c => by.has(c.glyph)); });
+    for (let n = 0; n !== changed.size;) { n = changed.size; q.glyphs.forEach((g, i) => { if (g.components?.some(c => changed.has(c.glyph))) changed.add(i); }); }
+    const opts = { only: [...changed], keep }; if (name) return resolveThere(q, name, opts).project;
+    const res = resolveHere(q, opts); if (!res.changed.length) return q;
+    const glyphs = res.project.glyphs.slice(); keep.forEach((i) => { glyphs[i] = next.glyphs[i]; }); return { ...res.project, glyphs };
+  }, next);
 };
 
-/** What a link works out to now, for showing next to the field ("o+10 (52)"). */
+/** What a link works out to now, for showing next to the field ("o+10 (52)"). `p`: the font as the master that is shown draws it. */
 export const previewLink = (p, gid, field, text) => {
   const g = p.glyphs[gid];
   if (!g || !isLink(text)) return null;
   const tmp = { ...p, glyphs: p.glyphs.map((x, i) => (i === gid ? { ...x, meta: { ...(x.meta || {}), metrics: { [field]: text } } } : x)) };
   try {
-    const { problems } = resolveMetrics(tmp, { only: [gid] });
+    const { problems } = resolveHere(tmp, { only: [gid] });
     const mine = problems.find(x => x.gid === gid);
     if (mine) return { error: mine.message };
     // read the value straight from a fresh evaluation
-    const r = resolveMetrics(tmp, { only: [gid] }).project;
+    const r = resolveHere(tmp, { only: [gid] }).project;
     const b = inkBounds(r, gid);
     const adv = r.glyphs[gid].advance;
     const v = field === 'l' ? (b ? b.xMin : 0) : field === 'r' ? (b ? adv - b.xMax : adv) : adv;

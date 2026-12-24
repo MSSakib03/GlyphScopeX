@@ -137,10 +137,12 @@ export const beforeHeadline = (p) => {
 export const setHeadline = (p, { style, amount, gids = null }) => {
   const kept = beforeHeadline(p).glyphs;
   const band = headlineBand({ ...p, glyphs: kept }); if (!band && style !== 'plain') return { project: p, changed: 0 };
+  // a colour layer made from a glyph is no letter of its own: it is made again from what the glyph becomes (followColours)
+  const layers = new Set(p.glyphs.flatMap(g => (g.removed ? [] : (g.meta?.colorLayers || []).flatMap(l => (l.made ? [l.glyph] : [])))));
   let q = p; let changed = 0; const want = gids && new Set(gids); const hangs = canHang(new Map(p.glyphs.flatMap(g => (g.removed ? [] : [[g.name, g]]))));
   kept.forEach((g, gid) => {
-    if (!inked(g) || (want && !want.has(gid)) || (style !== 'plain' && !hangs(g))) return;
-    if (style === 'plain') { if (g !== p.glyphs[gid]) { q = setMeta(setOutline(q, gid, { contours: g.contours }), [gid], { headed: undefined }); changed++; } return; }
+    const plain = style === 'plain' || layers.has(g.name); if (!inked(g) || (want && !want.has(gid)) || (!plain && !hangs(g))) return;
+    if (plain) { if (g !== p.glyphs[gid]) { q = setMeta(setOutline(q, gid, { contours: g.contours }), [gid], { headed: undefined }); changed++; } return; }
     let made = null; try { made = restyleHeadline(g.contours, g.advance, { ...band, upm: p.upm }, style, amount); } catch { /* left as it is */ }
     if (!made) return;
     q = setOutline(q, gid, { contours: made }); q = setMeta(q, [gid], { headed: headedMeta({ style, amount }, g.contours, q.glyphs[gid].contours) }); changed++;

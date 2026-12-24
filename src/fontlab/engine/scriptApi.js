@@ -8,6 +8,7 @@ import { setMeta, sourceOf } from './source';
 import { setKern, validGlyphName, GLYPH_NAME_RULE } from './kerning';
 import { buildFromRecipe } from './recipes';
 import { ACTIONS, defaultsOf, runAction, settingOk } from './effects';
+import { keepLean } from './conjunctBuilder';
 
 const MAX_LINES = 2000;
 /** A number a script gave, or an error that says what is wrong. */
@@ -45,7 +46,7 @@ const checkSizes = (was, p) => p.glyphs.forEach((g, i) => {
  */
 export const runScript = (project, code, { selection = [] } = {}) => {
   let p = project;
-  const output = []; let more = 0;
+  const output = []; let more = 0; const leaned = new Map(); // slant → the glyphs leaned by it, one after the other
   const fmt = (v) => (typeof v === 'string' ? v : (() => { try { return JSON.stringify(v); } catch { return String(v); } })());
   const print = (...args) => { if (output.length < MAX_LINES) output.push(args.map(fmt).join(' ')); else more++; };
   const idOf = (ref) => {
@@ -92,7 +93,8 @@ export const runScript = (project, code, { selection = [] } = {}) => {
     },
     transform: (ref, spec, opts = {}) => {
       const by = Object.fromEntries(Object.entries(spec || {}).filter(([, v]) => v !== undefined).map(([k, v]) => [k, number(v, k)]));
-      p = transformGlyphs(p, [need(ref)], by, { keepSidebearings: !!opts.keepSidebearings });
+      const i = need(ref); const g = p.glyphs[i]; p = transformGlyphs(p, [i], by, { keepSidebearings: !!opts.keepSidebearings });
+      if (by.skewX && Object.entries(by).every(([k, v]) => ['skewX', 'ox', 'oy', 'dx', 'dy'].includes(k) || (k === 'rotate' ? !v : v === 1))) (leaned.get(by.skewX) || leaned.set(by.skewX, new Map()).get(by.skewX)).set(i, [g, p.glyphs[i]]);
     },
     addGlyph: (name, { unicodes = [], width } = {}) => { const made = putGlyph(p, { name: name === undefined || name === null ? undefined : named(name), unicodes: codes(unicodes), advance: width === undefined ? undefined : number(width, 'width') }); p = made.project; return p.glyphs[made.gid].name; },
     setKern: (left, right, value) => {
@@ -124,6 +126,8 @@ export const runScript = (project, code, { selection = [] } = {}) => {
   try {
     const fn = new Function('font', 'print', 'selection', `"use strict";\n${code}`);
     fn(font, print, sel);
+    // conjuncts leaned with their letters go on following them
+    leaned.forEach((list, slant) => { const still = [...list].filter(([i, [, now]]) => p.glyphs[i] === now); const glyphs = p.glyphs.slice(); still.forEach(([i, [was]]) => { glyphs[i] = was; }); p = keepLean({ ...p, glyphs }, p, still.map(([i]) => i), slant); });
     checkSizes(project, p);
   } catch (e) { error = e?.message || String(e); }
   if (more) output.push(`… ${more.toLocaleString()} more ${more === 1 ? 'line' : 'lines'}`);

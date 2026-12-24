@@ -34,6 +34,11 @@ export const mastersOf = (p) => {
   const mainLocation = Object.fromEntries(axes.map(a => [a.tag, a.default]));
   return { axes, masters, mainName, mainLocation, all: [{ name: mainName, location: mainLocation, main: true }, ...masters] };
 };
+/** Whether masters only got other names since: each in its place, with every drawing the one it was. */
+export const onlyRenamed = (prev, next) => {
+  const [a, b] = [mastersOf(prev).masters, mastersOf(next).masters]; if (a.length !== b.length || !b.some((m, i) => m.name !== a[i].name) || prev.glyphs.length !== next.glyphs.length || prev.anchors !== next.anchors || prev.rules !== next.rules) return false;
+  return next.glyphs.every((g, i) => { const was = prev.glyphs[i]; return was === g || (['name', 'removed', 'unicodes', 'contours', 'components', 'advance'].every(k => was[k] === g[k]) && b.every((m, k) => was.meta?.masters?.[a[k].name] === g.meta?.masters?.[m.name])); });
+};
 export const hasMasters = (p) => (sourceOf(p).masters || []).length > 0;
 
 /** A master's outline and width for a glyph (the main master's when the master has none). */
@@ -72,10 +77,10 @@ const axesFor = (axes, locations) => axes.map(a => {
 
 const toText = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 const toBytes = (text) => Uint8Array.from(atob(text), c => c.charCodeAt(0));
-/** A project's kerning, marks and joins as one table: the font's own with the project's in it. */
+const kernsOnly = (p) => ({ ...p, rules: (p.rules || []).filter(x => x.kind === 'kern') });
+/** A project's kerning, marks and joins as one table: the font's own with the project's in it. (Which glyph is a ligature, with a place for the marks of each letter, is told by its rules.) */
 const positionsOf = (p) => {
-  const own = { ...p, rules: (p.rules || []).filter(x => x.kind === 'kern') };
-  const { GPOS, GDEF } = withRules(own, { GSUB: null, GPOS: p.raw.GPOS || null, GDEF: p.raw.GDEF || null });
+  const { GPOS, GDEF } = withRules(p, { GSUB: null, GPOS: p.raw.GPOS || null, GDEF: p.raw.GDEF || null });
   const raw = kernAsGpos({ ...(p.raw.kern && { kern: p.raw.kern }), ...(GPOS && { GPOS }) }, rightToLeftPairs(p.glyphs));
   return { GPOS: raw.GPOS || null, GDEF };
 };
@@ -278,7 +283,7 @@ export const masterProjects = (p) => {
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** Every pair a project kerns, its own over the font's: "left right" → value. */
-const pairsOf = (p) => readKerning({ glyphs: p.glyphs, raw: positionsOf({ ...p, anchors: [] }) }, { limit: ALL_PAIRS });
+const pairsOf = (p) => readKerning({ glyphs: p.glyphs, raw: positionsOf(kernsOnly({ ...p, anchors: [] })) }, { limit: ALL_PAIRS });
 /** The pairs of the project `q` that a master takes over its own (`own`, by name), with 0 where the project has none any more. */
 const kernChanges = (q, since, own, has) => {
   const now = pairsOf(q); const out = new Map(); const { kerning, groups } = sourceOf(q); const { kerning: _k, groups: sides, rules } = madeSoFar(q);

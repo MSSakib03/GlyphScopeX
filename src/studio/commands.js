@@ -230,6 +230,8 @@ export const editMaster = (p, master, fn) => {
   if (!next || next === mp) return { project: p, left };
   let out = p;
   ['design', 'anchors', 'rules'].forEach((k) => { if (next[k] !== mp[k]) out = { ...out, [k]: k === 'anchors' ? anchorsBack(p, mp.anchors, next.anchors) : next[k] }; });
+  // (how the letters lean is told of the main master's)
+  const lean = mp.design?.settings?.slant; if (out.design?.settings && out.design.settings.slant !== lean) out = { ...out, design: { ...out.design, settings: { ...out.design.settings, slant: lean } } };
   mp.glyphs.forEach((was, gid) => {
     const now = next.glyphs[gid];
     if (!now || now === was) return;

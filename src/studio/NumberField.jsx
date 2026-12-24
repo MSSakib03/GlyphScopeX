@@ -58,7 +58,7 @@ const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = 
     if (!d?.moved) return;
     const v = readNumber(text, d.start);
     setTyped(false); setText(shown);
-    if (Number.isFinite(v) && v !== d.start) onChange(clamp(v));
+    if (Number.isFinite(v) && v !== d.start) { if (allowLink && link) onLink?.(''); onChange(clamp(v)); } // (a number takes the link's place, as when it is typed)
   };
   const onLabelCancel = () => { if (drag.current?.moved) setText(shown); drag.current = null; };
 

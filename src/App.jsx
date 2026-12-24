@@ -102,6 +102,8 @@ const sameBytes = (a, b) => {
   for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
   return true;
 };
+/** Whether two plain objects hold the same values; `same` compares one value with the other. */
+const sameValues = (a, b, same = Object.is) => a === b || (!!a && !!b && typeof a === 'object' && typeof b === 'object' && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => Object.hasOwn(b, k) && (Object.is(a[k], b[k]) || same(a[k], b[k]))));
 const FIXED_SECTION_LIMIT = 120; // cards a "Fixed" section shows before "Show all"
 const FONT_WIDE_SETTINGS = ['comparisonColor', 'comparisonOpacity'];
 const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate', 'flipH', 'flipV', 'positioning', 'canvasWidth', 'canvasHeight', 'strokeWidth', 'renderMode', 'backgroundColor', 'colorLayers'];
@@ -526,7 +528,8 @@ export default function GlyphScopeX() {
   const saveToHistory = useCallback((newGlobal, newOverrides) => {
     setHistory(h => {
       const current = h.stack[h.index];
-      if (current && current.globalSettings === newGlobal && current.overrides === newOverrides) return h;
+      // choosing what is on already is no step: it would throw away the steps that can be redone
+      if (current && sameValues(current.globalSettings, newGlobal) && sameValues(current.overrides, newOverrides, sameValues)) return h;
       const stack = [...h.stack.slice(0, h.index + 1), { globalSettings: newGlobal, overrides: newOverrides }].slice(-HISTORY_LIMIT);
       return { stack, index: stack.length - 1 };
     });

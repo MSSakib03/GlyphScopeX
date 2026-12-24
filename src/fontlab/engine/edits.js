@@ -161,10 +161,11 @@ export const setSpacing = (p, gid, { advance, lsb, rsb }) => {
     // a curve can end between two units: rounded so that the bearing reads as it was typed
     next.advance = Math.max(0, Math.round(rsb) + Math.ceil(b.xMax + dx - 0.5));
   }
+  if (!dx && next.advance === g.advance) return p; // as it stands already
   next.edited = true;
   const changes = new Map([[gid, next]]);
   const still = new Set(Object.entries(g.meta?.masters || {}).filter(([, m]) => m.contours.length || m.parts).map(([name]) => name));
-  if (dx || next.advance !== g.advance) carryParts(p, gid, dx, g.advance, next.advance, changes, still);
+  carryParts(p, gid, dx, g.advance, next.advance, changes, still);
   return replaceGlyphs(p, changes);
 };
 

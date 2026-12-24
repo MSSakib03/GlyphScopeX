@@ -8,6 +8,7 @@
 // names in any script, which glyphs were deleted or changed) goes there too, by glyph number.
 
 import { structureKey } from './outline';
+import { renameInLink, renameInRecipe } from './glyphRefs';
 
 /** A fresh, empty source block. */
 export const emptySource = () => ({
@@ -154,13 +155,13 @@ export const renameInSource = (p, oldName, newName) => {
   const s = p.design;
   const groups = s ? Object.fromEntries(Object.entries(s.groups || {}).map(([k, v]) => [k, v.map(swap)])) : null;
   const kerning = s?.kerning ? Object.fromEntries(Object.entries(s.kerning).map(([k, v]) => [k.split('|').map(swap).join('|'), v])) : undefined;
-  const ref = new RegExp(`(^|[^\\w.])${oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.])`, 'g');
-  const fixExpr = (e) => (typeof e === 'string' ? e.replace(ref, `$1${newName}`) : e);
+  const names = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); names.add(oldName);
+  const fixLink = (e) => (typeof e === 'string' && e.includes(oldName) ? renameInLink(e, oldName, newName, n => names.has(n)) : e);
   const glyphs = p.glyphs.map((g) => {
     const m = g.meta;
     if (!m) return g;
-    const metrics = m.metrics ? Object.fromEntries(Object.entries(m.metrics).map(([k, v]) => [k, fixExpr(v)])) : m.metrics;
-    const recipe = fixExpr(m.recipe);
+    const links = m.metrics && Object.entries(m.metrics).map(([k, v]) => [k, fixLink(v)]); const metrics = links?.some(([k, v]) => v !== m.metrics[k]) ? Object.fromEntries(links) : m.metrics;
+    const recipe = typeof m.recipe === 'string' && m.recipe.includes(oldName) ? renameInRecipe(m.recipe, oldName, newName) : m.recipe;
     const colorLayers = m.colorLayers?.some(l => l.glyph === oldName) ? m.colorLayers.map(l => (l.glyph === oldName ? { ...l, glyph: newName } : l)) : m.colorLayers;
     const paints = m.paints?.[oldName] ? Object.fromEntries(Object.entries(m.paints).map(([k, v]) => [swap(k), v])) : m.paints;
     const own = (v) => (v === `glyph:${oldName}` ? `glyph:${newName}` : v);

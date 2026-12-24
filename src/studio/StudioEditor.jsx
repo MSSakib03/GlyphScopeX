@@ -9,7 +9,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, House, Undo2, Redo2, Download, Play
 import toast from 'react-hot-toast';
 import { focusStage, useLow, useNarrow } from './useDismiss';
 import { cn, plural, tabKeys } from '../utils/utils';
-import { familyName, glyphBounds, hasInk, partsFirst, resolveContours } from '../fontlab/engine/project';
+import { familyName, hasInk, inkBounds, partsFirst, resolveContours } from '../fontlab/engine/project';
 import { setOutline, duplicateGlyphs, decompose, putGlyph, setSpacing } from '../fontlab/engine/edits';
 import { correctDirections, reverseContour } from '../fontlab/engine/outline';
 import { setMeta } from '../fontlab/engine/source';
@@ -599,11 +599,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'mode-space', label: 'Metrics: side bearings and widths', keys: ['M', '2'], checked: tab.mode === 'space', run: () => pickMode('space'), noRepeat: true },
       { id: 'mode-kern', label: 'Kerning: the space of a pair', keys: ['K', '3'], checked: tab.mode === 'kern', run: () => pickMode('kern'), noRepeat: true },
       '-',
-      { id: 'center', label: 'Centre in its width', keys: '=', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); applySeen((p) => partsFirst(p, ids).reduce((acc, i) => { const gl = acc.glyphs[i]; if ((!gl.contours.length && !gl.components?.length) || (ids.length > 1 && gl.advance <= 0)) return acc; /* a mark among them hangs on its letter */ const b = checkBounds(acc, i); if (!b) return acc; const side = Math.round((gl.advance - (b.xMax - b.xMin)) / 2); return setSpacing(acc, i, { lsb: side, rsb: gl.advance - (b.xMax - b.xMin) - side }); }, p), 'Centred'); } },
+      { id: 'center', label: 'Centre in its width', keys: '=', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); applySeen((p) => partsFirst(p, ids).reduce((acc, i) => { const gl = acc.glyphs[i]; if ((!gl.contours.length && !gl.components?.length) || (ids.length > 1 && gl.advance <= 0)) return acc; /* a mark among them hangs on its letter */ const b = inkBounds(acc, i); /* the width stays as it is */ return b ? setSpacing(acc, i, { lsb: Math.round((gl.advance - (b.xMax - b.xMin)) / 2), advance: gl.advance }) : acc; }, p), 'Centred'); } },
       { id: 'autospace', label: 'Space automatically', keys: ';', hint: 'Side bearings worked out from the shapes; in Kerning, the pair', when: () => (targets().length ? true : noGlyph), run: () => {
         // Each glyph is spaced against a straight letter of its own script (n, н, ν, न, ক, ه…)
         const res = autoSides(seen, targets());
-        if (res.changed.length) { applySeen((p) => autoSides(p, res.changed).project, `Spaced ${plural(res.changed.length, 'glyph')}`); return; }
+        if (res.changed.length) { applySeen((p) => autoSides(p, res.changed).project, `Spaced ${plural(res.changed.length, 'glyph')}`) === false && toast('Spaced like this already: nothing to change.', { id: 'space-ref' }); return; }
         if (res.missing.length) toast.error(`Draw ${res.missing.map(m => m.slice(0, 2).join(' or ')).join(', ')} first: spacing is measured against it.`);
         else if (res.refs.length) toast('The other letters are spaced to match this one, so set its two sides by hand.', { id: 'space-ref' });
         else toast(targets().some(i => hasInk(seen, seen.glyphs[i])) ? 'This sign hangs on its letter and has no sides of its own. Move it with its anchor.' : 'Draw the letter first.', { id: 'space-ref' });
@@ -691,7 +691,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   useEffect(() => {
     const up = (e) => {
       const h = lent.current; if (!h || h.code !== e.code) return; lent.current = null;
-      if (Date.now() - h.at <= 350 || tab.type !== 'text' || tab.id !== h.tab.id) return;
+      if (e.timeStamp - h.at <= 350 || tab.type !== 'text' || tab.id !== h.tab.id) return;
       if ((h.tab.mode || 'draw') === (tab.mode || 'draw')) { pickTool(h.back); return; }
       // another way of working was lent: the line comes back as it stood
       const { mode, text, lent: wasLent, view, activeIdx } = h.tab; patchUi({ tool: h.back }); setTab(tab.id, { mode, text, lent: wasLent, view, activeIdx });
@@ -725,7 +725,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       const line = { 'mode-space': 'space', 'mode-kern': 'kern' }[c.id]; const mode = tab.mode || 'draw';
       if (line || c.id.startsWith('tool-')) {
         if (e.repeat) return;
-        if (tab.type === 'text' && (line ? line !== mode : mode !== 'draw' || c.id !== `tool-${ui.tool}`)) lent.current = { back: ui.tool, tab, code: e.code, at: Date.now() };
+        if (tab.type === 'text' && (line ? line !== mode : mode !== 'draw' || c.id !== `tool-${ui.tool}`)) lent.current = { back: ui.tool, tab, code: e.code, at: e.timeStamp };
       }
       if (ok === true) run(c);
       else if (typeof ok === 'string') toast(ok, { id: 'cmd-why' });
@@ -950,6 +950,5 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
 
 const MoreMenuIcon = (props) => <svg viewBox="0 0 24 24" width={props.size || 16} height={props.size || 16} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>;
 
-const checkBounds = (p, gid) => glyphBounds(p, gid);
 
 export default StudioEditor;

@@ -8,8 +8,8 @@ import * as opentype from 'opentype.js';
 import { Plus, Trash2, Wand2, Sparkles, Upload } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { mastersOf, addMaster, removeMaster, glyphMasterStatus, matchMasterGlyph, buildFromMasters } from '../fontlab/engine/masters';
-import { PLACES, mainPlace, moveMaster, renameMaster, stayingGlyphs } from './masterTools';
+import { mastersOf, addMaster, removeMaster, glyphMasterStatus, buildFromMasters } from '../fontlab/engine/masters';
+import { PLACES, mainPlace, matchGlyph, moveMaster, renameMaster, stayingGlyphs } from './masterTools';
 import NumberField from './NumberField';
 import { AXIS_NAMES } from '../fontlab/engine/variable';
 import { openProject, familyName } from '../fontlab/engine/project';
@@ -74,10 +74,11 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
     try { const [face] = await decodeFontFile(await file.arrayBuffer()); const p = await openProject(face.buffer, { parseCff, fileName: file.name }); setSource({ project: p, file: file.name }); if (name === 'Bold') setName(familyName(p) === familyName(project) ? (p.names.find(n => n.nameID === 2)?.value || name) : name); }
     catch (err) { toast.error(`Could not open ${file.name}: ${err.message}`); }
   };
-  const matchAll = (m) => {
+  const matchAll = async (m) => {
+    const id = 'match-points'; toast.loading(`Matching the points of ${m}…`, { id }); await new Promise((ok) => { setTimeout(ok, 30); }); // (many conjuncts take a few seconds)
     let fixed = 0; const built = status[m].differs.filter(gid => project.glyphs[gid].components?.length).length;
-    apply((p) => status[m].differs.filter(gid => !project.glyphs[gid].components?.length).reduce((acc, gid) => { const r = matchMasterGlyph(acc, gid, m); if (r.ok) fixed++; return r.project; }, p), `Matched the points of ${m}`);
-    setTimeout(() => toast(`${plural(fixed, 'glyph')} of ${status[m].differs.length} now match.${built ? ` ${plural(built, 'glyph')} ${built === 1 ? 'is' : 'are'} built from other parts there: build ${built === 1 ? 'it' : 'them'} from the same parts in both.` : ''}`, { duration: built ? 8000 : 4000 }), 0);
+    apply((p) => status[m].differs.filter(gid => !project.glyphs[gid].components?.length).reduce((acc, gid) => { const r = matchGlyph(acc, gid, m); if (r.ok) fixed++; return r.project; }, p), `Matched the points of ${m}`);
+    setTimeout(() => toast(`${plural(fixed, 'glyph')} of ${status[m].differs.length} now match.${built ? ` ${plural(built, 'glyph')} ${built === 1 ? 'is' : 'are'} built from other parts there: build ${built === 1 ? 'it' : 'them'} from the same parts in both.` : ''}`, { id, duration: built ? 8000 : 4000 }), 0);
   };
   const build = async (anyway = false) => {
     setBusy(true); setAsk(null);

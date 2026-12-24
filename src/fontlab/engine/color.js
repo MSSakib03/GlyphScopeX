@@ -240,6 +240,18 @@ export const followColours = (prev, next) => {
   return q;
 };
 
+/** The glyphs of a master that becomes a font of its own: colour layers that are what their glyph gives there go on following it. `p`: the project with the masters. */
+export const layersAlone = (p, glyphs) => {
+  const at = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); if (!p.glyphs.some(g => g.meta?.colorLayers?.some(l => l.made))) return glyphs; const mp = { ...p, glyphs };
+  return glyphs.map((g, gid) => {
+    if (g.removed || !g.meta?.colorLayers?.some(l => l.made)) return g; const main = resolveContours(p, gid); const drawing = resolveContours(mp, gid); const byShape = sameShape(main, drawing) ? shapesOf(wholeUnits(main)) : null;
+    return { ...g, meta: { ...g.meta, colorLayers: g.meta.colorLayers.map((l) => {
+      const lg = l.made && glyphs[at.get(l.glyph)]; if (!lg || (l.made.shape !== undefined && !byShape)) return l; const key = shapeKey(lg.contours);
+      return key === shapeKey(madeFrom(drawing, l.made, byShape || [])) ? { ...l, made: { ...l.made, key, ...(byShape && l.made.shape !== undefined && { shape: shapesOf(wholeUnits(drawing)).findIndex(cs => cs.join() === byShape[l.made.shape]?.join()) }) } } : l;
+    }) } };
+  });
+};
+
 /** Move a layer up (towards the front, +1) or down (-1). */
 export const moveColorLayer = (p, gid, index, by) => {
   const layers = colorLayersOf(p, gid).slice();

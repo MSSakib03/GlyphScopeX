@@ -10,7 +10,7 @@ import { fixOutline, OUTLINE_CHECK_IDS } from './outlineChecks';
 import { setOutline, replaceGlyphs, decompose, transformGlyphs, setSpacing } from './edits';
 import { inkBounds, resolveContours } from './project';
 import { hasMasters, joinInMasters } from './masters';
-import { keepLinks } from './conjunctBuilder';
+import { keepLean, keepLinks } from './conjunctBuilder';
 
 const r = Math.round;
 
@@ -244,7 +244,7 @@ export const runAction = (p, action, settings, gids) => {
   });
   let project = changes.size ? replaceGlyphs(p, changes) : p; const linked = (i) => { const c = project.glyphs[i].meta?.conjunct; return c && c.live !== false; };
   const tidy = action.group === 'Contours'; const by = { slant: { slant: Math.max(-60, Math.min(60, s.angle)) }, scale: { sx: s.x / 100, sy: s.y / 100 }, condense: { sx: (s.width || 100) / 100 }, weight: {} }[action.id];
-  if (tidy || by) project = keepLinks(p, project, [...new Set([...changes.keys(), ...live])], { tidy, ...by });
+  const ran = [...new Set([...changes.keys(), ...live])]; if (by?.slant !== undefined) project = keepLean(p, project, ran, by.slant); else if (tidy || by) project = keepLinks(p, project, ran, { tidy, ...by });
   const cut = [...changes.keys()].filter(i => linked(i) && project.glyphs[i].meta.conjunct === p.glyphs[i].meta?.conjunct && !['width', 'sides'].includes(action.id) && !sameContours(project.glyphs[i].contours, p.glyphs[i].contours)).length;
   return { project, changed: changed || [...changes.keys()], failed, ...(cut && { cut }) };
 };

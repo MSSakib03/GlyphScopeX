@@ -35,10 +35,20 @@ const withoutDot = (contours) => {
 /** The foot a ra-phala grows from: the bottom of the letter's last upright stroke, or the lowest ink of a bowl or a leg. */
 const footOf = perOutline((contours) => {
   const cs = withoutDot(contours); const b = exactBounds(cs); const h = b.yMax - b.yMin; const stroke = Math.max(4, strokeWeight(cs)); const low = (x) => inkSpans(cs, 'y', x)[0]?.[0];
-  const stem = outerStems(cs).right; const mid = stem && (stem[0] + stem[1]) / 2; const at = stem && low(mid); if (stem && at !== undefined && at < b.yMin + h * 0.2) return { x: mid, y: at, stroke: stem[1] - stem[0] };
+  const stem = outerStems(cs).right; const mid = stem && (stem[0] + stem[1]) / 2; const at = stem && low(mid); if (stem && at !== undefined && at < b.yMin + h * 0.2) {
+    // (the right side of a bowl rises from its foot to the right; a stem stands on it)
+    const [w, l] = [stem[1] - stem[0], low(stem[0] + (stem[1] - stem[0]) * 0.2)]; return { x: mid, y: at, stroke: w, stem: (low(stem[1] - w * 0.2) ?? Infinity) - (l ?? at) < w * 0.5 };
+  }
   const row = inkSpans(cs, 'x', b.yMin + Math.min(stroke * 0.6, h * 0.1)); const last = row[row.length - 1] || [b.xMin, b.xMax]; const wide = last[1] - last[0]; const x = wide < stroke * 2.4 ? (last[0] + last[1]) / 2 : last[1] - stroke * 0.8;
-  return { x, y: low(x) ?? b.yMin, stroke };
+  const [from, to] = inkSpans(cs, 'y', x)[0] || [b.yMin, b.yMin]; return { x, y: from, stroke, stem: wide < stroke * 2.4 && to - from > h * 0.4 }; // (क, फ: the stem in the middle)
 });
+/** The lowest ink of a letter without such a stem: the middle of its bowl's foot, where a stroke can hang, or the dot under it (`dot`). */
+const lowestOf = perOutline((cs) => {
+  const b = exactBounds(cs); const h = b.yMax - b.yMin; const row = inkSpans(cs, 'x', b.yMin + Math.min(strokeWeight(cs) * 0.3, h * 0.05)); const [from, to] = row.reduce((a, s) => (s[1] - s[0] > a[1] - a[0] ? s : a), row[0] || [b.xMin, b.xMax]);
+  return { x: (from + to) / 2, y: b.yMin, dot: withoutDot(cs).length < cs.length };
+});
+/** Where a mark is highest: the tip of a caret, the upper end of a slanting stroke. */
+const tipOf = perOutline((contours) => { const b = exactBounds(contours); const row = inkSpans(contours, 'x', b.yMax - (b.yMax - b.yMin) * 0.06)[0] || [b.xMin, b.xMax]; return [(row[0] + row[1]) / 2, b.yMax]; });
 /** Where a mark is held: a ra-phala by the top of its right-hand stroke, a reph by its lower end, a chandrabindu by the middle of its foot. */
 const holds = perOutline(() => new Map());
 export const holdOf = (spot, contours) => { const had = holds(contours); if (!had.has(spot)) had.set(spot, holdIn(spot, contours)); return had.get(spot).slice(); };
@@ -56,10 +66,14 @@ const topBetween = (contours, from, to) => {
   for (let x = Math.ceil(from / step) * step; x <= to; x += step) top = Math.max(top, at(x));
   return top === -Infinity ? at(r((from + to) / 2)) : top;
 };
-/** Where a letter takes such a mark. `mark`: the mark's outline; `leans`: the ra-phala is a stroke that leans against the stem (Devanagari), not one that goes on from its foot; `arch`: the ি before the letter, { contours, advance }. */
+/** Where a letter takes such a mark. `mark`: the mark's outline; `leans`: the ra-phala is a stroke that leans against the stem (Devanagari), not one that goes on from its foot; under a bowl it hangs; `arch`: the ি before the letter, { contours, advance }. */
 export const seatOf = (spot, contours, { gap, mark, arch = null, leans = false, upm }) => {
   const b = exactBounds(contours); const m = mark?.length ? exactBounds(mark) : null;
-  if (spot === 'phala') { const f = footOf(contours); return [r(f.x), r(f.y + (leans && m ? 0.85 * (holdOf('phala', mark)[1] - m.yMin) : 0.7 * Math.min(f.stroke, m ? strokeWeight(mark) || f.stroke : f.stroke)))]; }
+  if (spot === 'phala') {
+    const f = footOf(contours); const lap = 0.7 * Math.min(f.stroke, m ? strokeWeight(mark) || f.stroke : f.stroke); if (!leans || !m) return [r(f.x), r(f.y + lap)];
+    const hold = holdOf('phala', mark); if (f.stem) return [r(f.x), r(f.y + 0.85 * (hold[1] - m.yMin))];
+    const low = lowestOf(contours); const tip = tipOf(mark); return [r(low.x + hold[0] - tip[0]), r(low.y + (low.dot ? -gap : lap) + hold[1] - tip[1])];
+  }
   if (spot === 'reph') {
     const stem = outerStems(contours).right; const x = stem ? (stem[0] + stem[1]) / 2 : b.xMax - Math.min(0.2 * (b.xMax - b.xMin), 0.12 * upm); const hold = m ? holdOf('reph', mark)[0] : 0;
     const top = topBetween(contours, x + (m ? Math.max(m.xMin - hold, -0.05 * upm) : 0), Math.min(b.xMax, x + (m ? Math.min((m.xMax - hold) / 2, 0.1 * upm) : 0))); return [r(x), r((Number.isFinite(top) ? top : b.yMax) + gap)];
