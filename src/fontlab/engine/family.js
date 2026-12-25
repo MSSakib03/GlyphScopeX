@@ -5,9 +5,11 @@
 // "Change Weight" and "Italic", but for the whole font at once.
 
 import { boundsOfContours, exactBounds, transformContours } from './outline';
-import { offsetOutline, removeOverlaps } from './pathops';
+import { combine, joinedOutline, offsetOutline } from './pathops';
 import { decompose, setOS2, setPost } from './edits';
-import { familyName, isVariable, styleName } from './project';
+import { familyName, isVariable, resolveContours, styleName } from './project';
+import { shippedContours } from './layerOps';
+import { inOneLayer } from './layers';
 import { mastersOf, removeMaster } from './masters';
 import { commonStems } from './stems';
 import { stemWidth } from './effects';
@@ -80,25 +82,28 @@ const holes = (contours) => contours.reduce((n, c) => {
   return n + (a > 0 ? 1 : 0); // TrueType: outer shapes run clockwise
 }, 0);
 
-/** Thicker or thinner by dx on each side of upright strokes and dy on each side of level ones. */
+/** Thicker or thinner by dx on each side of upright strokes and dy on each side of level ones. `contours`: with their overlaps joined. */
 const embolden = (contours, dx, dy) => {
   if (!dx) return contours;
   const k = Math.max(0.2, Math.min(5, dy / dx || 0.2));
   const tall = transformContours(contours, [1, 0, 0, 1 / k, 0, 0]);
-  return transformContours(offsetOutline(tall, dx), [1, 0, 0, k, 0, 0]);
+  return transformContours(offsetOutline(tall, dx, { joined: true }), [1, 0, 0, k, 0, 0]);
 };
 
-/** The change of one glyph's outline, held back where it would close a counter or eat a stroke. */
+/**
+ * The change of one glyph's outline, held back where it would close a counter or eat a stroke. A weight is a
+ * change of the letter as it looks: strokes drawn over each other are joined first (once for each drawing, see
+ * joinedOutline), or every stroke would be thinned by itself and the places where they cross cut open.
+ */
 const change = (contours, dx, dy) => {
   const area = boundsOfContours(contours);
   if (!area || !dx) return { contours, eased: false };
-  let plain = contours; // overlaps joined, for a fair count
-  try { plain = removeOverlaps(contours); } catch { /* count it as drawn */ }
+  const plain = joinedOutline(contours);
   const before = dx > 0 ? holes(plain) : plain.length;
   let best = null;
   for (const k of [1, 0.8, 0.6, 0.4]) {
     let out;
-    try { out = embolden(contours, dx * k, dx > 0 && k >= 0.8 ? dy : dy * k); } catch { continue; }
+    try { out = embolden(plain, dx * k, dx > 0 && k >= 0.8 ? dy : dy * k); } catch { continue; }
     if (!out?.length) continue;
     const now = dx > 0 ? holes(out) : out.length;
     if (dx > 0 ? now >= before : now === before) return { contours: out, eased: k < 1 };
@@ -185,7 +190,12 @@ const styleGlyph = (p, gid, plan) => {
     return { glyph: next, eased: false };
   }
   const drawn = (from) => { const { contours, eased } = change(from, dx, dy); return { eased, contours: contours.map(c => c.map((q) => { const [x, y] = point(g, q.x, q.y); return { ...q, x: r(x), y: r(y) }; })) }; };
-  const { contours, eased } = drawn(g.contours); next.contours = contours;
+  // what the font has of the glyph: its layers together, one cut out of another or left out (the same as for export)
+  const ink = g.meta?.layers ? shippedContours(g) : g.contours;
+  const { contours, eased } = drawn(ink); next.contours = contours;
+  // the new outline is one drawing: the layers and the live strokes it was made from stay in the font it came from
+  if (g.meta?.layers) next.meta = inOneLayer(next).meta;
+  if (next.meta?.live) { const { live: _, ...rest } = next.meta; next.meta = rest; }
   // what was made from a drawing stays so: another form of a letter, and a headline style with the drawing it came from
   const { madeAs } = g.meta || {}; const base = headedBase(g);
   if (madeAs !== undefined && madeAs === shapeKey(g.contours)) next.meta = { ...next.meta, madeAs: shapeKey(contours) };
@@ -193,8 +203,30 @@ const styleGlyph = (p, gid, plan) => {
   return { glyph: next, eased };
 };
 
-/** Parts that are turned or resized can't just be moved: those glyphs become plain outlines first. */
-const readyFor = (p) => p.glyphs.reduce((q, g, gid) => (g.components?.some(c => c.a !== 1 || c.b || c.c || c.d !== 1) ? decompose(q, gid) : q), p);
+const lapping = new WeakMap(); // a glyph of parts → whether they lie on each other, for the parts it was asked with
+/** Whether parts of a glyph lie on each other (more than by a touch), so that they are one shape to the eye. */
+const partsOverlap = (p, g) => {
+  const parts = g.components.map(c => p.glyphs[c.glyph]); const had = lapping.get(g);
+  if (had && had.parts.length === parts.length && had.parts.every((x, i) => x === parts[i])) return had.over;
+  const inks = g.components.map((c) => { const cs = resolveContours(p, c.glyph); const b = boundsOfContours(cs); return cs.length ? { cs: transformContours(cs, [1, 0, 0, 1, c.dx || 0, c.dy || 0]), box: [b.xMin + (c.dx || 0), b.yMin + (c.dy || 0), b.xMax + (c.dx || 0), b.yMax + (c.dy || 0)] } : null; }).filter(Boolean);
+  let over = false;
+  for (let i = 0; i < inks.length && !over; i++) for (let j = i + 1; j < inks.length && !over; j++) {
+    const a = inks[i]; const b = inks[j]; if (a.box[0] >= b.box[2] || b.box[0] >= a.box[2] || a.box[1] >= b.box[3] || b.box[1] >= a.box[3]) continue;
+    try { const both = boundsOfContours(combine(a.cs, b.cs, 'intersect')); over = !!both && both.xMax - both.xMin > 2 && both.yMax - both.yMin > 2; } catch { /* parts as they are */ }
+  }
+  lapping.set(g, { parts, over });
+  return over;
+};
+/**
+ * Parts that are turned or resized can't just be moved: those glyphs become plain outlines first. So do, for a
+ * lighter weight, glyphs whose parts lie on each other (`some`: only among these glyphs): thinned one by one they
+ * would part where they meet. (Made bolder they grow into each other as the whole does, and stay parts.)
+ */
+const readyFor = (p, { thinner = false, some = null } = {}) => p.glyphs.reduce((q, g, gid) => {
+  if (g.removed || !g.components?.length) return q;
+  if (g.components.some(c => c.a !== 1 || c.b || c.c || c.d !== 1)) return decompose(q, gid);
+  return thinner && (!some || some.has(gid)) && g.components.length > 1 && partsOverlap(q, g) ? decompose(q, gid) : q;
+}, p);
 
 /** Conjuncts go on following their letters: how they lean now, and where parts and sides set by hand are. */
 const linked = (g, { dy, ky, lean, pivot }) => {
@@ -249,11 +281,11 @@ const finish = (p, glyphs, plan) => {
  */
 export const makeStyle = async (p, style, { gids = null, onProgress = null, stop = null } = {}) => {
   const plan = planStyle(p, style);
-  const src = readyFor(p);
-  const glyphs = src.glyphs.slice(); const eased = [];
   const want = gids ? new Set(gids) : null;
   // a glyph's parts come with it
-  if (want) [...want].forEach(function add(gid) { src.glyphs[gid]?.components?.forEach(c => { if (!want.has(c.glyph)) { want.add(c.glyph); add(c.glyph); } }); });
+  if (want) [...want].forEach(function add(gid) { p.glyphs[gid]?.components?.forEach(c => { if (!want.has(c.glyph)) { want.add(c.glyph); add(c.glyph); } }); });
+  const src = readyFor(p, { thinner: plan.dx < 0, some: want });
+  const glyphs = src.glyphs.slice(); const eased = [];
   const list = want ? [...want].filter(gid => src.glyphs[gid]) : glyphs.map((_, gid) => gid);
   let since = Date.now();
   for (let i = 0; i < list.length; i++) {
