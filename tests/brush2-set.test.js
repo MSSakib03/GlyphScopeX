@@ -225,3 +225,20 @@ describe('a line that ends where it began', () => {
     });
   });
 });
+
+describe('a pen with corners that lifts to a point', () => {
+  // As the nib shrinks, each of its corners goes a way of its own: the stroke's edge is the corner that has the whole nib on its other side.
+  // (Seen on the contact sheet: the folded pen's stem had lost a wedge of ink beside its point.)
+  const edges = (polys, y) => { let lo = Infinity; let hi = -Infinity; polys.forEach((l) => { l.forEach((a, i) => { const b = l[(i + 1) % l.length]; if ((a.y - y) * (b.y - y) < 0) { const x = a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x); lo = Math.min(lo, x); hi = Math.max(hi, x); } }); }); return [lo, hi]; };
+  it.each(['folded', 'nastaliq', 'thuluth', 'reed', 'blackletter'])('%s: the end of a stem is as wide as the nib made it, row by row', (id) => {
+    [60, 80, 120].forEach((size) => {
+      const rec = readBrush(brushById(id)); const o = { raw: LINES.stem, steadyBy: 0 };
+      const got = contours(paintNib(LINES.stem, size, rec, o).parts).map(asLines); const truth = strokeHulls(LINES.stem, size, rec, o);
+      for (let y = 100.3 + size * 0.5; y < 100 + size * 2.5; y += size / 8) {
+        const [a0, a1] = edges(got, y); const [b0, b1] = edges(truth, y);
+        // (measured along the row, across an edge that slants: the fit's tolerance and whole units make up to two units of it; the lost wedge was six)
+        expect(Math.abs(a0 - b0), `${id} ${size} left at ${y}`).toBeLessThan(2.3); expect(Math.abs(a1 - b1), `${id} ${size} right at ${y}`).toBeLessThan(2.3);
+      }
+    });
+  });
+});

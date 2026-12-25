@@ -127,6 +127,19 @@ const sidePoint = (q, left, nudge = 0) => {
     const sn = clamp(left ? g : -g, -0.9, 0.9); const cs = Math.sqrt(1 - sn * sn);
     mx = nx * cs + ((left ? -1 : 1) * sn + nudge) * tx; my = ny * cs + ((left ? -1 : 1) * sn + nudge) * ty;
   }
+  if (q.da && !q.dth && !q.shape.rx && !q.shape.ry && q.shape.core.length > 1) {
+    // A nib with corners that grows or shrinks: each corner goes a way of its own, and it is the stroke's edge on this side when the whole
+    // nib lies on the other side of that way. (Stepping towards it, as above, hops between two corners where the nib shrinks fast.)
+    let best = null;
+    q.shape.core.forEach((v, i) => {
+      const cx = q.a * (v.x * c - v.y * s); const cy = q.a * (v.x * s + v.y * c);
+      const wx = tx + grow * cx; const wy = ty + grow * cy; const len = Math.hypot(wx, wy); if (len < 1e-6) return;
+      const ox = (left ? -wy : wy) / len + nudge * tx; const oy = (left ? wx : -wx) / len + nudge * ty;
+      if (supportOf(q.shape, ox * c + oy * s, -ox * s + oy * c)[2] !== i) return;
+      const near = ox * nx + oy * ny; if (!best || near > best.near) best = { near, i, cx, cy, ox, oy };
+    });
+    if (best) { px = best.cx; py = best.cy; k = best.i; mx = best.ox; my = best.oy; }
+  }
   // the way the outline runs here; not known so simply while the nib turns
   const dx = q.dth ? undefined : tx + grow * px; const dy = q.dth ? undefined : ty + grow * py;
   return { px, py, k, ang: Math.atan2(my, mx), dx, dy };
