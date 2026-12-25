@@ -253,6 +253,22 @@ describe('Shapes off the page: the jobs and what is sent (shapeJobs.js)', () => 
   });
 });
 
+describe('Shapes off the page: joining', () => {
+  beforeAll(async () => { await loadPathOps(); });
+
+  it('some contours of an outline are joined elsewhere and put back into it as it is then', async () => {
+    const shapes = createShapes({ makeWorker: () => realWorker() });
+    const a = box(0, 0, 100, 100); const b = box(50, 50, 150, 150); const far = box(500, 500, 600, 600); const all = [far, a, b];
+    const res = await shapes.join(all, [1, 2], { key: 1 });
+    expect(res.joined).toEqual(removeOverlaps([a, b]));
+    const out = res.put(all); expect(out[0]).toBe(far); expect(out.slice(1)).toEqual(res.joined);
+    // a stroke landed meanwhile: it stays, and the joined shape still comes at the end
+    const more = box(700, 0, 800, 100); const later = res.put([far, a, more, b]); expect(later.slice(0, 2)).toEqual([far, more]); expect(later.slice(2)).toEqual(res.joined);
+    // one of the two is gone or was changed: the answer no longer holds
+    expect(res.put([far, a])).toBeNull(); expect(res.put([far, a, b.map(p => ({ ...p }))])).toBeNull();
+  });
+});
+
 describe('Shapes off the page: the Eraser', () => {
   beforeAll(async () => { await loadPathOps(); });
   const shapesOn = (where) => createShapes({ makeWorker: where === 'worker' ? () => realWorker() : null });

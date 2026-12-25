@@ -148,9 +148,25 @@ export const createShapes = ({ makeWorker = ownWorker, load = loadPathOps, start
     }));
   };
 
+  /**
+   * Some contours of an outline joined into one shape (overlaps removed), as a shape drawn into ink is
+   * joined with what it lies on. The answer is { joined, put(contoursNow) → contours | null }: `put` gives
+   * the outline with those contours gone and the joined ones at its end; null when one of them is no longer
+   * in the outline (another edit came first): ask again.
+   * @param picked  the numbers of the contours to join
+   */
+  const join = (contours, picked, opts = {}) => {
+    const those = [...new Set(picked)].sort((a, b) => a - b).map(i => contours[i]).filter(Boolean);
+    return run('removeOverlaps', { contours: those }, opts).then(joined => ({
+      joined,
+      put: (now = contours) => { const there = new Set(now); if (those.some(c => !there.has(c))) return null; const gone = new Set(those); return [...now.filter(c => !gone.has(c)), ...joined]; },
+    }));
+  };
+
   return {
     run,
     erase,
+    join,
     /** The outline of a stroke kept beside the outline (live.js): what `drawPiece` gives for it. */
     paint: (item, shapeOf = null, opts = {}) => run('paintStroke', strokeArgs(item, shapeOf), opts),
     /** Start the worker now (a drawing tool was taken up), so the first stroke does not wait for it. */

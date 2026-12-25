@@ -36,11 +36,15 @@ export const JOBS = {
 };
 
 // --- contours as numbers ---------------------------------------------------------------------------------
-// A long outline goes faster as one list of numbers that changes hands (a transferable) than as thousands
-// of small objects that are copied one by one. Three numbers a point: x, y and what kind of point it is.
+// An outline goes faster as one list of numbers that changes hands (a transferable) than as so many small
+// objects that are copied one by one. Three numbers a point: x, y and what kind of point it is.
+// Measured in Chrome, sending and taking back on the page: 400 points 0.44 ms copied, 0.05 ms as numbers;
+// 1,600 points 1.4 ms against 0.16 ms; on a processor four times slower 12 ms against 1.6 ms. Below some
+// fifty points both cost a few hundredths of a millisecond. The hand's line is copied as it is: 300 places
+// take 0.04 ms, and its places say more than x and y (time, pressure, lean).
 
-/** From how many points on contours are sent as numbers: below that the copying costs less than the packing. */
-export const PACK_FROM = 400;
+/** From how many points on contours are sent as numbers. */
+export const PACK_FROM = 48;
 const ON = 1; const HAS_CUBIC = 2; const CUBIC = 4; const HAS_SMOOTH = 8; const SMOOTH = 16;
 const isContours = (v) => Array.isArray(v) && v.every(c => Array.isArray(c));
 
