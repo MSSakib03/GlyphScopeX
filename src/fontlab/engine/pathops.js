@@ -309,11 +309,29 @@ export const strokeContours = (contours, width, { join = 'miter' } = {}) => {
   });
 };
 
-/** Make the outline heavier (d > 0) or lighter (d < 0) by d units on every side. */
-export const offsetOutline = (contours, d, { join = 'miter' } = {}) => {
+const joinedOf = new WeakMap(); // the contours of a glyph → the same letter with its overlaps joined (a glyph's contours are never changed in place)
+/**
+ * The outline as the eye sees it: strokes that lie on each other joined into one shape, holes kept. Whatever goes
+ * round an outline (a weight, a line along it) has to start from this, or it also goes round the parts of each
+ * stroke that lie inside the others. Kept for each list of contours; the list itself when they could not be joined.
+ */
+export const joinedOutline = (contours) => {
+  if (!contours?.length) return contours;
+  const had = joinedOf.get(contours); if (had) return had;
+  let out = contours; try { out = removeOverlaps(contours); } catch { /* as drawn */ }
+  joinedOf.set(contours, out); joinedOf.set(out, out);
+  return out;
+};
+
+/**
+ * Make the outline heavier (d > 0) or lighter (d < 0) by d units on every side: of the letter as it looks, so
+ * overlapping contours are joined first. `joined`: they are already (joinedOutline).
+ */
+export const offsetOutline = (contours, d, { join = 'miter', joined = false } = {}) => {
   if (!d || !contours.length) return contours;
-  const band = strokeContours(contours, 2 * Math.abs(d), { join });
-  return combine(contours, band, d > 0 ? 'union' : 'difference');
+  const plain = joined ? contours : joinedOutline(contours);
+  const band = strokeContours(plain, 2 * Math.abs(d), { join });
+  return combine(plain, band, d > 0 ? 'union' : 'difference');
 };
 
 /**
