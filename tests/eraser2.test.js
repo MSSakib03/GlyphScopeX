@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { loadPathOps, combine, eraseAlong, removeOverlaps } from '../src/fontlab/engine/pathops.js';
-import { erase, erasePatch, applyErasePatch, eraserBand, eraserScope, eraserCounts, eraserReady, eraserTolerance } from '../src/fontlab/engine/eraser.js';
+import { erase, erasePatch, applyErasePatch, eraseAsk, placeErasePatch, eraserBand, eraserScope, eraserCounts, eraserReady, eraserTolerance } from '../src/fontlab/engine/eraser.js';
 import { BRUSHES, paintStroke } from '../src/fontlab/engine/brushes.js';
 import { asNumbers, correctDirections, wrongDirection } from '../src/fontlab/engine/outline.js';
 
@@ -238,6 +238,39 @@ describe('The Eraser: a clean cut (eraser.js)', () => {
     expect(made[1]).toBe(other);
     expect(made.map(xy)).toEqual(erase(all, hand, 40).contours.map(xy));
     expect(applyErasePatch(all, erasePatch(all, [{ x: 900, y: 900 }], 40))).toBe(all);
+  });
+
+  it('several lines at once (the sides of a mirror) are rubbed one after the other, as one patch', () => {
+    const b = box(0, 0, 400, 400); const far = circle(900, 200, 50); const all = [b, far];
+    const lines = [[{ x: 100, y: -50 }, { x: 100, y: 450 }], [{ x: 300, y: -50 }, { x: 300, y: 450 }], [{ x: -50, y: 200 }, { x: 450, y: 200 }]];
+    const got = erase(all, lines, 40); const one = lines.reduce((cs, l) => erase(cs, l, 40).contours, all);
+    expect(got.contours.map(xy)).toEqual(one.map(xy)); expect(counts(got.contours)).toEqual([4, 4, 4, 4, 4, 4, 12]);
+    expect(got.contours[6]).toBe(far);
+    const patch = erasePatch(all, lines, 40); expect(patch.at).toEqual([0, 0, 0, 0, 0, 0, 1]); expect(patch.order[6]).toBe(1); expect(patch.made).toHaveLength(6);
+    expect(eraserScope(all, lines, 40)).toEqual([0]);
+    expect(erase(all, [[{ x: 600, y: 600 }], [{ x: 650, y: 600 }]], 40).contours).toBe(all);
+  });
+
+  it('a part of the outline can be rubbed on its own and the patch put into the whole (as the worker does)', () => {
+    const ring = correctDirections([circle(200, 200, 200), circle(200, 200, 140)]); const bar = box(-50, 180, 450, 220); const line = [{ x: -100, y: 300, on: true }, { x: 500, y: 300, on: true }];
+    const far = box(900, 900, 950, 950); const all = [far, ...ring, line, bar, box(1200, 0, 1300, 100)]; const open = [3];
+    const hands = [[{ x: 200, y: 200 }], [{ x: 30, y: 200 }], [{ x: 200, y: 370 }], [{ x: -80, y: 300 }], [{ x: 60, y: -30 }, { x: 60, y: 430 }], [[{ x: 60, y: -30 }, { x: 60, y: 430 }], [{ x: 340, y: -30 }, { x: 340, y: 430 }]]];
+    for (const mode of ['area', 'stroke', 'to-crossing']) for (const hand of hands) {
+      const want = erase(all, hand, 24, { mode, open });
+      const { scope, args } = eraseAsk(all, hand, 24, { mode, open });
+      expect(scope.includes(0) || scope.includes(5), mode).toBe(false); // what lies far off is not sent
+      const patch = JSON.parse(JSON.stringify(erasePatch(args.contours, args.points, args.width, args)));
+      const got = placeErasePatch(all, open, patch, scope);
+      expect(got.contours.map(xy), mode).toEqual(want.contours.map(xy)); expect(got.open, mode).toEqual(want.open); expect(got.changed).toBe(want.changed);
+      want.contours.forEach((c, i) => { if (all.includes(c)) expect(got.contours[i]).toBe(c); });
+      if (!want.changed) expect(got.contours).toBe(all);
+    }
+    // a shape touched at its hole only: its other holes and what crosses it far from there are sent too
+    const two = [box(0, 0, 1000, 400), box(50, 50, 150, 150).reverse(), box(800, 50, 900, 150).reverse(), box(600, -100, 640, 500)];
+    expect(eraserScope(two, [{ x: 100, y: 45 }], 16, { mode: 'to-crossing' })).toEqual([0, 1, 2, 3]);
+    expect(eraserScope(two, [{ x: 100, y: 45 }], 16, { mode: 'stroke' })).toEqual([0, 1, 2, 3]);
+    expect(eraserScope(two, [{ x: 100, y: 45 }], 16)).toEqual([0, 1]);
+    expect(erase(two, [{ x: 100, y: 45 }], 16, { mode: 'stroke' }).contours).toEqual([two[3]]);
   });
 
   it('nothing to do is nothing done', () => {

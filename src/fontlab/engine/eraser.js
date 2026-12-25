@@ -529,13 +529,21 @@ const eraseOpen = (c, mode, T, reach, others) => {
 // --- the Eraser ------------------------------------------------------------------------------------------
 
 /** The numbers of the contours an eraser of this width could change along this line: the others need not be sent or looked at. */
-export const eraserScope = (contours, points, width, { mode = 'area', tolerance = eraserTolerance(width) } = {}) => {
+export const eraserScope = (contours, points, width, { mode = 'area', open = [], tolerance = eraserTolerance(width) } = {}) => {
   if (!points.length || !(width > 0)) return [];
+  if (Array.isArray(points[0])) return [...new Set(points.flatMap(l => eraserScope(contours, l, width, { mode, open, tolerance })))].sort((a, b) => a - b); // (what one line leaves of a contour lies where the contour lay)
   const T = trailOf(points); const pad = width / 2 + (mode === 'area' ? tolerance + 2 : 0);
   const near = []; contours.forEach((c, i) => { if (c.length > 1 && meet(boxOf(c), T.box, pad)) near.push(i); });
-  if (mode !== 'to-crossing' || !near.length) return near;
-  // what crosses the shapes that are touched says where they end; and a hole goes with its shape
-  const all = new Set(near); near.forEach((i) => { contours.forEach((c, k) => { if (!all.has(k) && c.length > 1 && meet(boxOf(c), boxOf(contours[i]))) all.add(k); }); });
+  if (mode === 'area' || !near.length) return near;
+  // a hole goes with its shape and a shape with its holes, wherever on it the tip is; and what crosses a
+  // shape says where its parts end (what a contour lies in is among these too: it meets the shape's box)
+  const all = new Set(near); const lines = new Set(open);
+  shapesOf(contours.map((c, i) => (lines.has(i) ? [] : c)), near.filter(i => !lines.has(i) && contours[i].length > 2)).forEach(({ root, holes }) => {
+    all.add(root); holes.forEach(h => all.add(h)); const box = boxOf(contours[root]);
+    contours.forEach((c, k) => { if (!all.has(k) && c.length > 1 && meet(boxOf(c), box)) all.add(k); });
+  });
+  // a line is trimmed to where anything crosses it
+  if (mode === 'to-crossing') near.forEach((i) => { if (lines.has(i)) contours.forEach((c, k) => { if (!all.has(k) && c.length > 1 && meet(boxOf(c), boxOf(contours[i]))) all.add(k); }); });
   return [...all].sort((a, b) => a - b);
 };
 
@@ -543,20 +551,33 @@ export const eraserScope = (contours, points, width, { mode = 'area', tolerance 
  * What the Eraser does, as a list of what to keep and what to put in: nothing here is one of the old
  * contours, so it can be worked out elsewhere (shapeWorker.js) and applied to the outline as it is then.
  * @param contours  the outline
- * @param points    the hand's line: [{ x, y }]; one place is a dab
+ * @param points    the hand's line: [{ x, y }]; one place is a dab. Or several lines, [[{ x, y }]], rubbed one after
+ *                  the other (the sides of a mirror)
  * @param width     how wide the tip is, in units
  * @param opts      mode: 'area' | 'stroke' | 'to-crossing'; open: numbers of the contours that are lines, not shapes;
  *                  tolerance: how far the cut may stray from the hand's line (`eraserTolerance`)
- * @returns {{ changed: boolean, order: number[], made: object[][], open: number[] }}
+ * @returns {{ changed: boolean, order: number[], at: number[], made: object[][], open: number[] }}
  *   `order`: the outline now, each entry the number of an old contour (kept as it is) or −1 − k for `made[k]`;
+ *   `at`: for each entry, the number of the old contour in whose place it stands;
  *   `open`: which entries of `order` are lines that are not closed
  */
-export const erasePatch = (contours, points, width, { mode = 'area', open = [], tolerance = eraserTolerance(width) } = {}) => {
-  const same = { changed: false, order: contours.map((_, i) => i), made: [], open: [...open] };
+export const erasePatch = (contours, points, width, opts = {}) => {
+  if (!Array.isArray(points?.[0])) return patchOne(contours, points, width, opts);
+  // one line after the other, each on what the last left; then said as one patch of the outline as it was
+  let now = contours; let open = opts.open || []; let at = contours.map((_, i) => i); let changed = false;
+  points.forEach((line) => {
+    const p = patchOne(now, line, width, { ...opts, open }); if (!p.changed) return;
+    now = applyErasePatch(now, p); open = p.open; at = p.at.map(i => at[i]); changed = true;
+  });
+  const old = new Map(contours.map((c, i) => [c, i])); const made = [];
+  return { changed, order: now.map((c) => { const i = old.get(c); if (i !== undefined) return i; made.push(c); return -made.length; }), at, made, open: [...open] };
+};
+const patchOne = (contours, points, width, { mode = 'area', open = [], tolerance = eraserTolerance(width) } = {}) => {
+  const same = { changed: false, order: contours.map((_, i) => i), at: contours.map((_, i) => i), made: [], open: [...open] };
   const trail = (points || []).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y));
   if (!contours.length || !trail.length || !(width > 0)) return same;
   const T = trailOf(trail); const reach = width / 2; const isOpen = new Set(open);
-  const scope = eraserScope(contours, trail, width, { mode, tolerance }); if (!scope.length) return same;
+  const scope = eraserScope(contours, trail, width, { mode, open, tolerance }); if (!scope.length) return same;
   const near = scope.filter(i => meet(boxOf(contours[i]), T.box, reach + (mode === 'area' ? tolerance + 2 : 0)));
   const put = new Map(); // the number of an old contour → what stands in its place: [] of contours (new ones, or old ones by themselves)
   const order = new Map(); contours.forEach((c, ci) => c.forEach((p, pi) => order.set(p, ci * 1e6 + pi)));
@@ -606,17 +627,45 @@ export const erasePatch = (contours, points, width, { mode = 'area', open = [], 
     }
   }
   if (!put.size) return same;
-  const out = { changed: true, order: [], made: [], open: [] };
+  const out = { changed: true, order: [], at: [], made: [], open: [] };
   contours.forEach((c, i) => {
     const now = put.get(i);
-    if (!now) { if (isOpen.has(i)) out.open.push(out.order.length); out.order.push(i); return; }
-    now.forEach((x) => { if (x.open) out.open.push(out.order.length); if (x.same !== undefined) out.order.push(x.same); else { out.order.push(-1 - out.made.length); out.made.push(x.c); } });
+    if (!now) { if (isOpen.has(i)) out.open.push(out.order.length); out.order.push(i); out.at.push(i); return; }
+    now.forEach((x) => { if (x.open) out.open.push(out.order.length); out.at.push(i); if (x.same !== undefined) out.order.push(x.same); else { out.order.push(-1 - out.made.length); out.made.push(x.c); } });
   });
   return out;
 };
 
 /** The outline with a patch of `erasePatch` applied: old contours are the same objects as before. */
 export const applyErasePatch = (contours, patch) => (patch.changed ? patch.order.map(k => (k >= 0 ? contours[k] : patch.made[-1 - k])) : contours);
+
+/**
+ * What to send so that an outline is rubbed elsewhere (shapeWorker.js): only the contours the tip could
+ * change, `scope` saying which of the outline they are. The patch that comes back is put in with `placeErasePatch`.
+ */
+export const eraseAsk = (contours, points, width, { mode = 'area', open = [], tolerance = eraserTolerance(width) } = {}) => {
+  const plain = (l) => (l || []).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y)).map(p => ({ x: p.x, y: p.y })); // (the hand's line may say more of each place: not needed here)
+  const trail = Array.isArray(points?.[0]) ? points.map(plain) : plain(points);
+  const scope = eraserScope(contours, trail, width, { mode, open, tolerance }); const at = new Map(scope.map((i, j) => [i, j]));
+  return { scope, args: { contours: scope.map(i => contours[i]), points: trail, width, mode, open: open.filter(i => at.has(i)).map(i => at.get(i)), tolerance } };
+};
+/**
+ * A patch made for some contours of an outline (`scope`: their numbers in it) put into the whole of it:
+ * every contour the patch does not speak of stays the same object in its place.
+ * @returns {{ contours, open: number[], changed: boolean }}
+ */
+export const placeErasePatch = (contours, open, patch, scope) => {
+  if (!patch.changed) return { contours, open, changed: false };
+  const slot = new Map(scope.map((i, j) => [i, j])); const isOpen = new Set(open); const inPatch = new Set(patch.open);
+  const parts = scope.map(() => []); patch.order.forEach((k, n) => parts[patch.at[n]].push({ c: k >= 0 ? contours[scope[k]] : patch.made[-1 - k], open: inPatch.has(n) }));
+  const out = []; const lines = [];
+  contours.forEach((c, i) => {
+    const j = slot.get(i);
+    if (j === undefined) { if (isOpen.has(i)) lines.push(out.length); out.push(c); return; }
+    parts[j].forEach((x) => { if (x.open) lines.push(out.length); out.push(x.c); });
+  });
+  return { contours: out, open: lines, changed: true };
+};
 
 /**
  * Rub along a line. Needs the shape tools loaded for 'area' and 'to-crossing' over closed shapes
