@@ -20,7 +20,7 @@
 // Angles: anticlockwise from the baseline, y up (see nib.js). Contours come back clockwise, as
 // TrueType wants outer contours.
 
-import { fitRun, fitOne, sharpTurns, densify, steady } from './curveFit';
+import { fitRun, fitOne, cornersIn, densify, steady } from './curveFit';
 import { nibShape, tineShapes, supportOf, edgeBetween, nibOutline, hullOf, nibThickness } from './nib';
 import { movesAlong, endMoves, endLengths } from './nibMoves';
 import { nibAt, cleanNibs } from './strokeWidths';
@@ -60,7 +60,7 @@ const extremesIn = (run, least) => {
 export const fitSkeleton = (line, tolerance = 1.5) => {
   const given = line.filter((p, i) => i === 0 || dist(p, line[i - 1]) > 1e-6); if (given.length < 2) return [];
   const pts = densify(given, Math.max(4, tolerance * 4), false);
-  const cuts = [0, ...sharpTurns(pts, Math.max(6, tolerance * 5)), pts.length - 1]; const out = [];
+  const cuts = [0, ...cornersIn(pts, Math.max(6, tolerance * 5)), pts.length - 1]; const out = []; // (sharp turns, and places the hand marked as corners)
   for (let k = 0; k + 1 < cuts.length; k++) {
     const run = pts.slice(cuts[k], cuts[k + 1] + 1); const m = run.length - 1; if (m < 1) continue;
     if (straight(run, tolerance)) { out.push([run[0], run[m]]); continue; }

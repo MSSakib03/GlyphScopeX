@@ -64,17 +64,18 @@ export const pieceNow = ({ item, dx, dy }) => {
 // --- strokes -----------------------------------------------------------------------------------------
 
 const one = (v) => Math.round(v * 10) / 10;
-/** A hand's line with only the places that matter, small enough to keep: [x, y, pressure, ms, turn]. */
+/** A hand's line with only the places that matter, small enough to keep: [x, y, pressure, ms, turn, corner]. `corner` (1) only where the hand planted one (pauseCorners.js). */
 export const packLine = (pts, tol = 0.6) => {
   // pressure counts as a third direction, so a place where it changes is kept
   const keep = new Set(simplifyLine(pts.map((p, i) => ({ ...p, i })), tol).map(p => p.i));
   if (pts.some(p => p.p != null)) { let last = pts[0].p; pts.forEach((p, i) => { if (Math.abs((p.p ?? 0) - (last ?? 0)) > 0.04) { keep.add(i); last = p.p; } }); }
   if (pts.some(p => p.t)) pts.forEach((_, i) => { if (i % 6 === 0) keep.add(i); });
+  pts.forEach((p, i) => { if (p.corner === true) keep.add(i); });
   const t0 = pts[0].t || 0; const timed = pts.some(p => p.t);
   // only what is unknown is left off the end: a pressure or turn of 0 is said
-  return pts.filter((_, i) => keep.has(i)).map(p => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, timed ? r((p.t || t0) - t0) : null, p.turn == null ? null : r(p.turn)]; while (a.length > 2 && a[a.length - 1] === null) a.pop(); return a; });
+  return pts.filter((_, i) => keep.has(i)).map(p => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, timed ? r((p.t || t0) - t0) : null, p.turn == null ? null : r(p.turn), p.corner === true ? 1 : null]; while (a.length > 2 && a[a.length - 1] === null) a.pop(); return a; });
 };
-export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null]) => ({ x, y, t: t || 0, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}) }));
+export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null, corner = null]) => ({ x, y, t: t || 0, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}), ...(corner ? { corner: true } : {}) }));
 
 /** A stroke to be painted and kept. PathKit must have loaded for `drawPiece`. `exact`: a line made by a ruler or a true shape, kept to a tenth of a unit. */
 export const strokePiece = ({ line, raw, size, brush, steadyBy = 0, tolerance = 1.5, exact = false }) => {
