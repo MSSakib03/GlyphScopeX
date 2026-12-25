@@ -1,5 +1,6 @@
 // What follows a change: live strokes and mirrored parts, glyphs whose spacing is linked, conjuncts
-// and letters built from others, colour layers made from a glyph, then the marks on them.
+// and letters built from others, colour layers made from a glyph, then the marks on them, and last
+// the drawing layers of every glyph whose outline is another one now.
 
 import { followLive } from './live';
 import { followConjuncts, linkAgain } from './conjunctBuilder';
@@ -10,6 +11,7 @@ import { followMarks } from './anchors';
 import { masterProjects, mastersOf, onlyRenamed, setMasterGlyph } from './masters';
 import { followMetrics } from './metricsExpr';
 import { followColours } from './color';
+import { followLayers } from './layers';
 
 /** `next` with everything that depends on what changed since `prev` brought up to date. */
 export const followAll = (prev, next) => {
@@ -25,5 +27,6 @@ export const followAll = (prev, next) => {
     if (q === before) break;
   }
   q = followColours(prev, dress(q, shown, drawn)); const bare = drawnOf(q); q = dress(followMetrics(seen[0], bare), q, bare); const { masters } = mastersOf(q);
-  return followMarks(prev, q, masters.length ? { there: () => masterProjects(q).slice(1).map((p, i) => ({ name: masters[i].name, p })), setThere: setMasterGlyph } : {});
+  // (the layers come last: the steps above redraw outlines too, and none of them looks at layers)
+  return followLayers(prev, followMarks(prev, q, masters.length ? { there: () => masterProjects(q).slice(1).map((p, i) => ({ name: masters[i].name, p })), setThere: setMasterGlyph } : {}));
 };

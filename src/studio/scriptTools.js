@@ -5,6 +5,7 @@ import { SCRIPTS, SCRIPT_BY_ID, mainScriptOf, scriptOf } from '../fontlab/engine
 import { hasJoiningLetters } from '../fontlab/engine/joining';
 import { CLUSTER_FORM, conjunctGlyph, testConjuncts } from '../fontlab/engine/conjuncts';
 import { compileProject } from '../fontlab/engine/project';
+import { readyForFont } from '../fontlab/engine/layerOps';
 import { sameOutline } from './commands';
 
 import { familiesOf } from '../fontlab/engine/families';
@@ -48,6 +49,7 @@ export const LIGATURES = {
  */
 export const conjunctsToMake = async (p, texts) => {
   const { getHarfBuzz } = await import('../utils/hb');
+  await readyForFont(p);
   const shaped = new Map(testConjuncts(await getHarfBuzz(), compileProject(p), p, texts).map(x => [x.text, x]));
   return { shaped, texts: texts.filter((x) => { const s = shaped.get(x); return conjunctGlyph(p, x) >= 0 || !(s?.joined && s.glyphs.length > 1); }) };
 };

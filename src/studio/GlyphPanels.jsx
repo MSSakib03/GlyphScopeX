@@ -1,10 +1,9 @@
-// Inspector panels for the glyph being drawn, as in FontLab's Layers, Anchors and Guides panels:
-// what lies behind the outline (the background and the picture to trace), the places where marks
-// attach, and the glyph's own guides.
+// Inspector panels for the glyph being drawn, as in FontLab's Anchors and Guides panels: the places
+// where marks attach, and the glyph's own guides. (Its layers are in LayersPanel.jsx.)
 
 import React, { useMemo } from 'react';
-import { Eye, EyeOff, Lock, Unlock, Trash2, ScanLine } from 'lucide-react';
-import { cn, plural } from '../utils/utils';
+import { Trash2 } from 'lucide-react';
+import { cn } from '../utils/utils';
 import { setMeta, setSource, sourceOf } from '../fontlab/engine/source';
 import { addAnchorClass, anchorsFromFont, readFontAnchors, setAnchors } from '../fontlab/engine/anchors';
 import { charOf } from '../fontlab/labUtils';
@@ -12,51 +11,6 @@ import { useT } from '../fontlab/i18n';
 import NumberField from './NumberField';
 import { Panel, IconBtn } from './ui';
 import PartsPanel from './PartsPanel';
-
-const Row = ({ children, className }) => <div className={cn('flex items-center gap-1.5 text-xs text-gray-700 dark:text-gray-300', className)}>{children}</div>;
-
-export const LayersPanel = ({ project, apply, current, onTrace }) => {
-  const t = useT();
-  const g = project.glyphs[current];
-  const img = g.meta?.image;
-  const bg = g.meta?.background;
-  const meta = (patch, label) => apply((p) => setMeta(p, [current], patch), label);
-  // the picture as it is when the change is made; a slider being moved is one step
-  const setImage = (fn, label, merge = false) => apply((p) => { const now = p.glyphs[current]?.meta?.image; return now ? setMeta(p, [current], { image: { ...now, ...fn(now) } }) : p; }, label, { merge });
-  return (
-    <Panel id="layers" title="Layers" summary={[img && t('Picture'), bg && t('Background')].filter(Boolean).join(', ')} defaultOpen={!!img}>
-      <div className="space-y-1.5">
-        <Row><span className="w-2.5 h-2.5 rounded-sm bg-gray-900 dark:bg-gray-100" /><span className="flex-1">{t('Outline')}</span><span className="text-[11px] text-gray-500 dark:text-gray-400">{plural(g.contours.length, 'contour')}</span></Row>
-        {bg ? (
-          <Row><span className="w-2.5 h-2.5 rounded-sm bg-sky-400/60" /><span className="flex-1">{t('Background')}</span>
-            <IconBtn icon={Trash2} label="Clear the background" onClick={() => meta({ background: undefined }, t('Cleared the background'))} className="w-6 h-6" size={13} />
-          </Row>
-        ) : null}
-        {img ? (
-          <>
-            <Row><img src={img.src} alt="" className="w-6 h-6 object-cover rounded border border-gray-200 dark:border-gray-700" /><span className="flex-1">{t('Picture to trace')}</span>
-              <IconBtn icon={img.hidden ? EyeOff : Eye} label={img.hidden ? 'Show the picture' : 'Hide the picture'} onClick={() => setImage(now => ({ hidden: !now.hidden }), t('Picture shown or hidden'))} className="w-6 h-6" size={13} />
-              <IconBtn icon={img.locked ? Lock : Unlock} label={img.locked ? 'Unlock the picture' : 'Lock the picture'} active={!!img.locked} onClick={() => setImage(now => ({ locked: !now.locked }), t('Picture locked or unlocked'))} className="w-6 h-6" size={13} />
-              <IconBtn icon={Trash2} label="Remove the picture" onClick={() => meta({ image: undefined }, t('Removed the picture'))} className="w-6 h-6" size={13} />
-            </Row>
-            <label className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">{t('Opacity')}
-              <input type="range" min={10} max={100} value={Math.round((img.opacity ?? 0.5) * 100)} onChange={(e) => { const opacity = Number(e.target.value) / 100; setImage(() => ({ opacity }), t('Picture opacity'), true); }} className="flex-1 accent-brand-600" />
-            </label>
-            <div className="grid grid-cols-4 gap-1.5">
-              {[['x', 'X'], ['y', 'Y'], ['w', 'W'], ['h', 'H']].map(([k, label]) => (
-                <NumberField key={k} label={label} value={img[k]} min={k === 'w' || k === 'h' ? 10 : -100000} onChange={(v) => setImage((now) => {
-                  const ratio = now.w / Math.max(1, now.h);
-                  return k === 'w' ? { w: v, h: Math.round(v / ratio) } : k === 'h' ? { h: v, w: Math.round(v * ratio) } : { [k]: v };
-                }, t('Moved the picture'))} />
-              ))}
-            </div>
-            <button type="button" onClick={onTrace} className="w-full flex items-center justify-center gap-1.5 h-7 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700"><ScanLine size={13} /> {t('Trace the picture')}</button>
-          </>
-        ) : <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Drop or paste a picture on the glyph to trace it, or use the Picture tool (I).')}</p>}
-      </div>
-    </Panel>
-  );
-};
 
 /** `onMarks` opens Features › Marks. */
 export const AnchorsPanel = ({ project, apply, current, onMarks = null }) => {

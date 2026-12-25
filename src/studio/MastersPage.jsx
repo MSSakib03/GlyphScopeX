@@ -13,6 +13,7 @@ import { PLACES, mainPlace, matchGlyph, moveMaster, renameMaster, stayingGlyphs 
 import NumberField from './NumberField';
 import { AXIS_NAMES } from '../fontlab/engine/variable';
 import { openProject, familyName } from '../fontlab/engine/project';
+import { readyForFont } from '../fontlab/engine/layerOps';
 import { decodeFontFile } from '../utils/fontLoader';
 import { fieldCls, labelCls } from './styles';
 
@@ -106,6 +107,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
     try {
       const stay = stayingGlyphs(project);
       if (stay.length && !anyway) { setAsk({ at: project, gids: stay }); return; }
+      await readyForFont(project);
       const { project: vf } = buildFromMasters(project);
       if (!(await onOpenProject(vf, { name: `${familyName(project)} Variable` }))) return;
       toast.success(`The variable font is open as a new project${stay.length ? `; ${plural(stay.length, 'glyph')} ${stay.length === 1 ? 'stays' : 'stay'} as in ${info.mainName} in every style` : ''}. To change a master, draw it here and make the font again.`, { duration: 8000 });

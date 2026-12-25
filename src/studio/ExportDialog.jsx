@@ -8,6 +8,7 @@ import { Button, DialogPanel } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
 import { familyName, isVariable } from '../fontlab/engine/project';
 import { buildFromMasters, mastersOf } from '../fontlab/engine/masters';
+import { readyForFont } from '../fontlab/engine/layerOps';
 import { masterFont, stayingGlyphs } from './masterTools';
 import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { changedUnderOldName, formsToDraw, undrawnChars, withoutUndrawn } from './exportTools';
@@ -91,6 +92,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo }
     const name = sanitizeFileName(stem) || 'font';
     await new Promise((ok) => { setTimeout(ok, 30); }); // the button says "Building…" first
     try {
+      await readyForFont(main); // (layers that are cut out or kept need the shape tools)
       const font = joined ? buildFromMasters(main).project : project;
       const out = leaveOut && preset !== 'ufo' ? withoutUndrawn(font) : font; const hints = joined ? 'keep' : hinting;
       if (preset === 'ufo') { const { blob, fileName, notes } = await buildUfoZip(project); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }

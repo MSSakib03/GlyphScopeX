@@ -2,6 +2,7 @@
 
 import { compileProject, openProject, familyName, styleName, hasInk, isVariable } from './engine/project';
 import { stylesFromMasters } from './engine/masters';
+import { forFont, readyForFont } from './engine/layerOps';
 import { variableFamily } from './builtNames';
 import { nameInstance, variationInfo, styleForLocation } from './engine/variable';
 import { readSfnt, writeSfnt } from './engine/sfnt';
@@ -28,7 +29,8 @@ export const withoutHidden = (project) => {
  * hinting made here (static fonts), 'smooth' to ask for smoothing at every size without any, or 'none'. `dropHinting` is the older way to say 'none'.
  */
 export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false, removeOverlaps = false } = {}) => {
-  project = stylesFromMasters(project);
+  await readyForFont(project);
+  project = forFont(stylesFromMasters(project)); // (what the layers make together: one cut out of another, one left out)
   let source = withoutHidden(project);
   if (removeOverlaps) {
     // FontLab "Remove overlaps on export": the project keeps its overlapping shapes

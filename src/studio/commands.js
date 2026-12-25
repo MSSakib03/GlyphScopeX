@@ -162,11 +162,20 @@ export const drawnShape = (contours, ci) => {
   return { contours: next === c ? contours : contours.map((x, i) => (i === ci ? next : x)), hole: hole && layersAt(rest, places) < 2, at: ci };
 };
 export const asInk = (contours, ci) => drawnShape(contours, ci).contours;
-/** The outline when the pen is put down in the middle of contour `ci`: one or two points hold no ink and go, more are a shape. */
-export const penLeft = (contours, ci) => {
+/**
+ * `drawnShape` inside a run of the list (a layer, { start, end }): what lies in the other layers is not looked at
+ * and stays as it is, so a shape drawn over ink of another layer is ink of its own layer.
+ */
+export const drawnIn = (contours, ci, run = null) => {
+  if (!run || (run.start <= 0 && run.end >= contours.length) || ci < run.start || ci >= run.end) return drawnShape(contours, ci);
+  const res = drawnShape(contours.slice(run.start, run.end), ci - run.start);
+  return { contours: [...contours.slice(0, run.start), ...res.contours, ...contours.slice(run.end)], hole: res.hole, at: res.at + run.start };
+};
+/** The outline when the pen is put down in the middle of contour `ci`: one or two points hold no ink and go, more are a shape (`run`: within its layer). */
+export const penLeft = (contours, ci, run = null) => {
   const c = contours[ci]; if (!c) return { contours, label: '', at: ci };
   if (c.length < 3) return { contours: contours.filter((_, i) => i !== ci), label: 'Removed an unfinished contour', at: ci };
-  const { contours: made, hole, at } = drawnShape(contours, ci); return { contours: made, at, label: hole ? 'Cut a hole' : 'Drew with the pen' };
+  const { contours: made, hole, at } = drawnIn(contours, ci, run); return { contours: made, at, label: hole ? 'Cut a hole' : 'Drew with the pen' };
 };
 /** Whether an outline is another moved as a whole. */
 const onlyMoved = (a, b) => { if (!a?.length || a.length !== b.length || !b[0].length) return false; const dx = b[0][0].x - a[0][0]?.x; const dy = b[0][0].y - a[0][0]?.y; return a.every((c, i) => c.length === b[i].length && c.every((q, k) => q.x + dx === b[i][k].x && q.y + dy === b[i][k].y)); };
@@ -213,6 +222,8 @@ export const pasteContours = (p, gid, { contours, upm }) => {
   const q = decompose(p, gid); const own = q.glyphs[gid].contours;
   return { project: setOutline(q, gid, { contours: [...own, ...scaled(contours, p.upm / (upm || p.upm))] }), from: own.length };
 };
+/** Copied contours in the units of this font. */
+export const copiedFor = (p, { contours, upm }) => scaled(contours, p.upm / (upm || p.upm));
 /** The glyphs that stay and have one of `gids` as a part. */
 export const builtFrom = (p, gids) => { const gone = new Set(gids); return p.glyphs.flatMap((g, i) => (!g.removed && !gone.has(i) && g.components?.some(c => gone.has(c.glyph)) ? [i] : [])); };
 /** Delete glyphs; those built from them keep their shape as contours. */

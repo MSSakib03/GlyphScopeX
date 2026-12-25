@@ -13,9 +13,10 @@ import { contoursToPath } from '../fontlab/engine/outline';
 import { putGlyph } from '../fontlab/engine/edits';
 import { putTraced } from './tracedGlyph';
 import { compileProject } from '../fontlab/engine/project';
+import { readyForFont } from '../fontlab/engine/layerOps';
 import { testConjuncts } from '../fontlab/engine/conjuncts';
 import { getHarfBuzz } from '../utils/hb';
-import { setMeta } from '../fontlab/engine/source';
+import { addLayer, onGlyph } from '../fontlab/engine/layers';
 import { parseSvgName } from '../fontlab/engine/ligature';
 import { ensureConjunct } from '../fontlab/engine/conjunctBuilder';
 import { letterSpan, letterSides } from '../fontlab/engine/pictureFit';
@@ -50,6 +51,7 @@ const readTarget = (project, target) => {
 /** What the font makes of texts with its own rules, by text (as the Conjuncts page asks): a conjunct it has already is not made again. */
 const shapeTexts = async (project, texts) => {
   if (!texts.length) return new Map();
+  await readyForFont(project);
   return new Map(testConjuncts(await getHarfBuzz(), compileProject(project), project, texts).map(x => [x.text, x]));
 };
 
@@ -156,7 +158,7 @@ const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null,
         if (gid < 0 && to.text) { const res = ensureConjunct(p, to.text, seen.get(to.text)); p = res.project; gid = res.gid; if (gid < 0) return; }
         if (gid < 0) ({ project: p, gid } = putGlyph(p, { unicodes: [to.cp] }));
         // first, so that it moves with the outline when the sides are set
-        if (keep || !trace) p = setMeta(p, [gid], { image: { ...it.im, opacity: 0.4 } });
+        if (keep || !trace) p = onGlyph(p, gid, x => addLayer(x, { kind: 'picture', ...it.im, opacity: 0.4 })); // (a picture layer more: the ones there stay)
         if (trace) p = putTraced(p, gid, it.contours, { cp: to.text ? undefined : to.cp, added });
         last = gid; n++;
       });

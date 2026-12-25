@@ -19,7 +19,7 @@ import { setPointType } from '../fontlab/engine/drawTools';
 import { loadPathOps, pathOpsReady, removeOverlapsIn, combineContours } from '../fontlab/engine/pathops';
 import { isLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
 import { autoSides } from '../fontlab/engine/autoSides';
-import { deletePoints, allKeys, contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
+import { deletePoints, contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
 import { hasMasters, mastersOf, masterAsProject, masterProjects } from '../fontlab/engine/masters';
 import { buildableCharacters, buildFromRecipe, detectComposites, toComponents, waitingAccents } from '../fontlab/engine/recipes';
 import { useT } from '../fontlab/i18n';
@@ -34,7 +34,7 @@ import { conjunctGlyph } from '../fontlab/engine/conjunctBuilder';
 import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
 import { AIDS, nextTidy, readAids } from '../fontlab/engine/aids';
 import { middleOfInk } from '../fontlab/engine/mirror';
-import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteContours, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline } from './commands';
+import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteContours, copiedFor, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline } from './commands';
 import { MenuBar, IconBtn, Popover, CommandList } from './ui';
 import { whenIdle } from './useProjectDoc';
 import { afterGesture } from '../fontlab/gesture';
@@ -56,7 +56,10 @@ import StudioToolbar from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
 import FontMapPanel from './FontMapPanel';
 import PreviewPanel from './PreviewPanel';
-import { MastersPanel, ElementsPanel } from './ElementsPanel';
+import { MastersPanel } from './ElementsPanel';
+import LayersPanel from './LayersPanel';
+import { layersOf, addLayer, removeLayer, setContoursOfLayer, onGlyph } from '../fontlab/engine/layers';
+import { editLayer, keysIn, layerInHand, oneLayer, outlineEdit, pickSet, pictureInHand, whyNot } from './layerEdit';
 import ConjunctTab from './ConjunctTab';
 import PicturesDialog from './PicturesDialog';
 import HelpPanel from './HelpPanel';
@@ -203,8 +206,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // the shape tools cut and join the parts of conjuncts; those built before they came are built again
   useEffect(() => {
     if (pathOpsReady()) return;
-    const at = project; loadPathOps().then(() => apply((p) => rebuildEarly(p, at), 'Built conjuncts', { record: false })).catch(() => {});
+    const at = project; loadPathOps().then(() => { setShapesAt(n => n + 1); apply((p) => rebuildEarly(p, at), 'Built conjuncts', { record: false }); }).catch(() => {}); // (and layers that are cut out or kept are drawn as they go into the font)
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [, setShapesAt] = useState(0);
 
   const compiled = useCompiledFont(project);
   // The master drawn in text tabs: its outlines and widths are shown and edited there; changes to
@@ -221,6 +225,23 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     if (left.length) toast(`${plural(left.length, 'glyph')} built from parts left as ${left.length === 1 ? 'it was' : 'they were'}: every master shares the parts. Show ${masterInfo.mainName} to change them.`, { id: 'master-parts', duration: 6000 });
     return done;
   }, [apply, master, masterInfo.mainName]);
+  // Layers (layers.js): the layer in hand of each letter, which takes what is drawn, and its picture in hand. Not saved
+  const [picks, setPicks] = useState({});
+  const layerPick = current !== null ? picks[current]?.ink ?? null : null; const picPick = current !== null ? picks[current]?.pic ?? null : null;
+  const pickLayer = useCallback((gid, patch) => setPicks(m => ({ ...m, [gid]: { ...m[gid], ...patch } })), []);
+  const inView = current !== null ? shown.glyphs[current] : null; // the letter as the master in view draws it
+  const hand = useMemo(() => layerInHand(inView, layerPick), [inView, layerPick]);
+  const plainNow = !inView || oneLayer(inView, hand) || !!inView.components?.length; // one ink layer: the letter is changed as it always was
+  const stepName = (label) => (master ? `${label} (${master})` : label);
+  /** Say why a layer takes no change; true when it does not. */
+  const refuseLayer = (l = hand) => { const why = whyNot(l); if (why) toast(tr(why), { id: 'layer-closed' }); return !!why; };
+  /** Add contours to the layer in hand of the letter in view. Gives where they begin in the letter's list, -1 when nothing was added, -2 when they went into a sketch. */
+  const addShapes = (cs, label) => {
+    if (current === null || !cs.length || refuseLayer()) return -1;
+    if (plainNow) { const n0 = inView.contours.length; return applyShown((p) => setOutline(p, current, { contours: [...p.glyphs[current].contours, ...cs] }), label) ? n0 : -1; }
+    const at = hand.kind === 'ink' ? hand.end : -2;
+    return apply((p) => editLayer(p, current, hand.id, own => [...own, ...cs], { master }), stepName(label)) ? at : -1;
+  };
   // the checks look at every glyph: they wait for a pause (and for the hand to rest), and only what is about to be exported is checked at once
   const [checked, setChecked] = useState({ project: null, issues: [] }); const checkMs = useRef(0);
   const exporting = dialog === 'export';
@@ -351,8 +372,13 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // some of the outline commands also say how much they changed: { contours, added }. `none`: what to say when nothing had to change
   const editContours = (fn, label, { none = 'Nothing to change.', moved = false } = {}) => {
     if (current === null) return;
-    let was = null; let now = null;
-    const done = applyShown((p) => { const cur = p.glyphs[current]; const made = fn(cur.contours); const next = Array.isArray(made) ? made : made?.contours; if (!next || sameOutline(next, cur.contours)) return p; was = cur.contours; now = next; return setOutline(p, current, { contours: next }); }, label);
+    let was = null; let now = null; let closed = null;
+    const make = (cur) => { const made = fn(cur); const next = Array.isArray(made) ? made : made?.contours; if (!next || sameOutline(next, cur)) return null; was = cur; now = next; return next; };
+    if (plainNow && refuseLayer()) return;
+    // a letter with layers: each layer takes its own part of the new outline (layerEdit.js)
+    const done = plainNow ? applyShown((p) => { const next = make(p.glyphs[current].contours); return next ? setOutline(p, current, { contours: next }) : p; }, label)
+      : apply((p) => outlineEdit(p, current, make, { master, hand: layerPick, refused: (l) => { closed = l; } }), stepName(label));
+    if (closed) { refuseLayer(closed); return; }
     if (!done) { if (!now) toast(none, { id: 'cmd-why' }); return; }
     if (moved && selectionRef.current.current === current) setPointSel(s => pickAgain(was, now, s)); // the points have other numbers now
   };
@@ -376,14 +402,15 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const openPictures = (files, gid = null) => setPictures({ files: files || [], gid: gid !== null && (files || []).length < 2 ? gid : null });
   const tracePictureNow = async () => {
     const gid = current;
-    const img = gid !== null ? project.glyphs[gid]?.meta?.image : null;
-    if (!img) return;
+    const img = gid !== null ? pictureInHand(project.glyphs[gid], picPick) : null; // the picture in hand, else the top one that is shown
+    if (!img?.src) return;
+    if (refuseLayer()) return;
     setTracing(true);
     try {
       const cs = await tracePicture(img, { threshold: tab.traceAuto === false ? (tab.traceThreshold ?? 128) : 'smart', invert: !!tab.traceInvert, smooth: tab.traceSmooth ?? 2, edge: !!tab.traceEdge });
       if (!cs.length) toast(tr('Nothing dark enough to trace. Try another threshold.'), { id: 'img' });
       else {
-        const done = applySeen((p) => pasteContours(p, gid, { contours: cs }).project, 'Traced the picture');
+        const done = plainNow ? applySeen((p) => pasteContours(p, gid, { contours: cs }).project, 'Traced the picture') : addShapes(cs, 'Traced the picture') !== -1;
         setPointSel(new Set());
         patchUi({ tool: 'points' });
         if (done) toast.success(`${tr('Traced')}: ${cs.length}`, { id: 'img' });
@@ -469,9 +496,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           return;
         }
         if (current === null) return;
-        let n0 = 0;
-        const done = applySeen((p) => { const res = pasteContours(p, current, c); n0 = res.from; return res.project; }, 'Pasted contours');
-        if (done && drawing) setPointSel(new Set(c.contours.flatMap((cc, i) => cc.map((_, pi) => `${n0 + i}:${pi}`))));
+        let n0 = 0; let done;
+        if (plainNow) { if (refuseLayer()) return; done = applySeen((p) => { const res = pasteContours(p, current, c); n0 = res.from; return res.project; }, 'Pasted contours'); } else { n0 = addShapes(copiedFor(project, c), 'Pasted contours'); done = n0 !== -1; } // (into the layer in hand)
+        if (done && drawing && n0 >= 0) setPointSel(new Set(c.contours.flatMap((cc, i) => cc.map((_, pi) => `${n0 + i}:${pi}`))));
       }, noRepeat: true },
       { id: 'delete', label: onFontTab ? 'Delete glyphs' : 'Delete points', keys: ['Delete', 'Backspace'], when: () => (onFontTab ? (gridSel.size ? true : 'Select glyphs') : drawing && pointSel.size ? true : 'Select points'), run: () => {
         if (onFontTab) {
@@ -485,14 +512,15 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         }
         editContours(cs => deletePoints(cs, pointSel), 'Deleted points'); setPointSel(new Set());
       } },
-      { id: 'select-all', label: 'Select all', keys: 'Ctrl+A', when: () => (onFontTab ? true : !g || tab.type !== 'text' ? noGlyph : drawing ? true : 'Works in Draw mode'), run: () => { if (onFontTab) setGridSelState(new Set(listedRef.current)); else setPointSel(allKeys(shown.glyphs[current].contours)); }, noRepeat: true },
+      { id: 'select-all', label: 'Select all', keys: 'Ctrl+A', when: () => (onFontTab ? true : !g || tab.type !== 'text' ? noGlyph : drawing ? true : 'Works in Draw mode'), run: () => { if (onFontTab) setGridSelState(new Set(listedRef.current)); else setPointSel(keysIn(shown.glyphs[current].contours, pickSet(shown.glyphs[current]))); }, noRepeat: true },
     ]);
     add('glyph', [
       { id: 'add-glyphs', label: 'Add glyphs…', keys: 'Alt+N', hint: 'Characters, code points, names', run: () => setDialog('add') },
       { id: 'duplicate', label: 'Duplicate', keys: 'Ctrl+D', when: () => (targets().length ? true : 'Select a glyph'), hint: 'The selected shapes of a drawing, else the glyph', run: () => {
         if (drawing && pointSel.size && !g.components?.length) {
           const own = shown.glyphs[current].contours; const cs = contoursOfSelection(own, pointSel).map(i => own[i].map(q => ({ ...q, x: q.x + 20, y: q.y + 20 })));
-          if (applyShown((p) => setOutline(p, current, { contours: [...p.glyphs[current].contours, ...cs] }), `Copied ${plural(cs.length, 'shape')}`)) setPointSel(new Set(cs.flatMap((c, i) => c.map((_, pi) => `${own.length + i}:${pi}`))));
+          const at = addShapes(cs, `Copied ${plural(cs.length, 'shape')}`); // (into the layer in hand)
+          if (at !== -1) setPointSel(new Set(at < 0 ? [] : cs.flatMap((c, i) => c.map((_, pi) => `${at + i}:${pi}`))));
           return;
         }
         const ids = targets(); const at = project.glyphs.length;
@@ -569,16 +597,16 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         if (wrong.length > fixed.length) toast(`${plural(wrong.length - fixed.length, 'glyph')} left as drawn: in a glyph that varies the points must keep their order.`, { id: 'directions' });
         else if (!wrong.length) toast('The directions are right already.', { id: 'directions' });
       } },
-      { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (g ? true : noGlyph), run: () => apply((p) => setMeta(p, [current], { background: resolveContours(master && tab.type === 'text' ? masterAsProject(p, master) : p, current) }), 'Copied to the background') },
+      { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (g ? true : noGlyph), run: () => apply((p) => { const cs = resolveContours(master && tab.type === 'text' ? masterAsProject(p, master) : p, current); return onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? setContoursOfLayer(x, sk.id, cs, { open: [] }) : addLayer(x, { kind: 'sketch', contours: cs }); }); }, 'Copied to the background') }, // (the first sketch layer is the background)
       { id: 'place-image', label: 'Place a picture to trace…', hint: 'A scan, photo or sketch behind the glyph (or drop or paste it)', when: () => (g ? true : noGlyph), run: () => openPictures([], current) },
       { id: 'pictures', label: 'Letters from pictures…', keys: 'Alt+U', hint: 'Photos of letters drawn on paper, one in each; named ক.jpg they find their glyphs', run: () => openPictures([]) },
       { id: 'conjuncts', label: 'Build conjuncts from letters…', keys: 'Alt+J', hint: 'Both letters on screen: place, resize and cut them', when: () => (hasClusters ? true : 'No letters that join through a virama'), run: () => openConjunct(g?.meta?.conjunct?.text) },
-      { id: 'trace-image', label: 'Trace the picture', hint: 'Its dark parts become contours', when: () => (g?.meta?.image ? true : 'Place a picture first'), run: () => tracePictureNow() },
+      { id: 'trace-image', label: 'Trace the picture', hint: 'Its dark parts become contours', when: () => (pictureInHand(g, picPick)?.src ? true : 'Place a picture first'), run: () => tracePictureNow() },
       { id: 'actions', label: 'Actions and effects…', keys: 'Ctrl+Shift+A', hint: 'Bolder, lighter, slant, round corners, stroke… on many glyphs at once', run: () => setDialog('actions') },
       { id: 'script', label: 'Run a script…', keys: 'Ctrl+Alt+J', hint: 'JavaScript over the whole font, one undo step', run: () => { sayMain(); setDialog('script'); } },
       { id: 'generate', label: 'Generate small caps and figures…', hint: 'Scaled copies that keep the stem weight', run: () => { sayMain(); setDialog('generate'); } },
       { id: 'trace-sheet', label: 'Trace a sheet of letters…', hint: 'A scan of many letters: each becomes its glyph', run: () => { sayMain(); setDialog('trace-sheet'); } },
-      { id: 'clear-background', label: 'Clear the background', when: () => (g?.meta?.background ? true : 'The background is empty'), run: () => apply((p) => setMeta(p, [current], { background: undefined }), 'Cleared the background') },
+      { id: 'clear-background', label: 'Clear the background', when: () => (g && layersOf(g).some(l => l.kind === 'sketch' && l.contours.length) ? true : 'The background is empty'), run: () => apply((p) => onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? removeLayer(x, sk.id) : x; }), 'Cleared the background') },
     ]);
     add('contour', [
       { heading: 'Tools' },
@@ -800,7 +828,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         tab={tab} setTab={(patch) => setTab(tab.id, patch)} tool={ui.tool}
         pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} aids={ui.aids || AIDS} onAids={setAids} onStatus={coords.set} fits={fits} active={!dialog && !pictures && !palette && !docApi.leaving}
         onDisplay={(k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } }))} onPlaceImage={() => openPictures([], current)} onImageFile={(f) => openPictures([f], current)} onTrace={tracePictureNow} tracing={tracing}
-        onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} endDrawing={docApi.endDrawing} onSay={setSaid} onMarks={(mark) => openTab('features', { page: 'marks', mark })} />
+        onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} endDrawing={docApi.endDrawing} onSay={setSaid} onMarks={(mark) => openTab('features', { page: 'marks', mark })}
+        layerPick={layerPick} picPick={picPick} applyMain={apply} master={master} />
     );
   } else if (tab.type === 'conjunct') {
     body = <ConjunctTab project={project} apply={apply} buffer={compiled.buffer} text={tab.text} setText={(text) => setTab(tab.id, { text })} onOpenGlyph={openGlyph} onFiles={(files, gid) => openPictures(files, gid)} />;
@@ -852,7 +881,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     pick: (gid) => ((tab.text || '').includes('/?') ? (setCurrent(gid), setGridSelState(new Set([gid])), setTab(tab.id, { activeIdx: undefined, view: null })) : openGlyph(gid)),
     open: openGlyph, files: (files, gid) => openPictures(files, gid), add: () => setDialog('add'), draw: openGlyph,
     previewText: (previewText) => patchUi({ previewText }), previewClose: () => patchUi({ preview: false }),
-    marks: () => openTab('features', { page: 'marks' }), trace: tracePictureNow, guides: (writing) => patchUi(u => ({ display: { ...u.display, writing } })), manage: () => openTab('info', { page: 'masters' }),
+    marks: () => openTab('features', { page: 'marks' }), trace: tracePictureNow, photo: () => openPictures([], current), guides: (writing) => patchUi(u => ({ display: { ...u.display, writing } })), manage: () => openTab('info', { page: 'masters' }),
   });
   const mastersShown = useMemo(() => masterList.map(m => ({ ...m, on: (m.main && !master) || m.name === master })), [masterList, master]);
   const panelsOn = useMemo(() => ({ map: mapShown && !full, preview: !!ui.preview && !full, inspector: ui.inspector && !full, help: !!ui.help }), [mapShown, full, ui.preview, ui.inspector, ui.help]);
@@ -860,8 +889,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     [master, g, project, apply, current, pointSel, gridSel, onFontTab, ui.display.writing, masterInfo.mainName, tr, steady]);
   const topPanels = useMemo(() => (tab.type === 'text' && g ? <>
     <MastersPanel project={project} current={current} info={masterInfo} master={master} onMaster={steady.master} onManage={steady.manage} />
-    <ElementsPanel project={shown} apply={applyShown} current={current} pointSel={pointSel} setPointSel={setPointSel} onOpenGlyph={steady.open} />
-  </> : null), [tab.type, g, project, current, masterInfo, master, shown, applyShown, pointSel, steady]);
+    <LayersPanel project={project} shown={shown} apply={apply} applyShown={applyShown} master={master} mainName={masterInfo.mainName} masters={masterInfo.masters} current={current} pointSel={pointSel} setPointSel={setPointSel} onOpenGlyph={steady.open}
+      layerPick={layerPick} picPick={picPick} onPick={pickLayer} onTrace={steady.trace} onPhoto={steady.photo} />
+  </> : null), [tab.type, g, project, current, masterInfo, master, shown, apply, applyShown, pointSel, steady, layerPick, picPick, pickLayer]);
   return (
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sr-only" role="status">{said}</div>
@@ -926,7 +956,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         {ui.help && <HelpPanel page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
         {!full && ui.inspector && ['font', 'text'].includes(tab.type) && (
           <aside className="w-[272px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 max-md:absolute max-md:right-0 max-md:inset-y-0 max-md:z-30 max-md:shadow-2xl" aria-label="Inspector">
-            <Inspector onMarks={steady.marks} firstUp={firstUp} doc={doc} apply={apply} shown={shown} applyShown={applyShown} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={steady.open} onTrace={steady.trace}
+            <Inspector onMarks={steady.marks} firstUp={firstUp} doc={doc} apply={apply} shown={shown} applyShown={applyShown} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={steady.open}
               extraPanels={extraPanels} topPanels={topPanels} />
           </aside>
         )}

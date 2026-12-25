@@ -22,6 +22,7 @@ import { withRules, hasUserLayout, ruleScriptsOf, RULES_TAG, decodeRules, decode
 import { kernsByTable } from './kerning';
 import { readSaved } from './savedData';
 import { applySourceData, hasSourceData, encodeSaved, encodeGlyphState, applyGlyphState } from './source';
+import { forFont, shippedContours } from './layerOps';
 
 // Tables that are rebuilt from the project
 const REBUILT = new Set(['head', 'hhea', 'maxp', 'OS/2', 'hmtx', 'cmap', 'glyf', 'loca', 'post', 'name', 'gvar', 'CFF ', 'CFF2', 'VORG', 'DSIG', RULES_TAG]);
@@ -271,7 +272,7 @@ export const resolveContours = (p, gid, depth = 0, cache = null) => {
   const g = p.glyphs[gid];
   if (!g) return [];
   if (cache?.has(gid)) return cache.get(gid);
-  let out = g.contours;
+  let out = g.meta?.layers ? shippedContours(g) : g.contours; // (a layer that is cut out, kept or left out of the font: layers.js)
   if (g.components?.length && depth < 16) {
     out = [];
     g.components.forEach(c => {
@@ -353,7 +354,7 @@ export const safeName = (n, i) => (n || `glyph${i}`).replace(/[^\x21-\x7E]/g, ''
  * so the saved project can be opened and edited again; otherwise they are joined into GSUB/GPOS.
  */
 export const compileProject = (p, { dropHinting = false, forStorage = false } = {}) => {
-  if (!forStorage) p = withForms(p);
+  if (!forStorage) p = withForms(forFont(p)); // (the saved project keeps every layer; the font gets what they make together)
   const n = p.glyphs.length;
   const glyphsChanged = n !== p.originalGlyphCount;
   const cache = new Map();
