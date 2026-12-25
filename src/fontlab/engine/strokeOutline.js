@@ -527,9 +527,10 @@ export const fitMarked = (loop, tolerance = 1.5, size = 0) => {
     const i = nodes[k]; const j = nodes[(k + 1) % nodes.length]; const a = pts[i]; const b = pts[j];
     // (a corner of the nib rounded so little that it is no curve: the corner is where the two ways meet)
     let X = null;
-    if (i !== j && Array.isArray(a.node) && Array.isArray(b.node) && dist(a, b) < 3.6) {
+    if (i !== j && Array.isArray(a.node) && Array.isArray(b.node) && dist(a, b) < 7) {
       const da = unit(a.node[0], a.node[1]); const db = unit(b.node[0], b.node[1]); const den = cross(da.x, da.y, db.x, db.y);
-      if (Math.abs(den) > 0.2) { const t = cross(b.x - a.x, b.y - a.y, db.x, db.y) / den; X = { x: a.x + da.x * t, y: a.y + da.y * t }; if (!(t > 0 && dist(X, a) < 2.6 && dist(X, b) < 2.6)) X = null; }
+      // (… or turns so little that the corner lies within half a unit of the curve)
+      if (Math.abs(den) > 0.2) { const t = cross(b.x - a.x, b.y - a.y, db.x, db.y) / den; X = { x: a.x + da.x * t, y: a.y + da.y * t }; const off = Math.hypot(X.x - (a.x + b.x) / 2, X.y - (a.y + b.y) / 2) / 2; if (!(t > 0 && ((dist(a, b) < 3.6 && dist(X, a) < 2.6 && dist(X, b) < 2.6) || (off < 0.55 && dist(X, a) < 4.5 && dist(X, b) < 4.5)))) X = null; }
     }
     if (i === j || ((j - i + n) % n) > 8 || (!X && (Math.abs(a.x - b.x) > 1.6 || Math.abs(a.y - b.y) > 1.6))) { k++; continue; }
     const gone = a.node === 'corner' && b.node !== 'corner' ? j : a.node !== 'corner' && b.node === 'corner' ? i : j;
@@ -540,7 +541,7 @@ export const fitMarked = (loop, tolerance = 1.5, size = 0) => {
   }
   if (pts.some(p => p.gone)) { const live = pts.filter(p => !p.gone); if (live.length < 3) return null; pts.length = 0; pts.push(...live); n = pts.length; nodes = pts.flatMap((p, i) => (p.node ? [i] : [])); }
   if (!nodes.length) { let top = 0; pts.forEach((p, i) => { if (p.y > pts[top].y) top = i; }); pts[top].node = [1, 0]; nodes = [top]; }
-  const out = []; const far = size ? clamp(size * 0.028, tolerance * 0.5, tolerance * 1.5) : tolerance * 1.5; const small = Math.max(8, size * 0.1); const near = Math.max(tolerance * 3, size * 0.06);
+  const out = []; const far = size ? clamp(size * 0.028, tolerance * 0.5, tolerance * 1.5) : tolerance * 1.5; const small = Math.max(8, size * 0.125); const near = Math.max(tolerance * 3, size * 0.06);
   if (globalThis.__brushDebug) console.log(nodes.map(i => `${i}:${r(pts[i].x)},${r(pts[i].y)}:${Array.isArray(pts[i].node) ? 'dir' : pts[i].node}${pts[i].flat ? ':flat' : ''}${pts[i].tight ? ':tight' : ''}`).join('  '));
   const on = (p, smooth) => out.push({ x: r(p.x), y: r(p.y), on: true, ...(smooth ? { smooth: true } : {}) });
   const dirAt = (run, i, step) => {
@@ -557,14 +558,14 @@ export const fitMarked = (loop, tolerance = 1.5, size = 0) => {
     on(run[0], run[0].node !== 'corner');
     if (m === 1 || run[0].flat || straight(run, tolerance * 0.25)) return;
     // an extreme right beside a node is that node's own business: a piece a few units long helps nobody
-    const ex = extremesIn(run, tolerance).filter(e => dist(run[e.i], run[0]) > near && dist(run[e.i], run[m]) > near); const stops = [0, ...ex.map(e => e.i), m];
+    const little = dist(run[0], run[m]) < small && pathLength(run) < small * 1.6; // (a few units of arc get no point at their extreme)
+    const ex = little ? [] : extremesIn(run, tolerance).filter(e => dist(run[e.i], run[0]) > near && dist(run[e.i], run[m]) > near); const stops = [0, ...ex.map(e => e.i), m];
     const axis = (e, sign) => { const a = run[e.i - 2]; const b = run[e.i + 2]; return e.axis === 'x' ? { x: 0, y: sign * (Math.sign(b.y - a.y) || 1) } : { x: sign * (Math.sign(b.x - a.x) || 1), y: 0 }; };
     for (let j = 0; j + 1 < stops.length; j++) {
       const sub = run.slice(stops[j], stops[j + 1] + 1);
       const t1 = j ? axis(ex[j - 1], 1) : dirAt(run, 0, 1); const t2 = j + 2 < stops.length ? axis(ex[j], -1) : dirAt(run, m, -1);
       let made = fitOne(sub, t1, t2, tolerance); made = made.far > far && sub.length > 6 ? fitRun(sub, t1, t2, Math.max(tolerance, far * 0.6)) : [made.piece];
-      // (a piece a few units long gets no point at its extreme)
-      (dist(sub[0], sub[sub.length - 1]) < small && pathLength(sub) < small * 1.6 ? made : made.flatMap(atTurns)).forEach((P, i) => {
+      (little || (dist(sub[0], sub[sub.length - 1]) < small && pathLength(sub) < small * 1.6) ? made : made.flatMap(atTurns)).forEach((P, i) => {
         if (i || j) on(P[0], true);
         if (P.length === 4) out.push({ x: r(P[1].x), y: r(P[1].y), on: false, cubic: true }, { x: r(P[2].x), y: r(P[2].y), on: false, cubic: true });
       });
@@ -591,6 +592,18 @@ const tidy = (c) => {
     });
   }
   pts = pts.filter(p => !p.gone);
+  // a curve that is a straight line is one, and a point in the middle of a straight line is none
+  const onLine = (p, a, b) => fromChord(p, a, b) <= 0.5 && (p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y) >= 0 && (p.x - b.x) * (a.x - b.x) + (p.y - b.y) * (a.y - b.y) >= 0;
+  for (let i = 0; i < pts.length; i++) {
+    const m = pts.length; const p = pts[i]; const h1 = pts[(i + 1) % m]; if (!p.on || h1.on) continue; const h2 = pts[(i + 2) % m]; const e = pts[(i + 3) % m];
+    if (onLine(h1, p, e) && onLine(h2, p, e)) { h1.gone = true; h2.gone = true; }
+  }
+  pts = pts.filter(p => !p.gone);
+  for (let i = 0; i < pts.length && pts.length > 4;) {
+    const m = pts.length; const a = pts[(i - 1 + m) % m]; const p = pts[i]; const b = pts[(i + 1) % m];
+    if (a.on && p.on && b.on && a !== b && (a.x !== b.x || a.y !== b.y) && onLine(p, a, b)) { pts.splice(i, 1); if (i > 0) i--; continue; }
+    i++;
+  }
   // long sides one unit off level or upright are made so
   pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; if (!p.on || !q.on) return; const dx = Math.abs(p.x - q.x); const dy = Math.abs(p.y - q.y); if (dy === 1 && dx > 60) q.y = p.y; else if (dx === 1 && dy > 60) q.x = p.x; });
   return pts.filter(p => p.on).length >= 2 && pts.length >= 3 ? pts : null;
@@ -788,9 +801,15 @@ const outlineOne = (fr, size, rec, opts) => {
   const ends = rec.ends; const total = fr[n - 1].s; const squeeze = Math.min(1, (total * 0.9) / Math.max(1, endLengths(ends) * size));
   // where a taper begins the side gets a node of its own
   const marks = [];
-  if (ends.entry.length > 0) marks.push(ends.entry.length * squeeze * size);
-  if (ends.exit.length > 0) marks.push(total - ends.exit.length * squeeze * size);
-  marks.forEach((at) => { if (at < size * 0.15 || at > total - size * 0.15) return; [L, R].forEach((side) => { let best = -1; let d = size * 0.25; side.forEach((p, i) => { if (i && i < side.length - 1 && p.s !== undefined && Math.abs(p.s - at) < d) { d = Math.abs(p.s - at); best = i; } }); if (best > 0 && !side[best].node) side[best].node = 'smooth'; }); });
+  if (ends.entry.length > 0) marks.push([ends.entry.length * squeeze * size, 1]);
+  if (ends.exit.length > 0) marks.push([total - ends.exit.length * squeeze * size, -1]);
+  // (the node is the first place where the stroke has its full width, so that what follows a taper can be a straight line)
+  marks.forEach(([end, way]) => {
+    if (end < size * 0.15 || end > total - size * 0.15) return;
+    // (the nib still grows for a place or two past the taper's own end)
+    let at = end; const steady = fr.filter(q => (q.s - end) * way > -0.5 && Math.abs(q.s - end) < size * 0.5 && !q.da); if (steady.length) at = way > 0 ? steady[0].s : steady[steady.length - 1].s;
+    [L, R].forEach((side) => { let best = -1; let d = size * 0.25; side.forEach((p, i) => { if (i && i < side.length - 1 && p.s !== undefined && (p.s - at) * way > -0.5 && Math.abs(p.s - at) < d) { d = Math.abs(p.s - at); best = i; } }); if (best > 0 && !side[best].node) side[best].node = 'smooth'; });
+  });
   L[0].node ||= 'corner'; R[0].node ||= 'corner'; L[L.length - 1].node ||= 'corner'; R[R.length - 1].node ||= 'corner';
   const q0 = fr[0]; const q1 = fr[n - 1];
   // the far end: from the left side round to the right one; then the near end, both sides turned to run towards it
