@@ -213,6 +213,8 @@ describe('layers: the contours of a layer', () => {
     expect(xs(g3)).toEqual([0, 200, 400, 1000, 800]); expect(g3.meta.masters.Bold.contours).toHaveLength(5);
     // a master that does not fit the main one is one layer
     const odd = { ...g, meta: { ...g.meta, masters: { Bold: { contours: [B[5]], advance: 700 } } } };
+    const parts = { ...g, meta: { ...g.meta, masters: { Bold: { contours: [], advance: 700, parts: [{ dx: 0, dy: 0 }] } } } };
+    expect(setContoursOfLayer(parts, 'i2', [B[4]], { master: 'Bold' })).toBe(parts);
     const o1 = setContoursOfLayer(odd, 'i2', [B[4]], { master: 'Bold' });
     expect(o1.meta.masters.Bold.contours).toEqual([B[4]]); expect(o1.contours).toBe(odd.contours); expect(o1.meta.layers).toBe(odd.meta.layers);
   });
@@ -424,6 +426,21 @@ describe('layers: changes that come another way', () => {
     // moved and one more: found by their form
     const far = after([shift(B[3], 5000), B[5], shift(B[0], -300), B[1], B[2], B[4]]).glyph;
     expect(runs(far)).toEqual([['i1', 2], ['i2', 1], ['i3', 3]]); expect(xs(far)).toEqual([-300, 200, 400, 5600, 1000, 800]);
+  });
+
+  it('does not take a shape that moved onto the place of one like it for that one', () => {
+    const [l, r] = [box(0, 0), box(100, 0)]; // alike, side by side, each in its own layer
+    const pair = addLayer(glyph([l]), { name: 'Right', contours: [r] });
+    const moved = followLayersIn(pair, { ...pair, contours: [shift(l, 100), shift(r, 100)] }).glyph;
+    expect(xs(moved)).toEqual([100, 200]); expect(runs(moved)).toEqual([['i1', 1], ['i2', 1]]);
+    const turned = followLayersIn(pair, { ...pair, contours: [r, l].map(c => c.map(p => ({ ...p }))) }).glyph; // sorted, and made anew
+    expect(xs(turned)).toEqual([0, 100]); expect(runs(turned)).toEqual([['i1', 1], ['i2', 1]]);
+  });
+
+  it('follows when a layer was renamed or hidden in the same step', () => {
+    const now = { ...setLayer(g, 'i2', { name: 'Other', hide: true }), contours: [...g.contours, B[5]] };
+    const res = followLayersIn(g, now);
+    expect(res.reset).toBe(false); expect(runs(res.glyph)).toEqual([['i1', 2], ['i2', 1], ['i3', 3]]); expect(layersOf(res.glyph)[2]).toMatchObject({ name: 'Other', hide: true });
   });
 
   it('makes the glyph one layer again when nothing can be found, and says so', () => {

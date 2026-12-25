@@ -332,7 +332,7 @@ export const setContoursOfLayer = (g, id, contours, { master = null, open = null
     return commit(g, work);
   }
   const lists = listsOf(g); const own = metaOf(g).masters?.[master];
-  if (master && own && !lists[master]) return sameList(own.contours, contours) ? g : { ...g, meta: { ...g.meta, masters: { ...g.meta.masters, [master]: { ...own, contours } } } };
+  if (master && own && !lists[master]) return own.parts || own.other || sameList(own.contours, contours) ? g : { ...g, meta: { ...g.meta, masters: { ...g.meta.masters, [master]: { ...own, contours } } } };
   const at = master && lists[master] ? master : '';
   l.run = runAfter(lists[at].slice(l.start, l.end), l.run, contours);
   return commit(g, work, { master: at });
@@ -552,8 +552,9 @@ const oneLayer = (g, recs) => {
 
 /**
  * A glyph's layers after its outline was changed by something that does not know them. Contours are found
- * again: the same ones, then the same form in the same place, then (with as many contours as before) by their
- * place in the list, then the same form anywhere. A new one goes to the layer whose contours it replaced
+ * again: the same ones first. With as many contours as before, the rest are the old ones in another order when
+ * each has the form and place of one of them, and else were changed where they stood. With more or fewer, the
+ * rest are found by form and place, then by form alone. A new one goes to the layer whose contours it replaced
  * (the one it lies on most), else to the top ink layer. The outline is put in the order of the layers again.
  * @returns {{ glyph, reset: boolean }} `reset`: nothing could be found again, and the glyph is one layer now
  */
@@ -563,10 +564,10 @@ export const followLayersIn = (was, now) => {
   const b = now.contours; const ink = recs.filter(l => l?.kind === 'ink');
   if (!ink.length) return same; // the one made-up layer holds whatever there is
   const adds = ink.every(l => Number.isInteger(l.n) && l.n >= 0) && ink.reduce((s, l) => s + l.n, 0) === b.length;
-  const known = !!was && was.meta?.layers === recs;
-  if (adds && (!known || was.contours === b)) return same; // nothing drawn changed, or the layers were set with it
-  const old = known ? layersOf(was).filter(l => l.kind === 'ink') : [];
-  if (old.length !== ink.length) return { glyph: oneLayer(now, recs), reset: ink.length > 1 };
+  if (adds && (!was || was.meta?.layers !== recs || was.contours === b)) return same; // nothing drawn changed, or the layers were set with it
+  // the runs as they were, when these are still the same layers (their names or looks may be other ones)
+  const old = was ? layersOf(was).filter(l => l.kind === 'ink') : [];
+  if (old.length !== ink.length || old.some((l, k) => l.id !== ink[k].id)) return { glyph: oneLayer(now, recs), reset: ink.length > 1 };
   const a = was.contours; const to = b.map(() => -1); const taken = new Set(); let found = 0;
   if (ink.length > 1) {
     const layerOfOld = []; old.forEach((l, k) => { for (let j = l.start; j < l.end; j++) layerOfOld[j] = k; });
@@ -576,9 +577,16 @@ export const followLayersIn = (was, now) => {
     if (found < b.length) {
       const fa = a.map((c, j) => (taken.has(j) || !c.length ? null : formOf(c))); const fb = b.map((c, i) => (to[i] >= 0 || !c.length ? null : formOf(c)));
       const near = (i, exact) => { let best = -1; let d = Infinity; fa.forEach((f, j) => { if (!f || taken.has(j) || f[0] !== fb[i][0]) return; const far = Math.hypot(f[1] - fb[i][1], f[2] - fb[i][2]); if (far < d && (!exact || !far)) { d = far; best = j; } }); if (best >= 0) pair(i, best); };
-      fb.forEach((f, i) => { if (f && to[i] < 0) near(i, true); });
-      if (a.length === b.length) b.forEach((_, i) => { if (to[i] < 0 && !taken.has(i)) pair(i, i); });
-      else fb.forEach((f, i) => { if (f && to[i] < 0) near(i, false); });
+      if (a.length === b.length) {
+        // sorted, or changed where they stood: a shape moved onto the place of one like it must not be taken for that one
+        const key = (f) => f.join(); const there = new Map(); fa.forEach((f, j) => { if (f) there.set(key(f), [...(there.get(key(f)) || []), j]); });
+        const turn = fb.map((f, i) => (to[i] >= 0 ? -2 : f ? there.get(key(f))?.shift() ?? -1 : -1));
+        if (turn.every(j => j !== -1)) turn.forEach((j, i) => { if (j >= 0) pair(i, j); });
+        else b.forEach((_, i) => { if (to[i] < 0 && !taken.has(i)) pair(i, i); });
+      } else {
+        fb.forEach((f, i) => { if (f && to[i] < 0) near(i, true); });
+        fb.forEach((f, i) => { if (f && to[i] < 0) near(i, false); });
+      }
     }
     if (!found && a.length && b.length) return { glyph: oneLayer(now, recs), reset: true };
     // what is new: where the contours that went were, else on top
