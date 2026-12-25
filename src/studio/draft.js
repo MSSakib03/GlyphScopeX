@@ -9,12 +9,12 @@
 // whole stroke or has a rough edge (the edge is read at the stops, and those lie elsewhere in a
 // piece), nor for a pattern: these are painted whole each frame, as they always were.
 
-import { brushPreview, brushStops, cleanBrush, coverOf } from '../fontlab/engine/brushes';
+import { brushPreview, brushStops, cleanBrush, coverSteps, growthOf, strokeCover, tipRing } from '../fontlab/engine/brushes';
 
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Whether a brush's stroke can be painted piece by piece and look as the whole does. */
-export const growable = (brush) => { const b = cleanBrush(brush); return !b.motif && !b.rough && !b.speed; };
+export const growable = (brush) => growthOf(brush, 1).pieces;
 
 /**
  * A brush stroke painted piece by piece.
@@ -26,12 +26,11 @@ export const growable = (brush) => { const b = cleanBrush(brush); return !b.moti
  *   expected at next (shown, never kept); `settle`: polygons to paint for good, `tail`: polygons for this frame only
  */
 export const strokeGrower = (size, brush, { steadyBy = 0, unit = 1 } = {}) => {
-  const b = cleanBrush(brush);
-  const inL = (b.start / 100) * size * 4; const outL = (b.end / 100) * size * 4;
-  const END = Math.max(steadyBy, outL / 0.9, size * 0.5) + size * 0.6 + 8 * unit; // this far back the end of the line still changes: the steadying, the taper, the tip growing and shrinking
-  const HEAD = steadyBy + size * 0.6 + 8 * unit; // a piece worked out by itself is not to be trusted this near its own beginning
+  const { brush: b, inL, outL, reach, later } = growthOf(brush, size); // (`later`: only the line's own beginning tapers in)
+  const END = Math.max(steadyBy, outL / 0.9, size * 0.5, reach) + size * 0.6 + 8 * unit; // this far back the end of the line still changes: the steadying, the taper, the tip growing and shrinking
+  const HEAD = steadyBy + size * 0.6 + reach + 8 * unit; // a piece worked out by itself is not to be trusted this near its own beginning
   const CHUNK = Math.max(16 * unit, size * 0.25); // kept this much at a time
-  const later = { ...b, start: 0 }; // (only the line's own beginning tapers in)
+  const flatOf = (stops) => coverSteps(stops, b).flat();
   let from = 0; let edge = null;
   return {
     from: () => from,
@@ -39,7 +38,7 @@ export const strokeGrower = (size, brush, { steadyBy = 0, unit = 1 } = {}) => {
       if (!pts.length) return { settle: [], tail: [] };
       const sub = from ? pts.slice(from) : pts; const win = ahead.length ? [...sub, ...ahead] : sub;
       const stops = brushStops(win, size, from ? later : b, { raw: win, steadyBy });
-      if (stops.length < 3) return { settle: [], tail: coverOf(stops, b) };
+      if (stops.length < 3) return { settle: [], tail: flatOf(stops) };
       const ds = [0]; for (let i = 1; i < stops.length; i++) ds.push(ds[i - 1] + far(stops[i], stops[i - 1]));
       const L = ds[ds.length - 1];
       // where what is kept ends, in this piece: the stop nearest to the place remembered
@@ -48,16 +47,16 @@ export const strokeGrower = (size, brush, { steadyBy = 0, unit = 1 } = {}) => {
       let guess = 0; for (let i = 0; i < ahead.length; i++) guess += far(i ? ahead[i - 1] : sub[sub.length - 1], ahead[i]);
       const upTo = L - guess - END;
       // (the tip's shapes are worked out from just before that place on: what lies before it is kept already)
-      const base = Math.max(0, cov - 1); const cover = coverOf(stops.slice(base), b); // cover[i]: what the tip covers from stop base + i to the next
-      if (upTo - ds[cov] < CHUNK || (!from && L * 0.85 < inL + outL)) return { settle: [], tail: cover };
+      const base = Math.max(0, cov - 1); const cover = coverSteps(stops.slice(base), b); // cover[i]: what the tip covers from stop base + i to the next (polygons)
+      if (upTo - ds[cov] < CHUNK || (!from && L * 0.85 < inL + outL)) return { settle: [], tail: cover.flat() };
       let last = cov; while (last + 1 < stops.length && ds[last + 1] <= upTo) last++;
-      const settle = cover.slice(0, last - base);
+      const settle = cover.slice(0, last - base).flat();
       edge = { x: stops[last].x, y: stops[last].y };
       // the next piece begins HEAD before that place: at the hand's own place that far back along its line (never nearer)
       const want = ds[last] - HEAD; let k = 0; let gone = 0;
       while (k < sub.length - 1) { const d = far(sub[k + 1], sub[k]); if (gone + d > want) break; gone += d; k++; }
       from += k;
-      return { settle, tail: cover.slice(Math.max(0, last - 1 - base)) };
+      return { settle, tail: cover.slice(Math.max(0, last - 1 - base)).flat() };
     },
   };
 };
@@ -124,7 +123,7 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
         tailBox = polys(tail, got.tail, tailBox);
       } else if (cur.motif) {
         (st.lines || [{ pts: [...st.pts, ...(st.ahead || [])], raw: st.pts }]).forEach((l) => { tail.addPath(new Path(brushPreview(l.pts, st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0, shapeOf: st.shapeOf, x: S.place.x, y: S.place.y, scale: S.place.s }))); l.pts.forEach((p) => { tailBox = grow(tailBox, X(p.x), Y(p.y), st.size * S.place.s * 2 + 4); }); });
-      } else (st.lines || [{ pts: st.pts, raw: st.pts }]).forEach((l) => { tailBox = polys(tail, coverOf(brushStops(l.pts, st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0 }), st.brush), tailBox); });
+      } else (st.lines || [{ pts: st.pts, raw: st.pts }]).forEach((l) => { tailBox = polys(tail, strokeCover(l.pts, st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0 }), tailBox); });
     } else if (cur.grow) {
       // a trail: every part but the newest is kept as it was painted, each part once (painted twice, its edge would be heavier)
       const upTo = st.pts.length - 2;
@@ -157,9 +156,8 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
       const r = S.ring; g.lineWidth = 1; g.beginPath();
       if (r.kind === 'brush') {
         // (the tip's shape is the same from one move to the next as long as the brush, its width, the zoom and the pen's turn are)
-        if (!ringTip || ringTip.brush !== r.brush || ringTip.size !== r.size || ringTip.turn !== r.turn || ringTip.s !== S.place.s) ringTip = { brush: r.brush, size: r.size, turn: r.turn, s: S.place.s, tip: coverOf(brushStops([{ x: 0, y: 0 }], Math.max(4 / S.place.s, r.size), { ...r.brush, pressure: 0, start: 0, end: 0, motif: undefined }, { raw: [{ x: 0, y: 0, turn: r.turn }] }), { ...r.brush, motif: undefined })[0] || [] };
-        const tip = ringTip.tip;
-        tip.forEach((p, i) => { const x = r.sx + p.x * S.place.s; const y = r.sy - p.y * S.place.s; if (i) g.lineTo(x, y); else g.moveTo(x, y); overBox = grow(overBox, x, y, 1); }); g.closePath(); g.strokeStyle = c.ring;
+        if (!ringTip || ringTip.brush !== r.brush || ringTip.size !== r.size || ringTip.turn !== r.turn || ringTip.s !== S.place.s) ringTip = { brush: r.brush, size: r.size, turn: r.turn, s: S.place.s, tips: tipRing(r.brush, Math.max(4 / S.place.s, r.size), r.turn) };
+        ringTip.tips.forEach((tip) => { tip.forEach((p, i) => { const x = r.sx + p.x * S.place.s; const y = r.sy - p.y * S.place.s; if (i) g.lineTo(x, y); else g.moveTo(x, y); overBox = grow(overBox, x, y, 1); }); g.closePath(); }); g.strokeStyle = c.ring;
       } else { const rad = Math.max(2, (Math.max(4, r.size) * S.place.s) / 2); g.arc(r.sx, r.sy, rad, 0, Math.PI * 2); g.strokeStyle = c.eraser; overBox = grow(grow(overBox, r.sx - rad, r.sy - rad, 1), r.sx + rad, r.sy + rad, 1); }
       g.stroke();
     }

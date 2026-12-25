@@ -148,7 +148,7 @@ const madeFrom = (it) => (it.kind === 'part' ? [it.part] : it.kind === 'ends' ? 
 
 /** The contours of a piece. Strokes need PathKit. */
 export const drawPiece = (p, item) => {
-  if (item.kind === 'stroke') return paintStroke(openLine(item.line), item.size, item.brush, { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, shapeOf: shapesOf(p) });
+  if (item.kind === 'stroke') return paintStroke(openLine(item.line), item.size, item.brush, { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, shapeOf: shapesOf(p), nibs: item.nibs || null /* brush engine 2: the nib set by hand along the line */ });
   if (item.kind === 'ends') return [putEnds(item.base, item.ends, shapesOf(p))];
   const src = shapesOf(p)(item.part); if (!src.length) return [];
   const made = stretchKeep(src, item.w, item.h); const b = exactBounds(made);
