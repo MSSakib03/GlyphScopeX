@@ -4,6 +4,7 @@ import { ChevronLeft, Spline, Plus, Trash2, AlertTriangle, CheckCircle2 } from '
 import { Button, OpenFontsButton } from '../components/UIComponents';
 import { cn, plural, isVariableFont, getFontFamilyName } from '../utils/utils';
 import { compileProject, familyName, styleName, isVariable } from './engine/project';
+import { readyForFont } from './engine/layerOps';
 import { guessDesignSpace, checkMasters, buildVariable, styleForLocation, WEIGHT_NAMES, WIDTH_CLASS_PERCENT, AXIS_NAMES } from './engine/variable';
 import { matchMasters } from './engine/matchmaker';
 import { setNames } from './engine/edits';
@@ -145,6 +146,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
       const avar = Object.fromEntries(Object.entries(maps).map(([tag, rows]) => [tag, rows.filter(([u, d]) => u !== '' && d !== '').map(([u, d]) => [Number(u), Number(d)]).filter(([u, d]) => Number.isFinite(u) && Number.isFinite(d))]));
       const { project, report } = buildVariable(matched.projects, { axes: design.axes, locations: design.locations, defaultIndex: design.defaultIndex, instances: picked.map(s => ({ name: s.name, location: s.location })), family: fam, avar, layout: perMaster });
       // the unique ID of the default font belongs to that font
+      await readyForFont(project);
       const bytes = compileProject(setNames(project, { 3: uniqueName(project, getName(project.names, 6)) }));
       await onBuilt(bytes, { name: variableFamily(fam), sourceName: masters.map(m => m.entry.fileName).join(', ') });
       const lay = report.layout || {};

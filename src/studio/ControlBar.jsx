@@ -79,7 +79,7 @@ const OriginPicker = ({ value, onChange }) => {
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
-const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, onGlyphPatch, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null }) => {
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null }) => {
   const t = useT();
   // the bar has as many rows as it needs: what floats under it is told where it ends
   const barRef = useRef(null);
@@ -119,7 +119,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   const picked = sel ? pickedContours(sel) : [];
   const onePoint = sel && sel.size === 1 ? (() => { const [ci, pi] = parseKey([...sel][0]); const p = contours[ci]?.[pi]; return p ? { ci, pi, p } : null; })() : null;
   const keys = sel || new Set();
-  const img = g.meta?.image || null;
+  const img = picture; // the picture layer in hand (layers.js)
 
   const moveTo = (axis, v) => {
     if (!box) return;
@@ -279,10 +279,10 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       <>
         <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-200 shrink-0">{t('Picture')}</span>
         <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0">{t('Opacity')}
-          <input type="range" min={10} max={100} value={Math.round((img.opacity ?? 0.5) * 100)} onChange={(e) => onGlyphPatch({ image: { ...img, opacity: Number(e.target.value) / 100 } }, t('Picture opacity'), true)} className="w-20 accent-brand-600" />
+          <input type="range" min={10} max={100} value={Math.round((img.opacity ?? 0.5) * 100)} onChange={(e) => onPicture({ opacity: Number(e.target.value) / 100 }, t('Picture opacity'), true)} className="w-20 accent-brand-600" />
         </label>
-        <IconBtn icon={img.locked ? Lock : Unlock} label={img.locked ? 'Unlock the picture' : 'Lock the picture'} active={!!img.locked} onClick={() => onGlyphPatch({ image: { ...img, locked: !img.locked } }, img.locked ? t('Unlocked the picture') : t('Locked the picture'))} className="w-7 h-7" size={14} />
-        <IconBtn icon={img.hidden ? EyeOff : Eye} label={img.hidden ? 'Show the picture' : 'Hide the picture'} onClick={() => onGlyphPatch({ image: { ...img, hidden: !img.hidden } }, img.hidden ? t('Showed the picture') : t('Hid the picture'))} className="w-7 h-7" size={14} />
+        <IconBtn icon={img.lock ? Lock : Unlock} label={img.lock ? 'Unlock the picture' : 'Lock the picture'} active={!!img.lock} onClick={() => onPicture({ lock: !img.lock }, img.lock ? t('Unlocked the picture') : t('Locked the picture'))} className="w-7 h-7" size={14} />
+        <IconBtn icon={img.hide ? EyeOff : Eye} label={img.hide ? 'Show the picture' : 'Hide the picture'} onClick={() => onPicture({ hide: !img.hide }, img.hide ? t('Showed the picture') : t('Hid the picture'))} className="w-7 h-7" size={14} />
         <Sep />
         <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('Darker than this counts as ink')}>
           <input type="checkbox" checked={tab.traceAuto !== false} onChange={(e) => set({ traceAuto: e.target.checked })} className="accent-brand-600" />{t('Auto threshold')}
@@ -292,7 +292,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('Keep the rough edge of ink on paper instead of smoothing it')}><input type="checkbox" checked={!!tab.traceEdge} onChange={(e) => set({ traceEdge: e.target.checked })} className="accent-brand-600" />{t('Keep the ink’s edge')}</label>
         <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0"><input type="checkbox" checked={!!tab.traceInvert} onChange={(e) => set({ traceInvert: e.target.checked })} className="accent-brand-600" />{t('Light ink')}</label>
         <button type="button" disabled={tracing} onClick={onTrace} className="flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50 shrink-0"><ScanLine size={13} /> {tracing ? t('Tracing…') : t('Trace')}</button>
-        <IconBtn icon={Trash2} label="Remove the picture" onClick={() => onGlyphPatch({ image: undefined }, t('Removed the picture'))} className="w-7 h-7" size={14} />
+        <IconBtn icon={Trash2} label="Remove the picture" onClick={() => onPicture(null, t('Removed the picture'))} className="w-7 h-7" size={14} />
       </>
     ) : (
       <>

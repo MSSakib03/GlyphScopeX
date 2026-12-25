@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { resolveContours, compileProject } from './engine/project';
+import { readyForFont } from './engine/layerOps';
 import { contoursToPath } from './engine/outline';
 import { afterGesture } from './gesture';
 
@@ -22,6 +23,8 @@ const pathCache = new WeakMap();
 export const glyphPath = (p, gid) => {
   const g = p.glyphs[gid];
   if (!g) return '';
+  // (a glyph with layers is drawn as it goes into the font; that outline may come later, with the shape tools: kept by the outline)
+  if (g.meta?.layers && !g.components?.length) { const cs = resolveContours(p, gid); let d = pathCache.get(cs); if (d === undefined) { d = contoursToPath(cs, 0); pathCache.set(cs, d); } return d; }
   // composites depend on other glyphs, so they aren't cached
   if (!g.components?.length && pathCache.has(g)) return pathCache.get(g);
   const d = contoursToPath(resolveContours(p, gid), 0);
@@ -49,6 +52,7 @@ export const writeMs = (project) => project.glyphs.length / 8;
  * no longer make glyphs that were deleted here. Glyph numbers are those of the project.
  */
 export const shownFont = async (project) => {
+  await readyForFont(project);
   const buffer = compileProject(project);
   if (!project.raw?.GSUB || !project.glyphs.some((g, i) => g.removed && i)) return buffer;
   try {

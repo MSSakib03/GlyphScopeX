@@ -2,7 +2,8 @@
 // then folding panels (Transform, Layers, History). Each thing has this one place.
 
 import React, { memo, useMemo, useRef, useState } from 'react';
-import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2, Redo2, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, AlignCenterVertical, AlignCenterHorizontal, ChevronRight } from 'lucide-react';
+import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2, Redo2, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, AlignCenterVertical, AlignCenterHorizontal, ChevronRight, History } from 'lucide-react';
+import { layersOf, layerOfStep, restoreLayer } from '../fontlab/engine/layers';
 import { cn, plural } from '../utils/utils';
 import { inkBounds } from '../fontlab/engine/project';
 import { setOutline, setSpacing, renameGlyph, setUnicodes, transformGlyphs } from '../fontlab/engine/edits';
@@ -23,7 +24,7 @@ import { keysForCanvas } from './tools';
 import { setOwnWidth, shownAdvance } from './ghost';
 import { parseCodePoints } from './glyphSets';
 import { validGlyphName, GLYPH_NAME_RULE } from '../fontlab/engine/kerning';
-import { LayersPanel, AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
+import { AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
 import { findPoints, savePoints } from './savedPoints';
 import { Panel, IconBtn } from './ui';
 import { fieldCls, labelCls } from './styles';
@@ -240,20 +241,36 @@ const PointsSection = ({ project, apply, current, pointSel }) => {
 };
 
 /** The undo history: every step by name; click one to go back to just before it. */
-const HistoryPanel = ({ doc, undo, redo, jump }) => {
+/** The steps, each with the layer it changed in the letter at hand (when that letter has layers of its own): that layer alone can be put back. */
+const HistorySteps = ({ doc, jump, current, apply }) => {
+  const t = useT(); const steps = doc.past;
+  const layer = useMemo(() => steps.map((st, i) => {
+    if (current === null || current === undefined) return null;
+    const next = steps[i + 1]?.project || doc.project; const a = st.project.glyphs[current]; const b = next.glyphs[current];
+    if (!a || !b || a === b || !(a.meta?.layers || b.meta?.layers)) return null;
+    const id = layerOfStep(st.project, next, current); if (!id) return null;
+    const was = layersOf(a).find(l => l.id === id); const l = layersOf(b).find(x => x.id === id) || was;
+    return l ? { id, name: l.name, back: !!was } : null;
+  }), [steps, doc.project, current]);
+  return (
+    <ol className="max-h-64 overflow-y-auto custom-scrollbar text-xs -mx-1">
+      {steps.map((st, i) => (
+        <li key={`p${i}`} className="flex items-center">
+          <button type="button" onClick={() => jump(i)} title="Go back to just before this" className="flex-1 min-w-0 flex gap-2 px-1 py-0.5 rounded text-left hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"><span className="w-5 shrink-0 text-right text-gray-500 dark:text-gray-400 tabular-nums">{i + 1}</span><span className="truncate">{st.label}</span>{layer[i] && <span className="shrink-0 max-w-[40%] truncate text-[10px] text-gray-500 dark:text-gray-400" title={t('The layer this changed')}>{layer[i].name}</span>}</button>
+          {layer[i]?.back && <IconBtn icon={History} label={t('Put only the layer {name} back as it was before this', { name: layer[i].name })} onClick={() => apply((p) => restoreLayer(p, st.project, current, layer[i].id), t('Put the layer {name} back', { name: layer[i].name }))} className="w-5 h-5" size={11} />}
+        </li>
+      ))}
+      <li className="px-1 py-0.5 text-[11px] font-semibold text-brand-700 dark:text-brand-300">Now</li>
+      {doc.future.map((st, i) => <li key={`f${i}`} className="px-1 py-0.5 flex gap-2 text-gray-500 dark:text-gray-400 line-through"><span className="w-5" /><span className="truncate">{st.label}</span></li>)}
+    </ol>
+  );
+};
+const HistoryPanel = ({ doc, undo, redo, jump, current = null, apply }) => {
   const steps = doc.past;
   return (
     <Panel id="history" title="History" summary={steps.length ? steps[steps.length - 1].label : 'No changes yet'} defaultOpen={false}
       actions={<><IconBtn icon={Undo2} label="Undo" keys="Ctrl+Z" disabled={!steps.length} onClick={undo} className="w-6 h-6" size={13} /><IconBtn icon={Redo2} label="Redo" keys="Ctrl+Shift+Z" disabled={!doc.future.length} onClick={redo} className="w-6 h-6" size={13} /></>}>
-      {!steps.length && !doc.future.length ? <p className="text-xs text-gray-500 dark:text-gray-400">Changes you make are listed here. Click one to go back to just before it.</p> : (
-        <ol className="max-h-64 overflow-y-auto custom-scrollbar text-xs -mx-1">
-          {steps.map((st, i) => (
-            <li key={`p${i}`}><button type="button" onClick={() => jump(i)} title="Go back to just before this" className="w-full flex gap-2 px-1 py-0.5 rounded text-left hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"><span className="w-5 text-right text-gray-500 dark:text-gray-400 tabular-nums">{i + 1}</span><span className="truncate">{st.label}</span></button></li>
-          ))}
-          <li className="px-1 py-0.5 text-[11px] font-semibold text-brand-700 dark:text-brand-300">Now</li>
-          {doc.future.map((st, i) => <li key={`f${i}`} className="px-1 py-0.5 flex gap-2 text-gray-500 dark:text-gray-400 line-through"><span className="w-5" /><span className="truncate">{st.label}</span></li>)}
-        </ol>
-      )}
+      {!steps.length && !doc.future.length ? <p className="text-xs text-gray-500 dark:text-gray-400">Changes you make are listed here. Click one to go back to just before it.</p> : <HistorySteps doc={doc} jump={jump} current={current} apply={apply} />}
     </Panel>
   );
 };
@@ -355,7 +372,7 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
 };
 
 /** `shown` and `applyShown` are the font as the master picked on a text tab draws it, and a change made to that master. */
-const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, applyShown = null, undo, redo, jump, current, pointSel, setPointSel, gridSel: picked, onFontTab, topPanels, extraPanels, onOpenGlyph, onTrace }) => {
+const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, applyShown = null, undo, redo, jump, current, pointSel, setPointSel, gridSel: picked, onFontTab, topPanels, extraPanels, onOpenGlyph }) => {
   const project = doc.project;
   const seen = onFontTab || !shown ? project : shown; const applySeen = onFontTab || !applyShown ? apply : applyShown;
   const g = current !== null ? project.glyphs[current] : null; const sg = g && seen.glyphs[current];
@@ -393,13 +410,12 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
       </Panel>
       {(many || (sg && (sg.contours.length > 0 || sg.components?.length > 0))) && <TransformPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} />}
       {!onFontTab && sg?.contours.length > 0 && !sg.components?.length && setPointSel && <SelectionsPanel project={seen} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
-      {!onFontTab && g && <LayersPanel project={seen} apply={apply} current={current} onTrace={onTrace} />}
       {!onFontTab && g && <AnchorsPanel project={project} apply={apply} current={current} onMarks={onMarks} />}
       {!onFontTab && g && <GuidesPanel project={project} apply={apply} current={current} />}
       {!onFontTab && g && <PartsLibraryPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} />}
       {g && !many && current > 0 && <ColorPanel project={project} apply={apply} current={current} onOpenGlyph={onOpenGlyph} />}
       {extraPanels}
-      <HistoryPanel doc={doc} undo={undo} redo={redo} jump={jump} />
+      <HistoryPanel doc={doc} undo={undo} redo={redo} jump={jump} current={onFontTab ? null : current} apply={apply} />
     </div>
   );
 };

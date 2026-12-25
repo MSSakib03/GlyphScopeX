@@ -6,6 +6,7 @@ import { ChevronLeft, Combine, ArrowLeftRight } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural, isVariableFont } from '../utils/utils';
 import { compileProject, familyName, styleName, isVariable } from './engine/project';
+import { readyForFont } from './engine/layerOps';
 import { groupCharacters, matchHeight, matchScale, mergeFonts } from './engine/merge';
 import { glyphPath, hex, fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 import { getName } from './engine/tables/name';
@@ -112,6 +113,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
       try {
         const { subsetFont } = await import('../utils/hb');
         const { project, report } = await mergeFonts(a, bufferB, { take, scale, dy: Number(dy) || 0, parseCff, subsetFont });
+        await readyForFont(project);
         const face = new FontFace(`GSXJoin${Date.now()}`, compileProject(project));
         await face.load();
         if (cancelled) return;
@@ -133,6 +135,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
     try {
       const { subsetFont } = await import('../utils/hb');
       const { project, report } = await mergeFonts(a, bufferB, { take, scale, dy: Number(dy) || 0, family: family.trim() || joinedFamily(familyName(a), familyName(b)), parseCff, subsetFont });
+      await readyForFont(project);
       const bytes = compileProject(project);
       const map = gidOf(project);
       const both = shared.filter(cp => !keepA.has(cp)).map(cp => map.get(cp)).filter(g => g !== undefined);

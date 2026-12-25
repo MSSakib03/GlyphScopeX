@@ -3,6 +3,7 @@
 
 import { openProject, compileProject, isVariable, uniName, inkBounds } from './project';
 import { transformContours } from './outline';
+import { readyForFont } from './layerOps';
 import { setOS2, setNames, renameFamily } from './edits';
 import { getName } from './tables/name';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
@@ -103,6 +104,7 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
 
   // the second font cut down to what is taken, with the glyphs its shaping reaches
   // (rebuilt first: some fonts carry several character maps that disagree, and HarfBuzz may read the wrong one)
+  await readyForFont(bFull);
   const sub = await subsetFont(kernAsGposFile(compileProject(bFull)), { unicodes, glyphIds: [0], dropHinting: true, split: false }); // just the picked characters: the others are the first font's
   const b = await openProject(sub, { parseCff });
   const go = a.glyphs.length;

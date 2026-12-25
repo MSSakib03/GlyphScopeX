@@ -3,6 +3,7 @@
 // friends); `apply` records it as one step.
 
 import { followAll } from '../fontlab/engine/follow';
+import { layersLost } from '../fontlab/engine/layers';
 import { followSelections } from './savedPoints';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -349,11 +350,13 @@ export default function useProjectDoc() {
   const apply = useCallback((fn, label = 'Change', { record = true, merge = false } = {}) => {
     const d = docRef.current;
     if (!d) return false;
-    let next;
+    let next; let lost = [];
     // conjuncts built from letters and glyphs whose spacing is linked follow them, in the same undo step
-    try { next = fn(d.project); next = followSelections(d.project, followAll(d.project, next)); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return false; }
+    try { next = fn(d.project); if (next && next !== d.project) lost = layersLost(d.project, next); next = followSelections(d.project, followAll(d.project, next)); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return false; }
     if (!next || next === d.project) return false;
     put(withStep(d, next, fn, label, { record, merge, sel: selectionRef.current }));
+    // an outline that was replaced as a whole (traced again, pasted over, an action) has nothing left of the layers it had
+    if (lost.length) toast(lost.length === 1 ? `The layers of ${next.glyphs[lost[0]]?.name} became one: the outline was replaced.` : `The layers of ${lost.length} glyphs became one: their outlines were replaced.`, { id: 'layers-lost', duration: 6000 });
     return true;
   }, [put, docRef]);
   const undo = useCallback(() => change(undoStep), [change]);

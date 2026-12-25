@@ -1,0 +1,133 @@
+// The layer in hand, and how an edit of the letter on the canvas becomes an edit of that layer.
+//
+// The canvas works on the letter's whole outline (`glyph.contours`, point keys "contour:point"). A letter that
+// is one ink layer is edited as it always was (`setOutline`). With more layers every change of the outline is
+// made in a layer through `setContoursOfLayer` (layers.js), so the runs always add up; the functions here turn
+// what a tool made into that. Plain values in, plain values out.
+
+import { layersOf, canDrawOn, inkOf, setContoursOfLayer, onGlyph, pickable, shownContours } from '../fontlab/engine/layers';
+import { keyOf } from '../fontlab/editorOps';
+import { setOutline } from '../fontlab/engine/edits';
+import { masterAsProject } from '../fontlab/engine/masters';
+import { editMaster } from './commands';
+
+const inkLayers = (g) => layersOf(g).filter(l => l.kind === 'ink');
+
+/** The layer tools draw in when none was chosen: the top ink layer that can be drawn on, else the top ink layer. */
+export const defaultLayer = (g) => { const ink = inkLayers(g); return ink.findLast(canDrawOn) || ink[ink.length - 1] || null; };
+/** The layer in hand: the chosen one while it is there (ink or a sketch), else the default. */
+export const layerInHand = (g, chosen = null) => (g ? layersOf(g).find(l => l.id === chosen && (l.kind === 'ink' || l.kind === 'sketch')) || defaultLayer(g) : null);
+/** The picture in hand: the chosen one while it is there, else the top picture that is shown, else the top one. */
+export const pictureInHand = (g, chosen = null) => { const all = g ? layersOf(g).filter(l => l.kind === 'picture') : []; return all.find(l => l.id === chosen) || all.findLast(l => !l.hide) || all[all.length - 1] || null; };
+/** Why a layer takes no change now, in words; null when it does. */
+export const whyNot = (l) => (!l ? null : l.lock ? 'This layer is locked.' : l.hide ? 'This layer is hidden.' : null);
+/** Whether the letter is one ink layer and that one is in hand: then a change of its outline is a change of the letter, as it always was. */
+export const oneLayer = (g, l) => l?.kind === 'ink' && inkLayers(g).length === 1;
+
+const owns = new WeakMap(); // a glyph → layer id → the layer's contours in the letter's list
+/** What is drawn in a layer of the letter in view: the whole list itself when the layer holds all of it. */
+export const ownOf = (g, l) => {
+  if (!g || !l) return [];
+  if (l.kind !== 'ink') return l.contours || [];
+  if (l.start === 0 && l.end === g.contours.length) return g.contours;
+  const had = owns.get(g) || owns.set(g, new Map()).get(g);
+  if (!had.has(l.id)) had.set(l.id, g.contours.slice(l.start, l.end));
+  return had.get(l.id);
+};
+
+const sets = new WeakMap(); // a glyph → what of it can be taken hold of and what is shown
+const setsOf = (g) => {
+  let s = sets.get(g);
+  if (!s) {
+    const n = g.contours?.length || 0; const pick = pickable(g); const shown = shownContours(g);
+    s = { pick: pick.length === n ? null : new Set(pick), shown: shown.length === n ? null : new Set(shown) };
+    sets.set(g, s);
+  }
+  return s;
+};
+/** The contours (numbers) the pointer may take hold of; null when it may take all of them. */
+export const pickSet = (g) => (g ? setsOf(g).pick : null);
+/** The contours (numbers) that are drawn; null when all are. */
+export const shownSet = (g) => (g ? setsOf(g).shown : null);
+/** A list with only the contours of `set` in it, each at its own place (the others are empty): for hit tests that give numbers of the list. */
+export const only = (contours, set) => (set ? contours.map((c, i) => (set.has(i) ? c : [])) : contours);
+/** The point keys of a selection that may be held: those of contours in `set`. */
+export const heldKeys = (sel, set) => { if (!set || !sel.size) return sel; const out = [...sel].filter(k => set.has(Number(k.split(':')[0]))); return out.length === sel.size ? sel : new Set(out); };
+/** Every point of the contours in `set` (all of them when null). */
+export const keysIn = (contours, set) => { const out = new Set(); contours.forEach((c, ci) => { if (!set || set.has(ci)) c.forEach((_, pi) => out.add(keyOf(ci, pi))); }); return out; };
+
+/**
+ * A whole outline `to` that takes the place of `was` (the letter's contours in view), as a list for each ink layer
+ * that changes. A contour that is still the same one stays in its layer; with as many contours as before the rest
+ * were changed where they stood; else one that stands where contours went takes the first of their places, and a
+ * new one goes to the layer in hand (`hand`).
+ * @returns {Map<string, object[][]>} layer id → its contours now
+ */
+export const spreadOutline = (g, was, to, hand = null) => {
+  const ink = inkLayers(g); const layerOfOld = []; ink.forEach((l) => { for (let j = l.start; j < l.end; j++) layerOfOld[j] = l.id; });
+  const top = ink[ink.length - 1]?.id ?? null; const into = ink.some(l => l.id === hand) ? hand : top;
+  const at = new Map(was.map((c, j) => [c, j])); const used = new Set();
+  const from = to.map((c) => { const j = at.get(c); if (j === undefined || used.has(j)) return -1; used.add(j); return j; });
+  const ids = from.map(j => (j >= 0 ? layerOfOld[j] : null));
+  if (to.length === was.length) ids.forEach((id, k) => { if (!id) ids[k] = layerOfOld[k] ?? into; });
+  else {
+    ids.forEach((id, k) => {
+      if (id) return;
+      let a = -1; for (let i = k - 1; i >= 0; i--) if (from[i] >= 0) { a = from[i]; break; }
+      let b = was.length; for (let i = k + 1; i < to.length; i++) if (from[i] >= 0) { b = from[i]; break; }
+      let gone = -1; for (let j = a + 1; j < b; j++) if (!used.has(j)) { gone = j; break; }
+      if (gone >= 0) { used.add(gone); ids[k] = layerOfOld[gone] ?? into; } else ids[k] = into;
+    });
+  }
+  const out = new Map();
+  ink.forEach((l) => {
+    const list = to.filter((_, k) => ids[k] === l.id);
+    if (list.length !== l.n || list.some((c, i) => c !== was[l.start + i])) out.set(l.id, list);
+  });
+  return out;
+};
+
+/** The first of these layers that takes no change now (locked or hidden), or null. */
+export const closedAmong = (g, ids) => layersOf(g).find(l => ids.includes(l.id) && !canDrawOn(l)) || null;
+
+/**
+ * The project after the layer `id` of glyph `gid` was changed. `next`: the layer's new contours, or how to make
+ * them from the ones it has by then. `master`: the master in view when it is not the main one. `p` is the project
+ * itself, never a master's view of it.
+ */
+export const editLayer = (p, gid, id, next, { master = null } = {}) => onGlyph(p, gid, (g) => {
+  const l = layersOf(g).find(x => x.id === id); if (!l || !canDrawOn(l)) return g;
+  const own = inkOf(g, id, { master }); const to = typeof next === 'function' ? next(own) : next;
+  return !to || to === own ? g : setContoursOfLayer(g, id, to, { master });
+});
+/** The project after several layers of a glyph got new contours (`lists`: layer id → contours, from `spreadOutline`). */
+export const editLayers = (p, gid, lists, { master = null } = {}) => onGlyph(p, gid, (g) => { let out = g; lists.forEach((cs, id) => { out = setContoursOfLayer(out, id, cs, { master }); }); return out; });
+
+/** The glyph as the canvas shows it: the main master's, or the one of the master in view. */
+export const viewOf = (p, gid, master = null) => (master ? masterAsProject(p, master) : p).glyphs[gid];
+/**
+ * The project after the outline in view of glyph `gid` became what `make(contours, glyph)` gives, from the letter
+ * as it is by then. A letter that is one ink layer is changed as it always was (`setOutline`, in the master in
+ * view); else the change is made layer by layer. Nothing changes when it would reach a layer that is locked or hidden
+ * (`refused` is told which).
+ */
+export const outlineEdit = (p, gid, make, { master = null, hand = null, refused = null } = {}) => {
+  const vg = viewOf(p, gid, master); if (!vg) return p;
+  const next = make(vg.contours, vg); if (!next || next === vg.contours) return p;
+  const l = layerInHand(vg, hand);
+  if (oneLayer(vg, l)) { if (!canDrawOn(l)) { refused?.(l); return p; } const fn = (q) => setOutline(q, gid, { contours: next }); return master ? editMaster(p, master, fn).project : fn(p); }
+  const lists = spreadOutline(vg, vg.contours, next, l?.id);
+  const closed = closedAmong(vg, [...lists.keys()]); if (closed) { refused?.(closed); return p; }
+  return editLayers(p, gid, lists, { master });
+};
+/** Where the layer in hand lies in the letter's list: { start, end }; null for a sketch. */
+export const runInHand = (g, chosen = null) => { const l = layerInHand(g, chosen); return l?.kind === 'ink' ? { start: l.start, end: l.end } : null; };
+
+/** The glyphs a line of letters names: characters, and names written with a slash (/a.alt). */
+export const glyphsNamed = (p, text) => {
+  const byCode = new Map(); const byName = new Map();
+  p.glyphs.forEach((g, i) => { if (g.removed) return; byName.set(g.name, i); g.unicodes.forEach((cp) => { if (!byCode.has(cp)) byCode.set(cp, i); }); });
+  const out = []; const rest = text.replace(/\/([^\s/]+)/g, (_, name) => { if (byName.has(name)) out.push(byName.get(name)); return ' '; });
+  [...rest].forEach((ch) => { const i = /\s/.test(ch) ? undefined : byCode.get(ch.codePointAt(0)); if (i !== undefined) out.push(i); });
+  return [...new Set(out)];
+};

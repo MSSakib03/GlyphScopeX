@@ -9,6 +9,7 @@ import { transformContours } from './outline';
 import { VariationModel, normalize, supportScalar, buildVariable, AXIS_NAMES } from './variable';
 import { matchContours } from './matchmaker';
 import { removeOverlapsIn } from './pathops';
+import { forFont } from './layerOps';
 import { withRules } from './rules';
 import { placesThere, readFontAnchors, readLigAnchors } from './anchors';
 import { ALL_PAIRS, plainTable, readKerning } from './varLayout';
@@ -445,7 +446,7 @@ const joinedInMasters = (p, gids) => {
  * @returns {{ project, report }}
  */
 export const buildFromMasters = (made, { family = variableFamily(familyName(made)) } = {}) => {
-  const p = withoutAxes(made);
+  const p = forFont(withoutAxes(made)); // (what the layers make together, in every master)
   const info = mastersOf(p);
   if (!info.masters.length) throw new Error('Add a second master first.');
   const projects = masterProjects(p); let layouts = null;
