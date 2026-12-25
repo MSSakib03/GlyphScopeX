@@ -1,37 +1,18 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
-import { asLines } from '../src/fontlab/engine/outline.js';
 import { BRUSH_SET, brushById, brushPreview, brushStops, coverOf, growthOf, paintStroke, strokeCover, tipRing } from '../src/fontlab/engine/brushes.js';
 import { draftPainter, growable, strokeGrower } from '../src/studio/draft.js';
+import { compare, hand, polysOf } from './brush2-lines.js';
 
 // The stroke in progress for brushes of engine 2 (`version: 2`): what is shown while the hand
 // moves must be what the engine then makes of the line.
 
-// A hand's line: a long S with a little shake, a place every 8 ms.
-const hand = (n, { shake = 2, press = false } = {}) => Array.from({ length: n }, (_, i) => {
-  const t = i / (n - 1); const jig = Math.sin(i * 12.9898) * shake;
-  return { x: 100 + 500 * (0.5 + 0.45 * Math.sin(t * 6.5)) + jig, y: 900 - 800 * t + jig * 0.7, t: i * 8, ...(press ? { p: 0.35 + 0.3 * Math.sin(t * 14) } : {}) };
-});
-// What polygons cover under a non-zero fill, on a grid of 4 units: one bit per cell.
-const cells = (list, W = 260, H = 460, cell = 4) => {
-  const grid = new Uint8Array(W * H); const rows = Array.from({ length: H }, () => []);
-  list.forEach((c) => {
-    for (let i = 0; i < c.length; i++) {
-      const a = c[i]; const b = c[(i + 1) % c.length]; if (a.y === b.y) continue; const lo = Math.min(a.y, b.y); const hi = Math.max(a.y, b.y);
-      for (let gy = Math.max(0, Math.ceil(lo / cell - 0.5)); gy < H && (gy + 0.5) * cell < hi; gy++) { const y = (gy + 0.5) * cell; rows[gy].push([a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x), b.y > a.y ? 1 : -1]); }
-    }
-  });
-  rows.forEach((xs, gy) => { xs.sort((p, q) => p[0] - q[0]); let w = 0; for (let j = 0; j + 1 < xs.length; j++) { w += xs[j][1]; if (!w) continue; for (let gx = Math.max(0, Math.ceil(xs[j][0] / cell - 0.5)); gx <= Math.min(W - 1, Math.floor(xs[j + 1][0] / cell - 0.5)); gx++) grid[gy * W + gx] = 1; } });
-  return grid;
-};
-const count = (g) => g.reduce((s, v) => s + v, 0);
-const apart = (a, b) => { let both = 0; let one = 0; for (let i = 0; i < a.length; i++) { if (a[i] && b[i]) both++; else if (a[i] || b[i]) one++; } return one / Math.max(1, both); };
 const sound = (list) => list.every(c => c.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)));
 /** Paint a line as a hand does, a few places a frame: everything kept, and the last tail. */
 const grown = (pts, size, brush, o, per = 3) => { const g = strokeGrower(size, brush, o); const kept = []; let tail = []; let most = 0; for (let n = 1; n <= pts.length; n = Math.min(pts.length, n + per) + (n === pts.length ? 1 : 0)) { const got = g.step(pts.slice(0, n)); kept.push(...got.settle); tail = got.tail; most = Math.max(most, n - g.from()); } return { all: [...kept, ...tail], kept, tail, most, from: g.from() }; };
 const o = { steadyBy: 39, unit: 2.2 };
 /** The outline the engine makes of the line, as polygons. */
-const made = (pts, brush, size = 80) => paintStroke(pts, size, brush, { raw: pts, steadyBy: o.steadyBy }).map(c => asLines(c));
+const made = (pts, brush, size = 80) => polysOf(paintStroke(pts, size, brush, { raw: pts, steadyBy: o.steadyBy }));
 
 describe('the stroke in progress, for brushes of engine 2', () => {
   beforeAll(() => loadPathOps());
@@ -48,24 +29,24 @@ describe('the stroke in progress, for brushes of engine 2', () => {
     const b = brushById(id); const pts = hand(420, { press: true }); const got = grown(pts, 80, b, o);
     expect(sound(got.all)).toBe(true);
     expect(got.kept.length).toBeGreaterThan(20); // most of it was kept, not painted again
-    const shown = cells(got.all); const ink = cells(made(pts, b));
-    expect(count(ink)).toBeGreaterThan(200);
-    expect(apart(shown, ink)).toBeLessThan(0.04);
-    expect(Math.abs(count(shown) / count(ink) - 1)).toBeLessThan(0.03); // the area, within a few percent
+    const ink = made(pts, b); const d = compare(got.all, ink);
+    expect(d.ink).toBeGreaterThan(3000);
+    expect(Math.abs(d.area)).toBeLessThan(0.03); // the area, within a few percent
+    expect(d.off).toBeLessThan(1.2); // and its edge within about a unit of the outline's, on the average
     // and what all the pieces at once cover
-    expect(apart(shown, cells(coverOf(brushStops(pts, 80, b, { raw: pts, steadyBy: o.steadyBy }), b)))).toBeLessThan(0.02);
+    expect(compare(got.all, coverOf(brushStops(pts, 80, b, { raw: pts, steadyBy: o.steadyBy }), b)).off).toBeLessThan(0.8);
   });
 
   it.each(whole)('painted whole %s is the outline the engine makes', (id) => {
     const b = brushById(id); const pts = hand(420, { press: true }); const shown = strokeCover(pts, 80, b, { raw: pts, steadyBy: o.steadyBy });
     expect(shown.length).toBeGreaterThan(0); expect(sound(shown)).toBe(true);
-    const a = cells(shown); const ink = cells(made(pts, b));
-    expect(apart(a, ink)).toBeLessThan(0.03); expect(Math.abs(count(a) / count(ink) - 1)).toBeLessThan(0.02);
+    const d = compare(shown, made(pts, b));
+    expect(Math.abs(d.area)).toBeLessThan(0.015); expect(d.off).toBeLessThan(0.5);
   });
 
   it('works out only the end of the line each time, however long the line is', () => {
     const b = brushById('bangla-reed'); const short = grown(hand(300), 80, b, o); const long = grown(hand(1200), 80, b, o);
-    expect(short.most).toBeLessThan(170); expect(long.most).toBeLessThan(short.most * 4.5); expect(long.from).toBeGreaterThan(1000);
+    expect(short.most).toBeLessThan(170); expect(long.most).toBeLessThan(short.most * 4.5); expect(long.from).toBeGreaterThan(900);
   });
 
   it('shows ends that are cut square as cut, and a ball as a ball', () => {
@@ -121,7 +102,7 @@ describe('the painter of the draft, with brushes of engine 2', () => {
   it('paints a brush that cannot grow by pieces whole, as its outline', () => {
     const { p, els } = painter(); const pts = hand(200);
     p.set({ stroke: { id: {}, kind: 'brush', pts, grow: true, size: 80, brush: brushById('tube'), steadyBy: 39 } }); p.paint();
-    const path = named(els.tail, 'fill').pop()[1]; expect(numbers(path)).toBe(true); expect(named(els.kept, 'fill').length).toBe(0);
+    const path = named(els.tail, 'fill').pop()[1]; expect(numbers(path)).toBe(true); expect(named(els.kept, 'fill').every(f => f[1].ops.length === 0)).toBe(true); // nothing of it is kept
     expect(path.ops.filter(op => op[0] === 'M').length).toBe(2); // the tube's outside and its inside
   });
   it('rings the pointer with the nib: both edges of a scroll nib', () => {

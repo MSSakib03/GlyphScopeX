@@ -25,3 +25,34 @@ import { asLines, signedArea } from '../src/fontlab/engine/outline.js';
 /** The area of contours with their curves followed (holes count against it). */
 export const inkArea = (cs) => Math.abs(cs.reduce((s, c) => s + signedArea(asLines(c)), 0));
 export const pointsIn = (cs) => cs.reduce((s, c) => s + c.length, 0);
+
+// --- comparing what two outlines cover ---
+/** A long S as a hand draws it, with a little shake, a place every 8 ms; `press` adds a stylus's pressure. */
+export const hand = (n = 420, { shake = 2, press = false } = {}) => Array.from({ length: n }, (_, i) => {
+  const t = i / (n - 1); const jig = Math.sin(i * 12.9898) * shake;
+  return { x: 100 + 500 * (0.5 + 0.45 * Math.sin(t * 6.5)) + jig, y: 900 - 800 * t + jig * 0.7, t: i * 8, ...(press ? { p: 0.35 + 0.3 * Math.sin(t * 14) } : {}) };
+});
+/** What polygons ([{ x, y }]) cover under a non-zero fill: for each level line, one unit apart, the stretches that are inked. */
+export const spansOf = (list, H = 1100) => {
+  const rows = Array.from({ length: H }, () => []);
+  list.forEach((c) => {
+    for (let i = 0; i < c.length; i++) {
+      const a = c[i]; const b = c[(i + 1) % c.length]; if (a.y === b.y) continue; const lo = Math.min(a.y, b.y); const hi = Math.max(a.y, b.y);
+      for (let gy = Math.max(0, Math.ceil(lo - 0.37)); gy < H && gy + 0.37 < hi; gy++) { const y = gy + 0.37; rows[gy].push([a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x), b.y > a.y ? 1 : -1]); }
+    }
+  });
+  return rows.map((xs) => { xs.sort((p, q) => p[0] - q[0]); const out = []; let w = 0; for (let j = 0; j + 1 < xs.length; j++) { w += xs[j][1]; if (w && xs[j + 1][0] > xs[j][0]) { if (out.length && out[out.length - 1][1] >= xs[j][0]) out[out.length - 1][1] = xs[j + 1][0]; else out.push([xs[j][0], xs[j + 1][0]]); } } return out; });
+};
+/** The area of what `spansOf` found. */
+export const spanArea = (g) => g.reduce((s, row) => s + row.reduce((t, v) => t + v[1] - v[0], 0), 0);
+/** The area that only one of two covers. */
+export const spanApart = (A, B) => { let both = 0; A.forEach((ra, y) => { const rb = B[y]; ra.forEach(([a0, a1]) => { for (let k = 0; k < rb.length && rb[k][0] < a1; k++) both += Math.max(0, Math.min(a1, rb[k][1]) - Math.max(a0, rb[k][0])); }); }); return spanArea(A) + spanArea(B) - 2 * both; };
+/** How long the edges of polygons are, together. */
+export const edgeLength = (list) => list.reduce((s, c) => s + c.reduce((t, p, i) => t + Math.hypot(p.x - c[(i + 1) % c.length].x, p.y - c[(i + 1) % c.length].y), 0), 0);
+/** Contours as polygons, their curves followed. */
+export const polysOf = (cs) => cs.map(c => asLines(c));
+/**
+ * How far two shapes are apart: `area` the difference of their areas as a share of the second, `off` the
+ * mean distance between their edges in units (the area only one covers, over the length of the edge).
+ */
+export const compare = (polysA, polysB) => { const A = spansOf(polysA); const B = spansOf(polysB); const b = spanArea(B); return { area: spanArea(A) / (b || 1) - 1, off: spanApart(A, B) / (edgeLength(polysB) || 1), ink: b }; };
