@@ -678,21 +678,66 @@ const outlineOne = (fr, size, rec, opts) => {
   return [got.c, ...(rec.hairs && total > size * 4 ? streaks(fr, rec.hairs, size, tol) : [])];
 };
 
-/** The nib at places along the line, as hulls of each two neighbours: what the first engine joined, and what the preview shows. */
-const hullsOf = (fr, size) => {
-  const gap = size * 0.12; const tips = []; let last = -Infinity;
-  fr.forEach((q, i) => {
-    if (i && i < fr.length - 1 && !q.corner && !fr[i + 1].corner && q.s - last < gap) return; last = q.s;
-    const c = Math.cos(q.th); const s = Math.sin(q.th);
-    tips.push(nibOutline(q.shape, 0.4).map(p => ({ x: q.x + q.ox + q.a * (p.x * c - p.y * s), y: q.y + q.oy + q.a * (p.x * s + p.y * c) })));
-  });
-  return tips.length === 1 ? [hullOf(tips[0])] : tips.slice(1).map((t, i) => hullOf([...tips[i], ...t]));
+/** The nib at a place of the walk, as a polygon. */
+const tipOf = (q) => { const c = Math.cos(q.th); const s = Math.sin(q.th); return nibOutline(q.shape, 0.4).map(p => ({ x: q.x + q.ox + q.a * (p.x * c - p.y * s), y: q.y + q.oy + q.a * (p.x * s + p.y * c) })); };
+/** A polygon cut by the line through `a` across `n`: what lies on the side `n` points to goes. */
+const clipTo = (poly, a, n) => {
+  const out = []; const over = (p) => (p.x - a.x) * n.x + (p.y - a.y) * n.y;
+  poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length]; const dp = over(p); const dq = over(q); if (dp <= 0) out.push(p); if ((dp < 0 && dq > 0) || (dp > 0 && dq < 0)) { const t = dp / (dp - dq); out.push({ x: lerp(p.x, q.x, t), y: lerp(p.y, q.y, t) }); } });
+  return out;
 };
+const discOf = (c, rad, m = 20) => Array.from({ length: m }, (_, i) => ({ x: c.x + rad * Math.cos((TAU * i) / m), y: c.y + rad * Math.sin((TAU * i) / m) }));
+/** What the shape of an end does to the nib's polygons near it: { cut: [a place, the side that goes] or null, more: polygons the end adds }. As `capOf` closes it. */
+const endShape = (end, q, T, size) => {
+  const c = { x: q.x + q.ox, y: q.y + q.oy }; const a = { x: c.x + q.L.px, y: c.y + q.L.py }; const b = { x: c.x + q.R.px, y: c.y + q.R.py }; const wide = dist(a, b); const kind = end.kind;
+  if (kind === 'ball') { const rad = (end.size || 1.6) * Math.max(wide / 2, 1.5); return { cut: null, more: rad > 2 ? [discOf(c, rad)] : [] }; }
+  if (q.a < Math.max(2.3, size * 0.035) || wide < 2.6) return { cut: null, more: [] };
+  const chord = () => { const u = unit(b.x - a.x, b.y - a.y); const n = { x: -u.y, y: u.x }; return n.x * T.x + n.y * T.y < 0 ? { x: -n.x, y: -n.y } : n; };
+  if (kind === 'flat' || kind === 'flare') return { cut: [a, chord()], more: [] };
+  if (kind === 'cut') {
+    const deg = end.angle ?? q.th / RAD; let u = { x: Math.cos(deg * RAD), y: Math.sin(deg * RAD) }; let nc = { x: -u.y, y: u.x }; if (nc.x * T.x + nc.y * T.y < 0) nc = { x: -nc.x, y: -nc.y };
+    if (nc.x * T.x + nc.y * T.y < 0.34) { const side = Math.sign(cross(T.x, T.y, u.x, u.y)) || 1; const w = 20 * RAD * side; u = { x: T.x * Math.cos(w) - T.y * Math.sin(w), y: T.x * Math.sin(w) + T.y * Math.cos(w) }; nc = { x: -u.y, y: u.x }; if (nc.x * T.x + nc.y * T.y < 0) nc = { x: -nc.x, y: -nc.y }; }
+    return { cut: [c, nc], more: [] };
+  }
+  if (kind === 'round' && (q.shape.core.length > 1 || Math.abs(q.shape.rx - q.shape.ry) > 0.02)) return { cut: [a, chord()], more: [discOf({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, wide / 2)] };
+  return { cut: null, more: [] };
+};
+/**
+ * The nib at places along the walk, for joining or showing piece by piece: [{ x, y, s, tips: a polygon
+ * for each tine, more: polygons an end adds }]. `walks`: the walk of each tine (the same places).
+ */
+const stopsOf = (walks, size, rec) => {
+  const fr = walks[0]; const n = fr.length; const gap = size * 0.12; const out = []; let last = -Infinity;
+  fr.forEach((q, i) => {
+    if (i && i < n - 1 && !q.corner && !fr[i + 1].corner && q.s - last < gap) return; last = q.s;
+    out.push({ x: q.x, y: q.y, s: q.s, tips: walks.map(w => tipOf(w[i])), more: [] });
+  });
+  if (fr.ring || n < 2) return out;
+  // the ends' own shapes: a straight cut takes away what the nib would paint beyond it, a ball is added
+  [[0, rec.ends.entry, -1], [n - 1, rec.ends.exit, 1]].forEach(([i, end, way]) => {
+    if (end.kind === 'nib' || end.kind === 'taper' || end.kind === 'point' || end.kind === 'hook' || end.kind === 'blob') return;
+    walks.forEach((w, t) => {
+      const q = w[i]; const { cut, more } = endShape(end, q, { x: way * q.tx, y: way * q.ty }, size); const at = i ? out[out.length - 1] : out[0];
+      if (cut) out.forEach((o) => { if (Math.abs(o.s - q.s) < q.a * 2.4) o.tips[t] = clipTo(o.tips[t], cut[0], cut[1]); });
+      at.more.push(...more);
+    });
+  });
+  return out;
+};
+/** What the nib covers from each stop to the next: a list of convex polygons for each stop but the last (for one stop alone: one list). */
+export const stopSteps = (stops) => {
+  const full = (l) => l.filter(c => c.length > 2);
+  if (stops.length < 2) return stops.map(o => full([...o.tips.map(hullOf), ...o.more]));
+  return stops.slice(1).map((o, i) => full([...o.tips.map((t, k) => hullOf([...stops[i].tips[k], ...t])), ...(i ? [] : stops[0].more), ...o.more]));
+};
+/** The hulls of each two neighbouring places: what the first engine joined, and what is shown while a stroke is drawn. */
+const hullsOf = (fr, size, rec) => stopSteps(stopsOf([fr], size, rec)).flat();
 
 const PLAIN_ENDS = { entry: { kind: 'nib' }, exit: { kind: 'nib' } };
+const dotFrame = (at, size, rec, opts, tine, way = { x: 1, y: 0 }) => framesOf([{ x: at.x, y: at.y, tx: way.x, ty: way.y, s: 0, corner: false }], size, { ...rec, moves: rec.moves.filter(m => m.from === 'pressure' || m.from === 'tilt' || m.from === 'twist'), ends: PLAIN_ENDS, side: 'both' }, { raw: opts.raw, nibs: opts.nibs, tine })[0];
 /** The nib set down once at a place, as a contour. `way`: the direction the stroke has there. */
 const dotOf = (at, size, rec, opts, tine = -1, way = { x: 1, y: 0 }) => {
-  const q = framesOf([{ x: at.x, y: at.y, tx: way.x, ty: way.y, s: 0, corner: false }], size, { ...rec, moves: rec.moves.filter(m => m.from === 'pressure' || m.from === 'tilt' || m.from === 'twist'), ends: PLAIN_ENDS, side: 'both' }, { raw: opts.raw, nibs: opts.nibs, tine })[0];
+  const q = dotFrame(at, size, rec, opts, tine, way);
   return closed(fitMarked(edgeAt(q, Math.PI, -Math.PI), opts.tolerance, size), false)?.c || null;
 };
 
@@ -724,7 +769,7 @@ const strokeParts = (line, size, rec, opts) => {
   tines.forEach((t) => {
     const fr = walk(line, size, rec, opts, t); if (!fr) return;
     let why = ''; let tried = null; const cs = outlineOne(fr, size, rec, { ...opts, why: (w, c) => { why = w; tried = c || null; } });
-    parts.push(cs ? { contours: cs } : { hulls: hullsOf(fr, size), why, ...(opts.debug && tried ? { tried } : {}) });
+    parts.push(cs ? { contours: cs } : { hulls: hullsOf(fr, size, rec), why, ...(opts.debug && tried ? { tried } : {}) });
   });
   return parts;
 };
@@ -767,14 +812,48 @@ export const paintNib = (points, size, rec, { raw = points, steadyBy = 0, tolera
   return { parts, overlap: tines.length > 1 };
 };
 
-/** The hulls a brush covers along a line, for a quick picture of the stroke while it is drawn. */
-export const strokeHulls = (points, size, rec, { raw = points, steadyBy = 0, tolerance = 1.5, nibs = null } = {}) => {
+// --- the stroke while it is being drawn ---------------------------------------------------------------------
+
+/**
+ * The stops of a nib along a line (see `stopsOf`): where the nib is and what it covers there. With
+ * `stopSteps` they give the stroke as convex pieces in the order it was drawn, so that a preview
+ * can keep the pieces it has painted and work out only the newest ones.
+ */
+export const nibStops = (points, size, rec, { raw = points, steadyBy = 0, tolerance = 1.5, nibs = null } = {}) => {
   const opts = { raw, tolerance, nibs: nibs ? cleanNibs(nibs) : null };
   const got = lineOf(points, size, steadyBy); if (!got || !(size > 0)) return [];
   const tines = rec.nib.tines > 1 ? Array.from({ length: rec.nib.tines }, (_, i) => i) : [-1];
-  const line = got.dot ? [got.dot, { x: got.dot.x + 0.01, y: got.dot.y }] : withHooks(got.line, size, rec.ends);
-  return tines.flatMap((t) => { const fr = walk(line, size, rec, opts, t); return fr ? hullsOf(fr, size) : []; });
+  if (got.dot) return [{ x: got.dot.x, y: got.dot.y, s: 0, tips: tines.map(t => tipOf(dotFrame(got.dot, size, rec, opts, t))), more: [] }];
+  const line = withHooks(got.line, size, rec.ends); const walks = tines.map(t => walk(line, size, rec, opts, t));
+  return walks.some(w => !w) ? [] : stopsOf(walks, size, rec);
 };
+/** The hulls a brush covers along a line, for a quick picture of the stroke while it is drawn. */
+export const strokeHulls = (points, size, rec, opts = {}) => stopSteps(nibStops(points, size, rec, opts)).flat();
+
+/**
+ * What a brush paints along a line as polygons for a non-zero fill, with no path joiner: the very
+ * outline `paintNib` gives (curves as short stretches, holes running the other way) and, where a
+ * stroke runs over itself, the hulls that would be joined.
+ */
+export const strokePolys = (points, size, rec, opts = {}) => paintNib(points, size, rec, opts).parts.flatMap(p => (p.contours ? p.contours.map(c => flat(c, 8)) : p.hulls.map(h => [...h].reverse())));
+
+/** The nib alone, as it is set down: a polygon for each tine round (0, 0). `turn`: where a stylus leans, for a nib that follows it. */
+export const nibRing = (rec, size, turn = null) => {
+  const tines = rec.nib.tines > 1 ? Array.from({ length: rec.nib.tines }, (_, i) => i) : [-1];
+  const one = { ...rec, moves: turn == null ? [] : rec.moves.filter(m => m.from === 'tilt') }; Object.defineProperty(one, 'nibKey', { value: rec.nibKey, enumerable: false });
+  return tines.map(t => tipOf(dotFrame({ x: 0, y: 0 }, size, one, { raw: turn == null ? [] : [{ x: 0, y: 0, turn }], nibs: null }, t)));
+};
+
+/**
+ * Whether a stroke of this brush can be shown piece by piece while it grows: what lies further back
+ * than its ends reach must not change any more. Not so where the pace or the share of the whole
+ * stroke is read, for a rough edge, parted hairs, a broken or hollow line and a headline's own weight.
+ */
+export const growsByPieces = (rec) => !rec.rough && !rec.hairs && rec.stamp == null && !rec.hollow && !rec.matra && !rec.motif
+  && !rec.moves.some(m => ['speed', 'part', 'done', 'left'].includes(m.from) || (m.from === 'pressure' && m.synth))
+  && (rec.follow >= 1 || rec.nib.shape === 'ellipse' || (rec.nib.shape === 'rect' && !rec.nib.pinch && !rec.nib.slant));
+/** How far along the line a change of the hand is felt in the nib, in brush sizes. */
+export const nibReach = (rec) => Math.max(0.5, rec.calm || 0, ...rec.moves.map(m => m.damp || 0));
 
 /**
  * The mark of the nib pulled once across its own edge, by the length of the edge: the dot that

@@ -21,7 +21,7 @@ import { MOTIFS, patternAlong, patternPieces } from './motifs';
 import { boundsOfContours, contoursToPath } from './outline';
 // brush engine 2 (see the end of this file)
 import { BRUSH_GROUPS, BRUSH_SET, brushById, cleanRecord, isNewBrush, readBrush } from './brushSet';
-import { nibDot, paintNib, strokeHulls } from './strokeOutline';
+import { growsByPieces, nibDot, nibReach, nibRing, nibStops, paintNib, stopSteps, strokeHulls, strokePolys } from './strokeOutline';
 
 export const PLAIN = { thin: 100, angle: 0, edge: 100, turn: 'stay', pressure: 0, feel: 0, least: 15, speed: 0, swell: 0, start: 0, end: 0, rough: 0, cap: 'round' };
 export const BRUSHES = [
@@ -136,6 +136,7 @@ const noise = (x, seed) => { const h = (n) => { const v = Math.sin(n * 127.1 + s
  * @param raw  the hand's own line, with what the stylus said: { x, y, p (0–1, or null), t (ms), turn (degrees) }
  */
 export const brushStops = (points, size, brush, { raw = points, steadyBy = 0 } = {}) => {
+  if (isNewBrush(brush)) return nibStops(points, size, readBrush(brush), { raw, steadyBy }); // brush engine 2: the stops carry the nib's own polygons
   const b = cleanBrush(brush); const thin = b.thin / 100;
   const given = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6);
   if (!given.length || size <= 0) return [];
@@ -209,11 +210,13 @@ const hull = (pts) => {
 const pieces = (stops, edge) => { const tips = stops.map(s => tipAt(s, edge)); return tips.length === 1 ? [hull(tips[0])] : tips.slice(1).map((t, i) => hull([...tips[i], ...t])); };
 
 /** What the tip covers between each stop and the next: polygons that overlap ([{ x, y }]), for a preview painted piece by piece. */
-export const coverOf = (stops, brush) => pieces(stops, cleanBrush(brush).edge);
+export const coverOf = (stops, brush) => (isNewBrush(brush) ? stopSteps(stops).flat() : pieces(stops, cleanBrush(brush).edge));
+/** The same, kept apart: for each stop but the last the polygons from it to the next (for one stop alone: one list). */
+export const coverSteps = (stops, brush) => (isNewBrush(brush) ? stopSteps(stops) : pieces(stops, cleanBrush(brush).edge).map(c => [c]));
 /** An SVG path of the stroke while it is being painted (non-zero fill): quick, not yet an outline. */
 export const brushPreview = (points, size, brush, { raw, steadyBy = 0, x = 0, y = 0, scale = 1, flip = true, shapeOf = null } = {}) => {
   const b = cleanBrush(brush);
-  if (isNewBrush(b)) return hullPath(strokeHulls(points, size, readBrush(b), { raw: raw || points, steadyBy }), x, y, scale, flip); // brush engine 2
+  if (isNewBrush(b)) return hullPath(strokePolys(points, size, readBrush(brush), { raw: raw || points, steadyBy }), x, y, scale, flip); // brush engine 2: the outline it will have
   if (b.motif) return contoursToPath(patternAlong(steadyBy && points.length > 2 ? steady(points, steadyBy) : points, size, b, { shapeOf }).map(c => c.map(p => ({ ...p, x: x + p.x * scale, y: y + p.y * scale * (flip ? -1 : 1) }))), 1);
   return pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge).map(c => `M${c.map(p => `${(x + p.x * scale).toFixed(1)} ${(y + p.y * scale * (flip ? -1 : 1)).toFixed(1)}`).join('L')}Z`).join('');
 };
@@ -273,7 +276,7 @@ const joinHulls = (hulls, tolerance) => {
  * needed only where the stroke runs over itself or the nib is split.
  */
 export const paintStrokeNew = (points, size, brush, { raw, steadyBy = 0, tolerance = 1.5, nibs = null } = {}) => {
-  const b = cleanBrush(brush); const rec = isNewBrush(b) ? readBrush(b) : readBrush(b, b);
+  const b = isNewBrush(brush) ? brush : cleanBrush(brush); const rec = isNewBrush(b) ? readBrush(b) : readBrush(b, b);
   const { parts, overlap } = paintNib(points, size, rec, { raw: raw || points, steadyBy, tolerance, nibs });
   const out = parts.flatMap(p => p.contours || joinHulls(p.hulls, tolerance));
   return overlap && out.length > 1 ? removeOverlaps(out) : out;
@@ -301,4 +304,34 @@ export const previewTail = (points, size, brush, { raw, steadyBy = 0, x = 0, y =
   const hulls = isNewBrush(b) ? strokeHulls(points, size, readBrush(b), { raw: raw || points, steadyBy }) : pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge);
   const split = isNewBrush(b) && b.nib.tines > 1;
   return hullPath(split ? hulls : hulls.slice(-Math.max(4, Math.ceil(reach / 0.12))), x, y, scale, flip);
+};
+
+// --- the stroke while it is drawn (studio/draft.js) ---
+
+/**
+ * What a brush paints along a line as polygons for a non-zero fill: for a brush of engine 2 the
+ * outline it will have (no path joiner is needed), for one of the first engine the tip's pieces.
+ */
+export const strokeCover = (points, size, brush, { raw = points, steadyBy = 0 } = {}) => (isNewBrush(brush) ? strokePolys(points, size, readBrush(brush), { raw, steadyBy }) : coverOf(brushStops(points, size, brush, { raw, steadyBy }), brush));
+
+/**
+ * What painting a stroke piece by piece must know of a brush: `pieces`, whether what lies further back
+ * than its ends reach stays as it is while the stroke grows; `inL`, `outL`: how long its ends are and
+ * `reach`: how far a change of the hand is felt along the line (units); `later`: the brush for a
+ * piece that is not the line's beginning; `brush`: the brush, clean.
+ */
+export const growthOf = (brush, size) => {
+  if (isNewBrush(brush)) {
+    const rec = readBrush(brush); const long = (e) => (['taper', 'point', 'hook', 'blob', 'flare'].includes(e.kind) ? (e.length || 0) * size : 0) + (e.out || 0) * size;
+    return { pieces: growsByPieces(rec), inL: long(rec.ends.entry), outL: long(rec.ends.exit), reach: nibReach(rec) * size, later: { ...rec, ends: { ...rec.ends, entry: { kind: 'nib' } } }, brush: rec };
+  }
+  const b = cleanBrush(brush);
+  return { pieces: !b.motif && !b.rough && !b.speed, inL: (b.start / 100) * size * 4, outL: (b.end / 100) * size * 4, reach: 0, later: { ...b, start: 0 }, brush: b };
+};
+
+/** The tip alone, as the ring at the pointer shows it: polygons round (0, 0). `turn`: where a stylus leans. */
+export const tipRing = (brush, size, turn) => {
+  if (isNewBrush(brush)) return nibRing(readBrush(brush), size, turn ?? null);
+  const one = { ...brush, pressure: 0, start: 0, end: 0, motif: undefined };
+  return [coverOf(brushStops([{ x: 0, y: 0 }], size, one, { raw: [{ x: 0, y: 0, turn }] }), one)[0] || []];
 };
