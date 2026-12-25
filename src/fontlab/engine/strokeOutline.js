@@ -631,12 +631,20 @@ const streaks = (fr, hairs, size, tol) => {
 
 const closed = (c, hole, why = null) => { if (!c) { why?.('no fit'); return null; } const l = flat(c); if (l.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y)) || !isSimple(l)) { why?.('crosses itself', c); return null; } const area = areaOf(l); if (Math.abs(area) < 4) { why?.('no area'); return null; } return { c: (area > 0) !== hole ? [c[0], ...c.slice(1).reverse()] : c, l, area: Math.abs(area) }; };
 
+/** Whether the outline holds the middle between the nib's two sides at every place of the walk (within `slack`): a side cut wrongly loses it. */
+const holdsLine = (fr, l, slack, hole = null) => fr.every((q) => {
+  const p = { x: q.x + q.ox + (q.L.px + q.R.px) / 2, y: q.y + q.oy + (q.L.py + q.R.py) / 2 }; if (inside(p, l) && !(hole && inside(p, hole))) return true;
+  const edge = hole && inside(p, hole) ? hole : l; for (let i = 0; i < edge.length; i++) if (fromChord(p, edge[i], edge[(i + 1) % edge.length]) <= slack) return true;
+  return false;
+});
+
 /** A ring: the two sides are two contours, and there are no ends. */
 const outlineRing = (fr, size, rec, opts) => {
   const inner = (rec.inner ?? 0.06) * size; const sides = [true, false].map((left) => { const s = sideOf(fr, left); const pts = s.back ? trimLoops(s.pts, size * 6, inner, left) : s.pts; return pts.slice(0, -1).map(p => ({ ...p, g: 1 })); });
   const made = sides.map(pts => (pts.length > 3 ? fitMarked(pts, opts.tolerance, size) : null)); if (!made[0] || !made[1]) return null;
   const a = closed(made[0], false, opts.why); const b = closed(made[1], false, opts.why); if (!a || !b || linesCross(a.l, b.l)) { opts.why?.('ring sides cross'); return null; }
   const [out, hole] = a.area > b.area ? [a, b] : [b, a]; if (!inside(hole.l[0], out.l)) { opts.why?.('ring not nested'); return null; }
+  if (!holdsLine(fr, out.l, opts.tolerance * 2 + 1, hole.l)) { opts.why?.('a side lost the line'); return null; }
   return [out.c, [hole.c[0], ...hole.c.slice(1).reverse()]];
 };
 
@@ -665,6 +673,8 @@ const outlineOne = (fr, size, rec, opts) => {
   L.reverse();
   const tag = (l, g) => l.map(p => ({ ...p, g }));
   const got = closed(fitMarked([...tag(L, 1), ...tag(capOut, 2), ...tag(R, 3), ...tag(capIn, 4)], tol, size), false, opts.why); if (!got) return null;
+  // (a chipped edge and a split end may bite past the middle: there the check says nothing)
+  if (!(rec.rough > 0) && !holdsLine(split ? fr.filter(q => q.s < total - size * 1.5) : fr, got.l, tol * 2 + 1)) { opts.why?.('a side lost the line', got.c); return null; }
   return [got.c, ...(rec.hairs && total > size * 4 ? streaks(fr, rec.hairs, size, tol) : [])];
 };
 
