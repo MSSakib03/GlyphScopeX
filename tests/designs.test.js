@@ -186,9 +186,9 @@ describe('putting designs on a font and taking them back', () => {
     const p = FONTS.Latn(); const on = useDesign(p, 'slant', { angle: 12 }).project; const g = on.glyphs[2]; const moved = { ...g, contours: g.contours.map(c => c.map(q => ({ ...q, x: q.x + 30, y: q.y - 7 }))), advance: g.advance + 30 };
     const base = designedBase(moved); expect(base.contours).toEqual(p.glyphs[2].contours.map(c => c.map(q => ({ ...q, x: q.x + 30, y: q.y - 7 })))); expect(base.advance).toBe(p.glyphs[2].advance + 30);
   });
-  it('built letters and empty glyphs are left', () => {
-    const p = FONTS.Latn(); const glyphs = [...p.glyphs, { name: 'space', unicodes: [32], advance: 250, contours: [], components: [] }, { name: 'ncopy', unicodes: [0x146], advance: 600, contours: [], components: [{ glyph: 1, dx: 0, dy: 0 }] }]; const q = { ...p, glyphs };
-    const on = useDesign(q, 'slant', {}).project; expect(on.glyphs[6]).toBe(glyphs[6]); expect(on.glyphs[7]).toBe(glyphs[7]); expect(on.glyphs[0]).toBe(glyphs[0]);
+  it('built letters, empty glyphs and the dotted circle are left', () => {
+    const p = FONTS.Latn(); const glyphs = [...p.glyphs, { name: 'space', unicodes: [32], advance: 250, contours: [], components: [] }, { name: 'dottedcircle', unicodes: [0x25CC], advance: 600, contours: square(100, 0, 500, 400), components: [] }, { name: 'ncopy', unicodes: [0x146], advance: 600, contours: [], components: [{ glyph: 1, dx: 0, dy: 0 }] }]; const q = { ...p, glyphs };
+    const on = useDesign(q, 'slant', {}).project; expect(on.glyphs[6]).toBe(glyphs[6]); expect(on.glyphs[7]).toBe(glyphs[7]); expect(on.glyphs[8]).toBe(glyphs[8]); expect(on.glyphs[0]).toBe(glyphs[0]);
   });
   it('writes brush strokes again with another pen, and leaves the strokes themselves as they were', () => {
     const p = FONTS.Latn(); const on = useDesign(p, 'pen', { pen: 'flat', thin: 15, angle: 30 }); expect(on.changed).toBe(5); const l = on.project.glyphs[4];

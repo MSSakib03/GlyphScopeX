@@ -218,8 +218,8 @@ export const designNow = (p, id) => sourceOf(p).settings?.designs?.[id] || null;
 export const designedCount = (p) => { let shown = 0; let stale = 0; p.glyphs.forEach((g) => { if (g.removed || !g.meta?.designed) return; if (designedBase(g)) shown++; else stale++; }); return { shown, stale }; };
 
 const scriptOfGlyph = (p, g, main) => { for (const cp of g.unicodes) { const id = scriptOf(cp); if (SCRIPT_BY_ID[id] && id !== 'Zsym') return id; } if (!g.unicodes.length) { const t = g.meta?.conjunct?.text; if (t) { const id = scriptOf([...t][0].codePointAt(0)); if (SCRIPT_BY_ID[id]) return id; } return scriptOfName(g.name) || main; } return main; };
-/** Glyphs a design can redraw: drawn as contours, and not built from other letters (those follow their letters). */
-const drawable = (g, i) => i > 0 && !g.removed && g.contours?.length > 0 && !g.components?.length && !(g.meta?.conjunct && g.meta.conjunct.live !== false) && !g.meta?.recipe && !g.meta?.built;
+/** Glyphs a design can redraw: drawn as contours, and not built from other letters (those follow their letters). The dotted circle a font comes with is a sign to stand marks on, not a letter: it stays. */
+const drawable = (g, i) => i > 0 && !g.removed && g.contours?.length > 0 && !g.unicodes.includes(0x25CC) && !g.components?.length && !(g.meta?.conjunct && g.meta.conjunct.live !== false) && !g.meta?.recipe && !g.meta?.built;
 const applies = (d, g, script) => fits(d, script) && (!d.only || d.only(g));
 
 /** What a design needs to know about a font. `band`: its headline, read from the drawings. */
