@@ -58,19 +58,21 @@ export const putTraced = (p, gid, contours, { cp, added = false, vertical = fals
  * `p` is the project itself (not a master's view of it); `master`: the master in view when it is not the main one.
  * A letter that was empty gets its sides (see sidesFor); one that was drawn keeps its width.
  * @param {object} o  pieces: [{ item, band }] strokes that stay live (live.js), `band` the contours each made, in the order of `contours`;
- *   into: 'hand' | 'new';  hand: the id of the layer in hand;  name: the new layer's name;  sides;  cp
+ *   into: 'hand' | 'new' | 'replace' (in place of what is drawn: see putTraced);  hand: the id of the layer in hand;  name: the new layer's name;  sides;  cp
  * @returns the project; the same one when nothing could be added (the layer in hand is locked or hidden)
  */
 export const addTraced = (p, gid, contours, { pieces = [], into = 'hand', hand = null, master = null, name = 'Traced', sides = null, cp } = {}) => {
   const was = viewOf(p, gid, master); if (!was || !contours?.length) return p;
   const inView = (q, fn) => (master ? editMaster(q, master, fn).project : fn(q));
   const live = (v) => pieces.reduce((a, x) => addPiece(a, gid, x.item, x.band), v);
+  const code = cp ?? was.unicodes?.[0];
+  if (into === 'replace') return inView(p, v => live(putTraced(v, gid, contours, { cp: code, sides })));
   const l = layerInHand(was, hand); let q;
   if (into === 'new') q = onGlyph(p, gid, g => addLayer(g, { kind: 'ink', name, contours, live: pieces.map(x => placedPiece(x.item, x.band)) }));
   else if (!l || oneLayer(was, l) || was.components?.length) { if (l && !canDrawOn(l)) return p; q = inView(p, v => live(setOutline(v, gid, { contours: [...v.glyphs[gid].contours, ...contours] }))); }
   else { q = editLayer(p, gid, l.id, own => [...own, ...contours], { master }); if (q !== p && l.kind === 'ink') q = inView(q, live); }
   if (q === p) return p;
-  const empty = !(was.contours?.length || was.components?.length); const code = cp ?? was.unicodes?.[0];
+  const empty = !(was.contours?.length || was.components?.length);
   if (!empty || (was.advance === 0 && isMark(code))) return q;
   return inView(q, v => setSpacing(v, gid, sidesFor(v, code, sides)));
 };

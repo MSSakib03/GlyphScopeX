@@ -64,6 +64,13 @@ describe('a traced outline added to a letter', () => {
     expect(addTraced(locked, a, [box(100, 100, 200, 200)], { hand: top.id })).toBe(locked);
   });
 
+  it('takes the place of what is drawn when asked, with new sides', async () => {
+    let p = await font('ab'); const a = of(p, 'a');
+    p = addTraced(p, a, [box(60, 0, 300, 500)], {});
+    const q = addTraced(p, a, [box(400, 0, 500, 500)], { into: 'replace', sides: { lsb: 30, rsb: 30 } });
+    expect(q.glyphs[a].contours).toHaveLength(1); expect(Math.min(...xs(q.glyphs[a]))).toBe(30); expect(q.glyphs[a].advance).toBe(160);
+  });
+
   it('keeps the strokes of a centre-line trace live beside the outline', async () => {
     const p = await font('ab'); const a = of(p, 'a');
     const item = strokePiece({ line: [{ x: 100, y: 0 }, { x: 100, y: 500 }], size: 60, brush: { kind: 'round' } }); const band = [box(70, 0, 130, 500)];
