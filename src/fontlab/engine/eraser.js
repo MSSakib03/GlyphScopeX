@@ -409,41 +409,113 @@ export const eraserCounts = { exact: 0, plain: 0 };
 /** Whether Skia's contour `i` lies in an odd number of the others: a hole of the smallest of them. */
 const holeIn = (raw, i) => { const p = raw[i][0]; let host = -1; let n = 0; let small = Infinity; raw.forEach((o, k) => { if (k === i || !inPoly(p.x, p.y, linesOf(o))) return; n++; const a = Math.abs(areaOf(o)); if (a < small) { small = a; host = k; } }); return n % 2 ? host : -1; };
 
+/** Whether some of the line a → b lies in a box. */
+const lineIn = (ax, ay, bx, by, x0, y0, x1, y1) => {
+  if ((ax < x0 && bx < x0) || (ax > x1 && bx > x1) || (ay < y0 && by < y0) || (ay > y1 && by > y1)) return false;
+  const dx = bx - ax; const dy = by - ay; let t0 = 0; let t1 = 1;
+  for (const [p, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const t = q / p; if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+  }
+  return true;
+};
+const grown = (b, by) => [Math.floor(b[0] - by), Math.floor(b[1] - by), Math.ceil(b[2] + by), Math.ceil(b[3] + by)];
+const within = (a, b, by = 0) => a[0] >= b[0] + by && a[1] >= b[1] + by && a[2] <= b[2] - by && a[3] <= b[3] - by;
+const boxAll = (list) => { const o = [Infinity, Infinity, -Infinity, -Infinity]; list.forEach((b) => { if (b[0] < o[0]) o[0] = b[0]; if (b[1] < o[1]) o[1] = b[1]; if (b[2] > o[2]) o[2] = b[2]; if (b[3] > o[3]) o[3] = b[3]; }); return o; };
+
+/** A place well inside a contour (as numbers): beside the middle of one of its sides. Null for one too thin to have any. */
+const placeIn = (v) => {
+  let a2 = 0; for (let i = 0, j = v.length - 2; i < v.length; j = i, i += 2) a2 += v[j] * v[i + 1] - v[i] * v[j + 1];
+  const s = a2 > 0 ? 1 : -1;
+  for (let i = 0, j = v.length - 2; i < v.length; j = i, i += 2) {
+    const dx = v[i] - v[j]; const dy = v[i + 1] - v[j + 1]; const L = Math.hypot(dx, dy); if (L < 3) continue;
+    const x = (v[i] + v[j]) / 2 - (s * dy / L) * 1.2; const y = (v[i + 1] + v[j + 1]) / 2 + (s * dx / L) * 1.2;
+    if (inPoly(x, y, v) && inPoly(x - (s * dy / L) * 1.2, y + (s * dx / L) * 1.2, v)) return [x, y];
+  }
+  return null;
+};
+/** What shows of a shape beside others, and which of these parts the tip touches: { raw (Skia's contours), touched (their numbers), eps }. */
+const facesOf = (mine, others, T, reach, loose) => {
+  const got = others.length ? cutLoose(mine, others) : { contours: mine, moved: 0 }; const raw = got.contours;
+  // in pieces: each an outer contour of Skia's with its holes
+  const host = raw.map((_, i) => holeIn(raw, i)); const pieces = raw.map((rc, i) => (host[i] < 0 ? [i] : null)); host.forEach((h, i) => { if (h >= 0) pieces[h]?.push(i); });
+  const touched = new Set(); const shows = []; // (`shows`: a place in every part that is not touched)
+  pieces.forEach((list) => {
+    if (!list) return; const [outer, ...holes] = list.map(i => linesOf(raw[i]));
+    if (reaches(outer, true, T, reach) || holes.some(h => reaches(h, true, T, reach)) || (inPoly(T.v[0], T.v[1], outer) && !holes.some(h => inPoly(T.v[0], T.v[1], h)))) list.forEach(i => touched.add(i));
+    else { const p = placeIn(outer); if (p) shows.push(p); }
+  });
+  return { raw, touched, shows, host, eps: got.moved || loose ? LOOSE : NEAR };
+};
+/** Whether a contour (as numbers) has ink in a box: its outline passes through, or it lies all round. */
+const inkIn = (v, W) => {
+  for (let i = 0, j = v.length - 2; i < v.length; j = i, i += 2) if (lineIn(v[j], v[j + 1], v[i], v[i + 1], W[0], W[1], W[2], W[3])) return true;
+  return inPoly(W[0], W[1], v);
+};
+/**
+ * The same, asked of a window round the hand's line: the other shapes are cut down to it first, so that
+ * Skia does not work out how all of them cross one another far from there (that is what takes long in a
+ * letter of many strokes). A part that lies well within the window is as it is with the others whole.
+ * The window is the same for every shape one rub touches, so each other shape is cut down once (`memo`).
+ * @param shapes  the other shapes, each with its holes: [[contour, …]] (a hole by itself would be ink)
+ * @returns {{ raw, touched, eps, used }|null} null: the tip touches nothing that shows
+ */
+const facesNear = (mine, shapes, T, reach, memo) => {
+  let W = grown(T.box, reach + 28); let last = null;
+  for (let round = 0; ; round++) {
+    // wider, and at last round the parts found: what is left of them when more is cut away lies in there
+    if (round) W = round === 1 ? grown(W, Math.min(W[2] - W[0], W[3] - W[1]) / 2 + reach) : grown(boxAll([W, ...last]), 4);
+    const key = W.join(); let clips = memo.get(key); if (!clips) { clips = new Map(); memo.set(key, clips); }
+    let loose = false; const pieces = []; const used = [];
+    /** A shape's ink in the window: the shape itself when all of it is in there. */
+    const inWindow = (shape) => {
+      const root = shape[0]; const b = boxOf(root); if (!meet(b, W)) return [];
+      if (within(b, W)) return shape;
+      let got = clips.get(root);
+      if (!got) {
+        // (each in a window a little wider than the last: sides that lie on one another are what Skia is weakest at)
+        const w = grown(W, 1 + (clips.size % 64) * 0.37);
+        got = inkIn(linesOf(root), W) ? cutLoose(shape, [[{ x: w[0], y: w[1], on: true }, { x: w[0], y: w[3], on: true }, { x: w[2], y: w[3], on: true }, { x: w[2], y: w[1], on: true }]], 'intersect') : { contours: [], moved: 0 };
+        clips.set(root, got);
+      }
+      if (got.moved) loose = true; return got.contours;
+    };
+    // of the others only what comes near my own ink in the window: the rest cannot cut me there
+    const my = inWindow(mine).map(c => grown(boxOf(c), 1));
+    shapes.forEach((shape) => { const near = inWindow(shape).filter((c) => { const b = boxOf(c); return my.some(q => meet(b, q)); }); if (near.length) { pieces.push(...near); used.push(...shape); } });
+    const f = facesOf(mine, pieces, T, reach, loose);
+    if (!f.touched.size) return null;
+    last = [...f.touched].map(i => boxOf(f.raw[i]));
+    if (round > 1 || last.every(q => within(q, W, 1.5))) return { ...f, used };
+  }
+};
+
 /**
  * A shape with what the tip touches of it trimmed away, up to where other shapes cross it.
- * @returns {object[][] | null} its contours now (untouched ones as they were); null when the tip touches nothing of it that shows
+ * @returns {{ now: object[][], hidden: object[][] } | null} `now`: its contours (untouched ones as they were);
+ *   `hidden`: what else is left of it but shows nowhere: it lay under other shapes beside a part that went.
+ *   Null when the tip touches nothing of it that shows.
  */
-const trimShape = (mine, all, T, reach, order) => {
-  // Only the shapes near what goes are asked: first those by the tip, then those that reach the parts found
-  // with them. When no other shape reaches those parts, they are the parts there are with all of them.
-  const tip = [T.box[0] - reach, T.box[1] - reach, T.box[2] + reach, T.box[3] + reach];
-  let others = all.filter(c => meet(boxOf(c), tip)); let raw; let eps; let touched;
-  for (;;) {
-    const got = others.length ? cutLoose(mine, others) : { contours: mine, moved: 0 }; raw = got.contours; eps = got.moved ? LOOSE : NEAR;
-    // what shows of the shape, in pieces: each an outer contour of Skia's with its holes
-    const host = raw.map((_, i) => holeIn(raw, i)); const pieces = raw.map((rc, i) => (host[i] < 0 ? [i] : null)); host.forEach((h, i) => { if (h >= 0) pieces[h]?.push(i); });
-    touched = new Set();
-    pieces.forEach((list) => {
-      if (!list) return; const [outer, ...holes] = list.map(i => linesOf(raw[i]));
-      if (reaches(outer, true, T, reach) || holes.some(h => reaches(h, true, T, reach)) || (inPoly(T.v[0], T.v[1], outer) && !holes.some(h => inPoly(T.v[0], T.v[1], h)))) list.forEach(i => touched.add(i));
-    });
-    if (!touched.size) return null;
-    if (others.length === all.length) break;
-    const box = [Infinity, Infinity, -Infinity, -Infinity]; touched.forEach((i) => { const b = boxOf(raw[i]); box[0] = Math.min(box[0], b[0]); box[1] = Math.min(box[1], b[1]); box[2] = Math.max(box[2], b[2]); box[3] = Math.max(box[3], b[3]); });
-    const had = new Set(others); const more = all.filter(c => !had.has(c) && meet(boxOf(c), box)); if (!more.length) break;
-    others = [...others, ...more];
-  }
+const trimShape = (mine, shapes, T, reach, order, memo = new Map()) => {
+  try { const near = facesNear(mine, shapes, T, reach, memo); return near ? trimmed(mine, near, order) : null; } catch { /* the window did not serve: with all of them whole, then */ }
+  const used = shapes.flat(); const found = { ...facesOf(mine, used, T, reach, false), used };
+  return found.touched.size ? trimmed(mine, found, order) : null;
+};
+const trimmed = (mine, { raw, touched, shows, host, eps, used: others }, order) => {
   const srcs = [sourceOf(mine), sourceOf(others)];
-  const gone = new Set(); const cuts = []; const loose = []; // contours of mine that go or change; the runs along them that go; touched contours that lie on other shapes only
+  // contours of mine that go or change; the runs along them that go; and parts that lie on other shapes only: a
+  // part in the middle of me, which leaves a hole. (A hole in a part that goes which lies on other shapes only is
+  // where they cover me in the middle of it: that goes with the part, unseen as it was.)
+  const gone = new Set(); const cuts = []; const loose = [];
   touched.forEach((i) => {
     const got = runsOf(raw[i], srcs, eps);
-    if (got.whole) { if (got.src === 0) gone.add(got.ci); else loose.push({ whole: got.ci }); return; }
+    if (got.whole) { if (got.src === 0) gone.add(got.ci); else if (host[i] < 0) loose.push({ whole: got.ci }); return; }
     // (told with my own direction: the runs along me go forwards)
     const runs = got.runs.filter(q => q.src === 0).reduce((s, q) => s + q.dir * q.len, 0) < 0 ? backwards(got.runs) : got.runs;
-    if (!runs.some(q => q.src === 0)) { loose.push(runs); return; }
+    if (!runs.some(q => q.src === 0)) { if (host[i] < 0) loose.push(runs); return; }
     runs.forEach((q, k) => { if (q.src === 0) { gone.add(q.ci); cuts.push({ run: q, runs, k }); } });
   });
-  const made = []; const isNew = [];
+  const made = []; const isNew = []; const hidden = [];
   // along me from the end of one cut to the start of the next, then back along the other shapes' edges to the end of the cut before that one
   const seen = new Set();
   cuts.forEach((first) => {
@@ -456,12 +528,12 @@ const trimShape = (mine, all, T, reach, order) => {
       for (let step = 1; step < n; step++) { const q = next.runs[(next.k - step + n) % n]; if (q.src === 0) { back = cuts.find(o => o.run === q); break; } walk.push({ ...q, dir: -q.dir, u0: q.u1, u1: q.u0, a: q.b, b: q.a }); }
       cur = back || next;
     } while (cur !== first && !seen.has(cur));
-    const c = stitch(srcs, walk.filter(q => q.len > 0 || far(q.a, q.b) > SNAP)); if (c && !isSliver(c)) { made.push(fromOld(c, order)); isNew.push(false); }
+    const c = stitch(srcs, walk.filter(q => q.len > 0 || far(q.a, q.b) > SNAP)); if (!c || isSliver(c)) return;
+    const v = linesOf(c); if (shows.some(([x, y]) => inPoly(x, y, v))) { made.push(fromOld(c, order)); isNew.push(false); } else hidden.push(fromOld(c, order));
   });
-  // what lay under another shape inside a part that went is ink of mine still: that shape's edge is its edge now
   loose.forEach((runs) => { const c = runs.whole !== undefined ? others[runs.whole].slice() : stitch(srcs, backwards(runs)); if (c && !isSliver(c)) { made.push(c); isNew.push(true); } });
   const kept = mine.filter((_, i) => !gone.has(i));
-  return turnNew([...kept, ...made], [...kept.map(() => false), ...isNew], outerSign(mine));
+  return { now: turnNew([...kept, ...made], [...kept.map(() => false), ...isNew], outerSign(mine)), hidden };
 };
 
 // --- lines that are not closed -------------------------------------------------------------------------
@@ -598,17 +670,29 @@ const patchOne = (contours, points, width, { mode = 'area', open = [], tolerance
       if (hit) [root, ...holes].forEach(i => put.set(i, []));
     });
   } else if (mode === 'to-crossing') {
-    const shapes = contours.map((c, i) => (isOpen.has(i) ? [] : c));
-    shapesOf(shapes, closed).forEach(({ root, holes }) => {
-      const mine = [root, ...holes]; if (!mine.some(i => tipMeets(contours[i], T, reach))) return;
-      const box = boxOf(contours[root]); const others = scope.filter(i => !mine.includes(i) && !isOpen.has(i) && contours[i].length > 2 && meet(boxOf(contours[i]), box)).map(i => contours[i]);
-      let now;
-      try { now = trimShape(mine.map(i => contours[i]), others, T, reach, order); eraserCounts.exact++; } catch { now = null; eraserCounts.plain++; }
-      if (!now) return;
+    // every shape in reach with its holes; those the tip is on are trimmed, each beside the others that come near it
+    const every = shapesOf(contours.map((c, i) => (isOpen.has(i) ? [] : c)), scope.filter(i => !isOpen.has(i) && contours[i].length > 2));
+    const hit = new Set(closed); const memo = new Map(); const unseen = [];
+    every.forEach(({ root, holes }) => {
+      const mine = [root, ...holes]; if (!mine.some(i => hit.has(i) && tipMeets(contours[i], T, reach))) return;
+      const box = boxOf(contours[root]); const others = every.filter(o => o.root !== root && meet(boxOf(contours[o.root]), box)).map(o => [o.root, ...o.holes].map(i => contours[i]));
+      let got;
+      try { got = trimShape(mine.map(i => contours[i]), others, T, reach, order, memo); eraserCounts.exact++; } catch { got = null; eraserCounts.plain++; }
+      if (!got) return; const { now } = got; if (got.hidden.length) unseen.push({ root, hidden: got.hidden });
       const old = new Set(mine.map(i => contours[i])); const stays = new Set(now.filter(c => old.has(c)));
       mine.forEach((i) => { if (!stays.has(contours[i])) put.set(i, []); });
       const fresh = now.filter(c => !old.has(c)); if (fresh.length) put.set(root, [...(stays.has(contours[root]) ? [{ c: contours[root], same: root }] : []), ...fresh.map(c => ({ c }))]);
     });
+    // What is left of a shape beside a part that went, and shows nowhere, goes with that part: a sliver under a
+    // neighbour is no use to anyone. But only where the neighbour is still there: it may have lost its own part
+    // there in this same rub, each taking the other to cover the place.
+    const inkOf = (o) => [o.root, ...o.holes].flatMap((i) => { const now = put.get(i); return now ? now.map(x => x.c) : [contours[i]]; });
+    unseen.forEach(({ root, hidden }) => hidden.forEach((h) => {
+      const b = boxOf(h); const over = every.filter(o => o.root !== root).flatMap(inkOf).filter(c => meet(boxOf(c), b)); let left = [h];
+      try { if (over.length) left = cutLoose([h], over).contours; } catch { left = [h]; }
+      if (left.reduce((sum, c) => sum + Math.abs(areaOf(c)), 0) <= Math.max(4, Math.abs(areaOf(h)) * 0.02)) return;
+      put.set(root, [...(put.get(root) || [{ c: contours[root], same: root }]), { c: h }]);
+    }));
   } else if (closed.length) {
     const band = eraserBand(trail, width, tolerance);
     if (band.length) {

@@ -208,6 +208,43 @@ describe('The Eraser: a clean cut (eraser.js)', () => {
     [got, inside, arc].forEach(r => expect(flaws(r.contours)).toEqual([]));
   });
 
+  it("mode 'to-crossing': a part in the middle of a shape leaves a hole; what is left unseen under a neighbour goes too", () => {
+    // a wide shape crossed by a grid of four bars: the cell in the middle shows through, and is rubbed
+    const wide = box(0, 0, 400, 400); const bars = [box(100, -50, 140, 450), box(260, -50, 300, 450), box(-50, 100, 450, 140), box(-50, 260, 450, 300)];
+    const cell = erase([wide, ...bars], [{ x: 200, y: 200 }], 20, { mode: 'to-crossing' });
+    expect(cell.contours[0]).toBe(wide); bars.forEach((b, i) => expect(cell.contours[i + 2]).toBe(b)); // (the hole stands beside its shape)
+    expect(cell.contours).toHaveLength(6); expect(xy(cell.contours[1]).sort()).toEqual([[140, 140], [140, 260], [260, 140], [260, 260]].sort());
+    expect(wrongDirection([wide, cell.contours[1]])).toEqual([]); // a hole in the wide shape
+    // both ends of the upright of a plus trimmed in one go: its middle lies under the bar and shows nowhere, so all of it goes
+    const level = box(0, 180, 400, 220); const upright = box(180, 0, 220, 400);
+    const ends = erase([level, upright], [[{ x: 200, y: 380 }], [{ x: 200, y: 20 }]], 20, { mode: 'to-crossing' });
+    expect(ends.contours).toEqual([level]); expect(ends.contours[0]).toBe(level);
+    // all four arms in one rub: each bar's middle is covered by the other's only, so one of the two stays and it shows as before
+    const round = erase([level, upright], [{ x: 200, y: 330 }, { x: 330, y: 200 }, { x: 200, y: 70 }, { x: 70, y: 200 }, { x: 200, y: 330 }], 20, { mode: 'to-crossing' });
+    expect(round.contours).toHaveLength(1); expect(xy(round.contours[0]).sort()).toEqual([[180, 180], [180, 220], [220, 180], [220, 220]].sort());
+    expect(flaws(round.contours)).toEqual([]);
+  });
+
+  it("mode 'to-crossing' in a letter of many crossing strokes: what shows is what Skia says, and no stroke is left in bits", () => {
+    const letter = []; for (let k = 0; k < 8; k++) letter.push(...paintStroke(sLine(-100 + (k % 4) * 110, (k % 3) * 40 - 60, 300, 420 + k * 9, 50), 26, BRUSHES[0], { steadyBy: 0 }));
+    let seed = 11; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }; let changed = 0;
+    for (let k = 0; k < 24; k++) {
+      const w = [10, 20, 36][k % 3]; const a = { x: -40 + rnd() * 480, y: -40 + rnd() * 480 }; const hand = k % 2 ? [a] : sweep(a, { x: a.x + rnd() * 80 - 40, y: a.y + rnd() * 80 - 40 }, 6);
+      const got = erase(letter, hand, w, { mode: 'to-crossing' }); if (got.changed) changed++;
+      // by Skia alone: of every stroke, the parts that show and that the tip is on
+      const want = letter.flatMap((c, i) => {
+        const parts = combine([c], letter.filter((_, n) => n !== i), 'difference');
+        const gone = parts.filter(p => erase([p], hand, w, { mode: 'stroke' }).changed);
+        return gone.length ? combine([c], gone, 'difference') : [c];
+      });
+      const shows = area(removeOverlaps(got.contours)); const should = area(removeOverlaps(want));
+      expect(Math.abs(shows - should), `case ${k}`).toBeLessThan(Math.max(150, Math.abs(should) * 0.006));
+      expect(Math.abs(area(got.contours)), `case ${k}`).toBeLessThan(Math.abs(area(want)) + 150); // ink may go where it shows nowhere, none comes
+      expect(flaws(got.contours)).toEqual([]);
+    }
+    expect(changed).toBeGreaterThan(5);
+  });
+
   it('lines that are not closed (a sketch) are cut into pieces, taken whole, or trimmed at a crossing', () => {
     const l1 = [{ x: 0, y: 0, on: true }, { x: 400, y: 0, on: true }]; const l2 = [{ x: 200, y: -100, on: true }, { x: 200, y: 100, on: true }];
     const l3 = [{ x: 0, y: 100, on: true }, { x: 100, y: 200, on: false, cubic: true }, { x: 300, y: 200, on: false, cubic: true }, { x: 400, y: 100, on: true }];
@@ -318,12 +355,13 @@ describe('The Eraser: a clean cut (eraser.js)', () => {
     const row = (name, hand, w, mode) => { const [ms, got] = best(() => erase(letter, hand, w, { mode })); const [was] = mode === 'area' ? best(() => eraseAlong(letter, hand, w), 3) : [NaN]; rows.push(`${name.padEnd(44)} ${ms.toFixed(1).padStart(7)} ms   old eraser ${Number.isNaN(was) ? '      –' : was.toFixed(1).padStart(7)} ms   ${got.contours.filter(c => letter.includes(c)).length} of 30 contours untouched`); return [ms, got]; };
     const [one, got] = row('one stroke touched at its end, area', dab, 16, 'area');
     row('one stroke touched at its end, stroke', dab, 16, 'stroke');
-    row('one stroke touched at its end, to-crossing', dab, 16, 'to-crossing');
+    const [trim] = row('one stroke touched at its end, to-crossing', dab, 16, 'to-crossing');
     row('a rub across all thirty, area', rub, 30, 'area');
     row('a rub across all thirty, stroke', rub, 30, 'stroke');
+    row('a rub across all thirty, to-crossing', rub, 30, 'to-crossing');
     row('nothing touched', [{ x: 3000, y: 3000 }], 30, 'area');
     console.log(`\nThe Eraser on a letter of 30 crossing strokes (${letter.flat().length} points):\n${rows.join('\n')}\n`);
     expect(got.contours.filter(c => letter.includes(c))).toHaveLength(29);
-    expect(one).toBeLessThan(30);
+    expect(one).toBeLessThan(30); expect(trim).toBeLessThan(120);
   });
 });

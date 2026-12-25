@@ -196,15 +196,16 @@ export const removeOverlaps = (contours) => {
   return wrong > 0.1 ? contours : got;
 };
 /**
- * `a` cut by `b` with the points as Skia gives them: not rounded, not marked smooth.
+ * `a` cut by `b` (or, with `op` 'intersect', what of `a` lies in `b`) with the points as Skia gives them:
+ * not rounded, not marked smooth.
  * For a caller that knows which of them are old points and puts those back as they were (eraser.js).
  * @returns {{ contours, moved: number }} `moved`: how far the points were shifted for a whole result (0 nearly always)
  */
-export const cutLoose = (a, b) => {
-  need(); const tries = new Map();
-  const { got } = checked(a, b, 'difference', (x, y) => run(keep => {
+export const cutLoose = (a, b, op = 'difference') => {
+  need(); const tries = new Map(); const OP = op === 'intersect' ? PK.PathOp.INTERSECT : PK.PathOp.DIFFERENCE;
+  const { got } = checked(a, b, op, (x, y) => run(keep => {
     const pa = keep(toSk(x)); const pb = keep(toSk(y)); pa.simplify(); pb.simplify();
-    if (!pa.op(pb, PK.PathOp.DIFFERENCE)) return null;
+    if (!pa.op(pb, OP)) return null;
     const out = correctDirections(contoursOf(pa, [...x, ...y], false)); tries.set(out, x === a ? 0 : 0.35); return out; // (turned the right way round, or the check would take a hole for ink)
   }));
   if (!got) throw new Error('These shapes could not be combined.');
