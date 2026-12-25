@@ -19,3 +19,9 @@ export const LINES = { stem, bar, ess, circle, bowl };
 /** How much each line is steadied before it is painted, as the app would. */
 export const STEADY = { stem: 0, bar: 0, ess: 14, circle: 0, bowl: 16 };
 export const pressed = (line) => line.map((p, i) => ({ ...p, p: 0.2 + 0.7 * Math.sin((i / (line.length - 1)) * Math.PI) }));
+
+// --- measuring what was painted ---
+import { asLines, signedArea } from '../src/fontlab/engine/outline.js';
+/** The area of contours with their curves followed (holes count against it). */
+export const inkArea = (cs) => Math.abs(cs.reduce((s, c) => s + signedArea(asLines(c)), 0));
+export const pointsIn = (cs) => cs.reduce((s, c) => s + c.length, 0);
