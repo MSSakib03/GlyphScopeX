@@ -18,7 +18,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // Letters with a dot below that Unicode keeps apart when it composes (য়, ड़ ...): typed in two parts, they are one letter.
 const KEPT_APART = new Map([0x958, 0x959, 0x95A, 0x95B, 0x95C, 0x95D, 0x95E, 0x95F, 0x9DC, 0x9DD, 0x9DF, 0xA33, 0xA36, 0xA59, 0xA5A, 0xA5B, 0xA5E, 0xB5C, 0xB5D].map((cp) => { const ch = String.fromCodePoint(cp); return [ch.normalize('NFD'), ch]; }));
-const UNSEEN = /^[\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF\uFE00-\uFE0F\p{Cc}\p{Cf}]$/u;
+const UNSEEN = /^(?:\p{Cc}|\p{Cf}|[\u2028\u2029]|[\uFE00-\uFE0F])$/u; // controls, joiners and marks of direction, soft hyphen, variation selectors
 
 /**
  * The letters a writer says are on the page, one for each shape, with the word and the line of
