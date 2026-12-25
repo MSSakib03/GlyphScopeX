@@ -80,14 +80,14 @@ const markSmooth = (c) => c.map((p, i) => {
 /** A small contour that was there before (a dot in a font with a small square) is no sliver. */
 const cameIn = (c, boxes) => { const b = boxOf(c); return b[2] - b[0] >= 2 && b[3] - b[1] >= 2 && boxes().some(o => o.every((v, k) => Math.abs(v - b[k]) <= 1)); };
 
-/** Skia path → contours (quadratic and cubic segments kept as they are). `from`: what it was made from. */
-const fromSk = (path, from = []) => correctDirections(contoursOf(path, from));
-const contoursOf = (path, from = []) => {
+/** Skia path → contours (quadratic and cubic segments kept as they are). `from`: what it was made from. `whole` false: fractions of a unit are kept. */
+const fromSk = (path, from = [], whole = true) => correctDirections(contoursOf(path, from, whole));
+const contoursOf = (path, from = [], whole = true) => {
   const cmds = path.toCmds();
   const contours = [];
   let cur = null;
   let last = null;
-  const r = (v) => Math.round(v);
+  const r = whole ? (v) => Math.round(v) : fine;
   let given = null; const boxes = () => (given ||= from.map(boxOf));
   const close = () => {
     if (cur && cur.length > 2) {
@@ -187,10 +187,10 @@ const checked = (a, b, op, make) => {
   return { got: best, wrong: least };
 };
 
-/** The outline with overlapping contours merged into one (holes kept). */
-export const removeOverlaps = (contours) => {
+/** The outline with overlapping contours merged into one (holes kept). `whole` false: for a step on the way, the points are not put on whole units. */
+export const removeOverlaps = (contours, { whole = true } = {}) => {
   if (!contours.length) return contours;
-  const { got, wrong } = checked(contours, [], 'union', (cs) => run(keep => { const p = keep(toSk(cs)); return p.simplify() ? fromSk(p, cs) : null; }));
+  const { got, wrong } = checked(contours, [], 'union', (cs) => run(keep => { const p = keep(toSk(cs)); return p.simplify() ? fromSk(p, cs, whole) : null; }));
   if (!got) throw new Error('These contours could not be joined.');
   // overlapping contours are still a good glyph; one with parts missing is not
   return wrong > 0.1 ? contours : got;
@@ -313,12 +313,15 @@ const joinedOf = new WeakMap(); // the contours of a glyph → the same letter w
 /**
  * The outline as the eye sees it: strokes that lie on each other joined into one shape, holes kept. Whatever goes
  * round an outline (a weight, a line along it) has to start from this, or it also goes round the parts of each
- * stroke that lie inside the others. Kept for each list of contours; the list itself when they could not be joined.
+ * stroke that lie inside the others. Kept for each list of contours; the list itself when nothing overlaps or they could not be joined.
  */
 export const joinedOutline = (contours) => {
   if (!contours?.length) return contours;
   const had = joinedOf.get(contours); if (had) return had;
-  let out = contours; try { out = removeOverlaps(contours); } catch { /* as drawn */ }
+  // (an outline that lies nowhere on itself is given back point for point; one that came with fractions of a unit, a part scaled for a
+  // conjunct, keeps them when joined, as it is a step on the way)
+  const whole = contours.every(c => c.every(p => Number.isInteger(p.x) && Number.isInteger(p.y)));
+  let out = contours; try { if (hasOverlaps(contours)) out = removeOverlaps(contours, { whole }); } catch { /* as drawn */ }
   joinedOf.set(contours, out); joinedOf.set(out, out);
   return out;
 };
