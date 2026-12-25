@@ -625,13 +625,14 @@ const areaOf = (l) => { let a = 0; for (let i = 0; i < l.length; i++) { const p 
 /** Whether a closed line of points never runs across itself. */
 export const isSimple = (l) => {
   const n = l.length; const side = (a, b, p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-  for (let i = 0; i < n; i++) {
-    const a = l[i]; const b = l[(i + 1) % n]; const x0 = Math.min(a.x, b.x); const x1 = Math.max(a.x, b.x); const y0 = Math.min(a.y, b.y); const y1 = Math.max(a.y, b.y);
-    for (let j = i + 2; j < n; j++) {
-      if (i === 0 && j === n - 1) continue;
-      const p = l[j]; const q = l[(j + 1) % n];
-      if ((p.x < x0 && q.x < x0) || (p.x > x1 && q.x > x1) || (p.y < y0 && q.y < y0) || (p.y > y1 && q.y > y1)) continue;
-      if (side(a, b, p) * side(a, b, q) < 0 && side(p, q, a) * side(p, q, b) < 0) return false;
+  // (the stretches in order of their left ends: only those that overlap along x are looked at together)
+  const segs = l.map((a, i) => { const b = l[(i + 1) % n]; return { a, b, i, x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) }; }).sort((p, q) => p.x0 - q.x0);
+  for (let u = 0; u < n; u++) {
+    const s = segs[u];
+    for (let v = u + 1; v < n && segs[v].x0 <= s.x1; v++) {
+      const t = segs[v]; const gap = Math.abs(s.i - t.i);
+      if (gap < 2 || gap === n - 1 || t.y0 > s.y1 || t.y1 < s.y0) continue;
+      if (side(s.a, s.b, t.a) * side(s.a, s.b, t.b) < 0 && side(t.a, t.b, s.a) * side(t.a, t.b, s.b) < 0) return false;
     }
   }
   return true;
@@ -741,7 +742,7 @@ const streaks = (fr, hairs, size, tol) => {
   return out;
 };
 
-const closed = (c, hole, why = null) => { if (!c) { why?.('no fit'); return null; } const l = flat(c); if (l.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y)) || !isSimple(l)) { why?.('crosses itself', c); return null; } const area = areaOf(l); if (Math.abs(area) < 4) { why?.('no area'); return null; } return { c: (area > 0) !== hole ? [c[0], ...c.slice(1).reverse()] : c, l, area: Math.abs(area) }; };
+const closed = (c, hole, why = null) => { if (!c) { why?.('no fit'); return null; } const l = flat(c, 12); if (l.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y)) || !isSimple(l)) { why?.('crosses itself', c); return null; } const area = areaOf(l); if (Math.abs(area) < 4) { why?.('no area'); return null; } return { c: (area > 0) !== hole ? [c[0], ...c.slice(1).reverse()] : c, l, area: Math.abs(area) }; };
 
 /** Whether the contours hold the middle between the nib's two sides at every place of the walk (within `slack`): a last look that nothing was cut away wrongly. Where the stroke is a hair there is nothing to lose. */
 const holdsLine = (fr, ls, slack) => fr.every((q) => {
