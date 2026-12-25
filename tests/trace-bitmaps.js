@@ -90,6 +90,9 @@ export const paint = (w, h, shapes, { paper = 235, ink = 20, view = null, light 
 /** The ink of a picture by a plain level, for counting: 1 = darker than `level`. */
 export const inkOf = ({ data, width, height }, level = 128) => { const m = new Uint8Array(width * height); for (let i = 0; i < m.length; i++) m[i] = data[i * 4] < level ? 1 : 0; return m; };
 
+/** The true area of the ink of a picture painted clean: each pixel counts by how much of it is covered. (Counting the pixels darker than a level is a few per cent out for thin shapes.) */
+export const inkArea = ({ data, width, height }, paper = 235, ink = 20) => { let s = 0; for (let i = 0; i < width * height; i++) s += (paper - data[i * 4]) / (paper - ink); return s; };
+
 // --- measuring a traced outline ---------------------------------------------------------------
 const flat = (c, step = 16) => {
   const out = []; const n = c.length; const first = c.findIndex(p => p.on); if (first < 0) return out;

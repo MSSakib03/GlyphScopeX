@@ -46,16 +46,21 @@ const blurOnce = (src, w, h) => {
 /** Grain calmed: each pixel becomes the average of its neighbours, `amount` times (0 = as it is). */
 export const calm = (grey, w, h, amount = 1) => { let g = grey; for (let k = 0; k < Math.min(6, Math.round(amount)); k++) g = blurOnce(g, w, h); return g; };
 
+/** The brightest (or darkest) value within R cells, along rows then columns. */
 const slide = (src, cw, ch, R, max) => {
-  const pick = max ? Math.max : Math.min; const tmp = new Float32Array(cw * ch); const out = new Float32Array(cw * ch);
-  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { let v = src[y * cw + x]; for (let k = Math.max(0, x - R); k <= Math.min(cw - 1, x + R); k++) v = pick(v, src[y * cw + k]); tmp[y * cw + x] = v; }
-  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { let v = tmp[y * cw + x]; for (let k = Math.max(0, y - R); k <= Math.min(ch - 1, y + R); k++) v = pick(v, tmp[k * cw + x]); out[y * cw + x] = v; }
+  const tmp = new Float32Array(cw * ch); const out = new Float32Array(cw * ch);
+  for (let y = 0; y < ch; y++) {
+    const r = y * cw;
+    for (let x = 0; x < cw; x++) { const a = x - R < 0 ? 0 : x - R; const b = x + R >= cw ? cw - 1 : x + R; let v = src[r + a]; if (max) { for (let k = a + 1; k <= b; k++) if (src[r + k] > v) v = src[r + k]; } else for (let k = a + 1; k <= b; k++) if (src[r + k] < v) v = src[r + k]; tmp[r + x] = v; }
+  }
+  for (let x = 0; x < cw; x++) for (let y = 0; y < ch; y++) { const a = y - R < 0 ? 0 : y - R; const b = y + R >= ch ? ch - 1 : y + R; let v = tmp[a * cw + x]; if (max) { for (let k = a + 1; k <= b; k++) if (tmp[k * cw + x] > v) v = tmp[k * cw + x]; } else for (let k = a + 1; k <= b; k++) if (tmp[k * cw + x] < v) v = tmp[k * cw + x]; out[y * cw + x] = v; }
   return out;
 };
+/** The average within R cells, along rows then columns. */
 const soften = (src, cw, ch, R) => {
-  const tmp = new Float32Array(cw * ch); const out = new Float32Array(cw * ch);
-  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { let s = 0; let n = 0; for (let k = Math.max(0, x - R); k <= Math.min(cw - 1, x + R); k++) { s += src[y * cw + k]; n++; } tmp[y * cw + x] = s / n; }
-  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { let s = 0; let n = 0; for (let k = Math.max(0, y - R); k <= Math.min(ch - 1, y + R); k++) { s += tmp[k * cw + x]; n++; } out[y * cw + x] = s / n; }
+  const tmp = new Float32Array(cw * ch); const out = new Float32Array(cw * ch); const run = new Float64Array(Math.max(cw, ch) + 1);
+  for (let y = 0; y < ch; y++) { const r = y * cw; for (let x = 0; x < cw; x++) run[x + 1] = run[x] + src[r + x]; for (let x = 0; x < cw; x++) { const a = x - R < 0 ? 0 : x - R; const b = x + R >= cw ? cw - 1 : x + R; tmp[r + x] = (run[b + 1] - run[a]) / (b - a + 1); } }
+  for (let x = 0; x < cw; x++) { for (let y = 0; y < ch; y++) run[y + 1] = run[y] + tmp[y * cw + x]; for (let y = 0; y < ch; y++) { const a = y - R < 0 ? 0 : y - R; const b = y + R >= ch ? ch - 1 : y + R; out[y * cw + x] = (run[b + 1] - run[a]) / (b - a + 1); } }
   return out;
 };
 
@@ -63,11 +68,12 @@ const soften = (src, cw, ch, R) => {
  * The paper made evenly bright (a phone photo is darker in a corner, or has a shadow across it):
  * the paper's brightness is read around every place and each pixel is lifted by what is missing
  * there. Dark things narrower than twice `reach` pixels are ink, not shadow (default: a third of
- * the picture). Returns the same array when the light is even already.
+ * the picture), and so is anything darker than a third of the paper. Returns the same array
+ * when the light is even already.
  */
 export const flattenLight = (grey, w, h, { reach = 0 } = {}) => {
   if (w < 16 || h < 16) return grey;
-  const cell = Math.max(4, Math.round(Math.max(w, h) / 128));
+  const cell = Math.max(4, Math.round(Math.max(w, h) / 96));
   const cw = Math.ceil(w / cell); const ch = Math.ceil(h / cell);
   const top = new Float32Array(cw * ch);
   // the brightest place of each cell, grain averaged out over four pixels
@@ -77,7 +83,16 @@ export const flattenLight = (grey, w, h, { reach = 0 } = {}) => {
     top[cy * cw + cx] = m / 4;
   }
   const R = Math.max(2, Math.round((reach || Math.max(w, h) / 6) / cell));
-  const paper = soften(slide(slide(top, cw, ch, R, true), cw, ch, R, false), cw, ch, Math.max(1, R >> 1));
+  const closed = slide(slide(top, cw, ch, R, true), cw, ch, R, false);
+  // what is still very dark is a mass of ink (a fat letter that fills the picture), not a shadow:
+  // paper in a shadow keeps a third of its light and more. Such places take the paper around them.
+  let bright = 0; for (let i = 0; i < closed.length; i++) if (closed[i] > bright) bright = closed[i];
+  const seen = new Float32Array(closed.length); const kept = new Float32Array(closed.length);
+  const dark = (x, y) => x >= 0 && y >= 0 && x < cw && y < ch && closed[y * cw + x] < 0.3 * bright;
+  // (the cells at the rim of such a mass are half ink: they say nothing either)
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { let near = false; for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) if (dark(x + dx, y + dy)) { near = true; break; } if (!near) { seen[y * cw + x] = 1; kept[y * cw + x] = closed[y * cw + x]; } }
+  const S = Math.max(1, R >> 1); const sum = soften(kept, cw, ch, S); const share = soften(seen, cw, ch, S);
+  const paper = sum.map((v, i) => (share[i] > 0.02 ? v / share[i] : bright));
   let lo = 255; let hi = 0; for (let i = 0; i < paper.length; i++) { if (paper[i] < lo) lo = paper[i]; if (paper[i] > hi) hi = paper[i]; }
   if (hi < 8 || hi - lo < 0.06 * hi) return grey; // even
   const gain = paper.map(v => hi / Math.max(8, v));

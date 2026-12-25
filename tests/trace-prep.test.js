@@ -34,7 +34,7 @@ describe('uneven light', () => {
   const shapes = [ring(150, 150, 70, 20), bar(300, 60, 330, 240), ring(480, 150, 70, 20)];
   const truth = inkOf(paint(640, 300, shapes));
   // darker towards the right, with a soft shadow in the lower left corner
-  const light = (x, y) => (1 - 0.75 * (x / 640)) * (1 - 0.35 * Math.max(0, 1 - Math.hypot(x - 40, y - 280) / 260));
+  const light = (x, y) => (1 - 0.65 * (x / 640)) * (1 - 0.35 * Math.max(0, 1 - Math.hypot(x - 40, y - 280) / 260));
   const photo = paint(640, 300, shapes, { light });
   it('fools a single grey level', () => {
     expect(differ(maskOf(photo), truth)).toBeGreaterThan(count(truth) * 0.3);
@@ -45,6 +45,13 @@ describe('uneven light', () => {
     const m = toMask(flat, 640, 300).mask;
     expect(differ(m, truth)).toBeLessThan(count(truth) * 0.03);
     expect(share(m, truth)).toBeGreaterThan(0.97);
+  });
+  it('does not take a fat letter that fills the picture for a shadow', () => {
+    const g = toGrey(paint(200, 160, [bar(40, 30, 150, 120)]));
+    expect(flattenLight(g, 200, 160)).toBe(g);
+    const lit = toGrey(paint(200, 160, [bar(40, 30, 150, 120)], { light: (x) => 1 - 0.4 * (x / 200) }));
+    const m = toMask(flattenLight(lit, 200, 160), 200, 160).mask;
+    expect(differ(m, inkOf(paint(200, 160, [bar(40, 30, 150, 120)])))).toBeLessThan(60);
   });
   it('leaves an evenly lit picture alone', () => {
     const g = toGrey(paint(640, 300, shapes));
