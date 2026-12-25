@@ -15,11 +15,18 @@ const ROUNDEST = TENSIONS.circle; const SQUAREST = 0.85;
 const off = (p) => ({ x: p.x, y: p.y, on: false, cubic: true });
 const chosen = (sel, s, n) => !sel || !sel.size || (s.line ? [0, 1] : [0, 1, 2, 3]).some(j => sel.has((s.i + j) % n));
 
-/** Where the handle lines of a curve cross, and the share of the way there each handle goes: { x, y, t1, t2 }, or null when they never meet ahead of both points. */
+/**
+ * Where the handle lines of a curve cross, and the share of the way there each handle goes: { x, y, t1, t2 }. Null when
+ * they never meet ahead of both points, or when the curve is no plain arc (an S: its handles lie on different sides of
+ * the line between its ends, or one lies on that line).
+ */
 export const tensionOf = (P) => {
   if (P.length !== 4) return null;
   const u = sub(P[1], P[0]); const v = sub(P[2], P[3]);
   if (u.x * u.x + u.y * u.y < 1e-6 || v.x * v.x + v.y * v.y < 1e-6) return null;
+  const c = sub(P[3], P[0]); const L = Math.sqrt(c.x * c.x + c.y * c.y); if (L < 1e-6) return null;
+  const s1 = (c.x * u.y - c.y * u.x) / L; const s2 = (c.x * v.y - c.y * v.x) / L;
+  if (s1 * s2 <= 0 || Math.abs(s1) < 0.5 || Math.abs(s2) < 0.5) return null;
   const X = crossing(P[0], u, P[3], v);
   return X && X.s > 1e-6 && X.k > 1e-6 ? { x: X.x, y: X.y, t1: 1 / X.s, t2: 1 / X.k } : null;
 };
@@ -180,9 +187,15 @@ export const curveProblems = (contour, { closed = true, most = 3, upm = 1000 } =
     const end = s.P[s.P.length - 1];
     if (!s.line) {
       const T = tensionOf(s.P);
-      if (T && (T.t1 > 1.02 || T.t2 > 1.02)) add('loop', T.t1 >= T.t2 ? s.P[1] : s.P[2], s.i, 'shortenHandles');
       const chord = [s.P[0], s.P[3]]; const far = Math.max(nearestT(chord, s.P[1]).d, nearestT(chord, s.P[2]).d);
-      if (dist(s.P[0], s.P[3]) > near * 3 && far > 1e-6 && far <= 1.5) add('straight', at(s.P, 0.5), s.i, 'makeStraight');
+      // (past the crossing by more than whole units alone could put it, on a curve that bows enough for it to show)
+      const past = (node, h) => dist(node, h) - dist(node, T) > 1.5;
+      if (T && far >= 3 && ((T.t1 > 1.02 && past(s.P[0], s.P[1])) || (T.t2 > 1.02 && past(s.P[3], s.P[2])))) add('loop', T.t1 >= T.t2 ? s.P[1] : s.P[2], s.i, 'shortenHandles');
+      // (only where a straight line would not leave a kink at a smooth point beside it)
+      const inLine = (node, other, way) => !node.smooth || !other || angleBetween(way, sub(s.P[3], s.P[0])) <= 2;
+      const prev = closed || k > 0 ? pieces[(k - 1 + m) % m] : null; const next = closed || k < m - 1 ? pieces[(k + 1) % m] : null;
+      const fits = inLine(s.P[0], prev, prev ? wayAt(prev.P.length === 4 ? prev.P : [prev.P[0], prev.P[0], prev.P[1], prev.P[1]], 1) : null) && inLine(s.P[3], next, next ? wayAt(next.P.length === 4 ? next.P : [next.P[0], next.P[0], next.P[1], next.P[1]], 0) : null);
+      if (dist(s.P[0], s.P[3]) > near * 3 && far > 1e-6 && far <= 1.5 && fits) add('straight', at(s.P, 0.5), s.i, 'makeStraight');
       else {
         const ts = extremesOf(s.P, 0.02).filter((t) => { const q = at(s.P, t); const a = s.P[0]; return q.x < Math.min(a.x, end.x) - 1 || q.x > Math.max(a.x, end.x) + 1 || q.y < Math.min(a.y, end.y) - 1 || q.y > Math.max(a.y, end.y) + 1; });
         if (ts.length) add('extreme', at(s.P, ts[0]), s.i, 'addExtremes');
@@ -195,7 +208,7 @@ export const curveProblems = (contour, { closed = true, most = 3, upm = 1000 } =
     // a kink: marked smooth and not in line, or nearly in line and not quite
     const turn = angleBetween(wayAt(s.P.length === 4 ? s.P : [s.P[0], s.P[0], s.P[1], s.P[1]], 1), wayAt(t.P.length === 4 ? t.P : [t.P[0], t.P[0], t.P[1], t.P[1]], 0));
     const h1 = s.line ? s.P[0] : s.P[2]; const h2 = t.P[1]; const offLine = Math.abs(lineFar(p, h1, h2));
-    if (turn > 2 && offLine > 0.75 && (p.smooth || turn < 20)) add('kink', p, t.i, 'fixKink');
+    if (turn > 3 && offLine > 1.25 && (p.smooth || turn < 20)) add('kink', p, t.i, 'fixKink'); // (whole units alone bend a short handle by a degree or two)
   });
   return found.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)).slice(0, most);
 };
