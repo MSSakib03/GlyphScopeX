@@ -1,7 +1,7 @@
 // The Preview panel along the bottom (FontLab's Preview): a line of your own text set in the font
 // as it is now, solid and large, with its features and kerning.
 
-import React, { useState } from 'react';
+import React, { memo, useState } from 'react';
 import { ChevronDown, Contrast, Eye, PenTool } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
@@ -61,4 +61,4 @@ const PreviewPanel = ({ family, text, onText, fallback, onClose, blank = false, 
   );
 };
 
-export default PreviewPanel;
+export default memo(PreviewPanel); // drawn again only when what it is given changes

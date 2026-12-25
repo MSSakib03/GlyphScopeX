@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { fileOf, keepFile, writeMs } from '../fontlab/labUtils';
+import { afterGesture } from '../fontlab/gesture';
 import { openProject, compileProject, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
@@ -178,8 +179,8 @@ export default function useProjectDoc() {
     setSaved(false);
     if (!S.dirtyAt) S.dirtyAt = Date.now();
     if (S.failed) return undefined; // tried again by itself below, not once for every change (once it is written, what changed meanwhile is seen to here)
-    let stop = null;
-    const t = setTimeout(() => { stop = whenIdle(() => save(docRef.current)); }, saveWait(S.tookMs, Date.now() - S.dirtyAt));
+    let stop = null; // (writing waits for the hand as well: it builds the font, and a stroke begun then would stumble)
+    const t = setTimeout(() => { stop = afterGesture(() => { stop = whenIdle(() => save(docRef.current)); }); }, saveWait(S.tookMs, Date.now() - S.dirtyAt));
     return () => { clearTimeout(t); stop?.(); };
   }, [doc?.project, doc?.name, !saveError]); // eslint-disable-line react-hooks/exhaustive-deps
   // a save that failed is tried again by itself

@@ -2,7 +2,7 @@
 // button with a menu for the rest; the tool in hand is a pill that says its name. Masters sit on
 // the left, the flag, zoom and search on the right.
 
-import React from 'react';
+import React, { memo } from 'react';
 import { Type, Combine, Ellipsis, PanelLeft, PanelRight, PanelBottom, Search, ChevronDown, Flag, CircleHelp, Maximize2, Minimize2 } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
@@ -128,4 +128,4 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
   );
 };
 
-export default StudioToolbar;
+export default memo(StudioToolbar); // drawn again only when what it is given changes
