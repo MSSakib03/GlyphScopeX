@@ -65,7 +65,8 @@ export const applySourceData = (p, data) => {
       const m = meta[g.name]; if (!m) return g;
       if (m.layers === undefined) return { ...g, meta: { ...m } };
       const { layers: kept, ...rest } = m; const layers = mendLayers(kept, g.contours.length);
-      return { ...g, meta: { ...rest, ...(layers && { layers }) } };
+      const next = { ...rest, ...(layers && { layers }) };
+      return Object.keys(next).length ? { ...g, meta: next } : g;
     }),
   };
 };
