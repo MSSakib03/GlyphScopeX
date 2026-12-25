@@ -325,38 +325,48 @@ const unmake = (p) => {
 // --- putting designs on and taking them back --------------------------------------------------------
 
 const noted = (p, on) => { const d = sourceOf(p); const { designs: _, ...rest } = d.settings || {}; return { ...p, design: { ...d, settings: { ...rest, ...(Object.keys(on).length ? { designs: on } : {}) } } }; };
-/** `p` with the outline designs that are on put on every glyph they are for (again from the drawings). @returns {{ project, changed }} */
-export const withDesigns = (p, gids = null) => toolOnDrawings(p, (d) => {
-  const done = designMaker(d, designsOn(d))(gids || d.glyphs.map((_, i) => i)); if (!done.length) return { project: d, changed: 0 };
+/** A font with a design noted as on (with these settings) or off (`settings` null); no glyph is touched. */
+export const noteDesign = (p, id, settings) => { const d = DESIGN_BY_ID[id]; const now = sourceOf(p).settings?.designs || {}; const { [id]: _, ...rest } = now; return noted(p, settings && d ? { ...rest, [id]: cleanSettings(d, settings, profileOf(mainScriptOf(p), kindOf(p, mainScriptOf(p))).pen) } : rest); };
+/**
+ * `p` with the outline designs that are on put on every glyph they are for (again from the drawings).
+ * `ready`: glyphs worked out beforehand (a Map of number → glyph, or null for one that stays), see `designMaker`.
+ * @returns {{ project, changed }}
+ */
+export const withDesigns = (p, gids = null, ready = null) => toolOnDrawings(p, (d) => {
+  const all = gids || d.glyphs.map((_, i) => i); const done = [...(ready ? [...ready].filter(([i, g]) => g && d.glyphs[i]) : []), ...designMaker(d, designsOn(d))(ready ? all.filter(i => !ready.has(i)) : all)]; if (!done.length) return { project: d, changed: 0 };
   const glyphs = d.glyphs.slice(); done.forEach(([i, g]) => { glyphs[i] = g; }); return { project: { ...d, glyphs }, changed: done.length };
 });
 /**
  * Switch a design on with these settings (or change its settings), across the font.
  * @returns {{ project, changed: number, made?: number }} changed: glyphs redrawn
  */
-export const useDesign = (p, id, settings = {}) => {
+export const useDesign = (p, id, settings = {}, ready = null) => {
   const d = DESIGN_BY_ID[id]; if (!d || d.how === 'link') return { project: p, changed: 0 };
-  const on = { ...(sourceOf(p).settings?.designs || {}), [id]: cleanSettings(d, settings, profileOf(mainScriptOf(p), kindOf(p, mainScriptOf(p))).pen) }; let q = noted(p, on);
+  const on = { ...(sourceOf(p).settings?.designs || {}), [id]: cleanSettings(d, settings, profileOf(mainScriptOf(p), kindOf(p, mainScriptOf(p))).pen) }; const q = noted(p, on);
   if (d.how === 'guided') return { project: withGuided(q, on), changed: 0, guided: true };
   if (d.how === 'make') { const res = makeForms(unmake(q), on[id]); return { project: res.project, changed: 0, made: res.made }; }
-  const res = withDesigns(q); q = res.project; return { project: q, changed: res.changed };
+  const res = withDesigns(q, null, ready); return { project: res.project, changed: res.changed };
 };
 /** Take one design back: the others stay on, made again from the drawings. @returns {{ project, changed }} */
-export const dropDesign = (p, id) => {
+export const dropDesign = (p, id, ready = null) => {
   const now = sourceOf(p).settings?.designs || {}; if (!now[id]) return { project: p, changed: 0 };
-  const { [id]: _, ...on } = now; const d = DESIGN_BY_ID[id]; let q = noted(p, on);
+  const { [id]: _, ...on } = now; const d = DESIGN_BY_ID[id]; const q = noted(p, on);
   if (d?.how === 'guided') return { project: withGuided(q, on), changed: 0 };
   if (d?.how === 'make') return { project: unmake(q), changed: 0 };
-  return withDesigns(q);
+  return withDesigns(q, null, ready);
 };
 /** Every design taken back: the font as it was drawn. */
-export const dropAllDesigns = (p) => { let q = p; Object.keys(sourceOf(p).settings?.designs || {}).forEach((id) => { q = dropDesign(q, id).project; }); return { project: q, changed: q === p ? 0 : 1 }; };
+export const dropAllDesigns = (p, ready = null) => { const now = sourceOf(p).settings?.designs || {}; if (!Object.keys(now).length) return { project: p, changed: 0 }; let q = withGuided(noted(p, {}), {}); if (now['cyrl-forms']) q = unmake(q); return withDesigns(q, null, ready); };
 
+/** The guides a guided setting would lay with these settings: [{ key, y, name }]. */
+export const guidesOfDesign = (p, id, settings, script = null) => { const d = DESIGN_BY_ID[id]; if (d?.how !== 'guided') return []; const font = fontContext(p, drawnBefore(p)); return (d.guide?.(cleanSettings(d, settings), { ...font, script: script || scriptsOf(p).find(x => fits(d, x)) || font.main }) || []).map(g => ({ ...g, y: r(g.y) })); };
 /** The lines of a font's script with the guides of its guided settings, for a small picture: [{ y, name, own }]. */
 export const linesWithGuides = (p, id) => {
   const profile = profileOf(id, kindOf(p, id)); const m = metricsIn(p, headlineBand(drawnBefore(p))?.hi ?? null);
   const own = (sourceOf(p).guides || []).filter(g => String(g.id).startsWith('design-') && g.y !== undefined).map(g => ({ y: g.y, name: g.name, own: true }));
   return [...linesOf(profile, id === mainScriptOf(p) ? m : null, p.upm), ...own].sort((a, b) => b.y - a.y);
 };
+/** Whether a letter was drawn with the brush, so that another pen can write it again. */
+export const hasStrokes = (g) => livePieces(g).some(x => x.item.kind === 'stroke');
 /** Whether a letter of a font can show what a design does (for choosing sample letters). */
-export const showsDesign = (p, g, id) => { const d = DESIGN_BY_ID[id]; return !!d && drawable(g, 1) && applies(d, g, scriptOfGlyph(p, g, mainScriptOf(p))); };
+export const showsDesign = (p, g, id, script = null) => { const d = DESIGN_BY_ID[id]; if (!d || !drawable(g, 1)) return false; const own = scriptOfGlyph(p, g, mainScriptOf(p)); return applies(d, g, own) && (!script || own === script) && (d.how !== 'pen' || hasStrokes(g)); };
