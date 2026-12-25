@@ -291,9 +291,11 @@ const sideDepth = (found, box, row, right) => {
  * The letters of the text given to the shapes found, in reading order.
  * @param {object} found  from findLetters
  * @param {object|string|Array} text  from lettersOf, or what lettersOf takes
+ * @param {object} o  leaveOut: places on the page ([{ x, y }]): a shape that holds one is not a letter (the
+ *   writer struck it out, or it is a blot): it gets no letter and is not counted as a misfit
  * @returns {object} found, and:
  *   boxes: every shape in reading order, now with { letter (null: no letter for it), at (the
- *     letter's place in the text, −1), confidence 0..1, note (null | 'extra' | 'joined': made of
+ *     letter's place in the text, −1), confidence 0..1, note (null | 'extra' | 'left out' | 'joined': made of
  *     shapes side by side | 'cut': cut out of a joined shape, with `span` (its columns), `joins`
  *     (it touches the letter before, the letter after) and `headline` (the rows of the headline,
  *     or null)), base (the baseline's y at the letter), left, right (side bearings in pixels) }
@@ -302,9 +304,11 @@ const sideDepth = (found, box, row, right) => {
  *   fits: nothing is missing and nothing is extra;  say: the misfit in plain words, or null
  *   counts: { shapes, letters, rows, lines };  byLine: the rows and the lines of the text were paired one to one
  */
-export const assignLetters = (found, text) => {
+export const assignLetters = (found, text, { leaveOut = null } = {}) => {
   const T = text && Array.isArray(text.letters) && Array.isArray(text.word) ? text : lettersOf(text);
-  const { rows } = found; const all = found.boxes;
+  const { rows } = found;
+  const out = (b) => !!leaveOut && leaveOut.some(p => p.x >= b.x0 && p.x < b.x1 && p.y >= b.y0 && p.y < b.y1);
+  const left = found.boxes.filter(out); const all = left.length ? found.boxes.filter(b => !left.includes(b)) : found.boxes;
   const byLine = T.lines > 0 && T.lines === rows.length;
   const runs = [];
   if (byLine) { const lines = [...new Set(T.line)]; rows.forEach((r, k) => runs.push({ bs: all.filter(b => b.row === r.index), ls: T.letters.map((_, j) => j).filter(j => T.line[j] === lines[k]) })); } else runs.push({ bs: all, ls: T.letters.map((_, j) => j) });
@@ -334,6 +338,9 @@ export const assignLetters = (found, text) => {
     });
     pending = [];
   });
+  // the shapes left out, back in their places in reading order
+  left.forEach((b) => { const at = boxes.findIndex(o => o.row > b.row || (o.row === b.row && (found.rtl ? o.x1 < b.x1 : o.x0 > b.x0))); const box = { ...b, letter: null, at: -1, confidence: 0, note: 'left out' }; if (at < 0) boxes.push(box); else boxes.splice(at, 0, box); });
+  if (left.length) missing.forEach((m) => { if (m.before >= 0) m.before = -2; });
   // the rows' lines once more, from the letters known to stand on the line
   const lines = rows.map((row) => {
     const mine = boxes.filter(b => b.row === row.index && b.letter && b.note !== 'cut');
@@ -357,6 +364,7 @@ export const assignLetters = (found, text) => {
     };
     b.left = Math.round(side(false) * 10) / 10; b.right = Math.round(side(true) * 10) / 10;
   });
+  if (left.length) missing.forEach((m) => { if (m.before === -2) { const next = boxes.find(b => b.at > m.at); m.before = next ? next.index : -1; } });
   const extra = boxes.filter(b => b.note === 'extra').map(b => b.index);
   const more = extra.length; const less = missing.length;
   const s = (c, one, many) => `${c} ${c === 1 ? one : many}`;
@@ -404,6 +412,7 @@ export const placeOf = (box, cut, scale) => ({ x: (box.left - (box.x0 - cut.x)) 
  * @param {{ mask, grey, width, height, level }} prep
  * @param {object} o
  *   text: what is on the page (see lettersOf);  whole: see lettersOf;  rtl;
+ *   leaveOut: places of shapes that are not letters (see assignLetters);
  *   trace: 'outline' | 'centre' | false;  smooth: 0..3 for the outline;
  *   unitsPerPixel: font units for a pixel: a number, or (row) => number (default: `bodyUnits` over the row's height);
  *   bodyUnits: the font's height for a row's body, baseline to the most common top (default 500);
@@ -412,13 +421,14 @@ export const placeOf = (box, cut, scale) => ({ x: (box.left - (box.x0 - cut.x)) 
  * @returns {object} what assignLetters gives without `labels`, each box also with { contours | strokes,
  *   advance, lsb, scale (font units), cut: { mask, width, height, x, y } }, and ms: { find, trace }
  */
-export const sheetFrom = (prep, { text = '', whole = null, rtl = false, trace = 'outline', smooth = 1, unitsPerPixel = null, bodyUnits = 500, cuts = true, onProgress = null } = {}) => {
+export const sheetFrom = (prep, { text = '', whole = null, rtl = false, leaveOut = null, trace = 'outline', smooth = 1, unitsPerPixel = null, bodyUnits = 500, cuts = true, onProgress = null } = {}) => {
   const tell = (step, done, total) => { if (onProgress) onProgress({ step, done, total }); };
   const t1 = now(); tell('find', 0, 1);
   const found = findLetters(prep.mask, prep.width, prep.height, { rtl });
-  const sheet = assignLetters(found, typeof text === 'string' ? lettersOf(text, { whole }) : text);
+  const sheet = assignLetters(found, typeof text === 'string' ? lettersOf(text, { whole }) : text, { leaveOut });
   const t2 = now(); const total = sheet.boxes.length; tell('trace', 0, total);
   sheet.boxes.forEach((box, i) => {
+    if (box.note === 'left out') { tell('trace', i + 1, total); return; }
     const row = sheet.rows[box.row];
     const scale = typeof unitsPerPixel === 'function' ? unitsPerPixel(row) : unitsPerPixel || bodyUnits / Math.max(1, row.height);
     const cut = cutBox(found, box, { pad: 2, grey: prep.grey || null }); const place = placeOf(box, cut, scale);

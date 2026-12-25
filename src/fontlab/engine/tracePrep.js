@@ -392,18 +392,48 @@ export const scanQuality = (grey, w, h, { mask = null, level = null } = {}) => {
 };
 
 /**
+ * The lines of ruled paper out of a mask, with what is left of them: a piece that runs across
+ * most of the picture and is flat (or down most of it and narrow); with `scraps`, pieces much
+ * thinner than the pen that wrote the page (where the pen is 5 pixels or more); and long thin
+ * pieces at the picture's rim (the end of a line, the shadow of the paper's edge). A line that
+ * touches a letter is part of its piece and stays. The same array when nothing goes.
+ */
+export const dropRules = (mask, w, h, { scraps = true } = {}) => {
+  const L = labelMask(mask, w, h, true); const n = L.count; if (!n) return mask;
+  const rim = new Int32Array(n + 1); const lab = L.labels;
+  for (let y = 0; y < h; y++) { const r = y * w; for (let x = 0; x < w; x++) { const id = lab[r + x]; if (id) rim[id] += (x === 0 || !lab[r + x - 1]) + (x === w - 1 || !lab[r + x + 1]) + (y === 0 || !lab[r - w + x]) + (y === h - 1 || !lab[r + w + x]); } }
+  let biggest = 0; for (let i = 1; i <= n; i++) if (L.area[i] > biggest) biggest = L.area[i];
+  const thick = (i) => (2 * L.area[i]) / Math.max(1, rim[i]);
+  const big = []; for (let i = 1; i <= n; i++) if (L.area[i] > biggest * 0.15) big.push(thick(i));
+  big.sort((a, b) => a - b); const pen = big[big.length >> 1] || 0; const side = Math.max(w, h);
+  const out = new Uint8Array(n + 1); let any = false;
+  for (let i = 1; i <= n; i++) {
+    const cw = L.x1[i] - L.x0[i]; const ch = L.y1[i] - L.y0[i]; const long = Math.max(cw, ch);
+    const ruled = (cw > 0.6 * w && ch < 0.025 * h) || (ch > 0.6 * h && cw < 0.025 * w);
+    const scrap = scraps && pen >= 5 && thick(i) < 0.45 * pen && long > 3 * pen;
+    const atRim = L.area[i] !== biggest && (L.x0[i] <= 1 || L.y0[i] <= 1 || L.x1[i] >= w - 1 || L.y1[i] >= h - 1) && L.area[i] / long < Math.max(2.5, 0.012 * side) && long > 0.04 * side;
+    if (ruled || scrap || atRim) { out[i] = 1; any = true; }
+  }
+  if (!any) return mask;
+  const kept = new Uint8Array(w * h);
+  for (let i = 0; i < kept.length; i++) if (lab[i] && !out[lab[i]]) kept[i] = 1;
+  return kept;
+};
+
+/**
  * All the steps in their order, for one picture: grey → pulled square (four `corners`) → light
- * made even → turned straight → grain calmed → ink and paper → specks out.
+ * made even → turned straight → grain calmed → ink and paper → specks and ruled lines out.
  * @param {{ data, width, height }} image  RGBA pixels (or grey, one byte a pixel)
  * @param {object} o  invert; corners: four points or null; flatten: true | false | 'auto';
  *   straighten: 'auto' | degrees the page is turned (clockwise) | false; calm: 'auto' | 0..6;
  *   level: 'auto' | 0..255; weight: grey levels heavier (+) or lighter (−); despeckle: true | false;
+ *   rules: take the lines of ruled paper out (default true; see dropRules);
  *   crop: cut to the ink with that many pixels of room (false: no cut)
  * @returns {{ grey, mask, width, height, level, angle, sure, calmed, even, quality, box, x, y, back }}
  *   `box`: the ink's box in the returned picture; `x`, `y`: where a cut began; `even`: the light needed no work;
  *   `back`: how the picture was turned and pulled (for toPicture)
  */
-export const preparePicture = (image, { invert = false, corners = null, flatten = 'auto', straighten = 'auto', calm: calmBy = 'auto', level = 'auto', weight = 0, despeckle: clean = true, crop = false, reach = 0 } = {}) => {
+export const preparePicture = (image, { invert = false, corners = null, flatten = 'auto', straighten = 'auto', calm: calmBy = 'auto', level = 'auto', weight = 0, despeckle: clean = true, rules = true, crop = false, reach = 0 } = {}) => {
   let { width: w, height: h } = image;
   let grey = toGrey(image, { invert });
   let warp = null; let turn = null;
@@ -419,6 +449,7 @@ export const preparePicture = (image, { invert = false, corners = null, flatten 
   grey = calm(grey, w, h, calmed);
   const made = toMask(grey, w, h, { level, weight });
   let mask = clean ? despeckle(made.mask, w, h) : made.mask;
+  if (rules) mask = dropRules(mask, w, h, { scraps: level === 'auto' });
   let box = inkBox(mask, w, h); let x = 0; let y = 0;
   if (crop !== false && crop != null && box) {
     const pad = Number(crop) || 0; const g = cropTo(grey, w, h, box, pad); const m = cropTo(mask, w, h, box, pad);

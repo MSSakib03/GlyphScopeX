@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toGrey, grainOf, calm, flattenLight, otsuLevel, histogramOf, toMask, labelMask, despeckle, findSkew, turnGrey, inkBox, cropTo, fourPointMap, mapPoint, warpFour, scanQuality, preparePicture } from '../src/fontlab/engine/tracePrep.js';
+import { toGrey, grainOf, calm, flattenLight, otsuLevel, histogramOf, toMask, labelMask, despeckle, findSkew, turnGrey, inkBox, cropTo, fourPointMap, mapPoint, warpFour, scanQuality, preparePicture, dropRules } from '../src/fontlab/engine/tracePrep.js';
 import { paint, disc, ring, bar, sheet, turned, seenAt, inkOf, rand } from './trace-bitmaps.js';
 
 const count = (m) => m.reduce((s, v) => s + v, 0);
@@ -234,5 +234,19 @@ describe('all the steps for one picture', () => {
     console.log(`preparePicture 2000x1400 (grain, turned 2 degrees): ${ms.toFixed(0)} ms, angle ${p.angle.toFixed(2)}, calmed ${p.calmed}`);
     expect(Math.abs(p.angle - 2)).toBeLessThan(0.3);
     expect(ms).toBeLessThan(1500);
+  });
+
+  it('takes the lines of ruled paper out, and leaves the letters', () => {
+    const letters = [bar(60, 60, 78, 140), disc(160, 100, 40), bar(240, 60, 258, 140), bar(60, 200, 78, 280), disc(160, 240, 40)];
+    const lines = [bar(10, 160, 390, 163), bar(10, 300, 390, 303), bar(0, 20, 30, 22)]; // two ruled lines and the end of a third at the rim
+    const clean = preparePicture(paint(400, 320, letters), { straighten: false });
+    const ruled = preparePicture(paint(400, 320, [...letters, ...lines]), { straighten: false });
+    expect(labelMask(ruled.mask, 400, 320).count).toBe(5);
+    let differ = 0; for (let i = 0; i < clean.mask.length; i++) if (clean.mask[i] !== ruled.mask[i]) differ++;
+    expect(differ).toBeLessThan(30);
+    expect(labelMask(preparePicture(paint(400, 320, [...letters, ...lines]), { straighten: false, rules: false }).mask, 400, 320).count).toBe(8);
+    // nothing to take out: the mask as it was
+    const m = clean.mask; expect(dropRules(m, 400, 320)).toBe(m);
+    expect(dropRules(new Uint8Array(100), 10, 10).length).toBe(100);
   });
 });

@@ -134,6 +134,19 @@ describe('giving the letters to the text', () => {
     expect(s.boxes.filter(b => b.letter).map(b => b.letter).join('')).toBe(pg.kinds.flat().join(''));
   });
 
+  it('a shape the writer points at is left out, and the letters go to the others', () => {
+    const pg = page(); const lines = pg.kinds.map(r => r.join('')); lines[1] = 'onlpxjo';
+    const i = pg.boxes[1][2]; // the i of the second row was struck out
+    const s = assignLetters(found(pg.image), lines.join('\n'), { leaveOut: [{ x: (i[0] + i[2]) / 2, y: i[3] - 10 }] });
+    expect(s.fits).toBe(true); expect(s.say).toBe(null); expect(s.extra).toEqual([]);
+    expect(s.boxes.length).toBe(24); expect(s.boxes[10].note).toBe('left out'); expect(s.boxes[10].letter).toBe(null);
+    expect(s.boxes.map(b => b.index)).toEqual(Array.from({ length: 24 }, (_, k) => k));
+    expect(s.boxes.filter(b => b.letter).map(b => b.letter).join('')).toBe(lines.join(''));
+    s.boxes.filter(b => b.letter).forEach(b => expect(b.confidence).toBeGreaterThan(0.85));
+    const traced = traceSheet(pg.image, { text: lines.join('\n'), leaveOut: [{ x: (i[0] + i[2]) / 2, y: i[3] - 10 }] });
+    expect(traced.boxes[10].contours).toBeUndefined(); expect(traced.boxes[11].contours.length).toBe(1);
+  });
+
   it('says so when the lines of the text and the rows of the page differ', () => {
     const pg = page(); const s = assignLetters(found(pg.image), 'onilpxjoonil\npxjoonilpxj');
     expect(s.byLine).toBe(false); expect(s.fits).toBe(false);
