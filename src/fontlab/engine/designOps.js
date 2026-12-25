@@ -156,19 +156,21 @@ const capFor = (line, step, end, shape, o) => {
 
 /**
  * Every stroke end of an outline in one shape.
- * @param {object} o  shape: a key of END_SHAPES or 'ball'; where: 'all' or the ways the ends point; widest: ends wider than this are left; the shape's own settings
+ * @param {object} o  bodies: leave the ends of small separate shapes; shape: a key of END_SHAPES or 'ball'; where: 'all' or the ways the ends point; widest: ends wider than this are left; the shape's own settings
  * @returns the new contours (the same ones when no end was found)
  */
-export const shapeEnds = (cs, { shape = 'round', where = 'all', within = 32, widest = null, narrowest = 8, tolerance = 1.2, ...o } = {}) => {
-  const whole0 = joined(cs); const lines = dense(whole0, 5); const limit = widest ?? Math.max(30, strokeWeight(whole0) * 3.2);
-  const ends = strokeEnds(lines, { widest: limit, narrowest }).filter(e => pointsTo(e, where, within)); if (!ends.length) return cs;
+export const shapeEnds = (cs, { shape = 'round', where = 'all', within = 32, widest = null, narrowest = 8, tolerance = 1.2, bodies = false, ...o } = {}) => {
+  const whole0 = joined(cs); const lines = whole0.map(c => dense([c], 5)[0] || []); const limit = widest ?? Math.max(30, strokeWeight(whole0) * 3.2);
+  // with `bodies`, small separate shapes (accents, dots, marks) keep their ends: they are no stems
+  const span = lines.map((l) => { let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity; l.forEach((p) => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }); return Math.hypot(x1 - x0, y1 - y0); }); const big = Math.max(0, ...span);
+  const ends = strokeEnds(lines, { widest: limit, narrowest }).filter(e => pointsTo(e, where, within) && (!bodies || span[e.line] >= big * 0.45)); if (!ends.length) return cs;
   const balls = []; const kind = shape === 'ball' ? 'round' : shape; let any = false;
   const made = lines.map((line, li) => {
-    const mine = ends.filter(e => e.line === li); if (!mine.length) return line;
+    const mine = ends.filter(e => e.line === li); if (!mine.length) return null;
     const { step } = turnsOf(line); const n = line.length; const caps = mine.map(e => ({ e, cap: capFor(line, step, e, kind, o) })).filter(x => x.cap);
     // an end's stretch may not run into another's
     const taken = new Uint8Array(n); const ok = caps.filter(({ cap }) => { const len = (cap.j - cap.i + n) % n; for (let k = 0; k <= len; k++) if (taken[(cap.i + k) % n]) return false; for (let k = 0; k <= len; k++) taken[(cap.i + k) % n] = 1; return true; });
-    if (!ok.length) return line; any = true;
+    if (!ok.length) return null; any = true;
     const start = ok[0].cap.j; const order = ok.map(x => ({ ...x, from: (x.cap.i - start + n) % n, till: (x.cap.j - start + n) % n || n })).sort((a, b) => a.from - b.from);
     const next = []; let pos = 0;
     order.forEach(({ e, cap, from, till }) => {
@@ -180,7 +182,7 @@ export const shapeEnds = (cs, { shape = 'round', where = 'all', within = 32, wid
     return next;
   });
   if (!any) return cs;
-  let out = fit(made, tolerance);
+  let out = made.flatMap((line, li) => (line ? fit([line], tolerance) : [whole0[li]])); // a shape with no end to change stays point for point
   if (balls.length && pathOpsReady()) { try { out = whole(combine(out, balls, 'union')); } catch { /* the round ends stay */ } }
   return kept(cs, out);
 };

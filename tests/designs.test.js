@@ -36,6 +36,12 @@ describe('stroke ends', () => {
     expect(stemAt(feet, 600)).toEqual(stemAt(l.contours, 600)); near(stemAt(feet, a.yMin + 10)[0], 160, 6);
     near(box(ops.shapeEnds(l.contours, { shape: 'slab', where: ['left'] })).xMax, a.xMax, 0); // no end points left: as it was
   });
+  it('with bodies only, an accent keeps its ends while the stem under it gets its serif', () => {
+    const a = letter('alpha'); const all = ops.strokeEnds(ops.dense(ops.joined(a.contours), 5), { widest: 250 }); expect(all.filter(e => e.deg > 60 && e.deg < 120).length).toBe(2); // the stem's top and the accent's
+    const marks = (cs) => { const j = ops.joined(cs); const small = j.map(c => box([c])).sort((p, q) => (p.yMax - p.yMin) - (q.yMax - q.yMin))[0]; return small; };
+    const plain = ops.shapeEnds(a.contours, { shape: 'slab', where: ['up', 'down'], within: 24, bodies: true }); expect(marks(plain)).toEqual(marks(a.contours)); expect(ops.inkArea(plain)).toBeGreaterThan(ops.inkArea(ops.joined(a.contours)) + 2000);
+    const every = ops.shapeEnds(a.contours, { shape: 'slab', where: ['up', 'down'], within: 24 }); expect(marks(every)).not.toEqual(marks(a.contours));
+  });
   it('leaves a letter without ends alone', () => { const o = letter('oo'); expect(ops.shapeEnds(o.contours, { shape: 'flat' })).toBe(o.contours); });
 });
 

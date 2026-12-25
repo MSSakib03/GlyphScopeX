@@ -113,7 +113,7 @@ export const DESIGNS = [
   { id: 'serifs', group: 'alphabetic', how: 'outline', for: { scripts: [...ALPHA, 'Hebr'] }, name: 'Serifs', about: 'Serifs on the ends of straight upright strokes: at the feet, the heads or both. Curved and slanted strokes are left for you.',
     controls: [choice('kind', 'Kind', [['slab', 'Slab'], ['bracketed', 'Bracketed'], ['wedge', 'Wedge'], ['hairline', 'Hairline']], 'bracketed'), choice('where', 'Where', [['both', 'Feet and heads'], ['feet', 'Feet'], ['heads', 'Heads']], 'both'), range('reach', 'How far they reach', 20, 110, 55, { unit: '%' }), range('thick', 'How thick', 8, 60, 22, { unit: '%', when: s => s.kind !== 'hairline' }), choice('side', 'Head serifs', [['both', 'On both sides'], ['left', 'To the left only']], 'left', { when: s => s.where !== 'feet' })],
     presets: { Hebr: [['Tags on top', { kind: 'wedge', where: 'heads', reach: 35, thick: 45, side: 'left' }]] },
-    run: (cs, s) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 24 }; if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(s.side === 'left' ? { only: 'left' } : {}) }); return out; } },
+    run: (cs, s) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 16, bodies: true }; if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(s.side === 'left' ? { only: 'left' } : {}) }); return out; } },
   { id: 'x-height', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, only: lower, name: 'Height of the small letters', about: 'The small letters taller or shorter (the x-height). Ascenders keep their length above it, and strokes their weight.',
     controls: [range('height', 'Height', 80, 125, 108, { unit: '%' })], run: (cs, s, c) => { const x = c.m.xHeight; return ops.moveHeights(cs, [[x / 2, x / 2], [x, (x * s.height) / 100]], { rigid: 0 }); } },
   { id: 'extenders', group: 'alphabetic', how: 'outline', for: { scripts: [...ALPHA, 'Geor'] }, only: lower, name: 'Ascenders and descenders', about: 'What rises above the small letters and what hangs below the baseline, longer or shorter.',
@@ -136,7 +136,7 @@ export const DESIGNS = [
   // --- syllable signs ---
   { id: 'feet', group: 'syllabic', how: 'outline', for: { scripts: ['Ethi'] }, name: 'Shape of the feet', about: 'Every leg ends the same way where it stands on the baseline: flat, round, cut on a slant, or with a small serif.',
     controls: [choice('shape', 'Shape', [['flat', 'Flat'], ['round', 'Round'], ['angled', 'Slanted'], ['slab', 'With a serif'], ['wedge', 'Wedge']], 'flat'), range('angle', 'Slant', -45, 45, 25, { unit: '°', when: s => s.shape === 'angled' })],
-    run: (cs, s) => ops.shapeEnds(cs, { shape: s.shape, angle: s.angle, where: ['down'], within: 25, reach: 40, thick: 28 }) },
+    run: (cs, s) => ops.shapeEnds(cs, { shape: s.shape, angle: s.angle, where: ['down'], within: 25, reach: 40, thick: 28, bodies: true }) },
 
   // --- signs in a square ---
   { id: 'brush-ends', group: 'boxed', how: 'outline', for: { scripts: ['Hani', 'Kana', 'Hira', 'Hang', 'Bopo'] }, name: 'Stroke ends: Minchō, Gothic or round', about: 'Minchō puts the small triangle a brush leaves on the right end of level strokes. Gothic cuts every end flat. Round makes every end round.',
