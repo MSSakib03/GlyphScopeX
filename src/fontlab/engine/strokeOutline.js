@@ -114,24 +114,26 @@ const shapeFor = (nib, key, thin, tine) => {
 
 /** The nib's support point at a place, to the left or the right of the way it goes: the offset from the centre, the corner of the nib it is, and the outward direction there. */
 const sidePoint = (q, left, nudge = 0) => {
-  const c = Math.cos(q.th); const s = Math.sin(q.th); const nx = left ? -q.ty : q.ty; const ny = left ? q.tx : -q.tx;
-  let mx = nx + nudge * q.tx; let my = ny + nudge * q.ty; let px = 0; let py = 0; let k = 0;
+  // (the way the nib itself goes: the line's way, or its own where an end rolls it onto one corner)
+  const tx = q.vx ?? q.tx; const ty = q.vy ?? q.ty; const grow = q.da / (q.a * (q.dc ?? 1));
+  const c = Math.cos(q.th); const s = Math.sin(q.th); const nx = left ? -ty : ty; const ny = left ? tx : -tx;
+  let mx = nx + nudge * tx; let my = ny + nudge * ty; let px = 0; let py = 0; let k = 0;
   for (let it = 0; it < 3; it++) {
     const [ux, uy, kk] = supportOf(q.shape, mx * c + my * s, -mx * s + my * c);
     px = q.a * (ux * c - uy * s); py = q.a * (ux * s + uy * c); k = kk;
     if (it === 2 || !q.da) break;
     // a nib that grows touches its outline a little ahead, one that shrinks a little behind
-    const g = (q.da / q.a) * (px * mx + py * my);
+    const g = grow * (px * mx + py * my);
     const sn = clamp(left ? g : -g, -0.9, 0.9); const cs = Math.sqrt(1 - sn * sn);
-    mx = nx * cs + ((left ? -1 : 1) * sn + nudge) * q.tx; my = ny * cs + ((left ? -1 : 1) * sn + nudge) * q.ty;
+    mx = nx * cs + ((left ? -1 : 1) * sn + nudge) * tx; my = ny * cs + ((left ? -1 : 1) * sn + nudge) * ty;
   }
   // the way the outline runs here; not known so simply while the nib turns
-  const dx = q.dth ? undefined : q.tx + (q.da / q.a) * px; const dy = q.dth ? undefined : q.ty + (q.da / q.a) * py;
+  const dx = q.dth ? undefined : tx + grow * px; const dy = q.dth ? undefined : ty + grow * py;
   return { px, py, k, ang: Math.atan2(my, mx), dx, dy };
 };
 const mix = (o, q, f) => {
-  const T = unit(lerp(o.tx, q.tx, f), lerp(o.ty, q.ty, f));
-  return { x: lerp(o.x, q.x, f), y: lerp(o.y, q.y, f), tx: T.x, ty: T.y, a: lerp(o.a, q.a, f), th: lerp(o.th, q.th, f), da: lerp(o.da, q.da, f), dth: lerp(o.dth, q.dth, f), ox: lerp(o.ox, q.ox, f), oy: lerp(o.oy, q.oy, f), shape: f < 0.5 ? o.shape : q.shape };
+  const T = unit(lerp(o.tx, q.tx, f), lerp(o.ty, q.ty, f)); const V = q.vx === undefined ? null : unit(lerp(o.vx, q.vx, f), lerp(o.vy, q.vy, f));
+  return { x: lerp(o.x, q.x, f), y: lerp(o.y, q.y, f), tx: T.x, ty: T.y, ...(V ? { vx: V.x, vy: V.y, dc: lerp(o.dc, q.dc, f) } : {}), a: lerp(o.a, q.a, f), th: lerp(o.th, q.th, f), da: lerp(o.da, q.da, f), dth: lerp(o.dth, q.dth, f), ox: lerp(o.ox, q.ox, f), oy: lerp(o.oy, q.oy, f), shape: f < 0.5 ? o.shape : q.shape };
 };
 
 /**
@@ -171,6 +173,13 @@ const framesOf = (st, size, rec, { raw, nibs, tine = -1, ring = false }) => {
       q.ox += Math.cos(q.th) * far; q.oy += Math.sin(q.th) * far;
     }
   });
+  // such a nib goes its own way: the line's, and along its edge as it grows
+  if (st.some(q => q.ox || q.oy)) for (let i = 0; i < n; i++) {
+    let lo = Math.max(0, i - 1); let hi = Math.min(n - 1, i + 1);
+    if (st[i].corner) lo = i; else if (st[hi].corner) hi = i;
+    const a = st[lo]; const b = st[hi]; const ds = b.s - a.s; const vx = b.x + b.ox - a.x - a.ox; const vy = b.y + b.oy - a.y - a.oy; const len = Math.hypot(vx, vy);
+    if (ds > 1e-9 && len > ds * 0.05) { st[i].vx = vx / len; st[i].vy = vy / len; st[i].dc = len / ds; } else { st[i].vx = st[i].tx; st[i].vy = st[i].ty; st[i].dc = 1; }
+  }
   for (let i = 0; i < n; i++) {
     // where a flat nib runs along its own edge two corners are equally far out: a run begins with the one behind and ends with the one in front
     const q = st[i]; const nudge = ring && (i === 0 || i === n - 1) ? 0 : i === n - 1 || st[i + 1].corner ? 0.01 : i === 0 || q.corner ? -0.01 : 0;
@@ -208,11 +217,19 @@ const sideOf = (fr, left) => {
           // the outside of a corner: round the nib's own edge
           const arc = left ? edgeAt(q, so.ang, sp.ang) : edgeAt(q, sp.ang, so.ang).reverse();
           const sharp = !q.shape.rx && !q.shape.ry && q.shape.core.length > 1;
+          if (Math.abs(Math.sin(o.th - q.th)) > 0.03) {
+            // the nib has turned with the line: its edge as it came, back to its middle, its edge as it goes (what of this is the stroke's edge is found later)
+            const came = left ? edgeAt(o, so.ang, sp.ang) : edgeAt(o, sp.ang, so.ang).reverse();
+            for (let k = 1; k < came.length; k++) pts.push(came[k]);
+            pts.push({ x: q.x + q.ox, y: q.y + q.oy, s: q.s, jump: true }); back = true;
+            for (let k = 0; k < arc.length - 1; k++) pts.push(arc[k]);
+            P.node = arc[arc.length - 1].node === 'corner' ? 'corner' : [q.tx, q.ty]; pts.push(P); continue;
+          }
           if (sharp) fillStep(arc, o, q, q.a * 0.6);
           Z.node = arc[0].node === 'corner' ? 'corner' : [o.tx, o.ty]; P.node = arc[arc.length - 1].node === 'corner' ? 'corner' : [q.tx, q.ty];
           if (sharp) { Z.x = arc[0].x; Z.y = arc[0].y; P.x = arc[arc.length - 1].x; P.y = arc[arc.length - 1].y; }
           for (let k = 1; k < arc.length - 1; k++) pts.push(arc[k]);
-        } else { back = true; Z.jump = true; P.jump = true; }
+        } else { back = true; Z.jump = true; P.jump = true; if (Math.abs(Math.sin(o.th - q.th)) > 0.03) pts.push({ x: q.x + q.ox, y: q.y + q.oy, s: q.s, jump: true }); }
       } else if (so.k !== sp.k) {
         // the support point goes to another corner of the nib between these two places: find where
         let lo = 0; let kLo = so.k;
@@ -221,12 +238,12 @@ const sideOf = (fr, left) => {
           for (let it = 0; it < 14; it++) { const m = (a + b) / 2; if (sidePoint(mix(o, q, m), left).k === kLo) a = m; else b = m; }
           const qa = mix(o, q, a); const qb = mix(o, q, b); const sa = sidePoint(qa, left); const sb = sidePoint(qb, left);
           const A = at(qa, sa); const B = at(qb, sb); A.s = B.s = lerp(o.s, q.s, b);
-          const along = (B.x - A.x) * qb.tx + (B.y - A.y) * qb.ty; const len = Math.hypot(B.x - A.x, B.y - A.y);
-          if (along < 0 && len < qb.a * 0.5) A.hop = [qb.tx, qb.ty];
+          const wx = qb.vx ?? qb.tx; const wy = qb.vy ?? qb.ty; const along = (B.x - A.x) * wx + (B.y - A.y) * wy; const len = Math.hypot(B.x - A.x, B.y - A.y);
+          if (along < 0 && len < qb.a * 0.5) A.hop = [wx, wy];
           else if (along < 0) { back = true; A.jump = true; B.jump = true; } else if (len >= qb.a * 0.5) { A.node = way(sa); B.node = way(sb); A.flat = true; }
           pts.push(A, B); kLo = sb.k; lo = b;
         }
-      } else if ((P.x - Z.x) * q.tx + (P.y - Z.y) * q.ty < -1e-9) back = true;
+      } else if ((P.x - Z.x) * (q.vx ?? q.tx) + (P.y - Z.y) * (q.vy ?? q.ty) < -1e-9) back = true;
     }
     pts.push(P);
   }
@@ -262,21 +279,29 @@ const fillStep = (arc, o, q, short) => {
 // the nib at both. So the lines are cut where they cross, the stretches that lie inside one of those
 // hulls go, and what is left is chained up again: the edge of the stroke and of the holes it leaves.
 
-/** What the nib covers between each two neighbouring places of the walk: convex polygons (anticlockwise) with their boxes. */
-const coversOf = (fr, size, rec) => stopSteps(stopsOf([fr], size, rec, true)).flat().map((pts) => {
-  let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
-  pts.forEach((p) => { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; });
-  return { pts, x0, x1, y0, y1 };
-});
-/** Whether a point lies inside one of the covers, by more than `eps`. */
-const covered = (p, covers, eps) => {
-  for (const c of covers) {
-    if (p.x < c.x0 + eps || p.x > c.x1 - eps || p.y < c.y0 + eps || p.y > c.y1 - eps) continue;
-    const l = c.pts; let within = true;
-    for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const a = l[j]; const b = l[i]; const ex = b.x - a.x; const ey = b.y - a.y; if (ex * (p.y - a.y) - ey * (p.x - a.x) < eps * Math.sqrt(ex * ex + ey * ey)) { within = false; break; } }
-    if (within) return true;
-  }
-  return false;
+/**
+ * What the nib covers along the walk, to be asked about a place: between each two neighbouring places
+ * of the walk it is the hull of the nib at both. The hulls are made only where a question falls.
+ */
+const coversOf = (fr, size, rec) => {
+  const n = fr.length; const tips = new Array(n); const hulls = new Array(n); const more = []; const cuts = [];
+  if (!fr.ring && n > 1) [[0, rec.ends.entry, -1], [n - 1, rec.ends.exit, 1]].forEach(([i, end, way]) => {
+    if (['nib', 'taper', 'point', 'hook', 'blob'].includes(end.kind)) return;
+    const q = fr[i]; const got = endShape(end, q, { x: way * q.tx, y: way * q.ty }, size); more.push(...got.more.map(pts => ({ pts }))); if (got.cut) cuts.push({ s: q.s, far: q.a * 2.4, at: got.cut[0], n: got.cut[1] });
+  });
+  const tipAt = (i) => { if (!tips[i]) { let t = tipOf(fr[i], 0.15); cuts.forEach((c) => { if (Math.abs(fr[i].s - c.s) < c.far) t = clipTo(t, c.at, c.n); }); tips[i] = t; } return tips[i]; };
+  // (two places on one spot are a corner of the line: there the nib covers its shape at each, not what lies between two shapes)
+  const hullAt = (i) => { if (!hulls[i]) { const pts = fr[i + 1].s === fr[i].s ? hullOf(tipAt(i + 1)) : hullOf([...tipAt(i), ...tipAt(i + 1)]); hulls[i] = { pts }; } return hulls[i]; };
+  const within = (p, l, eps) => { if (l.length < 3) return false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const u = l[j]; const v = l[i]; const ex = v.x - u.x; const ey = v.y - u.y; if (ex * (p.y - u.y) - ey * (p.x - u.x) < eps * Math.sqrt(ex * ex + ey * ey)) return false; } return true; };
+  /** Whether a place lies inside what the nib covers, by more than `eps`. */
+  return (p, eps) => {
+    for (let i = 0; i + 1 < n; i++) {
+      const q = fr[i]; const o = fr[i + 1]; const far = Math.max(q.a, o.a) * 1.45 + (o.s - q.s) + Math.hypot(o.ox - q.ox, o.oy - q.oy);
+      const dx = p.x - q.x - q.ox; const dy = p.y - q.y - q.oy; if (dx * dx + dy * dy > far * far) continue;
+      if (within(p, hullAt(i).pts, eps)) return true;
+    }
+    return more.some(m => within(p, m.pts, eps));
+  };
 };
 /** A closed line without points that lie on one spot (what the one that goes said of itself is kept). */
 const dense = (pts) => {
@@ -286,14 +311,30 @@ const dense = (pts) => {
   return out;
 };
 
+/** A closed line without spikes: where it runs back along itself (no further than `slack` from where it came), the tip of that is cut off. */
+const unspiked = (pts, slack = 0.6) => {
+  const spike = (a, b, c) => { const ux = b.x - a.x; const uy = b.y - a.y; const vx = c.x - b.x; const vy = c.y - b.y; const lu = Math.hypot(ux, uy); const lv = Math.hypot(vx, vy); return lu > 1e-9 && lv > 1e-9 && ux * vx + uy * vy < -0.9 * lu * lv && Math.abs(ux * vy - uy * vx) / Math.max(lu, lv) < slack; };
+  const out = [];
+  pts.forEach((p) => { out.push(p); while (out.length > 2 && spike(out[out.length - 3], out[out.length - 2], out[out.length - 1])) out.splice(out.length - 2, 1); });
+  for (let guard = 0; guard < pts.length && out.length > 3; guard++) {
+    const n = out.length;
+    if (spike(out[n - 2], out[n - 1], out[0])) out.pop(); else if (spike(out[n - 1], out[0], out[1])) out.shift(); else break;
+  }
+  return out;
+};
+
 /**
  * The edge of what closed lines enclose, where the lines cross themselves and each other.
  * @param lines  closed lines of points, each with the stroke on its right
  * @param covers  gives what the nib covers (`coversOf`); asked for only where lines cross
  * @returns loops of points (an outer edge runs clockwise, a hole's the other way), or null where the pieces do not chain
  */
-const edgeOf = (lines, covers, size, eps = 0.25) => {
-  const segs = lines.map((l, c) => l.map((a, i) => { const b = l[(i + 1) % l.length]; return { a, b, c, i, x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y), cuts: null }; }));
+const edgeOf = (given, covers, size, eps = 0.25) => {
+  const lines = given;
+  // (the boxes are kept along the longer way of the lines, so that few of them lie over each other)
+  let bx0 = Infinity; let bx1 = -Infinity; let by0 = Infinity; let by1 = -Infinity; lines.forEach(l => l.forEach((p) => { if (p.x < bx0) bx0 = p.x; if (p.x > bx1) bx1 = p.x; if (p.y < by0) by0 = p.y; if (p.y > by1) by1 = p.y; }));
+  const X = bx1 - bx0 >= by1 - by0 ? 'x' : 'y'; const Y = X === 'x' ? 'y' : 'x';
+  const segs = lines.map((l, c) => l.map((a, i) => { const b = l[(i + 1) % l.length]; return { a, b, c, i, x0: Math.min(a[X], b[X]), x1: Math.max(a[X], b[X]), y0: Math.min(a[Y], b[Y]), y1: Math.max(a[Y], b[Y]), cuts: null }; }));
   const all = segs.flat().sort((p, q) => p.x0 - q.x0); let found = 0;
   for (let u = 0; u < all.length; u++) {
     const A = all[u];
@@ -308,51 +349,57 @@ const edgeOf = (lines, covers, size, eps = 0.25) => {
       (A.cuts ||= []).push({ t, node, k: 0 }); (B.cuts ||= []).push({ t: w, node, k: 1 }); found++;
     }
   }
-  if (!found) { if (lines.length === 1) return lines; const cv = covers(); return lines.filter((l) => { const m = { x: (l[0].x + l[1].x) / 2, y: (l[0].y + l[1].y) / 2 }; return !covered(m, cv, eps); }); }
+  // (a side is not the nib's edge to a hair where the nib turns or grows: only what lies deeper than `deep` is surely covered)
+  const deep = Math.max(0.6, size * 0.012);
+  const wholeDead = (l, cv) => { let n = 0; for (let k = 0; k < 5; k++) { const i = Math.floor((l.length * (k + 0.5)) / 5); const a = l[i]; const b = l[(i + 1) % l.length]; if (cv({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, deep)) n++; } return n > 2; };
+  if (!found) { if (lines.length === 1) return lines; const cv = covers(); return lines.filter(l => !wholeDead(l, cv)); }
   // each line as its points and crossings in order; a stretch runs from one crossing to the next
   const items = segs.map(ss => ss.flatMap((sg) => { const out = [{ p: sg.a }]; if (sg.cuts) sg.cuts.sort((p, q) => p.t - q.t).forEach((cu) => { out.push({ p: sg.a, node: cu.node, k: cu.k }); }); return out; }));
   const cv = covers(); const stretches = [];
   items.forEach((its, c) => {
     const xs = its.flatMap((it, i) => (it.node ? [i] : [])); const n = its.length;
-    if (!xs.length) { const l = lines[c]; if (!covered({ x: (l[0].x + l[1].x) / 2, y: (l[0].y + l[1].y) / 2 }, cv, eps)) stretches.push({ c, pts: l, alive: true, whole: true }); return; }
+    if (!xs.length) { const l = lines[c]; if (!wholeDead(l, cv)) stretches.push({ c, pts: l, alive: true, whole: true }); return; }
     xs.forEach((i0, k) => {
       const i1 = xs[(k + 1) % xs.length]; const span = ((i1 - i0 + n) % n) || n; const pts = [];
       for (let j = 0; j <= span; j++) { const it = its[(i0 + j) % n]; pts.push(it.node ? it.node : it.p); }
-      // alive where most of a few places along it are not covered
+      // alive where most of a few places along it are not covered (a short stretch cannot lie deep: it is asked more exactly)
       let sum = 0; let lens = [0]; for (let j = 1; j < pts.length; j++) { sum += dist(pts[j], pts[j - 1]); lens.push(sum); }
       const placeAt = (d) => { let j = 1; while (j < pts.length - 1 && lens[j] < d) j++; const e = lens[j] - lens[j - 1]; const t = e > 0 ? (d - lens[j - 1]) / e : 0; return { x: lerp(pts[j - 1].x, pts[j].x, t), y: lerp(pts[j - 1].y, pts[j].y, t) }; };
-      const votes = (sum < 1e-6 ? [0.5] : sum < 2 ? [0.5] : [0.15, 0.5, 0.85]).map(v => (covered(placeAt(sum * v), cv, eps) ? 0 : 1)); const alive = votes.reduce((p, q) => p + q, 0) * 2 > votes.length;
+      const by = clamp(sum * 0.05, eps, deep);
+      const votes = (sum < 2 ? [0.5] : sum < 12 ? [0.15, 0.5, 0.85] : [0.1, 0.3, 0.5, 0.7, 0.9]).map(v => (cv(placeAt(sum * v), by) ? 0 : 1)); const alive = votes.reduce((p, q) => p + q, 0) * 2 > votes.length;
       const st = { c, pts, alive, from: its[i0], to: its[i1 % n], len: sum, used: false }; stretches.push(st);
       its[i0].node.at[its[i0].k] = { ...(its[i0].node.at[its[i0].k] || {}), out: st }; its[i1 % n].node.at[its[i1 % n].k] = { ...(its[i1 % n].node.at[its[i1 % n].k] || {}), in: st };
     });
   });
-  const loops = [];
-  for (const first of stretches) {
+  // chains: from each stretch on at the crossing it ends in, by the other line's way out where that is alive, else straight on
+  const loops = []; const order = [...stretches].sort((p, q) => (q.len || 0) - (p.len || 0)); const bridge = Math.max(4, size * 0.12);
+  for (const first of order) {
     if (!first.alive || first.used) continue;
     if (first.whole) { loops.push(first.pts); continue; }
-    const loop = []; let cur = first; let lost = false; let long = 0;
+    let chain = []; let cur = first; let lost = false;
     for (let guard = 0; guard < stretches.length + 2; guard++) {
-      cur.used = true; long += cur.len;
-      const node = cur.from.node; const mine = node.at[cur.from.k]; const turned = mine.in !== loop.last;
-      // the crossing itself: a corner, unless the edge hardly turns there
-      const z = loop.length ? loop[loop.length - 1] : null; const nx = cur.pts[1];
-      const X = { x: node.x, y: node.y, s: cur.from.p.s, g: cur.from.p.g };
-      if (turned) { const o = z || (loop.last ? loop.last.pts[loop.last.pts.length - 2] : null); const u1 = o ? unit(X.x - o.x, X.y - o.y) : null; const u2 = unit(nx.x - X.x, nx.y - X.y); const mild = u1 && u1.x * u2.x + u1.y * u2.y > 0.92; if (!mild) { X.node = 'corner'; const gone = node.at[1 - cur.from.k]?.in === loop.last ? node.at[1 - cur.from.k].out : null; if (gone && gone.to.node === node && !gone.pts.some(p => p.jump || p.node === 'corner')) X.tight = true; } }
-      loop.push(X); for (let j = 1; j < cur.pts.length - 1; j++) loop.push(cur.pts[j]);
-      loop.last = cur;
-      // on at the crossing this stretch ends in: the other line's way out where it is alive, else straight on
+      cur.used = true; cur.place = chain.length; cur.chain = first; chain.push(cur);
       const end = cur.to.node; const other = end.at[1 - cur.to.k]?.out; const own = end.at[cur.to.k]?.out;
-      const next = other?.alive ? other : own?.alive ? own : null;
+      let next = other?.alive ? other : own?.alive ? own : null;
+      // (a few units that were judged covered, where the edge goes on just beyond them: a judgement too fine at a place where three lines meet)
+      if (!next) next = [own, other].find(st => st && !st.used && st.len < bridge && st.to.node.at.some(w => w?.out && w.out.alive && (!w.out.used || w.out === first))) || null;
       if (!next) { lost = true; break; }
-      if (next === first) break;
-      if (next.used) { lost = true; break; }
+      if (next.used) { if (next.chain === first) chain = chain.slice(next.place); else lost = true; break; } // (back on itself further on: what led there is no part of the loop)
       cur = next;
     }
+    const long = chain.reduce((s, st) => s + st.len, 0);
     if (lost) { if (long > size * 1.5) return null; continue; }
-    // (the first crossing was written down before the way into it was known)
-    const X0 = loop[0]; const o = loop[loop.length - 1]; const u1 = unit(X0.x - o.x, X0.y - o.y); const u2 = unit(loop[1].x - X0.x, loop[1].y - X0.y);
-    if (loop.last !== first.from.node.at[first.from.k].in && !(u1.x * u2.x + u1.y * u2.y > 0.92)) X0.node = 'corner';
-    delete loop.last; loops.push(loop);
+    const loop = [];
+    chain.forEach((st, i) => {
+      const before = chain[(i - 1 + chain.length) % chain.length]; const node = st.from.node; const X = { x: node.x, y: node.y, s: st.from.p.s, g: st.from.p.g };
+      // the crossing itself: a corner where the edge goes over to the other line, unless it hardly turns there
+      if (node.at[st.from.k].in !== before) {
+        const o = before.pts[before.pts.length - 2]; const u1 = unit(X.x - o.x, X.y - o.y); const u2 = unit(st.pts[1].x - X.x, st.pts[1].y - X.y);
+        if (!(u1.x * u2.x + u1.y * u2.y > 0.92)) { X.node = 'corner'; const gone = node.at[1 - st.from.k].out; if (gone && !gone.alive && gone.to.node === node && !gone.pts.some(p => p.jump || p.node === 'corner')) X.tight = true; }
+      }
+      loop.push(X); for (let j = 1; j < st.pts.length - 1; j++) loop.push(st.pts[j]);
+    });
+    const clean = unspiked(loop); if (clean.length > 2) loops.push(clean);
   }
   return loops;
 };
@@ -389,8 +436,9 @@ const cutSide = (pts, c, nc, T) => {
 };
 /** Shorten a side to where it leaves a circle round its end. */
 const leaveCircle = (pts, c, rad) => {
-  let j = pts.length - 1; if (dist(pts[0], c) <= rad) return false;
+  let j = pts.length - 1;
   while (j > 1 && dist(pts[j - 1], c) <= rad) j--;
+  if (j === 1 && dist(pts[0], c) <= rad) return false;
   const a = pts[j - 1]; const b = pts[j]; let lo = 0; let hi = 1;
   for (let it = 0; it < 20; it++) { const m = (lo + hi) / 2; if (Math.hypot(lerp(a.x, b.x, m) - c.x, lerp(a.y, b.y, m) - c.y) <= rad) hi = m; else lo = m; }
   pts.length = j; pts.push({ x: lerp(a.x, b.x, hi), y: lerp(a.y, b.y, hi), s: a.s, node: 'corner' });
@@ -450,6 +498,7 @@ const cubicTurns = (p0, p1, p2, p3) => {
   return out.filter(t => t > 0.02 && t < 0.98);
 };
 
+const pathLength = (pts) => { let sum = 0; for (let i = 1; i < pts.length; i++) sum += dist(pts[i], pts[i - 1]); return sum; };
 /** A cubic cut where it turns round well inside itself, so every extreme has a point. */
 const atTurns = (P) => {
   if (P.length !== 4) return [P];
@@ -469,20 +518,29 @@ export const fitMarked = (loop, tolerance = 1.5, size = 0) => {
   const merge = (z, p) => { if (p.node && z.node !== 'corner') z.node = p.node; };
   loop.forEach((p) => { if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return; const z = pts[pts.length - 1]; if (z && Math.abs(z.x - p.x) < 0.05 && Math.abs(z.y - p.y) < 0.05) merge(z, p); else pts.push({ ...p }); });
   while (pts.length > 1 && Math.abs(pts[0].x - pts[pts.length - 1].x) < 0.05 && Math.abs(pts[0].y - pts[pts.length - 1].y) < 0.05) merge(pts[0], pts.pop());
-  const n = pts.length; if (n < 3) return null;
+  let n = pts.length; if (n < 3) return null;
   // a smooth node runs the way its two neighbours lie
   pts.forEach((p, i) => { if (p.node === 'smooth') { const a = pts[(i - 1 + n) % n]; const b = pts[(i + 1) % n]; const d = unit(b.x - a.x, b.y - a.y); p.node = [d.x, d.y]; } });
   let nodes = pts.flatMap((p, i) => (p.node ? [i] : []));
   // nodes that whole units would put on one spot are one node (a corner wins)
   for (let k = 0; k < nodes.length && nodes.length > 1;) {
     const i = nodes[k]; const j = nodes[(k + 1) % nodes.length]; const a = pts[i]; const b = pts[j];
-    if (i === j || Math.abs(a.x - b.x) > 1.6 || Math.abs(a.y - b.y) > 1.6 || ((j - i + n) % n) > 8) { k++; continue; }
+    // (a corner of the nib rounded so little that it is no curve: the corner is where the two ways meet)
+    let X = null;
+    if (i !== j && Array.isArray(a.node) && Array.isArray(b.node) && dist(a, b) < 3.6) {
+      const da = unit(a.node[0], a.node[1]); const db = unit(b.node[0], b.node[1]); const den = cross(da.x, da.y, db.x, db.y);
+      if (Math.abs(den) > 0.2) { const t = cross(b.x - a.x, b.y - a.y, db.x, db.y) / den; X = { x: a.x + da.x * t, y: a.y + da.y * t }; if (!(t > 0 && dist(X, a) < 2.6 && dist(X, b) < 2.6)) X = null; }
+    }
+    if (i === j || ((j - i + n) % n) > 8 || (!X && (Math.abs(a.x - b.x) > 1.6 || Math.abs(a.y - b.y) > 1.6))) { k++; continue; }
     const gone = a.node === 'corner' && b.node !== 'corner' ? j : a.node !== 'corner' && b.node === 'corner' ? i : j;
-    if (a.node !== 'corner' && b.node !== 'corner') a.node = 'corner';
+    if (a.node !== 'corner' && b.node !== 'corner') { if (X) { a.x = X.x; a.y = X.y; } a.node = 'corner'; }
+    // what lay between the two goes with the one that goes
+    for (let v = gone === j ? (i + 1) % n : i; v !== (gone === j ? (j + 1) % n : j); v = (v + 1) % n) pts[v].gone = true;
     delete pts[gone].node; delete pts[gone].flat; nodes = nodes.filter(v => v !== gone);
   }
+  if (pts.some(p => p.gone)) { const live = pts.filter(p => !p.gone); if (live.length < 3) return null; pts.length = 0; pts.push(...live); n = pts.length; nodes = pts.flatMap((p, i) => (p.node ? [i] : [])); }
   if (!nodes.length) { let top = 0; pts.forEach((p, i) => { if (p.y > pts[top].y) top = i; }); pts[top].node = [1, 0]; nodes = [top]; }
-  const out = []; const far = Math.max(tolerance * 1.5, size * 0.02); const near = Math.max(tolerance * 3, size * 0.06);
+  const out = []; const far = size ? clamp(size * 0.028, tolerance * 0.5, tolerance * 1.5) : tolerance * 1.5; const small = Math.max(8, size * 0.1); const near = Math.max(tolerance * 3, size * 0.06);
   if (globalThis.__brushDebug) console.log(nodes.map(i => `${i}:${r(pts[i].x)},${r(pts[i].y)}:${Array.isArray(pts[i].node) ? 'dir' : pts[i].node}${pts[i].flat ? ':flat' : ''}${pts[i].tight ? ':tight' : ''}`).join('  '));
   const on = (p, smooth) => out.push({ x: r(p.x), y: r(p.y), on: true, ...(smooth ? { smooth: true } : {}) });
   const dirAt = (run, i, step) => {
@@ -505,7 +563,8 @@ export const fitMarked = (loop, tolerance = 1.5, size = 0) => {
       const sub = run.slice(stops[j], stops[j + 1] + 1);
       const t1 = j ? axis(ex[j - 1], 1) : dirAt(run, 0, 1); const t2 = j + 2 < stops.length ? axis(ex[j], -1) : dirAt(run, m, -1);
       let made = fitOne(sub, t1, t2, tolerance); made = made.far > far && sub.length > 6 ? fitRun(sub, t1, t2, Math.max(tolerance, far * 0.6)) : [made.piece];
-      made.flatMap(atTurns).forEach((P, i) => {
+      // (a piece a few units long gets no point at its extreme)
+      (dist(sub[0], sub[sub.length - 1]) < small && pathLength(sub) < small * 1.6 ? made : made.flatMap(atTurns)).forEach((P, i) => {
         if (i || j) on(P[0], true);
         if (P.length === 4) out.push({ x: r(P[1].x), y: r(P[1].y), on: false, cubic: true }, { x: r(P[2].x), y: r(P[2].y), on: false, cubic: true });
       });
@@ -637,7 +696,8 @@ const lanesOf = (hairs) => Array.from({ length: hairs.count - 1 }, (_, j) => (-1
 /** The far end of a brush whose hairs have parted: fingers with gaps between them, in place of the end's own shape. */
 const fingers = (fr, hairs, size) => {
   const n = fr.length; const lanes = lanesOf(hairs).reverse(); const out = []; const wide = (0.32 / hairs.count) * (0.5 + hairs.drop);
-  const back = (d) => { let i = n - 1; while (i > 0 && fr[n - 1].s - fr[i].s < d) i--; return i; };
+  let room = fr[n - 1].s; for (let i = n - 1; i > 0; i--) if (fr[i].corner) { room = fr[n - 1].s - fr[i].s; break; } // (no finger reaches back round a corner of the line)
+  const back = (d) => { let i = n - 1; while (i > 0 && fr[n - 1].s - fr[i].s < Math.min(d, room * 0.8)) i--; return i; };
   lanes.forEach((v, j) => {
     const deep = back(size * (0.5 + 1.6 * hash(j, hairs.seed + 21)) * (0.5 + hairs.drop)); const tip = back(size * 0.22 * hash(j, hairs.seed + 23));
     out.push({ ...across(fr, tip, v + wide), node: 'corner' }, { ...across(fr, deep, v), node: 'corner' }, { ...across(fr, tip, v - wide), node: 'corner' });
@@ -670,8 +730,9 @@ const streaks = (fr, hairs, size, tol) => {
 
 const closed = (c, hole, why = null) => { if (!c) { why?.('no fit'); return null; } const l = flat(c); if (l.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y)) || !isSimple(l)) { why?.('crosses itself', c); return null; } const area = areaOf(l); if (Math.abs(area) < 4) { why?.('no area'); return null; } return { c: (area > 0) !== hole ? [c[0], ...c.slice(1).reverse()] : c, l, area: Math.abs(area) }; };
 
-/** Whether the contours hold the middle between the nib's two sides at every place of the walk (within `slack`): a last look that nothing was cut away wrongly. */
+/** Whether the contours hold the middle between the nib's two sides at every place of the walk (within `slack`): a last look that nothing was cut away wrongly. Where the stroke is a hair there is nothing to lose. */
 const holdsLine = (fr, ls, slack) => fr.every((q) => {
+  if (Math.hypot(q.L.px - q.R.px, q.L.py - q.R.py) < slack * 2) return true;
   const p = { x: q.x + q.ox + (q.L.px + q.R.px) / 2, y: q.y + q.oy + (q.L.py + q.R.py) / 2 }; if (ls.filter(l => inside(p, l)).length % 2) return true;
   for (const l of ls) for (let i = 0; i < l.length; i++) if (fromChord(p, l[i], l[(i + 1) % l.length]) <= slack) return true;
   return false;
@@ -689,7 +750,8 @@ const contoursOf = (loops, fr, size, rec, opts, { tips = null, hold = fr } = {})
     if (tips) pts = tips(pts);
     if (inner > 0 && pts.some(p => p.tight)) { const k = pts.findIndex(p => p.node && !p.tight); if (k >= 0) pts = roundTight([...pts.slice(k), ...pts.slice(0, k)], inner); }
     if (rec.rough > 0) pts = byRuns(pts, (run, g) => (g === 1 || g === 3 ? chipped(run, true, rec, size, seed + g * 37) : run));
-    const got = closed(fitMarked(pts, tol, size), area > 0, opts.why);
+    // (curves that cross each other where the line is tight: once more, held closer to the line)
+    const got = closed(fitMarked(pts, tol, size), area > 0) || closed(fitMarked(pts, tol * 0.5, size * 0.5), area > 0, opts.why);
     if (!got) { if (Math.abs(area) < (size * 0.2) ** 2) continue; return null; }
     out.push(got.c); flats.push(got.l);
   }
@@ -733,7 +795,9 @@ const outlineOne = (fr, size, rec, opts) => {
   const q0 = fr[0]; const q1 = fr[n - 1];
   // the far end: from the left side round to the right one; then the near end, both sides turned to run towards it
   const split = rec.hairs && total > size * 2.5 && q1.a > size * 0.2 && ['nib', 'round', 'flat'].includes(ends.exit.kind);
-  const capOut = capOf(ends.exit, q1, { x: q1.tx, y: q1.ty }, L, R, q1.L, q1.R, size);
+  // (a line that ends where it began has one ball there, not two that lie on each other)
+  const oneBall = ends.exit.kind === 'ball' && ends.entry.kind === 'ball' && Math.hypot(q1.x + q1.ox - q0.x - q0.ox, q1.y + q1.oy - q0.y - q0.oy) < 1;
+  const capOut = capOf(oneBall ? { kind: 'flat' } : ends.exit, q1, { x: q1.tx, y: q1.ty }, L, R, q1.L, q1.R, size);
   if (split) { L[L.length - 1].endL = true; R[R.length - 1].endR = true; }
   L.reverse(); turned(R);
   const capIn = capOf(ends.entry, q0, { x: -q0.tx, y: -q0.ty }, R, L, q0.R, q0.L, size);
@@ -742,7 +806,9 @@ const outlineOne = (fr, size, rec, opts) => {
   const loops = edgeOf([dense([...tag(L, 1), ...tag(capOut, 2), ...tag(R, 3), ...tag(capIn, 4)])], () => coversOf(fr, size, rec), size); if (!loops) { opts.why?.('the edge does not close'); return null; }
   // a brush whose hairs have parted: fingers in place of the far end, where that end is whole
   const tips = split ? (pts) => { const i = pts.findIndex(p => p.endL); const j = pts.findIndex(p => p.endR); if (i < 0 || j < 0) return pts; const turned = [...pts.slice(i), ...pts.slice(0, i)]; const k = (j - i + pts.length) % pts.length; return turned.slice(1, k).every(p => p.g === 2) ? [turned[0], ...fingers(fr, rec.hairs, size).map(p => ({ ...p, g: 2 })), ...turned.slice(k)] : pts; } : null;
-  const cs = contoursOf(loops, fr, size, rec, opts, { tips, hold: split ? fr.filter(q => q.s < total - size * 1.5) : fr }); if (!cs) return null;
+  let cs = contoursOf(loops, fr, size, rec, opts, { tips, hold: split ? fr.filter(q => q.s < total - size * 1.5) : fr });
+  if (!cs && tips) cs = contoursOf(loops, fr, size, rec, opts, { hold: fr }); // (the fingers ran into the stroke: the end stays whole)
+  if (!cs) return null;
   return [...cs, ...(rec.hairs && total > size * 4 && cs.length === 1 ? streaks(fr, rec.hairs, size, tol) : [])];
 };
 
