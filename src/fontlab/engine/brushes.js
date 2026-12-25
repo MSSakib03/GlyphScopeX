@@ -19,6 +19,9 @@ import { brushStroke, removeOverlaps } from './pathops';
 import { refit, steady } from './curveFit';
 import { MOTIFS, patternAlong, patternPieces } from './motifs';
 import { boundsOfContours, contoursToPath } from './outline';
+// brush engine 2 (see the end of this file)
+import { BRUSH_GROUPS, BRUSH_SET, brushById, cleanRecord, isNewBrush, readBrush } from './brushSet';
+import { nibDot, paintNib, strokeHulls } from './strokeOutline';
 
 export const PLAIN = { thin: 100, angle: 0, edge: 100, turn: 'stay', pressure: 0, feel: 0, least: 15, speed: 0, swell: 0, start: 0, end: 0, rough: 0, cap: 'round' };
 export const BRUSHES = [
@@ -39,6 +42,7 @@ const LIMITS = { gap: [-50, 200], thin: [4, 100], angle: [-90, 90], edge: [0, 10
 
 /** A brush with every setting present and in range, whatever it was read from. */
 export const cleanBrush = (b) => {
+  if (isNewBrush(b)) return cleanRecord(b); // brush engine 2: a brush in the new form (brushSet.js)
   const base = { gap: 0, ...(BRUSHES.find(x => x.id === b?.id) || PATTERNS.find(x => x.id === b?.id) || BRUSHES[0]) }; const out = { ...base, ...(b || {}) };
   if (!out.motif || typeof out.motif !== 'string') { delete out.motif; delete out.gap; }
   Object.entries(LIMITS).forEach(([k, [lo, hi]]) => { if (!(k in out)) return; const v = Number(out[k]); out[k] = Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : base[k]; });
@@ -207,6 +211,7 @@ const pieces = (stops, edge) => { const tips = stops.map(s => tipAt(s, edge)); r
 /** An SVG path of the stroke while it is being painted (non-zero fill): quick, not yet an outline. */
 export const brushPreview = (points, size, brush, { raw, steadyBy = 0, x = 0, y = 0, scale = 1, flip = true, shapeOf = null } = {}) => {
   const b = cleanBrush(brush);
+  if (isNewBrush(b)) return hullPath(strokeHulls(points, size, readBrush(b), { raw: raw || points, steadyBy }), x, y, scale, flip); // brush engine 2
   if (b.motif) return contoursToPath(patternAlong(steadyBy && points.length > 2 ? steady(points, steadyBy) : points, size, b, { shapeOf }).map(c => c.map(p => ({ ...p, x: x + p.x * scale, y: y + p.y * scale * (flip ? -1 : 1) }))), 1);
   return pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge).map(c => `M${c.map(p => `${(x + p.x * scale).toFixed(1)} ${(y + p.y * scale * (flip ? -1 : 1)).toFixed(1)}`).join('L')}Z`).join('');
 };
@@ -234,8 +239,8 @@ const level = (c) => {
   out.forEach((p, i) => { const q = out[(i + 1) % out.length]; if (!p.on || !q.on) return; const dx = Math.abs(p.x - q.x); const dy = Math.abs(p.y - q.y); if (dy === 1 && dx > 60) q.y = p.y; else if (dx === 1 && dy > 60) q.x = p.x; });
   return out;
 };
-/** A brush stroke as a clean outline with few points. PathKit must have loaded. */
-export const paintStroke = (points, size, brush, { raw, steadyBy = 0, tolerance = 1.5, shapeOf = null } = {}) => {
+/** A brush stroke as the first engine paints it (tips joined by the path joiner). PathKit must have loaded. */
+export const paintStrokeOld = (points, size, brush, { raw, steadyBy = 0, tolerance = 1.5, shapeOf = null } = {}) => {
   const b = cleanBrush(brush);
   if (b.motif) {
     const { repeats, rails } = patternPieces(steadyBy && points.length > 2 ? steady(points, steadyBy) : points, size, b, { shapeOf }); const joined = joinPieces(repeats);
@@ -245,4 +250,53 @@ export const paintStroke = (points, size, brush, { raw, steadyBy = 0, tolerance 
   const list = pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge).map(c => [c.map(p => ({ x: Math.round(p.x * FINER), y: Math.round(p.y * FINER), on: true }))]);
   if (!list.length) return [];
   return refit(joinPieces(list).map(c => c.map(p => ({ ...p, x: p.x / FINER, y: p.y / FINER }))), tolerance, { always: true }).map(level);
+};
+
+// --- brush engine 2 -------------------------------------------------------------------------------
+// The outline is walked along the pen's line (strokeOutline.js) and not joined from many tips: fewer
+// points, corners where the nib has them. Where a stroke runs over itself the engine hands back the
+// tips' hulls, and those are joined as before.
+
+export { BRUSH_GROUPS, BRUSH_SET, brushById, isNewBrush, nibDot, readBrush };
+
+function hullPath(hulls, x, y, scale, flip) { return hulls.map(c => `M${c.map(p => `${(x + p.x * scale).toFixed(1)} ${(y + p.y * scale * (flip ? -1 : 1)).toFixed(1)}`).join('L')}Z`).join(''); }
+const joinHulls = (hulls, tolerance) => {
+  const list = hulls.map(c => [c.map(p => ({ x: Math.round(p.x * FINER), y: Math.round(p.y * FINER), on: true }))]); if (!list.length) return [];
+  return refit(joinPieces(list).map(c => c.map(p => ({ ...p, x: p.x / FINER, y: p.y / FINER }))), tolerance, { always: true }).map(level);
+};
+
+/**
+ * A brush stroke by the second engine, whatever the brush (one of the first engine is read into the
+ * new form). `nibs`: the nib set by hand at places along the line (strokeWidths.js). PathKit is
+ * needed only where the stroke runs over itself or the nib is split.
+ */
+export const paintStrokeNew = (points, size, brush, { raw, steadyBy = 0, tolerance = 1.5, nibs = null } = {}) => {
+  const b = cleanBrush(brush); const rec = isNewBrush(b) ? readBrush(b) : readBrush(b, b);
+  const { parts, overlap } = paintNib(points, size, rec, { raw: raw || points, steadyBy, tolerance, nibs });
+  const out = parts.flatMap(p => p.contours || joinHulls(p.hulls, tolerance));
+  return overlap && out.length > 1 ? removeOverlaps(out) : out;
+};
+
+/**
+ * Which brushes of the first engine the second one paints: those it was measured on to give the same
+ * area with fewer points (tests/brush2-old.test.js). The others stay with the first engine.
+ */
+export const paintsNew = (b) => isNewBrush(b) || (!b.motif && NEW_FOR_OLD(b));
+const NEW_FOR_OLD = () => false;
+
+/** A brush stroke as a clean outline with few points. PathKit must have loaded. */
+export const paintStroke = (points, size, brush, opts = {}) => {
+  const b = cleanBrush(brush);
+  return paintsNew(b) ? paintStrokeNew(points, size, b, opts) : paintStrokeOld(points, size, b, opts);
+};
+
+/**
+ * The last stretch of a stroke while it is drawn, as an SVG path: what to redraw on each move when
+ * the rest is already on screen. `reach`: how much of the end, in brush sizes.
+ */
+export const previewTail = (points, size, brush, { raw, steadyBy = 0, x = 0, y = 0, scale = 1, flip = true, reach = 6 } = {}) => {
+  const b = cleanBrush(brush); if (b.motif) return '';
+  const hulls = isNewBrush(b) ? strokeHulls(points, size, readBrush(b), { raw: raw || points, steadyBy }) : pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge);
+  const split = isNewBrush(b) && b.nib.tines > 1;
+  return hullPath(split ? hulls : hulls.slice(-Math.max(4, Math.ceil(reach / 0.12))), x, y, scale, flip);
 };
