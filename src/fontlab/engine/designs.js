@@ -208,8 +208,10 @@ export const designedBase = (g) => {
   const dx = g.contours[0][0].x - m.at[0]; const dy = g.contours[0][0].y - m.at[1];
   return { contours: shift(m.base, dx, dy), advance: m.adv + (g.advance - m.made) };
 };
-/** The designs that are on in a font: [{ design, s }], in the order they are put on. */
-export const designsOn = (p) => { const on = sourceOf(p).settings?.designs || {}; const pen = profileOf(mainScriptOf(p), kindOf(p, mainScriptOf(p))).pen; return [...DESIGNS].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)).filter(d => on[d.id]).map(d => ({ design: d, s: cleanSettings(d, on[d.id], pen) })); };
+/** The designs that are on in a font and redraw its letters: [{ design, s }], in the order they are put on. */
+export const designsOn = (p) => { const on = sourceOf(p).settings?.designs || {}; const pen = profileOf(mainScriptOf(p), kindOf(p, mainScriptOf(p))).pen; return [...DESIGNS].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)).filter(d => on[d.id] && (d.how === 'outline' || d.how === 'pen')).map(d => ({ design: d, s: cleanSettings(d, on[d.id], pen) })); };
+/** How many designs of every kind are on. */
+export const designsCount = (p) => Object.keys(sourceOf(p).settings?.designs || {}).filter(id => DESIGN_BY_ID[id]).length;
 /** Whether a design is on, and with which settings (null when it is off). */
 export const designNow = (p, id) => sourceOf(p).settings?.designs?.[id] || null;
 /** How many glyphs show a design now, and how many were drawn on since (they show their drawing and want the designs put on again). */

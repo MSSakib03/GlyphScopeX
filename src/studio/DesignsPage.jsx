@@ -11,7 +11,7 @@ import { Button } from '../components/UIComponents';
 import { drawnOf } from '../fontlab/engine/headStyle';
 import { mainScriptOf } from '../fontlab/engine/scripts';
 import { controlLetters, kindOf, linesOf, metricsIn, penText, profileOf, withScriptGuides, withoutScriptGuides } from '../fontlab/engine/scriptProfiles';
-import { DESIGN_BY_ID, cleanSettings, defaultsOf, designGroups, designMaker, designedCount, designsOn, drawnBefore, dropAllDesigns, dropDesign, guidesOfDesign, noteDesign, previewDesign, scriptsOfDesign, showsDesign, useDesign as putDesign, withDesigns } from '../fontlab/engine/designs';
+import { DESIGN_BY_ID, cleanSettings, defaultsOf, designGroups, designMaker, designedCount, designsCount, designsOn, drawnBefore, dropAllDesigns, dropDesign, guidesOfDesign, noteDesign, previewDesign, scriptsOfDesign, showsDesign, useDesign as putDesign, withDesigns } from '../fontlab/engine/designs';
 import { fieldCls } from './styles';
 import { Row } from './pageBits';
 import { runTool } from './scriptTools';
@@ -102,7 +102,7 @@ const ScriptLine = ({ project, id, apply }) => {
 const DesignsPage = ({ project, apply, ready, pages, onPage }) => {
   const t = useT(); const [find, setFind] = useState(''); const [chosen, setChosen] = useState({}); const [busy, setBusy] = useState(null); const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const bare = useMemo(() => drawnBefore(drawnOf(project)), [project]); const groups = useMemo(() => designGroups(project), [project]); const main = mainScriptOf(project); const pen = useMemo(() => profileOf(main, kindOf(project, main)).pen, [project, main]);
-  const on = project.design?.settings?.designs || NONE; const count = useMemo(() => designedCount(project), [project]); const active = designsOn(project).length + Object.keys(on).filter(id => ['guided', 'make'].includes(DESIGN_BY_ID[id]?.how)).length;
+  const on = project.design?.settings?.designs || NONE; const count = useMemo(() => designedCount(project), [project]); const active = designsCount(project);
   const all = useMemo(() => Object.fromEntries(Object.values(DESIGN_BY_ID).map(d => [d.id, chosen[d.id] || (on[d.id] ? cleanSettings(d, on[d.id], pen) : defaultsOf(d, pen))])), [chosen, on, pen]); const settingsOf = (d) => all[d.id]; const setSettings = (id, s) => setChosen(c => ({ ...c, [id]: cleanSettings(DESIGN_BY_ID[id], s, pen) }));
   const pageOf = (id) => pages.find(p => p.id === id);
 

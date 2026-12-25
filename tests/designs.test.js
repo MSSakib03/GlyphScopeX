@@ -4,9 +4,10 @@ import { loadPathOps } from '../src/fontlab/engine/pathops.js';
 import { boundsOfContours } from '../src/fontlab/engine/outline.js';
 import { inkSpans } from '../src/fontlab/engine/stems.js';
 import { META_KEYS } from '../src/fontlab/engine/source.js';
-import { headlineBand, headlineIn } from '../src/fontlab/engine/headline.js';
+import { headlineBand, headlineIn, headlineNow, setHeadline } from '../src/fontlab/engine/headline.js';
+import { drawnOf } from '../src/fontlab/engine/headStyle.js';
 import * as ops from '../src/fontlab/engine/designOps.js';
-import { DESIGNS, DESIGN_BY_ID, defaultsOf, cleanSettings, designGroups, scriptsOf, useDesign, dropDesign, dropAllDesigns, designsOn, designedBase, designedCount, drawnBefore, previewDesign, designNow, linesWithGuides } from '../src/fontlab/engine/designs.js';
+import { DESIGNS, DESIGN_BY_ID, defaultsOf, cleanSettings, designGroups, scriptsOf, useDesign, dropDesign, dropAllDesigns, designsOn, designedBase, designedCount, drawnBefore, previewDesign, designNow, linesWithGuides, noteDesign, designMaker, guidesOfDesign, showsDesign, hasStrokes, designsCount } from '../src/fontlab/engine/designs.js';
 import { FONTS, letter, fontOf } from './designs-hand.js';
 
 beforeAll(async () => { await loadPathOps(); });
@@ -222,5 +223,33 @@ describe('guided settings and made glyphs', () => {
     expect(useDesign(made.project, 'cyrl-forms', { which: 'bulgarian' }).project.glyphs.filter(g => !g.removed).length).toBe(made.project.glyphs.length);
     const glyphs = made.project.glyphs.slice(); const k = glyphs.findIndex(g => g.name === 'uni043A.bgr'); glyphs[k] = { ...glyphs[k], contours: square(0, 0, 300, 500) }; const off = dropDesign({ ...made.project, glyphs }, 'cyrl-forms').project;
     expect(off.rules).toEqual([]); expect(off.glyphs.filter(g => !g.removed).map(g => g.name)).toContain('uni043A.bgr'); expect(off.glyphs.filter(g => !g.removed).map(g => g.name)).not.toContain('uni0432.bgr');
+  });
+});
+
+describe('working a font out a few letters at a time', () => {
+  const outlines = (p) => p.glyphs.map(g => [g.contours, g.advance]);
+  it('letters made beforehand give the same font as making them all at once', () => {
+    const p = FONTS.Latn(); const next = noteDesign(p, 'slant', { angle: 9 }); expect(next.glyphs).toBe(p.glyphs); expect(designNow(next, 'slant')).toEqual({ angle: 9 });
+    const put = designMaker(drawnBefore(next), designsOn(next)); const ready = new Map(); [[1, 2], [3], [4, 5]].forEach(part => { const got = new Map(put(part)); part.forEach(k => ready.set(k, got.get(k) || null)); });
+    const whole = useDesign(p, 'slant', { angle: 9 }); const steps = useDesign(p, 'slant', { angle: 9 }, ready); expect(steps.changed).toBe(5); expect(outlines(steps.project)).toEqual(outlines(whole.project));
+    // a letter changed meanwhile is left out of what was made, and is worked out from what it is now
+    const fresh = new Map([...ready].filter(([k]) => k !== 3)); expect(outlines(useDesign(p, 'slant', { angle: 9 }, fresh).project)).toEqual(outlines(whole.project));
+    const off = noteDesign(whole.project, 'slant', null); expect(designNow(off, 'slant')).toBe(null); const back = designMaker(off, designsOn(off)); const undone = new Map(back([1, 2, 3, 4, 5])); expect(undone.size).toBe(5);
+    expect(outlines(dropDesign(whole.project, 'slant', undone).project)).toEqual(outlines(p));
+  });
+  it('everything as drawn takes back outlines, guides, notes and made glyphs in one step', () => {
+    let p = FONTS.Arab(); const start = p; p = useDesign(p, 'contrast', { amount: 30, angle: 55 }).project; p = useDesign(p, 'hand', { kind: 'nastaliq' }).project; p = useDesign(p, 'dots', { shape: 'square' }).project;
+    expect(designsOn(p).map(x => x.design.id)).toEqual(['contrast', 'dots']); expect(designsCount(p)).toBe(3); const off = dropAllDesigns(p); expect(off.changed).toBe(4); expect(outlines(off.project)).toEqual(outlines(start)); expect(off.project.design.guides).toEqual([]); expect(off.project.design.settings).toEqual({ scripts: ['Arab'] });
+    expect(dropAllDesigns(start).project).toBe(start);
+  });
+  it('tells which guides a guided setting would lay, and which letters can show a design', () => {
+    expect(guidesOfDesign(FONTS.Arab(), 'hand', { kind: 'thuluth' }).map(g => [g.key, g.y])).toEqual([['alif', 700], ['dot', 100]]); expect(guidesOfDesign(FONTS.Arab(), 'slant', {})).toEqual([]);
+    const p = FONTS.Latn(); expect(showsDesign(p, p.glyphs[1], 'x-height')).toBe(true); expect(showsDesign(p, p.glyphs[4], 'x-height')).toBe(false); expect(showsDesign(p, p.glyphs[1], 'slant', 'Beng')).toBe(false); expect(showsDesign(p, p.glyphs[1], 'head-reach')).toBe(false);
+    expect(hasStrokes(p.glyphs[1])).toBe(true); expect(showsDesign(p, { ...p.glyphs[1], meta: undefined }, 'pen')).toBe(false);
+  });
+  it('a headline style stays on top of a design, and both come off', () => {
+    const p = FONTS.Beng(); const styled = setHeadline(p, { style: 'none' }).project; expect(headlineNow(styled)).toBe('none'); const on = useDesign(styled, 'slant', { angle: 10 }); expect(on.changed).toBe(3); expect(headlineNow(on.project)).toBe('none');
+    const drawn = drawnBefore(drawnOf(on.project)); expect(outlines(drawn)).toEqual(outlines(p)); // under the style and the design, the drawing
+    const off = dropDesign(on.project, 'slant').project; expect(outlines(off)).toEqual(outlines(styled)); expect(outlines(drawnOf(off))).toEqual(outlines(p));
   });
 });
