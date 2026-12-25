@@ -36,7 +36,7 @@ export const TraceShell = ({ title, closeLabel, onClose, onEnter, footer, childr
 /** A footer button: 40 px tall, so a thumb finds it. */
 export const BigButton = ({ className, ...rest }) => <Button {...rest} className={cn('min-h-10', className)} />;
 
-const RANGE = 'flex-1 min-w-0 h-10 appearance-none bg-transparent cursor-pointer disabled:opacity-40 disabled:cursor-default focus:outline-none '
+const RANGE = 'flex-1 min-w-0 h-10 [@media(pointer:fine)]:h-8 appearance-none bg-transparent cursor-pointer disabled:opacity-40 disabled:cursor-default focus:outline-none '
   + '[&::-webkit-slider-runnable-track]:h-1.5 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-gray-200 dark:[&::-webkit-slider-runnable-track]:bg-gray-700 '
   + '[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-6 [&::-webkit-slider-thumb]:h-6 [&::-webkit-slider-thumb]:-mt-[9px] [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-solid [&::-webkit-slider-thumb]:border-brand-600 [&::-webkit-slider-thumb]:shadow '
   + 'focus-visible:[&::-webkit-slider-thumb]:ring-4 focus-visible:[&::-webkit-slider-thumb]:ring-brand-500/30 '
@@ -45,7 +45,7 @@ const RANGE = 'flex-1 min-w-0 h-10 appearance-none bg-transparent cursor-pointer
 
 /** A slider with its name before it and its value after: the thumb is 24 px, the row 40. */
 export const Slide = ({ label, value, min, max, step = 1, onChange, show, disabled = false, after = null }) => (
-  <div className="flex items-center gap-2 min-h-10">
+  <div className="flex items-center gap-2 min-h-10 [@media(pointer:fine)]:min-h-8">
     <span className="w-[5.5rem] shrink-0 text-xs text-gray-600 dark:text-gray-300">{label}</span>
     <input type="range" min={min} max={max} step={step} value={value} disabled={disabled} aria-label={label} onChange={(e) => onChange(Number(e.target.value))} className={RANGE} />
     <span className="w-10 shrink-0 text-right text-[11px] tabular-nums text-gray-500 dark:text-gray-400">{show ?? value}</span>
@@ -55,7 +55,7 @@ export const Slide = ({ label, value, min, max, step = 1, onChange, show, disabl
 
 /** A tick box with its words: the whole row takes the tap. */
 export const Tick = ({ checked, onChange, children, disabled = false }) => (
-  <label className={cn('flex items-center gap-2 min-h-10 sm:min-h-8 text-xs text-gray-700 dark:text-gray-200', disabled && 'opacity-50')}>
+  <label className={cn('flex items-center gap-2 min-h-10 [@media(pointer:fine)]:min-h-7 text-xs text-gray-700 dark:text-gray-200', disabled && 'opacity-50')}>
     <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="w-4 h-4 accent-brand-600 shrink-0" />
     <span>{children}</span>
   </label>
@@ -91,9 +91,9 @@ export const Working = ({ text, done = 0, total = 0, onCancel, cancelLabel }) =>
 /**
  * A picture as large as its room allows, with a drawing over it in the picture's own pixels.
  * `children(s)`: what is drawn over it (SVG), `s` = screen pixels for one pixel of the picture; `html(s)`: parts
- * laid over it that are not SVG.
+ * laid over it that are not SVG. `pad`: room kept round it, for handles and names that reach over its edge.
  */
-export const PictureStage = ({ pic, label, children, html = null, className, onSize = null }) => {
+export const PictureStage = ({ pic, label, children, html = null, className, pad = 16 }) => {
   const room = useRef(null); const canvas = useRef(null); const [size, setSize] = useState(null);
   useEffect(() => {
     const el = room.current; if (!el) return undefined;
@@ -101,14 +101,13 @@ export const PictureStage = ({ pic, label, children, html = null, className, onS
     fit(); const ro = new ResizeObserver(fit); ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const s = pic && size && size.w > 16 && size.h > 16 ? Math.min((size.w - 8) / pic.width, (size.h - 8) / pic.height) : 0;
+  const s = pic && size && size.w > 4 * pad && size.h > 4 * pad ? Math.min((size.w - 2 * pad) / pic.width, (size.h - 2 * pad) / pic.height) : 0;
   const shown = s > 0;
   useEffect(() => {
     if (!pic || !shown || !canvas.current) return undefined;
     let live = true; paintPicture(canvas.current, pic, () => live);
     return () => { live = false; };
   }, [pic, shown]);
-  useEffect(() => { if (onSize && shown) onSize(s); }, [s, shown]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={room} className={cn('relative w-full h-full min-h-0 flex items-center justify-center overflow-hidden', className)}>
       {shown && (

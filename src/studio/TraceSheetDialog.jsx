@@ -1,289 +1,369 @@
-// Trace a sheet of letters (FontLab: autotrace a scanned image into glyphs). A scan or photo of
-// written letters is cut into one box per letter in reading order (any script: left to right,
-// right to left, or vertical columns), and each box is traced into its character's glyph.
+// Trace a sheet of letters. A scan or photo of many written letters; the writer says which letters are on it
+// (typed, pasted or from a quick text), the engine finds the shapes and proposes a letter for each, and a review
+// screen shows the straightened sheet with a box round every letter before anything goes into the font: retype a
+// box, join two, cut one, leave one out, move a row's baseline. Then all are placed in one step. The reading is
+// done off the page (traceClient.js); columns read downwards still go the older way (imageTrace.js).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, ImagePlus } from 'lucide-react';
+import { ImagePlus, Scissors, EyeOff, Eye, Undo2, ChevronLeft, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { Button, DialogPanel, Segmented } from '../components/UIComponents';
+import { Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { imageToMask, inkMask, segmentSheet, traceSheetBox } from '../fontlab/engine/imageTrace';
+import { runTrace, stopTrace } from '../fontlab/traceClient';
+import { segmentSheet, traceSheetBox } from '../fontlab/engine/imageTrace';
 import { putGlyph } from '../fontlab/engine/edits';
-import { putTraced } from './tracedGlyph';
-import { pageScale, letterSides } from '../fontlab/engine/pictureFit';
-import { needsDrawing } from './glyphSets';
-import { sheetLetters, useEscape } from './toolHelpers';
-import { fieldCls, labelCls } from './styles';
+import { pageScale } from '../fontlab/engine/pictureFit';
+import { SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
+import { putTraced, sidesFor } from './tracedGlyph';
+import { pixelsOf } from './imageLayer';
+import { useEscape } from './toolHelpers';
+import { fieldCls } from './styles';
 import { keyText } from './commands';
+import { newestWins } from './traceFlow';
+import { dragOn } from './traceCanvas';
+import { TraceShell, BigButton, Slide, Tick, Step, Note, Working, PictureStage } from './traceUi';
+import { wholeOf, sheetText, sheetPresets, NO_EDITS, reviewOf, countLine, retypeItem, leaveOutItem, mergeItems, splitItem, putBackItem, isChanged, moveBase, keepEdits, sheetScale, partJobs, lettersToPlace, placedSay, columnSheet, typedLetter } from './traceReview';
 
 const MAX_SIDE = 2000;
-
-/** Decode a picture file into RGBA pixels, at most MAX_SIDE pixels on its long side. */
-const decodeImage = async (file) => {
-  const bmp = await createImageBitmap(file);
-  const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
-  const w = Math.max(1, Math.round(bmp.width * k)); const h = Math.max(1, Math.round(bmp.height * k));
-  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); // transparent pictures: paper behind
-  ctx.drawImage(bmp, 0, 0, w, h);
-  bmp.close?.();
-  return ctx.getImageData(0, 0, w, h);
-};
-
-/** The font's characters that have no drawing yet, in glyph order. */
-const emptyChars = (project) => project.glyphs.filter(g => g.unicodes?.length && needsDrawing(g, project)).map(g => String.fromCodePoint(g.unicodes[0]));
-// More than this fit on no sheet: the person says which ones are on it
-const MANY = 300;
-
+let lastText = ''; // what was typed for the sheet before this one, while the app is open
 const roundContours = (contours) => contours.map(c => c.map(p => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) })));
+const coarse = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 
 const TraceSheetDialog = ({ project, apply, onClose }) => {
   const t = useT();
-  useEscape(onClose);
-  const [image, setImage] = useState(null); // ImageData
-  const [busy, setBusy] = useState(false);
-  const [autoTh, setAutoTh] = useState(true);
-  const [th, setTh] = useState(128);
-  const [invert, setInvert] = useState(false);
-  const [direction, setDirection] = useState('ltr');
+  const [image, setImage] = useState(null); // the picture as it came
+  const [reading, setReading] = useState(false);
+  const [text, setText] = useState('');
+  const [direction, setDirection] = useState(() => (SCRIPT_BY_ID[mainScriptOf(project)]?.dir === 'rtl' ? 'rtl' : 'ltr'));
   const [square, setSquare] = useState(false);
-  const [sizing, setSizing] = useState('line');
-  const [upp, setUpp] = useState(2);
-  const empty = useMemo(() => emptyChars(project), [project]);
-  // a space between them keeps a mark apart from the letter before it
-  const [chars, setChars] = useState(() => (empty.length > MANY ? '' : empty.join(' ')));
-  const [dragOver, setDragOver] = useState(false);
-  // a click on a box leaves it out: a smudge or a crossed-out letter must not shift the rest
-  const [skipped, setSkipped] = useState(() => new Set());
-  const fileRef = useRef(null);
-  const canvasRef = useRef(null);
+  const [straight, setStraight] = useState(true);
+  const [auto, setAuto] = useState(true);
+  const [level, setLevel] = useState(128);
+  const [weight, setWeight] = useState(0);
+  const [invert, setInvert] = useState(false);
+  const [rules, setRules] = useState(true);
+  const [upp, setUpp] = useState('');
+  const [prep, setPrep] = useState(null);
+  const [sheet, setSheet] = useState(null); // the engine's answer for `prep` and the text
+  const [edits, setEdits] = useState(NO_EDITS);
+  const [stage, setStage] = useState('setup'); // 'setup' | 'review'
+  const [sel, setSel] = useState(null); // the key of the box in hand
+  const [carry, setCarry] = useState(null); // a box being dragged onto another: { key, dx, dy }
+  const [preparing, setPreparing] = useState(false); const [finding, setFinding] = useState(false);
+  const [work, setWork] = useState(null); // placing: { text, done, total }
+  const [error, setError] = useState(null);
+  const [over, setOver] = useState(false);
+  const fileRef = useRef(null); const letterRef = useRef(null); const stopped = useRef(false);
+
+  const vertical = direction === 'ttb' || direction === 'ttb-ltr'; const columns = vertical || square;
+  const whole = useMemo(() => wholeOf(project), [project]);
+  const typed = useMemo(() => sheetText(text, whole), [text, whole]);
+  const presets = useMemo(() => sheetPresets(project), [project]);
+  const listKey = typed.list.join('\u0001');
+
+  const queues = useRef(null);
+  useEffect(() => {
+    const q = { prep: newestWins({ delay: 90 }), letters: newestWins({ delay: 120 }) }; queues.current = q;
+    return () => { q.prep.stop(); q.letters.stop(); stopTrace(); };
+  }, []);
 
   const load = async (file) => {
-    if (!file || !/^image\//.test(file.type || 'image/')) { toast.error(t('That is not a picture.')); return; }
-    setBusy(true);
-    try { setImage(await decodeImage(file)); setSkipped(new Set()); } catch (err) { console.error(err); toast.error(t('Could not read the picture.')); }
-    setBusy(false);
+    if (!file || !(/^image\//.test(file.type || '') || /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(file.name || ''))) { toast.error(t('That is not a picture.')); return; }
+    setReading(true); setError(null);
+    try { const data = await pixelsOf(file, MAX_SIDE); setPrep(null); setSheet(null); setEdits(NO_EDITS); setSel(null); setStage('setup'); setImage(data); } catch (err) { console.error(err); toast.error(t('Could not read the picture.')); }
+    setReading(false);
   };
-  const loadRef = useRef(load);
-  useEffect(() => { loadRef.current = load; });
-
-  // paste a picture from the clipboard
+  const loadRef = useRef(load); useEffect(() => { loadRef.current = load; });
   useEffect(() => {
-    const onPaste = (e) => {
-      const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
-      if (item) { e.preventDefault(); loadRef.current(item.getAsFile()); }
-    };
+    const onPaste = (e) => { const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (item) { e.preventDefault(); loadRef.current(item.getAsFile()); } };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
   }, []);
 
-  const vertical = direction === 'ttb' || direction === 'ttb-ltr';
-  const mask = useMemo(() => (image ? autoTh ? inkMask(image, { invert }) : imageToMask(image, { threshold: th, invert }) : null), [image, autoTh, th, invert]);
-  const seg = useMemo(() => (mask ? segmentSheet(mask.mask, mask.width, mask.height, { direction, square: vertical || square }) : null), [mask, direction, square, vertical]);
-  const found = useMemo(() => (seg ? seg.lines.flatMap(line => line.boxes.map(box => ({ box, line, key: `${box.x0},${box.y0},${box.x1},${box.y1}` }))) : []), [seg]);
-  const boxes = useMemo(() => found.filter(b => !skipped.has(b.key)), [found, skipped]);
-  const toggleKey = (key) => setSkipped((s) => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n; });
-  const toggleBox = (e) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - r.left) / r.width) * mask.width; const y = ((e.clientY - r.top) / r.height) * mask.height;
-    const pad = 6 * (mask.width / r.width); // small smudges are hard to hit
-    const hit = found.filter(({ box: b }) => x >= b.x0 - pad && x <= b.x1 + pad && y >= b.y0 - pad && y <= b.y1 + pad)
-      .sort((p, q) => (p.box.x1 - p.box.x0) * (p.box.y1 - p.box.y0) - (q.box.x1 - q.box.x0) * (q.box.y1 - q.box.y0))[0];
-    if (hit) toggleKey(hit.key);
-  };
-  const { letters, loose } = useMemo(() => sheetLetters(project, chars), [project, chars]);
-
-  const asc = project.hhea?.ascender ?? Math.round(project.upm * 0.8);
-  const desc = project.hhea?.descender ?? -Math.round(project.upm * 0.2);
-  // one size for the whole sheet: its letters reach the heights such letters have in the font
-  // (ক the headline, H the cap height), or the usual line is the ascender to descender
-  const unitsPerPixel = useMemo(() => {
-    if (sizing === 'fixed') return Math.max(0.01, Number(upp) || 1);
-    if (!seg?.lines.length) return 1;
-    const known = vertical ? null : pageScale(project, boxes.slice(0, letters.length).map(({ box, line }, i) => ({ cp: letters[i].codePointAt(0), box, baseline: line.baseline })));
-    if (known) return known;
-    const sizes = seg.lines.map(l => (vertical ? l.right - l.left : l.bottom - l.top)).sort((a, b) => a - b);
-    const px = sizes[sizes.length >> 1] || 1;
-    return (vertical ? project.upm : asc - desc) / px;
-  }, [sizing, upp, seg, boxes, letters, vertical, project, asc, desc]);
-
-  // preview: the picture as ink, with each letter's box numbered
+  // the picture made ready: straightened, the light made even, ink told from paper
   useEffect(() => {
-    const cv = canvasRef.current;
-    if (!cv || !mask) return;
-    const { width: w, height: h } = mask;
-    const k = Math.min(1, 640 / w, 360 / h);
-    const dpr = window.devicePixelRatio || 1;
-    cv.width = Math.round(w * k * dpr); cv.height = Math.round(h * k * dpr);
-    cv.style.width = `${Math.round(w * k)}px`; cv.style.height = `${Math.round(h * k)}px`;
-    const ctx = cv.getContext('2d');
-    const img = new ImageData(w, h);
-    for (let i = 0; i < w * h; i++) { const v = mask.mask[i] ? 30 : 255; img.data[i * 4] = v; img.data[i * 4 + 1] = v; img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
-    const tmp = Object.assign(document.createElement('canvas'), { width: w, height: h });
-    tmp.getContext('2d').putImageData(img, 0, 0);
-    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(tmp, 0, 0);
-    const lw = 1.5 / k;
-    ctx.lineWidth = lw;
-    ctx.font = `${Math.round(11 / k)}px sans-serif`;
-    seg?.lines.forEach(line => {
-      if (line.baseline != null) {
-        ctx.strokeStyle = 'rgba(16,185,129,0.8)'; ctx.setLineDash([4 / k, 3 / k]);
-        ctx.beginPath(); ctx.moveTo(line.left, line.baseline); ctx.lineTo(line.right, line.baseline); ctx.stroke();
-        ctx.setLineDash([]);
-      }
-    });
-    found.filter(b => skipped.has(b.key)).forEach(({ box }) => {
-      ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
-      ctx.strokeStyle = 'rgba(239,68,68,0.9)';
-      ctx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
-      ctx.beginPath(); ctx.moveTo(box.x0, box.y0); ctx.lineTo(box.x1, box.y1); ctx.moveTo(box.x1, box.y0); ctx.lineTo(box.x0, box.y1); ctx.stroke();
-    });
-    boxes.forEach(({ box }, i) => {
-      const extra = i >= letters.length;
-      ctx.strokeStyle = extra ? 'rgba(156,163,175,0.9)' : 'rgba(99,102,241,0.95)';
-      ctx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
-      const label = `${i + 1}${letters[i] ? ` ${letters[i]}` : ''}`;
-      const tw = ctx.measureText(label).width + 4 / k;
-      const lh = 14 / k;
-      ctx.fillStyle = extra ? 'rgba(156,163,175,0.9)' : 'rgba(79,70,229,0.95)';
-      ctx.fillRect(box.x0, box.y0 - lh, tw, lh);
-      ctx.fillStyle = '#fff';
-      ctx.fillText(label, box.x0 + 2 / k, box.y0 - 3 / k);
-    });
-  }, [mask, seg, boxes, found, skipped, letters]);
+    if (!image) return;
+    setPreparing(true);
+    queues.current.prep.ask(
+      () => runTrace('prepare', { image, options: { invert, straighten: straight ? 'auto' : false, level: auto ? 'auto' : level, weight, rules } }),
+      (out, err) => { setPreparing(false); if (err) setError(err.message || String(err)); else { setError(null); setPrep(out); } },
+    );
+  }, [image, invert, straight, auto, level, weight, rules]);
 
-  const count = Math.min(boxes.length, letters.length);
+  // the shapes on it, each with the letter proposed for it
+  const outKey = columns ? edits.out.join('|') : '';
+  useEffect(() => {
+    if (!prep) return;
+    if (columns) { // the older way, on the page
+      const seg = segmentSheet(prep.mask, prep.width, prep.height, { direction, square: true });
+      setSheet({ ...columnSheet(seg, typed.letters, edits.out), seg, prep, key: listKey });
+      return;
+    }
+    setFinding(true);
+    queues.current.letters.ask(
+      () => runTrace('letters', { prep: { mask: prep.mask, width: prep.width, height: prep.height, level: prep.level }, text: typed.list, rtl: direction === 'rtl', trace: false, cuts: true }),
+      (out, err) => { setFinding(false); if (err) { setError(err.message || String(err)); return; } setError(null); setSheet({ ...out, prep, key: listKey }); setEdits(e => keepEdits(e, out)); },
+    );
+  }, [prep, listKey, direction, columns, outKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const busy = preparing || finding;
+  const current = sheet && sheet.prep === prep && sheet.key === listKey && !!sheet.columns === columns ? sheet : null;
+  const review = useMemo(() => (current ? reviewOf(current, edits) : null), [current, edits]);
+  const line = review ? countLine(review) : null;
+  const inHand = review && sel ? review.items.find(it => it.key === sel) || null : null;
   const drawn = useMemo(() => new Set(project.glyphs.filter(g => !g.removed && (g.contours?.length || g.components?.length)).flatMap(g => g.unicodes)), [project]);
-  const replacing = letters.slice(0, count).filter(ch => drawn.has(ch.codePointAt(0))).length;
+  const toPlace = review ? review.items.filter(it => it.letter && !it.out && !it.twice) : [];
+  const replacing = toPlace.filter(it => drawn.has(it.letter.codePointAt(0))).length;
+  const reviewing = stage === 'review' && !!review;
+  const leave = () => { if (work) return; if (reviewing) { setStage('setup'); setSel(null); } else onClose(); };
+  useEscape(leave);
 
-  const trace = () => {
-    if (!mask || !count) return;
-    const middle = (asc + desc) / 2;
-    let set = 0;
-    const put = (p0) => {
-      let p = p0; set = 0;
-      for (let i = 0; i < count; i++) {
-        const cp = letters[i].codePointAt(0);
-        let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(cp));
-        const added = gid < 0;
-        if (added) ({ project: p, gid } = putGlyph(p, { unicodes: [cp] }));
-        const { box, line } = boxes[i];
-        const sb = letterSides(p, cp);
-        const r = traceSheetBox(mask.mask, mask.width, mask.height, box, line, { unitsPerPixel, sidebearing: sb, advance: p.upm, middle, labels: seg.labels });
-        if (!r.contours.length) continue;
-        p = putTraced(p, gid, roundContours(r.contours), { cp, added, vertical: !!line.vertical, advance: r.advance });
-        set++;
+  const change = (fn) => setEdits(e => fn(e));
+  const pick = (key) => { setSel(key); if (key && !coarse()) setTimeout(() => letterRef.current?.select(), 0); };
+  const step = (by) => { if (!review?.items.length) return; const i = inHand ? inHand.index : -1; const n = review.items.length; pick(review.items[((i + by) % n + n) % n].key); };
+  const retype = (it, value) => change(e => retypeItem(e, review, it.index, typedLetter(value, whole)));
+  const merge = (from, onto) => { const next = mergeItems(edits, review, from.index, onto.index); setEdits(next); const made = reviewOf(current, next).items.find(it => it.atoms.some(a => onto.atoms.some(b => b.key === a.key))); setSel(made?.key || null); };
+  const split = (it) => { const next = splitItem(edits, current, review, it.index); if (next === edits) { toast(t('This box is too narrow to cut.'), { id: 'sheet-cut' }); return; } setEdits(next); const made = reviewOf(current, next).items[it.index]; setSel(made?.key || null); };
+  const putBack = (it) => { const next = putBackItem(edits, review, it.index); setEdits(next); setSel(null); };
+
+  const toReview = () => {
+    if (!image) { fileRef.current?.click(); return; }
+    if (!typed.letters.length) { toast(t('Type the letters that are on the sheet first.'), { id: 'sheet-text' }); return; }
+    if (!review || busy) return;
+    lastText = text; setStage('review'); setSel(null);
+  };
+
+  const place = async () => {
+    if (!review || work || busy) return;
+    if (!toPlace.length) { toast(t('No box has a letter yet.'), { id: 'sheet-text' }); return; }
+    stopped.current = false;
+    const asc = project.hhea?.ascender ?? Math.round(project.upm * 0.8); const desc = project.hhea?.descender ?? -Math.round(project.upm * 0.2);
+    const fixed = Number(upp) > 0 ? Number(upp) : 0;
+    let letters = []; let skipped = [];
+    try {
+      if (columns) {
+        // the older way: each box traced here, a few at a time so the page goes on answering
+        const seg = current.seg; const sizes = seg.lines.map(l => (vertical ? l.right - l.left : l.bottom - l.top)).sort((a, b) => a - b);
+        const known = vertical ? null : pageScale(project, toPlace.map(it => ({ cp: it.letter.codePointAt(0), box: it, baseline: it.base })));
+        const scale = fixed || known || (vertical ? project.upm : asc - desc) / (sizes[sizes.length >> 1] || 1);
+        for (let i = 0; i < toPlace.length; i++) {
+          if (stopped.current) throw new Error('stopped');
+          const it = toPlace[i]; const box = current.boxes[it.atoms[0].box]; const cp = it.letter.codePointAt(0);
+          const r = traceSheetBox(prep.mask, prep.width, prep.height, box.source, box.line, { unitsPerPixel: scale, sidebearing: sidesFor(project, cp).lsb, advance: project.upm, middle: (asc + desc) / 2, labels: seg.labels });
+          if (r.contours.length) letters.push({ letter: it.letter, cp, contours: roundContours(r.contours), vertical: !!box.line.vertical, advance: r.advance }); else skipped.push({ letter: it.letter, why: 'empty' });
+          setWork({ text: t('Tracing {a} of {b}', { a: i + 1, b: toPlace.length }), done: i + 1, total: toPlace.length });
+          await new Promise((go) => { setTimeout(go, 0); });
+        }
+        review.items.forEach((it) => { if (it.out) skipped.push({ letter: null, why: 'left out' }); else if (!it.letter) skipped.push({ letter: null, why: 'no letter' }); else if (it.twice) skipped.push({ letter: it.letter, why: 'twice' }); });
+      } else {
+        const scale = fixed || sheetScale(project, review); const total = current.boxes.length;
+        setWork({ text: t('Tracing the letters…'), done: 0, total });
+        const traced = await runTrace('letters', { prep: { mask: prep.mask, grey: prep.grey, width: prep.width, height: prep.height, level: prep.level }, text: typed.list, rtl: direction === 'rtl', trace: 'outline', smooth: 1, unitsPerPixel: scale, cuts: true },
+          { onProgress: (p) => { if (p.step === 'trace' && (p.done === p.total || p.done % 4 === 0)) setWork({ text: t('Tracing {a} of {b}', { a: p.done, b: p.total }), done: p.done, total: p.total }); } });
+        const parts = new Map();
+        for (const job of partJobs(review, traced, prep)) { const out = await runTrace('outline', job.args); parts.set(job.key, out.contours); }
+        ({ letters, skipped } = lettersToPlace(review, traced, parts));
       }
-      return p;
+    } catch (err) {
+      setWork(null);
+      if (!stopped.current) { console.error(err); toast.error(err?.message || String(err)); }
+      return;
+    }
+    if (!letters.length) { setWork(null); toast(t('Nothing in these boxes could be traced.')); return; }
+    const one = (p0, l) => {
+      let p = p0; let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(l.cp)); const added = gid < 0;
+      if (added) ({ project: p, gid } = putGlyph(p, { unicodes: [l.cp] }));
+      return putTraced(p, gid, l.contours, l.vertical !== undefined ? { cp: l.cp, added, vertical: l.vertical, advance: l.advance } : { cp: l.cp, added, sides: { lsb: l.lsb, rsb: l.rsb, touch: l.touch } });
     };
-    const res = put(project); const n = set;
-    if (!n) { toast(t('Nothing in these boxes could be traced.')); return; }
-    apply((p) => (p === project ? res : put(p)), t('Trace a sheet of letters'));
-    toast.success(t('{n} traced.', { n: plural(n, 'letter') }));
+    // the font with the letters in it is made a few letters at a time; then one step puts it there
+    let made = project;
+    for (let i = 0; i < letters.length; i++) { made = one(made, letters[i]); if (i % 3 === 2) { await new Promise((go) => { setTimeout(go, 0); }); if (stopped.current) { setWork(null); return; } } }
+    const n = letters.length;
+    try { performance.mark('trace-sheet-placed'); } catch { /* an old browser */ }
+    apply(p => (p === project ? made : letters.reduce(one, p)), 'Trace a sheet of letters');
+    setWork(null);
+    toast.success(t(placedSay(n, review, skipped)), { duration: 7000 });
     onClose();
   };
+  const cancelWork = () => { stopped.current = true; stopTrace(); setWork(null); };
 
   const dirOptions = [
-    { value: 'ltr', label: t('Left to right') },
-    { value: 'rtl', label: t('Right to left') },
-    { value: 'ttb', label: t('Vertical, right to left') },
-    { value: 'ttb-ltr', label: t('Vertical, left to right') },
+    { value: 'ltr', label: t('Left to right') }, { value: 'rtl', label: t('Right to left') },
+    { value: 'ttb', label: t('Columns, from the right') }, { value: 'ttb-ltr', label: t('Columns, from the left') },
   ];
+  const addPreset = (p) => setText(old => (old.trim() ? `${old.replace(/\s+$/, '')}\n${p.text}` : p.text));
+
+  // --- the sheet, with a box round every letter -----------------------------------------------------------
+  const boxKeyDown = (it) => (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); change(ed => leaveOutItem(ed, review, it.index)); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pick(it.key); letterRef.current?.focus(); }
+    else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.trim()) { e.preventDefault(); retype(it, e.key); }
+  };
+  const boxDown = (it) => (e) => {
+    const svg = e.currentTarget.ownerSVGElement; const r = svg.getBoundingClientRect(); const s = r.width / prep.width;
+    const x0 = (e.clientX - r.left) / s; const y0 = (e.clientY - r.top) / s; const can = !current.columns && !it.out;
+    dragOn(e, {
+      s,
+      onMove: (dx, dy) => { if (can) setCarry({ key: it.key, dx, dy }); },
+      onEnd: (moved) => {
+        const c = carryRef.current; setCarry(null);
+        if (!moved || !can || !c) { pick(it.key); return; }
+        const x = x0 + c.dx; const y = y0 + c.dy; const pad = 6 / s;
+        const onto = review.items.filter(o => o.key !== it.key && !o.out && x >= o.x0 - pad && x <= o.x1 + pad && y >= o.y0 - pad && y <= o.y1 + pad).sort((p, q) => (p.x1 - p.x0) * (p.y1 - p.y0) - (q.x1 - q.x0) * (q.y1 - q.y0))[0];
+        if (onto) merge(it, onto); else pick(it.key);
+      },
+    });
+  };
+  const carryRef = useRef(null); useEffect(() => { carryRef.current = carry; });
+  const baseDown = (row) => (e) => { const from = edits.bases?.[row.index] || 0; const svg = e.currentTarget.ownerSVGElement; const s = svg.getBoundingClientRect().width / prep.width; dragOn(e, { s, onMove: (dx, dy) => change(ed => moveBase(ed, row.index, from + dy)) }); };
+  const baseKey = (row) => (e) => { const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0; if (!d) return; e.preventDefault(); change(ed => moveBase(ed, row.index, (ed.bases?.[row.index] || 0) + d * (e.shiftKey ? 5 : 1))); };
+
+  const tone = (it) => (it.out ? 'out' : !it.letter ? 'none' : it.twice ? 'twice' : it.low ? 'low' : 'fine');
+  const STROKE = { out: 'stroke-red-500', none: 'stroke-gray-400', twice: 'stroke-amber-500', low: 'stroke-amber-500', fine: 'stroke-brand-600 dark:stroke-brand-400' };
+  const LABEL = { out: 'bg-red-600 text-white', none: 'bg-gray-500 text-white', twice: 'bg-amber-500 text-gray-950', low: 'bg-amber-500 text-gray-950', fine: 'bg-brand-600 text-white' };
+
+  const drawing = (s) => {
+    if (!review) return null; const u = 1 / s; const first = inHand ? inHand.key : review.items[0]?.key;
+    return (
+      <>
+        {review.rows.map((row) => {
+          const y = (x) => row.base.a + row.base.b * x + row.moved;
+          return (
+            <g key={`row${row.index}`} data-row={row.index} role={reviewing ? 'slider' : undefined} tabIndex={reviewing ? 0 : undefined} aria-label={reviewing ? t('Baseline of row {n}', { n: row.index + 1 }) : undefined} aria-valuenow={reviewing ? Math.round(row.moved) : undefined}
+              onPointerDown={reviewing ? baseDown(row) : undefined} onKeyDown={reviewing ? baseKey(row) : undefined} className={cn('outline-none group', reviewing ? 'cursor-ns-resize' : 'pointer-events-none')}>
+              {reviewing && <line x1={row.x0} y1={y(row.x0)} x2={row.x1} y2={y(row.x1)} stroke="transparent" strokeWidth={22 * u} />}
+              <line x1={row.x0 - 12 * u} y1={y(row.x0)} x2={row.x1 + 12 * u} y2={y(row.x1)} className="stroke-emerald-500 group-focus-visible:stroke-amber-500" strokeWidth={(row.moved ? 2.2 : 1.5) * u} strokeDasharray={`${6 * u} ${4 * u}`} />
+              {reviewing && <rect x={row.x0 - 26 * u} y={y(row.x0) - 7 * u} width={14 * u} height={14 * u} rx={3 * u} className="fill-emerald-500 stroke-white" strokeWidth={1.5 * u} />}
+            </g>
+          );
+        })}
+        {review.items.map((it) => {
+          const k = tone(it); const on = reviewing && sel === it.key; const moving = carry?.key === it.key; const w = it.x1 - it.x0; const h = it.y1 - it.y0; const pad = Math.max(0, (20 * u - Math.min(w, h)) / 2);
+          return (
+            <g key={it.key} data-box={it.index} data-letter={it.letter || ''} data-tone={k} role={reviewing ? 'button' : undefined} tabIndex={reviewing ? (it.key === first ? 0 : -1) : undefined} aria-pressed={reviewing ? on : undefined}
+              aria-label={reviewing ? (it.out ? t('Box {n}: left out', { n: it.index + 1 }) : it.letter ? t('Box {n}: {l}', { n: it.index + 1, l: it.letter }) : t('Box {n}: no letter', { n: it.index + 1 })) : undefined}
+              onPointerDown={reviewing ? boxDown(it) : undefined} onKeyDown={reviewing ? boxKeyDown(it) : undefined} onFocus={reviewing ? () => setSel(it.key) : undefined}
+              className={cn('outline-none', reviewing ? 'cursor-pointer' : 'pointer-events-none')}>
+              {it.out && <rect x={it.x0} y={it.y0} width={w} height={h} className="fill-white/70" />}
+              <rect x={it.x0 - pad} y={it.y0 - pad} width={w + 2 * pad} height={h + 2 * pad} fill="transparent" />
+              <rect x={it.x0 - 2 * u} y={it.y0 - 2 * u} width={w + 4 * u} height={h + 4 * u} rx={2 * u} className={cn(STROKE[k], on ? 'fill-brand-500/15' : 'fill-transparent')} strokeWidth={(on ? 3 : 1.6) * u} strokeDasharray={k === 'none' ? `${4 * u} ${3 * u}` : undefined} />
+              {it.out && <path d={`M${it.x0} ${it.y0}L${it.x1} ${it.y1}M${it.x1} ${it.y0}L${it.x0} ${it.y1}`} className="stroke-red-500" strokeWidth={1.5 * u} />}
+              {it.atoms.length === 1 && it.atoms[0].part > 0 && <line x1={it.atoms[0].from} y1={it.y0 - 6 * u} x2={it.atoms[0].from} y2={it.y1 + 6 * u} className="stroke-fuchsia-500" strokeWidth={2 * u} />}
+              {moving && <rect x={it.x0 + carry.dx} y={it.y0 + carry.dy} width={w} height={h} rx={2 * u} className="fill-brand-500/25 stroke-brand-600" strokeWidth={2 * u} strokeDasharray={`${4 * u} ${3 * u}`} />}
+            </g>
+          );
+        })}
+      </>
+    );
+  };
+  const labels = (s) => (review ? review.items.map((it) => {
+    const k = tone(it); if (!reviewing && k === 'none' && !typed.letters.length) return null;
+    return <span key={it.key} aria-hidden="true" className={cn('absolute pointer-events-none px-1 min-w-[1.1rem] h-[1.15rem] rounded-t text-[12px] leading-[1.15rem] text-center font-medium whitespace-nowrap', LABEL[k], reviewing && sel === it.key && 'ring-2 ring-white')} style={{ left: Math.max(0, Math.round(it.x0 * s - 2)), top: Math.round(it.y0 * s - 2) - 18 }}>{it.out ? '×' : it.letter || '?'}</span>;
+  }) : null);
+
+  const quality = prep?.quality || null;
+  const found = current ? current.boxes.length : 0;
+  const footer = work ? <Working text={work.text} done={work.done} total={work.total} onCancel={cancelWork} cancelLabel={t('Cancel')} /> : reviewing ? (
+    <>
+      <span className="w-full sm:w-auto sm:flex-1 empty:hidden sm:empty:block text-xs text-gray-500 dark:text-gray-400">{replacing > 0 ? t(replacing === 1 ? '1 letter is drawn already: its drawing will be replaced (you can undo).' : '{n} letters are drawn already: their drawings will be replaced (you can undo).', { n: replacing }) : ''}</span>
+      <BigButton variant="secondary" onClick={leave}><ChevronLeft size={15} /> {t('Back')}</BigButton>
+      <BigButton onClick={place} disabled={!toPlace.length || busy} data-place>{t('Place {n}', { n: plural(toPlace.length, 'letter') })}</BigButton>
+    </>
+  ) : (
+    <>
+      <span data-trace-status className="w-full sm:w-auto sm:flex-1 empty:hidden sm:empty:block text-xs text-gray-500 dark:text-gray-400">{error || (image && !current ? t('Reading the sheet…') : current ? t('{b} found on the sheet; {c} typed.', { b: plural(found, 'shape'), c: plural(typed.letters.length, 'letter') }) : '')}</span>
+      <BigButton variant="secondary" onClick={onClose}>{t('Cancel')}</BigButton>
+      <BigButton onClick={toReview} disabled={!!image && (!review || busy || !typed.letters.length)}>{image ? t('Check the letters') : t('Pick a picture')} {image && <ChevronRight size={15} />}</BigButton>
+    </>
+  );
 
   return (
-    <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[6vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Trace a sheet of letters')} className="w-full max-w-3xl max-h-[88dvh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl">
-        <div className="flex items-center px-4 h-11 border-b border-gray-100 dark:border-gray-800 shrink-0">
-          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Trace a sheet of letters')}</h2>
-          <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={16} /></button>
-        </div>
-        <div className="p-4 space-y-3 overflow-y-auto">
-          <p className="text-xs text-gray-500 dark:text-gray-400">{t('A scan or photo of letters written in rows (or columns), dark on light. Each letter becomes the outline of its character, in order.')}</p>
-          <div
-            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(e) => { e.preventDefault(); setDragOver(false); load(e.dataTransfer.files?.[0]); }}
-            className={cn('rounded-lg border-2 border-dashed flex flex-col items-center justify-center gap-2 p-3 min-h-[140px] bg-gray-50 dark:bg-gray-950',
-              dragOver ? 'border-brand-400' : 'border-gray-200 dark:border-gray-700')}
-          >
-            {mask ? <canvas ref={canvasRef} role="img" aria-label={t('The sheet, with a box round each letter')} onClick={toggleBox} title={t('Click a box to leave it out, or to take it back')} className="max-w-full rounded border border-gray-200 dark:border-gray-800 cursor-pointer" /> : (
-              <>
-                <ImagePlus size={24} className="text-gray-500 dark:text-gray-400" />
-                <p className="text-xs text-gray-500 dark:text-gray-400 text-center">{busy ? t('Reading the picture…') : keyText(t('Drop a picture here, paste it (Ctrl+V), or pick a file.'))}</p>
-              </>
-            )}
-            <div className="flex items-center gap-2">
-              <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>{mask ? t('Another picture') : t('Pick a picture')}</Button>
-              {mask && <span className="text-[11px] text-gray-500 dark:text-gray-400">{t('{w} × {h} pixels', { w: mask.width, h: mask.height })} · {t('Click a box to leave it out')}</span>}
-            </div>
-            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { load(e.target.files?.[0]); e.target.value = ''; }} />
-          </div>
-
-          {found.length > 0 && (
-            <fieldset>
-              <legend className={labelCls}>{t('Boxes to trace')}</legend>
-              <div className="mt-1 max-h-24 overflow-y-auto custom-scrollbar flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">
-                {found.map((b) => {
-                  const at = boxes.indexOf(b);
-                  return <label key={b.key} className="flex items-center gap-1"><input type="checkbox" checked={at >= 0} onChange={() => toggleKey(b.key)} />{at >= 0 ? `${at + 1} ${letters[at] ?? ''}` : t('left out')}</label>;
-                })}
-              </div>
-            </fieldset>
+    <TraceShell name="sheet" title={reviewing ? t('Check the letters') : t('Trace a sheet of letters')} closeLabel={t('Close')} onClose={() => { if (!work) onClose(); }} onEnter={reviewing ? place : toReview} footer={footer}>
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+        <div className={cn('relative md:h-auto md:min-h-[26rem] md:flex-1 min-w-0 shrink-0 md:shrink bg-gray-100 dark:bg-gray-950 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800', reviewing ? 'h-[46dvh]' : 'h-[30dvh]')}
+          onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); load(e.dataTransfer.files?.[0]); }}>
+          {prep ? (
+            <PictureStage pic={{ data: prep.grey, width: prep.width, height: prep.height }} label={t('The sheet, with a box round each letter')} pad={24} html={labels}>{drawing}</PictureStage>
+          ) : (
+            <button type="button" onClick={() => fileRef.current?.click()} className={cn('absolute inset-3 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2 px-6 text-center', over ? 'border-brand-500 bg-brand-50 dark:bg-brand-950/40' : 'border-gray-300 dark:border-gray-700 hover:border-brand-400')}>
+              <ImagePlus size={28} className="text-brand-600" />
+              <span className="text-sm font-medium text-gray-900 dark:text-white">{reading || image ? t('Reading the picture…') : t('Choose a scan or photo of the sheet')}</span>
+              {!reading && !image && <span className="text-xs text-gray-500 dark:text-gray-400 max-w-sm">{keyText(t('Letters written in rows, dark on light. Drop the picture here, paste it (Ctrl+V), or pick a file.'))}</span>}
+            </button>
           )}
+          {busy && prep && <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-white/90 dark:bg-gray-900/90 text-[11px] text-brand-700 dark:text-brand-300 shadow-sm">{t('Working…')}</span>}
+        </div>
 
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <span className={labelCls}>{t('Ink')}</span>
-              <div className="flex items-center gap-2">
-                <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={autoTh} onChange={(e) => { setAutoTh(e.target.checked); if (mask) setTh(mask.threshold ?? 128); }} />{t('Automatic')}</label>
-                <input type="range" min={1} max={255} value={autoTh && mask ? mask.threshold ?? 128 : th} disabled={autoTh} onChange={(e) => setTh(Number(e.target.value))} aria-label={t('Threshold')} className="flex-1" />
-                <span className="w-8 text-right text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{autoTh && mask ? mask.threshold ?? '—' : th}</span>
+        <div className="md:w-[22rem] shrink-0 flex-1 md:flex-none min-h-0 overflow-y-auto custom-scrollbar p-3 space-y-4">
+          {reviewing ? (
+            <>
+              <p data-count-line role="status" className={cn('text-sm font-medium', line.ok ? 'text-gray-900 dark:text-white' : 'text-amber-700 dark:text-amber-400')}>{t(line.text)}</p>
+              <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-2.5 space-y-2" data-box-editor>
+                {inHand ? (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-gray-600 dark:text-gray-300 shrink-0">{t('Box {n}', { n: inHand.index + 1 })}</span>
+                      <input ref={letterRef} data-own-enter value={inHand.out ? '' : inHand.letter || ''} disabled={inHand.out} onChange={(e) => retype(inHand, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); step(1); } }}
+                        aria-label={t('The letter in box {n}', { n: inHand.index + 1 })} placeholder="?" className={cn(fieldCls, 'w-16 h-10 text-lg text-center')} />
+                      <span className="flex-1 min-w-0 text-[11px] leading-snug text-gray-500 dark:text-gray-400">{inHand.out ? t('Left out: it goes into no glyph.') : inHand.twice ? t('This letter is on the sheet already: the first one is used.') : inHand.typed ? t('Typed by you.') : inHand.merged ? t('Joined by you.') : inHand.split ? t('Cut by you.') : !inHand.letter ? t('No letter yet: type one, or leave it out.') : inHand.low ? t('Not sure: please check.') : t('Type another letter to change it.')}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {!current.columns && <BigButton size="sm" variant="secondary" onClick={() => split(inHand)} disabled={inHand.out || inHand.atoms.length !== 1} title={t('This box holds two letters: cut it where it has the least ink')}><Scissors size={14} /> {t('Split')}</BigButton>}
+                      <BigButton size="sm" variant="secondary" onClick={() => change(ed => leaveOutItem(ed, review, inHand.index))} disabled={inHand.atoms[0].note === 'left out'}>{inHand.out ? <><Eye size={14} /> {t('Take it in')}</> : <><EyeOff size={14} /> {t('Leave out')}</>}</BigButton>
+                      {isChanged(inHand) && <BigButton size="sm" variant="secondary" onClick={() => putBack(inHand)}><Undo2 size={14} /> {t('Put back')}</BigButton>}
+                    </div>
+                  </>
+                ) : <p className="text-xs text-gray-500 dark:text-gray-400">{t('Tap a box to change its letter, cut it in two or leave it out.')}</p>}
               </div>
-              <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} />{t('Light letters on a dark ground')}</label>
-            </div>
-            <div className="space-y-1">
-              <span className={labelCls}>{t('Reading order')}</span>
-              <Segmented size="xs" ariaLabel={t('Rows')} options={dirOptions.slice(0, 2)} value={direction} onChange={setDirection} />
-              <Segmented size="xs" ariaLabel={t('Columns')} options={dirOptions.slice(2)} value={direction} onChange={setDirection} />
-              {!vertical && <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={square} onChange={(e) => setSquare(e.target.checked)} />{t('Square characters in parts (Chinese, Japanese, Korean)')}</label>}
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <span className={labelCls}>{t('Size')}</span>
-            <Segmented size="xs" ariaLabel={t('Size')} value={sizing} onChange={setSizing} options={[
-              { value: 'line', label: vertical ? t('Column width = the em') : t('Fit to the font’s lines') },
-              { value: 'fixed', label: t('Fixed units per pixel') },
-            ]} />
-            {sizing === 'fixed'
-              ? <input type="number" min={0.01} step={0.1} value={upp} onChange={(e) => setUpp(e.target.value)} aria-label={t('Units per pixel')} className={cn(fieldCls, 'w-28')} />
-              : seg?.lines.length ? <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('{u} units per pixel', { u: unitsPerPixel.toFixed(2) })}</p> : null}
-          </div>
-
-          <label className="block">
-            <span className={labelCls}>{t('The characters on the sheet, in order')}</span>
-            <textarea rows={2} value={chars} onChange={(e) => setChars(e.target.value)} placeholder="abc কখগ ابت 永字 ᠠᠡᠢ" className={cn(fieldCls, 'mt-1 text-sm')} />
-          </label>
-          {empty.length > MANY && !chars.trim() && <p className="text-xs text-gray-500 dark:text-gray-400">{t('{n} characters of this font have no drawing yet: type the ones on this sheet.', { n: empty.length.toLocaleString() })}</p>}
-          {loose && <p className="text-xs text-amber-700 dark:text-amber-400">{t('A mark typed after a letter counts as a box of its own.')}</p>}
-          {replacing > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">{t(replacing === 1 ? '1 letter is drawn already; its outline will be replaced (you can undo).' : '{n} letters are drawn already; their outlines will be replaced (you can undo).', { n: replacing })}</p>}
-          {mask && (
-            <p className={cn('text-xs', boxes.length === letters.length ? 'text-gray-500 dark:text-gray-400' : 'text-amber-700 dark:text-amber-400')}>
-              {t('{b} found on the sheet; {c} typed.', { b: plural(boxes.length, 'letter'), c: plural(letters.length, 'character') })}
-              {boxes.length !== letters.length && ` ${t('The first {n} will be traced. Click a box that is no letter to leave it out, or correct the characters.', { n: count })}`}
-            </p>
+              {review.missing.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400">{t('Not found on the sheet')}</p>
+                  <p className="mt-1 flex flex-wrap gap-1" data-missing>{review.missing.slice(0, 60).map(m => <span key={m.at} className="min-w-[1.5rem] px-1 h-6 rounded border border-dashed border-amber-400 text-sm leading-6 text-center text-amber-800 dark:text-amber-300">{m.letter}</span>)}</p>
+                </div>
+              )}
+              <Note tone="plain">{current.columns ? t('The boxes take the letters in reading order. A box that is no letter: leave it out, and the ones after it move up.') : t('Drag a box onto another to join them (the dot of an i, a part that stands by itself). Drag a green line to move a row’s baseline. Amber boxes are the ones to check.')}</Note>
+              {edits !== NO_EDITS && (edits.merges.length > 0 || Object.keys(edits.splits).length > 0 || edits.out.length > 0 || Object.keys(edits.typed).length > 0 || Object.keys(edits.bases).length > 0) && <BigButton size="sm" variant="secondary" onClick={() => { setEdits(NO_EDITS); setSel(null); }}><Undo2 size={14} /> {t('Undo all my changes')}</BigButton>}
+            </>
+          ) : (
+            <>
+              {quality?.reason && <Note>{t('This picture may trace badly.')} {t(quality.reason)}</Note>}
+              <Step n={1} title={t('What is written on the sheet?')} hint={t('Type or paste the letters as they stand on it, row by row. One line of text for each row keeps a slip inside its row.')}>
+                <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} dir="auto" aria-label={t('The letters on the sheet, in order')} placeholder={t('For example: a b c d e f')} className={cn(fieldCls, 'text-base leading-relaxed min-h-[4.5rem]')} />
+                <div className="flex flex-wrap gap-1.5 pt-1" role="group" aria-label={t('Quick texts')}>
+                  {presets.map(p => <button type="button" key={p.id} onClick={() => addPreset(p)} className="min-h-10 [@media(pointer:fine)]:min-h-8 px-2.5 rounded-full border border-gray-200 dark:border-gray-700 text-xs text-gray-700 dark:text-gray-200 hover:border-brand-400 hover:text-brand-700 dark:hover:text-brand-300">{t(p.label)}</button>)}
+                  {lastText && lastText !== text && <button type="button" onClick={() => setText(lastText)} className="min-h-10 [@media(pointer:fine)]:min-h-8 px-2.5 rounded-full border border-gray-200 dark:border-gray-700 text-xs text-gray-700 dark:text-gray-200 hover:border-brand-400">{t('As the last sheet')}</button>}
+                  {text && <button type="button" onClick={() => setText('')} className="min-h-10 [@media(pointer:fine)]:min-h-8 px-2.5 rounded-full text-xs text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-100">{t('Clear')}</button>}
+                </div>
+                {typed.loose && <p className="text-[11px] text-amber-700 dark:text-amber-400">{t('A mark typed straight after a letter counts as a box of its own.')}</p>}
+              </Step>
+              <Step n={2} title={t('Reading order')}>
+                <div className="space-y-1 [&_button]:min-h-10 [@media(pointer:fine)]:[&_button]:min-h-7">
+                  <Segmented size="xs" ariaLabel={t('Rows')} options={dirOptions.slice(0, 2)} value={direction} onChange={setDirection} />
+                  <Segmented size="xs" ariaLabel={t('Columns')} options={dirOptions.slice(2)} value={direction} onChange={setDirection} />
+                </div>
+                {!vertical && <Tick checked={square} onChange={setSquare}>{t('Square characters in parts (Chinese, Japanese, Korean)')}</Tick>}
+              </Step>
+              <Step n={3} title={t('Ink and paper')} hint={image ? null : t('Sliders for a pale or uneven scan: they show their work once a picture is chosen.')}>
+                <Tick checked={auto} onChange={(v) => { setAuto(v); if (!v && prep) setLevel(Math.round(prep.level)); }}>{t('Find the ink automatically')}</Tick>
+                <Slide label={t('Ink and paper')} value={auto && prep ? Math.round(prep.level) : level} min={5} max={250} onChange={(v) => { setAuto(false); setLevel(v); }} />
+                <Slide label={t('Ink weight')} value={weight} min={-60} max={60} onChange={setWeight} show={weight > 0 ? `+${weight}` : weight} />
+                <Tick checked={straight} onChange={setStraight}>{prep?.angle ? t('Straighten the page (it was turned {d}°)', { d: Math.abs(prep.angle).toFixed(1) }) : t('Straighten the page')}</Tick>
+                <Tick checked={rules} onChange={setRules}>{t('Take ruled lines out')}</Tick>
+                <Tick checked={invert} onChange={setInvert}>{t('Light letters on a dark ground')}</Tick>
+                <label className="flex items-center gap-2 min-h-10 text-xs text-gray-700 dark:text-gray-200">
+                  <span className="flex-1">{t('Font units for one pixel (empty: fit to the font’s lines)')}</span>
+                  <input type="number" min={0.01} step={0.1} value={upp} onChange={(e) => setUpp(e.target.value)} aria-label={t('Units per pixel')} className={cn(fieldCls, 'w-20 h-9')} />
+                </label>
+              </Step>
+              {image && <BigButton size="sm" variant="secondary" onClick={() => fileRef.current?.click()}><ImagePlus size={14} /> {t('Another picture')}</BigButton>}
+            </>
           )}
         </div>
-        <div className="flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800 shrink-0">
-          <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
-          <Button onClick={trace} disabled={!count}>{count ? t('Trace {n}', { n: plural(count, 'letter') }) : t('Trace')}</Button>
-        </div>
-      </DialogPanel>
-    </div>
+      </div>
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) load(f); }} />
+    </TraceShell>
   );
 };
 

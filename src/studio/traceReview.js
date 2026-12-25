@@ -219,6 +219,32 @@ export const countLine = (review) => {
   return { text, ok: !miss.length && !extra && !twice };
 };
 
+/**
+ * The answer of the older way of cutting a sheet (imageTrace.js: columns read downwards, square characters in
+ * parts) in the shape the review takes: the shapes get the letters in reading order, the ones left out get none.
+ * No baselines, and nothing to join or cut: `columns` says so.
+ * @param seg      what segmentSheet gives: { lines: [{ boxes, baseline, vertical }] }
+ * @param letters  the letters typed, in order
+ * @param out      the names (boxKey) of the shapes left out
+ */
+export const columnSheet = (seg, letters, out = []) => {
+  const gone = new Set(out); const boxes = []; let at = 0;
+  seg.lines.forEach((line, row) => line.boxes.forEach((b) => {
+    const left = gone.has(boxKey(b)); const letter = !left && at < letters.length ? letters[at] : null;
+    boxes.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, index: boxes.length, row, line, source: b, base: line.baseline ?? b.y1, letter, at: letter ? at : -1, confidence: letter ? 1 : 0, note: left ? 'left out' : letter ? null : 'extra', left: 0, right: 0, parts: 1 });
+    if (letter) at++;
+  }));
+  const missing = letters.slice(at).map((letter, i) => ({ letter, at: at + i, row: -1, before: -1 }));
+  return { boxes, rows: [], missing, extra: boxes.filter(b => b.note === 'extra').map(b => b.index), fits: !missing.length && boxes.every(b => b.note !== 'extra'), say: null, byLine: false, rtl: false, columns: true, counts: { shapes: boxes.length, letters: letters.length, rows: seg.lines.length, lines: 1 } };
+};
+
+/** The one letter typed over a box: the last one typed, a letter with its mark as the font's one character for them. */
+export const typedLetter = (value, whole = null) => {
+  const groups = String(value ?? '').match(/\P{M}\p{M}*|\p{M}/gu) || []; const last = groups.filter(x => x.trim()).pop(); if (!last) return '';
+  const one = whole?.get(last.normalize('NFD')) ?? KEPT_APART.get(last.normalize('NFD')) ?? last.normalize('NFC');
+  return [...one].length === 1 ? one : [...last].pop();
+};
+
 // --- the writer's changes ----------------------------------------------------------------------------------
 
 const clean = (e) => ({ merges: (e.merges || []).filter(g => g.length > 1), splits: e.splits || {}, out: e.out || [], typed: e.typed || {}, bases: e.bases || {} });
@@ -356,7 +382,7 @@ export const partJobs = (review, traced, prep = null, { smooth = 1 } = {}) => {
  * The letters to put into the font, from the review and the engine's traced answer (the same boxes, now with
  * `contours`, `scale`): each stands on its baseline with its left bearing from the origin.
  * @param {Map<string, object[][]>} parts  the outlines of the parts cut by hand (see partJobs), by key
- * @returns {{ letters: { letter, cp, key, contours, lsb, rsb }[], skipped: { letter: string|null, why: string }[] }}
+ * @returns {{ letters: { letter, cp, key, contours, lsb, rsb, touch }[], skipped: { letter: string|null, why: string }[] }}
  *   why: 'twice' (the letter is on the sheet already), 'empty' (nothing could be traced in the box), 'no letter', 'left out'
  */
 export const lettersToPlace = (review, traced, parts = new Map()) => {
@@ -374,7 +400,8 @@ export const lettersToPlace = (review, traced, parts = new Map()) => {
       (own || []).forEach(c => contours.push(c.map(p => ({ ...p, x: Math.round(p.x + dx), y: Math.round(p.y + dy) }))));
     });
     if (!contours.length) { skipped.push({ letter: it.letter, why: 'empty' }); return; }
-    letters.push({ letter: it.letter, cp: it.letter.codePointAt(0), key: it.key, contours, lsb: Math.round(it.left * scale), rsb: Math.round(it.right * scale) });
+    // a side with no room at all was cut out of a joined word: it must touch its neighbour
+    letters.push({ letter: it.letter, cp: it.letter.codePointAt(0), key: it.key, contours, lsb: Math.round(it.left * scale), rsb: Math.round(it.right * scale), touch: [it.left === 0, it.right === 0] });
   });
   return { letters, skipped };
 };

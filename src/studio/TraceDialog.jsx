@@ -190,9 +190,8 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
 
   const footer = (
     <>
-      <span data-trace-status className={cn('flex-1 min-w-[8rem] text-xs tabular-nums', error || nothing ? 'text-amber-700 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400')}>{status}</span>
+      <span data-trace-status className={cn('w-full sm:w-auto sm:flex-1 empty:hidden sm:empty:block text-xs tabular-nums', error || nothing ? 'text-amber-700 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400')}>{status}</span>
       <BigButton variant="secondary" onClick={onClose}>{t('Cancel')}</BigButton>
-      {!picture && file && <BigButton variant="secondary" onClick={placeBehind} disabled={!image}>{t('Only place it behind')}</BigButton>}
       <BigButton onClick={commit} disabled={!fresh || busy || placing || !!pull || !count || (into === 'hand' && !!closed)}><ScanLine size={15} /> {t('Trace')}</BigButton>
     </>
   );
@@ -290,7 +289,12 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
                 ...(drawn && !picture ? [{ value: 'replace', label: t('In place of the drawing'), hint: t('What is drawn goes (you can undo)') }] : []),
               ]} />
               {!picture && <Tick checked={keep} onChange={setKeep}>{t('Keep the picture behind the letter')}</Tick>}
-              <div className="pt-1"><BigButton size="sm" variant="secondary" onClick={() => fileRef.current?.click()} className={picture ? 'hidden' : ''}><ImagePlus size={14} /> {t('Another picture')}</BigButton></div>
+              {!picture && (
+                <div className="pt-1 flex flex-wrap gap-2">
+                  <BigButton size="sm" variant="secondary" onClick={() => fileRef.current?.click()}><ImagePlus size={14} /> {t('Another picture')}</BigButton>
+                  <BigButton size="sm" variant="secondary" onClick={placeBehind} disabled={!image} title={t('Put the picture behind the letter without tracing it, to draw over it')}>{t('Only place it behind')}</BigButton>
+                </div>
+              )}
             </Step>
           </div>
         </div>

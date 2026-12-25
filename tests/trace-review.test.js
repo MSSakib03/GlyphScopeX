@@ -6,7 +6,7 @@ import { preparePicture } from '../src/fontlab/engine/tracePrep';
 import { sheetFrom, lettersOf } from '../src/fontlab/engine/traceSheet';
 import { runJob } from '../src/fontlab/engine/traceJobs';
 import { sheet as paintSheet } from './trace-bitmaps';
-import { wholeOf, sheetText, sheetPresets, NO_EDITS, reviewOf, countLine, retypeItem, leaveOutItem, mergeItems, splitItem, putBackItem, isChanged, moveBase, keepEdits, sheetScale, partJobs, lettersToPlace, placedSay, splitPlace } from '../src/studio/traceReview';
+import { wholeOf, sheetText, sheetPresets, NO_EDITS, reviewOf, countLine, retypeItem, leaveOutItem, mergeItems, splitItem, putBackItem, isChanged, moveBase, keepEdits, sheetScale, partJobs, lettersToPlace, placedSay, splitPlace, columnSheet, typedLetter } from '../src/studio/traceReview';
 
 const KINDS = ['o', 'n', 'l', 'p', 'x', 'o'];
 const font = (text) => createFont({ family: 'T', metrics: { ascender: 800, descender: -200, lineGap: 0, xHeight: 500, capHeight: 700 }, cps: [...text].map(c => c.codePointAt(0)), opentype });
@@ -133,6 +133,31 @@ describe('the review of a sheet', () => {
   it('marks a letter that is on the sheet twice: the first is used', () => {
     const prep = page(); const sh = answer(prep); const rv = reviewOf(sh, retypeItem(NO_EDITS, reviewOf(sh), 5, 'a'));
     expect(rv.items[5].twice).toBe(true); expect(rv.counts.place).toBe(11); expect(countLine(rv).ok).toBe(false);
+  });
+});
+
+describe('a sheet read in columns (the older way of cutting it)', () => {
+  const b = (x0, y0) => ({ x0, y0, x1: x0 + 40, y1: y0 + 40, ids: [1] });
+  const seg = { lines: [{ baseline: null, vertical: true, boxes: [b(300, 10), b(300, 80), b(300, 150)] }, { baseline: null, vertical: true, boxes: [b(100, 10), b(100, 80)] }] };
+
+  it('gives the shapes the letters in order, and the review takes it', () => {
+    const sh = columnSheet(seg, ['永', '字', '八', '法']); const rv = reviewOf(sh);
+    expect(lettersIn(rv)).toEqual(['永', '字', '八', '法', null]); expect(rv.rows).toEqual([]); expect(sh.columns).toBe(true);
+    expect(countLine(rv).text).toBe('4 of 4 letters found. 1 shape has no letter.');
+  });
+
+  it('gives a shape left out no letter: the ones after it move up', () => {
+    const first = reviewOf(columnSheet(seg, ['永', '字', '八', '法'])); const e = leaveOutItem(NO_EDITS, first, 1);
+    const rv = reviewOf(columnSheet(seg, ['永', '字', '八', '法'], e.out), e);
+    expect(lettersIn(rv)).toEqual(['永', null, '字', '八', '法']); expect(rv.items[1].out).toBe(true); expect(countLine(rv).ok).toBe(true);
+    expect(reviewOf(columnSheet(seg, ['永', '字', '八', '法', '一', '二'])).missing.map(m => m.letter)).toEqual(['二']);
+  });
+});
+
+describe('a letter typed over a box', () => {
+  it('is the last one typed, a letter with its mark as one', () => {
+    expect(typedLetter('ab')).toBe('b'); expect(typedLetter(' c ')).toBe('c'); expect(typedLetter('')).toBe('');
+    expect(typedLetter('ae\u0301')).toBe('é'); expect(typedLetter('য\u09BC')).toBe('\u09DF'); expect(typedLetter('কি')).toBe('\u09BF');
   });
 });
 
