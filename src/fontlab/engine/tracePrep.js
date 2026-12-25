@@ -399,18 +399,20 @@ export const scanQuality = (grey, w, h, { mask = null, level = null } = {}) => {
  *   straighten: 'auto' | degrees the page is turned (clockwise) | false; calm: 'auto' | 0..6;
  *   level: 'auto' | 0..255; weight: grey levels heavier (+) or lighter (−); despeckle: true | false;
  *   crop: cut to the ink with that many pixels of room (false: no cut)
- * @returns {{ grey, mask, width, height, level, angle, sure, calmed, even, quality, box, x, y }}
- *   `box`: the ink's box in the returned picture; `x`, `y`: where a cut began; `even`: the light needed no work
+ * @returns {{ grey, mask, width, height, level, angle, sure, calmed, even, quality, box, x, y, back }}
+ *   `box`: the ink's box in the returned picture; `x`, `y`: where a cut began; `even`: the light needed no work;
+ *   `back`: how the picture was turned and pulled (for toPicture)
  */
 export const preparePicture = (image, { invert = false, corners = null, flatten = 'auto', straighten = 'auto', calm: calmBy = 'auto', level = 'auto', weight = 0, despeckle: clean = true, crop = false, reach = 0 } = {}) => {
   let { width: w, height: h } = image;
   let grey = toGrey(image, { invert });
-  if (corners) { const r = warpFour(grey, w, h, corners); grey = r.grey; w = r.width; h = r.height; }
+  let warp = null; let turn = null;
+  if (corners) { const r = warpFour(grey, w, h, corners); grey = r.grey; w = r.width; h = r.height; warp = r.back; }
   const lit = flatten === false ? grey : flattenLight(grey, w, h, { reach }); const even = lit === grey; grey = lit;
   let angle = 0; let sure = 0;
   if (straighten === 'auto') { const s = findSkew(toMask(grey, w, h).mask, w, h); sure = s.sure; angle = Math.abs(s.angle) >= 0.15 ? s.angle : 0; }
   else if (straighten) { angle = Number(straighten) || 0; sure = 1; }
-  if (angle) { const r = turnGrey(grey, w, h, -angle); grey = r.grey; w = r.width; h = r.height; }
+  if (angle) { const r = turnGrey(grey, w, h, -angle); grey = r.grey; w = r.width; h = r.height; turn = r.back; }
   const quality = scanQuality(grey, w, h);
   let calmed = 0;
   if (calmBy === 'auto') { const k = quality.contrast ? quality.grain / quality.contrast : 0; calmed = k < 0.02 ? 0 : k < 0.05 ? 1 : k < 0.1 ? 2 : 3; } else calmed = Math.max(0, Math.min(6, Number(calmBy) || 0));
@@ -422,5 +424,13 @@ export const preparePicture = (image, { invert = false, corners = null, flatten 
     const pad = Number(crop) || 0; const g = cropTo(grey, w, h, box, pad); const m = cropTo(mask, w, h, box, pad);
     grey = g.data; mask = m.data; x = g.x; y = g.y; w = g.width; h = g.height; box = { x0: box.x0 - x, y0: box.y0 - y, x1: box.x1 - x, y1: box.y1 - y };
   }
-  return { grey, mask, width: w, height: h, level: made.level, angle, sure, calmed, even, quality, box, x, y };
+  return { grey, mask, width: w, height: h, level: made.level, angle, sure, calmed, even, quality, box, x, y, back: { turn, warp } };
+};
+
+/** A place in a prepared picture (pixel edges), as a place in the picture that was given. */
+export const toPicture = (prep, x, y) => {
+  let px = x + (prep.x || 0); let py = y + (prep.y || 0); const { turn, warp } = prep.back || {};
+  if (turn) { const ix = px - 0.5; const iy = py - 0.5; px = turn[0] * ix + turn[1] * iy + turn[2] + 0.5; py = turn[3] * ix + turn[4] * iy + turn[5] + 0.5; } // the turn counts in pixel middles
+  if (warp) { const q = mapPoint(warp, px, py); px = q.x; py = q.y; }
+  return { x: px, y: py };
 };
