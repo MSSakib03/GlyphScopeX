@@ -29,7 +29,8 @@ describe('stroke ends', () => {
     near(b.yMax, a.yMax, 2); near(b.yMin, a.yMin, 2); near(b.xMin, a.xMin, 2); near(b.xMax, a.xMax, 2);
     near(ops.inkArea(flat) - ops.inkArea(ops.joined(l.contours)), 2 * (40 * 80 - (Math.PI * 40 * 40) / 2), 260); // two half discs become two blocks
   });
-  it('puts a ball on an end, wider than the stroke', () => { const l = letter('l'); const b = box(ops.shapeEnds(l.contours, { shape: 'ball', size: 200 })); near(b.xMax - b.xMin, 160, 6); });
+  it('puts a ball on an end, wider than the stroke', () => { const l = letter('l'); const b = box(ops.shapeEnds(l.contours, { shape: 'ball', size: 150 })); near(b.xMax - b.xMin, 120, 6); // one and a half stroke widths
+    near(box(ops.shapeEnds(l.contours, { shape: 'ball', size: 400 })).xMax - 190, 28, 4); }); // never more than 1.7 widths, however much is asked
   it('shapes only the ends that point the way asked for', () => {
     const l = letter('l'); const feet = ops.shapeEnds(l.contours, { shape: 'slab', where: ['down'], reach: 50, thick: 30 }); const a = box(l.contours); const b = box(feet);
     near(b.xMax - b.xMin, (a.xMax - a.xMin) + 80, 6); // half a stroke width to each side
@@ -37,7 +38,7 @@ describe('stroke ends', () => {
     near(box(ops.shapeEnds(l.contours, { shape: 'slab', where: ['left'] })).xMax, a.xMax, 0); // no end points left: as it was
   });
   it('with bodies only, an accent keeps its ends while the stem under it gets its serif', () => {
-    const a = letter('alpha'); const all = ops.strokeEnds(ops.dense(ops.joined(a.contours), 5), { widest: 250 }); expect(all.filter(e => e.deg > 60 && e.deg < 120).length).toBe(2); // the stem's top and the accent's
+    const a = letter('alpha'); const all = ops.strokeEnds(ops.dense(ops.joined(a.contours), 5), { widest: 250 }); expect(all.filter(e => e.deg > 60 && e.deg < 120).length).toBe(1); // the accent's top; the stem's top stands in the joint with the bowl and is no end
     const marks = (cs) => { const j = ops.joined(cs); const small = j.map(c => box([c])).sort((p, q) => (p.yMax - p.yMin) - (q.yMax - q.yMin))[0]; return small; };
     const plain = ops.shapeEnds(a.contours, { shape: 'slab', where: ['up', 'down'], within: 24, bodies: true }); expect(marks(plain)).toEqual(marks(a.contours)); expect(ops.inkArea(plain)).toBeGreaterThan(ops.inkArea(ops.joined(a.contours)) + 2000);
     const every = ops.shapeEnds(a.contours, { shape: 'slab', where: ['up', 'down'], within: 24 }); expect(marks(every)).not.toEqual(marks(a.contours));
@@ -105,17 +106,14 @@ describe('outline designs, one by one', () => {
     near((far[1] - far[0]) / (was[1] - was[0]), 1.5, 0.06); near((far[0] + far[1]) / 2, (was[0] + was[1]) / 2, 2);
     expect(ops.findDots(ops.joined(letter('l').contours))).toEqual([]); expect(ops.shapeDots(letter('l').contours, { shape: 'square' })).toEqual(letter('l').contours);
   });
-  it('ink traps take ink from the crotches only', () => {
-    const H = letter('H'); const out = ops.inkTraps(H.contours, { depth: 30 }); expect(ops.inkArea(out)).toBeLessThan(ops.inkArea(ops.joined(H.contours))); expect(box(out)).toEqual(box(ops.joined(H.contours)));
-    expect(ops.inkTraps(letter('l').contours, { depth: 30 })).toEqual(letter('l').contours);
-  });
   it('a sign fills more or less of its square, with strokes as thick as they were', () => {
     const ten = letter('ten'); const out = ops.fillFace(ten.contours, { size: 90, cx: 500, cy: 380 }); const a = box(ten.contours); const b = box(out);
     expect(b.xMax - b.xMin).toBeLessThan((a.xMax - a.xMin) * 0.94); near((b.xMin + b.xMax) / 2, (a.xMin + a.xMax) / 2, 6); near(stemAt(out, 700)[0], stemAt(ten.contours, 700)[0], 6);
   });
   it('the headline reaches past the letter by what was asked', () => {
     const p = FONTS.Beng(); const band = headlineBand(p); expect(band).toEqual({ lo: 490, hi: 550, thick: 60 }); const ba = p.glyphs[1]; const head = headlineIn(ba.contours, band); expect(head).toBeTruthy();
-    const out = ops.headOverhang(ba.contours, head, { left: 40, right: 25 }); const a = box(ops.joined(ba.contours)); const b = box(out); expect(b.xMin).toBe(head.x0 - 40); expect(b.xMax).toBe(head.x1 + 25); expect(b.yMax).toBe(a.yMax); expect(b.yMin).toBe(a.yMin);
+    const out = ops.headOverhang(ba.contours, head, { left: 40, right: 25 }); const a = box(ops.joined(ba.contours)); const b = box(out); near(b.xMin, a.xMin - 40, 1); near(b.xMax, a.xMax + 25, 1); expect(b.yMax).toBe(a.yMax); expect(b.yMin).toBe(a.yMin); // the round ends themselves have moved out
+    near(inkSpans(out, 'y', a.xMin - 2).map(([lo, hi]) => hi - lo)[0] ?? 0, 60, 6); // and out there the headline is as thick as it is
   });
 });
 
@@ -135,14 +133,15 @@ describe('the table of designs', () => {
   });
   const idsFor = (script) => { const p = FONTS[script] ? FONTS[script]() : fontOf(['l'], script); const groups = designGroups({ ...p, design: { settings: { scripts: [script] } } }, [script]); return { all: groups[0].designs.map(d => d.id), own: groups[1]?.designs.map(d => d.id) || [] }; };
   it('offers the same designs to every script, and to each script its own', () => {
-    expect(idsFor('Latn').all).toEqual(['ends', 'corners', 'contrast', 'pen', 'slant', 'width', 'round', 'dots', 'traps', 'wear', 'inline', 'hollow', 'shadow', 'stencil']);
+    expect(idsFor('Latn').all).toEqual(['ends', 'corners', 'contrast', 'pen', 'slant', 'width', 'round', 'dots', 'wear', 'inline', 'hollow', 'shadow', 'stencil']);
+    expect(idsFor('Beng').all).not.toContain('stencil'); expect(idsFor('Thai').all).not.toContain('stencil'); expect(idsFor('Arab').all).toContain('stencil'); // left out where it was seen not to look right
     expect(idsFor('Latn').own).toEqual(['serifs', 'x-height', 'extenders', 'slant']);
     expect(idsFor('Beng').own).toEqual(['head-reach', 'head-cut', 'head-brush', 'knots', 'head-styles']); expect(idsFor('Deva').own).toEqual(idsFor('Beng').own); expect(idsFor('Guru').own).toEqual(idsFor('Beng').own);
     expect(idsFor('Gujr').own).toEqual(['knots', 'loop-size', 'round']); // no headline: none of the headline designs
     expect(idsFor('Taml').own).toEqual(['knots', 'loop-size', 'round']); expect(idsFor('Telu').own).toEqual(['knots', 'top-height', 'loop-size', 'tick', 'round']); expect(idsFor('Orya').own).toEqual(['knots', 'top-height', 'loop-size', 'round']);
-    expect(idsFor('Arab').own).toEqual(['hand', 'bowl-depth', 'tooth-height', 'kashida-link', 'cascade-link', 'tail-link', 'contrast', 'round', 'dots']);
+    expect(idsFor('Arab').own).toEqual(['hand', 'bowl-depth', 'tooth-height', 'kashida-link', 'cascade-link', 'tail-link', 'pen', 'round', 'dots']);
     expect(idsFor('Cyrl').own).toEqual(['serifs', 'x-height', 'extenders', 'cyrl-forms', 'slant']); expect(idsFor('Grek').own).toEqual(['serifs', 'x-height', 'extenders', 'tonos', 'slant']);
-    expect(idsFor('Hebr').own).toEqual(['serifs', 'contrast', 'dots']); expect(idsFor('Thai').own).toEqual(['loop-size', 'loops']); expect(idsFor('Laoo').own).toEqual(['loop-size', 'loops']);
+    expect(idsFor('Hebr').own).toEqual(['contrast', 'pen', 'dots']); expect(idsFor('Thai').own).toEqual(['loop-size', 'loops']); expect(idsFor('Laoo').own).toEqual(['loop-size', 'loops']);
     expect(idsFor('Khmr').own).toEqual(['stack-gap', 'round']); expect(idsFor('Mymr').own).toEqual(['loop-size', 'stack-gap', 'round']); expect(idsFor('Tibt').own).toEqual(['stack-gap']);
     expect(idsFor('Ethi').own).toEqual(['feet', 'contrast']); expect(idsFor('Hani').own).toEqual(['brush-ends', 'gravity', 'face']); expect(idsFor('Kana').own).toEqual(['brush-ends', 'gravity', 'face']); expect(idsFor('Hang').own).toEqual(['brush-ends', 'gravity', 'face', 'blocks']);
   });
@@ -199,8 +198,8 @@ describe('putting designs on a font and taking them back', () => {
     const bare = { ...p, glyphs: p.glyphs.map(g => ({ ...g, meta: undefined })) }; expect(useDesign(bare, 'pen', {}).changed).toBe(0); // outlines with no strokes kept: nothing to write again
   });
   it('a headline design works on the font’s headline and comes off', () => {
-    const p = FONTS.Beng(); const on = useDesign(p, 'head-reach', { left: 40, right: 40 }); expect(on.changed).toBe(3);
-    const band = headlineBand(p); on.project.glyphs.slice(1).forEach((g, i) => { const head = headlineIn(p.glyphs[i + 1].contours, band); const b = box(g.contours); expect(b.xMin).toBe(head.x0 - 40); expect(b.xMax).toBe(head.x1 + 40); });
+    const p = FONTS.Beng(); const on = useDesign(p, 'head-reach', { left: 40, right: 40 }); expect(on.changed).toBe(5);
+    on.project.glyphs.slice(1).forEach((g, i) => { const a = box(ops.joined(p.glyphs[i + 1].contours)); const b = box(g.contours); near(b.xMin, a.xMin - 40, 1); near(b.xMax, a.xMax + 40, 1); });
     expect(outlines(dropDesign(on.project, 'head-reach').project)).toEqual(outlines(p)); expect(useDesign(FONTS.Latn(), 'head-reach', {}).changed).toBe(0);
   });
   it('a preview shows a design on sample letters without touching the font', () => {
@@ -254,7 +253,7 @@ describe('working a font out a few letters at a time', () => {
     expect(hasStrokes(p.glyphs[1])).toBe(true); expect(showsDesign(p, { ...p.glyphs[1], meta: undefined }, 'pen')).toBe(false);
   });
   it('a headline style stays on top of a design, and both come off', () => {
-    const p = FONTS.Beng(); const styled = setHeadline(p, { style: 'none' }).project; expect(headlineNow(styled)).toBe('none'); const on = useDesign(styled, 'slant', { angle: 10 }); expect(on.changed).toBe(3); expect(headlineNow(on.project)).toBe('none');
+    const p = FONTS.Beng(); const styled = setHeadline(p, { style: 'none' }).project; expect(headlineNow(styled)).toBe('none'); const on = useDesign(styled, 'slant', { angle: 10 }); expect(on.changed).toBe(5); expect(headlineNow(on.project)).toBe('none');
     const drawn = drawnBefore(drawnOf(on.project)); expect(outlines(drawn)).toEqual(outlines(p)); // under the style and the design, the drawing
     const off = dropDesign(on.project, 'slant').project; expect(outlines(off)).toEqual(outlines(styled)); expect(outlines(drawnOf(off))).toEqual(outlines(p));
   });

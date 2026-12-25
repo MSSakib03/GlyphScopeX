@@ -5,10 +5,10 @@
 
 import { toSegments, fromSegments, ptAt, intersect } from './contourOps';
 import { fitLoop } from './curveFit';
-import { combine, removeOverlaps, offsetOutline, strokeContours, pathOpsReady } from './pathops';
+import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops';
 import { boundsOfContours } from './outline';
 import { actionById } from './effects';
-import { inkSpans, strokeWeight } from './stems';
+import { strokeWeight } from './stems';
 
 const r = Math.round;
 const RAD = Math.PI / 180;
@@ -87,7 +87,7 @@ export const strokeEnds = (lines, { widest = Infinity, narrowest = 8 } = {}) => 
       for (let m = 0; m < n - 2; m++) {
         const j = (i + m) % n; sum += turn[j];
         if (sum < -25 || arc > most) break;
-        if (sum >= 150) { found.push({ i, j, m, arc }); break; }
+        if (sum >= 165) { found.push({ i, j, m, arc }); break; } // right round: a slanted cut counts with both its corners
         arc += step[j];
       }
     }
@@ -100,7 +100,9 @@ export const strokeEnds = (lines, { widest = Infinity, narrowest = 8 } = {}) => 
       const a = unit(A.x - before.x, A.y - before.y); const b = unit(after.x - B.x, after.y - B.y);
       if (-dot(a, b) < 0.72) return; // the two sides do not run back the same way
       const u = unit(a.x - b.x, a.y - b.y); const t = Math.abs(cross({ x: B.x - A.x, y: B.y - A.y }, u));
-      if (t < narrowest || t > widest || t < chord * 0.45) return;
+      if (t < narrowest || t > widest || t < chord * 0.3) return;
+      // a stroke that widens fast behind its end runs out to a point there (or stands in a joint): that is no end to shape
+      const pb = along(line, step, i, t * 2, -1); const pa = along(line, step, j, t * 2, 1); if (Math.abs(cross({ x: pa.x - pb.x, y: pa.y - pb.y }, u)) > t * 1.5) return;
       const mid = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }; let far = -Infinity;
       for (let k = 0; k <= m; k++) { const q = line[(i + k) % n]; far = Math.max(far, (q.x - mid.x) * u.x + (q.y - mid.y) * u.y); }
       const side = cross(u, { x: B.x - A.x, y: B.y - A.y }) >= 0 ? 1 : -1; const across = { x: -u.y * side, y: u.x * side };
@@ -148,6 +150,7 @@ const capFor = (line, step, end, shape, o) => {
   const walk = (from, dir) => { let k = from; let gone = 0; for (let g = 0; g < n / 2; g++) { if (depth(line[k]) <= -back) return k; const j = (k + dir + n) % n; gone += dir > 0 ? step[k] : step[j]; if (gone > t * (back + 2.5)) return -1; k = j; } return -1; };
   const i = walk(end.i, -1); const j = walk(end.j, 1); if (i < 0 || j < 0 || i === j) return null;
   const fa = over(line[i]); const fb = over(line[j]); if (fb - fa < 0.4 || fb - fa > 1.9) return null; // the sides have run apart or together: no plain stroke
+  if (made.back > 0.6) { const pb = along(line, step, end.i, t * 3.2, -1); const pa = along(line, step, end.j, t * 3.2, 1); const way = unit(tip.x - (pa.x + pb.x) / 2, tip.y - (pa.y + pb.y) / 2); if (dot(way, u) < 0.965) return null; } // the stroke bends just behind its end: a serif or a flare would stand askew
   let pts = made.pts; if (made.up && across.y < -0.3) pts = mirror(pts); else if (made.up && Math.abs(across.y) <= 0.3 && across.x > 0) pts = mirror(pts);
   if (o?.only) { const side = (sgn) => { const w = WAYS[o.only]; const d = { x: Math.cos(w * RAD), y: Math.sin(w * RAD) }; return dot({ x: across.x * sgn, y: across.y * sgn }, d); }; const keep = side(1) >= side(-1) ? 1 : -1; pts = pts.map(([s, v, c]) => (Math.sign(s) === keep || Math.abs(s) <= 1 ? [s, v, c] : [Math.sign(s), v, c])); }
   const w = fb - fa; const place = ([s, v, c]) => { const a = s < -1 ? fa + (s + 1) : s > 1 ? fb + (s - 1) : fa + ((s + 1) / 2) * w; const d = (shape === 'round' ? v * w : v) + v0; return { x: tip.x + across.x * a * t + u.x * d * t, y: tip.y + across.y * a * t + u.y * d * t, ...(c ? { corner: true } : {}) }; };
@@ -164,7 +167,7 @@ export const shapeEnds = (cs, { shape = 'round', where = 'all', within = 32, wid
   // with `bodies`, small separate shapes (accents, dots, marks) keep their ends: they are no stems
   const span = lines.map((l) => { let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity; l.forEach((p) => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }); return Math.hypot(x1 - x0, y1 - y0); }); const big = Math.max(0, ...span);
   const ends = strokeEnds(lines, { widest: limit, narrowest }).filter(e => pointsTo(e, where, within) && (!bodies || span[e.line] >= big * 0.45)); if (!ends.length) return cs;
-  const balls = []; const kind = shape === 'ball' ? 'round' : shape; let any = false;
+  const balls = []; const kind = shape === 'ball' ? 'round' : shape; let any = false; const usual = strokeWeight(whole0) * 1.15;
   const made = lines.map((line, li) => {
     const mine = ends.filter(e => e.line === li); if (!mine.length) return null;
     const { step } = turnsOf(line); const n = line.length; const caps = mine.map(e => ({ e, cap: capFor(line, step, e, kind, o) })).filter(x => x.cap);
@@ -176,7 +179,7 @@ export const shapeEnds = (cs, { shape = 'round', where = 'all', within = 32, wid
     order.forEach(({ e, cap, from, till }) => {
       for (let k = pos; k <= from; k++) next.push(line[(start + k) % n]);
       next.push(...cap.pts); pos = till;
-      if (shape === 'ball') { const R = (e.t * clamp(o.size ?? 150, 110, 260)) / 200; balls.push(circle(e.tip.x - e.out.x * R, e.tip.y - e.out.y * R, R)); }
+      if (shape === 'ball') { const R = (Math.min(e.t, usual || e.t) * clamp(o.size ?? 145, 120, 170)) / 200; balls.push(circle(e.tip.x - e.out.x * R, e.tip.y - e.out.y * R, R)); }
     });
     for (let k = pos; k < n; k++) next.push(line[(start + k) % n]);
     return next;
@@ -226,23 +229,6 @@ export const softenCorners = (cs, { radius = 20, which = 'all', least = 35, tole
   return any ? kept(cs, fit(made, tolerance)) : cs;
 };
 
-/** Small notches cut into the crotches where strokes meet, so that ink does not fill them in print. */
-export const inkTraps = (cs, { depth = 24, least = 55 } = {}) => {
-  if (!pathOpsReady() || depth <= 0) return cs;
-  const base = joined(cs); const lines = dense(base, 5); const cuts = [];
-  lines.forEach((line) => {
-    const n = line.length; const { turn, step } = turnsOf(line);
-    for (let i = 0; i < n; i++) {
-      if (turn[i] > -least) continue;
-      const C = line[i]; const a = along(line, step, i, depth * 0.5, -1); const b = along(line, step, i, depth * 0.5, 1);
-      const e1 = unit(a.x - C.x, a.y - C.y); const e2 = unit(b.x - C.x, b.y - C.y); const m = unit(e1.x + e2.x, e1.y + e2.y); if (dot(e1, e2) > 0.97) continue;
-      const w = depth * 0.42;
-      cuts.push(polygon([[C.x + m.x * 3, C.y + m.y * 3], [C.x + e1.x * w, C.y + e1.y * w], [C.x - m.x * depth, C.y - m.y * depth], [C.x + e2.x * w, C.y + e2.y * w]]));
-    }
-  });
-  if (!cuts.length) return cs;
-  try { return kept(cs, whole(combine(base, cuts, 'difference')), { least: 0.6 }); } catch { return cs; }
-};
 
 // --- thick and thin -------------------------------------------------------------------------------
 
@@ -256,7 +242,8 @@ const islands = (cs) => { const ls = dense(cs, 10); const way = Math.sign(ls.red
  */
 export const penContrast = (cs, { angle = 30, amount = 20 } = {}) => {
   if (!pathOpsReady() || !amount || !cs.length) return cs;
-  const base = joined(cs); const box = boundsOfContours(base); const v = { x: -Math.sin(angle * RAD), y: Math.cos(angle * RAD) }; const before = islands(base);
+  const all = joined(cs); const dotted = new Set(findDots(all).map(d => d.contour)); const dots = all.filter((c, i) => dotted.has(i)); const base = all.filter((c, i) => !dotted.has(i)); if (!base.length) return cs; // dots keep their size
+  const box = boundsOfContours(base); const v = { x: -Math.sin(angle * RAD), y: Math.cos(angle * RAD) }; const before = islands(base);
   const run = (d) => {
     if (amount < 0) return actionById('shadow').run(moved(base, (-v.x * d) / 2, (-v.y * d) / 2), { dx: v.x * d, dy: -v.y * d, solid: true });
     const steps = Math.max(1, Math.ceil(d / 14)); let out = base;
@@ -264,7 +251,7 @@ export const penContrast = (cs, { angle = 30, amount = 20 } = {}) => {
     return out;
   };
   for (let d = Math.abs(amount), tries = 0; tries < 3; d /= 2, tries++) {
-    try { const out = run(d); if (!out.length || (amount > 0 && islands(out) !== before)) continue; const done = whole(fitBox(out, box)); const got = kept(cs, done, { least: 0.35, most: 3 }); if (got !== cs) return got; } catch { /* a smaller step is tried */ }
+    try { const out = run(d); if (!out.length || (amount > 0 && islands(out) !== before)) continue; const done = whole([...fitBox(out, box), ...dots]); const got = kept(cs, done, { least: 0.35, most: 3 }); if (got !== cs) return got; } catch { /* a smaller step is tried */ }
   }
   return cs;
 };
@@ -338,7 +325,7 @@ export const wear = (cs, { amount = 6, grain = 40, seed = 7 } = {}) => {
 /** Hollow letters: a wall `width` units thick along the inside of the outline. */
 export const hollow = (cs, { width = 22 } = {}) => { if (!pathOpsReady() || width <= 0) return cs; try { const base = joined(cs); const inner = offsetOutline(base, -width); return inner.length ? kept(cs, whole(combine(base, inner, 'difference')), { least: 0.1 }) : cs; } catch { return cs; } };
 /** A white line inside every stroke that is thick enough for it: `inset` units from the edge, `width` units wide. */
-export const inlined = (cs, { inset = 18, width = 8 } = {}) => { if (!pathOpsReady() || width <= 0) return cs; try { const base = joined(cs); const inner = offsetOutline(base, -inset); if (!inner.length) return cs; const line = strokeContours(inner, width); const safe = combine(line, offsetOutline(base, -Math.max(2, inset - width)), 'intersect'); return safe.length ? kept(cs, whole(combine(base, safe, 'difference')), { least: 0.4 }) : cs; } catch { return cs; } };
+export const inlined = (cs, { inset = 18, width = 8 } = {}) => { if (!pathOpsReady() || width <= 0) return cs; try { const base = joined(cs); const outer = offsetOutline(base, -inset, { join: 'round' }); if (!outer.length) return cs; const inner = offsetOutline(base, -(inset + width), { join: 'round' }); const band = inner.length ? combine(outer, inner, 'difference') : outer; return band.length ? kept(cs, whole(combine(base, band, 'difference')), { least: 0.4 }) : cs; } catch { return cs; } };
 /** A shadow behind the letter, `dx` units across and `dy` units down: 'block' joins it to the letter, 'drop' leaves a gap of `gap` units between them. */
 export const shadowed = (cs, { dx = 30, dy = 30, kind = 'block', gap = 10 } = {}) => {
   if (!pathOpsReady() || (!dx && !dy)) return cs;
@@ -347,17 +334,24 @@ export const shadowed = (cs, { dx = 30, dy = 30, kind = 'block', gap = 10 } = {}
     const far = combine(moved(base, dx, -dy), offsetOutline(base, gap, { join: 'round' }), 'difference'); return kept(cs, whole([...base, ...far]), { most: 8 });
   } catch { return cs; }
 };
-/** Stencil letters: every closed counter is opened by a bridge `bridge` units wide above and below it. */
+/** Whether a point is in the ink of dense lines (of an outline without overlaps). */
+const inInk = (lines, x, y) => { let n = 0; lines.forEach((l) => { if (l) for (let i = 0; i < l.length; i++) { const p = l[i]; const q = l[(i + 1) % l.length]; if ((p.y > y) !== (q.y > y) && x < p.x + ((q.x - p.x) * (y - p.y)) / (q.y - p.y)) n++; } }); return n % 2 === 1; };
+/**
+ * Stencil letters: every closed counter is opened by a bridge `bridge` units wide above and below it. A bridge runs
+ * straight across the stroke it cuts, so a slanted stroke is cut square to its own way, not upright.
+ */
 export const stencil = (cs, { bridge = 30 } = {}) => {
   if (!pathOpsReady() || bridge <= 0) return cs;
-  const base = joined(cs); const lines = base.map(c => dense([c], 8)[0] || null); const way = Math.sign(lines.reduce((s, l) => s + (l ? areaOf(l) : 0), 0)) || 1; const cuts = [];
+  const base = joined(cs); const lines = base.map(c => dense([c], 8)[0] || null); const way = Math.sign(lines.reduce((s, l) => s + (l ? areaOf(l) : 0), 0)) || 1; const cuts = []; const most = strokeWeight(base) * 2.2 || 200;
   base.forEach((c, i) => {
-    if (!lines[i] || Math.sign(areaOf(lines[i])) === way) return; const b = boundsOfContours([c]); const x = (b.xMin + b.xMax) / 2; const spans = inkSpans(base, 'y', x);
-    // the counter's own top and bottom on that upright, and the strokes that close it there
-    const l = lines[i]; const ys = []; l.forEach((p, k) => { const q = l[(k + 1) % l.length]; if ((p.x <= x) !== (q.x <= x)) ys.push(p.y + ((q.y - p.y) * (x - p.x)) / (q.x - p.x)); }); if (ys.length < 2) return;
-    const top = Math.max(...ys); const foot = Math.min(...ys); const most = strokeWeight(base) * 2.5 || Infinity;
-    const above = spans.find(([lo, hi]) => Math.abs(lo - top) < 8 && hi - lo <= most); const below = spans.find(([lo, hi]) => Math.abs(hi - foot) < 8 && hi - lo <= most);
-    [above, below].forEach((s) => { if (s) cuts.push(polygon([[x - bridge / 2, s[0] - 3], [x - bridge / 2, s[1] + 3], [x + bridge / 2, s[1] + 3], [x + bridge / 2, s[0] - 3]])); });
+    const l = lines[i]; if (!l || Math.sign(areaOf(l)) === way) return; const b = boundsOfContours([c]); const x = (b.xMin + b.xMax) / 2; const mid = { x, y: (b.yMin + b.yMax) / 2 };
+    // where the counter's edge crosses its middle upright: the highest and the lowest place, and the way the edge runs there
+    const hits = []; l.forEach((p, k) => { const q = l[(k + 1) % l.length]; if ((p.x <= x) !== (q.x <= x)) hits.push({ x, y: p.y + ((q.y - p.y) * (x - p.x)) / (q.x - p.x), t: unit(q.x - p.x, q.y - p.y) }); }); if (hits.length < 2) return;
+    hits.sort((p, q) => p.y - q.y); [hits[hits.length - 1], hits[0]].forEach((h) => {
+      let n = { x: -h.t.y, y: h.t.x }; if (dot(n, { x: h.x - mid.x, y: h.y - mid.y }) < 0) n = { x: -n.x, y: -n.y }; // out of the counter, across the stroke
+      let far = 0; for (let d = 3; d <= most + 3; d += 3) { if (!inInk(lines, h.x + n.x * d, h.y + n.y * d)) { far = d; break; } } if (!far) return; // no way out within a stroke's width: a joint, left whole
+      const w = bridge / 2; const at = (d, side) => [h.x + n.x * d + h.t.x * side, h.y + n.y * d + h.t.y * side]; cuts.push(polygon([at(-4, -w), at(far + 4, -w), at(far + 4, w), at(-4, w)]));
+    });
   });
   if (!cuts.length) return cs;
   try { return kept(cs, whole(combine(base, cuts, 'difference')), { least: 0.5 }); } catch { return cs; }
@@ -405,12 +399,21 @@ export const shapeDots = (cs, { shape = 'round', size = 100, spacing = 100, larg
 
 // --- the headline ---------------------------------------------------------------------------------
 
-/** The headline reaching past the letter: `left` and `right` units beyond where it ends now. `head`: { lo, hi, x0, x1 } (headlineIn). */
+/**
+ * The headline reaching past the letter: `left` and `right` units beyond where it ends now. `head`: { lo, hi, x0, x1, free } (headlineIn).
+ * Where the headline runs free at an end, the end itself moves out, so it keeps its thickness and its shape (round, cut, or run out to a
+ * point); where a stroke stands at the very end, a piece as thick as the headline is put on.
+ */
 export const headOverhang = (cs, head, { left = 0, right = 0 } = {}) => {
-  if (!head || !pathOpsReady() || (left <= 0 && right <= 0)) return cs; const add = [];
-  if (left > 0) add.push(polygon([[head.x0 - left, head.lo], [head.x0 - left, head.hi], [head.x0 + 4, head.hi], [head.x0 + 4, head.lo]]));
-  if (right > 0) add.push(polygon([[head.x1 - 4, head.lo], [head.x1 - 4, head.hi], [head.x1 + right, head.hi], [head.x1 + right, head.lo]]));
-  try { return whole(combine(joined(cs), add, 'union')); } catch { return cs; }
+  if (!head || !pathOpsReady() || (left <= 0 && right <= 0)) return cs; const base = joined(cs); const t = Math.max(1, head.hi - head.lo); const free = head.free || []; const add = []; let any = false;
+  const L = free.find(([a, b]) => a <= head.x0 + 2 && b - a >= t * 0.5); const R = free.find(([a, b]) => b >= head.x1 - 2 && b - a >= t * 0.5);
+  const cutL = L && left > 0 ? head.x0 + Math.min(t * 1.5, (L[1] - L[0]) * 0.8) : null; const cutR = R && right > 0 ? head.x1 - Math.min(t * 1.5, (R[1] - R[0]) * 0.8) : null;
+  const lo = head.lo - t * 0.6; const hi = head.hi + t * 0.6;
+  const out = base.map((c) => { const line = dense([c], 5)[0]; if (!line) return c; let hit = false; const next = line.map((p) => { if (p.y < lo || p.y > hi) return p; if (cutL !== null && p.x <= cutL) { hit = true; return { ...p, x: p.x - left }; } if (cutR !== null && p.x >= cutR) { hit = true; return { ...p, x: p.x + right }; } return p; }); if (!hit) return c; any = true; return fit([next], 1)[0] || c; });
+  if (left > 0 && !L) add.push(polygon([[head.x0 - left, head.lo], [head.x0 - left, head.hi], [head.x0 + 4, head.hi], [head.x0 + 4, head.lo]]));
+  if (right > 0 && !R) add.push(polygon([[head.x1 - 4, head.lo], [head.x1 - 4, head.hi], [head.x1 + right, head.hi], [head.x1 + right, head.lo]]));
+  if (!any && !add.length) return cs;
+  try { return kept(cs, whole(add.length ? combine(out, add, 'union') : out), { most: 3 }); } catch { return cs; }
 };
 const freeAt = (head, end) => { const t = head.hi - head.lo; const f = head.free || []; return end === 'left' ? f.some(([a, b]) => a <= head.x0 + 2 && b - a >= t) : f.some(([a, b]) => b >= head.x1 - 2 && b - a >= t); };
 /** The ends of the headline cut on a slant of `angle` degrees, as a flat pen leaves them; an end a stroke stands on is left. */

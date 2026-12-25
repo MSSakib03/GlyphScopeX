@@ -11,8 +11,8 @@ const path = (...parts) => parts.flat().filter((p, i, l) => !i || Math.hypot(p.x
 
 // [character, advance, brush, size, strokes]
 const LETTERS = {
-  n: ['n', 600, 'broad', 90, [line([150, 500], [150, 0]), path(arc(300, 330, 150, 170, 180, 0), line([450, 330], [450, 0]))]],
-  o: ['o', 600, 'broad', 90, [arc(300, 250, 200, 250, 90, 450, 48)]],
+  n: ['n', 600, 'round', 80, [line([150, 500], [150, 0]), path(arc(300, 330, 150, 170, 180, 0), line([450, 330], [450, 0]))]],
+  o: ['o', 600, 'round', 80, [arc(300, 250, 200, 250, 90, 450, 48)]],
   i: ['i', 300, 'round', 80, [line([150, 500], [150, 0]), dotAt(150, 690)]],
   H: ['H', 700, 'round', 80, [line([150, 700], [150, 0]), line([550, 700], [550, 0]), line([150, 350], [550, 350])]],
   l: ['l', 300, 'round', 80, [line([150, 750], [150, 0])]],
@@ -20,6 +20,8 @@ const LETTERS = {
   ba: ['ব', 600, 'slant', 90, [line([30, 520], [570, 520]), line([470, 520], [470, 0]), path(line([470, 400], [190, 250]), line([190, 250], [470, 90]))]],
   na: ['ন', 560, 'slant', 90, [line([30, 520], [530, 520]), line([440, 520], [440, 0]), path(line([440, 280], [260, 280]), arc(200, 280, 60, 60, 0, -300, 24))]],
   ka: ['ক', 640, 'slant', 90, [line([30, 520], [610, 520]), line([330, 520], [330, 0]), path(line([330, 400], [120, 260]), line([120, 260], [330, 120])), arc(330, 250, 220, 150, 90, -80, 24)]],
+  bta: ['ত', 600, 'round', 70, [line([40, 535], [560, 535]), path(line([330, 535], [330, 330]), arc(330, 200, 150, 130, 90, -200, 30))]],
+  ra: ['র', 520, 'round', 70, [line([40, 508], [480, 508]), line([400, 508], [400, 20]), path(line([400, 420], [180, 270]), line([180, 270], [400, 130])), { b: 'round', size: 80, pts: line([250, -90], [251, -89], 2) }]],
   beh: ['ب', 640, 'reed', 100, [path(line([570, 230], [560, 120]), arc(320, 120, 240, 100, 0, -180, 30), line([80, 120], [70, 220])), dotAt(320, -130)]],
   noon: ['ن', 520, 'reed', 100, [path(line([440, 260], [440, 60]), arc(260, 60, 180, 190, 0, -180, 30), line([80, 60], [70, 230])), dotAt(260, 330)]],
   alef: ['ا', 240, 'reed', 100, [line([120, 700], [120, 0])]],
@@ -51,7 +53,7 @@ export const fontOf = (ids, script, metrics = { ascender: 800, descender: -200, 
   design: { settings: { scripts: [script] } },
 });
 export const FONTS = {
-  Latn: () => fontOf(['n', 'o', 'i', 'H', 'p'], 'Latn'), Beng: () => fontOf(['ba', 'na', 'ka'], 'Beng', { ascender: 850, descender: -300, xHeight: 520, capHeight: 650 }),
+  Latn: () => fontOf(['n', 'o', 'i', 'H', 'p'], 'Latn'), Beng: () => fontOf(['ba', 'na', 'ka', 'bta', 'ra'], 'Beng', { ascender: 850, descender: -300, xHeight: 520, capHeight: 650 }),
   Arab: () => fontOf(['beh', 'noon', 'alef', 'teh'], 'Arab', { ascender: 850, descender: -400, xHeight: 450, capHeight: 700 }), Taml: () => fontOf(['pa', 'ta'], 'Taml'),
   Telu: () => fontOf(['ga'], 'Telu'), Orya: () => fontOf(['oo'], 'Orya'), Thai: () => fontOf(['thai'], 'Thai'), Hani: () => fontOf(['ten', 'mouth'], 'Hani', { ascender: 880, descender: -120, xHeight: 500, capHeight: 733 }),
   Kana: () => fontOf(['ha'], 'Kana', { ascender: 880, descender: -120, xHeight: 500, capHeight: 733 }), Ethi: () => fontOf(['le'], 'Ethi', { ascender: 800, descender: -200, xHeight: 600, capHeight: 700 }),

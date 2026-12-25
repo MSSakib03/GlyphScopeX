@@ -36,19 +36,21 @@ const CYRL_FORMS = { bulgarian: { feature: 'ss01', suffix: 'bgr', letters: 'вг
 
 export const DESIGNS = [
   // --- for every script ---
-  { id: 'ends', group: 'all', how: 'outline', name: 'Stroke ends', about: 'Every stroke ends the same way: round, flat, cut on a slant, flared or with a ball. Strokes that run out to a point are left.',
-    controls: [choice('shape', 'Shape', [['round', 'Round'], ['flat', 'Flat'], ['angled', 'Slanted'], ['flared', 'Flared'], ['ball', 'Ball']], 'round'), range('angle', 'Slant', -50, 50, 30, { unit: '°', when: s => s.shape === 'angled' }), range('amount', 'How far it flares', 5, 60, 25, { unit: '%', when: s => s.shape === 'flared' }), range('size', 'Size of the ball', 120, 240, 150, { unit: '%', when: s => s.shape === 'ball' })],
-    run: (cs, s) => ops.shapeEnds(cs, s) },
+  { id: 'ends', group: 'all', how: 'outline', name: 'Stroke ends', about: 'Every stroke ends the same way: round, flat, cut on a slant, flared or with a ball. Strokes that run out to a point are left, and so is a bent stroke where the shape needs a straight one.',
+    controls: [choice('shape', 'Shape', [['round', 'Round'], ['flat', 'Flat'], ['angled', 'Slanted'], ['flared', 'Flared'], ['ball', 'Ball']], 'round'), range('angle', 'Slant', -50, 50, 30, { unit: '°', when: s => s.shape === 'angled' }), range('amount', 'How far it flares', 5, 60, 25, { unit: '%', when: s => s.shape === 'flared' }), range('size', 'Size of the ball', 120, 170, 145, { unit: '%', when: s => s.shape === 'ball' })],
+    run: (cs, s) => ops.shapeEnds(cs, s.shape === 'ball' ? { ...s, bodies: true } : s) }, // an accent gets no ball
   { id: 'corners', group: 'all', how: 'outline', name: 'Soft corners', about: 'Sharp corners become soft: the more, the softer. Zero leaves them as drawn.',
     controls: [range('radius', 'Softness', 0, 60, 16), choice('which', 'Which corners', [['all', 'All'], ['outer', 'Those that stick out'], ['inner', 'Those in the crotches']], 'all')],
     run: (cs, s, c) => ops.softenCorners(cs, { radius: s.radius * c.k, which: s.which }) },
-  { id: 'contrast', group: 'all', how: 'outline', name: 'Thick and thin', about: 'More or less difference between thick and thin strokes, as a flat pen held at an angle makes it. Left of the middle the thin strokes fill out, towards one thickness.',
-    controls: [range('amount', 'Thin strokes: thicker ↔ thinner', -60, 60, 20), range('angle', 'Angle of the pen', 0, 175, 30, { unit: '°', step: 5, fromPen: true })],
-    presets: { Hebr: [['Heavy level strokes', { angle: 90, amount: 20 }], ['Heavy uprights', { angle: 0, amount: 20 }]], Ethi: [['Heavy uprights', { angle: 20, amount: 20 }]], Arab: [['Naskh', { angle: 55, amount: 15 }], ['Nastaliq', { angle: 65, amount: 30 }], ['Thuluth', { angle: 45, amount: 20 }]] },
-    also: ['Hebr', 'Ethi', 'Arab'],
+  { id: 'contrast', group: 'all', how: 'outline', name: 'Thick and thin', about: 'More or less difference between thick and thin strokes, as a flat pen held at an angle makes it. Left of the middle the thin strokes fill out, towards one thickness. Dots keep their size.',
+    controls: [range('amount', 'Thin strokes: thicker ↔ thinner', -60, 60, 30), range('angle', 'Angle of the pen', 0, 175, 30, { unit: '°', step: 5, fromPen: true })],
+    presets: { Hebr: [['Heavy level strokes', { angle: 90, amount: 20 }], ['Heavy uprights', { angle: 0, amount: 20 }]], Ethi: [['Heavy uprights', { angle: 20, amount: 25 }]] },
+    also: ['Hebr', 'Ethi'],
     run: (cs, s, c) => ops.penContrast(cs, { angle: s.angle, amount: s.amount * c.k }) },
   { id: 'pen', group: 'all', how: 'pen', name: 'Written with another pen', about: 'The strokes you drew with the brush are written again: with a round pen for one thickness everywhere, or a flat pen for thick and thin. Letters made of outlines are left.',
-    controls: [choice('pen', 'Pen', [['round', 'Round pen: one thickness'], ['flat', 'Flat pen: thick and thin']], 'round'), range('size', 'Thickness', 40, 160, 100, { unit: '%' }), range('thin', 'Thin strokes', 8, 60, 20, { unit: '%', when: s => s.pen === 'flat' }), range('angle', 'Angle of the pen', 0, 175, 30, { unit: '°', step: 5, fromPen: true, when: s => s.pen === 'flat' })] },
+    controls: [choice('pen', 'Pen', [['round', 'Round pen: one thickness'], ['flat', 'Flat pen: thick and thin']], 'round'), range('size', 'Thickness', 40, 160, 100, { unit: '%' }), range('thin', 'Thin strokes', 8, 60, 20, { unit: '%', when: s => s.pen === 'flat' }), range('angle', 'Angle of the pen', 0, 175, 30, { unit: '°', step: 5, fromPen: true, when: s => s.pen === 'flat' })],
+    // the angles of the Arabic hands are usual values, not rules (thuluth 45° is the one the manuals state)
+    presets: { Arab: [['Naskh ≈ 55°', { pen: 'flat', angle: 55, thin: 20 }], ['Nastaliq ≈ 65°', { pen: 'flat', angle: 65, thin: 15 }], ['Thuluth 45°', { pen: 'flat', angle: 45, thin: 20 }], ['Round pen', { pen: 'round' }]], Hebr: [['Heavy level strokes ≈ 70°', { pen: 'flat', angle: 70, thin: 25 }]], Latn: [['Broad pen 30°', { pen: 'flat', angle: 30, thin: 20 }], ['Monoline', { pen: 'round' }]], Deva: [['Reed 135°', { pen: 'flat', angle: 135, thin: 25 }]], Beng: [['Reed ≈ 135°', { pen: 'flat', angle: 135, thin: 25 }]] }, also: ['Arab', 'Hebr'] },
   { id: 'slant', group: 'all', how: 'outline', name: 'Lean', about: 'The letters lean to the right, or to the left with a minus. The baseline stays where it is.',
     controls: [range('angle', 'Angle', -20, 25, 10, { unit: '°' })], presets: { Latn: [['Italic', { angle: 10 }], ['Backslant', { angle: -8 }]] }, also: ALPHA,
     run: (cs, s) => ops.lean(cs, { angle: s.angle }) },
@@ -63,8 +65,6 @@ export const DESIGNS = [
     controls: [choice('shape', 'Shape', [['round', 'Round'], ['rhombic', 'On its corner'], ['square', 'Square'], ['drawn', 'As drawn']], 'round'), range('size', 'Size', 60, 160, 100, { unit: '%' }), range('spacing', 'Distance between dots', 70, 160, 100, { unit: '%' })],
     presets: { Arab: [['Naskh', { shape: 'rhombic' }], ['Kufi', { shape: 'square' }], ['Maghribi', { shape: 'round' }], ['Ruqah: close together', { shape: 'rhombic', spacing: 75 }]] }, also: ['Arab', 'Syrc', 'Hebr', 'Thaa'],
     run: (cs, s) => ops.shapeDots(cs, s) },
-  { id: 'traps', group: 'all', how: 'outline', name: 'Ink traps', about: 'Small notches where strokes meet, so that small print does not fill in there.',
-    controls: [range('depth', 'Depth', 8, 60, 24)], run: (cs, s, c) => ops.inkTraps(cs, { depth: s.depth * c.k }) },
   { id: 'wear', group: 'all', how: 'outline', name: 'Worn print', about: 'An uneven edge, as old type or a dry pen leaves it.',
     controls: [range('amount', 'How uneven', 2, 20, 6), range('grain', 'Length of the waves', 15, 120, 40)], run: (cs, s, c) => ops.wear(cs, { amount: s.amount * c.k, grain: s.grain * c.k, seed: c.seed }) },
   { id: 'inline', group: 'all', how: 'outline', name: 'Line inside', about: 'A white line runs inside every stroke that is thick enough for it.',
@@ -72,8 +72,8 @@ export const DESIGNS = [
   { id: 'hollow', group: 'all', how: 'outline', name: 'Hollow letters', about: 'Only the edge of every letter is left, as a line.',
     controls: [range('width', 'Width of the line', 8, 60, 22)], run: (cs, s, c) => ops.hollow(cs, { width: s.width * c.k }) },
   { id: 'shadow', group: 'all', how: 'outline', name: 'Shadow', about: 'A shadow behind every letter: joined to it as a block, or standing apart.',
-    controls: [choice('kind', 'Kind', [['block', 'Block'], ['drop', 'Apart']], 'block'), range('dx', 'Across', -80, 80, 30), range('dy', 'Down', -80, 80, 30)], run: (cs, s, c) => ops.shadowed(cs, { kind: s.kind, dx: s.dx * c.k, dy: s.dy * c.k, gap: 10 * c.k }) },
-  { id: 'stencil', group: 'all', how: 'outline', name: 'Stencil', about: 'Every closed counter is opened by a bridge above and below it, as in letters cut from a sheet.',
+    controls: [choice('kind', 'Kind', [['drop', 'Apart'], ['block', 'Joined as a block']], 'drop'), range('dx', 'Across', -80, 80, 30), range('dy', 'Down', -80, 80, 30)], run: (cs, s, c) => ops.shadowed(cs, { kind: s.kind, dx: s.dx * c.k, dy: s.dy * c.k, gap: 10 * c.k }) },
+  { id: 'stencil', group: 'all', how: 'outline', not: { families: ['headline', 'loop'] }, name: 'Stencil', about: 'Every closed counter is opened by a bridge above and below it, as in letters cut from a sheet.',
     controls: [range('bridge', 'Width of the bridges', 10, 80, 30)], run: (cs, s, c) => ops.stencil(cs, { bridge: s.bridge * c.k }) },
 
   // --- letters under a headline ---
@@ -110,9 +110,8 @@ export const DESIGNS = [
   { id: 'tail-link', group: 'joined', how: 'link', for: { scripts: ['Arab', 'Syrc', 'Mong'] }, page: 'words', name: 'A longer tail on the last letter', about: 'Forms for the end of a word are made on the page Word starts and ends.' },
 
   // --- letters on a baseline ---
-  { id: 'serifs', group: 'alphabetic', how: 'outline', for: { scripts: [...ALPHA, 'Hebr'] }, name: 'Serifs', about: 'Serifs on the ends of straight upright strokes: at the feet, the heads or both. Curved and slanted strokes are left for you.',
+  { id: 'serifs', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, name: 'Serifs', about: 'Serifs on the ends of straight upright strokes: at the feet, the heads or both. Curved and slanted strokes are left for you.',
     controls: [choice('kind', 'Kind', [['slab', 'Slab'], ['bracketed', 'Bracketed'], ['wedge', 'Wedge'], ['hairline', 'Hairline']], 'bracketed'), choice('where', 'Where', [['both', 'Feet and heads'], ['feet', 'Feet'], ['heads', 'Heads']], 'both'), range('reach', 'How far they reach', 20, 110, 55, { unit: '%' }), range('thick', 'How thick', 8, 60, 22, { unit: '%', when: s => s.kind !== 'hairline' }), choice('side', 'Head serifs', [['both', 'On both sides'], ['left', 'To the left only']], 'left', { when: s => s.where !== 'feet' })],
-    presets: { Hebr: [['Tags on top', { kind: 'wedge', where: 'heads', reach: 35, thick: 45, side: 'left' }]] },
     run: (cs, s) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 16, bodies: true }; if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(s.side === 'left' ? { only: 'left' } : {}) }); return out; } },
   { id: 'x-height', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, only: lower, name: 'Height of the small letters', about: 'The small letters taller or shorter (the x-height). Ascenders keep their length above it, and strokes their weight.',
     controls: [range('height', 'Height', 80, 125, 108, { unit: '%' })], run: (cs, s, c) => { const x = c.m.xHeight; return ops.moveHeights(cs, [[x / 2, x / 2], [x, (x * s.height) / 100]], { rigid: 0 }); } },
@@ -166,7 +165,7 @@ const turnMark = (cs, angle) => {
 };
 
 /** The order designs are put on in, whatever order they were chosen in: the pen first, heights and widths, then the stroke's form, then effects. */
-const ORDER = ['pen', 'x-height', 'extenders', 'top-height', 'bowl-depth', 'gravity', 'face', 'round', 'width', 'contrast', 'head-reach', 'head-cut', 'head-brush', 'serifs', 'feet', 'brush-ends', 'ends', 'knots', 'corners', 'dots', 'tonos', 'traps', 'slant', 'wear', 'inline', 'shadow', 'stencil', 'hollow'];
+const ORDER = ['pen', 'x-height', 'extenders', 'top-height', 'bowl-depth', 'gravity', 'face', 'round', 'width', 'contrast', 'head-reach', 'head-cut', 'head-brush', 'serifs', 'feet', 'brush-ends', 'ends', 'knots', 'corners', 'dots', 'tonos', 'slant', 'wear', 'inline', 'shadow', 'stencil', 'hollow'];
 export const DESIGN_BY_ID = Object.fromEntries(DESIGNS.map(d => [d.id, d]));
 export const GROUP_NAMES = { all: 'For every script', headline: 'Letters under a headline', rounded: 'Round letters', joined: 'Joined writing', alphabetic: 'Letters on a baseline', loop: 'Letters with loops', stacked: 'Stacked letters', syllabic: 'Syllable signs', boxed: 'Signs in a square' };
 
@@ -175,6 +174,8 @@ export const defaultsOf = (d, pen = null) => Object.fromEntries((d.controls || [
 /** Settings with every control present and in range. */
 export const cleanSettings = (d, s, pen = null) => { const base = defaultsOf(d, pen); (d.controls || []).forEach((c) => { const v = s?.[c.key]; if (c.kind === 'choice') { if (c.options.some(o => o[0] === v)) base[c.key] = v; } else if (typeof v === 'number' && Number.isFinite(v)) base[c.key] = Math.max(c.min, Math.min(c.max, v)); }); return base; };
 
+/** A design for every script may leave some out (`not`: scripts or families), where it was seen not to look right. */
+const notFor = (d, id) => !!d.not && (!!d.not.scripts?.includes(id) || !!d.not.families?.includes(profileOf(id).family));
 const fits = (d, id) => !d.for || !!d.for.scripts?.includes(id) || !!d.for.families?.includes(profileOf(id).family);
 /** The scripts a font has letters of, main script first. */
 export const scriptsOf = (p) => {
@@ -188,11 +189,11 @@ export const scriptsOf = (p) => {
  * @returns {{ id, name, script: string|null, designs: object[] }[]}
  */
 export const designGroups = (p, scripts = scriptsOf(p)) => [
-  { id: 'all', name: GROUP_NAMES.all, script: null, designs: DESIGNS.filter(d => d.group === 'all') },
-  ...scripts.map(id => ({ id, name: SCRIPT_BY_ID[id].name, script: id, designs: [...DESIGNS.filter(d => d.group !== 'all' && fits(d, id)), ...DESIGNS.filter(d => d.group === 'all' && d.also?.includes(id))] })).filter(g => g.designs.length),
+  { id: 'all', name: GROUP_NAMES.all, script: null, designs: DESIGNS.filter(d => d.group === 'all' && !(scripts.length && scripts.every(id => notFor(d, id)))) },
+  ...scripts.map(id => ({ id, name: SCRIPT_BY_ID[id].name, script: id, designs: [...DESIGNS.filter(d => d.group !== 'all' && fits(d, id)), ...DESIGNS.filter(d => d.group === 'all' && d.also?.includes(id) && !notFor(d, id))] })).filter(g => g.designs.length),
 ];
 /** The scripts a design is for, as names ("Every script", or a list). */
-export const scriptsOfDesign = (d) => (!d.for ? 'Every script' : [...(d.for.scripts || []), ...(d.for.families || []).flatMap(f => Object.keys(SCRIPT_BY_ID).filter(id => !SCRIPT_BY_ID[id].rare && profileOf(id).family === f && !profileOf(id).plain))].filter((id, i, l) => l.indexOf(id) === i).map(id => SCRIPT_BY_ID[id].name).join(', '));
+export const scriptsOfDesign = (d) => (!d.for ? (d.not ? `Every script but ${Object.keys(SCRIPT_BY_ID).filter(id => !SCRIPT_BY_ID[id].rare && !profileOf(id).plain && notFor(d, id)).map(id => SCRIPT_BY_ID[id].name).join(', ')}` : 'Every script') : [...(d.for.scripts || []), ...(d.for.families || []).flatMap(f => Object.keys(SCRIPT_BY_ID).filter(id => !SCRIPT_BY_ID[id].rare && profileOf(id).family === f && !profileOf(id).plain))].filter((id, i, l) => l.indexOf(id) === i).map(id => SCRIPT_BY_ID[id].name).join(', '));
 
 // --- what is kept -----------------------------------------------------------------------------------
 
@@ -220,7 +221,7 @@ export const designedCount = (p) => { let shown = 0; let stale = 0; p.glyphs.for
 const scriptOfGlyph = (p, g, main) => { for (const cp of g.unicodes) { const id = scriptOf(cp); if (SCRIPT_BY_ID[id] && id !== 'Zsym') return id; } if (!g.unicodes.length) { const t = g.meta?.conjunct?.text; if (t) { const id = scriptOf([...t][0].codePointAt(0)); if (SCRIPT_BY_ID[id]) return id; } return scriptOfName(g.name) || main; } return main; };
 /** Glyphs a design can redraw: drawn as contours, and not built from other letters (those follow their letters). The dotted circle a font comes with is a sign to stand marks on, not a letter: it stays. */
 const drawable = (g, i) => i > 0 && !g.removed && g.contours?.length > 0 && !g.unicodes.includes(0x25CC) && !g.components?.length && !(g.meta?.conjunct && g.meta.conjunct.live !== false) && !g.meta?.recipe && !g.meta?.built;
-const applies = (d, g, script) => fits(d, script) && (!d.only || d.only(g));
+const applies = (d, g, script) => fits(d, script) && !notFor(d, script) && (!d.only || d.only(g));
 
 /** What a design needs to know about a font. `band`: its headline, read from the drawings. */
 const fontContext = (p, bare) => {
