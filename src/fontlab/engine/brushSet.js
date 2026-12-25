@@ -21,7 +21,9 @@
 //   matra   0, or the weight of a level straight stroke (a headline) as a share of the size
 //   side    'both', or 'left' / 'right': the stroke grows to one side of the drawn line
 //   hollow  0, or the share of the stroke that is empty inside (a tube; two pencils)
-//   bridges kept for stencils: nothing reads it yet
+//   bridges 0, or a stencil's bridges: narrow gaps cut straight across the stroke at intervals, where the sheet would
+//           hold together. 1: a bridge 0.6 of the stroke's width (strokeOutline.js `BRIDGE_WIDTH`). `bridgeEvery`: how
+//           long a piece between two bridges is, in brush sizes (3.5 when not given)
 //   thinJoins 0, or how much a stroke is thinned where it joins another stroke of the letter (1: as thin
 //           as a stroke gets). Read by live.js `joinedNibs`, which knows the other strokes; a stroke
 //           painted by itself is not changed by it.
@@ -65,6 +67,7 @@ export const cleanRecord = (b) => {
     side: ['left', 'right'].includes(g.side) ? g.side : 'both', hollow: num(g.hollow, 0, 0.9, 0), bridges: num(g.bridges, 0, 1, 0),
   };
   if (Number(g.thinJoins) > 0) out.thinJoins = num(g.thinJoins, 0, 1, 0);
+  if (g.bridgeEvery != null && out.bridges > 0) out.bridgeEvery = num(g.bridgeEvery, 1, 20, 3.5);
   if (g.calm) out.calm = num(g.calm, 0, 2, 0);
   if (g.inner != null) out.inner = num(g.inner, 0, 0.5, 0.06);
   if (g.own) out.own = true;
@@ -155,7 +158,7 @@ const SET = [
   { id: 'fountain', group: E, name: 'Fountain pen', about: 'A round nib that gives a little with pressure', nib: oval(), moves: [press(0.82, 1.15)] },
   { id: 'flare', group: E, name: 'Flare pen', about: 'An even line that widens at both ends', nib: oval(), ends: both({ kind: 'flare', length: 1.3, size: 1.5 }) },
   { id: 'tube', group: E, name: 'Tube', about: 'A hollow line: only its edge is drawn', nib: oval(), hollow: 0.62 },
-  { id: 'stencil', group: E, name: 'Stencil', about: 'An even line with square ends, to be broken by bridges', nib: oval(), ends: both({ kind: 'flat' }), bridges: 0.5 },
+  { id: 'stencil', group: E, name: 'Stencil', about: 'An even line with square ends, broken by narrow bridges as a cut stencil is', nib: oval(), ends: both({ kind: 'flat' }), bridges: 0.5 },
   // --- texture, as outline
   { id: 'chalk', group: X, name: 'Chalk', about: 'Blunt, with an edge that crumbles', nib: { shape: 'rect', thinness: 0.8, round: 0.45, angle: 20 }, rough: 0.6, grain: 0.55 },
   { id: 'crayon', group: X, name: 'Crayon', about: 'Waxy: a finer broken edge and a few bare streaks', nib: oval(0.9, 30), rough: 0.4, grain: 0.3, hairs: { count: 3, spread: 0.6, drop: 0.25, seed: 7 } },
