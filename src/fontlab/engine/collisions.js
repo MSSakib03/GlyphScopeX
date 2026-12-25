@@ -47,6 +47,16 @@ export const shapeWords = (hb, buffer, words) => {
 
 // --- 2. the glyphs' outlines, made once ------------------------------------------------------------------
 
+/** Contours as the finder tests them: every stretch as four numbers, and the box round them. Null without ink. */
+export const shapeFrom = (contours) => {
+  const cs = (contours || []).filter(c => c.length > 1); const b = cs.length ? exactBounds(cs) : null; if (!b) return null;
+  const loops = cs.map(c => asLines(c)); const n = loops.reduce((s, l) => s + l.length, 0); const seg = new Float64Array(n * 4); let k = 0;
+  loops.forEach((l) => { for (let i = 0; i < l.length; i++) { const a = l[i]; const z = l[(i + 1) % l.length]; seg[k * 4] = a.x; seg[k * 4 + 1] = a.y; seg[k * 4 + 2] = z.x; seg[k * 4 + 3] = z.y; k++; } });
+  return { seg, n, box: [b.xMin, b.yMin, b.xMax, b.yMax] };
+};
+/** How often a shape winds round a place (0: the place is not in its ink). */
+export const windsAt = (shape, x, y) => windsRound(shape, x, y);
+
 /**
  * What the finder remembers of a project: each glyph's outline as stretches, and the pairs it has tested.
  * Make one for a project and hand it to every call; a changed project needs a new one.
@@ -55,13 +65,7 @@ export const collisionMemory = (project) => {
   const classes = readGlyphClasses(project.raw?.GDEF); const shapes = new Map(); const marks = new Map(); const pairs = new Map(); const parts = new Map();
   const shapeOf = (gid) => {
     if (shapes.has(gid)) return shapes.get(gid);
-    const cs = resolveContours(project, gid, 0, parts).filter(c => c.length > 1); const b = cs.length ? exactBounds(cs) : null; let shape = null;
-    if (b) {
-      // every stretch as four numbers, and its contour's first index, so a contour can be asked "is this place inside you"
-      const loops = cs.map(c => asLines(c)); const n = loops.reduce((s, l) => s + l.length, 0); const seg = new Float64Array(n * 4); const from = []; let k = 0;
-      loops.forEach((l) => { from.push(k); for (let i = 0; i < l.length; i++) { const a = l[i]; const z = l[(i + 1) % l.length]; seg[k * 4] = a.x; seg[k * 4 + 1] = a.y; seg[k * 4 + 2] = z.x; seg[k * 4 + 3] = z.y; k++; } });
-      shape = { seg, n, from, box: [b.xMin, b.yMin, b.xMax, b.yMax] };
-    }
+    const shape = shapeFrom(resolveContours(project, gid, 0, parts));
     shapes.set(gid, shape); return shape;
   };
   const isMark = (gid) => {
@@ -76,11 +80,11 @@ export const collisionMemory = (project) => {
 // --- 3. two outlines ---------------------------------------------------------------------------------------
 
 /** How often a shape winds round a place given in its own coordinates. */
-const windsRound = (s, x, y) => {
+function windsRound(s, x, y) {
   let w = 0; const g = s.seg;
   for (let i = 0; i < s.n; i++) { const ay = g[i * 4 + 1]; const by = g[i * 4 + 3]; if ((ay <= y) !== (by <= y)) { const ax = g[i * 4]; const t = (y - ay) / (by - ay); if (ax + t * (g[i * 4 + 2] - ax) > x) w += by > ay ? 1 : -1; } }
   return w;
-};
+}
 
 /**
  * Two shapes, the second moved by (dx, dy) from the first: null when they are further apart than `gap`,

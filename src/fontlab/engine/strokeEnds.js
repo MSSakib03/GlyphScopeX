@@ -124,3 +124,115 @@ export const endTurn = (points, reach, end = 'start') => {
   const u = Math.atan2(b.y - a.y, b.x - a.x); const v = Math.atan2(d.y - c.y, d.x - c.x); let turn = Math.abs(u - v) * (180 / Math.PI); if (turn > 180) turn = 360 - turn;
   return turn;
 };
+
+// --- 2. an end dropped near another stroke ---------------------------------------------------------------
+//
+// A hand that means "this stroke joins that one" stops a little short of it or runs a little through
+// it. Within `reach` of the other stroke's ink the end is taken as meant for it: the stroke is drawn on
+// in its own direction, or cut back, until it ends on the other stroke's middle line. Ending on the
+// middle line is what joins cleanly: the end, whatever its shape, lies inside the other stroke's ink,
+// and it is there that a brush which thins its joins looks for it (strokeWidths.js `thinAtJoins`).
+// `to: 'near'` ends it on the edge it comes to first, `to: 'far'` on the edge beyond.
+
+const xy = (p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : p);
+const cross = (ax, ay, bx, by) => ax * by - ay * bx;
+
+/** Where the ray from `p` along (tx, ty) meets a line of points: the nearest meeting with t in [lo, hi], as { t, sin, i } (sin: of the angle between the two; i: which stretch), or null. */
+const rayHit = (p, tx, ty, line, lo, hi) => {
+  let best = null;
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = line[i]; const b = line[i + 1]; const sx = b.x - a.x; const sy = b.y - a.y; const len = Math.hypot(sx, sy); if (!len) continue;
+    const den = cross(tx, ty, sx, sy); if (Math.abs(den) < 0.17 * len) continue; // nearer than 10° to running along it: no end joins a stroke so
+    const t = cross(a.x - p.x, a.y - p.y, sx, sy) / den; const u = cross(a.x - p.x, a.y - p.y, tx, ty) / den;
+    if (u < -1e-9 || u > 1 + 1e-9 || t < lo || t > hi) continue;
+    if (!best || Math.abs(t) < Math.abs(best.t)) best = { t, sin: Math.abs(den) / len, i };
+  }
+  return best;
+};
+
+/** One end snapped: `pts` ends at that end. Gives { pts, snap } or null. */
+const snapLast = (pts, others, reach, to) => {
+  const n = pts.length; const z = pts[n - 1]; let total = 0; for (let i = 1; i < n; i++) total += dist(pts[i], pts[i - 1]);
+  // the way the stroke arrives: over its last stretch of about two reaches (one sample alone may be a flick)
+  let k = n - 2; while (k > 0 && dist(pts[k], z) < reach * 2) k--;
+  const L = dist(pts[k], z); if (L < 1e-6) return null; const tx = (z.x - pts[k].x) / L; const ty = (z.y - pts[k].y) / L;
+  let best = null;
+  others.forEach((o, which) => {
+    const half = (o.size || 0) / 2; const most = (reach + half) / 0.17; const hit = rayHit(z, tx, ty, o.line, -most, most); if (!hit) return;
+    // on the middle line, or on one of the two edges: so much nearer or further along the stroke's own way
+    const off = half / Math.max(0.17, hit.sin); const t = to === 'near' ? hit.t - off : to === 'far' ? hit.t + off : hit.t;
+    // the end must lie within reach of the other stroke's ink to be meant for it
+    const gap = Math.abs(hit.t) * hit.sin - half; if (gap > reach || Math.abs(hit.t) > 3 * (reach + half)) return; // (nor is a stroke drawn on for a long way to meet one it runs nearly along)
+    if (t < -total * 0.5) return; // never cut away half the stroke
+    if (!best || Math.abs(hit.t) < Math.abs(best.hit.t)) best = { t, hit, which };
+  });
+  if (!best || Math.abs(best.t) < 1e-6) return best ? { pts, snap: { to: best.which, x: z.x, y: z.y, moved: 0 } } : null;
+  const end = { ...z, x: z.x + tx * best.t, y: z.y + ty * best.t };
+  if (best.t > 0) return { pts: [...pts, end], snap: { to: best.which, x: end.x, y: end.y, moved: best.t } };
+  // cut back: the samples that lie beyond the new end go
+  let j = n - 1; while (j > 1 && (pts[j - 1].x - end.x) * tx + (pts[j - 1].y - end.y) * ty > 0) j--;
+  return { pts: [...pts.slice(0, j), end], snap: { to: best.which, x: end.x, y: end.y, moved: best.t } };
+};
+
+/**
+ * A stroke's ends carried onto the strokes they were dropped near.
+ * @param points  the line as drawn (after `calmEnds`, where that is used)
+ * @param others  [{ line: [{ x, y }] or [[x, y, …]], size }]: the other strokes of the letter (live items will do)
+ * @param opts.reach  how far from the other stroke's ink an end may lie and still be meant for it: about 10 px (10 ÷ zoom)
+ * @param opts.ends   'both' | 'start' | 'end'
+ * @param opts.to     'middle' (default) | 'near' | 'far': see above
+ * @returns {{ pts: object[], snaps: { end: 'start'|'end', to: number, x: number, y: number, moved: number }[] }}
+ *   pts: the very array given when nothing was caught; snaps: for a mark on the screen (`to`: which of `others`;
+ *   `moved`: how far the end went, negative when the stroke was cut back)
+ */
+export const snapEnd = (points, others, { reach = 10, ends = 'both', to = 'middle' } = {}) => {
+  const lines = (others || []).map(o => ({ size: o.size, line: (o.line || []).map(xy) })).filter(o => o.line.length > 1);
+  if (!lines.length || !Array.isArray(points) || points.length < 2 || !(reach > 0)) return { pts: points, snaps: [] };
+  let pts = points; const snaps = [];
+  if (ends !== 'start') { const got = snapLast(pts, lines, reach, to); if (got) { pts = got.pts; snaps.push({ end: 'end', ...got.snap }); } }
+  if (ends !== 'end') { const got = snapLast([...pts].reverse(), lines, reach, to); if (got) { pts = got.pts.reverse(); snaps.unshift({ end: 'start', ...got.snap }); } }
+  return { pts: snaps.some(s => s.moved) ? pts : points, snaps };
+};
+
+// --- 3. ready-made tapers ----------------------------------------------------------------------------------
+//
+// The ends of a stroke are part of its brush (brushSet.js: `ends.entry`, `ends.exit`, of `END_KINDS`). A
+// taper preset is a brush with those two changed, kept on the one stroke: the stroke's own brush record
+// is copied, so the brush in the picker and the other strokes stay as they are.
+
+/** The presets, in the order to show them. `about` is the hint. */
+export const TAPERS = Object.freeze([
+  { id: 'none', name: 'As the brush', about: 'Both ends as the brush makes them' },
+  { id: 'in', name: 'Wedge in', about: 'Starts as a point and widens to the full stroke' },
+  { id: 'out', name: 'Taper out', about: 'Runs out to a point at the end' },
+  { id: 'both', name: 'Both', about: 'Pointed at both ends' },
+]);
+/** How long and how thin, in brush sizes and as a share: a wedge is short and blunt, a tail long and fine. */
+export const TAPER_DEFAULTS = Object.freeze({ in: Object.freeze({ length: 1.2, tip: 0.12 }), out: Object.freeze({ length: 2.2, tip: 0.05 }) });
+
+const isOld = (b) => !(b && (b.version === 2 || (typeof b.nib === 'object' && b.nib !== null)));
+const taperEnd = (o) => ({ kind: 'taper', length: clamp(o.length, 0.1, 8), tip: clamp(o.tip, 0.01, 1) });
+
+/**
+ * A brush with a taper preset on its ends. A brush in the new form gets `ends`; one of the first engine
+ * its `start` and `end` (0–100: a quarter of a brush size each step of 6.25).
+ * @param plain  the brush as it is in the picker, for 'none' and for the end a preset leaves alone (default: the brush given, with its tapers taken off)
+ */
+export const taperedBrush = (brush, id, { in: wedge = TAPER_DEFAULTS.in, out = TAPER_DEFAULTS.out, plain = null } = {}) => {
+  const a = id === 'in' || id === 'both'; const z = id === 'out' || id === 'both';
+  if (isOld(brush)) { const base = plain || brush; return { ...brush, start: a ? clamp(Math.round(wedge.length * 25), 1, 100) : base === brush ? 0 : base.start || 0, end: z ? clamp(Math.round(out.length * 25), 1, 100) : base === brush ? 0 : base.end || 0 }; }
+  const own = (key) => { const e = (plain || brush).ends?.[key]; return e && (plain || e.kind !== 'taper') ? e : { kind: 'nib' }; };
+  return { ...brush, ends: { entry: a ? taperEnd(wedge) : own('entry'), exit: z ? taperEnd(out) : own('exit') } };
+};
+/** A live stroke (live.js item) with a taper preset: for `changePieces(p, gids, it => withTaper(it, id))`. */
+export const withTaper = (item, id, opts = {}) => (item?.kind === 'stroke' ? { ...item, brush: taperedBrush(item.brush, id, opts) } : item);
+/** Which preset a brush (or a stroke's brush) shows now. */
+export const taperOf = (brush) => {
+  const a = isOld(brush) ? brush?.start > 0 : brush.ends?.entry?.kind === 'taper'; const z = isOld(brush) ? brush?.end > 0 : brush.ends?.exit?.kind === 'taper';
+  return a && z ? 'both' : a ? 'in' : z ? 'out' : 'none';
+};
+/**
+ * A width graph as places for a stroke's `nibs`: the "then a graph" of the taper presets.
+ * @param profile  [[at 0–1, share of the size], …] as a graph's points
+ */
+export const profileNibs = (profile, size) => (profile || []).filter(q => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1])).map(([at, w]) => ({ at: clamp(at, 0, 1), size: Math.max(0.5, size * clamp(w, 0.02, 4)) })).sort((p, q) => p.at - q.at);

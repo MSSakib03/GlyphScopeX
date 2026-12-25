@@ -148,3 +148,62 @@ export const joinNibs = (strokes, i, amount, opts = {}) => {
   join.forEach((j) => { if (!out.some(o => Math.abs(o.at - j.at) < 1e-6)) out.push({ at: j.at, size: nibAt(own, j.at, base).size * (j.size / size) }); });
   return cleanNibs(out);
 };
+
+// --- thicker or thinner where it is rubbed (D110) -----------------------------------------------------------
+
+const placeOn = (l, s, d) => { let i = 1; while (i < l.length - 1 && s[i] < d) i++; const t = clamp((d - s[i - 1]) / (s[i] - s[i - 1] || 1), 0, 1); return { x: l[i - 1].x + (l[i].x - l[i - 1].x) * t, y: l[i - 1].y + (l[i].y - l[i - 1].y) * t }; };
+
+/**
+ * Which stretches of a stroke a rubbing hand went over: [[from, to], …] as shares of its length.
+ * @param stroke  { line, size }
+ * @param rubbed  the hand's path, [{ x, y }] (one place: a dab)
+ * @param radius  how wide the rubbing tip is, as a radius in units; the stroke's own half width is added
+ */
+export const rubbedSpans = (stroke, rubbed, radius = 0) => {
+  const l = (stroke.line || []).map(xy); const hand = (rubbed || []).map(xy); if (l.length < 2 || !hand.length) return [];
+  const s = [0]; for (let i = 1; i < l.length; i++) s.push(s[i - 1] + Math.hypot(l[i].x - l[i - 1].x, l[i].y - l[i - 1].y));
+  const total = s[s.length - 1]; if (!(total > 0)) return [];
+  const far = radius + (stroke.size || 0) / 2; const n = Math.max(8, Math.min(240, Math.ceil(total / Math.max(1, (stroke.size || 8) / 4)))); const out = [];
+  const touched = (p) => (hand.length === 1 ? Math.hypot(hand[0].x - p.x, hand[0].y - p.y) <= far : nearest(hand, p).d <= far);
+  for (let k = 0; k <= n; k++) {
+    if (!touched(placeOn(l, s, (total * k) / n))) continue;
+    const at = k / n; const last = out[out.length - 1];
+    if (last && at - last[1] <= 1.5 / n) last[1] = at; else out.push([at, at]);
+  }
+  // half a step to each side: the hand reached that far as well
+  return out.map(([a, b]) => [clamp(a - 0.5 / n, 0, 1), clamp(b + 0.5 / n, 0, 1)]);
+};
+
+/**
+ * A finished stroke made thicker or thinner along the stretch a hand rubbed over: the finger's way to
+ * mend a thin join or a heavy bowl. Each pass changes the width there by `by` of what it is; beside
+ * the stretch the stroke goes back to what it was over a shoulder, and what was set by hand elsewhere
+ * along the stroke stays.
+ * @param item    a live stroke (live.js): { line, size, nibs? }
+ * @param rubbed  the hand's path over it, in the glyph's units
+ * @param opts.by        +0.12 thicker, −0.12 thinner (a share of the width there, for one pass)
+ * @param opts.radius    the rubbing tip's radius in units (about 12 px ÷ zoom)
+ * @param opts.shoulder  how far beside the stretch the change fades, as a share of the stroke's length (default: one brush size, at least 0.03)
+ * @param opts.least, opts.most  the limits, as shares of the stroke's own size (0.15 and 3)
+ * @returns {{ item, spans: number[][], changed: boolean }}  the same item when the hand missed the stroke
+ */
+export const rubWidth = (item, rubbed, { by = 0.12, radius = 0, shoulder = null, least = 0.15, most = 3 } = {}) => {
+  const spans = rubbedSpans(item, rubbed, radius); if (!spans.length || !by || !(item.size > 0)) return { item, spans, changed: false };
+  const l = item.line.map(xy); const total = lengthOf(l); const base = { size: item.size };
+  const sh = shoulder ?? clamp(item.size / (total || 1), 0.03, 0.25); const lim = (v) => clamp(v, item.size * least, item.size * most);
+  let list = cleanNibs(item.nibs);
+  spans.forEach(([from, to]) => {
+    const now = list; const was = (at) => nibAt(now, at, base).size;
+    // a dab: one place, with a neighbour on each side that holds what the stroke had (`addOverride`)
+    if (to - from < 0.02) { const at = (from + to) / 2; list = addOverride(now, at, { size: lim(was(at) * (1 + by)) }, { reach: sh + (to - from) / 2, base }); return; }
+    // a stretch: every place in it by the same share, its two ends set, and a neighbour beyond each end that holds
+    const inside = (o) => o.at >= from - 1e-6 && o.at <= to + 1e-6; const beside = (o) => !inside(o) && o.at >= from - sh - 1e-6 && o.at <= to + sh + 1e-6;
+    // (a width set earlier in a shoulder would stand in the way of the fade: its width goes, whatever else it says stays)
+    const next = now.map(o => (o.size == null ? o : inside(o) ? { ...o, size: lim(o.size * (1 + by)) } : beside(o) ? { ...o, size: undefined } : o));
+    const put = (at, size) => { const i = next.findIndex(o => Math.abs(o.at - at) < 1e-6); if (i >= 0) next[i] = { ...next[i], size }; else next.push({ at, size }); };
+    put(from, lim(was(from) * (1 + by))); put(to, lim(was(to) * (1 + by)));
+    if (from - sh >= 0) put(from - sh, was(from - sh)); if (to + sh <= 1) put(to + sh, was(to + sh));
+    list = cleanNibs(next);
+  });
+  return { item: { ...item, nibs: list }, spans, changed: true };
+};
