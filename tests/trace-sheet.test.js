@@ -24,6 +24,11 @@ describe('the text a writer types', () => {
     const t = lettersOf('কি'); expect(t.letters).toEqual(['ক', 'ি']); expect(t.loose).toBe(true);
   });
 
+  it('does not count the space before a mark that stands by itself as a letter', () => {
+    const t = lettersOf('ক \u09BE \u09BF\n\u09C1');
+    expect(t.letters).toEqual(['ক', '\u09BE', '\u09BF', '\u09C1']); expect(t.word).toEqual([0, 1, 2, 3]); expect(t.line).toEqual([0, 0, 0, 1]); expect(t.lines).toBe(2);
+  });
+
   it('takes code points and strings, and leaves out what cannot be seen', () => {
     const t = lettersOf([0x41, 'কি', ' ', 0x42, '\n', '\u200D', 'c']);
     expect(t.letters).toEqual(['A', 'কি', 'B', 'c']); expect(t.word).toEqual([0, 0, 1, 2]); expect(t.lines).toBe(2);

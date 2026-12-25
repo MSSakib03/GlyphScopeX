@@ -42,6 +42,8 @@ export const lettersOf = (text, { whole = null } = {}) => {
   } else {
     (String(text ?? '').match(/\P{M}\p{M}*|\p{M}/gu) || []).forEach((group) => {
       if (!group.trim()) { gap(group); return; }
+      // a mark typed after a space stands by itself: the space parts words and is no letter
+      if (!group[0].trim()) { const [first, ...rest] = [...group]; gap(first); rest.forEach((ch) => { if (!UNSEEN.test(ch)) put(ch); }); return; }
       const apart = group.normalize('NFD'); const one = whole?.get(apart) ?? KEPT_APART.get(apart) ?? group.normalize('NFC');
       if ([...one].length === 1) { if (!UNSEEN.test(one)) put(one); return; }
       const shown = [...group].filter(ch => !UNSEEN.test(ch));
