@@ -24,7 +24,7 @@ export const emptySource = () => ({
 });
 
 /** Per-glyph fields, all optional. */
-export const META_KEYS = ['built', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints', 'widthSet', 'hangul', 'vadvance', 'like', 'mirror'];
+export const META_KEYS = ['built', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints', 'widthSet', 'hangul', 'vadvance', 'like', 'mirror', 'layers'];
 
 /** Keep only known, non-empty fields. */
 export const cleanMeta = (m) => {
@@ -61,13 +61,54 @@ export const applySourceData = (p, data) => {
   return {
     ...p,
     design: data.design ? { ...emptySource(), ...data.design } : p.design,
-    glyphs: p.glyphs.map(g => (meta[g.name] ? { ...g, meta: { ...meta[g.name] } } : g)),
+    glyphs: p.glyphs.map((g) => {
+      const m = meta[g.name]; if (!m) return g;
+      if (m.layers === undefined) return { ...g, meta: { ...m } };
+      const { layers: kept, ...rest } = m; const layers = mendLayers(kept, g.contours.length);
+      return { ...g, meta: { ...rest, ...(layers && { layers }) } };
+    }),
   };
 };
 
+const LAYER_KINDS = new Set(['ink', 'sketch', 'picture', 'guides']);
+const wholeContour = (c) => Array.isArray(c) && c.length > 0 && c.length % 3 === 0 && c.every(Number.isFinite);
+const less = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+/**
+ * A glyph's layer records (`meta.layers`, see layers.js) as they can be trusted. What is no layer is left out, a
+ * sketch loses only the contours that are damaged, and ink runs that do not add up to the glyph's `count` contours
+ * become one layer again. The list itself when nothing was wrong; undefined when nothing is left of it.
+ */
+export const mendLayers = (list, count) => {
+  if (!Array.isArray(list)) return undefined;
+  const ids = new Set(); let same = true; let guides = false;
+  let out = list.flatMap((l, i) => {
+    if (!l || typeof l !== 'object' || Array.isArray(l) || !LAYER_KINDS.has(l.kind) || (l.kind === 'guides' && guides)) { same = false; return []; }
+    // a picture with a record of its own must say where it stands; one without is the glyph's `meta.image`
+    if (l.kind === 'picture' && ['src', 'pic', 'x', 'y', 'w', 'h'].some(k => l[k] !== undefined) && !((typeof l.src === 'string' || typeof l.pic === 'string') && [l.x, l.y, l.w, l.h].every(Number.isFinite) && l.w > 0 && l.h > 0)) { same = false; return []; }
+    if (l.kind === 'guides') guides = true;
+    let next = l;
+    if (typeof l.id !== 'string' || !l.id || ids.has(l.id)) { let id = typeof l.id === 'string' && l.id ? l.id : `${l.kind[0]}x${i}`; while (ids.has(id)) id += '_'; next = { ...next, id }; }
+    ids.add(next.id);
+    if (l.kind === 'sketch') {
+      // the lines that are whole stay; which of them were open, and what they were made from, is no longer sure
+      if (l.contours !== undefined && !(Array.isArray(l.contours) && l.contours.every(wholeContour))) next = { ...less(next, ['open', 'live']), contours: Array.isArray(l.contours) ? l.contours.filter(wholeContour) : [] };
+      if (next.live !== undefined && !Array.isArray(next.live)) next = less(next, ['live']);
+      if (next.open !== undefined && !(Array.isArray(next.open) && next.open.every(Number.isInteger))) next = less(next, ['open']);
+    }
+    if (next !== l) same = false;
+    return [next];
+  });
+  const ink = out.filter(l => l.kind === 'ink');
+  if (ink.length && !(ink.every(l => Number.isInteger(l.n) && l.n >= 0) && ink.reduce((s, l) => s + l.n, 0) === count)) {
+    same = false; const [first] = ink;
+    out = out.flatMap(l => (l.kind !== 'ink' ? [l] : l === first ? [{ id: l.id, kind: 'ink', ...(typeof l.name === 'string' && l.name && { name: l.name }), n: count }] : []));
+  }
+  return !out.length ? undefined : same ? list : out;
+};
+
 // A contour as plain numbers: x, y, kind of each point (1 on the curve, 2 cubic, 4 smooth)
-const packContour = (c) => c.flatMap(pt => [pt.x, pt.y, (pt.on ? 1 : 0) | (pt.cubic ? 2 : 0) | (pt.smooth ? 4 : 0)]);
-const openContour = (a) => Array.from({ length: a.length / 3 }, (_, i) => { const k = a[i * 3 + 2]; return { x: a[i * 3], y: a[i * 3 + 1], on: !!(k & 1), ...(k & 2 && { cubic: true }), ...(k & 4 && { smooth: true }) }; });
+export const packContour = (c) => c.flatMap(pt => [pt.x, pt.y, (pt.on ? 1 : 0) | (pt.cubic ? 2 : 0) | (pt.smooth ? 4 : 0)]);
+export const openContour = (a) => Array.from({ length: a.length / 3 }, (_, i) => { const k = a[i * 3 + 2]; return { x: a[i * 3], y: a[i * 3 + 1], on: !!(k & 1), ...(k & 2 && { cubic: true }), ...(k & 4 && { smooth: true }) }; });
 const needsSource = (contours) => contours.some(c => !c.length || c.some(pt => pt.cubic || pt.smooth || !Number.isInteger(pt.x) || !Number.isInteger(pt.y)));
 
 /**
