@@ -36,9 +36,10 @@ describe('dialogs', () => {
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
     try { expect(show(ExportDialog, { doc: { id: 'x', project: p }, issues: [] }).match(/role="radio"[^>]*tabindex="0"/g).length).toBe(1); } finally { if (was) Object.defineProperty(globalThis, 'localStorage', was); else delete globalThis.localStorage; }
   });
-  it('starts a sheet with the characters that need a drawing, not the invisible ones', () => {
-    const typed = /<textarea[^>]*>([^<]*)</.exec(show(TraceSheetDialog))[1];
-    expect(typed).toContain('ক');
-    expect(typed).not.toContain('\u200C');
+  it('starts a sheet with no text: the letters are typed, or taken from a quick text that has no invisible ones', () => {
+    const html = show(TraceSheetDialog);
+    expect(/<textarea[^>]*>([^<]*)</.exec(html)[1]).toBe('');
+    expect(html).toContain('aria-label="Quick texts"');
+    expect(html).not.toContain('\u200C');
   });
 });
