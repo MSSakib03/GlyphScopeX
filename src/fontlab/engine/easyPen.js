@@ -11,7 +11,7 @@
 
 import { at, cutAtExtremes, dist, fromPieces, nearestOnPieces, nearestT } from './curveMath';
 
-const R = Math.round;
+const R = (v) => Math.round(v) + 0; // (never -0)
 const A = 0.5 * (Math.sqrt(5) - 1); const B = 0.5 * (3 - Math.sqrt(5));
 /** Hobby's velocity: how long a handle is, as a share of the chord, for a curve that leaves at θ and arrives at φ. */
 const velocity = (st, ct, sf, cf) => {

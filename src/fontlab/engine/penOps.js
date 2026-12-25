@@ -21,6 +21,8 @@ const build = (given, pieces, closed, round) => {
   if (lead > 0 && out.length > lead && out.slice(-lead).every(p => !p.on)) return { contour: [...out.slice(-lead), ...out.slice(0, -lead)], starts: starts.map(i => i + lead) };
   return { contour: out, starts };
 };
+/** Stretches (curveMath's `piecesOf`, changed) as a contour again: { contour, starts }, `starts[k]` the place stretch k begins at. */
+export const contourFrom = build;
 const find = (pieces, i) => pieces.findIndex(s => s.i === i);
 /** The stretches that end and begin at the point at `pi`: [before, after] as numbers of stretches, -1 where there is none. */
 const around = (pieces, pi, closed) => {
@@ -169,7 +171,7 @@ export const rapidRound = (points, { radius = null, tension = null, closed = tru
   if (n < (closed ? 3 : 2)) return null;
   const want = radius === null ? (tension === null ? 0 : Infinity) : Math.max(0, radius);
   const sharp = (i) => !!pts[i].corner || want <= 0 || (!closed && (i === 0 || i === n - 1));
-  const R = (v) => (round ? Math.round(v) : v);
+  const R = (v) => (round ? Math.round(v) + 0 : v);
   const out = []; const same = (a, b) => !!a && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
   for (let i = 0; i < n; i++) {
     const p = pts[i]; const ia = (i - 1 + n) % n; const ib = (i + 1) % n;

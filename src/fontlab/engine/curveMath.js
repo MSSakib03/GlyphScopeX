@@ -108,7 +108,7 @@ export const piecesOf = (given, closed = true) => {
   }
   return out;
 };
-const R = Math.round;
+const R = (v) => Math.round(v) + 0; // (never -0)
 /** A point on the curve as the contour holds it; the very same object when nothing about it changes. */
 export const nodeOf = (p, round = true, smooth = p.smooth) => {
   const x = round ? R(p.x) : p.x; const y = round ? R(p.y) : p.y;
