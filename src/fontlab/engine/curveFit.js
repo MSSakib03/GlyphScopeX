@@ -375,3 +375,18 @@ export const straightStroke = (a, b, width, { ys = [], reach = 0, within = 0.2 }
   ys.forEach((y) => [-1, 1].forEach((side) => { const d = y - (a.y + side * width / 2); if (Math.abs(d) <= reach && (!best || Math.abs(d) < Math.abs(best))) best = d; }));
   return [{ x: a.x, y: a.y + (best || 0) }, { x: end.x, y: a.y + (best || 0) }];
 };
+
+// --- for the brush engine (strokeOutline.js): the fitter's own pieces, as they are ----------------------
+
+/**
+ * One cubic through a run of points with the given end directions, never split: [[p0, h1, h2, p3]] or
+ * [[p0, p3]] for a straight run, and how far the worst point is from it.
+ */
+export const fitOne = (pts, t1, t2, tol = 1.5) => {
+  if (pts.length < 3 || isStraight(pts, tol * 0.25)) return { piece: fitRun(pts.length < 3 ? pts : [pts[0], pts[pts.length - 1]], t1, t2, tol)[0], far: 0 };
+  const s = lengths(pts); const total = s[s.length - 1] || 1; let u = s.map(v => v / total);
+  let P = oneCubic(pts, u, t1, t2); let [e] = worst(P, pts, u);
+  for (let k = 0; k < 5 && e > tol * 0.5; k++) { const v = reparam(P, pts, u); const Q = oneCubic(pts, v, t1, t2); const [f] = worst(Q, pts, v); if (f >= e) break; u = v; P = Q; e = f; }
+  return { piece: P, far: e };
+};
+export { fitRun, sharpTurns, densify };
