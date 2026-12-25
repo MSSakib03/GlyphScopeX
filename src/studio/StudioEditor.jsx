@@ -168,6 +168,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const [zoom, setZoom] = useState(null); const zoomNow = useRef(zoom); zoomNow.current = zoom;
   const [zoomTo, setZoomTo] = useState(null);
   const [focusText, setFocusText] = useState(0); const [said, setSaid] = useState(''); // for screen readers: what a search found, the letter one stepped to
+  const [fits] = useState(() => new Map()); // the view each text tab was fitted to: it holds until a letter is opened or Fit is asked for (TextTab)
   const [coords] = useState(() => liveStore(null)); // where the pointer is on the canvas: only the status line hears of it (liveStore.js)
   const [lastId, setLastId] = useState(null); // the command Repeat runs again, on the glyph that is open then
   // an undo can take away glyphs that were selected
@@ -286,7 +287,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     // FontLab's Glyph window: the glyph on its own, large, in a tab that follows the current glyph
     // (Tab or the arrows in the line move on; text tabs keep the glyph in a line of text)
     const win = ui.tabs.find(t => t.glyphWindow);
-    if (win) { patchUi(u => ({ active: win.id, lastText: win.id, tabs: u.tabs.map(t => (t.id === win.id ? { ...t, ...alone(t), activeIdx: undefined, view: null } : t)) })); return; }
+    if (win) { const fitAt = Date.now(); patchUi(u => ({ active: win.id, lastText: win.id, tabs: u.tabs.map(t => (t.id === win.id ? { ...t, ...alone(t), activeIdx: undefined, view: null, fitAt } : t)) })); return; } // (opened: fitted anew, even when it was the letter in view)
     const id = `glyph${++tabSeq}${Date.now().toString(36)}`;
     patchUi(u => ({ tabs: [...u.tabs.slice(0, 2), { id, type: 'text', text: '/?', mode: 'draw', glyphWindow: true }, ...u.tabs.slice(2)], active: id, lastText: id }));
   };
@@ -797,7 +798,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     body = (
       <TextTab key={tab.id} stemsOf={ui.tool === 'stem' || ui.tool === 'rect' ? shown : null} project={shown} apply={applyShown} buffer={shownCompiled.buffer} current={current} setCurrent={(gid) => { setCurrent(gid); setGridSelState(new Set([gid])); }}
         tab={tab} setTab={(patch) => setTab(tab.id, patch)} tool={ui.tool}
-        pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} aids={ui.aids || AIDS} onAids={setAids} onStatus={coords.set} active={!dialog && !pictures && !palette && !docApi.leaving}
+        pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} aids={ui.aids || AIDS} onAids={setAids} onStatus={coords.set} fits={fits} active={!dialog && !pictures && !palette && !docApi.leaving}
         onDisplay={(k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } }))} onPlaceImage={() => openPictures([], current)} onImageFile={(f) => openPictures([f], current)} onTrace={tracePictureNow} tracing={tracing}
         onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} endDrawing={docApi.endDrawing} onSay={setSaid} onMarks={(mark) => openTab('features', { page: 'marks', mark })} />
     );
