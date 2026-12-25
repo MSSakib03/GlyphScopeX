@@ -165,6 +165,11 @@ describe('what the parts of a brush do', () => {
     const tube = contours(paint(brushById('tube'), 'stem'));
     expect(tube.some(c => areaOf(c) > 0)).toBe(true); // (a hole)
     expect(Math.abs(tube.reduce((s, c) => s + areaOf(c), 0))).toBeLessThan(80 * 600 * 0.8);
+    // round a closed line the tube is two rings, one inside the other: about 150 and about 110 units across at this size
+    const rings = contours(paint(brushById('tube'), 'circle'));
+    expect(rings.length).toBe(4); expect(rings.filter(c => areaOf(c) > 0).length).toBe(2);
+    const ink = (cs) => Math.abs(cs.reduce((s, c) => s + areaOf(c), 0)); const full = ink(contours(paint(brushById('technical'), 'circle')));
+    expect(ink(rings)).toBeGreaterThan(full * 0.25); expect(ink(rings)).toBeLessThan(full * 0.55);
     const stencil = paint(brushById('stencil'), 'circle'); shipshape(stencil);
   });
 
@@ -189,3 +194,18 @@ describe('what the parts of a brush do', () => {
 
 // what the judged brushes needed on the five lines when this was written
 const TOTAL_POINTS = 6659;
+
+describe('a line that ends where it began', () => {
+  it('leaves no slit where two straight ends meet', () => {
+    // the flare pen, the technical pen, the ribbon: their ends are cut straight, and on a closed line they lie on each other
+    ['flare', 'technical', 'ribbon', 'stencil', 'kufic'].forEach((id) => {
+      [60, 80, 140].forEach((size) => {
+        const cs = contours(paint(brushById(id), 'circle', size));
+        expect(cs.length, `${id} ${size}`).toBe(2);
+        // a ring: an outside and a hole, and no point of the outside dips to the middle of the stroke where the ends meet
+        const [out, hole] = areaOf(cs[0]) < 0 ? cs : [cs[1], cs[0]]; expect(areaOf(out)).toBeLessThan(0); expect(areaOf(hole)).toBeGreaterThan(0);
+        if (id !== 'kufic') out.forEach((p) => { expect(Math.hypot(p.x - 400, p.y - 400), `${id} ${size}`).toBeGreaterThan(220 + size * 0.3); });
+      });
+    });
+  });
+});

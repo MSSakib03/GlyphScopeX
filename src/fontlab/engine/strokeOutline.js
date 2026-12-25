@@ -823,7 +823,10 @@ const outlineOne = (fr, size, rec, opts) => {
   const capIn = capOf(ends.entry, q0, { x: -q0.tx, y: -q0.ty }, R, L, q0.R, q0.L, size);
   L.reverse();
   const tag = (l, g) => l.map(p => ({ ...p, g }));
-  const loops = edgeOf([dense([...tag(L, 1), ...tag(capOut, 2), ...tag(R, 3), ...tag(capIn, 4)])], () => coversOf(fr, size, rec), size); if (!loops) { opts.why?.('the edge does not close'); return null; }
+  // (straight ends that lie on each other, the line ending where and as it began: the two sides are two closed lines, with no slit between them)
+  const shut = !capOut.length && !capIn.length && L.length > 3 && R.length > 3 && Math.hypot(q1.x + q1.ox - q0.x - q0.ox, q1.y + q1.oy - q0.y - q0.oy) < 1 && dist(L[0], L[L.length - 1]) < size * 0.15 && dist(R[0], R[R.length - 1]) < size * 0.15 && q0.tx * q1.tx + q0.ty * q1.ty > 0.85 && total > size * 2;
+  const raw = shut ? [dense(tag(L, 1)), dense(tag(R, 3))] : [dense([...tag(L, 1), ...tag(capOut, 2), ...tag(R, 3), ...tag(capIn, 4)])];
+  const loops = edgeOf(raw, () => coversOf(fr, size, rec), size); if (!loops) { opts.why?.('the edge does not close'); return null; }
   // a brush whose hairs have parted: fingers in place of the far end, where that end is whole
   const tips = split ? (pts) => { const i = pts.findIndex(p => p.endL); const j = pts.findIndex(p => p.endR); if (i < 0 || j < 0) return pts; const turned = [...pts.slice(i), ...pts.slice(0, i)]; const k = (j - i + pts.length) % pts.length; return turned.slice(1, k).every(p => p.g === 2) ? [turned[0], ...fingers(fr, rec.hairs, size).map(p => ({ ...p, g: 2 })), ...turned.slice(k)] : pts; } : null;
   let cs = contoursOf(loops, fr, size, rec, opts, { tips, hold: split ? fr.filter(q => q.s < total - size * 1.5) : fr });
@@ -958,12 +961,13 @@ export const paintNib = (points, size, rec, { raw = points, steadyBy = 0, tolera
     return { parts, overlap: tines.length > 1 };
   }
   const parts = strokeParts(line, wide, rec, opts);
-  if (rec.hollow > 0 && parts.length === 1 && parts[0].contours?.length === 1) {
+  if (rec.hollow > 0 && parts.length === 1 && parts[0].contours?.length) {
     // a tube: the same stroke, thinner, cut out of it; where the ends are cut straight the inside stops short of them
     const wall = (wide * (1 - rec.hollow)) / 2; const cutEnds = ['flat', 'cut'].includes(rec.ends.entry.kind) || rec.nib.shape !== 'ellipse';
     const inner = cutEnds ? cutLine(line, wall, got.total - wall) : line;
     const hole = inner.length > 1 ? strokeParts(inner, wide * rec.hollow, rec, { ...opts, nibs: null }) : [];
-    if (hole.length === 1 && hole[0].contours?.length === 1) parts[0].contours.push([hole[0].contours[0][0], ...hole[0].contours[0].slice(1).reverse()]);
+    // (a closed line has an inside of its own: the thinner stroke's contours, each turned round, leave the two walls)
+    if (hole.length === 1 && hole[0].contours?.length) hole[0].contours.forEach(c => parts[0].contours.push([c[0], ...c.slice(1).reverse()]));
   }
   return { parts, overlap: tines.length > 1 };
 };
