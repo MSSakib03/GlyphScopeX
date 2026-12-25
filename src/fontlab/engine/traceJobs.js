@@ -34,14 +34,14 @@ export const traceJobs = {
 
   /**
    * One picture of one letter, from the picture as it came to its outline (or its strokes):
-   * { image, prepare, place, trace: 'outline' | 'centre', smooth } → { contours | strokes, width,
+   * { image, prepare, place, trace: 'outline' | 'centre', smooth, edge } → { contours | strokes, width,
    * height, box, level, angle, quality, mask }. `place`: where the prepared picture stands in the
-   * glyph (font units, y up); without it, its own pixels.
+   * glyph (font units, y up); without it, its own pixels. `edge`: every corner of the pixels is kept (pixel art).
    */
-  letter: ({ image, prepare = {}, place = null, trace = 'outline', smooth = 1, keep = false }) => {
+  letter: ({ image, prepare = {}, place = null, trace = 'outline', smooth = 1, edge = false, keep = false }) => {
     const p = preparePicture(image, prepare); const at = place || own(p.width, p.height);
     const out = { width: p.width, height: p.height, box: p.box, level: p.level, angle: p.angle, sure: p.sure, quality: p.quality, back: p.back, x: p.x, y: p.y, mask: p.mask, grey: keep ? p.grey : null };
-    if (trace === 'centre') out.strokes = traceCentre(p.mask, p.width, p.height, { place: at }); else out.contours = traceOutline(p.mask, p.width, p.height, at, { grey: p.grey, level: p.level, smooth });
+    if (trace === 'centre') out.strokes = traceCentre(p.mask, p.width, p.height, { place: at }); else out.contours = traceOutline(p.mask, p.width, p.height, at, { grey: p.grey, level: p.level, smooth, edge, ...(edge ? { minArea: 4 } : {}) });
     return out;
   },
 

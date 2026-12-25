@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { traceJobs, runJob, transferOf } from '../src/fontlab/engine/traceJobs';
 import { runTrace, stopTrace, resetTrace } from '../src/fontlab/traceClient';
-import { paint, sheet, printedO, printedN, inkArea, areaOf, onCurve } from './trace-bitmaps';
+import { paint, sheet, bar, printedO, printedN, inkArea, areaOf, onCurve } from './trace-bitmaps';
 
 const small = () => sheet(600, 400, { rows: 2, cols: 4, size: 60, kinds: ['o', 'n', 'i', 'l'] });
 /** What a worker's answer looks like on the page: copied as postMessage copies, the buffers handed over. */
@@ -48,6 +48,10 @@ describe('the jobs', () => {
     const fat = runJob('outline', { mask: heavy.mask, grey: prep.grey, width: prep.width, height: prep.height, level: heavy.level });
     expect(areaOf(fat.contours)).toBeGreaterThan(areaOf(contours));
     const strokes = runJob('centre', { mask: prep.mask, width: prep.width, height: prep.height }).strokes;
+    // pixel art keeps its corners
+    const block = paint(60, 60, [bar(10, 10, 30, 30), bar(30, 30, 50, 50)]);
+    const art = runJob('letter', { image: block, prepare: { straighten: false, despeckle: false, rules: false }, edge: true }).contours;
+    expect(onCurve(art)).toBe(8); expect(art.flat().every(p => p.on)).toBe(true);
     expect(strokes.length).toBe(1);
   });
 
