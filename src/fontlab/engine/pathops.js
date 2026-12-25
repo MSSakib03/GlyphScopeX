@@ -67,7 +67,7 @@ const isSliver = (c) => {
 };
 
 /** Points where a curve runs on in line are smooth again (Skia keeps no such mark). */
-const markSmooth = (c) => c.map((p, i) => {
+export const markSmooth = (c) => c.map((p, i) => {
   const a = c[(i - 1 + c.length) % c.length]; const b = c[(i + 1) % c.length];
   if (!p.on || (a.on && b.on)) return p;
   const x1 = p.x - a.x; const y1 = p.y - a.y; const x2 = b.x - p.x; const y2 = b.y - p.y;
@@ -82,12 +82,12 @@ const cameIn = (c, boxes) => { const b = boxOf(c); return b[2] - b[0] >= 2 && b[
 
 /** Skia path → contours (quadratic and cubic segments kept as they are). `from`: what it was made from. */
 const fromSk = (path, from = []) => correctDirections(contoursOf(path, from));
-const contoursOf = (path, from = []) => {
+const contoursOf = (path, from = [], whole = true) => {
   const cmds = path.toCmds();
   const contours = [];
   let cur = null;
   let last = null;
-  const r = (v) => Math.round(v);
+  const r = whole ? (v) => Math.round(v) : (v) => v; // (not `whole`: the points as Skia has them, for a caller that puts the old points back itself)
   let given = null; const boxes = () => (given ||= from.map(boxOf));
   const close = () => {
     if (cur && cur.length > 2) {
@@ -96,7 +96,7 @@ const contoursOf = (path, from = []) => {
       // drop points that repeat the one before (rounding can make them)
       const clean = cur.filter((p, i) => { const q = cur[(i - 1 + cur.length) % cur.length]; return !(p.on && q.on && p.x === q.x && p.y === q.y); });
       // a sliver of a few units left by rounding is dropped
-      if (clean.length > 2 && (!isSliver(clean) || cameIn(clean, boxes))) contours.push(markSmooth(clean));
+      if (clean.length > 2 && (!isSliver(clean) || cameIn(clean, boxes))) contours.push(whole ? markSmooth(clean) : clean);
     }
     cur = null;
   };
@@ -194,6 +194,21 @@ export const removeOverlaps = (contours) => {
   if (!got) throw new Error('These contours could not be joined.');
   // overlapping contours are still a good glyph; one with parts missing is not
   return wrong > 0.1 ? contours : got;
+};
+/**
+ * `a` cut by `b` with the points as Skia gives them: not rounded, not marked smooth.
+ * For a caller that knows which of them are old points and puts those back as they were (eraser.js).
+ * @returns {{ contours, moved: number }} `moved`: how far the points were shifted for a whole result (0 nearly always)
+ */
+export const cutLoose = (a, b) => {
+  need(); const tries = new Map();
+  const { got } = checked(a, b, 'difference', (x, y) => run(keep => {
+    const pa = keep(toSk(x)); const pb = keep(toSk(y)); pa.simplify(); pb.simplify();
+    if (!pa.op(pb, PK.PathOp.DIFFERENCE)) return null;
+    const out = correctDirections(contoursOf(pa, [...x, ...y], false)); tries.set(out, x === a ? 0 : 0.35); return out; // (turned the right way round, or the check would take a hole for ink)
+  }));
+  if (!got) throw new Error('These shapes could not be combined.');
+  return { contours: got, moved: tries.get(got) };
 };
 /** A stroked path as clean contours. */
 const cleanStroke = (p) => { p.setFillType(PK.FillType.WINDING); return removeOverlaps(contoursOf(p)); };
