@@ -222,12 +222,21 @@ const sideOf = (fr, left) => {
           const qa = mix(o, q, a); const qb = mix(o, q, b); const sa = sidePoint(qa, left); const sb = sidePoint(qb, left);
           const A = at(qa, sa); const B = at(qb, sb); A.s = B.s = lerp(o.s, q.s, b);
           const along = (B.x - A.x) * qb.tx + (B.y - A.y) * qb.ty; const len = Math.hypot(B.x - A.x, B.y - A.y);
-          if (along < 0) { back = true; A.jump = true; B.jump = true; } else if (len >= qb.a * 0.5) { A.node = way(sa); B.node = way(sb); A.flat = true; }
+          if (along < 0 && len < qb.a * 0.5) A.hop = [qb.tx, qb.ty];
+          else if (along < 0) { back = true; A.jump = true; B.jump = true; } else if (len >= qb.a * 0.5) { A.node = way(sa); B.node = way(sb); A.flat = true; }
           pts.push(A, B); kLo = sb.k; lo = b;
         }
       } else if ((P.x - Z.x) * q.tx + (P.y - Z.y) * q.ty < -1e-9) back = true;
     }
     pts.push(P);
+  }
+  // a short hop back along the stroke (the nib's thin end changing corner on a line that is not steady):
+  // what lies behind the place it left is passed over, the side goes straight on
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i]; if (!p.hop) continue; const [tx, ty] = p.hop; let j = i + 1;
+    while (j < pts.length && j - i < 60 && !pts[j].node && !pts[j].jump && !pts[j].hop && (pts[j].x - p.x) * tx + (pts[j].y - p.y) * ty <= 0) j++;
+    if (j < pts.length && (pts[j].x - p.x) * tx + (pts[j].y - p.y) * ty > 0) pts.splice(i + 1, j - i - 1);
+    else if (i + 1 < pts.length) { back = true; p.jump = true; pts[i + 1].jump = true; }
   }
   return { pts, back };
 };
@@ -274,9 +283,17 @@ const trimLoops = (pts, span, inner, left) => {
     }
     if (!hit) continue;
     const gone = out.slice(i + 1, hit.j + 1); const hard = gone.some(p => p.jump || p.node === 'corner');
-    const X = { ...hit.X, s: a.s, node: 'corner', ...(hard ? {} : { tight: true }) };
+    // a cut that hardly turns the side (a nib corner hopping on a shaky line) is no corner at all
+    const d = out[hit.j + 1]; const u1 = unit(hit.X.x - a.x, hit.X.y - a.y); const u2 = unit(d.x - hit.X.x, d.y - hit.X.y);
+    const mild = u1.x * u2.x + u1.y * u2.y > 0.92 && len[hit.j] - len[i + 1] < span * 0.1;
+    const X = mild ? { ...hit.X, s: a.s } : { ...hit.X, s: a.s, node: 'corner', ...(hard ? {} : { tight: true }) };
     out = [...out.slice(0, i + 1), X, ...out.slice(hit.j + 1)];
     len = [0]; for (let k = 1; k < out.length; k++) len.push(len[k - 1] + dist(out[k], out[k - 1]));
+  }
+  // a sharp turn that is left without a mark (a cut inside a cut) is a corner all the same
+  for (let i = 1; i + 1 < out.length; i++) {
+    const p = out[i]; if (p.node) continue; const u1 = unit(p.x - out[i - 1].x, p.y - out[i - 1].y); const u2 = unit(out[i + 1].x - p.x, out[i + 1].y - p.y);
+    if ((u1.x || u1.y) && (u2.x || u2.y) && u1.x * u2.x + u1.y * u2.y < 0.5) { p.node = 'corner'; p.tight = true; }
   }
   if (inner > 0) out = roundTight(out, inner);
   return out;
@@ -397,8 +414,17 @@ export const fitMarked = (loop, tolerance = 1.5, size = 0) => {
   // a smooth node runs the way its two neighbours lie
   pts.forEach((p, i) => { if (p.node === 'smooth') { const a = pts[(i - 1 + n) % n]; const b = pts[(i + 1) % n]; const d = unit(b.x - a.x, b.y - a.y); p.node = [d.x, d.y]; } });
   let nodes = pts.flatMap((p, i) => (p.node ? [i] : []));
+  // nodes that whole units would put on one spot are one node (a corner wins)
+  for (let k = 0; k < nodes.length && nodes.length > 1;) {
+    const i = nodes[k]; const j = nodes[(k + 1) % nodes.length]; const a = pts[i]; const b = pts[j];
+    if (i === j || Math.abs(a.x - b.x) > 1.6 || Math.abs(a.y - b.y) > 1.6 || ((j - i + n) % n) > 8) { k++; continue; }
+    const gone = a.node === 'corner' && b.node !== 'corner' ? j : a.node !== 'corner' && b.node === 'corner' ? i : j;
+    if (a.node !== 'corner' && b.node !== 'corner') a.node = 'corner';
+    delete pts[gone].node; delete pts[gone].flat; nodes = nodes.filter(v => v !== gone);
+  }
   if (!nodes.length) { let top = 0; pts.forEach((p, i) => { if (p.y > pts[top].y) top = i; }); pts[top].node = [1, 0]; nodes = [top]; }
-  const out = []; const far = Math.max(tolerance * 1.5, size * 0.02);
+  const out = []; const far = Math.max(tolerance * 1.5, size * 0.02); const near = Math.max(tolerance * 3, size * 0.06);
+  if (globalThis.__brushDebug) console.log(nodes.map(i => `${i}:${r(pts[i].x)},${r(pts[i].y)}:${Array.isArray(pts[i].node) ? 'dir' : pts[i].node}${pts[i].flat ? ':flat' : ''}${pts[i].tight ? ':tight' : ''}`).join('  '));
   const on = (p, smooth) => out.push({ x: r(p.x), y: r(p.y), on: true, ...(smooth ? { smooth: true } : {}) });
   const dirAt = (run, i, step) => {
     const p = run[i]; const m = run.length - 1; const o = run[clamp(i + step * Math.min(2, m), 0, m)]; const cx = o.x - p.x; const cy = o.y - p.y;
@@ -413,7 +439,8 @@ export const fitMarked = (loop, tolerance = 1.5, size = 0) => {
     const run = Array.from({ length: span + 1 }, (_, i) => pts[(from + i) % n]); const m = span;
     on(run[0], run[0].node !== 'corner');
     if (m === 1 || run[0].flat || straight(run, tolerance * 0.25)) return;
-    const ex = extremesIn(run, tolerance); const stops = [0, ...ex.map(e => e.i), m];
+    // an extreme right beside a node is that node's own business: a piece a few units long helps nobody
+    const ex = extremesIn(run, tolerance).filter(e => dist(run[e.i], run[0]) > near && dist(run[e.i], run[m]) > near); const stops = [0, ...ex.map(e => e.i), m];
     const axis = (e, sign) => { const a = run[e.i - 2]; const b = run[e.i + 2]; return e.axis === 'x' ? { x: 0, y: sign * (Math.sign(b.y - a.y) || 1) } : { x: sign * (Math.sign(b.x - a.x) || 1), y: 0 }; };
     for (let j = 0; j + 1 < stops.length; j++) {
       const sub = run.slice(stops[j], stops[j + 1] + 1);
