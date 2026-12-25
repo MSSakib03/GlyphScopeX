@@ -14,7 +14,7 @@
 import { JOBS, PACK_FROM, unwire, wireArgs } from './shapeJobs';
 import { loadPathOps } from './pathops';
 import { eraseAsk, erasePatch, eraserScope, placeErasePatch } from './eraser';
-import { openLine } from './live';
+import { joinedNibs, openLine } from './live';
 
 const START_WAIT = 10000; // a worker that has not loaded its tools by then is not waited for
 const stopped = () => Object.assign(new Error('It was stopped.'), { name: 'AbortError' });
@@ -27,9 +27,11 @@ const toolsFor = (job, args) => !!JOBS[job].tools && !(job === 'erase' && args.m
  * What a stroke kept beside the outline (live.js) asks of the 'paintStroke' job: as `drawPiece` paints it.
  * `shapeOf(name)`: the contours of a glyph, for a brush whose pattern is one (`shapesOf(project)`).
  */
-export const strokeArgs = (item, shapeOf = null) => {
+export const strokeArgs = (item, shapeOf = null, around = null) => {
   const motif = item.brush?.motif; const name = typeof motif === 'string' && motif.startsWith('glyph:') ? motif.slice(6) : null;
-  return { points: openLine(item.line), size: item.size, brush: item.brush, raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, ...(name !== null && shapeOf ? { shapes: { [name]: shapeOf(name) || [] } } : {}) };
+  // the nib set along the line, and (given the letter's other strokes) its joins thinned: as `drawPiece` paints it
+  const nibs = joinedNibs(item, around);
+  return { points: openLine(item.line), size: item.size, brush: item.brush, raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, ...(name !== null && shapeOf ? { shapes: { [name]: shapeOf(name) || [] } } : {}), ...(nibs ? { nibs } : {}) };
 };
 
 /**
@@ -168,7 +170,7 @@ export const createShapes = ({ makeWorker = ownWorker, load = loadPathOps, start
     erase,
     join,
     /** The outline of a stroke kept beside the outline (live.js): what `drawPiece` gives for it. */
-    paint: (item, shapeOf = null, opts = {}) => run('paintStroke', strokeArgs(item, shapeOf), opts),
+    paint: (item, shapeOf = null, opts = {}) => run('paintStroke', strokeArgs(item, shapeOf, opts.around || null), opts),
     /** Start the worker now (a drawing tool was taken up), so the first stroke does not wait for it. */
     warm: () => { if (!unable && !worker) try { open(); } catch { giveUp(true); } },
     /** How many answers are still to come, for one key or for all. */

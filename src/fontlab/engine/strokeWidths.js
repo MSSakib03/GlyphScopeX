@@ -71,9 +71,11 @@ const nearest = (l, p) => {
  * @param strokes  [{ line: points { x, y } or [x, y, …], size }]
  * @param value  the font-wide "join" value: 1 leaves strokes alone, 0.5 halves them at a join
  * @param opts.reach  how far beyond the other stroke's edge the thinning runs, in sizes of the thinned stroke
+ * @param opts.crossings  also thin where two strokes cross away from their ends (an X, a plus): each by half
+ *   as much as at an end, for there both strokes give way. Off unless asked for.
  * @returns for each stroke the places to set (see `nibs` above); none where it joins nothing
  */
-export const thinAtJoins = (strokes, value = 0.5, { reach = 1 } = {}) => {
+export const thinAtJoins = (strokes, value = 0.5, { reach = 1, crossings = false } = {}) => {
   const lines = strokes.map(s => (s.line || []).map(xy)); const v = clamp(Number(value) || 0, 0.05, 1);
   return strokes.map((s, i) => {
     const l = lines[i]; const total = lengthOf(l); const out = [];
@@ -91,6 +93,58 @@ export const thinAtJoins = (strokes, value = 0.5, { reach = 1 } = {}) => {
       const share = Math.min(0.5, far / total);
       out.push({ at, size: s.size * v }, { at: at ? 1 - share : share, size: s.size });
     });
+    if (crossings) crossingsOf(l, lines, i).forEach(({ s: sc, k, sin, so, left }) => {
+      const o = strokes[k]; if (!(o.size > 0)) return;
+      // a crossing right at an end is that end's join, seen to above; where the other stroke only begins or ends in this one, it is the other's join
+      if (sc < o.size * 0.55 || total - sc < o.size * 0.55 || so < s.size * 0.55 || left < s.size * 0.55) return;
+      const far = Math.min(o.size / 2 / Math.max(0.35, sin) + reach * s.size, total / 2); const mid = 1 - (1 - v) / 2;
+      out.push({ at: sc / total, size: s.size * mid });
+      [-1, 1].forEach((d) => { const q = (sc + d * far) / total; if (q > 0 && q < 1 && !out.some(n => Math.abs(n.at - q) < 1e-6)) out.push({ at: q, size: s.size }); });
+    });
     return cleanNibs(out);
   });
+};
+
+/** Where a line crosses the other lines: [{ s: how far along it, k: which line, sin: of the angle between them, so / left: how far along the other line, from its start and to its end }]. */
+const crossingsOf = (l, lines, i) => {
+  const out = []; let gone = 0; const totals = lines.map(lengthOf);
+  for (let a = 0; a + 1 < l.length; a++) {
+    const p = l[a]; const q = l[a + 1]; const rx = q.x - p.x; const ry = q.y - p.y; const len = Math.hypot(rx, ry);
+    if (len > 0) lines.forEach((m, k) => {
+      if (k === i) return;
+      let along = 0;
+      for (let b = 0; b + 1 < m.length; b++) {
+        const u = m[b]; const w = m[b + 1]; const sx = w.x - u.x; const sy = w.y - u.y; const den = rx * sy - ry * sx; const ls = Math.hypot(sx, sy); const before = along; along += ls;
+        if (!ls || Math.abs(den) < 1e-9 * len * ls) continue;
+        const t = ((u.x - p.x) * sy - (u.y - p.y) * sx) / den; const v = ((u.x - p.x) * ry - (u.y - p.y) * rx) / den;
+        // (a crossing at a place where two stretches meet is counted once: with the stretch that begins there)
+        if (t < 0 || t >= 1 || v < 0 || v >= 1) continue;
+        out.push({ s: gone + t * len, k, sin: Math.abs(den) / (len * ls), so: before + v * ls, left: totals[k] - before - v * ls });
+      }
+    });
+    gone += len;
+  }
+  return out.sort((a, b) => a.s - b.s);
+};
+
+/**
+ * The places of one stroke with its joins thinned, for the brush's option `thinJoins` (0 none … 1 as thin
+ * as a stroke gets): what the hand set along the stroke (`nibs`) stays, and is thinned by the same share
+ * where it lies in a join.
+ * @param strokes  [{ line, size, nibs? }]: every stroke of the letter, this one among them
+ * @param i  which of them
+ * @param amount  the brush's `thinJoins`
+ * @returns places for `nibs`, or the stroke's own (null when it has none) where it joins nothing
+ */
+export const joinNibs = (strokes, i, amount, opts = {}) => {
+  const own = strokes[i]?.nibs?.length ? cleanNibs(strokes[i].nibs) : null; const a = clamp(Number(amount) || 0, 0, 1);
+  if (!a || !strokes[i]) return own;
+  const size = strokes[i].size; const join = thinAtJoins(strokes, 1 - a, { crossings: true, ...opts })[i];
+  if (!join.length) return own;
+  if (!own) return join;
+  // both said as a share of the size: the hand's places and the join's, each with the other's word there
+  const base = { size }; const share = (at) => nibAt(join, at, base).size / size;
+  const out = own.map(o => ({ ...o, size: nibAt(own, o.at, base).size * share(o.at) }));
+  join.forEach((j) => { if (!out.some(o => Math.abs(o.at - j.at) < 1e-6)) out.push({ at: j.at, size: nibAt(own, j.at, base).size * (j.size / size) }); });
+  return cleanNibs(out);
 };

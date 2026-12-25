@@ -22,6 +22,9 @@
 //   side    'both', or 'left' / 'right': the stroke grows to one side of the drawn line
 //   hollow  0, or the share of the stroke that is empty inside (a tube; two pencils)
 //   bridges kept for stencils: nothing reads it yet
+//   thinJoins 0, or how much a stroke is thinned where it joins another stroke of the letter (1: as thin
+//           as a stroke gets). Read by live.js `joinedNibs`, which knows the other strokes; a stroke
+//           painted by itself is not changed by it.
 //   version 2
 //
 // Angles: the direction of the nib's writing edge, anticlockwise from the baseline (nib.js). The
@@ -61,6 +64,7 @@ export const cleanRecord = (b) => {
     follow: num(g.follow, 0, 1, 1), least: num(g.least, 0, 0.5, 0.04), matra: num(g.matra, 0, 2, 0),
     side: ['left', 'right'].includes(g.side) ? g.side : 'both', hollow: num(g.hollow, 0, 0.9, 0), bridges: num(g.bridges, 0, 1, 0),
   };
+  if (Number(g.thinJoins) > 0) out.thinJoins = num(g.thinJoins, 0, 1, 0);
   if (g.calm) out.calm = num(g.calm, 0, 2, 0);
   if (g.inner != null) out.inner = num(g.inner, 0, 0.5, 0.06);
   if (g.own) out.own = true;
@@ -96,6 +100,7 @@ export const readBrush = (b, old = null) => {
   const key = old || b; if (key && typeof key === 'object' && read.has(key)) return read.get(key);
   const rec = cleanRecord(isNew(b) ? b : fromOld(old || b));
   if (!isNew(b) && (old || b).motif) rec.motif = (old || b).motif;
+  if (!isNew(b) && Number((old || b).thinJoins) > 0) rec.thinJoins = num((old || b).thinJoins, 0, 1, 0);
   Object.defineProperty(rec, 'nibKey', { value: JSON.stringify(rec.nib), enumerable: false });
   if (key && typeof key === 'object') read.set(key, rec);
   return rec;
