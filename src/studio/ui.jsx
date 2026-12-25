@@ -1,6 +1,6 @@
 // Small building blocks of the Studio window, in the app's own look (brand colours, stone greys).
 
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { memo, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn } from '../utils/utils';
@@ -84,7 +84,7 @@ export const CommandList = ({ items, ctx, onDone, onRun = (c) => c.run(ctx) }) =
 };
 
 /** The menu bar: File, Edit, Glyph… Each menu lists its commands (`menuItems[id]`). */
-export const MenuBar = ({ menuItems, ctx, onRun }) => {
+const MenuBarPlain = ({ menuItems, ctx, onRun }) => {
   const [open, setOpen] = useState(null);
   const ref = useRef(null);
   const t = useT();
@@ -119,6 +119,7 @@ export const MenuBar = ({ menuItems, ctx, onRun }) => {
     </nav>
   );
 };
+export const MenuBar = memo(MenuBarPlain); // drawn again only when the commands change
 
 const acrossKeys = (e) => { // choices side by side: Left and Right as well
   const key = { ArrowLeft: 'ArrowUp', ArrowRight: 'ArrowDown' }[e.key];

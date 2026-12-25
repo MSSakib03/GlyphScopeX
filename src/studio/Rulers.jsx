@@ -4,6 +4,7 @@
 
 import React, { useState } from 'react';
 import { useT } from '../fontlab/i18n';
+import { useLive } from './liveStore';
 
 const RULER = 18; // px
 
@@ -39,9 +40,14 @@ const Ticks = ({ horizontal, length, s, origin, zero }) => {
  * @param view   { s, ox, oy } screen = ox + x·s, oy − y·s
  * @param size   { w, h } of the canvas
  * @param at     { x, y } where the current glyph sits (font units), or null
- * @param cursor { sx, sy } pointer in screen px, or null
+ * @param cursor a store (liveStore.js) of the pointer in screen px, { sx, sy } or null: only its two marks follow it
  * @param onGuide ({ x } | { y }) → void, in the glyph's units
  */
+const Mark = ({ cursor, across }) => {
+  const c = useLive(cursor); if (!c) return null;
+  return across ? <line x1={c.sx} x2={c.sx} y1={0} y2={RULER} className="stroke-brand-500" strokeWidth={1} /> : <line y1={c.sy} y2={c.sy} x1={0} x2={RULER} className="stroke-brand-500" strokeWidth={1} />;
+};
+
 const Rulers = ({ view, size, at, cursor, onGuide }) => {
   const t = useT();
   const [drag, setDrag] = useState(null); // { axis: 'x'|'y', px }
@@ -73,13 +79,13 @@ const Rulers = ({ view, size, at, cursor, onGuide }) => {
         onPointerDown={start('y')} onPointerMove={move} onPointerUp={end} onPointerCancel={() => setDrag(null)} aria-label={t('Ruler: drag down for a guide')}>
         <title>{t('Ruler: drag down for a guide')}</title>
         <Ticks horizontal length={size.w} s={s} origin={ox} zero={zx} />
-        {cursor && <line x1={cursor.sx} x2={cursor.sx} y1={0} y2={RULER} className="stroke-brand-500" strokeWidth={1} />}
+        <Mark cursor={cursor} across />
       </svg>
       <svg width={RULER} height={size.h} className={`${bar} top-0 left-0 border-r cursor-e-resize`} style={{ touchAction: 'none' }}
         onPointerDown={start('x')} onPointerMove={move} onPointerUp={end} onPointerCancel={() => setDrag(null)} aria-label={t('Ruler: drag right for a guide')}>
         <title>{t('Ruler: drag right for a guide')}</title>
         <Ticks length={size.h} s={s} origin={oy} zero={zy} />
-        {cursor && <line y1={cursor.sy} y2={cursor.sy} x1={0} x2={RULER} className="stroke-brand-500" strokeWidth={1} />}
+        <Mark cursor={cursor} />
       </svg>
       <div className={`${bar} top-0 left-0 border-r border-b`} style={{ width: RULER, height: RULER }} />
       {drag && drag.px > RULER && (

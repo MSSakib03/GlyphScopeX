@@ -204,6 +204,8 @@ const hull = (pts) => {
 /** What a brush covers, as overlapping pieces. */
 const pieces = (stops, edge) => { const tips = stops.map(s => tipAt(s, edge)); return tips.length === 1 ? [hull(tips[0])] : tips.slice(1).map((t, i) => hull([...tips[i], ...t])); };
 
+/** What the tip covers between each stop and the next: polygons that overlap ([{ x, y }]), for a preview painted piece by piece. */
+export const coverOf = (stops, brush) => pieces(stops, cleanBrush(brush).edge);
 /** An SVG path of the stroke while it is being painted (non-zero fill): quick, not yet an outline. */
 export const brushPreview = (points, size, brush, { raw, steadyBy = 0, x = 0, y = 0, scale = 1, flip = true, shapeOf = null } = {}) => {
   const b = cleanBrush(brush);

@@ -2,7 +2,7 @@
 // narrow grid, so going to the next letter is one click. Pictures dropped on a cell are traced
 // into that glyph.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X, ImagePlus, Plus } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { verticalFrame, charOf, hex } from '../fontlab/labUtils';
@@ -97,4 +97,4 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
   );
 };
 
-export default FontMapPanel;
+export default memo(FontMapPanel); // drawn again only when what it is given changes

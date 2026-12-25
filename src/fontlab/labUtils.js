@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { resolveContours, compileProject } from './engine/project';
 import { contoursToPath } from './engine/outline';
+import { afterGesture } from './gesture';
 
 export const hex = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
 
@@ -71,8 +72,9 @@ export const useCompiledFont = (project, delay = 250) => {
   const faceRef = useRef(null);
   useEffect(() => {
     if (!project) return undefined;
-    let cancelled = false;
-    const timer = setTimeout(async () => {
+    let cancelled = false; let calm = null;
+    // (not while the hand draws: building takes the page for a moment, and the next stroke would stumble)
+    const timer = setTimeout(() => { calm = afterGesture(async () => {
       try {
         const began = performance.now();
         let buffer = fileOf(project) || await shownFont(project);
@@ -82,16 +84,20 @@ export const useCompiledFont = (project, delay = 250) => {
         // the browser may refuse the file as it came, and take it written anew
         try { await face.load(); } catch (err) { if (!fileOf(project)) throw err; files.delete(project); buffer = await shownFont(project); face = new FontFace(family, buffer); await face.load(); }
         if (cancelled) return;
-        document.fonts.add(face);
-        const old = faceRef.current;
-        faceRef.current = face;
-        setState({ family, buffer, error: null });
-        if (old) setTimeout(() => document.fonts.delete(old), 1000);
+        // taken over when the hand rests: it draws the whole window again, and a stroke begun meanwhile would stumble over that
+        calm = afterGesture(() => {
+          if (cancelled) return;
+          document.fonts.add(face);
+          const old = faceRef.current;
+          faceRef.current = face;
+          setState({ family, buffer, error: null });
+          if (old) setTimeout(() => document.fonts.delete(old), 1000);
+        });
       } catch (err) {
         if (!cancelled) setState(s => ({ ...s, error: err?.message || String(err) }));
       }
-    }, Math.max(delay, Math.min(3000, compileMs * 3)));
-    return () => { cancelled = true; clearTimeout(timer); };
+    }); }, Math.max(delay, Math.min(3000, compileMs * 3)));
+    return () => { cancelled = true; clearTimeout(timer); calm?.(); };
   }, [project, delay]);
   useEffect(() => () => { if (faceRef.current) document.fonts.delete(faceRef.current); }, []);
   return state;

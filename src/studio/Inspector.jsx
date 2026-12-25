@@ -1,7 +1,7 @@
 // The inspector: properties of what is selected (glyph, points, glyphs in the grid) at the top,
 // then folding panels (Transform, Layers, History). Each thing has this one place.
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { memo, useMemo, useRef, useState } from 'react';
 import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2, Redo2, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, AlignCenterVertical, AlignCenterHorizontal, ChevronRight } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { inkBounds } from '../fontlab/engine/project';
@@ -404,4 +404,4 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
   );
 };
 
-export default Inspector;
+export default memo(Inspector); // drawn again only when what it is given changes
