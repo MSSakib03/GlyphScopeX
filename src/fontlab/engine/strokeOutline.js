@@ -900,8 +900,15 @@ const dotOf = (at, size, rec, opts, tine = -1, way = { x: 1, y: 0 }) => {
   return closed(fitMarked(edgeAt(q, Math.PI, -Math.PI), opts.tolerance, size), false)?.c || null;
 };
 
-/** A line cut into the pieces of a broken line: each [from, to] along it, so that the first begins at its start and the last ends at its end. */
-export const stampSpans = (total, size, stamp, gap) => {
+/**
+ * A line cut into the pieces of a broken line: each [from, to] along it, so that the first begins at its start and the last ends at its end.
+ * `round`: the line ends where it began; then as many gaps as pieces go round it, and no piece lies on another where the ends meet.
+ */
+export const stampSpans = (total, size, stamp, gap, round = false) => {
+  if (round) {
+    const D = Math.max(0, stamp || 0) * size; const n = Math.max(2, Math.round(total / (D > 0 ? D + gap * size : size * (1 + gap))));
+    if (total / n - D >= size * 0.15) return Array.from({ length: n }, (_, i) => [(total * i) / n, (total * i) / n + D]);
+  }
   if (!(stamp > 0)) { const n = Math.max(2, Math.round(total / (size * (1 + gap))) + 1); return Array.from({ length: n }, (_, i) => [(total * i) / (n - 1), (total * i) / (n - 1)]); }
   const D = stamp * size; const G = gap * size; let n = Math.max(1, Math.round((total + G) / (D + G)));
   while (n > 1 && (total - n * D) / (n - 1) < size * 0.15) n--;
@@ -953,7 +960,8 @@ export const paintNib = (points, size, rec, { raw = points, steadyBy = 0, tolera
   const line = withHooks(got.line, wide, rec.ends);
   if (rec.stamp != null) {
     const one = { ...rec, stamp: null }; Object.defineProperty(one, 'nibKey', { value: rec.nibKey, enumerable: false }); const parts = [];
-    stampSpans(got.total, wide, rec.stamp, rec.gap).forEach(([from, to]) => {
+    const ring = got.line.length > 3 && got.total > wide * 3 && dist(got.line[0], got.line[got.line.length - 1]) < 1;
+    stampSpans(got.total, wide, rec.stamp, rec.gap, ring).forEach(([from, to]) => {
       const piece = cutLine(got.line, from, Math.max(to, from + 1e-3)); if (!piece.length) return;
       if (to - from < Math.max(1, wide * 0.04)) { const b = cutLine(got.line, Math.max(0, from - 2), Math.min(got.total, from + 2)); const way = b.length > 1 ? unit(b[b.length - 1].x - b[0].x, b[b.length - 1].y - b[0].y) : { x: 1, y: 0 }; tines.forEach((t) => { const c = dotOf(piece[0], wide, one, { ...opts, raw: [] }, t, way); if (c) parts.push({ contours: [c] }); }); return; }
       parts.push(...strokeParts(piece, wide, one, { ...opts, raw: piece, nibs: null }));

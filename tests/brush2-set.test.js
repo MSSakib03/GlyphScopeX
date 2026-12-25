@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { BRUSH_SET, brushById, cleanRecord, readBrush } from '../src/fontlab/engine/brushSet.js';
-import { isSimple, paintNib, strokeHulls } from '../src/fontlab/engine/strokeOutline.js';
+import { isSimple, paintNib, stampSpans, strokeHulls } from '../src/fontlab/engine/strokeOutline.js';
 import { asLines, signedArea } from '../src/fontlab/engine/outline.js';
 import { LINES, STEADY, compare, edgeLength, hand, pointsIn, polysOf, pressed } from './brush2-lines.js';
 
@@ -196,6 +196,22 @@ describe('what the parts of a brush do', () => {
 const TOTAL_POINTS = 6659;
 
 describe('a line that ends where it began', () => {
+  it('carries its dots and dashes evenly round, none lying on another where the ends meet', () => {
+    // an open line: the first piece at its start, the last at its end; a closed one: as many gaps as pieces
+    expect(stampSpans(1000, 100, 0, 1.5)).toEqual([[0, 0], [250, 250], [500, 500], [750, 750], [1000, 1000]]);
+    expect(stampSpans(1000, 100, 0, 1.5, true)).toEqual([[0, 0], [250, 250], [500, 500], [750, 750]]);
+    expect(stampSpans(1200, 100, 2, 1, true)).toEqual([[0, 200], [300, 500], [600, 800], [900, 1100]]);
+    // (where a piece's weight lies)
+    const middle = (c) => { const l = asLines(c); let a = 0; let x = 0; let y = 0; l.forEach((p, i) => { const q = l[(i + 1) % l.length]; const w = p.x * q.y - q.x * p.y; a += w; x += (p.x + q.x) * w; y += (p.y + q.y) * w; }); return { x: x / (3 * a), y: y / (3 * a) }; };
+    ['dotted', 'dashed', 'stitches'].forEach((id) => {
+      const at = contours(paint(brushById(id), 'circle')).map(middle);
+      expect(at.length, id).toBeGreaterThan(3);
+      // each piece's middle is as far from the next as any other: no pair where the line closes
+      const gaps = at.map((p, i) => Math.hypot(p.x - at[(i + 1) % at.length].x, p.y - at[(i + 1) % at.length].y));
+      expect(Math.max(...gaps) - Math.min(...gaps), id).toBeLessThan(6);
+    });
+  });
+
   it('leaves no slit where two straight ends meet', () => {
     // the flare pen, the technical pen, the ribbon: their ends are cut straight, and on a closed line they lie on each other
     ['flare', 'technical', 'ribbon', 'stencil', 'kufic'].forEach((id) => {
