@@ -107,8 +107,17 @@ export const layersOf = (g) => {
 const layerOf = (g, id) => layersOf(g).find(l => l.id === id) || null;
 /** Where an ink layer's contours are in `glyph.contours`: { start, end } (end not included). Null for any other layer. */
 export const activeRun = (g, id) => { const l = layerOf(g, id); return l?.kind === 'ink' ? { start: l.start, end: l.end } : null; };
-/** The contours drawn in a layer: an ink layer's run, a sketch's own. */
-export const inkOf = (g, id) => { const l = layerOf(g, id); return l?.kind === 'ink' ? g.contours.slice(l.start, l.end) : l?.kind === 'sketch' ? l.contours : []; };
+/**
+ * The contours drawn in a layer: an ink layer's run, a sketch's own. `master`: the run as another master draws it
+ * (all of that master's contours when it has another number of them: there the glyph is one layer).
+ */
+export const inkOf = (g, id, { master = null } = {}) => {
+  const l = layerOf(g, id);
+  if (l?.kind !== 'ink') return l?.kind === 'sketch' ? l.contours : [];
+  const own = master ? metaOf(g).masters?.[master] : null;
+  if (!own || !Array.isArray(own.contours)) return g.contours.slice(l.start, l.end);
+  return own.contours.length === g.contours.length ? own.contours.slice(l.start, l.end) : own.contours;
+};
 /** The ink layer a contour of `glyph.contours` belongs to. */
 export const layerAt = (g, ci) => layersOf(g).find(l => l.kind === 'ink' && ci >= l.start && ci < l.end) || null;
 /** Whether a layer can be drawn in and changed: shown, not locked, ink or sketch. */

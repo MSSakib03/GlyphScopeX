@@ -204,6 +204,7 @@ describe('layers: the contours of a layer', () => {
 
   it('with another master in view the edit is made there, and a new or erased contour in every master', () => {
     const g = three(two); const there = g.meta.masters.Bold.contours;
+    expect(inkOf(g, 'i3', { master: 'Bold' })).toEqual([there[3], there[4]]); expect(inkOf(g, 'i3', { master: 'Light' })).toEqual([B[3], B[4]]);
     const wider = shift(there[2], 40);
     const g1 = setContoursOfLayer(g, 'i2', [wider], { master: 'Bold' });
     expect(g1.contours).toBe(g.contours); expect(g1.meta.masters.Bold.contours[2]).toBe(wider); expect(g1.meta.masters.Bold.contours[3]).toBe(there[3]);
@@ -215,6 +216,7 @@ describe('layers: the contours of a layer', () => {
     const odd = { ...g, meta: { ...g.meta, masters: { Bold: { contours: [B[5]], advance: 700 } } } };
     const parts = { ...g, meta: { ...g.meta, masters: { Bold: { contours: [], advance: 700, parts: [{ dx: 0, dy: 0 }] } } } };
     expect(setContoursOfLayer(parts, 'i2', [B[4]], { master: 'Bold' })).toBe(parts);
+    expect(inkOf(odd, 'i2', { master: 'Bold' })).toEqual([B[5]]);
     const o1 = setContoursOfLayer(odd, 'i2', [B[4]], { master: 'Bold' });
     expect(o1.meta.masters.Bold.contours).toEqual([B[4]]); expect(o1.contours).toBe(odd.contours); expect(o1.meta.layers).toBe(odd.meta.layers);
   });
