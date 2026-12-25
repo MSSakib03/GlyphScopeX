@@ -21,7 +21,7 @@ export const TraceShell = ({ title, closeLabel, onClose, onEnter, footer, childr
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-stretch sm:items-start justify-center sm:pt-[3vh] sm:px-3" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <DialogPanel role="dialog" aria-modal="true" aria-label={title} data-trace-dialog={name} onKeyDown={onKey}
-        className="w-full sm:max-w-5xl h-[100dvh] sm:h-auto sm:max-h-[94dvh] flex flex-col bg-white dark:bg-gray-900 sm:rounded-xl sm:border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
+        className="w-full sm:max-w-5xl 2xl:max-w-6xl h-[100dvh] sm:h-auto sm:max-h-[94dvh] flex flex-col bg-white dark:bg-gray-900 sm:rounded-xl sm:border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
         <div className="flex items-center pl-4 pr-1 h-12 border-b border-gray-100 dark:border-gray-800 shrink-0">
           <h2 className="flex-1 min-w-0 truncate text-sm font-semibold text-gray-900 dark:text-white">{title}</h2>
           <button type="button" onClick={onClose} aria-label={closeLabel} className="w-10 h-10 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={18} /></button>

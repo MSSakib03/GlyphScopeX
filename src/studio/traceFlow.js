@@ -65,7 +65,7 @@ export const cornersFit = (c) => {
 };
 
 /** How far to turn a picture so that its writing lies level, from what the engine found (degrees, one decimal; 0 when it is level enough or unsure). */
-export const turnFor = (look) => (look && Math.abs(look.angle) >= 0.15 && (look.sure ?? 1) > 0.2 ? Math.round(-look.angle * 10) / 10 || 0 : 0);
+export const turnFor = (look) => (look && Math.abs(look.angle) >= 0.3 && (look.sure ?? 1) > 0.2 ? Math.round(-look.angle * 10) / 10 || 0 : 0);
 
 /**
  * Where a cut of the prepared picture stands in the glyph when the picture itself is placed there already

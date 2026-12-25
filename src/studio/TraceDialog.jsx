@@ -209,7 +209,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-          <div className="relative h-[36dvh] md:h-auto md:min-h-[26rem] md:flex-1 min-w-0 shrink-0 md:shrink bg-gray-100 dark:bg-gray-950 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800">
+          <div className="relative h-[36dvh] md:h-auto md:min-h-[min(36rem,62dvh)] md:flex-1 min-w-0 shrink-0 md:shrink bg-gray-100 dark:bg-gray-950 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800">
             {pull && image ? (
               <PictureStage pic={image} label={t('The picture as it came, with the four corners to put on the paper')}>
                 {s => <CornerHandles w={image.width} h={image.height} s={s} corners={pull} onChange={setPull} names={cornerNames} />}

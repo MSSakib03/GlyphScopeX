@@ -282,7 +282,7 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
   return (
     <TraceShell name="sheet" title={reviewing ? t('Check the letters') : t('Trace a sheet of letters')} closeLabel={t('Close')} onClose={() => { if (!work) onClose(); }} onEnter={reviewing ? place : toReview} footer={footer}>
       <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-        <div className={cn('relative md:h-auto md:min-h-[26rem] md:flex-1 min-w-0 shrink-0 md:shrink bg-gray-100 dark:bg-gray-950 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800', reviewing ? 'h-[46dvh]' : 'h-[30dvh]')}
+        <div className={cn('relative md:h-auto md:min-h-[min(36rem,62dvh)] md:flex-1 min-w-0 shrink-0 md:shrink bg-gray-100 dark:bg-gray-950 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800', reviewing ? 'h-[46dvh]' : 'h-[30dvh]')}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); load(e.dataTransfer.files?.[0]); }}>
           {prep ? (
             <PictureStage pic={{ data: prep.grey, width: prep.width, height: prep.height }} label={t('The sheet, with a box round each letter')} pad={24} html={labels}>{drawing}</PictureStage>
