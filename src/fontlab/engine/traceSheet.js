@@ -13,6 +13,7 @@ import { traceCentre } from './traceCentre';
 
 const median = (list) => { if (!list.length) return 0; const s = [...list].sort((a, b) => a - b); return s[s.length >> 1]; };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 // --- the text ----------------------------------------------------------------------------------
 
@@ -397,38 +398,51 @@ export const cutBox = (found, box, { pad = 2, grey = null } = {}) => {
 export const placeOf = (box, cut, scale) => ({ x: (box.left - (box.x0 - cut.x)) * scale, y: (box.base - (cut.y + cut.height)) * scale, width: cut.width * scale, height: cut.height * scale });
 
 /**
- * A whole page: made ready, the letters found, given to the text, cut out and traced.
- * @param {{ data, width, height }} image
+ * The letters of a picture that is ready (from preparePicture: its mask, and its grey for an edge
+ * finer than a pixel): found, given to the text, cut out and traced. For the steps of a dialog,
+ * where the picture is made ready once and the text or the tracing changes after.
+ * @param {{ mask, grey, width, height, level }} prep
  * @param {object} o
- *   text: what is on the page (see lettersOf);  rtl;  prepare: options of preparePicture;
+ *   text: what is on the page (see lettersOf);  whole: see lettersOf;  rtl;
  *   trace: 'outline' | 'centre' | false;  smooth: 0..3 for the outline;
  *   unitsPerPixel: font units for a pixel: a number, or (row) => number (default: `bodyUnits` over the row's height);
  *   bodyUnits: the font's height for a row's body, baseline to the most common top (default 500);
- *   cuts: keep each letter's cut-out mask in the answer (default true);  keep: also the prepared grey picture;
- *   onProgress({ step: 'prepare' | 'find' | 'trace', done, total })
- * @returns {object} what assignLetters gives, each box also with { contours | strokes, advance, lsb, scale, cut: { mask, width, height, x, y } },
- *   and prep: { width, height, mask, angle, sure, level, quality, back, x, y }, ms: { prepare, find, trace }
+ *   cuts: keep each letter's cut-out mask in the answer (default true);
+ *   onProgress({ step: 'find' | 'trace', done, total })
+ * @returns {object} what assignLetters gives without `labels`, each box also with { contours | strokes,
+ *   advance, lsb, scale (font units), cut: { mask, width, height, x, y } }, and ms: { find, trace }
  */
-export const traceSheet = (image, { text = '', rtl = false, prepare = {}, trace = 'outline', smooth = 1, unitsPerPixel = null, bodyUnits = 500, cuts = true, keep = false, onProgress = null } = {}) => {
-  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+export const sheetFrom = (prep, { text = '', whole = null, rtl = false, trace = 'outline', smooth = 1, unitsPerPixel = null, bodyUnits = 500, cuts = true, onProgress = null } = {}) => {
   const tell = (step, done, total) => { if (onProgress) onProgress({ step, done, total }); };
-  const t0 = now(); tell('prepare', 0, 1);
-  const prep = preparePicture(image, prepare);
   const t1 = now(); tell('find', 0, 1);
   const found = findLetters(prep.mask, prep.width, prep.height, { rtl });
-  const sheet = assignLetters(found, text);
+  const sheet = assignLetters(found, typeof text === 'string' ? lettersOf(text, { whole }) : text);
   const t2 = now(); const total = sheet.boxes.length; tell('trace', 0, total);
   sheet.boxes.forEach((box, i) => {
     const row = sheet.rows[box.row];
     const scale = typeof unitsPerPixel === 'function' ? unitsPerPixel(row) : unitsPerPixel || bodyUnits / Math.max(1, row.height);
-    const cut = cutBox(found, box, { pad: 2, grey: prep.grey }); const place = placeOf(box, cut, scale);
+    const cut = cutBox(found, box, { pad: 2, grey: prep.grey || null }); const place = placeOf(box, cut, scale);
     box.scale = scale; box.lsb = box.left * scale; box.advance = (box.left + (box.x1 - box.x0) + box.right) * scale;
-    if (trace === 'outline') box.contours = traceOutline(cut.mask, cut.width, cut.height, place, { grey: cut.grey, level: prep.level, smooth });
+    if (trace === 'outline') box.contours = traceOutline(cut.mask, cut.width, cut.height, place, { grey: cut.grey, level: prep.level ?? 128, smooth });
     else if (trace === 'centre') box.strokes = traceCentre(cut.mask, cut.width, cut.height, { place });
     if (cuts) box.cut = { mask: cut.mask, width: cut.width, height: cut.height, x: cut.x, y: cut.y };
     tell('trace', i + 1, total);
   });
-  const t3 = now();
   delete sheet.labels;
-  return { ...sheet, prep: { width: prep.width, height: prep.height, mask: prep.mask, grey: keep ? prep.grey : null, angle: prep.angle, sure: prep.sure, level: prep.level, quality: prep.quality, back: prep.back, x: prep.x, y: prep.y }, ms: { prepare: t1 - t0, find: t2 - t1, trace: t3 - t2 } };
+  return { ...sheet, ms: { find: t2 - t1, trace: now() - t2 } };
+};
+
+/**
+ * A whole page from the picture as it came: made ready (straightened, the light made even, ink
+ * told from paper), then as sheetFrom.
+ * @param {{ data, width, height }} image
+ * @param {object} o  the options of sheetFrom, and  prepare: options of preparePicture;
+ *   keep: also give the prepared grey picture;  onProgress also tells { step: 'prepare' }
+ * @returns {object} as sheetFrom, and prep: { width, height, mask, grey (with `keep`), angle, sure, level, quality, back, x, y }, ms: { prepare, find, trace }
+ */
+export const traceSheet = (image, { prepare = {}, keep = false, ...o } = {}) => {
+  const t0 = now(); if (o.onProgress) o.onProgress({ step: 'prepare', done: 0, total: 1 });
+  const prep = preparePicture(image, prepare); const t1 = now();
+  const sheet = sheetFrom(prep, o);
+  return { ...sheet, prep: { width: prep.width, height: prep.height, mask: prep.mask, grey: keep ? prep.grey : null, angle: prep.angle, sure: prep.sure, level: prep.level, quality: prep.quality, back: prep.back, x: prep.x, y: prep.y }, ms: { prepare: t1 - t0, ...sheet.ms } };
 };
