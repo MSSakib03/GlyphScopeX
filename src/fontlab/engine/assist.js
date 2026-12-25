@@ -366,6 +366,24 @@ export const isHeld = (pts, now, { ms = 500, px = 5, scale = 1 } = {}) => {
   // the finger that rests sends nothing: the time runs on from the first place there; a dot that never moved is no line
   return i > 0 && now - (pts[i].t ?? now) >= ms;
 };
+/**
+ * Whether the hand rests at the end of its line, told from what the pointer itself said and not from when
+ * the page got round to it. A page that is busy hears of a moving hand late and in bursts: the newest place
+ * it knows is then old though the hand never stopped. So the page must also have looked, on time and
+ * without a new place, for `quiet` ms: had the hand moved, its places would have come in between.
+ * @param pts    the places of the line with their own time `t` (the event's)
+ * @param looks  [{ at, n }] when the page looked (same clock) and how many places it had then, oldest first
+ * @param o      ms, px, scale: as `isHeld`; beat: how far apart the looks are meant to be; late: how much later one may come
+ */
+export const restsAt = (pts, looks, { ms = 500, px = 5, scale = 1, beat = 80, late = 60, quiet = 200 } = {}) => {
+  const now = looks[looks.length - 1]; if (!now || now.n !== pts.length || !isHeld(pts, now.at, { ms, px, scale })) return false;
+  for (let i = looks.length - 1; i > 0; i--) {
+    const a = looks[i - 1]; const b = looks[i];
+    if (a.n !== pts.length || b.at - a.at > beat + late) return false; // a place came in between, or the page was held up
+    if (now.at - a.at >= quiet) return true;
+  }
+  return false;
+};
 /** The figure with the place the finger took hold of (`from`) now at `to`: a line turns about its beginning, a round grows and turns about its middle. */
 export const dragFigure = (f, from, to, { size = true, turn = true } = {}) => {
   if (f.kind === 'line') return { ...f, b: { x: f.b.x + to.x - from.x, y: f.b.y + to.y - from.y } };

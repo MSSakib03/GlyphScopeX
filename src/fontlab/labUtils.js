@@ -84,11 +84,15 @@ export const useCompiledFont = (project, delay = 250) => {
         // the browser may refuse the file as it came, and take it written anew
         try { await face.load(); } catch (err) { if (!fileOf(project)) throw err; files.delete(project); buffer = await shownFont(project); face = new FontFace(family, buffer); await face.load(); }
         if (cancelled) return;
-        document.fonts.add(face);
-        const old = faceRef.current;
-        faceRef.current = face;
-        setState({ family, buffer, error: null });
-        if (old) setTimeout(() => document.fonts.delete(old), 1000);
+        // taken over when the hand rests: it draws the whole window again, and a stroke begun meanwhile would stumble over that
+        calm = afterGesture(() => {
+          if (cancelled) return;
+          document.fonts.add(face);
+          const old = faceRef.current;
+          faceRef.current = face;
+          setState({ family, buffer, error: null });
+          if (old) setTimeout(() => document.fonts.delete(old), 1000);
+        });
       } catch (err) {
         if (!cancelled) setState(s => ({ ...s, error: err?.message || String(err) }));
       }
