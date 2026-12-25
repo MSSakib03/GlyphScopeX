@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   layersOf, activeRun, inkOf, layerAt, canDrawOn, shownContours, pickable, newLayers, onGlyph,
   addLayer, removeLayer, setLayer, renameLayer, moveLayer, duplicateLayer, setContoursOfLayer, copyLayerFromMaster,
-  exportContours, forExport, mergeLayers, flattenLayers, sendToSketch, useAsInk, copyLayerTo,
+  exportContours, forExport, layersNeedShapes, mergeLayers, flattenLayers, sendToSketch, useAsInk, copyLayerTo,
   followLayersIn, followLayers, layersLost, layersOfStep, layerOfStep, restoreLayer, SKETCH_OPACITY,
 } from '../src/fontlab/engine/layers.js';
 import { mendLayers, packContour } from '../src/fontlab/engine/source.js';
@@ -243,7 +243,8 @@ describe('layers: together', () => {
   });
 
   it('gives the project as the font is made from it', () => {
-    const plain = project(three(two)); expect(forExport(plain, { subtract })).toBe(plain);
+    const plain = project(three(two)); expect(forExport(plain, { subtract })).toBe(plain); expect(layersNeedShapes(plain)).toBe(false);
+    expect(layersNeedShapes(project(setLayer(three(), 'i2', { mode: 'cut' })))).toBe(true); expect(layersNeedShapes(project(setLayer(three(), 'i2', { mode: 'cut', out: false })))).toBe(false);
     const p = project(setLayer(three(two), 'i2', { out: false }), glyph([B[0]]));
     const q = forExport(p);
     expect(xs(q.glyphs[0])).toEqual([0, 200, 600, 800]); expect(q.glyphs[0].meta.layers).toBeUndefined(); expect(q.glyphs[0].meta.masters.Bold.contours.map(c => c[0].x)).toEqual([7, 207, 607, 807]);

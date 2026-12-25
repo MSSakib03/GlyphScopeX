@@ -390,6 +390,9 @@ export const exportContours = (g, ops = {}) => {
   return ink.every(l => l.out && l.mode === 'add') ? g.contours : fold(g.contours, ink.filter(l => l.out), ops);
 };
 
+/** Whether a project has a layer that is cut out or kept: then `forExport` needs `subtract` and `intersect` (the shape tools must have loaded). */
+export const layersNeedShapes = (p) => p.glyphs.some(g => !g.removed && Array.isArray(g.meta?.layers) && g.meta.layers.some(l => l?.kind === 'ink' && l.out !== false && (l.mode === 'cut' || l.mode === 'keep')));
+
 /**
  * The project as the font is made from it: a glyph with layers that are cut out, kept or left out of the font has
  * the outline of `exportContours` (in each master that fits) and no layers. The project itself when there is none.
