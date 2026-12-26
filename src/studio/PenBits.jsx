@@ -3,7 +3,7 @@
 // keys do elsewhere: take a point back, close the shape, leave it as it is.
 
 import React from 'react';
-import { Check, CornerDownLeft, Undo2 } from 'lucide-react';
+import { Check, CornerDownLeft, Undo2, X } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { useLive } from './liveStore';
@@ -66,6 +66,28 @@ export const PenChip = ({ last, size, top = 0, busy, touch, points, canClose, on
       )}
       <button type="button" className={cn(btn, 'text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800')} onClick={onClose} disabled={!canClose} title={t('Close the shape: Enter, or a click on the first point')}><CornerDownLeft size={touch ? 15 : 13} />{t('Close')}</button>
       <button type="button" className={cn(btn, 'bg-brand-600 text-white hover:bg-brand-700')} onClick={onDone} disabled={points < 2} title={t('Leave the shape as it is: Esc')}><Check size={touch ? 15 : 13} />{t('Done')}</button>
+    </div>
+  );
+};
+
+/**
+ * "Simplify": a slider from true to the shape to as few points as can be, the count of points before and after
+ * beside it while the canvas shows what would be left. Nothing is changed until Apply.
+ * @param before, after  points on the curve now, and as the slider's place would leave them
+ */
+export const SimplifyStrip = ({ amount, before, after, size, touch, onAmount, onApply, onCancel }) => {
+  const t = useT(); const wide = Math.min(size.w - 12, touch ? 348 : 430); const stop = (e) => e.stopPropagation();
+  const btn = cn('flex items-center justify-center gap-1 rounded-md font-medium shrink-0', touch ? 'h-10 px-3 text-xs' : 'h-7 px-2 text-[11px]');
+  return (
+    <div data-simplify className="absolute z-20 flex flex-wrap items-center gap-x-2 gap-y-1 p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 shadow-md"
+      style={{ left: Math.max(6, (size.w - wide) / 2), width: wide, bottom: touch ? 16 : 12 }} onPointerDown={stop} onPointerUp={stop} onMouseDown={stop} onClick={stop} onDoubleClick={stop} onContextMenu={stop} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } else if (e.key === 'Enter') { e.stopPropagation(); onApply(); } }} role="group" aria-label={t('Simplify')}>
+      <span className="text-[11px] font-medium text-gray-700 dark:text-gray-200 shrink-0">{t('Simplify')}</span>
+      <input type="range" min={0} max={100} value={amount} autoFocus onChange={(e) => onAmount(Number(e.target.value))} aria-label={t('How far the shape may give')} title={t('To the left the shape is kept exactly; to the right it gives a little for fewer points')} className={cn('flex-1 min-w-24 accent-brand-600', touch && 'h-10')} />
+      <span data-simplify-count className="text-[11px] tabular-nums text-gray-600 dark:text-gray-300 shrink-0" aria-live="polite">{t('{a} → {b} points', { a: before, b: after })}</span>
+      <span className="flex items-center gap-1 ml-auto">
+        <button type="button" className={cn(btn, 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')} onClick={onCancel} title="Esc"><X size={13} />{t('Cancel')}</button>
+        <button type="button" className={cn(btn, 'bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40')} onClick={onApply} disabled={after >= before}><Check size={13} />{t('Apply')}</button>
+      </span>
     </div>
   );
 };

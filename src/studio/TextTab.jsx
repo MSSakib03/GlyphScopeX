@@ -16,8 +16,8 @@ import { cn } from '../utils/utils';
 import { resolveContours, inkBounds } from '../fontlab/engine/project';
 import { setOutline, setSpacing } from '../fontlab/engine/edits';
 import { contoursToPath, reverseContour, exactBounds } from '../fontlab/engine/outline';
-import { allKeys, boundsOfKeys, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, explicitImplied, toggleCurves, deletePoints, keepSmooth } from '../fontlab/editorOps';
-import { setPointType, knifeCut, fitFreehand, snapTo, rapidContour, meshWarp, meshNodes } from '../fontlab/engine/drawTools';
+import { allKeys, boundsOfKeys, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, explicitImplied, toggleCurves, keepSmooth } from '../fontlab/editorOps';
+import { knifeCut, fitFreehand, snapTo, rapidContour, meshWarp, meshNodes } from '../fontlab/engine/drawTools';
 import { lineHits, setStartPoint } from '../fontlab/engine/contourOps';
 import { kernFor, setKern } from '../fontlab/engine/kerning';
 import { loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
@@ -26,8 +26,8 @@ import { lifts } from './lifts';
 import { brushOf, handOf, rememberBrush } from '../fontlab/engine/brushes';
 import { penOn, penStart, penAdd, penPull, penShift, penSharp, penBack, penClose, penNext, levelHandle } from '../fontlab/engine/penTool';
 import { couldBeEasy, easyAdd, easyBack, easyClose, easyDone, easyInsert, easyMove, easyOn, easyRemove, easyStart, easyTurn, knotsOf, penModeOf, stillEasy } from './easyPenTool';
-import { addPointAt, cubicOnly, nearestOnOutline, removePoints, togglePointAt } from './pointEdits';
-import { EasyPreview, PenChip } from './PenBits';
+import { addPointAt, bendStretch, cubicOnly, nearestOnOutline, pointsMeant, removePoints, simplifyOutline, slidePoint, togglePointAt } from './pointEdits';
+import { EasyPreview, PenChip, SimplifyStrip } from './PenBits';
 import { addKnot, addPiece, bendStroke, changePieces, livePieces, openLine, pieceNow, removePiece, shapesOf, strokeKnots, strokePiece } from '../fontlab/engine/live';
 import { StrokeGhost, StrokeLayer } from './StrokeHandles';
 import { HANDLE_OFF, evenWidth, handlesOf, restyled, takesWidths, widenAt, widthMarks, widthsSet } from './strokeWidth';
@@ -199,7 +199,7 @@ const MeasureNotes = ({ at, X, Y }) => {
 };
 const LoupeAt = ({ at, shown, ...rest }) => { const c = useLive(at); return c?.touch && shown() ? <Loupe at={c} {...rest} /> : null; };
 
-const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active, onDisplay, onPlaceImage, onImageFile, onTrace, tracing, onTool, onMode, onSheet, onConjunct, onOpenGlyph, onStep, onZoom, zoomTo, focusText, onTextFocused, base, upNext, stemsOf, endDrawing, onSay, onMarks = null, aids = AIDS, onAids = () => {}, fits = null, layerPick = null, picPick = null, applyMain = null, master = null, statusSlot = null }) => {
+const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active, onDisplay, onPlaceImage, onImageFile, onTrace, tracing, onTool, onMode, onSheet, onConjunct, onOpenGlyph, onStep, onZoom, zoomTo, focusText, onTextFocused, base, upNext, stemsOf, canvasDo, onCommand, endDrawing, onSay, onMarks = null, aids = AIDS, onAids = () => {}, fits = null, layerPick = null, picPick = null, applyMain = null, master = null, statusSlot = null }) => {
   const tr = useT();
   const g = current !== null ? project.glyphs[current] : null;
   // Layers (layers.js): the one in hand takes what the tools draw; what is hidden is not drawn, what is hidden or locked is not taken hold of.
@@ -300,7 +300,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     applyNow.current((p) => outlineEdit(p, current, (cs, vg) => (cs[old.ci] ? penDone(cs, old, runInHand(vg, layerPick)).contours : null), { master, hand: layerPick }), stepName('Ended an unfinished contour'));
   }, [current, master, layerPick, penNow, setPen]); // eslint-disable-line react-hooks/exhaustive-deps -- (the pen ends with the layer it drew in, too)
   useEffect(() => {
-    setDraft(null); setPen(null); setRapid(null); setStem(null); setMenu(null); setStemPick(null); setStemHover(null);
+    setDraft(null); setPen(null); setRapid(null); setStem(null); setMenu(null); setStemPick(null); setStemHover(null); setSimplify(null);
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setLine(null); setAgain(false); }, [current, tool, mode, setLine]);
 
@@ -880,12 +880,22 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         if (e.shiftKey) { sel = new Set(pointSel); if (sel.has(key)) sel.delete(key); else sel.add(key); }
         else if (!pointSel.has(key)) sel = new Set([key]);
         setPointSel(sel);
+        // Alt on a point of the curve (or "Slide along the curve" chosen for it): it slides along its own curve
+        const [kc, kp] = parseKey(key); const sliding = tool === 'points' && (e.altKey || slideArm.current === key) && g.contours[kc]?.[kp]?.on && cubicOnly(g.contours[kc]);
+        slideArm.current = null;
+        if (sliding) { setPointSel(new Set([key])); drag.current = { kind: 'slide', start: L, ci: kc, pi: kp, base: g.contours, key }; return; }
         const moving = e.altKey ? new Set([...sel].filter(k => !g.contours[parseKey(k)[0]]?.[parseKey(k)[1]]?.on)) : movingSet(contours, sel);
         drag.current = { kind: 'points', start: L, keys: moving, base: contours, anchor: g.contours[parseKey(key)[0]][parseKey(key)[1]] };
         return;
       }
       // on the outline: Select picks the whole contour, Points the segment's two ends
       const near = contours.length ? nearestSegment(masked(contours, toolSet), L.gx, L.gy) : null;
+      // Contour: a curve is bent by a drag on the curve itself; Alt pulls a curve out of a straight stretch (a click with Alt: as it was, the stretch gets handles)
+      const bend = tool === 'points' && near && near.dist * s <= HIT && !e.shiftKey && (near.seg.kind !== 'line' || e.altKey) ? nearestOnOutline(g.contours, { x: L.gx, y: L.gy }, HIT / s + 1, new Set([near.ci])) : null;
+      if (bend) {
+        const ends = new Set([near.seg.pts[0], near.seg.pts[near.seg.pts.length - 1]].map(pi => keyOf(near.ci, pi))); setPointSel(ends);
+        drag.current = { kind: 'curve', start: L, ...bend, base: g.contours, near: near.seg.kind === 'line' ? near : null }; return;
+      }
       if (near && near.dist * s <= HIT && e.altKey && tool === 'points' && near.seg.kind === 'line') { bendSegment(near); return; }
       if (near && near.dist * s <= HIT) {
         const raw = contours[near.ci];
@@ -1231,6 +1241,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       setDraft(meshWarp(d.base, pointSel.size > 1 ? movingSet(d.base, pointSel) : null, warpBox, nodes));
       return;
     }
+    if (d.kind === 'curve' || d.kind === 'slide') {
+      if (!d.far && Math.hypot(L.sx - d.start.sx, L.sy - d.start.sy) < (L.touch ? 8 : 3)) return;
+      d.far = true;
+      if (d.kind === 'curve') { const next = bendStretch(d.base, d.ci, d.i, d.t, L.gx - d.start.gx, L.gy - d.start.gy); if (next) setDraft(next); return; }
+      const res = slidePoint(d.base, d.ci, d.pi, { x: L.gx, y: L.gy }); if (res) { d.to = res.key; setDraft(res.contours); }
+      return;
+    }
     if (d.kind === 'knot') {
       // a finger always slips a little, a mouse hardly: only a clear drag means one. The knot in hand follows it, the one just set as well
       if (!d.far && Math.hypot(L.sx - d.start.sx, L.sy - d.start.sy) < (L.touch ? (d.fresh ? 16 : 8) : 4)) return;
@@ -1325,6 +1342,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       return;
     }
     if (d.kind === 'ruler') { rulerDone(); return; }
+    if (d.kind === 'curve') {
+      const made = draftNow.current;
+      if (made) { setPointSel(sel => pickAgain(d.base, made, sel)); commitOutline(made, d.near ? 'Pulled a curve out of a line' : 'Bent a curve'); } else if (d.near) bendSegment(d.near);
+      return;
+    }
+    if (d.kind === 'slide') { const made = draftNow.current; if (made) { setPointSel(new Set([d.to || d.key])); commitOutline(made, 'Slid a point along its curve'); } return; }
     if (d.kind === 'knot') { const made = draftNow.current; if (made) commitOutline(made, d.fresh ? 'Drew with the pen' : 'Moved a point'); else if (penNow.current) setPen({ ...penNow.current, pick: d.i }); return; }
     if (d.kind === 'width') { const { next } = d; if (next && next !== d.item) restroke(it => (it.id === next.id ? next : it), 'Changed a stroke’s width').then(() => setBent(null)); else setBent(null); return; }
     if (d.kind === 'bend') { if (d.next) { const { next } = d; restroke(it => (it.id === next.id ? next : it), d.k >= 0 ? 'Bent a stroke' : 'Moved a stroke').then(() => setBent(null)); } return; }
@@ -1452,30 +1475,36 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const key = g.components?.length ? null : pointAt(L);
     const near = !key && !g.components?.length && contours.length ? nearestSegment(masked(contours, pick), L.gx, L.gy) : null;
     const onSeg = near && near.dist * s <= HIT;
-    let rows = [];
+    let rows = []; const cmd = (label, id, off = false) => [label, () => onCommand?.(id), off];
     if (key) {
       const [ci, pi] = parseKey(key); const p = g.contours[ci][pi];
-      const sel = pointSel.has(key) ? pointSel : new Set([key]);
+      const sel = pointSel.has(key) ? pointSel : new Set([key]); const n = [...sel].filter(k => g.contours[parseKey(k)[0]]?.[parseKey(k)[1]]?.on).length;
       setPointSel(sel);
       rows = [
-        ...(p.on ? [[p.smooth ? 'Make it a corner' : 'Make it smooth', () => commitOutline(setPointType(g.contours, sel, !p.smooth), p.smooth ? 'Made a corner' : 'Made a smooth point')],
-          ['Start the contour here', () => { setPointSel(new Set()); commitOutline(setStartPoint(g.contours, new Set([key])), 'Set the start point'); }]] : []),
-        [p.on ? 'Delete the point' : 'Remove the handles', () => { setPointSel(new Set()); commitOutline(deletePoints(g.contours, sel), 'Deleted points'); }], '-',
+        ...(p.on ? [n > 1 ? cmd(p.smooth ? 'Make them corners' : 'Make them smooth', p.smooth ? 'corner' : 'smooth') : [p.smooth ? 'Make it a corner' : 'Make it smooth', () => turnPoint(key)],
+          ...(n === 1 && cubicOnly(g.contours[ci]) ? [['Slide along the curve', () => canvasDo?.current?.slide(key)]] : []),
+          ...(n === 1 ? [['Start the contour here', () => { setPointSel(new Set()); commitOutline(setStartPoint(g.contours, new Set([key])), 'Set the start point'); }]] : [])] : []),
+        [!p.on ? 'Remove the handles' : n > 1 ? 'Delete the points, keep the curve' : 'Delete the point, keep the curve', () => removeKept(sel)],
+        ...(n === 2 ? [cmd('Split the shape between the two', 'split')] : []),
+        ...(n === 4 ? [cmd('Join the two shapes here', 'join-shapes')] : []),
+        ...(n > 1 ? ['-', cmd('Align left', 'align-left'), cmd('Align right', 'align-right'), cmd('Align top', 'align-top'), cmd('Align bottom', 'align-bottom'), cmd('Space evenly', 'distribute', n < 3)] : []),
+        '-', cmd('Harmonise curves', 'harmonize'), cmd('Rounder curves', 'rounder'), cmd('Squarer curves', 'squarer'), '-',
       ];
     } else if (onSeg) {
       rows = [
-        ['Add a point here', () => { const res = insertPoint(g.contours, near.ci, near.seg, near.t); setPointSel(new Set([res.key])); commitOutline(res.contours, 'Added a point'); }],
+        ['Add a point here', () => { if (!addOnOutline(L)) { const res = insertPoint(g.contours, near.ci, near.seg, near.t); setPointSel(new Set([res.key])); commitOutline(res.contours, 'Added a point'); } }],
         [near.seg.kind === 'line' ? 'Make it a curve' : 'Make it straight', () => bendSegment(near)],
         ['Select the contour', () => setPointSel(new Set(g.contours[near.ci].map((_, pi) => keyOf(near.ci, pi))))],
         ['Reverse the contour', () => { const next = g.contours.map((c, i) => (i === near.ci ? reverseContour(c) : c)); setPointSel(pickAgain(g.contours, next, pointSel)); commitOutline(next, 'Reversed'); }],
+        '-', cmd('Simplify…', 'simplify'), cmd('Tidy the curves', 'tidy'), cmd('Add points at extremes', 'extremes'), cmd('Harmonise curves', 'harmonize'), '-',
         ['Delete the contour', () => { setPointSel(new Set()); commitOutline(g.contours.filter((_, i) => i !== near.ci), 'Deleted a shape'); }], '-',
       ];
     }
     rows.push(['Select all', () => setPointSel(keysIn(g.contours, pick)), !g.contours.length],
       ['Level guide here', () => addGuide({ y: r(L.gy) })], ['Upright guide here', () => addGuide({ x: r(L.gx) })], '-',
       ['Ways to draw…', () => setWays({ gid: current, open: true })], ['Upload a picture', () => onPlaceImage?.()], ['Fit in the window', fitNow]);
-    const tall = rows.length * 31;
-    setMenu({ x: Math.min(L.sx, size.w - 215), y: Math.max(4, Math.min(L.sy, size.h - tall)), rows, held: L.touch });
+    const tall = rows.reduce((h, row) => h + (row === '-' ? 9 : L.touch ? 40 : 32), 12);
+    setMenu({ x: Math.max(4, Math.min(L.sx, size.w - 246)), y: Math.max(4, Math.min(L.sy, size.h - tall)), rows, held: L.touch, tall: size.h - 8 });
   };
   const closeRapid = (pts) => {
     setRapid(null);
@@ -1554,6 +1583,25 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     setDraft(res.contours); setPen(res.pen); setPointSel(new Set([keyOf(res.pen.ci, 0)]));
     drag.current = { kind: 'pen', start: L, pen: res.pen, at: 0, inIndex: null, base: res.contours };
   };
+  const slideArm = useRef(null); // the point "Slide along the curve" was chosen for: the next drag on it slides it (a finger has no Alt)
+  const [simplify, setSimplify] = useState(null); // "Simplify" as it stands: { amount, sel, before, after }
+  const simplified = (amount, sel) => simplifyOutline(g.contours, sel, amount, { upm: project.upm, set: grown ? null : pick });
+  const simplifyTo = (amount, sel = simplify?.sel || null) => { const res = simplified(amount, sel); setDraft(res.contours === g.contours ? null : res.contours); setSimplify({ amount, sel, before: res.before, after: res.after }); };
+  const simplifyEnd = (keep) => {
+    const now = simplify; setSimplify(null); if (!now || !g) { setDraft(null); return; }
+    if (!keep) { setDraft(null); return; }
+    const res = simplified(now.amount, now.sel); if (res.contours === g.contours) { setDraft(null); return; }
+    setPointSel(new Set()); setTab({ simplify: now.amount }); commitOutline(res.contours, 'Simplified'); toast.success(tr('{a} → {b} points', { a: res.before, b: res.after }), { id: 'simplified' });
+  };
+  // what the menus of the window ask of the canvas
+  useEffect(() => {
+    if (!canvasDo) return undefined;
+    canvasDo.current = {
+      simplify: () => { if (!g || !pointsMeant(g.contours, pointSel.size ? pointSel : null, grown ? null : pick)) return false; simplifyTo(tab.simplify ?? 30, pointSel.size ? pointSel : null); return true; },
+      slide: (key) => { slideArm.current = key; toast(tr('Drag the point: it slides along its curve.'), { id: 'slide' }); },
+    };
+    return () => { canvasDo.current = null; };
+  });
   const justAdded = useRef(null); // the point a click put on the outline, and when: the second click of a double click does not turn it
   /** A point added where the pointer lies on the outline (the shape stays); false when it lies on none. */
   const addOnOutline = (L, set = pick) => {
@@ -2282,6 +2330,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             points={c.filter(q => q.on).length} canClose={pen.easy ? knots.length > 2 : c.filter(q => q.on).length > 2 || (c.length > 2 && c.some(q => !q.on)) || (c.length > 1 && !!pen.handle)} onBack={penUndoPoint} onClose={() => penFinish()} onDone={endPen}
             corner={knots ? !!knots[Math.min(pen.pick ?? Infinity, knots.length - 1)]?.corner : null} onCorner={easyCorner} />;
         })()}
+        {simplify && mode === 'draw' && <SimplifyStrip {...simplify} size={size} touch={phone || coarse} onAmount={(v) => simplifyTo(v)} onApply={() => simplifyEnd(true)} onCancel={() => simplifyEnd(false)} />}
         {menu && <CanvasMenu {...menu} onClose={() => setMenu(null)} />}
         {!layout.length && <p className="absolute inset-0 flex items-center justify-center text-sm text-gray-500 dark:text-gray-400 pointer-events-none">{tr('Type some text above, or pick a glyph in the font map.')}</p>}
       </div>

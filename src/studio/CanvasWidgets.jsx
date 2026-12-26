@@ -149,7 +149,7 @@ export const StartCard = ({ sheet = false, tool, drawn, hasPicture, onBrush, onD
 };
 
 /** The right-click menu: rows of [label, action, disabled?] or '-'. */
-export const CanvasMenu = ({ x, y, rows, held = false, onClose }) => {
+export const CanvasMenu = ({ x, y, rows, held = false, tall = null, onClose }) => {
   const t = useT();
   const pressed = useRef(!held); // opened under a resting finger: lifting it chooses nothing
   const ref = useTakesFocus(); const first = rows.findIndex(row => row !== '-' && !row[2]);
@@ -167,9 +167,9 @@ export const CanvasMenu = ({ x, y, rows, held = false, onClose }) => {
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', esc, true); };
   }, [onClose, ref]);
   return (
-    <div ref={ref} role="menu" tabIndex={-1} aria-label={t('What you can do here')} onKeyDown={move} onPointerDownCapture={() => { pressed.current = true; }} style={{ left: x, top: y }} className={cn(box, 'absolute z-30 w-52 py-1 bg-white dark:bg-gray-900 focus:outline-none')}>
+    <div ref={ref} role="menu" tabIndex={-1} aria-label={t('What you can do here')} onKeyDown={move} onPointerDownCapture={() => { pressed.current = true; }} style={{ left: x, top: y, maxHeight: tall || undefined }} className={cn(box, 'absolute z-30 w-60 py-1 bg-white dark:bg-gray-900 focus:outline-none overflow-y-auto overscroll-contain')}>
       {rows.map((row, i) => (row === '-' ? <div key={i} className="my-1 border-t border-gray-100 dark:border-gray-800" /> : (
-        <button key={i} type="button" role="menuitem" tabIndex={-1} data-first={i === first ? '' : undefined} disabled={row[2]} onClick={(e) => { if (!pressed.current && e.detail) return; onClose(); row[1](); }} className="w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 focus-visible:bg-brand-50 dark:focus-visible:bg-gray-800 disabled:opacity-40">{t(row[0])}</button>
+        <button key={i} type="button" role="menuitem" tabIndex={-1} data-first={i === first ? '' : undefined} disabled={row[2]} onClick={(e) => { if (!pressed.current && e.detail) return; onClose(); row[1](); }} className={cn(held && 'min-h-10', 'w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 focus-visible:bg-brand-50 dark:focus-visible:bg-gray-800 disabled:opacity-40')}>{t(row[0])}</button>
       )))}
     </div>
   );

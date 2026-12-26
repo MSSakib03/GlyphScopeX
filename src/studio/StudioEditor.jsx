@@ -18,12 +18,12 @@ import { setOutline, duplicateGlyphs, decompose, putGlyph, setSpacing } from '..
 import { correctDirections, reverseContour } from '../fontlab/engine/outline';
 import { setMeta } from '../fontlab/engine/source';
 import { checkProject, measureAhead } from '../fontlab/engine/health';
-import { addExtrema, addInflections, setStartPoint, roundPoints, cleanUp, harmonize, balance, alignPoints, distributePoints, sortContours, addIntersections } from '../fontlab/engine/contourOps';
-import { setPointType } from '../fontlab/engine/drawTools';
+import { addExtrema, addInflections, setStartPoint, roundPoints, cleanUp, balance, alignPoints, distributePoints, sortContours, addIntersections } from '../fontlab/engine/contourOps';
 import { loadPathOps, pathOpsReady, removeOverlapsIn, combineContours } from '../fontlab/engine/pathops';
 import { isLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
 import { autoSides } from '../fontlab/engine/autoSides';
-import { deletePoints, contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
+import { contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
+import { joinShapes, removePoints, roundness, setKindOf, smoothCurves, splitBetween, tidyOutline } from './pointEdits';
 import { hasMasters, mastersOf, masterAsProject, masterProjects } from '../fontlab/engine/masters';
 import { buildableCharacters, buildFromRecipe, detectComposites, toComponents, waitingAccents } from '../fontlab/engine/recipes';
 import { useT } from '../fontlab/i18n';
@@ -442,6 +442,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   };
   const drawing = tab.type === 'text' && (tab.mode || 'draw') === 'draw'; // points are on screen only here
   const keysOrAll = () => (drawing && pointSel.size ? pointSel : null);
+  const canvasDo = useRef(null); // what the canvas does for a command: { simplify, slide } (TextTab.jsx)
   const pickedContours = () => [...new Set([...pointSel].map(k => parseKey(k)[0]))];
   const withPathOps = async (fn) => {
     if (!pathOpsReady()) toast.loading(tr('Loading the shape tools…'), { id: 'shape-tools' });
@@ -564,7 +565,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           setGridSelState(new Set());
           return;
         }
-        editContours(cs => deletePoints(cs, pointSel), 'Deleted points'); setPointSel(new Set());
+        // the points go, the curve stays: the two stretches beside a point become one that runs as they did
+        editContours(cs => removePoints(cs, pointSel).contours, 'Deleted points', { none: 'These points hold the shape: a shape keeps two points, one of straight lines three.' }); setPointSel(new Set());
       } },
       { id: 'select-all', label: 'Select all', keys: 'Ctrl+A', when: () => (onFontTab ? true : !g || tab.type !== 'text' ? noGlyph : drawing ? true : 'Works in Draw mode'), run: () => { if (onFontTab) setGridSelState(new Set(listedRef.current)); else setPointSel(keysIn(shown.glyphs[current].contours, pickSet(shown.glyphs[current]))); }, noRepeat: true },
     ]);
@@ -666,13 +668,19 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { heading: 'Tools' },
       ...TOOLS.map(t => ({ id: `tool-${t.id}`, label: t.label, names: [t.name], keys: t.keys, checked: ui.tool === t.id, run: () => pickTool(t.id), noRepeat: true })),
       '-',
-      { id: 'corner', label: 'Make corner points', when: needPoints(), run: () => editContours(cs => setPointType(cs, pointSel, false), 'Made corners') },
-      { id: 'smooth', label: 'Make smooth points', keys: 'Shift+S', when: needPoints(), run: () => editContours(cs => setPointType(cs, pointSel, true), 'Made smooth points') },
+      { id: 'corner', label: 'Make corner points', when: needPoints(), run: () => editContours(cs => setKindOf(cs, pointSel, false), 'Made corners', { moved: true }) },
+      { id: 'smooth', label: 'Make smooth points', keys: 'Shift+S', when: needPoints(), run: () => editContours(cs => setKindOf(cs, pointSel, true), 'Made smooth points', { moved: true }) },
       { id: 'extremes', label: 'Add points at extremes', when: needContour, run: () => editContours(cs => addExtrema(cs, keysOrAll()), 'Added extremes', { moved: true, none: 'Nothing to add: the extremes have points already.' }) },
       { id: 'inflections', label: 'Add points at inflections', when: needContour, run: () => editContours(cs => addInflections(cs, keysOrAll()), 'Added inflections', { moved: true, none: 'Nothing to add: no curve bends both ways without a point there.' }) },
       { id: 'crossings', label: 'Add points where contours cross', when: needContour, run: () => editContours(cs => addIntersections(cs), 'Added points at crossings', { moved: true, none: 'No contours cross.' }) },
       { id: 'cleanup', label: 'Remove needless points', hint: 'Simplify', when: needContour, run: () => editContours(cs => cleanUp(cs), 'Removed needless points', { moved: true, none: 'Every point is needed.' }) },
-      { id: 'harmonize', label: 'Harmonize curves', hint: 'Smooth curvature through smooth points', when: needContour, run: () => editContours(cs => harmonize(cs, keysOrAll()), 'Harmonized', { none: 'The curves are even already.' }) },
+      { id: 'simplify', label: 'Simplify…', hint: 'Fewer points, with the count as you go', when: needContour, run: () => { if (canvasDo.current?.simplify() === false) toast('Nothing to simplify here.', { id: 'cmd-why' }); }, noRepeat: true },
+      { id: 'tidy', label: 'Tidy the curves', hint: 'Needless points go, nearly level handles are made level, extremes get points', when: needContour, run: () => { let res = null; editContours(cs => { res = tidyOutline(cs, keysOrAll(), { tolerance: Math.max(1, project.upm / 700), set: pickSet(shown.glyphs[current]) }); return res.contours; }, 'Tidied the curves', { moved: true, none: 'The curves are tidy already.' }); if (res && res.before !== res.after) toast.success(`${res.before} → ${res.after} points`, { id: 'tidied' }); } },
+      { id: 'harmonize', label: 'Harmonise curves', names: ['Harmonize', 'Smooth the curves'], hint: 'Handles set so that the curve bends evenly through its smooth points', when: needContour, run: () => editContours(cs => smoothCurves(cs, keysOrAll(), { most: Math.max(4, project.upm / 100), set: pickSet(shown.glyphs[current]) }).contours, 'Harmonised the curves', { none: 'The curves are even already.' }) },
+      { id: 'rounder', label: 'Rounder curves', hint: 'A step towards a circle’s arc', when: needContour, run: () => editContours(cs => roundness(cs, keysOrAll(), -1, { set: pickSet(shown.glyphs[current]) }).contours, 'Made the curves rounder', { none: 'No curve here can be made rounder.' }) },
+      { id: 'squarer', label: 'Squarer curves', hint: 'A step towards the corner the handles point at', when: needContour, run: () => editContours(cs => roundness(cs, keysOrAll(), 1, { set: pickSet(shown.glyphs[current]) }).contours, 'Made the curves squarer', { none: 'No curve here can be made squarer.' }) },
+      { id: 'split', label: 'Split the shape between two points', names: ['Break', 'Cut'], hint: 'Two points of one shape: it becomes two', when: needPoints(2), run: () => { let got = null; editContours(cs => { got = splitBetween(cs, pointSel); return got?.contours || cs; }, 'Split a shape', { moved: true, none: 'Select two points of one shape that are not neighbours on a straight line.' }); if (got) setPointSel(new Set()); } },
+      { id: 'join-shapes', label: 'Join two shapes at the chosen points', names: ['Bridge', 'Connect'], hint: 'Two neighbouring points on each of two shapes', when: needPoints(4), run: () => { let got = null; editContours(cs => { got = joinShapes(cs, pointSel); return got?.contours || cs; }, 'Joined two shapes', { moved: true, none: 'Select two neighbouring points on each of two shapes: the stretches between them are joined.' }); if (got) setPointSel(new Set()); } },
       { id: 'balance', label: 'Balance handles', when: needContour, run: () => editContours(cs => balance(cs, keysOrAll()), 'Balanced handles', { none: 'The handles are balanced already.' }) },
       { id: 'start', label: 'Set start point', when: inOrder(needPoints()), run: () => editContours(cs => setStartPoint(cs, pointSel), 'Set the start point', { moved: true, none: 'The contour starts there already.' }) },
       { id: 'reverse', label: 'Reverse contour direction', when: inOrder(needContour), run: () => { const pick = keysOrAll() ? pickedContours() : shown.glyphs[current].contours.map((_, i) => i); editContours(cs => cs.map((c, i) => (pick.includes(i) ? reverseContour(c) : c)), 'Reversed', { moved: true }); } },
@@ -893,7 +901,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         tab={tab} setTab={(patch) => setTab(tab.id, patch)} tool={ui.tool}
         pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} aids={ui.aids || AIDS} onAids={setAids} onStatus={coords.set} fits={fits} active={!dialog && !pictures && !palette && !docApi.leaving}
         onDisplay={(k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } }))} onPlaceImage={() => openPictures([], current)} onImageFile={(f) => openPictures([f], current)} onTrace={tracePictureNow} tracing={tracing}
-        onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} endDrawing={docApi.endDrawing} onSay={setSaid} onMarks={(mark) => openTab('features', { page: 'marks', mark })}
+        onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} endDrawing={docApi.endDrawing} canvasDo={canvasDo} onCommand={(id, ask = false) => { const c = commands.find(x => x.id === id); if (!c) return false; const ok = c.when ? c.when() : true; if (ask) return ok === true; if (ok === true) run(c); else if (typeof ok === 'string') toast(ok, { id: 'cmd-why' }); return ok === true; }} onSay={setSaid} onMarks={(mark) => openTab('features', { page: 'marks', mark })}
         layerPick={layerPick} picPick={picPick} applyMain={drawn(apply)} master={master} statusSlot={deskBar ? statusSlot || false : null} />
     );
   } else if (tab.type === 'conjunct') {
