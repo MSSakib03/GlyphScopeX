@@ -1,6 +1,7 @@
 // The Kerning tab: every pair in a table (filter, change, delete) and the kerning groups.
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useLater, useSlices, useWindow } from './windowed';
 import toast from 'react-hot-toast';
 import { Trash2, Eye, Search, Plus, Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
@@ -23,16 +24,39 @@ import { fieldCls } from './styles';
 import { sheetLetters } from './toolHelpers';
 
 const show = (name) => (name.startsWith('@kern1.') || name.startsWith('@kern2.') ? `@${name.slice(7)}` : name);
-const PAGE = 1000; // rows drawn at a time
+const ROW = 44; // height of a row of the list: only the rows in view are drawn
 const LIST_MOST = 1e6; // of the font's own pairs: more would fill the memory
 const order = new Intl.Collator();
+const NO_OWN = { own: [], ownCount: 0 };
+const ownPairs = new WeakMap(); // a font's tables → the pairs it came with, read once
+const ownIsSmall = (raw) => (raw?.GPOS?.byteLength || 0) + (raw?.kern?.byteLength || 0) < 40000;
+const readOwn = (glyphs, raw) => {
+  if (ownPairs.has(raw)) return ownPairs.get(raw);
+  let got = { ...NO_OWN, raw };
+  try { const all = readKerning({ glyphs, raw }, { limit: ALL_PAIRS }); got = { raw, ownCount: all.size, own: (all.size > LIST_MOST ? [...all].slice(0, LIST_MOST) : [...all]).map(([names, value]) => { const [left, right] = names.split(' '); return { key: `${left}|${right}`, left, right, value, own: true }; }) }; } catch { /* none to list */ }
+  if (raw) ownPairs.set(raw, got);
+  return got;
+};
 /** Whether a pair is written from right to left: by a character of either glyph, else by a name (joining forms have no character; a name read as Latin says nothing). */
 const pairRtl = (p, l, r) => {
   const both = [p.glyphs[l], p.glyphs[r]]; const bare = both.filter(g => !g.unicodes.length).map(g => scriptOfName(g.name || '')).filter(id => id !== 'Latn');
   return [...both.filter(g => g.unicodes.length).map(g => scriptOf(g.unicodes[0])), ...bare].map(id => SCRIPT_BY_ID[id]).find(Boolean)?.dir === 'rtl';
 };
 
-const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }) => {
+/** A row of the list: a pair small, its two sides by name, its value. */
+const PairRow = ({ project, row, i, on, ids, value, frame, chars, onPick, onValue, onShow, onRemove }) => (
+  <tr id={`kp-${row.key}`} aria-rowindex={i + 1} style={{ height: ROW }} onClick={() => onPick(row)} aria-selected={on} className={cn('border-t border-gray-100 dark:border-gray-800 cursor-pointer', on ? 'bg-brand-50 dark:bg-brand-950/50' : 'hover:bg-gray-50 dark:hover:bg-gray-900')}>
+    <td className="px-3 py-0.5">{ids && <button type="button" onClick={() => onPick(row)} aria-pressed={on} aria-label={`Show ${show(row.left)} ${show(row.right)} large`} className="block rounded"><PairDrawing project={project} {...ids} value={value} frame={frame} className="h-9 w-16 text-gray-900 dark:text-gray-100" /></button>}</td>
+    {[row.left, row.right].map((n, k) => <td key={k} className={cn('px-3 py-1 truncate whitespace-nowrap max-w-[10rem]', n.startsWith('@') ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{chars[k] && <span className="mr-2 text-sm">{chars[k]}</span>}<span className={cn(chars[k] && 'text-[11px] text-gray-500 dark:text-gray-400')}>{show(n)}</span></td>)}
+    <td className="px-3 py-1"><NumberField value={value} min={-32768} max={32767} onChange={(v) => onValue(row, v)} ariaLabel={`Kerning ${show(row.left)} ${show(row.right)}`} inputClassName="min-w-[4.5rem]" /></td>
+    <td className="px-2 py-1 text-right whitespace-nowrap">
+      <button type="button" title="Show in a text tab" aria-label="Show in a text tab" onClick={() => onShow(row)} className="p-1 max-md:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"><Eye size={14} /></button>
+      {!row.own && <button type="button" title="Remove the pair" aria-label="Remove the pair" onClick={() => onRemove(row.key)} className="p-1 max-md:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"><Trash2 size={14} /></button>}
+    </td>
+  </tr>
+);
+
+const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null }) => {
   const src = sourceOf(project);
   const kerning = useMemo(() => src.kerning || {}, [src.kerning]);
   const groups = useMemo(() => src.groups || {}, [src.groups]);
@@ -112,10 +136,16 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }
 
   // the pairs an opened font came with; one changed here is replaced by the project's
   const { glyphs, raw } = project;
-  const { own, ownCount } = useMemo(() => {
-    if (src.kernAdds) return { own: [], ownCount: 0 };
-    try { const all = readKerning({ glyphs, raw }, { limit: ALL_PAIRS }); return { ownCount: all.size, own: (all.size > LIST_MOST ? [...all].slice(0, LIST_MOST) : [...all]).map(([names, value]) => { const [left, right] = names.split(' '); return { key: `${left}|${right}`, left, right, value, own: true }; }) }; } catch { return { own: [], ownCount: 0 }; }
-  }, [glyphs, raw, src.kernAdds]);
+  const [ownRead, setOwnRead] = useState(null);
+  const ownNow = src.kernAdds ? NO_OWN : ownPairs.get(raw) || (ownIsSmall(raw) ? readOwn(glyphs, raw) : null);
+  useEffect(() => {
+    if (ownNow) return undefined;
+    // a font that kerns whole classes has hundreds of thousands of pairs: they are read once the page is drawn
+    const id = setTimeout(() => setOwnRead(readOwn(glyphs, raw)), 60);
+    return () => clearTimeout(id);
+  }, [glyphs, raw, ownNow]);
+  const reading = !ownNow && ownRead?.raw !== raw;
+  const { own, ownCount } = ownNow || (reading ? NO_OWN : ownRead);
   const [listOwn, setListOwn] = useState(false);
   const ownShown = listOwn && own.length > 0;
 
@@ -145,10 +175,11 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }
   const row = typed && !rows.length ? null : rows[at] || rows[0] || null;
   const shownAt = row ? rows.indexOf(row) : -1;
   const pair = row ? gidsOf(row) && { ...gidsOf(row), value: valueOf(row) } : typed ? { ...typed, rtl: pairRtl(project, typed.left, typed.right), value: kernFor(project, project.glyphs[typed.left].name, project.glyphs[typed.right].name).value } : null;
-  const from = Math.max(0, Math.floor(shownAt / PAGE) * PAGE);
+  const { box: listBox, onScroll: listScroll, show: showRow, ...seen } = useWindow(rows.length, ROW, { head: 30, over: 4 });
+  const stage = useSlices(3, typeof document === 'undefined' ? 3 : 1); // the pair first, then the list, then the groups: three short pieces of work instead of a long one
   /** For screen readers: the pair one stepped to, or its new value. */
   const sayPair = (x, value) => onSay?.(`${show(x.left)} ${show(x.right)}: ${Math.round(value) || 0}`);
-  const step = (d) => { const next = rows[Math.max(0, Math.min(rows.length - 1, shownAt + d))]; if (!next) return; setPicked(next.key); sayPair(next, valueOf(next)); requestAnimationFrame(() => document.getElementById(`kp-${next.key}`)?.scrollIntoView({ block: 'nearest' })); };
+  const step = (d) => { const next = rows[Math.max(0, Math.min(rows.length - 1, shownAt + d))]; if (!next) return; setPicked(next.key); sayPair(next, valueOf(next)); showRow(rows.indexOf(next)); };
   // a pair of 0 is kept: it can be an exception to its group. Removing has its own button
   const setValue = (x, value) => apply((p) => (x.own ? setKern(p, x.left, x.right, value) : setKerning(p, { ...sourceOf(p).kerning, [x.key]: Math.round(value) || 0 })), 'Changed a kerning pair');
   // a pair set to 0 stays in the list while it is worked on, so stepping goes on from there
@@ -183,10 +214,10 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }
           </div>
           <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order" className={cn(fieldCls, 'w-32')}><option value="pair">By pair</option><option value="value">By value</option></select>
           {own.length > 0 && <select value={ownShown ? 'own' : 'made'} onChange={(e) => setListOwn(e.target.value === 'own')} aria-label="Which pairs" title="A pair you change replaces the font’s own" className={cn(fieldCls, 'w-40')}><option value="made">Made here</option><option value="own">The font’s own</option></select>}
-          <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{plural(rows.length, 'pair')}{ownShown && ownCount > own.length && ` in the first ${own.length.toLocaleString()} of ${ownCount.toLocaleString()}`}</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{plural(rows.length, 'pair')}{ownShown && ownCount > own.length && ` in the first ${own.length.toLocaleString()} of ${ownCount.toLocaleString()}`}{reading && ' · reading the font’s own pairs…'}</span>
         </div>
         {pair && <PairView project={project} pair={pair} onValue={setPair} onAuto={autoOne} onStep={step} at={shownAt} total={rows.length} />}
-        <div className="flex-1 max-lg:flex-none max-lg:max-h-[60vh] overflow-y-auto custom-scrollbar">
+        <div ref={listBox} onScroll={listScroll} className="flex-1 max-lg:flex-none max-lg:max-h-[60vh] overflow-y-auto custom-scrollbar">
           {!rows.length ? (
             <div className="p-10 text-center text-sm text-gray-500 dark:text-gray-400 space-y-3">
               <p>{typed && pair?.value ? 'This pair has a value already: from the font itself, or from a group. Change it above and it joins the list.' : typed ? 'A new pair: change its value above and it joins the list.' : ownShown || Object.keys(kerning).length ? 'No pair matches.' : own.length ? `The font has ${plural(ownCount, 'kerning pair')} of its own, and none made here yet. They stay as they are; a pair you change replaces the font’s.` : 'No kerning yet. Let the Studio find the pairs that need it, or type two letters above.'}</p>
@@ -196,25 +227,17 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-white dark:bg-gray-950 text-[11px] text-gray-500 dark:text-gray-400 text-left"><tr><th className="px-3 py-1.5 font-medium w-24">Pair</th><th className="px-3 py-1.5 font-medium">Left</th><th className="px-3 py-1.5 font-medium">Right</th><th className="px-3 py-1.5 font-medium w-28">Value</th><th className="w-20" /></tr></thead>
               <tbody>
-                {rows.slice(from, from + PAGE).map((row, k) => { const i = from + k; const ids = gidsOf(row); const value = valueOf(row); return (
-                  <tr key={row.key} id={`kp-${row.key}`} onClick={() => setPicked(row.key)} aria-selected={i === shownAt} className={cn('border-t border-gray-100 dark:border-gray-800 cursor-pointer', i === shownAt ? 'bg-brand-50 dark:bg-brand-950/50' : 'hover:bg-gray-50 dark:hover:bg-gray-900')}>
-                    <td className="px-3 py-0.5">{ids && <button type="button" onClick={() => setPicked(row.key)} aria-pressed={i === shownAt} aria-label={`Show ${show(row.left)} ${show(row.right)} large`} className="block rounded"><PairDrawing project={project} {...ids} value={value} frame={frame} className="h-9 w-16 text-gray-900 dark:text-gray-100" /></button>}</td>
-                    <td className={cn('px-3 py-1 truncate max-w-[10rem]', row.left.startsWith('@') ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{charOfName.has(row.left) && <span className="mr-2 text-sm">{charOfName.get(row.left)}</span>}<span className={cn(charOfName.has(row.left) && 'text-[11px] text-gray-500 dark:text-gray-400')}>{show(row.left)}</span></td>
-                    <td className={cn('px-3 py-1 truncate max-w-[10rem]', row.right.startsWith('@') ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{charOfName.has(row.right) && <span className="mr-2 text-sm">{charOfName.get(row.right)}</span>}<span className={cn(charOfName.has(row.right) && 'text-[11px] text-gray-500 dark:text-gray-400')}>{show(row.right)}</span></td>
-                    <td className="px-3 py-1"><NumberField value={value} min={-32768} max={32767} onChange={(v) => setValue(row, v)} ariaLabel={`Kerning ${show(row.left)} ${show(row.right)}`} inputClassName="min-w-[4.5rem]" /></td>
-                    <td className="px-2 py-1 text-right whitespace-nowrap">
-                      <button type="button" title="Show in a text tab" aria-label="Show in a text tab" onClick={() => onShowPair(`${sample(row.left)}${sample(row.right)}`.replace(/\s+$/, ''))} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"><Eye size={14} /></button>
-                      {!row.own && <button type="button" title="Remove the pair" aria-label="Remove the pair" onClick={() => remove(row.key)} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"><Trash2 size={14} /></button>}
-                    </td>
-                  </tr>
-                ); })}
+                {seen.before > 0 && <tr aria-hidden="true" style={{ height: seen.before }}><td colSpan={5} /></tr>}
+                {stage > 1 && rows.slice(seen.from, seen.to).map((row, k) => <PairRow key={row.key} project={project} row={row} i={seen.from + k} on={seen.from + k === shownAt} ids={gidsOf(row)} value={valueOf(row)} frame={frame} chars={[charOfName.get(row.left), charOfName.get(row.right)]}
+                  onPick={(x) => setPicked(x.key)} onValue={setValue} onShow={(x) => onShowPair(`${sample(x.left)}${sample(x.right)}`.replace(/\s+$/, ''))} onRemove={remove} />)}
+                {seen.after > 0 && <tr aria-hidden="true" style={{ height: seen.after }}><td colSpan={5} /></tr>}
               </tbody>
             </table>
           )}
-          {rows.length > PAGE && <p className="p-3 text-xs text-gray-500 dark:text-gray-400">Showing {(from + 1).toLocaleString()} to {Math.min(rows.length, from + PAGE).toLocaleString()} of {rows.length.toLocaleString()}. Type a letter above to find the others, or step on with the arrow keys.</p>}
         </div>
       </div>
       <aside className="lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-gray-200 dark:border-gray-800 lg:overflow-y-auto custom-scrollbar p-3" aria-label="Kerning groups">
+        {stage > 2 && <>
         <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">Groups</h3>
         <div className="mb-4 space-y-2 rounded-lg border border-gray-200 dark:border-gray-800 p-2">
           <input value={gName} onChange={(e) => setGName(e.target.value)} placeholder="Group name, e.g. O" aria-label="Group name" className={fieldCls} />
@@ -248,9 +271,16 @@ const KerningTab = ({ project, apply, onShowPair, gridNames = [], onSay = null }
             </li>
           ))}
         </ul>
+        </>}
       </aside>
     </div>
   );
+};
+
+/** The page. Its frame is drawn at once; the list and the pair come in right after, in pieces that leave the page free. */
+const KerningTab = (props) => {
+  const later = useLater();
+  return later ? <PairsView {...props} /> : <div className="h-full p-6 text-sm text-gray-500 dark:text-gray-400" aria-busy="true">Kerning…</div>;
 };
 
 export default KerningTab;
