@@ -15,7 +15,7 @@ import { useWindow } from './windowed';
 import { SIDE_NAME, brokenLinks, followersOf, linkChoices, refOf, setSideLink, setSideValue, sideRows, sidesOf } from './sideLinks';
 
 const ROW = 44;
-const chipCls = (on, bad) => cn('inline-flex items-center gap-1.5 min-h-8 max-md:min-h-10 px-2.5 rounded-full border text-xs font-medium whitespace-nowrap transition-colors',
+const chipCls = (on, bad) => cn('inline-flex items-center gap-1.5 min-h-8 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 px-2.5 rounded-full border text-xs font-medium whitespace-nowrap transition-colors',
   bad ? 'border-amber-400 text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40' : on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-gray-800');
 
 /** The glyph large, with its two sides marked. */
@@ -39,7 +39,7 @@ const SideChoices = ({ project, gid, field, value, disabled, problem, onLink, on
     <div role="group" aria-label={field === 'l' ? 'Left side' : 'Right side'} className="min-w-0">
       <div className="flex items-center gap-2">
         <span className="w-10 text-xs font-semibold text-gray-800 dark:text-gray-100">{field === 'l' ? 'Left' : 'Right'}</span>
-        <NumberField value={value} min={-32768} max={32767} disabled={disabled} onChange={onValue} ariaLabel={field === 'l' ? 'Left side bearing' : 'Right side bearing'} className="w-20 shrink-0" inputClassName="!mt-0 text-center font-semibold" />
+        <NumberField value={value} min={-32768} max={32767} disabled={disabled} onChange={onValue} ariaLabel={field === 'l' ? 'Left side bearing' : 'Right side bearing'} className="w-20 shrink-0" inputClassName="!mt-0 text-center font-semibold max-md:h-10 [@media(pointer:coarse)]:h-10" />
         {problem && <span role="alert" className="flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300"><AlertTriangle size={12} className="shrink-0" /> Broken link: {problem}</span>}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1.5">

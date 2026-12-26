@@ -55,8 +55,8 @@ const PairRow = ({ project, row, i, on, ids, value, frame, chars, members, excep
     {[row.left, row.right].map((n, k) => <td key={k} className={cn('px-3 py-1 truncate whitespace-nowrap max-w-[10rem]', n.startsWith('@') ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{chars[k] && <span className="mr-2 text-sm">{chars[k]}</span>}<span className={cn(chars[k] && 'text-[11px] text-gray-500 dark:text-gray-400')}>{show(n)}</span>{members[k] && <span className="ml-2 text-[11px] text-gray-500 dark:text-gray-400" title={members[k]}>{members[k]}</span>}{k === 1 && except && <span className="ml-2 px-1.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-[10px] font-medium text-amber-800 dark:text-amber-300" title={`An exception to ${except}`}>exception</span>}</td>)}
     <td className="px-3 py-1"><NumberField value={value} min={-32768} max={32767} onChange={(v) => onValue(row, v)} ariaLabel={`Kerning ${show(row.left)} ${show(row.right)}`} inputClassName="min-w-[4.5rem]" /></td>
     <td className="px-2 py-1 text-right whitespace-nowrap">
-      <button type="button" title="Show in a text tab" aria-label="Show in a text tab" onClick={() => onShow(row)} className="p-1 max-md:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"><Eye size={14} /></button>
-      {!row.own && <button type="button" title="Remove the pair" aria-label="Remove the pair" onClick={() => onRemove(row.key)} className="p-1 max-md:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"><Trash2 size={14} /></button>}
+      <button type="button" title="Show in a text tab" aria-label="Show in a text tab" onClick={() => onShow(row)} className="p-1 max-md:p-3 [@media(pointer:coarse)]:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"><Eye size={14} /></button>
+      {!row.own && <button type="button" title="Remove the pair" aria-label="Remove the pair" onClick={() => onRemove(row.key)} className="p-1 max-md:p-3 [@media(pointer:coarse)]:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"><Trash2 size={14} /></button>}
     </td>
   </tr>
 );
@@ -229,7 +229,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-gray-200 dark:border-gray-800">
           <div className="relative flex-1 min-w-[9rem] max-w-sm">
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pair) { e.preventDefault(); pairBox.current?.focus(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); } }} placeholder="Find or start a pair: AV, A * or * O" aria-label="Find a pair" title="Enter: on to the pair, where the arrow keys kern it" className={cn(fieldCls, 'pl-7 max-md:h-10')} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pair) { e.preventDefault(); pairBox.current?.focus(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); } }} placeholder="Find or start a pair: AV, A * or * O" aria-label="Find a pair" title="Enter: on to the pair, where the arrow keys kern it" className={cn(fieldCls, 'pl-7 max-md:h-10 [@media(pointer:coarse)]:h-10')} />
           </div>
           <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order" className={cn(fieldCls, 'w-32')}><option value="pair">By pair</option><option value="value">By value</option></select>
           {!ownShown && <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind of pair" className={cn(fieldCls, 'w-36')}><option value="all">All pairs</option><option value="classes">With a class</option><option value="glyphs">Two glyphs</option><option value="exceptions">Exceptions</option></select>}
@@ -239,7 +239,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
         {check.length > 0 && stage > 1 && (
           <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar" role="group" aria-label="Pairs to check first">
             <span className="shrink-0 text-[11px] font-medium text-gray-500 dark:text-gray-400" title="The pairs that most often need kerning in this script">Check first</span>
-            {check.map(c => <button key={c.text} type="button" onClick={() => setQ(c.names.join(' '))} aria-pressed={!!pair && pair.left === c.left && pair.right === c.right} title={c.kerned ? `${c.text}: ${c.value}` : `${c.text}: no kerning yet`} className={cn('shrink-0 inline-flex items-center gap-1 h-7 max-md:h-10 px-2 rounded-full border text-xs', pair && pair.left === c.left && pair.right === c.right ? 'border-brand-600 bg-brand-600 text-white' : c.kerned ? 'border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950/50 text-brand-800 dark:text-brand-200' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}><span>{c.text}</span>{c.kerned && <span className="text-[10px] tabular-nums opacity-80">{c.value}</span>}</button>)}
+            {check.map(c => <button key={c.text} type="button" onClick={() => setQ(c.names.join(' '))} aria-pressed={!!pair && pair.left === c.left && pair.right === c.right} title={c.kerned ? `${c.text}: ${c.value}` : `${c.text}: no kerning yet`} className={cn('shrink-0 inline-flex items-center gap-1 h-7 max-md:h-10 [@media(pointer:coarse)]:h-10 px-2 rounded-full border text-xs', pair && pair.left === c.left && pair.right === c.right ? 'border-brand-600 bg-brand-600 text-white' : c.kerned ? 'border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950/50 text-brand-800 dark:text-brand-200' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}><span>{c.text}</span>{c.kerned && <span className="text-[10px] tabular-nums opacity-80">{c.value}</span>}</button>)}
           </div>
         )}
         {pair && !proposed && <PairView boxRef={pairBox} project={project} pair={pair} gids={wordGids} word={word} onWord={setWord} onKernPair={kernPair} onPickPair={pickPair} from={fromClass} only={only} onOnly={setOnly} onValue={setPair} onAuto={autoOne} onStep={step} at={shownAt} total={rows.length} />}
@@ -267,16 +267,16 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
         {stage > 2 && <>
         <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">Groups</h3>
         <div className="mb-4 space-y-2 rounded-lg border border-gray-200 dark:border-gray-800 p-2">
-          <input value={gName} onChange={(e) => setGName(e.target.value)} placeholder="Group name, e.g. O" aria-label="Group name" className={fieldCls} />
-          <input value={gText} onChange={(e) => setGText(e.target.value)} placeholder={gridNames.length ? `${gridNames.length} selected in the Font tab, or type: O C G Q` : 'Glyphs: O C G Q'} aria-label="Glyphs in the group" className={fieldCls} />
+          <input value={gName} onChange={(e) => setGName(e.target.value)} placeholder="Group name, e.g. O" aria-label="Group name" className={cn(fieldCls, 'max-md:h-10 [@media(pointer:coarse)]:h-10')} />
+          <input value={gText} onChange={(e) => setGText(e.target.value)} placeholder={gridNames.length ? `${gridNames.length} selected in the Font tab, or type: O C G Q` : 'Glyphs: O C G Q'} aria-label="Glyphs in the group" className={cn(fieldCls, 'max-md:h-10 [@media(pointer:coarse)]:h-10')} />
           <div className="flex items-center gap-3 text-xs text-gray-600 dark:text-gray-300">
             {[['right', 'Left side'], ['left', 'Right side']].map(([k, label]) => <label key={k} className="flex items-center gap-1"><input type="checkbox" checked={sides[k]} onChange={(e) => setSides(x => ({ ...x, [k]: e.target.checked }))} className="rounded text-brand-600" />{label}</label>)}
           </div>
-          <div className="flex gap-1.5">
-            <Button size="sm" onClick={makeGroup} disabled={!sides.left && !sides.right}><Plus size={14} /> Make</Button>
-            <Button size="sm" variant="outline" onClick={autoGroups} title="À Á Â … kern like A"><Wand2 size={14} /> Accented letters</Button>
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" onClick={makeGroup} disabled={!sides.left && !sides.right} className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><Plus size={14} /> Make</Button>
+            <Button size="sm" variant="outline" onClick={autoGroups} title="À Á Â … kern like A" className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><Wand2 size={14} /> Accented letters</Button>
           </div>
-          <Button size="sm" variant="outline" onClick={sideGroups} title="Letters of one script whose sides have the same shape: H I N M on the left, ب ت ث in Arabic, ক ফ in Bangla…"><Wand2 size={14} /> By the shape of the sides (any script)</Button>
+          <Button size="sm" variant="outline" onClick={sideGroups} className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 max-w-full !whitespace-normal text-left" title="Letters of one script whose sides have the same shape: H I N M on the left, ب ت ث in Arabic, ক ফ in Bangla…"><Wand2 size={14} /> By the shape of the sides (any script)</Button>
           <p className="text-[10px] text-gray-500 dark:text-gray-400">Group glyphs whose sides have the same shape: the left sides of O C G Q, the right sides of O D Q.</p>
         </div>
         <div className="space-y-1.5 rounded-lg border border-gray-200 dark:border-gray-800 p-2.5">
@@ -287,7 +287,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
             <label className="flex items-center gap-1">{t('Strength')} <input type="range" min={20} max={120} value={akStrength} onChange={(e) => setAkStrength(Number(e.target.value))} className="w-24 accent-brand-600" /> {akStrength}%</label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={akReplace} onChange={(e) => setAkReplace(e.target.checked)} className="accent-brand-600" /> {t('Replace kerning that is there')}</label>
           </div>
-          <Button size="sm" onClick={autoKern} disabled={atWork}><Wand2 size={14} /> {atWork ? t('Measuring…') : t('Propose kerning')}</Button>
+          <Button size="sm" onClick={autoKern} disabled={atWork} className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><Wand2 size={14} /> {atWork ? t('Measuring…') : t('Propose kerning')}</Button>
           <p className="text-[10px] text-gray-500 dark:text-gray-400">Nothing is changed yet: you see each letter’s pairs as they are and as proposed, and take or leave them.</p>
         </div>
         {!groupRows.length && <p className="text-xs text-gray-500 dark:text-gray-400">Glyphs with the same shape on one side kern alike. Put them in a group from the inspector (Kern group fields), and kerning one kerns them all.</p>}
@@ -314,7 +314,7 @@ const KerningTab = (props) => {
   return (
     <div className="h-full min-h-0 flex flex-col">
       <div role="tablist" aria-label="Spacing views" className="shrink-0 flex items-center gap-1 px-3 pt-2 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar">
-        {VIEWS.map(([id, name, hint]) => <button key={id} type="button" role="tab" aria-selected={view === id} title={hint} onClick={() => pick(id)} className={cn('h-9 max-md:h-10 px-3 -mb-px border-b-2 text-xs font-medium whitespace-nowrap', view === id ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{name}</button>)}
+        {VIEWS.map(([id, name, hint]) => <button key={id} type="button" role="tab" aria-selected={view === id} title={hint} onClick={() => pick(id)} className={cn('h-9 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 -mb-px border-b-2 text-xs font-medium whitespace-nowrap', view === id ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{name}</button>)}
       </div>
       <div className="flex-1 min-h-0">
         {!later ? wait : view === 'sides' ? <Suspense fallback={wait}><SidesPage project={props.project} apply={props.apply} onOpenGlyph={props.onOpenGlyph} /></Suspense> : view === 'hits' ? <Suspense fallback={wait}><CollisionsPage project={props.project} buffer={props.compiled?.buffer || null} texts={props.texts} onKernPair={kernPair} onShowText={props.onShowPair} /></Suspense> : <PairsView key={start.n} start={start.q} {...props} />}
