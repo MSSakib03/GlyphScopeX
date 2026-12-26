@@ -12,6 +12,7 @@ import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { hasInk, styleName } from '../fontlab/engine/project';
 import { HEADLINE_STYLES, LINED, headlineBand, headlineNow, makeSignWidths, restyleHeadline, setHeadline, signScripts } from '../fontlab/engine/headline';
 import { drawnOf, headlineMaker } from '../fontlab/engine/headStyle';
+import HeadlineBars from './HeadlineBars';
 import { placesAhead } from '../fontlab/engine/anchors';
 import { cycleRule, dropForms, edgeRule, letterGids, makeForms, makeWordForms } from '../fontlab/engine/variants';
 import { cascade, checkJoins, cursFromDrawings, fixJoins, hasCurs, joinGroups, justifyLine, makeKashida, setCurs } from '../fontlab/engine/joins';
@@ -244,7 +245,7 @@ const DesignTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOp
       <KeptScroll key={page} id={`design ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4"><PageWhat page="design" className="sm:hidden mb-1 -ml-2" /><select value={page} onChange={e => setTab({ page: e.target.value })} aria-label={t('Design tools')} className={cn(fieldCls, 'sm:hidden mb-3')}>{pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</select>
         <div className={cn('space-y-4', page === 'designs' ? 'max-w-[110rem]' : 'max-w-4xl')}>
           {page === 'designs' ? <DesignsPage project={project} apply={apply} ready={ready} pages={pages} onPage={id => setTab({ page: id })} /> : empty && page !== 'ornaments' ? <Card title={t('Draw a few letters first')} text={t('These tools work on the letters you drew.')}><Button size="sm" onClick={() => onOpenGlyph(Math.max(1, project.glyphs.findIndex(g => g.unicodes.some(cp => /\p{L}/u.test(String.fromCodePoint(cp))))))}><PenTool size={14} /> {t('Draw')}</Button></Card> : <>
-            {page === 'headline' && <Headline {...shared} />}{page === 'signs' && <Signs {...shared} />}{page === 'forms' && <Forms {...shared} />}{page === 'words' && <Words {...shared} />}{page === 'joins' && <Joins {...shared} />}{page === 'kashida' && <Kashida {...shared} />}
+            {page === 'headline' && <><HeadlineBars project={project} apply={apply} /><Headline {...shared} /></>}{page === 'signs' && <Signs {...shared} />}{page === 'forms' && <Forms {...shared} />}{page === 'words' && <Words {...shared} />}{page === 'joins' && <Joins {...shared} />}{page === 'kashida' && <Kashida {...shared} />}
             {page === 'optical' && <LookOver {...shared} onShow={onShowGlyphs} />}{page === 'axes' && <Axes {...shared} onOpenMasters={onOpenMasters} />}{page === 'ornaments' && <Ornaments {...shared} />}{page === 'poster' && <Poster {...shared} name={name} />}{page === 'proof' && <ProofPage project={project} family={compiled.family} />}
           </>}
         </div></KeptScroll>
