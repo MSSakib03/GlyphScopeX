@@ -26,6 +26,9 @@ describe('a new font starts from its script', () => {
     expect(guides(withoutScriptGuides(p))).toEqual([]); expect(guides(withScriptGuides(p)).length).toBeGreaterThan(guides(p).length);
     for (const [picks, id] of [[['lang:th'], 'Thai'], [['lang:ta'], 'Taml']]) { const r = await make(picks, [id]); expect(guides(r.project).length, id).toBeGreaterThan(0); expect(guides(r.project).every(g => g.id.startsWith(`script-${id}-`))).toBe(true); }
   }, 60000);
+  it('a Japanese font gets the middle of the square, and not the lines a few units from its character face', async () => {
+    const ja = await make(['lang:ja'], ['Hani']); expect(guides(ja.project).map(g => g.label)).toEqual(['Middle of the square']);
+  }, 60000);
   it('a font of icons gets none, and the first letters to draw are the script’s own', async () => {
     const icons = await make([], [], { kind: 'icons', metrics: metricsForScripts([]) }); expect(guides(icons.project)).toEqual([]);
     for (const [picks, id] of [[['lang:ar'], 'Arab'], [['lang:th'], 'Thai'], [['lang:ta'], 'Taml'], [['lang:bn'], 'Beng'], [['lang:en'], 'Latn']]) {

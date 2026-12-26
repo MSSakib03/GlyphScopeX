@@ -200,8 +200,9 @@ const OWN_LINES_ONLY = new Set(['Latn', 'Beng']);
  */
 export const withStartGuides = (p, id = mainScriptOf(p)) => {
   if (!BY_ID[id] || OWN_LINES_ONLY.has(id)) return p;
-  const m = metricsIn(p); const own = [0, m.ascender, m.descender, m.xHeight, m.capHeight, m.headline, ...(profileOf(id).family === 'boxed' ? [p.upm * 0.88, -p.upm * 0.12, p.upm * 0.835, -p.upm * 0.075] : [])];
-  const mine = guidesFor(profileIn(p, id), m, p.upm).filter(g => !own.some(v => Math.abs(v - g.y) < p.upm * 0.012));
+  const boxed = profileOf(id).family === 'boxed'; // (the canvas shows the em box and the character face of these already: a line a few units from one of them is left out)
+  const m = metricsIn(p); const own = [0, m.ascender, m.descender, m.xHeight, m.capHeight, m.headline, ...(boxed ? [p.upm * 0.88, -p.upm * 0.12, p.upm * 0.835, -p.upm * 0.075] : [])];
+  const mine = guidesFor(profileIn(p, id), m, p.upm).filter(g => !own.some(v => Math.abs(v - g.y) < p.upm * (boxed ? 0.03 : 0.012)));
   return mine.length ? withGuides(p, [...guidesIn(p).filter(g => !isScriptGuide(g)), ...mine]) : p;
 };
 /** The same project without them. */
