@@ -27,6 +27,7 @@ import { Card, Range, Row, Sample } from './pageBits';
 import { mayReplace, runTool } from './scriptTools';
 import KeptScroll from './KeptScroll';
 import DesignsPage from './DesignsPage';
+import ProofPage from './ProofPage';
 
 const PAGES = [
   { id: 'designs', label: 'Designs', hint: 'Looks for the whole font, by script' },
@@ -40,6 +41,7 @@ const PAGES = [
   { id: 'axes', label: 'Expressive axes', hint: 'Flourish, ink and shake sliders' },
   { id: 'ornaments', label: 'Ornaments', hint: 'Flowers, dividers, frames, swashes' },
   { id: 'poster', label: 'Poster', hint: 'A picture that shows the font' },
+  { id: 'proof', label: 'Proof', hint: 'Sizes, a paragraph, beside another font' },
 ];
 const SAMPLE = { Beng: 'আমার বাংলা কলমি ফুল', Deva: 'नमस्ते सुंदर कमल', Guru: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ', Arab: 'السلام عليكم ورحمة', Latn: 'handwritten banana letters', Cyrl: 'красивые письма', Grek: 'καλλιγραφία' };
 const drawnBy = (p, text) => { const by = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && g.contours?.length) g.unicodes.forEach(cp => by.has(cp) || by.set(cp, i)); }); return [...text].map(c => by.get(c.codePointAt(0))).filter(i => i !== undefined).map(i => p.glyphs[i]); };
@@ -242,7 +244,7 @@ const DesignTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOp
         <div className={cn('space-y-4', page === 'designs' ? 'max-w-[110rem]' : 'max-w-4xl')}>
           {page === 'designs' ? <DesignsPage project={project} apply={apply} ready={ready} pages={pages} onPage={id => setTab({ page: id })} /> : empty && page !== 'ornaments' ? <Card title={t('Draw a few letters first')} text={t('These tools work on the letters you drew.')}><Button size="sm" onClick={() => onOpenGlyph(Math.max(1, project.glyphs.findIndex(g => g.unicodes.some(cp => /\p{L}/u.test(String.fromCodePoint(cp))))))}><PenTool size={14} /> {t('Draw')}</Button></Card> : <>
             {page === 'headline' && <Headline {...shared} />}{page === 'signs' && <Signs {...shared} />}{page === 'forms' && <Forms {...shared} />}{page === 'words' && <Words {...shared} />}{page === 'joins' && <Joins {...shared} />}{page === 'kashida' && <Kashida {...shared} />}
-            {page === 'optical' && <LookOver {...shared} onShow={onShowGlyphs} />}{page === 'axes' && <Axes {...shared} onOpenMasters={onOpenMasters} />}{page === 'ornaments' && <Ornaments {...shared} />}{page === 'poster' && <Poster {...shared} name={name} />}
+            {page === 'optical' && <LookOver {...shared} onShow={onShowGlyphs} />}{page === 'axes' && <Axes {...shared} onOpenMasters={onOpenMasters} />}{page === 'ornaments' && <Ornaments {...shared} />}{page === 'poster' && <Poster {...shared} name={name} />}{page === 'proof' && <ProofPage project={project} family={compiled.family} />}
           </>}
         </div></KeptScroll>
     </div>
