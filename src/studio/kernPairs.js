@@ -163,7 +163,8 @@ export const proposalSig = (p, gids) => hashOf([...new Set(gids)].sort((a, b) =>
  */
 export const keepProposal = (p, state) => {
   const settings = { ...(p.design?.settings || {}) };
-  if (!state) { if (!('kernProposal' in settings)) return p; delete settings.kernProposal; } else {
+  // (a list with nothing left is done with: it is not kept, so it does not come back as an empty panel when the project is opened again)
+  if (!state || !state.list.length) { if (!('kernProposal' in settings)) return p; delete settings.kernProposal; } else {
     const gids = state.list.flatMap(x => [x.left, x.right]);
     settings.kernProposal = { pairs: state.list.map(x => [p.glyphs[x.left].name, p.glyphs[x.right].name, x.value]), total: state.total, mode: state.mode === 'worst' ? 'worst' : 'groups', replace: !!state.replace, sig: state.sig ?? proposalSig(p, gids), names: state.names || [...new Set(gids)].map(i => p.glyphs[i].name) };
   }
@@ -182,6 +183,7 @@ export const keptProposal = (p) => {
     const now = kernFor(p, row[0], row[1]).value;
     return [{ left, right, value: row[2], now, change: Math.abs(row[2] - now) }];
   });
+  if (!list.length) return null; // (nothing left of it: every pair was looked at, or its glyphs are gone)
   const names = Array.isArray(k.names) ? k.names.filter(n => typeof n === 'string') : []; const gids = names.map(n => at.get(n)).filter(i => i !== undefined);
   return { list, total: Math.max(list.length, Number(k.total) || 0), mode: k.mode === 'worst' ? 'worst' : 'groups', replace: !!k.replace, sig: k.sig, names, stale: gids.length !== names.length || proposalSig(p, gids) !== k.sig };
 };

@@ -110,6 +110,8 @@ describe('a kerning proposal is kept with the project', () => {
   it('is forgotten when closed, and says when a measured letter changed since', async () => {
     const { p, at, state } = await proposed(); const q = keepProposal(p, state);
     expect(keptProposal(p)).toBeNull(); expect(keptProposal(keepProposal(q, null))).toBeNull(); expect(keepProposal(p, null)).toBe(p);
+    // a list with nothing left in it is not kept: it would come back as an empty panel when the project is opened again
+    expect(keptProposal(keepProposal(q, { ...state, list: [] }))).toBeNull(); expect(keepProposal(q, { ...state, list: [] }).design.settings.kernProposal).toBeUndefined();
     expect(keptProposal(q).stale).toBe(false);
     expect(keptProposal(setSpacing(q, at('n'), { lsb: 90 })).stale).toBe(true);
     const gone = { ...q, glyphs: q.glyphs.map((g, i) => (i === at('V') ? { ...g, removed: true } : g)) };
