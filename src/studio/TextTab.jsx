@@ -128,6 +128,7 @@ const INK_LOOKS = { cut: 'fill-rose-500/25 stroke-rose-500', keep: 'fill-amber-4
 const at45 = (a, b) => { const len = Math.hypot(b.x - a.x, b.y - a.y); const q = Math.round(Math.atan2(b.y - a.y, b.x - a.x) / (Math.PI / 4)) * (Math.PI / 4); return { x: a.x + Math.cos(q) * len, y: a.y + Math.sin(q) * len }; };
 
 /** The view at another scale, with the place (px, py) on screen staying where it is. */
+const NO_RULERS = [];
 const zoomAt = (v, to, px, py) => { const ns = Math.max(0.005, Math.min(20, to)); return { s: ns, ox: px - (px - v.ox) * (ns / v.s), oy: py - (py - v.oy) * (ns / v.s) }; };
 
 /** The font's own lines (baseline, x-height…), for drawing and snapping. */
@@ -363,9 +364,15 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const glyphGuides = useMemo(() => (guidesOff.hide ? [] : g?.meta?.guides || []), [g, guidesOff.hide]); // (hidden with their layer)
   const fontGuides = useMemo(() => (sourceOf(project).settings?.guides || []), [project]);
   // rulers to draw along lie in the font, the axis of a mirror in the letter
-  const keptRulers = sourceOf(project).settings?.rulers; const laid = useMemo(() => readRulers(keptRulers), [keptRulers]);
+  const keptRulers = sourceOf(project).settings?.rulers; const laidAll = useMemo(() => readRulers(keptRulers), [keptRulers]); const letterName = project.glyphs[current]?.name || '';
+  const laid = useMemo(() => laidAll.filter(q => !q.of || q.of === letterName), [laidAll, letterName]); // (a ruler belongs to the letter it was laid in; one without a letter lies in every letter)
   const rulers = useMemo(() => (rulerDraft ? laid.map(q => (q.id === rulerDraft.id ? rulerDraft : q)) : laid), [laid, rulerDraft]); const ruler = rulers.find(q => q.id === rulerPick) || null;
-  const saveRulers = (list, label, merge = false) => apply(p => setSource(p, { settings: { ...(sourceOf(p).settings || {}), rulers: list.map(packRuler) } }), label, { merge });
+  const saveRulers = (list, label, merge = false, every = false) => apply((p) => {
+    const all = readRulers(sourceOf(p).settings?.rulers); const known = new Set(all.map(q => q.id)); const here = p.glyphs[current]?.name || '';
+    // (what lies in other letters stays; a ruler that is new belongs to this letter unless it is one of the font's lines)
+    const mine = list.map(q => (known.has(q.id) || every || !here ? q : { ...q, of: here }));
+    return setSource(p, { settings: { ...(sourceOf(p).settings || {}), rulers: [...all.filter(q => q.of && q.of !== here), ...mine].map(packRuler) } });
+  }, label, { merge });
   const axis = useMemo(() => (hasMirror(g?.meta?.mirror) ? { x: g.meta.mirror.x ?? null, y: g.meta.mirror.y ?? null } : null), [g]);
   const img = imgDraft || (pic && !pic.hide && pic.src ? pic : null); // the picture in hand
   // anchors on this glyph (places where marks attach), from the font's anchor groups
@@ -701,7 +708,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const strokeLine = (d, lifted = false) => {
     const brush = d.kind === 'brush'; const width = brush ? brushWidth : d.kind === 'eraser' ? Math.max(4, tab.eraser || 40) : 0;
     return lineFor(d.pts, {
-      hold: holdOf(d), aids: brush ? aids : { ...aids, steps: false, ...(d.kind === 'eraser' ? { tidy: 'off' } : {}) }, rulers, reach: (d.touch ? 14 : 8) / s, width, caught: lifted ? { ...caught(), cap: brush ? capOf() : 0 } : {}, angles: usedAngles, shift: brush && !!d.shift, lifted,
+      hold: holdOf(d), aids: brush ? aids : { ...aids, steps: false, ...(d.kind === 'eraser' ? { tidy: 'off' } : {}) }, rulers: d.kind === 'eraser' ? NO_RULERS : rulers, reach: (d.touch ? 14 : 8) / s, width, caught: lifted ? { ...caught(), cap: brush ? capOf() : 0 } : {}, angles: usedAngles, shift: brush && !!d.shift, lifted,
       plain: (pts, shift, straighten) => (brush && (shift || lifted) ? plainLine(pts, shift, straighten) : { straight: false, pts: [...pts] }),
     });
   };
@@ -1071,7 +1078,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (!made) return;
     const same = id === 'stroke' ? null : laid.find(q => q.shape === 'straight' && q.x === made.x && q.y === made.y && q.turn === made.turn);
     if (same) { setRulerPick(same.id); if (!aids.rulers) onAids({ rulers: true }); toast(tr('A ruler lies there already.'), { id: 'ruler-laid' }); return; }
-    saveRulers([...laid, made], 'Laid a ruler'); setRulerPick(made.id); if (!aids.rulers) onAids({ rulers: true });
+    saveRulers([...laid, made], 'Laid a ruler', false, Number.isFinite(y)); setRulerPick(made.id); if (!aids.rulers) onAids({ rulers: true }); // (on a line of the font: for every letter)
     toast(tr(tool === 'ruler' ? 'The ruler is laid.' : 'The ruler is laid: draw along it. The Rulers tool (E) moves it.'), { id: 'ruler-laid' });
   };
 
@@ -2171,7 +2178,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   /** Before a line begins: the ruler the pointer is near enough to be taken by lights up there. */
   const nearRuler = (L, e) => {
-    const paints = STROKES.includes(tool); const on = mode === 'draw' && aids.rulers && rulers.length > 0 && (paints || tool === 'pen' || tool === 'rapid') && !solid;
+    const paints = STROKES.includes(tool) && tool !== 'eraser'; const on = mode === 'draw' && tool !== 'eraser' && aids.rulers && rulers.length > 0 && (paints || tool === 'pen' || tool === 'rapid') && !solid;
     const at = on ? nearestEdge(rulers, { x: L.gx, y: L.gy }, paints ? gripHold(gripOf(aids), L.touch ? 'touch' : e.pointerType, s).reach : 8 / s) : null;
     if (at) edge.set({ id: at.ruler.id, path: at.path, from: r(at.s - 36 / s), to: r(at.s + 36 / s), leaving: 0, hover: true }); else if (edge.get()?.hover) edge.set(null);
   };
@@ -2469,7 +2476,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             onTool={onTool} pen={{ drawing: !!pen, points: pen ? (contours[pen.ci] || []).filter(p => p.on).length : 0, canGoOn, onBack: penUndoPoint, onClose: () => penFinish(), onStop: endPen, onGoOn: penGoOn, mode: penMode, onMode: setPenMode, easy: !!pen?.easy }} pencil={{ last: pencilLast, onTrue: pencilRefit, onTrueEnd: pencilRefitEnd }}
             shape={{ picked: pickedShape?.recipe || null, live: liveShapes.length, onChange: (patch) => pickedShape && putShape(pickedShape.id, { ...pickedShape.recipe, ...patch }), onPlain: () => shapePlain(), onBool: (op, label, preview) => shapeBool(op, label, preview) }}
             aids={aids} onAids={onAids} axis={axis} middle={middleOfInk(contours) || { x: r((shownWidth ?? g.advance) / 2), y: r(project.os2.sCapHeight / 2) || r(project.upm * 0.35) }} onAxis={(to) => patchGlyph({ mirror: to || undefined }, to ? 'Set the mirror' : 'Took the mirror away', !!to && !!axis)}
-            rulers={{ list: laid, pick: rulerPick, onPick: setRulerPick, onChange: saveRulers, place: act ? { x: r((size.w / 2 - SX(act.ox)) / s), y: r((SY(act.by) - (size.h + barEnd) / 2) / s) } : { x: 0, y: 0 }, taken: contours.length ? takenRuler : null, lay: layList, onLay: layRuler }}
+            rulers={{ letter: letterName, list: laid, pick: rulerPick, onPick: setRulerPick, onChange: saveRulers, place: act ? { x: r((size.w / 2 - SX(act.ox)) / s), y: r((SY(act.by) - (size.h + barEnd) / 2) / s) } : { x: 0, y: 0 }, taken: contours.length ? takenRuler : null, lay: layList, onLay: layRuler }}
             onUsual={usualStem} onAgain={() => { setAgain(true); toast(tr('Tap where the stroke goes.'), { id: 'again' }); }} canAgain={!!lastLive} onWays={phone && !empty && !pen ? () => setWays({ gid: current, open: true }) : null} rapid={{ points: rapid?.length || 0, onBack: () => setRapid(l => (l && l.length > 1 ? l.slice(0, -1) : null)), onClose: () => closeRapid(rapid), onStop: () => setRapid(null) }} />
         )}
         {/* the glyph's name, sides and steps: in the status line on a desk (nothing floats on the letter), a slim bar at the foot of the canvas elsewhere */}

@@ -19,7 +19,7 @@ export const gripOf = (aids) => (GRIPS.some(g => g[0] === aids?.grip) ? aids.gri
 // trembles more, so it is held from further; a mouse is exact and is let go a little sooner.
 const FIRM = {
   pen: { reach: 14, free: 3.5, far: 9, hold: 90 },
-  touch: { reach: 22, free: 3, far: 7, hold: 110 },
+  touch: { reach: 22, free: 2.3, far: 5.5, hold: 60 }, // (out beyond 50 px and free once the pull is held for 60 px more, or at once beyond 120: about what a mouse needs; a finger had to go over 100 px)
   mouse: { reach: 14, free: 3.5, far: 8, hold: 80 },
 };
 

@@ -565,7 +565,7 @@ export const cleanRuler = (r) => {
   kind.fields.forEach(({ key, least, most }) => { const v = clamp(number(r[key], kind.begin?.[key] ?? 100), least, most); out[key] = key === 'count' ? Math.round(v) : v; });
   if (r.shape === 'curve') { out.closed = !!r.closed; out.points = places(r.points, 60).map(p => [p[0], p[1], ...(p[2] ? [1] : [])]); if (out.points.length < (out.closed ? 3 : 2)) return null; }
   if (r.shape === 'taken') { out.contour = places(r.contour, 2000).map(p => [p[0], p[1], p[2] === 1 ? 1 : p[2] === 2 ? 2 : 0]); if (r.open) out.open = true; if (out.contour.filter(p => p[2] === 1).length < (r.open ? 2 : 0) || out.contour.length < (r.open ? 2 : 3)) return null; }
-  if (r.lock) out.lock = true; if (r.hide) out.hide = true; if (typeof r.name === 'string' && r.name.trim()) out.name = r.name.trim().slice(0, 40);
+  if (r.lock) out.lock = true; if (r.hide) out.hide = true; if (typeof r.of === 'string' && r.of) out.of = r.of.slice(0, 80); /* (`of`: the name of the letter it was laid in; without it the ruler lies in every letter) */ if (typeof r.name === 'string' && r.name.trim()) out.name = r.name.trim().slice(0, 40);
   return out;
 };
 /** A ruler to be written to a file: numbers to a hundredth. */
