@@ -40,7 +40,7 @@ import { conjunctGlyph } from '../fontlab/engine/conjunctBuilder';
 import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
 import { AIDS, nextTidy, readAids } from '../fontlab/engine/aids';
 import { middleOfInk } from '../fontlab/engine/mirror';
-import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteContours, copiedFor, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline } from './commands';
+import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteContours, copiedFor, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline, emptyGlyph } from './commands';
 import { MenuBar, IconBtn, Popover, CommandList } from './ui';
 import { whenIdle } from './useProjectDoc';
 import { afterGesture } from '../fontlab/gesture';
@@ -664,6 +664,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'script', label: 'Run a script…', keys: 'Ctrl+Alt+J', hint: 'JavaScript over the whole font, one undo step', run: () => { sayMain(); setDialog('script'); } },
       { id: 'generate', label: 'Generate small caps and figures…', hint: 'Scaled copies that keep the stem weight', run: () => { sayMain(); setDialog('generate'); } },
       { id: 'trace-sheet', label: 'Trace a sheet of letters…', hint: 'A scan of many letters: each becomes its glyph', run: () => { sayMain(); setDialog('trace-sheet'); } },
+      { id: 'empty-glyph', label: 'Empty this glyph', names: ['Clear the drawing', 'Erase all', 'Start the letter again', 'Delete the drawing'], hint: 'Takes the drawing of this letter away, to begin it again. Sketches and the picture behind it stay; Undo brings it back', when: () => (!g || tab.type !== 'text' ? noGlyph : g.contours.length || g.components?.length ? true : 'This glyph is empty'), run: () => {
+        let kept = 0; setPointSel(new Set());
+        apply((p) => { const res = emptyGlyph(p, current); kept = res.kept; return res.project; }, `Emptied ${glyphWord(project, g) || g.name}`);
+        toast(tr(kept ? 'Emptied. A locked or hidden layer kept its drawing.' : 'The glyph is empty. Undo brings the drawing back.'), { id: 'empty-glyph' });
+      } },
       { id: 'clear-background', label: 'Clear the background', when: () => (g && layersOf(g).some(l => l.kind === 'sketch' && l.contours.length) ? true : 'The background is empty'), run: () => apply((p) => onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? removeLayer(x, sk.id) : x; }), 'Cleared the background') },
     ]);
     add('contour', [
@@ -1028,7 +1033,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       </div>}
 
       <div className="flex-1 min-h-0 flex relative">
-        {!full && mapShown && tab.type === 'text' && <FontMapPanel project={shown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
+        {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={(gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); }} project={shown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{body}</div></main>
           {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && !problemsOpen && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw}

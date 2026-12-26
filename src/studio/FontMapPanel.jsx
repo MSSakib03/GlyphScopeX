@@ -19,7 +19,7 @@ const COLS = 4; const ROW = 66;
 const isEmpty = (g) => !g.contours?.length && !g.components?.length;
 
 /** `onPick`: a click shows the letter; `onOpen`: a double click, Ctrl-click, middle click or the menu gives it a tab of its own. */
-const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd }) => {
+const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen, onFiles, onAdd }) => {
   const t = useT();
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all'); // all | empty | drawn | made | conjunct | script name
@@ -98,8 +98,8 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
           })}
         </div>
       </div>
-      {menu && <div role="menu" aria-label={t('This glyph')} onPointerDown={(e) => e.stopPropagation()} style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 90) }} className="fixed z-[70] w-52 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
-        {[['Open', () => onPick(menu.gid)], ['Open in a new tab', () => onOpen?.(menu.gid)]].map(([name, go]) => <button key={name} type="button" role="menuitem" onClick={() => { setMenu(null); go(); }} className="block w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{t(name)}</button>)}
+      {menu && <div role="menu" aria-label={t('This glyph')} onPointerDown={(e) => e.stopPropagation()} style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 130) }} className="fixed z-[70] w-52 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
+        {[['Open', () => onPick(menu.gid)], ['Open in a new tab', () => onOpen?.(menu.gid)], ...(onEmpty && (project.glyphs[menu.gid]?.contours?.length || project.glyphs[menu.gid]?.components?.length) ? [['Empty this glyph', () => onEmpty(menu.gid)]] : [])].map(([name, go]) => <button key={name} type="button" role="menuitem" onClick={() => { setMenu(null); go(); }} className="block w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{t(name)}</button>)}
       </div>}
     </aside>
   );

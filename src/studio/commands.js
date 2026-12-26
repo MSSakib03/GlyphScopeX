@@ -10,6 +10,7 @@ import { asLines, boundsOfContours, pointInPolygon, reverseContour, signedArea, 
 import { pathOpsReady, removeOverlaps } from '../fontlab/engine/pathops';
 import { resolveContours } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
+import { canDrawOn, layersOf, onGlyph, setContoursOfLayer } from '../fontlab/engine/layers';
 import { buildConjunct, linkIn } from '../fontlab/engine/conjunctBuilder';
 
 export const MENUS = [
@@ -279,6 +280,20 @@ export const copiedFor = (p, { contours, upm }) => scaled(contours, p.upm / (upm
 /** The glyphs that stay and have one of `gids` as a part. */
 export const builtFrom = (p, gids) => { const gone = new Set(gids); return p.glyphs.flatMap((g, i) => (!g.removed && !gone.has(i) && g.components?.some(c => gone.has(c.glyph)) ? [i] : [])); };
 /** Delete glyphs; those built from them keep their shape as contours. */
+/**
+ * A glyph emptied, to begin its drawing again: every drawing layer that may be drawn on loses its ink, and the parts
+ * the glyph was built from go. What lies behind the drawing (sketches, the picture) stays, and so does a drawing
+ * layer that is locked. The width stays. One step.
+ * @returns {{ project, kept: number }} kept: how many locked or hidden drawing layers kept their ink
+ */
+export const emptyGlyph = (p, gid) => {
+  const g = p.glyphs[gid]; if (!g) return { project: p, kept: 0 };
+  const ink = layersOf(g).filter(l => l.kind === 'ink'); const closed = ink.filter(l => !canDrawOn(l) && l.end > l.start);
+  let q = p;
+  if (!closed.length) q = setOutline(q, gid, { contours: [], components: [] });
+  else { ink.filter(canDrawOn).forEach((l) => { q = onGlyph(q, gid, x => setContoursOfLayer(x, l.id, [])); }); const now = q.glyphs[gid]; if (now.components?.length) q = setOutline(q, gid, { contours: now.contours, components: [] }); }
+  return { project: q === p ? p : setMeta(q, [gid], { live: undefined, built: undefined, shapes: undefined }), kept: closed.length };
+};
 export const deleteGlyphs = (p, gids) => clearGlyphs(builtFrom(p, gids).reduce((acc, i) => decompose(acc, i), p), gids);
 
 /**
