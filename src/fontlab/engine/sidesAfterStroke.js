@@ -25,6 +25,8 @@ import { inkSpans } from './stems';
 import { scriptOf } from './scripts';
 
 const r = Math.round;
+/** The least white a measured side gets, as a share of the em: no proposal makes a side negative. */
+export const LEAST_SIDE = 0.01;
 const linked = (g) => { const m = metaOf(g).metrics; return !!m && ['lsb', 'rsb', 'advance'].some(k => typeof m[k] === 'string' && m[k].trim()); };
 /** Whether a glyph's sides are someone's own doing: typed, dragged or linked. */
 export const sidesSetByHand = (g) => metaOf(g).sidesBy === 'hand' || linked(g);
@@ -39,11 +41,23 @@ export const headlineSides = (p, gid) => {
   const b = inkBounds(p, gid); if (!b) return null;
   // where the headline runs: read from the letters drawn; with too few of them, from the font's own setting; else the top of this letter
   const band = headlineBand(p); const set = sourceOf(p).settings?.headline; const thick = band?.thick || Math.max(8, p.upm * 0.05);
-  const hi = band ? band.hi : set || b.yMax; const y = hi - thick / 2;
-  const spans = inkSpans(g.contours, 'x', y); if (!spans.length) return null;
-  const tol = Math.max(2, p.upm * 0.012); const least = Math.max(thick * 1.2, (b.xMax - b.xMin) * 0.12);
-  const first = spans[0]; const last = spans[spans.length - 1];
-  return { left: first[0] - b.xMin <= tol && first[1] - first[0] >= least, right: b.xMax - last[1] <= tol && last[1] - last[0] >= least };
+  // A headline written by hand is not a ruled bar: it lies a little over or under the line, and a flat pen cuts its ends
+  // aslant. So every level of a band about the line is looked at, and a side joins when at some level a long run of ink
+  // (longer than a stem is wide) comes to that edge of the letter.
+  const slack = band ? thick / 2 : p.upm * 0.07; const hi = band ? band.hi : set || b.yMax; const lo = band ? band.lo : set ? set - thick : b.yMax - thick * 2;
+  const from = Math.max(b.yMin, lo - slack); const to = Math.min(b.yMax, hi + slack); if (!(to > from)) return null;
+  const tol = Math.max(2, p.upm * 0.012); const least = Math.max(thick * 1.5, (b.xMax - b.xMin) * 0.18);
+  const step = Math.max(1, p.upm / 250); let left = false; let right = false; let seen = false;
+  // a run of ink is a bar lying down when it is longer than the ink is tall there (a thick stem at the edge is not),
+  // or when it runs across the whole letter
+  const lying = (run, y) => run[1] - run[0] >= (b.xMax - b.xMin) * 0.8 || [0.25, 0.5, 0.75].some((k) => { const up = inkSpans(g.contours, 'y', run[0] + (run[1] - run[0]) * k).find(s => s[0] <= y && s[1] >= y); return up && up[1] - up[0] < (run[1] - run[0]) * 0.8; });
+  for (let y = from + step / 2; y < to && !(left && right); y += step) {
+    const spans = inkSpans(g.contours, 'x', y); if (!spans.length) continue; seen = true;
+    const first = spans[0]; const last = spans[spans.length - 1];
+    if (first[0] - b.xMin <= tol && first[1] - first[0] >= least && lying(first, y)) left = true;
+    if (b.xMax - last[1] <= tol && last[1] - last[0] >= least && lying(last, y)) right = true;
+  }
+  return seen ? { left, right } : null;
 };
 
 /**
@@ -64,10 +78,12 @@ export const proposeSides = (p, gid) => {
     if (!res.changed.includes(gid)) return null;
     const nb = inkBounds(res.project, gid); shape = { lsb: r(nb.xMin), rsb: r(res.project.glyphs[gid].advance - nb.xMax) };
   } else if (g.advance <= 0 || (cp !== undefined && /\p{M}/u.test(String.fromCodePoint(cp)))) return null;
+  const least = r(p.upm * LEAST_SIDE);
   const usual = letterSides(p, cp) || (LINED.has(scriptOf(cp ?? 0)) ? r(p.upm * 0.06) : 0);
   const head = headlineSides(p, gid); const why = {}; const side = (key, at) => {
     if (head?.[at]) { why[at] = 'headline'; return 0; }
-    if (shape) { why[at] = 'shape'; return shape[key]; }
+    // (what was measured never gives a negative side: an open shape such as L, T or V keeps a little white of its own)
+    if (shape) { why[at] = 'shape'; return Math.max(least, shape[key]); }
     // (a script with a headline has no white of its own in `letterSides`: an open side gets the white other scripts use)
     why[at] = 'usual'; return head ? usual : letterSides(p, cp);
   };
@@ -85,8 +101,51 @@ export const withProposedSides = (p, gids) => {
   gids.forEach((gid) => {
     const now = proposeSides(q, gid); if (!now) return; proposals[gid] = now;
     const b = inkBounds(q, gid); const g = q.glyphs[gid];
-    if (r(b.xMin) === now.lsb && r(g.advance - b.xMax) === now.rsb) return;
-    q = setSpacing(q, gid, { lsb: now.lsb, rsb: now.rsb }); changed.push(gid);
+    const same = r(b.xMin) === now.lsb && r(g.advance - b.xMax) === now.rsb;
+    if (!same) { q = setSpacing(q, gid, { lsb: now.lsb, rsb: now.rsb }); changed.push(gid); }
+    // the letter's sides are set now, by a proposal: the status of the glyph says so (sidesState)
+    if (metaOf(q.glyphs[gid]).sidesBy !== 'proposal') q = setMeta(q, [gid], { sidesBy: 'proposal' });
   });
   return { project: q, changed, proposals };
 };
+
+const charOfGlyph = (p, g) => (g?.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : g?.name || '');
+/**
+ * What was set, in a few words, for the message after a new letter is left: "Sides set: 60 · 70, measured against n".
+ * @param proposal what `proposeSides` (or `withProposedSides(...).proposals[gid]`) said
+ */
+export const sidesSaid = (p, gid, proposal) => {
+  if (!proposal) return '';
+  const { why, ref } = proposal; const refChar = ref >= 0 && ref !== gid ? charOfGlyph(p, p.glyphs[ref]) : '';
+  const how = why.left === 'headline' && why.right === 'headline' ? '0 where the headline joins the next letter'
+    : why.left === 'headline' || why.right === 'headline' ? `0 where the headline joins, the open side ${why.left === 'shape' || why.right === 'shape' ? `measured against ${refChar}` : 'with the usual white'}`
+      : why.left === 'shape' ? `measured against ${refChar}`
+        : 'the usual white, until there is a letter to measure against';
+  return `Sides set: ${proposal.lsb} · ${proposal.rsb}, ${how}`;
+};
+
+/**
+ * Where a glyph's side bearings come from, for the status line and the Problems list:
+ *   state  'empty' nothing drawn · 'mark' a combining mark, which has no sides · 'linked' they follow another glyph ·
+ *          'hand' typed or dragged · 'proposed' set by a proposal when the letter was left ·
+ *          'made' it came with the font (.notdef, the dotted circle) ·
+ *          'model' drawn, but the sides are still what the pale letter's width left: nobody set them
+ *   lsb, rsb  as they are now; negative: one of them is below 0 (ink reaches out of the width)
+ *   note   a sentence for the screen when there is something to say, else ''
+ * A font opened from a file has its own sides: ask only for fonts begun here, or for glyphs drawn here.
+ */
+export const sidesState = (p, gid) => {
+  const g = p.glyphs[gid]; const b = g && !g.removed ? inkBounds(p, gid) : null;
+  if (!b) return { state: 'empty', lsb: null, rsb: null, negative: false, note: '' };
+  const lsb = r(b.xMin); const rsb = r(g.advance - b.xMax); const cp = g.unicodes?.[0];
+  if (g.advance <= 0 || (cp !== undefined && /\p{M}/u.test(String.fromCodePoint(cp)))) return { state: 'mark', lsb, rsb, negative: false, note: '' };
+  // (the two glyphs every new font comes with are nobody's letters)
+  if (g.name === '.notdef' || cp === 0x25CC) return { state: 'made', lsb, rsb, negative: false, note: '' };
+  const by = metaOf(g).sidesBy; const state = linked(g) ? 'linked' : by === 'hand' ? 'hand' : by === 'proposal' ? 'proposed' : 'model';
+  const negative = lsb < 0 || rsb < 0;
+  const note = state === 'model' ? `Sides not set yet (${lsb} · ${rsb}): they are what the pale letter left${negative ? ', and the ink reaches out of its width' : ''}`
+    : negative && state !== 'linked' ? `A side is below 0 (${lsb} · ${rsb}): the ink reaches out of its width` : '';
+  return { state, lsb, rsb, negative, note };
+};
+/** The drawn glyphs whose sides nobody set, or that have a negative side: [{ gid, ...sidesState }], for a list of things to look at. */
+export const sidesToCheck = (p, gids = p.glyphs.map((_, i) => i)) => gids.map(gid => ({ gid, ...sidesState(p, gid) })).filter(x => x.note);

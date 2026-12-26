@@ -73,6 +73,9 @@ const kindOfChar = (cp) => {
 };
 // a font with kana or Hangul begins with those: Chinese characters come after
 const BEFORE_HAN = ['Hira', 'Kana', 'Hang', 'Bopo']; const beforeHan = (id) => BEFORE_HAN.includes(id);
+// kana beyond the plain ones, by what they are: が and ぱ are voiced (a plain kana with two dots or a ring), ぁ and っ are small
+const kanaKind = (cp) => (/[\u3099\u309A]/.test(String.fromCodePoint(cp).normalize('NFD')) ? 'voiced' : /\bsmall\b/.test(charName(cp)) ? 'small' : 'plain');
+const KANA_TITLE = { voiced: 'Voiced kana (with dots or a ring)', small: 'Small kana' };
 const isDigit = (g) => /^\p{Nd}$/u.test(String.fromCodePoint(g.unicodes[0]));
 
 const letter = (g) => !g.removed && g.unicodes.length && /[\p{L}\p{M}\p{N}]/u.test(String.fromCodePoint(g.unicodes[0]));
@@ -80,7 +83,8 @@ const letter = (g) => !g.removed && g.unicodes.length && /[\p{L}\p{M}\p{N}]/u.te
 /**
  * The font's characters in drawing groups, main script first: the first `most` of them and,
  * once those are drawn in a font with more, the next group with letters left.
- * @returns {{ script, title, glyphs: { gid, ch, drawn }[], done: number }[]}
+ * The list carries `later`: how much comes after it ({ groups, glyphs, toDraw, scripts }), for the page to say so.
+ * @returns {{ script, title, part?: [number, number], glyphs: { gid, ch, drawn }[], done: number }[]}
  */
 export const drawGroups = (p, most = 40) => groupsOf(p, most, p.design?.settings?.scripts);
 // a letter that came empty in an opened font is not one to draw
@@ -106,18 +110,48 @@ const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needs
     table.forEach(([title, chars]) => add(script, title, [...chars].map(ch => byChar.get(ch.codePointAt(0)))));
     const left = p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && scriptOf(p.glyphs[gid].unicodes[0]) === script);
     const rest = left.filter(gid => !isDigit(p.glyphs[gid]));
-    REST.forEach((kind) => { const of = rest.filter(gid => kindOfChar(p.glyphs[gid].unicodes[0]) === kind); for (let i = 0; i < of.length; i += SIZE) add(script, (kind === 'mark' && MARKS_TITLE[script]) || REST_TITLE[kind] || LETTERS_TITLE[script] || 'More letters', of.slice(i, i + SIZE)); });
+    const kana = script === 'Hira' || script === 'Kana';
+    REST.forEach((kind) => {
+      const of = rest.filter(gid => kindOfChar(p.glyphs[gid].unicodes[0]) === kind);
+      const title = (kind === 'mark' && MARKS_TITLE[script]) || REST_TITLE[kind] || LETTERS_TITLE[script] || 'More letters';
+      const sets = kana && kind === 'letter' ? ['voiced', 'small', 'plain'].map(k => [KANA_TITLE[k] || title, of.filter(gid => kanaKind(p.glyphs[gid].unicodes[0]) === k)]) : [[title, of]];
+      sets.forEach(([name, gids]) => { for (let i = 0; i < gids.length; i += SIZE) add(script, name, gids.slice(i, i + SIZE)); });
+    });
     figures(script, left);
   });
   figures(main, p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && !SCRIPT_BY_ID[scriptOf(p.glyphs[gid].unicodes[0])]));
   // punctuation, symbols and the like that still wait for a drawing
   const signs = p.glyphs.map((g, gid) => gid).filter(gid => gid > 0 && !used.has(gid) && p.glyphs[gid].unicodes.length && needsDrawing(p.glyphs[gid], p));
-  for (let i = 0; i < signs.length; i += SIZE) add(main, 'Signs and punctuation', signs.slice(i, i + SIZE));
+  add(main, 'Signs and punctuation', signs); // one group: they share little, and eight at a time made the same name six times over
+  // two groups of figures: the script's own are called by its name ("Tamil figures"), 0 to 9 stay "Figures"
+  const figureGroups = out.filter(q => q.title === 'Figures');
+  if (figureGroups.length > 1) figureGroups.forEach((q) => { const s = scriptOf(q.glyphs[0].ch.codePointAt(0)); if (!/^[0-9]/.test(q.glyphs[0].ch) && SCRIPT_BY_ID[s]) q.title = `${SCRIPT_BY_ID[s].name} figures`; });
+  // a name that still comes more than once says which of them it is: `part` = [2, 6] is shown as "2 of 6"
+  const same = new Map(); out.forEach((q) => { const k = `${q.script} ${q.title}`; same.set(k, [...(same.get(k) || []), q]); });
+  same.forEach((list) => { if (list.length > 1) list.forEach((q, i) => { q.part = [i + 1, list.length]; }); });
   const first = out.slice(0, most); const left = (q) => q.done < q.glyphs.length;
-  return first.some(left) ? first : [...first, ...out.slice(most).filter(left).slice(0, 1)];
+  const shown = first.some(left) ? first : [...first, ...out.slice(most).filter(left).slice(0, 1)];
+  // what the list leaves out is said, never passed over: a Japanese font lists 40 groups of its 300
+  const later = out.filter(q => !shown.includes(q));
+  shown.later = { groups: later.length, glyphs: later.reduce((n, q) => n + q.glyphs.length, 0), toDraw: later.reduce((n, q) => n + q.glyphs.length - q.done, 0), scripts: [...new Set(later.map(q => q.script))] };
+  return shown;
 });
 
 /** The next letter to draw after `gid`: the rest of its group first, then the first unfinished group. */
+/** A group's name as it is shown: "More kana · 2 of 6" where several groups share a name. */
+export const groupTitle = (q) => (q.part ? `${q.title} · ${q.part[0]} of ${q.part[1]}` : q.title);
+/** What to call the things a font of these scripts is made of: Chinese characters are not letters. */
+export const unitWord = (scripts = []) => (scripts.length && scripts.every(s => s === 'Hani' || s === 'Hira' || s === 'Kana' || s === 'Hang' || s === 'Bopo') ? 'characters' : 'letters');
+/**
+ * The line under the list of groups about what it does not show, or null when it shows everything.
+ * @returns {string|null}
+ */
+export const laterNote = (groups) => {
+  const l = groups?.later; if (!l || !l.groups) return null;
+  const what = unitWord(l.scripts); const n = l.glyphs.toLocaleString('en-GB');
+  return `${n} more ${what} in ${l.groups.toLocaleString('en-GB')} more ${l.groups === 1 ? 'group' : 'groups'} come after these${l.toDraw < l.glyphs ? ` (${(l.glyphs - l.toDraw).toLocaleString('en-GB')} of them drawn)` : ''}. The list shows the first ${groups.length} groups; when these are drawn, the next group takes its place at the end. Every one of them is in “All glyphs” at any time.`;
+};
+
 export const nextToDraw = (groups, gid = null) => {
   const own = groups.find(q => q.glyphs.some(x => x.gid === gid));
   const at = own ? own.glyphs.findIndex(x => x.gid === gid) : -1;

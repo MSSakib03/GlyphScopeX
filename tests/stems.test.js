@@ -77,9 +77,13 @@ describe('automatic side bearings', () => {
     expect(res.missing).toEqual([['ক', 'ব']]); expect(res.project).toBe(p);
     expect(autoSides(project([glyph('ব', [rect(50, 0, 350, 500)], 400), glyph('ত', [rect(0, 0, 300, 500)])]), [1]).changed).toEqual([1]);
   });
-  it('kerns one pair to the white of the reference letter', () => {
-    const p = project([n, glyph('v', [rect(110, 0, 390, 500)])]);
-    expect(autoPair(p, 0, 1, { bottom: -200, top: 800 })).toBeLessThan(0);
+  it('kerns one pair by what its shapes ask, against the white of the reference letter', () => {
+    // a T reaches out above the n: the white under its bar asks for kerning; two upright sides ask for none,
+    // however wide their side bearings are (that is spacing, not kerning)
+    const arm = glyph('T', [rect(20, 620, 480, 700), rect(210, 0, 290, 700)], 500);
+    const p = project([n, arm]);
+    expect(autoPair(p, 1, 0, { bottom: -200, top: 800 })).toBeLessThan(0);
+    expect(autoPair(project([n, glyph('v', [rect(110, 0, 390, 500)])]), 0, 1, { bottom: -200, top: 800 })).toBe(0);
     expect(autoPair(p, 0, 0, { bottom: -200, top: 800 })).toBe(0);
     expect(autoPair(project([glyph('n', []), n]), 0, 1, { bottom: -200, top: 800 })).toBe(null);
   });
@@ -87,7 +91,8 @@ describe('automatic side bearings', () => {
 
 describe('one pair and the whole font', () => {
   it('give a pair the same kerning', () => {
-    const letters = [['H', 60, 440], ['I', 60, 440], ['N', 60, 440], ['M', 60, 440], ['L', 60, 300], ['T', 160, 340]].map(([ch, a, b]) => glyph(ch, [rect(a, 0, b, 700)]));
+    // (L and T as they are drawn: a stem with a foot, a stem under a bar; plain blocks ask for no kerning at all)
+    const letters = [...[['H', 60, 440], ['I', 60, 440], ['N', 60, 440], ['M', 60, 440]].map(([ch, a, b]) => glyph(ch, [rect(a, 0, b, 700)])), glyph('L', [rect(60, 0, 140, 700), rect(60, 0, 420, 80)], 440), glyph('T', [rect(20, 620, 480, 700), rect(210, 0, 290, 700)], 500)];
     const p = project(letters); const ids = letters.map((_, i) => i);
     const all = autoKernValues(p, ids.flatMap(a => ids.map(b => [a, b])), { resolve: (q, g) => q.glyphs[g].contours, bottom: -200, top: 800 });
     expect(all.length).toBeGreaterThan(0);

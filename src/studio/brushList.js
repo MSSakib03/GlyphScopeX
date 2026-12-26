@@ -4,6 +4,8 @@
 
 import { BRUSH_GROUPS, BRUSH_SET, BRUSHES, PATTERNS, brushById, brushPreview, cleanBrush, isNewBrush, listOwnBrushes } from '../fontlab/engine/brushes';
 import { edgeAngle } from '../fontlab/engine/nib';
+import { SCRIPT_BY_ID } from '../fontlab/engine/scripts';
+import { profileOf } from '../fontlab/engine/scriptProfiles';
 
 // --- which brush is which ---------------------------------------------------------------------------
 
@@ -26,8 +28,8 @@ export const CLASSIC = 'Classic';
  * last the ten brushes of the first engine, so that nothing a user chose before is gone.
  * @returns {{ id: string, title: string, brushes: object[] }[]}
  */
-export const brushGroups = () => [
-  ...BRUSH_GROUPS.map(g => ({ id: g, title: g, brushes: [...BRUSH_SET.filter(b => b.group === g), ...(g === 'Patterns' ? PATTERNS : [])] })),
+export const brushGroups = (script = undefined) => [
+  ...BRUSH_GROUPS.map((g, i) => ({ id: g, title: g, brushes: [...(i === 0 ? scriptFirst(BRUSH_SET.filter(b => b.group === g), script) : BRUSH_SET.filter(b => b.group === g)), ...(g === 'Patterns' ? PATTERNS : [])] })),
   { id: CLASSIC, title: CLASSIC, brushes: BRUSHES },
 ];
 const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -66,11 +68,45 @@ export const brushesOf = (keys, own = []) => keys.map(k => brushByKey(k, own)).f
 
 // --- the brush a new font starts with -----------------------------------------------------------------
 
-/** The pen of the script for a font in Bangla or Devanagari; null for the others, which keep the usual brush. */
-export const brushForScripts = (scripts) => {
-  const ids = Array.isArray(scripts) ? scripts : [];
-  return ids.includes('Beng') ? brushById('bangla-reed') : ids.includes('Deva') ? brushById('deva-reed') : null;
+/** The script a font is drawn for, of those it was made with: the first that is not Latin (Latin is usually the companion). */
+export const penScript = (scripts) => { const ids = (Array.isArray(scripts) ? scripts : []).filter(id => SCRIPT_BY_ID[id]); return ids.find(id => id !== 'Latn') || ids[0] || null; };
+/**
+ * The brush a script's usual pen is (a profile's `pen`: { brush, angle }), with the nib turned to the profile's
+ * angle; null for a round pen of one thickness, which is the brush every font has anyway.
+ */
+export const brushOfPen = (pen) => {
+  if (!pen || !pen.brush || pen.brush === 'round') return null;
+  const b = brushById(pen.brush); if (!b) return null;
+  return pen.angle !== null && pen.angle !== undefined && hasFlatNib(b) && nibAngle(b) !== pen.angle ? withNib(b, { angle: pen.angle }) : b;
 };
+let scriptInHand = null; // the script of the font that was opened last: its pens come first in the picker
+/**
+ * The pen of a font's script, from the script's profile: a reed for Bangla, a qalam for Arabic, a broad nib at 30°
+ * for Latin, a pointed brush for Chinese and Japanese… `hands`: the hand chosen for a script (Arabic: 'nastaliq'…).
+ * null where the usual pen is round, and for no script: those keep the usual brush.
+ */
+export const brushForScripts = (scripts, hands = null) => {
+  const id = penScript(scripts); scriptInHand = id;
+  return id ? brushOfPen(profileOf(id, hands?.[id] || null).pen) : null;
+};
+/** Whether a brush answers to how hard a stylus is pressed (with a mouse or a finger some of them make it up from the stroke's direction). */
+export const answersPressure = (b) => (isNewBrush(b) ? (b?.moves || []).some(m => m.from === 'pressure') : (b?.pressure || 0) > 0);
+/**
+ * A script's usual pen in words, with the name of the brush a new font of it starts with, so the two cannot
+ * disagree: "A flat pen held at 30°: the brush “Broad nib, roman”".
+ */
+export const usualPenText = (pen) => {
+  const b = brushOfPen(pen);
+  if (!b) return 'A round pen: one thickness everywhere (the brush “Round pen”)';
+  const held = pen.angle !== null && pen.angle !== undefined && hasFlatNib(b);
+  const what = held ? `A flat pen held at ${pen.approx ? 'about ' : ''}${nibAngle(b)}°` : answersPressure(b) ? 'A soft brush: thick where it is pressed, thin where it is lifted' : 'A pen of its own';
+  return `${what} (the brush “${b.name}”)`;
+};
+// the scripts a pen of the group "Pens of the script" was cut for
+const QALAM = ['Arab', 'Syrc', 'Thaa', 'Hebr'];
+const PEN_OF = { 'bangla-reed': ['Beng'], slant: ['Beng'], 'deva-reed': ['Deva', 'Guru', 'Gujr'], reed: QALAM, thuluth: QALAM, nastaliq: QALAM, ruqah: QALAM, kufic: QALAM };
+/** A group's brushes with those of a script first (the others keep their order). */
+export const scriptFirst = (brushes, script = scriptInHand) => (script ? [...brushes.filter(b => PEN_OF[b.id]?.includes(script)), ...brushes.filter(b => !PEN_OF[b.id]?.includes(script))] : brushes);
 
 // --- the nib, as the dial shows and sets it -----------------------------------------------------------
 
@@ -90,7 +126,7 @@ export const withPenWay = (b, way) => {
   return cleanBrush({ ...b, follow: way === 'line' ? 0 : 1, moves: way === 'pen' ? [...moves, { from: 'tilt', to: 'angle', set: true }] : moves });
 };
 /** The angles offered beside the dial: [degrees, what hand it is]. */
-export const NIB_ANGLES = [[30, '30°', 'Roman and most Latin book hands'], [45, '45°', 'Italic, blackletter and thuluth'], [55, '55°', 'Naskh: everyday Arabic'], [135, '135° Bangla', 'Bangla and Devanagari: the reverse of a Latin pen']];
+export const NIB_ANGLES = [[30, '30°', 'Roman and most Latin book hands'], [45, '45°', 'Italic, blackletter and thuluth'], [55, '55°', 'Naskh: everyday Arabic'], [135, '135°', 'Bangla and Devanagari: the reverse of a Latin pen']];
 /** An angle from where the pointer is on the dial (dx to the right, dy down, from its middle); `step`: degrees it goes in. */
 export const angleOnDial = (dx, dy, step = 1) => { if (Math.hypot(dx, dy) < 1e-6) return null; const a = edgeAngle((Math.atan2(-dy, dx) * 180) / Math.PI); const to = Math.round(a / step) * step; return to >= 180 ? 0 : to; };
 

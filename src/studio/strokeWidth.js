@@ -65,6 +65,19 @@ export const widenAt = (item, mark, by, marks = [mark]) => {
 
 /** How many places of a stroke have a width set by hand. */
 export const widthsSet = (item) => cleanNibs(item?.nibs).filter(o => o.size != null).length;
+/**
+ * What a size field should read for a stroke: its one width, or the least and the most where widths were set by hand
+ * along it ("80–120"), in the units of the stroke's own size.
+ * @returns {{ least: number, most: number, mixed: boolean, text: string }}
+ */
+export const widthSpan = (item) => {
+  const size = Math.round(item?.size || 0); const one0 = { least: size, most: size, mixed: false, text: `${size}` };
+  if (!takesWidths(item) || !widthsSet(item)) return one0;
+  const base = baseOf(item).size || 1; const k = item.size / base;
+  const all = [...widthMarks(item).map(m => m.size), ...cleanNibs(item.nibs).filter(o => o.size != null).map(o => o.size)].map(s => Math.round(s * k));
+  const least = Math.min(...all); const most = Math.max(...all);
+  return least === most ? { least, most, mixed: false, text: `${least}` } : { least, most, mixed: true, text: `${least}–${most}` };
+};
 /** The stroke with the brush's own width all along again. */
 export const evenWidth = (item) => {
   const rest = cleanNibs(item.nibs).flatMap((o) => { const more = { ...o }; delete more.size; return Object.keys(more).length > 1 ? [more] : []; });

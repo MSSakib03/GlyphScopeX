@@ -268,7 +268,10 @@ export const mainScriptOf = (p) => {
 };
 
 /** A first line to draw in: the current glyph between the script's straight and round letters, or others the project has where it lacks those. */
-export const spacingText = (id, p = null) => {
+export const spacingText = (main, p = null) => {
+  // a font with kana begins with kana (they are the first letters to draw): its first line is theirs, not the kanji's
+  const kana = main === 'Hani' && p ? ['Hira', 'Kana'].find(k => p.glyphs.some(g => !g.removed && g.unicodes.some(cp => scriptOf(cp) === k && /\p{L}/u.test(String.fromCodePoint(cp))))) : null;
+  const id = kana || main;
   let sp = SCRIPT_BY_ID[id]?.space || [];
   if (p) {
     const mine = p.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes.filter(cp => scriptOf(cp) === id && /\p{L}/u.test(String.fromCodePoint(cp))).map(cp => [String.fromCodePoint(cp), !!(g.contours?.length || g.components?.length)]));

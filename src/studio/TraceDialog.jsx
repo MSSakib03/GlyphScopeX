@@ -23,7 +23,7 @@ import { addTraced } from './tracedGlyph';
 import { layerInHand, whyNot } from './layerEdit';
 import { useEscape } from './toolHelpers';
 import { keyText } from './commands';
-import { newestWins, WHOLE, cropPixels, isWhole, cornersOf, cornersFit, turnFor, placeOnPicture, placeForInk, contoursAt, pictureAt, strokesAt, pointsIn } from './traceFlow';
+import { newestWins, WHOLE, cropPixels, isWhole, cornersOf, cornersFit, turnFor, fingerOnly, withoutKeys, placeOnPicture, placeForInk, contoursAt, pictureAt, strokesAt, pointsIn } from './traceFlow';
 import { TraceShell, BigButton, Slide, Tick, Step, Note, Choice, PictureStage, CropHandles, CornerHandles } from './traceUi';
 import { greyToPng } from './traceCanvas';
 
@@ -204,7 +204,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
           <button type="button" onClick={() => fileRef.current?.click()} className={cn('w-full rounded-xl border-2 border-dashed py-14 px-6 flex flex-col items-center gap-2 text-center', over ? 'border-brand-500 bg-brand-50 dark:bg-brand-950/40' : 'border-gray-300 dark:border-gray-700 hover:border-brand-400')}>
             <ImagePlus size={30} className="text-brand-600" />
             <span className="text-sm font-medium text-gray-900 dark:text-white">{t('Choose a photo of {n}, or drop it here', { n: sign })}</span>
-            <span className="text-xs text-gray-500 dark:text-gray-400 max-w-md">{keyText(t('One letter, dark on light, as large as the picture allows. A picture that was copied can be pasted (Ctrl+V).'))}</span>
+            <span className="text-xs text-gray-500 dark:text-gray-400 max-w-md">{fingerOnly() ? withoutKeys(t('One letter, dark on light, as large as the picture allows. A picture that was copied can be pasted (Ctrl+V).')) : keyText(t('One letter, dark on light, as large as the picture allows. A picture that was copied can be pasted (Ctrl+V).'))}</span>
           </button>
         </div>
       ) : (

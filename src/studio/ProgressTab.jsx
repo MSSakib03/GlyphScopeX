@@ -14,7 +14,7 @@ import { scriptName } from '../fontlab/engine/scripts';
 import { useT } from '../fontlab/i18n';
 import { verticalFrame } from '../fontlab/labUtils';
 import { GlyphThumb } from './FontTab';
-import { nextToDraw } from './drawingOrder';
+import { nextToDraw, groupTitle, laterNote, unitWord } from './drawingOrder';
 import { readKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
 import { readLayoutSummary } from '../fontlab/engine/layout';
 import { missingJamo } from '../fontlab/engine/hangul';
@@ -38,8 +38,8 @@ const Groups = ({ project, groups, onGo }) => {
   const several = new Set(groups.map(q => q.script)).size > 1;
   return (
     <section>
-      <h2 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Shapes size={15} /> Letters, a few at a time</h2>
-      <p className="mt-0.5 mb-2 text-xs text-gray-500 dark:text-gray-400">Letters in a group share their shapes. Draw a group, space it, read it in a line, then go on to the next.</p>
+      <h2 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Shapes size={15} /> {unitWord(groups.map(q => q.script)) === 'characters' ? 'Characters, a few at a time' : 'Letters, a few at a time'}</h2>
+      <p className="mt-0.5 mb-2 text-xs text-gray-500 dark:text-gray-400">{unitWord(groups.map(q => q.script)) === 'characters' ? 'Characters' : 'Letters'} in a group share their shapes. Draw a group, space it, read it in a line, then go on to the next.</p>
       <ol className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
         {groups.map((q, i) => {
           const full = q.done >= q.glyphs.length; const left = q.glyphs.find(x => !x.drawn);
@@ -48,7 +48,7 @@ const Groups = ({ project, groups, onGo }) => {
             <li key={i}>
               <button type="button" onClick={() => setOpen(shown === i ? -1 : i)} aria-expanded={shown === i} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60">
                 <span className={cn('w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0', full ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300' : i === now ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300')}>{full ? <Check size={13} /> : i + 1}</span>
-                <span className="flex-1 min-w-0 truncate text-sm text-gray-800 dark:text-gray-100">{several && <span className="text-gray-500 dark:text-gray-400">{scriptName(q.script)} · </span>}{q.title}{'\u200C'}{shown !== i && <bdi className="ml-3 text-gray-500 dark:text-gray-400">{q.glyphs.map(x => (/\p{M}/u.test(x.ch) ? `◌${x.ch}` : x.ch)).join(' \u200C')}</bdi> /* (letters that join must not join the title's, nor each other) */}</span>
+                <span className="flex-1 min-w-0 truncate text-sm text-gray-800 dark:text-gray-100">{several && <span className="text-gray-500 dark:text-gray-400">{scriptName(q.script)} · </span>}{groupTitle(q)}{'\u200C'}{shown !== i && <bdi className="ml-3 text-gray-500 dark:text-gray-400">{q.glyphs.map(x => (/\p{M}/u.test(x.ch) ? `◌${x.ch}` : x.ch)).join(' \u200C')}</bdi> /* (letters that join must not join the title's, nor each other) */}</span>
                 <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{q.done}/{q.glyphs.length}</span>
               </button>
               {shown === i && (
@@ -70,6 +70,7 @@ const Groups = ({ project, groups, onGo }) => {
           );
         })}
       </ol>
+      {laterNote(groups) && <p data-later-groups className="mt-2 text-xs text-gray-600 dark:text-gray-300">{laterNote(groups)}</p>}
     </section>
   );
 };
@@ -166,7 +167,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   // while letters are missing, the next step is one letter, not the whole list
   const letter = empty ? nextToDraw(groups) : null;
   const sign = letter && (/\p{M}/u.test(letter.ch) ? `◌${letter.ch}` : letter.ch);
-  const next = letter ? { id: 'letter', icon: PenTool, title: tr('Draw {n}', { n: sign }), text: empty === 1 ? tr('The last one left to draw.') : tr('{n} letters and signs left. Those in one group share their shapes, so each makes the next one easier.', { n: empty.toLocaleString() }), action: tr('Draw {n}', { n: sign }), go: () => onGo('text', letter.gid) } : steps.find(s => !s.done && s.id !== 'pictures' && !visited.get(doc.id)?.has(s.id)) || steps[steps.length - 1];
+  const next = letter ? { id: 'letter', icon: PenTool, title: tr('Draw {n}', { n: sign }), text: empty === 1 ? tr('The last one left to draw.') : tr(unitWord(groups.map(q => q.script)) === 'characters' ? '{n} characters and signs left. Those in one group share their shapes, so each makes the next one easier.' : '{n} letters and signs left. Those in one group share their shapes, so each makes the next one easier.', { n: empty.toLocaleString() }), action: tr('Draw {n}', { n: sign }), go: () => onGo('text', letter.gid) } : steps.find(s => !s.done && s.id !== 'pictures' && !visited.get(doc.id)?.has(s.id)) || steps[steps.length - 1];
 
   const coverage = useMemo(() => languageCoverage(project), [project]);
   const byScript = useMemo(() => {

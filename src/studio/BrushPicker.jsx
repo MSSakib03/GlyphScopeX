@@ -8,7 +8,7 @@ import { Search, Star, Trash2, X } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { PATTERNS, listOwnBrushes, removeOwnBrush, saveOwnBrush } from '../fontlab/engine/brushes';
-import { askSample, brushGroups, brushKey, brushesOf, noteRecent, paintSample, recentKeys, sameBrush, sampleKept, searchBrushes, starredKeys, toggleStar } from './brushList';
+import { answersPressure, askSample, brushGroups, brushKey, brushesOf, noteRecent, paintSample, recentKeys, sameBrush, sampleKept, searchBrushes, starredKeys, toggleStar } from './brushList';
 
 const ofGlyph = (b) => typeof b?.motif === 'string' && b.motif.startsWith('glyph:');
 /**
@@ -93,6 +93,7 @@ const BrushPicker = ({ brush, onPick, onClose, glyphNames = [], shapeOf = null, 
           <BrushSample brush={b} shapeOf={shapeOf} className={cn('text-gray-800 dark:text-gray-100', slim ? '!h-8' : '!h-9')} />
           <span className={cn('block text-[11px] font-medium text-gray-800 dark:text-gray-100 truncate', !slim && (sheet ? 'pr-8' : 'pr-5'))}>{b.name}</span>
           {!slim && b.about && <span className="mt-px text-[10px] leading-tight text-gray-500 dark:text-gray-400 line-clamp-2">{b.about}</span>}
+          {!slim && answersPressure(b) && <span data-pressure className="mt-0.5 inline-block px-1 rounded bg-brand-50 dark:bg-brand-900/40 text-[10px] font-medium text-brand-700 dark:text-brand-300" title={t('Thicker where a pen is pressed harder. A mouse or a finger cannot press: some of these brushes then swell on the way down instead.')}>{t('Answers to pressure')}</span>}
         </button>
         {!slim && <button type="button" onClick={() => setStars(toggleStar(b))} aria-pressed={starred} aria-label={t(starred ? 'Take {name} out of your favourites' : 'Add {name} to your favourites', { name: b.name })} title={t(starred ? 'A favourite: tap to take it out' : 'Make it a favourite')}
           className={cn('absolute top-0.5 right-0.5 flex items-center justify-center rounded', small, starred ? 'text-amber-500' : 'text-gray-300 dark:text-gray-600 hover:text-amber-500', !starred && !sheet && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')}><Star size={sheet ? 16 : 13} fill={starred ? 'currentColor' : 'none'} /></button>}

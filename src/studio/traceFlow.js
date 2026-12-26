@@ -64,8 +64,8 @@ export const cornersFit = (c) => {
   return true;
 };
 
-/** How far to turn a picture so that its writing lies level, from what the engine found (degrees, one decimal; 0 when it is level enough or unsure). */
-export const turnFor = (look) => (look && Math.abs(look.angle) >= 0.3 && (look.sure ?? 1) > 0.2 ? Math.round(-look.angle * 10) / 10 || 0 : 0);
+/** How far to turn a picture so that its writing lies level, from what the engine found (degrees, one decimal; 0 when it is level enough, under half a degree, or unsure). */
+export const turnFor = (look) => (look && Math.abs(look.angle) >= 0.5 && (look.sure ?? 1) > 0.2 ? Math.round(-look.angle * 10) / 10 || 0 : 0);
 
 /**
  * Where a cut of the prepared picture stands in the glyph when the picture itself is placed there already
@@ -117,3 +117,14 @@ export const strokesAt = (strokes, at, box, brush) => {
 
 /** How many points an outline has; for strokes, the points of their lines. */
 export const pointsIn = (contours) => (contours || []).reduce((n, c) => n + (c.pts ? c.pts.length : c.length), 0);
+
+/** The name of the step that puts the letters of a sheet into the font, as Undo shows it: what was done, like every other. */
+export const sheetLabel = (n) => `Traced ${n === 1 ? 'a letter' : `${n} letters`} from a sheet`;
+
+/** Whether this is a screen worked by finger with no keyboard to name keys for (a phone, a tablet without a mouse). */
+export const fingerOnly = (win = typeof window === 'undefined' ? null : window) => !!win?.matchMedia && win.matchMedia('(pointer: coarse)').matches && !win.matchMedia('(any-pointer: fine)').matches;
+/**
+ * A hint without the keys it names, for a screen that has none: "paste it (Ctrl+V), or pick a file" → "paste it, or pick a
+ * file"; a sentence that is only about a key goes altogether.
+ */
+export const withoutKeys = (text) => text.split(/(?<=\.)\s+/).filter(s => !/can be pasted \((?:Ctrl|⌘)/.test(s)).join(' ').replace(/\s*\((?:Ctrl|⌘|Alt|⌥|Shift|⇧)[^)]*\)/g, '');
