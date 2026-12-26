@@ -130,22 +130,19 @@ export const ToolSheet = ({ tool, mode, inText, onTool, onMode, onText, onConjun
   );
 };
 
-/** `low`: a window with little height keeps the names off; on a phone the tools wait in the strip at the foot and in the sheet (`onSheet`), the zoom and the help in the menus, and the flag until it is upright. */
-const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, onMode, onText, onConjuncts, conjunctsOn, masters, frame, current, onMaster, flag, onFlag, canFlag = current !== null, zoom, onZoom, onSearch, panels, why = {}, onPanel, full, onFull, display, onDisplay, onSheet }) => {
+/** The tools in the open, fitted to the room they have. On its own, so that a change of zoom or of the flag draws none of it again. */
+const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onText, onConjuncts, display, onDisplay }) => {
   const t = useT();
-  const active = inText ? (mode === 'draw' ? tool : mode) : conjunctsOn ? 'conjuncts' : null;
-  const aside = low && 'max-lg:hidden'; const phone = useNarrow(640);
-  const flagColor = FLAGS.find(f => f.value === flag)?.value;
   // the room the tools have, measured; a level found too wide once measured is left for the next (until the width changes)
   const centre = useRef(null); const [room, setRoom] = useState(0); const [tight, setTight] = useState({ room: 0, at: 0 });
   useLayoutEffect(() => {
     const el = centre.current; if (!el) return undefined; setRoom(el.clientWidth);
     if (typeof ResizeObserver !== 'function') return undefined;
     const ro = new ResizeObserver(() => setRoom(el.clientWidth)); ro.observe(el); return () => ro.disconnect();
-  }, [phone]);
+  }, []);
   const groups = groupsOf(!!onConjuncts);
   const fit = fitToolbar(room, groups, { names: names && !low, from: tight.room === room ? tight.at : 0 });
-  useLayoutEffect(() => { const el = centre.current; if (el && !phone && room > 0 && el.scrollWidth > el.clientWidth + 1 && fit.at < levels().length - 1) setTight({ room, at: fit.at + 1 }); }, [phone, room, fit.at, groups.length]);
+  useLayoutEffect(() => { const el = centre.current; if (el && room > 0 && el.scrollWidth > el.clientWidth + 1 && fit.at < levels().length - 1) setTight({ room, at: fit.at + 1 }); }, [room, fit.at, groups.length]); // eslint-disable-line react-hooks/set-state-in-effect -- (what was drawn is measured: a row found too wide takes the next level)
   const pick = (x) => { if (x.id === 'text') onText(); else if (x.id === 'conjuncts') onConjuncts(); else if (LINE.has(x.id)) onMode(x.id); else onTool(x.id); };
   const open = groups.filter(g => !fit.more.includes(g.id)); const folded = groups.filter(g => fit.more.includes(g.id)).flatMap(g => g.items);
   const inMore = folded.find(x => x.id === active); const changed = changedAids(display, tool);
@@ -157,6 +154,35 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
       {() => <ViewList display={display} tool={tool} onDisplay={onDisplay} />}
     </Popover>
   );
+  return (
+      <div ref={centre} data-tools-room data-level={fit.at} className="flex-1 min-w-0 flex lg:justify-center items-center gap-0.5 overflow-hidden">
+        {open.map((g, i) => (
+          <React.Fragment key={g.id}>
+            {i > 0 && divider}
+            <div role="group" data-group={g.id} className="shrink-0 flex items-center gap-0.5">
+              {g.items.map(x => (x.id === 'show' ? view : <ToolBtn key={x.id} item={x} names={namedAt(fit, g.id)} on={x.id === active} onClick={() => pick(x)} />))}
+            </div>
+          </React.Fragment>
+        ))}
+        {folded.length > 0 && <>
+          {divider}
+          <Popover align="right" className="w-80 p-2" menu={t('More tools')} button={({ toggle, aria }) => (
+            <button type="button" data-more-tools onClick={toggle} {...aria} aria-label={inMore ? `${t('More tools')}: ${t(inMore.name)}` : t('More tools')} title={t('More tools')} className={cn('shrink-0 flex items-center justify-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold', pill(!!inMore))}>{inMore ? <inMore.icon size={17} /> : <Ellipsis size={17} />}{t(inMore ? inMore.name : 'More')}</button>
+          )}>
+            {({ close }) => <ToolGrid items={folded} active={active} onItem={(x) => { close(); pick(x); }} />}
+          </Popover>
+        </>}
+      </div>
+  );
+});
+ToolsRow.displayName = 'ToolsRow';
+
+/** `low`: a window with little height keeps the names off; on a phone the tools wait in the strip at the foot and in the sheet (`onSheet`), the zoom and the help in the menus, and the flag until it is upright. */
+const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, onMode, onText, onConjuncts, conjunctsOn, masters, frame, current, onMaster, flag, onFlag, canFlag = current !== null, zoom, onZoom, onSearch, panels, why = {}, onPanel, full, onFull, display, onDisplay, onSheet }) => {
+  const t = useT();
+  const active = inText ? (mode === 'draw' ? tool : mode) : conjunctsOn ? 'conjuncts' : null;
+  const aside = low && 'max-lg:hidden'; const phone = useNarrow(640);
+  const flagColor = FLAGS.find(f => f.value === flag)?.value;
   const sheetItem = ITEMS[active] && inText ? ITEMS[active] : null; const SheetIcon = sheetItem?.icon || Ellipsis;
   return (
     <div className="touch-40 relative z-40 flex items-center gap-1 px-1.5 py-1 min-h-[44px] border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900" role="toolbar" aria-label={t('Tools')}>
@@ -168,24 +194,7 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
           <button type="button" onClick={onSheet} aria-haspopup="dialog" aria-label={t('Pages: Kerning, Styles, Design, Features, Info…')} className="flex items-center gap-1.5 h-10 px-3 rounded-full text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Files size={17} />{t('Pages')}</button>
         </div>
       ) : (
-        <div ref={centre} data-tools-room data-level={fit.at} className="flex-1 min-w-0 flex lg:justify-center items-center gap-0.5 overflow-hidden">
-          {open.map((g, i) => (
-            <React.Fragment key={g.id}>
-              {i > 0 && divider}
-              <div role="group" data-group={g.id} className="shrink-0 flex items-center gap-0.5">
-                {g.items.map(x => (x.id === 'show' ? view : <ToolBtn key={x.id} item={x} names={namedAt(fit, g.id)} on={x.id === active} onClick={() => pick(x)} />))}
-              </div>
-            </React.Fragment>
-          ))}
-          {folded.length > 0 && <>
-            {divider}
-            <Popover align="right" className="w-80 p-2" menu={t('More tools')} button={({ toggle, aria }) => (
-              <button type="button" data-more-tools onClick={toggle} {...aria} aria-label={inMore ? `${t('More tools')}: ${t(inMore.name)}` : t('More tools')} title={t('More tools')} className={cn('shrink-0 flex items-center justify-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold', pill(!!inMore))}>{inMore ? <inMore.icon size={17} /> : <Ellipsis size={17} />}{t(inMore ? inMore.name : 'More')}</button>
-            )}>
-              {({ close }) => <ToolGrid items={folded} active={active} onItem={(x) => { close(); pick(x); }} />}
-            </Popover>
-          </>}
-        </div>
+        <ToolsRow names={names} low={low} active={active} tool={tool} inText={inText} onTool={onTool} onMode={onMode} onText={onText} onConjuncts={onConjuncts} display={display} onDisplay={onDisplay} />
       )}
       <div className={cn(aside)}><Popover align="right" className="p-2 flex gap-1.5" menu={t('Flag')} across button={({ toggle, aria }) => (
         <button type="button" onClick={toggle} {...aria} disabled={!canFlag} title={t('Flag')} aria-label={t('Flag')} className="hidden sm:flex w-8 h-8 items-center justify-center rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 disabled:opacity-40"><Flag size={16} style={flagColor ? { color: flagColor, fill: flagColor } : undefined} /></button>
