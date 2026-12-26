@@ -16,7 +16,7 @@ const signed = (v) => (v > 0 ? `+${v}` : `${v}`);
  * @param {'groups'|'worst'} mode
  * @param {(groups: object[]) => void} onAccept, onReject
  */
-const KernProposals = ({ project, frame, list, total, mode, onMode, onAccept, onReject, onClose, onShow, stale = false, charOf = () => null, rtlOf = () => false }) => {
+const KernProposals = ({ project, frame, list, total, mode, onMode, onAccept, onReject, onClose, onShow, stale = false, note = '', charOf = () => null, rtlOf = () => false }) => {
   const groups = useMemo(() => (mode === 'worst' ? worstProposals(project, list, 20) : groupProposals(project, list)), [project, list, mode]);
   const name = (gid) => charOf(project.glyphs[gid].name) || project.glyphs[gid].name;
   const tab = (id, label) => <button type="button" aria-pressed={mode === id} onClick={() => onMode(id)} className={cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-2.5 rounded-full border text-xs font-medium', mode === id ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{label}</button>;
@@ -30,6 +30,7 @@ const KernProposals = ({ project, frame, list, total, mode, onMode, onAccept, on
         {list.length > 0 && <Button size="sm" disabled={stale} onClick={() => onAccept(groupProposals(project, list))} className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><Check size={14} /> Take all</Button>}
         <Button size="sm" variant="ghost" onClick={onClose} className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><X size={14} /> {list.length ? 'Leave the rest' : 'Close'}</Button>
       </div>
+      <p className="px-3 py-1.5 text-[11px] leading-snug text-gray-600 dark:text-gray-300 border-b border-gray-100 dark:border-gray-800" data-proposal-note>{note} This list is kept with the project until you have looked at every pair or close it.</p>
       {stale && <p className="px-3 py-1.5 text-xs text-amber-700 dark:text-amber-300">The letters changed since these were measured. Measure again before taking them.</p>}
       <ul className="flex-1 min-h-0 max-lg:max-h-[60vh] overflow-y-auto custom-scrollbar divide-y divide-gray-100 dark:divide-gray-800">
         {groups.map((g) => { const w = g.worst; return (

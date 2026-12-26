@@ -81,5 +81,6 @@ export const autoPair = (p, left, right, { bottom, top }) => {
   }
   const { ref } = spacingRef(p, left);
   if (ref < 0) return null;
-  return valueIn(autoKernValues(p, [[left, right]], { ...opts, reference: [ref, ref] }));
+  // the reference letter beside itself gives the usual white of the font, which says when two inks come too near
+  return valueIn(autoKernValues(p, [[left, right], [ref, ref]], opts));
 };

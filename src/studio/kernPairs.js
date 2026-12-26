@@ -114,6 +114,15 @@ export const proposalsFor = (p, values, { replace = false } = {}) => values.flat
   return value === hit.value ? [] : [{ left, right, value, now: hit.value, change: Math.abs(value - hit.value) }];
 });
 
+/**
+ * What a list of proposals leaves out, said once above it: a letter beside itself is the font's rhythm, which the
+ * sides set. `gids`: the letters that were measured (the first three are the example).
+ */
+export const proposalNote = (p, gids) => {
+  const eg = gids.map(i => p.glyphs[i]).filter(g => g && g.unicodes.length).slice(0, 3).map((g) => { const ch = String.fromCodePoint(g.unicodes[0]); return ch + ch; });
+  return `A letter beside itself${eg.length ? ` (${eg.join(', ')})` : ''} is never kerned: that white is what the sides are for. If such a pair looks uneven, set the sides first.`;
+};
+
 /** Proposals by their first glyph, the group with the largest change first; in a group the largest change first. */
 export const groupProposals = (p, list) => {
   const by = new Map();
@@ -127,6 +136,41 @@ export const worstProposals = (p, list, n = 20) => list.slice().sort((a, b) => b
 
 /** Proposals without those of some groups (after they were accepted or left). */
 export const withoutGroups = (list, groups) => { const gone = new Set(groups.flatMap(g => g.items.map(x => `${x.left}|${x.right}`))); return list.filter(x => !gone.has(`${x.left}|${x.right}`)); };
+
+// a proposal is kept with the project (design.settings.kernProposal) until it is finished or closed, so opening the
+// project again shows what is still to look at. It is written by name: glyph numbers may change between two openings.
+const hashOf = (text) => { let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+/** What the measured letters looked like: changes when one of them is drawn again or gets other sides. */
+export const proposalSig = (p, gids) => hashOf([...new Set(gids)].sort((a, b) => a - b).map((i) => { const g = p.glyphs[i]; return g ? `${g.name}:${g.advance}:${(g.contours || []).map(c => c.map(pt => `${pt.x},${pt.y}`).join(' ')).join('/')}:${(g.components || []).map(c => `${c.glyph},${c.dx},${c.dy}`).join(' ')}` : ''; }).join('|'));
+/**
+ * A project that keeps a proposal: `state` { list, total, mode, replace, sig? } as the Kerning tab holds it, or null to
+ * forget it. Kept out of the undo history by whoever calls (apply with record: false), but taking pairs is one step
+ * together with the list getting shorter, so Undo brings both back.
+ */
+export const keepProposal = (p, state) => {
+  const settings = { ...(p.design?.settings || {}) };
+  if (!state) { if (!('kernProposal' in settings)) return p; delete settings.kernProposal; } else {
+    const gids = state.list.flatMap(x => [x.left, x.right]);
+    settings.kernProposal = { pairs: state.list.map(x => [p.glyphs[x.left].name, p.glyphs[x.right].name, x.value]), total: state.total, mode: state.mode === 'worst' ? 'worst' : 'groups', replace: !!state.replace, sig: state.sig ?? proposalSig(p, gids), names: state.names || [...new Set(gids)].map(i => p.glyphs[i].name) };
+  }
+  return { ...p, design: { ...(p.design || {}), settings } };
+};
+/**
+ * The proposal a project keeps, as the Kerning tab shows it: { list, total, mode, replace, stale, sig, names }, or null.
+ * Pairs whose glyph is gone are left out; `stale`: a measured letter changed since, so the values no longer hold.
+ */
+export const keptProposal = (p) => {
+  const k = p.design?.settings?.kernProposal; if (!k || !Array.isArray(k.pairs)) return null;
+  const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); });
+  const list = k.pairs.flatMap((row) => {
+    if (!Array.isArray(row) || typeof row[2] !== 'number') return [];
+    const left = at.get(row[0]); const right = at.get(row[1]); if (left === undefined || right === undefined) return [];
+    const now = kernFor(p, row[0], row[1]).value;
+    return [{ left, right, value: row[2], now, change: Math.abs(row[2] - now) }];
+  });
+  const names = Array.isArray(k.names) ? k.names.filter(n => typeof n === 'string') : []; const gids = names.map(n => at.get(n)).filter(i => i !== undefined);
+  return { list, total: Math.max(list.length, Number(k.total) || 0), mode: k.mode === 'worst' ? 'worst' : 'groups', replace: !!k.replace, sig: k.sig, names, stale: gids.length !== names.length || proposalSig(p, gids) !== k.sig };
+};
 
 /** How many pairs the kerning holds, and how many of them are between classes. */
 export const kerningCounts = (p) => { const keys = Object.keys(sourceOf(p).kerning || {}); return { pairs: keys.length, classes: keys.filter(k => k.split('|').some(isGroup)).length }; };
