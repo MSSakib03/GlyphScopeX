@@ -21,7 +21,7 @@ import { knifeCut, snapTo, rapidContour, meshWarp, meshNodes } from '../fontlab/
 import { lineHits, setStartPoint } from '../fontlab/engine/contourOps';
 import { kernFor, setKern } from '../fontlab/engine/kerning';
 import { combineContours, loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
-import { snapEnd } from '../fontlab/engine/strokeEnds';
+import { snapEnd, taperOf, withTaper } from '../fontlab/engine/strokeEnds';
 import { rubWidth } from '../fontlab/engine/strokeWidths';
 import { applyErasePatch } from '../fontlab/engine/eraser';
 import { shapes } from '../fontlab/engine/shapeWorker';
@@ -31,7 +31,7 @@ import { penOn, penStart, penAdd, penPull, penShift, penSharp, penBack, penClose
 import { couldBeEasy, easyAdd, easyBack, easyClose, easyDone, easyInsert, easyMove, easyOn, easyRemove, easyStart, easyTurn, knotsOf, penModeOf, stillEasy } from './easyPenTool';
 import { addPointAt, bendStretch, cubicOnly, nearestOnOutline, pointsMeant, removePoints, simplifyOutline, slidePoint, togglePointAt } from './pointEdits';
 import { CloseSign, EasyPreview, PenChip, ShapeHandles, SimplifyStrip } from './PenBits';
-import { aliveRecipes, boolPick, changeShape, contourOf, liveShapesOf, plainShape, recipeFromDrag, shapeUnder, withShape } from './shapeLive';
+import { SHAPE_BOOLS, aliveRecipes, boolPick, changeShape, contourOf, liveShapesOf, plainShape, recipeFromDrag, shapeUnder, withShape } from './shapeLive';
 import { moveShapeHandle, shapeHandles } from '../fontlab/engine/liveShapes';
 import { cleanOf, findMade, flatLine, pencilShape, readyLine, redrawOn, unitFor } from './pencilLine';
 import { addKnot, addPiece, bendStroke, changePieces, livePieces, openLine, pieceNow, rejoin, removePiece, shapesOf, strokeKnots, strokePiece, strokesAround } from '../fontlab/engine/live';
@@ -584,6 +584,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // Shapes stay shapes (shapeLive.js): what a shape tool draws is kept as a recipe beside its contour, and can be changed again
   const shapeContour = (sh) => contourOf(recipeFromDrag(sh, tab));
   const SHAPE_TOOLS = ['rect', 'ellipse', 'polygon'];
+  const MENU_BY_HOLD = ['points', 'select', 'stroke', 'rect', 'ellipse', 'polygon']; // the tools a still finger means nothing else to (a brush makes a dot, a pen a point, a pencil waits for its line)
   const RUB_BY = 0.15; // how much thicker or thinner one pass of the hand makes a stroke
   const liveShapes = useMemo(() => (g && SHAPE_TOOLS.includes(tool) ? liveShapesOf(g) : []), [g, tool]); // eslint-disable-line react-hooks/exhaustive-deps
   const [shapePick, setShapePick] = useState(null); const [shapeEdit] = useState(() => liveStore(null, Object.is)); // the shape in hand (its place in the letter's list); its recipe while a handle is dragged
@@ -594,12 +595,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const res = changeShape(g, id, recipe); if (!res || refuse()) return;
     setPointSel(new Set()); commitOutline(res.contours, label, q => setMeta(q, [current], { shapes: res.shapes })); setShapePick(res.id);
   };
-  const shapePlain = () => { if (!pickedShape) return; apply((p) => setMeta(p, [current], { shapes: plainShape(p.glyphs[current], pickedShape.id) }), 'Made a shape plain points'); setShapePick(null); onSay?.(tr('Plain points now: the Contour tool changes them')); };
+  const shapePlain = (it = pickedShape) => { if (!it) return; apply((p) => setMeta(p, [current], { shapes: plainShape(p.glyphs[current], it.id) }), 'Made a shape plain points'); setShapePick(null); onSay?.(tr('Plain points now: the Contour tool changes them')); };
   const boolHover = useRef(null);
   /** The shape in hand added to, cut from or crossed with the rest of the layer; `preview`: only shown, while the pointer rests on the button. */
-  const shapeBool = (op, label, preview = false) => {
+  const shapeBool = (op, label, preview = false, of = null) => {
     boolHover.current = preview ? op : null; if (!op) { setDraft(null); return; }
-    const it = pickedShape; if (!it) return;
+    const it = of || pickedShape; if (!it) return;
     const idx = boolPick(g.contours, it.ci, grown ? null : drawSet);
     if (idx.length < 2) { if (!preview) toast(tr('Nothing else is drawn here to combine the shape with.'), { id: 'shape-bool' }); return; }
     loadPathOps().then(() => {
@@ -1090,7 +1091,20 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const guard = useRef(newGuard()); const told1 = useRef(false);
   const touchOf = (e) => ({ id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, type: e.pointerType || 'mouse', size: Math.max(e.width || 0, e.height || 0) });
   const twoPlaces = () => [...touches.current.values()].slice(0, 2).map((q) => { const at = local({ clientX: q.x, clientY: q.y }); return { x: at.gx, y: at.gy }; });
+  // A finger held still asks for the menu of what lies under it. Not every browser says so by itself (a phone's long press
+  // is its own affair), so the canvas counts the time: 600 ms without a move of more than 8 px, one finger, nothing being drawn
+  const still = useRef({}); const stillGoes = () => { clearTimeout(still.current.timer); still.current = {}; };
+  useEffect(() => stillGoes, []);
   const pointerDown = (e) => {
+    stillGoes();
+    if (e.pointerType === 'touch' && e.isPrimary !== false && mode === 'draw' && MENU_BY_HOLD.includes(tool) && !pen) {
+      const at = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      still.current = { ...at, timer: setTimeout(() => {
+        if (still.current.id !== at.id) return; still.current = {};
+        if (touches.current.size > 1 || pinch.current) return;
+        heard.current.openMenu({ preventDefault() {}, clientX: at.x, clientY: at.y, pointerType: 'touch', nativeEvent: { pointerType: 'touch', pointerId: at.id } }); heard.current.tellGesture();
+      }, 600) };
+    }
     if (drag.current && drag.current.pointer === e.pointerId) cancelDrag(); // its end was never heard of
     if (e.pointerType === 'pen') {
       if (pinch.current || drag.current?.touch) cancelDrag();
@@ -1162,6 +1176,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   /** What a move asks for, done once a frame. */
   const moveNow = (e) => {
+    if (still.current.timer && (e.pointerId !== still.current.id || Math.hypot(e.clientX - still.current.x, e.clientY - still.current.y) > 8)) stillGoes();
     if (pinch.current) {
       if (touches.current.size < 2) return;
       if (pinch.current.ruler) { const [a, b] = twoPlaces(); setRulerDraft(pinchRuler(pinch.current.ruler, ...pinch.current.at, a, b)); return; }
@@ -1180,6 +1195,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     return !!drag.current && drag.current.pointer !== e.pointerId;
   };
   const pointerUp = (e) => {
+    stillGoes();
     const known = guard.current.down[e.pointerId]; const tapWas = guard.current.tap; const up = touchOf(e); const { state, mark, why } = guardUp(guard.current, up, NO_TWICE); guard.current = state;
     const tappedTwice = why === 'short' && !!tapWas && !!state.tap && up.t - tapWas.t <= GUARD.again && Math.hypot(state.tap.x - tapWas.x, state.tap.y - tapWas.y) <= GUARD.near;
     if (letGo(e)) return;
@@ -1193,7 +1209,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     onUp(e); before.current = null;
   };
   // the system took the pointer away: what was half done is not kept
-  const pointerCancel = (e) => { guard.current = guardCancel(guard.current, e.pointerId); if (!letGo(e) && drag.current) cancelDrag(); };
+  const pointerCancel = (e) => { stillGoes(); guard.current = guardCancel(guard.current, e.pointerId); if (!letGo(e) && drag.current) cancelDrag(); };
 
   const onMove = (e) => {
     const L = local(e);
@@ -1565,13 +1581,18 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (mode !== 'draw' || !g || !act) return;
     // a finger held still asks for it too, but not in the middle of drawing or moving something
     if (touches.current.size || e.nativeEvent.pointerType === 'touch') {
-      if (palms.current.has(e.nativeEvent.pointerId) || !['points', 'select'].includes(tool) || pinch.current || drag.current?.moved) return;
+      if (palms.current.has(e.nativeEvent.pointerId) || !MENU_BY_HOLD.includes(tool) || pinch.current || drag.current?.moved || pen) return;
       if (drag.current) cancelDrag();
     }
     const L = { ...local(e), touch: touches.current.size > 0 || e.nativeEvent.pointerType === 'touch' };
     const key = g.components?.length ? null : pointAt(L);
     const near = !key && !g.components?.length && contours.length ? nearestSegment(masked(contours, pick), L.gx, L.gy) : null;
     const onSeg = near && near.dist * s <= HIT;
+    // what lies under the pointer, the nearest thing first: a point, the outline, a painted stroke, a shape that is still a shape, any shape
+    const strokeTool = tool === 'stroke' || tool === 'brush'; const shapeTool = SHAPE_TOOLS.includes(tool); const plainHand = !g.components?.length && hand?.kind !== 'sketch';
+    const stroke = plainHand && !key && (strokeTool || !onSeg) ? strokeIn(livePieces(g).filter(x => x.item.kind === 'stroke' && (!pick || pick.has(x.idx[0]))).map(pieceNow), L) : null;
+    const lives = plainHand && !key && !stroke && (shapeTool || !onSeg) ? shapeUnder(g, { x: L.gx, y: L.gy }) : null; const live = lives && (!pick || pick.has(lives.ci)) ? lives : null;
+    const body = !key && !onSeg && !stroke && !live && !g.components?.length ? shapeAt(masked(contours, pick), L.gx, L.gy) : [];
     let rows = []; const cmd = (label, id, off = false) => [label, () => onCommand?.(id), off];
     if (key) {
       const [ci, pi] = parseKey(key); const p = g.contours[ci][pi];
@@ -1586,6 +1607,30 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         ...(n === 4 ? [cmd('Join the two shapes here', 'join-shapes')] : []),
         ...(n > 1 ? ['-', cmd('Align left', 'align-left'), cmd('Align right', 'align-right'), cmd('Align top', 'align-top'), cmd('Align bottom', 'align-bottom'), cmd('Space evenly', 'distribute', n < 3)] : []),
         '-', cmd('Harmonise curves', 'harmonize'), cmd('Rounder curves', 'rounder'), cmd('Squarer curves', 'squarer'), '-',
+      ];
+    } else if (stroke) {
+      const it = stroke; const ends = taperOf(it.brush); const one = (fn, label) => () => restroke(x => (x.id === it.id ? fn(x) : x), label);
+      rows = [
+        ['Adjust the stroke', () => { setStrokePick(it.id); onTool?.('stroke'); }],
+        ...[['in', 'Ends: a wedge at the start'], ['out', 'Ends: a taper at the end'], ['both', 'Ends: pointed at both'], ['none', 'Ends: as the brush']].filter(q => q[0] !== ends).map(([id, label]) => [label, one(x => withTaper(x, id), 'Changed a stroke’s ends')]),
+        ['Thicker stroke', one(x => restyled(x, { size: Math.round(x.size * 1.15) }), 'Made a stroke thicker')],
+        ['Thinner stroke', one(x => restyled(x, { size: Math.max(2, Math.round(x.size / 1.15)) }), 'Made a stroke thinner')],
+        ...(widthsSet(it) ? [['Even width', one(evenWidth, 'Gave a stroke its even width')]] : []),
+        '-', ['Remove the stroke', () => { apply(p => removePiece(p, current, it.id), 'Removed a stroke'); setStrokePick(null); }], '-',
+      ];
+    } else if (live) {
+      rows = [
+        ['Change the shape', () => { onTool?.(live.recipe.kind === 'rect' ? 'rect' : live.recipe.kind === 'ellipse' ? 'ellipse' : 'polygon'); setShapePick(live.id); }],
+        ...SHAPE_BOOLS.map(([op, label]) => [label, () => shapeBool(op, label, false, live)]),
+        ['Make it plain points', () => shapePlain(live)],
+        '-', ['Delete the shape', () => { setPointSel(new Set()); setShapePick(null); commitOutline(g.contours.filter((_, i) => i !== live.ci), 'Deleted a shape'); }], '-',
+      ];
+    } else if (body.length) {
+      const those = new Set(body);
+      rows = [
+        ['Select the shape', () => setPointSel(new Set(body.flatMap(ci => g.contours[ci].map((_, pi) => keyOf(ci, pi)))))],
+        ['Reverse the shape', () => { const next = g.contours.map((c, i) => (those.has(i) ? reverseContour(c) : c)); setPointSel(pickAgain(g.contours, next, pointSel)); commitOutline(next, 'Reversed'); }],
+        '-', ['Delete the shape', () => { setPointSel(new Set()); commitOutline(g.contours.filter((_, i) => !those.has(i)), 'Deleted a shape'); }], '-',
       ];
     } else if (onSeg) {
       rows = [
@@ -1733,11 +1778,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const shapeOfNow = useMemo(() => shapesOf(project), [project]);
   const strokes = useMemo(() => (tool === 'stroke' && mode === 'draw' && g ? livePieces(g).filter(x => x.item.kind === 'stroke' && (!pick || pick.has(x.idx[0]))).map(pieceNow) : []), [tool, mode, g, pick]);
   const picked = strokes.find(x => x.id === strokePick) || (strokes.length === 1 ? strokes[0] : null);
-  const strokeAt = (L) => {
+  const strokeIn = (list, L) => {
     let best = null;
-    strokes.forEach((it) => it.line.forEach(([x, y], i) => { const [nx, ny] = it.line[i + 1] || [x, y]; const l2 = (nx - x) ** 2 + (ny - y) ** 2 || 1; const t = Math.max(0, Math.min(1, ((L.gx - x) * (nx - x) + (L.gy - y) * (ny - y)) / l2)); const q = Math.hypot(x + (nx - x) * t - L.gx, y + (ny - y) * t - L.gy); if (q <= Math.max(it.size / 2, reachOf(L, 9, 16) / s) && (!best || q < best.q)) best = { q, it }; }));
+    list.forEach((it) => it.line.forEach(([x, y], i) => { const [nx, ny] = it.line[i + 1] || [x, y]; const l2 = (nx - x) ** 2 + (ny - y) ** 2 || 1; const t = Math.max(0, Math.min(1, ((L.gx - x) * (nx - x) + (L.gy - y) * (ny - y)) / l2)); const q = Math.hypot(x + (nx - x) * t - L.gx, y + (ny - y) * t - L.gy); if (q <= Math.max(it.size / 2, reachOf(L, 9, 16) / s) && (!best || q < best.q)) best = { q, it }; }));
     return best?.it || null;
   };
+  const strokeAt = (L) => strokeIn(strokes, L);
   const restroke = (fn, label, gids = [current], opts = {}) => loadPathOps().then(() => apply(p => changePieces(p, gids, fn), label, opts)).catch(() => toast.error('The shape tools could not load.'));
   const spreadStroke = (where) => {
     const like = picked; if (!like) return;
