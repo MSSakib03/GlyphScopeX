@@ -20,7 +20,7 @@ import { pixelsOf } from './imageLayer';
 import { useEscape } from './toolHelpers';
 import { fieldCls } from './styles';
 import { keyText } from './commands';
-import { newestWins } from './traceFlow';
+import { fingerOnly, newestWins, sheetLabel } from './traceFlow';
 import { dragOn } from './traceCanvas';
 import { TraceShell, BigButton, Slide, Tick, Step, Note, Working, PictureStage } from './traceUi';
 import { wholeOf, sheetText, sheetPresets, NO_EDITS, reviewOf, countLine, retypeItem, leaveOutItem, mergeItems, splitItem, putBackItem, isChanged, moveBase, keepEdits, sheetScale, partJobs, lettersToPlace, placedSay, columnSheet, typedLetter } from './traceReview';
@@ -181,7 +181,7 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
     for (let i = 0; i < letters.length; i++) { made = one(made, letters[i]); if (i % 3 === 2) { await new Promise((go) => { setTimeout(go, 0); }); if (stopped.current) { setWork(null); return; } } }
     const n = letters.length;
     try { performance.mark('trace-sheet-placed'); } catch { /* an old browser */ }
-    apply(p => (p === project ? made : letters.reduce(one, p)), 'Trace a sheet of letters');
+    apply(p => (p === project ? made : letters.reduce(one, p)), sheetLabel(letters.length));
     setWork(null);
     toast.success(t(placedSay(n, review, skipped)), { duration: 7000 });
     onClose();
@@ -290,7 +290,7 @@ const TraceSheetDialog = ({ project, apply, onClose }) => {
             <button type="button" onClick={() => fileRef.current?.click()} className={cn('absolute inset-3 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2 px-6 text-center', over ? 'border-brand-500 bg-brand-50 dark:bg-brand-950/40' : 'border-gray-300 dark:border-gray-700 hover:border-brand-400')}>
               <ImagePlus size={28} className="text-brand-600" />
               <span className="text-sm font-medium text-gray-900 dark:text-white">{reading || image ? t('Reading the picture…') : t('Choose a scan or photo of the sheet')}</span>
-              {!reading && !image && <span className="text-xs text-gray-500 dark:text-gray-400 max-w-sm">{keyText(t('Letters written in rows, dark on light. Drop the picture here, paste it (Ctrl+V), or pick a file.'))}</span>}
+              {!reading && !image && <span className="text-xs text-gray-500 dark:text-gray-400 max-w-sm">{fingerOnly() ? t('Letters written in rows, dark on light. Pick a picture, or take a photo of the sheet.') : keyText(t('Letters written in rows, dark on light. Drop the picture here, paste it (Ctrl+V), or pick a file.'))}</span>}
             </button>
           )}
           {busy && prep && <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-white/90 dark:bg-gray-900/90 text-[11px] text-brand-700 dark:text-brand-300 shadow-sm">{t('Working…')}</span>}

@@ -51,6 +51,20 @@ export const layoutWord = (p, gids, held = null) => {
   return { items, gaps: gaps.sort((a, b) => a.at - b.at), width: x, rtl };
 };
 
+/**
+ * The gap a drag on letter `i` of a laid-out word changes, and which way: the gap at its left on the page (it grows as the
+ * letter is pulled to the right: sign 1), or for the letter at the left end the gap at its right (sign −1). Whichever way
+ * the word runs, the letter then follows the pointer. Null for a word of one letter.
+ * @returns {{ gap: object, sign: 1|-1 }|null}
+ */
+export const gapOfLetter = (lay, i) => {
+  const it = lay.items[i]; if (!it || !lay.gaps.length) return null;
+  const before = lay.gaps.filter(g => g.x <= it.x + Math.abs(g.value) / 2 + 1e-6).sort((a, b) => b.x - a.x)[0];
+  if (before) return { gap: before, sign: 1 };
+  const after = [...lay.gaps].sort((a, b) => a.x - b.x)[0];
+  return { gap: after, sign: -1 };
+};
+
 /** A drag of `dx` units on a gap: the new value, in whole units (Shift: in tens). */
 export const draggedValue = (from, dx, coarse = false) => { const v = from + dx; return coarse ? Math.round(v / 10) * 10 : Math.round(v); };
 

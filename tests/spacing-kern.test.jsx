@@ -54,7 +54,7 @@ describe('a word with gaps', () => {
     const p0 = await font(); const p = setKern(p0, nameOf(p0, 'A'), nameOf(p0, 'V'), -80); const gids = wordGlyphs(p, 'AVT');
     const html = plain(<KernWord project={p} gids={gids} frame={verticalFrame(p)} picked={[gids[1], gids[2]]} onKern={() => {}} />);
     expect(html.match(/role="slider"/g)).toHaveLength(2); expect(html).toContain('aria-valuenow="-80"'); expect(html).toContain('>-80<');
-    expect(html).toMatch(new RegExp(`aria-label="Kerning ${nameOf(p, 'V')} ${nameOf(p, 'T')}"`)); expect(html.match(/<path/g)).toHaveLength(3);
+    expect(html).toContain('aria-label="Kerning V T"'); // (the letters, not their names in the font) expect(html.match(/<path/g)).toHaveLength(3);
     expect(plain(<KernWord project={p} gids={[gids[0]]} frame={verticalFrame(p)} onKern={() => {}} />)).toBe('');
   });
 });

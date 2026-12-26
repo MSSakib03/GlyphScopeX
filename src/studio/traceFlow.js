@@ -117,3 +117,14 @@ export const strokesAt = (strokes, at, box, brush) => {
 
 /** How many points an outline has; for strokes, the points of their lines. */
 export const pointsIn = (contours) => (contours || []).reduce((n, c) => n + (c.pts ? c.pts.length : c.length), 0);
+
+/** The name of the step that puts the letters of a sheet into the font, as Undo shows it: what was done, like every other. */
+export const sheetLabel = (n) => `Traced ${n === 1 ? 'a letter' : `${n} letters`} from a sheet`;
+
+/** Whether this is a screen worked by finger with no keyboard to name keys for (a phone, a tablet without a mouse). */
+export const fingerOnly = (win = typeof window === 'undefined' ? null : window) => !!win?.matchMedia && win.matchMedia('(pointer: coarse)').matches && !win.matchMedia('(any-pointer: fine)').matches;
+/**
+ * A hint without the keys it names, for a screen that has none: "paste it (Ctrl+V), or pick a file" → "paste it, or pick a
+ * file"; a sentence that is only about a key goes altogether.
+ */
+export const withoutKeys = (text) => text.split(/(?<=\.)\s+/).filter(s => !/can be pasted \((?:Ctrl|⌘)/.test(s)).join(' ').replace(/\s*\((?:Ctrl|⌘|Alt|⌥|Shift|⇧)[^)]*\)/g, '');

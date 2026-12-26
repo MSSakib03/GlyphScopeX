@@ -11,6 +11,7 @@ import { readLayoutSummary } from './engine/layout';
 import { fieldCls, labelCls, panelCls, namesFrom, verticalFrame } from './labUtils';
 import { SCRIPT_BY_ID, mainScriptOf, scriptOf } from './engine/scripts';
 import { GlyphThumb } from '../studio/FontTab';
+import { examplesOf } from '../studio/glyphWords';
 import { useLater, useSlices } from '../studio/windowed';
 
 const featureOf = (tag) => RULE_FEATURES.find(f => f.tag === tag);
@@ -139,6 +140,8 @@ const Rules = ({ project, apply, family, buffer, onEditGlyph }) => {
   // a conjunct's glyph has a long name (uni0995_uni09CD_uni09B7): show the letters it writes
   const conjunctByName = useMemo(() => new Map(project.glyphs.filter(g => g.meta?.conjunct?.text).map(g => [g.name, g.meta.conjunct.text])), [project.glyphs]);
   const frame = useMemo(() => verticalFrame(project), [project]);
+  // the hints speak of the font's own letters: a Hindi font is shown a Hindi conjunct, not a Bangla one
+  const eg = useMemo(() => { const e = examplesOf(project); const nameOf = (ch) => project.glyphs.find(g => !g.removed && g.unicodes.includes(ch.codePointAt(0)))?.name || ch; return { ligature: e.ligature, names: [...e.ligature.replace(/[\u200c\u200d]/g, '')].map(nameOf).join(' '), pair: e.pair.join(' ') }; }, [project]);
   const drawnByName = useMemo(() => new Map(project.glyphs.map((g, gid) => [g.name, gid]).filter(([, gid]) => { const g = project.glyphs[gid]; return !g.removed && (g.contours?.length || g.components?.length); })), [project.glyphs]);
   const nameSet = useMemo(() => new Set(names), [names]);
   const look = useMemo(() => ({ project, charByName, conjunctByName, drawnByName, names: nameSet, frame }), [project, charByName, conjunctByName, drawnByName, nameSet, frame]);
@@ -149,7 +152,7 @@ const Rules = ({ project, apply, family, buffer, onEditGlyph }) => {
   const add = () => {
     if (!ready) return;
     if (f.kind === 'kern') {
-      if (parsed.names.length !== 2) { toast.error('A kerning pair is two glyphs, such as A V.'); return; }
+      if (parsed.names.length !== 2) { toast.error(`A kerning pair is two glyphs, such as ${eg.pair}.`); return; }
       apply((p) => ({ ...p, rules: [...(p.rules || []), { kind: 'kern', feature: 'kern', input: parsed.names, value: Number(value), adds: false }] }), `Added kerning ${parsed.names.join(' ')}`);
     } else {
       const out = (to.trim() || parsed.names.join('_')).replace(/\s+/g, '_');
@@ -196,7 +199,7 @@ const Rules = ({ project, apply, family, buffer, onEditGlyph }) => {
       <div className={cn(panelCls, 'p-4 space-y-3')}>
         <div>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Add a rule</h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400">Type the characters to replace (ক্ষ, fi) or glyph names with spaces between them (f i). The result can be a glyph already in the font, or a new one: it starts as the letters side by side, for you to redraw.</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Type the characters to replace ({eg.ligature}) or glyph names with spaces between them ({eg.names}). The result can be a glyph already in the font, or a new one: it starts as the letters side by side, for you to redraw.</p>
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick starts">
           {(QUICK[mainScriptOf(project)] || QUICK.Latn).map(b => (

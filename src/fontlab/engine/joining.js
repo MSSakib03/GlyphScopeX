@@ -14,6 +14,7 @@ import { masterDrawnOut, mastersOf, sameShape, setMasterGlyph } from './masters'
 import { matchContours } from './matchmaker';
 import { carry } from './carry';
 import { strokeWeight } from './stems';
+import { shapeMark } from './counts';
 
 /** Add a glyph under a name. One that was removed comes back in its own slot, so the rules and parts that name it work again. */
 export { addNamed };
@@ -220,7 +221,7 @@ export const startForms = (p, cps, { height, thick, keep = 0.5 }) => {
     const shaped = (x) => correctDirections(flip(x.contours, r(x.advance))); const forms = begun(flip(drawn, advance), advance, thick);
     const there = masters.flatMap(({ name: n }) => { const own = masterDrawnOut(p, gid, n); if (!own?.contours.length) return []; const k = strokeWeight(own.contours) / (strokeWeight(drawn) || 1); return [{ n, forms: begun(flip(own.contours, own.advance), own.advance, thick * (k > 0 ? Math.max(0.4, Math.min(2.5, k)) : 1)) }]; });
     list.forEach(([form, i]) => {
-      const x = forms[form]; if (!x) return; const contours = shaped(x); const had = q.glyphs[i].meta?.masters; q = replaceGlyphs(q, new Map([[i, { ...q.glyphs[i], contours, components: [], advance: r(x.advance), edited: true }]])); made++;
+      const x = forms[form]; if (!x) return; const contours = shaped(x); const had = q.glyphs[i].meta?.masters; q = replaceGlyphs(q, new Map([[i, { ...q.glyphs[i], contours, components: [], advance: r(x.advance), edited: true, meta: { ...q.glyphs[i].meta, begun: shapeMark(contours) } }]])); made++; // (begun for the person, not yet drawn by them: counts.js)
       there.forEach(({ n, forms: own }) => {
         const y = own[form]; if (!y || had?.[n]?.contours?.length) return; let cs = shaped(y);
         // the same points as in the main master, so that the form varies: as they came, else carried over piece by piece

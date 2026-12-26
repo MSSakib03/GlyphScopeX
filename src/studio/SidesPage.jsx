@@ -11,6 +11,7 @@ import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
 import { typingIn } from './commands';
 import { fieldCls } from './styles';
+import { glyphWord } from './glyphWords';
 import { useWindow } from './windowed';
 import { SIDE_NAME, brokenLinks, followersOf, linkChoices, refOf, setSideLink, setSideValue, sideRows, sidesOf } from './sideLinks';
 
@@ -70,8 +71,8 @@ const SidesPage = ({ project, apply, onOpenGlyph = null }) => {
     const onKey = (e) => { if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"][aria-modal="true"]')) return; const act = { ArrowUp: () => step(-1), ArrowDown: () => step(1) }[e.key]; if (act) { e.preventDefault(); act(); } };
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   });
-  const link = (field, text) => apply(p => setSideLink(p, gid, field, text), text === '|' ? `Mirrored the ${SIDE_NAME[field]} of ${g.name}` : text ? `Linked the ${SIDE_NAME[field]} of ${g.name} to ${text}` : `Freed the ${SIDE_NAME[field]} of ${g.name}`);
-  const value = (field, v) => apply(p => setSideValue(p, gid, field, v), `${field === 'l' ? 'Left' : 'Right'} side of ${g.name}`);
+  const link = (field, text) => apply(p => setSideLink(p, gid, field, text), text === '|' ? `Mirrored the ${SIDE_NAME[field]} of ${glyphWord(project, g)}` : text ? `Linked the ${SIDE_NAME[field]} of ${glyphWord(project, g)} to ${text}` : `Freed the ${SIDE_NAME[field]} of ${glyphWord(project, g)}`);
+  const value = (field, v) => apply(p => setSideValue(p, gid, field, v), `${field === 'l' ? 'Left' : 'Right'} side of ${glyphWord(project, g)}`);
   const side = (id, f) => { const s = sidesOf(project, id); const bad = broken.get(id)?.[f]; const l = s.links[f]; return <span className={cn('inline-flex items-baseline gap-1.5', bad && 'text-amber-700 dark:text-amber-300')}><span className="tabular-nums w-9 text-right">{f === 'l' ? s.lsb : s.rsb}</span>{l && <span className={cn('px-1.5 rounded-full text-[10px] font-medium', bad ? 'bg-amber-100 dark:bg-amber-950/60' : 'bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300')}>{bad ? 'broken' : l === '|' ? 'mirror' : `= ${l}`}</span>}</span>; };
   return (
     <div className="h-full min-h-0 flex flex-col max-lg:overflow-y-auto">
@@ -87,7 +88,7 @@ const SidesPage = ({ project, apply, onOpenGlyph = null }) => {
         <div className="flex max-sm:flex-col gap-3 px-4 py-3 border-b border-gray-200 dark:border-gray-800 bg-gray-50/60 dark:bg-gray-900/40" role="group" aria-label="The glyph">
           <div className="sm:w-56 shrink-0 flex flex-col items-center">
             <SideDrawing project={project} gid={gid} frame={frame} className="w-full h-32 sm:h-40 text-gray-950 dark:text-white" />
-            <div className="mt-1 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="font-medium text-gray-900 dark:text-white">{g.name}</span><span className="tabular-nums">width {Math.round(g.advance)}</span>{onOpenGlyph && <button type="button" onClick={() => onOpenGlyph(gid)} className="text-brand-700 dark:text-brand-300 hover:underline">Draw</button>}</div>
+            <div className="mt-1 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="font-medium text-gray-900 dark:text-white">{glyphWord(project, g)}</span>{glyphWord(project, g) !== g.name && <span className="text-gray-500 dark:text-gray-400">{g.name}</span>}<span className="tabular-nums">width {Math.round(g.advance)}</span>{onOpenGlyph && <button type="button" onClick={() => onOpenGlyph(gid)} className="text-brand-700 dark:text-brand-300 hover:underline">Draw</button>}</div>
           </div>
           <div className="flex-1 min-w-0 space-y-3">
             {['l', 'r'].map(f => <SideChoices key={f} project={project} gid={gid} field={f} value={f === 'l' ? now.lsb : now.rsb} disabled={!now.ink} problem={broken.get(gid)?.[f]} onLink={t => link(f, t)} onValue={v => value(f, v)} />)}
@@ -103,8 +104,8 @@ const SidesPage = ({ project, apply, onOpenGlyph = null }) => {
               {seen.before > 0 && <tr aria-hidden="true" style={{ height: seen.before }}><td colSpan={5} /></tr>}
               {rows.slice(seen.from, seen.to).map((id, k) => { const x = project.glyphs[id]; const on = seen.from + k === at; return (
                 <tr key={id} style={{ height: ROW }} aria-selected={on} onClick={() => setPicked(id)} className={cn('border-t border-gray-100 dark:border-gray-800 cursor-pointer', on ? 'bg-brand-50 dark:bg-brand-950/50' : 'hover:bg-gray-50 dark:hover:bg-gray-900')}>
-                  <td className="px-3 py-0.5"><button type="button" aria-pressed={on} aria-label={`Show the sides of ${x.name}`} onClick={() => setPicked(id)} className="block rounded"><GlyphThumb project={project} gid={id} frame={frame} className="h-9 w-9 text-gray-900 dark:text-gray-100" /></button></td>
-                  <td className="px-3 py-1 truncate whitespace-nowrap max-w-[9rem] text-gray-800 dark:text-gray-200">{x.unicodes.length > 0 && <span className="mr-2 text-sm">{String.fromCodePoint(x.unicodes[0])}</span>}<span className={cn(x.unicodes.length > 0 && 'text-[11px] text-gray-500 dark:text-gray-400')}>{x.name}</span></td>
+                  <td className="px-3 py-0.5"><button type="button" aria-pressed={on} aria-label={`Show the sides of ${glyphWord(project, x)}`} onClick={() => setPicked(id)} className="block rounded"><GlyphThumb project={project} gid={id} frame={frame} className="h-9 w-9 text-gray-900 dark:text-gray-100" /></button></td>
+                  <td className="px-3 py-1 truncate whitespace-nowrap max-w-[9rem] text-gray-800 dark:text-gray-200">{glyphWord(project, x) !== x.name && <bdi className="mr-2 text-sm">{glyphWord(project, x)}</bdi>}<span className={cn(glyphWord(project, x) !== x.name && 'text-[11px] text-gray-500 dark:text-gray-400')}>{x.name}</span></td>
                   <td className="px-3 py-1 whitespace-nowrap text-xs text-gray-800 dark:text-gray-200">{side(id, 'l')}</td>
                   <td className="px-3 py-1 whitespace-nowrap text-xs text-gray-800 dark:text-gray-200">{side(id, 'r')}</td>
                   <td className="px-3 py-1 text-xs text-gray-500 dark:text-gray-400 max-sm:hidden">{follow.get(id) ? plural(follow.get(id), 'glyph') : ''}</td>
