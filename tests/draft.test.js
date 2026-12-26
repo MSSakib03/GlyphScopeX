@@ -120,10 +120,11 @@ describe('the painter of the draft', () => {
     const wiped = named(els.over, 'clearRect').pop(); expect(wiped[1]).toBeLessThanOrEqual(1); expect(wiped[3]).toBeLessThan(801); // the room that was painted, not the whole canvas blindly
     const strokesBefore = named(els.over, 'stroke').length; p.paint(); expect(named(els.over, 'stroke').length).toBe(strokesBefore);
   });
-  it('shows no ring while a stroke is under way, and asks for one frame however much is set', () => {
+  it('shows no ring of the brush while a stroke is under way (the eraser’s stays: it says how much is rubbed), and asks for one frame however much is set', () => {
     const { p, els, frames } = painter(); const n0 = frames.length;
-    p.set({ ring: { kind: 'eraser', sx: 300, sy: 200, size: 40 } }); p.set({ stroke: { id: {}, kind: 'eraser', pts: hand(5), grow: true, size: 40 } }); p.set({ guide: { x: 1, y: 2 } });
+    p.set({ ring: { kind: 'brush', sx: 300, sy: 200, size: 40, brush: BRUSHES[0] } }); p.set({ stroke: { id: {}, kind: 'pencil', pts: hand(5), grow: true, size: 40 } }); p.set({ guide: { x: 1, y: 2 } });
     expect(frames.length - n0).toBeLessThanOrEqual(1);
-    p.paint(); expect(named(els.over, 'arc').length).toBe(0);
+    p.paint(); expect(named(els.over, 'closePath').length).toBe(0);
+    p.set({ ring: { kind: 'eraser', sx: 300, sy: 200, size: 40 }, stroke: { id: {}, kind: 'eraser', pts: hand(5), grow: true, size: 40 } }); p.paint(); expect(named(els.over, 'arc').length).toBe(1);
   });
 });

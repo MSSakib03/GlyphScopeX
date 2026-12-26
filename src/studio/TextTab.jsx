@@ -107,7 +107,7 @@ const keyedControl = (t) => !!t?.matches?.('button,a,input,select,textarea,summa
 const r = Math.round;
 /** The name of a mark place without its script: “Bangla (Bengali): reph” is “reph” on the letter. */
 /** Whether the only pointer is a finger: no keys are named there. */
-const noKeys = () => !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches;
+const noKeys = () => typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches;
 const shortAnchor = (name) => String(name).replace(/^.*:\s+(?=\S)/, '');
 const LINE_HELP = 'Type text; /name for a glyph, /? for the current one';
 const PAINT = ['brush', 'pencil', 'eraser', 'stroke'];
@@ -723,7 +723,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   /** The live strokes that a choice of points holds whole: { ids, idx }: they are sized by their lines (strokeEdit.js), not by their outlines. */
   const wholeStrokes = (keys) => { const ids = new Set(); const idx = new Set(); if (master || !keys?.size || !g) return { ids, idx }; livePieces(g).forEach((x) => { if (['stroke', 'join'].includes(x.item.kind) && x.idx.every(ci => g.contours[ci].every((_, pi) => keys.has(keyOf(ci, pi))))) { ids.add(x.item.id); x.idx.forEach(i => idx.add(i)); } }); return { ids, idx }; };
-  const sizesStrokes = ['select', 'scale', 'points', 'rotate'].includes(tool) && !!g?.meta?.live?.length && wholeStrokes(pointSel.size ? pointSel : allKeys(g.contours)).ids.size > 0;
+  const sizesStrokes = useMemo(() => ['select', 'scale', 'points', 'rotate'].includes(tool) && !!g?.meta?.live?.length && wholeStrokes(pointSel.size ? pointSel : allKeys(g.contours)).ids.size > 0, [tool, g, pointSel]); // eslint-disable-line react-hooks/exhaustive-deps -- (once for the letter as it stands, not for a move of the view)
   const sizedPiece = (it, m, turn) => (it.kind === 'join' ? transformJoined : transformStroke)(it, m, { keepPen: tab.keepPen !== false, turn });
   /** An outline sized or turned by `m` (`next`: as its points say): the strokes in it are made again from their lines. While the hand is at it (`show`) only seen. */
   const withPens = (next, live, m, turn) => {
@@ -963,7 +963,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     setTab({ brush: widths[(widths.indexOf(brushWidth) + 1) % widths.length] });
   };
   const lastStroke = () => (g ? strokesOf(g).pop()?.item || null : null);
-  const lastLive = tool === 'brush' && mode === 'draw' && g?.meta?.live?.length ? lastStroke() : null; // the stroke painted last, while it can still be changed
+  const lastLive = useMemo(() => (tool === 'brush' && mode === 'draw' && g?.meta?.live?.length ? lastStroke() : null), [tool, mode, g]); // eslint-disable-line react-hooks/exhaustive-deps -- (the stroke painted last, while it can still be changed)
 
   /** Take a changed stem over; the white beside the letter stays unless switched off. */
   const commitStem = (next, label, inside, opts = {}) => {
@@ -2014,6 +2014,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   useEffect(() => { if (redoing && tool !== 'brush') setRedoing(null); }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps -- (another tool: the stroke stays as it was)
   /** Whether a contour is of the layer in hand and in sight. */
   const inHandNow = (i) => (!drawSet || drawSet.has(i)) && !hidden?.has(g.contours[i]);
+  const joinable = useMemo(() => (tool === 'brush' && g?.meta?.live?.length && !g.components?.length && !master && hand?.kind !== 'sketch' ? strokesOf(g).filter(x => x.idx.every(inHandNow)).length : 0), [tool, g, master, hand, drawSet, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   const joinLive = () => { if (refuse()) return; loadPathOps().then(() => { setPointSel(new Set()); apply(p => joinStrokes(p, current, inHandNow), 'Joined the strokes'); onSay?.(tr('One shape now. The Stroke tool still changes each stroke.')); }).catch(tellFault); };
   const partLive = () => { if (refuse()) return; loadPathOps().then(() => { setPointSel(new Set()); apply(p => partStrokes(p, current, inHandNow), 'Took the strokes apart'); }).catch(tellFault); };
   const spreadStroke = (where) => {
@@ -2672,7 +2673,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             return (
               <g>
                 {lines.map((l, k) => <polyline key={k} points={l.map(n => P(n).join(',')).join(' ')} fill="none" className="stroke-violet-500" strokeWidth={1} />)}
-                {nodes.map((n, k) => { const [x, y] = P(n); const z = phone || coarse ? 12 : 5; return <rect key={`n${k}`} x={x - z} y={y - z} width={2 * z} height={2 * z} rx={z > 5 ? 4 : 0} className="fill-white stroke-violet-600" strokeWidth={1.5} />; })}
+                {nodes.map((n, k) => { const [x, y] = P(n); const z = phone || coarse ? Math.max(6, Math.min(12, Math.min(warpBox.x1 - warpBox.x0, warpBox.y1 - warpBox.y0) * s * 0.23)) : 5; return <rect key={`n${k}`} x={x - z} y={y - z} width={2 * z} height={2 * z} rx={z > 5 ? 4 : 0} className="fill-white stroke-violet-600" strokeWidth={1.5} />; })}
               </g>
             );
           })()}
@@ -2693,7 +2694,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         {mode === 'draw' && g && (
           <ControlBar leftHand={!!hands.left} room={size.h} readings={{ thick: thick && thick.rays.length ? (r(thick.min) === r(thick.max) ? String(r(thick.min)) : `${r(thick.min)}–${r(thick.max)}`) : '', weak: weak ? (weak.all ? weak.all.toLocaleString() : tr('none')) : '' }} low={low} phone={phone} onBottom={setBarEnd} tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
             onEdit={editFromBar} picture={pic} onPicture={patchPicture} display={display} onDisplay={onDisplay || (() => {})} onPlaceImage={onPlaceImage} onTrace={onTrace} tracing={tracing} stem={{ pick: pickedStem, usual: pickedStem ? usualStems[pickedStem.axis] : [], onWidth: widenStem }}
-            strokes={{ picked, here: strokes.length, onChange: (patch) => picked && restroke(it => (it.id === picked.id ? restyled(it, patch) : it), 'Changed a stroke', [current], { merge: true }), onSpread: spreadStroke, handles: !!picked && takesWidths(picked) && !(tab.strokeDo === 'thick' || tab.strokeDo === 'thin'), widths: picked ? widthsSet(picked) : 0, onEven: () => picked && restroke(it => (it.id === picked.id ? evenWidth(it) : it), 'Gave a stroke its even width'), last: lastLive, onAdjust: () => { if (lastLive) { setStrokePick(lastLive.id); onTool?.('stroke'); } }, onRemove: () => dropStroke(picked.id), onRedo: () => drawAgain(picked), joinable: !!g && !g.components?.length && !master && hand?.kind !== 'sketch' ? strokesOf(g).filter(x => x.idx.every(inHandNow)).length : 0, joined: !!g && !master && hasJoined(g), onJoin: joinLive, onPart: partLive, keepPen: sizesStrokes }}
+            strokes={{ picked, here: strokes.length, onChange: (patch) => picked && restroke(it => (it.id === picked.id ? restyled(it, patch) : it), 'Changed a stroke', [current], { merge: true }), onSpread: spreadStroke, handles: !!picked && takesWidths(picked) && !(tab.strokeDo === 'thick' || tab.strokeDo === 'thin'), widths: picked ? widthsSet(picked) : 0, onEven: () => picked && restroke(it => (it.id === picked.id ? evenWidth(it) : it), 'Gave a stroke its even width'), last: lastLive, onAdjust: () => { if (lastLive) { setStrokePick(lastLive.id); onTool?.('stroke'); } }, onRemove: () => dropStroke(picked.id), onRedo: () => drawAgain(picked), joinable, joined: !!g && !master && hasJoined(g), onJoin: joinLive, onPart: partLive, keepPen: sizesStrokes }}
             onTool={onTool} pen={{ drawing: !!pen, points: pen ? (contours[pen.ci] || []).filter(p => p.on).length : 0, canGoOn, onBack: penUndoPoint, onClose: () => penFinish(), onStop: endPen, onGoOn: penGoOn, mode: penMode, onMode: setPenMode, easy: !!pen?.easy }} pencil={{ last: pencilLast, onTrue: pencilRefit, onTrueEnd: pencilRefitEnd }} eraser={{ fixed: rubFixed, px: rubPx }} lastLine={lastLine && lastLine.gid === current && (lastLine.pencil ? pencilLast : lastLive?.id === lastLine.id || lastLine.tidied) ? { onKeep: keepDrawn } : null}
             shape={{ ringWide, picked: pickedShape?.recipe || null, live: liveShapes.length, onChange: (patch) => pickedShape && putShape(pickedShape.id, { ...pickedShape.recipe, ...patch }), onPlain: () => shapePlain(), onBool: (op, label, preview) => shapeBool(op, label, preview) }}
             aids={aids} onAids={onAids} axis={axis} middle={middleOfInk(contours) || { x: r((shownWidth ?? g.advance) / 2), y: r(project.os2.sCapHeight / 2) || r(project.upm * 0.35) }} onAxis={(to) => patchGlyph({ mirror: to || undefined }, to ? 'Set the mirror' : 'Took the mirror away', !!to && !!axis)}
