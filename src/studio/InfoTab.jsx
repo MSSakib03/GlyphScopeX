@@ -153,7 +153,8 @@ const ScriptsPage = ({ project, apply }) => {
           <ul className="space-y-1">
             {guides.map((gd, i) => (
               <li key={i} className="flex items-center gap-2 text-xs"><span className="w-24 truncate text-gray-700 dark:text-gray-200">{gd.label || 'Guide'}</span><span className="tabular-nums text-gray-500 dark:text-gray-400">{gd.y === undefined ? `x ${gd.x}` : `y ${gd.y}`}</span>
-                <button type="button" onClick={() => save({ guides: guides.filter((_, k) => k !== i) }, 'Removed a guide')} className="ml-auto text-gray-500 dark:text-gray-400 hover:text-red-600">Remove</button></li>
+                <button type="button" aria-pressed={!!gd.locked} title="A locked guide is not taken hold of on the canvas" onClick={() => save({ guides: guides.map((x, k) => (k === i ? { ...x, locked: !x.locked } : x)) }, gd.locked ? 'Unlocked a guide' : 'Locked a guide')} className="ml-auto text-gray-500 dark:text-gray-400 hover:text-brand-700">{gd.locked ? 'Unlock' : 'Lock'}</button>
+                <button type="button" onClick={() => save({ guides: guides.filter((_, k) => k !== i) }, 'Removed a guide')} className="text-gray-500 dark:text-gray-400 hover:text-red-600">Remove</button></li>
             ))}
           </ul>
         )}

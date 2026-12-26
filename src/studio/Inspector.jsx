@@ -131,8 +131,8 @@ const TransformPanel = ({ project, apply, current, pointSel, gridSel, onFontTab 
             <button type="button" onClick={() => run({ dx: t.dx, dy: t.dy }, 'Moved')} className="h-7 px-2 rounded-md text-xs font-medium bg-gray-100 dark:bg-gray-800 hover:bg-brand-100 dark:hover:bg-brand-800">Move</button>
           </div>
           <div className="flex gap-2 items-end">
-            <NumberField label="Scale %" min={1} value={t.sx} onChange={(v) => set(t.lock ? { sx: v, sy: v } : { sx: v })} className="flex-1" />
-            <NumberField label="y %" min={1} value={t.sy} onChange={(v) => set(t.lock ? { sx: v, sy: v } : { sy: v })} className="flex-1" />
+            <NumberField label="Scale %" min={1} refuse={v => v < 1} value={t.sx} onChange={(v) => set(t.lock ? { sx: v, sy: v } : { sx: v })} className="flex-1" />
+            <NumberField label="y %" min={1} refuse={v => v < 1} value={t.sy} onChange={(v) => set(t.lock ? { sx: v, sy: v } : { sy: v })} className="flex-1" />
             <label className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1 pb-1.5"><input type="checkbox" checked={t.lock} onChange={(e) => set({ lock: e.target.checked })} className="rounded text-brand-600" />Same</label>
             <button type="button" onClick={() => run({ sx: t.sx / 100, sy: t.sy / 100 }, 'Scaled')} className="h-7 px-2 rounded-md text-xs font-medium bg-gray-100 dark:bg-gray-800 hover:bg-brand-100 dark:hover:bg-brand-800">Scale</button>
           </div>

@@ -10,6 +10,7 @@ import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { cleanBrush, isNewBrush, measureFeel, penFeel, setPenFeel, ownBrushNamed, saveOwnBrush } from '../fontlab/engine/brushes';
 import { radioKeys, useTakesFocus } from './tools';
+import { widthRange } from './sliderScale';
 import BrushPicker, { BrushSample } from './BrushPicker';
 import NibDial, { NibMark } from './NibDial';
 import { PEN_WAYS, brushAsMade, hasFlatNib, nibAngle, penWay, withNib, withPenWay } from './brushList';
@@ -110,12 +111,12 @@ const Columns = ({ left, right, end, sheet }) => (
 /** The settings of a brush of the second engine: the nib. `end`: what stands under them. */
 const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end }) => {
   const t = useT(); const flat = hasFlatNib(brush); const way = penWay(brush); const says = stylusSays(brush);
-  const most = Math.max(40, Math.round((upm || 1000) * 0.25));
+  const { least, most } = widthRange(upm);
   return (
     <Columns sheet={sheet} end={end} left={<>
       {flat && <NibDial angle={nibAngle(brush)} thinness={brush.nib.thinness} off={way === 'line'} onChange={v => onChange(withNib(brush, { angle: v }))} />}
       <Group title={t('Nib')}>
-        {onSize && <Slider label={t('Width')} title={t('How wide the nib is: the thickest a stroke gets. Also [ and ] while drawing')} value={Math.round(size)} min={4} max={Math.max(most, Math.round(size))} unit="" onChange={onSize} />}
+        {onSize && <Slider label={t('Width')} title={t('How wide the nib is: the thickest a stroke gets. Also [ and ] while drawing')} value={Math.round(size)} min={least} max={Math.max(most, Math.round(size))} unit="" onChange={onSize} />}
         <Slider label={t('Nib thickness')} title={t('The nib’s short side as a share of its width: the thinnest a stroke gets. 100% is a tip as thick as it is wide')} value={Math.round(brush.nib.thinness * 100)} min={2} onChange={v => onChange(withNib(brush, { thinness: v / 100 }))} />
         {brush.stamp == null && <Slider label={t('Thin the joins')} title={t('Where two strokes meet, each gets thinner, so the join does not clot. 0 leaves them as drawn.')} value={Math.round((Number(brush.thinJoins) || 0) * 100)} onChange={v => onChange({ ...brush, thinJoins: v > 0 ? v / 100 : undefined })} />}
       </Group></>}

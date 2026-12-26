@@ -141,6 +141,24 @@ export const scaleByHandle = (contours, keys, box, handle, x, y, { fromCentre = 
   return { contours: sx * sy < 0 ? next.map((c, ci) => (c.every((_, pi) => keys.has(keyOf(ci, pi))) ? reverseContour(c) : c)) : next, sx, sy };
 };
 
+/**
+ * Scale the selected points about the middle of their box by a drag from `from` to `to` (the Scale tool). A drag begun
+ * near the middle counts as if it had begun further out, so a short way there never makes the letter many times as large.
+ * `px`: one pixel of the screen in font units.
+ */
+export const scaleFromMiddle = (contours, keys, box, from, to, { keepRatio = true, px = 1 } = {}) => {
+  const cx = (box.xMin + box.xMax) / 2; const cy = (box.yMin + box.yMax) / 2; const hw = (box.xMax - box.xMin) / 2; const hh = (box.yMax - box.yMin) / 2;
+  const least = 24 * px; let sx; let sy;
+  if (keepRatio) {
+    const was = Math.hypot(from.x - cx, from.y - cy); const now = Math.hypot(to.x - cx, to.y - cy);
+    sx = Math.max(0.01, 1 + (now - was) / Math.max(was, Math.hypot(hw, hh) * 0.5, least)); sy = sx;
+  } else {
+    const way = (a, b, c, half) => (Math.abs(a - c) < 6 * px ? 1 : 1 + (Math.sign(a - c) * (b - a)) / Math.max(Math.abs(a - c), half * 0.5, least));
+    sx = way(from.x, to.x, cx, hw); sy = way(from.y, to.y, cy, hh);
+  }
+  return { contours: transformPoints(contours, keys, makeMatrix({ sx, sy, ox: cx, oy: cy })), sx, sy };
+};
+
 /** Turn the selected points about (ox, oy) by the angle between where the drag began and now. */
 export const rotateByDrag = (contours, keys, ox, oy, from, to, { step = 0 } = {}) => {
   let deg = ((Math.atan2(to.y - oy, to.x - ox) - Math.atan2(from.y - oy, from.x - ox)) * 180) / Math.PI;

@@ -42,7 +42,7 @@ import { mainScriptOf } from '../fontlab/engine/scripts';
 import { answersPressure } from './brushList';
 import { HANDLE_OFF, evenWidth, handlesOf, restyled, takesWidths, widenAt, widthMarks, widthsSet } from './strokeWidth';
 import { straightStroke, meantStraight } from '../fontlab/engine/curveFit';
-import { shapeAt, selectionBox, boxHandles, scaleByHandle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
+import { shapeAt, selectionBox, boxHandles, scaleByHandle, scaleFromMiddle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
 import { curvatureComb, directionMarks, inflectionMarks, gridLines } from '../fontlab/engine/viewAids';
 import { setAnchors, addAnchorClass, newAnchorClass, readFontAnchors } from '../fontlab/engine/anchors';
 import { setMeta } from '../fontlab/engine/source';
@@ -54,8 +54,6 @@ import { gripHold, gripOf, laidRuler, layChoices, signOf } from './rulerGrip';
 import { GUARD, guardCancel, guardDown, guardMove, guardPinch, guardUp, newGuard, secondTouch } from '../fontlab/engine/touchGuard';
 // with a finger a dot is made by holding a moment: two quick taps fit the view, as they do in every map, and leave no dot
 const NO_TWICE = { ...GUARD, again: -1 };
-import { transformPoints } from '../fontlab/editorOps';
-import { makeMatrix } from '../fontlab/engine/outline';
 import ControlBar from './ControlBar';
 import { GlyphWidget, StatusGlyph, VariationsWidget, SourcesStrip, StartCard, WaysButton, CanvasMenu } from './CanvasWidgets';
 import { hasMasters } from '../fontlab/engine/masters';
@@ -72,6 +70,7 @@ import { drawnShape, drawnIn, drawnInto, editMaster, fieldTakes, keyText, penLef
 import { inkOf, layersOf, onGlyph, removeLayer, setLayer } from '../fontlab/engine/layers';
 import { closedAmong, editLayer, editLayerLines, editLayers, heldKeys, inSight, keysIn, layerInHand, oneLayer, only, outOfSight, outlineEdit, ownOf, pastHidden, pickSet, pictureInHand, runInHand, shownSet, spreadOutline, viewOf, whyNot } from './layerEdit';
 import { fieldCls } from './styles';
+import { inWidths } from './sliderScale';
 import { colorDrawing } from '../fontlab/engine/color';
 import ColorPaths from './ColorPaths';
 import { guidesOf, nibLadder, nuqtas, penAngleLines, strokeOrder } from '../fontlab/engine/writingGuides';
@@ -480,7 +479,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     setTab({ view: (() => {
       const v = view;
       if (e.ctrlKey || e.metaKey) {
-        const k = Math.exp(-e.deltaY * 0.0025);
+        const step = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; const k = Math.exp(-(Math.abs(step) < 30 ? step * 0.006 : Math.max(-300, Math.min(300, step)) * 0.0012)); // (a notch of the wheel: an eighth more or less; the pinch of a trackpad comes in small steps)
         return zoomAt(v, v.s * k, px, py);
       }
       return { ...v, ox: v.ox - (e.shiftKey ? e.deltaY : e.deltaX), oy: v.oy - (e.shiftKey ? 0 : e.deltaY) };
@@ -548,16 +547,16 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
 
   // guides, anchors, the selection box and the picture under the pointer
-  const guideAt = ({ sx, sy, touch }) => {
+  const guideAt = ({ sx, sy, touch }, locked = false) => { // (`locked`: the locked ones as well, for the menu)
     if (!act || guidesOff.lock) return null;
     const near = (v) => Math.abs(v) <= (touch ? 12 : 4);
     for (let i = glyphGuides.length - 1; i >= 0; i--) {
-      const gd = glyphGuides[i];
+      const gd = glyphGuides[i]; if (gd.locked && !locked) continue;
       if (Number.isFinite(gd.y) && near(SY(act.by + gd.y) - sy)) return { list: 'glyph', i, axis: 'y' };
       if (Number.isFinite(gd.x) && near(SX(act.ox + gd.x) - sx)) return { list: 'glyph', i, axis: 'x' };
     }
     for (let i = fontGuides.length - 1; i >= 0; i--) {
-      const gd = fontGuides[i];
+      const gd = fontGuides[i]; if (gd?.locked && !locked) continue;
       if (Number.isFinite(gd?.x) && near(SX(act.ox + gd.x) - sx)) return { list: 'font', i, axis: 'x' };
       if (display.metrics !== false && Number.isFinite(gd?.y) && near(SY(act.by + gd.y) - sy) && sx > 60) return { list: 'font', i, axis: 'y' };
     }
@@ -644,6 +643,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const placeTag = () => {
     const d = drag.current; if (!draft || !d || !act) return null;
     const say = (p, text = `${r(p.x)}, ${r(p.y)}`) => ({ x: SX(act.ox + p.x), y: SY(act.by + p.y), text });
+    if (d.tip) return d.tip; // (sized or turned: by how much)
     if (d.kind === 'points' && tool !== 'select') {
       const [a] = d.keys; const [ci, pi] = parseKey(pointSel.size === 1 ? [...pointSel][0] : a); const p = draft[ci]?.[pi]; const was = d.base[ci]?.[pi]; if (!p || !was) return null;
       if (pointSel.size > 1) return say(p, `${p.x - was.x >= 0 ? '+' : ''}${r(p.x - was.x)}, ${p.y - was.y >= 0 ? '+' : ''}${r(p.y - was.y)}`);
@@ -932,7 +932,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     // anchors: drag to move, Alt-click (anchor tool) to remove, click (anchor tool) to add
     if (act && ['select', 'points', 'anchor'].includes(tool)) {
-      let an = anchorAt(L); const pt = L.touch && tool !== 'anchor' && an && pointHit(L); if (pt && pt.d < farFrom(L)(an)) an = null;
+      let an = anchorAt(L); if (an && tool === 'select' && (boxHit(L) || pointHit(L, HIT) || shapeAt(masked(contours, pick), L.gx, L.gy).length)) an = null;
+      const pt = L.touch && tool !== 'anchor' && an && pointHit(L); if (pt && pt.d < farFrom(L)(an)) an = null;
       if (an && tool === 'anchor' && e.altKey) { apply((p) => setAnchors(p, an.id, an.role, [[g.name, null]]), `Removed the ${an.name} anchor`); return; }
       if (an) { drag.current = { kind: 'anchor', an }; setAnchorDraft(an); return; }
       if (tool === 'anchor') { addAnchorAt(snapPoint(L.gx, L.gy)); return; }
@@ -1295,15 +1296,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (d.kind === 'turn') {
       const cx = (d.box.xMin + d.box.xMax) / 2; const cy = (d.box.yMin + d.box.yMax) / 2;
       const res = rotateByDrag(d.base, d.keys, cx, cy, { x: d.start.gx, y: d.start.gy }, { x: L.gx, y: L.gy }, { step: e.shiftKey ? 15 : 0 });
-      d.deg = res.deg; setDraft(res.contours); return;
+      d.deg = res.deg; d.tip = { x: L.sx, y: L.sy, text: `${r(res.deg * 10) / 10}°` }; setDraft(res.contours); return;
     }
     if (d.kind === 'scale') {
-      const cx = (d.box.xMin + d.box.xMax) / 2; const cy = (d.box.yMin + d.box.yMax) / 2;
-      const fx = Math.abs(d.start.gx - cx) > 2 ? (L.gx - cx) / (d.start.gx - cx) : 1;
-      const fy = Math.abs(d.start.gy - cy) > 2 ? (L.gy - cy) / (d.start.gy - cy) : 1;
-      const k = Math.hypot(L.gx - cx, L.gy - cy) / Math.max(1, Math.hypot(d.start.gx - cx, d.start.gy - cy));
-      const [sx, sy] = e.shiftKey ? [k, k] : [fx, fy];
-      setDraft(transformPoints(d.base, d.keys, makeMatrix({ sx, sy, ox: cx, oy: cy }))); return;
+      const res = scaleFromMiddle(d.base, d.keys, d.box, { x: d.start.gx, y: d.start.gy }, { x: L.gx, y: L.gy }, { keepRatio: (tab.lockRatio !== false) !== e.shiftKey, px: 1 / s });
+      const p = (v) => r(v * 100); d.tip = { x: L.sx, y: L.sy, text: `${p(res.sx) === p(res.sy) ? `${p(res.sx)}%` : `${p(res.sx)} × ${p(res.sy)}%`} · ${r((d.box.xMax - d.box.xMin) * Math.abs(res.sx))} × ${r((d.box.yMax - d.box.yMin) * Math.abs(res.sy))}` };
+      setDraft(res.contours); return;
     }
     if (d.held && d.grip) {
       if (!d.turned && Math.hypot(L.gx - d.grip.x, L.gy - d.grip.y) * s < 5) return; // a finger at rest trembles
@@ -1659,7 +1657,15 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const lives = plainHand && !key && !stroke && (shapeTool || !onSeg) ? shapeUnder(g, { x: L.gx, y: L.gy }) : null; const live = lives && (!pick || pick.has(lives.ci)) ? lives : null;
     const body = !key && !onSeg && !stroke && !live && !g.components?.length ? shapeAt(masked(contours, pick), L.gx, L.gy) : [];
     let rows = []; const cmd = (label, id, off = false) => [label, () => onCommand?.(id), off];
-    if (key) {
+    const line = !key && !onSeg ? guideAt(L, true) : null;
+    if (line) {
+      const list = line.list === 'glyph' ? glyphGuides : fontGuides; const gd = list[line.i];
+      const put = (next, label) => (line.list === 'glyph' ? apply((p) => setMeta(p, [current], { guides: next }), label) : apply((p) => setSource(p, { settings: { ...(sourceOf(p).settings || {}), guides: next } }), label));
+      rows = [
+        [gd.locked ? 'Unlock the guide' : 'Lock the guide', () => put(list.map((x, i) => (i === line.i ? { ...x, locked: !x.locked } : x)), gd.locked ? 'Unlocked a guide' : 'Locked a guide')],
+        ['Remove the guide', () => put(list.filter((_, i) => i !== line.i), 'Removed a guide')], '-',
+      ];
+    } else if (key) {
       const [ci, pi] = parseKey(key); const p = g.contours[ci][pi];
       const sel = pointSel.has(key) ? pointSel : new Set([key]); const n = [...sel].filter(k => g.contours[parseKey(k)[0]]?.[parseKey(k)[1]]?.on).length;
       setPointSel(sel);
@@ -2035,7 +2041,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       if ((e.key === '[' || e.key === ']') && !e.ctrlKey && !e.metaKey && !e.altKey && mode === 'draw' && (tool === 'brush' || tool === 'eraser')) {
         e.preventDefault();
         const by = Math.max(1, r(project.upm / 200)) * (e.key === ']' ? 1 : -1);
-        if (tool === 'brush') setTab({ brush: Math.max(4, brushWidth + by) }); else setTab({ eraser: Math.max(4, (tab.eraser || 40) + by) });
+        if (tool === 'brush') setTab({ brush: inWidths(brushWidth + by, project.upm) }); else setTab({ eraser: inWidths((tab.eraser || 40) + by, project.upm, 4) });
         return;
       }
       if (tool === 'ruler' && ruler && mode === 'draw' && !e.ctrlKey && !e.metaKey && !e.altKey) {
