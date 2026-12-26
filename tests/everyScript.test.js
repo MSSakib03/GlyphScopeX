@@ -11,6 +11,7 @@ import { makeClusterForms, joinerOf, testConjuncts, clusterList, CLUSTER_FORM } 
 import { markSide, placeMarks, scriptsWithMarks, setAnchors, followMarks } from '../src/fontlab/engine/anchors.js';
 import { targetSet } from '../src/studio/glyphSets.js';
 import { drawGroups } from '../src/studio/drawingOrder.js';
+import { signOf } from '../src/fontlab/engine/scriptProfiles.js';
 import { getHarfBuzz } from '../src/utils/hb.js';
 
 const WORDS = {
@@ -98,7 +99,7 @@ describe('every script', () => {
   it('drawing orders only list letters of their script', async () => {
     for (const id of ['Hebr', 'Armn', 'Geor', 'Ethi', 'Guru', 'Gujr', 'Orya', 'Taml', 'Telu', 'Knda', 'Mlym', 'Sinh', 'Thai', 'Laoo', 'Khmr', 'Mymr', 'Tibt', 'Hira', 'Kana', 'Hani', 'Mong', 'Cher']) {
       const groups = drawGroups(await boxFont(id)).filter(g => g.script === id);
-      expect(groups[0].title, id).toMatch(/^Key/); expect(groups[0].glyphs.length, id).toBe(4);
+      expect(groups[0].title, id).toMatch(/^Key/); expect(groups[0].glyphs.length, id).toBe(signOf(id) ? 5 : 4); // (with the sign conjuncts are typed with, where the script has one)
       expect(groups.filter(g => g.title !== 'More letters').length, id).toBeGreaterThan(2);
     }
   });

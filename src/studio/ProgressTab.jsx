@@ -8,6 +8,8 @@ import { sourceOf, setSource } from '../fontlab/engine/source';
 import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName, largerSet } from './glyphSets';
 import { hasDrawing, isBlank, needsDrawing } from '../fontlab/engine/drawn';
 import { countDrawn, drawnText } from '../fontlab/engine/counts';
+import { featureGaps } from '../fontlab/engine/gaps';
+import { rulesStepFor } from './scriptTools';
 import { scriptName } from '../fontlab/engine/scripts';
 import { useT } from '../fontlab/i18n';
 import { verticalFrame } from '../fontlab/labUtils';
@@ -144,16 +146,19 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const jamoLeft = jamo ? new Set([...jamo.l, ...jamo.v, ...jamo.t]).size : 0;
   const syllables = korean ? live.filter(g => g.unicodes.some(cp => cp >= 0xAC00 && cp <= 0xD7A3) && (g.contours?.length || g.components?.length)).length : 0;
   const joins = live.filter(g => g.meta?.conjunct);
+  const gaps = useMemo(() => featureGaps(project), [project]); const ruleStep = useMemo(() => rulesStepFor(project), [project]);
   const waiting = joins.filter(g => needsDrawing(g, project)).length;
   const steps = [
     ...(empty ? [{ id: 'pictures', icon: Images, title: 'Bring letters drawn on paper', text: 'Photograph them; the Studio finds the ink and traces it into the glyphs.', done: false, action: 'Upload', go: () => onGo('command', 'pictures') }] : []),
     { id: 'draw', icon: PenTool, title: 'Draw the glyphs', text: empty ? `${plural(empty, 'character')} not drawn yet.` : 'Every character has a drawing.', done: !empty, action: 'Draw', go: () => onGo('font', 'empty') },
     ...(copies.length ? [{ id: 'forms', icon: Combine, title: `Draw ${copies.length === 1 ? 'the form' : 'the forms'} that ${copies.length === 1 ? 'is' : 'are'} still a copy`, text: `${copies.slice(0, 4).map(f => f.label).join(', ')}${copies.length > 4 ? '…' : ''}`, done: false, action: 'Draw', go: () => onGo('text', copies[0].gid) }] : []),
+    // (the one sign conjuncts are typed with: until it is drawn none of them forms, here or in the file)
+    ...gaps.filter(x => x.sign && x.draw.length).map(x => ({ id: `gap-${x.id}`, icon: PenTool, title: `Draw the ${x.why.replace(/^the | is not drawn$/g, '')}`, text: `${x.what} until it is drawn.`, done: false, action: 'Draw', go: () => onGo('text', x.draw[0]) })),
     ...(korean ? [{ id: 'hangul', icon: Grid3x3, title: 'Build the Hangul syllables', text: jamoLeft ? `Draw ${plural(jamoLeft, 'more jamo', 'more jamo')} first; then the Studio makes the syllables from them.` : `${plural(syllables, 'syllable')} in the font. Build them again after changing a jamo.`, done: !jamoLeft && syllables > 0, action: jamoLeft ? 'Draw' : 'Build', go: () => (jamoLeft ? onGo('font', 'empty') : onGo('command', 'build-hangul')) }] : []),
     ...(joins.length ? [{ id: 'conjuncts', icon: Combine, title: 'Build the conjuncts from the letters', text: waiting ? `${plural(waiting, 'conjunct')} waiting for a letter.` : `${plural(joins.length, 'conjunct')} built. They follow when a letter changes.${drafts.length ? ` ${drafts.length.toLocaleString()} ${drafts.length === 1 ? 'is a draft' : 'are drafts'}, better drawn by hand.` : ''}`, done: !waiting, action: 'Build', go: () => onGo('command', 'conjuncts') }] : []),
     { id: 'space', icon: MoveHorizontal, title: 'Space them', text: linked ? `${plural(linked, 'glyph')} ${linked === 1 ? 'follows' : 'follow'} others through spacing links.` : 'Set the side bearings in Metrics mode, or let the Studio space them (Metrics menu).', done: spaced, action: 'Space', go: () => onGo('space') },
     { id: 'kern', icon: Columns2, title: 'Kern the pairs that need it', text: [pairs && `${plural(pairs, 'pair')} kerned.`, came.pairs && `${plural(came.pairs, 'pair')} came with the font.`].filter(Boolean).join(' ') || 'No kerning yet.', done: pairs + came.pairs > 0, action: 'Kerning', go: () => onGo('kerning') },
-    { id: 'features', icon: Replace, title: 'Conjuncts, joining forms, ligatures and marks', text: [rules && `${plural(rules, 'rule')} made here.`, came.features && `${plural(came.features, 'feature')} came with the font.`].filter(Boolean).join(' ') || 'Rules make conjuncts, ligatures and alternates appear while typing.', done: rules + came.features > 0, action: 'Features', go: () => onGo('features') },
+    { id: 'features', icon: Replace, title: ruleStep.title, text: [rules && `${plural(rules, 'rule')} made here.`, came.features && `${plural(came.features, 'feature')} came with the font.`].filter(Boolean).join(' ') || ruleStep.text, done: rules + came.features > 0, action: 'Features', go: () => onGo('features') },
     { id: 'check', icon: ShieldCheck, title: 'Fix problems', text: problems ? `${plural(problems, 'problem')} to fix.` : `Nothing serious found${warnings ? `; ${plural(warnings, 'warning')}` : ''}.`, done: !problems, action: 'Problems', go: () => onGo('problems') },
     ...(isVariable(project) ? [] : [{ id: 'styles', icon: Bold, title: 'Make Bold, Italic and other weights', text: 'From the letters you drew, in one step.', done: false, action: 'Styles', go: () => onGo('styles') }]),
     { id: 'export', icon: Download, title: 'Download the font', text: 'As TTF, OTF, WOFF2 or a web kit.', done: false, action: 'Export', go: () => onGo('export') },

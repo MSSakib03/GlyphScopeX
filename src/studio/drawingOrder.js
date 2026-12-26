@@ -5,7 +5,8 @@
 import { SCRIPT_BY_ID, scriptOf, mainScriptOf } from '../fontlab/engine/scripts';
 import { hasDrawing, needsDrawing } from '../fontlab/engine/drawn';
 import { keptWhile } from '../fontlab/engine/keep';
-import { controlLetters } from '../fontlab/engine/scriptProfiles';
+import { controlLetters, signOf } from '../fontlab/engine/scriptProfiles';
+import { charName } from '../editor/charNames';
 
 const cps = (...list) => String.fromCodePoint(...list);
 // what follows a script's key letters (those are in its profile: scriptProfiles.js)
@@ -55,7 +56,23 @@ const ORDER = {
   Mong: [['Vowels', 'ᠡᠢᠣᠤᠥᠦ'], ['Round', 'ᠪᠬᠭᠫ'], ['The rest', 'ᠰᠱᠲᠳᠴᠵᠶᠷᠸ']],
   Cher: [['Like Latin capitals', 'ᎡᎢᎪᎫᎬᎻᎷᏚᏢᏦ'], ['Round', 'ᎾᏫᎧᎣᏬᏇ']],
 };
+// the kanji of the first school year in Japan, in the order they are taught by shape: few strokes first
+const FIRST_KANJI = '一二三四五六七八九十人入力大小上下土千川山口日月目田中火水木本林森金石玉王白百円文字学校先生年早夕名正立休出見左右手足耳女男子犬虫貝花草竹糸車村町天気雨空音赤青';
 const SIZE = 8;
+// what is left of a script after its named groups, by what it is: a vowel sign is not "more letters"
+const REST = ['letter', 'syllable', 'vowel', 'tone', 'mark'];
+const REST_TITLE = { vowel: 'Vowel signs', tone: 'Tone marks', mark: 'Signs and marks', syllable: 'Syllables (built from the jamo)' };
+const MARKS_TITLE = { Arab: 'Vowel marks', Syrc: 'Vowel marks', Hebr: 'Points', Thaa: 'Vowel marks' };
+const LETTERS_TITLE = { Hani: 'More characters', Hira: 'More kana', Kana: 'More kana', Hang: 'More jamo', Ethi: 'More syllable signs' };
+const kindOfChar = (cp) => {
+  if (cp >= 0xAC00 && cp <= 0xD7A3) return 'syllable';
+  if (!/\p{M}/u.test(String.fromCodePoint(cp))) return 'letter';
+  const name = charName(cp);
+  if ((cp >= 0xE48 && cp <= 0xE4B) || /\btone\b/.test(name)) return 'tone'; // (the Thai tone marks are called "mai ek" and the like)
+  return /\bvowel\b|\bsara\b|mai han-akat/.test(name) ? 'vowel' : 'mark';
+};
+// a font with kana or Hangul begins with those: Chinese characters come after
+const BEFORE_HAN = ['Hira', 'Kana', 'Hang', 'Bopo']; const beforeHan = (id) => BEFORE_HAN.includes(id);
 const isDigit = (g) => /^\p{Nd}$/u.test(String.fromCodePoint(g.unicodes[0]));
 
 const letter = (g) => !g.removed && g.unicodes.length && /[\p{L}\p{M}\p{N}]/u.test(String.fromCodePoint(g.unicodes[0]));
@@ -74,7 +91,9 @@ const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needs
   const count = new Map();
   p.glyphs.forEach(g => { if (letter(g)) { const s = scriptOf(g.unicodes[0]); if (SCRIPT_BY_ID[s]) count.set(s, (count.get(s) || 0) + 1); } });
   const main = mainScriptOf(p);
-  const scripts = [...count.keys()].sort((a, b) => (b === main) - (a === main) || count.get(b) - count.get(a));
+  const sorted = [...count.keys()].sort((a, b) => (b === main) - (a === main) || count.get(b) - count.get(a));
+  const scripts = sorted.includes('Hani') && sorted.some(beforeHan) ? [...BEFORE_HAN.filter(id => sorted.includes(id)), ...sorted.filter(id => !beforeHan(id))] : sorted;
+  const japanese = count.has('Hira') || count.has('Kana');
   const used = new Set(); const out = [];
   const add = (script, title, gids) => {
     const glyphs = [...new Set(gids)].filter(gid => gid !== undefined && !used.has(gid)).map((gid) => { used.add(gid); const g = p.glyphs[gid]; return { gid, ch: String.fromCodePoint(g.unicodes[0]), drawn: hasDrawnIt(g, p) }; });
@@ -82,11 +101,12 @@ const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needs
   };
   const figures = (script, gids) => { const ten = gids.filter(gid => isDigit(p.glyphs[gid])); for (let i = 0; i < ten.length; i += 10) add(script, 'Figures', ten.slice(i, i + 10)); };
   scripts.forEach((script) => {
-    const table = [[KEY_TITLE[script] || 'Key letters', controlLetters(script).join('')], ...(ORDER[script] || [])];
+    // (the sign conjuncts are typed with is among the first: without it none of them forms)
+    const table = [[KEY_TITLE[script] || 'Key letters', `${controlLetters(script).join('')}${signOf(script)?.char || ''}`], ...(ORDER[script] || []), ...(script === 'Hani' && japanese ? Array.from({ length: Math.ceil([...FIRST_KANJI].length / SIZE) }, (_, i) => ['Kanji of the first school year', [...FIRST_KANJI].slice(i * SIZE, i * SIZE + SIZE).join('')]) : [])];
     table.forEach(([title, chars]) => add(script, title, [...chars].map(ch => byChar.get(ch.codePointAt(0)))));
     const left = p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && scriptOf(p.glyphs[gid].unicodes[0]) === script);
     const rest = left.filter(gid => !isDigit(p.glyphs[gid]));
-    for (let i = 0; i < rest.length; i += SIZE) add(script, 'More letters', rest.slice(i, i + SIZE));
+    REST.forEach((kind) => { const of = rest.filter(gid => kindOfChar(p.glyphs[gid].unicodes[0]) === kind); for (let i = 0; i < of.length; i += SIZE) add(script, (kind === 'mark' && MARKS_TITLE[script]) || REST_TITLE[kind] || LETTERS_TITLE[script] || 'More letters', of.slice(i, i + SIZE)); });
     figures(script, left);
   });
   figures(main, p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && !SCRIPT_BY_ID[scriptOf(p.glyphs[gid].unicodes[0])]));
