@@ -510,6 +510,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   };
   const undoHere = () => stepHere(doc.past[doc.past.length - 1], undo, 'Undo', 'Undone'); const redoHere = () => stepHere(doc.future[0], redo, 'Redo', 'Redone');
   const noGlyph = 'Open a glyph first';
+  const capsScript = ['Latn', 'Grek', 'Cyrl'].includes(mainScriptOf(project)) || project.glyphs.some(x => !x.removed && x.unicodes?.[0] === 0x41 && x.contours?.length); // (accents from parts and small caps belong to these)
   const drawOnly = () => (tab.type !== 'text' ? 'Works in a text tab' : !g ? noGlyph : g.components?.length ? 'This glyph is built from parts: decompose it first' : true);
   const needPoints = (n = 1) => () => { const d = drawOnly(); if (d !== true) return d; if (!drawing) return 'Works in Draw mode, where the points are'; return pointSel.size >= n ? true : n === 1 ? 'Select points first' : `Select at least ${n} points`; };
   const needContour = () => { const d = drawOnly(); if (d !== true) return d; return g.contours.length ? true : 'The glyph has no contours yet'; };
@@ -612,7 +613,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         apply(() => res.project, `Built ${plural(res.built, 'Hangul syllable')}`);
         toast.success(`${plural(res.built, 'syllable')} built from jamo${res.skipped ? `; ${res.skipped} drawn by hand were left alone` : ''}. Redraw a jamo and every syllable with it follows.`);
       } },
-      { id: 'build-accents', label: 'Add accented letters from parts…', hint: 'À Á Â … built from the letters and accents the font has', run: () => {
+      { id: 'build-accents', label: 'Add accented letters from parts…', hint: 'À Á Â … built from the letters and accents the font has', when: () => (capsScript ? true : 'For Latin, Greek and Cyrillic fonts'), run: () => {
         const list = buildableCharacters(project); const wait = waitingAccents(project, list).map(cp => String.fromCodePoint(cp)); const waits = wait.length ? `${plural(wait.length, 'accented letter')} of the font still ${wait.length === 1 ? 'waits' : 'wait'} for a letter or an accent to be drawn: ${wait.slice(0, 8).join(' ')}${wait.length > 8 ? ' …' : ''}` : '';
         if (!list.length) {
           const has = (cps) => project.glyphs.filter(x => !x.removed && x.unicodes.some(cps));
@@ -675,7 +676,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'trace-image', label: 'Trace the picture', hint: 'Its dark parts become contours', when: () => (pictureInHand(g, picPick)?.src ? true : 'Place a picture first'), run: () => tracePictureNow() },
       { id: 'actions', label: 'Actions and effects…', keys: 'Ctrl+Shift+A', hint: 'Bolder, lighter, slant, round corners, stroke… on many glyphs at once', run: () => setDialog('actions') },
       { id: 'script', label: 'Run a script…', keys: 'Ctrl+Alt+J', hint: 'JavaScript over the whole font, one undo step', run: () => { sayMain(); setDialog('script'); } },
-      { id: 'generate', label: 'Generate small caps and figures…', hint: 'Scaled copies that keep the stem weight', run: () => { sayMain(); setDialog('generate'); } },
+      { id: 'generate', label: 'Generate small caps and figures…', hint: 'Scaled copies that keep the stem weight', when: () => (capsScript ? true : 'For Latin, Greek and Cyrillic fonts'), run: () => { sayMain(); setDialog('generate'); } },
       { id: 'trace-sheet', label: 'Trace a sheet of letters…', hint: 'A scan of many letters: each becomes its glyph', run: () => { sayMain(); setDialog('trace-sheet'); } },
       { id: 'empty-glyph', label: 'Empty this glyph', names: ['Clear the drawing', 'Erase all', 'Start the letter again', 'Delete the drawing'], hint: 'Takes the drawing of this letter away, to begin it again. Sketches and the picture behind it stay; Undo brings it back', when: () => (!g || tab.type !== 'text' ? noGlyph : g.contours.length || g.components?.length ? true : 'This glyph is empty'), run: () => {
         let kept = 0; setPointSel(new Set());
@@ -740,7 +741,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       } },
     ]);
     add('features', [
-      { id: 'tab-features', label: 'Features and conjuncts', run: () => openTab('features') },
+      { id: 'tab-features', label: hasClusters ? 'Features and conjuncts' : 'Features', names: ['Features and conjuncts'], run: () => openTab('features') },
       { id: 'tab-kerning', label: 'Kerning: pairs, sides, collisions', run: () => openTab('kerning') },
       '-',
       { id: 'place-marks', label: 'Place the marks on every letter', hint: 'Accents, vowel signs, tone marks, harakat: above, below and on top of each other. They follow the letters as you draw; move one by hand and it stays.', run: () => {
@@ -986,7 +987,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <Steps spacing={tab.type === 'text' && ['space', 'kern'].includes(tab.mode)} />
         <div className="sm:min-w-[7rem] max-w-[14rem] max-sm:min-w-[2.5rem] max-sm:max-w-none max-sm:flex-1 max-sm:basis-10 mr-1">
           <div className="text-[13px] font-semibold text-gray-900 dark:text-white truncate" title={doc.name}>{doc.name}</div>
-          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate" aria-live="polite">{saveError ? <><span className="text-red-600 dark:text-red-400 font-medium" title={saveError.message}>{tr('Not saved')}</span> · <button type="button" onClick={retrySave} className="underline text-brand-700 dark:text-brand-300">{tr('Try again')}</button></> : tr(saved ? 'Saved on this device' : 'Saving…')}{compiled.error ? ' · preview failed' : ''}</div>
+          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate" aria-live="polite">{saveError ? <><span className="text-red-600 dark:text-red-400 font-medium" title={saveError.message}>{tr('Not saved')}</span> · <button type="button" onClick={retrySave} className="underline text-brand-700 dark:text-brand-300">{tr('Try again')}</button></> : saved ? <><span className="sm:hidden" title={tr('Saved on this device')}>{tr('Saved')}</span><span className="max-sm:hidden">{tr('Saved on this device')}</span></> : tr('Saving…')}{compiled.error ? ' · preview failed' : ''}</div>
         </div>
         <MenuBar menuItems={menuItems} ctx={ctx} onRun={steady.run} />
         <div className="flex-1 max-sm:hidden" />
