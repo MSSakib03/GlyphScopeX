@@ -69,6 +69,7 @@ describe('sides that get better as more letters exist', () => {
   it('a vowel sign drawn before any consonant stands by its letter with the usual white, not where the pale one stood', async () => {
     let p = await make('কা', METRIC_PRESETS.bengali || METRIC_PRESETS.latin); const i = at(p, 'া'); p = setSpacing(setOutline(p, i, { contours: [box(430, 0, 490, 600)], components: [] }), i, { advance: 700 });
     const got = withProposedSides(p, [i]); expect(sides(got.project, 'া')).toEqual([60, 60]); expect(got.project.glyphs[i].meta.sidesBy).toBe('proposal');
+    const hung = setOutline(p, i, { contours: [box(400, 480, 640, 540), box(490, 0, 550, 500)], components: [] }); expect(proposeSides(setSource(hung, { settings: { ...(p.design?.settings || {}), headline: 540 } }), i)).toMatchObject({ lsb: 0, rsb: 0 }); // under a headline it joins at both sides
     const mark = await make('n\u0301'); const m = setOutline(mark, at(mark, '\u0301'), { contours: [box(0, 600, 80, 700)], components: [] }); expect(proposeSides(m, at(m, '\u0301'))).toBeNull(); // a mark has no sides
   });
 });

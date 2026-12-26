@@ -70,3 +70,14 @@ export const wordsWithPair = (p, a, b, { most = 5 } = {}) => {
   if (!a || !b) return []; const own = [a, b].map(c => scriptOf(c.codePointAt(0))).find(id => BANK[id]); if (!own) return [];
   return bankOf(own).filter(w => w.includes(a + b) && w !== a + b).map((w, i) => ({ w, r: lacksIn(p, w) * 1000 + [...w].length * 10 + i / 1000 })).sort((x, y) => x.r - y.r).slice(0, most).map(x => x.w);
 };
+
+/** A line of words that shows a letter at the start, inside and at the end of a word, as far as the script has it there. */
+export const lineFor = (p, ch) => { const w = wordsHolding(p, ch, { most: 2 }); const pick = [w.start[0], w.middle[0], w.end[0]].filter(Boolean); if (pick.length < 2) pick.push(...[...w.start, ...w.middle, ...w.end].filter(x => !pick.includes(x)).slice(0, 2)); return pick.join(' '); };
+
+const pieces = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+/** A line cut into what a reader takes for one letter each: a letter with its signs, a conjunct. */
+export const lettersOf = (line) => (pieces ? [...pieces.segment(line)].map(x => x.segment) : [...line]);
+/** The glyph a letter of a line opens: the conjunct drawn for it, else its first character that has a glyph; −1 when there is none. */
+export const glyphOf = (p, cluster) => { const own = p.glyphs.findIndex(g => !g.removed && g.meta?.conjunct?.text === cluster); if (own >= 0) return own; for (const c of cluster) { const i = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(c.codePointAt(0))); if (i > 0 && !/\s/.test(c)) return i; } return -1; };
+/** Whether a letter of a line shows the glyph in hand: its character, or the conjunct it is drawn for. */
+export const showsGlyph = (g, cluster) => !!g && (g.meta?.conjunct?.text ? cluster.startsWith(g.meta.conjunct.text) : g.unicodes.some(c => cluster.includes(String.fromCodePoint(c))));

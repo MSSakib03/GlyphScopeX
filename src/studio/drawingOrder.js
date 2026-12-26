@@ -122,7 +122,10 @@ const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needs
   figures(main, p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && !SCRIPT_BY_ID[scriptOf(p.glyphs[gid].unicodes[0])]));
   // punctuation, symbols and the like that still wait for a drawing
   const signs = p.glyphs.map((g, gid) => gid).filter(gid => gid > 0 && !used.has(gid) && p.glyphs[gid].unicodes.length && needsDrawing(p.glyphs[gid], p));
+  // the script's own signs (৳) apart from those every script uses: a full stop is no Bangla letter, and is not listed as one
+  const ownSigns = main === 'Latn' ? [] : signs.filter(gid => scriptOf(p.glyphs[gid].unicodes[0]) === main); add(main, 'More signs', ownSigns);
   add(main, 'Signs and punctuation', signs); // one group: they share little, and eight at a time made the same name six times over
+  if (out.length && out[out.length - 1].title === 'Signs and punctuation') out[out.length - 1].shared = true;
   // two groups of figures: the script's own are called by its name ("Tamil figures"), 0 to 9 stay "Figures"
   const figureGroups = out.filter(q => q.title === 'Figures');
   if (figureGroups.length > 1) figureGroups.forEach((q) => { const s = scriptOf(q.glyphs[0].ch.codePointAt(0)); if (!/^[0-9]/.test(q.glyphs[0].ch) && SCRIPT_BY_ID[s]) q.title = `${SCRIPT_BY_ID[s].name} figures`; });

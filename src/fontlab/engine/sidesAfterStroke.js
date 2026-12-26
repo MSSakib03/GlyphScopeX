@@ -44,10 +44,10 @@ export const sidesByHand = (p, gids, by = true) => setMeta(p, gids, { sidesBy: b
  */
 export const keepsSquare = (g) => { const cp = g?.unicodes?.[0]; return cp !== undefined && !(cp >= 0xFF61 && cp <= 0xFFDC) && profileOf(scriptOf(cp)).family === 'boxed'; };
 
-/** Where the headline of a lined letter touches the edges of its ink: { left, right }, or null when the glyph is no such letter or has no headline to be seen. */
+/** Where the headline of a lined letter (or of a vowel sign with a width: া ী) touches the edges of its ink: { left, right }, or null when the glyph is no such letter or has no headline to be seen. */
 export const headlineSides = (p, gid) => {
   const g = p.glyphs[gid]; const cp = g?.unicodes?.[0];
-  const lined = cp !== undefined ? LINED.has(scriptOf(cp)) && /\p{L}/u.test(String.fromCodePoint(cp)) : !!metaOf(g).conjunct;
+  const lined = cp !== undefined ? LINED.has(scriptOf(cp)) && /[\p{L}\p{Mc}]/u.test(String.fromCodePoint(cp)) : !!metaOf(g).conjunct;
   if (!lined || !g.contours?.length) return null;
   const b = inkBounds(p, gid); if (!b) return null;
   // where the headline runs: read from the letters drawn; with too few of them, from the font's own setting; else the top of this letter
@@ -93,8 +93,8 @@ export const proposeSides = (p, gid) => {
     // meet, so that it comes to stand by its consonant and not where the pale sign stood. An arch keeps its reach. It is
     // measured once a letter is there.
     if (cp === undefined || g.advance <= 0 || !/\p{Mc}/u.test(String.fromCodePoint(cp))) return null;
-    const e = sideEdges(p, gid, spacingZone(p)); const white = r(p.upm * 0.06); const lsb = r(white - (e.left - b.xMin)); const rsb = r(white - (b.xMax - e.right));
-    return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why: { left: 'usual', right: 'usual' }, ref, settled: false };
+    const e = sideEdges(p, gid, spacingZone(p)); const white = r(p.upm * 0.06); const head = headlineSides(p, gid); const lsb = head?.left ? 0 : r(white - (e.left - b.xMin)); const rsb = head?.right ? 0 : r(white - (b.xMax - e.right));
+    return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why: { left: head?.left ? 'headline' : 'usual', right: head?.right ? 'headline' : 'usual' }, ref, settled: !!(head?.left && head?.right) };
   }
   const least = r(p.upm * LEAST_SIDE);
   const usual = letterSides(p, cp) || (LINED.has(scriptOf(cp ?? 0)) ? r(p.upm * 0.06) : 0);
