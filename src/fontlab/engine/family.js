@@ -21,7 +21,7 @@ import { readCoverage } from './layout';
 import { slantSum } from './conjunctBuilder';
 import { followColours, followingLayers, shapeCount } from './color';
 import { settleBuilt } from './families';
-import { headedBase, headedMeta } from './headline';
+import { headedBase, headedMeta, headlineBand } from './headline';
 import { shapeKey } from './variants';
 import { sourceOf, setSource } from './source';
 
@@ -178,14 +178,17 @@ const blank = (g) => !g.contours?.length && !g.components?.length;
 /**
  * What a letter wants of a change of weight beside a plain stem: a round one a little more at its sides (a curve as thick as
  * a stem looks thinner), one with three or more level strokes over each other (e, a, s, z, B, E, ই) less of each, or it fills
- * up and turns darker than its neighbours.
+ * up and turns darker than its neighbours. Letters that hang from a headline (`band`, headlineBand) all take the whole change:
+ * the line runs through a word, and must be as thick over every letter of it.
  * @returns {{ x: number, y: number }}  shares of the change for upright and level strokes
  */
-export const balanceOf = (contours, upm) => {
+export const balanceOf = (contours, upm, band = null) => {
   const b = boundsOfContours(contours); if (!b) return { x: 1, y: 1 }; const w = b.xMax - b.xMin; const h = b.yMax - b.yMin; if (w < upm * 0.12 || h < upm * 0.2) return { x: 1, y: 1 };
   const levels = [0.4, 0.5, 0.6].map(k => inkSpans(contours, 'y', b.xMin + w * k).filter(([a, c]) => c - a < h * 0.4).length).sort((a, c) => a - c)[1]; const tol = upm * 0.02; const round = endKind(contours, 'top', tol) === 'round' && endKind(contours, 'bottom', tol) === 'round';
-  return { x: round ? 1.05 : 1, y: levels >= 4 ? 0.72 : levels === 3 ? 0.84 : 1 };
+  return { x: round ? 1.05 : 1, y: levels < 3 || hangs(contours, b, upm, band) ? 1 : levels >= 4 ? 0.72 : 0.84 };
 };
+/** Whether a piece of the font's headline is in a letter: a level stroke about as thick, with its upper edge on the line. */
+const hangs = (contours, b, upm, band) => !!band && [0.05, 0.15, 0.3, 0.5, 0.7, 0.85, 0.95].some(k => inkSpans(contours, 'y', b.xMin + (b.xMax - b.xMin) * k).some(([lo, hi]) => Math.abs(hi - band.hi) <= upm * 0.015 && Math.abs(hi - lo - band.thick) <= Math.max(upm * 0.02, band.thick * 0.6)));
 
 /** One glyph in the new style. */
 const styleGlyph = (p, gid, plan) => {
@@ -202,7 +205,7 @@ const styleGlyph = (p, gid, plan) => {
     });
     return { glyph: next, eased: false };
   }
-  const own = dx ? balanceOf(g.contours, p.upm) : { x: 1, y: 1 };
+  const own = dx ? balanceOf(g.contours, p.upm, headlineBand(p)) : { x: 1, y: 1 };
   const drawn = (from) => { const { contours, eased } = changeWeight(from, dx * own.x, dy * own.y); return { eased, contours: contours.map(c => c.map((q) => { const [x, y] = point(g, q.x, q.y, dy * own.y); return { ...q, x: r(x), y: r(y) }; })) }; };
   // what the font has of the glyph: its layers together, one cut out of another or left out (the same as for export)
   const ink = g.meta?.layers ? shippedContours(g) : g.contours;

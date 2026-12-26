@@ -74,7 +74,7 @@ export const DESIGNS = [
   { id: 'weight', group: 'all', how: 'outline', name: 'Lighter or bolder', about: 'Every stroke thinner or thicker, the heights as they are. Round letters and letters with three level strokes are evened out. For a Bold of its own beside this font, use the Styles page.',
     controls: [range('amount', 'Lighter ↔ bolder', -40, 60, 15, { unit: '%', safe: [-22, 32] })], presets: { Latn: [['Light', { amount: -20 }], ['Medium', { amount: 12 }], ['Semibold', { amount: 25 }]], Beng: [['Light', { amount: -20 }], ['Medium', { amount: 12 }], ['Semibold', { amount: 25 }]] },
     run: (cs, s, c) => {
-      if (!s.amount || !pathOpsReady()) return cs; const { stems, top } = c.weigh(); const own = balanceOf(cs, c.upm); const dx = ((stems.x * s.amount) / 200) * own.x; const dy = ((stems.y * s.amount) / 200) * (s.amount > 0 ? 0.75 : 1) * own.y; const { contours } = changeWeight(cs, dx, dy); const k = top / (top + 2 * dy);
+      if (!s.amount || !pathOpsReady()) return cs; const { stems, top } = c.weigh(); const own = balanceOf(cs, c.upm, c.band); const dx = ((stems.x * s.amount) / 200) * own.x; const dy = ((stems.y * s.amount) / 200) * (s.amount > 0 ? 0.75 : 1) * own.y; const { contours } = changeWeight(cs, dx, dy); const k = top / (top + 2 * dy);
       const out = contours.map(l => l.map(q => ({ ...q, x: r(q.x), y: r((q.y + dy) * k) }))); const a = edgesOf(cs); const b = edgesOf(out); if (!a || !b) return cs; const left = a[0] - b[0]; return { contours: out.map(l => l.map(q => ({ ...q, x: q.x + left }))), grew: left + b[1] - a[1] };
     } },
   { id: 'round', group: 'all', how: 'outline', name: 'Round or squarish', about: 'Every curve fuller, towards a square with soft corners, or leaner, towards a diamond. Straight strokes stay.',
