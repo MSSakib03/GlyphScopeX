@@ -1,7 +1,7 @@
 // A picture behind a glyph, to trace (FontLab's image layer, Glyphs' background image): reading
 // a file into a small data URL kept with the glyph, and tracing it into contours.
 
-import { traceImage, inkMask } from '../fontlab/engine/imageTrace';
+import { runTrace } from '../fontlab/traceClient';
 import { fitPicture } from '../fontlab/engine/pictureFit';
 
 const MAX_SIDE = 1600; // px kept with the glyph (enough to trace from, small enough to save)
@@ -49,27 +49,35 @@ export const readImageFile = async (file) => {
   return { src: await toDataUrl(c), width: w, height: h };
 };
 
-/**
- * Trace a glyph's picture ({ src, x, y, w, h } in font units, top-left at x, y) into contours.
- * @param opts { threshold: 'smart' (scans and photos) | 'auto' | 0–255, invert, smooth, edge: keep the rough edge of the ink }
- */
-export const tracePicture = async (img, { threshold = 'smart', invert = false, smooth = 2, edge = false } = {}) => {
-  const bmp = await decode(img.src);
-  const { ctx } = draw(bmp, bmp.width, bmp.height);
-  const data = ctx.getImageData(0, 0, bmp.width, bmp.height);
-  const scale = img.w / bmp.width;
-  bmp.close?.();
-  const contours = traceImage(data, { x: img.x, y: img.y, scale, threshold, invert, smooth: 0.6 + smooth * 0.5, minArea: edge ? 4 : 12, edge });
-  return contours.map(c => c.map(p => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) })));
-};
-
-/** A picture's pixels, for finding its ink. */
-const pixelsOf = async (src) => {
+/** A picture's pixels ({ data, width, height }), at most `side` pixels on its long side: a data URL, a file or a blob. */
+export const pixelsOf = async (src, side = 0) => {
   const bmp = await decode(src);
-  const { ctx } = draw(bmp, bmp.width, bmp.height);
-  const data = ctx.getImageData(0, 0, bmp.width, bmp.height);
+  const k = side ? Math.min(1, side / Math.max(bmp.width, bmp.height)) : 1;
+  const w = Math.max(1, Math.round(bmp.width * k)); const h = Math.max(1, Math.round(bmp.height * k));
+  const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); // transparent parts count as paper
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h);
   bmp.close?.();
   return data;
+};
+
+/**
+ * Trace a glyph's picture ({ src, x, y, w, h } in font units, top-left at x, y) into contours, where it stands.
+ * The work is done off the page (traceClient.js).
+ * @param opts { threshold: 'smart' (scans and photos) | 'auto' | 0–255, invert, smooth, edge: keep the rough edge of the ink }
+ * @returns the contours; `.quality` on the list says what is weak about the picture (see scanQuality)
+ */
+export const tracePicture = async (img, { threshold = 'smart', invert = false, smooth = 2, edge = false } = {}) => {
+  const data = await pixelsOf(img.src);
+  const scale = img.w / data.width; const auto = threshold === 'smart' || threshold === 'auto';
+  const out = await runTrace('letter', {
+    image: data, prepare: { invert, level: auto ? 'auto' : threshold, flatten: threshold === 'smart' ? 'auto' : false, straighten: false, despeckle: !edge, rules: !edge },
+    place: { x: img.x, y: img.y - data.height * scale, width: data.width * scale, height: data.height * scale }, smooth: smooth / 2, edge,
+  });
+  const contours = (out.contours || []).map(c => c.map(p => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) })));
+  return Object.assign(contours, { quality: out.quality || null });
 };
 
 /**
@@ -79,7 +87,7 @@ const pixelsOf = async (src) => {
 export const placeForLetter = async (file, project, cp, { invert = false } = {}) => {
   const im = await readImageFile(file);
   const data = await pixelsOf(im.src);
-  const { box } = inkMask(data, { invert });
+  const { box } = await runTrace('prepare', { image: data, options: { invert, straighten: false } });
   const at = fitPicture(project, cp, im, box);
   return { ...im, at };
 };

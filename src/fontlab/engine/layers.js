@@ -561,6 +561,8 @@ const oneLayer = (g, recs) => {
   const tmp = { ...g, meta: { ...g.meta, layers } };
   return put(tmp, layersOf(tmp));
 };
+/** A glyph whose outline was made anew as a whole (another weight of it): its drawing layers are one plain layer, holding all of it. */
+export const inOneLayer = (g) => (Array.isArray(g?.meta?.layers) && g.meta.layers.some(l => l?.kind === 'ink') ? oneLayer(g, g.meta.layers) : g);
 
 /**
  * A glyph's layers after its outline was changed by something that does not know them. Contours are found

@@ -4,7 +4,7 @@
 
 import { evalMath } from '../../editor/numberMath';
 import { boundsOfContours, exactBounds, correctDirections, transformContours, makeMatrix, multiply, IDENTITY } from './outline';
-import { offsetOutline, strokeContours, combine, removeOverlaps, pathOpsReady } from './pathops';
+import { offsetOutline, strokeContours, combine, removeOverlaps, joinedOutline, pathOpsReady } from './pathops';
 import { addExtrema, cleanUp, harmonize, roundPoints, lineHits, toSegments, splitAny } from './contourOps';
 import { fixOutline, OUTLINE_CHECK_IDS } from './outlineChecks';
 import { setOutline, replaceGlyphs, decompose, transformGlyphs, setSpacing } from './edits';
@@ -12,6 +12,8 @@ import { inkBounds, resolveContours } from './project';
 import { hasMasters, joinInMasters } from './masters';
 import { followingLayers } from './color';
 import { keepLean, keepLinks } from './conjunctBuilder';
+import { shippedContours } from './layerOps';
+import { inOneLayer } from './layers';
 
 const r = Math.round;
 
@@ -88,6 +90,9 @@ const sweep = (contours, dx, dy) => contours.flatMap((c) => {
   });
 });
 
+/** The effects that make a letter's whole outline anew, whatever it was drawn in. */
+const WHOLE = new Set(['weight', 'outline', 'shadow', 'condense']);
+
 /** The actions, by group. Each has settings (with defaults) and `run(contours, settings, ctx)`. */
 export const ACTIONS = [
   { id: 'weight', group: 'Effects', label: 'Bolder or lighter', help: 'Adds (or takes away) the same amount all round each stroke. Keep the height pulls the top and bottom back to where they were.', needsPathOps: true,
@@ -102,7 +107,7 @@ export const ACTIONS = [
     } },
   { id: 'outline', group: 'Effects', label: 'Outline (hollow letters)', help: 'Draws a line of this width along the outline and leaves the inside empty.', needsPathOps: true,
     settings: [{ key: 'width', label: 'Line width (units)', value: 24 }],
-    run: (cs, s) => strokeContours(cs, Math.max(1, Number(s.width) || 1)) },
+    run: (cs, s) => strokeContours(joinedOutline(cs), Math.max(1, Number(s.width) || 1)) }, // (round the letter, not round each of its strokes)
   { id: 'shadow', group: 'Effects', label: 'Shadow', help: 'Adds a solid copy of the letter, moved by the amounts below, behind it.', needsPathOps: true,
     settings: [{ key: 'dx', label: 'Across (units)', value: 30 }, { key: 'dy', label: 'Down (units)', value: 30 }, { key: 'solid', label: 'Fill the gap (extrude)', value: true, type: 'bool' }],
     run: (cs, s) => {
@@ -228,7 +233,9 @@ export const runAction = (p, action, settings, gids) => {
   } else live.forEach((gid) => {
     const g = p.glyphs[gid]; const built = !!g.components?.length;
     try {
-      const q = built ? decompose(p, gid) : p; const cs = q.glyphs[gid].contours;
+      const q = built ? decompose(p, gid) : p; const drawn = q.glyphs[gid].contours;
+      // an effect that goes round the letter takes it as the font has it: a layer cut out of another is cut out, one left out is left out
+      const cs = WHOLE.has(action.id) && !built && g.meta?.layers ? shippedContours(g) : drawn; const flat = cs !== drawn;
       if (!cs.length) return;
       const next = action.run(cs, s);
       if (!next || next === cs) return;
@@ -241,7 +248,8 @@ export const runAction = (p, action, settings, gids) => {
       const moved = dx ? next.map(c => c.map(pt => ({ ...pt, x: pt.x + dx }))) : next;
       const advance = g.advance && Math.max(0, r(g.advance + (b1.xMax - b1.xMin) - (b0.xMax - b0.xMin)));
       if (advance === g.advance && sameContours(moved, cs)) return;
-      changes.set(gid, { ...setOutline(q, gid, { contours: moved }).glyphs[gid], advance });
+      const made = { ...setOutline(q, gid, { contours: moved }).glyphs[gid], advance };
+      changes.set(gid, flat ? inOneLayer(made) : made); // (what the layers made together is one drawing now)
     } catch { failed.push(gid); }
   });
   let project = changes.size ? replaceGlyphs(p, changes) : p; const linked = (i) => { const c = project.glyphs[i].meta?.conjunct; return c && c.live !== false; };

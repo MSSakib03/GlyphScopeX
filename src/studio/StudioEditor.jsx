@@ -51,7 +51,6 @@ import ExportDialog from './ExportDialog';
 import { linkNukta, targetChars, glyphListForCps, letterOrder } from './glyphSets';
 import { hasDrawing, isBlank } from '../fontlab/engine/drawn';
 import { shownAdvance } from './ghost';
-import { tracePicture } from './imageLayer';
 import TraceSheetDialog from './TraceSheetDialog';
 import StudioToolbar from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
@@ -175,7 +174,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const [palette, setPalette] = useState(false);
   const [problemsOpen, setProblemsOpen] = useState(false);
   const [dialog, setDialog] = useState(startWith === 'sheet' ? 'trace-sheet' : null); // 'add' | 'export' | 'trace-sheet'
-  const [tracing, setTracing] = useState(false);
+  const tracing = false; // (a picture is traced in its dialog now)
   const [pictures, setPictures] = useState(() => (startWith === 'pictures' ? { files: [], gid: null } : null)); // the Letters from pictures dialog
   const [zoom, setZoom] = useState(null); const zoomNow = useRef(zoom); zoomNow.current = zoom;
   const [zoomTo, setZoomTo] = useState(null);
@@ -409,23 +408,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // Pictures of letters (dropped, pasted or picked): the dialog traces them into their glyphs.
   // With `gid` the picture is of that glyph; without, each file goes to the letter it is named after
   const openPictures = (files, gid = null) => setPictures({ files: files || [], gid: gid !== null && (files || []).length < 2 ? gid : null });
-  const tracePictureNow = async () => {
-    const gid = current;
-    const img = gid !== null ? pictureInHand(project.glyphs[gid], picPick) : null; // the picture in hand, else the top one that is shown
-    if (!img?.src) return;
-    if (refuseLayer()) return;
-    setTracing(true);
-    try {
-      const cs = await tracePicture(img, { threshold: tab.traceAuto === false ? (tab.traceThreshold ?? 128) : 'smart', invert: !!tab.traceInvert, smooth: tab.traceSmooth ?? 2, edge: !!tab.traceEdge });
-      if (!cs.length) toast(tr('Nothing dark enough to trace. Try another threshold.'), { id: 'img' });
-      else {
-        const done = plainNow ? applySeen((p) => pasteContours(p, gid, { contours: cs }).project, 'Traced the picture') : addShapes(cs, 'Traced the picture') !== -1;
-        setPointSel(new Set());
-        patchUi({ tool: 'points' });
-        if (done) toast.success(`${tr('Traced')}: ${cs.length}`, { id: 'img' });
-      }
-    } catch (err) { toast.error(err?.message || String(err), { id: 'img' }); } finally { setTracing(false); }
-  };
+  // the picture in hand (else the top one that is shown) goes to the tracing dialog for one letter
+  const tracePictureNow = () => { const img = current !== null ? pictureInHand(project.glyphs[current], picPick) : null; if (img?.src) setPictures({ files: [], gid: current, trace: img }); };
   // pasting a picture (a screenshot, a copied scan) into a text tab places it behind the glyph; anything
   // else pastes what was copied in the Studio (copying here takes the clipboard, so the newest copy counts)
   const pasteSoon = useRef(null);
@@ -1014,8 +998,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}
       {dialog === 'trace-sheet' && <TraceSheetDialog project={project} apply={apply} onClose={() => setDialog(null)} />}
       {pictures && (
-        <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} onClose={() => setPictures(null)}
-          onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } patchUi({ tool: traced ? 'points' : 'image' }); openGlyph(gid); }} />
+        <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} trace={pictures.trace || null} main={project} master={tab.type === 'text' ? master : null} hand={layerPick} tab={tab} onClose={() => setPictures(null)}
+          onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi({ tool: traced ? 'points' : 'image' }); openGlyph(gid); }} />
       )}
       {dialog === 'export' && <ExportDialog doc={doc} issues={issues} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
     </div>
