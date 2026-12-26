@@ -20,7 +20,7 @@ export const MastersPanel = ({ project, current, info, master, onMaster, onManag
   const t = useT();
   const status = useMemo(() => (current !== null ? glyphMasterStatus(project, current) : {}), [project, current]);
   return (
-    <Panel id="masters" title="Masters" summary={master || info.mainName} actions={<IconBtn icon={Plus} label="Add or change masters" onClick={onManage} className="w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={13} />}>
+    <Panel id="masters" title="Masters" defaultOpen={info.all.length > 1} summary={master || info.mainName} actions={<IconBtn icon={Plus} label="Add or change masters" onClick={onManage} className="w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={13} />}>
       <ul className="-mx-1">
         {info.all.map((m) => {
           const on = (m.main && !master) || m.name === master;

@@ -9,7 +9,7 @@ export const LAYOUT = [
   { id: 'line', items: ['space', 'kern', 'text'] },
   { id: 'paint', items: ['brush', 'stroke', 'pencil', 'eraser'] },
   { id: 'pen', items: ['pen', 'rapid'] },
-  { id: 'shape', items: ['rect', 'ellipse', 'polygon'] },
+  { id: 'shape', items: ['shape'] }, // one button for the three SHAPES: it shows the one used last and opens the list of them
   { id: 'rulers', items: ['ruler'] },
   { id: 'change', items: ['scale', 'rotate', 'warp'] },
   { id: 'cut', items: ['knife', 'measure', 'anchor'] },
@@ -17,11 +17,13 @@ export const LAYOUT = [
   { id: 'view', items: ['hand', 'zoom'] },
   { id: 'show', items: ['show'] }, // the "View" button: what the canvas shows
 ];
+/** The shape tools behind the one "Shapes" button. */
+export const SHAPES = ['rect', 'ellipse', 'polygon'];
 /** The order the groups fold into "More": the ones used least first. The brushes and "View" always stay. */
 export const FOLD = ['view', 'change', 'image', 'cut', 'shape', 'pen', 'line', 'rulers', 'pick'];
 
 /** The tools used most, from the first on: where a folded row has room left, these stand in the open one by one, out of their folded groups. */
-export const MOST = ['points', 'select', 'pen', 'ruler', 'rect', 'ellipse', 'text', 'space', 'knife', 'scale', 'hand', 'zoom'];
+export const MOST = ['points', 'select', 'pen', 'ruler', 'shape', 'text', 'space', 'knife', 'scale', 'hand', 'zoom'];
 
 /** The groups that keep their names one step longer than the rest. */
 export const MAIN = ['pick', 'paint'];
@@ -29,7 +31,7 @@ export const MAIN = ['pick', 'paint'];
 export const namedAt = (level, id) => level.names === true || (level.names === 'main' && MAIN.includes(id));
 
 export const ICON = 34; // a button with its icon only, with the gap after it
-export const DIVIDER = 9; // the thin line between two groups, with the room at its sides
+export const DIVIDER = 7; // the thin line between two groups, with the room at its sides
 export const MORE = 72; // the "More" button
 export const MORE_BARE = 40; // the same without its word: taken before one more group is folded away
 /** The width of a button with its name under the icon (10 px letters), with the gap after it. */
@@ -79,6 +81,12 @@ export const fitToolbar = (width, groups, { names = true, from = 0, fold = FOLD,
     if (all[at].more.length && need - (more - MORE_BARE) <= width) return { at, ...all[at], width: need, bare: true, extra: [] };
   }
   return { at: all.length - 1, ...all[all.length - 1], width: widthOf(all[all.length - 1], groups, { icon, more }), extra: [] };
+};
+
+/** Where the card of a button stands in the window: under the button, never past an edge, as high as the room under it. */
+export const placeCard = (home, width, align, winW, winH) => {
+  const top = Math.round(home.bottom + 4); const wish = align === 'right' ? home.right - width : home.left;
+  return { left: Math.round(Math.max(8, Math.min(wish, winW - 8 - width))), top, maxHeight: Math.max(96, winH - 8 - top) };
 };
 
 /** On a phone: the tools one tap away in the strip at the foot of the drawing; the rest wait in the "More" sheet. */

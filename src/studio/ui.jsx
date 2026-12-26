@@ -7,6 +7,7 @@ import { cn } from '../utils/utils';
 import { backToButton, menuKeys, useDismiss, useMenuFocus } from './useDismiss';
 import { MENUS, canRun, showKeys } from './commands';
 import { useT } from '../fontlab/i18n';
+import { placeCard } from './toolbarFit';
 
 
 /** A square icon button with a tooltip; `active` shows it pressed. `why`: it can't be used now, for this reason; a press says so. */
@@ -149,13 +150,24 @@ const acrossKeys = (e) => { // choices side by side: Left and Right as well
 /**
  * A small pop-over attached to a button. `button` is given { open, toggle, aria }: `aria` goes on the button that opens it.
  * `menu` is the name of a list of choices (children with a menuitem role): the keyboard moves through it.
+ * `free`: the button stands in a row that shows nothing outside itself (the tools of the toolbar), so the card is placed
+ * in the window instead of in the row, where it would be cut off and nobody would see it.
  */
-export const Popover = ({ button, children, align = 'left', className, menu = null, across = false }) => {
+export const Popover = ({ button, children, align = 'left', className, menu = null, across = false, free = false }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef(null); const card = useRef(null);
   // a menu that would leave the window is moved back into it, and opens upwards when there is more room there
   useLayoutEffect(() => {
-    const el = card.current; if (!open || !el) return;
+    if (!open || !free) return undefined;
+    const place = () => {
+      const el = card.current; const home = ref.current?.getBoundingClientRect(); if (!el || !home) return;
+      const at = placeCard(home, el.offsetWidth, align, window.innerWidth, window.innerHeight);
+      Object.assign(el.style, { left: `${at.left}px`, top: `${at.top}px`, maxHeight: `${at.maxHeight}px`, overflowY: 'auto' });
+    };
+    place(); window.addEventListener('resize', place); return () => window.removeEventListener('resize', place);
+  }, [open, free, align]);
+  useLayoutEffect(() => {
+    const el = card.current; if (!open || !el || free) return;
     ['translate', 'max-height', 'top', 'bottom', 'margin-bottom'].forEach(k => el.style.removeProperty(k));
     const b = el.getBoundingClientRect(); const over = b.right > window.innerWidth - 8 ? window.innerWidth - 8 - b.right : b.left < 8 ? 8 - b.left : 0;
     if (over) el.style.translate = `${over}px 0`;
@@ -167,7 +179,7 @@ export const Popover = ({ button, children, align = 'left', className, menu = nu
       if (up) { el.style.top = 'auto'; el.style.bottom = '100%'; el.style.marginBottom = '4px'; }
       if (b.height > room) { el.style.maxHeight = `${Math.max(96, room)}px`; el.style.overflowY = 'auto'; }
     }
-  }, [open]);
+  }, [open, free]);
   useDismiss(open, () => setOpen(false), ref);
   useMenuFocus(card, open && !!menu);
   const close = () => { backToButton(document.activeElement?.closest('[data-pop]')); setOpen(false); };
@@ -175,7 +187,7 @@ export const Popover = ({ button, children, align = 'left', className, menu = nu
     <div ref={ref} data-pop className="relative">
       {button({ open, toggle: () => setOpen(o => !o), aria: { 'aria-haspopup': 'menu', 'aria-expanded': open } })}
       {open && (
-        <div ref={card} {...(menu && { role: 'menu', 'aria-label': menu, onKeyDown: across ? acrossKeys : menuKeys })} className={cn('absolute top-full mt-1 z-50 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl', align === 'right' ? 'right-0' : 'left-0', className)}>
+        <div ref={card} {...(menu && { role: 'menu', 'aria-label': menu, onKeyDown: across ? acrossKeys : menuKeys })} className={cn(free ? 'fixed' : 'absolute top-full mt-1', 'z-50 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl', !free && (align === 'right' ? 'right-0' : 'left-0'), className)}>
           {typeof children === 'function' ? children({ close }) : children}
         </div>
       )}

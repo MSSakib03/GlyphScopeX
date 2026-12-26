@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import * as opentype from 'opentype.js';
@@ -31,9 +31,10 @@ describe('the inspector', () => {
     expect(() => show(p, [n + 3, n + 4])).not.toThrow();
   });
   it('has one tab stop in the origin grid, and says which flag is set', async () => {
-    const p = draw(await make(), 'a'); const html = show(p, [gidOf(p, 'a')], gidOf(p, 'a'));
+    const p = draw(await make(), 'a'); const kept = new Map(); vi.stubGlobal('localStorage', { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) });
+    const at = (tab) => { kept.set('gsx-studio-side', tab); return show(p, [gidOf(p, 'a')], gidOf(p, 'a')); }; const html = at('edit'); const glyph = at('glyph'); vi.unstubAllGlobals();
     expect(html.match(/role="radio"[^>]*tabindex="0"/gi)).toHaveLength(1);
-    expect(html).toMatch(/aria-label="No flag" aria-pressed="true"/);
+    expect(glyph).toMatch(/aria-label="No flag" aria-pressed="true"/); expect(html).not.toContain('No flag');
   });
   it('changes an accented letter once when its letter changes with it', async () => {
     let p = draw(await make(), 'a'); const a = gidOf(p, 'a'); const b = gidOf(p, 'b');

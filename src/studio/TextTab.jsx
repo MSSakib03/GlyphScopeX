@@ -57,7 +57,6 @@ const NO_TWICE = { ...GUARD, again: -1 };
 import { transformPoints } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
 import ControlBar from './ControlBar';
-import { chipsOf } from './viewAids';
 import { GlyphWidget, StatusGlyph, VariationsWidget, SourcesStrip, StartCard, WaysButton, CanvasMenu } from './CanvasWidgets';
 import { hasMasters } from '../fontlab/engine/masters';
 import Rulers from './Rulers';
@@ -71,7 +70,7 @@ import { ghostSize, ghostBox, hasStartWidth, setOwnWidth, GHOST_FONT } from './g
 import { dialogOpen, eraserMode, onlyClicked } from './tools';
 import { drawnShape, drawnIn, drawnInto, editMaster, fieldTakes, keyText, penLeft, pickAgain, sameOutline } from './commands';
 import { inkOf, layersOf, onGlyph, removeLayer, setLayer } from '../fontlab/engine/layers';
-import { closedAmong, editLayer, editLayerLines, editLayers, heldKeys, keysIn, layerInHand, oneLayer, only, outlineEdit, ownOf, pickSet, pictureInHand, runInHand, shownSet, spreadOutline, viewOf, whyNot } from './layerEdit';
+import { closedAmong, editLayer, editLayerLines, editLayers, heldKeys, inSight, keysIn, layerInHand, oneLayer, only, outOfSight, outlineEdit, ownOf, pastHidden, pickSet, pictureInHand, runInHand, shownSet, spreadOutline, viewOf, whyNot } from './layerEdit';
 import { fieldCls } from './styles';
 import { colorDrawing } from '../fontlab/engine/color';
 import ColorPaths from './ColorPaths';
@@ -210,7 +209,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // All of it is worked out once for a letter as it stands, never for a move of the pointer
   const hand = useMemo(() => layerInHand(g, layerPick), [g, layerPick]);
   const plain = !g || oneLayer(g, hand); // one ink layer, in hand: the letter is edited as it always was
-  const own = useMemo(() => ownOf(g, hand), [g, hand]); // what is drawn in the layer in hand
+  const hidden = useMemo(() => outOfSight(g), [g]); // the shapes hidden one by one: the tools do not see them either
+  const own = useMemo(() => inSight(ownOf(g, hand), hidden), [g, hand, hidden]); // what is drawn in the layer in hand
   const run0 = hand?.kind === 'ink' ? hand.start : 0;
   const pick = pickSet(g); const seen = shownSet(g);
   const drawSet = useMemo(() => (plain || hand?.kind !== 'ink' ? pick : new Set(whyNot(hand) ? [] : Array.from({ length: hand.n }, (_, i) => hand.start + i))), [plain, hand, pick]); // what the Pen may take hold of
@@ -611,7 +611,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const SHAPE_TOOLS = ['rect', 'ellipse', 'polygon'];
   const MENU_BY_HOLD = ['points', 'select', 'stroke', 'rect', 'ellipse', 'polygon']; // the tools a still finger means nothing else to (a brush makes a dot, a pen a point, a pencil waits for its line)
   const RUB_BY = 0.15; // how much thicker or thinner one pass of the hand makes a stroke
-  const liveShapes = useMemo(() => (g && SHAPE_TOOLS.includes(tool) ? liveShapesOf(g) : []), [g, tool]); // eslint-disable-line react-hooks/exhaustive-deps
+  const liveShapes = useMemo(() => (g && SHAPE_TOOLS.includes(tool) ? liveShapesOf(g).filter(x => !pick || pick.has(x.ci)) : []), [g, tool, pick]); // eslint-disable-line react-hooks/exhaustive-deps
   const [shapePick, setShapePick] = useState(null); const [shapeEdit] = useState(() => liveStore(null, Object.is)); // the shape in hand (its place in the letter's list); its recipe while a handle is dragged
   const pickedShape = liveShapes.find(x => x.id === shapePick) || null;
   useEffect(() => { setShapePick(null); }, [current]);
@@ -678,7 +678,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // the outline) is given the contours of the layer in hand and changes only that; a whole outline (`next` is a list:
   // points moved, the pen's shape, something deleted) is taken apart into its layers (layerEdit.js)
   // `lines`: `next(contours, open)` gives { contours, open } (the Eraser: `open` are the numbers of a sketch's lines that are not closed)
-  const commitOutline = (next, label, after = null, { lines = false } = {}) => {
+  const commitOutline = (given, label, after = null, { lines = false } = {}) => {
+    const next = typeof given === 'function' ? pastHidden(given, hidden, lines) : given;
     setDraft(null);
     if (current === null || next === g.contours) return;
     // drawing begins: the pale letter stays where it is until the letter is done
@@ -790,6 +791,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       const l = layersOf(mg).find(x => x.id === hand?.id); if (l) out = { contours: inkOf(mg, l.id, { master }), open: l.kind === 'sketch' ? l.open : [] };
       return p;
     });
+    out.contours = inSight(out.contours, hidden);
     return out;
   };
   /** Shapes made one, away from the page: for a hole drawn where shapes lie on one another (commands.js). */
@@ -1519,7 +1521,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (d.kind === 'shape') {
       const sh = shapeNow.get(); setShape(null);
       // a click, not a drag: the shape under it is taken in hand, to be changed again
-      if (!sh || (sh.kind === 'polygon' ? Math.hypot(sh.b.x - sh.a.x, sh.b.y - sh.a.y) < 3 : Math.abs(sh.b.x - sh.a.x) < 2 || Math.abs(sh.b.y - sh.a.y) < 2)) { setShapePick(sh ? shapeUnder(g, sh.a)?.id ?? null : null); return; }
+      if (!sh || (sh.kind === 'polygon' ? Math.hypot(sh.b.x - sh.a.x, sh.b.y - sh.a.y) < 3 : Math.abs(sh.b.x - sh.a.x) < 2 || Math.abs(sh.b.y - sh.a.y) < 2)) { const under1 = sh && shapeUnder(g, sh.a); setShapePick(under1 && (!pick || pick.has(under1.ci)) ? under1.id : null); return; }
       const recipe = recipeOf(sh);
       if (recipe.kind === 'ring') {
         const pair = shapeContours(recipe); let id = null; setPointSel(new Set());
@@ -2517,7 +2519,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         {mode === 'draw' && rulers.length > 0 && <RulerChip at={edge} top={under} />}
         {mode === 'draw' && display.rulers !== false && <Rulers view={view} size={size} at={act ? { x: act.ox, y: act.by } : null} cursor={pointer} onGuide={act && g ? addGuide : null} />}
         {mode === 'draw' && g && (
-          <ControlBar low={low} phone={phone} onBottom={setBarEnd} tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
+          <ControlBar room={size.h} readings={{ thick: thick && thick.rays.length ? (r(thick.min) === r(thick.max) ? String(r(thick.min)) : `${r(thick.min)}–${r(thick.max)}`) : '', weak: weak ? (weak.all ? weak.all.toLocaleString() : tr('none')) : '' }} low={low} phone={phone} onBottom={setBarEnd} tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
             onEdit={editFromBar} picture={pic} onPicture={patchPicture} display={display} onDisplay={onDisplay || (() => {})} onPlaceImage={onPlaceImage} onTrace={onTrace} tracing={tracing} stem={{ pick: pickedStem, usual: pickedStem ? usualStems[pickedStem.axis] : [], onWidth: widenStem }}
             strokes={{ picked, here: strokes.length, onChange: (patch) => picked && restroke(it => (it.id === picked.id ? restyled(it, patch) : it), 'Changed a stroke', [current], { merge: true }), onSpread: spreadStroke, handles: !!picked && takesWidths(picked) && !(tab.strokeDo === 'thick' || tab.strokeDo === 'thin'), widths: picked ? widthsSet(picked) : 0, onEven: () => picked && restroke(it => (it.id === picked.id ? evenWidth(it) : it), 'Gave a stroke its even width'), last: lastLive, onAdjust: () => { if (lastLive) { setStrokePick(lastLive.id); onTool?.('stroke'); } }, onRemove: () => { apply(p => removePiece(p, current, picked.id), 'Removed a stroke'); setStrokePick(null); } }}
             onTool={onTool} pen={{ drawing: !!pen, points: pen ? (contours[pen.ci] || []).filter(p => p.on).length : 0, canGoOn, onBack: penUndoPoint, onClose: () => penFinish(), onStop: endPen, onGoOn: penGoOn, mode: penMode, onMode: setPenMode, easy: !!pen?.easy }} pencil={{ last: pencilLast, onTrue: pencilRefit, onTrueEnd: pencilRefitEnd }}
@@ -2536,21 +2538,6 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           ? <StartCard top={under} sheet={phone} tool={tool} drawn={!empty} hasPicture={!!img} onClose={closeWays} onBrush={() => begin(() => onTool('brush'))} onDraw={() => begin(() => onTool('pen'))} onPicture={() => begin(onPlaceImage)} onSheet={() => begin(onSheet)} onConjuncts={conjunct ? () => begin(() => onConjunct(conjunct.text)) : null}
             onClear={() => { setPointSel(new Set()); apply(p => setMeta(setOutline(p, current, { contours: [], components: [] }), [current], { live: undefined, built: undefined }), `Cleared the drawing of ${g.name}`); setWays({ gid: current, open: true }); }} />
           : !pen && !(phone && (STROKES.includes(heldKind) || !empty)) && <WaysButton top={under} foot={phone || waysOnHeadline} aside={!empty && size.w >= 720 && hasMasters(base)} onOpen={() => setWays({ gid: current, open: true })} />)}
-        {/* what the canvas shows beyond the everyday picture is named on it, and switched off there */}
-        {mode === 'draw' && g && onDisplay && chipsOf(display, tool).length > 0 && (
-          <div data-view-chips className={cn('absolute left-7 right-12 z-10 flex flex-wrap-reverse items-center gap-1 pointer-events-none', statusSlot === null ? 'bottom-14' : 'bottom-2')}>
-            {chipsOf(display, tool).map(a => (
-              <span key={a.key} data-view-chip={a.key} title={tr(a.about)} className="pointer-events-auto flex items-center gap-1.5 pl-2 h-7 rounded-md border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 text-[11px] tabular-nums text-gray-700 dark:text-gray-200 shadow-sm">
-                <a.icon size={12} className="shrink-0 text-brand-600 dark:text-brand-300" /><span className="font-medium whitespace-nowrap">{tr(a.name)}</span>
-                {a.key === 'weak' && weak && <span>· {weak.all ? weak.all.toLocaleString() : tr('none')}</span>}
-                {a.key === 'thick' && thick && thick.rays.length > 0 && (thicknessHue(thick.max, thick.min, thick.max) === 140
-                  ? <span className="flex items-center gap-1" role="img" aria-label={`Thickness from ${r(thick.min)} to ${r(thick.max)}`}>· <span className="w-3 h-3 rounded-sm" style={{ background: 'hsl(140 75% 55%)' }} /> {tr('even')}, {r(thick.min)}</span>
-                  : <span className="flex items-center gap-1" role="img" aria-label={`Thickness from ${r(thick.min)} to ${r(thick.max)}`}>· {r(thick.min)}<span className="w-14 h-2.5 rounded-sm" style={{ background: 'linear-gradient(90deg, hsl(220 75% 55%), hsl(165 75% 55%), hsl(110 75% 55%), hsl(55 75% 55%), hsl(0 75% 55%))' }} />{r(thick.max)}</span>)}
-                <button type="button" onClick={() => onDisplay(a.key, false)} aria-label={tr('Switch off: {n}', { n: tr(a.name) })} title={tr('Switch off')} className="w-7 h-7 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 flex items-center justify-center rounded-r-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white">×</button>
-              </span>
-            ))}
-          </div>
-        )}
         {mode === 'draw' && tool === 'pen' && pen && act && g.contours[pen.ci] && !solid && (() => {
           const c = g.contours[pen.ci]; const last = c[c.length - 1]; const knots = pen.easy ? knotsOf(c, pen) : null;
           return <PenChip last={{ x: SX(act.ox + last.x), y: SY(act.by + last.y) }} size={size} top={under} busy={heldKind === 'knot' || heldKind === 'pen' || heldKind === 'penclose'} touch={phone || coarse}

@@ -5,7 +5,7 @@
 // made in a layer through `setContoursOfLayer` (layers.js), so the runs always add up; the functions here turn
 // what a tool made into that. Plain values in, plain values out.
 
-import { layersOf, canDrawOn, inkOf, setContoursOfLayer, onGlyph, pickable, shownContours } from '../fontlab/engine/layers';
+import { layersOf, canDrawOn, hiddenShapes, inkOf, setContoursOfLayer, onGlyph, pickable, shownContours } from '../fontlab/engine/layers';
 import { keyOf } from '../fontlab/editorOps';
 import { setOutline } from '../fontlab/engine/edits';
 import { masterAsProject } from '../fontlab/engine/masters';
@@ -34,6 +34,21 @@ export const ownOf = (g, l) => {
   if (!had.has(l.id)) had.set(l.id, g.contours.slice(l.start, l.end));
   return had.get(l.id);
 };
+
+/** The shapes of the letter in view that are hidden one by one, as the contours themselves; null when there are none. */
+export const outOfSight = (g) => { const l = g ? hiddenShapes(g) : []; return l.length ? new Set(l.map(i => g.contours[i])) : null; };
+/** A list without the shapes that are out of sight. */
+export const inSight = (contours, hidden) => (hidden && contours.some(c => hidden.has(c)) ? contours.filter(c => !hidden.has(c)) : contours);
+/**
+ * A tool's way to make the outline (`next(contours, open)`), given only what can be seen: nothing is rubbed out, cut or joined
+ * that is hidden. The hidden shapes go behind what it made, untouched. `lines`: it gives { contours, open } and not a list.
+ */
+export const pastHidden = (next, hidden, lines = false) => (!hidden ? next : (cs, open) => {
+  const kept = cs.filter(c => hidden.has(c)); if (!kept.length) return next(cs, open);
+  const seen = cs.filter(c => !hidden.has(c)); const out = next(seen, open); const list = lines ? out?.contours : out;
+  if (!list || list === seen) return lines ? null : cs;
+  return lines ? { ...out, contours: [...list, ...kept] } : [...list, ...kept];
+});
 
 const sets = new WeakMap(); // a glyph → what of it can be taken hold of and what is shown
 const setsOf = (g) => {

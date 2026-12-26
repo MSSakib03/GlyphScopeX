@@ -37,7 +37,7 @@ describe('layers: reading', () => {
     const g = glyph(B.slice(0, 3));
     expect(layersOf(g)).toEqual([
       { id: 'g', kind: 'guides', name: 'Guides', hide: false, lock: false },
-      { id: 'i1', kind: 'ink', name: 'Drawing', n: 3, start: 0, end: 3, hide: false, lock: false, out: true, mode: 'add', tint: null, strokes: false },
+      { id: 'i1', kind: 'ink', hid: [], name: 'Drawing', n: 3, start: 0, end: 3, hide: false, lock: false, out: true, mode: 'add', tint: null, strokes: false },
     ]);
     expect(layersOf(g)).toBe(layersOf(g)); // kept for the glyph
     expect(layersOf(null)).toEqual([]); expect(layersOf(glyph())[1].n).toBe(0);
@@ -118,7 +118,7 @@ describe('layers: add, remove, set, order, copy', () => {
   it('sets name, hide, lock, opacity, tint, out and mode, and nothing else', () => {
     let g = three();
     g = setLayer(g, 'i2', { name: '  Bowl 2 ', hide: 1, lock: true, out: false, mode: 'cut', tint: 'amber', strokes: true, n: 99, kind: 'sketch', opacity: 0.1 });
-    expect(layersOf(g)[2]).toEqual({ id: 'i2', kind: 'ink', name: 'Bowl 2', n: 1, start: 2, end: 3, hide: true, lock: true, out: false, mode: 'cut', tint: 'amber', strokes: true });
+    expect(layersOf(g)[2]).toEqual({ id: 'i2', kind: 'ink', hid: [], name: 'Bowl 2', n: 1, start: 2, end: 3, hide: true, lock: true, out: false, mode: 'cut', tint: 'amber', strokes: true });
     expect(g.meta.layers[2]).toEqual({ id: 'i2', kind: 'ink', name: 'Bowl 2', n: 1, hide: true, lock: true, out: false, mode: 'cut', tint: 'amber', strokes: true });
     g = setLayer(g, 'i2', { mode: 'nonsense', out: true, tint: '', name: '' });
     expect(layersOf(g)[2]).toMatchObject({ name: 'Bowl 2', out: true, mode: 'add', tint: null });
