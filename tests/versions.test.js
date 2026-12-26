@@ -11,6 +11,11 @@ const redrawn = (p) => ({ ...p, glyphs: p.glyphs.map((g, i) => (i === 1 ? { ...g
 
 describe('an outline as text', () => {
   it('comes back point for point: corners, smooth points, both kinds of handles, negative numbers', () => { expect(unpack(pack(bowl))).toEqual(bowl); expect(unpack('')).toEqual([]); });
+  it('every distance comes back, also those whose last digit in base 36 is a letter (28 is s, 48 is 1c, 26 is q)', () => {
+    const kinds = [{ on: true }, { on: true, smooth: true }, { on: false }, { on: false, cubic: true }];
+    const all = [Array.from({ length: 2600 }, (_, i) => ({ x: i % 2 ? i : -i || 0, y: 1300 - i, ...kinds[i % 4] }))]; expect(unpack(pack(all))).toEqual(all);
+    const steps = [[{ x: 0, y: 0, on: true }, { x: 28, y: 48, on: true }, { x: 54, y: 74, on: false }, { x: 66, y: 102, on: false, cubic: true }, { x: 94, y: 114, on: true, smooth: true }]]; expect(unpack(pack(steps))).toEqual(steps);
+  });
   it('is short: a fifth of the same outline written out', () => { const big = [Array.from({ length: 60 }, (_, i) => { const t = (i / 60) * 2 * Math.PI; const q = { x: Math.round(300 + 250 * Math.cos(t)), y: Math.round(350 + 350 * Math.sin(t)) }; return i % 3 ? { ...q, on: false, cubic: true } : { ...q, on: true, smooth: true }; })]; const text = pack(big); expect(unpack(text)).toEqual(big); expect(text.length).toBeLessThan(JSON.stringify(big).length / 5); });
 });
 

@@ -18,10 +18,11 @@ const isOutline = (v) => Array.isArray(v) && v.length > 0 && v.every(c => Array.
 const num = (n) => n.toString(36);
 /**
  * An outline as text: contours parted by "/", points by " ", each "dx,dy" from the point before in base 36, with a
- * letter after it for what it is (none: on the curve, s: a smooth point, q: a quadratic handle, c: a cubic handle).
+ * mark after it for what it is (none: on the curve, ~: a smooth point, ?: a quadratic handle, !: a cubic handle; marks
+ * and no letters, as every letter is a digit of a number in base 36).
  */
-export const pack = (contours) => contours.map((c) => { let x = 0; let y = 0; return c.map((q) => { const s = `${num(q.x - x)},${num(q.y - y)}${q.on ? (q.smooth ? 's' : '') : q.cubic ? 'c' : 'q'}`; ({ x, y } = q); return s; }).join(' '); }).join('/');
-export const unpack = (text) => (text ? text.split('/').map((c) => { let x = 0; let y = 0; return c.split(' ').map((s) => { const kind = /[sqc]$/.test(s) ? s.slice(-1) : ''; const [dx, dy] = (kind ? s.slice(0, -1) : s).split(','); x += parseInt(dx, 36); y += parseInt(dy, 36); return kind === 'q' ? { x, y, on: false } : kind === 'c' ? { x, y, on: false, cubic: true } : { x, y, on: true, ...(kind === 's' && { smooth: true }) }; }); }) : []);
+export const pack = (contours) => contours.map((c) => { let x = 0; let y = 0; return c.map((q) => { const s = `${num(q.x - x)},${num(q.y - y)}${q.on ? (q.smooth ? '~' : '') : q.cubic ? '!' : '?'}`; ({ x, y } = q); return s; }).join(' '); }).join('/');
+export const unpack = (text) => (text ? text.split('/').map((c) => { let x = 0; let y = 0; return c.split(' ').map((s) => { const kind = /[~?!]$/.test(s) ? s.slice(-1) : ''; const [dx, dy] = (kind ? s.slice(0, -1) : s).split(','); x += parseInt(dx, 36); y += parseInt(dy, 36); return kind === '?' ? { x, y, on: false } : kind === '!' ? { x, y, on: false, cubic: true } : { x, y, on: true, ...(kind === '~' && { smooth: true }) }; }); }) : []);
 /** Whether an outline comes back from text as it went in (whole numbers, and no point that says two things at once). */
 const packable = (cs) => isOutline(cs) && cs.every(c => c.every(q => (q.on ? !q.cubic : !q.smooth)));
 
