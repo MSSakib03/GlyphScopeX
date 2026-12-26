@@ -13,7 +13,7 @@ describe('the toolbar by its width', () => {
   it('every tool has its place in the layout, once', () => {
     const ids = LAYOUT.flatMap(g => g.items); expect(new Set(ids).size).toBe(ids.length); expect(ids.every(id => NAMES[id])).toBe(true);
     [...TOOLS, ...LINE_TOOLS].forEach(x => expect(ids, x.id).toContain(x.id)); expect(ids).toHaveLength(27);
-    FOLD.forEach(id => expect(LAYOUT.some(g => g.id === id)).toBe(true)); MAIN.concat('show').forEach(id => expect(FOLD).not.toContain(id));
+    FOLD.forEach(id => expect(LAYOUT.some(g => g.id === id)).toBe(true)); ['paint', 'show'].forEach(id => expect(FOLD).not.toContain(id)); expect(MAIN).toContain('paint');
   });
   it('with room for all, every tool stands in the open with its name', () => {
     const fit = fitToolbar(2174, groups); expect(fit).toMatchObject({ at: 0, names: true, more: [] }); expect(count(fit)).toBe(27); expect(fit.width).toBeLessThanOrEqual(2174);
@@ -27,12 +27,16 @@ describe('the toolbar by its width', () => {
     const w1366 = fitToolbar(986, groups); expect(w1366.names).toBe(false); expect(w1366.more[0]).toBe('view'); expect(count(w1366)).toBeGreaterThanOrEqual(22);
     const w1280 = fitToolbar(900, groups); expect(count(w1280)).toBeGreaterThanOrEqual(20); const w1024 = fitToolbar(644, groups); expect(count(w1024)).toBeGreaterThanOrEqual(14); expect(w1024.more).not.toContain('rulers');
     let last = 28; for (let w = 2200; w >= 200; w -= 20) { const f = fitToolbar(w, groups); expect(count(f)).toBeLessThanOrEqual(last); last = count(f); if (f.at < levels().length - 1) expect(f.width).toBeLessThanOrEqual(w); expect(f.more).toEqual(FOLD.slice(0, f.more.length)); }
-    const least = fitToolbar(100, groups); expect(least.at).toBe(levels().length - 1); expect(groups.filter(g => !least.more.includes(g.id)).map(g => g.id)).toEqual(['pick', 'paint', 'show']);
+    const least = fitToolbar(100, groups); expect(least.at).toBe(levels().length - 1); expect(groups.filter(g => !least.more.includes(g.id)).map(g => g.id)).toEqual(['paint', 'show']);
   });
   it('the width of a level: buttons, a thin line between groups, and More when something is folded', () => {
     const two = [{ id: 'a', items: [{ id: 'x', name: 'Brush' }, { id: 'y', name: 'Rectangle' }] }, { id: 'b', items: [{ id: 'z', name: 'Hand' }] }, { id: 'c', items: [] }];
     expect(widthOf({ names: false, more: [] }, two)).toBe(3 * ICON + DIVIDER); expect(widthOf({ names: false, more: ['b'] }, two)).toBe(2 * ICON + MORE + DIVIDER);
     expect(widthOf({ names: true, more: [] }, two)).toBe(named('Brush') + named('Rectangle') + named('Hand') + DIVIDER); expect(named('Pen')).toBe(50); expect(named('Rectangle')).toBeGreaterThan(named('Brush'));
+  });
+  it('a touch screen has wider buttons: fewer stand in the open in the same room', () => {
+    const mouse = fitToolbar(700, groups); const finger = fitToolbar(700, groups, { icon: 42 }); expect(count(finger)).toBeLessThan(count(mouse)); expect(finger.width).toBeLessThanOrEqual(700);
+    expect(fitToolbar(300, groups, { icon: 42 }).more).toContain('pick');
   });
   it('names switched off, or a level found too wide when measured: it begins further on', () => {
     expect(fitToolbar(3000, groups, { names: false })).toMatchObject({ at: 2, names: false }); expect(fitToolbar(3000, groups, { from: 4 }).at).toBe(4); expect(fitToolbar(3000, groups, { from: 99 }).at).toBe(levels().length - 1);

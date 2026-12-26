@@ -141,7 +141,9 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
     const ro = new ResizeObserver(() => setRoom(el.clientWidth)); ro.observe(el); return () => ro.disconnect();
   }, []);
   const groups = groupsOf(!!onConjuncts);
-  const fit = fitToolbar(room, groups, { names: names && !low, from: tight.room === room ? tight.at : 0 });
+  const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse) and (min-height: 481px)').matches; // (there a button is 40 px wide: .touch-40)
+  const fit = fitToolbar(room, groups, { names: names && !low, from: tight.room === room ? tight.at : 0, ...(coarse ? { icon: 42 } : {}) });
+  const bareMore = fit.width > room; // (the last level and still too wide: "More" loses its word)
   useLayoutEffect(() => { const el = centre.current; if (el && room > 0 && el.scrollWidth > el.clientWidth + 1 && fit.at < levels().length - 1) setTight({ room, at: fit.at + 1 }); }, [room, fit.at, groups.length]); // eslint-disable-line react-hooks/set-state-in-effect -- (what was drawn is measured: a row found too wide takes the next level)
   const pick = (x) => { if (x.id === 'text') onText(); else if (x.id === 'conjuncts') onConjuncts(); else if (LINE.has(x.id)) onMode(x.id); else onTool(x.id); };
   const open = groups.filter(g => !fit.more.includes(g.id)); const folded = groups.filter(g => fit.more.includes(g.id)).flatMap(g => g.items);
@@ -167,7 +169,7 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
         {folded.length > 0 && <>
           {divider}
           <Popover align="right" className="w-80 p-2" menu={t('More tools')} button={({ toggle, aria }) => (
-            <button type="button" data-more-tools onClick={toggle} {...aria} aria-label={inMore ? `${t('More tools')}: ${t(inMore.name)}` : t('More tools')} title={t('More tools')} className={cn('shrink-0 flex items-center justify-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold', pill(!!inMore))}>{inMore ? <inMore.icon size={17} /> : <Ellipsis size={17} />}{t(inMore ? inMore.name : 'More')}</button>
+            <button type="button" data-more-tools onClick={toggle} {...aria} aria-label={inMore ? `${t('More tools')}: ${t(inMore.name)}` : t('More tools')} title={t('More tools')} className={cn('shrink-0 flex items-center justify-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold', pill(!!inMore))}>{inMore ? <inMore.icon size={17} /> : <Ellipsis size={17} />}{!bareMore && t(inMore ? inMore.name : 'More')}</button>
           )}>
             {({ close }) => <ToolGrid items={folded} active={active} onItem={(x) => { close(); pick(x); }} />}
           </Popover>
