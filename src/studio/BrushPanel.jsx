@@ -109,6 +109,7 @@ const NibSettings = ({ brush, onChange, size, onSize, upm }) => {
         {onSize && <Slider label={t('Width')} title={t('How wide the nib is: the thickest a stroke gets. Also [ and ] while drawing')} value={Math.round(size)} min={4} max={Math.max(most, Math.round(size))} unit="" onChange={onSize} />}
         <Slider label={t('Nib thickness')} title={t('The nib’s short side as a share of its width: the thinnest a stroke gets. 100% is a tip as thick as it is wide')} value={Math.round(brush.nib.thinness * 100)} min={2} onChange={v => onChange(withNib(brush, { thinness: v / 100 }))} />
         {flat && <Ways label={t('How the pen is held')} value={way} options={PEN_WAYS} onChange={v => onChange(withPenWay(brush, v))} />}
+        {brush.stamp == null && <Slider label={t('Thin the joins')} title={t('Where two strokes meet, each gets thinner, so the join does not clot. 0 leaves them as drawn.')} value={Math.round((Number(brush.thinJoins) || 0) * 100)} onChange={v => onChange({ ...brush, thinJoins: v > 0 ? v / 100 : undefined })} />}
       </Group>
       {says && <><p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(says)}</p><PenTrial /></>}
     </>

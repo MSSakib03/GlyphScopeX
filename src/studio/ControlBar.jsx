@@ -15,6 +15,7 @@ import NumberField from './NumberField';
 import { ERASER_MODES, TOOLS, radioKeys } from './tools';
 import { PEN_MODES } from './easyPenTool';
 import { SHAPE_BOOLS } from './shapeLive';
+import { TAPERS, taperedBrush, taperOf } from '../fontlab/engine/strokeEnds';
 import { keyText, showKeys } from './commands';
 import { IconBtn } from './ui';
 import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
@@ -272,17 +273,25 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {aidsButton}
         <Num label={t('Steady')} value={tab.brushSteady ?? 3} min={0} max={10} onChange={v => set({ brushSteady: v })} title={t('How much of the hand’s shake is taken out')} />
         {(!aids || aids.tidy === 'off') && <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke that is almost straight becomes straight, and a level one meets the font’s lines')}><input type="checkbox" checked={tab.brushStraight !== false} onChange={(e) => set({ brushStraight: e.target.checked })} className="accent-brand-600" />{t('Straighten shaky lines')}</label>}
+        <label data-brush-snap className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke that ends near another one is carried onto it')}><input type="checkbox" checked={!!tab.brushSnap} onChange={(e) => set({ brushSnap: e.target.checked })} className="accent-brand-600" />{t('Snap ends to strokes')}</label>
+        <label data-brush-add className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke joins the shape it touches, so painting builds one shape instead of separate strokes')}><input type="checkbox" checked={!!tab.brushAdd} onChange={(e) => set({ brushAdd: e.target.checked })} className="accent-brand-600" />{t('Paint to add')}</label>
         {strokes?.last && <TextBtn icon={MoveHorizontal} onClick={strokes.onAdjust} title={t('Change the last stroke: its widths along the line, its bends, its brush')}>{t('Adjust the stroke')}</TextBtn>}
         {contours.length > 1 && <button type="button" onClick={() => onEdit(cs => removeOverlaps(cs), t('Joined the strokes'), { pathOps: true, moved: true })} title={t('Overlapping strokes become one shape')} className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 shrink-0"><SquaresUnite size={13} /> {t('Join strokes')}</button>}
       </>
     );
   } else if (tool === 'stroke') {
-    const it = strokes?.picked;
+    const it = strokes?.picked; const doing = tab.strokeDo === 'thick' || tab.strokeDo === 'thin' ? tab.strokeDo : 'bend';
+    const what = <Choice label="What a drag on a stroke does" value={doing} onChange={v => set({ strokeDo: v })} options={[['bend', 'Bend', 'Drag a stroke to move it, a dot to bend it'], ['thick', 'Thicken', 'Rub along a stroke to make it thicker there. Hold Alt to make it thinner.'], ['thin', 'Thin', 'Rub along a stroke to make it thinner there. Hold Alt to make it thicker.']]} />;
     left = it ? (
       <>
+        {what}
         <BrushButtons brush={it.brush} shapeOf={shapeOf} open={brushOpen} onOpen={setBrushOpen} slim={oneRow} />
         <Num label={t('Width')} value={it.size} min={2} max={2000} onChange={v => strokes.onChange({ size: v })} />
         {!oneRow && <input type="range" min={10} max={Math.round(project.upm * 0.25)} value={Math.min(project.upm * 0.25, it.size)} onChange={(e) => strokes.onChange({ size: Number(e.target.value) })} aria-label={t('Stroke width')} className="w-24 shrink-0 accent-brand-600" />}
+        <span data-stroke-ends role="group" aria-label={t('Ends')} className="flex items-center gap-0.5 shrink-0">
+          <span className="text-[11px] text-gray-500 dark:text-gray-400 shrink-0 mr-1">{t('Ends')}</span>
+          {TAPERS.map(p => <button key={p.id} type="button" data-taper={p.id} aria-pressed={taperOf(it.brush) === p.id} title={t(p.about)} onClick={() => strokes.onChange({ brush: taperedBrush(it.brush, p.id) })} className={cn('h-7 max-md:h-10 px-2 rounded-md text-[11px] font-medium shrink-0', taperOf(it.brush) === p.id ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>{t(p.name)}</button>)}
+        </span>
         {strokes.widths > 0 && <TextBtn icon={Undo2} onClick={strokes.onEven} title={t('Take away the widths set by hand along this stroke')}>{t('Even width')}</TextBtn>}
         <Sep />
         <span className="flex items-center gap-1.5 shrink-0">{/* (one group: they go to the next row together) */}
@@ -293,7 +302,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={Trash2} label="Remove the stroke" keys="Delete" onClick={strokes.onRemove} className="w-7 h-7" size={14} />
         {strokes.handles && <Hint>{t('Drag a dot on the line to bend it, a bar’s end to make it thicker or thinner there.')}</Hint>}
       </>
-    ) : <Hint>{strokes?.here ? t('Click a stroke to bend it, or to change its width or brush.') : t('No live strokes in this letter. Paint with the Brush: strokes stay live until their outline is changed by hand.')}</Hint>;
+    ) : <>{strokes?.here ? what : null}<Hint>{strokes?.here ? t(doing === 'bend' ? 'Click a stroke to bend it, or to change its width or brush.' : doing === 'thick' ? 'Rub along a stroke to make it thicker there. Hold Alt to make it thinner.' : 'Rub along a stroke to make it thinner there. Hold Alt to make it thicker.') : t('No live strokes in this letter. Paint with the Brush: strokes stay live until their outline is changed by hand.')}</Hint></>;
   } else if (tool === 'eraser') {
     const mode = ERASER_MODES.some(m => m[0] === tab.eraserMode) ? tab.eraserMode : 'area';
     left = (
