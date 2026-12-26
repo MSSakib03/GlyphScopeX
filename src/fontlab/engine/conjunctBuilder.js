@@ -900,7 +900,10 @@ export const followConjuncts = (prev, next) => {
       const there = names.filter(hit); let main = hit(''); if (!main && !there.length) continue;
       // (a tool did the same to it and its letters)
       if (!pass && tidied.has(conj) && prev.glyphs[gid]?.meta?.conjunct !== conj) continue;
-      const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, withCuts(prev, pass ? conj : withSlant(prev, gid, conj))) : was.contours.length ? q : null; if (!done) continue;
+      const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, withCuts(prev, pass ? conj : withSlant(prev, gid, conj))) : was.contours.length ? q : null;
+      // a letter it was made of is empty again: what was made of it goes with it, and comes back when the letter is drawn
+      if (!done && main && was.contours.length && resolved(q, conj).missing.length) done = redrawn(q, replaceGlyphs(q, new Map([[gid, { ...was, contours: [], components: [], edited: true, instructions: null, vars: null }]])), gid);
+      if (!done) continue;
       // (built as it was: the same drawing stays)
       if (main && was.contours.length && was.advance === done.glyphs[gid].advance && equal(was.contours, done.glyphs[gid].contours) && was.meta.conjunct === done.glyphs[gid].meta.conjunct) { done = q; main = false; }
       // the other masters keep theirs when the main one has the same points and none of them went far
