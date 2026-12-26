@@ -5,7 +5,7 @@ import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { focusStage, useLow, useNarrow } from './useDismiss';
 import { useDesk } from './useDesk';
@@ -200,6 +200,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const [pointSel, setPointSel] = useState(() => new Set());
   const narrow = useNarrow(1100); const low = useLow(480); // low: no room for a preview or a status line, whatever was chosen for higher windows
   const desk = useDesk(); const [statusSlot, setStatusSlot] = useState(null); // on a desk the glyph's name, sides and steps are in the status line: the drawing tab puts them into this place (glyphStatus.js)
+  const [sideTall, setSideTall] = useState(false); // on a phone: the panels over the whole view
   const phone = useNarrow(768); const tiny = useNarrow(640); // tiny: the status line has nothing to say on pages without a glyph
   const viewNow = useMemo(() => JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, aids: ui.aids, preview: ui.preview, display: ui.display, ...(narrow ? {} : { map: ui.map, inspector: ui.inspector }) }), [ui.toolNames, ui.snap, ui.aids, ui.preview, ui.display, ui.map, ui.inspector, narrow]); // (a narrow window shows one side panel at a time: that is no choice)
   const viewWas = useRef(null);
@@ -1035,7 +1036,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         ))}
       </div>}
 
-      <div className="flex-1 min-h-0 flex relative">
+      <div className={cn('flex-1 min-h-0 flex relative', phone && 'flex-col')}>
         {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={(gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); }} project={shown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{body}</div></main>
@@ -1044,9 +1045,19 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         </div>
         {ui.help && <HelpPanel page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
         {!full && ui.inspector && ['font', 'text'].includes(tab.type) && (
-          <aside className="w-[272px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 max-md:absolute max-md:right-0 max-md:inset-y-0 max-md:z-30 max-md:shadow-2xl" aria-label="Inspector">
-            <Inspector onMarks={steady.marks} firstUp={firstUp} doc={doc} apply={apply} shown={shown} applyShown={applyShown} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={steady.open}
-              extraPanels={extraPanels} topPanels={topPanels} />
+          <aside data-side-panel={phone ? (sideTall ? 'tall' : 'sheet') : 'side'} aria-label="Inspector" className={cn('shrink-0 bg-white dark:bg-gray-900 flex flex-col', phone
+            // on a phone the panels are a sheet under the letter, which keeps the room above it; "Taller" gives them the whole view, with the way back in the same place
+            ? cn('z-30 border-t border-gray-200 dark:border-gray-800', sideTall ? 'absolute inset-0' : 'h-[44%] rounded-t-2xl shadow-[0_-6px_24px_rgba(0,0,0,0.18)]')
+            : 'w-[272px] border-l border-gray-200 dark:border-gray-800')}>
+            {phone && <div className="shrink-0 flex items-center h-11 pl-3 pr-0.5 border-b border-gray-100 dark:border-gray-800">
+              <button type="button" onClick={() => setSideTall(v => !v)} aria-expanded={sideTall} aria-label={tr(sideTall ? 'Lower the panels: show the letter' : 'Make the panels taller')} className="flex-1 min-w-0 h-full flex items-center gap-2.5 text-left">
+                <span aria-hidden className="w-9 h-1 rounded-full bg-gray-300 dark:bg-gray-600" /><span className="text-xs font-semibold text-gray-800 dark:text-gray-100">{tr('Panels')}</span>
+                <span className="ml-auto flex items-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold text-brand-700 dark:text-brand-200 bg-brand-50 dark:bg-gray-800">{sideTall ? <ChevronDown size={14} /> : <ChevronUp size={14} />}{tr(sideTall ? 'Show the letter' : 'Taller')}</span>
+              </button>
+              <IconBtn icon={X} label="Close the panels" onClick={() => patchUi({ inspector: false })} className="w-10 h-10" size={18} />
+            </div>}
+            <div className="flex-1 min-h-0"><Inspector onMarks={steady.marks} firstUp={firstUp} doc={doc} apply={apply} shown={shown} applyShown={applyShown} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={steady.open}
+              extraPanels={extraPanels} topPanels={topPanels} /></div>
           </aside>
         )}
       </div>

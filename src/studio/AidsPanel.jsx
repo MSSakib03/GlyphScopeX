@@ -2,7 +2,7 @@
 // for the painting tools, and what can be done with a ruler while the Rulers tool is in hand.
 
 import React, { useState } from 'react';
-import { Copy, DraftingCompass, Eye, EyeOff, Lock, Rows3, Save, Sparkles, Trash2 } from 'lucide-react';
+import { Copy, DraftingCompass, Eye, EyeOff, Lock, Rows3, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import NumberField from './NumberField';
@@ -52,7 +52,10 @@ export const AidsPanel = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [
   const num = { className: 'flex items-center gap-1', inputClassName: '!mt-0 !py-0.5 w-[4.2rem]' };
   return (
     <div ref={ref} tabIndex={-1} role="region" aria-label={t('Drawing aids')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
-      className="pointer-events-auto w-72 max-w-full p-3 space-y-2 divide-y divide-gray-100 dark:divide-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl min-h-0 max-h-[34rem] overflow-y-auto focus:outline-none">
+      data-aids-panel={narrowBar ? 'sheet' : 'card'} className={cn('pointer-events-auto max-w-full space-y-2 divide-y divide-gray-100 dark:divide-gray-800 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 min-h-0 overflow-y-auto overscroll-contain focus:outline-none',
+        // where the bar is one row (a phone) the aids are a sheet at the foot of the canvas: the letter stays in sight above it
+        narrowBar ? 'mt-auto self-stretch max-h-[46%] px-3 pb-3 rounded-t-2xl rounded-b-lg shadow-[0_-6px_24px_rgba(0,0,0,0.18)]' : 'w-72 p-3 rounded-lg shadow-xl max-h-[34rem]')}>
+      {narrowBar && <div className="sticky top-0 z-10 -mx-3 px-3 h-11 flex items-center gap-2.5 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800"><span aria-hidden className="w-9 h-1 rounded-full bg-gray-300 dark:bg-gray-600" /><span className="flex-1 text-xs font-semibold text-gray-800 dark:text-gray-100">{t('Drawing aids')}</span><button type="button" onClick={onClose} aria-label={t('Close the aids')} className="w-10 h-10 -mr-2 flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={18} /></button></div>}
       {/* (on a wide window Tidy stands in the bar: here only where the bar has no room for it) */}
       {tool !== 'eraser' && narrowBar && <Part title={t('Tidy shapes')}>
         <Choice wide label="Tidy shapes" value={aids.tidy} options={TIDY_CHOICES} onChange={(tidy) => onAids({ tidy })} />
