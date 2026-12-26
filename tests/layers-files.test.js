@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import * as opentype from 'opentype.js';
 import { makeTestFontBuffer } from './fixture.js';
 import { openProject, compileProject } from '../src/fontlab/engine/project.js';
@@ -68,6 +68,17 @@ describe('layers in files', () => {
     // the UFO's own key likewise
     const lib = (x) => projectToUfo(x).files.find(f => f.path.endsWith('lib.plist')).data;
     expect(lib(q)).toBe(lib(p)); expect(lib(q)).not.toContain('layers');
+  });
+
+  it('saves the same drawing as the same bytes on another day, and dates a font that is downloaded', async () => {
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      clock.mockReturnValue(Date.UTC(2026, 0, 1)); const { p } = await layered(); const first = save(p); const font = new Uint8Array(compileProject(p));
+      clock.mockReturnValue(Date.UTC(2026, 5, 1, 12, 34, 56));
+      expect(save(p)).toEqual(first); expect(save(await open(first.buffer))).toEqual(first);
+      const later = compileProject(p); expect(new Uint8Array(later)).not.toEqual(font);
+      expect((await open(later)).head.modified).toBe(Date.UTC(2026, 5, 1, 12, 34, 56));
+    } finally { clock.mockRestore(); }
   });
 
   it('knows the new field', () => { expect(META_KEYS).toContain('layers'); });
