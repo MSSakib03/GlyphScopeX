@@ -47,6 +47,8 @@ const WordChips = ({ project, ch, words, line, own, onText }) => {
   );
 };
 
+/** Its height, the same before and after the first stroke and for every letter: another one would size the canvas anew and move the letter under the hand. */
+const ROOM = 'h-[124px]';
 /** `project`, `gid`, `onOpen`: the letter in hand, to show it in words, bright, with every other letter a way to open that one. */
 const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = false, next = null, onDraw, pale = '', project = null, gid = null, onOpen = null }) => {
   const t = useT();
@@ -64,7 +66,7 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
   // beside the canvas it keeps its height, so the first stroke doesn't move the letter being drawn
   if (blank) {
     return (
-      <section className={cn('shrink-0 flex items-center gap-2', pale ? 'h-[124px]' : 'h-9', 'pl-3 pr-1 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-xs text-gray-500 dark:text-gray-400')} aria-label={t('Preview')}>
+      <section className={cn('shrink-0 flex items-center gap-2', pale ? ROOM : 'h-9', 'pl-3 pr-1 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-xs text-gray-500 dark:text-gray-400')} aria-label={t('Preview')}>
         <span className="flex-1 min-w-0 truncate">{pale && <span className="block truncate pb-1 text-4xl leading-normal text-gray-300 dark:text-gray-700" style={{ fontFamily: GHOST_FONT }} aria-hidden="true">{pale}</span>}<span className="font-medium text-gray-700 dark:text-gray-200">{t('Preview')}</span> · {t('Your font shows here as soon as a letter is drawn.')}</span>
         {next && <button type="button" onClick={() => onDraw(next.gid)} className="flex items-center gap-1.5 h-7 px-2.5 rounded-md text-brand-700 dark:text-brand-300 font-medium hover:bg-brand-50 dark:hover:bg-gray-800"><PenTool size={13} /> {t('Draw {n}', { n: next.ch })}</button>}
         <IconBtn icon={ChevronDown} label="Hide the preview" onClick={onClose} className="w-7 h-7 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={14} />
@@ -72,7 +74,7 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
     );
   }
   return (
-    <section className={cn(many ? 'h-[min(44vh,22rem)]' : found ? 'h-[140px]' : 'h-[124px]', 'shrink-0 flex border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900')} aria-label={t('Preview')}>
+    <section className={cn(many ? 'h-[min(44vh,22rem)]' : ROOM, 'shrink-0 flex border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900')} aria-label={t('Preview')}>
       <div className="w-7 shrink-0 flex flex-col items-center border-r border-gray-200 dark:border-gray-800 py-1">
         <IconBtn icon={ChevronDown} label="Hide the preview" onClick={onClose} className="w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={14} />
         <span className="flex-1 flex items-center text-[10px] font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400 [writing-mode:vertical-rl] rotate-180">{t('Preview')}</span>
@@ -88,13 +90,13 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
         </div></div>}
       </div>
       </div>
-      <div className="w-9 shrink-0 flex flex-col items-center gap-1 py-1.5 border-l border-gray-200 dark:border-gray-800">
-        {held && onOpen && <IconBtn icon={Pencil} label="Type your own words" active={typing} onClick={() => { setTyping(true); requestAnimationFrame(() => field.current?.focus()); }} className="w-7 h-7" size={13} />}
-        <Popover align="right" menu={t('Look at it another way')} button={({ toggle, aria }) => <IconBtn icon={Eye} label="Look at it another way" {...aria} active={views.length > 0} onClick={toggle} className="w-7 h-7" size={14} />} className="w-60">
+      <div className="w-9 shrink-0 flex flex-col items-center gap-0.5 py-1 border-l border-gray-200 dark:border-gray-800">
+        {held && onOpen && <IconBtn icon={Pencil} label="Type your own words" active={typing} onClick={() => { setTyping(true); requestAnimationFrame(() => field.current?.focus()); }} className="w-7 h-6" size={13} />}
+        <Popover align="right" menu={t('Look at it another way')} button={({ toggle, aria }) => <IconBtn icon={Eye} label="Look at it another way" {...aria} active={views.length > 0} onClick={toggle} className="w-7 h-6" size={14} />} className="w-60">
           {() => <div className="p-1">{VIEWS.map(v => <button key={v.id} type="button" role="menuitemcheckbox" aria-checked={has(v.id)} onClick={() => flip(v.id)} className={cn('w-full text-left px-2 py-1.5 rounded-md text-xs', has(v.id) ? 'bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-800')}><span className="block font-medium">{t(v.name)}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(v.about)}</span></button>)}</div>}
         </Popover>
-        <IconBtn icon={Contrast} label="Light on dark" active={dark} onClick={() => setDark(d => !d)} className="w-7 h-7" size={14} />
-        <input type="range" min={20} max={96} value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label={t('Size')} title={`${size} px`} className="accent-brand-600 h-12 w-4 shrink-0" style={{ writingMode: 'vertical-lr', direction: 'rtl' }} />
+        <IconBtn icon={Contrast} label="Light on dark" active={dark} onClick={() => setDark(d => !d)} className="w-7 h-6" size={14} />
+        <input type="range" min={20} max={96} value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label={t('Size')} title={`${size} px`} className="accent-brand-600 h-9 w-4 shrink-0" style={{ writingMode: 'vertical-lr', direction: 'rtl' }} />
       </div>
     </section>
   );
