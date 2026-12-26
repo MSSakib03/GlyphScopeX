@@ -91,23 +91,26 @@ export const PhoneStrip = memo(({ tool, mode, onTool, onOut, onMore }) => {
 PhoneStrip.displayName = 'PhoneStrip';
 
 /** The sheet of a phone: every tool with its name, what the canvas shows, and every page of the Studio. */
-export const ToolSheet = ({ tool, mode, inText, onTool, onMode, onText, onConjuncts, pages = [], onPage, display, onDisplay, onClose }) => {
+export const ToolSheet = ({ part = 'tools', tool, mode, inText, onTool, onMode, onText, onConjuncts, pages = [], onPage, display, onDisplay, onClose }) => {
   const t = useT(); const active = inText ? (mode === 'draw' ? tool : mode) : null; const ref = useRef(null);
   useEffect(() => { const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }; window.addEventListener('keydown', esc, true); ref.current?.querySelector('[aria-checked=true]')?.focus({ preventScroll: true }); return () => window.removeEventListener('keydown', esc, true); }, [onClose]);
   const items = groupsOf(!!onConjuncts).flatMap(g => g.items).filter(x => x.id !== 'show');
   const pick = (x) => { onClose(); if (x.id === 'text') onText(); else if (x.id === 'conjuncts') onConjuncts(); else if (LINE.has(x.id)) onMode(x.id); else onTool(x.id); };
   const head = 'px-1 pt-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400';
-  return (
-    <div className="fixed inset-0 z-[60]" data-tool-sheet>
-      <button type="button" aria-label={t('Close')} onClick={onClose} className="absolute inset-0 w-full h-full bg-black/30 cursor-default" tabIndex={-1} />
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={t('Tools and pages')} className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-white dark:bg-gray-900 shadow-2xl px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="sticky top-0 z-10 flex items-center justify-between -mx-3 px-4 h-12 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800"><span className="text-sm font-semibold text-gray-900 dark:text-white">{t('Tools and pages')}</span><button type="button" onClick={onClose} aria-label={t('Close')} className="w-10 h-10 -mr-2 flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={18} /></button></div>
-        <p className={head}>{t('Tools')}</p>
-        <ToolGrid items={items} active={active} onItem={pick} />
-        {pages.length > 0 && <><p className={head}>{t('Pages')}</p>
+  const pagesPart = pages.length > 0 && <><p className={head}>{t('Pages')}</p>
           <div className="grid grid-cols-4 gap-1" data-pages>
             {pages.map(p => <button key={p.id} type="button" onClick={() => { onClose(); onPage(p.id); }} aria-current={p.on ? 'page' : undefined} className={cn('flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 py-1.5 rounded-lg text-center', p.on ? 'bg-brand-50 dark:bg-gray-800 text-brand-700 dark:text-brand-200' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}><p.icon size={18} /><span className="text-[11px] leading-tight font-medium">{t(p.label)}</span></button>)}
-          </div></>}
+          </div></>;
+  return (
+    <div className="fixed inset-0 z-[60]" data-tool-sheet={part}>
+      <button type="button" aria-label={t('Close')} onClick={onClose} className="absolute inset-0 w-full h-full bg-black/30 cursor-default" tabIndex={-1} />
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={t('Tools and pages')} className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-white dark:bg-gray-900 shadow-2xl px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="sticky top-0 z-10 flex items-center justify-between -mx-3 px-4 h-12 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800"><span className="text-sm font-semibold text-gray-900 dark:text-white">{t(part === 'pages' ? 'Pages and tools' : 'Tools and pages')}</span><button type="button" onClick={onClose} aria-label={t('Close')} className="w-10 h-10 -mr-2 flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={18} /></button></div>
+        {/* (the part that was asked for stands first: Pages opens on the pages, Tools and More on the tools) */}
+        {part === 'pages' && pagesPart}
+        <p className={head}>{t('Tools')}</p>
+        <ToolGrid items={items} active={active} onItem={pick} />
+        {part !== 'pages' && pagesPart}
         {inText && onDisplay && <><p className={head}>{t('What the canvas shows')}</p><div className="-mx-2"><ViewList display={display} tool={tool} onDisplay={onDisplay} /></div></>}
       </div>
     </div>
@@ -176,8 +179,8 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
       {masters.length > 1 && current !== null && <MasterStrip masters={masters} frame={frame} current={current} onPick={onMaster} />}
       {phone ? (
         <div className="flex-1 min-w-0 flex items-center gap-1">
-          <button type="button" onClick={onSheet} aria-haspopup="dialog" aria-label={sheetItem ? `${t('Tools')}: ${t(sheetItem.name)}` : t('Tools')} className={cn('flex items-center gap-1.5 h-10 px-3 rounded-full text-xs font-semibold', pill(!!sheetItem))}><SheetIcon size={17} />{t(sheetItem ? sheetItem.name : 'Tools')}</button>
-          <button type="button" onClick={onSheet} aria-haspopup="dialog" aria-label={t('Pages: Kerning, Styles, Design, Features, Info…')} className="flex items-center gap-1.5 h-10 px-3 rounded-full text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Files size={17} />{t('Pages')}</button>
+          <button type="button" onClick={() => onSheet('tools')} aria-haspopup="dialog" aria-label={sheetItem ? `${t('Tools')}: ${t(sheetItem.name)}` : t('Tools')} className={cn('flex items-center gap-1.5 h-10 px-3 rounded-full text-xs font-semibold', pill(!!sheetItem))}><SheetIcon size={17} />{t(sheetItem ? sheetItem.name : 'Tools')}</button>
+          <button type="button" onClick={() => onSheet('pages')} aria-haspopup="dialog" aria-label={t('Pages: Kerning, Styles, Design, Features, Info…')} className="flex items-center gap-1.5 h-10 px-3 rounded-full text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Files size={17} />{t('Pages')}</button>
         </div>
       ) : (
         <ToolsRow names={names} low={low} active={active} tool={tool} inText={inText} onTool={onTool} onMode={onMode} onText={onText} onConjuncts={onConjuncts} display={display} onDisplay={onDisplay} />

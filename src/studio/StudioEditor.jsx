@@ -336,7 +336,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // on a phone the app's own navigation makes room while a letter is drawn: the tools stand there instead, with the way out (PhoneStrip)
   const strip1 = tiny && tab.type === 'text' && !full;
   const bare = full || ((tiny || (low && phone)) && tab.type === 'text');
-  const [toolSheet, setToolSheet] = useState(false); const closeSheet = useCallback(() => setToolSheet(false), []); const openSheet = useCallback(() => setToolSheet(true), []);
+  const [toolSheet, setToolSheet] = useState(false); const closeSheet = useCallback(() => setToolSheet(false), []); const openSheet = useCallback((part) => setToolSheet(part === 'pages' ? 'pages' : 'tools'), []); // (which part of the sheet stands first)
   useEffect(() => { onChrome?.(bare ? 'full' : 'editor'); }, [bare]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onChrome?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1059,7 +1059,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
 
       {/* status bar */}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} />}
-      {toolSheet && <ToolSheet tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet}
+      {toolSheet && <ToolSheet part={toolSheet} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet}
         pages={[...FIXED_TABS.map(f => ({ id: f.id, label: f.id === 'font' ? 'All glyphs' : 'Progress', icon: f.icon || FileText })), ...Object.entries(PAGE_TABS).filter(([type]) => type !== 'conjunct' || hasClusters).map(([type, p]) => ({ id: type, label: p.label, icon: p.icon }))].map(p => ({ ...p, on: tab.type === p.id }))}
         onPage={(id) => (FIXED_TABS.some(f => f.id === id) ? showTab(id) : openTab(id))} />}
       {statusLine && <div data-status-line className={cn('flex items-center gap-3 px-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums', deskBar ? 'h-7' : 'h-6')}>
