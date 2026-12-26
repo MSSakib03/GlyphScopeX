@@ -10,7 +10,8 @@ import toast from 'react-hot-toast';
 import { focusStage, useLow, useNarrow } from './useDismiss';
 import { useDesk } from './useDesk';
 import { stepIn } from './glyphStatus';
-import { withProposedSides, sidesByHand } from '../fontlab/engine/sidesAfterStroke';
+import { withProposedSides, sidesByHand, sidesSaid } from '../fontlab/engine/sidesAfterStroke';
+import { glyphWord } from './glyphWords';
 import { MOST, activate, closeIn, closeOthers, currentOf, cycle, isGlyphTab, keepIn, moveTab, openIn, packTabs, pin, restoreTabs, setCurrentIn, undoGate, TABS_PREF } from './glyphTabs';
 import { cn, plural, tabKeys } from '../utils/utils';
 import { familyName, hasInk, inkBounds, partsFirst, resolveContours } from '../fontlab/engine/project';
@@ -187,8 +188,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     return back ? { ...first, ...back } : first;
   });
   uiRef.current = ui;
-  // a font in Bangla or Devanagari has a reed pen cut for it. A new font starts with that pen; in any other it only stands in where no brush was ever chosen (the brush a user chose last is left as it is)
-  useState(() => { const own = brushForScripts(project.design?.settings?.scripts); startBrush(ui.brushFirst ? own : null, own); return own; });
+  // every script with a profile has a pen of its own (and a hand of it may have another). A new font starts with that pen; in any other it only stands in where no brush was ever chosen (the brush a user chose last is left as it is)
+  useState(() => { const own = brushForScripts(project.design?.settings?.scripts, project.design?.settings?.hands); startBrush(ui.brushFirst ? own : null, own); return own; });
   const madeHere = !doc.original; // a font begun in the Studio, not opened from a file
   const patchUi = useCallback((patch) => setUi(u => ({ ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
   const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch } })), [patchUi]);
@@ -257,8 +258,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     fresh.current.delete(was); let said = null;
     // (the step belongs to the letter that was left: Undo says so, and goes there)
     const sel = selectionRef.current; selectionRef.current = { current: was, points: [] };
-    try { apply((p) => { const got = withProposedSides(p, [was]); said = got.changed.length ? got.proposals[was] : null; return got.project; }, `${SIDES_LABEL}${project.glyphs[was]?.name || 'the new letter'}`); } finally { selectionRef.current = sel; }
-    if (said) toast(tr('Side bearings of {g} set: left {l}, right {r}. Change them in the status line or with Metrics.', { g: shownName(project.glyphs[was]), l: said.lsb, r: said.rsb }), { id: 'sides-set', duration: 4000 });
+    try { apply((p) => { const got = withProposedSides(p, [was]); said = got.changed.length ? got.proposals[was] : null; return got.project; }, `${SIDES_LABEL}${glyphWord(project, project.glyphs[was]) || 'the new letter'}`); } finally { selectionRef.current = sel; }
+    // (what was done, against which letter it was measured, and the way back: the letter may have moved in its width)
+    if (said) { const word = `${shownName(project.glyphs[was])}: ${tr(sidesSaid(project, was, said))}`; toast((tt) => <span className="flex items-center gap-3">{word}<button type="button" className="font-semibold text-brand-600 hover:underline" onClick={() => { toast.dismiss(tt.id); undo(); }}>{tr('Undo')}</button></span>, { id: 'sides-set', duration: 6000 }); }
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   // points of another glyph, or of a page one left, are not selected
   useEffect(() => { const back = keepPoints.current; keepPoints.current = null; if (back !== null && back === current) return; setPointSel(s => (s.size ? new Set() : s)); }, [current, tab.id]);

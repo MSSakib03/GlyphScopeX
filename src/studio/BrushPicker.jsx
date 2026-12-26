@@ -49,12 +49,12 @@ const nextTile = (root, from, key) => {
  * @param sheet      on a phone: a sheet from the bottom with rows a finger can hit
  * @param glyphNames the font's drawn glyphs, any of which a pattern may repeat
  */
-const BrushPicker = ({ brush, onPick, onClose, glyphNames = [], shapeOf = null, sheet = false }) => {
+const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = [], shapeOf = null, sheet = false }) => {
   const t = useT(); const box = useRef(null); const field = useRef(null);
   const [query, setQuery] = useState(''); const [own, setOwn] = useState(() => listOwnBrushes()); const [stars, setStars] = useState(() => starredKeys());
   const [recent] = useState(() => recentKeys()); const [own1, setOwn1] = useState(''); const known = glyphNames.includes(own1.trim());
-  const groups = useMemo(() => searchBrushes([...(own.length ? [{ id: 'own', title: 'Your brushes', brushes: own }] : []), ...brushGroups()], query), [own, query]);
-  const all = useMemo(() => [...own, ...brushGroups().flatMap(g => g.brushes)], [own]);
+  const groups = useMemo(() => searchBrushes([...(own.length ? [{ id: 'own', title: 'Your brushes', brushes: own }] : []), ...brushGroups(script)], query), [own, query, script]);
+  const all = useMemo(() => [...own, ...brushGroups(script).flatMap(g => g.brushes)], [own, script]);
   const rows = useMemo(() => (query.trim() ? [] : [['recent', 'Recent', brushesOf(recent, all)], ['stars', 'Favourites', brushesOf([...stars].reverse(), all)]].filter(r => r[2].length)), [query, recent, stars, all]);
   const found = groups.reduce((n, g) => n + g.brushes.length, 0);
   // the keyboard goes to the search when it opens, and back to where it was when it closes

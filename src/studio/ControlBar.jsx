@@ -15,6 +15,8 @@ import NumberField from './NumberField';
 import { ERASER_MODES, TOOLS, radioKeys } from './tools';
 import { PEN_MODES } from './easyPenTool';
 import { SHAPE_BOOLS } from './shapeLive';
+import { widthSpan } from './strokeWidth';
+import { penScript } from './brushList';
 import { TAPERS, taperedBrush, taperOf } from '../fontlab/engine/strokeEnds';
 import { keyText, showKeys } from './commands';
 import { IconBtn } from './ui';
@@ -287,6 +289,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {what}
         <BrushButtons brush={it.brush} shapeOf={shapeOf} open={brushOpen} onOpen={setBrushOpen} slim={oneRow} />
         <Num label={t('Width')} value={it.size} min={2} max={2000} onChange={v => strokes.onChange({ size: v })} />
+        {widthSpan(it).mixed && <span data-width-span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400 shrink-0" title={t('The stroke’s thinnest and thickest place: its width was set by hand along the line')}>{widthSpan(it).text}</span>}
         {!oneRow && <input type="range" min={10} max={Math.round(project.upm * 0.25)} value={Math.min(project.upm * 0.25, it.size)} onChange={(e) => strokes.onChange({ size: Number(e.target.value) })} aria-label={t('Stroke width')} className="w-24 shrink-0 accent-brand-600" />}
         <span data-stroke-ends role="group" aria-label={t('Ends')} className="flex items-center shrink-0">
           <span className="text-[11px] text-gray-500 dark:text-gray-400 shrink-0 mr-1">{t('Ends')}</span>
@@ -403,7 +406,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
           </div>
           {aidsHere && aids && aidsOpen && <AidsPanel narrowBar={oneRow} tool={tool} aids={aids} onAids={onAids} axis={axis} middle={middle} onAxis={onAxis} rulers={rulers.list.length} lays={rulers.lay} onLay={rulers.onLay ? (id) => { setAidsOpen(false); rulers.onLay(id); } : null} onRulerTool={() => { setAidsOpen(false); onTool('ruler'); }} onUsual={onUsual} onAgain={() => { setAidsOpen(false); onAgain(); }} canAgain={canAgain} onClose={() => setAidsOpen(false)} />}
           {tool === 'stroke' && brushOpen && strokes?.picked && <BrushPanel open={brushOpen} sheet={oneRow} brush={strokes.picked.brush} glyphNames={glyphNames} shapeOf={shapeOf} size={strokes.picked.size} upm={project.upm} onSize={(v) => strokes.onChange({ size: v })} onChange={(b) => strokes.onChange({ brush: b })} onClose={() => setBrushOpen(null)} />}
-          {tool === 'brush' && brushOpen && <BrushPanel glyphNames={glyphNames} shapeOf={shapeOf} open={brushOpen} sheet={oneRow} brush={brush} size={size} upm={project.upm} onSize={(v) => set({ brush: v })} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onClose={() => setBrushOpen(null)} />}
+          {tool === 'brush' && brushOpen && <BrushPanel script={penScript(project.design?.settings?.scripts)} glyphNames={glyphNames} shapeOf={shapeOf} open={brushOpen} sheet={oneRow} brush={brush} size={size} upm={project.upm} onSize={(v) => set({ brush: v })} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onClose={() => setBrushOpen(null)} />}
         </div>
       )}
       <div className={cn('touch-40 absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-0.5 p-0.5', low && 'hidden' /* no room; the switches stay as they are */, card)} role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>

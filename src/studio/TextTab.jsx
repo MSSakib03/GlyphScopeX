@@ -26,7 +26,7 @@ import { rubWidth } from '../fontlab/engine/strokeWidths';
 import { applyErasePatch } from '../fontlab/engine/eraser';
 import { shapes } from '../fontlab/engine/shapeWorker';
 import { lifts } from './lifts';
-import { brushOf, handOf, rememberBrush } from '../fontlab/engine/brushes';
+import { brushById, brushOf, handOf, rememberBrush } from '../fontlab/engine/brushes';
 import { penOn, penStart, penAdd, penPull, penShift, penSharp, penBack, penClose, penNext, levelHandle } from '../fontlab/engine/penTool';
 import { couldBeEasy, easyAdd, easyBack, easyClose, easyDone, easyInsert, easyMove, easyOn, easyRemove, easyStart, easyTurn, knotsOf, penModeOf, stillEasy } from './easyPenTool';
 import { addPointAt, bendStretch, cubicOnly, nearestOnOutline, pointsMeant, removePoints, simplifyOutline, slidePoint, togglePointAt } from './pointEdits';
@@ -36,6 +36,9 @@ import { moveShapeHandle, shapeHandles } from '../fontlab/engine/liveShapes';
 import { cleanOf, findMade, flatLine, pencilShape, readyLine, redrawOn, unitFor } from './pencilLine';
 import { addKnot, addPiece, bendStroke, changePieces, livePieces, openLine, pieceNow, rejoin, removePiece, shapesOf, strokeKnots, strokePiece, strokesAround } from '../fontlab/engine/live';
 import { StrokeGhost, StrokeLayer } from './StrokeHandles';
+import { sidesState } from '../fontlab/engine/sidesAfterStroke';
+import { mainScriptOf } from '../fontlab/engine/scripts';
+import { answersPressure } from './brushList';
 import { HANDLE_OFF, evenWidth, handlesOf, restyled, takesWidths, widenAt, widthMarks, widthsSet } from './strokeWidth';
 import { straightStroke, meantStraight } from '../fontlab/engine/curveFit';
 import { shapeAt, selectionBox, boxHandles, scaleByHandle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
@@ -134,8 +137,9 @@ const metricLines = (p) => {
     { y: p.hhea.ascender, label: 'Ascender' },
     { y: p.hhea.descender, label: 'Descender' },
   ];
-  if (p.os2.sxHeight) lines.push({ y: p.os2.sxHeight, label: 'x-height' });
-  if (p.os2.sCapHeight) lines.push({ y: p.os2.sCapHeight, label: 'Cap height' });
+  const caps = ['Latn', 'Grek', 'Cyrl', 'Armn'].includes(mainScriptOf(p)); // scripts with capitals and small letters: only they have these two lines
+  if (caps && p.os2.sxHeight) lines.push({ y: p.os2.sxHeight, label: 'x-height' });
+  if (caps && p.os2.sCapHeight) lines.push({ y: p.os2.sCapHeight, label: 'Cap height' });
   const settings = sourceOf(p).settings || {};
   const hl = settings.headline;
   if (hl) lines.push({ y: hl, label: 'Headline (matra)', headline: true });
@@ -214,7 +218,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const mode = tab.mode || 'draw';
   const frame = useMemo(() => verticalFrame(project), [project]);
   const lineGap = (frame.top - frame.bottom) * 1.15;
+  const narrowNow = useNarrow(640);
   const lines = useMemo(() => metricLines(project), [project]);
+  // sides that were never set, or one below 0: said beside the three numbers (sidesAfterStroke.js)
+  const sidesNote = useMemo(() => { const st = current !== null && current !== undefined && project.glyphs[current] ? sidesState(project, current) : null; return st?.note ? { text: st.state === 'model' ? 'Sides not set' : 'Side below 0', about: st.note } : null; }, [project, current]);
+  // on a narrow screen the glyph's bar stands at the foot of the canvas: the toasts go over it (App.jsx reads --toast-lift)
+  useLayoutEffect(() => { if (!active || !narrowNow) return undefined; document.documentElement.style.setProperty('--toast-lift', '52px'); return () => document.documentElement.style.removeProperty('--toast-lift'); }, [active, narrowNow]);
 
   // ---------------------------------------------------------------------------
   // Text and layout (HarfBuzz on the compiled project)
@@ -714,6 +723,11 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   /** A stroke begins: its first place is shown at once. */
   const beginStroke = (kind, L, e) => {
+    // a pen that tells how hard it is pressed, in a brush of one thickness: the brush that answers to it is offered, once
+    if (kind === 'brush' && e.pointerType === 'pen' && e.pressure > 0 && e.pressure !== 0.5 && !answersPressure(brushTip) && !pressureOffered.current) {
+      pressureOffered.current = true; const to = brushById('brush-pen');
+      if (to) toast((tt) => <span className="flex items-center gap-3">{tr('Your pen has pressure. This brush has one thickness.')}<button type="button" className="font-semibold text-brand-600 hover:underline whitespace-nowrap" onClick={() => { toast.dismiss(tt.id); setTab({ brushTip: to }); rememberBrush(to, brushWidth, project.upm); }}>{tr('Use the Brush pen')}</button></span>, { id: 'pen-pressure', duration: 8000 });
+    }
     const first = kind === 'brush' ? { x: L.gx, y: L.gy, ...handOf(e) } : { x: L.gx, y: L.gy, t: e.timeStamp };
     drag.current = { kind, pts: [first], touch: L.touch, pointerType: L.touch ? 'touch' : e.pointerType }; says.set(null); strokeOn.set(true);
     ink.set({ stroke: { id: drag.current, kind, pts: drag.current.pts, grow: !axis, lines: axis ? mirrorLine(drag.current.pts, axis, { reach: 10 / s }).map(l => ({ pts: l.pts, raw: l.pts })) : null, size: kind === 'brush' ? brushWidth : Math.max(4, tab.eraser || 40), brush: brushTip, steadyBy: 0, shapeOf: shapesOf(project) } });
@@ -767,6 +781,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   /** The shape as it is let go: caught once more by what is there, when it was sized or turned. */
   const heldAtEnd = (d) => { const width = d.kind === 'brush' ? brushWidth : 0; const got = d.turned ? figureLine(catchFigure(d.held.figure, { ...caught(), width, cap: width ? capOf() : 0, exact: true })) : d.held; return { straight: true, pts: withHandOf(got.pts, d.pts), tidy: got }; };
   /** Paint a stroke: on every side of the mirror, and in two steps when it was made tidy, so that Undo gives the hand's own line first. */
+  const pressureOffered = useRef(false);
   const paintStrokes = (drawn, line) => {
     let d = drawn; let got = line; const sketch = hand?.kind === 'sketch';
     // the letter's other strokes: a brush that thins its joins is painted with them in view, and an end let go near one is carried onto it
@@ -2459,8 +2474,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         )}
         {/* the glyph's name, sides and steps: in the status line on a desk (nothing floats on the letter), a slim bar at the foot of the canvas elsewhere */}
         {g && act && (statusSlot
-          ? createPortal(<StatusGlyph g={g} advance={shownWidth ?? g.advance} inkBox={inkBox} onSpacing={setSides} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} path={mode === 'draw' && !empty ? curPath : ''} frame={frame} />, statusSlot)
-          : <GlyphWidget low={low} room={size.w / rem} g={g} advance={shownWidth ?? g.advance} inkBox={inkBox} onSpacing={setSides} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} busy={strokeOn} />)}
+          ? createPortal(<StatusGlyph note={sidesNote} g={g} advance={shownWidth ?? g.advance} inkBox={inkBox} onSpacing={setSides} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} path={mode === 'draw' && !empty ? curPath : ''} frame={frame} />, statusSlot)
+          : <GlyphWidget note={sidesNote} low={low} room={size.w / rem} g={g} advance={shownWidth ?? g.advance} inkBox={inkBox} onSpacing={setSides} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} busy={strokeOn} />)}
         {mode === 'draw' && act && conjunct && !empty && <SourcesStrip top={under} project={project} conjunct={conjunct} frame={frame} onOpenGlyph={onOpenGlyph} onBuild={() => onConjunct(conjunct.text)} />}
         {mode === 'draw' && act && !empty && hasMasters(base) && <VariationsWidget top={under} project={base} gid={current} frame={frame} />}
         {mode === 'draw' && act && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0) && (waysOpen
