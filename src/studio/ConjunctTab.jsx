@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
+import { featureGaps } from '../fontlab/engine/gaps';
 import { charOf, verticalFrame } from '../fontlab/labUtils';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { setMeta, sourceOf } from '../fontlab/engine/source';
@@ -29,6 +30,7 @@ const NO_CROP = { t: 0, r: 0, b: 0, l: 0 };
 
 const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFiles }) => {
   const t = useT();
+  const signGaps = useMemo(() => featureGaps(project).filter(g => g.sign), [project]);
   const frame = useMemo(() => verticalFrame(project), [project]);
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState(0); // the part being changed
@@ -230,6 +232,12 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
               placeholder={t('Find or add: ক ত')} aria-label={t('Find or add a conjunct')} className={cn(fieldCls, 'pl-7 py-1.5 text-sm')} />
           </div>
           {canAdd && <button type="button" onClick={() => { setText(typed); setQuery(''); }} className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-brand-600 text-white text-xs font-medium"><Plus size={13} /> {t('Build {n}', { n: typed })}</button>}
+          {/* (what is built here acts in text only once the sign it is typed with is drawn: gaps.js) */}
+          {signGaps.map(g => (
+            <p key={g.id} data-gap={g.id} role="status" className="rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-2 py-1.5 text-[11px] leading-snug text-amber-900 dark:text-amber-200">
+              {g.what}: {g.why}. {g.draw.length > 0 && <button type="button" className="underline font-medium" onClick={() => onOpenGlyph(g.draw[0])}>Draw {g.sign}</button>}
+            </p>
+          ))}
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar grid grid-cols-3 content-start max-md:flex max-md:flex-none max-md:overflow-x-auto max-md:overflow-y-hidden">
           {shownList.slice(0, 400).map((tx) => {

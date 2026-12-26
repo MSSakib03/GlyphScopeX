@@ -15,7 +15,7 @@ import { styleFrom } from '../fontlab/engine/headStyle';
 import { buildFamilyZip } from '../fontlab/labExport';
 import { loadProject } from '../fontlab/projectStore';
 import { masterFont, masterForStyle, styleMasters } from './masterTools';
-import { undrawnChars, withoutUndrawn } from './exportTools';
+import { undrawnChars, withoutEmptySlots, withoutUndrawn } from './exportTools';
 import { mastersOf } from '../fontlab/engine/masters';
 import HintingField from './HintingField';
 import { defaultHinting } from './hinting';
@@ -144,7 +144,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
       made.push({ project: res.project, name: s.name });
     }
     setBusy({ text: 'Building the files', done: 1 });
-    const { blob, fileName } = await buildFamilyZip(leaveOut ? made.map(s => ({ ...s, project: withoutUndrawn(s.project) })) : made, { family, format, hinting });
+    const { blob, fileName } = await buildFamilyZip(made.map(s => ({ ...s, project: leaveOut ? withoutUndrawn(s.project) : withoutEmptySlots(s.project) })), { family, format, hinting });
     saveAs(blob, fileName);
     toast.success(`${plural(made.length, 'style')} downloaded in ${fileName}.`);
   });

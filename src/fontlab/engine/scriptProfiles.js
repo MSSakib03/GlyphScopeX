@@ -129,6 +129,13 @@ PROFILES.push({ ...PROFILES.find(p => p.id === 'Kana'), id: 'Hira', first: 'ã®ã
 const BY_ID = Object.fromEntries(PROFILES.map(p => [p.id, p]));
 const fallbackFamily = (s) => ({ arabic: 'joined', mongolian: 'joined', hebrew: 'square', indic: 'rounded', use: 'stacked', thai: 'loop', hangul: 'boxed', cjk: 'boxed' }[s?.model] || 'alphabetic');
 
+// what the sign that takes the vowel off a consonant is called where the script is written
+const SIGN_NAMES = { Beng: 'hasant', Deva: 'halant', Guru: 'halant', Gujr: 'halant', Orya: 'halanta', Taml: 'pulli', Mlym: 'chandrakkala', Sinh: 'hal kirima', Khmr: 'coeng', Mymr: 'stacking sign' };
+/** The one sign a script's conjuncts and clusters are typed with: { cp, char, name }, or null for a script without. */
+export const signOf = (id) => { const cp = SCRIPT_BY_ID[id]?.virama; return cp ? { cp, char: String.fromCodePoint(cp), name: SIGN_NAMES[id] || 'virama' } : null; };
+/** Whether consonants of the script join into conjuncts or stacks (Tamil writes its sign out, but for a few). */
+export const formsConjuncts = (id) => { const own = BY_ID[id]; return !!SCRIPT_BY_ID[id]?.virama && (!own || own.care.some(c => ['conjuncts', 'stacking', 'below'].includes(c.id))); };
+
 /** Whether a script has a profile of its own (the others get a plain one made from scripts.js). */
 export const hasProfile = (id) => !!BY_ID[id];
 
@@ -139,7 +146,7 @@ export const hasProfile = (id) => !!BY_ID[id];
 export const profileOf = (id, kind = null) => {
   const s = SCRIPT_BY_ID[id] || SCRIPT_BY_ID.Latn; const own = BY_ID[id];
   const base = own || { id: s.id, family: fallbackFamily(s), pen: { ...ROUND_PEN, approx: true }, lines: s.metrics.headline ? HEADLINE_LINES : ALPHA_LINES, first: (s.space || []).join(''), strokes: [], care: [], traits: [], plain: true };
-  const words = base.words || s.sample.split(/\s+/).filter(Boolean); const out = { ...base, name: s.name, dir: s.dir, vertical: !!s.vertical || s.dir === 'ttb', model: s.model, words, line: base.line || s.sample, traits: base.traits || [] };
+  const words = base.words || s.sample.split(/\s+/).filter(Boolean); const out = { ...base, name: s.name, dir: s.dir, vertical: !!s.vertical || s.dir === 'ttb', model: s.model, words, line: base.line || s.sample, traits: base.traits || [], sign: signOf(s.id), conjuncts: formsConjuncts(s.id) };
   const hand = out.kinds && (out.kinds.find(k => k.id === kind) || out.kinds.find(k => k.id === out.kind));
   return hand ? { ...out, kind: hand.id, pen: hand.pen, hand, words: [hand.sample, ...words], approx: !!hand.approx } : out;
 };

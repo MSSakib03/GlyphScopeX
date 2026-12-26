@@ -43,7 +43,7 @@ describe('Font Lab: rules you write', () => {
   it('adds ligatures, conjuncts and kerning that HarfBuzz uses, and keeps them editable in a saved project', async () => {
     let p = await createFont({ family: 'Rules', upm: 1000, metrics: METRIC_PRESETS.bangla, cps: BANGLA.concat([0x66, 0x69, 0x41, 0x56]), opentype, parseCff });
     // draw a few glyphs so they have widths and shapes
-    ['uni0995', 'uni09B7', 'f', 'i', 'A', 'V'].forEach(n => { const gid = p.glyphs.findIndex(g => g.name === n || g.unicodes.includes({ f: 0x66, i: 0x69, A: 0x41, V: 0x56 }[n])); p = setOutline(p, gid, { contours: square }); });
+    ['uni0995', 'uni09B7', 'uni09CD', 'f', 'i', 'A', 'V'].forEach(n => { const gid = p.glyphs.findIndex(g => g.name === n || g.unicodes.includes({ f: 0x66, i: 0x69, A: 0x41, V: 0x56 }[n])); p = setOutline(p, gid, { contours: square }); });
     p = addGlyph(p, { name: 'ka_ssa', contours: square, advance: 600 });
     p = addGlyph(p, { name: 'f_i', contours: square, advance: 600 });
     const nameOf = (cp) => p.glyphs.find(g => g.unicodes.includes(cp)).name;

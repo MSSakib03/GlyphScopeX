@@ -1,0 +1,75 @@
+// A new font from what was chosen for it: its characters, proportions, conjuncts, joining forms and
+// places for marks. The wizard asks; this makes.
+
+import * as opentype from 'opentype.js';
+import { plural } from '../utils/utils';
+import { createFont, metricsOf, copyDrawingsFrom, makeMonospaced } from '../fontlab/engine/newFont';
+import { putGlyph, setNames } from '../fontlab/engine/edits';
+import { setSource, sourceOf } from '../fontlab/engine/source';
+import { importSvgSet, planLigatures, makeLigatures, kindOf, COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
+import { makeJoiningForms } from '../fontlab/engine/joining';
+import { SCRIPT_BY_ID, CLUSTER_SEEDS } from '../fontlab/engine/scripts';
+import { targetSet, linkNukta } from './glyphSets';
+import { makeConjuncts, lettersOf } from '../fontlab/engine/conjunctBuilder';
+import { viramaOf, makeClusterForms } from '../fontlab/engine/conjuncts';
+import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
+import { loadPathOps } from '../fontlab/engine/pathops';
+
+const parseCff = (b) => opentype.parse(b);
+
+/** The scripts of a list of character sets ('lang:bn', 'script:Taml', 'block:…'), in the order chosen. */
+export const scriptsOf = (list) => [...new Set(list.map(id => targetSet(id)?.script).filter(Boolean))];
+/** The conjuncts and clusters a font of these scripts starts with. */
+export const seedsFor = (ids) => ids.map(id => (id === 'Beng' ? COMMON_BANGLA_CONJUNCTS : CLUSTER_SEEDS[id] || '')).filter(Boolean).join(' ');
+
+/** The characters of a new font: its sets, what was typed besides, ASCII for code, places for icons. */
+export const charsFor = ({ picks = [], extra = '', kind = 'text', iconCount = 24 }) => {
+  const out = new Set();
+  if (kind !== 'icons' || picks.length) picks.forEach(id => (targetSet(id)?.cps || []).forEach(cp => out.add(cp)));
+  if (kind === 'mono') for (let cp = 0x21; cp < 0x7F; cp++) out.add(cp); // code is written in ASCII, whatever the language
+  [...extra].forEach(ch => { if (ch.trim()) out.add(ch.codePointAt(0)); });
+  if (kind === 'icons') for (let i = 0; i < iconCount; i++) out.add(0xE000 + i);
+  return [...out];
+};
+
+/**
+ * Make the font. `src`: a font to take the drawings from; `svgs`: [{ name, text }] to place; `touched`: the
+ * proportions were set by hand (else a font to start from keeps its own).
+ * @returns {Promise<{ project, notes: string[] }>}
+ */
+export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 1000, metrics, picks = [], extra = '', kind = 'text', iconCount = 24, clusters = seedsFor(scriptsOf(picks)), joining = true, designer = '', src = null, svgs = [], touched = false }) => {
+  const scripts = scriptsOf(picks); const cps = charsFor({ picks, extra, kind, iconCount });
+  const viramaScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.virama);
+  const joiningScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.model === 'arabic' || SCRIPT_BY_ID[id]?.model === 'mongolian');
+  const own = src && !touched ? metricsOf(src) : null; const headline = metrics.headline && (own?.headline || metrics.headline);
+  const m = own ? { ...own, headline } : metrics; // its letters fit its own lines
+  let p = await createFont({ family, style, upm, metrics: { ...m, lineGap: kind === 'handwriting' ? Math.max(m.lineGap, 200) : m.lineGap }, cps, opentype, parseCff });
+  p = setSource(p, {
+    targets: { sets: picks, extra },
+    settings: { ...sourceOf(p).settings, scripts, kind, ...(headline ? { headline: Math.round(headline * upm / 1000) } : {}) },
+  });
+  if (designer.trim()) p = setNames(p, { 9: designer.trim() });
+  const notes = [];
+  if (src) { const res = copyDrawingsFrom(p, src); p = res.project; notes.push(`${plural(res.copied, 'drawing')} copied (not the kerning, rules or other glyphs)`); }
+  if (svgs.length) { const res = importSvgSet(p, svgs); p = res.project; notes.push(`${plural(res.done, 'drawing')} placed${res.backgrounds ? ` (without the background of ${res.backgrounds})` : ''}`); }
+  p = linkNukta(p);
+  if (kind === 'mono') p = makeMonospaced(p, Math.round(600 * upm / 1000));
+  if (joining && joiningScripts.length) { const res = makeJoiningForms(p); p = res.project; if (res.added) notes.push(`${plural(res.added, 'joining form')} with their rules`); }
+  if (viramaScripts.length && clusters.trim()) {
+    planLigatures(p, clusters).flatMap(x => x.missing).forEach(ch => { if (!p.glyphs.some(g => g.unicodes.includes(ch.codePointAt(0)))) p = putGlyph(p, { unicodes: [ch.codePointAt(0)] }).project; });
+    // built from the letters: those with a letter still empty fill in once it is drawn
+    await loadPathOps().catch(() => {});
+    const list = clusters.trim().split(/\s+/);
+    const joined = list.filter(c => viramaOf(c) && lettersOf(c).length > 1 && kindOf(c).feature !== 'liga');
+    const res = makeConjuncts(p, joined);
+    const rest = makeLigatures(res.project, planLigatures(res.project, list.filter(c => !joined.includes(c)).join(' ')), { fromParts: !!src });
+    p = rest.project; notes.push(`${plural(res.gids.length + rest.gids.length, 'conjunct')} with their rules`);
+  }
+  // the forms that join letters without a drawing for each pair, and places for the marks
+  const formScripts = joining ? viramaScripts : [];
+  let forms = 0; formScripts.forEach((id) => { const res = makeClusterForms(p, id, { essential: true }); p = res.project; forms += res.added; });
+  if (forms) notes.push(plural(forms, 'half or below form'));
+  const marked = scriptsWithMarks(p);
+  if (marked.length) p = placeMarks(p, marked).project;
+  return { project: p, notes };
+};

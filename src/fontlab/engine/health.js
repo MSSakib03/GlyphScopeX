@@ -5,6 +5,7 @@ import { inkBounds, partsFirst, resolveContours } from './project';
 import { widthGrid } from './newFont';
 import { needsDrawing } from './drawn';
 import { undrawnOutputs } from './rules';
+import { featureGaps } from './gaps';
 import { markReach } from './anchors';
 import { setVerticalMetrics, setSpacing, putGlyph, setOS2, setNames, setGlyphProps, setOutline } from './edits';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
@@ -220,6 +221,9 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   // 7b. Rules that wait for a drawing (they are left out until then, see rules.js)
   const awaited = undrawnOutputs(p);
   if (awaited.size) issues.push({ id: 'rules-undrawn', severity: 'info', title: `${n(awaited.size)} glyph${awaited.size === 1 ? '' : 's'} your rules use ${awaited.size === 1 ? 'is' : 'are'} not drawn yet`, detail: 'Their rules do nothing until they are drawn, so the letters stay in the text.', glyphs: p.glyphs.flatMap((g, i) => (!g.removed && awaited.has(g.name) ? [i] : [])) });
+
+  // 7c. What will not work in text though the letters are drawn (gaps.js): the sign conjuncts are typed with, forms of joined letters
+  featureGaps(p).forEach((g) => { issues.push({ id: `gap-${g.id}`, severity: 'warning', title: `${g.what}: ${g.why}`, detail: g.id.startsWith('sign') ? `In text the letters stay apart, here and in the downloaded font, until ${g.add ? 'the sign is added and drawn' : 'it is drawn'}. A character without a drawing is left out of the file, so no rule can read it.` : g.text, glyphs: g.draw }); });
 
   // 8. Marks with width
   const classes = readGlyphClasses(p.raw.GDEF);
