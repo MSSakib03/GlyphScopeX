@@ -7,7 +7,8 @@ import { cn, plural } from '../utils/utils';
 import { glyphPath, verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { colorDrawing } from '../fontlab/engine/color';
 import ColorPaths from './ColorPaths';
-import { matches, oneCode, SEARCH_WORDS } from '../editor/glyphSearch';
+import { matches, oneCode, searchRank, SEARCH_WORDS } from '../editor/glyphSearch';
+import { isNameQuery } from '../editor/charNames';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { inkBounds } from '../fontlab/engine/project';
 import { FLAGS } from '../editor/editorUtils';
@@ -171,6 +172,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     if (tab.sort === 'unicode') list.sort((a, b) => (project.glyphs[a.gid].unicodes[0] ?? 1e9) - (project.glyphs[b.gid].unicodes[0] ?? 1e9));
     else if (tab.sort === 'name') list.sort((a, b) => project.glyphs[a.gid].name.localeCompare(project.glyphs[b.gid].name));
     else if (tab.sort === 'width') list.sort((a, b) => project.glyphs[a.gid].advance - project.glyphs[b.gid].advance);
+    else if (isNameQuery(q.trim())) { const rank = new Map(list.map(x => [x.gid, searchRank(project, x.gid, q)])); list.sort((a, b) => rank.get(a.gid) - rank.get(b.gid)); } // the acute itself before the letters that carry one
     else if (/^[0-9a-f]{4,6}$/i.test(q.trim())) { const cp = parseInt(q, 16); list.sort((a, b) => project.glyphs[b.gid].unicodes.includes(cp) - project.glyphs[a.gid].unicodes.includes(cp)); } // 0995 is that character before it is these figures
     // ghosts of missing characters at the end of "All glyphs"
     if (group === 'all' && !q.trim() && ghosts.length) list.push(...ghosts.map(cp => ({ ghost: true, cp, key: `c${cp}` })));
@@ -328,7 +330,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           </select>
           <div className="relative flex-1 min-w-0 max-w-md">
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-            <input value={q} onChange={(e) => set({ query: e.target.value })} placeholder="Search: a, ক, ب, U+0995, *.ss01, is:empty…" aria-label="Search glyphs" list="studio-search-words"
+            <input value={q} onChange={(e) => set({ query: e.target.value })} placeholder="Search: a, ক, acute, alef, U+0995, *.ss01, is:empty…" aria-label="Search glyphs" list="studio-search-words"
               className={cn(fieldCls, 'pl-7 pr-7')} />
             <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
             {q && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={13} /></button>}
