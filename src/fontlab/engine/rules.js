@@ -163,8 +163,21 @@ const drawnPart = (p) => {
       if (stay.length < from.length) rule = stay.length ? { ...r, input: [stay.map(i => from[i])], output: to.length === 1 ? r.output : stay.map(i => to[i]) } : null;
     } else if (r.kind === 'sub' && r.outputs?.length > 1) { if (r.outputs.every(n => !fits(r.input, n))) rule = null; else waits.length = 0; }
     else if (r.kind === 'sub' && typeof r.output === 'string' && !fits(r.input, r.output)) rule = null;
-    return { rule, waits };
+    // a rule that reads several glyphs acts only when all of them are drawn: the font that is downloaded
+    // leaves out a character without a drawing (ক + ্ + ত with no ্ drawn is ক, a gap and ত, there and here)
+    // (a form without a character that is not drawn is a step on the way: see activeRules)
+    const needs = rule && r.kind === 'sub' && r.input.length > 1 && r.input.some(drawn) ? [...new Set(r.input.filter(n => empty(n) && byName.get(n).unicodes.length))] : [];
+    return needs.length ? { rule: null, waits, needs } : { rule, waits, needs };
   };
+};
+/**
+ * The rules that cannot act because a glyph they read is not drawn, by that glyph:
+ * [{ name, gid, rules: [{ index, rule }] }], the glyph most rules wait for first.
+ */
+export const rulesWaiting = (p) => {
+  const part = drawnPart(p); const by = new Map(); const gidOf = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !gidOf.has(g.name)) gidOf.set(g.name, i); });
+  (p.rules || []).forEach((rule, index) => part(rule).needs.forEach((name) => { (by.get(name) || by.set(name, []).get(name)).push({ index, rule }); }));
+  return [...by].map(([name, rules]) => ({ name, gid: gidOf.get(name), rules })).sort((a, b) => b.rules.length - a.rules.length);
 };
 /** The glyphs without a drawing that the project's rules wait for: they would take the place of drawn letters. */
 export const undrawnOutputs = (p) => { const part = drawnPart(p); return new Set((p.rules || []).flatMap(r => part(r).waits)); };
@@ -219,7 +232,7 @@ export const asShaped = (p, rules) => {
 const activeRules = (p, rules) => {
   const shaped = asShaped(p, rules);
   const part = drawnPart(p); const out = []; const steps = new Map(); // glyph not drawn → the rules that would put it there
-  shaped.forEach((r, index) => { if (!r) return; const { rule } = part(r); if (rule) out.push({ r: rule, index }); else if (r.kind === 'sub' && !(r.outputs?.length > 1)) (steps.get(r.output) || steps.set(r.output, []).get(r.output)).push(r); });
+  shaped.forEach((r, index) => { if (!r) return; const { rule, needs } = part(r); if (rule) out.push({ r: rule, index }); else if (!needs.length && r.kind === 'sub' && !(r.outputs?.length > 1)) (steps.get(r.output) || steps.set(r.output, []).get(r.output)).push(r); });
   if (!steps.size) return out;
   const MOST = 64;
   // every way to write a glyph with those that do come up: [names, lang]
@@ -231,7 +244,7 @@ const activeRules = (p, rules) => {
   return out.flatMap((x) => {
     const { r } = x;
     if (r.kind !== 'sub' || r.outputs?.length > 1 || !r.input.some(n => steps.has(n))) return [x];
-    return [x, ...spelled(r.input, r.lang || '', r.feature, []).map(([input, lang]) => ({ r: { ...r, input, ...(lang && { lang }) }, index: x.index, quiet: true }))];
+    return [x, ...spelled(r.input, r.lang || '', r.feature, []).map(([input, lang]) => ({ r: { ...r, input, ...(lang && { lang }) }, index: x.index, quiet: true })).filter(y => !part(y.r).needs.length)];
   });
 };
 

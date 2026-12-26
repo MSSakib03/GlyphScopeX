@@ -5,22 +5,15 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import * as opentype from 'opentype.js';
 import { ChevronLeft, ChevronRight, Check, Type, PenLine, Shapes, AlignJustify, Megaphone, FolderUp, Search, X, Plus, Globe2, Blocks, AlertTriangle } from 'lucide-react';
 import { Button, OpenFontsButton } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { createFont, metricsOf, copyDrawingsFrom, makeMonospaced } from '../fontlab/engine/newFont';
+import { metricsOf } from '../fontlab/engine/newFont';
 import { familyName } from '../fontlab/engine/project';
-import { putGlyph, setNames } from '../fontlab/engine/edits';
-import { setSource, sourceOf } from '../fontlab/engine/source';
-import { importSvgSet, planLigatures, makeLigatures, kindOf, COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
-import { makeJoiningForms } from '../fontlab/engine/joining';
-import { SCRIPTS, SCRIPT_BY_ID, CLUSTER_SEEDS, metricsForScripts, scriptName, scriptsOfText } from '../fontlab/engine/scripts';
-import { TARGET_SETS, LANGUAGES, targetSet, largerSet, languageName, linkNukta } from './glyphSets';
-import { makeConjuncts, lettersOf } from '../fontlab/engine/conjunctBuilder';
-import { viramaOf, makeClusterForms } from '../fontlab/engine/conjuncts';
-import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import { loadPathOps } from '../fontlab/engine/pathops';
+import { SCRIPTS, SCRIPT_BY_ID, metricsForScripts, scriptName, scriptsOfText } from '../fontlab/engine/scripts';
+import { TARGET_SETS, LANGUAGES, targetSet, largerSet, languageName } from './glyphSets';
+import { startFont, charsFor, scriptsOf, seedsFor } from './startFont';
+import { penText, startFor } from '../fontlab/engine/scriptProfiles';
 import QuickStart from './QuickStart';
 import NumberField from './NumberField';
 import BlockPicker from './BlockPicker';
@@ -30,7 +23,6 @@ import { getPref, setPref } from '../fontlab/labPrefs';
 import { useBackCloses } from './trail';
 import { useDismiss, useNarrow } from './useDismiss';
 
-const parseCff = (b) => opentype.parse(b);
 const readSvgs = (files) => Promise.all(files.filter(f => /\.svg$/i.test(f.name)).map(async f => ({ name: f.name, text: await f.text() })));
 
 const KINDS = [
@@ -84,8 +76,6 @@ const Chip = ({ label, hint, more = null, onRemove }) => (
   </span>
 );
 
-const scriptsOf = (list) => [...new Set(list.map(id => targetSet(id)?.script).filter(Boolean))];
-const seedsFor = (ids) => ids.map(id => (id === 'Beng' ? COMMON_BANGLA_CONJUNCTS : CLUSTER_SEEDS[id] || '')).filter(Boolean).join(' ');
 /** The languages of the last font made here, so a second font starts where the first did. */
 const LAST_PICKS = 'gsx.studio.languages';
 const lastPicks = () => { const list = getPref(LAST_PICKS, null); const ok = Array.isArray(list) ? list.filter(id => targetSet(id)) : []; return ok.length ? ok : ['lang:en']; };
@@ -178,17 +168,11 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
     if (!family.trim()) setFamily(`${familyName(p)} New`);
   };
 
-  const cps = useMemo(() => {
-    const out = new Set();
-    if (kind !== 'icons' || picks.length) picks.forEach(id => (targetSet(id)?.cps || []).forEach(cp => out.add(cp)));
-    if (kind === 'mono') for (let cp = 0x21; cp < 0x7F; cp++) out.add(cp); // code is written in ASCII, whatever the language
-    [...extra].forEach(ch => { if (ch.trim()) out.add(ch.codePointAt(0)); });
-    if (kind === 'icons') for (let i = 0; i < iconCount; i++) out.add(0xE000 + i);
-    return [...out];
-  }, [picks, extra, kind, iconCount]);
+  const cps = useMemo(() => charsFor({ picks, extra, kind, iconCount }), [picks, extra, kind, iconCount]);
   const viramaScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.virama);
   const joiningScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.model === 'arabic' || SCRIPT_BY_ID[id]?.model === 'mongolian');
   const samples = scripts.map(id => ({ id, text: SCRIPT_BY_ID[id]?.sample.split(' ').slice(0, 2).join(' ') || '' }));
+  const begins = startFor(scripts);
   if (!samples.length) samples.push({ id: 'Latn', text: kind === 'icons' ? '★ ♥' : 'Hamburg' });
 
   // what must still be chosen before the font can be made
@@ -202,36 +186,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
       const sty = style.trim() || 'Regular';
       const src = begin === 'copy' ? await openSource(baseId) : null;
       if (begin === 'copy' && !src) throw new Error('the font to start from could not be read');
-      const own = src && !touched ? metricsOf(src) : null; const headline = metrics.headline && (own?.headline || metrics.headline);
-      const m = own ? { ...own, headline } : metrics; // its letters fit its own lines
-      let p = await createFont({ family: fam, style: sty, upm, metrics: { ...m, lineGap: kind === 'handwriting' ? Math.max(m.lineGap, 200) : m.lineGap }, cps, opentype, parseCff });
-      p = setSource(p, {
-        targets: { sets: picks, extra },
-        settings: { ...sourceOf(p).settings, scripts, kind, ...(headline ? { headline: Math.round(headline * upm / 1000) } : {}) },
-      });
-      if (designer.trim()) p = setNames(p, { 9: designer.trim() });
-      const notes = [];
-      if (src) { const res = copyDrawingsFrom(p, src); p = res.project; notes.push(`${plural(res.copied, 'drawing')} copied (not the kerning, rules or other glyphs)`); }
-      if (begin === 'svg' && svgs.length) { const res = importSvgSet(p, svgs); p = res.project; notes.push(`${plural(res.done, 'drawing')} placed${res.backgrounds ? ` (without the background of ${res.backgrounds})` : ''}`); }
-      p = linkNukta(p);
-      if (kind === 'mono') p = makeMonospaced(p, Math.round(600 * upm / 1000));
-      if (joining && joiningScripts.length) { const res = makeJoiningForms(p); p = res.project; if (res.added) notes.push(`${plural(res.added, 'joining form')} with their rules`); }
-      if (viramaScripts.length && clusters.trim()) {
-        planLigatures(p, clusters).flatMap(x => x.missing).forEach(ch => { if (!p.glyphs.some(g => g.unicodes.includes(ch.codePointAt(0)))) p = putGlyph(p, { unicodes: [ch.codePointAt(0)] }).project; });
-        // built from the letters: those with a letter still empty fill in once it is drawn
-        await loadPathOps().catch(() => {});
-        const list = clusters.trim().split(/\s+/);
-        const joined = list.filter(c => viramaOf(c) && lettersOf(c).length > 1 && kindOf(c).feature !== 'liga');
-        const res = makeConjuncts(p, joined);
-        const rest = makeLigatures(res.project, planLigatures(res.project, list.filter(c => !joined.includes(c)).join(' ')), { fromParts: begin === 'copy' });
-        p = rest.project; notes.push(`${plural(res.gids.length + rest.gids.length, 'conjunct')} with their rules`);
-      }
-      // the forms that join letters without a drawing for each pair, and places for the marks
-      const formScripts = joining ? viramaScripts : [];
-      let forms = 0; formScripts.forEach((id) => { const res = makeClusterForms(p, id, { essential: true }); p = res.project; forms += res.added; });
-      if (forms) notes.push(plural(forms, 'half or below form'));
-      const marked = scriptsWithMarks(p);
-      if (marked.length) p = placeMarks(p, marked).project;
+      const { project: p, notes } = await startFont({ family: fam, style: sty, upm, metrics, picks, extra, kind, iconCount, clusters, joining, designer, src, svgs: begin === 'svg' ? svgs : [], touched });
       if (picks.length) setPref(LAST_PICKS, picks);
       await onCreated(p, { name: `${fam} ${sty}`.replace(/ Regular$/, ''), start });
       toast.success(`${fam} is ready: ${plural(p.glyphs.length, 'glyph')}${notes.length ? `, ${notes.join(', ')}` : ''}.`);
@@ -445,6 +400,15 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
             <dt className="text-gray-500 dark:text-gray-400">{t('Name')}</dt><dd className="text-gray-800 dark:text-gray-200 truncate">{family.trim() || 'Untitled'} {style}</dd>
             <dt className="text-gray-500 dark:text-gray-400">{t('Glyphs')}</dt><dd className="text-gray-800 dark:text-gray-200">{cps.length.toLocaleString()} {t('characters')}{viramaScripts.length && clusters.trim() ? ` + ${clusters.trim().split(/\s+/).length} ${t('conjuncts')}` : ''}{joining && joiningScripts.length ? ` + ${t('joining forms')}` : ''}</dd>
           </dl>
+          {kind !== 'icons' && begins.length > 0 && (
+            <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1.5" data-start>
+              {begins.slice(0, 3).map(b => (
+                <p key={b.id} className="text-[11px] leading-relaxed text-gray-500 dark:text-gray-400" data-start-script={b.id}>
+                  <span className="text-gray-800 dark:text-gray-200">{b.name}.</span> {t('Draw first:')} <span className="text-sm text-gray-900 dark:text-white" lang={b.id} dir={RTL.has(b.id) ? 'rtl' : 'ltr'}>{b.first.slice(0, 6).join(' ')}</span>. {t('Lines:')} {b.lines.map(l => l.name).join(', ')}. {t('Usual pen:')} {penText(b.pen)}.
+                </p>
+              ))}
+            </div>
+          )}
         </aside>
       </div>
 

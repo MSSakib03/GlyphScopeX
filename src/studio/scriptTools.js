@@ -9,6 +9,7 @@ import { readyForFont } from '../fontlab/engine/layerOps';
 import { sameOutline } from './commands';
 
 import { familiesOf } from '../fontlab/engine/families';
+import { profileOf } from '../fontlab/engine/scriptProfiles';
 
 const CJK = new Set(['Hani', 'Hira', 'Kana', 'Bopo']);
 const model = (id) => SCRIPT_BY_ID[id]?.model;
@@ -70,3 +71,33 @@ export const clusterKind = (id) => CLUSTER_FORM[id] || 'below';
  * gets the tool's answer). When the tool fails, apply has said why and `then` is left out.
  */
 export const runTool = (apply, tool, label, then, opts) => { let r; apply((p) => { r = undefined; r = tool(p); return r.project; }, label, opts); setTimeout(() => { if (r) then?.(r); }, 0); };
+
+// Commands that belong to some scripts only: offered in a font that has letters of one of them
+const VIRAMA_SCRIPTS = SCRIPTS.filter(s => s.virama).map(s => s.id);
+export const COMMAND_SCRIPTS = { 'build-hangul': ['Hang'], 'vert-forms': ['Hani', 'Hira', 'Kana', 'Hang', 'Bopo'], conjuncts: VIRAMA_SCRIPTS };
+/** Whether a command is for this font: one made for Hangul or for Chinese characters is not listed in a Latin or Bangla font. */
+export const commandOffered = (p, id) => { const only = COMMAND_SCRIPTS[id]; if (!only) return true; const has = scriptsInFont(p); return only.some(s => has.includes(s)); };
+/** The example a hint gives for naming picture files, in the font's own script: "ক.jpg" in a Bangla font, "a.jpg" in a Latin one. */
+export const pictureNameFor = (p) => `${profileOf(mainScriptOf(p)).first?.[0] || [...(SCRIPT_BY_ID[mainScriptOf(p)]?.space || ['a'])][0]}.jpg`;
+
+/**
+ * What the rules of a font of these scripts do, for the step of Progress and its page: conjuncts only
+ * where consonants join, joining forms only in joined writing, vertical forms for the scripts set in columns.
+ * @returns {{ title: string, text: string }}
+ */
+export const rulesStepFor = (p) => {
+  const profs = scriptsInFont(p).map(id => profileOf(id)); const any = (f) => profs.some(f);
+  const boxed = profs.length > 0 && profs.every(x => x.family === 'boxed');
+  const parts = [any(x => x.conjuncts) && 'conjuncts', any(x => x.family === 'joined') && 'joining forms', !boxed && 'ligatures', !boxed && 'marks', any(x => x.vertical) && 'vertical forms', boxed && 'alternates'].filter(Boolean);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] || 'ligatures';
+  return { title: list[0].toUpperCase() + list.slice(1), text: `Rules make ${list.replace(/ and marks$/, ' and alternates').replace(/^marks$/, 'alternates')} appear while typing.` };
+};
+
+/** Letters to show the styles with: some the font really has. */
+export const sampleFor = (project) => {
+  const has = new Set(project.glyphs.filter(g => !g.removed && g.contours?.length).flatMap(g => g.unicodes));
+  const known = ['বাংলা ক্ষমা', 'आकाश क्ष', 'Hamburg', 'العربية', 'Привет', 'ελληνικά'].find(t => [...t].every(ch => ch === ' ' || has.has(ch.codePointAt(0))));
+  // else a word of the font's own script that it can set, from the script's profile
+  const own = scriptsInFont(project).flatMap(id => profileOf(id).words || []).find(t => [...t].every(ch => has.has(ch.codePointAt(0))));
+  return known || own || [...has].filter(cp => /\p{L}/u.test(String.fromCodePoint(cp))).slice(0, 8).map(cp => String.fromCodePoint(cp)).join('');
+};

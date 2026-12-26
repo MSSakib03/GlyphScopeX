@@ -9,7 +9,8 @@ import { verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { matches } from '../editor/glyphSearch';
 import { useT } from '../fontlab/i18n';
 import { scriptOf } from './glyphSets';
-import { hasDrawing, needsDrawing } from '../fontlab/engine/drawn';
+import { needsDrawing } from '../fontlab/engine/drawn';
+import { countDrawn, drawnState, drawnText } from '../fontlab/engine/counts';
 import { GlyphThumb } from './FontTab';
 import { fieldCls } from './styles';
 import { IconBtn } from './ui';
@@ -21,7 +22,7 @@ const isEmpty = (g) => !g.contours?.length && !g.components?.length;
 const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd }) => {
   const t = useT();
   const [q, setQ] = useState('');
-  const [show, setShow] = useState('all'); // all | empty | drawn | conjunct | script name
+  const [show, setShow] = useState('all'); // all | empty | drawn | made | conjunct | script name
   const [over, setOver] = useState(null); const [menu, setMenu] = useState(null); // the menu of a cell: { gid, x, y }
   useEffect(() => { if (!menu) return undefined; const away = () => setMenu(null); const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setMenu(null); } }; window.addEventListener('pointerdown', away); window.addEventListener('keydown', esc, true); return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', esc, true); }; }, [menu]);
   const frame = useMemo(() => verticalFrame(project), [project]);
@@ -30,7 +31,8 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
     const g = project.glyphs[gid];
     if (!g || g.removed) return false;
     if (show === 'empty' && !needsDrawing(g, project)) return false;
-    if (show === 'drawn' && !hasDrawing(project, g)) return false;
+    if (show === 'drawn' && drawnState(project, gid) !== 'hand') return false;
+    if (show === 'made' && drawnState(project, gid) !== 'made') return false;
     if (show === 'conjunct' && !g.meta?.conjunct) return false;
     if (show.startsWith('s:') && scriptOf(g) !== show.slice(2)) return false;
     return !q.trim() || matches(project, gid, q);
@@ -53,13 +55,13 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = Math.ceil(items.length / COLS);
   const first = Math.max(0, Math.floor(box.top / ROW) - 2); const last = Math.min(rows, Math.ceil((box.top + box.h) / ROW) + 2);
-  const left = project.glyphs.filter((g, i) => i > 0 && needsDrawing(g, project)).length;
+  const tally = useMemo(() => countDrawn(project), [project]); const left = tally.empty;
 
   return (
     <aside className="hidden md:flex w-[236px] shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900" aria-label={t('Font map')}>
       <div className="flex items-center h-8 pl-3 pr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
         <span className="flex-1">{t('Font map')}</span>
-        {left > 0 && <span className="normal-case font-normal tracking-normal text-gray-500 dark:text-gray-400 mr-1" title={t('Letters not drawn yet')}>{t('{n} to draw', { n: left.toLocaleString() })}</span>}
+        {left > 0 && <span className="normal-case font-normal tracking-normal text-gray-500 dark:text-gray-400 mr-1" title={`${drawnText(tally)} · ${t('Letters not drawn yet')}: ${left.toLocaleString()}`}>{t('{n} to draw', { n: left.toLocaleString() })}</span>}
         <IconBtn icon={Plus} label="Add glyphs" onClick={onAdd} className="w-7 h-7" size={14} />
       </div>
       <div className="px-2 pb-2 space-y-1.5">
@@ -69,7 +71,7 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
           {q && <button type="button" onClick={() => setQ('')} aria-label={t('Clear the search')} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400"><X size={12} /></button>}
         </div>
         <select value={show} onChange={(e) => setShow(e.target.value)} aria-label={t('Show')} className={cn(fieldCls, 'py-1')}>
-          <option value="all">{t('All glyphs')}</option><option value="empty">{t('Not drawn yet')}</option><option value="drawn">{t('Drawn')}</option><option value="conjunct">{t('Conjuncts')}</option>
+          <option value="all">{t('All glyphs')}</option><option value="empty">{t('Not drawn yet')}</option><option value="drawn">{t('Drawn by hand')}</option><option value="made">{t('Made for you')}</option><option value="conjunct">{t('Conjuncts')}</option>
           {scripts.length > 1 && scripts.map(s => <option key={s} value={`s:${s}`}>{t(s)}</option>)}
         </select>
       </div>

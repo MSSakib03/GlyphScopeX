@@ -15,12 +15,13 @@ import { styleFrom } from '../fontlab/engine/headStyle';
 import { buildFamilyZip } from '../fontlab/labExport';
 import { loadProject } from '../fontlab/projectStore';
 import { masterFont, masterForStyle, styleMasters } from './masterTools';
-import { undrawnChars, withoutUndrawn } from './exportTools';
+import { undrawnChars, withoutEmptySlots, withoutUndrawn } from './exportTools';
 import { mastersOf } from '../fontlab/engine/masters';
 import HintingField from './HintingField';
 import { defaultHinting } from './hinting';
 import { parseCff } from './useProjectDoc';
 import { fieldCls, labelCls } from './styles';
+import { sampleFor } from './scriptTools';
 
 const SHOWN = WEIGHTS.filter(w => w.value >= 300);
 /** The weights offered: the usual ones, and a Thin or ExtraLight project's own. */
@@ -32,13 +33,6 @@ const FORMATS = [
   { id: 'web', label: 'WOFF2 with CSS: websites' },
 ];
 const SIZE = 30;
-
-/** Letters to show the styles with: some the font really has. */
-const sampleFor = (project) => {
-  const has = new Set(project.glyphs.filter(g => !g.removed && g.contours?.length).flatMap(g => g.unicodes));
-  const known = ['বাংলা ক্ষমা', 'आकाश क्ष', 'Hamburg', 'العربية', 'Привет', 'ελληνικά'].find(t => [...t].every(ch => ch === ' ' || has.has(ch.codePointAt(0))));
-  return known || [...has].filter(cp => /\p{L}/u.test(String.fromCodePoint(cp))).slice(0, 8).map(cp => String.fromCodePoint(cp)).join('');
-};
 
 /** What a style is made from: an italic of a weight that is drawn as a master leans that drawing. */
 const startOf = (project, s) => (s.upright ? masterFont(project, s.upright, styleNameOf(s.weight, false), s.weight) : project);
@@ -144,7 +138,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
       made.push({ project: res.project, name: s.name });
     }
     setBusy({ text: 'Building the files', done: 1 });
-    const { blob, fileName } = await buildFamilyZip(leaveOut ? made.map(s => ({ ...s, project: withoutUndrawn(s.project) })) : made, { family, format, hinting });
+    const { blob, fileName } = await buildFamilyZip(made.map(s => ({ ...s, project: leaveOut ? withoutUndrawn(s.project) : withoutEmptySlots(s.project) })), { family, format, hinting });
     saveAs(blob, fileName);
     toast.success(`${plural(made.length, 'style')} downloaded in ${fileName}.`);
   });
@@ -176,7 +170,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
                       <span className="flex-1" />
                       {(s.asIs || own || s.master) && <span className="text-[11px] text-brand-700 dark:text-brand-300 truncate">{s.asIs ? 'This project' : own ? 'Your own project' : 'Drawn as a master'}</span>}
                     </span>
-                    <span className="block h-12 mt-1 overflow-hidden">
+                    <span className="block h-20 mt-1 overflow-hidden" data-sample={s.key}>
                       {pv?.d ? <svg viewBox={`-3 ${-SIZE * 1.12} ${Math.max(pv.width + 10, 60)} ${SIZE * 1.6}`} preserveAspectRatio="xMinYMid meet" className="h-full max-w-full block" role="img" aria-label={`${text} in ${s.name}`}><path d={pv.d} className="fill-gray-900 dark:fill-gray-100" /></svg>
                         : <span className="text-[11px] text-gray-500 dark:text-gray-400">{pv ? (pv.failed ? 'No preview for this text' : '') : text ? 'Drawing…' : ''}</span>}
                     </span>
@@ -190,6 +184,13 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
             {current && (
               <section className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-3" aria-label={`Adjust ${current.name}`}>
                 <h2 className="text-xs font-semibold text-gray-900 dark:text-white">{current.name}</h2>
+                {/* the style large, and the project's own under it: Light, Regular and Medium are told apart side by side */}
+                {[current, styles.find(s => s.asIs && s.key !== current.key)].filter(s => s && previews[s.key]?.d).map((s, i) => (
+                  <div key={s.key} data-large={s.key}>
+                    {i > 0 && <span className="block text-[11px] text-gray-500 dark:text-gray-400">Beside {s.name}, this project</span>}
+                    <svg viewBox={`-3 ${-SIZE * 1.12} ${Math.max(previews[s.key].width + 10, 60)} ${SIZE * 1.6}`} preserveAspectRatio="xMinYMid meet" className="block w-full h-28" role="img" aria-label={`${text} in ${s.name}, large`}><path d={previews[s.key].d} className={i ? 'fill-gray-500 dark:fill-gray-400' : 'fill-gray-900 dark:fill-gray-100'} /></svg>
+                  </div>
+                ))}
                 {current.weight !== now.weight && !ownOf(current.name) && !current.master && !current.upright && (
                   <label className="block"><span className={cn(labelCls, 'flex justify-between')}><span>{current.weight > now.weight ? 'How bold' : 'How light'}</span><span className="tabular-nums">{Math.round((tune[current.weight] ?? 1) * 100)}%</span></span>
                     <input type="range" min={0.5} max={1.5} step={0.05} value={tune[current.weight] ?? 1} onChange={(e) => setTune({ [current.weight]: Number(e.target.value) })} className="w-full accent-brand-600" /></label>

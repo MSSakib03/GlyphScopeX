@@ -8,8 +8,15 @@ import { sameOutline } from './commands';
 
 /** Characters the font has a glyph for and no drawing: text set in it would show a gap there. */
 export const undrawnChars = (p) => p.glyphs.flatMap((g, i) => (i && g.unicodes.length && needsDrawing(g, p) ? [i] : []));
-/** The font without the characters nobody drew, so that apps take them from another font. */
-export const withoutUndrawn = (p) => { const gone = undrawnChars(p); return gone.length ? clearGlyphs(p, gone) : p; };
+/**
+ * Glyphs without a character and without a drawing: the places kept for conjuncts, forms and ligatures nobody
+ * drew yet. No rule puts one in the text (rules.js), so in a file they would only be empty weight.
+ */
+export const emptySlots = (p) => p.glyphs.flatMap((g, i) => (i && !g.unicodes.length && needsDrawing(g, p) ? [i] : []));
+/** The font without the characters nobody drew, so that apps take them from another font, and without the empty places. */
+export const withoutUndrawn = (p) => { const gone = [...undrawnChars(p), ...emptySlots(p)]; return gone.length ? clearGlyphs(p, gone) : p; };
+/** The font without the empty places only: the characters without a drawing stay, as blank spaces. */
+export const withoutEmptySlots = (p) => { const gone = emptySlots(p); return gone.length ? clearGlyphs(p, gone) : p; };
 
 const FORM_NAMES = { reph: 'reph', below: 'below form', post: 'form after the letter', pre: 'form before the letter', half: 'half form', kinzi: 'kinzi', right: 'form on the right', tall: 'tall form' };
 const BANGLA = { '2480 reph': 'reph', '2480 below': 'ra-phala', '2479 post': 'ya-phala' };

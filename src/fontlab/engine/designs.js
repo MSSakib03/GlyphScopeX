@@ -1,0 +1,375 @@
+// Designs: looks a whole font can take on, each one a function of the drawings. The drawing of
+// every letter is kept (`meta.designed.base`); what the glyph shows is made from it by the designs
+// that are on (`design.settings.designs`), in a fixed order, so any of them can be taken back alone
+// and "As drawn" always brings the drawing back. A headline style (headStyle.js) goes on after
+// them: designs work on the drawings, the style is put on what they give.
+//
+// A design is data: id, name, one line of what it does, the scripts it is for, its controls, and
+// how it works:
+//   outline  it redraws the outlines (`run`)
+//   pen      it writes the strokes again with another pen (only letters drawn with the brush)
+//   guided   it changes nothing that is drawn: it lays down guides and notes a choice (`guide`)
+//   make     it adds glyphs for you to redraw (`make`)
+//   link     it points to the page of the Design tab that does the work
+
+import { sourceOf } from './source';
+import { SCRIPT_BY_ID, mainScriptOf, scriptOf, scriptOfName } from './scripts';
+import { ARABIC_KINDS, brushAngle, linesOf, metricsIn, profileOf, kindOf } from './scriptProfiles';
+import { headlineBand, headlineIn } from './headline';
+import { toolOnDrawings } from './headStyle';
+import { livePieces, pieceNow, drawPiece } from './live';
+import { addGlyph } from './edits';
+import { pathOpsReady } from './pathops';
+import * as ops from './designOps';
+
+const r = Math.round;
+const range = (key, label, min, max, value, extra = {}) => ({ key, label, kind: 'range', min, max, value, ...extra });
+const choice = (key, label, options, value, extra = {}) => ({ key, label, kind: 'choice', options, value, ...extra });
+const ALPHA = ['Latn', 'Cyrl', 'Grek', 'Armn', 'Cher'];
+const lower = (g) => g.unicodes.some(cp => /\p{Ll}/u.test(String.fromCodePoint(cp)));
+
+/** How much of a round pen's width a flat pen's usual stroke has: a letter written again keeps about its weight. */
+const PEN_KINDS = { round: { thin: 100, pressure: 0, swell: 0, speed: 0, start: 0, end: 0, turn: 'stay', cap: 'round' }, flat: { pressure: 0, swell: 0, speed: 0, start: 0, end: 0, turn: 'stay' } };
+
+/** The font's letters of the Cyrillic alphabet that Bulgarian and Serbian write in forms of their own. */
+const CYRL_FORMS = { bulgarian: { feature: 'ss01', suffix: 'bgr', letters: 'вгджзийклпттцчшщъьюДЛФ' }, serbian: { feature: 'ss02', suffix: 'srb', letters: 'бгдпт' } };
+
+export const DESIGNS = [
+  // --- for every script ---
+  { id: 'ends', group: 'all', how: 'outline', name: 'Stroke ends', about: 'Every stroke ends the same way: round, flat, cut on a slant, flared or with a ball. Strokes that run out to a point are left, and so is a bent stroke where the shape needs a straight one.',
+    controls: [choice('shape', 'Shape', [['round', 'Round'], ['flat', 'Flat'], ['angled', 'Slanted'], ['flared', 'Flared'], ['ball', 'Ball']], 'round'), range('angle', 'Slant', -50, 50, 30, { unit: '°', when: s => s.shape === 'angled' }), range('amount', 'How far it flares', 5, 60, 25, { unit: '%', when: s => s.shape === 'flared' }), range('size', 'Size of the ball', 120, 170, 145, { unit: '%', when: s => s.shape === 'ball' })],
+    run: (cs, s) => ops.shapeEnds(cs, s.shape === 'ball' ? { ...s, bodies: true } : s) }, // an accent gets no ball
+  { id: 'corners', group: 'all', how: 'outline', name: 'Soft corners', about: 'Sharp corners become soft: the more, the softer. Zero leaves them as drawn.',
+    controls: [range('radius', 'Softness', 0, 60, 16), choice('which', 'Which corners', [['all', 'All'], ['outer', 'Those that stick out'], ['inner', 'Those in the crotches']], 'all')],
+    run: (cs, s, c) => ops.softenCorners(cs, { radius: s.radius * c.k, which: s.which }) },
+  { id: 'contrast', group: 'all', how: 'outline', name: 'Thick and thin', about: 'More or less difference between thick and thin strokes, as a flat pen held at an angle makes it. Left of the middle the thin strokes fill out, towards one thickness. Dots keep their size.',
+    controls: [range('amount', 'Thin strokes: thicker ↔ thinner', -60, 60, 30), range('angle', 'Angle of the pen', 0, 175, 30, { unit: '°', step: 5, fromPen: true })],
+    presets: { Hebr: [['Heavy level strokes', { angle: 90, amount: 20 }], ['Heavy uprights', { angle: 0, amount: 20 }]], Ethi: [['Heavy uprights', { angle: 20, amount: 25 }]] },
+    also: ['Hebr', 'Ethi'],
+    run: (cs, s, c) => ops.penContrast(cs, { angle: s.angle, amount: s.amount * c.k }) },
+  { id: 'pen', group: 'all', how: 'pen', name: 'Written with another pen', about: 'The strokes you drew with the brush are written again: with a round pen for one thickness everywhere, or a flat pen for thick and thin. Letters made of outlines are left.',
+    controls: [choice('pen', 'Pen', [['round', 'Round pen: one thickness'], ['flat', 'Flat pen: thick and thin']], 'round'), range('size', 'Thickness', 40, 160, 100, { unit: '%' }), range('thin', 'Thin strokes', 8, 60, 20, { unit: '%', when: s => s.pen === 'flat' }), range('angle', 'Angle of the pen', 0, 175, 30, { unit: '°', step: 5, fromPen: true, when: s => s.pen === 'flat' })],
+    // the angles of the Arabic hands are usual values, not rules (thuluth 45° is the one the manuals state)
+    presets: { Arab: [['Naskh ≈ 55°', { pen: 'flat', angle: 55, thin: 20 }], ['Nastaliq ≈ 65°', { pen: 'flat', angle: 65, thin: 15 }], ['Thuluth 45°', { pen: 'flat', angle: 45, thin: 20 }], ['Round pen', { pen: 'round' }]], Hebr: [['Heavy level strokes ≈ 70°', { pen: 'flat', angle: 70, thin: 25 }]], Latn: [['Broad pen 30°', { pen: 'flat', angle: 30, thin: 20 }], ['Monoline', { pen: 'round' }]], Deva: [['Reed 135°', { pen: 'flat', angle: 135, thin: 25 }]], Beng: [['Reed ≈ 135°', { pen: 'flat', angle: 135, thin: 25 }]] }, also: ['Arab', 'Hebr'] },
+  { id: 'slant', group: 'all', how: 'outline', name: 'Lean', about: 'The letters lean to the right, or to the left with a minus. The baseline stays where it is.',
+    controls: [range('angle', 'Angle', -20, 25, 10, { unit: '°' })], presets: { Latn: [['Italic', { angle: 10 }], ['Backslant', { angle: -8 }]] }, also: ALPHA,
+    run: (cs, s) => ops.lean(cs, { angle: s.angle }) },
+  { id: 'width', group: 'all', how: 'outline', name: 'Narrow or wide', about: 'Narrower or wider letters with upright strokes as thick as they were. The space beside each letter stays.',
+    controls: [range('width', 'Width', 70, 130, 88, { unit: '%' })],
+    run: (cs, s) => ops.widen(cs, { width: s.width }) },
+  { id: 'round', group: 'all', how: 'outline', name: 'Round or squarish', about: 'Every curve fuller, towards a square with soft corners, or leaner, towards a diamond. Straight strokes stay.',
+    controls: [range('amount', 'Leaner ↔ squarer', -40, 70, 30, { unit: '%' })], presets: { Arab: [['Kufi', { amount: 65 }]], Mymr: [['Full circles', { amount: 0 }], ['Squarish', { amount: 40 }]], Khmr: [['Squarish', { amount: 35 }]] },
+    also: ['Gujr', 'Orya', 'Taml', 'Telu', 'Knda', 'Mlym', 'Sinh', 'Khmr', 'Mymr', 'Arab'],
+    run: (cs, s) => ops.squareness(cs, { amount: s.amount }) },
+  { id: 'dots', group: 'all', how: 'outline', name: 'Dots', about: 'Every dot in one shape and size: round, square, or a square on its corner as a reed pen makes it. Dots that belong together can stand closer or further apart.',
+    controls: [choice('shape', 'Shape', [['round', 'Round'], ['rhombic', 'On its corner'], ['square', 'Square'], ['drawn', 'As drawn']], 'round'), range('size', 'Size', 60, 160, 100, { unit: '%' }), range('spacing', 'Distance between dots', 70, 160, 100, { unit: '%' })],
+    presets: { Arab: [['Naskh', { shape: 'rhombic' }], ['Kufi', { shape: 'square' }], ['Maghribi', { shape: 'round' }], ['Ruqah: close together', { shape: 'rhombic', spacing: 75 }]] }, also: ['Arab', 'Syrc', 'Hebr', 'Thaa'],
+    run: (cs, s) => ops.shapeDots(cs, s) },
+  { id: 'wear', group: 'all', how: 'outline', name: 'Worn print', about: 'An uneven edge, as old type or a dry pen leaves it.',
+    controls: [range('amount', 'How uneven', 2, 20, 6), range('grain', 'Length of the waves', 15, 120, 40)], run: (cs, s, c) => ops.wear(cs, { amount: s.amount * c.k, grain: s.grain * c.k, seed: c.seed }) },
+  { id: 'inline', group: 'all', how: 'outline', name: 'Line inside', about: 'A white line runs inside every stroke that is thick enough for it.',
+    controls: [range('inset', 'Distance from the edge', 8, 50, 18), range('width', 'Width of the line', 4, 30, 8)], run: (cs, s, c) => ops.inlined(cs, { inset: s.inset * c.k, width: s.width * c.k }) },
+  { id: 'hollow', group: 'all', how: 'outline', name: 'Hollow letters', about: 'Only the edge of every letter is left, as a line.',
+    controls: [range('width', 'Width of the line', 8, 60, 22)], run: (cs, s, c) => ops.hollow(cs, { width: s.width * c.k }) },
+  { id: 'shadow', group: 'all', how: 'outline', name: 'Shadow', about: 'A shadow behind every letter: joined to it as a block, or standing apart.',
+    controls: [choice('kind', 'Kind', [['drop', 'Apart'], ['block', 'Joined as a block']], 'drop'), range('dx', 'Across', -80, 80, 30), range('dy', 'Down', -80, 80, 30)], run: (cs, s, c) => ops.shadowed(cs, { kind: s.kind, dx: s.dx * c.k, dy: s.dy * c.k, gap: 10 * c.k }) },
+  { id: 'stencil', group: 'all', how: 'outline', not: { families: ['headline', 'loop'] }, name: 'Stencil', about: 'Every closed counter is opened by a bridge above and below it, as in letters cut from a sheet.',
+    controls: [range('bridge', 'Width of the bridges', 10, 80, 30)], run: (cs, s, c) => ops.stencil(cs, { bridge: s.bridge * c.k }) },
+
+  // --- letters under a headline ---
+  { id: 'head-reach', group: 'headline', how: 'outline', for: { scripts: ['Beng', 'Deva', 'Guru'] }, name: 'Headline that reaches past the letter', about: 'The headline runs on a little to the left and right of each letter, so that it never opens between letters, however they are spaced.',
+    controls: [range('left', 'To the left', 0, 120, 30), range('right', 'To the right', 0, 120, 30)], needsHead: true, run: (cs, s, c) => ops.headOverhang(cs, c.head(cs), { left: s.left * c.k, right: s.right * c.k }) },
+  { id: 'head-cut', group: 'headline', how: 'outline', for: { scripts: ['Beng', 'Deva', 'Guru'] }, name: 'Headline with slanted ends', about: 'Each letter’s piece of the headline is cut on a slant, as a flat pen leaves it. An end that a stroke stands on is left.',
+    controls: [range('angle', 'Slant', -55, 55, 35, { unit: '°' })], needsHead: true, run: (cs, s, c) => ops.headEnds(cs, c.head(cs), { angle: s.angle }) },
+  { id: 'head-brush', group: 'headline', how: 'outline', for: { scripts: ['Beng', 'Deva', 'Guru'] }, name: 'Brush headline', about: 'The headline thins along each letter as a brush stroke does: towards the right, or towards the left with a minus.',
+    controls: [range('amount', 'How much it thins', -80, 80, 50, { unit: '%' })], needsHead: true, run: (cs, s, c) => ops.headTaper(cs, c.head(cs), { amount: s.amount }) },
+  { id: 'knots', group: 'headline', how: 'outline', for: { families: ['headline', 'rounded'] }, name: 'Knots at the stroke ends', about: 'A small round knot where a stroke ends. Ends that point up, into the headline, are left.',
+    controls: [range('size', 'Size of the knot', 120, 220, 150, { unit: '%' })], run: (cs, s) => ops.shapeEnds(cs, { shape: 'ball', size: s.size, where: ['down', 'left', 'right'], within: 60 }) },
+  { id: 'head-styles', group: 'headline', how: 'link', for: { scripts: ['Beng', 'Deva', 'Guru'] }, page: 'headline', name: 'Headline: none, broken, wavy, double, thinner or thicker', about: 'The styles of the headline itself are on their own page.' },
+
+  // --- round letters without a headline ---
+  { id: 'top-height', group: 'rounded', how: 'outline', for: { scripts: ['Orya', 'Telu', 'Knda'] }, name: 'Height of the top stroke', about: 'Odia’s round arch, or the tick of Telugu and Kannada letters, taller or flatter: the top part of every letter is stretched, the rest stays.',
+    controls: [range('height', 'Height', 60, 150, 120, { unit: '%' }), range('from', 'The top part begins at', 50, 90, 65, { unit: '% of the letter', approx: true })],
+    run: (cs, s, c) => { const top = c.m.xHeight; const from = (top * s.from) / 100; return ops.moveHeights(cs, [[from, from], [top, from + ((top - from) * s.height) / 100]], { rigid: 0 }); } },
+  { id: 'loop-size', group: 'rounded', how: 'guided', for: { scripts: ['Taml', 'Mlym', 'Sinh', 'Telu', 'Knda', 'Orya', 'Gujr', 'Thai', 'Laoo', 'Mymr'] }, name: 'Size of the loops', about: 'A guided setting: it lays a guide at the height every loop should have, and changes no outline.',
+    controls: [range('size', 'Loop height', 15, 60, 30, { unit: '% of the letter', approx: true })], guide: (s, c) => [{ key: 'loop', y: (c.m.xHeight * s.size) / 100, name: 'Top of the loops' }] },
+  { id: 'tick', group: 'rounded', how: 'guided', for: { scripts: ['Telu', 'Knda'] }, name: 'The tick on top (talakattu)', about: 'A guided setting: guides for where the tick starts and how high it goes, so that every letter gets the same one. It changes no outline.',
+    controls: [range('height', 'Height of the tick', 8, 35, 18, { unit: '% of the letter', approx: true })], guide: (s, c) => [{ key: 'foot', y: c.m.xHeight * (1 - s.height / 100), name: 'Where the tick starts' }, { key: 'top', y: c.m.xHeight, name: 'Top of the tick' }] },
+
+  // --- joined writing ---
+  { id: 'hand', group: 'joined', how: 'guided', for: { scripts: ['Arab'] }, name: 'The hand: Naskh, Nastaliq, Kufi, Ruqah, Thuluth, Maghribi', about: 'A guided setting: it notes the hand the font is written in, which sets the pen, the height of alif in dots and the guides. It changes no outline; the designs below do.',
+    controls: [choice('kind', 'Hand', ARABIC_KINDS.map(k => [k.id, k.name]), 'naskh')],
+    guide: (s, c) => { const hand = ARABIC_KINDS.find(k => k.id === s.kind) || ARABIC_KINDS[0]; const nib = c.m.capHeight / hand.alif; return [{ key: 'alif', y: c.m.capHeight, name: `Top of alif: ${hand.alif} dots of the pen` }, { key: 'dot', y: nib, name: 'One dot of the pen' }]; },
+    note: (s) => ({ hands: { Arab: s.kind } }) },
+  { id: 'bowl-depth', group: 'joined', how: 'outline', for: { scripts: ['Arab', 'Syrc'] }, name: 'Depth of the bowls', about: 'What hangs below the baseline goes deeper or stays shallower. Dots keep their shape and move along.',
+    controls: [range('depth', 'Depth', 60, 150, 120, { unit: '%' })], run: (cs, s, c) => ops.moveHeights(cs, [[c.m.descender, (c.m.descender * s.depth) / 100], [0, 0]], { rigid: c.upm * 0.14 }) },
+  { id: 'tooth-height', group: 'joined', how: 'guided', for: { scripts: ['Arab', 'Syrc'] }, name: 'Height of the teeth', about: 'A guided setting: a guide for the top of the teeth (the short uprights of ب ت ن ي س), lower than the loops. It changes no outline.',
+    controls: [range('height', 'Height', 30, 90, 62, { unit: '% of the loops', approx: true })], guide: (s, c) => [{ key: 'tooth', y: (c.m.xHeight * s.height) / 100, name: 'Top of the teeth' }] },
+  { id: 'kashida-link', group: 'joined', how: 'link', for: { scripts: ['Arab', 'Syrc', 'Nkoo'] }, page: 'kashida', name: 'Kashida: how long the joins stretch', about: 'Long joins are made on the Kashida page.' },
+  { id: 'cascade-link', group: 'joined', how: 'link', for: { scripts: ['Arab'] }, page: 'joins', name: 'Nastaliq: words that step down to the line', about: 'The slope of the baseline is made on the Joins page, letter by letter.' },
+  { id: 'tail-link', group: 'joined', how: 'link', for: { scripts: ['Arab', 'Syrc', 'Mong'] }, page: 'words', name: 'A longer tail on the last letter', about: 'Forms for the end of a word are made on the page Word starts and ends.' },
+
+  // --- letters on a baseline ---
+  { id: 'serifs', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, name: 'Serifs', about: 'Serifs on the ends of straight upright strokes: at the feet, the heads or both. Curved and slanted strokes are left for you.',
+    controls: [choice('kind', 'Kind', [['slab', 'Slab'], ['bracketed', 'Bracketed'], ['wedge', 'Wedge'], ['hairline', 'Hairline']], 'bracketed'), choice('where', 'Where', [['both', 'Feet and heads'], ['feet', 'Feet'], ['heads', 'Heads']], 'both'), range('reach', 'How far they reach', 20, 110, 55, { unit: '%' }), range('thick', 'How thick', 8, 60, 22, { unit: '%', when: s => s.kind !== 'hairline' }), choice('side', 'Head serifs', [['both', 'On both sides'], ['left', 'To the left only']], 'left', { when: s => s.where !== 'feet' })],
+    run: (cs, s) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 16, bodies: true }; if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(s.side === 'left' ? { only: 'left' } : {}) }); return out; } },
+  { id: 'x-height', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, only: lower, name: 'Height of the small letters', about: 'The small letters taller or shorter (the x-height). Ascenders keep their length above it, and strokes their weight.',
+    controls: [range('height', 'Height', 80, 125, 108, { unit: '%' })], run: (cs, s, c) => { const x = c.m.xHeight; return ops.moveHeights(cs, [[x / 2, x / 2], [x, (x * s.height) / 100]], { rigid: 0 }); } },
+  { id: 'extenders', group: 'alphabetic', how: 'outline', for: { scripts: [...ALPHA, 'Geor'] }, only: lower, name: 'Ascenders and descenders', about: 'What rises above the small letters and what hangs below the baseline, longer or shorter.',
+    controls: [range('up', 'Ascenders', 70, 140, 115, { unit: '%' }), range('down', 'Descenders', 70, 140, 115, { unit: '%' })],
+    run: (cs, s, c) => { const x = c.m.xHeight; const a = Math.max(c.m.ascender, x + 1); return ops.moveHeights(cs, [[c.m.descender, (c.m.descender * s.down) / 100], [0, 0], [x, x], [a, x + ((a - x) * s.up) / 100]], { rigid: 0 }); } },
+  { id: 'cyrl-forms', group: 'alphabetic', how: 'make', for: { scripts: ['Cyrl'] }, name: 'Bulgarian and Serbian forms', about: 'Makes a second glyph of each letter that Bulgarian or Serbian writes its own way, as a stylistic set. They start as copies: redraw them, and the set switches them on.',
+    controls: [choice('which', 'Forms', [['bulgarian', 'Bulgarian (stylistic set 1)'], ['serbian', 'Serbian (stylistic set 2)']], 'bulgarian')] },
+  { id: 'tonos', group: 'alphabetic', how: 'outline', for: { scripts: ['Grek'] }, only: g => g.unicodes.some(cp => TONOS.has(cp)), name: 'Greek tonos: upright or leaning', about: 'The accent of ά έ ή ί ό ύ ώ stands upright or leans to the right. Only the accent turns.',
+    controls: [range('angle', 'Lean', 0, 40, 0, { unit: '°' })], run: (cs, s) => turnMark(cs, s.angle) },
+
+  // --- loops ---
+  { id: 'loops', group: 'loop', how: 'guided', for: { scripts: ['Thai', 'Laoo'] }, name: 'With loops or without', about: 'A guided setting: it notes whether the letters begin with a loop (the traditional form) or are loopless (the modern one). Loopless letters must be drawn so: no outline is changed.',
+    controls: [choice('kind', 'Letters', [['looped', 'With loops'], ['loopless', 'Loopless']], 'looped')], guide: () => [], note: (s, c) => ({ hands: { [c.script]: s.kind } }) },
+
+  // --- stacked ---
+  { id: 'stack-gap', group: 'stacked', how: 'guided', for: { scripts: ['Khmr', 'Mymr', 'Tibt'] }, name: 'Room for the letter below', about: 'A guided setting: guides for where a letter written below another begins and ends, so that every stack is as deep. It changes no outline.',
+    controls: [range('gap', 'Gap below the baseline', 0, 15, 4, { unit: '% of the letter', approx: true }), range('depth', 'Depth of the letter below', 30, 90, 60, { unit: '% of the room below', approx: true })],
+    guide: (s, c) => { const top = -(c.m.xHeight * s.gap) / 100; return [{ key: 'top', y: top, name: 'Top of the letter below' }, { key: 'bottom', y: top + ((c.m.descender - top) * s.depth) / 100, name: 'Bottom of the letter below' }]; } },
+
+  // --- syllable signs ---
+  { id: 'feet', group: 'syllabic', how: 'outline', for: { scripts: ['Ethi'] }, name: 'Shape of the feet', about: 'Every leg ends the same way where it stands on the baseline: flat, round, cut on a slant, or with a small serif.',
+    controls: [choice('shape', 'Shape', [['flat', 'Flat'], ['round', 'Round'], ['angled', 'Slanted'], ['slab', 'With a serif'], ['wedge', 'Wedge']], 'flat'), range('angle', 'Slant', -45, 45, 25, { unit: '°', when: s => s.shape === 'angled' })],
+    run: (cs, s) => ops.shapeEnds(cs, { shape: s.shape, angle: s.angle, where: ['down'], within: 25, reach: 40, thick: 28, bodies: true }) },
+
+  // --- signs in a square ---
+  { id: 'brush-ends', group: 'boxed', how: 'outline', for: { scripts: ['Hani', 'Kana', 'Hira', 'Hang', 'Bopo'] }, name: 'Stroke ends: Minchō, Gothic or round', about: 'Minchō puts the small triangle a brush leaves on the right end of level strokes. Gothic cuts every end flat. Round makes every end round.',
+    controls: [choice('style', 'Style', [['mincho', 'Minchō: a triangle on level strokes'], ['gothic', 'Gothic: flat'], ['round', 'Round']], 'mincho'), range('size', 'Size of the triangle', 40, 130, 65, { unit: '%', when: s => s.style === 'mincho' })],
+    run: (cs, s) => (s.style === 'mincho' ? ops.shapeEnds(cs, { shape: 'scale', size: s.size, where: ['right'], within: 20 }) : ops.shapeEnds(cs, { shape: s.style === 'gothic' ? 'flat' : 'round' })) },
+  { id: 'gravity', group: 'boxed', how: 'outline', for: { families: ['boxed'] }, name: 'Centre of gravity', about: 'The weight of every sign sits higher or lower in its square. The top and bottom of the square stay.',
+    controls: [range('shift', 'Lower ↔ higher', -12, 12, 5, { unit: '%' })], run: (cs, s, c) => { const lo = c.m.descender; const hi = c.m.ascender; const mid = (lo + hi) / 2; return ops.moveHeights(cs, [[lo, lo], [mid, mid + ((hi - lo) * s.shift) / 100], [hi, hi]], { rigid: 0 }); } },
+  { id: 'face', group: 'boxed', how: 'outline', for: { families: ['boxed'] }, name: 'How much of the square a sign fills', about: 'Every sign bigger or smaller inside its square, with strokes as thick as they were. Bigger reads larger and tighter; smaller, lighter and more open.',
+    controls: [range('size', 'Size', 85, 110, 95, { unit: '%' })], run: (cs, s, c) => ops.fillFace(cs, { size: s.size, cx: c.advance / 2, cy: (c.m.ascender + c.m.descender) / 2 }) },
+  { id: 'blocks', group: 'boxed', how: 'guided', for: { scripts: ['Hang'] }, name: 'Balance of the syllable block', about: 'A guided setting: guides for where the first consonant ends and the last one begins in a block. It changes no outline.',
+    controls: [range('lead', 'Height of the first consonant', 35, 70, 50, { unit: '% of the square', approx: true }), range('tail', 'Height of the last consonant', 20, 45, 32, { unit: '% of the square', approx: true })],
+    guide: (s, c) => { const lo = c.m.descender; const h = c.m.ascender - lo; return [{ key: 'lead', y: c.m.ascender - (h * s.lead) / 100, name: 'Bottom of the first consonant' }, { key: 'tail', y: lo + (h * s.tail) / 100, name: 'Top of the last consonant' }]; } },
+];
+
+const TONOS = new Set([0x384, 0x386, 0x388, 0x389, 0x38A, 0x38C, 0x38E, 0x38F, 0x3AC, 0x3AD, 0x3AE, 0x3AF, 0x3CC, 0x3CD, 0x3CE]);
+/** The smallest separate shape of a letter (its accent) turned so that it leans `angle` degrees to the right of upright. */
+const turnMark = (cs, angle) => {
+  const base = ops.joined(cs); if (base.length < 2) return cs;
+  const lines = base.map(c => ops.dense([c], 6)[0]); const areas = lines.map(l => (l ? ops.areaOf(l) : 0)); const way = Math.sign(areas.reduce((a, b) => a + b, 0)) || 1;
+  const outer = areas.map((a, i) => [Math.abs(a), i]).filter(([, i]) => Math.sign(areas[i]) === way).sort((a, b) => a[0] - b[0]); if (outer.length < 2 || outer[0][0] > outer[outer.length - 1][0] * 0.3) return cs;
+  const i = outer[0][1]; const l = lines[i]; const cx = l.reduce((s, p) => s + p.x, 0) / l.length; const cy = l.reduce((s, p) => s + p.y, 0) / l.length;
+  let sxx = 0; let syy = 0; let sxy = 0; l.forEach((p) => { sxx += (p.x - cx) ** 2; syy += (p.y - cy) ** 2; sxy += (p.x - cx) * (p.y - cy); });
+  let now = (0.5 * Math.atan2(2 * sxy, sxx - syy) * 180) / Math.PI; if (now < 0) now += 180; // the way its long side points, 0…180
+  if (Math.abs(sxx - syy) < (sxx + syy) * 0.08 && Math.abs(sxy) < (sxx + syy) * 0.04) return cs; // a round mark has no lean
+  const by = ((90 - angle - now) * Math.PI) / 180; const co = Math.cos(by); const si = Math.sin(by);
+  return base.map((c, k) => (k === i ? c.map(p => ({ ...p, x: r(cx + (p.x - cx) * co - (p.y - cy) * si), y: r(cy + (p.x - cx) * si + (p.y - cy) * co) })) : c));
+};
+
+/** The order designs are put on in, whatever order they were chosen in: the pen first, heights and widths, then the stroke's form, then effects. */
+const ORDER = ['pen', 'x-height', 'extenders', 'top-height', 'bowl-depth', 'gravity', 'face', 'round', 'width', 'contrast', 'head-reach', 'head-cut', 'head-brush', 'serifs', 'feet', 'brush-ends', 'ends', 'knots', 'corners', 'dots', 'tonos', 'slant', 'wear', 'inline', 'shadow', 'stencil', 'hollow'];
+export const DESIGN_BY_ID = Object.fromEntries(DESIGNS.map(d => [d.id, d]));
+export const GROUP_NAMES = { all: 'For every script', headline: 'Letters under a headline', rounded: 'Round letters', joined: 'Joined writing', alphabetic: 'Letters on a baseline', loop: 'Letters with loops', stacked: 'Stacked letters', syllabic: 'Syllable signs', boxed: 'Signs in a square' };
+
+/** A design's settings as they are when nothing was chosen; `pen`: the script's pen angle, for controls that start from it. */
+export const defaultsOf = (d, pen = null) => Object.fromEntries((d.controls || []).map(c => [c.key, c.fromPen && pen?.angle !== null && pen?.angle !== undefined ? pen.angle : c.value]));
+/** Settings with every control present and in range. */
+export const cleanSettings = (d, s, pen = null) => { const base = defaultsOf(d, pen); (d.controls || []).forEach((c) => { const v = s?.[c.key]; if (c.kind === 'choice') { if (c.options.some(o => o[0] === v)) base[c.key] = v; } else if (typeof v === 'number' && Number.isFinite(v)) base[c.key] = Math.max(c.min, Math.min(c.max, v)); }); return base; };
+
+/** A design for every script may leave some out (`not`: scripts or families), where it was seen not to look right. */
+const notFor = (d, id) => !!d.not && (!!d.not.scripts?.includes(id) || !!d.not.families?.includes(profileOf(id).family));
+const fits = (d, id) => !d.for || !!d.for.scripts?.includes(id) || !!d.for.families?.includes(profileOf(id).family);
+/** The scripts a font has letters of, main script first. */
+export const scriptsOf = (p) => {
+  const n = new Map(); p.glyphs.forEach(g => !g.removed && g.unicodes.forEach((cp) => { const id = scriptOf(cp); if (SCRIPT_BY_ID[id] && id !== 'Zsym') n.set(id, (n.get(id) || 0) + 1); }));
+  (p.design?.settings?.scripts || []).forEach((id) => { if (SCRIPT_BY_ID[id] && !n.has(id)) n.set(id, 0); });
+  const main = mainScriptOf(p); if (!n.size) n.set(main, 0); return [...n].sort((a, b) => (b[0] === main) - (a[0] === main) || b[1] - a[1]).map(([id]) => id);
+};
+/**
+ * The designs for a font, in groups: those for every script, then one group for each script the font has
+ * (its own designs, and the common ones that have something for that script).
+ * @returns {{ id, name, script: string|null, designs: object[] }[]}
+ */
+export const designGroups = (p, scripts = scriptsOf(p)) => [
+  { id: 'all', name: GROUP_NAMES.all, script: null, designs: DESIGNS.filter(d => d.group === 'all' && !(scripts.length && scripts.every(id => notFor(d, id)))) },
+  ...scripts.map(id => ({ id, name: SCRIPT_BY_ID[id].name, script: id, designs: [...DESIGNS.filter(d => d.group !== 'all' && fits(d, id)), ...DESIGNS.filter(d => d.group === 'all' && d.also?.includes(id) && !notFor(d, id))] })).filter(g => g.designs.length),
+];
+/** The scripts a design is for, as names ("Every script", or a list). */
+export const scriptsOfDesign = (d) => (!d.for ? (d.not ? `Every script but ${Object.keys(SCRIPT_BY_ID).filter(id => !SCRIPT_BY_ID[id].rare && !profileOf(id).plain && notFor(d, id)).map(id => SCRIPT_BY_ID[id].name).join(', ')}` : 'Every script') : [...(d.for.scripts || []), ...(d.for.families || []).flatMap(f => Object.keys(SCRIPT_BY_ID).filter(id => !SCRIPT_BY_ID[id].rare && profileOf(id).family === f && !profileOf(id).plain))].filter((id, i, l) => l.indexOf(id) === i).map(id => SCRIPT_BY_ID[id].name).join(', '));
+
+// --- what is kept -----------------------------------------------------------------------------------
+
+const keyOf = (cs) => { let h = 5381; const x0 = cs[0]?.[0]?.x || 0; const y0 = cs[0]?.[0]?.y || 0; cs.forEach((c) => { h = (Math.imul(h, 33) ^ c.length) >>> 0; c.forEach((q) => { h = (Math.imul(h, 33) ^ (r(q.x - x0) * 7 + r(q.y - y0) * 13 + (q.on ? 1 : 0))) >>> 0; }); }); return h; };
+const shift = (cs, dx, dy) => (dx || dy ? cs.map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy }))) : cs);
+const same = (a, b) => a === b || (a.length === b.length && a.every((c, i) => c.length === b[i].length && c.every((q, k) => q.x === b[i][k].x && q.y === b[i][k].y && !q.on === !b[i][k].on)));
+/**
+ * The drawing a glyph's designs were made from, where the glyph stands now: { contours, advance }, or null when it
+ * has none (no design is on it, or it was drawn on since: then what it shows is its drawing).
+ */
+export const designedBase = (g) => {
+  const m = g?.meta?.designed; if (!m?.base?.length || !g.contours?.length || m.key !== keyOf(g.contours)) return null;
+  const dx = g.contours[0][0].x - m.at[0]; const dy = g.contours[0][0].y - m.at[1];
+  return { contours: shift(m.base, dx, dy), advance: m.adv + (g.advance - m.made) };
+};
+/** The designs that are on in a font and redraw its letters: [{ design, s }], in the order they are put on. */
+export const designsOn = (p) => { const on = sourceOf(p).settings?.designs || {}; const pen = profileOf(mainScriptOf(p), kindOf(p, mainScriptOf(p))).pen; return [...DESIGNS].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)).filter(d => on[d.id] && (d.how === 'outline' || d.how === 'pen')).map(d => ({ design: d, s: cleanSettings(d, on[d.id], pen) })); };
+/** How many designs of every kind are on. */
+export const designsCount = (p) => Object.keys(sourceOf(p).settings?.designs || {}).filter(id => DESIGN_BY_ID[id]).length;
+/** Whether a design is on, and with which settings (null when it is off). */
+export const designNow = (p, id) => sourceOf(p).settings?.designs?.[id] || null;
+/** How many glyphs show a design now, and how many were drawn on since (they show their drawing and want the designs put on again). */
+export const designedCount = (p) => { let shown = 0; let stale = 0; p.glyphs.forEach((g) => { if (g.removed || !g.meta?.designed) return; if (designedBase(g)) shown++; else stale++; }); return { shown, stale }; };
+
+const scriptOfGlyph = (p, g, main) => { for (const cp of g.unicodes) { const id = scriptOf(cp); if (SCRIPT_BY_ID[id] && id !== 'Zsym') return id; } if (!g.unicodes.length) { const t = g.meta?.conjunct?.text; if (t) { const id = scriptOf([...t][0].codePointAt(0)); if (SCRIPT_BY_ID[id]) return id; } return scriptOfName(g.name) || main; } return main; };
+/** Glyphs a design can redraw: drawn as contours, and not built from other letters (those follow their letters). The dotted circle a font comes with is a sign to stand marks on, not a letter: it stays. */
+const drawable = (g, i) => i > 0 && !g.removed && g.contours?.length > 0 && !g.unicodes.includes(0x25CC) && !g.components?.length && !(g.meta?.conjunct && g.meta.conjunct.live !== false) && !g.meta?.recipe && !g.meta?.built;
+const applies = (d, g, script) => fits(d, script) && !notFor(d, script) && (!d.only || d.only(g));
+
+/** What a design needs to know about a font. `band`: its headline, read from the drawings. */
+const fontContext = (p, bare) => {
+  const band = headlineBand(bare); const m = metricsIn(p, band ? band.hi : null); const main = mainScriptOf(p);
+  return { upm: p.upm, k: p.upm / 1000, m, band, main };
+};
+const glyphContext = (font, g, script, gid = 0) => ({ ...font, script, advance: g.advance, seed: 7 + gid, head: (cs) => (font.band ? headlineIn(cs, font.band) : null) });
+
+/** Strokes drawn with the brush, written again with another pen: the glyph's contours, or null when it has no such strokes. */
+const repen = (p, g, s) => {
+  const long = (it) => { const l = it.line || []; let d = 0; for (let i = 1; i < l.length; i++) d += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); return d > (it.size || 0) * 0.6; }; // a dot stays a dot
+  const pieces = livePieces(g).filter(x => x.item.kind === 'stroke' && !x.item.brush?.motif && long(x.item)); if (!pieces.length || !pathOpsReady()) return null;
+  const put = new Map(); const gone = new Set();
+  pieces.forEach((x) => {
+    const it = pieceNow(x); const patch = s.pen === 'round' ? PEN_KINDS.round : { ...PEN_KINDS.flat, thin: s.thin, angle: brushAngle(s.angle), edge: Math.min(it.brush?.edge ?? 10, 25) };
+    try { const made = drawPiece(p, { ...it, size: Math.max(2, r((it.size * s.size) / 100)), brush: { ...it.brush, ...patch } }); if (!made.length) return; put.set(x.idx[0], made); x.idx.slice(1).forEach(i => gone.add(i)); } catch { /* this stroke stays as drawn */ }
+  });
+  return put.size ? g.contours.flatMap((c, i) => put.get(i) || (gone.has(i) ? [] : [c])) : null;
+};
+
+/** One drawing with designs on: { contours, advance }. `steps`: [{ design, s }] in order; `c`: glyphContext. */
+export const designed = (contours, advance, steps, c, { p = null, g = null } = {}) => {
+  let cur = { contours, advance };
+  steps.forEach(({ design: d, s }) => {
+    try {
+      if (d.how === 'pen') { const out = p && g ? repen(p, { ...g, contours: cur.contours }, s) : null; if (out) cur = { ...cur, contours: out }; return; }
+      if (d.how !== 'outline') return;
+      const out = d.run(cur.contours, s, c); const cs = Array.isArray(out) ? out : out?.contours; if (!cs?.length) return;
+      cur = { contours: cs, advance: cur.advance + (Array.isArray(out) ? 0 : out.grew || 0) };
+    } catch { /* a design that fails on a letter leaves it as it was */ }
+  });
+  return cur;
+};
+/** A design on a few sample drawings, for a picture of what it does: items of { contours, advance }. */
+export const previewDesign = (p, items, id, settings) => {
+  const d = DESIGN_BY_ID[id]; if (!d || (d.how !== 'outline' && d.how !== 'pen')) return items;
+  const bare = drawnBefore(p); const font = fontContext(p, bare); const s = cleanSettings(d, settings, profileOf(font.main, kindOf(p, font.main)).pen);
+  return items.map((it) => { const g = it.g || { advance: it.advance, unicodes: [], contours: it.contours }; const out = designed(it.contours, it.advance, [{ design: d, s }], glyphContext(font, g, it.script || font.main, it.gid || 0), { p: bare, g: it.g ? { ...it.g, contours: it.contours } : null }); return { ...it, ...out }; });
+};
+
+const bareOf = new WeakMap();
+/** The font as it was drawn, before any design (headline styles are another matter: see headStyle.js). */
+export const drawnBefore = (p) => {
+  if (!p.glyphs.some(g => g.meta?.designed)) return p;
+  if (!bareOf.has(p.glyphs)) bareOf.set(p.glyphs, p.glyphs.map((g) => { if (!g.meta?.designed) return g; const b = designedBase(g); const { designed: _, ...meta } = g.meta; return { ...g, ...(b || {}), meta: Object.keys(meta).length ? meta : undefined }; }));
+  return { ...p, glyphs: bareOf.get(p.glyphs) };
+};
+
+/**
+ * For putting the designs that are on (`steps`) on glyphs a few at a time: `put(gids)` gives [number, glyph] of those
+ * that change. All are worked out from the drawings of the font as it is at the start. `p` must be a font as drawn
+ * (no headline styles): see `withDesigns`.
+ */
+export const designMaker = (p, steps) => {
+  const bare = drawnBefore(p); const font = fontContext(p, bare);
+  return (gids) => gids.flatMap((gid) => {
+    const g = p.glyphs[gid]; if (!g || g.removed) return [];
+    const stale = !!g.meta?.designed && !designedBase(g); const base = designedBase(g) || { contours: g.contours, advance: g.advance }; const strip = () => { const { designed: _, ...meta } = g.meta || {}; return Object.keys(meta).length ? meta : undefined; };
+    const back = () => (g.meta?.designed ? [[gid, stale ? { ...g, meta: strip() } : { ...g, contours: base.contours, advance: base.advance, edited: true, instructions: null, vars: null, meta: strip() }]] : []);
+    if (!drawable(g, gid)) return back();
+    const script = scriptOfGlyph(p, g, font.main); const mine = steps.filter(x => applies(x.design, g, script)); if (!mine.length) return back();
+    const out = designed(base.contours, base.advance, mine, glyphContext(font, g, script, gid), { p: bare, g: { ...bare.glyphs[gid], contours: base.contours } });
+    if (same(out.contours, base.contours) && out.advance === base.advance) return back();
+    if (g.meta?.designed && !stale && same(out.contours, g.contours) && out.advance === g.advance) return [];
+    return [[gid, { ...g, contours: out.contours, advance: out.advance, edited: true, instructions: null, vars: null, meta: { ...g.meta, designed: { base: base.contours, adv: base.advance, made: out.advance, key: keyOf(out.contours), at: [out.contours[0][0].x, out.contours[0][0].y] } } }]];
+  });
+};
+
+// --- guides and notes of guided settings ------------------------------------------------------------
+
+const guideId = (id, key) => `design-${id}-${key}`;
+const withGuided = (p, on) => {
+  const d0 = sourceOf(p); const kept = (d0.guides || []).filter(g => !String(g.id).startsWith('design-')); const font = fontContext(p, drawnBefore(p)); const made = []; let hands = {};
+  DESIGNS.forEach((d) => {
+    if (d.how !== 'guided' || !on[d.id]) return; const script = scriptsOf(p).find(id => fits(d, id)) || font.main; const s = cleanSettings(d, on[d.id]); const c = { ...font, script };
+    (d.guide?.(s, c) || []).forEach(g => made.push({ id: guideId(d.id, g.key), y: r(g.y), name: g.name, locked: true }));
+    if (d.note) hands = { ...hands, ...(d.note(s, c).hands || {}) };
+  });
+  const before = d0.settings || {}; const { hands: _, ...rest } = before; const settings = { ...rest, ...(Object.keys(hands).length ? { hands } : {}) };
+  return { ...p, design: { ...d0, guides: [...kept, ...made], settings } };
+};
+
+// --- glyphs that a design makes -----------------------------------------------------------------------
+
+const formSets = () => Object.values(CYRL_FORMS);
+const isForm = (x) => x.kind === 'sub' && formSets().some(set => x.feature === set.feature && x.input.length === 1 && x.output === `${x.input[0]}.${set.suffix}`);
+const makeForms = (p, s) => {
+  const set = CYRL_FORMS[s.which] || CYRL_FORMS.bulgarian; let q = p; let made = 0; const rules = [];
+  [...new Set(set.letters)].forEach((ch) => {
+    const cp = ch.codePointAt(0); const gid = q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); if (gid < 0) return; const g = q.glyphs[gid]; const name = `${g.name}.${set.suffix}`;
+    if (!q.glyphs.some(x => !x.removed && x.name === name)) { q = addGlyph(q, { name, advance: g.advance, contours: g.contours.map(c => c.map(pt => ({ ...pt }))) }); made++; }
+    rules.push({ kind: 'sub', feature: set.feature, input: [g.name], output: name });
+  });
+  if (!rules.length) return { project: p, made: 0 };
+  return { project: { ...q, rules: [...(q.rules || []).filter(x => !isForm(x)), ...rules] }, made };
+};
+/** Take away what the making design made: its rules, and the copies nobody redrew (a form somebody redrew stays, as a glyph the font no longer switches to). */
+const unmake = (p) => {
+  const rules = (p.rules || []).filter(x => !isForm(x)); const byName = new Map(p.glyphs.filter(g => !g.removed).map(g => [g.name, g])); let gone = 0;
+  const glyphs = p.glyphs.map((g) => { if (g.removed) return g; const set = formSets().find(x => g.name.endsWith(`.${x.suffix}`)); if (!set) return g; const from = byName.get(g.name.slice(0, -set.suffix.length - 1)); if (!from || !same(from.contours, g.contours)) return g; gone++; return { ...g, removed: true }; });
+  return { ...p, glyphs: gone ? glyphs : p.glyphs, rules: rules.length === (p.rules || []).length ? p.rules : rules };
+};
+
+// --- putting designs on and taking them back --------------------------------------------------------
+
+const noted = (p, on) => { const d = sourceOf(p); const { designs: _, ...rest } = d.settings || {}; return { ...p, design: { ...d, settings: { ...rest, ...(Object.keys(on).length ? { designs: on } : {}) } } }; };
+/** A font with a design noted as on (with these settings) or off (`settings` null); no glyph is touched. */
+export const noteDesign = (p, id, settings) => { const d = DESIGN_BY_ID[id]; const now = sourceOf(p).settings?.designs || {}; const { [id]: _, ...rest } = now; return noted(p, settings && d ? { ...rest, [id]: cleanSettings(d, settings, profileOf(mainScriptOf(p), kindOf(p, mainScriptOf(p))).pen) } : rest); };
+/**
+ * `p` with the outline designs that are on put on every glyph they are for (again from the drawings).
+ * `ready`: glyphs worked out beforehand (a Map of number → glyph, or null for one that stays), see `designMaker`.
+ * @returns {{ project, changed }}
+ */
+export const withDesigns = (p, gids = null, ready = null) => toolOnDrawings(p, (d) => {
+  const all = gids || d.glyphs.map((_, i) => i); const done = [...(ready ? [...ready].filter(([i, g]) => g && d.glyphs[i]) : []), ...designMaker(d, designsOn(d))(ready ? all.filter(i => !ready.has(i)) : all)]; if (!done.length) return { project: d, changed: 0 };
+  const glyphs = d.glyphs.slice(); done.forEach(([i, g]) => { glyphs[i] = g; }); return { project: { ...d, glyphs }, changed: done.length };
+});
+/**
+ * Switch a design on with these settings (or change its settings), across the font.
+ * @returns {{ project, changed: number, made?: number }} changed: glyphs redrawn
+ */
+export const useDesign = (p, id, settings = {}, ready = null) => {
+  const d = DESIGN_BY_ID[id]; if (!d || d.how === 'link') return { project: p, changed: 0 };
+  const on = { ...(sourceOf(p).settings?.designs || {}), [id]: cleanSettings(d, settings, profileOf(mainScriptOf(p), kindOf(p, mainScriptOf(p))).pen) }; const q = noted(p, on);
+  if (d.how === 'guided') return { project: withGuided(q, on), changed: 0, guided: true };
+  if (d.how === 'make') { const res = makeForms(unmake(q), on[id]); return { project: res.project, changed: 0, made: res.made }; }
+  const res = withDesigns(q, null, ready); return { project: res.project, changed: res.changed };
+};
+/** Take one design back: the others stay on, made again from the drawings. @returns {{ project, changed }} */
+export const dropDesign = (p, id, ready = null) => {
+  const now = sourceOf(p).settings?.designs || {}; if (!now[id]) return { project: p, changed: 0 };
+  const { [id]: _, ...on } = now; const d = DESIGN_BY_ID[id]; const q = noted(p, on);
+  if (d?.how === 'guided') return { project: withGuided(q, on), changed: 0 };
+  if (d?.how === 'make') return { project: unmake(q), changed: 0 };
+  return withDesigns(q, null, ready);
+};
+/** Every design taken back: the font as it was drawn. */
+export const dropAllDesigns = (p, ready = null) => { const now = sourceOf(p).settings?.designs || {}; if (!Object.keys(now).length) return { project: p, changed: 0 }; let q = withGuided(noted(p, {}), {}); if (now['cyrl-forms']) q = unmake(q); return withDesigns(q, null, ready); };
+
+/** The guides a guided setting would lay with these settings: [{ key, y, name }]. */
+export const guidesOfDesign = (p, id, settings, script = null) => { const d = DESIGN_BY_ID[id]; if (d?.how !== 'guided') return []; const font = fontContext(p, drawnBefore(p)); return (d.guide?.(cleanSettings(d, settings), { ...font, script: script || scriptsOf(p).find(x => fits(d, x)) || font.main }) || []).map(g => ({ ...g, y: r(g.y) })); };
+/** The lines of a font's script with the guides of its guided settings, for a small picture: [{ y, name, own }]. */
+export const linesWithGuides = (p, id) => {
+  const profile = profileOf(id, kindOf(p, id)); const m = metricsIn(p, headlineBand(drawnBefore(p))?.hi ?? null);
+  const own = (sourceOf(p).guides || []).filter(g => String(g.id).startsWith('design-') && g.y !== undefined).map(g => ({ y: g.y, name: g.name, own: true }));
+  return [...linesOf(profile, id === mainScriptOf(p) ? m : null, p.upm), ...own].sort((a, b) => b.y - a.y);
+};
+/** Whether a letter was drawn with the brush, so that another pen can write it again. */
+export const hasStrokes = (g) => livePieces(g).some(x => x.item.kind === 'stroke');
+/** Whether a letter of a font can show what a design does (for choosing sample letters). */
+export const showsDesign = (p, g, id, script = null) => { const d = DESIGN_BY_ID[id]; if (!d || !drawable(g, 1)) return false; const own = scriptOfGlyph(p, g, mainScriptOf(p)); return applies(d, g, own) && (!script || own === script) && (d.how !== 'pen' || hasStrokes(g)); };
