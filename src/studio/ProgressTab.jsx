@@ -22,6 +22,7 @@ import { isVariable, hasInk } from '../fontlab/engine/project';
 import { formsToDraw, undrawnChars } from './exportTools';
 import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { Grid3x3 } from 'lucide-react';
+import PageWhat from './PageWhat';
 
 const Bar = ({ done, total }) => (
   <div className="h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
@@ -194,6 +195,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
         <header>
           <h1 className="text-lg font-semibold text-gray-900 dark:text-white">{doc.name}</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400"><span data-count="drawn">{drawnText(tally)}</span>{tally.empty ? ` · ${tally.empty.toLocaleString()} to draw` : ''} · {project.upm} units per em{doc.sourceName ? ` · from ${doc.sourceName}` : ''}</p>
+          <PageWhat page="progress" className="-ml-2" />
         </header>
 
         <section className="rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50/60 dark:bg-brand-950/40 p-4 flex items-center gap-4">

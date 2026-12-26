@@ -11,6 +11,7 @@ import { loadProject } from '../fontlab/projectStore';
 import useProjectDoc, { parseCff } from './useProjectDoc';
 import StudioHome from './StudioHome';
 import StudioEditor from './StudioEditor';
+import StudioTour from './StudioTour';
 import { trail } from './trail';
 
 const NewFontWizard = lazy(() => import('./NewFontWizard'));
@@ -193,6 +194,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     return <>
       <StudioEditor key={doc.seat || docKey} docApi={api} place={place?.doc === docKey ? place : null} openAt={openAt?.doc === doc.id ? openAt : null} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} onChrome={onChrome} darkMode={darkMode} onToggleDark={onToggleDark} />
       {leaving && <LeaveDialog leaving={leaving} />}
+      <StudioTour />
     </>;
   }
   const back = () => { if (!trail.back()) setScreen(null); };

@@ -23,6 +23,7 @@ import { pagesFor, scriptOfGroup } from './scriptTools';
 import { typingIn } from './commands';
 import { whenIdle } from './useProjectDoc';
 import { dialogOpen, onlyClicked } from './tools';
+import PageWhat from './PageWhat';
 
 const CAPTIONS = [
   { value: 'char', label: 'Character' }, { value: 'name', label: 'Name' }, { value: 'unicode', label: 'Code point' },
@@ -57,7 +58,7 @@ const SidebarRow = ({ label, count, total, title, active, onClick, swatch, inden
     className={cn('w-full flex items-center gap-2 pr-2 py-1 rounded-md text-left text-[13px]', indent ? 'pl-5' : 'pl-2', active ? 'bg-brand-100 text-brand-900 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
     {swatch && <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: swatch }} />}
     <span className="flex-1 truncate">{label}</span>
-    {count !== undefined && <span className={cn('text-[11px] tabular-nums whitespace-nowrap', total !== undefined && count >= total ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')}>{count.toLocaleString()}{total !== undefined ? `/${total.toLocaleString()}` : ''}</span>}
+    {count !== undefined && <span className={cn('text-[11px] tabular-nums whitespace-nowrap', active ? 'text-brand-900 dark:text-white' : total !== undefined && count >= total ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')}>{count.toLocaleString()}{total !== undefined ? `/${total.toLocaleString()}` : ''}</span>}
   </button>
 );
 
@@ -312,6 +313,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     <div className="h-full flex min-h-0">
       {sidebar && (
         <aside className="hidden md:block w-56 shrink-0 border-r border-gray-200 dark:border-gray-800 overflow-y-auto custom-scrollbar p-2 bg-gray-50/60 dark:bg-gray-950/40" aria-label="Glyph groups">
+          <PageWhat page="font" className="mb-1" />
           {sideGroup('', groups.main)}
           {sideGroup('Scripts', groups.scripts)}
           {sideGroup('Sections', groups.sections)}

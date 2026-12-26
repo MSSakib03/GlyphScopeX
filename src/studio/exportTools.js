@@ -4,6 +4,7 @@ import { openProject, familyName } from '../fontlab/engine/project';
 import { clearGlyphs } from '../fontlab/engine/edits';
 import { copiedForms } from '../fontlab/engine/conjuncts';
 import { needsDrawing } from '../fontlab/engine/drawn';
+import { shapeMark } from '../fontlab/engine/counts';
 import { sameOutline } from './commands';
 
 /** Characters the font has a glyph for and no drawing: text set in it would show a gap there. */
@@ -22,6 +23,10 @@ const FORM_NAMES = { reph: 'reph', below: 'below form', post: 'form after the le
 const BANGLA = { '2480 reph': 'reph', '2480 below': 'ra-phala', '2479 post': 'ya-phala' };
 /** Forms that are still the shrunken copy of their letter: { gid, label: 'র: reph' }. */
 export const formsToDraw = (p) => copiedForms(p).map(f => ({ ...f, label: `${String.fromCodePoint(f.cp)}: ${BANGLA[`${f.cp} ${f.suffix}`] || FORM_NAMES[f.suffix]}` }));
+
+const BEGUN_FORMS = /\.(init|medi|fina|less)$/;
+/** Forms of a letter that were begun for the font maker and are still as they were made: joining forms, Thai letters without the foot. [{ gid, name }] */
+export const beginningsLeft = (p) => p.glyphs.flatMap((g, gid) => (!g.removed && BEGUN_FORMS.test(g.name) && g.meta?.begun && g.meta.begun === shapeMark(g.contours) ? [{ gid, name: g.name }] : []));
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 /** Whether an opened font was changed and still has the name it came with. `original` is the file it came from. */

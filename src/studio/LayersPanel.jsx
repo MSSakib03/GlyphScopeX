@@ -22,6 +22,7 @@ import { editLayer, glyphsNamed, layerInHand, oneLayer, ownOf, pictureInHand } f
 import NumberField from './NumberField';
 import { Panel, IconBtn, Popover } from './ui';
 import { Shape } from './ElementsPanel';
+import VersionsPanel from './VersionsPanel';
 
 // (a finger: rows and buttons at least 40 px high. The class names are written out in full, so that they are found when the styles are made)
 const ROW = `h-8 [@media(pointer:coarse)]:h-10`;
@@ -196,6 +197,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
   );
 
   return (
+    <>
     <Panel id="layers" title="Layers" summary={plural(shownRows.length, 'layer')}>
       <ul className="-mx-1.5" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrop(null); }}>
         {shownRows.map((l) => {
@@ -230,7 +232,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
                     {l.kind === 'ink' && l.mode === 'keep' && <span title={t('Only where it lies over the layers below')} className="shrink-0 px-1 rounded text-[10px] leading-4 bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">{t('Overlap')}</span>}
                     {l.kind === 'ink' && !l.out && <span title={t('Left out of the font')} className="shrink-0 px-1 rounded text-[10px] leading-4 bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">{t('Not in font')}</span>}
                     {l.kind === 'sketch' && l.name !== 'Sketch' && <span title={t('To look at and draw over: not in the font')} className="shrink-0 text-[10px] text-gray-400 dark:text-gray-500">{t('sketch')}</span>}
-                    {count > 0 && l.kind !== 'picture' && !(l.kind === 'ink' && (l.mode !== 'add' || !l.out)) && <span title={plural(count, 'shape')} className="ml-auto shrink-0 pr-0.5 text-[10px] tabular-nums text-gray-400 dark:text-gray-500">{count}</span>}
+                    {count > 0 && l.kind !== 'picture' && !(l.kind === 'ink' && (l.mode !== 'add' || !l.out)) && <span title={plural(count, 'shape')} className="ml-auto shrink-0 pr-0.5 text-[10px] tabular-nums text-gray-600 dark:text-gray-300">{count}</span>}
                   </button>
                 )}
                 <IconBtn icon={l.hide ? EyeOff : Eye} label={t(l.hide ? 'Show {name}' : 'Hide {name}', { name: l.name })} onClick={() => { set(l, { hide: !l.hide }, l.hide ? t('Showed a layer') : t('Hid a layer')); if (!l.hide) setPointSel(new Set()); }} className={cn(BTN, !l.hide && 'text-gray-400 dark:text-gray-500')} size={14} />
@@ -296,6 +298,8 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
         ); })}
       </div>
     </Panel>
+    <VersionsPanel key={current} project={project} apply={apply} current={current} master={master} />
+    </>
   );
 };
 

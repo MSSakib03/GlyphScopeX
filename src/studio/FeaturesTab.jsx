@@ -2,7 +2,7 @@
 // chosen on the left: rules, feature code, classes, marks, glyph classes and carets, the shaping
 // trace and the shaping test (clusters of every virama script, joining forms).
 
-import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import React, { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Check, Download, RotateCcw, AlertTriangle, Plus, Trash2, Play } from 'lucide-react';
 import { Button } from '../components/UIComponents';
@@ -29,7 +29,9 @@ const Thumb = ({ project, gid, size, title }) => (gid < 0 ? null : (
 ));
 import { useT } from '../fontlab/i18n';
 import { fieldCls, labelCls } from './styles';
+import { useSlices } from './windowed';
 import { oneCode } from '../editor/glyphSearch';
+import PageWhat from './PageWhat';
 
 const RulesMode = lazy(() => import('../fontlab/RulesMode'));
 const AnchorsMode = lazy(() => import('../fontlab/AnchorsMode'));
@@ -231,6 +233,24 @@ const GlyphClassesPage = ({ project, apply }) => {
 // ---------------------------------------------------------------------------
 // Shaping trace
 // ---------------------------------------------------------------------------
+/** One step of the trace. It keeps its drawing while the others come, a slice at a time. */
+const TraceStep = memo(({ s, names }) => (
+  <li className="flex items-start gap-3 rounded-lg bg-gray-50 dark:bg-gray-950 px-2 py-1.5">
+    <span className="w-28 shrink-0 text-gray-500 dark:text-gray-400">{s.table ? `${s.table} ${s.feature ? `‘${s.feature}’` : ''} lookup ${s.lookup}` : 'Start (character map)'}</span>
+    <span className="flex flex-wrap gap-1 font-mono">{s.glyphs.map((x, j) => <span key={j} className={cn('px-1 rounded', s.changed.includes(j) ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200' : 'text-gray-700 dark:text-gray-300')}>{names[x.g] || `#${x.g}`}{s.table === 'GPOS' && (x.dx || x.dy) ? ` (${x.dx || 0},${x.dy || 0})` : ''}</span>)}</span>
+  </li>
+));
+TraceStep.displayName = 'TraceStep';
+/** The steps of one trace: the first few at once, the others while the page stays free (a long text has dozens of steps of dozens of glyphs). */
+export const TraceSteps = ({ steps, names }) => {
+  const n = useSlices(steps.length, 6);
+  return (
+    <ol className="space-y-1.5 text-xs" aria-busy={n < steps.length}>
+      {steps.slice(0, n).map((s, i) => <TraceStep key={i} s={s} names={names} />)}
+      {n < steps.length && <li className="px-2 text-gray-500 dark:text-gray-400" role="status">{`${plural(steps.length - n, 'more step')}…`}</li>}
+    </ol>
+  );
+};
 const TracePage = ({ project, buffer, family }) => {
   const [text, setText] = useState(() => SCRIPT_BY_ID[mainScriptOf(project)]?.sample || 'office fig');
   const [features, setFeatures] = useState('');
@@ -240,10 +260,11 @@ const TracePage = ({ project, buffer, family }) => {
   useEffect(() => {
     if (!buffer || !text) return undefined;
     let live = true;
-    getHarfBuzz().then(hb => { if (live) { try { setTrace(traceShape(hb, buffer, text, { features })); setError(null); } catch (err) { setError(err.message); } } }).catch(err => live && setError(err.message));
-    return () => { live = false; };
+    // (after a pause in the typing: every key would else shape the whole text and draw every step again)
+    const timer = setTimeout(() => { getHarfBuzz().then(hb => { if (live) { try { setTrace({ steps: traceShape(hb, buffer, text, { features }).steps, of: `${text}\n${features}` }); setError(null); } catch (err) { setError(err.message); } } }).catch(err => live && setError(err.message)); }, 140);
+    return () => { live = false; clearTimeout(timer); };
   }, [buffer, text, features]);
-  const nameOf = (g) => project.glyphs[g]?.name || `#${g}`;
+  const names = useMemo(() => project.glyphs.map(g => g.name), [project.glyphs]);
   return (
     <Card title="Shaping trace" text="What happens to a piece of text, rule by rule: which lookup changed which glyphs. Use it to find why a conjunct or ligature doesn’t form.">
       <div className="grid sm:grid-cols-[1fr,14rem] gap-2">
@@ -251,16 +272,7 @@ const TracePage = ({ project, buffer, family }) => {
         <input value={features} onChange={(e) => setFeatures(e.target.value)} placeholder="Features: -liga +ss01" aria-label="Features" className={fieldCls} />
       </div>
       {error && <p className="text-xs text-red-600">{error}</p>}
-      {trace && buffer && text && (
-        <ol className="space-y-1.5 text-xs">
-          {trace.steps.map((s, i) => (
-            <li key={i} className="flex items-start gap-3 rounded-lg bg-gray-50 dark:bg-gray-950 px-2 py-1.5">
-              <span className="w-28 shrink-0 text-gray-500 dark:text-gray-400">{s.table ? `${s.table} ${s.feature ? `‘${s.feature}’` : ''} lookup ${s.lookup}` : 'Start (character map)'}</span>
-              <span className="flex flex-wrap gap-1 font-mono">{s.glyphs.map((x, j) => <span key={j} className={cn('px-1 rounded', s.changed.includes(j) ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200' : 'text-gray-700 dark:text-gray-300')}>{nameOf(x.g)}{s.table === 'GPOS' && (x.dx || x.dy) ? ` (${x.dx || 0},${x.dy || 0})` : ''}</span>)}</span>
-            </li>
-          ))}
-        </ol>
-      )}
+      {trace && buffer && text && <TraceSteps key={trace.of} steps={trace.steps} names={names} />}
     </Card>
   );
 };
@@ -359,6 +371,7 @@ const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], on
   return (
     <div className="h-full flex min-h-0">
       <nav aria-label="Features pages" className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block">
+        <PageWhat page="features" className="mb-1" />
         {PAGES.map(p => (
           <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
             className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
@@ -368,6 +381,7 @@ const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], on
         ))}
       </nav>
       <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
+        <PageWhat page="features" className="sm:hidden mb-1 -ml-2" />
         <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Features page" className={cn(fieldCls, 'sm:hidden mb-3')}>
           {PAGES.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
         </select>
