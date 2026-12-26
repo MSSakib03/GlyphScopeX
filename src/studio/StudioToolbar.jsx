@@ -130,12 +130,13 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
   const groups = groupsOf(!!onConjuncts);
   const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse) and (min-height: 481px)').matches; // (there a button is 40 px wide: .touch-40)
   const fit = fitToolbar(room, groups, { names: names && !low, from: tight.room === room ? tight.at : 0, ...(coarse ? { icon: 42 } : {}) });
-  const bareMore = fit.width > room; // (the last level and still too wide: "More" loses its word)
+  const bareMore = fit.width > room || !!fit.bare; // (too wide with its word, or the word made room for one more tool: "More" is an icon)
   useLayoutEffect(() => { const el = centre.current; if (el && room > 0 && el.scrollWidth > el.clientWidth + 1 && fit.at < levels().length - 1) setTight({ room, at: fit.at + 1 }); }, [room, fit.at, groups.length]); // eslint-disable-line react-hooks/set-state-in-effect -- (what was drawn is measured: a row found too wide takes the next level)
   const pick = (x) => { if (x.id === 'text') onText(); else if (x.id === 'conjuncts') onConjuncts(); else if (LINE.has(x.id)) onMode(x.id); else onTool(x.id); };
-  const open = groups.filter(g => !fit.more.includes(g.id)); const folded = groups.filter(g => fit.more.includes(g.id)).flatMap(g => g.items);
+  // (a folded group may still have its most used tools in the open, where the row had room left: fit.extra)
+  const open = groups.map(g => (fit.more.includes(g.id) ? { ...g, items: g.items.filter(x => fit.extra.includes(x.id)) } : g)).filter(g => g.items.length); const folded = groups.filter(g => fit.more.includes(g.id)).flatMap(g => g.items).filter(x => !fit.extra.includes(x.id));
   const inMore = folded.find(x => x.id === active); const changed = changedAids(display, tool);
-  const divider = <span aria-hidden className="shrink-0 w-px h-6 mx-1 bg-gray-200 dark:bg-gray-700" />;
+  const divider = <span aria-hidden className="shrink-0 w-px h-6 mx-[3px] bg-gray-200 dark:bg-gray-700" />;
   const view = (
     <Popover key="show" align="right" className="w-[22rem] py-1" menu={t('What the canvas shows')} button={({ toggle, aria }) => (
       <ToolBtn item={SHOW} names={fit.names === true} on={false} onClick={toggle} {...aria} disabled={!inText || !onDisplay} extra={changed > 0 ? <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand-600 dark:bg-brand-500 text-white text-[9px] leading-[14px] font-semibold text-center">{changed}</span> : null} />

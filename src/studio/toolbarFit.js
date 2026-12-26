@@ -20,14 +20,18 @@ export const LAYOUT = [
 /** The order the groups fold into "More": the ones used least first. The brushes and "View" always stay. */
 export const FOLD = ['view', 'change', 'image', 'cut', 'shape', 'pen', 'line', 'rulers', 'pick'];
 
+/** The tools used most, from the first on: where a folded row has room left, these stand in the open one by one, out of their folded groups. */
+export const MOST = ['points', 'select', 'pen', 'ruler', 'rect', 'ellipse', 'text', 'space', 'knife', 'scale', 'hand', 'zoom'];
+
 /** The groups that keep their names one step longer than the rest. */
 export const MAIN = ['pick', 'paint'];
 /** Does a group show names at a level? */
 export const namedAt = (level, id) => level.names === true || (level.names === 'main' && MAIN.includes(id));
 
 export const ICON = 34; // a button with its icon only, with the gap after it
-export const DIVIDER = 11; // the thin line between two groups
+export const DIVIDER = 9; // the thin line between two groups, with the room at its sides
 export const MORE = 72; // the "More" button
+export const MORE_BARE = 40; // the same without its word: taken before one more group is folded away
 /** The width of a button with its name under the icon (10 px letters), with the gap after it. */
 export const named = (name) => Math.max(48, Math.round(String(name).length * 5.3) + 13) + 2;
 
@@ -48,12 +52,33 @@ export const widthOf = (level, groups, { icon = ICON, more = MORE } = {}) => {
 /**
  * The level for a width: the first that fits; the last when none does.
  * @param o  { icon, more: the widths of a button and of "More" where they are not the usual (a touch screen: 42 px buttons); names: false keeps the names off whatever the room; from: begin at this level (the toolbar found that one too wide when it measured itself) }
- * @returns {{ at: number, names: true | 'main' | false, more: string[], width: number }}
+ * @returns {{ at: number, names: true | 'main' | false, more: string[], width: number, bare?: true, extra: string[] }} bare: it fits with "More" as an icon only (`width` is with the word);
+ *   extra: tools of the folded groups that stand in the open all the same, because the row had room left for them
  */
+/** The tools of folded groups that fit into `spare` px, the most used first; a group's first tool brings its dividing line. */
+const fillWith = (spare, level, groups, icon) => {
+  const out = []; let left = spare;
+  for (const id of MOST) {
+    const g = groups.find(x => level.more.includes(x.id) && x.items.some(it => it.id === id)); if (!g) continue;
+    const cost = icon + (g.items.some(it => out.includes(it.id)) ? 0 : DIVIDER); if (cost > left) break;
+    out.push(id); left -= cost;
+  }
+  return out;
+};
+const filled = (fit, width, groups, icon, more) => {
+  if (!fit.more.length || fit.names !== false) return { ...fit, extra: [] };
+  const worded = fit.bare ? [] : fillWith(width - fit.width, fit, groups, icon); const bare = fillWith(width - fit.width + (more - MORE_BARE), fit, groups, icon);
+  // ("More" keeps its word unless one more tool can stand in the open without it)
+  return bare.length > worded.length ? { ...fit, bare: true, extra: bare } : { ...fit, extra: worded };
+};
 export const fitToolbar = (width, groups, { names = true, from = 0, fold = FOLD, icon = ICON, more = MORE } = {}) => {
   const all = levels(fold); const first = Math.max(names ? 0 : 2, Math.min(from, all.length - 1));
-  for (let at = first; at < all.length; at++) { const need = widthOf(all[at], groups, { icon, more }); if (need <= width || at === all.length - 1) return { at, ...all[at], width: need }; }
-  return { at: all.length - 1, ...all[all.length - 1], width: widthOf(all[all.length - 1], groups, { icon, more }) };
+  for (let at = first; at < all.length; at++) {
+    const need = widthOf(all[at], groups, { icon, more }); if (need <= width || at === all.length - 1) return filled({ at, ...all[at], width: need }, width, groups, icon, more);
+    // (a "More" without its word hides fewer tools than the next level would)
+    if (all[at].more.length && need - (more - MORE_BARE) <= width) return { at, ...all[at], width: need, bare: true, extra: [] };
+  }
+  return { at: all.length - 1, ...all[all.length - 1], width: widthOf(all[all.length - 1], groups, { icon, more }), extra: [] };
 };
 
 /** On a phone: the tools one tap away in the strip at the foot of the drawing; the rest wait in the "More" sheet. */

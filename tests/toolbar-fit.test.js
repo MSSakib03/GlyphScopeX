@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DIVIDER, FOLD, ICON, LAYOUT, MAIN, MORE, PHONE_STRIP, fitToolbar, levels, named, namedAt, stripButton, widthOf } from '../src/studio/toolbarFit.js';
+import { DIVIDER, FOLD, ICON, LAYOUT, MAIN, MORE, MORE_BARE, PHONE_STRIP, fitToolbar, levels, named, namedAt, stripButton, widthOf } from '../src/studio/toolbarFit.js';
 import { TOOLS, LINE_TOOLS } from '../src/studio/tools.js';
 import { VIEW_AIDS, aidOn, changedAids, chipsOf } from '../src/studio/viewAids.js';
 
@@ -24,9 +24,10 @@ describe('the toolbar by its width', () => {
     const none = fitToolbar(widthOf(levels()[2], groups), groups); expect(none).toMatchObject({ at: 2, names: false, more: [] }); expect(count(none)).toBe(27);
   });
   it('still less: the groups used least fold into More, one after another, and the brushes never', () => {
-    const w1366 = fitToolbar(986, groups); expect(w1366.names).toBe(false); expect(w1366.more[0]).toBe('view'); expect(count(w1366)).toBeGreaterThanOrEqual(22);
+    const w1366 = fitToolbar(986, groups); expect(w1366.names).toBe(false); expect(w1366.more).toEqual(['view']); expect(w1366.bare).toBe(true); expect(count(w1366)).toBe(25); // (with the conjuncts tool: only Hand and Zoom wait, behind a More without its word)
+    const latin = groups.map(g => ({ ...g, items: g.items.filter(x => x.id !== 'conjuncts') })); expect(fitToolbar(986, latin)).toMatchObject({ at: 2, more: [] }); // (without it every tool stands in the open at 1366)
     const w1280 = fitToolbar(900, groups); expect(count(w1280)).toBeGreaterThanOrEqual(20); const w1024 = fitToolbar(644, groups); expect(count(w1024)).toBeGreaterThanOrEqual(14); expect(w1024.more).not.toContain('rulers');
-    let last = 28; for (let w = 2200; w >= 200; w -= 20) { const f = fitToolbar(w, groups); expect(count(f)).toBeLessThanOrEqual(last); last = count(f); if (f.at < levels().length - 1) expect(f.width).toBeLessThanOrEqual(w); expect(f.more).toEqual(FOLD.slice(0, f.more.length)); }
+    let last = 28; for (let w = 2200; w >= 200; w -= 20) { const f = fitToolbar(w, groups); expect(count(f)).toBeLessThanOrEqual(last); last = count(f); if (f.at < levels().length - 1) expect(f.width - (f.bare ? MORE - MORE_BARE : 0)).toBeLessThanOrEqual(w); expect(f.more).toEqual(FOLD.slice(0, f.more.length)); }
     const least = fitToolbar(100, groups); expect(least.at).toBe(levels().length - 1); expect(groups.filter(g => !least.more.includes(g.id)).map(g => g.id)).toEqual(['paint', 'show']);
   });
   it('the width of a level: buttons, a thin line between groups, and More when something is folded', () => {
@@ -34,8 +35,14 @@ describe('the toolbar by its width', () => {
     expect(widthOf({ names: false, more: [] }, two)).toBe(3 * ICON + DIVIDER); expect(widthOf({ names: false, more: ['b'] }, two)).toBe(2 * ICON + MORE + DIVIDER);
     expect(widthOf({ names: true, more: [] }, two)).toBe(named('Brush') + named('Rectangle') + named('Hand') + DIVIDER); expect(named('Pen')).toBe(50); expect(named('Rectangle')).toBeGreaterThan(named('Brush'));
   });
+  it('a folded row with room left takes the most used tools out of More, one by one', () => {
+    const tablet = fitToolbar(384, groups, { icon: 42 }); expect(tablet.more).toContain('pick'); expect(tablet.extra).toEqual(['points', 'select']); expect(tablet.bare).toBe(true); // (a tablet of 820 px: Contour and Select stand beside the brushes)
+    const used = (f, icon) => widthOf(f, groups, { icon }) - (f.bare ? MORE - MORE_BARE : 0) + f.extra.length * icon + new Set(f.extra.map(id => groups.find(g => g.items.some(x => x.id === id)).id)).size * DIVIDER;
+    for (let w = 250; w <= 1100; w += 7) for (const icon of [34, 42]) { const f = fitToolbar(w, groups, { icon }); if (f.at < levels().length - 1 || f.extra.length) expect(used(f, icon)).toBeLessThanOrEqual(w); f.extra.forEach(id => expect(f.more).toContain(groups.find(g => g.items.some(x => x.id === id)).id)); }
+    expect(fitToolbar(3000, groups).extra).toEqual([]);
+  });
   it('a touch screen has wider buttons: fewer stand in the open in the same room', () => {
-    const mouse = fitToolbar(700, groups); const finger = fitToolbar(700, groups, { icon: 42 }); expect(count(finger)).toBeLessThan(count(mouse)); expect(finger.width).toBeLessThanOrEqual(700);
+    const mouse = fitToolbar(700, groups); const finger = fitToolbar(700, groups, { icon: 42 }); expect(count(finger)).toBeLessThan(count(mouse)); expect(finger.width - (finger.bare ? MORE - MORE_BARE : 0)).toBeLessThanOrEqual(700);
     expect(fitToolbar(300, groups, { icon: 42 }).more).toContain('pick');
   });
   it('names switched off, or a level found too wide when measured: it begins further on', () => {
