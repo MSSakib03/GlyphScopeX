@@ -2,10 +2,14 @@
 // it. It follows the tool, the mode and the page, so there is nothing to look up.
 
 import React from 'react';
-import { CircleHelp, X } from 'lucide-react';
+import { CircleHelp, Compass, Search, X } from 'lucide-react';
 import { IconBtn, Kbd } from './ui';
 import { keyText, showKeys } from './commands';
 import { TOOLS, LINE_TOOLS, PAGE_HELP, EVERYWHERE } from './tools';
+import { openHelpSearch } from './helpList';
+import { startTour } from './tour';
+
+const more = 'w-full flex items-center gap-2 h-8 [@media(pointer:coarse)]:h-10 px-2 rounded-md text-[12px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500';
 
 const Rows = ({ rows }) => (
   <dl className="space-y-2">
@@ -28,6 +32,10 @@ const HelpPanel = ({ page, tool, mode, onClose }) => {
           <span className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{it.name}</span>{it.keys && <Kbd>{showKeys(it.keys)}</Kbd>}</div>
         <p className="text-[13px] leading-snug text-gray-700 dark:text-gray-200">{keyText(it.about)}</p>
         {it.how.length > 0 && <Rows rows={it.how} />}
+        <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-0.5">
+          <button type="button" className={more} onClick={openHelpSearch}><Search size={14} aria-hidden="true" />Search all the help</button>
+          <button type="button" className={more} onClick={() => { if (window.innerWidth < 768) onClose(); startTour(); }}><Compass size={14} aria-hidden="true" />Take the tour of the Studio</button>
+        </div>
         {drawing && <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2"><h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">With every tool</h3><Rows rows={EVERYWHERE.filter(([act]) => !it.how.some(row => row[0] === act))} /></div>}
       </div>
     </aside>

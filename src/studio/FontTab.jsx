@@ -23,6 +23,7 @@ import { pagesFor, scriptOfGroup } from './scriptTools';
 import { typingIn } from './commands';
 import { whenIdle } from './useProjectDoc';
 import { dialogOpen, onlyClicked } from './tools';
+import PageWhat from './PageWhat';
 
 const CAPTIONS = [
   { value: 'char', label: 'Character' }, { value: 'name', label: 'Name' }, { value: 'unicode', label: 'Code point' },
@@ -312,6 +313,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     <div className="h-full flex min-h-0">
       {sidebar && (
         <aside className="hidden md:block w-56 shrink-0 border-r border-gray-200 dark:border-gray-800 overflow-y-auto custom-scrollbar p-2 bg-gray-50/60 dark:bg-gray-950/40" aria-label="Glyph groups">
+          <PageWhat page="font" className="mb-1" />
           {sideGroup('', groups.main)}
           {sideGroup('Scripts', groups.scripts)}
           {sideGroup('Sections', groups.sections)}

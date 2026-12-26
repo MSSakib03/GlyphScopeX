@@ -25,6 +25,7 @@ import KernProposals from './KernProposals';
 import { examplesOf, searchWord } from './glyphWords';
 import { classesBySide, exceptionTo, keepProposal, keepRow, keptProposal, pairsToCheck, proposalNote, proposalSig, proposalsFor, show, withoutGroups, wordGlyphs } from './kernPairs';
 import { sheetLetters } from './toolHelpers';
+import PageWhat from './PageWhat';
 
 const ROW = 44; // height of a row of the list: only the rows in view are drawn
 const LIST_MOST = 1e6; // of the font's own pairs: more would fill the memory
@@ -318,9 +319,9 @@ const KerningTab = (props) => {
   const wait = <div className="p-6 text-sm text-gray-500 dark:text-gray-400" aria-busy="true">{VIEWS.find(v => v[0] === view)?.[1]}…</div>;
   return (
     <div className="h-full min-h-0 flex flex-col">
-      <div role="tablist" aria-label="Spacing views" className="shrink-0 flex items-center gap-1 px-3 pt-2 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar">
+      <div className="shrink-0 flex items-center gap-1 px-3 pt-2 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar"><div role="tablist" aria-label="Spacing views" className="flex items-center gap-1">
         {VIEWS.map(([id, name, hint]) => <button key={id} type="button" role="tab" aria-selected={view === id} title={hint} onClick={() => pick(id)} className={cn('h-9 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 -mb-px border-b-2 text-xs font-medium whitespace-nowrap', view === id ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{name}</button>)}
-      </div>
+      </div><PageWhat page="kerning" side="right" className="ml-auto shrink-0 mb-1" /></div>
       <div className="flex-1 min-h-0">
         {!later ? wait : view === 'sides' ? <Suspense fallback={wait}><SidesPage project={props.project} apply={props.apply} onOpenGlyph={props.onOpenGlyph} /></Suspense> : view === 'hits' ? <Suspense fallback={wait}><CollisionsPage project={props.project} buffer={props.compiled?.buffer || null} texts={props.texts} onKernPair={kernPair} onShowText={props.onShowPair} /></Suspense> : <PairsView key={start.n} start={start.q} {...props} />}
       </div>

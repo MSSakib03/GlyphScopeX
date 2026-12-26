@@ -1,11 +1,13 @@
-// Ctrl+K: one box for every command, glyph and Studio page.
+// Ctrl+K: one box for every command, glyph and Studio page. "What does it do?" turns it into the help to search:
+// the same commands with what they are for, and the help of every tool and page.
 
 import { useT } from '../fontlab/i18n';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, CornerDownLeft } from 'lucide-react';
+import { Search, CornerDownLeft, CircleHelp } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { DialogPanel } from '../components/UIComponents';
-import { canRun, searchCommands, showKeys } from './commands';
+import { canRun, keyText, searchCommands, showKeys } from './commands';
+import { helpEntries, searchHelp, takeExplain } from './helpList';
 import { matches, oneCode } from '../editor/glyphSearch';
 import { charOf, hex } from '../fontlab/labUtils';
 
@@ -19,6 +21,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
   const [opener] = useState(() => (typeof document === 'undefined' ? null : document.activeElement));
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
+  const [explain, setExplain] = useState(takeExplain); // the help to search, instead of commands to run
   const inputRef = useRef(null);
   const listRef = useRef(null);
   useEffect(() => { inputRef.current?.focus(); }, []);
@@ -26,6 +29,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
   useEffect(() => { const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }; window.addEventListener('keydown', key, true); return () => window.removeEventListener('keydown', key, true); }, [onClose]);
 
   const results = useMemo(() => {
+    if (explain) return searchHelp(helpEntries(commands).map(e => ({ ...e, title: t(e.title), text: t(e.text) })), q).slice(0, 60).map(e => ({ kind: 'help', e, ok: e.c ? canRun(e.c, ctx) : null }));
     const cmds = searchCommands(commands.map(c => (c.label ? { ...c, names: [...(c.names || []), t(c.label)] } : c)), q).slice(0, 40).map(c => ({ kind: 'cmd', c, ok: canRun(c, ctx) }));
     const glyphs = [];
     if (project && q.trim()) {
@@ -36,12 +40,13 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
     // a lone character or glyph name: glyphs first
     const glyphFirst = q.trim() && ([...q.trim()].length === 1 || (project && oneCode(project, q) !== null) || /^[/\\]|^u\+/i.test(q.trim()));
     return glyphFirst ? [...glyphs, ...cmds] : [...cmds, ...glyphs];
-  }, [commands, ctx, project, q, t]);
+  }, [commands, ctx, project, q, t, explain]);
   useEffect(() => { listRef.current?.querySelector(`[data-i="${at}"]`)?.scrollIntoView({ block: 'nearest' }); }, [at]);
 
   const choose = (r) => {
     if (!r) return;
     if (r.kind === 'glyph') { onClose(); onGlyph(r.gid); return; }
+    if (r.kind === 'help') { if (!r.e.c || r.ok !== true) return; if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true }); onClose(); onRun(r.e.c); return; }
     if (r.ok !== true) return;
     if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
     onClose();
@@ -54,7 +59,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
         <div className="flex items-center gap-2 px-3 border-b border-gray-200 dark:border-gray-800">
           <Search size={16} className="text-gray-500 dark:text-gray-400" />
           <input
-            ref={inputRef} role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="palette-list" aria-activedescendant={results.length ? `palette-${at}` : undefined} aria-label="Find a command or glyph" value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }} placeholder="Type a command, a character or a glyph name…"
+            ref={inputRef} role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="palette-list" aria-activedescendant={results.length ? `palette-${at}` : undefined} aria-label={explain ? t('Search the help') : t('Find a command or glyph')} value={q} onChange={(e) => { const v = e.target.value; if (!explain && v.startsWith('?')) { setExplain(true); setQ(v.slice(1).trimStart()); } else setQ(v); setAt(0); }} placeholder={explain ? t('What do you want to do? Try: space, undo, bold…') : t('Type a command, a character or a glyph name…')}
             className="flex-1 h-11 bg-transparent text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none"
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') { e.preventDefault(); setAt(a => Math.min(results.length - 1, a + 1)); }
@@ -62,10 +67,28 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
               else if (e.key === 'Enter') { e.preventDefault(); choose(results[at]); }
             }}
           />
+          <button type="button" aria-pressed={explain} onClick={() => { setExplain(x => !x); setAt(0); inputRef.current?.focus(); }} title={t('Read what each command, tool and page is for (or type ? first)')}
+            className={cn('shrink-0 inline-flex items-center gap-1.5 h-8 [@media(pointer:coarse)]:h-10 px-2 rounded-md text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500', explain ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}><CircleHelp size={14} aria-hidden="true" />{t('What does it do?')}</button>
         </div>
         <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className="max-h-[55vh] overflow-y-auto custom-scrollbar py-1">
           {!results.length && <p className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">Nothing matches.</p>}
           {results.map((r, i) => {
+            if (r.kind === 'help') {
+              const { e, ok } = r; const open = i === at;
+              return (
+                <button key={e.id} id={`palette-${i}`} role="option" aria-selected={open} tabIndex={-1} data-i={i} data-help={e.kind} type="button" onClick={() => (open ? choose(r) : setAt(i))} onPointerMove={(ev) => { if (ev.pointerType === 'mouse') setAt(i); }}
+                  className={cn('w-full flex items-start gap-3 px-3 py-2 text-left text-sm', open ? 'bg-brand-50 dark:bg-gray-800' : '')}>
+                  <span className="w-[5.5rem] shrink-0 pt-0.5 text-[11px] text-gray-500 dark:text-gray-400">{t(e.where)}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-gray-900 dark:text-white">{e.title}</span>
+                    {e.text && <span className={cn('block text-[12px] leading-snug text-gray-600 dark:text-gray-300', !open && 'truncate')}>{keyText(e.text)}</span>}
+                    {open && e.how.length > 0 && <span className="block mt-1 space-y-0.5">{e.how.map(([act, does]) => <span key={act} className="block text-[12px] leading-snug text-gray-600 dark:text-gray-300"><span className="font-medium text-gray-900 dark:text-white">{keyText(t(act))}</span>: {keyText(t(does))}</span>)}</span>}
+                    {open && e.c && <span className="block mt-1 text-[11px] text-gray-500 dark:text-gray-400">{ok === true ? t('Enter does it now.') : typeof ok === 'string' ? ok : t('Not to be used just now.')}</span>}
+                  </span>
+                  {e.keys && <span className="shrink-0 pt-0.5 text-[11px] text-gray-500 dark:text-gray-400">{showKeys(e.keys)}</span>}
+                </button>
+              );
+            }
             if (r.kind === 'glyph') {
               const g = project.glyphs[r.gid];
               return (

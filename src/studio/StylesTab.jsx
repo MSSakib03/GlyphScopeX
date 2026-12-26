@@ -23,6 +23,7 @@ import { defaultHinting } from './hinting';
 import { parseCff } from './useProjectDoc';
 import { fieldCls, labelCls } from './styles';
 import { sampleFor } from './scriptTools';
+import PageWhat from './PageWhat';
 
 const SHOWN = WEIGHTS.filter(w => w.value >= 300);
 /** The weights offered: the usual ones, and a Thin or ExtraLight project's own. */
@@ -154,6 +155,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
         <header className="mb-4">
           <h1 className="text-lg font-semibold text-gray-900 dark:text-white">Bold, Italic and other weights</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400">Made from the letters you drew. Tick the styles you want and download them together; Word’s <b>B</b> and <i>I</i> buttons will find them.</p>
+          <PageWhat page="styles" className="-ml-2" />
           {now.weight !== 400 && ownOf('Regular') && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">You are in {styleName(project)}. New weights usually turn out better from Regular: <button type="button" className="underline text-brand-700 dark:text-brand-300" onClick={() => onOpenSaved(ownOf('Regular').id)}>open Regular</button>.</p>}
         </header>
         <div className="grid lg:grid-cols-[1fr,17rem] gap-5 items-start">

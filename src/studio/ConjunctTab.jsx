@@ -20,6 +20,7 @@ import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
 import { Panel, IconBtn } from './ui';
 import { fieldCls, labelCls } from './styles';
+import PageWhat from './PageWhat';
 
 const COLORS = ['#2563eb', '#ea580c', '#059669', '#9333ea', '#db2777'];
 const colorOf = (i) => COLORS[i % COLORS.length];
@@ -226,6 +227,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
       {/* the conjuncts */}
       <aside className="w-[200px] shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 max-md:w-full max-md:border-r-0 max-md:border-b" aria-label={t('Conjuncts')}>
         <div className="p-2 space-y-1.5">
+          <PageWhat page="conjunct" className="-ml-1" />
           <div className="relative">
             <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && typed) { setText(canAdd || listed.includes(typed) ? typed : shownList[0] || typed); setQuery(''); } }}
