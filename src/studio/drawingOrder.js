@@ -56,6 +56,8 @@ const ORDER = {
   Mong: [['Vowels', 'ᠡᠢᠣᠤᠥᠦ'], ['Round', 'ᠪᠬᠭᠫ'], ['The rest', 'ᠰᠱᠲᠳᠴᠵᠶᠷᠸ']],
   Cher: [['Like Latin capitals', 'ᎡᎢᎪᎫᎬᎻᎷᏚᏢᏦ'], ['Round', 'ᎾᏫᎧᎣᏬᏇ']],
 };
+/** The letter whose shape a letter shares: the one its group is named after ("Shapes like ব"), or null. */
+export const parentOf = (ch) => { const row = (ORDER[scriptOf(ch.codePointAt(0))] || []).find(([title, chars]) => /^Shapes? like \S+$/.test(title) && [...chars].includes(ch)); const parent = row ? row[0].split(' ').pop() : null; return parent && parent !== ch ? parent : null; };
 // the kanji of the first school year in Japan, in the order they are taught by shape: few strokes first
 const FIRST_KANJI = '一二三四五六七八九十人入力大小上下土千川山口日月目田中火水木本林森金石玉王白百円文字学校先生年早夕名正立休出見左右手足耳女男子犬虫貝花草竹糸車村町天気雨空音赤青';
 const SIZE = 8;

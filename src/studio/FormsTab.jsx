@@ -25,6 +25,10 @@ import { LAYOUTS, composeCharacter, parseIds } from '../fontlab/engine/compose';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import { STEM_MARK_SCRIPTS, footlessDrafts, hasSquareGuides, proposeStemMarks, squareReport, withSquareGuides } from '../fontlab/engine/scriptHelp';
 import ConjunctStyles from './ConjunctStyles';
+import BeginLetters from './BeginLetters';
+import { parentOf } from './drawingOrder';
+import { beginningOf } from '../fontlab/engine/beginFrom';
+import { hasDrawing } from '../fontlab/engine/drawn';
 import { LIGATURES, clusterKind, pagesFor, conjunctsToMake, runTool, scriptsInFont } from './scriptTools';
 import { Card, Range, Sample } from './pageBits';
 import KeptScroll from './KeptScroll';
@@ -96,6 +100,13 @@ const Stage = ({ project, apply, gid, onOpen, onPick, at, onRemake }) => {
   );
 };
 
+/** Letters of the script that can begin from a drawn one. */
+const Begin = ({ project, apply, script, onOpen }) => {
+  const chars = useMemo(() => project.glyphs.flatMap(g => (g.removed || !g.unicodes.length || hasDrawing(project, g) || !(scriptOf(g.unicodes[0]) === script || (script === 'Latn' && /[69]/.test(ch(g.unicodes[0])))) ? [] : [ch(g.unicodes[0])])), [project, script]);
+  const any = chars.some(c => beginningOf(project, c, { parent: parentOf(c) })); if (!any) return null;
+  return <Card title="Letters that can begin from one you drew" text="The beginning has the strokes and the weight of your own letter. It counts as made for you until you change it."><BeginLetters project={project} apply={apply} chars={chars} onOpen={onOpen} most={40} /></Card>;
+};
+
 const Shapes = ({ project, apply, script, family, onOpen }) => {
   const t = useT(); const at = useIndex(project); const rows = useMemo(() => familiesOf(project, script), [project, script]); const [pick, setPick] = useState(null); const [more, setMore] = useState(false); const [own, setOwn] = useState({ to: '', base: '', mark: '', n: 1, at: 'above' });
   const arab = script === 'Arab'; const style = markStyle(project); const dot = at.name.get(MARKS.dot.name); const dotDrawing = dot !== undefined ? resolveContours(project, dot) : []; const dotBox = exactBounds(dotDrawing); const shape = dotBox ? dotKind(dotDrawing) : 'diamond'; const dotSize = dotBox ? Math.round(dotBox.yMax - dotBox.yMin) : Math.round(project.upm * 0.1);
@@ -124,6 +135,7 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
           </div>
         )}
       </Card>
+      <Begin project={project} apply={apply} script={script} onOpen={onOpen} />
       {rows.length > 0 && <Card title={t('Shapes and their letters')}><Key />
         <ul className="divide-y divide-gray-100 dark:divide-gray-800">{rows.map((f) => {
           const whole = !f.drawn && f.letters.find(l => l.gid !== undefined && project.glyphs[l.gid].contours?.length && splitLetter(project.glyphs[l.gid].contours));

@@ -10,6 +10,7 @@ import { hasDrawing, isBlank, needsDrawing } from '../fontlab/engine/drawn';
 import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { featureGaps } from '../fontlab/engine/gaps';
 import { rulesStepFor } from './scriptTools';
+import BeginLetters from './BeginLetters';
 import { scriptName } from '../fontlab/engine/scripts';
 import { useT } from '../fontlab/i18n';
 import { verticalFrame } from '../fontlab/labUtils';
@@ -31,7 +32,7 @@ const Bar = ({ done, total }) => (
 );
 
 /** Letters in small groups: draw one group, space it, read it, then the next. */
-const Groups = ({ project, groups, onGo }) => {
+const Groups = ({ project, groups, onGo, apply }) => {
   const frame = useMemo(() => verticalFrame(project), [project]);
   const now = Math.max(0, groups.findIndex(q => q.done < q.glyphs.length));
   const [open, setOpen] = useState(null);
@@ -61,6 +62,7 @@ const Groups = ({ project, groups, onGo }) => {
                       </button>
                     ))}
                   </div>
+                  <BeginLetters project={project} apply={apply} chars={q.glyphs.filter(x => !x.drawn).map(x => x.ch)} onOpen={gid => onGo('text', gid)} className="mt-2.5" />
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     {left && <button type="button" onClick={() => onGo('text', left.gid)} className="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium"><PenTool size={13} /> Draw {/\p{M}/u.test(left.ch) ? `◌${left.ch}` : left.ch}</button>}
                     {line && <button type="button" onClick={() => onGo('line', { text: line, mode: 'space', gid: q.glyphs.find(x => x.drawn).gid })} className="flex items-center gap-1.5 px-3 h-8 rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400 text-xs font-medium"><MoveHorizontal size={13} /> Space them</button>}
@@ -208,7 +210,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
           <button type="button" onClick={next.go} className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">{tr(next.action)}</button>
         </section>
 
-        {groups.length > 0 && <Groups project={project} groups={groups} onGo={onGo} />}
+        {groups.length > 0 && <Groups project={project} groups={groups} onGo={onGo} apply={apply} />}
         {copies.length > 0 && <Copies project={project} forms={copies} onGo={onGo} />}
         {drafts.length > 0 && <Drafts project={project} list={drafts} onGo={onGo} />}
 

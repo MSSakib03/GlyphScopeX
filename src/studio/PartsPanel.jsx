@@ -2,7 +2,7 @@
 // glyph of any font; and SVG drawings brought in from a file or pasted.
 
 import React, { useMemo, useRef, useState } from 'react';
-import { Plus, Trash2, FileUp, ClipboardPaste } from 'lucide-react';
+import { Plus, Trash2, FileUp, ClipboardPaste, RotateCw, FlipHorizontal2, FlipVertical2, Link2, PenTool, Unlink } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
@@ -13,8 +13,14 @@ import { resolveContours } from '../fontlab/engine/project';
 import { pickedContours, appendContours, partOrigin, fitSvgToFont } from './toolHelpers';
 import GlyphThumb from './GlyphThumb';
 import { fieldCls, labelCls } from './styles';
+import { IconBtn } from './ui';
+import { readyParts, turnPart } from './readyParts';
+import { makePart, letGoPart, sharedParts, usePartIn as putPartIn } from '../fontlab/engine/sharedParts';
+import { contoursOfSelection } from '../fontlab/editorOps';
+import { sheetLetters } from './toolHelpers';
+import { wordOf } from './glyphWords';
 
-const PartsPanel = ({ project, apply, current, pointSel }) => {
+const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) => {
   const t = useT();
   const [parts, setParts] = useState(listParts);
   const [name, setName] = useState('');
@@ -45,11 +51,27 @@ const PartsPanel = ({ project, apply, current, pointSel }) => {
     if (left.some(p => p.name === part.name)) { toast.error(t('The part could not be deleted.')); return; }
     toast(x => <span className="flex items-center gap-3">{t('Deleted “{n}”.', { n: part.name })}<button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => { setParts(restorePart(part, Math.max(0, at))); toast.dismiss(x.id); }}>{t('Undo')}</button></span>, { duration: 8000 });
   };
+  const [way, setWay] = useState({ turn: 0, flipX: false, flipY: false }); const asSet = !way.turn && !way.flipX && !way.flipY; // how the next part is laid: turned and flipped by the three buttons
   const place = (part) => {
     if (!g) { toast(t('Open a glyph to place a part in it.')); return; }
     const { dx, dy } = partOrigin(project, current);
-    const cs = placePart(part, project.upm, dx, dy);
+    const cs = turnPart(placePart(part, project.upm, dx, dy), way);
     apply((p) => appendContours(p, current, cs), `Placed ${part.name}`);
+  };
+  const ready = useMemo(() => readyParts(project), [project]);
+  const tile = (part, onPlace) => (
+    <button type="button" onClick={onPlace} disabled={!g} title={g ? t('Place “{n}” in {g}', { n: part.name, g: g.name }) : t('Open a glyph to place a part in it.')} className="w-full rounded-md border border-gray-200 dark:border-gray-700 hover:border-brand-400 disabled:opacity-50 p-1 text-left">
+      <GlyphThumb contours={turnPart(part.contours, way)} guides={false} className="w-full h-12" label={part.name} /><span className="block truncate text-[10px] text-gray-600 dark:text-gray-300 text-center">{part.name}</span>
+    </button>
+  );
+  // parts shared by letters of this font: they follow the part when it is redrawn
+  const shared = useMemo(() => sharedParts(project), [project]); const [into, setInto] = useState({}); const [sharedName, setSharedName] = useState('');
+  const picked = hasPoints && g?.contours?.length ? contoursOfSelection(g.contours, pointSel) : [];
+  const share = () => { let made = null; apply((p) => { const res = makePart(p, current, picked, sharedName); made = res.name; return res.project; }, `Made a part of ${wordOf(project, current)}`); setSharedName(''); setTimeout(() => { if (made) toast.success(t('“{n}” is a part now. Type the letters it goes into below; they follow when it is redrawn.', { n: made.replace(/^part\./, '') }), { id: 'part' }); }, 0); };
+  const spread = (part) => {
+    const { letters } = sheetLetters(project, into[part.name] || ''); const gids = [...new Set(letters)].map(c => project.glyphs.findIndex(x => !x.removed && x.unicodes.includes(c.codePointAt(0)))).filter(i => i > 0); if (!gids.length) { toast(t('Type letters the font has.'), { id: 'part' }); return; }
+    let res = null; const like = part.used.includes(current) ? current : part.used[0] ?? null; apply((p) => { res = putPartIn(p, part.name, gids, like); return res.project; }, `Used ${part.label} in ${plural(gids.length, 'letter')}`); setInto(s => ({ ...s, [part.name]: '' }));
+    setTimeout(() => { if (res) toast[res.changed.length ? 'success' : 'error'](res.changed.length ? `${part.label} stands in ${res.changed.map(i => wordOf(project, i)).join(' ')} now.${res.changed.length < gids.length ? ' The others have it already, or are built of other letters.' : ''}` : t('They have it already, or are built of other letters.'), { id: 'part' }); }, 0);
   };
   const addSvg = (text) => {
     if (!g) { toast(t('Open a glyph to place a part in it.')); return false; }
@@ -73,15 +95,17 @@ const PartsPanel = ({ project, apply, current, pointSel }) => {
         </div>
       </div>
 
+      <div className="flex items-center gap-1" role="group" aria-label={t('How the next part is laid')}>
+        <span className={cn(labelCls, 'flex-1')}>{asSet ? t('Placed as it is') : t('Placed {w}', { w: [way.turn && `turned ${way.turn * 90}°`, way.flipX && 'flipped across', way.flipY && 'flipped over'].filter(Boolean).join(', ') })}</span>
+        <IconBtn icon={RotateCw} label="Turn a quarter" active={!!way.turn} onClick={() => setWay(w => ({ ...w, turn: (w.turn + 1) % 4 }))} className="[@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={15} /><IconBtn icon={FlipHorizontal2} label="Flip across" active={way.flipX} onClick={() => setWay(w => ({ ...w, flipX: !w.flipX }))} className="[@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={15} /><IconBtn icon={FlipVertical2} label="Flip over" active={way.flipY} onClick={() => setWay(w => ({ ...w, flipY: !w.flipY }))} className="[@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={15} />
+      </div>
+      <div><span className={labelCls}>{t('Ready, as thick as your letters')}</span><div className="mt-1 grid grid-cols-3 gap-1.5" data-ready-parts>{ready.map(part => <React.Fragment key={part.id}>{tile(part, () => { const { dx } = partOrigin(project, current); const cs = turnPart(part.contours, way).map(c => c.map(q => ({ ...q, x: q.x + dx }))); apply(p => appendContours(p, current, cs), `Placed ${part.name.toLowerCase()}`); })}</React.Fragment>)}</div></div>
+      <span className={labelCls}>{t('Your own')}</span>
       {parts.length ? (
         <div className="grid grid-cols-3 gap-1.5">
           {parts.map(part => (
             <div key={part.name} className="group relative">
-              <button type="button" onClick={() => place(part)} disabled={!g} title={g ? t('Place “{n}” in {g}', { n: part.name, g: g.name }) : t('Open a glyph to place a part in it.')}
-                className="w-full rounded-md border border-gray-200 dark:border-gray-700 hover:border-brand-400 disabled:opacity-50 p-1 text-left">
-                <GlyphThumb contours={part.contours} guides={false} className="w-full h-12" label={part.name} />
-                <span className="block truncate text-[10px] text-gray-600 dark:text-gray-300 text-center">{part.name}</span>
-              </button>
+              {tile(part, () => place(part))}
               <button type="button" onClick={() => remove(part)} aria-label={t('Delete {n}', { n: part.name })}
                 className="absolute top-0.5 right-0.5 p-0.5 rounded bg-white/90 dark:bg-gray-900/90 text-gray-500 dark:text-gray-400 hover:text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"><Trash2 size={11} /></button>
             </div>
@@ -90,6 +114,19 @@ const PartsPanel = ({ project, apply, current, pointSel }) => {
       ) : (
         <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('No parts yet. Saved parts stay in this browser and work in every font.')}</p>
       )}
+
+      <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1.5" data-shared-parts>
+        <span className={labelCls}><Link2 size={11} className="inline mr-1" />{t('Shared by letters of this font')}</span>
+        <div className="flex gap-1.5"><input value={sharedName} onChange={e => setSharedName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && picked.length) share(); }} placeholder={picked.length ? t('Name, such as arch') : t('Select points of a shape first')} disabled={!picked.length} aria-label={t('Name of the shared part')} className={cn(fieldCls, 'flex-1 min-w-0')} /><Button size="xs" onClick={share} disabled={!picked.length} title={t('The selected contours become a part that other letters can have too')}>{t('Share')}</Button></div>
+        {!shared.length && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Select an arch or a stem, share it, and use it in other letters: redraw it once and they all change.')}</p>}
+        {shared.map(part => { const mine = part.used.includes(current); return (
+          <div key={part.name} className={cn('rounded-md border p-1.5 space-y-1', mine ? 'border-brand-300 dark:border-brand-800' : 'border-gray-200 dark:border-gray-700')}>
+            <div className="flex items-center gap-1.5"><GlyphThumb contours={project.glyphs[part.gid].contours} guides={false} className="w-10 h-9 shrink-0" label={part.label} /><span className="flex-1 min-w-0 text-[11px] text-gray-700 dark:text-gray-200"><span className="block font-medium truncate">{part.label}</span><span className="block truncate text-gray-500 dark:text-gray-400">{part.used.length ? `in ${part.used.slice(0, 12).map(i => wordOf(project, i)).join(' ')}` : 'in no letter now'}</span></span>
+              {onOpenGlyph && <IconBtn icon={PenTool} label={`Redraw it for all ${part.used.length || ''}`.trim()} onClick={() => onOpenGlyph(part.gid)} className="[@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={14} />}{mine && <IconBtn icon={Unlink} label="Only here from now on: this letter keeps the shape and follows no more" onClick={() => apply(p => letGoPart(p, current, part.name), `${wordOf(project, current)} no longer follows ${part.label}`)} className="[@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={14} />}</div>
+            <div className="flex gap-1.5"><input value={into[part.name] || ''} onChange={e => setInto(s => ({ ...s, [part.name]: e.target.value }))} onKeyDown={(e) => { if (e.key === 'Enter') spread(part); }} placeholder={t('Use it in: h m r')} aria-label={t('Letters to use {n} in', { n: part.label })} className={cn(fieldCls, 'flex-1 min-w-0')} /><Button size="xs" variant="secondary" onClick={() => spread(part)} disabled={!(into[part.name] || '').trim()}>{t('Use')}</Button></div>
+          </div>
+        ); })}
+      </div>
 
       <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1.5">
         <span className={labelCls}>{t('SVG drawing')}</span>
