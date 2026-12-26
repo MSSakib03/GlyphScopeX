@@ -22,6 +22,7 @@ import { editLayer, glyphsNamed, layerInHand, oneLayer, ownOf, pictureInHand } f
 import NumberField from './NumberField';
 import { Panel, IconBtn, Popover } from './ui';
 import { Shape } from './ElementsPanel';
+import VersionsPanel from './VersionsPanel';
 
 // (a finger: rows and buttons at least 40 px high. The class names are written out in full, so that they are found when the styles are made)
 const ROW = `h-8 [@media(pointer:coarse)]:h-10`;
@@ -196,6 +197,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
   );
 
   return (
+    <>
     <Panel id="layers" title="Layers" summary={plural(shownRows.length, 'layer')}>
       <ul className="-mx-1.5" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrop(null); }}>
         {shownRows.map((l) => {
@@ -296,6 +298,8 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
         ); })}
       </div>
     </Panel>
+    <VersionsPanel key={current} project={project} apply={apply} current={current} master={master} />
+    </>
   );
 };
 
