@@ -39,6 +39,7 @@ import { MenuBar, IconBtn, Popover, CommandList } from './ui';
 import { whenIdle } from './useProjectDoc';
 import { afterGesture } from '../fontlab/gesture';
 import { liveStore, sameFlat, useLive, useSteady } from './liveStore';
+import { lifts } from './lifts';
 import CommandPalette from './CommandPalette';
 import FontTab from './FontTab';
 import TextTab from './TextTab';
@@ -65,6 +66,8 @@ import PicturesDialog from './PicturesDialog';
 import HelpPanel from './HelpPanel';
 import { EndsPanel, StretchPanel, WritingGuidesPanel } from './LivePanel';
 import { drawGroups, nextToDraw } from './drawingOrder';
+import { startBrush } from '../fontlab/engine/brushes';
+import { brushForScripts } from './brushList';
 import { trail, useTrail, useBackCloses } from './trail';
 const ActionsDialog = lazy(() => import('./ActionsDialog'));
 const ScriptDialog = lazy(() => import('./ScriptDialog'));
@@ -138,9 +141,12 @@ const shownName = (g) => charOf(g) || g.meta?.conjunct?.text || g.name;
 
 const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, onHome, onAddFont, onTester, onCompare, onChrome, darkMode, onToggleDark }) => {
   const tr = useT();
-  const { doc, apply: applyDoc, docRef, undo, redo, jump, saved, saveError, retrySave, revert, selectionRef, uiRef, resumedUi } = docApi;
+  const { doc, apply: applyDoc, docRef, undo: undoNow, redo: redoNow, jump: jumpNow, saved, saveError, retrySave, revert, selectionRef, uiRef, resumedUi } = docApi;
   // what still waits for the shape tools or a file when another project is opened is not for that one
   const { seat } = doc; const apply = useCallback((...given) => (docRef?.current?.seat === seat ? applyDoc(...given) : false), [applyDoc, docRef, seat]);
+  // A stroke that was let go a moment ago may still be on its way to the letter (its outline is made away from the page): Undo, Redo
+  // and a jump in the history wait for it, so they take back that stroke and not what was there before it
+  const undo = useCallback(() => lifts.after(undoNow), [undoNow]); const redo = useCallback(() => lifts.after(redoNow), [redoNow]); const jump = useCallback((i) => lifts.after(() => jumpNow(i)), [jumpNow]);
   const project = doc.project;
   const docKey = doc.key || doc.id;
 
@@ -151,8 +157,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     tabs: [...FIXED_TABS, { id: 'text1', type: 'text', text: defaultText(project), mode: 'draw' }],
     active: !doc.original && drawGroups(project).every(q => !q.done) ? 'progress' : 'font', // nothing drawn: start with what to draw
     lastTools: {}, current: null, tool: 'points', ...startView(),
+    brushFirst: !doc.original && drawGroups(project).every(q => !q.done), // a font begun here with nothing drawn yet: it starts with the pen of its script, if it has one
   });
   uiRef.current = ui;
+  // a font in Bangla or Devanagari has a reed pen cut for it. A new font starts with that pen; in any other it only stands in where no brush was ever chosen (the brush a user chose last is left as it is)
+  useState(() => { const own = brushForScripts(project.design?.settings?.scripts); startBrush(ui.brushFirst ? own : null, own); return own; });
   const madeHere = !doc.original; // a font begun in the Studio, not opened from a file
   const patchUi = useCallback((patch) => setUi(u => ({ ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
   const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch } })), [patchUi]);

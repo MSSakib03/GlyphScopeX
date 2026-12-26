@@ -13,11 +13,12 @@ import { SHAPES, layOwnRuler, listOwnRulers, newRuler, parallelTo, removeOwnRule
 
 const keys = radioKeys();
 const NAMES = { off: 'Off', gentle: 'Gentle', exact: 'Exact' };
-const Choice = ({ label, value, options, onChange, wide = false }) => {
+/** Choices side by side, one of them taken: rows of [id, name, what it does (a tooltip)]. */
+export const Choice = ({ label, value, options, onChange, wide = false }) => {
   const t = useT();
   return (
     <div className={cn('flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0 text-[11px]', wide && 'w-full')} role="radiogroup" aria-label={t(label)} onKeyDown={keys}>
-      {options.map(([id, text]) => <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} className={cn('h-6 px-2 rounded', wide && 'flex-1', value === id ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{t(text)}</button>)}
+      {options.map(([id, text, about]) => <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} title={about ? t(about) : undefined} className={cn('h-6 px-2 rounded whitespace-nowrap', wide && 'flex-1', value === id ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{t(text)}</button>)}
     </div>
   );
 };
@@ -31,10 +32,10 @@ const inUse = (aids, axis, rulers) => (aids.tidy !== 'off') + !!aids.steps + !!a
 export const AidsButton = ({ aids, onAids, axis, rulers, open, onOpen, phone }) => {
   const t = useT(); const n = inUse(aids, axis, rulers);
   return (
-    <>
+    <span className="flex items-center gap-1.5 shrink-0" data-aids>
       {!phone && <span className="flex items-center gap-1 shrink-0"><span className="text-[11px] text-gray-500 dark:text-gray-400" title={t('A stroke that is nearly a line, an arc or a circle becomes one')}>{t('Tidy')}</span><Choice label="Tidy shapes" value={aids.tidy} options={TIDY_CHOICES} onChange={(tidy) => onAids({ tidy })} /></span>}
       <button type="button" aria-expanded={open} onClick={onOpen} title={t('Tidy shapes, straight lines, mirror and rulers')} className={cn(btn, open || n ? 'bg-brand-100 text-brand-800 dark:bg-brand-800 dark:text-white' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')}><Sparkles size={13} />{t('Aids')}{n > 0 && <span className="tabular-nums">{n}</span>}</button>
-    </>
+    </span>
   );
 };
 

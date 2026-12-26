@@ -1,31 +1,29 @@
-// Choosing a brush and setting it up: the list of brushes with a stroke of each, and the settings
-// with a stroke that follows every change. Both open under the drawing window's options.
+// Choosing a brush and setting it up: the two buttons in the drawing window's options, the picker
+// (BrushPicker.jsx) and the settings with a stroke that follows every change. A brush of the second
+// engine is set with the nib dial (NibDial.jsx): its angle, width, thickness and how the pen is held;
+// one of the first engine keeps its own sliders. On a phone both are sheets from the bottom.
 
-import React, { useMemo, useRef, useState } from 'react';
-import toast from 'react-hot-toast';
-import { Brush, SlidersHorizontal, Trash2, X, Check } from 'lucide-react';
-import { cn, tabKeys } from '../utils/utils';
+import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { SlidersHorizontal, X, Check } from 'lucide-react';
+import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { BRUSHES, PATTERNS, cleanBrush, measureFeel, penFeel, setPenFeel, brushPreview, listOwnBrushes, ownBrushNamed, saveOwnBrush, removeOwnBrush } from '../fontlab/engine/brushes';
+import { cleanBrush, isNewBrush, measureFeel, penFeel, setPenFeel, ownBrushNamed, saveOwnBrush } from '../fontlab/engine/brushes';
 import { radioKeys, useTakesFocus } from './tools';
+import BrushPicker, { BrushSample } from './BrushPicker';
+import NibDial, { NibMark } from './NibDial';
+import { PEN_WAYS, brushAsMade, hasFlatNib, nibAngle, penWay, withNib, withPenWay } from './brushList';
 
-// a hand's stroke, pressed harder in the middle
-const SAMPLE = Array.from({ length: 60 }, (_, i) => { const t = i / 59; return { x: 12 + t * 116, y: 20 + 13 * Math.sin(t * 7.4 + 0.5), p: 0.2 + 0.7 * Math.sin(t * Math.PI), t: i * 10 }; });
+export { BrushSample };
 
 const choiceKeys = radioKeys();
 /** Esc in an open panel closes it, and nothing else. */
 const escCloses = (onClose) => (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } };
 
-/** A stroke painted with a brush, as a small picture. `shapeOf` gives the glyph a brush may repeat. */
-export const BrushSample = ({ brush, size = 11, className, shapeOf = null }) => {
-  const d = useMemo(() => brushPreview(SAMPLE, size, brush, { raw: SAMPLE, flip: false, shapeOf }), [brush, size, shapeOf]);
-  return <svg viewBox="0 0 140 40" className={cn('w-full h-10', className)} aria-hidden="true"><path d={d} fill="currentColor" /></svg>;
-};
-
 const Slider = ({ label, title, value, min = 0, max = 100, unit = '%', onChange, off }) => (
-  <label className={cn('flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300', off && 'opacity-50')} title={title}>
+  <label className={cn('flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 max-md:min-h-10', off && 'opacity-50')} title={title}>
     <span className="w-24 shrink-0">{label}</span>
-    <input type="range" min={min} max={max} value={value} disabled={off} onChange={(e) => onChange(Number(e.target.value))} className="flex-1 min-w-0 accent-brand-600" />
+    <input type="range" min={min} max={max} value={Math.max(min, Math.min(max, value))} disabled={off} onChange={(e) => onChange(Number(e.target.value))} className="flex-1 min-w-0 max-md:h-10 accent-brand-600" />
     <span className="w-10 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{value}{unit}</span>
   </label>
 );
@@ -33,65 +31,43 @@ const Choice = ({ label, title, value, options, onChange }) => (
   <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300" title={title} role="radiogroup" aria-label={label}>
     <span className="w-24 shrink-0">{label}</span>
     <div className="flex-1 min-w-0 flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md" onKeyDown={choiceKeys}>
-      {options.map(([id, text], i) => <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id || (!i && !options.some(o => o[0] === value)) ? 0 : -1} onClick={() => onChange(id)} className={cn('flex-1 px-1.5 py-0.5 rounded', value === id ? 'bg-white dark:bg-gray-950 shadow-sm text-brand-700 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400')}>{text}</button>)}
+      {options.map(([id, text, about], i) => <button key={id} type="button" role="radio" aria-checked={value === id} title={about} tabIndex={value === id || (!i && !options.some(o => o[0] === value)) ? 0 : -1} onClick={() => onChange(id)} className={cn('flex-1 px-1.5 py-0.5 max-md:min-h-9 rounded leading-tight', value === id ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400')}>{text}</button>)}
     </div>
   </div>
 );
+/** A few ways to choose from, one under the other, each with what it does. */
+const Ways = ({ label, value, options, onChange }) => {
+  const t = useT();
+  return (
+    <div role="radiogroup" aria-label={label} onKeyDown={choiceKeys} className="pt-1">
+      <span className="block mb-0.5 text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
+      {options.map(([id, text, about]) => (
+        <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} className={cn('w-full flex items-start gap-2 px-2 py-1 max-md:py-2 rounded-md text-left', value === id ? 'bg-brand-50 dark:bg-brand-900/30' : 'hover:bg-gray-50 dark:hover:bg-gray-800')}>
+          <span aria-hidden="true" className={cn('mt-0.5 w-3 h-3 shrink-0 rounded-full border', value === id ? 'border-[3.5px] border-brand-600' : 'border-gray-400 dark:border-gray-500')} />
+          <span className="min-w-0"><span className={cn('block text-[11px] leading-tight', value === id ? 'font-semibold text-brand-800 dark:text-brand-200' : 'text-gray-700 dark:text-gray-200')}>{t(text)}</span><span className="block text-[10px] leading-snug text-gray-500 dark:text-gray-400">{t(about)}</span></span>
+        </button>
+      ))}
+    </div>
+  );
+};
 const Group = ({ title, children }) => <fieldset className="min-w-0 space-y-1.5"><legend className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{title}</legend>{children}</fieldset>;
 
 const card = 'pointer-events-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl min-h-0 max-h-[34rem] overflow-y-auto'; // (as high as the canvas has room under the bar)
 
-/** The two buttons in the options bar. */
-export const BrushButtons = ({ brush, open, onOpen, shapeOf }) => {
-  const t = useT();
+/**
+ * The two buttons in the options bar: the brush in hand (opens the picker) and its settings. For a brush
+ * with a nib that has an edge the second shows that nib at its angle, with the angle beside it.
+ */
+export const BrushButtons = ({ brush, open, onOpen, shapeOf, slim = false }) => {
+  const t = useT(); const flat = hasFlatNib(brush);
   const btn = (on) => cn('flex items-center gap-1.5 h-7 px-2 rounded-md text-[11px] font-medium shrink-0', on ? 'bg-brand-100 text-brand-800 dark:bg-brand-800 dark:text-white' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800');
   return (
     <>
-      <button type="button" aria-expanded={open === 'kinds'} onClick={() => onOpen(open === 'kinds' ? null : 'kinds')} title={t('Choose another brush')} className={btn(open === 'kinds')}><Brush size={13} /><BrushSample brush={brush} shapeOf={shapeOf} className="!w-14 !h-5" />{brush.name}</button>
-      <button type="button" aria-expanded={open === 'settings'} onClick={() => onOpen(open === 'settings' ? null : 'settings')} title={t('Shape, edge, pressure and ends of this brush')} className={btn(open === 'settings')}><SlidersHorizontal size={13} />{t('Brush settings')}</button>
+      <button type="button" data-brush-button aria-haspopup="dialog" aria-expanded={open === 'kinds'} onClick={() => onOpen(open === 'kinds' ? null : 'kinds')} title={t('Choose another brush')} className={btn(open === 'kinds')}><BrushSample brush={brush} shapeOf={shapeOf} className="!w-14 !h-5" /><span className={cn('max-w-[9rem] truncate', slim && 'sr-only')}>{brush.name}</span></button>
+      {flat
+        ? <button type="button" data-nib-button aria-haspopup="dialog" aria-expanded={open === 'settings'} onClick={() => onOpen(open === 'settings' ? null : 'settings')} aria-label={t('The nib: {n}° from the baseline. Change its angle, width and thickness', { n: nibAngle(brush) })} title={t('The nib: its angle, width and thickness')} className={btn(open === 'settings')}><NibMark angle={nibAngle(brush)} thinness={brush.nib.thinness} off={penWay(brush) === 'line'} /><span className="tabular-nums">{nibAngle(brush)}°</span></button>
+        : <button type="button" aria-haspopup="dialog" aria-expanded={open === 'settings'} onClick={() => onOpen(open === 'settings' ? null : 'settings')} title={t('Shape, edge, pressure and ends of this brush')} aria-label={t('Brush settings')} className={btn(open === 'settings')}><SlidersHorizontal size={14} /></button>}
     </>
-  );
-};
-
-const Kinds = ({ brush, onPick, onClose, glyphNames = [], shapeOf }) => {
-  const t = useT(); const box = useTakesFocus();
-  const [page, setPage] = useState(brush.motif ? 'patterns' : 'brushes'); const [own1, setOwn1] = useState(''); const known = glyphNames.includes(own1.trim());
-  const [own, setOwn] = useState(() => listOwnBrushes());
-  const drop = (b) => {
-    const gone = listOwnBrushes().find(x => x.id === b.id);
-    setOwn(removeOwnBrush(b.id));
-    if (!gone) return;
-    toast((tt) => (
-      <span className="flex items-center gap-3">
-        {t('Deleted “{n}”.', { n: gone.name })}
-        <button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => { toast.dismiss(tt.id); saveOwnBrush(gone.name, gone); setOwn(listOwnBrushes()); }}>{t('Undo')}</button>
-      </span>
-    ), { duration: 10000 });
-  };
-  const tile = (b) => (
-    <div key={b.id} className="relative group">
-      <button type="button" onClick={() => onPick(b)} aria-pressed={brush.id === b.id} title={b.about || b.name} className={cn('w-full p-1.5 rounded-md border text-left', brush.id === b.id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/30' : 'border-gray-200 dark:border-gray-700 hover:border-brand-400')}>
-        <BrushSample brush={b} shapeOf={shapeOf} className="text-gray-800 dark:text-gray-100" />
-        <span className="block text-[11px] font-medium text-gray-700 dark:text-gray-200 truncate">{b.name}</span>
-        {b.about && <span className="block text-[10px] leading-tight text-gray-500 dark:text-gray-400">{b.about}</span>}
-      </button>
-      {b.own && <button type="button" onClick={() => drop(b)} aria-label={t('Delete the brush {name}', { name: b.name })} title={t('Delete this brush')} className="absolute top-1 right-1 p-1 rounded text-gray-500 dark:text-gray-400 hover:text-red-600"><Trash2 size={12} /></button>}
-    </div>
-  );
-  return (
-    <div ref={box} tabIndex={-1} onKeyDown={escCloses(onClose)} className={cn(card, 'w-[26rem] max-w-full p-2.5 space-y-2 focus:outline-none')} role="dialog" aria-label={t('Brushes')}>
-      <div className="flex items-center"><span className="flex-1 text-[12px] font-semibold text-gray-800 dark:text-gray-100">{t('Brushes')}</span><button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button></div>
-      {own.length > 0 && <><p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{t('Your brushes')}</p><div className="grid grid-cols-2 gap-1.5">{own.map(tile)}</div></>}
-      <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md text-[12px]" role="tablist" aria-label={t('Brushes and patterns')} onKeyDown={tabKeys}>{[['brushes', t('Brushes')], ['patterns', t('Patterns')]].map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={page === id} onClick={() => setPage(id)} className={cn('flex-1 py-1 rounded', page === id ? 'bg-white dark:bg-gray-950 shadow-sm font-medium text-brand-700 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400')}>{text}</button>)}</div>
-      <div className="grid grid-cols-2 gap-1.5">{(page === 'patterns' ? PATTERNS : BRUSHES).map(tile)}</div>
-      {page === 'patterns' && glyphNames.length > 0 && (
-        <form onSubmit={(e) => { e.preventDefault(); const n = own1.trim(); if (known) onPick({ ...PATTERNS[0], id: `pat-glyph-${n}`, name: n, motif: `glyph:${n}` }); }} className="space-y-1">
-          <label className="block text-[11px] text-gray-500 dark:text-gray-400" htmlFor="own-motif">{t('Or repeat a shape you drew: the name of its glyph')}</label>
-          <div className="flex gap-1.5"><input id="own-motif" value={own1} onChange={(e) => setOwn1(e.target.value)} list="own-motif-names" placeholder="A" className="flex-1 min-w-0 px-2 py-1 rounded-md border border-gray-200 dark:border-gray-700 bg-transparent text-[12px]" /><datalist id="own-motif-names">{glyphNames.slice(0, 400).map(n => <option key={n} value={n} />)}</datalist>
-            <button type="submit" disabled={!known} className="px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40">{t('Use it')}</button></div>
-        </form>
-      )}
-    </div>
   );
 };
 
@@ -116,12 +92,63 @@ const PenTrial = () => {
   );
 };
 
-const Settings = ({ brush, onChange, onClose, shapeOf }) => {
+/** What a stylus does with this brush, in a line; null when it does nothing. */
+const stylusSays = (b) => {
+  const moves = b.moves || []; const press = moves.some(m => m.from === 'pressure'); const lean = moves.some(m => m.from === 'tilt' || m.from === 'twist');
+  return press && lean ? 'Pressing a stylus makes the stroke thicker, and the nib follows how it leans.' : press ? 'Pressing a stylus makes the stroke thicker.' : lean ? 'The nib follows how a stylus leans.' : null;
+};
+
+/** The settings of a brush of the second engine: the nib. */
+const NibSettings = ({ brush, onChange, size, onSize, upm }) => {
+  const t = useT(); const flat = hasFlatNib(brush); const way = penWay(brush); const says = stylusSays(brush);
+  const most = Math.max(40, Math.round((upm || 1000) * 0.25));
+  return (
+    <>
+      {flat && <NibDial angle={nibAngle(brush)} thinness={brush.nib.thinness} off={way === 'line'} onChange={v => onChange(withNib(brush, { angle: v }))} />}
+      <Group title={t('Nib')}>
+        {onSize && <Slider label={t('Width')} title={t('How wide the nib is: the thickest a stroke gets. Also [ and ] while drawing')} value={Math.round(size)} min={4} max={Math.max(most, Math.round(size))} unit="" onChange={onSize} />}
+        <Slider label={t('Nib thickness')} title={t('The nib’s short side as a share of its width: the thinnest a stroke gets. 100% is a tip as thick as it is wide')} value={Math.round(brush.nib.thinness * 100)} min={2} onChange={v => onChange(withNib(brush, { thinness: v / 100 }))} />
+        {flat && <Ways label={t('How the pen is held')} value={way} options={PEN_WAYS} onChange={v => onChange(withPenWay(brush, v))} />}
+      </Group>
+      {says && <><p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(says)}</p><PenTrial /></>}
+    </>
+  );
+};
+
+/** The settings of a brush of the first engine. */
+const OldSettings = ({ brush, set }) => {
+  const t = useT();
+  if (brush.motif) return <Slider label={t('Room between')} title={t('Room between the repeats of the pattern; below 0 they overlap')} value={brush.gap || 0} min={-50} max={200} onChange={v => set({ gap: v })} />;
+  return (
+    <><Group title={t('Tip')}>
+      <Slider label={t('Thinnest side')} title={t('How thin the tip is, as a share of its width: 100% is as wide as long')} value={brush.thin} min={4} onChange={v => set({ thin: v })} />
+      <Slider label={t('Angle')} title={t('Which way the tip’s long side points')} value={brush.angle} min={-90} max={90} unit="°" onChange={v => set({ angle: v })} />
+      <Choice label={t('Turning')} title={t('Held at one angle, turning with the line, or following how a stylus leans')} value={brush.turn} options={[['stay', t('Held')], ['line', t('With line')], ['pen', t('Stylus')]]} onChange={v => set({ turn: v })} />
+      <Slider label={t('Corners')} title={t('0% is a sharp-edged tip, 100% an oval one')} value={brush.edge} onChange={v => set({ edge: v })} />
+      <Slider label={t('Rough edge')} title={t('How uneven the edge of the ink is')} value={brush.rough} onChange={v => set({ rough: v })} />
+    </Group>
+    <Group title={t('Pressure and speed')}>
+      <Slider label={t('Pressure')} title={t('How much pressing a stylus changes the width. A mouse has no pressure and paints at full width.')} value={brush.pressure} onChange={v => set({ pressure: v })} />
+      <Slider label={t('Thinnest')} title={t('The width at the lightest touch')} value={brush.least} min={2} off={!brush.pressure} onChange={v => set({ least: v })} />
+      <Slider label={t('Soft to firm')} title={t('Below 0 a light touch already paints wide; above 0 you have to press')} value={brush.feel} min={-100} unit="" off={!brush.pressure} onChange={v => set({ feel: v })} />
+      <Slider label={t('Thin when quick')} title={t('Quick parts of a stroke grow thinner; works with a mouse too')} value={brush.speed} onChange={v => set({ speed: v })} />
+      <Slider label={t('Swell downwards')} title={t('Strokes going down are thicker than those going up or across; works with a mouse too')} value={brush.swell} max={95} onChange={v => set({ swell: v })} />
+    </Group>
+    <Group title={t('Ends')}>
+      <Slider label={t('Thin start')} value={brush.start} onChange={v => set({ start: v })} />
+      <Slider label={t('Thin finish')} value={brush.end} onChange={v => set({ end: v })} />
+      <Choice label={t('Shape')} title={t('For a tip that never changes; other tips leave their own shape')} value={brush.cap} options={[['round', t('Round')], ['butt', t('Flat')], ['square', t('Square')]]} onChange={v => set({ cap: v })} />
+    </Group>
+    <PenTrial /></>
+  );
+};
+
+const Settings = ({ brush, onChange, onClose, shapeOf, size, onSize, upm, sheet }) => {
   const t = useT(); const box = useTakesFocus();
   const [name, setName] = useState(''); const [saved, setSaved] = useState(''); const [failed, setFailed] = useState(false);
   const [asked, setAsked] = useState(null); // the brush whose name is taken, until Replace is pressed
-  const set = (patch) => { setSaved(''); onChange({ ...brush, ...patch }); };
-  const base = BRUSHES.find(b => b.id === brush.id) || PATTERNS.find(b => b.id === brush.id) || listOwnBrushes().find(b => b.id === brush.id);
+  const change = (next) => { setSaved(''); onChange(next); };
+  const base = brushAsMade(brush);
   const changed = base && JSON.stringify(cleanBrush(base)) !== JSON.stringify(cleanBrush(brush));
   const save = (e) => {
     e.preventDefault(); setSaved(''); setFailed(false);
@@ -130,46 +157,37 @@ const Settings = ({ brush, onChange, onClose, shapeOf }) => {
     setAsked(null);
     const made = saveOwnBrush(name, brush); if (made) { onChange(made); setSaved(made.name); setName(''); } else setFailed(true);
   };
-  return (
-    <div ref={box} tabIndex={-1} onKeyDown={escCloses(onClose)} className={cn(card, 'w-80 max-w-full p-3 space-y-3 focus:outline-none')} role="dialog" aria-label={t('Brush settings')}>
-      <div className="flex items-center gap-2">
-        <span className="flex-1 text-[12px] font-semibold text-gray-800 dark:text-gray-100 truncate">{brush.name}</span>
-        {changed && <button type="button" onClick={() => onChange(base)} className="text-[11px] text-brand-700 dark:text-brand-300 hover:underline">{t('Put back')}</button>}
-        <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button>
+  const body = (
+    <div ref={box} tabIndex={-1} onKeyDown={escCloses(onClose)} role="dialog" aria-label={t('Brush settings')}
+      className={cn('focus:outline-none', sheet ? 'fixed inset-x-0 bottom-0 z-[60] max-h-[78dvh] flex flex-col rounded-t-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl' : cn(card, 'w-[22rem] max-w-full'))}>
+      {/* the stroke stays in sight while the rest is pushed up and down */}
+      <div className={cn('z-10 bg-white dark:bg-gray-900 p-3 pb-2 space-y-2', sheet ? 'shrink-0 rounded-t-xl' : 'sticky top-0')}>
+        <div className="flex items-center gap-2">
+          <span className="flex-1 text-[12px] font-semibold text-gray-800 dark:text-gray-100 truncate">{brush.name}</span>
+          {changed && <button type="button" onClick={() => change(base)} className="text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10 max-md:px-2">{t('Put back')}</button>}
+          <button type="button" onClick={onClose} aria-label={t('Close')} title={`${t('Close')} (Esc)`} className={cn('flex items-center justify-center rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200', sheet ? 'w-10 h-10 -m-1.5' : 'p-1')}><X size={sheet ? 18 : 14} /></button>
+        </div>
+        <BrushSample now brush={brush} shapeOf={shapeOf} size={14} className="!h-14 rounded-md bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100" />
       </div>
-      <BrushSample brush={brush} shapeOf={shapeOf} size={14} className="h-16 rounded-md bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100" />
-      {brush.motif && <Slider label={t('Room between')} title={t('Room between the repeats of the pattern; below 0 they overlap')} value={brush.gap || 0} min={-50} max={200} onChange={v => set({ gap: v })} />}
-      {!brush.motif && <><Group title={t('Tip')}>
-        <Slider label={t('Thinnest side')} title={t('How thin the tip is, as a share of its width: 100% is as wide as long')} value={brush.thin} min={4} onChange={v => set({ thin: v })} />
-        <Slider label={t('Angle')} title={t('Which way the tip’s long side points')} value={brush.angle} min={-90} max={90} unit="°" onChange={v => set({ angle: v })} />
-        <Choice label={t('Turning')} title={t('Held at one angle, turning with the line, or following how a stylus leans')} value={brush.turn} options={[['stay', t('Held')], ['line', t('With line')], ['pen', t('Stylus')]]} onChange={v => set({ turn: v })} />
-        <Slider label={t('Corners')} title={t('0% is a sharp-edged tip, 100% an oval one')} value={brush.edge} onChange={v => set({ edge: v })} />
-        <Slider label={t('Rough edge')} title={t('How uneven the edge of the ink is')} value={brush.rough} onChange={v => set({ rough: v })} />
-      </Group>
-      <Group title={t('Pressure and speed')}>
-        <Slider label={t('Pressure')} title={t('How much pressing a stylus changes the width. A mouse has no pressure and paints at full width.')} value={brush.pressure} onChange={v => set({ pressure: v })} />
-        <Slider label={t('Thinnest')} title={t('The width at the lightest touch')} value={brush.least} min={2} off={!brush.pressure} onChange={v => set({ least: v })} />
-        <Slider label={t('Soft to firm')} title={t('Below 0 a light touch already paints wide; above 0 you have to press')} value={brush.feel} min={-100} unit="" off={!brush.pressure} onChange={v => set({ feel: v })} />
-        <Slider label={t('Thin when quick')} title={t('Quick parts of a stroke grow thinner; works with a mouse too')} value={brush.speed} onChange={v => set({ speed: v })} />
-        <Slider label={t('Swell downwards')} title={t('Strokes going down are thicker than those going up or across; works with a mouse too')} value={brush.swell} max={95} onChange={v => set({ swell: v })} />
-      </Group>
-      <Group title={t('Ends')}>
-        <Slider label={t('Thin start')} value={brush.start} onChange={v => set({ start: v })} />
-        <Slider label={t('Thin finish')} value={brush.end} onChange={v => set({ end: v })} />
-        <Choice label={t('Shape')} title={t('For a tip that never changes; other tips leave their own shape')} value={brush.cap} options={[['round', t('Round')], ['butt', t('Flat')], ['square', t('Square')]]} onChange={v => set({ cap: v })} />
-      </Group>
-      <PenTrial /></>}
-      <form onSubmit={save} className="flex gap-1.5">
-        <input value={name} onChange={(e) => { setName(e.target.value); setAsked(null); setFailed(false); }} maxLength={40} placeholder={t('Save as a brush of your own')} aria-label={t('Name for this brush')} className="flex-1 min-w-0 px-2 py-1 rounded-md border border-gray-200 dark:border-gray-700 bg-transparent text-[12px]" />
-        <button type="submit" disabled={!name.trim()} className="px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40">{asked ? t('Replace') : t('Save')}</button>
-      </form>
-      {asked && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">{t('You already have a brush called “{name}”. Replace it, or choose another name.', { name: asked.name })}</p>}
-      {failed && <p role="alert" className="text-[11px] text-red-600 dark:text-red-400">{t('The brush could not be kept: this browser’s storage is full or switched off.')}</p>}
-      {saved && <p role="status" className="flex items-center gap-1 text-[11px] text-brand-700 dark:text-brand-300"><Check size={12} />{t('Saved “{name}” with your brushes', { name: saved })}</p>}
+      <div className={cn('px-3 pb-3 space-y-3', sheet && 'flex-1 min-h-0 overflow-y-auto overscroll-contain pb-5')}>
+        {isNewBrush(brush) ? <NibSettings brush={brush} onChange={change} size={size} onSize={onSize} upm={upm} /> : <OldSettings brush={brush} set={(patch) => change({ ...brush, ...patch })} />}
+        <form onSubmit={save} className="flex gap-1.5">
+          <input value={name} onChange={(e) => { setName(e.target.value); setAsked(null); setFailed(false); }} maxLength={40} placeholder={t('Save as a brush of your own')} aria-label={t('Name for this brush')} className="flex-1 min-w-0 px-2 py-1 max-md:h-10 rounded-md border border-gray-200 dark:border-gray-700 bg-transparent text-[12px]" />
+          <button type="submit" disabled={!name.trim()} className="px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40">{asked ? t('Replace') : t('Save')}</button>
+        </form>
+        {asked && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">{t('You already have a brush called “{name}”. Replace it, or choose another name.', { name: asked.name })}</p>}
+        {failed && <p role="alert" className="text-[11px] text-red-600 dark:text-red-400">{t('The brush could not be kept: this browser’s storage is full or switched off.')}</p>}
+        {saved && <p role="status" className="flex items-center gap-1 text-[11px] text-brand-700 dark:text-brand-300"><Check size={12} />{t('Saved “{name}” with your brushes', { name: saved })}</p>}
+      </div>
     </div>
   );
+  return sheet ? createPortal(<><div className="fixed inset-0 z-[59] bg-black/20" onClick={onClose} aria-hidden="true" />{body}</>, document.body) : body;
 };
 
-export const BrushPanel = ({ open, brush, onChange, onClose, glyphNames, shapeOf }) => (open === 'kinds'
-  ? <Kinds brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} onClose={onClose} onPick={(b) => { onChange(b); onClose(); }} />
-  : open === 'settings' ? <Settings brush={brush} shapeOf={shapeOf} onChange={onChange} onClose={onClose} /> : null);
+/**
+ * What opens under the brush's buttons. `size`, `onSize`: the width painted with, set beside the nib;
+ * `sheet`: on a phone, from the bottom.
+ */
+export const BrushPanel = ({ open, brush, onChange, onClose, glyphNames, shapeOf, size, onSize, upm, sheet = false }) => (open === 'kinds'
+  ? <BrushPicker brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} sheet={sheet} onClose={onClose} onPick={(b) => { onChange(b); onClose(); }} />
+  : open === 'settings' ? <Settings brush={brush} shapeOf={shapeOf} onChange={onChange} onClose={onClose} size={size} onSize={onSize} upm={upm} sheet={sheet} /> : null);

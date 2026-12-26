@@ -18,7 +18,7 @@ const named = (shapes) => (shapes ? (name) => shapes[name] || [] : null);
  */
 export const JOBS = {
   /** A brush stroke as an outline. args: { points, size, brush, raw?, steadyBy?, tolerance?, shapes? } → contours */
-  paintStroke: { tools: true, gives: 'contours', run: ({ points, size, brush, raw, steadyBy = 0, tolerance = 1.5, shapes = null }) => paintStroke(points, size, brush, { raw, steadyBy, tolerance, shapeOf: named(shapes) }) },
+  paintStroke: { tools: true, gives: 'contours', run: ({ points, size, brush, raw, steadyBy = 0, tolerance = 1.5, nibs = null, shapes = null }) => paintStroke(points, size, brush, { raw, steadyBy, tolerance, nibs /* the nib set by hand along the line (strokeWidths.js) */, shapeOf: named(shapes) }) },
   /** args: { contours } → contours */
   removeOverlaps: { tools: true, packs: ['contours'], gives: 'contours', run: ({ contours }) => removeOverlaps(contours) },
   /** args: { a, b, op: 'union' | 'difference' | 'intersect' | 'xor' } → contours */

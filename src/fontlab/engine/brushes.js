@@ -76,13 +76,19 @@ export const removeOwnBrush = (id, store = store0()) => { write(store, KEY, list
 export const lastBrush = (store = store0()) => { const v = read(store, LAST, null); return v?.brush ? { brush: { ...cleanBrush(v.brush), name: String(v.brush.name || '') }, size: Number(v.size) || null } : null; };
 export const keepBrush = (brush, size, store = store0()) => write(store, LAST, { brush, size });
 
-/** The brush and size a tab paints with: its own, or the ones used last. */
+/**
+ * The brush and size a tab paints with: its own, or the ones used last. A font may have a brush to begin
+ * with (`startBrush`): `now` comes before the one used last, until a brush is chosen by hand;
+ * `fallback` only stands in where nothing was ever chosen.
+ */
 let used; // read once
+let first = null; let usual = null;
+export const startBrush = (now = null, fallback = null) => { first = now || null; usual = fallback || null; };
 export const brushOf = (tab, upm) => {
   if (used === undefined) used = lastBrush();
-  return { brush: tab.brushTip || used?.brush || BRUSHES[0], size: tab.brush ?? Math.round(upm * (used?.size || 0.08)) };
+  return { brush: tab.brushTip || first || used?.brush || usual || BRUSHES[0], size: tab.brush ?? Math.round(upm * (used?.size || 0.08)) };
 };
-export const rememberBrush = (brush, size, upm) => { used = { brush, size: size / upm }; keepBrush(brush, size / upm); };
+export const rememberBrush = (brush, size, upm) => { first = null; used = { brush, size: size / upm }; keepBrush(brush, size / upm); };
 
 /**
  * How one's own stylus presses. Pens and hands differ: what is a light touch on one tablet is half
@@ -214,9 +220,9 @@ export const coverOf = (stops, brush) => (isNewBrush(brush) ? stopSteps(stops).f
 /** The same, kept apart: for each stop but the last the polygons from it to the next (for one stop alone: one list). */
 export const coverSteps = (stops, brush) => (isNewBrush(brush) ? stopSteps(stops) : pieces(stops, cleanBrush(brush).edge).map(c => [c]));
 /** An SVG path of the stroke while it is being painted (non-zero fill): quick, not yet an outline. */
-export const brushPreview = (points, size, brush, { raw, steadyBy = 0, x = 0, y = 0, scale = 1, flip = true, shapeOf = null } = {}) => {
+export const brushPreview = (points, size, brush, { raw, steadyBy = 0, x = 0, y = 0, scale = 1, flip = true, shapeOf = null, nibs = null } = {}) => {
   const b = cleanBrush(brush);
-  if (isNewBrush(b)) return hullPath(strokePolys(points, size, readBrush(brush), { raw: raw || points, steadyBy }), x, y, scale, flip); // brush engine 2: the outline it will have
+  if (isNewBrush(b)) return hullPath(strokePolys(points, size, readBrush(brush), { raw: raw || points, steadyBy, nibs }), x, y, scale, flip); // brush engine 2: the outline it will have
   if (b.motif) return contoursToPath(patternAlong(steadyBy && points.length > 2 ? steady(points, steadyBy) : points, size, b, { shapeOf }).map(c => c.map(p => ({ ...p, x: x + p.x * scale, y: y + p.y * scale * (flip ? -1 : 1) }))), 1);
   return pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge).map(c => `M${c.map(p => `${(x + p.x * scale).toFixed(1)} ${(y + p.y * scale * (flip ? -1 : 1)).toFixed(1)}`).join('L')}Z`).join('');
 };

@@ -957,6 +957,16 @@ const strokeParts = (line, size, rec, opts) => {
 const isLevel = (line) => { const a = line[0]; const b = line[line.length - 1]; const dx = Math.abs(b.x - a.x); return dx > 1 && Math.abs(b.y - a.y) < dx * 0.05 && straight(line, Math.max(1.5, dx * 0.02)); };
 
 /**
+ * The size the nib has along this line, as `paintNib` takes it: the size given, or for a headline of a
+ * brush with a headline weight (`matra`) the size that gives that weight. What is set by hand along a
+ * stroke (strokeWidths.js) is measured against it.
+ */
+export const nibSizeFor = (points, size, rec, steadyBy = 0) => {
+  const got = lineOf(points, size, steadyBy);
+  return got?.line && rec.matra > 0 && isLevel(got.line) ? (rec.matra * size) / Math.max(0.05, nibThickness(rec.nib, 0)) : size;
+};
+
+/**
  * What a brush paints along a line, in parts: each part is { contours } when the engine made it,
  * or { hulls, why } (convex pieces to be joined) when the stroke runs over itself. `overlap`: the parts
  * may lie over each other (the tines of a split nib) and should be joined by the caller.

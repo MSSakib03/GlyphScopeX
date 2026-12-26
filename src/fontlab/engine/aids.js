@@ -38,11 +38,11 @@ export const lineFor = (pts, { aids, rulers = [], reach = 14, width = 0, caught 
   return plain(pts, shift, aids.tidy === 'off');
 };
 
-/** Put strokes in the place of what was painted a moment ago (`was`: its contours, `ids`: its live pieces). The same project when that is no longer there. */
-export const swapDrawn = (p, gid, was, ids, items) => {
+/** Put strokes in the place of what was painted a moment ago (`was`: its contours, `ids`: its live pieces). The same project when that is no longer there. `outlines`: the strokes' outlines where they were made already (away from the page). */
+export const swapDrawn = (p, gid, was, ids, items, outlines = null) => {
   const g = p.glyphs[gid]; const forms = was.map(c => formOf(c).join()); const gone = new Set();
   g.contours.forEach((c, i) => { const k = c.length ? forms.indexOf(formOf(c).join()) : -1; if (k >= 0) { forms.splice(k, 1); gone.add(i); } });
-  if (forms.length) return p; const made = items.map(it => drawPiece(p, it)); if (!made.length || made.some(m => !m.length)) return p;
+  if (forms.length) return p; const made = outlines || items.map(it => drawPiece(p, it)); if (!made.length || made.some(m => !m.length)) return p;
   const kept = metaOf(g).live?.length ? livePieces(g).map(x => x.item).filter(it => !ids.includes(it.id)) : [];
   const q = setOutline(p, gid, { contours: [...g.contours.filter((_, i) => !gone.has(i)), ...made.flat()] });
   return setMeta(q, [gid], { live: [...kept, ...items.map((it, i) => placedPiece(it, made[i]))] });

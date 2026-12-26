@@ -1,0 +1,80 @@
+// The width of a live stroke, set by hand after it was painted: where its handles are, and what dragging
+// one does. A stroke of the second brush engine keeps `nibs` beside its line (strokeWidths.js): places
+// along it where the nib has another size. Here a place is a node of the line (live.js `strokeKnots`).
+
+import { openLine, strokeKnots } from '../fontlab/engine/live';
+import { isNewBrush, readBrush } from '../fontlab/engine/brushes';
+import { nibSizeFor, nibStops } from '../fontlab/engine/strokeOutline';
+import { addOverride, cleanNibs, nibAt } from '../fontlab/engine/strokeWidths';
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const one = (v) => Math.round(v * 10) / 10;
+/** How far a width handle stands off the ink, in pixels: a thin stroke's handles must not lie on its dots. */
+export const HANDLE_OFF = 11;
+
+/** Whether a stroke's width can be set along its line: a brush of the second engine that paints one unbroken line. */
+export const takesWidths = (item) => item?.kind === 'stroke' && isNewBrush(item.brush) && readBrush(item.brush).stamp == null && item.line?.length > 1;
+
+/** What the brush itself gives along this stroke: { size, thinness, angle }. */
+const baseOf = (item, rec = readBrush(item.brush)) => ({ size: nibSizeFor(openLine(item.line), item.size, rec, item.steady || 0), thinness: rec.nib.thinness, angle: rec.nib.angle });
+
+/**
+ * The nodes of a stroke with how thick it is at each:
+ *   { i, x, y, at, nx, ny, hi, lo, size }
+ * (x, y) on the line the nib ran along and `at` how far along it (0–1); (nx, ny) points across the line,
+ * and the ink reaches from `lo` to `hi` along that (units; `lo` is mostly below 0); `size`: the nib's
+ * size there. Empty for a stroke whose width cannot be set.
+ */
+export const widthMarks = (item) => {
+  if (!takesWidths(item)) return [];
+  const rec = readBrush(item.brush); const base = baseOf(item, rec); const places = cleanNibs(item.nibs);
+  const stops = nibStops(openLine(item.line), base.size, rec, { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, nibs: places.length ? places : null });
+  if (stops.length < 2) return [];
+  const total = stops[stops.length - 1].s || 1; const seen = new Set();
+  return strokeKnots(item).flatMap((k) => {
+    let j = 0; let best = Infinity;
+    stops.forEach((q, n) => { const d = (q.x - k.x) ** 2 + (q.y - k.y) ** 2; if (d < best) { best = d; j = n; } });
+    if (seen.has(j)) return []; seen.add(j); // (a ring ends where it began)
+    const q = stops[j]; const a = stops[Math.max(0, j - 1)]; const b = stops[Math.min(stops.length - 1, j + 1)];
+    const L = Math.hypot(b.x - a.x, b.y - a.y) || 1; const nx = -(b.y - a.y) / L; const ny = (b.x - a.x) / L;
+    let hi = -Infinity; let lo = Infinity;
+    q.tips.forEach(tip => tip.forEach((p) => { const d = (p.x - q.x) * nx + (p.y - q.y) * ny; if (d > hi) hi = d; if (d < lo) lo = d; }));
+    if (!(hi > lo)) return [];
+    const at = clamp(q.s / total, 0, 1);
+    return [{ i: k.i, x: q.x, y: q.y, at, nx, ny, hi, lo, size: nibAt(places, at, base).size }];
+  });
+};
+
+/** The two ends of a node's bar, where its handles are: [{ x, y, side }]. `pad`: units they stand off the ink. */
+export const handlesOf = (mark, pad = 0) => [1, -1].map((side) => { const d = side > 0 ? mark.hi + pad : mark.lo - pad; return { x: mark.x + mark.nx * d, y: mark.y + mark.ny * d, side, mark }; });
+
+/**
+ * Make a stroke thicker or thinner at a node: `by` units more ink on each side there (less below 0).
+ * The change stays between the node's neighbours. Gives the stroke as it is then; the same one where
+ * nothing would change.
+ * @param marks  the stroke's nodes (`widthMarks`), for where the neighbours are
+ */
+export const widenAt = (item, mark, by, marks = [mark]) => {
+  const thick = mark.hi - mark.lo; if (!(thick > 0) || !by) return item;
+  const rec = readBrush(item.brush); const base = baseOf(item, rec);
+  const size = one(clamp(mark.size * (Math.max(1, thick + 2 * by) / thick), 1, 4000)); if (Math.abs(size - mark.size) < 0.05) return item;
+  const gaps = marks.filter(m => m !== mark && Math.abs(m.at - mark.at) > 1e-6).map(m => Math.abs(m.at - mark.at));
+  const reach = clamp(gaps.length ? Math.min(...gaps) : 0.5, 0.03, 0.5);
+  return { ...item, nibs: addOverride(item.nibs, mark.at, { size }, { base, reach }) };
+};
+
+/** How many places of a stroke have a width set by hand. */
+export const widthsSet = (item) => cleanNibs(item?.nibs).filter(o => o.size != null).length;
+/** The stroke with the brush's own width all along again. */
+export const evenWidth = (item) => {
+  const rest = cleanNibs(item.nibs).flatMap((o) => { const more = { ...o }; delete more.size; return Object.keys(more).length > 1 ? [more] : []; });
+  const plain = { ...item }; delete plain.nibs;
+  return rest.length ? { ...plain, nibs: rest } : plain;
+};
+/** A stroke with another size, brush or both: widths set by hand grow and shrink with the size. */
+export const restyled = (item, patch) => {
+  const next = { ...item, ...patch };
+  if (patch.size == null || !(item.size > 0) || !widthsSet(item)) return next;
+  const k = patch.size / item.size;
+  return { ...next, nibs: cleanNibs(item.nibs).map(o => (o.size == null ? o : { ...o, size: one(o.size * k) })) };
+};

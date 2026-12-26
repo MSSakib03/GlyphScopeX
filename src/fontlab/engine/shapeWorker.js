@@ -12,7 +12,7 @@
 //   the page by the same functions: the answers are the same, only the page stands still meanwhile.
 
 import { JOBS, PACK_FROM, unwire, wireArgs } from './shapeJobs';
-import { loadPathOps } from './pathops';
+import { loadPathOps, pathKitParts } from './pathops';
 import { eraseAsk, erasePatch, eraserScope, placeErasePatch } from './eraser';
 import { openLine } from './live';
 
@@ -29,7 +29,7 @@ const toolsFor = (job, args) => !!JOBS[job].tools && !(job === 'erase' && args.m
  */
 export const strokeArgs = (item, shapeOf = null) => {
   const motif = item.brush?.motif; const name = typeof motif === 'string' && motif.startsWith('glyph:') ? motif.slice(6) : null;
-  return { points: openLine(item.line), size: item.size, brush: item.brush, raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, ...(name !== null && shapeOf ? { shapes: { [name]: shapeOf(name) || [] } } : {}) };
+  return { points: openLine(item.line), size: item.size, brush: item.brush, raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, ...(item.nibs?.length ? { nibs: item.nibs } : {}) /* the nib set by hand along the line, as `drawPiece` gives it */, ...(name !== null && shapeOf ? { shapes: { [name]: shapeOf(name) || [] } } : {}) };
 };
 
 /**
@@ -37,8 +37,9 @@ export const strokeArgs = (item, shapeOf = null) => {
  * @param load        loads the shape tools on the page, for the jobs done there
  * @param startWait   how long the worker may take to load its tools, in ms
  * @param packFrom    from how many points on contours are sent as numbers
+ * @param tools       () → a promise of what the worker is handed before its first job ({ tools }: shapes.worker.js waits for it); null: nothing is handed
  */
-export const createShapes = ({ makeWorker = ownWorker, load = loadPathOps, startWait = START_WAIT, packFrom = PACK_FROM } = {}) => {
+export const createShapes = ({ makeWorker = ownWorker, load = loadPathOps, startWait = START_WAIT, packFrom = PACK_FROM, tools = null } = {}) => {
   let worker = null; // { w, ready, timer }
   let unable = !makeWorker; // no worker here: not tried again
   let crashes = 0; let lastId = 0;
@@ -79,6 +80,7 @@ export const createShapes = ({ makeWorker = ownWorker, load = loadPathOps, start
     // it broke: before it was ready it will not start here at all; later, once is forgiven
     w.onerror = (e) => { e?.preventDefault?.(); if (worker === own) giveUp(!own.ready || ++crashes > 1); };
     w.onmessageerror = w.onerror;
+    if (tools) { const hand = (parts) => { if (worker === own) try { w.postMessage({ tools: parts }); } catch { giveUp(true); } }; Promise.resolve().then(tools).then(hand, () => hand(null)); }
   };
   const send = (j) => {
     if (unable) { toPage(j); return; }
@@ -183,4 +185,4 @@ export const createShapes = ({ makeWorker = ownWorker, load = loadPathOps, start
 };
 
 /** The one for the app. */
-export const shapes = createShapes();
+export const shapes = createShapes({ tools: pathKitParts });

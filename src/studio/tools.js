@@ -61,7 +61,7 @@ export const TOOLS = [
     how: [['Click a stroke', 'pick it'], ['Drag a round point', 'bend the stroke there'], ['Drag the stroke', 'move it'], ['Double-click the line', 'add a point to bend by'], ['Delete', 'remove the stroke'], ['Width and brush, at the top', 'change it; Same for: Letter or Font spreads it']] },
   { id: 'pencil', name: 'Pencil', label: 'Pencil: draw a shape freehand', icon: Pencil, keys: 'N', group: 'paint', about: 'Draw the edge of a shape by hand; it is smoothed into curves.',
     how: [['Drag round the shape', 'it closes by itself'], ['Draw in the middle of a shape', 'cut a hole in it'], ['Hold still at the end', 'a true circle, box or triangle'], ['Smoothing, at the top', 'fewer or more points']] },
-  { id: 'eraser', name: 'Eraser', label: 'Eraser: rub out part of the outline', icon: Eraser, keys: 'Shift+E', group: 'paint', about: 'Rub out ink.', how: [['Drag', 'erase'], ['Width, at the top', 'size of the eraser']] },
+  { id: 'eraser', name: 'Eraser', label: 'Eraser: rub out part of the outline', icon: Eraser, keys: 'Shift+E', group: 'paint', about: 'Rub out ink.', how: [['Drag', 'erase'], ['Area, Whole shape or Up to the crossing, at the top', 'what the eraser takes away'], ['Width, at the top', 'size of the eraser'], ['The other end of a stylus', 'rubs out with any tool in hand']] },
   { id: 'rect', name: 'Rectangle', label: 'Rectangle', icon: Square, keys: 'U', group: 'shape', about: 'Stems and bars. Near a width the font already uses, the rectangle snaps to it.',
     how: [['Drag', 'draw it'], ['Shift', 'square'], ['Alt', 'from the centre'], ['Corner radius, at the top', 'round corners']] },
   { id: 'ellipse', name: 'Ellipse', label: 'Ellipse', icon: Circle, keys: 'O', group: 'shape', about: 'Dots and bowls.', how: [['Drag', 'draw it'], ['In the middle of a shape', 'cut a hole in it'], ['Shift', 'circle'], ['Alt', 'from the centre']] },
@@ -100,3 +100,12 @@ export const PAGE_HELP = {
 };
 /** Keys that work with every drawing tool. */
 export const EVERYWHERE = [['Hold a tool’s key', 'use it for a moment; let go to return'], ['Tab', 'next letter in the line; Esc, then Tab, leaves the drawing'], ['Hold Space', 'see the letter solid, drag to move the view'], ['Right-click', 'what you can do here'], [', and .', 'previous and next letter'], ['Ctrl+Z', 'undo, up to 200 steps'], ['Ctrl+K', 'find any command']];
+
+/** What the eraser takes away: [id, name, what it does]. The ids are the modes of `erase` (eraser.js). */
+export const ERASER_MODES = [
+  ['area', 'Area', 'Rubs out what the eraser passes over, and closes the outline around the gap.'],
+  ['stroke', 'Whole shape', 'Takes away every shape the eraser touches, whole.'],
+  ['to-crossing', 'Up to the crossing', 'Takes the touched stroke away as far as where it crosses another, and leaves the other whole.'],
+];
+/** The eraser's mode of a tab: the one chosen last, or rubbing out an area. */
+export const eraserMode = (tab) => (ERASER_MODES.some(m => m[0] === tab?.eraserMode) ? tab.eraserMode : 'area');

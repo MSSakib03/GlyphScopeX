@@ -18,13 +18,20 @@ const base64ToBytes = (b64) => {
   return out;
 };
 
+let handed = null; // [the module's source, its WASM as base64] as the page gave them to a worker
+/**
+ * The module's source and its WASM (base64): they come in their own chunk, only when first needed. A worker is
+ * given them by the page (`takePathKit`), so the build holds them once (in a worker's own build they are left out: vite.config.js).
+ */
+export const pathKitParts = () => (handed ? Promise.resolve(handed) : Promise.all([import('pathkit-wasm/bin/pathkit.js?raw'), import('pathkit-wasm/bin/pathkit.wasm?base64')]).then(([a, b]) => [a.default, b.default]));
+/** In a worker: what `pathKitParts` gave on the page. */
+export const takePathKit = (parts) => { if (Array.isArray(parts) && typeof parts[0] === 'string' && typeof parts[1] === 'string') handed = [parts[0], parts[1]]; };
 /** Load PathKit (once). The module is run from its bundled source with the WASM handed over, so no fetch is needed. */
 export const loadPathOps = () => {
   if (PK) return Promise.resolve(PK);
   if (!loading) {
     loading = (async () => {
-      // the module's source and WASM come in their own chunk, only when first needed
-      const [{ default: pathkitSource }, { default: pathkitWasm }] = await Promise.all([import('pathkit-wasm/bin/pathkit.js?raw'), import('pathkit-wasm/bin/pathkit.wasm?base64')]);
+      const [pathkitSource, pathkitWasm] = await pathKitParts(); if (!pathkitSource || !pathkitWasm) throw new Error('The shape tools are not here.');
       // `module`, `exports`, `define` and `process` are hidden so the file takes its plain-script path
       const init = new Function('module', 'exports', 'define', 'process', `${pathkitSource}\n;return PathKitInit;`)(undefined, undefined, undefined, undefined);
       PK = await init({ wasmBinary: base64ToBytes(pathkitWasm), locateFile: (f) => f });
