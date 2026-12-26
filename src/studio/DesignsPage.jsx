@@ -121,7 +121,11 @@ const DesignsPage = ({ project, apply, ready, pages, onPage }) => {
       runTool(apply, p => finish(p, new Map([...made].filter(([k]) => p.glyphs[k] === start.glyphs[k]))), label, done);
     } catch { toast.error(t('That design could not be made.'), { id: 'design' }); } finally { if (live.current) setBusy(null); }
   };
-  const said = (r) => toast.success(r.changed ? `${plural(r.changed, 'glyph')} changed` : t('Nothing to change in these letters.'), { id: 'design' });
+  const said = (r) => (r.changed ? toast.success(`${plural(r.changed, 'glyph')} changed`, { id: 'design' }) : toast(t('It is on, but there is nothing for it to change in the letters drawn so far.'), { id: 'design', duration: 6000 }));
+  // designs that redraw outlines (the guided settings and the made forms change no letter)
+  const outlineOn = Object.keys(on).some(id => ['outline', 'pen'].includes(DESIGN_BY_ID[id]?.how));
+  // stroke ends are shaped before serifs are looked for: an end that is no longer flat gets no serif
+  const endsHideSerifs = !!on.serifs && !!on.ends && on.ends.shape !== 'flat';
   const onUse = (d, s) => {
     if (d.how === 'guided') { runTool(apply, p => putDesign(p, d.id, s), `Design: ${d.name}`, () => { const n = guidesOfDesign(project, d.id, s).length; toast.success(n ? `Setting noted, ${plural(n, 'guide')} laid` : t('Setting noted.'), { id: 'design' }); }); return; }
     if (d.how === 'make') { runTool(apply, p => putDesign(p, d.id, s), `Design: ${d.name}`, r => (r.made ? toast.success(`${plural(r.made, 'form')} ready to draw`, { id: 'design' }) : toast(t('The font has none of those letters, or the forms are already there.'), { id: 'design' }))); return; }
@@ -141,10 +145,11 @@ const DesignsPage = ({ project, apply, ready, pages, onPage }) => {
     <div className="space-y-4" data-page="designs">
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative flex-1 min-w-[12rem] max-w-md"><Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" /><input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder={t('Find a design: serif, dots, loop, Arabic…')} aria-label={t('Find a design')} className={cn(fieldCls, tall, 'pl-8')} /></label>
-        <span className="text-xs text-gray-600 dark:text-gray-400" role="status">{active ? `${plural(active, 'design')} on` : t('No design is on: the font is as you drew it.')}</span>
+        <span className="text-xs text-gray-600 dark:text-gray-400" role="status">{active ? `${plural(active, 'design')} on${outlineOn ? (count.shown ? ` · ${plural(count.shown, 'letter')} changed by them` : ` · ${t('no letter is changed by them yet')}`) : ''}` : t('No design is on: the font is as you drew it.')}</span>
         {active > 0 && <Button size="sm" variant="secondary" className={tall} disabled={!!busy} onClick={dropAll}><Undo2 size={13} /> {t('Everything as drawn')}</Button>}
         {busy?.id === 'all' && <span className="text-[11px] tabular-nums text-gray-500" role="status">{Math.round(busy.part * 100)}%</span>}
       </div>
+      {endsHideSerifs && <p className="rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200" data-ends-serifs>{t('Stroke ends and Serifs are both on. The ends are shaped first, and a stem that no longer ends flat gets no serif: use one of the two, or set Stroke ends to Flat.')}</p>}
       {count.stale > 0 && <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"><span className="flex-1 min-w-[12rem]">{plural(count.stale, 'letter')} {t('drawn on since the designs were put on: they show what you drew.')}</span><Button size="sm" variant="secondary" className={tall} disabled={!!busy} onClick={again}>{t('Put the designs on them')}</Button></div>}
       {shown.map(g => (
         <section key={g.id} aria-label={t(g.name)} data-group={g.id}>

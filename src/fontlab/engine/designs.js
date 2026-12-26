@@ -26,7 +26,18 @@ const r = Math.round;
 const range = (key, label, min, max, value, extra = {}) => ({ key, label, kind: 'range', min, max, value, ...extra });
 const choice = (key, label, options, value, extra = {}) => ({ key, label, kind: 'choice', options, value, ...extra });
 const ALPHA = ['Latn', 'Cyrl', 'Grek', 'Armn', 'Cher'];
-const lower = (g) => g.unicodes.some(cp => /\p{Ll}/u.test(String.fromCodePoint(cp)));
+const lower = (g) => (g.unicodes || []).some(cp => /\p{Ll}/u.test(String.fromCodePoint(cp)));
+const edgesOf = (cs) => { let lo = Infinity; let hi = -Infinity; cs.forEach(c => c.forEach((pt) => { if (pt.x < lo) lo = pt.x; if (pt.x > hi) hi = pt.x; })); return Number.isFinite(lo) ? [lo, hi] : null; };
+/**
+ * Room for what a design added at the sides of a letter (serifs): the drawing is moved right by what it grew to the
+ * left, and `grew` says how much wider the glyph must be, so both side bearings stay as they were.
+ * @returns the contours themselves when nothing grew, else { contours, grew }
+ */
+export const roomFor = (before, after) => {
+  const a = edgesOf(before); const b = edgesOf(after); if (!a || !b) return after;
+  const dl = Math.max(0, Math.round(a[0] - b[0])); const dr = Math.max(0, Math.round(b[1] - a[1])); if (!dl && !dr) return after;
+  return { contours: dl ? after.map(c => c.map(pt => ({ ...pt, x: pt.x + dl }))) : after, grew: dl + dr };
+};
 
 /** How much of a round pen's width a flat pen's usual stroke has: a letter written again keeps about its weight. */
 const PEN_KINDS = { round: { thin: 100, pressure: 0, swell: 0, speed: 0, start: 0, end: 0, turn: 'stay', cap: 'round' }, flat: { pressure: 0, swell: 0, speed: 0, start: 0, end: 0, turn: 'stay' } };
@@ -111,8 +122,10 @@ export const DESIGNS = [
 
   // --- letters on a baseline ---
   { id: 'serifs', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, name: 'Serifs', about: 'Serifs on the ends of straight upright strokes: at the feet, the heads or both. Curved and slanted strokes are left for you.',
-    controls: [choice('kind', 'Kind', [['slab', 'Slab'], ['bracketed', 'Bracketed'], ['wedge', 'Wedge'], ['hairline', 'Hairline']], 'bracketed'), choice('where', 'Where', [['both', 'Feet and heads'], ['feet', 'Feet'], ['heads', 'Heads']], 'both'), range('reach', 'How far they reach', 20, 110, 55, { unit: '%' }), range('thick', 'How thick', 8, 60, 22, { unit: '%', when: s => s.kind !== 'hairline' }), choice('side', 'Head serifs', [['both', 'On both sides'], ['left', 'To the left only']], 'left', { when: s => s.where !== 'feet' })],
-    run: (cs, s) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 16, bodies: true }; if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(s.side === 'left' ? { only: 'left' } : {}) }); return out; } },
+    controls: [choice('kind', 'Kind', [['slab', 'Slab'], ['bracketed', 'Bracketed'], ['wedge', 'Wedge'], ['hairline', 'Hairline']], 'bracketed'), choice('where', 'Where', [['both', 'Feet and heads'], ['feet', 'Feet'], ['heads', 'Heads']], 'both'), range('reach', 'How far they reach', 20, 110, 55, { unit: '%' }), range('thick', 'How thick', 8, 60, 22, { unit: '%', when: s => s.kind !== 'hairline' }), choice('side', 'Head serifs', [['auto', 'By the letter: both sides on capitals, to the left on small letters'], ['both', 'On both sides'], ['left', 'To the left only']], 'auto', { when: s => s.where !== 'feet' })],
+    // a small letter's stem begins with a serif to the left only (n, i, l); a capital has them on both sides. The serifs grow out of
+    // the letter, so its width grows with them and its sides stay what they were (see roomFor)
+    run: (cs, s, c) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 16, bodies: true }; const left = s.side === 'left' || (s.side !== 'both' && c.lower); if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(left ? { only: 'left' } : {}) }); return roomFor(cs, out); } },
   { id: 'x-height', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, only: lower, name: 'Height of the small letters', about: 'The small letters taller or shorter (the x-height). Ascenders keep their length above it, and strokes their weight.',
     controls: [range('height', 'Height', 80, 125, 108, { unit: '%' })], run: (cs, s, c) => { const x = c.m.xHeight; return ops.moveHeights(cs, [[x / 2, x / 2], [x, (x * s.height) / 100]], { rigid: 0 }); } },
   { id: 'extenders', group: 'alphabetic', how: 'outline', for: { scripts: [...ALPHA, 'Geor'] }, only: lower, name: 'Ascenders and descenders', about: 'What rises above the small letters and what hangs below the baseline, longer or shorter.',
@@ -228,7 +241,7 @@ const fontContext = (p, bare) => {
   const band = headlineBand(bare); const m = metricsIn(p, band ? band.hi : null); const main = mainScriptOf(p);
   return { upm: p.upm, k: p.upm / 1000, m, band, main };
 };
-const glyphContext = (font, g, script, gid = 0) => ({ ...font, script, advance: g.advance, seed: 7 + gid, head: (cs) => (font.band ? headlineIn(cs, font.band) : null) });
+const glyphContext = (font, g, script, gid = 0) => ({ ...font, script, advance: g.advance, lower: lower(g), seed: 7 + gid, head: (cs) => (font.band ? headlineIn(cs, font.band) : null) });
 
 /** Strokes drawn with the brush, written again with another pen: the glyph's contours, or null when it has no such strokes. */
 const repen = (p, g, s) => {
