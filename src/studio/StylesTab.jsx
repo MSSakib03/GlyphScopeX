@@ -12,6 +12,7 @@ import { compileProject, familyName, isVariable, styleName, openProject } from '
 import { loadPathOps } from '../fontlab/engine/pathops';
 import { WEIGHTS, makeStyle, styleNameOf, styleOf } from '../fontlab/engine/family';
 import { styleFrom } from '../fontlab/engine/headStyle';
+import { styleWithDesigns } from '../fontlab/engine/designs';
 import { buildFamilyZip } from '../fontlab/labExport';
 import { loadProject } from '../fontlab/projectStore';
 import { masterFont, masterForStyle, styleMasters } from './masterTools';
@@ -52,7 +53,7 @@ const usePreviews = (project, text, styles) => {
           if (off) return;
           let next;
           try {
-            const made = s.asIs ? { project } : s.master ? { project: masterFont(project, s.master, s.name, s.weight) } : await styleFrom(startOf(project, s), p => makeStyle(p, s, { gids, stop: () => off }));
+            const made = s.asIs ? { project } : s.master ? { project: masterFont(project, s.master, s.name, s.weight) } : await styleFrom(startOf(project, s), p => styleWithDesigns(p, d => makeStyle(d, s, { gids, stop: () => off })));
             if (!made) return;
             const { d, width } = await shapeToPath(compileProject(made.project), text, { fontSize: SIZE });
             next = { d, width };
@@ -117,7 +118,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
     catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); }
     finally { if (alive.current) setBusy(null); }
   };
-  const make = (s) => styleFrom(startOf(project, s), p => makeStyle(p, s, { onProgress: (done) => alive.current && setBusy({ text: `Making ${s.name}`, done }), stop: () => !alive.current })).then(res => (alive.current ? res : null)); // (the page was left meanwhile)
+  const make = (s) => styleFrom(startOf(project, s), p => styleWithDesigns(p, d => makeStyle(d, s, { onProgress: (done) => alive.current && setBusy({ text: `Making ${s.name}`, done }), stop: () => !alive.current }))).then(res => (alive.current ? res : null)); // (the page was left meanwhile)
 
   const openOne = (s) => work(async () => {
     setBusy({ text: `Making ${s.name}`, done: 0 });

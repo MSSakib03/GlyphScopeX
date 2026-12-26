@@ -106,7 +106,12 @@ const madeSoFar = (p) => {
  * mark places come from `source` too, or from the project `layout`; those the project gets later hold for the master as well.
  * @returns {{ project, matched, differs, missing }}
  */
-export const addMaster = (p, o) => toolOnDrawings(p, d => masterAdded(d, o.source ? { ...o, source: drawnOf(o.source) } : o));
+export const addMaster = (p, o) => toolOnDrawings(p, (d) => { const res = masterAdded(d, o.source ? { ...o, source: drawnOf(o.source) } : o); return o.source ? res : { ...res, project: designsCopied(res.project, String(o.name || '').trim()) }; });
+/** A master that began as a copy of the main one shows the same designs, made from the same drawings: the notes go with the copies (see designs.js). */
+const designsCopied = (p, name) => {
+  if (!p.glyphs.some(g => g.meta?.designed?.base && g.meta.masters?.[name])) return p;
+  return { ...p, glyphs: p.glyphs.map((g) => { const d = g.meta?.designed; const m = g.meta?.masters?.[name]; if (!d?.base || !m?.contours.length || d.masters?.[name] || !sameShape(m.contours, g.contours) || m.contours.some((c, i) => c.some((q, k) => q.x !== g.contours[i][k].x || q.y !== g.contours[i][k].y))) return g; const { masters: _, ...own } = d; return { ...g, meta: { ...g.meta, designed: { ...d, masters: { ...d.masters, [name]: { ...own, made: m.advance } } } } }; }) };
+};
 const masterAdded = (p, { name, location, source = null, axis = null, layout = source }) => {
   const clean = String(name || '').trim();
   // the main master is called as its font is, unless a master has that name already
@@ -158,10 +163,10 @@ export const removeMaster = (p, name) => {
   const axes = axesFor(info.axes.map(a => ({ ...a, min: a.default, max: a.default })), masters.map(m => m.location)).filter(a => a.min < a.max);
   let q = setSource(p, { masters, axes });
   p.glyphs.forEach((g, gid) => {
-    const own = metaOf(g).masters; const { conjunct, headed } = metaOf(g);
-    if (!own?.[name] && !conjunct?.masters?.[name] && !headed?.masters?.[name]) return;
-    const without = (o) => { const rest = { ...o }; delete rest[name]; return Object.keys(rest).length ? rest : undefined; };
-    q = setMeta(q, [gid], { ...(own && { masters: without(own) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: without(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: without(headed.masters) } }) });
+    const own = metaOf(g).masters; const { conjunct, headed, designed } = metaOf(g);
+    if (!own?.[name] && !conjunct?.masters?.[name] && !headed?.masters?.[name] && !designed?.masters?.[name]) return;
+    const { masters: _notes, ...note } = designed || {}; const without = (o) => { const rest = { ...o }; delete rest[name]; return Object.keys(rest).length ? rest : undefined; };
+    q = setMeta(q, [gid], { ...(own && { masters: without(own) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: without(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: without(headed.masters) } }), ...(designed?.masters && { designed: { ...note, ...(without(designed.masters) && { masters: without(designed.masters) }) } }) });
   });
   return q;
 };
@@ -267,7 +272,8 @@ const inMaster = (g, name) => {
 const drawnThere = (g, own, name) => {
   const parts = own.contours.length ? [] : own.parts && own.parts.length === g.components?.length ? g.components.map((c, i) => ({ ...c, ...own.parts[i] })) : g.components;
   // (a headline style is the one of that master, with the drawing it was made from there)
-  const { headed } = metaOf(g); const meta = headed && { ...g.meta, headed: headed.masters?.[name] && { style: headed.style, amount: headed.amount, ...headed.masters[name] } };
+  // (and so is a design: the note of the drawing it was made from in that master)
+  const { headed, designed } = metaOf(g); const meta = (headed || designed) && { ...g.meta, ...(headed && { headed: headed.masters?.[name] && { style: headed.style, amount: headed.amount, ...headed.masters[name] } }), ...(designed && { designed: designed.masters?.[name] }) };
   return { ...g, contours: copyContours(own.contours), advance: own.advance, components: parts, edited: true, instructions: null, ...(meta && { meta }) };
 };
 /** A glyph drawn out as plain contours in another master, or null when that master has nothing of its own for it or its parts. */
