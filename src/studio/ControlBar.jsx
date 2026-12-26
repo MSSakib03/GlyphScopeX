@@ -14,6 +14,7 @@ import { useT } from '../fontlab/i18n';
 import NumberField from './NumberField';
 import { ERASER_MODES, TOOLS, radioKeys } from './tools';
 import { PEN_MODES } from './easyPenTool';
+import { SHAPE_BOOLS } from './shapeLive';
 import { keyText, showKeys } from './commands';
 import { IconBtn } from './ui';
 import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
@@ -87,7 +88,7 @@ const OriginPicker = ({ value, onChange }) => {
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
-const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null }) => {
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null }) => {
   const t = useT();
   // the bar has as many rows as it needs: what floats under it is told where it ends
   const barRef = useRef(null);
@@ -305,14 +306,34 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       </>
     );
   }
-  else if (tool === 'rect') left = <><Num label={t('Corner radius')} value={tab.radius || 0} min={0} max={2000} onChange={v => set({ radius: v })} /><Hint>{t('Drag a rectangle; Shift for a square, Alt from the centre.')}</Hint></>;
-  else if (tool === 'ellipse') left = <Hint>{t('Drag an ellipse; Shift for a circle, Alt from the centre.')}</Hint>;
+  else if ((tool === 'rect' || tool === 'ellipse' || tool === 'polygon') && shape?.picked) {
+    // the shape in hand: its numbers, what it makes with the rest of the drawing, and the way out of being a shape
+    const it = shape.picked; const names = { rect: it.r ? 'Rounded rectangle' : 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', star: 'Star' };
+    const boolIcons = { union: SquaresUnite, difference: SquaresSubtract, intersect: SquaresIntersect };
+    left = (
+      <>
+        <span data-shape-name className="text-[11px] font-medium text-gray-700 dark:text-gray-200 shrink-0">{t(names[it.kind] || 'Shape')}</span>
+        <Num label={t('W')} value={Math.round(it.w)} min={1} max={20000} onChange={v => shape.onChange({ w: v })} title={t('Width')} />
+        <Num label={t('H')} value={Math.round(it.h)} min={1} max={20000} onChange={v => shape.onChange({ h: v })} title={t('Height')} />
+        {it.kind !== 'ellipse' && <Num label={t('Corner radius')} value={Math.round(it.r || 0)} min={0} max={Math.floor(Math.min(it.w, it.h) / 2)} onChange={v => shape.onChange({ r: v })} />}
+        {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Sides')} value={it.sides} min={3} max={64} onChange={v => shape.onChange({ sides: v })} />}
+        {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Inset')} value={it.kind === 'star' ? Math.round(it.inner * 100) : 0} min={0} max={95} suffix="%" title={t('How far in the inner corners of a star lie (0 for a polygon)')} onChange={v => shape.onChange(v > 0 ? { kind: 'star', inner: v / 100 } : { kind: 'polygon' })} />}
+        <Num label={t('Turn')} value={Math.round(it.turn > 180 ? it.turn - 360 : it.turn)} min={-180} max={180} suffix="°" onChange={v => shape.onChange({ turn: v })} />
+        <Sep />
+        {SHAPE_BOOLS.map(([op, label, about]) => <TextBtn key={op} icon={boolIcons[op]} data-shape-bool={op} title={t(about)} onClick={() => shape.onBool(op, label)} onPointerEnter={(e) => { if (e.pointerType === 'mouse') shape.onBool(op, label, true); }} onPointerLeave={() => shape.onBool(null, '', true)} onFocus={() => shape.onBool(op, label, true)} onBlur={() => shape.onBool(null, '', true)}>{t(label)}</TextBtn>)}
+        <Sep />
+        <TextBtn icon={Spline} data-shape-plain onClick={shape.onPlain} title={t('The shape becomes ordinary points; its numbers here go')}>{t('Make it plain points')}</TextBtn>
+      </>
+    );
+  } else if (tool === 'rect') left = <><Num label={t('Corner radius')} value={tab.radius || 0} min={0} max={2000} onChange={v => set({ radius: v })} /><Hint>{t(shape?.live ? 'Drag a rectangle; Shift for a square, Alt from the centre. Click a shape to change it again.' : 'Drag a rectangle; Shift for a square, Alt from the centre.')}</Hint></>;
+  else if (tool === 'ellipse') left = <Hint>{t(shape?.live ? 'Drag an ellipse; Shift for a circle, Alt from the centre. Click a shape to change it again.' : 'Drag an ellipse; Shift for a circle, Alt from the centre.')}</Hint>;
   else if (tool === 'polygon') {
     left = (
       <>
         <Num label={t('Sides')} value={tab.sides || 6} min={3} max={64} onChange={v => set({ sides: v })} />
         <Num label={t('Star')} value={tab.star || 0} min={0} max={95} suffix="%" title={t('Inner points, as a part of the size (0 for a polygon)')} onChange={v => set({ star: v })} />
-        <Hint>{t('Drag from the centre; Shift keeps it upright.')}</Hint>
+        <Num label={t('Corner radius')} value={tab.polyRadius || 0} min={0} max={2000} onChange={v => set({ polyRadius: v })} />
+        <Hint>{t(shape?.live ? 'Drag from the centre; Shift keeps it upright. Click a shape to change it again.' : 'Drag from the centre; Shift keeps it upright.')}</Hint>
       </>
     );
   } else if (tool === 'knife') left = <Hint>{t('Drag a line across the outline to cut it; Shift for 45° steps.')}</Hint>;

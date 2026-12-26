@@ -102,3 +102,23 @@ export const CloseSign = ({ at }) => {
     </g>
   );
 };
+
+/**
+ * The places a live shape is pulled by: its size, corner radius, a star's inner corners, and a turn above its top.
+ * @param at      the store of the recipe while a handle is dragged (null: the shape as it stands)
+ * @param handles (recipe) → [{ id, x, y }] in the letter's units
+ * @param X, Y    units → the screen
+ */
+export const ShapeHandles = ({ at, recipe, handles, X, Y, touch }) => {
+  const t = useT(); const live = useLive(at); const list = handles(live || recipe); const z = touch ? 8 : 5;
+  const names = { size: 'Size', radius: 'Corner radius', inner: 'Inner corners', thickness: 'Thickness', turn: 'Turn' };
+  const turn = list.find(h => h.id === 'turn'); const s = live || recipe; const mid = { x: s.x + s.w / 2, y: s.y + s.h / 2 };
+  return (
+    <g data-shape-handles>
+      {turn && <line x1={X(mid.x)} y1={Y(mid.y)} x2={X(turn.x)} y2={Y(turn.y)} className="stroke-brand-500/60 pointer-events-none" strokeWidth={1} strokeDasharray="3 3" />}
+      {list.map(h => (h.id === 'size'
+        ? <rect key={h.id} data-shape-handle={h.id} x={X(h.x) - z} y={Y(h.y) - z} width={2 * z} height={2 * z} className="fill-white dark:fill-gray-950 stroke-brand-600 dark:stroke-brand-400 pointer-events-none" strokeWidth={2}><title>{t(names[h.id])}</title></rect>
+        : <circle key={h.id} data-shape-handle={h.id} cx={X(h.x)} cy={Y(h.y)} r={z} className={cn('stroke-brand-600 dark:stroke-brand-400 pointer-events-none', h.id === 'turn' ? 'fill-brand-600 dark:fill-brand-400' : 'fill-amber-300 dark:fill-amber-400')} strokeWidth={2}><title>{t(names[h.id])}</title></circle>))}
+    </g>
+  );
+};
