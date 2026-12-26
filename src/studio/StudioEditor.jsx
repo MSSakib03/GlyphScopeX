@@ -41,7 +41,7 @@ import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
 import { AIDS, nextTidy, readAids } from '../fontlab/engine/aids';
 import { middleOfInk } from '../fontlab/engine/mirror';
 import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteContours, copiedFor, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline, emptyGlyph } from './commands';
-import { MenuBar, IconBtn, Popover, CommandList } from './ui';
+import { MenuBar, IconBtn, Popover, CommandList, FoldedMenus } from './ui';
 import { whenIdle } from './useProjectDoc';
 import { afterGesture } from '../fontlab/gesture';
 import { liveStore, sameFlat, useLive, useSteady } from './liveStore';
@@ -998,7 +998,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <button type="button" onClick={() => commands.find(c => c.id === 'tester')?.run(ctx)} title="Try the font in the Type Tester" className="hidden md:flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium whitespace-nowrap text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Play size={14} /> {tr('Type Tester')}</button>
         <button type="button" onClick={() => setDialog('export')} title={tr('Export')} aria-label={tr('Export')} className="flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700"><Download size={14} /> <span className="hidden sm:inline">{tr('Export')}</span></button>
         <Popover align="right" button={({ toggle, aria }) => <IconBtn icon={MoreMenuIcon} label="Menu" {...aria} onClick={toggle} className="xl:hidden" />} className="w-72 max-h-[70vh] overflow-y-auto">
-          {({ close }) => <CommandList items={MENUS.flatMap(m => (menuItems[m.id]?.length ? [{ heading: m.label }, ...menuItems[m.id]] : []))} ctx={ctx} onRun={run} onDone={close} />}
+          {({ close }) => <FoldedMenus menuItems={menuItems} ctx={ctx} onRun={run} onDone={close} />}
         </Popover>
       </div>
 

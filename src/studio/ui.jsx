@@ -58,7 +58,7 @@ export const Panel = ({ id, title, summary, children, actions, defaultOpen = tru
 };
 
 /** A list of commands as menu items; disabled ones say why. `onRun` runs one (the editor's own, which remembers it for Repeat). */
-export const CommandList = ({ items, ctx, onDone, onRun = (c) => c.run(ctx) }) => {
+export const CommandList = ({ items, ctx, onDone, onRun = (c) => c.run(ctx), keys = true, tall = false }) => {
   const t = useT(); const ref = useRef(null);
   useMenuFocus(ref);
   return (
@@ -72,14 +72,35 @@ export const CommandList = ({ items, ctx, onDone, onRun = (c) => c.run(ctx) }) =
           key={`${c.id ?? ''}${i}`} type="button" role={c.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={c.checked === undefined ? undefined : !!c.checked} disabled={ok !== true}
           title={ok === true ? c.hint : typeof ok === 'string' ? ok : c.hint}
           onClick={() => { onDone?.(); onRun(c); }}
-          className="w-full flex items-center gap-3 px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:hover:bg-transparent"
+          className={cn('w-full flex items-center gap-3 px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:hover:bg-transparent', tall && 'min-h-10')}
         >
           <span className="flex-1 truncate">{t(c.label)}{c.checked && <span aria-hidden="true" className="ml-1 text-brand-600 dark:text-brand-300">✓</span>}</span>
-          {c.keys && <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{showKeys([].concat(c.keys)[0])}</span>}
+          {keys && c.keys && <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{showKeys([].concat(c.keys)[0])}</span>}
         </button>
       );
     })}
   </div>
+  );
+};
+
+/**
+ * The menus as groups that open one at a time: the ☰ of a window too narrow for the menu bar. A screen that is
+ * touched and has no keys gets rows a finger can take, and no keyboard shortcuts.
+ */
+export const FoldedMenus = ({ menus = MENUS, menuItems, ctx, onRun, onDone }) => {
+  const t = useT(); const [open, setOpen] = useState(null);
+  const touchOnly = typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches;
+  return (
+    <div className="py-1" data-folded-menus>
+      {menus.filter(m => menuItems[m.id]?.length).map((m) => { const on = open === m.id; const n = menuItems[m.id].filter(c => c.id).length; return (
+        <div key={m.id} data-menu-group={m.id}>
+          <button type="button" aria-expanded={on} onClick={(e) => { const el = e.currentTarget; setOpen(on ? null : m.id); if (!on) requestAnimationFrame(() => el.scrollIntoView?.({ block: 'nearest' })); }} className={cn('w-full flex items-center gap-2 px-3 min-h-10 text-left text-[13px] font-semibold hover:bg-brand-50 dark:hover:bg-gray-800', on ? 'text-brand-700 dark:text-brand-200' : 'text-gray-800 dark:text-gray-100')}>
+            <ChevronRight size={14} className={cn('shrink-0 transition-transform', on && 'rotate-90')} /><span className="flex-1">{t(m.label)}</span><span className="text-[11px] font-normal text-gray-500 dark:text-gray-400 tabular-nums">{n}</span>
+          </button>
+          {on && <div className="border-y border-gray-100 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-950/40"><CommandList items={menuItems[m.id]} ctx={ctx} onRun={onRun} onDone={onDone} keys={!touchOnly} tall={touchOnly} /></div>}
+        </div>
+      ); })}
+    </div>
   );
 };
 
