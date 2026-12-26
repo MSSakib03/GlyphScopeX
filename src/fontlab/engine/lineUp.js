@@ -1,7 +1,7 @@
 // Letters lined up beside each other (T21, T23): where the foot and the top of each letter should be, by the letters of its own
 // kind, how far off it is, and moving or resizing one, a few or all of them so that they stand in one line and look one size.
 //
-// The lines are read from the font: small letters keep the x-height, capitals and figures the capital height, letters under
+// The lines are the ones most letters keep (the x-height and capital height set for the font while there are few); letters under
 // a headline hang from it; every other script goes by the middle of its own letters. A round end is let past its line a
 // little, as the eye wants it. Parts above and below (b, p, ই) have no line of their own and are only measured, not moved.
 
@@ -20,6 +20,7 @@ const TALL = new Set('bdfhklißþđħťďľĺľłβδζθλξφψбђћ'); const
 export const lineKind = (g) => {
   const cp = g.unicodes?.find(c => /[\p{L}\p{Nd}]/u.test(String.fromCodePoint(c))); if (cp === undefined || g.removed) return null; const ch = String.fromCodePoint(cp); const script = scriptOf(cp);
   if (/\p{Nd}/u.test(ch) && cp < 0x80) return { cp, ch, kind: 'figure', script: 'Latn' };
+  if (/\p{Nd}/u.test(ch)) return { cp, ch, kind: 'numeral', script };
   if (/\p{Lu}/u.test(ch)) return { cp, ch, kind: 'capital', script }; if (/\p{Ll}/u.test(ch)) return { cp, ch, kind: 'small', script };
   return { cp, ch, kind: LINED.has(script) && /\p{Lo}/u.test(ch) ? 'headline' : 'other', script };
 };
@@ -37,14 +38,16 @@ export const wallOf = (p) => {
   const groups = new Map(); all.forEach(x => (groups.get(x.group) || groups.set(x.group, []).get(x.group)).push(x));
   const lines = new Map([...groups].map(([key, list]) => {
     const kind = list[0].kind; const plain = (x) => x.ch.normalize('NFD').length === 1; const flat = (list2, which) => { const l = list2.filter(plain).filter(x => endKind(x.cs, which, upm * 0.02) === 'flat').map(x => (which === 'top' ? x.top : x.foot)); return l.length > 1 ? median(l) : null; };
+    // the height the letters really keep, once most of them agree on one; until then the height set for the font
+    const agreed = (list2, key2, set) => { const at = list2.filter(plain).map(x => x[key2]); const mid = median(at); return at.length > 4 && at.filter(v => Math.abs(v - mid) <= upm * 0.01).length > at.length * 0.55 ? r(mid) : set; };
     if (kind === 'headline') return [key, { top: band?.hi ?? median(list.map(x => x.top)), foot: null }];
-    if (kind === 'small') { const body = list.filter(x => !TALL.has(x.ch) && !NO_TOP.has(x.ch)); return [key, { top: p.os2.sxHeight || flat(body, 'top') || median(body.map(x => x.top)), foot: 0 }]; }
-    if (kind === 'capital' || kind === 'figure') return [key, { top: p.os2.sCapHeight || flat(list, 'top') || median(list.map(x => x.top)), foot: 0 }];
+    if (kind === 'small') { const body = list.filter(x => !TALL.has(x.ch) && !NO_TOP.has(x.ch)); return [key, { top: agreed(body, 'top', p.os2.sxHeight) || flat(body, 'top') || median(body.map(x => x.top)), foot: agreed(list.filter(x => !LOW.has(x.ch)), 'foot', 0) }]; }
+    if (kind === 'capital' || kind === 'figure') return [key, { top: agreed(list, 'top', p.os2.sCapHeight) || flat(list, 'top') || median(list.map(x => x.top)), foot: agreed(list, 'foot', 0) }];
     return [key, { top: list.length > 3 ? median(list.map(x => x.top)) : null, foot: list.length > 3 ? median(list.map(x => x.foot)) : null, loose: true }];
   }));
   const out = all.map(({ cs, head, ...x }) => {
     const l = lines.get(x.group); const marked = x.ch.normalize('NFD').length > 1; const base = x.ch.normalize('NFD')[0];
-    const wantTop = l.top === null || marked || (x.kind === 'small' && (TALL.has(base) || NO_TOP.has(base))) ? null : l.top; const wantFoot = l.foot === null || (x.kind === 'small' && LOW.has(base)) || (x.kind === 'capital' && FREE_FOOT.has(x.ch)) ? null : l.foot;
+    const wantTop = l.top === null || marked || (x.kind === 'headline' && !head) || (x.kind === 'small' && (TALL.has(base) || NO_TOP.has(base))) ? null : l.top; const wantFoot = l.foot === null || (x.kind === 'small' && LOW.has(base)) || (x.kind === 'capital' && FREE_FOOT.has(x.ch)) ? null : l.foot;
     const by = (v, want, which) => { if (want === null) return 0; const d = v - want; const past = which === 'top' ? d : -d; if (past > 0 && past <= over * 1.6 && !head && endKind(cs, which, upm * 0.02) !== 'flat') return 0; return Math.abs(d) <= near ? 0 : r(d); };
     const offTop = by(x.top, wantTop, 'top'); const offFoot = by(x.foot, wantFoot, 'bottom'); const wide = l.loose ? upm * 0.06 : 0; // (a script without fixed lines: only what is far off is said)
     const said = (v) => (Math.abs(v) <= wide ? 0 : v); return { ...x, headed: !!head, wantTop, wantFoot, offTop: said(offTop), offFoot: said(offFoot), off: !!(said(offTop) || said(offFoot)) };
@@ -76,7 +79,7 @@ export const fitLetters = (p, gids = null, { most = 0.35 } = {}) => {
 };
 
 /** Letters of a kind, for the list to pick from: [{ id, name, count, off }]. */
-export const wallGroups = (wall) => { const m = new Map(); wall.forEach((x) => { const g = m.get(x.group) || m.set(x.group, { id: x.group, count: 0, off: 0, kind: x.kind, script: x.script }).get(x.group); g.count++; if (x.off) g.off++; }); const NAME = { small: 'small letters', capital: 'capitals', figure: 'figures', headline: 'letters', other: 'letters' }; return [...m.values()].sort((a, b) => b.count - a.count).map(g => ({ ...g, name: g.kind === 'figure' ? 'Figures' : `${SCRIPT_BY_ID[g.script]?.name || g.script} ${NAME[g.kind]}` })); };
+export const wallGroups = (wall) => { const m = new Map(); wall.forEach((x) => { const g = m.get(x.group) || m.set(x.group, { id: x.group, count: 0, off: 0, kind: x.kind, script: x.script }).get(x.group); g.count++; if (x.off) g.off++; }); const NAME = { small: 'small letters', capital: 'capitals', figure: 'figures', headline: 'letters', other: 'letters', numeral: 'figures' }; return [...m.values()].sort((a, b) => b.count - a.count).map(g => ({ ...g, name: g.kind === 'figure' ? 'Figures' : `${SCRIPT_BY_ID[g.script]?.name || g.script} ${NAME[g.kind]}` })); };
 
 /**
  * Every letter of the font larger or smaller in one step, with the widths, the heights the font keeps (x-height, capitals,

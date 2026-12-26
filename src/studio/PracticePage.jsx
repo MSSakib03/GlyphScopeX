@@ -15,7 +15,7 @@ import { shapeWords } from '../fontlab/engine/collisions';
 import { Card } from './pageBits';
 import { fieldCls, labelCls } from './styles';
 import StrokeReplay from './StrokeReplay';
-import { SHEET_KINDS, drillsFor, howNear, sheetFile, sheetPages, strokesOf } from './practice';
+import { SHEET_KINDS, drillsFor, howNear, linesWithin, sheetFile, sheetPages, strokesOf } from './practice';
 
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
@@ -25,19 +25,20 @@ const WarmUp = ({ script, ready }) => {
   const drills = useMemo(() => drillsFor(script), [script]); const [id, setId] = useState(null); const drill = drills.find(d => d.id === id) || drills[0]; const at = drills.indexOf(drill);
   const [ink, setInk] = useState([]); const [now, setNow] = useState(null); const [said, setSaid] = useState(null); const svg = useRef(null); const pts = useRef(null);
   const { brush } = brushOf({}, 1000); const size = 55; const S = 1000; // one body height is 1000 units
+  const [wide] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? 3 : 6)); const lines = useMemo(() => linesWithin(drill.lines, wide), [drill, wide]); // (half as many, twice as large, for a finger)
   const pick = (d) => { setId(d.id); setInk([]); setSaid(null); };
   const place = (e) => { const m = svg.current.getScreenCTM().inverse(); return { x: e.clientX * m.a + m.e, y: -(e.clientY * m.d + m.f), t: e.timeStamp, ...handOf(e) }; };
   const down = (e) => { if (e.button || !ready) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const p0 = place(e); pts.current = { id: e.pointerId, list: [p0] }; setNow([p0]); };
   const move = (e) => { if (pts.current?.id !== e.pointerId) return; const all = e.nativeEvent.getCoalescedEvents?.() || []; pts.current.list.push(...(all.length ? all : [e]).map(place)); setNow([...pts.current.list]); };
-  const up = (e) => { if (pts.current?.id !== e.pointerId) return; const list = pts.current.list; pts.current = null; setNow(null); if (list.length < 3) return; const t0 = list[0].t; let d; try { d = contoursToPath(paintStroke(list.map(q => ({ ...q, t: q.t - t0 })), size, brush, { steadyBy: 0 }), 1); } catch { return; } const near = howNear(list.map(q => [q.x / S, q.y / S]), drill.lines); setInk(l => [...l, d].slice(-40)); setSaid(near); };
+  const up = (e) => { if (pts.current?.id !== e.pointerId) return; const list = pts.current.list; pts.current = null; setNow(null); if (list.length < 3) return; const t0 = list[0].t; let d; try { d = contoursToPath(paintStroke(list.map(q => ({ ...q, t: q.t - t0 })), size, brush, { steadyBy: 0 }), 1); } catch { return; } const near = howNear(list.map(q => [q.x / S, q.y / S]), lines); setInk(l => [...l, d].slice(-40)); setSaid(near); };
   return (
     <Card title="Warm-up" text={`Follow the pale strokes with the brush you draw letters with${brush.name ? ` (${brush.name})` : ''}. Nothing here goes into the font.`}>
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Warm-up strokes">{drills.map(d => <button key={d.id} type="button" aria-pressed={d === drill} onClick={() => pick(d)} className={cn('shrink-0', chip(d === drill))}>{d.name}</button>)}</div>
       <p className="text-xs text-gray-700 dark:text-gray-200">{drill.about}</p>
-      <svg ref={svg} data-warmup viewBox={`0 ${-1.35 * S} ${6 * S} ${1.75 * S}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { pts.current = null; setNow(null); }} role="img" aria-label={`${drill.name}: draw over the pale strokes`} className="w-full rounded-md border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 touch-none cursor-crosshair select-none">
-        {[0, S].map(y => <line key={y} x1="0" x2={6 * S} y1={-y} y2={-y} strokeWidth="6" className={y ? 'stroke-sky-300 dark:stroke-sky-900' : 'stroke-sky-600'} />)}
-        {drill.lines.map((l, i) => <polyline key={i} points={l.map(([x, y]) => `${x * S},${-y * S}`).join(' ')} fill="none" strokeWidth="46" strokeLinecap="round" strokeLinejoin="round" className="stroke-gray-200 dark:stroke-gray-800" />)}
-        {drill.lines.map((l, i) => <circle key={`c${i}`} cx={l[0][0] * S} cy={-l[0][1] * S} r="30" className="fill-orange-500" />)}
+      <svg ref={svg} data-warmup viewBox={`0 ${-1.35 * S} ${wide * S} ${1.75 * S}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { pts.current = null; setNow(null); }} role="img" aria-label={`${drill.name}: draw over the pale strokes`} className="w-full rounded-md border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 touch-none cursor-crosshair select-none">
+        {[0, S].map(y => <line key={y} x1="0" x2={wide * S} y1={-y} y2={-y} strokeWidth="6" className={y ? 'stroke-sky-300 dark:stroke-sky-900' : 'stroke-sky-600'} />)}
+        {lines.map((l, i) => <polyline key={i} points={l.map(([x, y]) => `${x * S},${-y * S}`).join(' ')} fill="none" strokeWidth="46" strokeLinecap="round" strokeLinejoin="round" className="stroke-gray-200 dark:stroke-gray-800" />)}
+        {lines.map((l, i) => <circle key={`c${i}`} cx={l[0][0] * S} cy={-l[0][1] * S} r="30" className="fill-orange-500" />)}
         {ink.map((d, i) => <path key={i} d={d} transform="scale(1 -1)" className="fill-gray-900 dark:fill-gray-100" />)}
         {now && <polyline points={now.map(q => `${q.x},${-q.y}`).join(' ')} fill="none" strokeWidth={size * 0.7} strokeLinecap="round" strokeLinejoin="round" className="stroke-gray-700 dark:stroke-gray-300" />}
       </svg>

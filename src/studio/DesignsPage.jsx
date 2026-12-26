@@ -76,7 +76,7 @@ const Control = ({ c, value, onChange }) => {
       <span className="relative flex-1 min-w-0 flex items-center"><input id={id} type="range" min={c.min} max={c.max} step={c.step || 1} value={value} onChange={e => onChange(Number(e.target.value))} aria-valuetext={`${value}${unit}${far ? ', past the usual range' : ''}`} className={cn('w-full min-w-0', tall, far ? 'accent-red-600' : 'accent-brand-600')} />
         {c.safe && <span aria-hidden="true" data-safe className="absolute left-0 right-0 bottom-0 h-1 rounded-full overflow-hidden bg-emerald-600/40 pointer-events-none"><span className="absolute inset-y-0 left-0 bg-red-500/80" style={{ width: at(c.safe[0]) }} /><span className="absolute inset-y-0 right-0 bg-red-500/80" style={{ left: at(c.safe[1]) }} /></span>}</span>
       <span className={cn('w-10 tabular-nums text-right', far && 'font-semibold text-red-700 dark:text-red-400')}>{value}{unit}</span>
-      <button type="button" aria-label={`${t(c.label)}: ${t('back to the usual value')}`} title={t('Back to the usual value')} disabled={value === c.value} onClick={() => onChange(c.value)} className={cn('shrink-0 w-7 inline-flex items-center justify-center rounded text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white disabled:opacity-0', tall)}><Undo2 size={13} /></button></div>
+      <button type="button" aria-label={`${t(c.label)}: ${t('back to the usual value')}`} title={t('Back to the usual value')} disabled={value === c.value} onClick={() => onChange(c.value)} className={cn('shrink-0 w-7 [@media(pointer:coarse)]:w-10 inline-flex items-center justify-center rounded text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white disabled:opacity-0', tall)}><Undo2 size={13} /></button></div>
   );
 };
 

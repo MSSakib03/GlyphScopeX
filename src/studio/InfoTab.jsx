@@ -271,7 +271,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
       </nav>
       <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
         <PageWhat page="info" className="sm:hidden mb-1 -ml-2" />
-        <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Font info page" className={cn(fieldCls, 'sm:hidden mb-3')}>
+        <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Font info page" className={cn(fieldCls, 'sm:hidden mb-3 h-10')}>
           {pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
         </select>
         <div className="max-w-4xl">

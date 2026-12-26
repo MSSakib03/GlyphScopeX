@@ -83,3 +83,6 @@ export const howNear = (drawn, lines) => {
   const dense = lines[line].flatMap(([x, y], i, l) => (i ? Array.from({ length: 6 }, (_, k) => [l[i - 1][0] + ((x - l[i - 1][0]) * (k + 1)) / 6, l[i - 1][1] + ((y - l[i - 1][1]) * (k + 1)) / 6]) : [[x, y]])); const covered = dense.filter(([x, y]) => toLine(x, y, drawn) < 0.12).length / dense.length;
   return { line, off, covered, said: covered < 0.6 ? 'Follow the whole line' : off < 0.035 ? 'Right on the line' : off < 0.075 ? 'Close to the line' : 'A little off: slower' };
 };
+
+/** The lines of a drill on a page only `wide` body heights wide (a phone): those that fit, long ones cut where the page ends. */
+export const linesWithin = (lines, wide) => lines.flatMap((l) => { const cut = l.filter(([x]) => x <= wide - 0.15); return cut.length === l.length ? [l] : cut.length > 12 ? [cut] : l.length === 2 && l[0][0] < wide * 0.4 && l[0][1] === l[1][1] ? [[l[0], [wide - 0.2, l[1][1]]]] : []; });

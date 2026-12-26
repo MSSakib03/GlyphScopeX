@@ -59,15 +59,15 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
           {counts.info > 0 && <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer"><input type="checkbox" className="rounded text-brand-600" checked={showInfo} onChange={(e) => setShowInfo(e.target.checked)} /> Show notes</label>}
           {recommended.length > 0 && <Button size="sm" onClick={fixAll}><Wand2 size={14} /> Fix {recommended.length === 1 ? 'it' : `all ${recommended.length}`}</Button>}
         </div>
+        {progress.total > 0 && (
+          <div className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-700 dark:text-gray-200" data-fix-progress>
+            <span className="font-medium tabular-nums">{progress.done === progress.total ? `All ${progress.total} solved` : `${progress.done} of ${progress.total} solved`}</span>
+            <div className="flex-1 min-w-[6rem] max-w-md h-1.5 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden" role="progressbar" aria-label="Problems solved" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}><div className="h-full rounded-full bg-emerald-600 motion-safe:transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
+            {progress.done > 0 && <><span className="min-w-0 text-gray-600 dark:text-gray-400">Solved: {progress.solved.slice(0, 4).join(' · ')}</span><button type="button" className="text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10 [@media(pointer:coarse)]:min-h-10" onClick={() => { looked.delete(familyName(seen)); again(n => n + 1); setSeen({ ...seen }); }}>Count anew</button></>}
+          </div>
+        )}
       </div>
 
-      {progress.total > 0 && (
-        <div className={cn(panelCls, 'p-4 space-y-2')} data-fix-progress>
-          <div className="flex flex-wrap items-center gap-2 text-sm text-gray-800 dark:text-gray-100"><span className="flex-1 font-medium tabular-nums">{progress.done === progress.total ? `All ${progress.total} solved` : `${progress.done} of ${progress.total} solved`}</span>{progress.done > 0 && <button type="button" className="text-xs text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10 [@media(pointer:coarse)]:min-h-10" onClick={() => { looked.delete(familyName(seen)); again(n => n + 1); setSeen({ ...seen }); }}>Count anew</button>}</div>
-          <div className="h-2 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden" role="progressbar" aria-label="Problems solved" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}><div className="h-full rounded-full bg-emerald-600 motion-safe:transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
-          {progress.solved.length > 0 && <p className="text-xs text-gray-600 dark:text-gray-400">Solved: {progress.solved.slice(0, 6).join(' · ')}</p>}
-        </div>
-      )}
       <ul className="space-y-2">
         {shown.map(issue => {
           const Icon = ICON[issue.severity];
