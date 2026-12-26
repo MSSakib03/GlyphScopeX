@@ -116,7 +116,7 @@ describe('The nib dial: what it reads and sets in a brush', () => {
     expect(nibAngle(brushById('bangla-reed'))).toBeGreaterThan(120); expect(nibAngle(brushById('bangla-reed'))).toBeLessThan(150);
     expect(nibAngle(brushById('deva-reed'))).toBeGreaterThan(110);
     expect(nibAngle(brushById('broad'))).toBeGreaterThanOrEqual(20); expect(nibAngle(brushById('broad'))).toBeLessThanOrEqual(45);
-    expect(NIB_ANGLES.map(a => a[0])).toEqual([30, 45, 55, 135]); expect(NIB_ANGLES[3][1]).toContain('Bangla');
+    expect(NIB_ANGLES.map(a => a[0])).toEqual([30, 45, 55, 135]); expect(NIB_ANGLES[3][2]).toContain('Bangla');
     BRUSH_SET.forEach((b) => { const a = nibAngle(b); expect(a, b.id).toBeGreaterThanOrEqual(0); expect(a, b.id).toBeLessThan(180); });
   });
 
@@ -164,11 +164,11 @@ describe('The nib dial: what it reads and sets in a brush', () => {
 describe('A font’s first brush', () => {
   beforeEach(() => { startBrush(null, null); });
 
-  it('is the reed pen of its script for Bangla and Devanagari, and nothing special for the others', () => {
+  it('is the reed pen of its script for Bangla and Devanagari, the pen of the profile for the others, and nothing special for no script', () => {
     expect(brushForScripts(['Beng'])).toBe(brushById('bangla-reed'));
     expect(brushForScripts(['Latn', 'Beng'])).toBe(brushById('bangla-reed'));
     expect(brushForScripts(['Deva', 'Latn'])).toBe(brushById('deva-reed'));
-    expect(brushForScripts(['Latn', 'Arab'])).toBeNull(); expect(brushForScripts(undefined)).toBeNull(); expect(brushForScripts([])).toBeNull();
+    expect(brushForScripts(['Latn', 'Arab'])).toBe(brushById('reed')); expect(brushForScripts(['Taml'])).toBeNull(); expect(brushForScripts(undefined)).toBeNull(); expect(brushForScripts([])).toBeNull();
   });
 
   it('a new font starts with it; a brush chosen by hand comes first from then on', () => {

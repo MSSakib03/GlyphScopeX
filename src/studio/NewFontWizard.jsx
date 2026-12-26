@@ -13,7 +13,8 @@ import { familyName } from '../fontlab/engine/project';
 import { SCRIPTS, SCRIPT_BY_ID, metricsForScripts, scriptName, scriptsOfText } from '../fontlab/engine/scripts';
 import { TARGET_SETS, LANGUAGES, targetSet, largerSet, languageName } from './glyphSets';
 import { startFont, charsFor, scriptsOf, seedsFor } from './startFont';
-import { penText, startFor } from '../fontlab/engine/scriptProfiles';
+import { startFor } from '../fontlab/engine/scriptProfiles';
+import { penScript, usualPenText } from './brushList';
 import QuickStart from './QuickStart';
 import NumberField from './NumberField';
 import BlockPicker from './BlockPicker';
@@ -405,7 +406,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
             <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1.5" data-start>
               {begins.slice(0, 3).map(b => (
                 <p key={b.id} className="text-[11px] leading-relaxed text-gray-500 dark:text-gray-400" data-start-script={b.id}>
-                  <span className="text-gray-800 dark:text-gray-200">{b.name}.</span> {t('Draw first:')} <span className="text-sm text-gray-900 dark:text-white" lang={b.id} dir={RTL.has(b.id) ? 'rtl' : 'ltr'}>{b.first.slice(0, 6).join(' ')}</span>. {t('Lines:')} {b.lines.map(l => l.name).join(', ')}. {t('Usual pen:')} {penText(b.pen)}.
+                  <span className="text-gray-800 dark:text-gray-200">{b.name}.</span> {t('Draw first:')} <span className="text-sm text-gray-900 dark:text-white" lang={b.id} dir={RTL.has(b.id) ? 'rtl' : 'ltr'}>{b.first.slice(0, 6).join(' ')}</span>. {t('Lines:')} {b.lines.map(l => l.name).join(', ')}. {t('Usual pen:')} {usualPenText(b.pen)}.{b.id === penScript(scripts) ? ` ${t('The font starts with this pen.')}` : ''}
                 </p>
               ))}
             </div>
