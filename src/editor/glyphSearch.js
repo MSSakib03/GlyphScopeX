@@ -3,7 +3,7 @@ import { hasDrawing, needsDrawing } from '../fontlab/engine/drawn';
 import { FLAGS } from './editorUtils';
 import { isLink } from '../fontlab/engine/metricsExpr';
 import { typedCodes } from '../utils/glyphSearch';
-import { isNameQuery, namedBy, nameRank } from './charNames';
+import { isNameQuery, namedBy, namesAnything, nameRank } from './charNames';
 
 // One search box, like FontLab's and Glyphs' smart filters. Plain text finds characters, names
 // and code points; these words narrow it down and can be combined:
@@ -50,7 +50,8 @@ const plainMatch = (project, g, s) => {
   // one character means that character (or a glyph named just that)
   if ([...s].length === 1) return g.unicodes.includes(s.codePointAt(0)) || g.name === s;
   // a word of two letters or more is a name first: only when it names nothing in the font is it its letters one by one
-  if (isNameQuery(s) && !isName(project, s)) { const found = byName(project, s); if (found.size) return found.has(g); }
+  // (and a word that names characters the font does not have finds none: "acute" is not a, c, e, t and u)
+  if (isNameQuery(s) && !isName(project, s)) { const found = byName(project, s); if (found.size || (s.length > 3 && namesAnything(s))) return found.has(g); } // (three letters are as likely letters: "the" is also a syllable of Cherokee)
   if ([...s].length > 1 && !/[*?]/.test(s) && !isName(project, s) && (/\p{M}/u.test(s) ? [...codesIn(project, s)].some(cp => g.unicodes.includes(cp)) : g.unicodes.some(cp => s.includes(String.fromCodePoint(cp))))) return true;
   if (/[*?]/.test(s)) return new RegExp(`^${s.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i').test(g.name);
   return (isNameQuery(s) ? ownName(s.toLowerCase())(g.name) : g.name.toLowerCase()).includes(s.toLowerCase());

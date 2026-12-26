@@ -42,6 +42,9 @@ describe('the search of the Font tab, the font map and the command list (H2-029)
     expect(found(p, 'uni00')).toContain('´'); expect(found(p, 'uni00').every(ch => ch.codePointAt(0) < 0x100)).toBe(true);
     // a word that names nothing is still its letters; one letter is that letter
     expect(found(p, 'xz').sort()).toEqual(['x', 'z']); expect(found(p, 'a')).toEqual(['a']); expect(found(p, 'no').sort()).toEqual(['n', 'o']);
+    // a name of characters the font does not have finds nothing, not its letters; a word that is no name is its letters
+    const en = await fontOf(['lang:en'], ['Latn']);
+    expect(found(en, 'acute')).toEqual([]); expect(found(en, 'alef')).toEqual([]); expect(found(en, 'the').sort()).toEqual(['e', 'h', 't']); expect(found(en, 'ab').sort()).toEqual(['a', 'b']);
   });
   it('finds Bangla and Arabic letters by name', async () => {
     const bn = await fontOf(['lang:bn'], ['Beng']);
