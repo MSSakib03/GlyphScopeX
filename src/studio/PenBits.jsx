@@ -61,7 +61,7 @@ export const PenChip = ({ last, size, top = 0, busy, touch, points, canClose, on
       <button type="button" className={cn(btn, 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')} onClick={onBack} title={`${t('Take the last point back')} (Backspace)`}><Undo2 size={touch ? 15 : 13} />{t('Back')}</button>
       {corner !== null && (
         <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0" role="radiogroup" aria-label={t('Kind of the point in hand')}>
-          {[[false, 'Smooth'], [true, 'Corner']].map(([is, label]) => <button key={label} type="button" role="radio" aria-checked={corner === is} onClick={() => onCorner(is)} className={cn('rounded', touch ? 'h-9 px-2.5 text-xs' : 'h-6 px-2 text-[11px]', corner === is ? 'bg-white dark:bg-gray-950 text-brand-700 dark:text-brand-300 shadow-sm font-medium' : 'text-gray-600 dark:text-gray-300')}>{t(label)}</button>)}
+          {[[false, 'Smooth'], [true, 'Corner']].map(([is, label]) => <button key={label} type="button" role="radio" aria-checked={corner === is} onClick={() => onCorner(is)} className={cn('rounded', touch ? 'h-10 px-2.5 text-xs' : 'h-6 px-2 text-[11px]', corner === is ? 'bg-white dark:bg-gray-950 text-brand-700 dark:text-brand-300 shadow-sm font-medium' : 'text-gray-600 dark:text-gray-300')}>{t(label)}</button>)}
         </div>
       )}
       <button type="button" className={cn(btn, 'text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800')} onClick={onClose} disabled={!canClose} title={t('Close the shape: Enter, or a click on the first point')}><CornerDownLeft size={touch ? 15 : 13} />{t('Close')}</button>

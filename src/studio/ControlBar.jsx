@@ -251,7 +251,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       <>
         <label className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-300 shrink-0" title={t('How the hand’s line is fitted. Move it after a stroke: the last line is fitted again as you go.')}>
           <span>{t('Smooth')}</span>
-          <input type="range" min={0} max={100} step={5} value={tab.pencilTrue ?? 45} data-pencil-true onChange={(e) => pencil.onTrue(Number(e.target.value))} onPointerUp={pencil.onTrueEnd} onKeyUp={pencil.onTrueEnd} onBlur={pencil.onTrueEnd} aria-label={t('Smooth or true to the hand')} className="w-24 accent-brand-600" />
+          <input type="range" min={0} max={100} step={5} value={tab.pencilTrue ?? 45} data-pencil-true onChange={(e) => pencil.onTrue(Number(e.target.value))} onPointerUp={pencil.onTrueEnd} onKeyUp={pencil.onTrueEnd} onBlur={pencil.onTrueEnd} aria-label={t('Smooth or true to the hand')} className={cn('w-24 accent-brand-600', oneRow && 'h-10')} />
           <span>{t('True to hand')}</span>
         </label>
         {pencil.last && <span data-pencil-count className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400 shrink-0" aria-live="polite">{t(pencil.last.nodes === 1 ? '1 point' : '{n} points', { n: pencil.last.nodes })}</span>}
@@ -288,9 +288,9 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <BrushButtons brush={it.brush} shapeOf={shapeOf} open={brushOpen} onOpen={setBrushOpen} slim={oneRow} />
         <Num label={t('Width')} value={it.size} min={2} max={2000} onChange={v => strokes.onChange({ size: v })} />
         {!oneRow && <input type="range" min={10} max={Math.round(project.upm * 0.25)} value={Math.min(project.upm * 0.25, it.size)} onChange={(e) => strokes.onChange({ size: Number(e.target.value) })} aria-label={t('Stroke width')} className="w-24 shrink-0 accent-brand-600" />}
-        <span data-stroke-ends role="group" aria-label={t('Ends')} className="flex items-center gap-0.5 shrink-0">
+        <span data-stroke-ends role="group" aria-label={t('Ends')} className="flex items-center shrink-0">
           <span className="text-[11px] text-gray-500 dark:text-gray-400 shrink-0 mr-1">{t('Ends')}</span>
-          {TAPERS.map(p => <button key={p.id} type="button" data-taper={p.id} aria-pressed={taperOf(it.brush) === p.id} title={t(p.about)} onClick={() => strokes.onChange({ brush: taperedBrush(it.brush, p.id) })} className={cn('h-7 max-md:h-10 px-2 rounded-md text-[11px] font-medium shrink-0', taperOf(it.brush) === p.id ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>{t(p.name)}</button>)}
+          {TAPERS.map(p => <button key={p.id} type="button" data-taper={p.id} aria-pressed={taperOf(it.brush) === p.id} title={t(p.about)} onClick={() => strokes.onChange({ brush: taperedBrush(it.brush, p.id) })} className={cn('h-7 max-md:h-10 px-1.5 rounded-md text-[11px] font-medium shrink-0 whitespace-nowrap', taperOf(it.brush) === p.id ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>{t(p.name)}</button>)}
         </span>
         {strokes.widths > 0 && <TextBtn icon={Undo2} onClick={strokes.onEven} title={t('Take away the widths set by hand along this stroke')}>{t('Even width')}</TextBtn>}
         <Sep />
@@ -329,7 +329,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Inset')} value={it.kind === 'star' ? Math.round(it.inner * 100) : 0} min={0} max={95} suffix="%" title={t('How far in the inner corners of a star lie (0 for a polygon)')} onChange={v => shape.onChange(v > 0 ? { kind: 'star', inner: v / 100 } : { kind: 'polygon' })} />}
         <Num label={t('Turn')} value={Math.round(it.turn > 180 ? it.turn - 360 : it.turn)} min={-180} max={180} suffix="°" onChange={v => shape.onChange({ turn: v })} />
         <Sep />
-        {SHAPE_BOOLS.map(([op, label, about]) => <TextBtn key={op} icon={boolIcons[op]} data-shape-bool={op} title={t(about)} onClick={() => shape.onBool(op, label)} onPointerEnter={(e) => { if (e.pointerType === 'mouse') shape.onBool(op, label, true); }} onPointerLeave={() => shape.onBool(null, '', true)} onFocus={() => shape.onBool(op, label, true)} onBlur={() => shape.onBool(null, '', true)}>{t(label)}</TextBtn>)}
+        {SHAPE_BOOLS.map(([op, label, about]) => <TextBtn key={op} icon={boolIcons[op]} data-shape-bool={op} title={`${t(label)}: ${t(about)}`} onClick={() => shape.onBool(op, label)} onPointerEnter={(e) => { if (e.pointerType === 'mouse') shape.onBool(op, label, true); }} onPointerLeave={() => shape.onBool(null, '', true)} onFocus={() => shape.onBool(op, label, true)} onBlur={() => shape.onBool(null, '', true)} aria-label={t(label)}><span className={oneRow ? undefined : 'max-xl:sr-only'}>{t(label)}</span></TextBtn>)}
         <Sep />
         <TextBtn icon={Spline} data-shape-plain onClick={shape.onPlain} title={t('The shape becomes ordinary points; its numbers here go')}>{t('Make it plain points')}</TextBtn>
       </>
