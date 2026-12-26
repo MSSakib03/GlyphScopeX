@@ -1,7 +1,7 @@
 // What the canvas can show beside the letter itself: each aid with a name, one line that says what it is for, and
 // whether it is on when nothing was chosen. One list for the "View" button of the toolbar and for the chips on the canvas.
 
-import { PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, MoveHorizontal, Rainbow, Type, Cloud, AlignVerticalSpaceAround, ArrowLeftRight, Palette } from 'lucide-react';
+import { PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, MoveHorizontal, Rainbow, Type, Cloud, AlignVerticalSpaceAround, ArrowLeftRight, Palette, Wrench } from 'lucide-react';
 
 /** { key (of the window's `display`), name, about, on: the default, chip: named on the canvas while it is on } */
 export const VIEW_AIDS = [
@@ -16,6 +16,7 @@ export const VIEW_AIDS = [
   { key: 'thick', name: 'Thickness map', icon: Rainbow, about: 'Colours the letter by how thick its strokes are. One colour means even strokes.', on: false, chip: true },
   { key: 'directions', name: 'Contour directions', icon: MoveRight, about: 'An arrow where each contour starts: outer shapes run one way, holes the other.', on: false, chip: true },
   { key: 'inflections', name: 'Inflections', icon: Activity, about: 'Marks where a curve stops bending one way and begins to bend the other.', on: false, chip: true },
+  { key: 'weak', name: 'Weak spots', icon: Wrench, about: 'The worst places of the outline, three at a time, each with a button that mends it: kinks, loops, flat curves, missing extremes.', on: false, chip: true },
   { key: 'kerning', name: 'Kerning values', icon: ArrowLeftRight, about: 'In a line of text: the kerning between two letters, in units.', on: true },
   { key: 'color', name: 'Colour layers', icon: Palette, about: 'The colours of a letter that has colour layers.', on: true },
   { key: 'cloud', name: 'Marks at the anchors', icon: Cloud, about: 'The vowel signs and accents that sit on this letter’s anchors.', on: false, chip: true },

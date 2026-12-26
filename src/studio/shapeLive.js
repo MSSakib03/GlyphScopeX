@@ -3,15 +3,27 @@
 // it. The contour may have been moved as a whole, or turned round to cut a hole; once a point of it is moved by hand
 // it is an ordinary contour and the recipe is dropped the next time the list is written.
 
-import { shapeContours, shapeFromDrag, shapeRecipe } from '../fontlab/engine/liveShapes';
+import { overshootFor, shapeContours, shapeFromDrag, shapeRecipe, snapShape } from '../fontlab/engine/liveShapes';
 import { reverseContour } from '../fontlab/engine/outline';
 
 /** The recipe of a shape as it is dragged out with a shape tool: `sh` { kind: 'rect'|'ellipse'|'polygon', a, b, upright? }, the tab's numbers for the rest. */
-export const recipeFromDrag = (sh, tab = {}) => {
+const drawn = (sh, tab) => {
   if (sh.kind === 'polygon') { const star = (tab.star || 0) > 0; return shapeFromDrag(star ? 'star' : 'polygon', sh.a, sh.b, { upright: !!sh.upright, sides: tab.sides || 6, r: tab.polyRadius || 0, ...(star ? { inner: tab.star / 100 } : {}) }); }
+  if (sh.kind === 'ellipse' && tab.ring) return shapeFromDrag('ring', sh.a, sh.b, { thickness: sh.thickness || 80 });
   return shapeFromDrag(sh.kind === 'rect' ? 'rect' : 'ellipse', sh.a, sh.b, sh.kind === 'rect' ? { r: tab.radius || 0 } : {});
 };
-/** The one contour a recipe makes (rings are not drawn by the tools). */
+/**
+ * …and, with `lines` (the font), a round shape drawn from line to line goes a little past them, as round letters do:
+ * `reach`, in units, is how near a line its top or bottom must be. A circle (`round`) stays one.
+ */
+export const recipeFromDrag = (sh, tab = {}, { lines = null, reach = 0, round = false } = {}) => {
+  const s = drawn(sh, tab); if (!lines || (s.kind !== 'ellipse' && s.kind !== 'ring') || s.h < overshootFor(lines) * 4) return s;
+  const got = snapShape(s, lines, { reach }); if (!got.top && !got.bottom) return s;
+  const q = got.recipe; return round ? shapeRecipe({ ...q, x: q.x + (q.w - q.h) / 2, w: q.h }) : q;
+};
+/** How thick a round side is drawn beside stems of this width: a tenth more, or it looks thinner than they are. */
+export const roundSide = (stem) => Math.max(1, Math.round(stem * 1.1));
+/** The outer contour a recipe makes (a ring has its hole besides: `shapeContours`). */
 export const contourOf = (recipe) => shapeContours(recipe)[0] || [];
 
 /** How far a contour lies from another that is otherwise the same: { dx, dy }, or null when they differ in more than their place. */
@@ -32,6 +44,13 @@ export const liveShapesOf = (g) => {
     for (let ci = g.contours.length - 1; ci >= 0; ci--) {
       if (used.has(ci)) continue;
       const way = shifted(g.contours[ci], want); const other = way ? null : shifted(g.contours[ci], back); const at = way || other;
+      // the hole of a ring stands where the ring does, or the ring is no longer one
+      if (at && recipe.kind === 'ring') {
+        const hole = shapeContours(recipe)[1]; const holed = other ? reverseContour(hole) : hole;
+        const hi = g.contours.findIndex((c, i) => i !== ci && !used.has(i) && (() => { const q = shifted(c, holed); return !!q && q.dx === at.dx && q.dy === at.dy; })());
+        if (hi < 0) continue; used.add(hi); used.add(ci);
+        out.push({ id, recipe: { ...recipe, x: recipe.x + at.dx, y: recipe.y + at.dy }, ci, hole: hi, turned: !!other }); break;
+      }
       if (at) { used.add(ci); out.push({ id, recipe: at.dx || at.dy ? { ...recipe, x: recipe.x + at.dx, y: recipe.y + at.dy } : recipe, ci, turned: !!other }); break; }
     }
   });
@@ -50,8 +69,9 @@ export const withShape = (g, recipe) => { const shapes = aliveRecipes(g); return
  */
 export const changeShape = (g, id, recipe) => {
   const all = liveShapesOf(g).sort((a, b) => a.id - b.id); const k = all.findIndex(x => x.id === id); if (k < 0) return null;
-  const next = shapeRecipe(recipe); const c = contourOf(next); if (c.length < 3) return null;
-  return { contours: g.contours.map((x, i) => (i === all[k].ci ? (all[k].turned ? reverseContour(c) : c) : x)), shapes: all.map((x, i) => (i === k ? next : x.recipe)), id: k };
+  const next = shapeRecipe(recipe); const [c = [], hole] = shapeContours(next); if (c.length < 3) return null;
+  const way = (x) => (all[k].turned ? reverseContour(x) : x);
+  return { contours: g.contours.map((x, i) => (i === all[k].ci ? way(c) : hole && i === all[k].hole ? way(hole) : x)), shapes: all.map((x, i) => (i === k ? next : x.recipe)), id: k };
 };
 /** The list without one shape: its contour stays, as plain points. */
 export const plainShape = (g, id) => liveShapesOf(g).filter(x => x.id !== id).sort((a, b) => a.id - b.id).map(x => x.recipe);

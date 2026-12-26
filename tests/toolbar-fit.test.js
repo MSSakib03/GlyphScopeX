@@ -55,7 +55,7 @@ describe('the toolbar by its width', () => {
 
 describe('what the canvas shows', () => {
   it('every aid has a name and a line that says what it is for', () => {
-    expect(VIEW_AIDS).toHaveLength(14); VIEW_AIDS.forEach((a) => { expect(a.name.length).toBeGreaterThan(3); expect(a.about).toMatch(/\.$/); expect(typeof a.on).toBe('boolean'); });
+    expect(VIEW_AIDS).toHaveLength(15); VIEW_AIDS.forEach((a) => { expect(a.name.length).toBeGreaterThan(3); expect(a.about).toMatch(/\.$/); expect(typeof a.on).toBe('boolean'); });
     expect(VIEW_AIDS.map(a => a.name)).toEqual(expect.arrayContaining(['Curvature comb', 'Thickness map', 'Points', 'Rulers', 'Pale letter']));
   });
   it('on and off: the usual when nothing was chosen; the anchor tool shows the marks', () => {
