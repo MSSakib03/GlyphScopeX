@@ -122,7 +122,7 @@ const VersionsPanel = ({ project, apply, current, master = null }) => {
   const shownId = useMemo(() => versionShown(g), [g]);
   const [name, setName] = useState(''); const [naming, setNaming] = useState(null); const [open, setOpen] = useState(null); const box = useRef(null);
   // the drawing screen (or anything else) asks for the window
-  useEffect(() => { const on = () => { if (list.length) setOpen(list[0].id); else { toast(t('No version of this letter is kept yet. Keep one in the Layers panel, under Versions.'), { id: 'versions-none' }); box.current?.scrollIntoView?.({ block: 'nearest' }); } }; window.addEventListener(OPEN_VERSIONS, on); return () => window.removeEventListener(OPEN_VERSIONS, on); }, [list, t]);
+  useEffect(() => { const on = () => { if (list.length) setOpen(list[0].id); else { toast(t('No version of this letter is kept yet. Keep one in the panel at the right: History, Versions.'), { id: 'versions-none' }); box.current?.scrollIntoView?.({ block: 'nearest' }); } }; window.addEventListener(OPEN_VERSIONS, on); return () => window.removeEventListener(OPEN_VERSIONS, on); }, [list, t]);
   if (!g || g.removed) return null;
   const now = master && g.meta?.masters?.[master]?.contours?.length ? { contours: g.meta.masters[master].contours, advance: g.meta.masters[master].advance } : { contours: g.components?.length ? resolveContours(project, current) : g.contours, advance: g.advance };
   const empty = !g.contours?.length && !g.components?.length;
@@ -139,7 +139,7 @@ const VersionsPanel = ({ project, apply, current, master = null }) => {
 
   return (
     <>
-      <Panel id="versions" title="Versions" summary={list.length ? t('{n} kept', { n: list.length }) : t('none kept')} defaultOpen={false}>
+      <Panel id="versions" title="Versions" summary={list.length ? t('{n} kept', { n: list.length }) : t('none kept')}>
         <div ref={box} className="space-y-2" data-versions>
           <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t('Keep the letter as it is before you try something, and go back to it if the try was no better.')}</p>
           <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); if (!empty) keep(); }}>

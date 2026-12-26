@@ -35,26 +35,29 @@ const shifted = (c, want) => {
 /**
  * The live shapes of a letter: [{ id, recipe, ci, turned }]. `id`: the recipe's place in `meta.shapes`; `recipe`: as
  * it stands now (moved with its contour); `ci`: its contour; `turned`: the contour runs the other way (a hole).
+ * Shapes of one size are told apart by their place: the ones that stand where they were made are found first, then those that were moved.
  */
 export const liveShapesOf = (g) => {
   const list = g?.meta?.shapes; if (!Array.isArray(list) || !list.length || !g.contours?.length) return [];
-  const used = new Set(); const out = [];
-  list.forEach((given, id) => {
+  const used = new Set(); const out = []; const found = new Set();
+  [true, false].forEach(still => list.forEach((given, id) => {
+    if (found.has(id)) return;
     const recipe = shapeRecipe(given); const want = contourOf(recipe); const back = reverseContour(want);
     for (let ci = g.contours.length - 1; ci >= 0; ci--) {
       if (used.has(ci)) continue;
       const way = shifted(g.contours[ci], want); const other = way ? null : shifted(g.contours[ci], back); const at = way || other;
+      if (at && still && (at.dx || at.dy)) continue;
       // the hole of a ring stands where the ring does, or the ring is no longer one
       if (at && recipe.kind === 'ring') {
         const hole = shapeContours(recipe)[1]; const holed = other ? reverseContour(hole) : hole;
         const hi = g.contours.findIndex((c, i) => i !== ci && !used.has(i) && (() => { const q = shifted(c, holed); return !!q && q.dx === at.dx && q.dy === at.dy; })());
-        if (hi < 0) continue; used.add(hi); used.add(ci);
+        if (hi < 0) continue; used.add(hi); used.add(ci); found.add(id);
         out.push({ id, recipe: { ...recipe, x: recipe.x + at.dx, y: recipe.y + at.dy }, ci, hole: hi, turned: !!other }); break;
       }
-      if (at) { used.add(ci); out.push({ id, recipe: at.dx || at.dy ? { ...recipe, x: recipe.x + at.dx, y: recipe.y + at.dy } : recipe, ci, turned: !!other }); break; }
+      if (at) { used.add(ci); found.add(id); out.push({ id, recipe: at.dx || at.dy ? { ...recipe, x: recipe.x + at.dx, y: recipe.y + at.dy } : recipe, ci, turned: !!other }); break; }
     }
-  });
-  return out;
+  }));
+  return out.sort((a, b) => a.id - b.id);
 };
 /** The recipes that are still alive, as they stand now: what is written back when the list changes. */
 export const aliveRecipes = (g) => liveShapesOf(g).sort((a, b) => a.id - b.id).map(x => x.recipe);

@@ -25,6 +25,11 @@ describe('shapes that stay shapes', () => {
     expect(liveShapesOf(g3).map(x => x.id)).toEqual([1]); expect(aliveRecipes(g3)).toHaveLength(1);
     expect(liveShapesOf({ contours: [box()], meta: {} })).toEqual([]); expect(liveShapesOf(null)).toEqual([]);
   });
+  it('equal shapes keep their own places: the one just drawn is the one in hand, wherever it stands in the list', () => {
+    const at = (x) => recipeFromDrag({ kind: 'rect', a: { x, y: 0 }, b: { x: x + 100, y: 100 } }); let g = { contours: [], meta: {} }; let id = null;
+    [0, 200, 400].forEach((x) => { g = { ...g, contours: [...g.contours, contourOf(at(x))] }; const more = withShape(g, at(x)); id = more.id; g = { ...g, meta: { shapes: more.shapes } }; });
+    expect(liveShapesOf(g).map(x => [x.recipe.x, x.ci])).toEqual([[0, 0], [200, 1], [400, 2]]); expect(liveShapesOf(g).find(x => x.id === id).recipe.x).toBe(400);
+  });
   it('tells two equal shapes apart: each recipe has its own contour', () => {
     const a = recipeFromDrag({ kind: 'rect', a: { x: 0, y: 0 }, b: { x: 100, y: 100 } }); const g = glyph([a, a]);
     expect(liveShapesOf(g).map(x => x.ci).sort()).toEqual([0, 1]);

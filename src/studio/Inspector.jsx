@@ -1,7 +1,7 @@
-// The inspector: properties of what is selected (glyph, points, glyphs in the grid) at the top,
-// then folding panels (Transform, Layers, History). Each thing has this one place.
+// The inspector: four tabs (sidePanel.js), each with a few folding panels. Layers; the glyph (or the glyphs selected in
+// the grid); what changes its shape (points, Transform, stroke ends…); versions and history. Each thing has this one place.
 
-import React, { memo, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2, Redo2, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, AlignCenterVertical, AlignCenterHorizontal, ChevronRight, History } from 'lucide-react';
 import { layersOf, layerOfStep, restoreLayer } from '../fontlab/engine/layers';
 import { cn, plural } from '../utils/utils';
@@ -27,6 +27,7 @@ import { validGlyphName, GLYPH_NAME_RULE } from '../fontlab/engine/kerning';
 import { AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
 import { findPoints, savePoints } from './savedPoints';
 import { Panel, IconBtn } from './ui';
+import { chosenSide, keepSide, onShowSide, sideTab, sideTabs } from './sidePanel';
 import { fieldCls, labelCls } from './styles';
 
 /** How the glyph is built from others (FontLab's glyph recipe): = A + acutecomb, = f & i. */
@@ -268,8 +269,8 @@ const HistorySteps = ({ doc, jump, current, apply }) => {
 const HistoryPanel = ({ doc, undo, redo, jump, current = null, apply }) => {
   const steps = doc.past;
   return (
-    <Panel id="history" title="History" summary={steps.length ? steps[steps.length - 1].label : 'No changes yet'} defaultOpen={false}
-      actions={<><IconBtn icon={Undo2} label="Undo" keys="Ctrl+Z" disabled={!steps.length} onClick={undo} className="w-6 h-6" size={13} /><IconBtn icon={Redo2} label="Redo" keys="Ctrl+Shift+Z" disabled={!doc.future.length} onClick={redo} className="w-6 h-6" size={13} /></>}>
+    <Panel id="history" title="History" summary={steps.length ? steps[steps.length - 1].label : 'No changes yet'}
+      actions={<><IconBtn icon={Undo2} label="Undo" keys="Ctrl+Z" disabled={!steps.length} onClick={undo} className="w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={13} /><IconBtn icon={Redo2} label="Redo" keys="Ctrl+Shift+Z" disabled={!doc.future.length} onClick={redo} className="w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={13} /></>}>
       {!steps.length && !doc.future.length ? <p className="text-xs text-gray-500 dark:text-gray-400">Changes you make are listed here. Click one to go back to just before it.</p> : <HistorySteps doc={doc} jump={jump} current={current} apply={apply} />}
     </Panel>
   );
@@ -372,7 +373,7 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
 };
 
 /** `shown` and `applyShown` are the font as the master picked on a text tab draws it, and a change made to that master. */
-const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, applyShown = null, undo, redo, jump, current, pointSel, setPointSel, gridSel: picked, onFontTab, topPanels, extraPanels, onOpenGlyph }) => {
+const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, applyShown = null, undo, redo, jump, current, pointSel, setPointSel, gridSel: picked, onFontTab, panels = {}, onOpenGlyph }) => {
   const project = doc.project;
   const seen = onFontTab || !shown ? project : shown; const applySeen = onFontTab || !applyShown ? apply : applyShown;
   const g = current !== null ? project.glyphs[current] : null; const sg = g && seen.glyphs[current];
@@ -380,10 +381,26 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
   const gridSel = useMemo(() => new Set([...picked].filter(i => project.glyphs[i] && !project.glyphs[i].removed)), [picked, project]);
   const many = onFontTab && gridSel.size > 1;
   const manyGids = useMemo(() => [...gridSel], [gridSel]);
+  const t = useT(); const drawing = !onFontTab && !!g && !!panels.layers;
+  const [chosen, setChosen] = useState(chosenSide); useEffect(() => onShowSide(setChosen), []);
+  const tabs = sideTabs(drawing); const tab = sideTab(chosen, drawing); const body = useRef(null);
+  const show = (id) => { setChosen(id); keepSide(id); if (body.current) body.current.scrollTop = 0; };
+  const keys = (e) => { const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!by) return; e.preventDefault(); e.stopPropagation(); const at = (tabs.findIndex(x => x.id === tab) + by + tabs.length) % tabs.length; show(tabs[at].id); e.currentTarget.children[at]?.focus(); };
+  const points = !onFontTab && sg ? pointSel.size : 0;
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar">
-      {topPanels}
-      <Panel id="selection" title={many ? `${gridSel.size} glyphs` : g ? 'Glyph' : 'Start here'} summary={g?.name}>
+    <div className="h-full flex flex-col min-h-0">
+      <div role="tablist" aria-label={t('Parts of this panel')} onKeyDown={keys} data-side-tabs className="shrink-0 flex border-b border-gray-200 dark:border-gray-800">
+        {tabs.map((x) => { const on = x.id === tab; return (
+          <button key={x.id} type="button" role="tab" id={`side-tab-${x.id}`} aria-controls="side-body" aria-selected={on} tabIndex={on ? 0 : -1} data-side={x.id} title={t(x.about)} onClick={() => show(x.id)}
+            className={cn('relative flex-1 min-w-0 h-10 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium border-b-2 -mb-px', on ? 'border-brand-600 dark:border-brand-300 text-brand-800 dark:text-white' : 'border-transparent text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
+            <x.icon size={15} /><span className="leading-none">{t(x.name)}</span>
+            {x.id === 'edit' && points > 0 && !on && <span aria-hidden className="absolute top-1 left-1/2 ml-2.5 w-1.5 h-1.5 rounded-full bg-brand-600 dark:bg-brand-300" />}
+          </button>
+        ); })}
+      </div>
+      <div ref={body} id="side-body" role="tabpanel" aria-labelledby={`side-tab-${tab}`} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+      {tab === 'layers' && panels.layers}
+      {tab === 'glyph' && <Panel id="selection" title={many ? `${gridSel.size} glyphs` : g ? 'Glyph' : 'Start here'} summary={g?.name}>
         {many ? (
           <div className="space-y-2">
             <p className="text-xs text-gray-500 dark:text-gray-400">{manyGids.slice(0, 12).map(i => project.glyphs[i].name).join(', ')}{manyGids.length > 12 ? '…' : ''}</p>
@@ -398,7 +415,6 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
               <span className="truncate">{g.unicodes.length ? g.unicodes.map(hex).join(' ') : 'No character'}</span>
               <span>{g.components?.length ? `Built from ${plural(g.components.length, 'part')}` : `${plural(sg.contours.length, 'contour')}`}</span>
             </div>
-            {!onFontTab && pointSel.size > 0 && <PointsSection project={seen} apply={applySeen} current={current} pointSel={pointSel} />}
             <GlyphSection project={project} apply={apply} seen={seen} applySeen={applySeen} current={current} />
           </div>
         ) : (
@@ -407,15 +423,20 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
             {firstUp && <button type="button" onClick={() => onOpenGlyph(firstUp.gid)} className="w-full flex items-center justify-center gap-2 h-9 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">Draw <span className="text-lg leading-none">{/\p{M}/u.test(firstUp.ch) ? `◌${firstUp.ch}` : firstUp.ch}</span></button>}
           </div>
         )}
-      </Panel>
-      {(many || (sg && (sg.contours.length > 0 || sg.components?.length > 0))) && <TransformPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} />}
-      {!onFontTab && sg?.contours.length > 0 && !sg.components?.length && setPointSel && <SelectionsPanel project={seen} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
-      {!onFontTab && g && <AnchorsPanel project={project} apply={apply} current={current} onMarks={onMarks} />}
-      {!onFontTab && g && <GuidesPanel project={project} apply={apply} current={current} />}
-      {!onFontTab && g && <PartsLibraryPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} />}
-      {g && !many && current > 0 && <ColorPanel project={project} apply={apply} current={current} onOpenGlyph={onOpenGlyph} />}
-      {extraPanels}
-      <HistoryPanel doc={doc} undo={undo} redo={redo} jump={jump} current={onFontTab ? null : current} apply={apply} />
+      </Panel>}
+      {tab === 'edit' && points > 0 && <Panel id="points" title="Selected points" summary={plural(points, 'point')}><PointsSection project={seen} apply={applySeen} current={current} pointSel={pointSel} /></Panel>}
+      {tab === 'edit' && !(many || (sg && (sg.contours.length > 0 || sg.components?.length > 0))) && <p className="px-3 py-3 text-xs text-gray-500 dark:text-gray-400">{t(g ? 'Draw something first: then it can be moved, scaled and turned here.' : 'Click a letter first.')}</p>}
+      {tab === 'edit' && (many || (sg && (sg.contours.length > 0 || sg.components?.length > 0))) && <TransformPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} />}
+      {tab === 'edit' && !onFontTab && sg?.contours.length > 0 && !sg.components?.length && setPointSel && <SelectionsPanel project={seen} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
+      {tab === 'edit' && panels.edit}
+      {tab === 'glyph' && !onFontTab && g && <AnchorsPanel project={project} apply={apply} current={current} onMarks={onMarks} />}
+      {tab === 'glyph' && !onFontTab && g && <GuidesPanel project={project} apply={apply} current={current} />}
+      {tab === 'glyph' && panels.glyph}
+      {tab === 'edit' && !onFontTab && g && <PartsLibraryPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} />}
+      {tab === 'glyph' && g && !many && current > 0 && <ColorPanel project={project} apply={apply} current={current} onOpenGlyph={onOpenGlyph} />}
+      {tab === 'history' && panels.history}
+      {tab === 'history' && <HistoryPanel doc={doc} undo={undo} redo={redo} jump={jump} current={onFontTab ? null : current} apply={apply} />}
+      </div>
     </div>
   );
 };

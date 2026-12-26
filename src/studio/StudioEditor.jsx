@@ -61,6 +61,8 @@ import TraceSheetDialog from './TraceSheetDialog';
 import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
 import { VIEW_AIDS, aidOn } from './viewAids';
+import VersionsPanel from './VersionsPanel';
+import { showSide } from './sidePanel';
 import FontMapPanel from './FontMapPanel';
 import PreviewPanel from './PreviewPanel';
 import { MastersPanel } from './ElementsPanel';
@@ -672,7 +674,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         else if (!wrong.length) toast('The directions are right already.', { id: 'directions' });
       } },
       { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (g ? true : noGlyph), run: () => apply((p) => { const cs = resolveContours(master && tab.type === 'text' ? masterAsProject(p, master) : p, current); return onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? setContoursOfLayer(x, sk.id, cs, { open: [] }) : addLayer(x, { kind: 'sketch', contours: cs }); }); }, 'Copied to the background') }, // (the first sketch layer is the background)
-      { id: 'versions', label: 'Versions of this glyph…', hint: 'Keep the letter as it is under a name, compare, go back', when: () => (g && tab.type === 'text' ? true : noGlyph), run: () => { patchUi({ inspector: true }); setTimeout(() => window.dispatchEvent(new CustomEvent('gsx:versions')), 0); }, noRepeat: true },
+      { id: 'versions', label: 'Versions of this glyph…', hint: 'Keep the letter as it is under a name, compare, go back', when: () => (g && tab.type === 'text' ? true : noGlyph), run: () => { showSide('history'); patchUi({ inspector: true }); setTimeout(() => window.dispatchEvent(new CustomEvent('gsx:versions')), 60); }, noRepeat: true },
       { id: 'place-image', label: 'Place a picture to trace…', hint: 'A scan, photo or sketch behind the glyph (or drop or paste it)', when: () => (g ? true : noGlyph), run: () => openPictures([], current) },
       { id: 'pictures', label: 'Letters from pictures…', keys: 'Alt+U', hint: `Photos of letters drawn on paper, one in each; named ${pictureNameFor(project)} they find their glyphs`, run: () => openPictures([]) },
       { id: 'conjuncts', label: 'Build conjuncts from letters…', keys: 'Alt+J', hint: 'Both letters on screen: place, resize and cut them', when: () => (hasClusters ? true : 'No letters that join through a virama'), run: () => openConjunct(g?.meta?.conjunct?.text) },
@@ -975,13 +977,18 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   });
   const mastersShown = useMemo(() => masterList.map(m => ({ ...m, on: (m.main && !master) || m.name === master })), [masterList, master]);
   const panelsOn = useMemo(() => ({ map: mapShown && !full, preview: !!ui.preview && !full, inspector: ui.inspector && !full, help: !!ui.help }), [mapShown, full, ui.preview, ui.inspector, ui.help]);
-  const extraPanels = useMemo(() => (!master && g ? <><EndsPanel project={project} apply={apply} current={current} pointSel={pointSel} gridSel={onFontTab ? gridSel : null} onFontTab={onFontTab} />{!onFontTab && <><StretchPanel project={project} apply={apply} current={current} /><WritingGuidesPanel upm={project.upm} guides={ui.display.writing} onGuides={steady.guides} /></>}</> : master && !onFontTab && g ? <p className="px-3 py-2 text-[11px] text-gray-500 dark:text-gray-400">{tr('Strokes, ends and parts that can be changed later belong to {main}. What is drawn on {name} is plain contours.', { main: masterInfo.mainName, name: master })}</p> : null),
-    [master, g, project, apply, current, pointSel, gridSel, onFontTab, ui.display.writing, masterInfo.mainName, tr, steady]);
-  const topPanels = useMemo(() => (tab.type === 'text' && g ? <>
+  const editPanels = useMemo(() => (!master && g ? <><EndsPanel project={project} apply={apply} current={current} pointSel={pointSel} gridSel={onFontTab ? gridSel : null} onFontTab={onFontTab} />{!onFontTab && <StretchPanel project={project} apply={apply} current={current} />}</> : master && !onFontTab && g ? <p className="px-3 py-2 text-[11px] text-gray-500 dark:text-gray-400">{tr('Strokes, ends and parts that can be changed later belong to {main}. What is drawn on {name} is plain contours.', { main: masterInfo.mainName, name: master })}</p> : null),
+    [master, g, project, apply, current, pointSel, gridSel, onFontTab, masterInfo.mainName, tr]);
+  const layerPanels = useMemo(() => (tab.type === 'text' && g ? <>
     <MastersPanel project={project} current={current} info={masterInfo} master={master} onMaster={steady.master} onManage={steady.manage} />
     <LayersPanel project={project} shown={shown} apply={apply} applyShown={applyShown} master={master} mainName={masterInfo.mainName} masters={masterInfo.masters} current={current} pointSel={pointSel} setPointSel={setPointSel} onOpenGlyph={steady.open}
       layerPick={layerPick} picPick={picPick} onPick={pickLayer} onTrace={steady.trace} onPhoto={steady.photo} />
   </> : null), [tab.type, g, project, current, masterInfo, master, shown, apply, applyShown, pointSel, steady, layerPick, picPick, pickLayer]);
+  const sidePanels = useMemo(() => ({
+    layers: layerPanels, edit: editPanels,
+    glyph: !master && g && !onFontTab ? <WritingGuidesPanel upm={project.upm} guides={ui.display.writing} onGuides={steady.guides} /> : null,
+    history: tab.type === 'text' && g ? <VersionsPanel key={current} project={project} apply={apply} current={current} master={master} /> : null,
+  }), [layerPanels, editPanels, master, g, onFontTab, project, ui.display.writing, steady, tab.type, current, apply]);
   return (
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sr-only" role="status">{said}</div>
@@ -1062,7 +1069,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
               <IconBtn icon={X} label="Close the panels" onClick={() => patchUi({ inspector: false })} className="w-10 h-10" size={18} />
             </div>}
             <div className="flex-1 min-h-0"><Inspector onMarks={steady.marks} firstUp={firstUp} doc={doc} apply={apply} shown={shown} applyShown={applyShown} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={steady.open}
-              extraPanels={extraPanels} topPanels={topPanels} /></div>
+              panels={sidePanels} /></div>
           </aside>
         )}
       </div>
