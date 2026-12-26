@@ -247,7 +247,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
             const on = tx === active;
             return (
               <button key={tx} type="button" onClick={() => setText(tx)} aria-pressed={on} title={rough ? t('In the font as a draft, better drawn by hand') : drawn ? t('In the font') : gl ? t('Waiting for its letters') : t('Not made yet')}
-                className={cn('relative h-14 max-md:w-14 max-md:shrink-0 flex items-center justify-center border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'bg-white dark:bg-gray-950 hover:bg-brand-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100')}>
+                className={cn('relative h-14 max-md:w-14 max-md:shrink-0 flex items-center justify-center border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'bg-white dark:bg-gray-950 hover:bg-brand-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100')}>
                 {drawn ? <GlyphThumb project={project} gid={id} frame={frame} className="w-11 h-11" /> : <span className={cn('text-lg', on ? 'text-white/60' : 'text-gray-500 dark:text-gray-600')}>{tx}</span>}
                 <span className={cn('absolute top-1 right-1 w-1.5 h-1.5 rounded-full', drawn && !rough ? 'bg-emerald-500' : gl ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-700')} />
               </button>

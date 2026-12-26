@@ -9,7 +9,7 @@ import { scriptOf, SCRIPT_BY_ID, mainScriptOf } from './engine/scripts';
 import { useLater, useSlices, useWindow } from '../studio/windowed';
 import { charOf, glyphPath, verticalFrame, fieldCls, labelCls, panelCls, namesFrom } from './labUtils';
 
-const chipCls = 'inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-xs border transition-colors';
+const chipCls = 'inline-flex items-center gap-1 pl-2 pr-1 py-0.5 min-h-6 rounded-full text-xs border transition-colors';
 const label = (project, name) => { const g = project.glyphs.find(x => x.name === name); return (g && charOf(g)) || name; };
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -44,8 +44,8 @@ const Chips = memo(({ list, current, labels, family, onPick, onDrop }) => {
     <div className="flex flex-wrap gap-1 max-h-32 overflow-y-auto custom-scrollbar">
       {[...list.slice(0, n), ...(far ? [far] : [])].map(name => (
         <span key={name} className={cn(chipCls, name === current ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/15' : 'border-gray-200 dark:border-gray-700')}>
-          <button type="button" onClick={() => onPick(name)} aria-pressed={name === current} className="text-sm leading-6 text-gray-800 dark:text-gray-100" style={family ? { fontFamily: `"${family}", sans-serif` } : undefined} title={name}>{labels.get(name) || name}</button>
-          <button type="button" onClick={() => onDrop(name)} aria-label={`Take ${name} out of the group`} className="p-0.5 rounded-full text-gray-500 dark:text-gray-400 hover:text-red-500"><X size={11} /></button>
+          <button type="button" onClick={() => onPick(name)} aria-pressed={name === current} className="min-w-6 text-center text-sm leading-6 text-gray-800 dark:text-gray-100" style={family ? { fontFamily: `"${family}", sans-serif` } : undefined} title={name}>{labels.get(name) || name}</button>
+          <button type="button" onClick={() => onDrop(name)} aria-label={`Take ${name} out of the group`} className="w-6 h-6 inline-flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400"><X size={12} /></button>
         </span>
       ))}
       {n < list.length && (all
@@ -255,7 +255,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
           {classes.map(c => (
             <button key={c.id} type="button" onClick={() => setClassId(c.id)} aria-pressed={cls?.id === c.id}
               className={cn(chipCls, 'pr-2', cls?.id === c.id ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>
-              {c.name} <span className="text-gray-500 dark:text-gray-400">{Object.keys(c.marks).length}·{Object.keys(c.bases).length}</span>
+              {c.name} <span className="text-gray-600 dark:text-gray-400">{Object.keys(c.marks).length}·{Object.keys(c.bases).length}</span>
             </button>
           ))}
         </div>
@@ -321,7 +321,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
               </g>
             </svg>
             <div className="space-y-3 text-xs">
-              {[['bases', base, `Point on ${label(project, base)}`, 'text-sky-600 dark:text-sky-400'], ['marks', mark, `Point on ${label(project, mark)} (all letters)`, 'text-amber-700 dark:text-amber-400']].map(([role, name, title, tint]) => (
+              {[['bases', base, `Point on ${label(project, base)}`, 'text-sky-700 dark:text-sky-400'], ['marks', mark, `Point on ${label(project, mark)} (all letters)`, 'text-amber-700 dark:text-amber-400']].map(([role, name, title, tint]) => (
                 <div key={role}>
                   <span className={cn(labelCls, tint)}>{title}</span>
                   <div className="grid grid-cols-2 gap-1.5 mt-0.5">

@@ -128,7 +128,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} tabIndex={preset === p.id ? 0 : -1} onClick={() => setPreset(p.id)}
                 className={cn('w-full flex gap-2.5 p-2.5 rounded-lg text-left', preset === p.id ? 'bg-brand-50 dark:bg-brand-950/60 ring-1 ring-brand-300 dark:ring-brand-700' : 'hover:bg-gray-50 dark:hover:bg-gray-800')}>
                 <p.icon size={17} className={cn('shrink-0 mt-0.5', preset === p.id ? 'text-brand-600 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400')} />
-                <span><span className="block text-sm font-medium text-gray-900 dark:text-white">{p.label}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{p.text}</span></span>
+                <span><span className="block text-sm font-medium text-gray-900 dark:text-white">{p.label}</span><span className="block text-[11px] text-gray-600 dark:text-gray-400">{p.text}</span></span>
               </button>
             ))}
             {!variable && onStyles && (

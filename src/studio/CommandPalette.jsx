@@ -24,6 +24,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
   const [explain, setExplain] = useState(takeExplain); // the help to search, instead of commands to run
   const inputRef = useRef(null);
   const listRef = useRef(null);
+  const explainRef = useRef(null);
   useEffect(() => { inputRef.current?.focus(); }, []);
   // Esc closes it wherever the focus is
   useEffect(() => { const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }; window.addEventListener('keydown', key, true); return () => window.removeEventListener('keydown', key, true); }, [onClose]);
@@ -55,7 +56,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
 
   return (
     <div className="fixed inset-0 z-[80] bg-gray-950/30 backdrop-blur-[1px] flex items-start justify-center pt-[12vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <DialogPanel role="dialog" aria-modal="true" aria-label="Commands and glyphs" onKeyDown={(e) => { if (e.key === 'Tab') { e.preventDefault(); inputRef.current?.focus(); } } /* the arrows go through the list: the box is the one stop */} className="w-full max-w-xl rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl overflow-hidden">
+      <DialogPanel role="dialog" aria-modal="true" aria-label="Commands and glyphs" onKeyDown={(e) => { if (e.key === 'Tab' && !e.defaultPrevented) { e.preventDefault(); (document.activeElement === inputRef.current ? explainRef.current : inputRef.current)?.focus(); } } /* the arrows go through the list: the box and the switch beside it are the two stops of Tab */} className="w-full max-w-xl rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl overflow-hidden">
         <div className="flex items-center gap-2 px-3 border-b border-gray-200 dark:border-gray-800">
           <Search size={16} className="text-gray-500 dark:text-gray-400" />
           <input
@@ -67,7 +68,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
               else if (e.key === 'Enter') { e.preventDefault(); choose(results[at]); }
             }}
           />
-          <button type="button" aria-pressed={explain} onClick={() => { setExplain(x => !x); setAt(0); inputRef.current?.focus(); }} title={t('Read what each command, tool and page is for (or type ? first)')}
+          <button ref={explainRef} type="button" aria-pressed={explain} onClick={() => { setExplain(x => !x); setAt(0); inputRef.current?.focus(); }} title={t('Read what each command, tool and page is for (or type ? first)')}
             className={cn('shrink-0 inline-flex items-center gap-1.5 h-8 [@media(pointer:coarse)]:h-10 px-2 rounded-md text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500', explain ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}><CircleHelp size={14} aria-hidden="true" />{t('What does it do?')}</button>
         </div>
         <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className="max-h-[55vh] overflow-y-auto custom-scrollbar py-1">
@@ -78,14 +79,14 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
               return (
                 <button key={e.id} id={`palette-${i}`} role="option" aria-selected={open} tabIndex={-1} data-i={i} data-help={e.kind} type="button" onClick={() => (open ? choose(r) : setAt(i))} onPointerMove={(ev) => { if (ev.pointerType === 'mouse') setAt(i); }}
                   className={cn('w-full flex items-start gap-3 px-3 py-2 text-left text-sm', open ? 'bg-brand-50 dark:bg-gray-800' : '')}>
-                  <span className="w-[5.5rem] shrink-0 pt-0.5 text-[11px] text-gray-500 dark:text-gray-400">{t(e.where)}</span>
+                  <span className="w-[5.5rem] shrink-0 pt-0.5 text-[11px] text-gray-600 dark:text-gray-400">{t(e.where)}</span>
                   <span className="flex-1 min-w-0">
                     <span className="block text-gray-900 dark:text-white">{e.title}</span>
                     {e.text && <span className={cn('block text-[12px] leading-snug text-gray-600 dark:text-gray-300', !open && 'truncate')}>{keyText(e.text)}</span>}
                     {open && e.how.length > 0 && <span className="block mt-1 space-y-0.5">{e.how.map(([act, does]) => <span key={act} className="block text-[12px] leading-snug text-gray-600 dark:text-gray-300"><span className="font-medium text-gray-900 dark:text-white">{keyText(t(act))}</span>: {keyText(t(does))}</span>)}</span>}
-                    {open && e.c && <span className="block mt-1 text-[11px] text-gray-500 dark:text-gray-400">{ok === true ? t('Enter does it now.') : typeof ok === 'string' ? ok : t('Not to be used just now.')}</span>}
+                    {open && e.c && <span className="block mt-1 text-[11px] text-gray-600 dark:text-gray-400">{ok === true ? t('Enter does it now.') : typeof ok === 'string' ? ok : t('Not to be used just now.')}</span>}
                   </span>
-                  {e.keys && <span className="shrink-0 pt-0.5 text-[11px] text-gray-500 dark:text-gray-400">{showKeys(e.keys)}</span>}
+                  {e.keys && <span className="shrink-0 pt-0.5 text-[11px] text-gray-600 dark:text-gray-400">{showKeys(e.keys)}</span>}
                 </button>
               );
             }
@@ -96,7 +97,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
                   className={cn('w-full flex items-center gap-3 px-3 py-1.5 text-left text-sm', i === at ? 'bg-brand-50 dark:bg-gray-800' : '')}>
                   <span className="w-7 text-center text-lg leading-none text-gray-800 dark:text-gray-100">{charOf(g) || '·'}</span>
                   <span className="flex-1 truncate text-gray-700 dark:text-gray-200">{g.name}</span>
-                  <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{g.unicodes[0] !== undefined ? hex(g.unicodes[0]) : 'glyph'}</span>
+                  <span className="text-[11px] text-gray-600 dark:text-gray-400 tabular-nums">{g.unicodes[0] !== undefined ? hex(g.unicodes[0]) : 'glyph'}</span>
                 </button>
               );
             }
@@ -105,13 +106,13 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
               <button key={c.id || `c${i}`} id={`palette-${i}`} role="option" aria-selected={i === at} tabIndex={-1} data-i={i} type="button" onClick={() => choose(r)} onPointerMove={() => setAt(i)} disabled={ok !== true}
                 title={typeof ok === 'string' ? ok : c.hint}
                 className={cn('w-full flex items-center gap-3 px-3 py-1.5 text-left text-sm disabled:opacity-45', i === at ? 'bg-brand-50 dark:bg-gray-800' : '')}>
-                <span className="w-16 shrink-0 text-[11px] text-gray-500 dark:text-gray-400 truncate">{t(c.menuLabel || '')}</span>
+                <span className="w-16 shrink-0 text-[11px] text-gray-600 dark:text-gray-400 truncate">{t(c.menuLabel || '')}</span>
                 <span className="flex-1 min-w-0">
                   <span className="block truncate text-gray-800 dark:text-gray-100">{t(c.label)}</span>
                   {typeof ok === 'string' && i === at && <span className="block text-[11px] text-amber-700 dark:text-amber-400 truncate">{ok}</span>}
                 </span>
-                {c.keys && <span className="text-[11px] text-gray-500 dark:text-gray-400">{showKeys([].concat(c.keys)[0])}</span>}
-                {i === at && ok === true && <CornerDownLeft size={13} className="text-gray-500 dark:text-gray-400" />}
+                {c.keys && <span className="text-[11px] text-gray-600 dark:text-gray-400">{showKeys([].concat(c.keys)[0])}</span>}
+                {i === at && ok === true && <CornerDownLeft size={13} className="text-gray-600 dark:text-gray-400" />}
               </button>
             );
           })}

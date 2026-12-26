@@ -9,7 +9,7 @@ export const Button = ({ children, onClick, variant = 'primary', className, disa
   const variants = {
     primary: "bg-brand-600 text-white hover:bg-brand-700",
     secondary: "bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300 shadow-sm dark:bg-gray-800 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-700",
-    danger: "bg-red-50 text-red-600 hover:bg-red-100 border border-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900 dark:hover:bg-red-900/50",
+    danger: "bg-red-50 text-red-700 hover:bg-red-100 border border-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900 dark:hover:bg-red-900/50",
     ghost: "hover:bg-gray-100 text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 dark:hover:bg-gray-800",
     outline: "border border-gray-200 text-gray-700 dark:text-gray-200 dark:border-gray-700 hover:bg-gray-50 hover:border-gray-300 dark:hover:bg-gray-800",
     active: "bg-brand-600 text-white border-brand-600"
