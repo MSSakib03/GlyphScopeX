@@ -1714,7 +1714,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         if (v === null) toast('Draw both letters and a straight letter of the script first.', { id: 'kern-auto' }); else kernPair(activeIdx, () => v, e.altKey);
         return;
       }
-      if (e.key === 'Tab') {
+      if (e.key === 'Tab' && !(e.ctrlKey || e.metaKey)) { // (with Ctrl it goes from tab to tab of the window)
         // from letter to letter; from the ends of the line, after Esc, or with the keyboard nowhere, it goes on to the toolbars
         const at = activeIdx < 0 ? 0 : activeIdx + (e.shiftKey ? -1 : 1); const has = document.activeElement;
         if (tabOut.current || !layout[at] || !has || has === document.body) return;

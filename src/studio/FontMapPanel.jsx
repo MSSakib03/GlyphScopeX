@@ -17,11 +17,13 @@ import { IconBtn } from './ui';
 const COLS = 4; const ROW = 66;
 const isEmpty = (g) => !g.contours?.length && !g.components?.length;
 
+/** `onPick`: a click shows the letter; `onOpen`: a double click, Ctrl-click, middle click or the menu gives it a tab of its own. */
 const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd }) => {
   const t = useT();
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all'); // all | empty | drawn | conjunct | script name
-  const [over, setOver] = useState(null);
+  const [over, setOver] = useState(null); const [menu, setMenu] = useState(null); // the menu of a cell: { gid, x, y }
+  useEffect(() => { if (!menu) return undefined; const away = () => setMenu(null); const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setMenu(null); } }; window.addEventListener('pointerdown', away); window.addEventListener('keydown', esc, true); return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', esc, true); }; }, [menu]);
   const frame = useMemo(() => verticalFrame(project), [project]);
   const scripts = useMemo(() => [...new Set(project.glyphs.filter(g => !g.removed && g.unicodes.length).map(scriptOf))].filter(s => !['Common', 'No character', 'Shared marks'].includes(s)), [project]);
   const items = useMemo(() => order.filter((gid) => {
@@ -78,7 +80,8 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
             const at = first * COLS + k; const g = project.glyphs[gid]; const on = gid === current;
             const ch = charOf(g);
             return (
-              <button key={gid} type="button" onClick={() => onPick(gid)} onDoubleClick={() => onOpen?.(gid)} title={`${g.name}${g.unicodes[0] !== undefined ? ` · ${hex(g.unicodes[0])}` : ''}`}
+              <button key={gid} type="button" onClick={(e) => (e.ctrlKey || e.metaKey ? onOpen?.(gid) : onPick(gid))} onDoubleClick={() => onOpen?.(gid)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onOpen?.(gid); } }} onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+                onContextMenu={(e) => { e.preventDefault(); setMenu({ gid, x: e.clientX, y: e.clientY }); }} title={`${g.name}${g.unicodes[0] !== undefined ? ` · ${hex(g.unicodes[0])}` : ''}`}
                 onDragOver={(e) => { if ([...(e.dataTransfer?.items || [])].some(i => i.kind === 'file')) { e.preventDefault(); e.stopPropagation(); setOver(gid); } }}
                 onDragLeave={() => setOver(null)}
                 onDrop={(e) => { const files = [...(e.dataTransfer?.files || [])].filter(f => /^image\//.test(f.type)); setOver(null); if (files.length) { e.preventDefault(); e.stopPropagation(); onFiles(files, gid); } }}
@@ -93,6 +96,9 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
           })}
         </div>
       </div>
+      {menu && <div role="menu" aria-label={t('This glyph')} onPointerDown={(e) => e.stopPropagation()} style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 90) }} className="fixed z-[70] w-52 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
+        {[['Open', () => onPick(menu.gid)], ['Open in a new tab', () => onOpen?.(menu.gid)]].map(([name, go]) => <button key={name} type="button" role="menuitem" onClick={() => { setMenu(null); go(); }} className="block w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{t(name)}</button>)}
+      </div>}
     </aside>
   );
 };
