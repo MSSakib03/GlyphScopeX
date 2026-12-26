@@ -11,7 +11,8 @@ import { familyName, isVariable, resolveContours, styleName } from './project';
 import { shippedContours } from './layerOps';
 import { inOneLayer } from './layers';
 import { mastersOf, removeMaster } from './masters';
-import { commonStems } from './stems';
+import { commonStems, inkSpans } from './stems';
+import { endKind } from './optical';
 import { stemWidth } from './effects';
 import { findZones } from './autohint';
 import { nameInstance } from './variable';
@@ -69,7 +70,7 @@ export const fontStems = (p) => {
 };
 
 /** The height that has to stay where it is: the headline, else the capitals. */
-const topOf = (p) => {
+export const topOf = (p) => {
   const zones = findZones(p); const z = (n) => zones.find(q => q.name === n)?.flat;
   // consonants of Devanagari, Bangla and Gurmukhi hang from one line
   const tops = p.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(cp => [0x0915, 0x0995, 0x0A15].some(a => cp >= a && cp <= a + 0x24)))
@@ -95,7 +96,7 @@ const embolden = (contours, dx, dy) => {
  * change of the letter as it looks: strokes drawn over each other are joined first (once for each drawing, see
  * joinedOutline), or every stroke would be thinned by itself and the places where they cross cut open.
  */
-const change = (contours, dx, dy) => {
+export const changeWeight = (contours, dx, dy) => {
   const area = boundsOfContours(contours);
   if (!area || !dx) return { contours, eased: false };
   const plain = joinedOutline(contours);
@@ -169,10 +170,22 @@ export const planStyle = (p, { weight = 400, italic = false, strength = 1, angle
   const shift = (g) => (g.advance > 0 ? dx : -dx);
   const slant = (x, y) => x + tan * (y - pivot);
   return { weight, italic: italic || now.italic, dx, dy, ky, lean, tan, pivot, shift, stems,
-    point: (g, x, y) => { const v = (y + dy) * ky; return [slant(x + shift(g), v), v]; } };
+    point: (g, x, y, up = dy) => { const v = (y + up) * (up === dy ? ky : top / (top + 2 * up)); return [slant(x + shift(g), v), v]; } }; // `up`: how much this letter grew at its level strokes
 };
 
 const blank = (g) => !g.contours?.length && !g.components?.length;
+
+/**
+ * What a letter wants of a change of weight beside a plain stem: a round one a little more at its sides (a curve as thick as
+ * a stem looks thinner), one with three or more level strokes over each other (e, a, s, z, B, E, ই) less of each, or it fills
+ * up and turns darker than its neighbours.
+ * @returns {{ x: number, y: number }}  shares of the change for upright and level strokes
+ */
+export const balanceOf = (contours, upm) => {
+  const b = boundsOfContours(contours); if (!b) return { x: 1, y: 1 }; const w = b.xMax - b.xMin; const h = b.yMax - b.yMin; if (w < upm * 0.12 || h < upm * 0.2) return { x: 1, y: 1 };
+  const levels = [0.4, 0.5, 0.6].map(k => inkSpans(contours, 'y', b.xMin + w * k).filter(([a, c]) => c - a < h * 0.4).length).sort((a, c) => a - c)[1]; const tol = upm * 0.02; const round = endKind(contours, 'top', tol) === 'round' && endKind(contours, 'bottom', tol) === 'round';
+  return { x: round ? 1.05 : 1, y: levels >= 4 ? 0.72 : levels === 3 ? 0.84 : 1 };
+};
 
 /** One glyph in the new style. */
 const styleGlyph = (p, gid, plan) => {
@@ -189,7 +202,8 @@ const styleGlyph = (p, gid, plan) => {
     });
     return { glyph: next, eased: false };
   }
-  const drawn = (from) => { const { contours, eased } = change(from, dx, dy); return { eased, contours: contours.map(c => c.map((q) => { const [x, y] = point(g, q.x, q.y); return { ...q, x: r(x), y: r(y) }; })) }; };
+  const own = dx ? balanceOf(g.contours, p.upm) : { x: 1, y: 1 };
+  const drawn = (from) => { const { contours, eased } = changeWeight(from, dx * own.x, dy * own.y); return { eased, contours: contours.map(c => c.map((q) => { const [x, y] = point(g, q.x, q.y, dy * own.y); return { ...q, x: r(x), y: r(y) }; })) }; };
   // what the font has of the glyph: its layers together, one cut out of another or left out (the same as for export)
   const ink = g.meta?.layers ? shippedContours(g) : g.contours;
   const { contours, eased } = drawn(ink); next.contours = contours;

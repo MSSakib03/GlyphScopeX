@@ -2,9 +2,9 @@
 // has letters of. Each card shows what the design does to the font's own letters, has its controls,
 // and can be put on the whole font and taken back alone ("As drawn").
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { ArrowRight, Check, Search, Undo2 } from 'lucide-react';
+import { ArrowRight, Check, Dices, Search, Undo2 } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { Button } from '../components/UIComponents';
@@ -16,6 +16,10 @@ import { fieldCls } from './styles';
 import { usualPenText } from './brushList';
 import { Row } from './pageBits';
 import { runTool } from './scriptTools';
+import DesignLine from './DesignLine';
+import { surprise, surpriseText } from './surprise';
+import { sampleFor } from './proofTexts';
+import { lacksIn, wordsHolding } from './wordBank';
 
 const HOW = { guided: 'Guided setting', make: 'Makes glyphs', link: 'On its own page', pen: 'Letters drawn with the brush' };
 const NONE = {};
@@ -63,10 +67,17 @@ const Picture = ({ project, bare, design, script, settings, ready, on }) => {
 };
 
 const Control = ({ c, value, onChange }) => {
-  const t = useT();
+  const t = useT(); const id = useId();
   if (c.kind === 'choice') return <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="w-28 sm:w-32 shrink-0">{t(c.label)}</span><select value={value} onChange={e => onChange(e.target.value)} className={cn(fieldCls, tall, 'flex-1 min-w-0')}>{c.options.map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}</select></label>;
   const unit = c.unit === '°' ? '°' : c.unit?.startsWith('%') ? '%' : '';
-  return <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300" title={c.unit && c.unit.length > 1 ? t(c.unit) : undefined}><span className="w-28 sm:w-32 shrink-0">{t(c.label)}{c.approx && <span className="text-gray-400" title={t('A usual value, not a rule: set it by eye')}> ≈</span>}</span><input type="range" min={c.min} max={c.max} step={c.step || 1} value={value} onChange={e => onChange(Number(e.target.value))} className={cn('flex-1 min-w-0 accent-brand-600', tall)} /><span className="w-11 tabular-nums text-right">{value}{unit}</span></label>;
+  const far = !!c.safe && (value < c.safe[0] || value > c.safe[1]); const at = (v) => `${((v - c.min) / (c.max - c.min)) * 100}%`;
+  return (
+    <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300" title={c.unit && c.unit.length > 1 ? t(c.unit) : undefined}><label htmlFor={id} className="w-28 sm:w-32 shrink-0">{t(c.label)}{c.approx && <span className="text-gray-400" title={t('A usual value, not a rule: set it by eye')}> ≈</span>}</label>
+      <span className="relative flex-1 min-w-0 flex items-center"><input id={id} type="range" min={c.min} max={c.max} step={c.step || 1} value={value} onChange={e => onChange(Number(e.target.value))} aria-valuetext={`${value}${unit}${far ? ', past the usual range' : ''}`} className={cn('w-full min-w-0', tall, far ? 'accent-red-600' : 'accent-brand-600')} />
+        {c.safe && <span aria-hidden="true" data-safe className="absolute left-0 right-0 bottom-0 h-1 rounded-full overflow-hidden bg-emerald-600/40 pointer-events-none"><span className="absolute inset-y-0 left-0 bg-red-500/80" style={{ width: at(c.safe[0]) }} /><span className="absolute inset-y-0 right-0 bg-red-500/80" style={{ left: at(c.safe[1]) }} /></span>}</span>
+      <span className={cn('w-10 tabular-nums text-right', far && 'font-semibold text-red-700 dark:text-red-400')}>{value}{unit}</span>
+      <button type="button" aria-label={`${t(c.label)}: ${t('back to the usual value')}`} title={t('Back to the usual value')} disabled={value === c.value} onClick={() => onChange(c.value)} className={cn('shrink-0 w-7 inline-flex items-center justify-center rounded text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white disabled:opacity-0', tall)}><Undo2 size={13} /></button></div>
+  );
 };
 
 const DesignCard = ({ design, script, project, bare, ready, settings, setSettings, now, busy, onUse, onDrop, onPage, pageName }) => {
@@ -80,7 +91,7 @@ const DesignCard = ({ design, script, project, bare, ready, settings, setSetting
         {HOW[design.how] && <p className="mt-1 text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{t(HOW[design.how])}</p>}
       </div>
       <Picture project={project} bare={bare} design={design} script={script} settings={settings} ready={ready} on={on} />
-      {controls.length > 0 && <div className="space-y-1.5">{controls.map(c => <Control key={c.key} c={c} value={settings[c.key]} onChange={v => set({ [c.key]: v })} />)}</div>}
+      {controls.length > 0 && <div className="space-y-1.5">{controls.map(c => <Control key={c.key} c={c} value={settings[c.key]} onChange={v => set({ [c.key]: v })} />)}{controls.some(c => c.safe && (settings[c.key] < c.safe[0] || settings[c.key] > c.safe[1])) && <p role="status" className="text-[11px] text-red-700 dark:text-red-400">{t('Past the usual range: strokes can break or fill up. Look at the words above, and at the whole font, before you keep it.')}</p>}</div>}
       {presets.length > 0 && <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Ready settings')}>{presets.map(([name, s]) => <button key={name} type="button" onClick={() => set(s)} className={cn('rounded-full border border-gray-200 dark:border-gray-700 px-2.5 text-[11px] text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800', tall)}>{t(name)}</button>)}</div>}
       <div className="mt-auto pt-1 flex flex-wrap items-center gap-2">
         {design.how === 'link' ? <Button size="sm" variant="secondary" className={tall} onClick={() => onPage(design.page)}>{t('Open')} {t(pageName)} <ArrowRight size={13} /></Button> : <>
@@ -100,11 +111,17 @@ const ScriptLine = ({ project, id, apply }) => {
   return <p className="flex-1 min-w-0 text-[11px] leading-relaxed text-gray-500 dark:text-gray-400" data-script-line={id}>{t('Usual pen:')} {usualPenText(profile.pen)}. {t('Lines:')} {lines.map(l => `${l.name}${l.approx ? ' ≈' : ''}`).join(', ')}. {t('Draw first:')} <span className="text-gray-800 dark:text-gray-200" lang={id}>{controlLetters(id).slice(0, 6).join(' ')}</span>. <button type="button" onClick={toggle} className={cn('underline text-brand-700 dark:text-brand-300 hover:no-underline', tall)}>{laid ? t('Remove the guides') : t('Lay these lines as guides')}</button></p>;
 };
 
-const DesignsPage = ({ project, apply, ready, pages, onPage }) => {
+const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) => {
   const t = useT(); const [find, setFind] = useState(''); const [chosen, setChosen] = useState({}); const [busy, setBusy] = useState(null); const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const bare = useMemo(() => drawnBefore(drawnOf(project)), [project]); const groups = useMemo(() => designGroups(project), [project]); const main = mainScriptOf(project); const pen = useMemo(() => profileOf(main, kindOf(project, main)).pen, [project, main]);
   const on = project.design?.settings?.designs || NONE; const count = useMemo(() => designedCount(project), [project]); const active = designsCount(project);
-  const all = useMemo(() => Object.fromEntries(Object.values(DESIGN_BY_ID).map(d => [d.id, chosen[d.id] || (on[d.id] ? cleanSettings(d, on[d.id], pen) : defaultsOf(d, pen))])), [chosen, on, pen]); const settingsOf = (d) => all[d.id]; const setSettings = (id, s) => setChosen(c => ({ ...c, [id]: cleanSettings(DESIGN_BY_ID[id], s, pen) }));
+  const all = useMemo(() => Object.fromEntries(Object.values(DESIGN_BY_ID).map(d => [d.id, chosen[d.id] || (on[d.id] ? cleanSettings(d, on[d.id], pen) : defaultsOf(d, pen))])), [chosen, on, pen]); const settingsOf = (d) => all[d.id]; const setSettings = (id, s) => { setChosen(c => ({ ...c, [id]: cleanSettings(DESIGN_BY_ID[id], s, pen) })); if (['outline', 'pen'].includes(DESIGN_BY_ID[id].how)) setTrial({ ids: [id] }); };
+  // the words at the top show the design that was touched last, over those that are on; "Surprise me" lays two or three at once
+  const [trial, setTrial] = useState(null); const [turn, setTurn] = useState(1); const [typed, setTyped] = useState(null); const tried = trial ? trial.ids.filter(id => JSON.stringify(on[id] && cleanSettings(DESIGN_BY_ID[id], on[id], pen)) !== JSON.stringify(all[id])).map(id => ({ id, settings: all[id] })) : [];
+  const usual = useMemo(() => { const words = sampleFor(project).words.filter(w => !lacksIn(project, w)); if (words.length > 1) return words.slice(0, 3).join(' '); const own = controlLetters(main).flatMap((c) => { const w = wordsHolding(project, c, { most: 1 }); return [...w.start, ...w.middle].filter(x => !lacksIn(project, x)); }); if (own.length) return [...new Set(own)].slice(0, 3).join(' '); return bare.glyphs.filter((g, i) => i && !g.removed && g.contours?.length && g.unicodes.some(c => /\p{L}/u.test(String.fromCodePoint(c)))).slice(0, 7).map(g => String.fromCodePoint(g.unicodes[0])).join(''); }, [project, main, bare]);
+  const roll = () => { const n = (turn * 7919 + 13) % 100003; const got = surprise(project, n); if (!got.length) return; setTurn(x => x + 1); setChosen(c => ({ ...c, ...Object.fromEntries(got.map(x => [x.id, x.settings])) })); setTrial({ ids: got.map(x => x.id), chance: true }); };
+  const useAll = () => { const list = tried; const next = list.reduce((q, x) => noteDesign(q, x.id, x.settings), project); inSteps('all', next, (p, made) => withDesigns(list.reduce((q, x) => noteDesign(q, x.id, x.settings), p), null, made), `Designs: ${surpriseText(list)}`, (r) => { setTrial(null); said(r); }); };
+  const forget = () => { setChosen((c) => { const n = { ...c }; trial.ids.forEach((id) => { delete n[id]; }); return n; }); setTrial(null); };
   const pageOf = (id) => pages.find(p => p.id === id);
 
   // Outline designs are worked out a few letters at a time, then put on the font in one step that can be undone.
@@ -149,6 +166,15 @@ const DesignsPage = ({ project, apply, ready, pages, onPage }) => {
         {active > 0 && <Button size="sm" variant="secondary" className={tall} disabled={!!busy} onClick={dropAll}><Undo2 size={13} /> {t('Everything as drawn')}</Button>}
         {busy?.id === 'all' && <span className="text-[11px] tabular-nums text-gray-500" role="status">{Math.round(busy.part * 100)}%</span>}
       </div>
+      {usual && <div className="sticky -top-4 z-10 -mx-1 px-1 py-2 bg-white dark:bg-gray-950 space-y-1.5" data-design-try>
+        <DesignLine project={project} buffer={buffer} ready={ready} trial={tried} text={(typed ?? usual) || usual} className="h-24 sm:h-28" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" className={tall} disabled={!ready || !!busy} onClick={roll}><Dices size={14} /> {t(trial?.chance ? 'Surprise me again' : 'Surprise me')}</Button>
+          {tried.length > 0 && <><Button size="sm" className={tall} disabled={!!busy} onClick={useAll}>{t('Use this in the whole font')}</Button><Button size="sm" variant="ghost" className={tall} disabled={!!busy} onClick={forget}>{t('Forget it')}</Button></>}
+          <span role="status" className="flex-1 min-w-[10rem] text-xs text-gray-700 dark:text-gray-200">{tried.length ? <><span className="font-medium">{surpriseText(tried)}</span>: {t('shown here only, not in the font yet')}</> : active ? t('Your words with the designs that are on. Move any slider to try one here first.') : t('Your words as drawn. Move any slider below to try a design here first.')}</span>
+          <input value={typed ?? usual} onChange={e => setTyped(e.target.value)} dir="auto" spellCheck={false} aria-label={t('Words to try designs on')} className={cn(fieldCls, tall, '!w-44 max-sm:!w-full')} />
+        </div>
+      </div>}
       {endsHideSerifs && <p className="rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200" data-ends-serifs>{t('Stroke ends and Serifs are both on. The ends are shaped first, and a stem that no longer ends flat gets no serif: use one of the two, or set Stroke ends to Flat.')}</p>}
       {count.stale > 0 && <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"><span className="flex-1 min-w-[12rem]">{plural(count.stale, 'letter')} {t('drawn on since the designs were put on: they show what you drew.')}</span><Button size="sm" variant="secondary" className={tall} disabled={!!busy} onClick={again}>{t('Put the designs on them')}</Button></div>}
       {shown.map(g => (

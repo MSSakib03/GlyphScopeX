@@ -340,7 +340,8 @@ const inInk = (lines, x, y) => { let n = 0; lines.forEach((l) => { if (l) for (l
  * Stencil letters: every closed counter is opened by a bridge `bridge` units wide above and below it. A bridge runs
  * straight across the stroke it cuts, so a slanted stroke is cut square to its own way, not upright.
  */
-export const stencil = (cs, { bridge = 30 } = {}) => {
+export const stencil = (cs, { bridge = 30, angle = 0 } = {}) => {
+  const lean = Math.tan(clamp(angle, -60, 60) * RAD); // `angle`: the bridges run aslant across the stroke, all to one side
   if (!pathOpsReady() || bridge <= 0) return cs;
   const base = joined(cs); const lines = base.map(c => dense([c], 8)[0] || null); const way = Math.sign(lines.reduce((s, l) => s + (l ? areaOf(l) : 0), 0)) || 1; const cuts = []; const most = strokeWeight(base) * 2.2 || 200;
   base.forEach((c, i) => {
@@ -350,7 +351,7 @@ export const stencil = (cs, { bridge = 30 } = {}) => {
     hits.sort((p, q) => p.y - q.y); [hits[hits.length - 1], hits[0]].forEach((h) => {
       let n = { x: -h.t.y, y: h.t.x }; if (dot(n, { x: h.x - mid.x, y: h.y - mid.y }) < 0) n = { x: -n.x, y: -n.y }; // out of the counter, across the stroke
       let far = 0; for (let d = 3; d <= most + 3; d += 3) { if (!inInk(lines, h.x + n.x * d, h.y + n.y * d)) { far = d; break; } } if (!far) return; // no way out within a stroke's width: a joint, left whole
-      const w = bridge / 2; const at = (d, side) => [h.x + n.x * d + h.t.x * side, h.y + n.y * d + h.t.y * side]; cuts.push(polygon([at(-4, -w), at(far + 4, -w), at(far + 4, w), at(-4, w)]));
+      const w = bridge / 2; const along = h.t.x < 0 || (h.t.x === 0 && h.t.y < 0) ? -1 : 1; const at = (d, side) => { const s = side + d * lean * along * (n.y < 0 ? -1 : 1); return [h.x + n.x * d + h.t.x * s, h.y + n.y * d + h.t.y * s]; }; cuts.push(polygon([at(-4, -w), at(far + 4, -w), at(far + 4, w), at(-4, w)]));
     });
   });
   if (!cuts.length) return cs;
