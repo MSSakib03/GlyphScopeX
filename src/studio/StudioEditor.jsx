@@ -60,6 +60,7 @@ import { shownAdvance } from './ghost';
 import TraceSheetDialog from './TraceSheetDialog';
 import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
+import { VIEW_AIDS, aidOn } from './viewAids';
 import FontMapPanel from './FontMapPanel';
 import PreviewPanel from './PreviewPanel';
 import { MastersPanel } from './ElementsPanel';
@@ -106,6 +107,8 @@ const FOUND_PAGES = [
 ];
 // how the window looks is kept in this browser; which tabs are open and the tool in hand belong to one sitting
 const VIEW_PREF = 'gsx-studio-view';
+// what the aids were called in the menu before: the command list still finds them by these
+const VIEW_WORDS = { ghost: ['Pale letter to draw over'], fill: ['Fill the outline'], points: ['Show points'], metrics: ['Show metric lines'], kerning: ['Show kerning values'], rulers: ['Rulers at the window’s edge'], color: ['Show colour layers', 'Color layers'], thick: ['Thickness in colour'], stems: ['Stem thickness under the pointer'] };
 const keptView = () => { const v = getPref(VIEW_PREF, null); return v && typeof v === 'object' ? v : {}; };
 const startView = () => {
   const v = keptView(); const [w, h] = typeof window === 'undefined' ? [1400, 900] : [window.innerWidth, window.innerHeight];
@@ -771,17 +774,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'full', label: 'Full canvas: hide everything but the tools', keys: 'F', checked: full, when: () => (tab.type === 'text' ? true : 'Works while drawing a letter'), run: () => patchUi(u => ({ full: !u.full })), noRepeat: true },
       '-',
       { id: 'tool-names', label: 'Names under the tools', checked: ui.toolNames !== false, run: () => patchUi(u => ({ toolNames: u.toolNames === false })), noRepeat: true },
-      { id: 'show-ghost', label: 'Pale letter to draw over', checked: ui.display.ghost !== false, run: () => patchUi(u => ({ display: { ...u.display, ghost: u.display.ghost === false } })), noRepeat: true },
-      { id: 'show-fill', label: 'Fill the outline', checked: ui.display.fill, run: () => patchUi(u => ({ display: { ...u.display, fill: !u.display.fill } })), noRepeat: true },
-      { id: 'show-points', label: 'Show points', checked: ui.display.points, run: () => patchUi(u => ({ display: { ...u.display, points: !u.display.points } })), noRepeat: true },
-      { id: 'show-metrics', label: 'Show metric lines', checked: ui.display.metrics, run: () => patchUi(u => ({ display: { ...u.display, metrics: !u.display.metrics } })), noRepeat: true },
-      { id: 'show-kerning', label: 'Show kerning values', checked: ui.display.kerning, run: () => patchUi(u => ({ display: { ...u.display, kerning: !u.display.kerning } })), noRepeat: true },
-      { id: 'show-rulers', label: 'Rulers at the window’s edge', checked: ui.display.rulers !== false, run: () => patchUi(u => ({ display: { ...u.display, rulers: u.display.rulers === false } })), noRepeat: true },
-      { id: 'show-comb', label: 'Curvature comb', checked: !!ui.display.comb, run: () => patchUi(u => ({ display: { ...u.display, comb: !u.display.comb } })), noRepeat: true },
-      { id: 'show-directions', label: 'Contour directions', checked: !!ui.display.directions, run: () => patchUi(u => ({ display: { ...u.display, directions: !u.display.directions } })), noRepeat: true },
-      { id: 'show-inflections', label: 'Inflections', checked: !!ui.display.inflections, run: () => patchUi(u => ({ display: { ...u.display, inflections: !u.display.inflections } })), noRepeat: true },
-      { id: 'show-grid', label: 'Grid', checked: !!ui.display.grid, run: () => patchUi(u => ({ display: { ...u.display, grid: !u.display.grid } })), noRepeat: true },
-      { id: 'show-color', label: 'Show colour layers', checked: ui.display.color !== false, run: () => patchUi(u => ({ display: { ...u.display, color: u.display.color === false } })), noRepeat: true },
+      // (the aids of viewAids.js, by the same names as under View in the toolbar and beside the canvas)
+      ...VIEW_AIDS.map(a => ({ id: `show-${a.key}`, label: a.name, names: VIEW_WORDS[a.key] || [], hint: a.about, checked: aidOn(a, ui.display, ui.tool), run: () => patchUi(u => ({ display: { ...u.display, [a.key]: !aidOn(a, u.display, u.tool) } })), noRepeat: true })),
       { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
       { id: 'aid-tidy', label: `Tidy shapes: ${(ui.aids || AIDS).tidy}`, names: ['Tidy shapes'], keys: 'Q', hint: 'Off, gentle, exact: strokes become true lines, arcs and circles', checked: (ui.aids || AIDS).tidy !== 'off', run: () => { const tidy = nextTidy((ui.aids || AIDS).tidy); setAids({ tidy }); toast(`Tidy shapes: ${tidy}`, { id: 'aid' }); }, noRepeat: true },
       { id: 'aid-rulers', label: 'Draw along the rulers', keys: 'Shift+R', checked: (ui.aids || AIDS).rulers, run: () => { const rulers = !(ui.aids || AIDS).rulers; setAids({ rulers }); toast(rulers ? 'Strokes follow the rulers' : 'The rulers are put away', { id: 'aid' }); }, noRepeat: true },

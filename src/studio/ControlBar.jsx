@@ -20,6 +20,8 @@ import { penScript } from './brushList';
 import { TAPERS, taperedBrush, taperOf } from '../fontlab/engine/strokeEnds';
 import { keyText, showKeys } from './commands';
 import { IconBtn } from './ui';
+import ViewList from './ViewList';
+import { VIEW_AIDS, aidOn, usualOn } from './viewAids';
 import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
 import { setPointType } from '../fontlab/engine/drawTools';
@@ -97,6 +99,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   const barRef = useRef(null);
   // On a phone it is one row to push aside, with an arrow at the side where there is more. What does not
   // fit as a whole waits unseen for its turn, so nothing ends in half a word
+  const [viewOpen, setViewOpen] = useState(false);
+  useEffect(() => { if (!viewOpen) return undefined; const away = () => setViewOpen(false); const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setViewOpen(false); } }; window.addEventListener('pointerdown', away); window.addEventListener('keydown', esc, true); return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', esc, true); }; }, [viewOpen]);
   const rowRef = useRef(null); const oneRow = phone || low; const [more, setMore] = useState('');
   const seeMore = () => {
     const el = rowRef.current; if (!el) return;
@@ -386,13 +390,10 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     left = <Hint>{t('Click a contour or drag around points to select them. Drop a picture here to trace it.')}</Hint>;
   }
 
-  const toggles = [
-    ['fill', PaintBucket, 'Fill the outline', true], ['points', Spline, 'Show points', true], ['comb', AudioWaveform, 'Curvature comb', false],
-    ['directions', MoveRight, 'Contour directions', false], ['inflections', Activity, 'Inflections', false], ['grid', Grid3x3, 'Grid', false], ['rulers', Ruler, 'Rulers at the window’s edge', true], ['stems', MoveHorizontal, 'Stem thickness under the pointer', true], ['thick', Rainbow, 'Thickness in colour: one colour means even strokes', false], ['ghost', Type, 'Pale letter to draw over', true], ['cloud', Cloud, 'Marks at the anchors', tool === 'anchor'],
-  ];
-  // the everyday switches; the rest open with the last button (one that was switched by hand stays in sight)
+  // the everyday switches stand beside the canvas (one that was switched by hand stays in sight); the last button
+  // opens the whole list by name, the same one as under View in the toolbar (viewAids.js). A phone has only that button
   const everyday = ['fill', 'points', 'rulers', 'ghost'];
-  const inSight = toggles.filter(([key, , , def]) => display.all || everyday.includes(key) || (display[key] !== undefined && !!display[key] !== def));
+  const inSight = phone ? [] : VIEW_AIDS.filter(a => everyday.includes(a.key) || aidOn(a, display, tool) !== usualOn(a, tool));
   const card = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 shadow-md backdrop-blur-sm';
   return (
     <>
@@ -410,11 +411,10 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         </div>
       )}
       <div className={cn('touch-40 absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-0.5 p-0.5', low && 'hidden' /* no room; the switches stay as they are */, card)} role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>
-        {inSight.map(([key, icon, label, def]) => (
-          <IconBtn key={key} icon={icon} label={label} active={display[key] === undefined ? def : !!display[key]} onClick={() => onDisplay(key, !(display[key] === undefined ? def : display[key]))} className="w-7 h-7" size={14} />
-        ))}
-        <IconBtn icon={display.all ? ChevronUp : ChevronDown} label={display.all ? 'Fewer switches' : 'More to show: grid, stems, curvature…'} onClick={() => onDisplay('all', !display.all)} className="w-7 h-7" size={14} />
+        {inSight.map((a) => { const on = aidOn(a, display, tool); return <IconBtn key={a.key} icon={a.icon} label={a.name} active={on} onClick={() => onDisplay(a.key, !on)} className="w-7 h-7" size={14} />; })}
+        <IconBtn icon={Eye} label="Show and hide: every aid by name" active={viewOpen} aria-haspopup="dialog" aria-expanded={viewOpen} data-view-all onPointerDown={(e) => e.stopPropagation()} onClick={() => setViewOpen(v => !v)} className="w-7 h-7" size={14} />
       </div>
+      {viewOpen && !low && <div role="dialog" aria-label={t('What the canvas shows')} data-view-pop onPointerDown={(e) => e.stopPropagation()} className={cn('absolute right-12 top-1 bottom-1 z-30 my-auto h-fit max-h-[calc(100%-0.5rem)] w-[min(22rem,calc(100%-3.5rem))] overflow-y-auto overscroll-contain py-1', card, '!bg-white dark:!bg-gray-900')}><ViewList display={display} tool={tool} onDisplay={onDisplay} /></div>}
     </>
   );
 };

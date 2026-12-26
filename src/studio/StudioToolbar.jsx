@@ -15,7 +15,8 @@ import { GlyphThumb } from './FontTab';
 import { TOOLS, LINE_TOOLS, keysForCanvas } from './tools';
 import { useNarrow } from './useDismiss';
 import { LAYOUT, PHONE_STRIP, fitToolbar, levels, namedAt } from './toolbarFit';
-import { VIEW_AIDS, aidOn, changedAids } from './viewAids';
+import { changedAids } from './viewAids';
+import ViewList from './ViewList';
 
 const TEXT = { id: 'text', name: 'Text', label: 'Text: type a line to draw in', icon: Type, keys: 'T' };
 const CONJUNCTS = { id: 'conjuncts', name: 'Conjuncts', label: 'Conjuncts: build one from its letters', icon: Combine };
@@ -34,23 +35,6 @@ const ToolBtn = ({ item, on, names, onClick, extra = null, ...rest }) => {
       className={cn('relative shrink-0 flex items-center justify-center transition-colors', names ? 'h-11 min-w-[3rem] px-1.5 flex-col gap-0.5 rounded-lg' : 'w-8 h-8 rounded-full', pill(on))}>
       <Icon size={17} />{names && <span className="text-[10px] leading-none font-medium whitespace-nowrap">{t(item.name)}</span>}{extra}
     </button>
-  );
-};
-
-/** What the canvas shows: every aid with its name, what it is for, and a switch. */
-const ViewList = ({ display, tool, onDisplay, wide = false }) => {
-  const t = useT();
-  return (
-    <div className={cn(wide && 'grid grid-cols-1 gap-0.5')}>
-      {VIEW_AIDS.map((a) => { const on = aidOn(a, display, tool); return (
-        <button key={a.key} type="button" role="switch" aria-checked={on} aria-label={t(a.name)} title={t(a.about)} onClick={() => onDisplay(a.key, !on)} className="w-full flex items-center gap-2.5 px-3 py-1.5 min-h-10 text-left hover:bg-brand-50 dark:hover:bg-gray-800">
-          <a.icon size={16} className={cn('shrink-0', on ? 'text-brand-600 dark:text-brand-300' : 'text-gray-400 dark:text-gray-500')} />
-          <span className="flex-1 min-w-0"><span className={cn('block text-[13px]', on ? 'font-medium text-gray-900 dark:text-white' : 'text-gray-700 dark:text-gray-200')}>{t(a.name)}</span><span className="block text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(a.about)}</span></span>
-          <span aria-hidden className={cn('shrink-0 w-9 h-5 rounded-full p-0.5 transition-colors', on ? 'bg-brand-600 dark:bg-brand-500' : 'bg-gray-300 dark:bg-gray-700')}><span className={cn('block w-4 h-4 rounded-full bg-white transition-transform', on && 'translate-x-4')} /></span>
-          <span className="shrink-0 w-6 text-[11px] font-semibold text-gray-600 dark:text-gray-300">{t(on ? 'On' : 'Off')}</span>
-        </button>
-      ); })}
-    </div>
   );
 };
 
