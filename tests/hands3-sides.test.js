@@ -1,11 +1,15 @@
 // Sides proposed for a new letter: never negative, headline scripts by their rule, words for what was set, and a
 // status that marks a letter whose sides nobody set.
 import { beforeAll, describe, expect, it } from 'vitest';
+import { loadPathOps } from '../src/fontlab/engine/pathops.js';
+import { brushById } from '../src/fontlab/engine/brushes.js';
+import { drawPiece, strokePiece } from '../src/fontlab/engine/live.js';
+import { setSource, sourceOf } from '../src/fontlab/engine/source.js';
 import * as opentype from 'opentype.js';
 import { createFont } from '../src/fontlab/engine/newFont.js';
 import { setOutline, setSpacing } from '../src/fontlab/engine/edits.js';
 import { inkBounds } from '../src/fontlab/engine/project.js';
-import { LEAST_SIDE, proposeSides, sidesByHand, sidesSaid, sidesState, sidesToCheck, withProposedSides } from '../src/fontlab/engine/sidesAfterStroke.js';
+import { LEAST_SIDE, headlineSides, proposeSides, sidesByHand, sidesSaid, sidesState, sidesToCheck, withProposedSides } from '../src/fontlab/engine/sidesAfterStroke.js';
 import { putTraced } from '../src/studio/tracedGlyph.js';
 
 const P = (pts) => pts.map(([x, y]) => ({ x, y, on: true }));
@@ -45,6 +49,24 @@ describe('sides proposed for a new letter', () => {
     p = withProposedSides(p, [ka]).project; expect(sides(p, ka)).toEqual([0, 0]);
     p = drawn(p, 'গ', GA); const ga = at(p, 'গ'); const got = proposeSides(p, ga);
     expect(got.rsb).toBe(0); expect(got.lsb).toBeGreaterThanOrEqual(10); expect(got.why.right).toBe('headline');
+  });
+  it('a headline written with the reed pen joins too: a little over or under the line, its ends cut aslant by the pen', async () => {
+    await loadPathOps();
+    const line = (x0, y0, x1, y1, n = 20) => Array.from({ length: n + 1 }, (_, i) => ({ x: x0 + ((x1 - x0) * i) / n, y: y0 + ((y1 - y0) * i) / n, t: i * 8 }));
+    const pen = (p, l) => drawPiece(p, strokePiece({ line: l, size: 80, brush: brushById('bangla-reed') }));
+    const lined = setSource(bangla, { settings: { ...sourceOf(bangla).settings, headline: 520 } }); const ka = at(lined, 'ক');
+    [490, 505, 520, 540, 555].forEach((y) => {
+      const p = setOutline(lined, ka, { contours: [...pen(lined, line(10, y, 560, y)), ...pen(lined, line(420, y, 420, 0))] });
+      expect(Math.min(...sides(p, ka)), `as drawn at ${y}`).toBeLessThan(0);
+      expect(headlineSides(p, ka), `headline at ${y}`).toEqual({ left: true, right: true });
+      expect(sides(withProposedSides(p, [ka]).project, ka), `headline at ${y}`).toEqual([0, 0]);
+    });
+    // a letter whose bowl reaches further left than its headline is open there, and joins at the right
+    const ga = at(lined, 'গ'); const open = setOutline(lined, ga, { contours: [...pen(lined, line(300, 520, 560, 520)), ...pen(lined, line(470, 520, 470, 0)), ...pen(lined, line(60, 300, 60, 120))] });
+    expect(headlineSides(open, ga)).toEqual({ left: false, right: true }); const got = proposeSides(open, ga); expect(got.rsb).toBe(0); expect(got.lsb).toBeGreaterThanOrEqual(10);
+    // a stem alone at the edge is no headline: it is not as long as a headline is
+    const stem = setOutline(lined, ga, { contours: [...pen(lined, line(60, 540, 60, 0)), ...pen(lined, line(60, 300, 300, 60))] });
+    expect(headlineSides(stem, ga)).toEqual({ left: false, right: false });
   });
   it('says what was set, in words for a message', () => {
     const p = drawn(latin, 'I', [box(200, 0, 290, 700)]); const i = at(p, 'I'); const got = withProposedSides(p, [i]);

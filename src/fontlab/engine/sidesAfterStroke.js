@@ -41,11 +41,22 @@ export const headlineSides = (p, gid) => {
   const b = inkBounds(p, gid); if (!b) return null;
   // where the headline runs: read from the letters drawn; with too few of them, from the font's own setting; else the top of this letter
   const band = headlineBand(p); const set = sourceOf(p).settings?.headline; const thick = band?.thick || Math.max(8, p.upm * 0.05);
-  const hi = band ? band.hi : set || b.yMax; const y = hi - thick / 2;
-  const spans = inkSpans(g.contours, 'x', y); if (!spans.length) return null;
-  const tol = Math.max(2, p.upm * 0.012); const least = Math.max(thick * 1.2, (b.xMax - b.xMin) * 0.12);
-  const first = spans[0]; const last = spans[spans.length - 1];
-  return { left: first[0] - b.xMin <= tol && first[1] - first[0] >= least, right: b.xMax - last[1] <= tol && last[1] - last[0] >= least };
+  // A headline written by hand is not a ruled bar: it lies a little over or under the line, and a flat pen cuts its ends
+  // aslant. So every level of a band about the line is looked at, and a side joins when at some level a long run of ink
+  // (longer than a stem is wide) comes to that edge of the letter.
+  const slack = band ? thick / 2 : p.upm * 0.07; const hi = band ? band.hi : set || b.yMax; const lo = band ? band.lo : set ? set - thick : b.yMax - thick * 2;
+  const from = Math.max(b.yMin, lo - slack); const to = Math.min(b.yMax, hi + slack); if (!(to > from)) return null;
+  const tol = Math.max(2, p.upm * 0.012); const least = Math.max(thick * 1.5, (b.xMax - b.xMin) * 0.18);
+  const step = Math.max(1, p.upm / 250); let left = false; let right = false; let seen = false;
+  // a run of ink is a bar lying down when it is longer than the ink is tall there (a thick stem at the edge is not)
+  const lying = (run, y) => [0.25, 0.5, 0.75].some((k) => { const up = inkSpans(g.contours, 'y', run[0] + (run[1] - run[0]) * k).find(s => s[0] <= y && s[1] >= y); return up && up[1] - up[0] < (run[1] - run[0]) * 0.8; });
+  for (let y = from + step / 2; y < to && !(left && right); y += step) {
+    const spans = inkSpans(g.contours, 'x', y); if (!spans.length) continue; seen = true;
+    const first = spans[0]; const last = spans[spans.length - 1];
+    if (first[0] - b.xMin <= tol && first[1] - first[0] >= least && lying(first, y)) left = true;
+    if (b.xMax - last[1] <= tol && last[1] - last[0] >= least && lying(last, y)) right = true;
+  }
+  return seen ? { left, right } : null;
 };
 
 /**
