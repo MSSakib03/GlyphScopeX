@@ -215,7 +215,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   }, [ui.tabs, ui.active, chosen, ui.tool, docKey, docRef, uiRef, seat]);
   useEffect(() => () => { if (keepTabs.current !== null) { clearTimeout(keepTabs.current); const now = uiRef.current; const p = docRef?.current?.project; if (now && p && docRef.current.seat === seat) setPref(TABS_PREF, keepIn(getPref(TABS_PREF, null), docKey, packTabs(now, p.glyphs))); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [palette, setPalette] = useState(false);
-  const [problemsOpen, setProblemsOpen] = useState(false);
+  const [problemsAt, setProblemsOpen] = useState(false); // false; true: just opened; then the id of the tab it was opened over
   const [dialog, setDialog] = useState(startWith === 'sheet' ? 'trace-sheet' : null); // 'add' | 'export' | 'trace-sheet'
   const tracing = false; // (a picture is traced in its dialog now)
   const [pictures, setPictures] = useState(() => (startWith === 'pictures' ? { files: [], gid: null } : null)); // the Letters from pictures dialog
@@ -232,6 +232,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // the letter in view: a glyph tab shows its own letter, every other page the one chosen last (glyphTabs.js)
   const inFront = currentOf(ui); const current = inFront !== null && inFront !== undefined && project.glyphs[inFront] && !project.glyphs[inFront].removed ? inFront : null;
   const tab = ui.tabs.find(t => t.id === ui.active) || ui.tabs[1];
+  // the problems belong to the view they were opened over: they close when another tab is shown, where they would cover half of it
+  if (problemsAt === true) setProblemsOpen(tab.id); else if (problemsAt && problemsAt !== tab.id) setProblemsOpen(false);
+  const problemsOpen = !!problemsAt && (problemsAt === true || problemsAt === tab.id);
   const onFontTab = tab.type === 'font';
   // A pan or a zoom changes nothing but a tab's `view`: the commands, the menus and the panels beside the canvas are not made again for it
   const calm = useRef({ ui, tab });
@@ -1050,14 +1053,14 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
 
       {/* problems drawer */}
       {problemsOpen && (
-        <div role="region" aria-label="Problems" className="h-[38vh] shrink-0 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex flex-col">
+        <div role="region" aria-label="Problems" className="h-[30vh] min-h-[200px] shrink-0 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex flex-col">
           <div className="flex items-center gap-2 px-3 h-9 border-b border-gray-100 dark:border-gray-800">
             <AlertTriangle size={14} className="text-amber-700 dark:text-amber-400" /><span className="text-xs font-semibold text-gray-800 dark:text-gray-100">Problems</span>
             <div className="flex-1" /><IconBtn icon={X} label="Close" onClick={() => setProblemsOpen(false)} className="w-7 h-7" size={14} />
           </div>
           <div className="flex-1 overflow-y-auto custom-scrollbar p-3">
             <Suspense fallback={<Loading />}>
-              <CheckMode project={project} apply={apply} onShowGlyphs={(ids) => { patchUi({ active: 'font' }); setTab('font', { group: 'all', query: '' }); setGridSelState(new Set(ids)); if (ids[0] !== undefined) setCurrent(ids[0]); }} family={compiled.family} originalFamily={null} buffer={compiled.buffer} onEditGlyph={openGlyph} madeHere={madeHere} />
+              <CheckMode project={project} apply={apply} onShowGlyphs={(ids) => { setProblemsOpen(false); /* (the glyphs asked for are shown: the list makes room for them) */ patchUi({ active: 'font' }); setTab('font', { group: 'all', query: '' }); setGridSelState(new Set(ids)); if (ids[0] !== undefined) setCurrent(ids[0]); }} family={compiled.family} originalFamily={null} buffer={compiled.buffer} onEditGlyph={(...a) => { setProblemsOpen(false); openGlyph(...a); }} madeHere={madeHere} />
             </Suspense>
           </div>
         </div>
