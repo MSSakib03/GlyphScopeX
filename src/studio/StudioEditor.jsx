@@ -10,6 +10,7 @@ import toast from 'react-hot-toast';
 import { focusStage, useLow, useNarrow } from './useDismiss';
 import { useDesk } from './useDesk';
 import { stepIn } from './glyphStatus';
+import { withProposedSides, sidesByHand } from '../fontlab/engine/sidesAfterStroke';
 import { MOST, activate, closeIn, closeOthers, currentOf, cycle, isGlyphTab, keepIn, moveTab, openIn, packTabs, pin, restoreTabs, setCurrentIn, undoGate, TABS_PREF } from './glyphTabs';
 import { cn, plural, tabKeys } from '../utils/utils';
 import { familyName, hasInk, inkBounds, partsFirst, resolveContours } from '../fontlab/engine/project';
@@ -119,6 +120,8 @@ let tabSeq = 1;
 
 const Loading = () => <div className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>;
 const NO_TOOLS = {};
+// steps that set the room beside a letter by hand, and the step that proposes it
+const BY_HAND = /^(Spacing of |Left side of |Right side of |Width of |Moved .+ in its width$|Spaced \d|Centred)/; const SIDES_LABEL = 'Side bearings of the new letter';
 /** Where the pointer is on the canvas, in the status line: the only thing drawn again when it moves. */
 const Coords = ({ at }) => { const c = useLive(at); return c ? <span className="hidden sm:inline">x {c.x} · y {c.y}</span> : null; };
 
@@ -146,7 +149,22 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const tr = useT();
   const { doc, apply: applyDoc, docRef, undo: undoNow, redo: redoNow, jump: jumpNow, saved, saveError, retrySave, revert, selectionRef, uiRef, resumedUi } = docApi;
   // what still waits for the shape tools or a file when another project is opened is not for that one
-  const { seat } = doc; const apply = useCallback((...given) => (docRef?.current?.seat === seat ? applyDoc(...given) : false), [applyDoc, docRef, seat]);
+  // A letter that was empty and is drawn now is given its side bearings when it is left (sidesAfterStroke.js): it does not keep the
+  // width of the pale letter it was drawn over. Sides set by hand are marked, and are never proposed again.
+  const fresh = useRef(new Set());
+  const { seat } = doc; const apply = useCallback((fn, label, opts) => {
+    if (docRef?.current?.seat !== seat) return false;
+    if (opts?.record === false || typeof fn !== 'function') return applyDoc(fn, label, opts);
+    const hand = BY_HAND.test(label || ''); const own = label === SIDES_LABEL;
+    return applyDoc((p) => {
+      const n = fn(p); if (!n || n === p || own || n.glyphs === p.glyphs) return n;
+      const changed = []; for (let i = 0; i < n.glyphs.length; i++) if (n.glyphs[i] !== p.glyphs[i]) changed.push(i);
+      if (hand) { changed.forEach(i => fresh.current.delete(i)); return sidesByHand(n, changed); }
+      const bare = (x) => !x || (!x.contours?.length && !x.components?.length);
+      changed.forEach((i) => { if (bare(p.glyphs[i]) && n.glyphs[i]?.contours?.length) fresh.current.add(i); });
+      return n;
+    }, label, opts);
+  }, [applyDoc, docRef, seat]);
   // A stroke that was let go a moment ago may still be on its way to the letter (its outline is made away from the page): Undo, Redo
   // and a jump in the history wait for it, so they take back that stroke and not what was there before it
   const undo = useCallback(() => lifts.after(undoNow), [undoNow]); const redo = useCallback(() => lifts.after(redoNow), [redoNow]); const jump = useCallback((i) => lifts.after(() => jumpNow(i)), [jumpNow]);
@@ -231,6 +249,15 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     if (to !== undefined && to !== null && to !== current) { keepPoints.current = to; if (isGlyphTab(tab) && project.glyphs[to] && !project.glyphs[to].removed) showGlyph(to, { stay: true }); else setCurrent(to); }
     setPointSel(new Set(doc.restore.points || []));
   }, [doc.restore]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a new letter that is left gets its side bearings (once; never one whose sides were set by hand)
+  const leftFrom = useRef(current);
+  useEffect(() => {
+    const was = leftFrom.current; leftFrom.current = current;
+    if (was === null || was === current || !fresh.current.has(was)) return;
+    fresh.current.delete(was); let said = null;
+    apply((p) => { const got = withProposedSides(p, [was]); said = got.changed.length ? got.proposals[was] : null; return got.project; }, SIDES_LABEL);
+    if (said) toast(tr('Side bearings of {g} set: left {l}, right {r}. Change them in the status line or with Metrics.', { g: shownName(project.glyphs[was]), l: said.lsb, r: said.rsb }), { id: 'sides-set', duration: 4000 });
+  }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   // points of another glyph, or of a page one left, are not selected
   useEffect(() => { const back = keepPoints.current; keepPoints.current = null; if (back !== null && back === current) return; setPointSel(s => (s.size ? new Set() : s)); }, [current, tab.id]);
 
@@ -498,8 +525,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'revert', label: 'Start over from the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: () => { if (window.confirm('Go back to the original font, without the changes made in this project? Undo brings them back.')) revert(); } },
     ]);
     add('edit', [
-      { id: 'undo', label: doc.past.length ? `Undo ${doc.past[doc.past.length - 1].label}` : 'Undo', keys: 'Ctrl+Z', when: () => (doc.past.length ? true : 'Nothing to undo'), run: undoHere },
-      { id: 'redo', label: doc.future.length ? `Redo ${doc.future[0].label}` : 'Redo', keys: ['Ctrl+Shift+Z', 'Ctrl+Y'], when: () => (doc.future.length ? true : 'Nothing to redo'), run: redoHere },
+      { id: 'undo', label: doc.past.length ? `Undo ${doc.past[doc.past.length - 1].label}` : 'Undo', keys: 'Ctrl+Z', when: () => (doc.past.length ? true : 'Nothing to undo'), run: undoHere, noRepeat: true },
+      { id: 'redo', label: doc.future.length ? `Redo ${doc.future[0].label}` : 'Redo', keys: ['Ctrl+Shift+Z', 'Ctrl+Y'], when: () => (doc.future.length ? true : 'Nothing to redo'), run: redoHere, noRepeat: true },
       { id: 'repeat', label: last() ? `Repeat: ${last().label}` : 'Repeat the last command', keys: 'Ctrl+Alt+R', when: () => (last() ? canRun(last(), ctx) : 'No command yet'), run: () => last()?.run(ctx), noRepeat: true },
       { id: 'copy', label: 'Copy', keys: 'Ctrl+C', when: () => (targets().length ? true : onFontTab ? 'Select glyphs' : noGlyph), run: () => {
         // the computer's clipboard gets the letters as text, so a picture copied earlier is not pasted instead

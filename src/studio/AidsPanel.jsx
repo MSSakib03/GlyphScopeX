@@ -35,7 +35,7 @@ export const AidsButton = ({ aids, onAids, axis, rulers, open, onOpen, phone }) 
   return (
     <span className="flex items-center gap-1.5 shrink-0" data-aids>
       {!phone && <span className="flex items-center gap-1 shrink-0"><span className="text-[11px] text-gray-500 dark:text-gray-400" title={t('A stroke that is nearly a line, an arc or a circle becomes one')}>{t('Tidy')}</span><Choice label="Tidy shapes" value={aids.tidy} options={TIDY_CHOICES} onChange={(tidy) => onAids({ tidy })} /></span>}
-      <button type="button" aria-expanded={open} onClick={onOpen} title={t('Tidy shapes, straight lines, mirror and rulers')} className={cn(btn, open || n ? 'bg-brand-100 text-brand-800 dark:bg-brand-800 dark:text-white' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')}><Sparkles size={13} />{t('Aids')}{n > 0 && <span className="tabular-nums">{n}</span>}</button>
+      <button type="button" aria-expanded={open} onClick={onOpen} title={t('Only straight strokes, mirror and rulers')} className={cn(btn, open || n ? 'bg-brand-100 text-brand-800 dark:bg-brand-800 dark:text-white' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')}><Sparkles size={13} />{t('Aids')}{n > 0 && <span className="tabular-nums">{n}</span>}</button>
     </span>
   );
 };
@@ -45,7 +45,7 @@ const Part = ({ title, children }) => <fieldset className="min-w-0 space-y-1.5 p
 const About = ({ children }) => <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{children}</p>;
 
 /** Every aid with what it does. `axis`: the letter's mirror { x, y } or null; `middle`: where a new one goes. */
-export const AidsPanel = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [], onLay = null, onRulerTool, tool, onUsual, onAgain, canAgain, onClose }) => {
+export const AidsPanel = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [], onLay = null, onRulerTool, tool, onUsual, onAgain, canAgain, onClose, narrowBar = false }) => {
   const t = useT(); const ref = useTakesFocus();
   const way = !axis ? 'off' : axis.x !== null && axis.y !== null ? 'both' : axis.x !== null ? 'x' : 'y';
   const lay = (id) => onAxis(id === 'off' ? null : { x: id === 'y' ? null : axis?.x ?? middle.x, y: id === 'x' ? null : axis?.y ?? middle.y });
@@ -53,12 +53,13 @@ export const AidsPanel = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [
   return (
     <div ref={ref} tabIndex={-1} role="region" aria-label={t('Drawing aids')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
       className="pointer-events-auto w-72 max-w-full p-3 space-y-2 divide-y divide-gray-100 dark:divide-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl min-h-0 max-h-[34rem] overflow-y-auto focus:outline-none">
-      {tool !== 'eraser' && <Part title={t('Tidy shapes')}>
+      {/* (on a wide window Tidy stands in the bar: here only where the bar has no room for it) */}
+      {tool !== 'eraser' && narrowBar && <Part title={t('Tidy shapes')}>
         <Choice wide label="Tidy shapes" value={aids.tidy} options={TIDY_CHOICES} onChange={(tidy) => onAids({ tidy })} />
         <About>{t(aids.tidy === 'exact' ? 'What you draw becomes a line, an arc, a circle, a box or an S. Undo gives your own line back.' : aids.tidy === 'gentle' ? 'Only what is clearly a line, an arc or a circle is made true. Undo gives your own line back.' : 'What you draw stays as your hand made it.')}</About>
         <Check on={aids.hold} onChange={(hold) => onAids({ hold })}>{t('Hold still at the end of a stroke for a tidy shape; then move to size and turn it')}</Check>
       </Part>}
-      {tool === 'brush' && <Part title={t('Straight lines')}><Check on={aids.steps} onChange={(steps) => onAids({ steps })}>{t('Every stroke is a straight line, in steps of 15° or an angle the letter has')}</Check></Part>}
+      {tool === 'brush' && <Part title={t('Only straight strokes')}><Check on={aids.steps} onChange={(steps) => onAids({ steps })}>{t('Every stroke is a straight line, in steps of 15° or an angle the letter has')}</Check></Part>}
       <Part title={t('Mirror')}>
         <Choice wide label="Mirror" value={way} options={[['off', 'Off'], ['x', 'Upright'], ['y', 'Level'], ['both', 'Both']]} onChange={lay} />
         {axis && <div className="flex flex-wrap items-center gap-2">

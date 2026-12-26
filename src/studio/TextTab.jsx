@@ -38,7 +38,9 @@ import { anglesOf, catchFigure, dragFigure, figureContours, figureLine, restsAt,
 import { hasMirror, middleOfInk, mirrorLine, withMirror } from '../fontlab/engine/mirror';
 import { addCurvePoint, dragHandle, dropCurvePoint, moveRuler, nearestEdge, onRuler as heldOnRuler, packRuler, pinchRuler, readRulers, rulerFromContour, rulerFromLine, rulerHandles, turnRuler } from '../fontlab/engine/rulers';
 import { gripHold, gripOf, laidRuler, layChoices, signOf } from './rulerGrip';
-import { guardCancel, guardDown, guardMove, guardPinch, guardUp, newGuard, secondTouch } from '../fontlab/engine/touchGuard';
+import { GUARD, guardCancel, guardDown, guardMove, guardPinch, guardUp, newGuard, secondTouch } from '../fontlab/engine/touchGuard';
+// with a finger a dot is made by holding a moment: two quick taps fit the view, as they do in every map, and leave no dot
+const NO_TWICE = { ...GUARD, again: -1 };
 import { transformPoints } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
 import ControlBar from './ControlBar';
@@ -1100,12 +1102,14 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     return !!drag.current && drag.current.pointer !== e.pointerId;
   };
   const pointerUp = (e) => {
-    const known = guard.current.down[e.pointerId]; const { state, mark, why } = guardUp(guard.current, touchOf(e)); guard.current = state;
+    const known = guard.current.down[e.pointerId]; const tapWas = guard.current.tap; const up = touchOf(e); const { state, mark, why } = guardUp(guard.current, up, NO_TWICE); guard.current = state;
+    const tappedTwice = why === 'short' && !!tapWas && !!state.tap && up.t - tapWas.t <= GUARD.again && Math.hypot(state.tap.x - tapWas.x, state.tap.y - tapWas.y) <= GUARD.near;
     if (letGo(e)) return;
     const kind = drag.current?.kind;
     if (known && !mark && STROKES.includes(kind)) {
       cancelDrag();
-      if (why === 'short' && kind === 'brush' && !told1.current) { told1.current = true; toast(tr('For a dot, hold a moment or tap twice.'), { id: 'dot' }); }
+      if (tappedTwice) { guard.current = { ...guard.current, tap: null }; fitNow(); return; }
+      if (why === 'short' && kind === 'brush' && !told1.current) { told1.current = true; toast(tr('For a dot, hold a moment. Two taps fit the letter in the window.'), { id: 'dot' }); }
       return;
     }
     onUp(e); before.current = null;
