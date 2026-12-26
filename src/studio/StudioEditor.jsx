@@ -75,6 +75,8 @@ import { drawGroups, nextToDraw } from './drawingOrder';
 import { startBrush } from '../fontlab/engine/brushes';
 import { brushForScripts } from './brushList';
 import { trail, useTrail, useBackCloses } from './trail';
+import { askExplain } from './helpList';
+import { startTour } from './tour';
 const ActionsDialog = lazy(() => import('./ActionsDialog'));
 const ScriptDialog = lazy(() => import('./ScriptDialog'));
 const GenerateDialog = lazy(() => import('./GenerateDialog'));
@@ -137,7 +139,7 @@ const Steps = ({ spacing = false }) => {
     <div className="flex items-center mr-1">
       <IconBtn icon={ArrowLeft} label={behind ? `Back to ${behind}` : behind === '' ? 'Close what is open' : 'Back'} keys={spacing ? undefined : 'Alt+←' /* there it moves the letter */} disabled={behind === null} onClick={() => trail.back()} />
       <IconBtn icon={ArrowRight} label={ahead ? `Forward to ${ahead}` : 'Forward'} keys={spacing ? undefined : 'Alt+→'} disabled={ahead === null} onClick={() => trail.forward()} className="max-[359px]:hidden [@media(pointer:coarse)]:max-sm:hidden" /* (a phone: Back is enough; the bar stays one row with 40 px buttons) */ />
-      <Popover menu={t('Where I have been')} button={({ toggle, aria }) => <IconBtn icon={ChevronDown} label="Where I have been" {...aria} onClick={toggle} className="w-5 max-sm:hidden" size={13} />} className="w-56 max-h-80 overflow-y-auto">
+      <Popover menu={t('Where I have been')} button={({ toggle, aria }) => <IconBtn icon={ChevronDown} label="Where I have been" {...aria} onClick={toggle} className="w-6 max-sm:hidden" size={13} />} className="w-56 max-h-80 overflow-y-auto">
         {({ close }) => <div className="p-1"><p className="px-2 py-1 text-[11px] text-gray-500 dark:text-gray-400">{t('Where I have been')}</p>{trail.list().slice(-25).reverse().map(x => <button key={x.i} type="button" role="menuitem" aria-current={x.now ? 'step' : undefined} onClick={() => { close(); trail.jump(x.i); }} className={cn('block w-full truncate rounded-md px-2 py-1.5 text-left text-xs', x.now ? 'bg-brand-50 dark:bg-brand-900/40 font-medium text-brand-700 dark:text-brand-300' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800')}>{x.label}</button>)}</div>}
       </Popover>
     </div>
@@ -670,6 +672,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         else if (!wrong.length) toast('The directions are right already.', { id: 'directions' });
       } },
       { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (g ? true : noGlyph), run: () => apply((p) => { const cs = resolveContours(master && tab.type === 'text' ? masterAsProject(p, master) : p, current); return onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? setContoursOfLayer(x, sk.id, cs, { open: [] }) : addLayer(x, { kind: 'sketch', contours: cs }); }); }, 'Copied to the background') }, // (the first sketch layer is the background)
+      { id: 'versions', label: 'Versions of this glyph…', hint: 'Keep the letter as it is under a name, compare, go back', when: () => (g && tab.type === 'text' ? true : noGlyph), run: () => { patchUi({ inspector: true }); setTimeout(() => window.dispatchEvent(new CustomEvent('gsx:versions')), 0); }, noRepeat: true },
       { id: 'place-image', label: 'Place a picture to trace…', hint: 'A scan, photo or sketch behind the glyph (or drop or paste it)', when: () => (g ? true : noGlyph), run: () => openPictures([], current) },
       { id: 'pictures', label: 'Letters from pictures…', keys: 'Alt+U', hint: `Photos of letters drawn on paper, one in each; named ${pictureNameFor(project)} they find their glyphs`, run: () => openPictures([]) },
       { id: 'conjuncts', label: 'Build conjuncts from letters…', keys: 'Alt+J', hint: 'Both letters on screen: place, resize and cut them', when: () => (hasClusters ? true : 'No letters that join through a virama'), run: () => openConjunct(g?.meta?.conjunct?.text) },
@@ -799,6 +802,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     ]);
     add('help', [
       { id: 'help', label: 'Help for this tool or page', keys: 'F1', checked: !!ui.help, run: () => togglePanel('help'), noRepeat: true },
+      { id: 'help-search', label: 'Search the help…', hint: 'What every command, tool and page is for', run: () => { askExplain(); setPalette(true); }, noRepeat: true },
+      { id: 'tour', label: 'Tour of the Studio', hint: 'Where things are, in a few steps', run: () => startTour(), noRepeat: true },
       { id: 'palette', label: 'Find a command or glyph', keys: 'Ctrl+K', run: () => setPalette(true), noRepeat: true },
       // the app itself listens for this key, on every page
       { id: 'shortcuts', label: 'Keyboard shortcuts', keys: '?', run: () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true })), noRepeat: true },
@@ -1017,7 +1022,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           const Icon = tabIcon(t);
           const on = t.id === tab.id; const fixedTab = FIXED_TABS.some(f => f.id === t.id); const look = isGlyphTab(t) && !t.pinned; // (a look: the next letter opened takes this tab)
           return (
-            <div key={t.id} data-tab={t.id} data-look={look ? '' : undefined} className={cn('group shrink-0 flex items-center rounded-t-md border border-b-0 text-xs', on ? 'bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-800 text-gray-900 dark:text-white' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200', dragOver === t.id && 'ring-2 ring-inset ring-brand-400')}
+            <div key={t.id} data-tab={t.id} data-look={look ? '' : undefined} className={cn('group shrink-0 flex items-center rounded-t-md border border-b-0 text-xs', on ? 'bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-800 text-gray-900 dark:text-white' : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200', dragOver === t.id && 'ring-2 ring-inset ring-brand-400')}
               draggable={!fixedTab} onDragStart={(e) => { dragged.current = t.id; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', tabLabel(t)); } catch { /* (some browsers allow no data here) */ } }}
               onDragOver={(e) => { if (dragged.current && !fixedTab && dragged.current !== t.id) { e.preventDefault(); if (dragOver !== t.id) setDragOver(t.id); } }} onDragLeave={() => { if (dragOver === t.id) setDragOver(null); }}
               onDrop={(e) => { const from = dragged.current; dragged.current = null; setDragOver(null); if (!from) return; e.preventDefault(); patchUi(u => ({ tabs: moveTab(u.tabs, from, t.id, FIXED_TABS.length) })); }} onDragEnd={() => { dragged.current = null; setDragOver(null); }}
@@ -1033,7 +1038,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <IconBtn icon={Plus} label="New text tab" keys="Alt+T" onClick={() => newTextTab()} className="w-7 h-7 mb-0.5" size={14} />
         <div className="flex-1" />
         {Object.entries(PAGE_TABS).filter(([type]) => (type !== 'conjunct' || hasClusters) && !ui.tabs.some(t => t.type === type)).map(([type, p]) => (
-          <button key={type} type="button" data-page-link={type} onClick={() => openTab(type)} aria-label={tr(p.label)} title={pagesBare === null ? undefined : tr(p.label)} className={cn('hidden md:flex shrink-0 whitespace-nowrap items-center justify-center gap-1 h-7 mb-0.5 rounded-md text-[11px] text-gray-500 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-800 hover:text-gray-800 dark:hover:text-gray-200', pagesBare === null ? 'px-2' : 'w-8')}><p.icon size={pagesBare === null ? 12 : 15} />{pagesBare === null && <> {tr(p.label)}</>}</button>
+          <button key={type} type="button" data-page-link={type} onClick={() => openTab(type)} aria-label={tr(p.label)} title={pagesBare === null ? undefined : tr(p.label)} className={cn('hidden md:flex shrink-0 whitespace-nowrap items-center justify-center gap-1 h-7 mb-0.5 rounded-md text-[11px] text-gray-600 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-800 hover:text-gray-800 dark:hover:text-gray-200', pagesBare === null ? 'px-2' : 'w-8')}><p.icon size={pagesBare === null ? 12 : 15} />{pagesBare === null && <> {tr(p.label)}</>}</button>
         ))}
       </div>}
 

@@ -177,9 +177,9 @@ const GlyphSection = ({ project, apply, seen, applySeen, current }) => {
       </div>
       <div>
         <span className={labelCls}>Flag</span>
-        <div className="mt-1 flex gap-1.5">
-          <button type="button" onClick={() => apply((p) => setMeta(p, [current], { flag: undefined }), 'Removed the flag')} aria-label="No flag" aria-pressed={!g.meta?.flag} className={cn('w-5 h-5 rounded-full border border-gray-300 dark:border-gray-600', !g.meta?.flag && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} />
-          {FLAGS.map(f => <button key={f.value} type="button" onClick={() => apply((p) => setMeta(p, [current], { flag: f.value }), `Flagged ${g.name} ${f.label.toLowerCase()}`)} aria-label={`${f.label} flag`} aria-pressed={g.meta?.flag === f.value} title={f.label} style={{ background: f.value }} className={cn('w-5 h-5 rounded-full', g.meta?.flag === f.value && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} />)}
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          <button type="button" onClick={() => apply((p) => setMeta(p, [current], { flag: undefined }), 'Removed the flag')} aria-label="No flag" aria-pressed={!g.meta?.flag} className={cn('w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded-full border border-gray-300 dark:border-gray-600', !g.meta?.flag && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} />
+          {FLAGS.map(f => <button key={f.value} type="button" onClick={() => apply((p) => setMeta(p, [current], { flag: f.value }), `Flagged ${g.name} ${f.label.toLowerCase()}`)} aria-label={`${f.label} flag`} aria-pressed={g.meta?.flag === f.value} title={f.label} style={{ background: f.value }} className={cn('w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded-full', g.meta?.flag === f.value && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} />)}
         </div>
       </div>
       <button type="button" onClick={toggleMore} aria-expanded={more} className="flex items-center gap-1 -ml-0.5 text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:underline"><ChevronRight size={12} className={cn('transition-transform', more && 'rotate-90')} /> {more ? 'Fewer settings' : 'Name, kerning groups, tags, note…'}</button>
@@ -388,7 +388,7 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
           <div className="space-y-2">
             <p className="text-xs text-gray-500 dark:text-gray-400">{manyGids.slice(0, 12).map(i => project.glyphs[i].name).join(', ')}{manyGids.length > 12 ? '…' : ''}</p>
             <div className="flex gap-1.5 flex-wrap">
-              {FLAGS.map(f => <button key={f.value} type="button" onClick={() => apply((p) => setMeta(p, manyGids, { flag: f.value }), `Flagged ${plural(manyGids.length, 'glyph')}`)} aria-label={`${f.label} flag`} title={`Flag all ${f.label.toLowerCase()}`} style={{ background: f.value }} className="w-5 h-5 rounded-full" />)}
+              {FLAGS.map(f => <button key={f.value} type="button" onClick={() => apply((p) => setMeta(p, manyGids, { flag: f.value }), `Flagged ${plural(manyGids.length, 'glyph')}`)} aria-label={`${f.label} flag`} title={`Flag all ${f.label.toLowerCase()}`} style={{ background: f.value }} className="w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded-full" />)}
               <button type="button" onClick={() => apply((p) => setMeta(p, manyGids, { flag: undefined }), 'Removed flags')} className="text-[11px] text-gray-500 dark:text-gray-400 hover:underline">No flag</button>
             </div>
           </div>

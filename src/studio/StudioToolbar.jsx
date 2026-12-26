@@ -26,7 +26,7 @@ const LINE = new Set(LINE_TOOLS.map(x => x.id));
 /** The groups of the toolbar with what each button is; `conjuncts`: whether this font has any. */
 const groupsOf = (conjuncts) => LAYOUT.map(g => ({ id: g.id, items: g.items.filter(id => id !== 'conjuncts' || conjuncts).map(id => ITEMS[id]) })).filter(g => g.items.length);
 
-const pill = (on) => (on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800');
+const pill = (on) => (on ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800');
 /** One tool in the open: its icon, and its name under it where there is room. */
 const ToolBtn = ({ item, on, names, onClick, extra = null, ...rest }) => {
   const t = useT(); const Icon = item.icon;
@@ -44,7 +44,7 @@ const ToolGrid = ({ items, active, onItem, cols = 'grid-cols-4' }) => {
   return (
     <div className={cn('grid gap-1', cols)}>
       {items.map(x => (
-        <button key={x.id} type="button" role="menuitemradio" aria-checked={x.id === active} data-tool={x.id} aria-label={t(x.label)} title={`${t(x.label)}${x.keys ? ` (${showKeys(x.keys)})` : ''}`} onClick={() => onItem(x)} className={cn('flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 py-1.5 rounded-lg text-center', x.id === active ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}>
+        <button key={x.id} type="button" role="menuitemradio" aria-checked={x.id === active} data-tool={x.id} aria-label={t(x.label)} title={`${t(x.label)}${x.keys ? ` (${showKeys(x.keys)})` : ''}`} onClick={() => onItem(x)} className={cn('flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 py-1.5 rounded-lg text-center', x.id === active ? 'bg-brand-600 text-white' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}>
           <x.icon size={18} /><span className="text-[11px] leading-tight font-medium">{t(x.name)}</span>
         </button>
       ))}
@@ -139,7 +139,7 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
   const divider = <span aria-hidden className="shrink-0 w-px h-6 mx-[3px] bg-gray-200 dark:bg-gray-700" />;
   const view = (
     <Popover key="show" align="right" className="w-[22rem] py-1" menu={t('What the canvas shows')} button={({ toggle, aria }) => (
-      <ToolBtn item={SHOW} names={fit.names === true} on={false} onClick={toggle} {...aria} disabled={!inText || !onDisplay} extra={changed > 0 ? <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand-600 dark:bg-brand-500 text-white text-[9px] leading-[14px] font-semibold text-center">{changed}</span> : null} />
+      <ToolBtn item={SHOW} names={fit.names === true} on={false} onClick={toggle} {...aria} disabled={!inText || !onDisplay} extra={changed > 0 ? <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand-600 text-white text-[9px] leading-[14px] font-semibold text-center">{changed}</span> : null} />
     )}>
       {() => <ViewList display={display} tool={tool} onDisplay={onDisplay} />}
     </Popover>
@@ -186,13 +186,13 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
       ) : (
         <ToolsRow names={names} low={low} active={active} tool={tool} inText={inText} onTool={onTool} onMode={onMode} onText={onText} onConjuncts={onConjuncts} display={display} onDisplay={onDisplay} />
       )}
-      <div className={cn(aside)}><Popover align="right" className="p-2 flex gap-1.5" menu={t('Flag')} across button={({ toggle, aria }) => (
+      <div className={cn(aside)}><Popover align="right" className="p-2 flex gap-1.5 max-w-[calc(100vw-1rem)] flex-wrap" menu={t('Flag')} across button={({ toggle, aria }) => (
         <button type="button" onClick={toggle} {...aria} disabled={!canFlag} title={t('Flag')} aria-label={t('Flag')} className="hidden sm:flex w-8 h-8 items-center justify-center rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 disabled:opacity-40"><Flag size={16} style={flagColor ? { color: flagColor, fill: flagColor } : undefined} /></button>
       )}>
         {({ close }) => (
           <>
-            <button type="button" role="menuitemradio" aria-checked={!flag} onClick={() => { onFlag(undefined); close(); }} aria-label={t('No flag')} className="w-5 h-5 rounded-full border border-gray-300 dark:border-gray-600" />
-            {FLAGS.map(f => <button key={f.value} type="button" role="menuitemradio" aria-checked={f.value === flag} onClick={() => { onFlag(f.value); close(); }} aria-label={`${f.label} flag`} title={f.label} style={{ background: f.value }} className="w-5 h-5 rounded-full" />)}
+            <button type="button" role="menuitemradio" aria-checked={!flag} onClick={() => { onFlag(undefined); close(); }} aria-label={t('No flag')} className="w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded-full border border-gray-300 dark:border-gray-600" />
+            {FLAGS.map(f => <button key={f.value} type="button" role="menuitemradio" aria-checked={f.value === flag} onClick={() => { onFlag(f.value); close(); }} aria-label={`${f.label} flag`} title={f.label} style={{ background: f.value }} className="w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded-full" />)}
           </>
         )}
       </Popover></div>
