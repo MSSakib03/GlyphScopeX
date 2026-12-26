@@ -62,6 +62,7 @@ export const strokeGrower = (size, brush, { steadyBy = 0, unit = 1 } = {}) => {
 };
 
 const HELD = '#0d9488'; // the ring near a ruler that will take the line (the rulers' own colour)
+const CORNER = '#2563eb'; // a corner planted by a rest of the hand
 const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under way is shown (the whole of it at once, so that where it crosses itself it is no darker)
 
 /**
@@ -69,17 +70,18 @@ const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under
  * (inside a frame), `ask` in the next frame.
  * What it shows, all optional (null: nothing):
  *   place    { x, y, s }: where the letter's origin is on screen and how many pixels a unit is
- *   stroke   { id, kind: 'brush'|'pencil'|'eraser', pts, ahead?, lines?, grow, size, brush?, steadyBy?, shapeOf? }
+ *   stroke   { id, kind: 'brush'|'pencil'|'eraser', pts, ahead?, lines?, grow, size, brush?, steadyBy?, shapeOf?, rub? } (`rub`: a nib that rubs out: painted in the eraser's red)
  *            `lines` ([{ pts, raw }]): the lines to paint when they are not the hand's own (`grow` false: straight, on a ruler, tidy, mirrored)
  *   ring     { kind: 'brush'|'eraser', sx, sy, size, brush?, turn?, held? }
  *   marquee  { x0, y0, x1, y1 } on screen;  lasso  [{ x, y }] on screen
  *   guide    { x, y } in units, either may be null
  *   mark     { x, y, on } in units: the end of a stroke that can be gone on with (`on`: the pointer is near enough)
+ *   dots     [{ x, y }] in units: corners the hand planted by resting
  *   line     { a, b, knife: boolean, hits?: [{ x, y }] } in units
  */
 export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unframe = (id) => cancelAnimationFrame(id), Path = globalThis.Path2D } = {}) => {
   let els = null; let w = 0; let h = 0; let k = 1; let tint = null;
-  const S = { place: null, stroke: null, ring: null, marquee: null, lasso: null, guide: null, line: null, mark: null };
+  const S = { place: null, stroke: null, ring: null, marquee: null, lasso: null, guide: null, line: null, mark: null, dots: null };
   let cur = null; // the stroke under way: { id, kind, whole (what is kept of it, a path), grower, n, at }
   let kept = []; // strokes let go, shown until their outline is: [{ kind, path, tint, width }]
   let tailBox = null; let overBox = null; let asked = null; let keepTimer = null; let stale = true; let ringTip = null;
@@ -94,14 +96,14 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
   const trail = (path, pts, i0, i1, box, pad) => { let out = box; const a = Math.max(0, i0); for (let i = a; i <= i1; i++) { const x = X(pts[i].x); const y = Y(pts[i].y); if (i === a) path.moveTo(x, y); else path.lineTo(x, y); out = grow(out, x, y, pad); } if (i1 === a) path.lineTo(X(pts[a].x), Y(pts[a].y)); return out; };
   const colours = () => { const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark'); if (!tint || tint.dark !== dark) { tint = { dark }; els?.probes?.forEach((el) => { tint[el.dataset.ink] = getComputedStyle(el).color; }); } return tint; };
   const widthOf = (st) => (st.kind === 'eraser' ? Math.max(4, st.size) * S.place.s : 2);
-  const style = (g, kind, width) => { const c = colours(); if (kind === 'brush') g.fillStyle = c.brush; else { g.strokeStyle = kind === 'eraser' ? c.eraser : c.pencil; g.lineWidth = width; g.lineCap = kind === 'eraser' ? 'round' : 'butt'; g.lineJoin = kind === 'eraser' ? 'round' : 'miter'; } };
-  const put = (g, kind, path, width) => { style(g, kind, width); if (kind === 'brush') g.fill(path, 'nonzero'); else g.stroke(path); };
+  const style = (g, kind, width, rub = false) => { const c = colours(); if (kind === 'brush') g.fillStyle = rub ? c.eraser : c.brush; else { g.strokeStyle = kind === 'eraser' ? c.eraser : c.pencil; g.lineWidth = width; g.lineCap = kind === 'eraser' ? 'round' : 'butt'; g.lineJoin = kind === 'eraser' ? 'round' : 'miter'; } };
+  const put = (g, kind, path, width, rub = false) => { style(g, kind, width, rub); if (kind === 'brush') g.fill(path, 'nonzero'); else g.stroke(path); };
 
   /** The kept canvas made again from what is kept: the strokes let go and the settled part of the one under way. */
   const redoKept = () => {
     const g = ctxOf(els?.kept); if (!g) return; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, els.kept.width, els.kept.height); g.setTransform(k, 0, 0, k, 0, 0);
-    kept.forEach(it => put(g, it.kind, it.path, it.width));
-    if (cur?.whole) put(g, cur.kind, cur.whole, cur.width);
+    kept.forEach(it => put(g, it.kind, it.path, it.width, it.rub));
+    if (cur?.whole) put(g, cur.kind, cur.whole, cur.width, cur.rub);
   };
   const dropKept = () => { clearTimeout(keepTimer); keepTimer = null; if (!kept.length) return; kept = []; redoKept(); };
   const sameAt = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.s === b.s;
@@ -110,18 +112,18 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
   const paintStroke = () => {
     const g = ctxOf(els.tail); const st = S.stroke; wipe(g, tailBox); tailBox = null;
     if (!st || !S.place) { if (cur) { cur = null; redoKept(); } return; }
-    const width = widthOf(st); const opacity = String(INK[st.kind]);
+    const width = widthOf(st); const opacity = String(INK[st.rub ? 'eraser' : st.kind]);
     if (els.ink.style.opacity !== opacity) { kept = []; els.ink.style.opacity = opacity; stale = true; } // (another kind of line: what was kept of the last goes)
     if (!cur || cur.id !== st.id || cur.kind !== st.kind || !sameAt(cur.at, S.place) || cur.grow !== !!st.grow || stale) {
       if (kept.length && !sameAt(kept[0].at, S.place)) kept = []; // the page has moved under them
-      cur = { id: st.id, kind: st.kind, at: { ...S.place }, grow: !!st.grow, width, motif: st.kind === 'brush' && !!cleanBrush(st.brush).motif, whole: st.grow ? new Path() : null, grower: st.grow && st.kind === 'brush' && growable(st.brush) ? strokeGrower(st.size, st.brush, { steadyBy: st.steadyBy || 0, unit: 1 / S.place.s }) : null, n: 0 };
+      cur = { id: st.id, kind: st.kind, rub: !!st.rub, at: { ...S.place }, grow: !!st.grow, width, motif: st.kind === 'brush' && !!cleanBrush(st.brush).motif, whole: st.grow ? new Path() : null, grower: st.grow && st.kind === 'brush' && growable(st.brush) ? strokeGrower(st.size, st.brush, { steadyBy: st.steadyBy || 0, unit: 1 / S.place.s }) : null, n: 0 };
       stale = false; redoKept();
     }
     const tail = new Path(); const pad = st.kind === 'brush' ? 1 : width / 2 + 1; const gk = ctxOf(els.kept);
     if (st.kind === 'brush') {
       if (cur.grower) {
         const got = cur.grower.step(st.pts, st.ahead || []);
-        if (got.settle.length) { const piece = new Path(); polys(piece, got.settle, null); cur.whole.addPath(piece); put(gk, 'brush', piece); }
+        if (got.settle.length) { const piece = new Path(); polys(piece, got.settle, null); cur.whole.addPath(piece); put(gk, 'brush', piece, 0, cur.rub); }
         tailBox = polys(tail, got.tail, tailBox);
       } else if (cur.motif) {
         (st.lines || [{ pts: [...st.pts, ...(st.ahead || [])], raw: st.pts }]).forEach((l) => { tail.addPath(new Path(brushPreview(l.pts, st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0, shapeOf: st.shapeOf, x: S.place.x, y: S.place.y, scale: S.place.s }))); l.pts.forEach((p) => { tailBox = grow(tailBox, X(p.x), Y(p.y), st.size * S.place.s * 2 + 4); }); });
@@ -132,7 +134,7 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
       if (upTo > cur.n) { const piece = new Path(); trail(piece, st.pts, cur.n, upTo, null, 0); cur.whole.addPath(piece); put(gk, st.kind, piece, width); cur.n = upTo; }
       const end = [...st.pts.slice(Math.max(0, cur.n)), ...(st.ahead || [])]; tailBox = trail(tail, end, 0, end.length - 1, tailBox, pad);
     } else (st.lines || [{ pts: st.pts }]).forEach((l) => { if (l.pts.length) tailBox = trail(tail, l.pts, 0, l.pts.length - 1, tailBox, pad); });
-    if (tailBox) { tailBox = grow(tailBox, tailBox.x0, tailBox.y0, pad); tailBox = grow(tailBox, tailBox.x1, tailBox.y1, pad); put(g, st.kind, tail, width); cur.tail = tail; } else cur.tail = null;
+    if (tailBox) { tailBox = grow(tailBox, tailBox.x0, tailBox.y0, pad); tailBox = grow(tailBox, tailBox.x1, tailBox.y1, pad); put(g, st.kind, tail, width, cur.rub); cur.tail = tail; } else cur.tail = null;
   };
 
   /** What lies over the letter and the line: the guide, the marquee, the lasso, the knife's line, the ring. */
@@ -154,15 +156,16 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
       overBox = grow(grow(overBox, ...a, 2), ...e, 2);
       (S.line.hits || []).forEach((q) => { const x = X(q.x); const y = Y(q.y); g.fillStyle = c.guide; g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill(); overBox = grow(overBox, x, y, 5); });
     }
+    if (S.dots?.length && S.place && S.stroke) S.dots.forEach((q) => { const x = X(q.x); const y = Y(q.y); g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fillStyle = CORNER; g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.stroke(); overBox = grow(overBox, x, y, 8); });
     if (S.mark && S.place && !S.stroke) {
       const x = X(S.mark.x); const y = Y(S.mark.y); const rad = S.mark.on ? 10 : 6; g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fillStyle = HELD; g.globalAlpha = S.mark.on ? 0.35 : 0.12; g.fill(); g.globalAlpha = 1; g.strokeStyle = HELD; g.lineWidth = 2; g.stroke(); overBox = grow(overBox, x, y, rad + 3);
     }
-    if (S.ring && S.place && !S.stroke) {
+    if (S.ring && S.place && (!S.stroke || S.ring.kind === 'eraser')) {
       const r = S.ring; g.lineWidth = 1; g.beginPath();
-      if (r.kind === 'brush') {
+      if (r.kind === 'brush' || r.brush) {
         // (the tip's shape is the same from one move to the next as long as the brush, its width, the zoom and the pen's turn are)
         if (!ringTip || ringTip.brush !== r.brush || ringTip.size !== r.size || ringTip.turn !== r.turn || ringTip.s !== S.place.s) ringTip = { brush: r.brush, size: r.size, turn: r.turn, s: S.place.s, tips: tipRing(r.brush, Math.max(4 / S.place.s, r.size), r.turn) };
-        ringTip.tips.forEach((tip) => { tip.forEach((p, i) => { const x = r.sx + p.x * S.place.s; const y = r.sy - p.y * S.place.s; if (i) g.lineTo(x, y); else g.moveTo(x, y); overBox = grow(overBox, x, y, 1); }); g.closePath(); }); g.strokeStyle = c.ring;
+        ringTip.tips.forEach((tip) => { tip.forEach((p, i) => { const x = r.sx + p.x * S.place.s; const y = r.sy - p.y * S.place.s; if (i) g.lineTo(x, y); else g.moveTo(x, y); overBox = grow(overBox, x, y, 1); }); g.closePath(); }); g.strokeStyle = r.kind === 'eraser' ? c.eraser : c.ring;
         if (r.held) { g.strokeStyle = HELD; g.lineWidth = 2; } // (near a ruler that will take the line)
       } else { const rad = Math.max(2, (Math.max(4, r.size) * S.place.s) / 2); g.arc(r.sx, r.sy, rad, 0, Math.PI * 2); g.strokeStyle = c.eraser; if (r.held) { g.strokeStyle = HELD; g.lineWidth = 2; } overBox = grow(grow(overBox, r.sx - rad, r.sy - rad, 1), r.sx + rad, r.sy + rad, 1); }
       g.stroke();
@@ -198,7 +201,7 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
     keep(most = 1500) {
       if (!cur || !S.stroke) { S.stroke = null; ask(); return; }
       const path = new Path(); if (cur.whole) path.addPath(cur.whole); if (cur.tail) path.addPath(cur.tail);
-      kept.push({ kind: cur.kind, path, width: cur.width, at: cur.at }); cur = null; S.stroke = null;
+      kept.push({ kind: cur.kind, rub: cur.rub, path, width: cur.width, at: cur.at }); cur = null; S.stroke = null;
       wipe(ctxOf(els?.tail), tailBox); tailBox = null; redoKept(); ask();
       clearTimeout(keepTimer); keepTimer = setTimeout(dropKept, most);
     },

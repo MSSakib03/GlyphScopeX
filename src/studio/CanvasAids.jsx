@@ -77,14 +77,14 @@ export const Note = ({ at, text, size }) => {
 
 const R = 48; const BIG = 3;
 /** A round window over the finger with what lies under it, three times as large. `at`: the place shown, on screen. */
-export const Loupe = ({ at, path, transform, size }) => {
+export const Loupe = ({ at, path, transform, size, ring = 0 }) => {
   const x = Math.max(R + 4, Math.min(size.w - R - 4, at.sx)); const y = at.sy - R - 54 < 4 ? Math.min(size.h - R - 4, at.sy + R + 54) : at.sy - R - 54;
   return (
     <g className="pointer-events-none" aria-hidden="true">
       <clipPath id="loupe"><circle cx={x} cy={y} r={R} /></clipPath>
       <circle cx={x} cy={y} r={R} className="fill-white dark:fill-gray-950" />
       <g clipPath="url(#loupe)"><g transform={`translate(${x},${y}) scale(${BIG}) translate(${-at.sx},${-at.sy})`}><path d={path} transform={transform} className="fill-gray-300 dark:fill-gray-600 stroke-gray-900 dark:stroke-gray-100" strokeWidth={1.3} vectorEffect="non-scaling-stroke" /></g>
-        <path d={`M${x - R} ${y}h${R - 7}M${x + 7} ${y}h${R - 7}M${x} ${y - R}v${R - 7}M${x} ${y + 7}v${R - 7}`} className="stroke-brand-500/50" strokeWidth={1} /><circle cx={x} cy={y} r={4.5} fill="none" className="stroke-brand-600 dark:stroke-brand-400" strokeWidth={2} /></g>
+        <path d={`M${x - R} ${y}h${R - 7}M${x + 7} ${y}h${R - 7}M${x} ${y - R}v${R - 7}M${x} ${y + 7}v${R - 7}`} className="stroke-brand-500/50" strokeWidth={1} /><circle cx={x} cy={y} r={4.5} fill="none" className="stroke-brand-600 dark:stroke-brand-400" strokeWidth={2} />{ring > 0 && <circle cx={x} cy={y} r={ring * BIG} className="fill-red-500/20 stroke-red-500" strokeWidth={1.5} />}</g>
       <circle cx={x} cy={y} r={R} fill="none" className="stroke-gray-400 dark:stroke-gray-500" strokeWidth={2} />
     </g>
   );

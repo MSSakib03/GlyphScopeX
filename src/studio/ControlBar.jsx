@@ -116,7 +116,7 @@ AidStrip.displayName = 'AidStrip';
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
-const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null, room = 800, readings = {} }) => {
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, eraser = null, lastLine = null, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null, room = 800, readings = {} }) => {
   const t = useT();
   // the bar has as many rows as it needs: what floats under it is told where it ends
   const barRef = useRef(null); const toDisplay = useRef(onDisplay); useEffect(() => { toDisplay.current = onDisplay; });
@@ -141,6 +141,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   }, [onBottom, tool]);
   const [brushOpen, openBrush] = useState(null); const [aidsOpen, setAidsOpen] = useState(false);
   const keepPen = strokes?.keepPen && <label data-keep-pen className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('Sized strokes are painted again with the pen they had: the letter grows, its weight stays. Without it the strokes grow with the letter.')}><input type="checkbox" checked={tab.keepPen !== false} onChange={(e) => setTab({ keepPen: e.target.checked })} className="accent-brand-600" />{t(phone ? 'Keep the pen’s width' : 'Keep pen')}</label>;
+  const keepDrawn = lastLine && <TextBtn icon={Undo2} data-keep-drawn onClick={lastLine.onKeep} title={t('The last line as your hand made it: nothing smoothed, straightened or tidied')}>{t('Keep as drawn')}</TextBtn>;
   const setBrushOpen = (v) => { openBrush(v); setAidsOpen(false); setSheetFor(null); };
   const aidsHere = ['brush', 'pencil', 'eraser'].includes(tool);
   const aidsButton = aidsHere && aids && <AidsButton aids={aids} onAids={onAids} axis={axis} rulers={rulers.list.length} open={aidsOpen} phone={oneRow} onOpen={() => { openBrush(null); setSheetFor(null); setAidsOpen(o => !o); }} />;
@@ -282,6 +283,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('Rest the hand a moment while drawing: a corner is set there')}><input type="checkbox" checked={tab.pencilPause !== false} onChange={(e) => set({ pencilPause: e.target.checked })} className="accent-brand-600" />{t('A pause makes a corner')}</label>
         <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A finger, a mouse and a slow hand shake more: their lines are smoothed more')}><input type="checkbox" checked={tab.pencilFollow !== false} onChange={(e) => set({ pencilFollow: e.target.checked })} className="accent-brand-600" />{t('Follow my hand')}</label>
         {aidsButton}
+        {keepDrawn}
         <Hint>{t('Shift: a straight stretch · begin and end on an outline: that piece is drawn anew')}</Hint>
       </>
     );
@@ -294,9 +296,10 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <WidthSlider fat={oneRow} value={size} upm={project.upm} name={t('Brush width')} title={t('Thinner or thicker: [ and ]')} onChange={v => set({ brush: v })} />
         {aidsButton}
         <BarSlider fat={oneRow} label={t('Steady')} min={0} max={10} value={tab.brushSteady ?? 3} says={t(steadyWord(tab.brushSteady ?? 3))} spoken={`${tab.brushSteady ?? 3}: ${t(steadyWord(tab.brushSteady ?? 3))}`} wide="w-16" data-steady onChange={v => set({ brushSteady: v })} title={t('How much of the hand’s shake is taken out')} />
-        {(!aids || aids.tidy === 'off') && <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke that is almost straight becomes straight, and a level one meets the font’s lines')}><input type="checkbox" checked={tab.brushStraight !== false} onChange={(e) => set({ brushStraight: e.target.checked })} className="accent-brand-600" />{t('Straighten shaky lines')}</label>}
-        <label data-brush-snap className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke that ends near another one is carried onto it. One that begins on the end of a stroke of the same brush and width goes on with it.')}><input type="checkbox" checked={!!tab.brushSnap} onChange={(e) => set({ brushSnap: e.target.checked })} className="accent-brand-600" />{t('Snap ends to strokes')}</label>
+        {(!aids || aids.tidy === 'off') && <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke that is almost straight becomes straight, and a level one meets the font’s lines')}><input type="checkbox" checked={tab.brushStraight !== false} onChange={(e) => set({ brushStraight: e.target.checked })} className="accent-brand-600" />{t(oneRow ? 'Straighten shaky lines' : 'Straighten')}</label>}
+        <label data-brush-snap className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke that ends near another one is carried onto it. One that begins on the end of a stroke of the same brush and width goes on with it.')}><input type="checkbox" checked={!!tab.brushSnap} onChange={(e) => set({ brushSnap: e.target.checked })} className="accent-brand-600" />{t(oneRow ? 'Snap ends to strokes' : 'Snap ends')}</label>
         <label data-brush-add className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke joins the shape it touches, so painting builds one shape instead of separate strokes')}><input type="checkbox" checked={!!tab.brushAdd} onChange={(e) => set({ brushAdd: e.target.checked })} className="accent-brand-600" />{t('Paint to add')}</label>
+        {keepDrawn}
         {strokes?.last && <TextBtn icon={MoveHorizontal} onClick={strokes.onAdjust} title={t('Change the last stroke: its widths along the line, its bends, its brush')}><span className={oneRow ? undefined : 'sr-only'}>{t('Adjust the stroke')}</span><span aria-hidden className={oneRow ? 'hidden' : undefined}>{t('Adjust')}</span></TextBtn>}
         {strokes?.joined && <TextBtn icon={Undo2} data-part-strokes onClick={strokes.onPart} title={t('The joined strokes stand by themselves again')}>{t('Take apart')}</TextBtn>}
         {contours.length > 1 && <button type="button" data-join-strokes onClick={() => (strokes?.joinable ? strokes.onJoin() : onEdit(cs => removeOverlaps(cs), t('Joined the strokes'), { pathOps: true, moved: true }))} title={t('Overlapping strokes become one shape. The Stroke tool still changes each of them, and Take apart undoes it.')} className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 shrink-0"><SquaresUnite size={13} /> {t('Join strokes')}</button>}
@@ -335,8 +338,10 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     left = (
       <>
         <Choice label="What the eraser takes away" value={mode} options={ERASER_MODES} onChange={(v) => set({ eraserMode: v })} />
-        {!oneRow && <Num label={t('Width')} value={tab.eraser || 40} min={4} max={most} onChange={v => set({ eraser: v })} />}
-        <WidthSlider fat={oneRow} least={4} value={tab.eraser || 40} upm={project.upm} name={t('Eraser width')} title={t('Thinner or thicker: [ and ]')} onChange={v => set({ eraser: v })} />
+        {!eraser?.fixed && !oneRow && <Num label={t('Width')} value={tab.eraser || 40} min={4} max={most} onChange={v => set({ eraser: v })} />}
+        {eraser?.fixed ? <BarSlider fat={oneRow} label={t('Width')} name={t('Eraser width on the screen')} min={8} max={96} value={eraser.px} says={`${eraser.px} px`} onChange={v => set({ eraserPx: v })} title={t('As wide on the screen at every zoom')} /> : <WidthSlider fat={oneRow} least={4} value={tab.eraser || 40} upm={project.upm} name={t('Eraser width')} title={t('Thinner or thicker: [ and ]')} onChange={v => set({ eraser: v })} />}
+        <Choice label="The eraser’s tip" value={tab.eraserTip === 'nib' ? 'nib' : 'round'} options={[['round', 'Round', 'A round tip'], ['nib', 'Nib', 'The nib of the brush in hand, at its angle and as wide as the eraser']]} onChange={(v) => set({ eraserTip: v })} />
+        <label data-eraser-fixed className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('The eraser stays as wide on the screen when you zoom: close up it rubs out less')}><input type="checkbox" checked={!!eraser?.fixed} onChange={(e) => set({ eraserFixed: e.target.checked })} className="accent-brand-600" />{t('Same size at any zoom')}</label>
         {aidsButton}
         <Hint>{t(ERASER_MODES.find(m => m[0] === mode)[2])}</Hint>
       </>
