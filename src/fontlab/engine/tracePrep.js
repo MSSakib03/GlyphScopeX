@@ -200,43 +200,119 @@ export const despeckle = (mask, w, h, { minArea = 'auto', minHole = 'auto' } = {
   return out;
 };
 
-/**
- * How far the lines of writing are turned: degrees clockwise on screen (turnGrey by the
- * opposite puts them level). The tops and bottoms of the ink are laid on a ruler held at every
- * angle; at the right one they pile up at the baselines. `sure` is how clearly one angle wins
- * (0 = no line to go by, as for a single round letter); the angle is 0 then.
- * @returns {{ angle: number, sure: number }}
- */
-export const findSkew = (mask, w, h, { range = 20 } = {}) => {
-  // the pixels at the top and bottom edges of the ink
+// The pixels on the edge of the ink: `upright` false, those with paper above or below (tops and bottoms of strokes); true,
+// those with paper to the left or right (the sides of stems). At most 24,000 of them, measured from the middle of the picture.
+const edgePixels = (mask, w, h, upright) => {
+  const on = (x, y) => (upright ? x === 0 || !mask[y * w + x - 1] || x === w - 1 || !mask[y * w + x + 1] : y === 0 || !mask[(y - 1) * w + x] || y === h - 1 || !mask[(y + 1) * w + x]);
   let total = 0;
-  for (let y = 0; y < h; y++) { const r = y * w; for (let x = 0; x < w; x++) if (mask[r + x] && ((y === 0 || !mask[r + x - w]) || (y === h - 1 || !mask[r + x + w]))) total++; }
-  if (total < 40) return { angle: 0, sure: 0 };
+  for (let y = 0; y < h; y++) { const r = y * w; for (let x = 0; x < w; x++) if (mask[r + x] && on(x, y)) total++; }
   const keep = Math.max(1, Math.ceil(total / 24000)); const n = Math.ceil(total / keep);
   const px = new Float32Array(n); const py = new Float32Array(n); let k = 0; let seen = 0;
-  for (let y = 0; y < h; y++) { const r = y * w; for (let x = 0; x < w; x++) if (mask[r + x] && ((y === 0 || !mask[r + x - w]) || (y === h - 1 || !mask[r + x + w]))) { if (seen++ % keep === 0 && k < n) { px[k] = x - w / 2; py[k] = y - h / 2; k++; } } }
-  const reach = Math.hypot(w, h) / 2 + 2;
-  const score = (deg, bin) => {
-    const a = (deg * PI) / 180; const c = Math.cos(a) / bin; const s = Math.sin(a) / bin; const size = Math.ceil((2 * reach) / bin) + 2; const off = reach / bin + 1;
-    const hist = new Float32Array(size);
-    for (let i = 0; i < k; i++) { const p = py[i] * c - px[i] * s + off; const b = p | 0; const f = p - b; hist[b] += 1 - f; hist[b + 1] += f; }
-    let sum = 0; for (let i = 0; i < size; i++) sum += hist[i] * hist[i];
-    return sum / bin; // wider bins hold more: the same scale at every bin width
-  };
-  // from coarse to fine: a wide ruler first, or the narrow peak is stepped over
-  const side = Math.max(w, h);
+  for (let y = 0; y < h; y++) { const r = y * w; for (let x = 0; x < w; x++) if (mask[r + x] && on(x, y)) { if (seen++ % keep === 0 && k < n) { px[k] = x - w / 2; py[k] = y - h / 2; k++; } } }
+  return { px, py, k, total };
+};
+// How sharply edge pixels pile up on a ruler held at `deg`: level edges are laid on an upright ruler, the sides of stems on a level one.
+const pileUp = (e, reach, upright) => (deg, bin) => {
+  const a = (deg * PI) / 180; const c = Math.cos(a) / bin; const s = Math.sin(a) / bin; const size = Math.ceil((2 * reach) / bin) + 2; const off = reach / bin + 1;
+  const hist = new Float32Array(size);
+  for (let i = 0; i < e.k; i++) { const p = (upright ? e.px[i] * c + e.py[i] * s : e.py[i] * c - e.px[i] * s) + off; const b = p | 0; const f = p - b; hist[b] += 1 - f; hist[b + 1] += f; }
+  let sum = 0; for (let i = 0; i < size; i++) sum += hist[i] * hist[i];
+  return sum / bin; // wider bins hold more: the same scale at every bin width
+};
+// The angle at which the pile is sharpest, from coarse to fine (a wide ruler first, or the narrow peak is stepped over).
+const sharpest = (score, side, range, least) => {
   let best = 0; let step = 0.5; let span = range; let bin = Math.max(1, (side * Math.tan((0.5 * PI) / 180)) / 2);
   let sure = 0;
   for (let level = 0; level < 3; level++) {
-    let top = -1; let at = best; const scores = [];
-    for (let d = best - span; d <= best + span + 1e-9; d += step) { const v = score(d, bin); scores.push(v); if (v > top) { top = v; at = d; } }
-    if (level === 0) { const sorted = [...scores].sort((p, q) => p - q); const mid = sorted[sorted.length >> 1] || 1; sure = top / mid - 1; if (sure < 0.12) return { angle: 0, sure: Math.max(0, sure) }; }
+    let top = -1; let at = best; const scores = []; const tried = [];
+    for (let d = best - span; d <= best + span + 1e-9; d += step) { const v = score(d, bin); scores.push(v); tried.push(d); if (v > top) { top = v; at = d; } }
+    // a short straight edge piles up as well over a degree or so: of angles that score alike, the middle one is taken, not the first
+    { let i0 = tried.indexOf(at); let i1 = i0; while (i0 > 0 && scores[i0 - 1] >= top * 0.995) i0--; while (i1 < scores.length - 1 && scores[i1 + 1] >= top * 0.995) i1++; at = tried[(i0 + i1) >> 1]; if ((i0 + i1) % 2) at = (at + tried[((i0 + i1) >> 1) + 1]) / 2; }
+    if (level === 0) { const sorted = [...scores].sort((p, q) => p - q); const mid = sorted[sorted.length >> 1] || 1; sure = top / mid - 1; if (sure < least) return { angle: 0, sure: Math.max(0, sure) }; }
     best = at; span = step; step /= 5; bin = Math.max(1, bin / 5);
   }
   // the top of the peak between the last steps
   const d = step * 5; const a = score(best - d, 1); const b = score(best, 1); const c = score(best + d, 1);
   const den = a - 2 * b + c; if (den < 0) best += Math.max(-d, Math.min(d, (0.5 * (a - c) * d) / den));
   return { angle: Math.abs(best) < 0.05 ? 0 : best, sure };
+};
+
+/** The widest a single letter is taken to be turned: beyond this a lean is somebody's design, not a crooked photo. */
+export const LETTER_TURN = 12;
+/** The least: under this, upright stems and a level foot say the same, and nothing is turned on the stems' word. */
+export const LETTER_LEAST = 2;
+/** Below this the level edges are no clear line of writing (a page of letters gives more): the stems are asked as well. */
+export const LINES_SURE = 1;
+
+/**
+ * What the stems of a letter say about a turn by `deg` (the angle their sides pile up at). The ink is looked at along the
+ * stems: a stem is a column with much ink in it. Two things can be read from stems alone:
+ *   the cut at a stem's end, when it is straight: square to the stem (a roman letter, turned) or level in the picture
+ *     (an italic letter that stands as it should);
+ *   the feet of two stems: on a line square to the stems, or on a level line.
+ * Round ends and single stems say nothing.
+ * @returns {{ square: number, level: number, stems: number }} votes for "turned" and for "leans by design"
+ */
+export const stemVotes = (mask, w, h, deg) => {
+  const a = (deg * PI) / 180; const c = Math.cos(a); const s = Math.sin(a); const step = Math.max(1, Math.ceil(Math.sqrt((w * h) / 400000)));
+  const reach = Math.hypot(w, h) / 2 + 2; const n = Math.ceil((2 * reach) / step) + 3;
+  const count = new Float32Array(n); const lo = new Float32Array(n).fill(Infinity); const hi = new Float32Array(n).fill(-Infinity); let vMin = Infinity; let vMax = -Infinity;
+  for (let y = 0; y < h; y += step) { const r = y * w; for (let x = 0; x < w; x += step) if (mask[r + x]) { const dx = x - w / 2; const dy = y - h / 2; const u = dx * c + dy * s; const v = dy * c - dx * s; const k = Math.round((u + reach) / step); count[k]++; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; if (v < vMin) vMin = v; if (v > vMax) vMax = v; } }
+  let most = 0; for (let k = 0; k < n; k++) if (count[k] > most) most = count[k];
+  const out = { square: 0, level: 0, stems: 0 }; if (!most || (most * step) < (vMax - vMin) * 0.25) return out;
+  // stems: runs of columns with at least 0.6 of the most ink, four columns wide or more
+  const groups = []; let from = -1;
+  for (let k = 0; k <= n; k++) { const on = k < n && count[k] >= most * 0.6; if (on && from < 0) from = k; if (!on && from >= 0) { if (k - from >= 4) groups.push([from, k - 1]); from = -1; } }
+  out.stems = groups.length; if (!groups.length) return out;
+  const tol = Math.max(1.5, Math.abs(deg) * 0.3);
+  const vote = (ang, weight = 1) => { const sq = Math.abs(ang); const lv = Math.abs(ang + deg); if (sq <= tol && lv - sq >= 1) out.square += weight; else if (lv <= tol && sq - lv >= 1) out.level += weight; };
+  const feet = [];
+  groups.forEach(([g0, g1]) => {
+    const trim = Math.max(1, Math.round((g1 - g0 + 1) * 0.2)); const i0 = g0 + trim; const i1 = g1 - trim; const m = i1 - i0 + 1;
+    const end = (arr) => { // a line through the end of the stem, column by column: its slope in degrees, or null when the end is not straight
+      if (m < 8) return null; let su = 0; let sv = 0; let suu = 0; let suv = 0;
+      for (let k = i0; k <= i1; k++) { const u = k * step; su += u; sv += arr[k]; suu += u * u; suv += u * arr[k]; }
+      const den = m * suu - su * su; if (!den) return null; const slope = (m * suv - su * sv) / den; const at0 = (sv - slope * su) / m; let err = 0;
+      for (let k = i0; k <= i1; k++) { const d = arr[k] - (at0 + slope * k * step); err += d * d; }
+      return Math.sqrt(err / m) <= 1.2 * step ? (Math.atan(slope) * 180) / PI : null;
+    };
+    // the foot counts twice: a letter stands on it, while a bowl or an arch often joins at the top and hides the cut there
+    [end(hi), end(lo)].forEach((ang, k) => { if (ang !== null) vote(ang, k ? 1 : 2); });
+    if (m >= 1) { const mid = (i0 + i1) >> 1; feet.push([mid * step, hi[mid]]); }
+  });
+  for (let i = 0; i < feet.length; i++) for (let j = i + 1; j < feet.length; j++) { const du = feet[j][0] - feet[i][0]; if (du > 8 * step) vote((Math.atan2(feet[j][1] - feet[i][1], du) * 180) / PI, 2); }
+  return out;
+};
+
+/**
+ * How far the lines of writing are turned: degrees clockwise on screen (turnGrey by the
+ * opposite puts them level). The tops and bottoms of the ink are laid on a ruler held at every
+ * angle; at the right one they pile up at the baselines. `sure` is how clearly one angle wins
+ * (0 = no line to go by, as for a single round letter); the angle is 0 then.
+ *
+ * One letter has no line of writing: a P is a stem and a bowl, and the bowl misleads the ruler. Where the level
+ * edges are weak (`LINES_SURE`) the sides of the stems are laid on the ruler too. Stems that lean by 2° to 12° may
+ * be a letter turned or a letter that leans by design, so they are believed only with a witness (`stemVotes`): the
+ * cut of a stem's end square to the stem, or the feet of two stems on a line square to them. A level cut or level
+ * feet say the letter stands as it should, and nothing is turned; with no witness the answer is what it was
+ * without the stems. `by`: 'stems' when they decided, 'level' when they said to leave the picture as it is.
+ * @returns {{ angle: number, sure: number, by?: 'stems'|'level' }}
+ */
+export const findSkew = (mask, w, h, { range = 20, letter = true } = {}) => {
+  const level = edgePixels(mask, w, h, false);
+  if (level.total < 40) return { angle: 0, sure: 0 };
+  const reach = Math.hypot(w, h) / 2 + 2; const side = Math.max(w, h);
+  const lines = sharpest(pileUp(level, reach, false), side, range, 0.12);
+  if (!letter || lines.sure >= LINES_SURE) return lines;
+  const sides = edgePixels(mask, w, h, true); if (sides.total < 40) return lines;
+  const stems = sharpest(pileUp(sides, reach, true), side, LETTER_TURN + 1, 1);
+  if (stems.sure < 1 || Math.abs(stems.angle) > LETTER_TURN) return lines; // no clear stem, or one that leans further than a photo is crooked
+  // upright stems: a small turn the level edges speak of is the bowl's doing, and is not taken; a large one is not the bowl's
+  if (Math.abs(stems.angle) < LETTER_LEAST) return Math.abs(lines.angle) <= LETTER_LEAST + 0.5 ? { angle: 0, sure: lines.sure, by: 'level' } : lines;
+  const votes = stemVotes(mask, w, h, stems.angle);
+  if (votes.square > votes.level) return { angle: stems.angle, sure: Math.max(lines.sure, 0.5), by: 'stems' };
+  if (votes.level) return { angle: 0, sure: lines.sure, by: 'level' };
+  return lines;
 };
 
 const sample = (grey, w, h, sx, sy, paper) => {
