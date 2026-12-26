@@ -23,6 +23,7 @@ import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { LAYOUTS, composeCharacter, parseIds } from '../fontlab/engine/compose';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
+import { STEM_MARK_SCRIPTS, footlessDrafts, hasSquareGuides, proposeStemMarks, squareReport, withSquareGuides } from '../fontlab/engine/scriptHelp';
 import { LIGATURES, clusterKind, pagesFor, conjunctsToMake, runTool, scriptsInFont } from './scriptTools';
 import { Card, Range, Sample } from './pageBits';
 import KeptScroll from './KeptScroll';
@@ -242,16 +243,70 @@ const Ligatures = ({ project, apply, script, family, onOpen }) => {
   );
 };
 
-const Marks = ({ project, apply, script, family, onAnchors }) => {
+/** Thai and Lao: marks by the right stem of the letter, and the forms without a foot. */
+const StemMarks = ({ project, apply, script, onOpen }) => {
+  const t = useT(); const drafts = useMemo(() => footlessDrafts(project), [project]); const [last, setLast] = useState(null);
+  const go = () => runTool(apply, p => proposeStemMarks(p, script), 'Proposed the places of the marks', (r) => {
+    if (r.why) { toast(t('Draw a letter and a mark of this script first.'), { id: 'forms' }); return; }
+    setLast({ tall: r.tall, deep: r.deep, forms: r.forms }); say(`${plural(r.marks, 'mark')} set by the right stem of ${plural(r.letters, 'letter')}${r.forms.length ? `; ${plural(r.forms.length, 'form')} without a foot made for you` : ''}`);
+  });
+  return (
+    <Card title={t('Marks by the right stem')} text={t('In this script a vowel or tone mark stands over the right-hand stem of its letter, not over the middle. This proposes those places from the top of the letters and the baseline: a letter with a tall stroke moves its marks to the left of the stroke, a letter with a tail takes marks below under the tail, and ญ and ฐ get a form without the foot for when a vowel stands below. Places you set by hand are kept.')}>
+      <Button size="sm" onClick={go}>{t('Propose the places')}</Button>
+      {last && <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-0.5" data-stem-result>
+        {last.tall.length > 0 && <li>{t('Marks moved left of a tall stroke')}: {last.tall.join(' ')}</li>}
+        {last.deep.length > 0 && <li>{t('Marks below set under a tail')}: {last.deep.join(' ')}</li>}
+        {!last.tall.length && !last.deep.length && <li>{t('No letter has a tall stroke or a tail the marks must avoid.')}</li>}
+      </ul>}
+      {drafts.length > 0 && <div><p className={labelCls}>{t('Made for you: look at each, and redraw where the letter needs it')} ({drafts.length})</p><div className="flex flex-wrap gap-1.5 mt-1">{drafts.map(d => <Cell key={d.gid} project={project} gid={d.gid} char={d.char} label={t('no foot')} size="w-20" onClick={() => onOpen(d.gid)} />)}</div></div>}
+      <p className="text-xs text-gray-500 dark:text-gray-400">{t('These are proposals. Set a line of real words below and move what looks wrong with the Anchor tool.')}</p>
+    </Card>
+  );
+};
+
+/** Chinese characters and kana: the square to draw in, and the strokes. */
+const Square = ({ project, apply, onOpen }) => {
+  const t = useT(); const on = hasSquareGuides(project); const rows = useMemo(() => squareReport(project), [project]); const [all, setAll] = useState(false);
+  const off = rows.filter(x => x.off); const out = rows.filter(x => x.fit?.out); const shown = all ? rows : rows.slice(0, 24); const why = { kana: 'as it is taught', radical: 'as a radical', parts: 'by its parts' };
+  return (
+    <>
+      <Card title={t('The square')} text={t('Every character is drawn in the same square and balanced on its middle. The drawing screen shows the level lines already: the top and bottom of the square, the smaller square the ink keeps to, and the middle. These guides add the upright ones: the middle and the two sides of the smaller square, for glyphs as wide as the square.')}>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => runTool(apply, p => ({ project: withSquareGuides(p, true) }), 'Laid down the upright guides of the square', () => say('Upright guides of the square laid down: they show on every glyph'))} disabled={on}>{on ? t('The upright guides are laid down') : t('Lay down the upright guides')}</Button>
+          {on && <Button size="sm" variant="ghost" onClick={() => runTool(apply, p => ({ project: withSquareGuides(p, false) }), 'Took away the upright guides of the square', () => say('Upright guides of the square taken away'))}>{t('Take them away')}</Button>}
+        </div>
+        {on && <p className="text-xs text-gray-500 dark:text-gray-400">{t('They are guides of the font: Font info lists them, and View can hide them.')}</p>}
+      </Card>
+      <Card title={t('Strokes and balance')} text={t('How many strokes each character is written with, where that is known here: kana, the 214 radicals, and characters put together from parts. A character drawn stroke by stroke with another number wants a look. So does ink that leaves the smaller square. Nothing here changes a drawing.')}>
+        {rows.length === 0 ? <p className="text-xs text-gray-500 dark:text-gray-400">{t('Draw a character first.')}</p> : <>
+          <p className="text-xs text-gray-600 dark:text-gray-300" data-square-sum>{plural(rows.length, 'character')} {t('drawn')}; {off.length ? `${off.length} ${t('with another number of strokes')}` : t('none with another number of strokes')}; {out.length ? `${out.length} ${t('out of the smaller square')}` : t('none out of the smaller square')}.</p>
+          <div className="overflow-x-auto"><table className="text-xs w-full max-w-xl"><thead><tr className="text-left text-gray-500 dark:text-gray-400"><th className="py-1 pr-3 font-medium">{t('Character')}</th><th className="py-1 pr-3 font-medium">{t('Strokes')}</th><th className="py-1 pr-3 font-medium">{t('Drawn')}</th><th className="py-1 font-medium">{t('From the middle')}</th></tr></thead>
+            <tbody>{shown.map(x => <tr key={x.gid} className="border-t border-gray-100 dark:border-gray-800">
+              <td className="py-0.5 pr-3"><button type="button" onClick={() => onOpen(x.gid)} className="min-w-10 h-8 [@media(pointer:coarse)]:h-10 px-2 rounded-md text-lg text-gray-900 dark:text-white hover:bg-gray-100 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" title={t('Open this character')}>{x.char}</button></td>
+              <td className="py-0.5 pr-3 text-gray-700 dark:text-gray-200">{x.want === null ? <span className="text-gray-400 dark:text-gray-500">{t('not known here')}</span> : <>{x.want} <span className="text-gray-500 dark:text-gray-400">({t(why[x.by])})</span></>}</td>
+              <td className={cn('py-0.5 pr-3', x.off ? 'text-amber-700 dark:text-amber-400 font-medium' : 'text-gray-700 dark:text-gray-200')}>{x.drawn || '–'}</td>
+              <td className={cn('py-0.5', x.fit?.out ? 'text-amber-700 dark:text-amber-400' : 'text-gray-700 dark:text-gray-200')}>{x.fit ? `${x.fit.dx > 0 ? '→' : x.fit.dx < 0 ? '←' : ''}${Math.abs(x.fit.dx)} ${x.fit.dy > 0 ? '↑' : x.fit.dy < 0 ? '↓' : ''}${Math.abs(x.fit.dy)}${x.fit.out ? ` · ${t('out of the square')}` : ''}` : ''}</td>
+            </tr>)}</tbody></table></div>
+          {rows.length > shown.length && <Button size="sm" variant="ghost" onClick={() => setAll(true)}>{t('Show all {n}', { n: rows.length })}</Button>}
+        </>}
+      </Card>
+    </>
+  );
+};
+
+const Marks = ({ project, apply, script, family, onAnchors, onOpen }) => {
   const t = useT(); const can = scriptsWithMarks(project).includes(script); const any = (project.anchors || []).length > 0; const classes = (project.anchors || []).filter(c => c.auto?.scripts?.includes(script) && Object.keys(c.bases || {}).length);
   return (
+    <>
     <Card title={t('Where vowel signs and accents sit')} text={t('Every letter gets a place above and below, and every mark a point that lands on it. Open a letter with the Anchor tool to move one.')}>
       <Button size="sm" disabled={!can} onClick={() => runTool(apply, p => placeMarks(p, [script]), 'Placed the marks', r => say(`${plural(r.marks, 'mark')} placed on ${plural(r.bases, 'letter')}`))}>{classes.length ? t('Work the places out again') : t('Work the places out')}</Button>
       {!can && <p className="text-xs text-gray-500 dark:text-gray-400">{t('Draw a letter and a mark of this script first.')}</p>}
       {classes.length > 0 && <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-0.5">{classes.map(c => <li key={c.id}>{c.name}: {plural(Object.keys(c.bases).length, 'letter')}, {plural(Object.keys(c.marks || {}).length, 'mark')}</li>)}</ul>}
       {any && <Button size="sm" variant="ghost" onClick={onAnchors}>{t('Move them on a letter')}</Button>}
-      <Sample project={project} key={script} family={family} start={{ Arab: 'بِسْمِ ٱللَّٰهِ', Latn: 'á ê ñ ö ṣ', Hebr: 'שָׁלוֹם', Thai: 'ที่ นี้ ปู่', Beng: 'কিঁ কুঁ র্কি', Deva: 'किं कु र्की' }[script] || SCRIPT_BY_ID[script].sample} rtl={isRtl(script)} />
+      <Sample project={project} key={script} family={family} start={{ Arab: 'بِسْمِ ٱللَّٰهِ', Latn: 'á ê ñ ö ṣ', Hebr: 'שָׁלוֹם', Thai: 'ที่ นี้ ปู่ ญู ฐุ', Laoo: 'ທີ່ ນີ້ ປູ່', Beng: 'কিঁ কুঁ র্কি', Deva: 'किं कु र्की' }[script] || SCRIPT_BY_ID[script].sample} rtl={isRtl(script)} />
     </Card>
+    {STEM_MARK_SCRIPTS.includes(script) && can && <StemMarks project={project} apply={apply} script={script} onOpen={onOpen} />}
+    </>
   );
 };
 
@@ -316,7 +371,7 @@ const Vertical = ({ project, apply, onOpen }) => {
   );
 };
 
-const VIEWS = { shapes: Shapes, joining: Joining, clusters: Clusters, syllables: Syllables, compose: Compose, vertical: Vertical, ligatures: Ligatures, marks: Marks };
+const VIEWS = { shapes: Shapes, joining: Joining, clusters: Clusters, syllables: Syllables, compose: Compose, square: Square, vertical: Vertical, ligatures: Ligatures, marks: Marks };
 const FormsTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOpenGlyph, onConjuncts, onAnchors }) => {
   const t = useT(); const [ready, setReady] = useState(false); useEffect(() => { let on = true; loadPathOps().then(() => on && setReady(true)).catch(() => toast.error('The shape tools could not load.')); return () => { on = false; }; }, []);
   const scripts = useMemo(() => scriptsInFont(project), [project]); const script = scripts.includes(tab.script) ? tab.script : scripts[0]; const pages = useMemo(() => pagesFor(project, script), [project, script]); const page = pages.some(p => p.id === tab.page) ? tab.page : pages[0]?.id; const View = VIEWS[page];

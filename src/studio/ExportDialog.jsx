@@ -11,7 +11,7 @@ import { buildFromMasters, mastersOf } from '../fontlab/engine/masters';
 import { readyForFont } from '../fontlab/engine/layerOps';
 import { masterFont, stayingGlyphs } from './masterTools';
 import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
-import { changedUnderOldName, emptySlots, formsToDraw, undrawnChars, withoutEmptySlots, withoutUndrawn } from './exportTools';
+import { beginningsLeft, changedUnderOldName, emptySlots, formsToDraw, undrawnChars, withoutEmptySlots, withoutUndrawn } from './exportTools';
 import { featureGaps, rulesWaitingForLetters } from '../fontlab/engine/gaps';
 import { countDrawn, drawnLine } from '../fontlab/engine/counts';
 import { parseCff } from './useProjectDoc';
@@ -67,7 +67,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   const goesIn = useMemo(() => (slots || (leaveOut && empty) ? (leaveOut ? withoutUndrawn(project) : withoutEmptySlots(project)).glyphs.filter(g => !g.removed && !g.meta?.noExport).length : live.length - hidden), [project, slots, empty, leaveOut, live.length, hidden]);
   const tally = useMemo(() => countDrawn(project), [project]);
   const gaps = useMemo(() => featureGaps(project), [project]); const waitingRules = useMemo(() => rulesWaitingForLetters(project), [project]);
-  const copies = useMemo(() => formsToDraw(project), [project]); const drafts = useMemo(() => draftConjuncts(project), [project]);
+  const copies = useMemo(() => formsToDraw(project), [project]); const drafts = useMemo(() => draftConjuncts(project), [project]); const begun = useMemo(() => beginningsLeft(project), [project]);
   const stay = useMemo(() => (joined ? stayingGlyphs(main).length : 0), [main, joined]);
   const [oldName, setOldName] = useState(false);
   useEffect(() => {
@@ -182,6 +182,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               {joined && preset === 'ufo' && <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /> A UFO holds one master. Download each master as its own UFO.</div>}
               {oldName && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>It is still called {familyName(main)}, like the font it was made from. A computer that has {familyName(main)} may go on showing that one. {onInfo ? <button type="button" className="underline" onClick={() => onInfo('names')}>Give it another name</button> : 'Give it another name in Font info.'}</span></div>}
               {forms.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(forms.length, 'glyph')} your rules put in the text {forms.length === 1 ? 'has' : 'have'} no drawing yet: {forms.slice(0, 6).map(g => g.meta?.conjunct?.text || g.name).join(', ')}{forms.length > 6 ? '…' : ''}. The letters stay as they are until {forms.length === 1 ? 'it is' : 'they are'} drawn.</span></div>}
+              {begun.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400" data-begun><AlertTriangle size={14} className="shrink-0" /><span>{plural(begun.length, 'form')} {begun.length === 1 ? 'is' : 'are'} still as made for you, not yet shaped by hand: {begun.slice(0, 6).map(f => f.name).join(', ')}{begun.length > 6 ? '…' : ''}. {begun.length === 1 ? 'It goes' : 'They go'} into the font as {begun.length === 1 ? 'it is' : 'they are'}.</span></div>}
               {drafts.length > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(drafts.length, 'conjunct')} {drafts.length === 1 ? 'is a draft' : 'are drafts'}, better drawn by hand: {drafts.slice(0, 12).map(d => d.text).join(' ')}{drafts.length > 12 ? '…' : ''}. {drafts.length === 1 ? 'It has a shape of its own' : 'They have shapes of their own'}, which letters put together do not give.</div>}
               {hidden > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(hidden, 'glyph')} marked “leave out of downloads” {hidden === 1 ? 'is' : 'are'} {preset === 'ufo' ? 'kept in the UFO, as it is a source to go on working from.' : 'left out.'}</div>}
               {overlapping > 0 && preset !== 'ufo' && <div className="text-gray-600 dark:text-gray-400">{plural(overlapping, 'glyph')} {overlapping === 1 ? 'has' : 'have'} overlapping shapes{variable ? ': they are kept in a variable font.' : overlaps && preset !== 'web' ? ': they are merged in the file.' : '.'}</div>}
