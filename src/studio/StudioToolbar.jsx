@@ -1,9 +1,11 @@
-// The toolbar across the top, as in FontLab: tools in small groups in the middle, each group one
-// button with a menu for the rest; the tool in hand is a pill that says its name. Masters sit on
-// the left, the flag, zoom and search on the right.
+// The toolbar across the top: every tool in the open as a button of its own, in groups with a thin line between
+// them, and a "View" button for what the canvas shows. It measures its own width: when the room gets less the names
+// go first, then the groups used least fold into "More" (toolbarFit.js); nothing wraps to a second row.
+// On a phone the tools stand in a strip at the foot of the drawing, with a sheet for the rest (PhoneStrip, ToolSheet).
+// Masters sit on the left, the flag, zoom and search on the right.
 
-import React, { memo } from 'react';
-import { Type, Combine, Ellipsis, PanelLeft, PanelRight, PanelBottom, Search, ChevronDown, Flag, CircleHelp, Maximize2, Minimize2 } from 'lucide-react';
+import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Type, Combine, Ellipsis, PanelLeft, PanelRight, PanelBottom, Search, Flag, CircleHelp, Maximize2, Minimize2, Eye, LayoutGrid, X, Files } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { FLAGS } from '../editor/editorUtils';
@@ -12,35 +14,57 @@ import { showKeys } from './commands';
 import { GlyphThumb } from './FontTab';
 import { TOOLS, LINE_TOOLS, keysForCanvas } from './tools';
 import { useNarrow } from './useDismiss';
+import { LAYOUT, PHONE_STRIP, fitToolbar, levels, namedAt } from './toolbarFit';
+import { VIEW_AIDS, aidOn, changedAids } from './viewAids';
 
-const byGroup = (id) => TOOLS.filter(t => t.group === id);
+const TEXT = { id: 'text', name: 'Text', label: 'Text: type a line to draw in', icon: Type, keys: 'T' };
+const CONJUNCTS = { id: 'conjuncts', name: 'Conjuncts', label: 'Conjuncts: build one from its letters', icon: Combine };
+const SHOW = { id: 'show', name: 'View', label: 'View: what the canvas shows', icon: Eye };
+const ITEMS = Object.fromEntries([...TOOLS, ...LINE_TOOLS, TEXT, CONJUNCTS, SHOW].map(x => [x.id, x]));
+const LINE = new Set(LINE_TOOLS.map(x => x.id));
+/** The groups of the toolbar with what each button is; `conjuncts`: whether this font has any. */
+const groupsOf = (conjuncts) => LAYOUT.map(g => ({ id: g.id, items: g.items.filter(id => id !== 'conjuncts' || conjuncts).map(id => ITEMS[id]) })).filter(g => g.items.length);
 
-// with names on, wide screens show each tool's name under its icon
-const NAMED = 'xl:h-11 xl:rounded-lg';
-const NAMED_BTN = 'xl:h-11 xl:flex-col xl:justify-center xl:gap-0.5 xl:min-w-[3rem] xl:px-1.5';
-const NAME = 'hidden xl:block text-[10px] leading-none font-medium whitespace-nowrap';
-
-/** One group: the button takes up the tool last used in it; the arrow lists the others. */
-const ToolGroup = ({ tools, last, active, onPick, names, low = false, className }) => {
-  const t = useT();
-  const on = tools.find(x => x.id === active);
-  const shown = on || tools.find(x => x.id === last) || tools[0];
-  const Icon = shown.icon;
+const pill = (on) => (on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800');
+/** One tool in the open: its icon, and its name under it where there is room. */
+const ToolBtn = ({ item, on, names, onClick, extra = null, ...rest }) => {
+  const t = useT(); const Icon = item.icon;
   return (
-    <Popover className="w-72 py-1" menu={t('Tools like {n}', { n: t(shown.name) })} button={({ toggle, aria }) => (
-      <div className={cn('flex items-center h-8 rounded-full transition-colors', className, names && NAMED, on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
-        <button type="button" onClick={() => onPick(shown.id)} aria-pressed={!!on} aria-label={t(shown.label)} title={`${t(shown.label)} (${showKeys(shown.keys)})`} className={cn('flex items-center gap-1.5 h-8', on ? 'pl-2.5' : 'pl-2', tools.length > 1 ? 'pr-0.5' : on ? 'pr-3' : 'pr-2', names && NAMED_BTN)}>
-          <Icon size={17} />{names && <span className={NAME}>{t(shown.name)}</span>}{on && !low && <span className={cn(names && 'xl:hidden', 'max-sm:hidden text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap')}>{t(shown.name)}</span>}
+    <button type="button" data-tool={item.id} onClick={onClick} aria-pressed={!!on} aria-label={t(item.label)} title={`${t(item.label)}${item.keys ? ` (${showKeys(item.keys)})` : ''}${item.about ? `\n${t(item.about)}` : ''}`} {...rest}
+      className={cn('relative shrink-0 flex items-center justify-center transition-colors', names ? 'h-11 min-w-[3rem] px-1.5 flex-col gap-0.5 rounded-lg' : 'w-8 h-8 rounded-full', pill(on))}>
+      <Icon size={17} />{names && <span className="text-[10px] leading-none font-medium whitespace-nowrap">{t(item.name)}</span>}{extra}
+    </button>
+  );
+};
+
+/** What the canvas shows: every aid with its name, what it is for, and a switch. */
+const ViewList = ({ display, tool, onDisplay, wide = false }) => {
+  const t = useT();
+  return (
+    <div className={cn(wide && 'grid grid-cols-1 gap-0.5')}>
+      {VIEW_AIDS.map((a) => { const on = aidOn(a, display, tool); return (
+        <button key={a.key} type="button" role="switch" aria-checked={on} aria-label={t(a.name)} title={t(a.about)} onClick={() => onDisplay(a.key, !on)} className="w-full flex items-center gap-2.5 px-3 py-1.5 min-h-10 text-left hover:bg-brand-50 dark:hover:bg-gray-800">
+          <a.icon size={16} className={cn('shrink-0', on ? 'text-brand-600 dark:text-brand-300' : 'text-gray-400 dark:text-gray-500')} />
+          <span className="flex-1 min-w-0"><span className={cn('block text-[13px]', on ? 'font-medium text-gray-900 dark:text-white' : 'text-gray-700 dark:text-gray-200')}>{t(a.name)}</span><span className="block text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(a.about)}</span></span>
+          <span aria-hidden className={cn('shrink-0 w-9 h-5 rounded-full p-0.5 transition-colors', on ? 'bg-brand-600 dark:bg-brand-500' : 'bg-gray-300 dark:bg-gray-700')}><span className={cn('block w-4 h-4 rounded-full bg-white transition-transform', on && 'translate-x-4')} /></span>
+          <span className="shrink-0 w-6 text-[11px] font-semibold text-gray-600 dark:text-gray-300">{t(on ? 'On' : 'Off')}</span>
         </button>
-        {tools.length > 1 && <button type="button" onClick={toggle} {...aria} aria-label={t('More tools like {n}', { n: t(shown.name) })} className={cn('h-8 pr-1.5 opacity-60 hover:opacity-100 [@media(pointer:coarse)]:pl-1.5 [@media(pointer:coarse)]:min-w-6', on && 'pr-2', 'max-[359px]:!px-1 max-[359px]:!min-w-0' /* four to a row at 320 px */)}><ChevronDown size={11} /></button>}
-      </div>
-    )}>
-      {({ close }) => tools.map(x => (
-        <button key={x.id} type="button" role="menuitemradio" aria-checked={x.id === active} onClick={() => { close(); onPick(x.id); }} className={cn('w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-[13px] hover:bg-brand-50 dark:hover:bg-gray-800', x.id === active ? 'text-brand-700 dark:text-brand-200 font-medium' : 'text-gray-700 dark:text-gray-200')}>
-          <x.icon size={16} className="shrink-0" /><span className="flex-1">{t(x.label)}</span><span className="text-[11px] text-gray-500 dark:text-gray-400">{showKeys(x.keys)}</span>
+      ); })}
+    </div>
+  );
+};
+
+/** A grid of tools with their names: the "More" of a narrow toolbar and the sheet of a phone. */
+const ToolGrid = ({ items, active, onItem, cols = 'grid-cols-4' }) => {
+  const t = useT();
+  return (
+    <div className={cn('grid gap-1', cols)}>
+      {items.map(x => (
+        <button key={x.id} type="button" role="menuitemradio" aria-checked={x.id === active} data-tool={x.id} aria-label={t(x.label)} title={`${t(x.label)}${x.keys ? ` (${showKeys(x.keys)})` : ''}`} onClick={() => onItem(x)} className={cn('flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 py-1.5 rounded-lg text-center', x.id === active ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}>
+          <x.icon size={18} /><span className="text-[11px] leading-tight font-medium">{t(x.name)}</span>
         </button>
       ))}
-    </Popover>
+    </div>
   );
 };
 
@@ -60,50 +84,109 @@ const MasterStrip = ({ masters, frame, current, onPick }) => (
   </div>
 );
 
-const MORE = ['change', 'cut', 'image', 'view'];
-/** On a phone the tools used less share one button, so that all stand in two rows and leave the screen to the letter. */
-const MoreTools = ({ active, onPick, onConjuncts, conjunctsOn }) => {
-  const t = useT(); const tools = MORE.flatMap(byGroup); const on = tools.find(x => x.id === active); const Icon = on?.icon || Ellipsis;
-  const row = 'w-full flex items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-brand-50 dark:hover:bg-gray-800';
+
+/**
+ * On a phone: the tools used most, one tap away at the foot of the drawing, where the thumb is. The app's own
+ * navigation is hidden while a letter is drawn; the first button is the way out.
+ */
+export const PhoneStrip = memo(({ tool, mode, onTool, onOut, onMore }) => {
+  const t = useT(); const active = mode === 'draw' ? tool : mode; const inStrip = PHONE_STRIP.includes(active);
+  const other = !inStrip ? ITEMS[active] : null; const MoreIcon = other?.icon || Ellipsis;
+  const cell = 'flex-1 min-w-10 h-12 flex flex-col items-center justify-center gap-0.5 rounded-lg';
   return (
-    <Popover align="right" className="w-72 py-1" menu={t('More tools')} button={({ toggle, aria }) => (
-      <button type="button" onClick={toggle} {...aria} aria-label={on ? `${t('More tools')}: ${t(on.name)}` : t('More tools')} title={t('More tools')} className={cn('flex items-center gap-1 h-8 px-2 rounded-full', on || conjunctsOn ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}><Icon size={17} /><ChevronDown size={11} className="opacity-60" /></button>
-    )}>
-      {({ close }) => <>
-        {tools.map(x => <button key={x.id} type="button" role="menuitemradio" aria-checked={x.id === active} onClick={() => { close(); onPick(x.id); }} className={cn(row, x.id === active ? 'text-brand-700 dark:text-brand-200 font-medium' : 'text-gray-700 dark:text-gray-200')}><x.icon size={16} className="shrink-0" /><span className="flex-1">{t(x.label)}</span></button>)}
-        {onConjuncts && <button type="button" role="menuitem" onClick={() => { close(); onConjuncts(); }} className={cn(row, 'text-gray-700 dark:text-gray-200')}><Combine size={16} className="shrink-0" /><span className="flex-1">{t('Conjuncts: build one from its letters')}</span></button>}
-      </>}
-    </Popover>
+    <div data-phone-strip role="toolbar" aria-label={t('Drawing tools')} className="shrink-0 flex items-center gap-0 px-1 pt-0.5 pb-[max(0.125rem,env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+      <button type="button" onClick={onOut} aria-label={t('All glyphs: leave the drawing')} className={cn(cell, 'text-gray-600 dark:text-gray-300')}><LayoutGrid size={18} /><span className="text-[9.5px] leading-none font-medium">{t('Glyphs')}</span></button>
+      <span aria-hidden className="w-px h-7 mx-0.5 bg-gray-200 dark:bg-gray-700" />
+      {PHONE_STRIP.map((id) => { const x = ITEMS[id]; const on = id === active; return (
+        <button key={id} type="button" data-tool={id} onClick={() => onTool(id)} aria-pressed={on} aria-label={t(x.label)} className={cn(cell, pill(on))}><x.icon size={18} /><span className="text-[9.5px] leading-none font-medium">{t(x.name)}</span></button>
+      ); })}
+      <button type="button" onClick={onMore} aria-haspopup="dialog" aria-label={other ? `${t('More tools')}: ${t(other.name)}` : t('More tools')} className={cn(cell, pill(!!other))}><MoreIcon size={18} /><span className="text-[9.5px] leading-none font-medium">{t(other ? other.name : 'More')}</span></button>
+    </div>
+  );
+});
+PhoneStrip.displayName = 'PhoneStrip';
+
+/** The sheet of a phone: every tool with its name, what the canvas shows, and every page of the Studio. */
+export const ToolSheet = ({ tool, mode, inText, onTool, onMode, onText, onConjuncts, pages = [], onPage, display, onDisplay, onClose }) => {
+  const t = useT(); const active = inText ? (mode === 'draw' ? tool : mode) : null; const ref = useRef(null);
+  useEffect(() => { const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }; window.addEventListener('keydown', esc, true); ref.current?.querySelector('[aria-checked=true]')?.focus({ preventScroll: true }); return () => window.removeEventListener('keydown', esc, true); }, [onClose]);
+  const items = groupsOf(!!onConjuncts).flatMap(g => g.items).filter(x => x.id !== 'show');
+  const pick = (x) => { onClose(); if (x.id === 'text') onText(); else if (x.id === 'conjuncts') onConjuncts(); else if (LINE.has(x.id)) onMode(x.id); else onTool(x.id); };
+  const head = 'px-1 pt-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400';
+  return (
+    <div className="fixed inset-0 z-[60]" data-tool-sheet>
+      <button type="button" aria-label={t('Close')} onClick={onClose} className="absolute inset-0 w-full h-full bg-black/30 cursor-default" tabIndex={-1} />
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={t('Tools and pages')} className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-white dark:bg-gray-900 shadow-2xl px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="sticky top-0 z-10 flex items-center justify-between -mx-3 px-4 h-12 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800"><span className="text-sm font-semibold text-gray-900 dark:text-white">{t('Tools and pages')}</span><button type="button" onClick={onClose} aria-label={t('Close')} className="w-10 h-10 -mr-2 flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={18} /></button></div>
+        <p className={head}>{t('Tools')}</p>
+        <ToolGrid items={items} active={active} onItem={pick} />
+        {pages.length > 0 && <><p className={head}>{t('Pages')}</p>
+          <div className="grid grid-cols-4 gap-1" data-pages>
+            {pages.map(p => <button key={p.id} type="button" onClick={() => { onClose(); onPage(p.id); }} aria-current={p.on ? 'page' : undefined} className={cn('flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 py-1.5 rounded-lg text-center', p.on ? 'bg-brand-50 dark:bg-gray-800 text-brand-700 dark:text-brand-200' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}><p.icon size={18} /><span className="text-[11px] leading-tight font-medium">{t(p.label)}</span></button>)}
+          </div></>}
+        {inText && onDisplay && <><p className={head}>{t('What the canvas shows')}</p><div className="-mx-2"><ViewList display={display} tool={tool} onDisplay={onDisplay} /></div></>}
+      </div>
+    </div>
   );
 };
 
-/** `low`: a window with little height keeps the tools in one row, without the name of the one in hand; on a phone the zoom and the help wait in the menus, and the flag until it is upright. */
-const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, onMode, onText, onConjuncts, conjunctsOn, lastTools, masters, frame, current, onMaster, flag, onFlag, canFlag = current !== null, zoom, onZoom, onSearch, panels, why = {}, onPanel, full, onFull }) => {
+/** `low`: a window with little height keeps the names off; on a phone the tools wait in the strip at the foot and in the sheet (`onSheet`), the zoom and the help in the menus, and the flag until it is upright. */
+const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, onMode, onText, onConjuncts, conjunctsOn, masters, frame, current, onMaster, flag, onFlag, canFlag = current !== null, zoom, onZoom, onSearch, panels, why = {}, onPanel, full, onFull, display, onDisplay, onSheet }) => {
   const t = useT();
-  const active = inText ? (mode === 'draw' ? tool : mode) : null;
-  const group = (id) => <ToolGroup key={id} tools={byGroup(id)} last={lastTools[id]} active={active} onPick={onTool} names={names} low={low} />;
+  const active = inText ? (mode === 'draw' ? tool : mode) : conjunctsOn ? 'conjuncts' : null;
   const aside = low && 'max-lg:hidden'; const phone = useNarrow(640);
   const flagColor = FLAGS.find(f => f.value === flag)?.value;
+  // the room the tools have, measured; a level found too wide once measured is left for the next (until the width changes)
+  const centre = useRef(null); const [room, setRoom] = useState(0); const [tight, setTight] = useState({ room: 0, at: 0 });
+  useLayoutEffect(() => {
+    const el = centre.current; if (!el) return undefined; setRoom(el.clientWidth);
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const ro = new ResizeObserver(() => setRoom(el.clientWidth)); ro.observe(el); return () => ro.disconnect();
+  }, [phone]);
+  const groups = groupsOf(!!onConjuncts);
+  const fit = fitToolbar(room, groups, { names: names && !low, from: tight.room === room ? tight.at : 0 });
+  useLayoutEffect(() => { const el = centre.current; if (el && !phone && room > 0 && el.scrollWidth > el.clientWidth + 1 && fit.at < levels().length - 1) setTight({ room, at: fit.at + 1 }); }, [phone, room, fit.at, groups.length]);
+  const pick = (x) => { if (x.id === 'text') onText(); else if (x.id === 'conjuncts') onConjuncts(); else if (LINE.has(x.id)) onMode(x.id); else onTool(x.id); };
+  const open = groups.filter(g => !fit.more.includes(g.id)); const folded = groups.filter(g => fit.more.includes(g.id)).flatMap(g => g.items);
+  const inMore = folded.find(x => x.id === active); const changed = changedAids(display, tool);
+  const divider = <span aria-hidden className="shrink-0 w-px h-6 mx-1 bg-gray-200 dark:bg-gray-700" />;
+  const view = (
+    <Popover key="show" align="right" className="w-[22rem] py-1" menu={t('What the canvas shows')} button={({ toggle, aria }) => (
+      <ToolBtn item={SHOW} names={fit.names === true} on={false} onClick={toggle} {...aria} disabled={!inText || !onDisplay} extra={changed > 0 ? <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand-600 dark:bg-brand-500 text-white text-[9px] leading-[14px] font-semibold text-center">{changed}</span> : null} />
+    )}>
+      {() => <ViewList display={display} tool={tool} onDisplay={onDisplay} />}
+    </Popover>
+  );
+  const sheetItem = ITEMS[active] && inText ? ITEMS[active] : null; const SheetIcon = sheetItem?.icon || Ellipsis;
   return (
-    <div className="relative z-40 flex items-center gap-1 px-1.5 py-1 min-h-[44px] border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900" role="toolbar" aria-label={t('Tools')}>
+    <div className="touch-40 relative z-40 flex items-center gap-1 px-1.5 py-1 min-h-[44px] border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900" role="toolbar" aria-label={t('Tools')}>
       <IconBtn icon={PanelLeft} label="Font map" keys="Alt+[" active={panels.map && !why.map} why={why.map} onClick={() => onPanel('map')} className="hidden md:inline-flex" />
       {masters.length > 1 && current !== null && <MasterStrip masters={masters} frame={frame} current={current} onPick={onMaster} />}
-      <div className={cn('flex-1 min-w-0 flex lg:justify-center items-center gap-0.5', low ? 'max-sm:flex-wrap' : 'flex-wrap')}>
-        {group('pick')}
-        <ToolGroup tools={LINE_TOOLS} last={lastTools.line} active={active} onPick={onMode} names={names} low={low} />
-        <button type="button" onClick={onText} title={`${t('Text: type a line to draw in')} (T)`} aria-label={t('Text')} className={cn('flex items-center h-8 px-2 rounded-full text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', names && NAMED, names && NAMED_BTN)}><Type size={17} />{names && <span className={NAME}>{t('Text')}</span>}</button>
-        {/* the tools used most stand side by side where there is room; in a narrow window they share a button */}
-        {byGroup('paint').map(x => <ToolGroup key={x.id} tools={[x]} active={active} onPick={onTool} names={names} low={low} className="max-lg:hidden" />)}
-        <span className="lg:hidden">{group('paint')}</span>
-        {phone ? ['pen', 'shape'].map(group) : ['pen', 'change', 'cut', 'shape', 'image'].map(group)}
-        {phone && <MoreTools active={active} onPick={onTool} onConjuncts={onConjuncts} conjunctsOn={conjunctsOn} />}
-        {!phone && onConjuncts && (
-          <button type="button" onClick={onConjuncts} aria-pressed={conjunctsOn} title={t('Conjuncts: build one from its letters')} className={cn('flex items-center gap-1.5 h-8 px-2.5 rounded-full', names && NAMED, names && NAMED_BTN, conjunctsOn ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
-            <Combine size={17} />{names && <span className={NAME}>{t('Conjuncts')}</span>}<span className={cn(names && 'xl:hidden', 'text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap', !conjunctsOn && 'max-2xl:hidden')}>{t('Conjuncts')}</span>
-          </button>
-        )}
-        {!phone && group('view')}
-      </div>
+      {phone ? (
+        <div className="flex-1 min-w-0 flex items-center gap-1">
+          <button type="button" onClick={onSheet} aria-haspopup="dialog" aria-label={sheetItem ? `${t('Tools')}: ${t(sheetItem.name)}` : t('Tools')} className={cn('flex items-center gap-1.5 h-10 px-3 rounded-full text-xs font-semibold', pill(!!sheetItem))}><SheetIcon size={17} />{t(sheetItem ? sheetItem.name : 'Tools')}</button>
+          <button type="button" onClick={onSheet} aria-haspopup="dialog" aria-label={t('Pages: Kerning, Styles, Design, Features, Info…')} className="flex items-center gap-1.5 h-10 px-3 rounded-full text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Files size={17} />{t('Pages')}</button>
+        </div>
+      ) : (
+        <div ref={centre} data-tools-room data-level={fit.at} className="flex-1 min-w-0 flex lg:justify-center items-center gap-0.5 overflow-hidden">
+          {open.map((g, i) => (
+            <React.Fragment key={g.id}>
+              {i > 0 && divider}
+              <div role="group" data-group={g.id} className="shrink-0 flex items-center gap-0.5">
+                {g.items.map(x => (x.id === 'show' ? view : <ToolBtn key={x.id} item={x} names={namedAt(fit, g.id)} on={x.id === active} onClick={() => pick(x)} />))}
+              </div>
+            </React.Fragment>
+          ))}
+          {folded.length > 0 && <>
+            {divider}
+            <Popover align="right" className="w-80 p-2" menu={t('More tools')} button={({ toggle, aria }) => (
+              <button type="button" data-more-tools onClick={toggle} {...aria} aria-label={inMore ? `${t('More tools')}: ${t(inMore.name)}` : t('More tools')} title={t('More tools')} className={cn('shrink-0 flex items-center justify-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold', pill(!!inMore))}>{inMore ? <inMore.icon size={17} /> : <Ellipsis size={17} />}{t(inMore ? inMore.name : 'More')}</button>
+            )}>
+              {({ close }) => <ToolGrid items={folded} active={active} onItem={(x) => { close(); pick(x); }} />}
+            </Popover>
+          </>}
+        </div>
+      )}
       <div className={cn(aside)}><Popover align="right" className="p-2 flex gap-1.5" menu={t('Flag')} across button={({ toggle, aria }) => (
         <button type="button" onClick={toggle} {...aria} disabled={!canFlag} title={t('Flag')} aria-label={t('Flag')} className="hidden sm:flex w-8 h-8 items-center justify-center rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 disabled:opacity-40"><Flag size={16} style={flagColor ? { color: flagColor, fill: flagColor } : undefined} /></button>
       )}>

@@ -35,7 +35,7 @@ export const GlyphWidget = ({ g, advance, inkBox = null, onSpacing, onStep, upNe
   const st = glyphStatus(g, { advance, inkBox, charName: useCharName(g.unicodes[0]) }); const lsb = st.fields.find(f => f.key === 'lsb')?.value ?? null; const rsb = st.fields.find(f => f.key === 'rsb')?.value ?? null;
   const step = 'shrink-0 w-7 h-7 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white';
   return (
-    <div className={cn(box, 'transition-opacity duration-150', away && 'opacity-0 pointer-events-none', low ? 'absolute bottom-1 right-1 z-10 flex items-center gap-1 px-1 h-8' : 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center px-1.5 h-10 [@media(pointer:coarse)]:h-11 max-w-[calc(100%-1rem)]', !low && (tight ? 'gap-1.5' : 'gap-3'))} role="group" aria-label={t('Glyph')} data-glyph-bar="float">
+    <div className={cn(box, 'touch-40 transition-opacity duration-150', away && 'opacity-0 pointer-events-none', low ? 'absolute bottom-1 right-1 z-10 flex items-center gap-1 px-1 h-8' : 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center px-1.5 h-10 [@media(pointer:coarse)]:h-11 max-w-[calc(100%-1rem)]', !low && (tight ? 'gap-1.5' : 'gap-3'))} role="group" aria-label={t('Glyph')} data-glyph-bar="float">
       <button type="button" onClick={() => onStep(-1)} title={`${t(PREV)} (,)`} aria-label={t('Previous glyph')} className={cn(step, '-mr-1.5', !low && big)}>‹</button>
       <span className={cn('text-xl leading-none text-gray-900 dark:text-white', tight && 'min-w-0 max-w-[3.5rem] whitespace-nowrap overflow-hidden leading-[2rem]')}>{st.char}</span>
       <span className={cn('min-w-0 leading-tight max-sm:hidden', (low || room < 620) && 'hidden')}><span className="block truncate max-w-[11rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{st.title}</span><span className="block truncate max-w-[11rem] text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{t(st.sub)}</span></span>
@@ -108,10 +108,10 @@ export const SourcesStrip = ({ project, conjunct, frame, onOpenGlyph, onBuild, t
   );
 };
 
-/** Brings the ways to draw back at any time, whatever was chosen before. `top`: the place under the tool's options. */
-export const WaysButton = ({ onOpen, aside, top }) => {
+/** Brings the ways to draw back at any time, whatever was chosen before. `top`: the place under the tool's options; `foot`: at the foot of the canvas instead (a phone, where the top is where the headline is drawn). */
+export const WaysButton = ({ onOpen, aside, top, foot = false }) => {
   const t = useT();
-  return <button type="button" onClick={onOpen} title={t('Choose another way to draw this glyph')} style={{ top }} className={cn(box, 'absolute z-10 flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800', aside ? 'right-60' : 'right-14')}><Shapes size={14} /> {t('Ways to draw')}</button>;
+  return <button type="button" onClick={onOpen} title={t('Choose another way to draw this glyph')} style={foot ? undefined : { top }} data-ways className={cn(box, 'absolute z-10 flex items-center gap-1.5 px-2.5 text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800', foot ? 'h-10 left-2 bottom-[4.25rem]' /* on a phone: under the letter, off the headline */ : 'h-8', !foot && (aside ? 'right-60' : 'right-14'))}><Shapes size={14} /> {t('Ways to draw')}</button>;
 };
 
 /** The ways to draw a glyph: shown by itself while the glyph is empty, and from its button later. */

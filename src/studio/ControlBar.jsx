@@ -332,7 +332,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     <>
       {left && (
         <div className={cn('absolute bottom-2 z-20 flex flex-col items-start gap-1 pointer-events-none', low ? 'top-1 left-1 right-1' : 'top-6 left-7 right-12')}>
-          <div ref={barRef} className={cn('pointer-events-auto shrink-0 flex items-center min-h-9 min-w-0 max-w-full', card, oneRow && '!bg-white dark:!bg-gray-900')}>
+          <div ref={barRef} className={cn('touch-40 pointer-events-auto shrink-0 flex items-center min-h-9 min-w-0 max-w-full', card, oneRow && '!bg-white dark:!bg-gray-900')}>
             {more.includes('l') && <button type="button" onClick={() => turnTo(-1)} aria-label={t('Options before these')} className="shrink-0 w-7 h-9 flex items-center justify-center border-r border-gray-200 dark:border-gray-700 text-brand-700 dark:text-brand-300"><ChevronLeft size={16} /></button>}
             {/* one row to push aside on a phone, where five would cover the letter */}
             <div ref={rowRef} onScroll={seeMore} className={cn('flex-1 min-w-0 flex items-center gap-x-1.5 gap-y-1 px-2 py-1', oneRow ? 'overflow-x-auto overflow-y-hidden no-scrollbar touch-pan-x' : 'flex-wrap')} role="toolbar" aria-label={t('Tool options')}>{!phone && <Siblings tool={tool} onTool={onTool} />}{left}{phone && !pen?.drawing && !rapid?.points && <Siblings tool={tool} onTool={onTool} />}{onWays && !rapid?.points && <TextBtn icon={Shapes} onClick={onWays} title={t('Choose another way to draw this glyph')}>{t('Ways to draw')}</TextBtn>}</div>
@@ -343,7 +343,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
           {tool === 'brush' && brushOpen && <BrushPanel glyphNames={glyphNames} shapeOf={shapeOf} open={brushOpen} sheet={oneRow} brush={brush} size={size} upm={project.upm} onSize={(v) => set({ brush: v })} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onClose={() => setBrushOpen(null)} />}
         </div>
       )}
-      <div className={cn('absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-0.5 p-0.5', low && 'hidden' /* no room; the switches stay as they are */, card)} role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>
+      <div className={cn('touch-40 absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-0.5 p-0.5', low && 'hidden' /* no room; the switches stay as they are */, card)} role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>
         {inSight.map(([key, icon, label, def]) => (
           <IconBtn key={key} icon={icon} label={label} active={display[key] === undefined ? def : !!display[key]} onClick={() => onDisplay(key, !(display[key] === undefined ? def : display[key]))} className="w-7 h-7" size={14} />
         ))}

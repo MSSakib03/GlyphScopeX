@@ -55,7 +55,7 @@ import { linkNukta, targetChars, glyphListForCps, letterOrder } from './glyphSet
 import { hasDrawing, isBlank } from '../fontlab/engine/drawn';
 import { shownAdvance } from './ghost';
 import TraceSheetDialog from './TraceSheetDialog';
-import StudioToolbar from './StudioToolbar';
+import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
 import FontMapPanel from './FontMapPanel';
 import PreviewPanel from './PreviewPanel';
@@ -128,7 +128,7 @@ const Steps = ({ spacing = false }) => {
   return (
     <div className="flex items-center mr-1">
       <IconBtn icon={ArrowLeft} label={behind ? `Back to ${behind}` : behind === '' ? 'Close what is open' : 'Back'} keys={spacing ? undefined : 'Alt+←' /* there it moves the letter */} disabled={behind === null} onClick={() => trail.back()} />
-      <IconBtn icon={ArrowRight} label={ahead ? `Forward to ${ahead}` : 'Forward'} keys={spacing ? undefined : 'Alt+→'} disabled={ahead === null} onClick={() => trail.forward()} className="max-[359px]:hidden" />
+      <IconBtn icon={ArrowRight} label={ahead ? `Forward to ${ahead}` : 'Forward'} keys={spacing ? undefined : 'Alt+→'} disabled={ahead === null} onClick={() => trail.forward()} className="max-[359px]:hidden [@media(pointer:coarse)]:max-sm:hidden" /* (a phone: Back is enough; the bar stays one row with 40 px buttons) */ />
       <Popover menu={t('Where I have been')} button={({ toggle, aria }) => <IconBtn icon={ChevronDown} label="Where I have been" {...aria} onClick={toggle} className="w-5 max-sm:hidden" size={13} />} className="w-56 max-h-80 overflow-y-auto">
         {({ close }) => <div className="p-1"><p className="px-2 py-1 text-[11px] text-gray-500 dark:text-gray-400">{t('Where I have been')}</p>{trail.list().slice(-25).reverse().map(x => <button key={x.i} type="button" role="menuitem" aria-current={x.now ? 'step' : undefined} onClick={() => { close(); trail.jump(x.i); }} className={cn('block w-full truncate rounded-md px-2 py-1.5 text-left text-xs', x.now ? 'bg-brand-50 dark:bg-brand-900/40 font-medium text-brand-700 dark:text-brand-300' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800')}>{x.label}</button>)}</div>}
       </Popover>
@@ -298,7 +298,10 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const full = !!ui.full && tab.type === 'text';
   useEffect(() => { if (ui.full && !full) patchUi({ full: false }); }, [ui.full, full, patchUi]); // it is for this drawing, not for the next one opened from another page
   // on a phone on its side the main menu makes room for the letter: it is back on the other tabs, at the start page, and upright
-  const bare = full || (low && phone && tab.type === 'text');
+  // on a phone the app's own navigation makes room while a letter is drawn: the tools stand there instead, with the way out (PhoneStrip)
+  const strip1 = tiny && tab.type === 'text' && !full;
+  const bare = full || ((tiny || (low && phone)) && tab.type === 'text');
+  const [toolSheet, setToolSheet] = useState(false); const closeSheet = useCallback(() => setToolSheet(false), []); const openSheet = useCallback(() => setToolSheet(true), []);
   useEffect(() => { onChrome?.(bare ? 'full' : 'editor'); }, [bare]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onChrome?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -846,7 +849,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
 
   const showGlyphs = (ids) => { patchUi({ active: 'font' }); setTab('font', { group: 'all', query: '' }); setGridSelState(new Set(ids)); };
   const gridSelNames = [...gridSel].map(i => project.glyphs[i]?.name).filter(Boolean);
-  const statusLine = !low && (!full || (desk && tab.type === 'text')) && (!tiny || ['font', 'text', 'conjunct'].includes(tab.type) || masterInfo.masters.length > 0); // (in Full canvas a desk keeps the thin line: the glyph's fields are in it)
+  const statusLine = !low && (!full || (desk && tab.type === 'text')) && (!tiny || ['font', 'conjunct'].includes(tab.type) || (tab.type !== 'text' && masterInfo.masters.length > 0)); // (in Full canvas a desk keeps the thin line: the glyph's fields are in it)
   const deskBar = desk && statusLine && tab.type === 'text';
   // what is drawn in a tab keeps the tab: it is no longer a look that the next letter takes over
   const drawn = (way) => (!isGlyphTab(tab) || tab.pinned ? way : (fn, label, opts) => { const done = way(fn, label, opts); if (done && opts?.record !== false) patchUi(u => pin(u, tab.id)); return done; });
@@ -906,7 +909,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // What the menus, the toolbar, the map, the preview and the inspector are given stays the same from one drawing of the window
   // to the next (`steady`: functions that call the newest of their name), so each is drawn again only for what it shows
   const steady = useSteady({
-    run, tool: pickTool, mode: pickMode, text: () => commands.find(c => c.id === 'focus-text').run(ctx), conjuncts: () => openConjunct(g?.meta?.conjunct?.text),
+    run, display: (k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } })), out: () => showTab('font'), tool: pickTool, mode: pickMode, text: () => commands.find(c => c.id === 'focus-text').run(ctx), conjuncts: () => openConjunct(g?.meta?.conjunct?.text),
     master: (name) => patchUi({ master: name }), flag: (flag) => { const ids = targets(); if (ids.length) apply((p) => setMeta(p, ids, { flag }), flag ? 'Flagged' : 'Removed flags'); },
     zoom: (z) => setZoomTo({ z }), search: () => setPalette(true), full: () => patchUi(u => ({ full: !u.full })), panel: togglePanel,
     // the font map: a click shows the letter (in the tab in front when that is only a look), a double click, Ctrl or middle click gives it a tab of its own
@@ -928,7 +931,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sr-only" role="status">{said}</div>
       {/* title bar */}
-      <div className="flex flex-wrap items-center gap-x-1 max-sm:gap-x-0 px-1.5 py-1 min-h-10 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+      <div className="touch-40 flex flex-wrap items-center gap-x-1 max-sm:gap-x-0 px-1.5 py-1 min-h-10 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <IconBtn icon={House} label="All projects" onClick={onHome} />
         <Steps spacing={tab.type === 'text' && ['space', 'kern'].includes(tab.mode)} />
         <div className="sm:min-w-[7rem] max-w-[14rem] max-sm:min-w-[2.5rem] max-sm:max-w-none max-sm:flex-1 max-sm:basis-10 mr-1">
@@ -951,14 +954,14 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       </div>
 
       <StudioToolbar low={low} names={ui.toolNames !== false} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text}
-        onConjuncts={hasClusters ? steady.conjuncts : null} conjunctsOn={tab.type === 'conjunct'} lastTools={ui.lastTools || NO_TOOLS}
+        onConjuncts={hasClusters ? steady.conjuncts : null} conjunctsOn={tab.type === 'conjunct'} display={ui.display} onDisplay={steady.display} onSheet={openSheet}
         masters={mastersShown} frame={frame} current={current} onMaster={steady.master}
         flag={g?.meta?.flag} canFlag={targets().length > 0} onFlag={steady.flag}
         zoom={zoom} onZoom={steady.zoom} onSearch={steady.search}
         full={tab.type === 'text' ? full : null} onFull={steady.full} panels={panelsOn} why={noPanel} onPanel={steady.panel} />
 
       {/* tabs */}
-      {!full && <div className="flex items-end gap-0.5 px-1.5 pt-1 border-b border-gray-200 dark:border-gray-800 bg-gray-100/70 dark:bg-gray-900/60 overflow-x-auto no-scrollbar" ref={strip} role="tablist" aria-label="Open views" onWheel={(e) => { if (!e.deltaX && e.deltaY && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }} onKeyDown={(e) => { if (keysForCanvas(e.target)) return; tabKeys(e); if (e.defaultPrevented) e.stopPropagation(); }}>
+      {!full && <div className="touch-40 flex items-end gap-0.5 px-1.5 pt-1 border-b border-gray-200 dark:border-gray-800 bg-gray-100/70 dark:bg-gray-900/60 overflow-x-auto no-scrollbar" ref={strip} role="tablist" aria-label="Open views" onWheel={(e) => { if (!e.deltaX && e.deltaY && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }} onKeyDown={(e) => { if (keysForCanvas(e.target)) return; tabKeys(e); if (e.defaultPrevented) e.stopPropagation(); }}>
         {ui.tabs.map(t => {
           const Icon = tabIcon(t);
           const on = t.id === tab.id; const fixedTab = FIXED_TABS.some(f => f.id === t.id); const look = isGlyphTab(t) && !t.pinned; // (a look: the next letter opened takes this tab)
@@ -987,7 +990,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         {!full && mapShown && tab.type === 'text' && <FontMapPanel project={shown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{body}</div></main>
-          {!full && !low && ui.preview && !problemsOpen && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw}
+          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && !problemsOpen && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw}
             fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} />}
         </div>
         {ui.help && <HelpPanel page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
@@ -1015,6 +1018,10 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}
 
       {/* status bar */}
+      {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} />}
+      {toolSheet && <ToolSheet tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet}
+        pages={[...FIXED_TABS.map(f => ({ id: f.id, label: f.id === 'font' ? 'All glyphs' : 'Progress', icon: f.icon || FileText })), ...Object.entries(PAGE_TABS).filter(([type]) => type !== 'conjunct' || hasClusters).map(([type, p]) => ({ id: type, label: p.label, icon: p.icon }))].map(p => ({ ...p, on: tab.type === p.id }))}
+        onPage={(id) => (FIXED_TABS.some(f => f.id === id) ? showTab(id) : openTab(id))} />}
       {statusLine && <div data-status-line className={cn('flex items-center gap-3 px-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums', deskBar ? 'h-7' : 'h-6')}>
         {deskBar && g ? <span ref={setStatusSlot} className="flex items-center min-w-0" /> : tab.type === 'conjunct' ? <span className="truncate">{conjunctShown}</span> : !['font', 'text'].includes(tab.type) ? null : g ? <span className="truncate"><span className="text-gray-800 dark:text-gray-200">{charOf(g) ? `${charOf(g)}  ` : ''}{g.name}</span>{g.unicodes[0] !== undefined && ` · U+${g.unicodes[0].toString(16).toUpperCase().padStart(4, '0')}`} · width {shownAdvance(seen, seen.glyphs[current])}</span> : <span>No glyph open</span>}
         {pointSel.size > 0 && tab.type === 'text' && <span>{plural(pointSel.size, 'point')} selected</span>}

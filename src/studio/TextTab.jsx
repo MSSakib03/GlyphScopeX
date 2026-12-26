@@ -42,6 +42,7 @@ import { guardCancel, guardDown, guardMove, guardPinch, guardUp, newGuard, secon
 import { transformPoints } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
 import ControlBar from './ControlBar';
+import { chipsOf } from './viewAids';
 import { GlyphWidget, StatusGlyph, VariationsWidget, SourcesStrip, StartCard, WaysButton, CanvasMenu } from './CanvasWidgets';
 import { hasMasters } from '../fontlab/engine/masters';
 import Rulers from './Rulers';
@@ -2220,11 +2221,19 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         {mode === 'draw' && act && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0) && (waysOpen
           ? <StartCard top={under} sheet={phone} tool={tool} drawn={!empty} hasPicture={!!img} onClose={closeWays} onBrush={() => begin(() => onTool('brush'))} onDraw={() => begin(() => onTool('pen'))} onPicture={() => begin(onPlaceImage)} onSheet={() => begin(onSheet)} onConjuncts={conjunct ? () => begin(() => onConjunct(conjunct.text)) : null}
             onClear={() => { setPointSel(new Set()); apply(p => setMeta(setOutline(p, current, { contours: [], components: [] }), [current], { live: undefined, built: undefined }), `Cleared the drawing of ${g.name}`); setWays({ gid: current, open: true }); }} />
-          : !pen && !(phone && (STROKES.includes(heldKind) || !empty)) && <WaysButton top={under} aside={!empty && size.w >= 720 && hasMasters(base)} onOpen={() => setWays({ gid: current, open: true })} />)}
-        {thick && thick.rays.length > 0 && (
-          <div className="absolute bottom-14 right-12 z-10 flex items-center gap-1.5 px-2 h-7 rounded-md bg-white/90 dark:bg-gray-900/90 text-[11px] tabular-nums text-gray-600 dark:text-gray-300 shadow" role="img" aria-label={`Thickness from ${r(thick.min)} to ${r(thick.max)}`}>
-            {thicknessHue(thick.max, thick.min, thick.max) === 140 ? <><span className="w-3 h-3 rounded-sm" style={{ background: 'hsl(140 75% 55%)' }} /> even, {r(thick.min)}</>
-              : <>{r(thick.min)}<span className="w-20 h-2.5 rounded-sm" style={{ background: 'linear-gradient(90deg, hsl(220 75% 55%), hsl(165 75% 55%), hsl(110 75% 55%), hsl(55 75% 55%), hsl(0 75% 55%))' }} />{r(thick.max)}</>}
+          : !pen && !(phone && (STROKES.includes(heldKind) || !empty)) && <WaysButton top={under} foot={phone} aside={!empty && size.w >= 720 && hasMasters(base)} onOpen={() => setWays({ gid: current, open: true })} />)}
+        {/* what the canvas shows beyond the everyday picture is named on it, and switched off there */}
+        {mode === 'draw' && g && onDisplay && chipsOf(display, tool).length > 0 && (
+          <div data-view-chips className={cn('absolute left-7 right-12 z-10 flex flex-wrap-reverse items-center gap-1 pointer-events-none', statusSlot === null ? 'bottom-14' : 'bottom-2')}>
+            {chipsOf(display, tool).map(a => (
+              <span key={a.key} data-view-chip={a.key} title={tr(a.about)} className="pointer-events-auto flex items-center gap-1.5 pl-2 h-7 rounded-md border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 text-[11px] tabular-nums text-gray-700 dark:text-gray-200 shadow-sm">
+                <a.icon size={12} className="shrink-0 text-brand-600 dark:text-brand-300" /><span className="font-medium whitespace-nowrap">{tr(a.name)}</span>
+                {a.key === 'thick' && thick && thick.rays.length > 0 && (thicknessHue(thick.max, thick.min, thick.max) === 140
+                  ? <span className="flex items-center gap-1" role="img" aria-label={`Thickness from ${r(thick.min)} to ${r(thick.max)}`}>· <span className="w-3 h-3 rounded-sm" style={{ background: 'hsl(140 75% 55%)' }} /> {tr('even')}, {r(thick.min)}</span>
+                  : <span className="flex items-center gap-1" role="img" aria-label={`Thickness from ${r(thick.min)} to ${r(thick.max)}`}>· {r(thick.min)}<span className="w-14 h-2.5 rounded-sm" style={{ background: 'linear-gradient(90deg, hsl(220 75% 55%), hsl(165 75% 55%), hsl(110 75% 55%), hsl(55 75% 55%), hsl(0 75% 55%))' }} />{r(thick.max)}</span>)}
+                <button type="button" onClick={() => onDisplay(a.key, false)} aria-label={tr('Switch off: {n}', { n: tr(a.name) })} title={tr('Switch off')} className="w-7 h-7 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 flex items-center justify-center rounded-r-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white">×</button>
+              </span>
+            ))}
           </div>
         )}
         {menu && <CanvasMenu {...menu} onClose={() => setMenu(null)} />}

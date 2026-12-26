@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest';
+import { DIVIDER, FOLD, ICON, LAYOUT, MAIN, MORE, PHONE_STRIP, fitToolbar, levels, named, namedAt, stripButton, widthOf } from '../src/studio/toolbarFit.js';
+import { TOOLS, LINE_TOOLS } from '../src/studio/tools.js';
+import { VIEW_AIDS, aidOn, changedAids, chipsOf } from '../src/studio/viewAids.js';
+
+// The toolbar by its width: names go first, then groups fold into More; and what the canvas shows, by name.
+
+const NAMES = { ...Object.fromEntries([...TOOLS, ...LINE_TOOLS].map(x => [x.id, x.name])), text: 'Text', conjuncts: 'Conjuncts', show: 'View' };
+const groups = LAYOUT.map(g => ({ id: g.id, items: g.items.map(id => ({ id, name: NAMES[id] })) }));
+const count = (fit) => groups.filter(g => !fit.more.includes(g.id)).reduce((n, g) => n + g.items.length, 0);
+
+describe('the toolbar by its width', () => {
+  it('every tool has its place in the layout, once', () => {
+    const ids = LAYOUT.flatMap(g => g.items); expect(new Set(ids).size).toBe(ids.length); expect(ids.every(id => NAMES[id])).toBe(true);
+    [...TOOLS, ...LINE_TOOLS].forEach(x => expect(ids, x.id).toContain(x.id)); expect(ids).toHaveLength(27);
+    FOLD.forEach(id => expect(LAYOUT.some(g => g.id === id)).toBe(true)); MAIN.concat('show').forEach(id => expect(FOLD).not.toContain(id));
+  });
+  it('with room for all, every tool stands in the open with its name', () => {
+    const fit = fitToolbar(2174, groups); expect(fit).toMatchObject({ at: 0, names: true, more: [] }); expect(count(fit)).toBe(27); expect(fit.width).toBeLessThanOrEqual(2174);
+    expect(fitToolbar(1540, groups).names).toBe(true); // 1920 px wide window
+  });
+  it('less room: the names go first, those of the brushes and the points last; every tool is still in the open', () => {
+    const some = fitToolbar(1156, groups); expect(some).toMatchObject({ at: 1, names: 'main', more: [] }); expect(namedAt(some, 'paint')).toBe(true); expect(namedAt(some, 'cut')).toBe(false); // 1536
+    const none = fitToolbar(widthOf(levels()[2], groups), groups); expect(none).toMatchObject({ at: 2, names: false, more: [] }); expect(count(none)).toBe(27);
+  });
+  it('still less: the groups used least fold into More, one after another, and the brushes never', () => {
+    const w1366 = fitToolbar(986, groups); expect(w1366.names).toBe(false); expect(w1366.more[0]).toBe('view'); expect(count(w1366)).toBeGreaterThanOrEqual(22);
+    const w1280 = fitToolbar(900, groups); expect(count(w1280)).toBeGreaterThanOrEqual(20); const w1024 = fitToolbar(644, groups); expect(count(w1024)).toBeGreaterThanOrEqual(14); expect(w1024.more).not.toContain('rulers');
+    let last = 28; for (let w = 2200; w >= 200; w -= 20) { const f = fitToolbar(w, groups); expect(count(f)).toBeLessThanOrEqual(last); last = count(f); if (f.at < levels().length - 1) expect(f.width).toBeLessThanOrEqual(w); expect(f.more).toEqual(FOLD.slice(0, f.more.length)); }
+    const least = fitToolbar(100, groups); expect(least.at).toBe(levels().length - 1); expect(groups.filter(g => !least.more.includes(g.id)).map(g => g.id)).toEqual(['pick', 'paint', 'show']);
+  });
+  it('the width of a level: buttons, a thin line between groups, and More when something is folded', () => {
+    const two = [{ id: 'a', items: [{ id: 'x', name: 'Brush' }, { id: 'y', name: 'Rectangle' }] }, { id: 'b', items: [{ id: 'z', name: 'Hand' }] }, { id: 'c', items: [] }];
+    expect(widthOf({ names: false, more: [] }, two)).toBe(3 * ICON + DIVIDER); expect(widthOf({ names: false, more: ['b'] }, two)).toBe(2 * ICON + MORE + DIVIDER);
+    expect(widthOf({ names: true, more: [] }, two)).toBe(named('Brush') + named('Rectangle') + named('Hand') + DIVIDER); expect(named('Pen')).toBe(50); expect(named('Rectangle')).toBeGreaterThan(named('Brush'));
+  });
+  it('names switched off, or a level found too wide when measured: it begins further on', () => {
+    expect(fitToolbar(3000, groups, { names: false })).toMatchObject({ at: 2, names: false }); expect(fitToolbar(3000, groups, { from: 4 }).at).toBe(4); expect(fitToolbar(3000, groups, { from: 99 }).at).toBe(levels().length - 1);
+  });
+  it('a phone: six tools, the way out and More in the strip, each 40 px or more down to 328 px', () => {
+    expect(PHONE_STRIP).toEqual(['points', 'brush', 'pencil', 'eraser', 'stroke', 'ruler']); expect(stripButton(360)).toBe(44); expect(stripButton(328)).toBe(40); expect(stripButton(412)).toBe(50);
+  });
+});
+
+describe('what the canvas shows', () => {
+  it('every aid has a name and a line that says what it is for', () => {
+    expect(VIEW_AIDS).toHaveLength(11); VIEW_AIDS.forEach((a) => { expect(a.name.length).toBeGreaterThan(3); expect(a.about).toMatch(/\.$/); expect(typeof a.on).toBe('boolean'); });
+    expect(VIEW_AIDS.map(a => a.name)).toEqual(expect.arrayContaining(['Curvature comb', 'Thickness map', 'Points', 'Rulers', 'Pale letter']));
+  });
+  it('on and off: the usual when nothing was chosen; the anchor tool shows the marks', () => {
+    const by = (k) => VIEW_AIDS.find(a => a.key === k);
+    expect(aidOn(by('points'))).toBe(true); expect(aidOn(by('comb'))).toBe(false); expect(aidOn(by('comb'), { comb: true })).toBe(true); expect(aidOn(by('points'), { points: false })).toBe(false);
+    expect(aidOn(by('cloud'), {}, 'anchor')).toBe(true); expect(aidOn(by('cloud'), {}, 'brush')).toBe(false); expect(aidOn(by('cloud'), { cloud: false }, 'anchor')).toBe(false);
+  });
+  it('the chips on the canvas name what is on beyond the everyday picture', () => {
+    expect(chipsOf({})).toEqual([]); expect(chipsOf({ comb: true, thick: true, points: true }).map(a => a.name)).toEqual(['Curvature comb', 'Thickness map']); expect(chipsOf({}, 'anchor').map(a => a.key)).toEqual(['cloud']);
+    expect(changedAids({})).toBe(0); expect(changedAids({ comb: true, points: false, fill: true })).toBe(2); expect(changedAids({}, 'anchor')).toBe(0);
+  });
+});

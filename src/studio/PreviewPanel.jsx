@@ -33,14 +33,14 @@ const PreviewPanel = ({ family, text, onText, fallback, onClose, blank = false, 
       <section className={cn('shrink-0 flex items-center gap-2', pale ? 'h-[124px]' : 'h-9', 'pl-3 pr-1 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-xs text-gray-500 dark:text-gray-400')} aria-label={t('Preview')}>
         <span className="flex-1 min-w-0 truncate">{pale && <span className="block truncate pb-1 text-4xl leading-normal text-gray-300 dark:text-gray-700" style={{ fontFamily: GHOST_FONT }} aria-hidden="true">{pale}</span>}<span className="font-medium text-gray-700 dark:text-gray-200">{t('Preview')}</span> · {t('Your font shows here as soon as a letter is drawn.')}</span>
         {next && <button type="button" onClick={() => onDraw(next.gid)} className="flex items-center gap-1.5 h-7 px-2.5 rounded-md text-brand-700 dark:text-brand-300 font-medium hover:bg-brand-50 dark:hover:bg-gray-800"><PenTool size={13} /> {t('Draw {n}', { n: next.ch })}</button>}
-        <IconBtn icon={ChevronDown} label="Hide the preview" onClick={onClose} className="w-7 h-7" size={14} />
+        <IconBtn icon={ChevronDown} label="Hide the preview" onClick={onClose} className="w-7 h-7 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={14} />
       </section>
     );
   }
   return (
     <section className={cn(many ? 'h-[min(44vh,22rem)]' : 'h-[124px]', 'shrink-0 flex border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900')} aria-label={t('Preview')}>
       <div className="w-7 shrink-0 flex flex-col items-center border-r border-gray-200 dark:border-gray-800 py-1">
-        <IconBtn icon={ChevronDown} label="Hide the preview" onClick={onClose} className="w-6 h-6" size={14} />
+        <IconBtn icon={ChevronDown} label="Hide the preview" onClick={onClose} className="w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={14} />
         <span className="flex-1 flex items-center text-[10px] font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400 [writing-mode:vertical-rl] rotate-180">{t('Preview')}</span>
       </div>
       <div className={cn('flex-1 min-w-0', many ? 'px-4' : 'px-1', many ? 'flex flex-col overflow-hidden' : 'flex items-center overflow-x-auto overflow-y-hidden no-scrollbar', dark ? 'bg-gray-950 text-white' : 'bg-white dark:bg-gray-950 text-gray-950 dark:text-gray-50')}>
