@@ -1,13 +1,16 @@
 // Help beside the drawing (F1): what the tool in hand is for and what the mouse and keys do with
 // it. It follows the tool, the mode and the page, so there is nothing to look up.
 
-import React from 'react';
-import { CircleHelp, Compass, Search, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { CircleHelp, Compass, GraduationCap, Search, X } from 'lucide-react';
+import { setTips, tipsAgain, tipsOn } from './hints';
+import { startBasics } from './basicsStart';
 import { IconBtn, Kbd } from './ui';
 import { keyText, showKeys } from './commands';
 import { TOOLS, LINE_TOOLS, PAGE_HELP, EVERYWHERE } from './tools';
 import { openHelpSearch } from './helpList';
 import { startTour } from './tour';
+import toast from 'react-hot-toast';
 
 const more = 'w-full flex items-center gap-2 h-8 [@media(pointer:coarse)]:h-10 px-2 rounded-md text-[12px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500';
 
@@ -20,7 +23,7 @@ const Rows = ({ rows }) => (
 );
 
 const HelpPanel = ({ page, tool, mode, onClose }) => {
-  const drawing = page === 'text';
+  const drawing = page === 'text'; const [tips, setShown] = useState(tipsOn);
   const it = drawing ? (mode === 'draw' ? TOOLS.find(x => x.id === tool) : LINE_TOOLS.find(x => x.id === mode)) : PAGE_HELP[page];
   if (!it) return null;
   const Icon = it.icon || CircleHelp;
@@ -35,6 +38,9 @@ const HelpPanel = ({ page, tool, mode, onClose }) => {
         <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-0.5">
           <button type="button" className={more} onClick={openHelpSearch}><Search size={14} aria-hidden="true" />Search all the help</button>
           <button type="button" className={more} onClick={() => { if (window.innerWidth < 768) onClose(); startTour(); }}><Compass size={14} aria-hidden="true" />Take the tour of the Studio</button>
+          <button type="button" className={more} onClick={startBasics}><GraduationCap size={14} aria-hidden="true" />Learn the basics by doing</button>
+          <label className={more}><input type="checkbox" checked={tips} onChange={(e) => { setTips(e.target.checked); setShown(e.target.checked); }} className="rounded text-brand-600 accent-brand-600" />Tips while I work</label>
+          {tips && <button type="button" className={more} onClick={() => { tipsAgain(); toast('The tips you have seen come again when they fit.', { id: 'tip-off' }); }}><CircleHelp size={14} aria-hidden="true" />Show me the tips again</button>}
         </div>
         {drawing && <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2"><h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">With every tool</h3><Rows rows={EVERYWHERE.filter(([act]) => !it.how.some(row => row[0] === act))} /></div>}
       </div>

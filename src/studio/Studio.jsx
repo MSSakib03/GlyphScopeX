@@ -12,6 +12,11 @@ import useProjectDoc, { parseCff } from './useProjectDoc';
 import StudioHome from './StudioHome';
 import StudioEditor from './StudioEditor';
 import StudioTour from './StudioTour';
+import Basics from './BasicsCard';
+import { BASICS, BASICS_PICKS, isBasics } from './basicsTasks';
+import { START_BASICS, brushInHand } from './basicsStart';
+import { setSource, sourceOf } from '../fontlab/engine/source';
+import { metricsForScripts } from '../fontlab/engine/scripts';
 import { trail } from './trail';
 
 const NewFontWizard = lazy(() => import('./NewFontWizard'));
@@ -187,6 +192,19 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     finally { setBusy(false); }
   };
 
+  /** A new font with the first letter to draw open and the brush in hand: one press from the first page (H1). `more`: settings of the font. */
+  const justDraw = async (picks, { family = 'Untitled', more = null, letter = null } = {}) => {
+    setBusy('draw');
+    try {
+      const [{ startFont, scriptsOf }, { drawGroups, nextToDraw }] = await Promise.all([import('./startFont'), import('./drawingOrder')]);
+      const { project } = await startFont({ family, metrics: metricsForScripts(scriptsOf(picks)), picks }); const made = more ? setSource(project, { settings: { ...(sourceOf(project).settings || {}), ...more } }) : project;
+      const first = letter ? made.glyphs.findIndex(g => g.unicodes.includes(letter.codePointAt(0))) : nextToDraw(drawGroups(made))?.gid; const id = made.id || newProjectId();
+      if (first > 0) setOpenAt({ doc: id, gid: first, at: Date.now() }); await api.openProjectObject(made, { name: family, id }); setScreen(null); if (first > 0) brushInHand();
+    } catch (err) { console.error(err); toast.error(`Could not make the font: ${err?.message || err}`); } finally { setBusy(false); }
+  };
+  const openBasics = async () => { const had = (await api.refreshList()).find(p => p.name === BASICS); if (had) { await openSaved(had.id); return; } await justDraw(BASICS_PICKS, { family: BASICS, more: { basics: true }, letter: 'l' }); };
+  const askBasics = useRef(null); useEffect(() => { askBasics.current = openBasics; }); useEffect(() => { const on = () => askBasics.current?.(); window.addEventListener(START_BASICS, on); return () => window.removeEventListener(START_BASICS, on); }, []);
+
   const fallback = <div className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>;
   if (arriving && !leaving) return fallback;
   if (doc) {
@@ -194,7 +212,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     return <>
       <StudioEditor key={doc.seat || docKey} docApi={api} place={place?.doc === docKey ? place : null} openAt={openAt?.doc === doc.id ? openAt : null} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} onChrome={onChrome} darkMode={darkMode} onToggleDark={onToggleDark} />
       {leaving && <LeaveDialog leaving={leaving} />}
-      <StudioTour />
+      {isBasics(doc.project) ? <Basics project={doc.project} onOpenLetter={(ch) => { const gid = doc.project.glyphs.findIndex(g => !g.removed && g.unicodes.includes(ch.codePointAt(0))); if (gid > 0) { setOpenAt({ doc: doc.id, gid, at: Date.now() }); brushInHand(); } }} onEnd={() => api.apply(p => setSource(p, { settings: { ...(sourceOf(p).settings || {}), basics: undefined } }), 'Put the basics away', { record: false })} /> : <StudioTour />}
     </>;
   }
   const back = () => { if (!trail.back()) setScreen(null); };
@@ -216,7 +234,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     <>
       <StudioHome
         fontList={fontList} activeFontId={activeFontId} projects={projects} busy={busy} share={share}
-        onNew={() => setScreen('new')} onSample={openSample} onEditFont={(f) => openFont(f)} onOpenFiles={openFiles} onOpenProject={(id) => openSaved(id)}
+        onNew={() => setScreen('new')} onJustDraw={justDraw} onBasics={openBasics} onSample={openSample} onEditFont={(f) => openFont(f)} onOpenFiles={openFiles} onOpenProject={(id) => openSaved(id)}
         onRename={(pr) => setRenaming(pr)}
         onDuplicate={duplicate} onDownload={download} onDelete={(pr) => setAsk(pr)}
         onJoin={() => setScreen('merge')} onVariable={() => setScreen('variable')} onBatch={() => setScreen('batch')}

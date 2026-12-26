@@ -3,7 +3,10 @@ import { AlertOctagon, AlertTriangle, Info, CheckCircle2, Wand2, Eye } from 'luc
 import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { checkProject, SEVERITY_ORDER } from './engine/health';
+import { checkProject } from './engine/health';
+import { accentsToLook, inOrder, progressOf, scriptsWithLetters } from './engine/fixList';
+import { familyName } from './engine/project';
+import { bankOf } from '../studio/wordBank';
 import { charOf, panelCls } from './labUtils';
 import WebPreview from './WebPreview';
 import ConjunctCheck from './ConjunctCheck';
@@ -12,6 +15,7 @@ import { extremesText } from './engine/scripts';
 import { loadPathOps, hasOverlaps, removeOverlapsIn } from './engine/pathops';
 import { hasMasters, joinInMasters } from './engine/masters';
 
+const looked = new Map(); // font → what was found so far, while the app is open
 const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
 const TONE = {
   error: 'text-red-600 dark:text-red-400',
@@ -24,7 +28,11 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
   // looked at in a pause: the list may be a moment behind the drawing
   const [seen, setSeen] = useState(project);
   useEffect(() => { if (seen === project) return undefined; const t = setTimeout(() => setSeen(project), 350); return () => clearTimeout(t); }, [project, seen]);
-  const issues = useMemo(() => checkProject(seen, { madeHere }).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [seen, madeHere]);
+  const words = useMemo(() => scriptsWithLetters(seen).slice(0, 2).flatMap(s => bankOf(s)).slice(0, 400), [seen]);
+  const accents = useMemo(() => { const l = accentsToLook(seen); const say = [['touch', 'touch the letter'], ['far', 'stand far off it'], ['line', 'reach out of the line']].flatMap(([k, s]) => { const n = l.filter(x => x.why === k).length; return n ? [`${n} ${s}`] : []; }); return l.length ? [{ id: 'accents', severity: 'info', title: `${plural(l.length, 'accented letter')} to look at`, detail: `Built from a letter and its accent, and worth a look: ${say.join(', ')}. The others sit as they should.`, glyphs: l.map(x => x.gid) }] : []; }, [seen]);
+  const issues = useMemo(() => inOrder(seen, [...checkProject(seen, { madeHere }), ...accents], words), [seen, madeHere, words, accents]);
+  // how far one is: what was found since this font was first looked at, and what of it is solved
+  const [, again] = useState(0); const progress = useMemo(() => { const k = familyName(seen); const next = progressOf(looked.get(k), issues); looked.set(k, next); return next; }, [issues, seen]);
   const [showInfo, setShowInfo] = useState(true);
   const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
   const fixAll = () => apply((p) => recommended.reduce((acc, issue) => {
@@ -53,6 +61,13 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
         </div>
       </div>
 
+      {progress.total > 0 && (
+        <div className={cn(panelCls, 'p-4 space-y-2')} data-fix-progress>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-gray-800 dark:text-gray-100"><span className="flex-1 font-medium tabular-nums">{progress.done === progress.total ? `All ${progress.total} solved` : `${progress.done} of ${progress.total} solved`}</span>{progress.done > 0 && <button type="button" className="text-xs text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10 [@media(pointer:coarse)]:min-h-10" onClick={() => { looked.delete(familyName(seen)); again(n => n + 1); setSeen({ ...seen }); }}>Count anew</button>}</div>
+          <div className="h-2 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden" role="progressbar" aria-label="Problems solved" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}><div className="h-full rounded-full bg-emerald-600 motion-safe:transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
+          {progress.solved.length > 0 && <p className="text-xs text-gray-600 dark:text-gray-400">Solved: {progress.solved.slice(0, 6).join(' · ')}</p>}
+        </div>
+      )}
       <ul className="space-y-2">
         {shown.map(issue => {
           const Icon = ICON[issue.severity];
@@ -63,6 +78,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
                 <div className="min-w-0 flex-1 space-y-1">
                   <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{issue.title}</h3>
                   <p className="text-xs text-gray-600 dark:text-gray-400">{issue.detail}</p>
+                  {issue.seen !== null && issue.severity !== 'info' && <p className="text-xs font-medium text-gray-800 dark:text-gray-200">{issue.seen ? `A reader meets it in about ${issue.seen} of 100 words.` : 'Rare: in hardly any word of a usual text.'}</p>}
                   {issue.glyphs?.length > 0 && (
                     // characters without a shape can't be shown in the font itself
                     <p className="text-sm text-gray-800 dark:text-gray-200 break-words" style={{ fontFamily: family && issue.id !== 'empty' ? `"${family}"` : undefined }}>

@@ -68,3 +68,10 @@ export const anchorWord = (name, among = [name]) => {
   const [script, what] = cut(name); if (!script) return name;
   return among.every(n => cut(n)[0] === script) ? what : `${script.replace(/\s*\(.*\)\s*$/, '')}: ${what}`;
 };
+
+/** What a step of the history was done to, for its place in the list: "a: redraw bowl". '' when no single glyph changed. */
+export const stepWord = (before, after, at = null) => {
+  if (!before || !after || before.glyphs === after.glyphs) return ''; const changed = (i) => before.glyphs[i] !== after.glyphs[i];
+  if (at !== null && at !== undefined && changed(at)) return wordOf(after, at);
+  let one = -1; for (let i = 0; i < after.glyphs.length; i++) if (changed(i)) { if (one >= 0) return ''; one = i; } return one > 0 ? wordOf(after, one) : '';
+};
