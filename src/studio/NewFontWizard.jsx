@@ -13,6 +13,7 @@ import { familyName } from '../fontlab/engine/project';
 import { SCRIPTS, SCRIPT_BY_ID, metricsForScripts, scriptName, scriptsOfText } from '../fontlab/engine/scripts';
 import { TARGET_SETS, LANGUAGES, targetSet, largerSet, languageName } from './glyphSets';
 import { startFont, charsFor, scriptsOf, seedsFor } from './startFont';
+import { penText, startFor } from '../fontlab/engine/scriptProfiles';
 import QuickStart from './QuickStart';
 import NumberField from './NumberField';
 import BlockPicker from './BlockPicker';
@@ -171,6 +172,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   const viramaScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.virama);
   const joiningScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.model === 'arabic' || SCRIPT_BY_ID[id]?.model === 'mongolian');
   const samples = scripts.map(id => ({ id, text: SCRIPT_BY_ID[id]?.sample.split(' ').slice(0, 2).join(' ') || '' }));
+  const begins = startFor(scripts);
   if (!samples.length) samples.push({ id: 'Latn', text: kind === 'icons' ? '★ ♥' : 'Hamburg' });
 
   // what must still be chosen before the font can be made
@@ -398,6 +400,15 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
             <dt className="text-gray-500 dark:text-gray-400">{t('Name')}</dt><dd className="text-gray-800 dark:text-gray-200 truncate">{family.trim() || 'Untitled'} {style}</dd>
             <dt className="text-gray-500 dark:text-gray-400">{t('Glyphs')}</dt><dd className="text-gray-800 dark:text-gray-200">{cps.length.toLocaleString()} {t('characters')}{viramaScripts.length && clusters.trim() ? ` + ${clusters.trim().split(/\s+/).length} ${t('conjuncts')}` : ''}{joining && joiningScripts.length ? ` + ${t('joining forms')}` : ''}</dd>
           </dl>
+          {kind !== 'icons' && begins.length > 0 && (
+            <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1.5" data-start>
+              {begins.slice(0, 3).map(b => (
+                <p key={b.id} className="text-[11px] leading-relaxed text-gray-500 dark:text-gray-400" data-start-script={b.id}>
+                  <span className="text-gray-800 dark:text-gray-200">{b.name}.</span> {t('Draw first:')} <span className="text-sm text-gray-900 dark:text-white" lang={b.id} dir={RTL.has(b.id) ? 'rtl' : 'ltr'}>{b.first.slice(0, 6).join(' ')}</span>. {t('Lines:')} {b.lines.map(l => l.name).join(', ')}. {t('Usual pen:')} {penText(b.pen)}.
+                </p>
+              ))}
+            </div>
+          )}
         </aside>
       </div>
 

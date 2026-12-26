@@ -59,11 +59,12 @@ describe('script profiles', () => {
     expect(profileOf('Bali').family).toBe('stacked'); expect(profileOf('Adlm').family).toBe('joined'); expect(profileOf('Bopo').family).toBe('boxed');
   });
   it('lays the lines of a script down as font guides and takes them away again', () => {
-    const p = { upm: 1000, glyphs: [], os2: { sTypoAscender: 850, sTypoDescender: -300, sxHeight: 520, sCapHeight: 650 }, design: { settings: { scripts: ['Beng'] }, guides: [{ id: 'g1', y: 100, name: 'Mine' }] } };
+    // (where the canvas and Font info keep a font's guides: design.settings.guides, each { y, label })
+    const p = { upm: 1000, glyphs: [], os2: { sTypoAscender: 850, sTypoDescender: -300, sxHeight: 520, sCapHeight: 650 }, design: { settings: { scripts: ['Beng'], guides: [{ y: 100, label: 'Mine' }] } } };
     expect(metricsIn(p).headline).toBe(520); expect(metricsIn(p, 610).headline).toBe(610);
-    const q = withScriptGuides(p); expect(q.design.guides.map(g => [g.id, g.y])).toEqual([['g1', 100], ['script-Beng-top', 850], ['script-Beng-headline', 520], ['script-Beng-below', -225], ['script-Beng-bottom', -300]]);
-    expect(withScriptGuides(q).design.guides.length).toBe(5);
-    expect(withoutScriptGuides(q).design.guides).toEqual([{ id: 'g1', y: 100, name: 'Mine' }]); expect(withoutScriptGuides(p)).toBe(p);
+    const q = withScriptGuides(p); expect(q.design.settings.guides.map(g => [g.id, g.y, g.label])).toEqual([[undefined, 100, 'Mine'], ['script-Beng-top', 850, 'Top of the signs above'], ['script-Beng-headline', 520, 'Headline'], ['script-Beng-below', -225, 'Bottom of the signs below'], ['script-Beng-bottom', -300, 'Lowest point']]);
+    expect(withScriptGuides(q).design.settings.guides.length).toBe(5); expect(q.design.settings.scripts).toEqual(['Beng']);
+    expect(withoutScriptGuides(q).design.settings.guides).toEqual([{ y: 100, label: 'Mine' }]); expect(withoutScriptGuides(p)).toBe(p);
     expect(guidesFor(profileOf('Mong'), null, 1000).some(g => g.id.endsWith('spine'))).toBe(false);
   });
   it('says what a new font of some scripts starts from', () => {

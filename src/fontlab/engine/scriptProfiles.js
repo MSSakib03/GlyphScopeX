@@ -178,15 +178,34 @@ export const brushAngle = (angle) => (angle === null || angle === undefined ? nu
 /** A profile's pen in words: "Reed pen at about 55°". */
 export const penText = (pen) => (pen.angle === null || pen.angle === undefined ? 'A round pen: one thickness everywhere' : `A flat pen held at ${pen.approx ? 'about ' : ''}${pen.angle}°`);
 
-/** Font guides for a script's lines: { id, y, name, locked } each, with ids that tell them from guides made by hand. */
-export const guidesFor = (profile, metrics, upm) => linesOf(profile, metrics, upm).filter(l => l.id !== 'base' && l.id !== 'spine').map(l => ({ id: `script-${profile.id}-${l.id}`, y: l.y, name: l.name, locked: true }));
+/**
+ * Guides for a script's lines, as the canvas and Font info keep a font's guides: { id, y, label, locked } each, with ids
+ * that tell them from guides made by hand.
+ */
+export const guidesFor = (profile, metrics, upm) => linesOf(profile, metrics, upm).filter(l => l.id !== 'base' && l.id !== 'spine').map(l => ({ id: `script-${profile.id}-${l.id}`, y: l.y, label: l.name, locked: true }));
+const isScriptGuide = (g) => String(g?.id).startsWith('script-');
+const guidesIn = (p) => p.design?.settings?.guides || [];
+const withGuides = (p, guides) => ({ ...p, design: { ...(p.design || {}), settings: { ...(p.design?.settings || {}), guides } } });
+/** Whether the lines of a script lie in a project as guides. */
+export const hasScriptGuides = (p, id = null) => guidesIn(p).some(g => isScriptGuide(g) && (!id || String(g.id).startsWith(`script-${id}-`)));
 /** A project with its script's lines as font guides (those of an earlier call are replaced, guides made by hand stay). */
-export const withScriptGuides = (p, id = mainScriptOf(p)) => {
-  const mine = guidesFor(profileIn(p, id), metricsIn(p), p.upm); const d = p.design || {}; const kept = (d.guides || []).filter(g => !String(g.id).startsWith('script-'));
-  return { ...p, design: { ...d, guides: [...kept, ...mine] } };
+export const withScriptGuides = (p, id = mainScriptOf(p)) => withGuides(p, [...guidesIn(p).filter(g => !isScriptGuide(g)), ...guidesFor(profileIn(p, id), metricsIn(p), p.upm)]);
+// scripts whose new fonts keep only the font's own lines, as before: their flows are measured against those
+const OWN_LINES_ONLY = new Set(['Latn', 'Beng']);
+/**
+ * A new font with the lines of its script that its own lines do not show already (the top of the teeth and the
+ * bottom of the bowls in Arabic, the top of the vowels above in Thai, the bottom of the letters below in Tamil).
+ * Lines at the ascender, the x-height and the like are there under the font's own names. Design › the script's
+ * lines takes them away again or lays all of them.
+ */
+export const withStartGuides = (p, id = mainScriptOf(p)) => {
+  if (!BY_ID[id] || OWN_LINES_ONLY.has(id)) return p;
+  const m = metricsIn(p); const own = [0, m.ascender, m.descender, m.xHeight, m.capHeight, m.headline, ...(profileOf(id).family === 'boxed' ? [p.upm * 0.88, -p.upm * 0.12, p.upm * 0.835, -p.upm * 0.075] : [])];
+  const mine = guidesFor(profileIn(p, id), m, p.upm).filter(g => !own.some(v => Math.abs(v - g.y) < p.upm * 0.012));
+  return mine.length ? withGuides(p, [...guidesIn(p).filter(g => !isScriptGuide(g)), ...mine]) : p;
 };
 /** The same project without them. */
-export const withoutScriptGuides = (p) => (p.design?.guides?.some(g => String(g.id).startsWith('script-')) ? { ...p, design: { ...p.design, guides: p.design.guides.filter(g => !String(g.id).startsWith('script-')) } } : p);
+export const withoutScriptGuides = (p) => (hasScriptGuides(p) ? withGuides(p, guidesIn(p).filter(g => !isScriptGuide(g))) : p);
 
 /** The letters to draw first in a script, as characters. */
 export const controlLetters = (id) => [...(BY_ID[id]?.first || (SCRIPT_BY_ID[id]?.space || []).join(''))];

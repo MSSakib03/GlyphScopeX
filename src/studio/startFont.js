@@ -8,7 +8,8 @@ import { putGlyph, setNames } from '../fontlab/engine/edits';
 import { setSource, sourceOf } from '../fontlab/engine/source';
 import { importSvgSet, planLigatures, makeLigatures, kindOf, COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { makeJoiningForms } from '../fontlab/engine/joining';
-import { SCRIPT_BY_ID, CLUSTER_SEEDS } from '../fontlab/engine/scripts';
+import { SCRIPT_BY_ID, CLUSTER_SEEDS, mainScriptOf } from '../fontlab/engine/scripts';
+import { withStartGuides } from '../fontlab/engine/scriptProfiles';
 import { targetSet, linkNukta } from './glyphSets';
 import { makeConjuncts, lettersOf } from '../fontlab/engine/conjunctBuilder';
 import { viramaOf, makeClusterForms } from '../fontlab/engine/conjuncts';
@@ -71,5 +72,7 @@ export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 
   if (forms) notes.push(plural(forms, 'half or below form'));
   const marked = scriptsWithMarks(p);
   if (marked.length) p = placeMarks(p, marked).project;
+  // the lines of its script that the font's own lines do not show, as guides on the canvas
+  if (kind !== 'icons' && scripts.length) { const before = sourceOf(p).settings?.guides?.length || 0; p = withStartGuides(p); const laid = (sourceOf(p).settings?.guides?.length || 0) - before; if (laid) notes.push(`${plural(laid, 'guide')} for the lines of ${SCRIPT_BY_ID[mainScriptOf(p)]?.name || 'the script'}`); }
   return { project: p, notes };
 };
