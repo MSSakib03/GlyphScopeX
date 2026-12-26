@@ -359,4 +359,6 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 @media (pointer: coarse) and (min-height: 481px) {
   .touch-40 button, .touch-40 [role="tab"], .touch-40 select { min-width: 40px; min-height: 40px; }
   .touch-40 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 40px; }
+  /* a tablet's wrapping bar: 32 px, so that its rows do not cover the letter */
+  .touch-32 :is(button, select):is(.h-6, .h-7), .touch-32 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 32px; }
 }

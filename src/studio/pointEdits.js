@@ -7,7 +7,7 @@ import { deletePoints, explicitImplied, keyOf, parseKey } from '../fontlab/edito
 import { setPointType } from '../fontlab/engine/drawTools';
 import { harmonize, balance, cleanUp, addExtrema } from '../fontlab/engine/contourOps';
 import { addPoint, deletePoint, dragSegment, nearestOnContour, setPointKind } from '../fontlab/engine/penOps';
-import { nudgeTension, smoothIt, tidy, tensionsOf } from '../fontlab/engine/curveOps';
+import { curveProblems, fixProblem, nudgeTension, smoothIt, tensionOf, tidy, tensionsOf } from '../fontlab/engine/curveOps';
 import { nearestT, piecesOf } from '../fontlab/engine/curveMath';
 
 /** Whether a contour is made of lines and cubic curves only (what the pen's helpers work on as it is). */
@@ -74,6 +74,49 @@ export const setKindOf = (contours, sel, smooth) => {
   });
   return out;
 };
+
+/**
+ * The curves the chosen points and handles belong to, each with the line between its two handles: [{ ci, i, P, a, b, mid, percent }].
+ * `percent`: how far the handles reach towards the place where they would meet, the two together (55 is a circle, more is squarer).
+ */
+export const tensionLines = (contours, sel, { most = 4, set = null } = {}) => {
+  if (!sel?.size) return [];
+  const out = [];
+  picked(sel).forEach((mine, ci) => {
+    const c = contours[ci]; if (!c || (set && !set.has(ci)) || !cubicOnly(c)) return; const n = c.length;
+    piecesOf(c, true).forEach((s) => {
+      if (s.line || ![0, 1, 2, 3].some(j => mine.includes((s.i + j) % n))) return;
+      const T = tensionOf(s.P); if (!T || T.t1 > 1.2 || T.t2 > 1.2) return;
+      out.push({ ci, i: s.i, P: s.P, a: s.P[1], b: s.P[2], mid: { x: (s.P[1].x + s.P[2].x) / 2, y: (s.P[1].y + s.P[2].y) / 2 }, percent: Math.round((T.t1 + T.t2) * 50) });
+    });
+  });
+  return out.length > most ? [] : out; // (many at once would hide the letter)
+};
+/**
+ * A curve made rounder or squarer by its handle line: `line` as `tensionLines` gave it, pulled from `from` to `to`.
+ * The handles keep their directions and stay in proportion, so a smooth point stays smooth. @returns {contours | null}
+ */
+export const pullTension = (contours, line, from, to) => {
+  const c = contours[line.ci]; const [A, , , D] = line.P; const T = tensionOf(line.P); if (!c || !T) return null;
+  const mx = T.x - (A.x + D.x) / 2; const my = T.y - (A.y + D.y) / 2; const long = mx * mx + my * my; if (long < 1) return null;
+  const was = (T.t1 + T.t2) / 2; const now = was + ((to.x - from.x) * mx + (to.y - from.y) * my) / long;
+  const f = Math.max(0.1 / was, Math.min(1 / Math.max(T.t1, T.t2), now / was)); if (!(f > 0)) return null;
+  const n = c.length; const at = (p, end, k) => ({ ...p, x: Math.round(end.x + (T.x - end.x) * k), y: Math.round(end.y + (T.y - end.y) * k) });
+  const next = c.slice(); next[(line.i + 1) % n] = at(c[(line.i + 1) % n], A, T.t1 * f); next[(line.i + 2) % n] = at(c[(line.i + 2) % n], D, T.t2 * f);
+  return one(contours, line.ci, next);
+};
+
+/**
+ * The weak spots of the whole letter, the worst of each shape first: { spots: [{ ci, kind, label, at, i, fix }] (at most `most`), all: how many }.
+ */
+export const weakSpots = (contours, { most = 3, upm = 1000, set = null } = {}) => {
+  const by = contours.map((c, ci) => (c.length > 2 && (!set || set.has(ci)) && cubicOnly(c) ? curveProblems(c, { most: Infinity, upm }).map(q => ({ ...q, ci })) : []));
+  const spots = []; const deep = Math.max(0, ...by.map(l => l.length));
+  for (let k = 0; k < deep && spots.length < most; k++) by.forEach((l) => { if (l[k] && spots.length < most) spots.push(l[k]); });
+  return { spots, all: by.reduce((a, l) => a + l.length, 0) };
+};
+/** One weak spot mended. @returns {contours | null}  null when nothing could be changed */
+export const mendSpot = (contours, spot) => { const c = contours[spot.ci]; const next = c && fixProblem(c, spot); return next && next !== c && next.length > 2 && JSON.stringify(next) !== JSON.stringify(c) ? one(contours, spot.ci, next) : null; };
 
 /** A stretch pulled by a place on it (the contour as it was when the drag began, the whole way since). @returns {contours | null} */
 export const bendStretch = (contours, ci, i, t, dx, dy) => {

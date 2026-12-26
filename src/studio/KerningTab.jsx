@@ -25,6 +25,7 @@ import KernProposals from './KernProposals';
 import { examplesOf, searchWord } from './glyphWords';
 import { classesBySide, exceptionTo, keepProposal, keepRow, keptProposal, pairsToCheck, proposalNote, proposalSig, proposalsFor, show, withoutGroups, wordGlyphs } from './kernPairs';
 import { sheetLetters } from './toolHelpers';
+import PageWhat from './PageWhat';
 
 const ROW = 44; // height of a row of the list: only the rows in view are drawn
 const LIST_MOST = 1e6; // of the font's own pairs: more would fill the memory
@@ -53,11 +54,11 @@ const pairRtl = (p, l, r) => {
 const PairRow = ({ project, row, i, on, ids, value, frame, chars, members, except, onPick, onValue, onShow, onRemove }) => (
   <tr id={`kp-${row.key}`} aria-rowindex={i + 1} style={{ height: ROW }} onClick={() => onPick(row)} aria-selected={on} className={cn('border-t border-gray-100 dark:border-gray-800 cursor-pointer', on ? 'bg-brand-50 dark:bg-brand-950/50' : 'hover:bg-gray-50 dark:hover:bg-gray-900')}>
     <td className="px-3 py-0.5">{ids && <button type="button" onClick={() => onPick(row)} aria-pressed={on} aria-label={`Show ${show(row.left)} ${show(row.right)} large`} className="block rounded"><PairDrawing project={project} {...ids} value={value} frame={frame} className="h-9 w-16 text-gray-900 dark:text-gray-100" /></button>}</td>
-    {[row.left, row.right].map((n, k) => <td key={k} className={cn('px-3 py-1 truncate whitespace-nowrap max-w-[10rem]', n.startsWith('@') ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{chars[k] && <span className="mr-2 text-sm">{chars[k]}</span>}<span className={cn(chars[k] && 'text-[11px] text-gray-500 dark:text-gray-400')}>{show(n)}</span>{members[k] && <span className="ml-2 text-[11px] text-gray-500 dark:text-gray-400" title={members[k]}>{members[k]}</span>}{k === 1 && except && <span className="ml-2 px-1.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-[10px] font-medium text-amber-800 dark:text-amber-300" title={`An exception to ${except}`}>exception</span>}</td>)}
+    {[row.left, row.right].map((n, k) => <td key={k} className={cn('px-3 py-1 truncate whitespace-nowrap max-w-[10rem]', n.startsWith('@') ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{chars[k] && <span className="mr-2 text-sm">{chars[k]}</span>}<span className={cn(chars[k] && 'text-[11px] text-gray-600 dark:text-gray-400')}>{show(n)}</span>{members[k] && <span className="ml-2 text-[11px] text-gray-500 dark:text-gray-400" title={members[k]}>{members[k]}</span>}{k === 1 && except && <span className="ml-2 px-1.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-[10px] font-medium text-amber-800 dark:text-amber-300" title={`An exception to ${except}`}>exception</span>}</td>)}
     <td className="px-3 py-1"><NumberField value={value} min={-32768} max={32767} onChange={(v) => onValue(row, v)} ariaLabel={`Kerning ${show(row.left)} ${show(row.right)}`} inputClassName="min-w-[4.5rem]" /></td>
     <td className="px-2 py-1 text-right whitespace-nowrap">
-      <button type="button" title="Show in a text tab" aria-label="Show in a text tab" onClick={() => onShow(row)} className="p-1 max-md:p-3 [@media(pointer:coarse)]:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"><Eye size={14} /></button>
-      {!row.own && <button type="button" title="Remove the pair" aria-label="Remove the pair" onClick={() => onRemove(row.key)} className="p-1 max-md:p-3 [@media(pointer:coarse)]:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"><Trash2 size={14} /></button>}
+      <button type="button" title="Show in a text tab" aria-label="Show in a text tab" onClick={() => onShow(row)} className="p-1.5 max-md:p-3 [@media(pointer:coarse)]:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"><Eye size={14} /></button>
+      {!row.own && <button type="button" title="Remove the pair" aria-label="Remove the pair" onClick={() => onRemove(row.key)} className="p-1.5 max-md:p-3 [@media(pointer:coarse)]:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"><Trash2 size={14} /></button>}
     </td>
   </tr>
 );
@@ -318,9 +319,9 @@ const KerningTab = (props) => {
   const wait = <div className="p-6 text-sm text-gray-500 dark:text-gray-400" aria-busy="true">{VIEWS.find(v => v[0] === view)?.[1]}…</div>;
   return (
     <div className="h-full min-h-0 flex flex-col">
-      <div role="tablist" aria-label="Spacing views" className="shrink-0 flex items-center gap-1 px-3 pt-2 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar">
+      <div className="shrink-0 flex items-center gap-1 px-3 pt-2 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar"><div role="tablist" aria-label="Spacing views" className="flex items-center gap-1">
         {VIEWS.map(([id, name, hint]) => <button key={id} type="button" role="tab" aria-selected={view === id} title={hint} onClick={() => pick(id)} className={cn('h-9 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 -mb-px border-b-2 text-xs font-medium whitespace-nowrap', view === id ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{name}</button>)}
-      </div>
+      </div><PageWhat page="kerning" side="right" className="ml-auto shrink-0 mb-1" /></div>
       <div className="flex-1 min-h-0">
         {!later ? wait : view === 'sides' ? <Suspense fallback={wait}><SidesPage project={props.project} apply={props.apply} onOpenGlyph={props.onOpenGlyph} /></Suspense> : view === 'hits' ? <Suspense fallback={wait}><CollisionsPage project={props.project} buffer={props.compiled?.buffer || null} texts={props.texts} onKernPair={kernPair} onShowText={props.onShowPair} /></Suspense> : <PairsView key={start.n} start={start.q} {...props} />}
       </div>

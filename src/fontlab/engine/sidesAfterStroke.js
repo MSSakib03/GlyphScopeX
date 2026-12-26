@@ -12,6 +12,9 @@
 //   with no such letter yet, or for that letter itself, a side gets the script's usual white
 //     (`letterSides`), and the proposal says so, to be made again when there is more to measure against.
 //
+// A sign of a script written in squares (Chinese characters, kana, Hangul, Bopomofo) is as wide as its square whatever its
+// ink is: nothing is proposed for it, its width stays, and the ink stays where the hand put it in the square (`keepsSquare`).
+//
 // Nothing is proposed for a combining mark, for a letter whose sides were set by hand
 // (`meta.sidesBy === 'hand'`: `sidesByHand` sets it) or by a link ("=H": meta.metrics), or without ink.
 
@@ -23,6 +26,7 @@ import { letterSides } from './pictureFit';
 import { headlineBand, LINED } from './headline';
 import { inkSpans } from './stems';
 import { scriptOf } from './scripts';
+import { profileOf } from './scriptProfiles';
 
 const r = Math.round;
 /** The least white a measured side gets, as a share of the em: no proposal makes a side negative. */
@@ -32,6 +36,12 @@ const linked = (g) => { const m = metaOf(g).metrics; return !!m && ['lsb', 'rsb'
 export const sidesSetByHand = (g) => metaOf(g).sidesBy === 'hand' || linked(g);
 /** Mark glyphs as spaced by hand (after the sides were typed or dragged), or take the mark off again. */
 export const sidesByHand = (p, gids, by = true) => setMeta(p, gids, { sidesBy: by ? 'hand' : undefined });
+
+/**
+ * Whether a glyph is a sign of a script written in squares, which keeps the width of its square: Chinese characters, kana,
+ * Hangul and Bopomofo. The half-width forms (U+FF61 to U+FFDC) are not: they are spaced like letters.
+ */
+export const keepsSquare = (g) => { const cp = g?.unicodes?.[0]; return cp !== undefined && !(cp >= 0xFF61 && cp <= 0xFFDC) && profileOf(scriptOf(cp)).family === 'boxed'; };
 
 /** Where the headline of a lined letter touches the edges of its ink: { left, right }, or null when the glyph is no such letter or has no headline to be seen. */
 export const headlineSides = (p, gid) => {
@@ -68,7 +78,7 @@ export const headlineSides = (p, gid) => {
  *   and will be measured once a reference letter exists
  */
 export const proposeSides = (p, gid) => {
-  const g = p.glyphs[gid]; if (!g || g.removed || sidesSetByHand(g)) return null;
+  const g = p.glyphs[gid]; if (!g || g.removed || sidesSetByHand(g) || keepsSquare(g)) return null;
   const b = inkBounds(p, gid); if (!b) return null;
   const cp = g.unicodes?.[0];
   // by the shape, where there is a letter to measure against (marks and the like are not spaced: nothing is proposed for them)
@@ -129,6 +139,7 @@ export const sidesSaid = (p, gid, proposal) => {
  *   state  'empty' nothing drawn · 'mark' a combining mark, which has no sides · 'linked' they follow another glyph ·
  *          'hand' typed or dragged · 'proposed' set by a proposal when the letter was left ·
  *          'made' it came with the font (.notdef, the dotted circle) ·
+ *          'square' a sign of a script written in squares: its width is the square's, whatever the ink ·
  *          'model' drawn, but the sides are still what the pale letter's width left: nobody set them
  *   lsb, rsb  as they are now; negative: one of them is below 0 (ink reaches out of the width)
  *   note   a sentence for the screen when there is something to say, else ''
@@ -141,7 +152,7 @@ export const sidesState = (p, gid) => {
   if (g.advance <= 0 || (cp !== undefined && /\p{M}/u.test(String.fromCodePoint(cp)))) return { state: 'mark', lsb, rsb, negative: false, note: '' };
   // (the two glyphs every new font comes with are nobody's letters)
   if (g.name === '.notdef' || cp === 0x25CC) return { state: 'made', lsb, rsb, negative: false, note: '' };
-  const by = metaOf(g).sidesBy; const state = linked(g) ? 'linked' : by === 'hand' ? 'hand' : by === 'proposal' ? 'proposed' : 'model';
+  const by = metaOf(g).sidesBy; const state = linked(g) ? 'linked' : by === 'hand' ? 'hand' : by === 'proposal' ? 'proposed' : keepsSquare(g) ? 'square' : 'model';
   const negative = lsb < 0 || rsb < 0;
   const note = state === 'model' ? `Sides not set yet (${lsb} · ${rsb}): they are what the pale letter left${negative ? ', and the ink reaches out of its width' : ''}`
     : negative && state !== 'linked' ? `A side is below 0 (${lsb} · ${rsb}): the ink reaches out of its width` : '';

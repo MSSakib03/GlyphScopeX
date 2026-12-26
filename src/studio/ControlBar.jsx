@@ -21,7 +21,7 @@ import { TAPERS, taperedBrush, taperOf } from '../fontlab/engine/strokeEnds';
 import { keyText, showKeys } from './commands';
 import { IconBtn } from './ui';
 import ViewList from './ViewList';
-import { VIEW_AIDS, aidOn, usualOn } from './viewAids';
+import { aidOn, stripAids, stripFit } from './viewAids';
 import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
 import { setPointType } from '../fontlab/engine/drawTools';
@@ -93,7 +93,7 @@ const OriginPicker = ({ value, onChange }) => {
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
-const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null }) => {
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null, room = 800, readings = {} }) => {
   const t = useT();
   // the bar has as many rows as it needs: what floats under it is told where it ends
   const barRef = useRef(null);
@@ -249,8 +249,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       </>
     );
   }
-  else if (tool === 'rapid') left = rapid?.points ? <Drawing phone={phone} n={rapid.points} {...rapid} hint="Click: corner · Alt-click: smooth point" /> : <Hint>{t('Click corners, Alt-click smooth points; the curves are worked out for you.')}</Hint>;
-  else if (tool === 'ruler') left = rulers && <RulerBar key={rulers.pick || 'none'} {...rulers} upm={project.upm} aids={aids} onAids={onAids} />;
+  else if (tool === 'rapid') left = rapid?.points ? <Drawing phone={phone} n={rapid.points} {...rapid} hint={phone ? 'Tap: corner · Tap the same point again: smooth' : 'Click: corner · Alt-click: smooth point'} /> : <Hint>{t(phone ? 'Tap corners; a second tap on a point makes it smooth.' : 'Click corners, Alt-click smooth points; the curves are worked out for you.')}</Hint>;
+  else if (tool === 'ruler') left = rulers && <RulerBar key={rulers.pick || 'none'} {...rulers} upm={project.upm} aids={aids} onAids={onAids} phone={oneRow} />;
   else if (tool === 'pencil') {
     const line = tab.pencilWay === 'line';
     left = (
@@ -286,7 +286,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       </>
     );
   } else if (tool === 'stroke') {
-    const it = strokes?.picked; const doing = tab.strokeDo === 'thick' || tab.strokeDo === 'thin' ? tab.strokeDo : 'bend';
+    const it = strokes?.picked; const smoothStep = project.upm * 0.006; const doing = tab.strokeDo === 'thick' || tab.strokeDo === 'thin' ? tab.strokeDo : 'bend';
     const what = <Choice label="What a drag on a stroke does" value={doing} onChange={v => set({ strokeDo: v })} options={[['bend', 'Bend', 'Drag a stroke to move it, a dot to bend it'], ['thick', 'Thicken', 'Rub along a stroke to make it thicker there. Hold Alt to make it thinner.'], ['thin', 'Thin', 'Rub along a stroke to make it thinner there. Hold Alt to make it thicker.']]} />;
     left = it ? (
       <>
@@ -295,6 +295,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <Num label={t('Width')} value={it.size} min={2} max={2000} onChange={v => strokes.onChange({ size: v })} />
         {widthSpan(it).mixed && <span data-width-span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400 shrink-0" title={t('The stroke’s thinnest and thickest place: its width was set by hand along the line')}>{widthSpan(it).text}</span>}
         {!oneRow && <input type="range" min={10} max={Math.round(project.upm * 0.25)} value={Math.min(project.upm * 0.25, it.size)} onChange={(e) => strokes.onChange({ size: Number(e.target.value) })} aria-label={t('Stroke width')} className="w-24 shrink-0 accent-brand-600" />}
+        <label data-stroke-smooth className="flex items-center gap-1.5 shrink-0 text-[11px] text-gray-500 dark:text-gray-400" title={t('How much of the hand’s shake is taken out of this stroke. At 0 it is as the hand drew it, and you can always come back to that.')}>{t('Smooth')}
+          <input type="range" min={0} max={20} value={Math.min(20, Math.round((it.steady || 0) / smoothStep))} onChange={(e) => strokes.onChange({ steady: Number(e.target.value) * smoothStep })} className="w-20 accent-brand-600" /></label>
         <span data-stroke-ends role="group" aria-label={t('Ends')} className="flex items-center shrink-0">
           <span className="text-[11px] text-gray-500 dark:text-gray-400 shrink-0 mr-1">{t('Ends')}</span>
           {TAPERS.map(p => <button key={p.id} type="button" data-taper={p.id} aria-pressed={taperOf(it.brush) === p.id} title={t(p.about)} onClick={() => strokes.onChange({ brush: taperedBrush(it.brush, p.id) })} className={cn('h-7 max-md:h-10 px-1.5 rounded-md text-[11px] font-medium shrink-0 whitespace-nowrap', taperOf(it.brush) === p.id ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>{t(p.name)}</button>)}
@@ -324,25 +326,27 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   }
   else if ((tool === 'rect' || tool === 'ellipse' || tool === 'polygon') && shape?.picked) {
     // the shape in hand: its numbers, what it makes with the rest of the drawing, and the way out of being a shape
-    const it = shape.picked; const names = { rect: it.r ? 'Rounded rectangle' : 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', star: 'Star' };
+    const it = shape.picked; const names = { rect: it.r ? 'Rounded rectangle' : 'Rectangle', ellipse: 'Ellipse', ring: 'Ring', polygon: 'Polygon', star: 'Star' };
     const boolIcons = { union: SquaresUnite, difference: SquaresSubtract, intersect: SquaresIntersect };
     left = (
       <>
         <span data-shape-name className="text-[11px] font-medium text-gray-700 dark:text-gray-200 shrink-0">{t(names[it.kind] || 'Shape')}</span>
         <Num label={t('W')} value={Math.round(it.w)} min={1} max={20000} onChange={v => shape.onChange({ w: v })} title={t('Width')} />
         <Num label={t('H')} value={Math.round(it.h)} min={1} max={20000} onChange={v => shape.onChange({ h: v })} title={t('Height')} />
-        {it.kind !== 'ellipse' && <Num label={t('Corner radius')} value={Math.round(it.r || 0)} min={0} max={Math.floor(Math.min(it.w, it.h) / 2)} onChange={v => shape.onChange({ r: v })} />}
+        {it.kind === 'ring' && <Num label={t('Thickness')} value={Math.round(it.thickness)} min={1} max={Math.max(1, Math.floor(Math.min(it.w, it.h) / 2) - 1)} onChange={v => shape.onChange({ thickness: v })} />}
+        {it.kind !== 'ellipse' && it.kind !== 'ring' && <Num label={t('Corner radius')} value={Math.round(it.r || 0)} min={0} max={Math.floor(Math.min(it.w, it.h) / 2)} onChange={v => shape.onChange({ r: v })} />}
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Sides')} value={it.sides} min={3} max={64} onChange={v => shape.onChange({ sides: v })} />}
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Inset')} value={it.kind === 'star' ? Math.round(it.inner * 100) : 0} min={0} max={95} suffix="%" title={t('How far in the inner corners of a star lie (0 for a polygon)')} onChange={v => shape.onChange(v > 0 ? { kind: 'star', inner: v / 100 } : { kind: 'polygon' })} />}
         <Num label={t('Turn')} value={Math.round(it.turn > 180 ? it.turn - 360 : it.turn)} min={-180} max={180} suffix="°" onChange={v => shape.onChange({ turn: v })} />
         <Sep />
-        {SHAPE_BOOLS.map(([op, label, about]) => <TextBtn key={op} icon={boolIcons[op]} data-shape-bool={op} title={`${t(label)}: ${t(about)}`} onClick={() => shape.onBool(op, label)} onPointerEnter={(e) => { if (e.pointerType === 'mouse') shape.onBool(op, label, true); }} onPointerLeave={() => shape.onBool(null, '', true)} onFocus={() => shape.onBool(op, label, true)} onBlur={() => shape.onBool(null, '', true)} aria-label={t(label)}><span className={oneRow ? undefined : 'max-xl:sr-only'}>{t(label)}</span></TextBtn>)}
+        {it.kind !== 'ring' && SHAPE_BOOLS.map(([op, label, about]) => <TextBtn key={op} icon={boolIcons[op]} data-shape-bool={op} title={`${t(label)}: ${t(about)}`} onClick={() => shape.onBool(op, label)} onPointerEnter={(e) => { if (e.pointerType === 'mouse') shape.onBool(op, label, true); }} onPointerLeave={() => shape.onBool(null, '', true)} onFocus={() => shape.onBool(op, label, true)} onBlur={() => shape.onBool(null, '', true)} aria-label={t(label)}><span className={oneRow ? undefined : 'max-xl:sr-only'}>{t(label)}</span></TextBtn>)}
         <Sep />
         <TextBtn icon={Spline} data-shape-plain onClick={shape.onPlain} title={t('The shape becomes ordinary points; its numbers here go')}>{t('Make it plain points')}</TextBtn>
       </>
     );
   } else if (tool === 'rect') left = <><Num label={t('Corner radius')} value={tab.radius || 0} min={0} max={2000} onChange={v => set({ radius: v })} /><Hint>{t(shape?.live ? 'Drag a rectangle; Shift for a square, Alt from the centre. Click a shape to change it again.' : 'Drag a rectangle; Shift for a square, Alt from the centre.')}</Hint></>;
-  else if (tool === 'ellipse') left = <Hint>{t(shape?.live ? 'Drag an ellipse; Shift for a circle, Alt from the centre. Click a shape to change it again.' : 'Drag an ellipse; Shift for a circle, Alt from the centre.')}</Hint>;
+  else if (tool === 'ellipse') left = <><label data-ring className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300 shrink-0" title={t('An ellipse with its hole, as an o has')}><input type="checkbox" checked={!!tab.ring} onChange={(e) => set({ ring: e.target.checked })} className="accent-brand-600" />{t('Ring')}</label>
+    {tab.ring && <Num label={t('Thickness')} value={shape?.ringWide} min={1} max={2000} title={t('A tenth more than the usual stem, unless you set it: a round side as thick as a stem looks thinner')} onChange={v => set({ ringWide: v })} />}<Hint>{t(shape?.live ? 'Drag an ellipse; Shift for a circle, Alt from the centre. Click a shape to change it again.' : 'Drag an ellipse; Shift for a circle, Alt from the centre.')}</Hint></>;
   else if (tool === 'polygon') {
     left = (
       <>
@@ -390,16 +394,23 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     left = <Hint>{t('Click a contour or drag around points to select them. Drop a picture here to trace it.')}</Hint>;
   }
 
-  // the everyday switches stand beside the canvas (one that was switched by hand stays in sight); the last button
-  // opens the whole list by name, the same one as under View in the toolbar (viewAids.js). A phone has only that button
-  const everyday = ['fill', 'points', 'rulers', 'ghost'];
-  const inSight = phone ? [] : VIEW_AIDS.filter(a => everyday.includes(a.key) || aidOn(a, display, tool) !== usualOn(a, tool));
+  // every aid stands beside the canvas as an icon, always at its place; the pointer over one says its name (viewAids.js).
+  // A phone has one button there, which opens the list by name: the same one as under View in the toolbar
+  const [everyday, checks] = stripAids(); const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse) and (min-height: 481px)').matches;
+  const strip = stripFit(room, everyday.length + checks.length, coarse); const two = !phone && !low && strip.columns === 2;
+  const aidBtn = (a) => { const on = aidOn(a, display, tool); const name = `${t(a.name)}${on && readings[a.key] ? `: ${readings[a.key]}` : ''}`; const AidIcon = a.icon; return (
+    <button key={a.key} type="button" data-aid={a.key} aria-pressed={on} aria-label={name} onClick={() => onDisplay(a.key, !on)} style={{ height: strip.size }}
+      className={cn('group/aid relative w-7 shrink-0 flex items-center justify-center rounded-md', on ? 'bg-brand-100 text-brand-800 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
+      <AidIcon size={14} />
+      <span aria-hidden className="hidden [@media(hover:hover)]:group-hover/aid:block group-focus-visible/aid:block absolute right-full mr-2 px-2 py-1 rounded-md bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-[11px] font-medium whitespace-nowrap pointer-events-none">{name}</span>
+    </button>
+  ); };
   const card = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 shadow-md backdrop-blur-sm';
   return (
     <>
       {left && (
-        <div className={cn('absolute bottom-2 z-20 flex flex-col items-start gap-1 pointer-events-none', low ? 'top-1 left-1 right-1' : 'top-6 left-7 right-12')}>
-          <div ref={barRef} className={cn(oneRow && 'touch-40' /* (in one row a finger gets 40 px; where the options wrap they stay compact, or four rows cover the letter) */, 'pointer-events-auto shrink-0 flex items-center min-h-9 min-w-0 max-w-full', card, oneRow && '!bg-white dark:!bg-gray-900')}>
+        <div className={cn('absolute bottom-2 z-20 flex flex-col items-start gap-1 pointer-events-none', low ? 'top-1 left-1 right-1' : two ? 'top-6 left-7 right-24' : 'top-6 left-7 right-12')}>
+          <div ref={barRef} className={cn(oneRow ? 'touch-40' : 'touch-32' /* (in one row a finger gets 40 px; where the options wrap they are lower, or four rows cover the letter) */, 'pointer-events-auto shrink-0 flex items-center min-h-9 min-w-0 max-w-full', card, oneRow && '!bg-white dark:!bg-gray-900')}>
             {more.includes('l') && <button type="button" onClick={() => turnTo(-1)} aria-label={t('Options before these')} className="shrink-0 w-7 h-9 flex items-center justify-center border-r border-gray-200 dark:border-gray-700 text-brand-700 dark:text-brand-300"><ChevronLeft size={16} /></button>}
             {/* one row to push aside on a phone, where five would cover the letter */}
             <div ref={rowRef} onScroll={seeMore} className={cn('flex-1 min-w-0 flex items-center gap-x-1.5 gap-y-1 px-2 py-1', oneRow ? 'overflow-x-auto overflow-y-hidden no-scrollbar touch-pan-x' : 'flex-wrap')} role="toolbar" aria-label={t('Tool options')}>{!phone && <Siblings tool={tool} onTool={onTool} />}{left}{phone && !pen?.drawing && !rapid?.points && <Siblings tool={tool} onTool={onTool} />}{onWays && !rapid?.points && <TextBtn icon={Shapes} onClick={onWays} title={t('Choose another way to draw this glyph')}>{t('Ways to draw')}</TextBtn>}</div>
@@ -410,11 +421,13 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
           {tool === 'brush' && brushOpen && <BrushPanel script={penScript(project.design?.settings?.scripts)} glyphNames={glyphNames} shapeOf={shapeOf} open={brushOpen} sheet={oneRow} brush={brush} size={size} upm={project.upm} onSize={(v) => set({ brush: v })} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onClose={() => setBrushOpen(null)} />}
         </div>
       )}
-      <div className={cn('touch-40 absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-0.5 p-0.5', low && 'hidden' /* no room; the switches stay as they are */, card)} role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>
-        {inSight.map((a) => { const on = aidOn(a, display, tool); return <IconBtn key={a.key} icon={a.icon} label={a.name} active={on} onClick={() => onDisplay(a.key, !on)} className="w-7 h-7" size={14} />; })}
-        <IconBtn icon={Eye} label="Show and hide: every aid by name" active={viewOpen} aria-haspopup="dialog" aria-expanded={viewOpen} data-view-all onPointerDown={(e) => e.stopPropagation()} onClick={() => setViewOpen(v => !v)} className="w-7 h-7" size={14} />
+      <div className={cn('touch-40 absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center p-0.5', low && 'hidden' /* no room; the switches stay as they are */, card)} data-aid-strip role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>
+        {!phone && (two
+          ? <div className="grid grid-cols-2">{[...everyday, ...checks].map(aidBtn)}</div>
+          : <>{everyday.map(aidBtn)}<span aria-hidden className="w-5 h-px my-0.5 bg-gray-200 dark:bg-gray-700" />{checks.map(aidBtn)}</>)}
+        {phone && <IconBtn icon={Eye} label="Show and hide: every aid by name" active={viewOpen} aria-haspopup="dialog" aria-expanded={viewOpen} data-view-all onPointerDown={(e) => e.stopPropagation()} onClick={() => setViewOpen(v => !v)} className="w-7 h-7" size={14} />}
       </div>
-      {viewOpen && !low && <div role="dialog" aria-label={t('What the canvas shows')} data-view-pop onPointerDown={(e) => e.stopPropagation()} className={cn('absolute right-12 top-1 bottom-1 z-30 my-auto h-fit max-h-[calc(100%-0.5rem)] w-[min(22rem,calc(100%-3.5rem))] overflow-y-auto overscroll-contain py-1', card, '!bg-white dark:!bg-gray-900')}><ViewList display={display} tool={tool} onDisplay={onDisplay} /></div>}
+      {viewOpen && phone && !low && <div role="dialog" aria-label={t('What the canvas shows')} data-view-pop onPointerDown={(e) => e.stopPropagation()} className={cn('absolute right-12 top-1 bottom-1 z-30 my-auto h-fit max-h-[calc(100%-0.5rem)] w-[min(22rem,calc(100%-3.5rem))] overflow-y-auto overscroll-contain py-1', card, '!bg-white dark:!bg-gray-900')}><ViewList display={display} tool={tool} onDisplay={onDisplay} /></div>}
     </>
   );
 };

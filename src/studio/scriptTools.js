@@ -19,6 +19,7 @@ export const FORM_PAGES = [
   { id: 'clusters', label: 'Conjunct forms', hint: 'Half, below, reph and others', when: (p, id) => !!SCRIPT_BY_ID[id]?.virama },
   { id: 'syllables', label: 'Syllables', hint: 'Hangul built from jamo', when: (p, id) => id === 'Hang' },
   { id: 'compose', label: 'Characters from parts', hint: '明 = ⿰日月', when: (p, id) => id === 'Hani' },
+  { id: 'square', label: 'The square and strokes', hint: 'Guides for the square, and how many strokes', when: (p, id) => CJK.has(id) },
   { id: 'vertical', label: 'Vertical forms', hint: 'Marks and small kana for vertical lines', when: (p, id) => CJK.has(id) || id === 'Hang' },
   { id: 'ligatures', label: 'Ligatures', hint: 'Letters written as one', when: (p, id) => id !== 'Hang' && !CJK.has(id) },
   { id: 'marks', label: 'Places for marks', hint: 'Where vowel signs and accents sit', when: (p, id) => id !== 'Hang' && !CJK.has(id) },

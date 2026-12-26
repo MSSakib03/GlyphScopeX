@@ -93,20 +93,25 @@ const num = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!m
  * The options of the Rulers tool. `onChange(list, label, merge)` puts the font's rulers in place of those there are.
  * @param {{ list: object[], pick: string|null, onPick: Function, onChange: Function, place: {x:number,y:number}, upm: number, taken: Function|null }} o
  */
-export const RulerBar = ({ letter = '', list, pick, onPick, onChange, place, upm, taken, aids, onAids, lay = [], onLay = null }) => {
+export const RulerBar = ({ letter = '', list, pick, onPick, onChange, place, upm, taken, aids, onAids, lay = [], onLay = null, phone = false }) => {
   const t = useT(); const [own, setOwn] = useState(listOwnRulers); const [name, setName] = useState(null); const [full, setFull] = useState(false);
   const it = list.find(r => r.id === pick) || null;
   const put = (r, label) => { if (!r) return; onChange([...list, r], label); onPick(r.id); if (!aids.rulers) onAids({ rulers: true }); };
   const edit = (next, label, merge = true) => onChange(list.map(r => (r.id === it.id ? next : r)), label, merge);
   const keep = (e) => { e.preventDefault(); if (!name.trim()) return; if (saveOwnRuler(name, { ...it, of: undefined } /* (kept for every font: it belongs to no letter) */, upm)) { setOwn(listOwnRulers()); setName(null); setFull(false); } else setFull(true); };
   const mine = own.find(o => o.name === it?.name);
+  const placeOf = (r) => <>
+    <NumberField label="X" value={r.x} disabled={!!r.lock} onChange={(x) => edit({ ...r, x }, t('Moved a ruler'))} {...num} />
+    <NumberField label="Y" value={r.y} disabled={!!r.lock} onChange={(y) => edit({ ...r, y }, t('Moved a ruler'))} {...num} />
+  </>;
   return (
     <>
+      {phone && it && placeOf(it) /* (first in a row that is pushed aside: what a finger cannot set exactly) */}
       <select value="" aria-label={t('Lay a ruler')} onChange={(e) => {
         const v = e.target.value; if (!v) return;
         if (v.startsWith('lay:')) { onLay(v.slice(4)); return; }
         if (v === 'taken') put(taken(), t('Made a ruler from the letter')); else if (v.startsWith('own:')) put(layOwnRuler(own.find(o => o.id === v.slice(4)), { ...place, upm }), t('Laid a ruler')); else put(newRuler(v, { ...place, upm }), t('Laid a ruler'));
-      }} className={cn(pickCls, 'font-semibold')}>
+      }} className={cn(pickCls, 'font-semibold', phone && 'w-[5.75rem]')}>
         <option value="">{t('+ Ruler')}</option>
         {Object.entries(SHAPES).filter(([id]) => id !== 'taken').map(([id, s]) => <option key={id} value={id} title={t(s.about)}>{t(s.name)}</option>)}
         {taken && <option value="taken">{t('From the letter')}</option>}
@@ -118,8 +123,7 @@ export const RulerBar = ({ letter = '', list, pick, onPick, onChange, place, upm
       {it && (
         <>
           {SHAPES[it.shape].fields.map(f => <NumberField key={f.key} label={t(f.label)} value={it[f.key]} min={f.least} max={f.most} suffix={f.unit} disabled={!!it.lock} onChange={(v) => edit(setField(it, f.key, v), t('Changed a ruler'))} {...num} />)}
-          <NumberField label="X" value={it.x} disabled={!!it.lock} onChange={(x) => edit({ ...it, x }, t('Moved a ruler'))} {...num} />
-          <NumberField label="Y" value={it.y} disabled={!!it.lock} onChange={(y) => edit({ ...it, y }, t('Moved a ruler'))} {...num} />
+          {!phone && placeOf(it)}
           <NumberField label="↻" ariaLabel={t('Turned by degrees (anticlockwise)')} title={t('Turned by degrees (anticlockwise)')} value={it.turn} round={false} suffix="°" disabled={!!it.lock} onChange={(turn) => edit(setField(it, 'turn', turn), t('Turned a ruler'))} {...num} />
           {it.shape === 'curve' && <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0"><input type="checkbox" checked={!!it.closed} onChange={(e) => edit({ ...it, closed: e.target.checked }, t('Changed a ruler'))} className="accent-brand-600" />{t('Closed')}</label>}
           {it.shape === 'straight' && <button type="button" onClick={() => { const r = parallelTo(it, { gap: Math.round(upm * 0.08), count: 2 }); if (r) { onChange(list.map(x => (x.id === it.id ? r : x)), t('Made parallel lines')); onPick(r.id); } }} title={t('Two lines at a distance, for even stems')} className={cn(btn, plain)}><Rows3 size={13} />{t('Parallels')}</button>}

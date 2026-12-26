@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { DIVIDER, FOLD, ICON, LAYOUT, MAIN, MORE, MORE_BARE, PHONE_STRIP, SHAPES, fitToolbar, levels, named, namedAt, placeCard, stripButton, widthOf } from '../src/studio/toolbarFit.js';
 import { TOOLS, LINE_TOOLS } from '../src/studio/tools.js';
-import { VIEW_AIDS, aidOn, changedAids, chipsOf } from '../src/studio/viewAids.js';
+import { VIEW_AIDS, aidOn, changedAids, stripAids, stripFit } from '../src/studio/viewAids.js';
 
 // The toolbar by its width: names go first, then groups fold into More; and what the canvas shows, by name.
 
@@ -62,7 +62,7 @@ describe('the toolbar by its width', () => {
 
 describe('what the canvas shows', () => {
   it('every aid has a name and a line that says what it is for', () => {
-    expect(VIEW_AIDS).toHaveLength(14); VIEW_AIDS.forEach((a) => { expect(a.name.length).toBeGreaterThan(3); expect(a.about).toMatch(/\.$/); expect(typeof a.on).toBe('boolean'); });
+    expect(VIEW_AIDS).toHaveLength(15); VIEW_AIDS.forEach((a) => { expect(a.name.length).toBeGreaterThan(3); expect(a.about).toMatch(/\.$/); expect(typeof a.on).toBe('boolean'); });
     expect(VIEW_AIDS.map(a => a.name)).toEqual(expect.arrayContaining(['Curvature comb', 'Thickness map', 'Points', 'Rulers', 'Pale letter']));
   });
   it('on and off: the usual when nothing was chosen; the anchor tool shows the marks', () => {
@@ -70,8 +70,10 @@ describe('what the canvas shows', () => {
     expect(aidOn(by('points'))).toBe(true); expect(aidOn(by('comb'))).toBe(false); expect(aidOn(by('comb'), { comb: true })).toBe(true); expect(aidOn(by('points'), { points: false })).toBe(false);
     expect(aidOn(by('cloud'), {}, 'anchor')).toBe(true); expect(aidOn(by('cloud'), {}, 'brush')).toBe(false); expect(aidOn(by('cloud'), { cloud: false }, 'anchor')).toBe(false);
   });
-  it('the chips on the canvas name what is on beyond the everyday picture', () => {
-    expect(chipsOf({})).toEqual([]); expect(chipsOf({ comb: true, thick: true, points: true }).map(a => a.name)).toEqual(['Curvature comb', 'Thickness map']); expect(chipsOf({}, 'anchor').map(a => a.key)).toEqual(['cloud']);
+  it('the strip beside the canvas holds every aid of a letter at a fixed place, in one column where there is height for it', () => {
+    const all = stripAids().flat(); expect(all.map(a => a.key).sort()).toEqual(VIEW_AIDS.map(a => a.key).filter(k => k !== 'kerning').sort()); expect(stripAids()[1].map(a => a.key)).toEqual(['grid', 'comb', 'thick', 'directions', 'inflections', 'weak', 'cloud']);
+    expect(stripFit(600, all.length)).toEqual({ size: 28, columns: 1 }); expect(stripFit(400, all.length)).toEqual({ size: 24, columns: 1 }); expect(stripFit(300, all.length)).toEqual({ size: 24, columns: 2 });
+    expect(stripFit(700, all.length, true)).toEqual({ size: 40, columns: 1 }); expect(stripFit(480, all.length, true)).toEqual({ size: 40, columns: 2 });
     expect(changedAids({})).toBe(0); expect(changedAids({ comb: true, points: false, fill: true })).toBe(2); expect(changedAids({}, 'anchor')).toBe(0);
   });
 });

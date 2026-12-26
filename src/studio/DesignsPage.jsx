@@ -77,7 +77,7 @@ const DesignCard = ({ design, script, project, bare, ready, settings, setSetting
       <div>
         <div className="flex items-start gap-2"><h3 className="flex-1 min-w-0 text-sm font-semibold text-gray-900 dark:text-white">{t(design.name)}</h3>{on && <span className="shrink-0 inline-flex items-center gap-0.5 rounded-full bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 px-1.5 py-0.5 text-[10px] font-medium"><Check size={10} /> {t('On')}</span>}</div>
         <p className="mt-0.5 text-xs leading-relaxed text-gray-600 dark:text-gray-400">{t(design.about)}</p>
-        {HOW[design.how] && <p className="mt-1 text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-500">{t(HOW[design.how])}</p>}
+        {HOW[design.how] && <p className="mt-1 text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{t(HOW[design.how])}</p>}
       </div>
       <Picture project={project} bare={bare} design={design} script={script} settings={settings} ready={ready} on={on} />
       {controls.length > 0 && <div className="space-y-1.5">{controls.map(c => <Control key={c.key} c={c} value={settings[c.key]} onChange={v => set({ [c.key]: v })} />)}</div>}

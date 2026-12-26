@@ -21,7 +21,7 @@ describe('the Studio window', () => {
     expect(html(await api())).toContain('Saved on this device');
     const all = Object.values(seen.menus).flat();
     all.forEach(c => expect(!!c.sep || !!c.heading || (typeof c.run === 'function' && !!c.label)).toBe(true));
-    expect(seen.menus.view.some(c => c.sep)).toBe(true); expect(seen.menus.contour[0].heading).toBe('Tools'); expect(seen.menus.glyph.some(c => c.heading)).toBe(false);
+    expect(seen.menus.view.some(c => c.sep)).toBe(true); expect(seen.menus.contour[0].label).toBe('Make corner points'); expect(seen.menus.contour.some(c => c.heading === 'Tools')).toBe(true); /* (what the menu is named after comes first) */ expect(seen.menus.glyph.some(c => c.heading)).toBe(false);
     const list = renderToString(<CommandList items={seen.menus.view} ctx={{}} />);
     expect(list).toContain('role="separator"'); expect(list).toContain('role="menuitemcheckbox" aria-checked="true"');
   });

@@ -116,7 +116,7 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
       <DialogPanel role="dialog" aria-modal="true" aria-label={t('Script')} className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-gray-100 dark:border-gray-800">
           <Code2 size={16} className="text-brand-600 dark:text-brand-400" />
-          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Script')}</h2>
+          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Run a script')}</h2>
           <select aria-label={t('Examples and saved scripts')} value="" onChange={(e) => pick(e.target.value)} className={cn(fieldCls, 'w-auto')}>
             <option value="">{t('Examples and saved scripts…')}</option>
             <optgroup label={t('Examples')}>{SCRIPT_SNIPPETS.map((s, i) => <option key={s.name} value={`ex:${i}`}>{t(s.name)}</option>)}</optgroup>

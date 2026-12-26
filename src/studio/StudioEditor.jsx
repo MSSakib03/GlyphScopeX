@@ -61,6 +61,8 @@ import TraceSheetDialog from './TraceSheetDialog';
 import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
 import { VIEW_AIDS, aidOn } from './viewAids';
+import VersionsPanel from './VersionsPanel';
+import { showSide } from './sidePanel';
 import FontMapPanel from './FontMapPanel';
 import PreviewPanel from './PreviewPanel';
 import { MastersPanel } from './ElementsPanel';
@@ -75,6 +77,8 @@ import { drawGroups, nextToDraw } from './drawingOrder';
 import { startBrush } from '../fontlab/engine/brushes';
 import { brushForScripts } from './brushList';
 import { trail, useTrail, useBackCloses } from './trail';
+import { askExplain } from './helpList';
+import { startTour } from './tour';
 const ActionsDialog = lazy(() => import('./ActionsDialog'));
 const ScriptDialog = lazy(() => import('./ScriptDialog'));
 const GenerateDialog = lazy(() => import('./GenerateDialog'));
@@ -137,7 +141,7 @@ const Steps = ({ spacing = false }) => {
     <div className="flex items-center mr-1">
       <IconBtn icon={ArrowLeft} label={behind ? `Back to ${behind}` : behind === '' ? 'Close what is open' : 'Back'} keys={spacing ? undefined : 'Alt+←' /* there it moves the letter */} disabled={behind === null} onClick={() => trail.back()} />
       <IconBtn icon={ArrowRight} label={ahead ? `Forward to ${ahead}` : 'Forward'} keys={spacing ? undefined : 'Alt+→'} disabled={ahead === null} onClick={() => trail.forward()} className="max-[359px]:hidden [@media(pointer:coarse)]:max-sm:hidden" /* (a phone: Back is enough; the bar stays one row with 40 px buttons) */ />
-      <Popover menu={t('Where I have been')} button={({ toggle, aria }) => <IconBtn icon={ChevronDown} label="Where I have been" {...aria} onClick={toggle} className="w-5 max-sm:hidden" size={13} />} className="w-56 max-h-80 overflow-y-auto">
+      <Popover menu={t('Where I have been')} button={({ toggle, aria }) => <IconBtn icon={ChevronDown} label="Where I have been" {...aria} onClick={toggle} className="w-6 max-sm:hidden" size={13} />} className="w-56 max-h-80 overflow-y-auto">
         {({ close }) => <div className="p-1"><p className="px-2 py-1 text-[11px] text-gray-500 dark:text-gray-400">{t('Where I have been')}</p>{trail.list().slice(-25).reverse().map(x => <button key={x.i} type="button" role="menuitem" aria-current={x.now ? 'step' : undefined} onClick={() => { close(); trail.jump(x.i); }} className={cn('block w-full truncate rounded-md px-2 py-1.5 text-left text-xs', x.now ? 'bg-brand-50 dark:bg-brand-900/40 font-medium text-brand-700 dark:text-brand-300' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800')}>{x.label}</button>)}</div>}
       </Popover>
     </div>
@@ -670,6 +674,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         else if (!wrong.length) toast('The directions are right already.', { id: 'directions' });
       } },
       { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (g ? true : noGlyph), run: () => apply((p) => { const cs = resolveContours(master && tab.type === 'text' ? masterAsProject(p, master) : p, current); return onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? setContoursOfLayer(x, sk.id, cs, { open: [] }) : addLayer(x, { kind: 'sketch', contours: cs }); }); }, 'Copied to the background') }, // (the first sketch layer is the background)
+      { id: 'versions', label: 'Versions of this glyph…', hint: 'Keep the letter as it is under a name, compare, go back', when: () => (g && tab.type === 'text' ? true : noGlyph), run: () => { showSide('history'); patchUi({ inspector: true }); setTimeout(() => window.dispatchEvent(new CustomEvent('gsx:versions')), 60); }, noRepeat: true },
       { id: 'place-image', label: 'Place a picture to trace…', hint: 'A scan, photo or sketch behind the glyph (or drop or paste it)', when: () => (g ? true : noGlyph), run: () => openPictures([], current) },
       { id: 'pictures', label: 'Letters from pictures…', keys: 'Alt+U', hint: `Photos of letters drawn on paper, one in each; named ${pictureNameFor(project)} they find their glyphs`, run: () => openPictures([]) },
       { id: 'conjuncts', label: 'Build conjuncts from letters…', keys: 'Alt+J', hint: 'Both letters on screen: place, resize and cut them', when: () => (hasClusters ? true : 'No letters that join through a virama'), run: () => openConjunct(g?.meta?.conjunct?.text) },
@@ -686,9 +691,6 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'clear-background', label: 'Clear the background', when: () => (g && layersOf(g).some(l => l.kind === 'sketch' && l.contours.length) ? true : 'The background is empty'), run: () => apply((p) => onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? removeLayer(x, sk.id) : x; }), 'Cleared the background') },
     ]);
     add('contour', [
-      { heading: 'Tools' },
-      ...TOOLS.map(t => ({ id: `tool-${t.id}`, label: t.label, names: [t.name], keys: t.keys, checked: ui.tool === t.id, run: () => pickTool(t.id), noRepeat: true })),
-      '-',
       { id: 'corner', label: 'Make corner points', when: needPoints(), run: () => editContours(cs => setKindOf(cs, pointSel, false), 'Made corners', { moved: true }) },
       { id: 'smooth', label: 'Make smooth points', keys: 'Shift+S', when: needPoints(), run: () => editContours(cs => setKindOf(cs, pointSel, true), 'Made smooth points', { moved: true }) },
       { id: 'extremes', label: 'Add points at extremes', when: needContour, run: () => editContours(cs => addExtrema(cs, keysOrAll()), 'Added extremes', { moved: true, none: 'Nothing to add: the extremes have points already.' }) },
@@ -714,10 +716,12 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'align-bottom', label: 'Align points: bottom', when: needPoints(2), run: () => editContours(cs => alignPoints(cs, pointSel, 'bottom'), 'Aligned') },
       { id: 'distribute', label: 'Space points evenly', when: needPoints(3), run: () => editContours(cs => distributePoints(cs, pointSel), 'Spaced points') },
       '-',
-      ...[['union', 'Join selected contours'], ['difference', 'Cut with the last selected contour'], ['intersect', 'Keep where contours overlap'], ['xor', 'Keep where they don’t overlap']].map(([op, label]) => ({
+      ...[['union', 'Join shapes', 'Joined shapes'], ['difference', 'Cut the front shape out', 'Cut a shape out'], ['intersect', 'Keep where they overlap', 'Kept the overlap'], ['xor', 'Keep where they don’t overlap', 'Kept what doesn’t overlap']].map(([op, label, did]) => ({ // (the words of the option bar, and its order: the shape in front is the one that cuts)
         id: `bool-${op}`, label, when: () => { const d = needPoints()(); if (d !== true) return d; return pickedContours().length >= (op === 'union' ? 1 : 2) ? true : 'Select points on two or more contours'; },
-        run: () => { const pick = pickedContours(); withPathOps(() => editContours(cs => combineContours(cs, pick, op) || cs, label, { moved: true })); },
+        run: () => { const pick = pickedContours().sort((a, b) => a - b); withPathOps(() => editContours(cs => combineContours(cs, pick, op) || cs, tr(did), { moved: true })); },
       })),
+      { heading: 'Tools' },
+      ...TOOLS.map(t => ({ id: `tool-${t.id}`, label: t.label, names: [t.name], keys: t.keys, checked: ui.tool === t.id, run: () => pickTool(t.id), noRepeat: true })),
     ]);
     add('metrics', [
       { id: 'mode-draw', label: 'Draw mode', keys: '1', checked: tab.mode === 'draw', run: () => pickMode('draw'), noRepeat: true },
@@ -741,7 +745,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       } },
     ]);
     add('features', [
-      { id: 'tab-features', label: hasClusters ? 'Features and conjuncts' : 'Features', names: ['Features and conjuncts'], run: () => openTab('features') },
+      { id: 'tab-features', label: hasClusters ? 'Features: ligatures, marks, conjunct rules' : 'Features: ligatures and marks', names: ['Features and conjuncts'], run: () => openTab('features') },
       { id: 'tab-kerning', label: 'Kerning: pairs, sides, collisions', run: () => openTab('kerning') },
       '-',
       { id: 'place-marks', label: 'Place the marks on every letter', hint: 'Accents, vowel signs, tone marks, harakat: above, below and on top of each other. They follow the letters as you draw; move one by hand and it stays.', run: () => {
@@ -760,11 +764,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     ]);
     add('font', [
       { id: 'tab-progress', label: 'Progress', run: () => patchUi({ active: 'progress' }) },
-      { id: 'tab-font', label: 'All glyphs', keys: 'Alt+1', run: () => patchUi({ active: 'font' }) },
+      { id: 'tab-font', label: 'Font: every glyph', names: ['All glyphs'], keys: 'Alt+1', run: () => patchUi({ active: 'font' }) },
       { id: 'tab-forms', label: 'Forms: shapes, joins, ligatures', hint: 'Shared shapes, joining forms, conjunct forms, dots and marks on one shape, initial medial final, half and below forms, Hangul, Chinese characters from parts', run: () => openTab('forms') },
       { id: 'tab-design', label: 'Design: forms, joins, ornaments, poster, proof', hint: 'Headline (once letters with one are drawn), natural writing, word starts and ends, sign widths, kashida, an optical check, expressive axes', run: () => openTab('design') },
       { id: 'tab-styles', label: 'Styles: Bold, Italic and other weights', hint: 'Make a family from this font: light, medium, semibold, bold, black, oblique', run: () => openTab('styles') },
-      { id: 'tab-info', label: 'Font info: names, line spacing, licence', keys: 'Alt+I', run: () => openTab('info') },
+      { id: 'tab-info', label: 'Info: names, line spacing, licence', names: ['Font info'], keys: 'Alt+I', run: () => openTab('info') },
       { id: 'tab-masters', label: 'Masters: weights and widths in one font', run: () => openTab('info', { page: 'masters' }) },
       ...FOUND_PAGES.map(([type, page, label]) => ({ id: `page-${type}-${page}`, label: `${type === 'info' ? 'Info' : 'Features'}: ${label}`, names: [label], unlisted: true, run: () => openTab(type, { page }) })),
       { id: 'problems', label: 'Problems', keys: 'Alt+P', run: () => setProblemsOpen(o => !o) },
@@ -799,6 +803,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     ]);
     add('help', [
       { id: 'help', label: 'Help for this tool or page', keys: 'F1', checked: !!ui.help, run: () => togglePanel('help'), noRepeat: true },
+      { id: 'help-search', label: 'Search the help…', hint: 'What every command, tool and page is for', run: () => { askExplain(); setPalette(true); }, noRepeat: true },
+      { id: 'tour', label: 'Tour of the Studio', hint: 'Where things are, in a few steps', run: () => startTour(), noRepeat: true },
       { id: 'palette', label: 'Find a command or glyph', keys: 'Ctrl+K', run: () => setPalette(true), noRepeat: true },
       // the app itself listens for this key, on every page
       { id: 'shortcuts', label: 'Keyboard shortcuts', keys: '?', run: () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true })), noRepeat: true },
@@ -971,13 +977,18 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   });
   const mastersShown = useMemo(() => masterList.map(m => ({ ...m, on: (m.main && !master) || m.name === master })), [masterList, master]);
   const panelsOn = useMemo(() => ({ map: mapShown && !full, preview: !!ui.preview && !full, inspector: ui.inspector && !full, help: !!ui.help }), [mapShown, full, ui.preview, ui.inspector, ui.help]);
-  const extraPanels = useMemo(() => (!master && g ? <><EndsPanel project={project} apply={apply} current={current} pointSel={pointSel} gridSel={onFontTab ? gridSel : null} onFontTab={onFontTab} />{!onFontTab && <><StretchPanel project={project} apply={apply} current={current} /><WritingGuidesPanel upm={project.upm} guides={ui.display.writing} onGuides={steady.guides} /></>}</> : master && !onFontTab && g ? <p className="px-3 py-2 text-[11px] text-gray-500 dark:text-gray-400">{tr('Strokes, ends and parts that can be changed later belong to {main}. What is drawn on {name} is plain contours.', { main: masterInfo.mainName, name: master })}</p> : null),
-    [master, g, project, apply, current, pointSel, gridSel, onFontTab, ui.display.writing, masterInfo.mainName, tr, steady]);
-  const topPanels = useMemo(() => (tab.type === 'text' && g ? <>
+  const editPanels = useMemo(() => (!master && g ? <><EndsPanel project={project} apply={apply} current={current} pointSel={pointSel} gridSel={onFontTab ? gridSel : null} onFontTab={onFontTab} />{!onFontTab && <StretchPanel project={project} apply={apply} current={current} />}</> : master && !onFontTab && g ? <p className="px-3 py-2 text-[11px] text-gray-500 dark:text-gray-400">{tr('Strokes, ends and parts that can be changed later belong to {main}. What is drawn on {name} is plain contours.', { main: masterInfo.mainName, name: master })}</p> : null),
+    [master, g, project, apply, current, pointSel, gridSel, onFontTab, masterInfo.mainName, tr]);
+  const layerPanels = useMemo(() => (tab.type === 'text' && g ? <>
     <MastersPanel project={project} current={current} info={masterInfo} master={master} onMaster={steady.master} onManage={steady.manage} />
     <LayersPanel project={project} shown={shown} apply={apply} applyShown={applyShown} master={master} mainName={masterInfo.mainName} masters={masterInfo.masters} current={current} pointSel={pointSel} setPointSel={setPointSel} onOpenGlyph={steady.open}
       layerPick={layerPick} picPick={picPick} onPick={pickLayer} onTrace={steady.trace} onPhoto={steady.photo} />
   </> : null), [tab.type, g, project, current, masterInfo, master, shown, apply, applyShown, pointSel, steady, layerPick, picPick, pickLayer]);
+  const sidePanels = useMemo(() => ({
+    layers: layerPanels, edit: editPanels,
+    glyph: !master && g && !onFontTab ? <WritingGuidesPanel upm={project.upm} guides={ui.display.writing} onGuides={steady.guides} /> : null,
+    history: tab.type === 'text' && g ? <VersionsPanel key={current} project={project} apply={apply} current={current} master={master} /> : null,
+  }), [layerPanels, editPanels, master, g, onFontTab, project, ui.display.writing, steady, tab.type, current, apply]);
   return (
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sr-only" role="status">{said}</div>
@@ -1017,7 +1028,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           const Icon = tabIcon(t);
           const on = t.id === tab.id; const fixedTab = FIXED_TABS.some(f => f.id === t.id); const look = isGlyphTab(t) && !t.pinned; // (a look: the next letter opened takes this tab)
           return (
-            <div key={t.id} data-tab={t.id} data-look={look ? '' : undefined} className={cn('group shrink-0 flex items-center rounded-t-md border border-b-0 text-xs', on ? 'bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-800 text-gray-900 dark:text-white' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200', dragOver === t.id && 'ring-2 ring-inset ring-brand-400')}
+            <div key={t.id} data-tab={t.id} data-look={look ? '' : undefined} className={cn('group shrink-0 flex items-center rounded-t-md border border-b-0 text-xs', on ? 'bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-800 text-gray-900 dark:text-white' : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200', dragOver === t.id && 'ring-2 ring-inset ring-brand-400')}
               draggable={!fixedTab} onDragStart={(e) => { dragged.current = t.id; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', tabLabel(t)); } catch { /* (some browsers allow no data here) */ } }}
               onDragOver={(e) => { if (dragged.current && !fixedTab && dragged.current !== t.id) { e.preventDefault(); if (dragOver !== t.id) setDragOver(t.id); } }} onDragLeave={() => { if (dragOver === t.id) setDragOver(null); }}
               onDrop={(e) => { const from = dragged.current; dragged.current = null; setDragOver(null); if (!from) return; e.preventDefault(); patchUi(u => ({ tabs: moveTab(u.tabs, from, t.id, FIXED_TABS.length) })); }} onDragEnd={() => { dragged.current = null; setDragOver(null); }}
@@ -1033,7 +1044,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <IconBtn icon={Plus} label="New text tab" keys="Alt+T" onClick={() => newTextTab()} className="w-7 h-7 mb-0.5" size={14} />
         <div className="flex-1" />
         {Object.entries(PAGE_TABS).filter(([type]) => (type !== 'conjunct' || hasClusters) && !ui.tabs.some(t => t.type === type)).map(([type, p]) => (
-          <button key={type} type="button" data-page-link={type} onClick={() => openTab(type)} aria-label={tr(p.label)} title={pagesBare === null ? undefined : tr(p.label)} className={cn('hidden md:flex shrink-0 whitespace-nowrap items-center justify-center gap-1 h-7 mb-0.5 rounded-md text-[11px] text-gray-500 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-800 hover:text-gray-800 dark:hover:text-gray-200', pagesBare === null ? 'px-2' : 'w-8')}><p.icon size={pagesBare === null ? 12 : 15} />{pagesBare === null && <> {tr(p.label)}</>}</button>
+          <button key={type} type="button" data-page-link={type} onClick={() => openTab(type)} aria-label={tr(p.label)} title={pagesBare === null ? undefined : tr(p.label)} className={cn('hidden md:flex shrink-0 whitespace-nowrap items-center justify-center gap-1 h-7 mb-0.5 rounded-md text-[11px] text-gray-600 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-800 hover:text-gray-800 dark:hover:text-gray-200', pagesBare === null ? 'px-2' : 'w-8')}><p.icon size={pagesBare === null ? 12 : 15} />{pagesBare === null && <> {tr(p.label)}</>}</button>
         ))}
       </div>}
 
@@ -1058,7 +1069,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
               <IconBtn icon={X} label="Close the panels" onClick={() => patchUi({ inspector: false })} className="w-10 h-10" size={18} />
             </div>}
             <div className="flex-1 min-h-0"><Inspector onMarks={steady.marks} firstUp={firstUp} doc={doc} apply={apply} shown={shown} applyShown={applyShown} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={steady.open}
-              extraPanels={extraPanels} topPanels={topPanels} /></div>
+              panels={sidePanels} /></div>
           </aside>
         )}
       </div>
@@ -1081,7 +1092,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       {/* status bar */}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} />}
       {toolSheet && <ToolSheet part={toolSheet} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet}
-        pages={[...FIXED_TABS.map(f => ({ id: f.id, label: f.id === 'font' ? 'All glyphs' : 'Progress', icon: f.icon || FileText })), ...Object.entries(PAGE_TABS).filter(([type]) => type !== 'conjunct' || hasClusters).map(([type, p]) => ({ id: type, label: p.label, icon: p.icon }))].map(p => ({ ...p, on: tab.type === p.id }))}
+        pages={[...FIXED_TABS.map(f => ({ id: f.id, label: f.label, icon: f.icon || FileText })), ...Object.entries(PAGE_TABS).filter(([type]) => type !== 'conjunct' || hasClusters).map(([type, p]) => ({ id: type, label: p.label, icon: p.icon }))].map(p => ({ ...p, on: tab.type === p.id }))}
         onPage={(id) => (FIXED_TABS.some(f => f.id === id) ? showTab(id) : openTab(id))} />}
       {statusLine && <div data-status-line className={cn('flex items-center gap-3 px-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums', deskBar ? 'h-7' : 'h-6')}>
         {deskBar && g ? <span ref={setStatusSlot} className="flex items-center min-w-0" /> : tab.type === 'conjunct' ? <span className="truncate">{conjunctShown}</span> : !['font', 'text'].includes(tab.type) ? null : g ? <span className="truncate"><span className="text-gray-800 dark:text-gray-200">{charOf(g) ? `${charOf(g)}  ` : ''}{g.name}</span>{g.unicodes[0] !== undefined && ` · U+${g.unicodes[0].toString(16).toUpperCase().padStart(4, '0')}`} · width {shownAdvance(seen, seen.glyphs[current])}</span> : <span>No glyph open</span>}
@@ -1112,7 +1123,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       {dialog === 'trace-sheet' && <TraceSheetDialog project={project} apply={apply} onClose={() => setDialog(null)} />}
       {pictures && (
         <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} trace={pictures.trace || null} main={project} master={tab.type === 'text' ? master : null} hand={layerPick} tab={tab} onClose={() => setPictures(null)}
-          onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi({ tool: traced ? 'points' : 'image' }); openGlyph(gid); }} />
+          onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => ({ tool: traced ? 'points' : 'image', ...(traced ? { display: { ...u.display, weak: true } } : {}) })); /* (what the trace could not get right is named on it) */ openGlyph(gid); }} />
       )}
       {dialog === 'export' && <ExportDialog doc={doc} issues={issues} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
     </div>

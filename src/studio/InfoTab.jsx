@@ -16,6 +16,7 @@ import { SCRIPTS, SCRIPT_BY_ID, scriptOf, mainScriptOf } from '../fontlab/engine
 import { fieldCls, labelCls } from './styles';
 import { palettesOf, setPalettes, addPaletteColor, removePaletteColor, ensurePalette, hasColorGlyphs, keptColorTable, colorMany, splitIntoColorLayers, addShadowLayer, cssColor } from '../fontlab/engine/color';
 import toast from 'react-hot-toast';
+import PageWhat from './PageWhat';
 
 const InfoMode = lazy(() => import('../fontlab/InfoMode'));
 const MetricsMode = lazy(() => import('../fontlab/MetricsMode'));
@@ -256,6 +257,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
   return (
     <div className="h-full flex min-h-0">
       <nav aria-label="Font info pages" className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block">
+        <PageWhat page="info" className="mb-1" />
         {pages.map(p => (
           <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
             className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
@@ -265,6 +267,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
         ))}
       </nav>
       <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
+        <PageWhat page="info" className="sm:hidden mb-1 -ml-2" />
         <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Font info page" className={cn(fieldCls, 'sm:hidden mb-3')}>
           {pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
         </select>

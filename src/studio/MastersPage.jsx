@@ -9,6 +9,8 @@ import { Plus, Trash2, Wand2, Sparkles, Upload } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { mastersOf, addMaster, removeMaster, glyphMasterStatus, buildFromMasters } from '../fontlab/engine/masters';
+import { designsOn, withDesigns } from '../fontlab/engine/designs';
+import { pathOpsReady } from '../fontlab/engine/pathops';
 import { PLACES, mainPlace, matchGlyph, moveMaster, renameMaster, stayingGlyphs } from './masterTools';
 import NumberField from './NumberField';
 import { AXIS_NAMES } from '../fontlab/engine/variable';
@@ -72,7 +74,8 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
     try {
       let res = null;
       const axis = fresh ? { tag, name: AXIS_NAMES[tag], default: main } : null;
-      apply((p) => { res = addMaster(p, { name, location: { [tag]: typed }, source: source?.project || null, axis }); return res.project; }, `Added the master ${name}`);
+      // a master that comes from another font is drawings: the designs that are on are put on them, as on the main one
+      apply((p) => { res = addMaster(p, { name, location: { [tag]: typed }, source: source?.project || null, axis }); return source && designsOn(res.project).length && pathOpsReady() ? withDesigns(res.project).project : res.project; }, `Added the master ${name}`);
       setTimeout(() => {
         if (!res) return;
         toast.success(source ? `${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}${res.missing.length ? `, ${res.missing.length} not in ${source.file}` : ''}.` : `${name} starts as a copy of the main master: draw its glyphs heavier or wider.`);

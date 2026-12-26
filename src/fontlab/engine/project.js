@@ -425,7 +425,8 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   } : { xMin: 0, yMin: 0, xMax: 0, yMax: 0 };
 
   const tables = new Map();
-  tables.set('head', writeHead({ ...p.head, unitsPerEm: p.upm, ...fb, indexToLocFormat: longFormat ? 1 : 0, modified: Date.now() }));
+  // the date is the day a font was made: a saved project keeps the one it has, so that the same drawing is saved as the same bytes
+  tables.set('head', writeHead({ ...p.head, unitsPerEm: p.upm, ...fb, indexToLocFormat: longFormat ? 1 : 0, modified: forStorage ? p.head.modified : Date.now() }));
   tables.set('hhea', writeHhea({
     ...p.hhea, advanceWidthMax, numberOfHMetrics,
     minLeftSideBearing: Number.isFinite(minLsb) ? minLsb : 0, minRightSideBearing: Number.isFinite(minRsb) ? minRsb : 0, xMaxExtent: Number.isFinite(xMaxExtent) ? xMaxExtent : 0,
