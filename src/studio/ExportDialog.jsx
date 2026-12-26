@@ -13,6 +13,7 @@ import { masterFont, stayingGlyphs } from './masterTools';
 import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { changedUnderOldName, emptySlots, formsToDraw, undrawnChars, withoutEmptySlots, withoutUndrawn } from './exportTools';
 import { featureGaps, rulesWaitingForLetters } from '../fontlab/engine/gaps';
+import { countDrawn, drawnLine } from '../fontlab/engine/counts';
 import { parseCff } from './useProjectDoc';
 import HintingField from './HintingField';
 import { defaultHinting, hintingChoices } from './hinting';
@@ -64,6 +65,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   const slots = useMemo(() => emptySlots(project).length, [project]);
   const hidden = live.filter(g => g.meta?.noExport).length;
   const goesIn = useMemo(() => (slots || (leaveOut && empty) ? (leaveOut ? withoutUndrawn(project) : withoutEmptySlots(project)).glyphs.filter(g => !g.removed && !g.meta?.noExport).length : live.length - hidden), [project, slots, empty, leaveOut, live.length, hidden]);
+  const tally = useMemo(() => countDrawn(project), [project]);
   const gaps = useMemo(() => featureGaps(project), [project]); const waitingRules = useMemo(() => rulesWaitingForLetters(project), [project]);
   const copies = useMemo(() => formsToDraw(project), [project]); const drafts = useMemo(() => draftConjuncts(project), [project]);
   const stay = useMemo(() => (joined ? stayingGlyphs(main).length : 0), [main, joined]);
@@ -173,6 +175,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               ))}
               {waitingRules > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(waitingRules, 'conjunct or ligature')} {waitingRules === 1 ? 'waits' : 'wait'} for letters that are not drawn yet: {waitingRules === 1 ? 'it forms' : 'they form'} once every letter in {waitingRules === 1 ? 'it' : 'them'} is drawn.</div>}
               {empty > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /> {plural(empty, 'character')} still {empty === 1 ? 'has' : 'have'} no drawing{preset === 'ufo' ? '.' : leaveOut ? `; ${empty === 1 ? 'it is' : 'they are'} left out of the file.` : `; ${empty === 1 ? 'it shows as a blank space' : 'they show as blank spaces'} in text.`}</div>}
+              <div data-count="drawn" className="text-gray-600 dark:text-gray-400">{drawnLine(tally)}.</div>
               {slots > 0 && preset !== 'ufo' && <div data-slots={slots} className="text-gray-600 dark:text-gray-400">{plural(slots, 'empty glyph')} ({slots === 1 ? 'a conjunct, form or ligature' : 'conjuncts, forms and ligatures'} not drawn yet) {slots === 1 ? 'is' : 'are'} left out of the file: {goesIn} of {plural(live.length, 'glyph')} {goesIn === 1 ? 'goes' : 'go'} in.{goesIn < 20 && live.length > 100 ? ' The rest of the font is still to draw.' : ''}</div>}
               {copies.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(copies.length, 'form')} {copies.length === 1 ? 'is still a copy of its letter' : 'are still copies of their letters'}, made smaller: {copies.slice(0, 6).map(f => f.label).join(', ')}{copies.length > 6 ? '…' : ''}. In text {copies.length === 1 ? 'it looks' : 'they look'} wrong until you draw {copies.length === 1 ? 'it' : 'them'}.</span></div>}
               {stay > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(stay, 'glyph')} {stay === 1 ? 'stays' : 'stay'} as in {mainName} in every style: {stay === 1 ? 'its' : 'their'} points differ between the masters, or no other master has {stay === 1 ? 'it' : 'them'}. Font info › Masters shows {stay === 1 ? 'it' : 'them'}.</span></div>}

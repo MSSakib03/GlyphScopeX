@@ -7,6 +7,7 @@ import { cn, plural } from '../utils/utils';
 import { sourceOf, setSource } from '../fontlab/engine/source';
 import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName, largerSet } from './glyphSets';
 import { hasDrawing, isBlank, needsDrawing } from '../fontlab/engine/drawn';
+import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { scriptName } from '../fontlab/engine/scripts';
 import { useT } from '../fontlab/i18n';
 import { verticalFrame } from '../fontlab/labUtils';
@@ -122,7 +123,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const live = project.glyphs.filter((g, i) => i > 0 && !isBlank(g, project) && (hasDrawing(project, g) || needsDrawing(g, project)));
   const copies = useMemo(() => formsToDraw(project), [project]);
   const drafts = useMemo(() => draftConjuncts(project), [project]);
-  const drawn = live.filter(g => hasDrawing(project, g)).length - copies.length;
+  const tally = useMemo(() => countDrawn(project), [project]);
   const empty = undrawnChars(project).length;
   const pairs = Object.keys(src.kerning || {}).length;
   const rules = (project.rules || []).length;
@@ -186,7 +187,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
       <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
         <header>
           <h1 className="text-lg font-semibold text-gray-900 dark:text-white">{doc.name}</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400">{plural(drawn, 'glyph')} drawn of {live.length.toLocaleString()} · {project.upm} units per em{doc.sourceName ? ` · from ${doc.sourceName}` : ''}</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400"><span data-count="drawn">{drawnText(tally)}</span>{tally.empty ? ` · ${tally.empty.toLocaleString()} to draw` : ''} · {project.upm} units per em{doc.sourceName ? ` · from ${doc.sourceName}` : ''}</p>
         </header>
 
         <section className="rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50/60 dark:bg-brand-950/40 p-4 flex items-center gap-4">

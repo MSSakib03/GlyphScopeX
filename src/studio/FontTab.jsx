@@ -11,6 +11,7 @@ import { matches, oneCode, SEARCH_WORDS } from '../editor/glyphSearch';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { inkBounds } from '../fontlab/engine/project';
 import { FLAGS } from '../editor/editorUtils';
+import { drawnState } from '../fontlab/engine/counts';
 import { needsDrawing, sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
 import { mainScriptOf, scriptName } from '../fontlab/engine/scripts';
 import { IconBtn, Popover } from './ui';
@@ -99,7 +100,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   // every glyph with its kind, once per project
   const info = useMemo(() => project.glyphs.map((g, gid) => (g.removed ? null : {
     gid, section: sectionOf(g), script: scriptOf(g),
-    waits: gid > 0 && needsDrawing(g, project),
+    waits: gid > 0 && needsDrawing(g, project), state: drawnState(project, gid),
     empty: !g.contours?.length && !g.components?.length,
     composite: !!g.components?.length,
   })), [project]);
@@ -125,6 +126,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       main: [
         { id: 'all', label: 'All glyphs', count: live.length },
         { id: 'empty', label: 'Not drawn yet', count: count(i => i.waits) },
+        ...(madeHere ? [{ id: 'hand', label: 'Drawn by hand', count: count(i => i.state === 'hand') }, { id: 'made', label: 'Made for you', count: count(i => i.state === 'made') }] : []),
         ...(ghosts.length ? [{ id: 'missing', label: 'Missing characters', count: ghosts.length }] : []),
         ...(madeHere ? [] : [{ id: 'changed', label: 'Changed', count: count(i => project.glyphs[i.gid].edited) }]), // every glyph of a font made here is new
         { id: 'components', label: 'Built from parts', count: count(i => i.composite) },
@@ -153,6 +155,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     const inGroup = (i) => {
       if (group === 'all') return true;
       if (group === 'empty') return i.waits;
+      if (group === 'hand' || group === 'made') return i.state === group;
       if (group === 'changed') return !!project.glyphs[i.gid].edited;
       if (group === 'components') return i.composite;
       if (group === 'problems') return problems.has(i.gid);
