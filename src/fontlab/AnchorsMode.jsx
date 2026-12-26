@@ -1,18 +1,20 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Plus, Trash2, X, Copy, RotateCcw, Anchor, Download, Wand2 } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { inkBounds, glyphBounds } from './engine/project';
-import { newAnchorClass, addAnchorClass, removeAnchorClass, renameAnchorClass, setAnchors, spreadAnchor, autoPlaceAnchors, readFontAnchors, fontPlacement, anchorsFromFont, scriptMarksAndBases } from './engine/anchors';
+import { buildAnchorLookups, newAnchorClass, addAnchorClass, removeAnchorClass, renameAnchorClass, setAnchors, spreadAnchor, autoPlaceAnchors, readFontAnchors, fontPlacement, anchorsFromFont, scriptMarksAndBases } from './engine/anchors';
 import { scriptOf, SCRIPT_BY_ID, mainScriptOf } from './engine/scripts';
-import { buildRuleTables } from './engine/rules';
+import { useLater, useSlices, useWindow } from '../studio/windowed';
 import { charOf, glyphPath, verticalFrame, fieldCls, labelCls, panelCls, namesFrom } from './labUtils';
 
 const chipCls = 'inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-xs border transition-colors';
 const label = (project, name) => { const g = project.glyphs.find(x => x.name === name); return (g && charOf(g)) || name; };
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+/** A function that stays the same one and always does what the newest drawing of the page says. */
+const useEvent = (fn) => { const now = useRef(fn); useEffect(() => { now.current = fn; }); return useCallback((...a) => now.current(...a), []); };
 
 /** Names typed or pasted into a field, added to a group with a click or Enter. */
 const AddField = ({ project, placeholder, onAdd, ariaLabel }) => {
@@ -32,13 +34,80 @@ const AddField = ({ project, placeholder, onAdd, ariaLabel }) => {
 };
 
 /**
+ * The marks or the letters of a group as chips. A group of a whole script has hundreds: the first sixty are drawn (and the
+ * one in hand), the others when they are asked for, a slice at a time, so the page answers while they come.
+ */
+const Chips = memo(({ list, current, labels, family, onPick, onDrop }) => {
+  const [all, setAll] = useState(false); const FIRST = 60;
+  const n = useSlices(all ? list.length : Math.min(list.length, FIRST), FIRST); const far = !all && list.indexOf(current) >= n ? current : null;
+  return (
+    <div className="flex flex-wrap gap-1 max-h-32 overflow-y-auto custom-scrollbar">
+      {[...list.slice(0, n), ...(far ? [far] : [])].map(name => (
+        <span key={name} className={cn(chipCls, name === current ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/15' : 'border-gray-200 dark:border-gray-700')}>
+          <button type="button" onClick={() => onPick(name)} aria-pressed={name === current} className="text-sm leading-6 text-gray-800 dark:text-gray-100" style={family ? { fontFamily: `"${family}", sans-serif` } : undefined} title={name}>{labels.get(name) || name}</button>
+          <button type="button" onClick={() => onDrop(name)} aria-label={`Take ${name} out of the group`} className="p-0.5 rounded-full text-gray-500 dark:text-gray-400 hover:text-red-500"><X size={11} /></button>
+        </span>
+      ))}
+      {n < list.length && (all
+        ? <span className="self-center text-[11px] text-gray-500 dark:text-gray-400" role="status">{`${(list.length - n).toLocaleString()} more…`}</span>
+        : <button type="button" onClick={() => setAll(true)} className="self-center px-2 h-7 [@media(pointer:coarse)]:h-10 rounded-full text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800">{`Show all ${list.length.toLocaleString()}`}</button>)}
+    </div>
+  );
+});
+Chips.displayName = 'Chips';
+
+const TILE = 62; const GAP = 6; // a tile: the drawing (56), its padding and border; and the room between two
+/**
+ * The mark on every letter of the group, as small drawings to pick from. Only the rows in view are drawn: a group of
+ * five hundred letters costs what twenty do.
+ */
+const Tile = memo(({ name, on, box, letter, mark, at, onPick }) => (
+  <button type="button" onClick={() => onPick(name)} aria-pressed={on} title={name} aria-label={name}
+    className={cn('rounded-lg border p-0.5 bg-white dark:bg-gray-900', on ? 'border-brand-500 ring-2 ring-brand-500/30' : 'border-gray-200 dark:border-gray-800 hover:border-brand-400')}>
+    <svg viewBox={box} className="block w-full h-14" aria-hidden="true">
+      <path d={letter} transform="scale(1 -1)" className="fill-gray-900 dark:fill-gray-100" />
+      <path d={mark} transform={at} className="fill-brand-600 dark:fill-brand-400" />
+    </svg>
+  </button>
+));
+Tile.displayName = 'Tile';
+const EveryLetter = memo(({ project, names, gidOf, bases, markAt, mGid, mBox, top, bottom, base, onPick }) => {
+  const [el, setEl] = useState(null); const [width, setWidth] = useState(0);
+  const cols = Math.max(1, Math.floor((width + GAP) / (TILE + GAP))); const rows = Math.ceil(names.length / cols);
+  const { box, onScroll, show, from, to, before, after } = useWindow(rows, TILE + GAP, { over: 2 });
+  useEffect(() => { if (!el) return undefined; const read = () => setWidth(el.clientWidth); const first = requestAnimationFrame(read); const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read); ro?.observe(el); return () => { cancelAnimationFrame(first); ro?.disconnect(); }; }, [el]);
+  // the letter in hand is in view, also when it was picked among the chips
+  const at = names.indexOf(base); const row = at < 0 || !width ? -1 : Math.floor(at / cols);
+  useEffect(() => { if (row >= 0) show(row); }, [row, show]);
+  const drawn = useSlices((to - from) * cols, 2 * cols); // (two rows at once, the others of the rows in view right after)
+  const mark = glyphPath(project, mGid); const ref = useCallback((node) => { setEl(node); box(node); }, [box]); // (one function, or the box would be let go and taken again at every drawing)
+  return (
+    <div ref={ref} onScroll={onScroll} className="mt-1 max-h-60 overflow-y-auto custom-scrollbar" data-every-letter>
+      {width > 0 && <>
+        <div style={{ height: before }} />
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: GAP }}>
+          {names.slice(from * cols, to * cols).map((b, k) => {
+            const g = gidOf.get(b); if (g === undefined || k >= drawn) return <span key={b} style={{ height: TILE }} />;
+            const o = sub(bases[b], markAt); const bb = glyphBounds(project, g);
+            const l = Math.min(0, bb?.xMin ?? 0, o[0] + (mBox?.xMin ?? 0)) - 40; const r = Math.max(project.glyphs[g].advance, bb?.xMax ?? 0, o[0] + (mBox?.xMax ?? 0)) + 40;
+            return <Tile key={b} name={b} on={b === base} box={`${l} ${-top} ${r - l} ${top - bottom}`} letter={glyphPath(project, g)} mark={mark} at={`translate(${o[0]} ${-o[1]}) scale(1 -1)`} onPick={onPick} />;
+          })}
+        </div>
+        <div style={{ height: Math.max(0, after - GAP) }} />
+      </>}
+    </div>
+  );
+});
+EveryLetter.displayName = 'EveryLetter';
+
+/**
  * The Marks view: where marks (কার-চিহ্ন, chandrabindu, hasanta, accents) sit on each letter.
  * Marks and letters go in groups; in a group every mark has one point and every letter one
  * point, and a mark is drawn with its point on the letter's. Dragging the mark moves the
  * letter's point.
  */
 /** `start`: the letter and mark to open with, { base, mark } by glyph name. */
-const AnchorsMode = ({ project, apply, family, start = null }) => {
+const AnchorsBody = ({ project, apply, family, start = null }) => {
   const classes = useMemo(() => project.anchors || [], [project.anchors]);
   const [classId, setClassId] = useState(() => (start && classes.findLast(c => c.marks?.[start.mark] && c.bases?.[start.base])?.id) || null);
   const cls = classes.find(c => c.id === classId) || classes[0] || null;
@@ -56,7 +125,8 @@ const AnchorsMode = ({ project, apply, family, start = null }) => {
 
   const fontAnchors = useMemo(() => readFontAnchors(project.raw.GPOS), [project.raw.GPOS]);
   const fontGroups = fontAnchors.length;
-  const { anchorProblems } = useMemo(() => buildRuleTables(project), [project]);
+  // (what is wrong with a group is known from the groups alone: the font's other rules are not built for it)
+  const anchorProblems = useMemo(() => buildAnchorLookups(project).problems, [project]);
   const problem = cls && anchorProblems.find(p => p.id === cls.id);
   const inkOf = (name) => (gidOf.has(name) ? inkBounds(project, gidOf.get(name)) : null);
 
@@ -167,6 +237,10 @@ const AnchorsMode = ({ project, apply, family, start = null }) => {
     apply(p => setAnchors(p, cls.id, role, [[name, axis ? [cur[0], v] : [v, cur[1]]]]), role === 'bases' ? `Moved the point on ${label(project, name)}` : `Moved the point of ${label(project, name)}`);
   };
   const stroke = vw / 300;
+  // (kept from one drawing to the next, so the lists are drawn again only when they change)
+  const labels = useMemo(() => { const m = new Map(); project.glyphs.forEach((g) => { if (!g.removed && !m.has(g.name)) m.set(g.name, charOf(g) || g.name); }); return m; }, [project.glyphs]);
+  const clsId = cls?.id; const dropFrom = (role) => (n) => apply(p => setAnchors(p, clsId, role, [[n, null]]), `Took ${labels.get(n) || n} out of the group`);
+  const dropMark = useEvent(dropFrom('marks')); const dropBase = useEvent(dropFrom('bases'));
 
   const text = sample || (cls && mark ? baseNames.slice(0, 8).map(b => { const bg = project.glyphs[gidOf.get(b)]; const mg = project.glyphs[gidOf.get(mark)]; return bg?.unicodes[0] && mg?.unicodes[0] ? String.fromCodePoint(bg.unicodes[0], mg.unicodes[0]) : ''; }).join(' ') : '');
 
@@ -214,14 +288,7 @@ const AnchorsMode = ({ project, apply, family, start = null }) => {
                   <span className={labelCls}>{title} ({list.length})</span>
                   {role === 'bases' && cls.kind === 'base' && (() => { const main = mainScriptOf(project); const st = starts.find(x => x.id === main) || starts[0]; return st ? <button type="button" className="text-[11px] text-brand-600 dark:text-brand-400 hover:underline" onClick={() => apply(p => addBases(p, cls, st.bases), `Added ${st.name} letters`)}>+ All {st.name} letters</button> : null; })()}
                 </div>
-                <div className="flex flex-wrap gap-1 max-h-32 overflow-y-auto custom-scrollbar">
-                  {list.map(n => (
-                    <span key={n} className={cn(chipCls, n === current ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/15' : 'border-gray-200 dark:border-gray-700')}>
-                      <button type="button" onClick={() => pick(n)} aria-pressed={n === current} className="text-sm leading-6 text-gray-800 dark:text-gray-100" style={family ? { fontFamily: `"${family}", sans-serif` } : undefined} title={n}>{label(project, n)}</button>
-                      <button type="button" onClick={() => apply(p => setAnchors(p, cls.id, role, [[n, null]]), `Took ${label(project, n)} out of the group`)} aria-label={`Take ${n} out of the group`} className="p-0.5 rounded-full text-gray-500 dark:text-gray-400 hover:text-red-500"><X size={11} /></button>
-                    </span>
-                  ))}
-                </div>
+                <Chips list={list} current={current} labels={labels} family={family} onPick={pick} onDrop={role === 'marks' ? dropMark : dropBase} />
                 <AddField project={project} placeholder={ph} ariaLabel={`Add ${title.toLowerCase()}`} onAdd={(names) => apply(p => (role === 'marks' ? addMarks(p, cls, names) : addBases(p, cls, names)), `Added to “${cls.name}”`)} />
               </div>
             ))}
@@ -272,23 +339,7 @@ const AnchorsMode = ({ project, apply, family, start = null }) => {
           {baseNames.length > 1 && (
             <div>
               <span className={labelCls}>{label(project, mark)} on every letter in the group: pick one to adjust</span>
-              <div className="mt-1 grid grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))] gap-1.5 max-h-60 overflow-y-auto custom-scrollbar">
-                {baseNames.map(b => {
-                  const g = gidOf.get(b); if (g === undefined) return null;
-                  const o = sub(cls.bases[b], markAt);
-                  const bb = glyphBounds(project, g);
-                  const l = Math.min(0, bb?.xMin ?? 0, o[0] + (mBox?.xMin ?? 0)) - 40; const r = Math.max(project.glyphs[g].advance, bb?.xMax ?? 0, o[0] + (mBox?.xMax ?? 0)) + 40;
-                  return (
-                    <button key={b} type="button" onClick={() => setBaseSel(b)} aria-pressed={b === base} title={b}
-                      className={cn('rounded-lg border p-0.5 bg-white dark:bg-gray-900', b === base ? 'border-brand-500 ring-2 ring-brand-500/30' : 'border-gray-200 dark:border-gray-800 hover:border-brand-400')}>
-                      <svg viewBox={`${l} ${-top} ${r - l} ${top - bottom}`} className="w-full h-14" aria-hidden="true">
-                        <path d={glyphPath(project, g)} transform="scale(1 -1)" className="fill-gray-900 dark:fill-gray-100" />
-                        <path d={glyphPath(project, mGid)} transform={`translate(${o[0]} ${-o[1]}) scale(1 -1)`} className="fill-brand-600 dark:fill-brand-400" />
-                      </svg>
-                    </button>
-                  );
-                })}
-              </div>
+              <EveryLetter project={project} names={baseNames} gidOf={gidOf} bases={cls.bases} markAt={markAt} mGid={mGid} mBox={mBox} top={top} bottom={bottom} base={base} onPick={setBaseSel} />
             </div>
           )}
         </div>
@@ -302,6 +353,23 @@ const AnchorsMode = ({ project, apply, family, start = null }) => {
           <p className="text-[11px] text-gray-500 dark:text-gray-400">Shown with the font as it is now, your positions included.</p>
         </div>
       )}
+    </div>
+  );
+};
+
+/**
+ * The page opens with its heading at once; the groups, the drawing and the lists come right after, in pieces between
+ * which the page answers (they read the font's own mark positions and draw some hundred small things).
+ */
+const AnchorsMode = (props) => {
+  const later = useLater();
+  if (later) return <AnchorsBody {...props} />;
+  return (
+    <div className="space-y-4" aria-busy="true">
+      <div className={cn(panelCls, 'p-4 space-y-3')}>
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-1.5"><Anchor size={15} className="text-brand-600 dark:text-brand-400" /> Mark positions</h3>
+        <p className="text-xs text-gray-500 dark:text-gray-400" role="status">Reading the groups…</p>
+      </div>
     </div>
   );
 };
