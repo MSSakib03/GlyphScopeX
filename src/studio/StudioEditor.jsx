@@ -713,7 +713,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     ]);
     add('features', [
       { id: 'tab-features', label: 'Features and conjuncts', run: () => openTab('features') },
-      { id: 'tab-kerning', label: 'Kerning list', run: () => openTab('kerning') },
+      { id: 'tab-kerning', label: 'Kerning: pairs, sides, collisions', run: () => openTab('kerning') },
       '-',
       { id: 'place-marks', label: 'Place the marks on every letter', hint: 'Accents, vowel signs, tone marks, harakat: above, below and on top of each other. They follow the letters as you draw; move one by hand and it stays.', run: () => {
         const ids = scriptsWithMarks(project);
@@ -733,7 +733,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'tab-progress', label: 'Progress', run: () => patchUi({ active: 'progress' }) },
       { id: 'tab-font', label: 'All glyphs', keys: 'Alt+1', run: () => patchUi({ active: 'font' }) },
       { id: 'tab-forms', label: 'Forms: shapes, joins, ligatures', hint: 'Shared shapes, joining forms, conjunct forms, dots and marks on one shape, initial medial final, half and below forms, Hangul, Chinese characters from parts', run: () => openTab('forms') },
-      { id: 'tab-design', label: 'Design: forms, joins, ornaments, poster', hint: 'Headline (once letters with one are drawn), natural writing, word starts and ends, sign widths, kashida, an optical check, expressive axes', run: () => openTab('design') },
+      { id: 'tab-design', label: 'Design: forms, joins, ornaments, poster, proof', hint: 'Headline (once letters with one are drawn), natural writing, word starts and ends, sign widths, kashida, an optical check, expressive axes', run: () => openTab('design') },
       { id: 'tab-styles', label: 'Styles: Bold, Italic and other weights', hint: 'Make a family from this font: light, medium, semibold, bold, black, oblique', run: () => openTab('styles') },
       { id: 'tab-info', label: 'Font info: names, line spacing, licence', keys: 'Alt+I', run: () => openTab('info') },
       { id: 'tab-masters', label: 'Masters: weights and widths in one font', run: () => openTab('info', { page: 'masters' }) },
@@ -911,7 +911,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       else openTab(where);
     }} onAddChars={addChars} />;
   } else if (tab.type === 'kerning') {
-    body = <KerningTab onSay={setSaid} project={project} apply={apply} onShowPair={(text) => newTextTab(text)} gridNames={[...gridSel].map(g => project.glyphs[g]?.name).filter(Boolean)} />;
+    body = <KerningTab onSay={setSaid} project={project} apply={apply} onShowPair={(text) => newTextTab(text)} gridNames={[...gridSel].map(g => project.glyphs[g]?.name).filter(Boolean)} compiled={compiled} onOpenGlyph={(gid) => openGlyph(gid)} texts={ui.tabs.filter(t => t.type === 'text').map(t => t.text)} />;
   } else if (tab.type === 'features') {
     body = (
       <Suspense fallback={<Loading />}>
