@@ -98,7 +98,7 @@ export const RulerBar = ({ letter = '', list, pick, onPick, onChange, place, upm
   const it = list.find(r => r.id === pick) || null;
   const put = (r, label) => { if (!r) return; onChange([...list, r], label); onPick(r.id); if (!aids.rulers) onAids({ rulers: true }); };
   const edit = (next, label, merge = true) => onChange(list.map(r => (r.id === it.id ? next : r)), label, merge);
-  const keep = (e) => { e.preventDefault(); if (!name.trim()) return; if (saveOwnRuler(name, it, upm)) { setOwn(listOwnRulers()); setName(null); setFull(false); } else setFull(true); };
+  const keep = (e) => { e.preventDefault(); if (!name.trim()) return; if (saveOwnRuler(name, { ...it, of: undefined } /* (kept for every font: it belongs to no letter) */, upm)) { setOwn(listOwnRulers()); setName(null); setFull(false); } else setFull(true); };
   const mine = own.find(o => o.name === it?.name);
   return (
     <>

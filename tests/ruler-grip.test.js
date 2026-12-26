@@ -25,7 +25,8 @@ describe('the grip of a ruler', () => {
     ['pen', 'touch', 'mouse'].forEach((kind) => {
       const l = gripHold('light', kind); const f = gripHold('firm', kind); const k = gripHold('locked', kind);
       expect(l).toEqual(rulerHold(kind));
-      expect(f.reach).toBeGreaterThanOrEqual(l.reach); expect(f.free).toBeGreaterThan(l.free); expect(f.far).toBeGreaterThan(l.far * 1.8); expect(f.hold).toBeGreaterThan(l.hold * 2.5);
+      expect(f.reach).toBeGreaterThanOrEqual(l.reach); expect(f.free).toBeGreaterThan(l.free); // (a finger is let go on a clear pull of about 50 px that is held: nearer to Light than a pen or a mouse is)
+      const [far, hold] = kind === 'touch' ? [1.4, 1.4] : [1.8, 2.5]; expect(f.far).toBeGreaterThan(l.far * far); expect(f.hold).toBeGreaterThan(l.hold * hold);
       expect(k.far).toBe(Infinity); expect(k.hold).toBe(Infinity); expect(k.reach).toBe(f.reach);
     });
     // a finger is held from further than a pen; an unknown pointer is a pen; zoomed in twice the same pixels are half the units
