@@ -1,7 +1,7 @@
 // Export: pick what the font is for (web, desktop, another font app), check the report, download.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, Bold, Save } from 'lucide-react';
+import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, FileText, Bold, Save } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, DialogPanel } from '../components/UIComponents';
@@ -27,6 +27,7 @@ const PRESETS = [
   { id: 'ttf', label: 'Desktop: TTF', icon: Monitor, text: 'TrueType: Windows, Mac, Linux, phones, Office, Canva.' },
   { id: 'otf', label: 'Desktop: OTF', icon: Monitor, text: 'PostScript outlines (CFF), as print designers prefer.' },
   { id: 'woff2', label: 'One WOFF2', icon: FileType, text: 'The smallest file for the web.' },
+  { id: 'specimen', label: 'A specimen page', icon: FileText, text: 'One HTML file with the font inside: sizes, text, every character. To open, send or print.' },
   { id: 'ufo', label: 'For other font apps', icon: FileArchive, text: 'UFO source (Glyphs, FontForge, FontLab, RoboFont, fontmake), in a ZIP.' },
 ];
 
@@ -102,6 +103,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
       const font = joined ? buildFromMasters(main).project : project;
       const out = preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font); const hints = joined ? 'keep' : hinting;
       if (preset === 'ufo') { const { blob, fileName, notes } = await buildUfoZip(project); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
+      else if (preset === 'specimen') { const { buildSpecimenPage } = await import('../fontlab/specimenPage'); const { blob, fileName } = await buildSpecimenPage(out, { stem: name, hinting: hints }); saveAs(blob, fileName); }
       else if (preset === 'web') { const { blob, fileName } = await buildWebKit(out, { stem: name, hinting: hints, compact: true }); saveAs(blob, fileName); }
       else {
         const buf = await buildFontFile(out, { format: preset, hinting: hints, compact: true, removeOverlaps: overlaps && !joined });
@@ -158,8 +160,8 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
             {preset !== 'ufo' && (
               <div className="grid sm:grid-cols-2 gap-3">
                 <label className="block"><span className={labelCls}>File name</span><input value={stem} onChange={(e) => setTyped(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
-                {!joined && <HintingField project={project} value={hinting} onChange={setHinting} format={preset} />}
-                {preset !== 'web' && !variable && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
+                {!joined && <HintingField project={project} value={hinting} onChange={setHinting} format={preset === 'specimen' ? 'woff2' : preset} />}
+                {preset !== 'web' && preset !== 'specimen' && !variable && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
                 {empty > 0 && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={leaveOut} onChange={(e) => setLeaveOut(e.target.checked)} className="rounded text-brand-600" /> Leave out the {plural(empty, 'character')} not drawn yet, so that apps show {empty === 1 ? 'it' : 'them'} in another font</label>}
               </div>
             )}
