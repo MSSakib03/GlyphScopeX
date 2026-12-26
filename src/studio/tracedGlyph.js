@@ -8,6 +8,7 @@ import { editLayer, layerInHand, oneLayer, viewOf } from './layerEdit';
 import { inkBounds } from '../fontlab/engine/project';
 import { boundsOfContours } from '../fontlab/engine/outline';
 import { letterSides } from '../fontlab/engine/pictureFit';
+import { headlineSides } from '../fontlab/engine/sidesAfterStroke';
 import { SCRIPT_BY_ID, isConsonant, scriptOf } from '../fontlab/engine/scripts';
 
 const isMark = (cp) => cp !== undefined && cp !== null && /[\p{Mn}\p{Me}]/u.test(String.fromCodePoint(cp));
@@ -38,6 +39,19 @@ export const sidesFor = (p, cp, sides = null) => {
 };
 
 /**
+ * The sides of a traced letter once its outline is in the glyph `gid` of `q`. In a script with a headline a side is 0
+ * only where the letter's own headline reaches the edge of its ink (there it joins its neighbour); a side the
+ * headline leaves open gets white, as a letter drawn by hand does (sidesAfterStroke.js). A letter with no headline to
+ * be seen, and every other script: see sidesFor.
+ */
+export const sidesOfTraced = (q, gid, cp, sides = null) => {
+  const got = sidesFor(q, cp, sides); if (letterSides(q, cp)) return got;
+  const head = headlineSides(q, gid); if (!head) return got;
+  const open = (v, touch) => (touch ? 0 : Number.isFinite(v) && v >= 1 ? Math.round(v) : Math.round(q.upm * 0.06));
+  return { lsb: head.left ? 0 : open(sides?.lsb, sides?.touch?.[0]), rsb: head.right ? 0 : open(sides?.rsb, sides?.touch?.[1]) };
+};
+
+/**
  * Put a traced outline in a glyph and give it its sides. A mark that has no width keeps none: with one,
  * it and all that follows would move on past the letter.
  * @param {{ cp?: number, added?: boolean, vertical?: boolean, advance?: number, sides?: object }} at  `added`: the glyph is new, so
@@ -50,7 +64,7 @@ export const putTraced = (p, gid, contours, { cp, added = false, vertical = fals
   const q = setOutline(p, gid, { contours, components: [] });
   if (none) { const b = boundsOfContours(contours); return b ? setSpacing(q, gid, { lsb: Math.round(mid - (b.xMax - b.xMin) / 2), advance: 0 }) : q; }
   if (vertical) return setGlyphProps(q, gid, { advance });
-  return setSpacing(q, gid, sidesFor(q, cp, sides));
+  return setSpacing(q, gid, sidesOfTraced(q, gid, cp, sides));
 };
 
 /**
@@ -74,5 +88,5 @@ export const addTraced = (p, gid, contours, { pieces = [], into = 'hand', hand =
   if (q === p) return p;
   const empty = !(was.contours?.length || was.components?.length);
   if (!empty || (was.advance === 0 && isMark(code))) return q;
-  return inView(q, v => setSpacing(v, gid, sidesFor(v, code, sides)));
+  return inView(q, v => setSpacing(v, gid, sidesOfTraced(v, gid, code, sides)));
 };

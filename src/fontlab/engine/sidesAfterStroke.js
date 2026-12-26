@@ -25,6 +25,8 @@ import { inkSpans } from './stems';
 import { scriptOf } from './scripts';
 
 const r = Math.round;
+/** The least white a measured side gets, as a share of the em: no proposal makes a side negative. */
+export const LEAST_SIDE = 0.01;
 const linked = (g) => { const m = metaOf(g).metrics; return !!m && ['lsb', 'rsb', 'advance'].some(k => typeof m[k] === 'string' && m[k].trim()); };
 /** Whether a glyph's sides are someone's own doing: typed, dragged or linked. */
 export const sidesSetByHand = (g) => metaOf(g).sidesBy === 'hand' || linked(g);
@@ -64,10 +66,12 @@ export const proposeSides = (p, gid) => {
     if (!res.changed.includes(gid)) return null;
     const nb = inkBounds(res.project, gid); shape = { lsb: r(nb.xMin), rsb: r(res.project.glyphs[gid].advance - nb.xMax) };
   } else if (g.advance <= 0 || (cp !== undefined && /\p{M}/u.test(String.fromCodePoint(cp)))) return null;
+  const least = r(p.upm * LEAST_SIDE);
   const usual = letterSides(p, cp) || (LINED.has(scriptOf(cp ?? 0)) ? r(p.upm * 0.06) : 0);
   const head = headlineSides(p, gid); const why = {}; const side = (key, at) => {
     if (head?.[at]) { why[at] = 'headline'; return 0; }
-    if (shape) { why[at] = 'shape'; return shape[key]; }
+    // (what was measured never gives a negative side: an open shape such as L, T or V keeps a little white of its own)
+    if (shape) { why[at] = 'shape'; return Math.max(least, shape[key]); }
     // (a script with a headline has no white of its own in `letterSides`: an open side gets the white other scripts use)
     why[at] = 'usual'; return head ? usual : letterSides(p, cp);
   };
@@ -85,8 +89,51 @@ export const withProposedSides = (p, gids) => {
   gids.forEach((gid) => {
     const now = proposeSides(q, gid); if (!now) return; proposals[gid] = now;
     const b = inkBounds(q, gid); const g = q.glyphs[gid];
-    if (r(b.xMin) === now.lsb && r(g.advance - b.xMax) === now.rsb) return;
-    q = setSpacing(q, gid, { lsb: now.lsb, rsb: now.rsb }); changed.push(gid);
+    const same = r(b.xMin) === now.lsb && r(g.advance - b.xMax) === now.rsb;
+    if (!same) { q = setSpacing(q, gid, { lsb: now.lsb, rsb: now.rsb }); changed.push(gid); }
+    // the letter's sides are set now, by a proposal: the status of the glyph says so (sidesState)
+    if (metaOf(q.glyphs[gid]).sidesBy !== 'proposal') q = setMeta(q, [gid], { sidesBy: 'proposal' });
   });
   return { project: q, changed, proposals };
 };
+
+const charOfGlyph = (p, g) => (g?.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : g?.name || '');
+/**
+ * What was set, in a few words, for the message after a new letter is left: "Sides set: 60 · 70, measured against n".
+ * @param proposal what `proposeSides` (or `withProposedSides(...).proposals[gid]`) said
+ */
+export const sidesSaid = (p, gid, proposal) => {
+  if (!proposal) return '';
+  const { why, ref } = proposal; const refChar = ref >= 0 && ref !== gid ? charOfGlyph(p, p.glyphs[ref]) : '';
+  const how = why.left === 'headline' && why.right === 'headline' ? '0 where the headline joins the next letter'
+    : why.left === 'headline' || why.right === 'headline' ? `0 where the headline joins, the open side ${why.left === 'shape' || why.right === 'shape' ? `measured against ${refChar}` : 'with the usual white'}`
+      : why.left === 'shape' ? `measured against ${refChar}`
+        : 'the usual white, until there is a letter to measure against';
+  return `Sides set: ${proposal.lsb} · ${proposal.rsb}, ${how}`;
+};
+
+/**
+ * Where a glyph's side bearings come from, for the status line and the Problems list:
+ *   state  'empty' nothing drawn · 'mark' a combining mark, which has no sides · 'linked' they follow another glyph ·
+ *          'hand' typed or dragged · 'proposed' set by a proposal when the letter was left ·
+ *          'made' it came with the font (.notdef, the dotted circle) ·
+ *          'model' drawn, but the sides are still what the pale letter's width left: nobody set them
+ *   lsb, rsb  as they are now; negative: one of them is below 0 (ink reaches out of the width)
+ *   note   a sentence for the screen when there is something to say, else ''
+ * A font opened from a file has its own sides: ask only for fonts begun here, or for glyphs drawn here.
+ */
+export const sidesState = (p, gid) => {
+  const g = p.glyphs[gid]; const b = g && !g.removed ? inkBounds(p, gid) : null;
+  if (!b) return { state: 'empty', lsb: null, rsb: null, negative: false, note: '' };
+  const lsb = r(b.xMin); const rsb = r(g.advance - b.xMax); const cp = g.unicodes?.[0];
+  if (g.advance <= 0 || (cp !== undefined && /\p{M}/u.test(String.fromCodePoint(cp)))) return { state: 'mark', lsb, rsb, negative: false, note: '' };
+  // (the two glyphs every new font comes with are nobody's letters)
+  if (g.name === '.notdef' || cp === 0x25CC) return { state: 'made', lsb, rsb, negative: false, note: '' };
+  const by = metaOf(g).sidesBy; const state = linked(g) ? 'linked' : by === 'hand' ? 'hand' : by === 'proposal' ? 'proposed' : 'model';
+  const negative = lsb < 0 || rsb < 0;
+  const note = state === 'model' ? `Sides not set yet (${lsb} · ${rsb}): they are what the pale letter left${negative ? ', and the ink reaches out of its width' : ''}`
+    : negative && state !== 'linked' ? `A side is below 0 (${lsb} · ${rsb}): the ink reaches out of its width` : '';
+  return { state, lsb, rsb, negative, note };
+};
+/** The drawn glyphs whose sides nobody set, or that have a negative side: [{ gid, ...sidesState }], for a list of things to look at. */
+export const sidesToCheck = (p, gids = p.glyphs.map((_, i) => i)) => gids.map(gid => ({ gid, ...sidesState(p, gid) })).filter(x => x.note);
