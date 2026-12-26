@@ -4,7 +4,7 @@
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { focusStage, useLow, useNarrow } from './useDismiss';
@@ -331,6 +331,12 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
 
   // Full canvas: only the menus, the tools and the letter
   const full = !!ui.full && tab.type === 'text';
+  // the links to the pages at the right of the tabs keep their names while the row has room for them; in a row that
+  // is too narrow (a tablet, many tabs) they are icons, each with its name for a hover and for a screen reader
+  const [pagesBare, setPagesBare] = useState(null); // null: names; else { need: the width the row needs with names, n: for how many tabs and links }
+  const fitPages = useCallback(() => { const el = strip.current; if (!el) return; setPagesBare((was) => { const n = el.childElementCount; if (was && was.n !== n) return null; if (!was) return el.scrollWidth > el.clientWidth + 1 ? { need: el.scrollWidth, n } : null; return el.clientWidth >= was.need ? null : was; }); }, []);
+  useLayoutEffect(() => { fitPages(); }); // (what was drawn is measured)
+  useEffect(() => { const el = strip.current; if (!el || typeof ResizeObserver !== 'function') return undefined; const ro = new ResizeObserver(fitPages); ro.observe(el); return () => ro.disconnect(); }, [fitPages, full]);
   useEffect(() => { if (ui.full && !full) patchUi({ full: false }); }, [ui.full, full, patchUi]); // it is for this drawing, not for the next one opened from another page
   // on a phone on its side the main menu makes room for the letter: it is back on the other tabs, at the start page, and upright
   // on a phone the app's own navigation makes room while a letter is drawn: the tools stand there instead, with the way out (PhoneStrip)
@@ -1022,7 +1028,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <IconBtn icon={Plus} label="New text tab" keys="Alt+T" onClick={() => newTextTab()} className="w-7 h-7 mb-0.5" size={14} />
         <div className="flex-1" />
         {Object.entries(PAGE_TABS).filter(([type]) => (type !== 'conjunct' || hasClusters) && !ui.tabs.some(t => t.type === type)).map(([type, p]) => (
-          <button key={type} type="button" onClick={() => openTab(type)} className="hidden md:flex items-center gap-1 h-7 px-2 mb-0.5 rounded-md text-[11px] text-gray-500 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-800 hover:text-gray-800 dark:hover:text-gray-200"><p.icon size={12} /> {tr(p.label)}</button>
+          <button key={type} type="button" data-page-link={type} onClick={() => openTab(type)} aria-label={tr(p.label)} title={pagesBare === null ? undefined : tr(p.label)} className={cn('hidden md:flex shrink-0 whitespace-nowrap items-center justify-center gap-1 h-7 mb-0.5 rounded-md text-[11px] text-gray-500 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-800 hover:text-gray-800 dark:hover:text-gray-200', pagesBare === null ? 'px-2' : 'w-8')}><p.icon size={pagesBare === null ? 12 : 15} />{pagesBare === null && <> {tr(p.label)}</>}</button>
         ))}
       </div>}
 
