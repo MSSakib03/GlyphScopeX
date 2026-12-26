@@ -92,3 +92,12 @@ export const rulesStepFor = (p) => {
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] || 'ligatures';
   return { title: list[0].toUpperCase() + list.slice(1), text: `Rules make ${list.replace(/ and marks$/, ' and alternates').replace(/^marks$/, 'alternates')} appear while typing.` };
 };
+
+/** Letters to show the styles with: some the font really has. */
+export const sampleFor = (project) => {
+  const has = new Set(project.glyphs.filter(g => !g.removed && g.contours?.length).flatMap(g => g.unicodes));
+  const known = ['বাংলা ক্ষমা', 'आकाश क्ष', 'Hamburg', 'العربية', 'Привет', 'ελληνικά'].find(t => [...t].every(ch => ch === ' ' || has.has(ch.codePointAt(0))));
+  // else a word of the font's own script that it can set, from the script's profile
+  const own = scriptsInFont(project).flatMap(id => profileOf(id).words || []).find(t => [...t].every(ch => has.has(ch.codePointAt(0))));
+  return known || own || [...has].filter(cp => /\p{L}/u.test(String.fromCodePoint(cp))).slice(0, 8).map(cp => String.fromCodePoint(cp)).join('');
+};
