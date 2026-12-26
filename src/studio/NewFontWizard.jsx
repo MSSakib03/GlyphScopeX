@@ -80,9 +80,9 @@ const Chip = ({ label, hint, more = null, onRemove }) => (
 const LAST_PICKS = 'gsx.studio.languages';
 const lastPicks = () => { const list = getPref(LAST_PICKS, null); const ok = Array.isArray(list) ? list.filter(id => targetSet(id)) : []; return ok.length ? ok : ['lang:en']; };
 
-const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreated }) => {
+const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreated, long = false }) => {
   const t = useT();
-  const [quick, setQuick] = useState(true); // the one-screen start; the steps are the long way
+  const [quick, setQuick] = useState(!long); // the one-screen start; the steps are the long way (`long`: begin there)
   const [start, setStart] = useState(null); // what opens with the font: 'pictures' | 'sheet'
   const [step, setStep] = useState(0);
   useBackCloses(step > 0, () => setStep(0));
@@ -236,7 +236,12 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
             <div className="space-y-5">
               <section>
                 <span className={labelCls}>{t('Languages the font writes')}</span>
-                <div ref={searchBox} className="relative mt-1">
+                {/* what is chosen stands above the search: the list of what was found opens downwards and must never lie on these chips, or a press on a chip's × lands on a row of the list */}
+                <div className="mt-1.5 flex flex-wrap gap-1.5" data-picked>
+                  {picks.map(id => <Chip key={id} label={pickLabel(id)} hint={(targetSet(id)?.cps.length || 0).toLocaleString()} more={moreOf(id)} onRemove={() => removePick(id)} />)}
+                  {!picks.length && <span className="text-xs text-gray-500 dark:text-gray-400">{t('No language yet: search below or pick one of the common ones.')}</span>}
+                </div>
+                <div ref={searchBox} className="relative mt-2">
                   <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
                   <input ref={searchField} autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && results[0]) addPick(results[0].id); }}
                     placeholder={phone ? t('Search a language or script') : t('Search {l} languages and {s} scripts: Arabic, हिन्दी, Yoruba, Thai…', { l: LANGUAGES.length, s: SCRIPTS.length - 1 })} aria-label="Search languages and scripts" className={cn(fieldCls, 'pl-8 text-sm py-2')} />
@@ -251,10 +256,6 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
                       ))}
                     </ul>
                   )}
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {picks.map(id => <Chip key={id} label={pickLabel(id)} hint={(targetSet(id)?.cps.length || 0).toLocaleString()} more={moreOf(id)} onRemove={() => removePick(id)} />)}
-                  {!picks.length && <span className="text-xs text-gray-500 dark:text-gray-400">{t('No language yet: search above or pick one below.')}</span>}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Common languages">
                   {POPULAR.filter(c => targetSet(`lang:${c}`)).map(c => pickBtn(`lang:${c}`, languageName(c), languageName(c, c) !== languageName(c) ? languageName(c, c) : ''))}
