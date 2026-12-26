@@ -15,6 +15,7 @@ import { drawnOf, headlineMaker } from '../fontlab/engine/headStyle';
 import HeadlineBars from './HeadlineBars';
 import PracticePage from './PracticePage';
 import WallPage from './WallPage';
+import AlternatesPage from './AlternatesPage';
 import { placesAhead } from '../fontlab/engine/anchors';
 import { cycleRule, dropForms, edgeRule, letterGids, makeForms, makeWordForms } from '../fontlab/engine/variants';
 import { cascade, checkJoins, cursFromDrawings, fixJoins, hasCurs, joinGroups, justifyLine, makeKashida, setCurs } from '../fontlab/engine/joins';
@@ -38,6 +39,7 @@ const PAGES = [
   { id: 'headline', label: 'Headline', hint: 'Matra: none, broken, wavy…', when: 'band' },
   { id: 'signs', label: 'Sign widths', hint: 'ি and ী as wide as the letter', when: 'signs' },
   { id: 'forms', label: 'Natural writing', hint: 'Several forms of a letter, in turn' },
+  { id: 'sets', label: 'Other shapes', hint: 'A second a or g, in sets with a name' },
   { id: 'words', label: 'Word starts and ends', hint: 'Forms for the first and last letter' },
   { id: 'joins', label: 'Joins', hint: 'Do the letters meet as they should?' },
   { id: 'kashida', label: 'Kashida', hint: 'Joins that stretch', when: 'joining' },
@@ -250,6 +252,7 @@ const DesignTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOp
         <div className={cn('space-y-4', page === 'designs' ? 'max-w-[110rem]' : 'max-w-4xl')}>
           {page === 'designs' ? <DesignsPage project={project} apply={apply} ready={ready} pages={pages} onPage={id => setTab({ page: id })} /> : page === 'practice' ? <PracticePage project={project} buffer={compiled.buffer} ready={ready} /> : empty && page !== 'ornaments' ? <Card title={t('Draw a few letters first')} text={t('These tools work on the letters you drew.')}><Button size="sm" onClick={() => onOpenGlyph(Math.max(1, project.glyphs.findIndex(g => g.unicodes.some(cp => /\p{L}/u.test(String.fromCodePoint(cp))))))}><PenTool size={14} /> {t('Draw')}</Button></Card> : <>
             {page === 'headline' && <><HeadlineBars project={project} apply={apply} /><Headline {...shared} /></>}{page === 'signs' && <Signs {...shared} />}{page === 'forms' && <Forms {...shared} />}{page === 'words' && <Words {...shared} />}{page === 'joins' && <Joins {...shared} />}{page === 'kashida' && <Kashida {...shared} />}
+            {page === 'sets' && <AlternatesPage project={project} apply={apply} family={compiled.family} onOpenGlyph={onOpenGlyph} />}
             {page === 'wall' && <WallPage project={project} apply={apply} onOpenGlyph={onOpenGlyph} />}
             {page === 'optical' && <LookOver {...shared} onShow={onShowGlyphs} />}{page === 'axes' && <Axes {...shared} onOpenMasters={onOpenMasters} />}{page === 'ornaments' && <Ornaments {...shared} />}{page === 'poster' && <Poster {...shared} name={name} />}{page === 'proof' && <ProofPage project={project} family={compiled.family} />}
           </>}

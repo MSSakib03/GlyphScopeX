@@ -9,8 +9,11 @@ import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName,
 import { hasDrawing, isBlank, needsDrawing } from '../fontlab/engine/drawn';
 import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { featureGaps } from '../fontlab/engine/gaps';
+import toast from 'react-hot-toast';
 import { rulesStepFor } from './scriptTools';
 import BeginLetters from './BeginLetters';
+import { beginForms, formsText, lettersWithoutForms } from './formsOffer';
+import { loadPathOps } from '../fontlab/engine/pathops';
 import { scriptName } from '../fontlab/engine/scripts';
 import { useT } from '../fontlab/i18n';
 import { verticalFrame } from '../fontlab/labUtils';
@@ -65,6 +68,7 @@ const Groups = ({ project, groups, onGo, apply }) => {
                   <BeginLetters project={project} apply={apply} chars={q.glyphs.filter(x => !x.drawn).map(x => x.ch)} onOpen={gid => onGo('text', gid)} className="mt-2.5" />
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     {left && <button type="button" onClick={() => onGo('text', left.gid)} className="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium"><PenTool size={13} /> Draw {/\p{M}/u.test(left.ch) ? `◌${left.ch}` : left.ch}</button>}
+                    {(() => { const bare = lettersWithoutForms(project, q.glyphs.filter(x => x.drawn).map(x => x.gid)); return bare.length > 0 && <button type="button" onClick={async () => { try { await loadPathOps(); } catch { toast.error('The shape tools could not load.'); return; } let made = 0; apply((p) => { const r = beginForms(p, bare); made = r.made; return r.project; }, 'Began joining forms'); setTimeout(() => toast[made ? 'success' : 'error'](made ? `${plural(made, 'form')} begun. Words join now; open each form and bend it into shape.` : 'Nothing could be begun.', { id: 'forms' }), 0); }} title={`${bare.map(x => x.ch).join(' ')}: ${formsText([...new Set(bare.flatMap(x => x.forms))])}`} className="flex items-center gap-1.5 px-3 h-8 [@media(pointer:coarse)]:h-10 rounded-lg border border-brand-300 dark:border-brand-800 text-brand-800 dark:text-brand-200 hover:bg-brand-50 dark:hover:bg-gray-800 text-xs font-medium"><Shapes size={13} /> Begin the joining forms of <bdi>{bare.slice(0, 6).map(x => x.ch).join(' \u200C')}</bdi></button>; })()}
                     {line && <button type="button" onClick={() => onGo('line', { text: line, mode: 'space', gid: q.glyphs.find(x => x.drawn).gid })} className="flex items-center gap-1.5 px-3 h-8 rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400 text-xs font-medium"><MoveHorizontal size={13} /> Space them</button>}
                   </div>
                 </div>
