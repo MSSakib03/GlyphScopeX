@@ -13,6 +13,7 @@ import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import NumberField from './NumberField';
 import { ERASER_MODES, TOOLS, radioKeys } from './tools';
+import { PEN_MODES } from './easyPenTool';
 import { keyText, showKeys } from './commands';
 import { IconBtn } from './ui';
 import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
@@ -50,10 +51,17 @@ const Drawing = ({ n, hint, onBack, onClose, onStop, phone, more = null }) => {
     </>
   );
 };
-/** What kind of points the finger sets. */
-const PointKind = ({ corner, onCorner }) => {
-  const t = useT();
-  return <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0" role="radiogroup" aria-label={t('Kind of point')} onKeyDown={toolKeys}>{[[false, 'Smooth'], [true, 'Corner']].map(([is, label]) => <button key={label} type="button" role="radio" aria-checked={corner === is} tabIndex={corner === is ? 0 : -1} onClick={() => onCorner(is)} className={cn('h-6 px-2 rounded text-[11px]', corner === is ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300')}>{t(label)}</button>)}</div>;
+/** The ways of the Pen side by side, and under them (beside them, where there is room) one line on the way chosen. */
+const PenModes = ({ mode, onMode }) => {
+  const t = useT(); const help = PEN_MODES.find(m => m[0] === mode)?.[2];
+  return (
+    <>
+      <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0" role="radiogroup" aria-label={t('How the pen draws')} data-pen-modes onKeyDown={toolKeys}>
+        {PEN_MODES.map(([id, label, says]) => <button key={id} type="button" role="radio" aria-checked={mode === id} tabIndex={mode === id ? 0 : -1} title={t(says)} onClick={() => onMode(id)} className={cn('h-6 px-2 rounded text-[11px] whitespace-nowrap', mode === id ? 'bg-white dark:bg-gray-950 text-brand-700 dark:text-brand-300 shadow-sm font-medium' : 'text-gray-600 dark:text-gray-300')}>{t(label)}</button>)}
+      </div>
+      <span data-pen-help className="text-[11px] leading-tight text-gray-500 dark:text-gray-400 max-sm:whitespace-nowrap max-sm:shrink-0">{keyText(t(help))}</span>
+    </>
+  );
 };
 /** The tools that share a button with the one in hand, side by side: one click to change over. */
 const Siblings = ({ tool, onTool }) => {
@@ -223,8 +231,15 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       </>
     );
   } else if (tool === 'pen') {
-    left = pen?.drawing ? <Drawing phone={phone || pen.finger} n={pen.points} {...pen} more={pen.finger && <PointKind {...pen} />} hint={pen.finger ? 'Tap: the next point · drag a point: move it' : 'Click: corner · drag: curve · Alt: bend one side only · Space: move the point'} />
-      : <>{pen?.canGoOn && <TextBtn icon={Pencil} onClick={pen.onGoOn} title={t('Take up the last shape where the pen left it')}>{t('Go on with the last shape')}</TextBtn>}{pen?.finger && <PointKind {...pen} />}<Hint>{t('Click for corners, drag for curves. On a line: add a point. Hold Ctrl to change points.')}</Hint></>;
+    // the way of the pen stands first and stays in sight while a shape is drawn; what ends the shape stands by the shape itself (PenBits.jsx)
+    left = (
+      <>
+        <PenModes mode={pen.mode} onMode={pen.onMode} />
+        {pen.drawing
+          ? <><Sep /><span data-pen-count className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400 shrink-0" title={t(pen.easy ? 'Drag a point to move it · click the curve for one more point · double-click a point: corner or smooth · Backspace: one point back' : 'Alt: bend one side only · Space: move the point · Backspace: one point back')}>{t(pen.points === 1 ? '1 point' : '{n} points', { n: pen.points })}</span></>
+          : pen.canGoOn && <TextBtn icon={Pencil} onClick={pen.onGoOn} title={t('Take up the last shape where the pen left it')}>{t('Go on with the last shape')}</TextBtn>}
+      </>
+    );
   }
   else if (tool === 'rapid') left = rapid?.points ? <Drawing phone={phone} n={rapid.points} {...rapid} hint="Click: corner · Alt-click: smooth point" /> : <Hint>{t('Click corners, Alt-click smooth points; the curves are worked out for you.')}</Hint>;
   else if (tool === 'ruler') left = rulers && <RulerBar key={rulers.pick || 'none'} {...rulers} upm={project.upm} aids={aids} onAids={onAids} />;
