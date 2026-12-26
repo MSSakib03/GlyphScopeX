@@ -121,7 +121,7 @@ let tabSeq = 1;
 const Loading = () => <div className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>;
 const NO_TOOLS = {};
 // steps that set the room beside a letter by hand, and the step that proposes it
-const BY_HAND = /^(Spacing of |Left side of |Right side of |Width of |Moved .+ in its width$|Spaced \d|Centred)/; const SIDES_LABEL = 'Side bearings of the new letter';
+const BY_HAND = /^(Spacing of |Left side of |Right side of |Width of |Moved .+ in its width$|Spaced \d|Centred)/; const SIDES_LABEL = 'Side bearings set for ';
 /** Where the pointer is on the canvas, in the status line: the only thing drawn again when it moves. */
 const Coords = ({ at }) => { const c = useLive(at); return c ? <span className="hidden sm:inline">x {c.x} · y {c.y}</span> : null; };
 
@@ -155,7 +155,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const { seat } = doc; const apply = useCallback((fn, label, opts) => {
     if (docRef?.current?.seat !== seat) return false;
     if (opts?.record === false || typeof fn !== 'function') return applyDoc(fn, label, opts);
-    const hand = BY_HAND.test(label || ''); const own = label === SIDES_LABEL;
+    const hand = BY_HAND.test(label || ''); const own = (label || '').startsWith(SIDES_LABEL);
     return applyDoc((p) => {
       const n = fn(p); if (!n || n === p || own || n.glyphs === p.glyphs) return n;
       const changed = []; for (let i = 0; i < n.glyphs.length; i++) if (n.glyphs[i] !== p.glyphs[i]) changed.push(i);
@@ -255,7 +255,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     const was = leftFrom.current; leftFrom.current = current;
     if (was === null || was === current || !fresh.current.has(was)) return;
     fresh.current.delete(was); let said = null;
-    apply((p) => { const got = withProposedSides(p, [was]); said = got.changed.length ? got.proposals[was] : null; return got.project; }, SIDES_LABEL);
+    // (the step belongs to the letter that was left: Undo says so, and goes there)
+    const sel = selectionRef.current; selectionRef.current = { current: was, points: [] };
+    try { apply((p) => { const got = withProposedSides(p, [was]); said = got.changed.length ? got.proposals[was] : null; return got.project; }, `${SIDES_LABEL}${project.glyphs[was]?.name || 'the new letter'}`); } finally { selectionRef.current = sel; }
     if (said) toast(tr('Side bearings of {g} set: left {l}, right {r}. Change them in the status line or with Metrics.', { g: shownName(project.glyphs[was]), l: said.lsb, r: said.rsb }), { id: 'sides-set', duration: 4000 });
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   // points of another glyph, or of a page one left, are not selected
