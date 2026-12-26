@@ -87,7 +87,7 @@ const OriginPicker = ({ value, onChange }) => {
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
-const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null }) => {
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null }) => {
   const t = useT();
   // the bar has as many rows as it needs: what floats under it is told where it ends
   const barRef = useRef(null);
@@ -243,7 +243,25 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   }
   else if (tool === 'rapid') left = rapid?.points ? <Drawing phone={phone} n={rapid.points} {...rapid} hint="Click: corner · Alt-click: smooth point" /> : <Hint>{t('Click corners, Alt-click smooth points; the curves are worked out for you.')}</Hint>;
   else if (tool === 'ruler') left = rulers && <RulerBar key={rulers.pick || 'none'} {...rulers} upm={project.upm} aids={aids} onAids={onAids} />;
-  else if (tool === 'pencil') left = <><Num label={t('Smoothing')} value={tab.pencilTol ?? 4} min={1} max={40} onChange={v => set({ pencilTol: v })} title={t('How closely the curves keep to the hand: more gives fewer points')} />{aidsButton}<Hint>{t('Draw a closed shape freehand; it becomes curves.')}</Hint></>;
+  else if (tool === 'pencil') {
+    const line = tab.pencilWay === 'line';
+    left = (
+      <>
+        <label className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-300 shrink-0" title={t('How the hand’s line is fitted. Move it after a stroke: the last line is fitted again as you go.')}>
+          <span>{t('Smooth')}</span>
+          <input type="range" min={0} max={100} step={5} value={tab.pencilTrue ?? 45} data-pencil-true onChange={(e) => pencil.onTrue(Number(e.target.value))} onPointerUp={pencil.onTrueEnd} onKeyUp={pencil.onTrueEnd} onBlur={pencil.onTrueEnd} aria-label={t('Smooth or true to the hand')} className="w-24 accent-brand-600" />
+          <span>{t('True to hand')}</span>
+        </label>
+        {pencil.last && <span data-pencil-count className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400 shrink-0" aria-live="polite">{t(pencil.last.nodes === 1 ? '1 point' : '{n} points', { n: pencil.last.nodes })}</span>}
+        <Sep />
+        <Choice label="What the pencil makes" value={line ? 'line' : 'shape'} onChange={v => set({ pencilWay: v })} options={[['shape', 'Shape', 'A closed shape, filled: the ends are joined'], ['line', 'Line', 'A line with the brush’s width; it closes when its ends meet']]} />
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('Rest the hand a moment while drawing: a corner is set there')}><input type="checkbox" checked={tab.pencilPause !== false} onChange={(e) => set({ pencilPause: e.target.checked })} className="accent-brand-600" />{t('A pause makes a corner')}</label>
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A finger, a mouse and a slow hand shake more: their lines are smoothed more')}><input type="checkbox" checked={tab.pencilFollow !== false} onChange={(e) => set({ pencilFollow: e.target.checked })} className="accent-brand-600" />{t('Follow my hand')}</label>
+        {aidsButton}
+        <Hint>{t('Shift: a straight stretch · begin and end on an outline: that piece is drawn anew')}</Hint>
+      </>
+    );
+  }
   else if (tool === 'brush') {
     left = (
       <>

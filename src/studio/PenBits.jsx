@@ -91,3 +91,14 @@ export const SimplifyStrip = ({ amount, before, after, size, touch, onAmount, on
     </div>
   );
 };
+
+/** The sign that a line under way will close: a green ring at its start, with a word. */
+export const CloseSign = ({ at }) => {
+  const t = useT(); const c = useLive(at); if (!c) return null;
+  return (
+    <g className="pointer-events-none" data-close-sign>
+      <circle cx={c.x} cy={c.y} r={11} className="fill-green-500/30 stroke-green-600" strokeWidth={2.5} />
+      <text x={c.x + 16} y={c.y - 12} className="fill-green-700 dark:fill-green-300 text-[11px] font-medium" style={{ paintOrder: 'stroke' }} stroke="var(--canvas-paper, #fff)" strokeWidth={3}>{t('Closes here')}</text>
+    </g>
+  );
+};
