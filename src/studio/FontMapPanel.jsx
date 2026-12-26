@@ -9,7 +9,8 @@ import { verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { matches } from '../editor/glyphSearch';
 import { useT } from '../fontlab/i18n';
 import { scriptOf } from './glyphSets';
-import { hasDrawing, needsDrawing } from '../fontlab/engine/drawn';
+import { needsDrawing } from '../fontlab/engine/drawn';
+import { countDrawn, drawnState, drawnText } from '../fontlab/engine/counts';
 import { GlyphThumb } from './FontTab';
 import { fieldCls } from './styles';
 import { IconBtn } from './ui';
@@ -17,18 +18,21 @@ import { IconBtn } from './ui';
 const COLS = 4; const ROW = 66;
 const isEmpty = (g) => !g.contours?.length && !g.components?.length;
 
-const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd }) => {
+/** `onPick`: a click shows the letter; `onOpen`: a double click, Ctrl-click, middle click or the menu gives it a tab of its own. */
+const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen, onFiles, onAdd }) => {
   const t = useT();
   const [q, setQ] = useState('');
-  const [show, setShow] = useState('all'); // all | empty | drawn | conjunct | script name
-  const [over, setOver] = useState(null);
+  const [show, setShow] = useState('all'); // all | empty | drawn | made | conjunct | script name
+  const [over, setOver] = useState(null); const [menu, setMenu] = useState(null); // the menu of a cell: { gid, x, y }
+  useEffect(() => { if (!menu) return undefined; const away = () => setMenu(null); const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setMenu(null); } }; window.addEventListener('pointerdown', away); window.addEventListener('keydown', esc, true); return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', esc, true); }; }, [menu]);
   const frame = useMemo(() => verticalFrame(project), [project]);
   const scripts = useMemo(() => [...new Set(project.glyphs.filter(g => !g.removed && g.unicodes.length).map(scriptOf))].filter(s => !['Common', 'No character', 'Shared marks'].includes(s)), [project]);
   const items = useMemo(() => order.filter((gid) => {
     const g = project.glyphs[gid];
     if (!g || g.removed) return false;
     if (show === 'empty' && !needsDrawing(g, project)) return false;
-    if (show === 'drawn' && !hasDrawing(project, g)) return false;
+    if (show === 'drawn' && drawnState(project, gid) !== 'hand') return false;
+    if (show === 'made' && drawnState(project, gid) !== 'made') return false;
     if (show === 'conjunct' && !g.meta?.conjunct) return false;
     if (show.startsWith('s:') && scriptOf(g) !== show.slice(2)) return false;
     return !q.trim() || matches(project, gid, q);
@@ -51,13 +55,13 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = Math.ceil(items.length / COLS);
   const first = Math.max(0, Math.floor(box.top / ROW) - 2); const last = Math.min(rows, Math.ceil((box.top + box.h) / ROW) + 2);
-  const left = project.glyphs.filter((g, i) => i > 0 && needsDrawing(g, project)).length;
+  const tally = useMemo(() => countDrawn(project), [project]); const left = tally.empty;
 
   return (
     <aside className="hidden md:flex w-[236px] shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900" aria-label={t('Font map')}>
       <div className="flex items-center h-8 pl-3 pr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
         <span className="flex-1">{t('Font map')}</span>
-        {left > 0 && <span className="normal-case font-normal tracking-normal text-gray-500 dark:text-gray-400 mr-1" title={t('Letters not drawn yet')}>{t('{n} to draw', { n: left.toLocaleString() })}</span>}
+        {left > 0 && <span className="normal-case font-normal tracking-normal text-gray-500 dark:text-gray-400 mr-1" title={`${drawnText(tally)} · ${t('Letters not drawn yet')}: ${left.toLocaleString()}`}>{t('{n} to draw', { n: left.toLocaleString() })}</span>}
         <IconBtn icon={Plus} label="Add glyphs" onClick={onAdd} className="w-7 h-7" size={14} />
       </div>
       <div className="px-2 pb-2 space-y-1.5">
@@ -67,7 +71,7 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
           {q && <button type="button" onClick={() => setQ('')} aria-label={t('Clear the search')} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400"><X size={12} /></button>}
         </div>
         <select value={show} onChange={(e) => setShow(e.target.value)} aria-label={t('Show')} className={cn(fieldCls, 'py-1')}>
-          <option value="all">{t('All glyphs')}</option><option value="empty">{t('Not drawn yet')}</option><option value="drawn">{t('Drawn')}</option><option value="conjunct">{t('Conjuncts')}</option>
+          <option value="all">{t('All glyphs')}</option><option value="empty">{t('Not drawn yet')}</option><option value="drawn">{t('Drawn by hand')}</option><option value="made">{t('Made for you')}</option><option value="conjunct">{t('Conjuncts')}</option>
           {scripts.length > 1 && scripts.map(s => <option key={s} value={`s:${s}`}>{t(s)}</option>)}
         </select>
       </div>
@@ -78,14 +82,15 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
             const at = first * COLS + k; const g = project.glyphs[gid]; const on = gid === current;
             const ch = charOf(g);
             return (
-              <button key={gid} type="button" onClick={() => onPick(gid)} onDoubleClick={() => onOpen?.(gid)} title={`${g.name}${g.unicodes[0] !== undefined ? ` · ${hex(g.unicodes[0])}` : ''}`}
+              <button key={gid} type="button" onClick={(e) => (e.ctrlKey || e.metaKey ? onOpen?.(gid) : onPick(gid))} onDoubleClick={() => onOpen?.(gid)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onOpen?.(gid); } }} onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+                onContextMenu={(e) => { e.preventDefault(); setMenu({ gid, x: e.clientX, y: e.clientY }); }} title={`${g.name}${g.unicodes[0] !== undefined ? ` · ${hex(g.unicodes[0])}` : ''}`}
                 onDragOver={(e) => { if ([...(e.dataTransfer?.items || [])].some(i => i.kind === 'file')) { e.preventDefault(); e.stopPropagation(); setOver(gid); } }}
                 onDragLeave={() => setOver(null)}
                 onDrop={(e) => { const files = [...(e.dataTransfer?.files || [])].filter(f => /^image\//.test(f.type)); setOver(null); if (files.length) { e.preventDefault(); e.stopPropagation(); onFiles(files, gid); } }}
                 style={{ position: 'absolute', left: `${(at % COLS) * 25}%`, top: Math.floor(at / COLS) * ROW, width: '25%', height: ROW, ...(g.meta?.flag && !on ? { boxShadow: `inset 0 3px 0 ${g.meta.flag}` } : {}) }}
                 className={cn('flex flex-col border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 hover:bg-brand-50 dark:hover:bg-gray-800', over === gid && 'ring-2 ring-inset ring-brand-500')}>
                 <span className="flex-1 min-h-0 w-full flex items-center justify-center p-1">
-                  {over === gid ? <ImagePlus size={18} /> : isEmpty(g) ? <span className={cn('text-xl leading-none', on ? 'text-white/50' : 'text-gray-300 dark:text-gray-700')}>{ch || (g.meta?.conjunct?.text ?? '')}</span> : <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" />}
+                  {over === gid ? <ImagePlus size={18} /> : isEmpty(g) ? <span className={cn('text-xl leading-none', on ? 'text-white/60' : 'text-gray-400 dark:text-gray-500')}>{ch || (g.meta?.conjunct?.text ?? '')}</span> : <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" />}
                 </span>
                 <span className={cn('w-full px-0.5 text-[9px] leading-[14px] truncate text-center', on ? 'text-white/90' : 'text-gray-500 dark:text-gray-400')}>{g.meta?.conjunct?.text || ch || g.name}</span>
               </button>
@@ -93,6 +98,9 @@ const FontMapPanel = ({ project, order, current, onPick, onOpen, onFiles, onAdd 
           })}
         </div>
       </div>
+      {menu && <div role="menu" aria-label={t('This glyph')} onPointerDown={(e) => e.stopPropagation()} style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 130) }} className="fixed z-[70] w-52 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
+        {[['Open', () => onPick(menu.gid)], ['Open in a new tab', () => onOpen?.(menu.gid)], ...(onEmpty && (project.glyphs[menu.gid]?.contours?.length || project.glyphs[menu.gid]?.components?.length) ? [['Empty this glyph', () => onEmpty(menu.gid)]] : [])].map(([name, go]) => <button key={name} type="button" role="menuitem" onClick={() => { setMenu(null); go(); }} className="block w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{t(name)}</button>)}
+      </div>}
     </aside>
   );
 };

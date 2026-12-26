@@ -287,10 +287,15 @@ export const refit = (contours, tolerance = 1.5, { always = false } = {}) => {
   return specks.size < out.length ? out.filter(c => !specks.has(c)) : out;
 };
 
-/** A hand's shake taken out of an open line: each point moves to the average of those within `reach` units along the line. The ends stay. */
+/**
+ * A hand's shake taken out of an open line: each point moves to the average of those within `reach` units along the line. The ends stay.
+ * A place marked `corner: true` (where the hand rested: pauseCorners.js) stays as well, with its mark: the line is steadied on each side of it.
+ */
 export const steady = (points, reach) => {
   const pts = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6);
   if (pts.length < 3 || reach <= 0) return pts;
+  const marks = []; for (let i = 1; i < pts.length - 1; i++) if (pts[i].corner === true) marks.push(i);
+  if (marks.length) { const stops = [0, ...marks, pts.length - 1]; return stops.slice(1).flatMap((to, k) => { const part = steady(pts.slice(stops[k], to + 1), reach); return k ? part.slice(1) : part; }); }
   const line = densify(pts, Math.max(0.5, reach / 4), false); const s = lengths(line); const total = s[s.length - 1];
   return line.map((p, i) => {
     const w = Math.min(reach, s[i], total - s[i]); // nearer an end, a smaller window
@@ -336,13 +341,25 @@ const sharpTurns = (pts, reach) => {
   });
 };
 
+/**
+ * Where an open line is cut into pieces for fitting (indices): its sharp turns, and the places marked `corner: true`
+ * (where the hand rested to plant a corner: pauseCorners.js). A sharp turn right beside a marked place is that place.
+ * With no place marked this is `sharpTurns`.
+ */
+export const cornersIn = (pts, reach) => {
+  const turns = sharpTurns(pts, reach); const marked = []; for (let i = 1; i < pts.length - 1; i++) if (pts[i].corner === true) marked.push(i);
+  if (!marked.length) return turns;
+  const s = lengths(pts);
+  return [...turns.filter(i => !marked.some(m => Math.abs(s[m] - s[i]) < reach)), ...marked].sort((a, b) => a - b);
+};
+
 /** An open line as cubics [[p0, h1, h2, p3] or [p0, p3], …], within `tolerance` units; its corners stay corners. */
 export const fitLine = (points, tolerance = 1.5) => {
   const given = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6);
   if (given.length < 2) return [];
   // long gaps are filled in, or the curve could swing out between two points unseen
   const line = densify(given, Math.max(4, tolerance * 4), false);
-  const cuts = [0, ...sharpTurns(line, Math.max(6, tolerance * 5)), line.length - 1];
+  const cuts = [0, ...cornersIn(line, Math.max(6, tolerance * 5)), line.length - 1];
   return cuts.slice(1).flatMap((to, k) => fitPiece(line.slice(cuts[k], to + 1), tolerance));
 };
 
@@ -375,3 +392,18 @@ export const straightStroke = (a, b, width, { ys = [], reach = 0, within = 0.2 }
   ys.forEach((y) => [-1, 1].forEach((side) => { const d = y - (a.y + side * width / 2); if (Math.abs(d) <= reach && (!best || Math.abs(d) < Math.abs(best))) best = d; }));
   return [{ x: a.x, y: a.y + (best || 0) }, { x: end.x, y: a.y + (best || 0) }];
 };
+
+// --- for the brush engine (strokeOutline.js): the fitter's own pieces, as they are ----------------------
+
+/**
+ * One cubic through a run of points with the given end directions, never split: [[p0, h1, h2, p3]] or
+ * [[p0, p3]] for a straight run, and how far the worst point is from it.
+ */
+export const fitOne = (pts, t1, t2, tol = 1.5) => {
+  if (pts.length < 3 || isStraight(pts, tol * 0.25)) return { piece: fitRun(pts.length < 3 ? pts : [pts[0], pts[pts.length - 1]], t1, t2, tol)[0], far: 0 };
+  const s = lengths(pts); const total = s[s.length - 1] || 1; let u = s.map(v => v / total);
+  let P = oneCubic(pts, u, t1, t2); let [e] = worst(P, pts, u);
+  for (let k = 0; k < 5 && e > tol * 0.5; k++) { const v = reparam(P, pts, u); const Q = oneCubic(pts, v, t1, t2); const [f] = worst(Q, pts, v); if (f >= e) break; u = v; P = Q; e = f; }
+  return { piece: P, far: e };
+};
+export { fitRun, sharpTurns, densify };

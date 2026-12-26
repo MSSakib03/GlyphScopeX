@@ -85,6 +85,17 @@ const wasmBase64 = () => ({
 });
 
 /**
+ * The shape tools (PathKit, about 470 kB) are in the build once: a worker is handed them by the page
+ * (src/fontlab/engine/pathops.js `pathKitParts` → `takePathKit`), so in a worker's own build they are left out.
+ */
+const shapeToolsFromThePage = () => ({
+  name: 'shape-tools-from-the-page',
+  enforce: 'pre',
+  resolveId(id) { return /^pathkit-wasm\/bin\/pathkit\.(js\?raw|wasm\?base64)$/.test(id) ? '\0shape-tools-from-the-page' : null; },
+  load(id) { return id === '\0shape-tools-from-the-page' ? 'export default null;' : null; },
+});
+
+/**
  * Offline use: sw.js keeps every file of this build (the app is all client-side, about 7 MB),
  * so the app opens and works without a connection once it has been opened online. A new build
  * gets a new list and a new cache name; src/pwa.js offers the reload.
@@ -117,7 +128,7 @@ module.exports = defineConfig({
   // Pre-bundling would skip the transform above
   optimizeDeps: { exclude: ['harfbuzzjs'] },
   // the script runner's worker (src/studio/scriptWorker.js) imports the same engine modules; src/utils/woff2Worker.js is the other one
-  worker: { format: 'es', plugins: () => [wasmBase64(), harfbuzzEmbeddedWasm()] },
+  worker: { format: 'es', plugins: () => [shapeToolsFromThePage(), wasmBase64(), harfbuzzEmbeddedWasm()] },
   // fonts are built and shaped for real in the tests: on a busy computer that takes longer than vitest's 5 s
   test: { dir: 'tests', testTimeout: 30000 },
   build: {

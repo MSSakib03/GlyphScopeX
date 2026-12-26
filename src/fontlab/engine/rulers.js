@@ -311,33 +311,95 @@ const alongEdge = (path, a, b, off) => {
  *
  * @param {object[]} rulers
  * @param {{x:number,y:number,p?:number,t?:number,turn?:number}[]} pts
- * @param {{ reach?: number, free?: number, side?: 'middle'|'outside', width?: number, step?: number, stick?: number }} opts
+ * @param {{ reach?: number, free?: number, far?: number, hold?: number, side?: 'middle'|'outside', width?: number, step?: number, stick?: number }} opts
+ *   far, hold: a firmer hold (see `RULER_HOLD` and `rulerHold`): the line lets go at once only beyond `far`, and between
+ *   `free` and `far` only once the hand, still out, is `hold` away from where it went out. Without them it lets go beyond `free` at once.
  *   side 'outside': the stroke (`width` wide) lies beside the edge, where the hand is, and touches it;
  *   step: begin and end on whole steps from the edge's beginning; stick: ends this near an end of the edge go to it
  * @returns {{ pts: object[], touched: boolean, on: null | { ruler: object, path: number, from: number, to: number, length: number, angle: number|null, whole: boolean } }}
  *   on: the stretch the line ends on now (whole: all the way round a closed edge)
  */
-export const pullOnto = (rulers, pts, { reach = 14, free = reach * 2.5, side = 'middle', width = 0, step = 0, stick = reach * 0.6 } = {}) => {
-  const usable = rulers.filter(r => r && !r.hide); if (!usable.length || !pts.length) return { pts, touched: false, on: null };
-  const runs = []; let run = null; let travel = 0; let barred = null; // the edge just left takes the line again only once it is out of reach
+/**
+ * The stretches of a hand's line that lie on rulers, and how the line stands with a ruler at its last sample.
+ * Letting go: at once beyond `far`; beyond `free` only once the hand, still out there, is `hold` away from where it
+ * went out (a jolt goes out and comes back: it never gets that far; a hand that means to leave does within a few
+ * samples). With `hold` 0 it lets go at the first sample beyond `free`. A line that has let go is free from where it first went beyond `free`, so the turn away is kept as drawn.
+ */
+const runsOn = (usable, pts, { reach, free, far, hold }) => {
+  const runs = []; let run = null; let travel = 0; let barred = null; let d = Infinity; // the edge just left takes the line again only once it is out of reach
   const gone = [0]; for (let i = 1; i < pts.length; i++) gone.push(gone[i - 1] + dist(pts[i], pts[i - 1]));
   pts.forEach((p, i) => {
     if (run) {
-      const e = run.e; const at = nearestOnPath(e, p); let s = at.s; const L = e.length;
+      const e = run.e; const at = nearestOnPath(e, p); let s = at.s; const L = e.length; d = at.d;
       if (e.closed) s += L * Math.round((run.last - s) / L);
       // the edge may come near itself: the hand cannot have gone further along it than it moved
       const jump = Math.abs(s - run.last) > (gone[i] - travel) * 3 + reach * 2;
       const past = !e.closed && (at.s <= 1e-6 || at.s >= L - 1e-6);
-      if (at.d > free && !past) { run.end = i; runs.push(run); barred = e; run = null; return; }
+      if (at.d > free && !past) {
+        if (run.out == null) run.out = i;
+        if (at.d > far || dist(p, pts[run.out]) >= hold) { run.end = run.out; runs.push(run); barred = e; run = null; }
+        return;
+      }
+      run.out = null;
       if (jump) return;
       travel = gone[i]; run.last = s; run.seen.push({ s, i }); run.sides += at.off; return;
     }
     const at = nearestEdge(usable, p, reach); if (!at) { barred = null; return; }
     const e = edgesOf(at.ruler)[at.path]; if (e === barred) return;
     if (i) { let j = i - 1; while (j > 0 && gone[i] - gone[j] < reach) j--; const l = dist(p, pts[j]); if (l < 1e-6 || Math.abs((p.x - pts[j].x) * at.tx + (p.y - pts[j].y) * at.ty) / l < 0.85) return; }
-    travel = gone[i]; run = { e, ruler: at.ruler, path: at.path, begin: i, first: at.s, last: at.s, seen: [{ s: at.s, i }], sides: at.off };
+    travel = gone[i]; d = at.d; run = { e, ruler: at.ruler, path: at.path, begin: i, first: at.s, last: at.s, seen: [{ s: at.s, i }], sides: at.off, out: null };
   });
+  // how near it is to letting go: by how far out it is, and by how long it has been out
+  const leaving = run && run.out != null ? clamp(Math.max(far > free && Number.isFinite(far) ? (d - free) / (far - free) : 0, hold > 0 ? dist(pts[pts.length - 1], pts[run.out]) / hold : 0), 0.01, 1) : 0;
+  const open = run ? { run, d, leaving } : null;
   if (run) { run.end = pts.length; runs.push(run); }
+  return { runs, open };
+};
+
+// How a ruler holds the pen. Out of the box a line takes to an edge within RULER_REACH pixels and lets go the
+// moment the hand is RULER_FREE times as far away: a tremor of 35 px does that, which a finger on glass makes
+// without meaning to. `RULER_HOLD` are the numbers of the firmer hold, to be handed to `pullOnto` (through
+// `rulerHold`) once it is switched on:
+//   far   beyond this the line lets go at once: a clear pull away, more than four fingertips' wobble
+//   hold  nearer than `far` the hand must get this far from where it went out, and still be out; a jolt comes back first
+// A finger hides the edge it draws along and trembles more than a pen's point, so it catches from further and is held
+// for longer; a mouse is steady and exact, and is let go a little sooner than a pen.
+export const RULER_REACH = 14;
+export const RULER_FREE = 2.5;
+export const RULER_HOLD = Object.freeze({
+  pen: Object.freeze({ reach: 14, free: 2.5, far: 4, hold: 28 }),
+  touch: Object.freeze({ reach: 20, free: 2.5, far: 4, hold: 40 }),
+  mouse: Object.freeze({ reach: 14, free: 2.5, far: 3.5, hold: 20 }),
+});
+/**
+ * The options of the firmer hold for a pointer, in the units of the drawing: for `pullOnto` and `onRuler`.
+ * @param pointerType  'pen' | 'touch' | 'mouse' (a pointer event's own word)
+ * @param scale  pixels for one unit (the zoom)
+ * @returns {{ reach: number, free: number, far: number, hold: number }}
+ */
+export const rulerHold = (pointerType = 'pen', scale = 1) => {
+  const h = RULER_HOLD[pointerType] || RULER_HOLD.pen; const k = 1 / Math.max(1e-6, scale); const reach = h.reach * k;
+  return { reach, free: reach * h.free, far: reach * h.far, hold: h.hold * k };
+};
+
+/**
+ * Whether the hand is on a ruler at its last sample, for a sign on the screen.
+ * @param opts  as `pullOnto` takes them (reach, free, far, hold)
+ * @returns {{ on: boolean, leaving: number, ruler: object|null, path: number, x: number, y: number, distance: number }}
+ *   leaving: 0 held fast … 1 about to be let go (the hand is beyond `free`; the sign can fade by it);
+ *   x, y: the place on the edge under the hand; distance: how far the hand is from it
+ */
+export const onRuler = (rulers, pts, { reach = RULER_REACH, free = reach * RULER_FREE, far = Infinity, hold = 0 } = {}) => {
+  const off = { on: false, leaving: 0, ruler: null, path: -1, x: 0, y: 0, distance: Infinity };
+  const usable = (rulers || []).filter(r => r && !r.hide); if (!usable.length || !pts?.length) return off;
+  const { open } = runsOn(usable, pts, { reach, free, far, hold }); if (!open) return off;
+  const at = nearestOnPath(open.run.e, pts[pts.length - 1]);
+  return { on: true, leaving: open.leaving, ruler: open.run.ruler, path: open.run.path, x: at.x, y: at.y, distance: at.d };
+};
+
+export const pullOnto = (rulers, pts, { reach = RULER_REACH, free = reach * RULER_FREE, far = Infinity, hold = 0, side = 'middle', width = 0, step = 0, stick = reach * 0.6 } = {}) => {
+  const usable = rulers.filter(r => r && !r.hide); if (!usable.length || !pts.length) return { pts, touched: false, on: null };
+  const { runs } = runsOn(usable, pts, { reach, free, far, hold });
   const out = []; let from = 0; let on = null; let touched = false;
   runs.forEach((x) => {
     const e = x.e; const L = e.length;
@@ -503,7 +565,7 @@ export const cleanRuler = (r) => {
   kind.fields.forEach(({ key, least, most }) => { const v = clamp(number(r[key], kind.begin?.[key] ?? 100), least, most); out[key] = key === 'count' ? Math.round(v) : v; });
   if (r.shape === 'curve') { out.closed = !!r.closed; out.points = places(r.points, 60).map(p => [p[0], p[1], ...(p[2] ? [1] : [])]); if (out.points.length < (out.closed ? 3 : 2)) return null; }
   if (r.shape === 'taken') { out.contour = places(r.contour, 2000).map(p => [p[0], p[1], p[2] === 1 ? 1 : p[2] === 2 ? 2 : 0]); if (r.open) out.open = true; if (out.contour.filter(p => p[2] === 1).length < (r.open ? 2 : 0) || out.contour.length < (r.open ? 2 : 3)) return null; }
-  if (r.lock) out.lock = true; if (r.hide) out.hide = true; if (typeof r.name === 'string' && r.name.trim()) out.name = r.name.trim().slice(0, 40);
+  if (r.lock) out.lock = true; if (r.hide) out.hide = true; if (typeof r.of === 'string' && r.of) out.of = r.of.slice(0, 80); /* (`of`: the name of the letter it was laid in; without it the ruler lies in every letter) */ if (typeof r.name === 'string' && r.name.trim()) out.name = r.name.trim().slice(0, 40);
   return out;
 };
 /** A ruler to be written to a file: numbers to a hundredth. */

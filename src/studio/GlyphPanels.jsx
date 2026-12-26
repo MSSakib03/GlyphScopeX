@@ -6,6 +6,7 @@ import { Trash2 } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { setMeta, setSource, sourceOf } from '../fontlab/engine/source';
 import { addAnchorClass, anchorsFromFont, readFontAnchors, setAnchors } from '../fontlab/engine/anchors';
+import { anchorWord } from './glyphWords';
 import { charOf } from '../fontlab/labUtils';
 import { useT } from '../fontlab/i18n';
 import NumberField from './NumberField';
@@ -46,9 +47,9 @@ export const AnchorsPanel = ({ project, apply, current, onMarks = null }) => {
         <ul className="space-y-1.5">
           {list.map(({ c, role, at }) => (
             <li key={`${c.id}${role}`} className="flex items-end gap-1.5">
-              <span className={cn('text-xs font-medium w-[4.75rem] shrink-0 truncate pb-1', role === 'marks' ? 'text-violet-700 dark:text-violet-300' : 'text-red-700 dark:text-red-300')} title={role === 'marks' ? t('This mark attaches here') : t('Marks attach here')}>{role === 'marks' ? `_${c.name}` : c.name}</span>
-              <NumberField label="X" value={at[0]} onChange={(v) => apply((p) => setAnchors(p, c.id, role, [[g.name, [v, at[1]]]]), t('Moved an anchor'))} className="flex-1" />
-              <NumberField label="Y" value={at[1]} onChange={(v) => apply((p) => setAnchors(p, c.id, role, [[g.name, [at[0], v]]]), t('Moved an anchor'))} className="flex-1" />
+              <span data-anchor-name className={cn('text-xs font-medium w-[4.75rem] shrink-0 break-words leading-tight pb-1', role === 'marks' ? 'text-violet-700 dark:text-violet-300' : 'text-red-700 dark:text-red-300')} title={`${c.name}: ${role === 'marks' ? t('This mark attaches here') : t('Marks attach here')}`}>{role === 'marks' ? `_${anchorWord(c.name, list.map(x => x.c.name))}` : anchorWord(c.name, list.map(x => x.c.name))}</span>
+              <NumberField label="X" ariaLabel={`X of the anchor ${c.name}`} value={at[0]} onChange={(v) => apply((p) => setAnchors(p, c.id, role, [[g.name, [v, at[1]]]]), t('Moved an anchor'))} className="flex-1" />
+              <NumberField label="Y" ariaLabel={`Y of the anchor ${c.name}`} value={at[1]} onChange={(v) => apply((p) => setAnchors(p, c.id, role, [[g.name, [at[0], v]]]), t('Moved an anchor'))} className="flex-1" />
               <IconBtn icon={Trash2} label="Remove the anchor" onClick={() => apply((p) => setAnchors(p, c.id, role, [[g.name, null]]), t('Removed an anchor'))} className="w-6 h-6 mb-0.5" size={13} />
             </li>
           ))}

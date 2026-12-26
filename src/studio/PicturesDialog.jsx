@@ -25,6 +25,7 @@ import { placeImage } from '../fontlab/engine/canvasOps';
 import { useEscape } from './toolHelpers';
 import { oneCode } from '../editor/glyphSearch';
 import { fieldCls } from './styles';
+import TraceDialog from './TraceDialog';
 
 let seq = 0;
 const isDrawn = (g) => !!(g?.contours?.length || g?.components?.length);
@@ -55,7 +56,7 @@ const shapeTexts = async (project, texts) => {
   return new Map(testConjuncts(await getHarfBuzz(), compileProject(project), project, texts).map(x => [x.text, x]));
 };
 
-const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null, onClose, onDone }) => {
+const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, onClose, onDone }) => {
   const t = useT();
   const frame = useMemo(() => verticalFrame(project), [project]);
   const [items, setItems] = useState([]); // { id, file, target, gid?, im, contours, error, placed, traced }
@@ -251,5 +252,14 @@ const PicturesDialog = ({ project, apply, applyMeta, files, gid: onlyGid = null,
     </>
   );
 };
+
+/**
+ * A picture for the one letter in view opens the tracing dialog for one letter (`trace`: a picture that is placed
+ * behind it already; else the file, or none yet); pictures for many letters open the list above.
+ * `main`, `applyMeta`: the project itself and its own apply; `master`, `hand`, `tab`: the master in view, the layer in hand, the tab's settings.
+ */
+const PicturesDialog = ({ main = null, master = null, hand = null, tab = null, trace = null, ...rest }) => (rest.gid !== null && rest.gid !== undefined
+  ? <TraceDialog project={main || rest.project} apply={rest.applyMeta || rest.apply} gid={rest.gid} picture={trace} file={rest.files?.[0] || null} tab={tab} hand={hand} master={master} onClose={rest.onClose} onDone={rest.onDone} />
+  : <ManyPictures {...rest} />);
 
 export default PicturesDialog;

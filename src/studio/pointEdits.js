@@ -1,0 +1,209 @@
+// What the canvas does to points and curves, as plain functions on the letter's contours and the chosen points
+// (keys "contour:point"). They hand the work to the pen's helpers (penOps.js, curveOps.js), which know one contour
+// of lines and cubic curves; a contour with TrueType's quadratic curves keeps the older helpers, so that a click
+// never turns it into cubics.
+
+import { deletePoints, explicitImplied, keyOf, parseKey } from '../fontlab/editorOps';
+import { setPointType } from '../fontlab/engine/drawTools';
+import { harmonize, balance, cleanUp, addExtrema } from '../fontlab/engine/contourOps';
+import { addPoint, deletePoint, dragSegment, nearestOnContour, setPointKind } from '../fontlab/engine/penOps';
+import { nudgeTension, smoothIt, tidy, tensionsOf } from '../fontlab/engine/curveOps';
+import { nearestT, piecesOf } from '../fontlab/engine/curveMath';
+
+/** Whether a contour is made of lines and cubic curves only (what the pen's helpers work on as it is). */
+export const cubicOnly = (c) => !!c && c.every(p => p.on || p.cubic);
+const one = (contours, ci, c) => contours.map((x, i) => (i === ci ? c : x));
+const picked = (sel) => { const by = new Map(); sel.forEach((k) => { const [ci, pi] = parseKey(k); by.set(ci, [...(by.get(ci) || []), pi]); }); return by; };
+/** The chosen points of contour `ci` as a set of places, or null when none of it is chosen (then all of it is meant). */
+const placesOf = (sel, ci) => { if (!sel?.size) return null; const s = new Set(); sel.forEach((k) => { const [c, p] = parseKey(k); if (c === ci) s.add(p); }); return s.size ? s : undefined; };
+const onCount = (cs) => cs.reduce((a, c) => a + c.filter(p => p.on).length, 0);
+
+/** The place on the outline nearest to `p`, among the contours of `set` (null: all): { ci, i, t, x, y, d, line } or null. */
+export const nearestOnOutline = (contours, p, reach = Infinity, set = null) => {
+  let best = null;
+  contours.forEach((c, ci) => {
+    if (!c.length || (set && !set.has(ci)) || !cubicOnly(c)) return;
+    const hit = nearestOnContour(c, p, { reach: best ? best.d : reach }); if (hit && (!best || hit.d < best.d)) best = { ci, ...hit };
+  });
+  return best;
+};
+
+/** A point added on contour `ci` at stretch `i`, place `t`; the shape stays. @returns {{ contours, key } | null} */
+export const addPointAt = (contours, ci, i, t) => {
+  const got = cubicOnly(contours[ci]) ? addPoint(contours[ci], i, Math.max(0.02, Math.min(0.98, t))) : null;
+  return got ? { contours: one(contours, ci, got.contour), key: keyOf(ci, got.at) } : null;
+};
+
+/**
+ * Chosen points taken away with the curve kept: the two stretches beside a point become one that runs as the old
+ * ones did. Handles that are chosen by themselves are drawn in (the stretch becomes straight at that end).
+ * A contour that would be left with nothing to hold goes whole.
+ * @returns {{ contours, removed, far }}  how many points on the curve went, and how far the curve moved at most
+ */
+export const removePoints = (contours, sel) => {
+  const by = picked(sel); let removed = 0; let far = 0; const out = [];
+  contours.forEach((c, ci) => {
+    const mine = by.get(ci); if (!mine) { out.push(c); return; }
+    const ons = mine.filter(pi => c[pi]?.on).sort((a, b) => b - a); const all = c.filter(p => p.on).length;
+    if (ons.length >= all) { removed += all; return; } // every point of it: the shape goes
+    if (!cubicOnly(c) || !ons.length) { const left = deletePoints([c], new Set(mine.map(pi => keyOf(0, pi)))); removed += ons.length; out.push(...left); return; }
+    let now = c; let stuck = 0;
+    ons.forEach((pi) => { const res = deletePoint(now, pi); if (res.removed) { now = res.contour; removed++; far = Math.max(far, res.far); } else stuck++; });
+    if (stuck && stuck === ons.length) { out.push(c); return; }
+    out.push(now);
+  });
+  return { contours: removed || out.length !== contours.length ? out : contours, removed, far };
+};
+
+/** Corner ↔ smooth for one point (a double click). A smooth point gets its handles in one line. @returns {{ contours, key, smooth }} */
+export const togglePointAt = (contours, key) => {
+  const [ci, pi] = parseKey(key); const c = contours[ci]; const p = c?.[pi]; if (!p?.on) return { contours, key, smooth: !!p?.smooth };
+  if (!cubicOnly(c)) return { contours: setPointType(contours, new Set([key]), !p.smooth), key, smooth: !p.smooth };
+  const res = setPointKind(c, pi, p.smooth ? 'corner' : 'smooth');
+  return { contours: one(contours, ci, res.contour), key: keyOf(ci, res.at), smooth: res.smooth };
+};
+/** Every chosen point on the curve made smooth or a corner. */
+export const setKindOf = (contours, sel, smooth) => {
+  const by = picked(sel); let out = contours;
+  by.forEach((mine, ci) => {
+    const c = out[ci]; if (!c) return;
+    if (!cubicOnly(c)) { out = setPointType(out, new Set(mine.map(pi => keyOf(ci, pi))), smooth); return; }
+    // (from the last place down: a corner that gets handles makes the list longer behind it)
+    let now = c; mine.filter(pi => c[pi]?.on).sort((a, b) => b - a).forEach((pi) => { now = setPointKind(now, pi, smooth ? 'smooth' : 'corner').contour; });
+    if (now !== c) out = one(out, ci, now);
+  });
+  return out;
+};
+
+/** A stretch pulled by a place on it (the contour as it was when the drag began, the whole way since). @returns {contours | null} */
+export const bendStretch = (contours, ci, i, t, dx, dy) => {
+  const got = cubicOnly(contours[ci]) ? dragSegment(contours[ci], i, t, dx, dy) : null;
+  return got ? one(contours, ci, got.contour) : null;
+};
+
+/**
+ * A point slid along its own curve to the place nearest `to`. The point is set anew on the stretch it slides onto
+ * (that side of it keeps its curve exactly) and the old point goes, the curve kept (`removePoints`). Its neighbours
+ * stay where they are.
+ * @returns {{ contours, key, far } | null}  `far`: how far the curve moved at most; null when the point cannot slide
+ */
+export const slidePoint = (contours, ci, pi, to) => {
+  const c = contours[ci]; const p = c?.[pi]; if (!cubicOnly(c) || !p?.on) return null;
+  const pieces = piecesOf(c); const k = pieces.findIndex(s => s.i === pi); if (k < 0 || pieces.length < 3) return null;
+  const after = pieces[k]; const before = pieces[(k - 1 + pieces.length) % pieces.length];
+  const ha = nearestT(after.P, to); const hb = nearestT(before.P, to); const onto = ha.d <= hb.d ? after : before; const t = (onto === after ? ha : hb).t;
+  if ((onto === after && t < 0.04) || (onto === before && t > 0.96)) return { contours, key: keyOf(ci, pi), far: 0 }; // (it is there already)
+  const got = addPoint(c, onto.i, Math.max(0.04, Math.min(0.96, t))); if (!got) return null;
+  const fresh = got.contour[got.at]; let old = got.contour.indexOf(p); if (old < 0) old = got.contour.findIndex((q, i) => i !== got.at && q.on && q.x === p.x && q.y === p.y);
+  const res = old < 0 ? null : deletePoint(got.contour, old); if (!res?.removed) return null;
+  let at = res.contour.indexOf(fresh); if (at < 0) at = res.contour.findIndex(q => q.on && q.x === fresh.x && q.y === fresh.y);
+  return at < 0 ? null : { contours: one(contours, ci, res.contour), key: keyOf(ci, at), far: res.far };
+};
+
+const corner = (p) => ({ x: p.x, y: p.y, on: true });
+/**
+ * A shape split in two along the straight line between two chosen points of it: both halves are closed shapes.
+ * @returns {{ contours, at: [number, number] } | null}  null unless exactly two points on the curve of one contour are chosen and both halves hold ink
+ */
+export const splitBetween = (contours, sel) => {
+  const by = picked(sel); if (by.size !== 1) return null;
+  const [[ci, mine]] = [...by]; const c0 = contours[ci]; const ons = mine.filter(pi => c0[pi]?.on); if (ons.length !== 2) return null;
+  const marks = ons.map(pi => c0[pi]); const c = cubicOnly(c0) ? c0 : explicitImplied(c0);
+  const [a, b] = marks.map(m => c.indexOf(m)).sort((x, y) => x - y); if (a < 0 || b < 0) return null;
+  const first = c.slice(a, b + 1); const second = [...c.slice(b), ...c.slice(0, a + 1)];
+  if (first.length < 3 || second.length < 3) return null; // (two points joined by a straight line hold no ink)
+  const ends = (part) => [corner(part[0]), ...part.slice(1, -1), corner(part[part.length - 1])];
+  return { contours: [...contours.slice(0, ci), ends(first), ends(second), ...contours.slice(ci + 1)], at: [ci, ci + 1] };
+};
+
+const crosses = (p1, p2, p3, p4) => {
+  const d = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const d1 = d(p3, p4, p1); const d2 = d(p3, p4, p2); const d3 = d(p1, p2, p3); const d4 = d(p1, p2, p4);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+};
+/** Whether two places of a contour are neighbours on the curve; gives [from, to] in the contour's own order. */
+const inOrder = (c, i, j) => {
+  const n = c.length; const next = (k) => { let q = (k + 1) % n; while (!c[q].on) q = (q + 1) % n; return q; };
+  return next(i) === j ? [i, j] : next(j) === i ? [j, i] : null;
+};
+/**
+ * Two shapes joined into one: on each, two neighbouring points are chosen; the stretch between them goes and a
+ * straight bridge is laid from shape to shape.
+ * @returns {{ contours, at } | null}  null unless two neighbouring points on each of two contours are chosen
+ */
+export const joinShapes = (contours, sel) => {
+  const by = picked(sel); if (by.size !== 2) return null;
+  const [[ca, ma], [cb, mb]] = [...by].sort((x, y) => x[0] - y[0]);
+  const prep = (ci, mine) => { const c0 = contours[ci]; const ons = mine.filter(pi => c0[pi]?.on); if (ons.length !== 2) return null; const marks = ons.map(pi => c0[pi]); const c = cubicOnly(c0) ? c0 : explicitImplied(c0); const o = inOrder(c, c.indexOf(marks[0]), c.indexOf(marks[1])); return o ? { c, from: o[0], to: o[1] } : null; };
+  const A = prep(ca, ma); const B = prep(cb, mb); if (!A || !B) return null;
+  // each shape from the point after the gap, all the way round to the point before it
+  const round = ({ c, from, to }) => { const n = c.length; const out = []; for (let k = to; ; k = (k + 1) % n) { out.push(c[k]); if (k === from) break; } return out; };
+  const ra = round(A); let rb = round(B);
+  // the bridge must not cross itself: else the second shape is gone round the other way
+  if (crosses(ra[ra.length - 1], rb[0], rb[rb.length - 1], ra[0])) rb = [...rb].reverse();
+  const ends = (part) => [corner(part[0]), ...part.slice(1, -1), corner(part[part.length - 1])];
+  const made = [...ends(ra), ...ends(rb)];
+  return { contours: contours.flatMap((c, i) => (i === ca ? [made] : i === cb ? [] : [c])), at: ca };
+};
+
+/** The contours a selection means: those with a chosen point, or all (within `set`) when nothing is chosen. */
+const meant = (contours, sel, set = null) => contours.map((_, ci) => ci).filter(ci => (!set || set.has(ci)) && contours[ci].length && (!sel?.size || placesOf(sel, ci)));
+
+/**
+ * "Smooth the curves": handles balanced and smooth joints made to bend alike on both sides, nothing moved further
+ * than `most` units. @returns {{ contours, moved, left }}
+ */
+export const smoothCurves = (contours, sel = null, { most = 4, set = null } = {}) => {
+  let moved = 0; let left = 0; let out = contours;
+  meant(contours, sel, set).forEach((ci) => {
+    const c = out[ci];
+    if (!cubicOnly(c)) { const keys = sel?.size ? sel : null; const next = balance(harmonize(out, keys), keys); if (next[ci] !== c) { moved += next[ci].filter((p, i) => p.x !== c[i]?.x || p.y !== c[i]?.y).length; out = one(out, ci, next[ci]); } return; }
+    const res = smoothIt(c, { sel: placesOf(sel, ci) || null, most }); left += res.left;
+    if (res.moved) { moved += res.moved; out = one(out, ci, res.contour); }
+  });
+  return { contours: out, moved, left };
+};
+
+/** Rounder (−1) or squarer (+1) curves. @returns {{ contours, changed, tension }}  `tension`: the mean of the curves meant, afterwards (0.55 a circle) */
+export const roundness = (contours, sel = null, dir = 0, { set = null } = {}) => {
+  let out = contours; let changed = 0; const all = [];
+  meant(contours, sel, set).forEach((ci) => {
+    const c = out[ci]; if (!cubicOnly(c)) return;
+    const next = dir ? nudgeTension(c, dir, { sel: placesOf(sel, ci) || null }).contour : c;
+    if (next !== c) { changed++; out = one(out, ci, next); }
+    tensionsOf(next).forEach(T => all.push((T.t1 + T.t2) / 2));
+  });
+  return { contours: out, changed, tension: all.length ? all.reduce((a, b) => a + b, 0) / all.length : null };
+};
+
+/**
+ * "Tidy": needless points go, straight curves become lines, nearly level handles are made level, extremes get
+ * points. @returns {{ contours, before, after, moved, removed, added }}  counts of points on the curve
+ */
+export const tidyOutline = (contours, sel = null, { tolerance = 1.5, extremes = true, set = null } = {}) => {
+  let out = contours; const sum = { before: 0, after: 0, moved: 0, removed: 0, added: 0 };
+  meant(contours, sel, set).forEach((ci) => {
+    const c = out[ci];
+    if (!cubicOnly(c)) {
+      const cleaned = cleanUp([c], { tolerance: Math.max(0.5, tolerance / 3) }); const next = (extremes ? addExtrema(cleaned) : cleaned)[0] || c;
+      const b = c.filter(p => p.on).length; const a = next.filter(p => p.on).length; sum.before += b; sum.after += a; if (a !== b) { out = one(out, ci, next); sum.removed += Math.max(0, b - a); sum.added += Math.max(0, a - b); }
+      return;
+    }
+    const res = tidy(c, { tolerance, extremes }); sum.before += res.before; sum.after += res.after;
+    if (res.contour !== c) { out = one(out, ci, res.contour); sum.moved += res.moved || 0; sum.removed += res.removed || 0; sum.added += res.added || 0; }
+  });
+  return { contours: out, ...sum };
+};
+
+/** How far the curve may move for a place of the Simplify slider (0…100), in units of an em of `upm`. */
+export const simplifyTolerance = (amount, upm = 1000) => (upm / 1000) * (0.5 + 11.5 * (Math.max(0, Math.min(100, amount)) / 100) ** 2);
+/**
+ * "Simplify": as few points as hold the shape within what the slider allows; corners stay, extremes keep their points.
+ * @returns {{ contours, before, after }}  points on the curve in the contours meant, before and after
+ */
+export const simplifyOutline = (contours, sel = null, amount = 30, { upm = 1000, set = null } = {}) => {
+  const res = tidyOutline(contours, sel, { tolerance: simplifyTolerance(amount, upm), set });
+  return { contours: res.contours, before: res.before, after: res.after };
+};
+/** Points on the curve in the contours a selection means. */
+export const pointsMeant = (contours, sel = null, set = null) => onCount(meant(contours, sel, set).map(ci => contours[ci]));

@@ -100,6 +100,16 @@ export const editLayer = (p, gid, id, next, { master = null } = {}) => onGlyph(p
   const own = inkOf(g, id, { master }); const to = typeof next === 'function' ? next(own) : next;
   return !to || to === own ? g : setContoursOfLayer(g, id, to, { master });
 });
+/**
+ * The same for a change that knows lines that are not closed (the Eraser): `make(contours, open)` gives
+ * { contours, open } or nothing. An ink layer has none (`open` is empty and what comes back is not kept); a sketch keeps them.
+ */
+export const editLayerLines = (p, gid, id, make, { master = null } = {}) => onGlyph(p, gid, (g) => {
+  const l = layersOf(g).find(x => x.id === id); if (!l || !canDrawOn(l)) return g;
+  const sketch = l.kind === 'sketch'; const own = inkOf(g, id, { master }); const out = make(own, sketch ? l.open : []);
+  if (!out?.contours || out.contours === own) return g;
+  return setContoursOfLayer(g, id, out.contours, sketch ? { master, open: out.open || [] } : { master });
+});
 /** The project after several layers of a glyph got new contours (`lists`: layer id → contours, from `spreadOutline`). */
 export const editLayers = (p, gid, lists, { master = null } = {}) => onGlyph(p, gid, (g) => { let out = g; lists.forEach((cs, id) => { out = setContoursOfLayer(out, id, cs, { master }); }); return out; });
 

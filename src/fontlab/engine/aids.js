@@ -8,12 +8,12 @@ import { stepAngle, tidyLine } from './assist';
 import { pullOnto } from './rulers';
 
 /** What is switched on when nobody has chosen yet: nothing that changes a line by itself. */
-export const AIDS = { tidy: 'off', hold: true, steps: false, side: 'middle', rulers: true };
+export const AIDS = { tidy: 'off', hold: true, steps: false, side: 'middle', rulers: true, grip: 'firm' }; // grip: how firmly a ruler holds the pen (studio/rulerGrip.js)
 export const TIDY = ['off', 'gentle', 'exact'];
 /** The choices kept on this device, read back; what is not known is as it begins. */
 export const readAids = (v) => {
   const o = v && typeof v === 'object' ? v : {}; const flag = (k) => (typeof o[k] === 'boolean' ? o[k] : AIDS[k]);
-  return { tidy: TIDY.includes(o.tidy) ? o.tidy : AIDS.tidy, hold: flag('hold'), steps: flag('steps'), side: o.side === 'outside' ? 'outside' : 'middle', rulers: flag('rulers') };
+  return { tidy: TIDY.includes(o.tidy) ? o.tidy : AIDS.tidy, hold: flag('hold'), steps: flag('steps'), side: o.side === 'outside' ? 'outside' : 'middle', rulers: flag('rulers'), grip: ['light', 'firm', 'locked'].includes(o.grip) ? o.grip : AIDS.grip };
 };
 export const nextTidy = (now) => TIDY[(TIDY.indexOf(now) + 1) % TIDY.length];
 
@@ -28,21 +28,22 @@ export const withHandOf = (pts, raw) => {
 /**
  * The line to paint for the points of a hand. The first that answers wins: a ruler that lies there, a
  * straight line asked for (Shift, or steps of 15°), a tidy shape once the hand is lifted, `plain` (the brush's own ways).
- * @param {{ aids: object, rulers?: object[], reach?: number, width?: number, caught?: object, angles?: number[], shift?: boolean, lifted?: boolean, plain: Function }} o
+ * @param {{ aids: object, rulers?: object[], reach?: number, width?: number, caught?: object, angles?: number[], shift?: boolean, lifted?: boolean, plain: Function, hold?: object }} o
  * @returns {{ pts: object[], straight: boolean, on?: object, tidy?: object }}
  */
-export const lineFor = (pts, { aids, rulers = [], reach = 14, width = 0, caught = {}, angles = [], shift = false, lifted = false, plain }) => {
-  if (aids.rulers && rulers.length) { const got = pullOnto(rulers, pts, { reach, side: aids.side, width }); if (got.touched) return { straight: true, pts: got.pts, on: got.on }; }
+export const lineFor = (pts, { aids, rulers = [], reach = 14, width = 0, caught = {}, angles = [], shift = false, lifted = false, plain, hold = null }) => {
+  // (`hold`: a firmer hold of the ruler, as rulers.js `rulerHold` gives it; it brings a reach of its own)
+  if (aids.rulers && rulers.length) { const got = pullOnto(rulers, pts, { reach, ...(hold || {}), side: aids.side, width }); if (got.touched) return { straight: true, pts: got.pts, on: got.on }; }
   if (aids.steps && !shift && pts.length > 1) return { straight: true, pts: [pts[0], { ...pts[pts.length - 1], ...stepAngle(pts[0], pts[pts.length - 1], { angles }) }] };
   if (!shift && lifted && aids.tidy !== 'off') { const tidy = tidyLine(pts, { mode: aids.tidy, width, ...caught }); if (tidy) return { straight: true, pts: withHandOf(tidy.pts, pts), tidy }; }
   return plain(pts, shift, aids.tidy === 'off');
 };
 
-/** Put strokes in the place of what was painted a moment ago (`was`: its contours, `ids`: its live pieces). The same project when that is no longer there. */
-export const swapDrawn = (p, gid, was, ids, items) => {
+/** Put strokes in the place of what was painted a moment ago (`was`: its contours, `ids`: its live pieces). The same project when that is no longer there. `outlines`: the strokes' outlines where they were made already (away from the page). */
+export const swapDrawn = (p, gid, was, ids, items, outlines = null) => {
   const g = p.glyphs[gid]; const forms = was.map(c => formOf(c).join()); const gone = new Set();
   g.contours.forEach((c, i) => { const k = c.length ? forms.indexOf(formOf(c).join()) : -1; if (k >= 0) { forms.splice(k, 1); gone.add(i); } });
-  if (forms.length) return p; const made = items.map(it => drawPiece(p, it)); if (!made.length || made.some(m => !m.length)) return p;
+  if (forms.length) return p; const made = outlines || items.map(it => drawPiece(p, it)); if (!made.length || made.some(m => !m.length)) return p;
   const kept = metaOf(g).live?.length ? livePieces(g).map(x => x.item).filter(it => !ids.includes(it.id)) : [];
   const q = setOutline(p, gid, { contours: [...g.contours.filter((_, i) => !gone.has(i)), ...made.flat()] });
   return setMeta(q, [gid], { live: [...kept, ...items.map((it, i) => placedPiece(it, made[i]))] });

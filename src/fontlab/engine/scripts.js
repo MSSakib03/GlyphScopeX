@@ -33,7 +33,7 @@ export const SCRIPTS = [
   // Middle East and Africa
   { id: 'Arab', name: 'Arabic', ot: ['arab'], dir: 'rtl', model: 'arabic', metrics: M(850, -400, 450, 700), sample: 'بسم الله الرحمن الرحيم', space: ['ه', 'ب'] },
   { id: 'Hebr', name: 'Hebrew', ot: ['hebr'], dir: 'rtl', model: 'hebrew', metrics: M(800, -250, 550, 650), sample: 'שלום עולם, אבגדהוזחט', space: ['ה', 'ס'] },
-  { id: 'Syrc', name: 'Syriac', ot: ['syrc'], dir: 'rtl', model: 'arabic', metrics: M(850, -400, 450, 700), sample: 'ܫܠܡܐ ܥܠܡܐ', space: ['ܐ', 'ܘ'] },
+  { id: 'Syrc', name: 'Syriac', ot: ['syrc'], dir: 'rtl', model: 'arabic', metrics: M(850, -400, 450, 700), sample: 'ܫܠܡܐ ܥܠܡܐ', space: ['ܐ', 'ܒ'] },
   { id: 'Thaa', name: 'Thaana', ot: ['thaa'], dir: 'rtl', model: 'hebrew', metrics: M(850, -350, 450, 650), sample: 'ދިވެހިބަސް', space: ['ހ', 'ނ'] },
   { id: 'Nkoo', name: "N'Ko", ot: ['nko '], dir: 'rtl', model: 'arabic', metrics: M(850, -350, 500, 700), sample: 'ߒߞߏ ߞߊ߲ߜߍ', space: ['ߊ', 'ߋ'] },
   { id: 'Samr', name: 'Samaritan', ot: ['samr'], dir: 'rtl', model: 'hebrew', metrics: M(800, -250, 550, 650), sample: 'ࠀࠁࠂࠃࠄ', space: ['ࠀ', 'ࠄ'] },
@@ -45,7 +45,7 @@ export const SCRIPTS = [
   { id: 'Bamu', name: 'Bamum', ot: ['bamu'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 600, 700), sample: 'ꚠꚡꚢꚣ', space: ['ꚠ', 'ꚡ'] },
   { id: 'Copt', name: 'Coptic', ot: ['copt'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 500, 700), sample: 'ⲁⲃⲅⲇⲉ', space: ['ⲛ', 'ⲟ'] },
   // South Asia (virama scripts)
-  { id: 'Deva', name: 'Devanagari', ot: ['dev2', 'deva'], dir: 'ltr', model: 'indic', virama: 0x094D, vowels: [[0x0904, 0x0914]], consonants: [[0x0915, 0x0939], [0x0958, 0x095F], [0x0978, 0x097F]], metrics: M(900, -350, 520, 650, { headline: 520 }), sample: 'नमस्ते दुनिया क्षत्रज्ञ', space: ['न', 'ग'] },
+  { id: 'Deva', name: 'Devanagari', ot: ['dev2', 'deva'], dir: 'ltr', model: 'indic', virama: 0x094D, vowels: [[0x0904, 0x0914]], consonants: [[0x0915, 0x0939], [0x0958, 0x095F], [0x0978, 0x097F]], metrics: M(900, -350, 520, 650, { headline: 520 }), sample: 'नमस्ते दुनिया क्षत्रज्ञ', space: ['न', 'व'] },
   { id: 'Beng', name: 'Bangla (Bengali)', ot: ['bng2', 'beng'], dir: 'ltr', model: 'indic', virama: 0x09CD, vowels: [[0x0985, 0x0994]], consonants: [[0x0995, 0x09B9], [0x09DC, 0x09DF], [0x09F0, 0x09F1]], metrics: M(850, -300, 520, 650, { headline: 520 }), sample: 'আমার সোনার বাংলা ক্ষ ন্ত স্ত্র', space: ['ক', 'ব'] },
   { id: 'Guru', name: 'Gurmukhi', ot: ['gur2', 'guru'], dir: 'ltr', model: 'indic', virama: 0x0A4D, vowels: [[0x0A05, 0x0A14]], consonants: [[0x0A15, 0x0A39], [0x0A59, 0x0A5E]], metrics: M(880, -330, 520, 650, { headline: 520 }), sample: 'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ', space: ['ਨ', 'ਗ'] },
   { id: 'Gujr', name: 'Gujarati', ot: ['gjr2', 'gujr'], dir: 'ltr', model: 'indic', virama: 0x0ACD, vowels: [[0x0A85, 0x0A94]], consonants: [[0x0A95, 0x0AB9], [0x0AF9, 0x0AF9]], metrics: M(880, -330, 500, 650), sample: 'નમસ્તે દુનિયા', space: ['ન', 'ગ'] },
@@ -82,7 +82,7 @@ export const SCRIPTS = [
   { id: 'Bopo', name: 'Bopomofo', ot: ['bopo'], dir: 'ltr', vertical: true, model: 'cjk', metrics: M(880, -120, 500, 733, { ideographic: true }), sample: 'ㄅㄆㄇㄈ', space: ['ㄇ', 'ㄛ'] },
   { id: 'Yiii', name: 'Yi', ot: ['yi  '], dir: 'ltr', model: 'cjk', metrics: M(880, -120, 500, 733, { ideographic: true }), sample: 'ꆈꌠꁱꂷ', space: ['ꀀ', 'ꀁ'] },
   // Americas
-  { id: 'Cher', name: 'Cherokee', ot: ['cher'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 500, 700), sample: 'ᏣᎳᎩ ᎦᏬᏂᎯᏍᏗ', space: ['Ꮑ', 'Ꭴ'] },
+  { id: 'Cher', name: 'Cherokee', ot: ['cher'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 500, 700), sample: 'ᏣᎳᎩ ᎦᏬᏂᎯᏍᏗ', space: ['Ꮕ', 'Ꭴ'] },
   { id: 'Cans', name: 'Canadian Syllabics', ot: ['cans'], dir: 'ltr', model: 'simple', metrics: M(750, -150, 600, 650), sample: 'ᐃᓄᒃᑎᑐᑦ ᓀᐦᐃᔭᐍᐏᐣ', space: ['ᓀ', 'ᐅ'] },
   { id: 'Osge', name: 'Osage', ot: ['osge'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 500, 700), sample: '𐓏𐓘𐓻𐓘𐓻𐓟', space: ['𐓘', '𐓟'] },
   // Historic scripts and those of smaller communities
@@ -268,7 +268,10 @@ export const mainScriptOf = (p) => {
 };
 
 /** A first line to draw in: the current glyph between the script's straight and round letters, or others the project has where it lacks those. */
-export const spacingText = (id, p = null) => {
+export const spacingText = (main, p = null) => {
+  // a font with kana begins with kana (they are the first letters to draw): its first line is theirs, not the kanji's
+  const kana = main === 'Hani' && p ? ['Hira', 'Kana'].find(k => p.glyphs.some(g => !g.removed && g.unicodes.some(cp => scriptOf(cp) === k && /\p{L}/u.test(String.fromCodePoint(cp))))) : null;
+  const id = kana || main;
   let sp = SCRIPT_BY_ID[id]?.space || [];
   if (p) {
     const mine = p.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes.filter(cp => scriptOf(cp) === id && /\p{L}/u.test(String.fromCodePoint(cp))).map(cp => [String.fromCodePoint(cp), !!(g.contours?.length || g.components?.length)]));

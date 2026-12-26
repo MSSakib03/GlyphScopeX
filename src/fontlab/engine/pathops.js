@@ -18,13 +18,20 @@ const base64ToBytes = (b64) => {
   return out;
 };
 
+let handed = null; // [the module's source, its WASM as base64] as the page gave them to a worker
+/**
+ * The module's source and its WASM (base64): they come in their own chunk, only when first needed. A worker is
+ * given them by the page (`takePathKit`), so the build holds them once (in a worker's own build they are left out: vite.config.js).
+ */
+export const pathKitParts = () => (handed ? Promise.resolve(handed) : Promise.all([import('pathkit-wasm/bin/pathkit.js?raw'), import('pathkit-wasm/bin/pathkit.wasm?base64')]).then(([a, b]) => [a.default, b.default]));
+/** In a worker: what `pathKitParts` gave on the page. */
+export const takePathKit = (parts) => { if (Array.isArray(parts) && typeof parts[0] === 'string' && typeof parts[1] === 'string') handed = [parts[0], parts[1]]; };
 /** Load PathKit (once). The module is run from its bundled source with the WASM handed over, so no fetch is needed. */
 export const loadPathOps = () => {
   if (PK) return Promise.resolve(PK);
   if (!loading) {
     loading = (async () => {
-      // the module's source and WASM come in their own chunk, only when first needed
-      const [{ default: pathkitSource }, { default: pathkitWasm }] = await Promise.all([import('pathkit-wasm/bin/pathkit.js?raw'), import('pathkit-wasm/bin/pathkit.wasm?base64')]);
+      const [pathkitSource, pathkitWasm] = await pathKitParts(); if (!pathkitSource || !pathkitWasm) throw new Error('The shape tools are not here.');
       // `module`, `exports`, `define` and `process` are hidden so the file takes its plain-script path
       const init = new Function('module', 'exports', 'define', 'process', `${pathkitSource}\n;return PathKitInit;`)(undefined, undefined, undefined, undefined);
       PK = await init({ wasmBinary: base64ToBytes(pathkitWasm), locateFile: (f) => f });
@@ -67,7 +74,7 @@ const isSliver = (c) => {
 };
 
 /** Points where a curve runs on in line are smooth again (Skia keeps no such mark). */
-const markSmooth = (c) => c.map((p, i) => {
+export const markSmooth = (c) => c.map((p, i) => {
   const a = c[(i - 1 + c.length) % c.length]; const b = c[(i + 1) % c.length];
   if (!p.on || (a.on && b.on)) return p;
   const x1 = p.x - a.x; const y1 = p.y - a.y; const x2 = b.x - p.x; const y2 = b.y - p.y;
@@ -96,7 +103,7 @@ const contoursOf = (path, from = [], whole = true) => {
       // drop points that repeat the one before (rounding can make them)
       const clean = cur.filter((p, i) => { const q = cur[(i - 1 + cur.length) % cur.length]; return !(p.on && q.on && p.x === q.x && p.y === q.y); });
       // a sliver of a few units left by rounding is dropped
-      if (clean.length > 2 && (!isSliver(clean) || cameIn(clean, boxes))) contours.push(markSmooth(clean));
+      if (clean.length > 2 && (!isSliver(clean) || cameIn(clean, boxes))) contours.push(whole ? markSmooth(clean) : clean);
     }
     cur = null;
   };
@@ -194,6 +201,22 @@ export const removeOverlaps = (contours, { whole = true } = {}) => {
   if (!got) throw new Error('These contours could not be joined.');
   // overlapping contours are still a good glyph; one with parts missing is not
   return wrong > 0.1 ? contours : got;
+};
+/**
+ * `a` cut by `b` (or, with `op` 'intersect', what of `a` lies in `b`) with the points as Skia gives them:
+ * not rounded, not marked smooth.
+ * For a caller that knows which of them are old points and puts those back as they were (eraser.js).
+ * @returns {{ contours, moved: number }} `moved`: how far the points were shifted for a whole result (0 nearly always)
+ */
+export const cutLoose = (a, b, op = 'difference') => {
+  need(); const tries = new Map(); const OP = op === 'intersect' ? PK.PathOp.INTERSECT : PK.PathOp.DIFFERENCE;
+  const { got } = checked(a, b, op, (x, y) => run(keep => {
+    const pa = keep(toSk(x)); const pb = keep(toSk(y)); pa.simplify(); pb.simplify();
+    if (!pa.op(pb, OP)) return null;
+    const out = correctDirections(contoursOf(pa, [...x, ...y], false)); tries.set(out, x === a ? 0 : 0.35); return out; // (turned the right way round, or the check would take a hole for ink)
+  }));
+  if (!got) throw new Error('These shapes could not be combined.');
+  return { contours: got, moved: tries.get(got) };
 };
 /** A stroked path as clean contours. */
 const cleanStroke = (p) => { p.setFillType(PK.FillType.WINDING); return removeOverlaps(contoursOf(p)); };

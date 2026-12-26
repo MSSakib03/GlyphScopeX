@@ -1,9 +1,12 @@
 // What the drawing aids show on the canvas: the rulers with their marks and handles, the axis of the
 // mirror, the word beside the pointer, and the magnifier over a finger.
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
+import { Magnet } from 'lucide-react';
 import { marksOf, rulerHandles, rulerPath, SHAPES } from '../fontlab/engine/rulers';
 import { useT } from '../fontlab/i18n';
+import { useLive } from './liveStore';
+import { stretchOf } from './rulerGrip';
 
 const LONG = [5, 8, 12]; // px, the small, middle and large marks
 
@@ -25,6 +28,38 @@ const OneRuler = ({ ruler, scale, X, Y, picked, size }) => {
   );
 };
 export const CanvasRulers = ({ rulers, pick, ...rest }) => <>{rulers.filter(r => !r.hide).map(r => <OneRuler key={r.id} ruler={r} picked={r.id === pick} {...rest} />)}</>;
+
+/**
+ * The sign that a line lies on a ruler: the edge lit up along the stretch in use, and a ring where the pen is on it.
+ * `at`: a store (liveStore.js) of { id, path, from, to, leaving, hover }: only this is drawn again when it changes.
+ */
+export const RulerSign = ({ at, rulers, scale, X, Y }) => {
+  const v = useLive(at); const ruler = v && !v.left ? rulers.find(r => r.id === v.id) : null; if (!ruler) return null;
+  const pts = stretchOf(ruler, v.path, v.from, v.to, 6 / scale); if (!pts.length) return null;
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)} ${Y(p.y).toFixed(1)}`).join('');
+  const pen = v.hover ? stretchOf(ruler, v.path, (v.from + v.to) / 2, (v.from + v.to) / 2)[0] : stretchOf(ruler, v.path, v.to, v.to)[0];
+  const going = v.leaving >= 0.3; // the hand is out and pulling away: the sign warns before the line comes off
+  return (
+    <g className="pointer-events-none" data-on-ruler={v.hover ? 'near' : going ? 'leaving' : 'on'} style={{ opacity: 1 - v.leaving * 0.45 }}>
+      <path d={d} fill="none" className={going ? 'stroke-amber-400/45' : 'stroke-teal-400/45'} strokeWidth={v.hover ? 9 : 12} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={d} fill="none" className={going ? 'stroke-amber-500' : 'stroke-teal-500 dark:stroke-teal-300'} strokeWidth={v.hover ? 2.5 : 3.5} strokeLinecap="round" strokeLinejoin="round" />
+      {pen && <circle cx={X(pen.x)} cy={Y(pen.y)} r={v.hover ? 5 : 7} className={going ? 'fill-white dark:fill-gray-950 stroke-amber-500' : 'fill-white dark:fill-gray-950 stroke-teal-600 dark:stroke-teal-300'} strokeWidth={2.5} />}
+    </g>
+  );
+};
+
+/** The word that goes with the sign: "On the ruler" while a line lies on one, and for a moment "Off the ruler" when it has come off. */
+export const RulerChip = ({ at, top = 8 }) => {
+  const t = useT(); const v = useLive(at); const left = v?.left ?? null;
+  useEffect(() => { if (left === null) return undefined; const id = setTimeout(() => at.set(now => (now?.left === left ? null : now)), 900); return () => clearTimeout(id); }, [left, at]);
+  if (!v) return null;
+  const off = !!v.left; const going = !off && v.leaving >= 0.3;
+  return (
+    <div style={{ top }} data-ruler-chip={off ? 'off' : going ? 'leaving' : v.hover ? 'near' : 'on'} className={`absolute left-1/2 -translate-x-1/2 z-10 pointer-events-none flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[11px] font-semibold shadow-md whitespace-nowrap ${off ? 'bg-gray-700 text-white dark:bg-gray-200 dark:text-gray-900' : going ? 'bg-amber-500 text-white' : 'bg-teal-600 text-white'}`}>
+      <Magnet size={12} className={off ? 'opacity-50' : ''} />{t(off ? 'Off the ruler' : going ? 'Pull on to leave the ruler' : 'On the ruler')}
+    </div>
+  );
+};
 
 /** The line, or both, that a drawing is mirrored at. */
 export const MirrorAxis = ({ axis, X, Y, size }) => (

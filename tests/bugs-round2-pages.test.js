@@ -53,7 +53,7 @@ describe('character sets', () => {
     expect(languageCoverage(p).supported.map(l => l.code)).toContain('en');
   });
   it('keeps figures in a group of their own', async () => {
-    const ur = drawGroups(await font(targetSet('lang:ur').cps), 99).filter(q => q.title === 'Figures').map(q => q.glyphs.map(x => x.ch).join(''));
+    const ur = drawGroups(await font(targetSet('lang:ur').cps), 99).filter(q => /figures$/i.test(q.title)).map(q => q.glyphs.map(x => x.ch).join('')); // (the script's own are "Arabic figures" beside "Figures")
     expect(ur).toContain('۰۱۲۳۴۵۶۷۸۹'); expect(ur).toContain('0123456789');
     const bn = drawGroups(await font(targetSet('lang:bn').cps), 99);
     expect(bn.filter(q => q.title === 'More letters' || q.title === 'Signs and punctuation').some(q => q.glyphs.some(x => /\p{Nd}/u.test(x.ch)))).toBe(false);

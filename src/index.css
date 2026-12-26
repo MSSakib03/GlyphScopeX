@@ -353,3 +353,10 @@ button, a, label, select, summary, [role="button"], input {
 /* Headings and panels that receive focus only from code (after a view change) show no ring */
 [tabindex="-1"]:focus:not(:focus-visible),
 h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
+
+/* A finger needs 40 px: the bars of the drawing window where the main pointer is a finger
+   (not on a phone on its side: there every pixel of height is the letter's) */
+@media (pointer: coarse) and (min-height: 481px) {
+  .touch-40 button, .touch-40 [role="tab"], .touch-40 select { min-width: 40px; min-height: 40px; }
+  .touch-40 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 40px; }
+}

@@ -3,6 +3,9 @@
 // \uXXXX (four digits) or \u{X…} for a code point. Plain runs are shaped with HarfBuzz, so conjuncts and kerning show.
 
 import { rightToLeftPairs } from '../fontlab/engine/layoutMerge';
+import { SCRIPT_BY_ID, EVERYDAY_CLUSTERS, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
+import { controlLetters, profileOf } from '../fontlab/engine/scriptProfiles';
+import { charName } from './charNames';
 
 const rtlOf = new WeakMap();
 /**
@@ -118,3 +121,49 @@ export const TEXT_PRESETS = [
   { label: 'Spacing: capitals', text: 'HHAHHBHHCHHDHHEHHFHHGHHIHHJHHKHHLHHMHH', script: 'latn' },
   { label: 'Kerning: common pairs', text: 'AV AT AY LT LV LY PA TA To Ta VA Va WA Wa YA Ya Yo', script: 'latn' },
 ];
+
+// ---------------------------------------------------------------------------
+// Presets of the font's own scripts
+// ---------------------------------------------------------------------------
+const LATIN_MORE = TEXT_PRESETS.filter(x => x.script === 'latn' && !x.label.startsWith('Current glyph'));
+const BANGLA_CONJUNCTS = TEXT_PRESETS.find(x => x.label === 'Bangla: conjunct test').text;
+const BANGLA_WORDS = TEXT_PRESETS.find(x => x.label === 'Bangla words').text;
+const shortName = (name) => name.replace(/\s*\(.*\)$/, '');
+const between = (a, b) => `${a}${a}/?${a}${a} ${b}${b}/?${b}${b}`;
+/** The scripts a font has letters of: the one it is made for first, then by how many letters. */
+const scriptsWithLetters = (p) => {
+  const n = new Map(); p.glyphs.forEach((g) => { if (g.removed || !g.unicodes.length || !/\p{L}/u.test(String.fromCodePoint(g.unicodes[0]))) return; const id = scriptOf(g.unicodes[0]); if (SCRIPT_BY_ID[id] && id !== 'Zsym') n.set(id, (n.get(id) || 0) + 1); });
+  const main = mainScriptOf(p); const ids = [...n].sort((a, b) => (b[0] === main) - (a[0] === main) || b[1] - a[1]).map(([id]) => id);
+  // (kana and Hangul before the Chinese characters they are written with, as they are drawn first)
+  const early = ['Hira', 'Kana', 'Hang']; return ids.includes('Hani') ? [...early.filter(id => ids.includes(id)), ...ids.filter(id => !early.includes(id))] : ids;
+};
+/**
+ * Lines to try a font with, of the scripts it has and of no other: the letter in hand between the
+ * script's key letters, with its vowel signs, in conjuncts where the script makes them, in words and
+ * in a line to read (scriptProfiles.js). A Tamil font is not offered a Bangla line.
+ * @returns {{ label: string, text: string, script: string }[]}
+ */
+export const presetsFor = (p) => {
+  const has = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes))); const there = (ch) => has.has(ch.codePointAt(0));
+  const ids = scriptsWithLetters(p).slice(0, 4); const alone = ids.length === 1 && ids[0] === 'Latn';
+  const out = []; const put = (script, label, text) => { if (text && !out.some(x => x.text === text)) out.push({ label, text, script }); };
+  ids.forEach((id) => {
+    const prof = profileOf(id); const name = shortName(prof.name); const say = (what) => (id === 'Latn' && alone ? what[0].toUpperCase() + what.slice(1) : `${name}: ${what}`);
+    const space = (SCRIPT_BY_ID[id].space || []).filter(there); const first = [...new Set([...space, ...controlLetters(id).filter(ch => there(ch) && !/\p{M}/u.test(ch))])];
+    if (id === 'Latn') { put(id, 'Current glyph between n and o', between('n', 'o')); if (there('H')) put(id, 'Current glyph between H and O', between('H', 'O')); }
+    else if (first.length > 1) put(id, `${name}: between ${first[0]} and ${first[1]}`, id === 'Beng' ? `${first[0]}/?${first[0]} ${first[1]}/?${first[1]}` : between(first[0], first[1]));
+    const signs = [...has].filter(cp => scriptOf(cp) === id && /\p{M}/u.test(String.fromCodePoint(cp)) && /\bvowel sign\b|\bsara\b/.test(charName(cp))).sort((a, b) => a - b);
+    if (signs.length) put(id, `${name}: with vowel signs`, id === 'Beng' ? '/?া /?ি /?ী /?ু /?ে /?ো' : signs.slice(0, 8).map(cp => `/?${String.fromCodePoint(cp)}`).join(' '));
+    if (prof.model === 'arabic' && first.length) put(id, `${name}: joined on both sides`, `${first[0]}/?${first[0]} ${first[0]}/? /?${first[0]}`);
+    if (prof.conjuncts) put(id, `${name}: conjunct test`, id === 'Beng' ? BANGLA_CONJUNCTS : (EVERYDAY_CLUSTERS[id] || '').split(' ').slice(0, 14).join(' '));
+    else if (EVERYDAY_CLUSTERS[id]) put(id, `${name}: letters written as one`, EVERYDAY_CLUSTERS[id]);
+    if (id === 'Latn') LATIN_MORE.forEach(x => put(id, x.label, x.text));
+    else {
+      // (only what the font can set: a Japanese font has not every character of a Chinese line)
+      const whole = (w) => [...w].every(ch => there(ch) || /[\s\u200c\u200d]/.test(ch)); const words = prof.words.filter(whole);
+      if (id === 'Beng') { put(id, 'Bangla words', BANGLA_WORDS); put(id, 'Bangla: words with conjuncts', words.join(' ')); return; }
+      put(id, `${name} words`, (words.length ? words : first.slice(0, 4)).join(' ')); if (whole(prof.line.replace(/[,.،。、]/g, ''))) put(id, say('a line to read'), prof.line);
+    }
+  });
+  return out.length ? out : TEXT_PRESETS.filter(x => x.script === 'latn');
+};
