@@ -24,6 +24,7 @@ import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { LAYOUTS, composeCharacter, parseIds } from '../fontlab/engine/compose';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import { STEM_MARK_SCRIPTS, footlessDrafts, hasSquareGuides, proposeStemMarks, squareReport, withSquareGuides } from '../fontlab/engine/scriptHelp';
+import ConjunctStyles from './ConjunctStyles';
 import { LIGATURES, clusterKind, pagesFor, conjunctsToMake, runTool, scriptsInFont } from './scriptTools';
 import { Card, Range, Sample } from './pageBits';
 import KeptScroll from './KeptScroll';
@@ -213,6 +214,7 @@ const Clusters = ({ project, apply, script, family, buffer, onOpen, onConjuncts,
         <div className="flex flex-wrap gap-1">{everyday.slice(0, 24).map(c => <button key={c} type="button" onClick={() => onConjuncts(c)} className={chip}>{c}</button>)}</div>
         <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => onConjuncts()}>{t('Open the conjunct builder')}</Button>{everyday.length > 0 && <Button size="sm" variant="ghost" disabled={!ready} onClick={common}>{t('Make the everyday ones')} ({everyday.length})</Button>}</div>
       </Card>
+      <ConjunctStyles project={project} apply={apply} ready={ready} />
       {Object.entries(CLUSTER_NAMES).filter(([k]) => groups[k]).map(([k, [title, text]]) => <Card key={k} title={`${t(title)} (${groups[k].length})`} text={t(text)}><div className="flex flex-wrap gap-1.5">{groups[k].map(x => <Cell key={x.gid} project={project} gid={x.gid} char={x.char} onClick={() => onOpen(x.gid)} />)}</div></Card>)}
       <Sample project={project} key={script} family={family} start={everyday.slice(0, 8).join(' ') || SCRIPT_BY_ID[script].sample} />
     </>
