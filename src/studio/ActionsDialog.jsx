@@ -146,7 +146,7 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
       <DialogPanel role="dialog" aria-modal="true" aria-label={t('Actions')} className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
         <div className="flex items-center gap-2 px-4 h-11 border-b border-gray-100 dark:border-gray-800">
           <Wand2 size={16} className="text-brand-600 dark:text-brand-400" />
-          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Actions')}</h2>
+          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Actions and effects')}</h2>
           <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={16} /></button>
         </div>
 

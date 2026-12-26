@@ -182,7 +182,7 @@ const GlyphSection = ({ project, apply, seen, applySeen, current }) => {
           {FLAGS.map(f => <button key={f.value} type="button" onClick={() => apply((p) => setMeta(p, [current], { flag: f.value }), `Flagged ${g.name} ${f.label.toLowerCase()}`)} aria-label={`${f.label} flag`} aria-pressed={g.meta?.flag === f.value} title={f.label} style={{ background: f.value }} className={cn('w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded-full', g.meta?.flag === f.value && 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900')} />)}
         </div>
       </div>
-      <button type="button" onClick={toggleMore} aria-expanded={more} className="flex items-center gap-1 -ml-0.5 text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:underline"><ChevronRight size={12} className={cn('transition-transform', more && 'rotate-90')} /> {more ? 'Fewer settings' : 'Name, kerning groups, tags, note…'}</button>
+      <button type="button" onClick={toggleMore} aria-expanded={more} className="flex items-center gap-1 -ml-0.5 [@media(pointer:coarse)]:min-h-10 text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:underline"><ChevronRight size={12} className={cn('transition-transform', more && 'rotate-90')} /> {more ? 'Fewer settings' : 'Name, kerning groups, tags, note…'}</button>
       {more && (
         <div className="space-y-2.5">
           <div className="grid grid-cols-[1fr,7rem] gap-2">

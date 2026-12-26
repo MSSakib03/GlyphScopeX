@@ -103,6 +103,8 @@ const PANELS = '[role="dialog"],[role="menu"],[role="listbox"]';
 const keyedControl = (t) => !!t?.matches?.('button,a,input,select,textarea,summary,[tabindex]') && !t.matches('svg') && !onlyClicked(t);
 const r = Math.round;
 /** The name of a mark place without its script: “Bangla (Bengali): reph” is “reph” on the letter. */
+/** Whether the only pointer is a finger: no keys are named there. */
+const noKeys = () => !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches;
 const shortAnchor = (name) => String(name).replace(/^.*:\s+(?=\S)/, '');
 const LINE_HELP = 'Type text; /name for a glyph, /? for the current one';
 const PAINT = ['brush', 'pencil', 'eraser', 'stroke'];
@@ -1079,7 +1081,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const same = id === 'stroke' ? null : laid.find(q => q.shape === 'straight' && q.x === made.x && q.y === made.y && q.turn === made.turn);
     if (same) { setRulerPick(same.id); if (!aids.rulers) onAids({ rulers: true }); toast(tr('A ruler lies there already.'), { id: 'ruler-laid' }); return; }
     saveRulers([...laid, made], 'Laid a ruler', false, Number.isFinite(y)); setRulerPick(made.id); if (!aids.rulers) onAids({ rulers: true }); // (on a line of the font: for every letter)
-    toast(tr(tool === 'ruler' ? 'The ruler is laid.' : 'The ruler is laid: draw along it. The Rulers tool (E) moves it.'), { id: 'ruler-laid' });
+    toast(tr(tool === 'ruler' ? 'The ruler is laid.' : noKeys() ? 'The ruler is laid: draw along it. The Rulers tool moves it.' : 'The ruler is laid: draw along it. The Rulers tool (E) moves it.'), { id: 'ruler-laid' });
   };
 
   const startPan = (e) => {
@@ -2190,7 +2192,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // after each drawing of the canvas the draft is told where the letter is, and shows what depends on the letter and the tool again
   useLayoutEffect(() => { ink.set({ place: act ? { x: SX(act.ox), y: SY(act.by), s } : null }); showLine(); showRing(); });
 
-  const named = (a) => ['points', 'select', 'anchor'].includes(tool) && (!phone || tool === 'anchor' || (anchorDraft?.id === a.id && anchorDraft.role === a.role)); // the names stay out of the way of a hand that draws, and of a small screen
+  const named = (a) => tool === 'anchor' || (anchorDraft?.id === a.id && anchorDraft.role === a.role); // the names stand by in the Anchor tool; elsewhere an anchor is a quiet mark that says its name under the pointer
   const BOX_CURSORS = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', ne: 'nesw-resize', sw: 'nesw-resize', nw: 'nwse-resize', se: 'nwse-resize', rotate: 'alias' };
   const cursor = hoverBox && !spaceHeld && tool === 'select' ? BOX_CURSORS[hoverBox] : tool === 'image' && mode === 'draw' && !spaceHeld ? (img && !img.lock ? 'move' : 'copy') : ['brush', 'eraser', 'rapid', 'polygon', 'anchor', 'rotate', 'scale'].includes(tool) && mode === 'draw' && !spaceHeld ? 'crosshair' : spaceHeld || tool === 'hand' ? (drag.current?.kind === 'pan' ? 'grabbing' : 'grab') : mode === 'space' ? 'ew-resize' : mode === 'kern' ? 'col-resize' : tool === 'pen' || tool === 'rect' || tool === 'ellipse' || tool === 'knife' || tool === 'measure' || tool === 'pencil' ? 'crosshair' : tool === 'zoom' ? 'zoom-in' : 'default';
 
@@ -2240,7 +2242,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {display.metrics !== false && Array.from({ length: baseLayout.lines }, (_, li) => lines.map((ln, k) => (
             <g key={`m${li}:${k}`}>
               <line x1={0} x2={size.w} y1={SY(-li * lineGap + ln.y)} y2={SY(-li * lineGap + ln.y)} className={ln.headline ? 'stroke-amber-400/70' : ln.strong ? 'stroke-gray-300 dark:stroke-gray-700' : 'stroke-gray-200 dark:stroke-gray-800'} strokeWidth={1} strokeDasharray={ln.strong || ln.headline ? undefined : '4 4'} />
-              {li === 0 && nameAt.get(k) < 3 && <text x={(mode === 'draw' && display.rulers !== false ? 24 : 6) + nameAt.get(k) * 140} y={SY(ln.y) - 3} className="fill-gray-400 dark:fill-gray-600 text-[10px]">{ln.label} {ln.y}</text>}
+              {li === 0 && nameAt.get(k) < 3 && <text x={(mode === 'draw' && display.rulers !== false ? 24 : 6) + nameAt.get(k) * 140} y={SY(ln.y) - 3} className="fill-gray-500 dark:fill-gray-400 text-[10px]">{ln.label} {ln.y}</text>}
             </g>
           )))}
           {/* the picture to trace, under everything */}
@@ -2302,11 +2304,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             const lsb = b ? r(b.xMin) + (live && live.side !== 'r' ? live.d : 0) : '—';
             const rsb = b ? r(gl.advance - b.xMax) + (live ? (live.side === 'r' ? live.d : live.side === 'm' ? -live.d : 0) : 0) : '—';
             const y = SY(it.by + frame.bottom) + 30;
+            const wide = it.advance * s; if (wide < 24 && i !== activeIdx) return null; // (far away the numbers would print over each other: the letter in hand keeps its own)
             return (
-              <g key={`n${i}`} className={cn('text-[10px] tabular-nums', i === activeIdx ? 'fill-brand-700 dark:fill-brand-300 font-semibold' : 'fill-gray-500 dark:fill-gray-400')}>
-                <text x={SX(it.x) + 3} y={y}>{lsb}</text>
-                <text x={SX(it.x + it.advance) - 3} y={y} textAnchor="end">{rsb}</text>
-                <text x={SX(it.x + it.advance / 2)} y={y + 13} textAnchor="middle" className="fill-gray-400">{it.advance}</text>
+              <g key={`n${i}`} className={cn('text-[11px] tabular-nums', i === activeIdx ? 'fill-brand-700 dark:fill-brand-300 font-semibold' : 'fill-gray-500 dark:fill-gray-400')}>
+                {wide < 48 ? (i === activeIdx && b && <text x={SX(it.x + it.advance / 2)} y={y} textAnchor="middle">{lsb} · {rsb}</text>) : <>
+                  <text x={SX(it.x) + 3} y={y}>{lsb}</text>
+                  <text x={SX(it.x + it.advance) - 3} y={y} textAnchor="end">{rsb}</text></>}
+                <text x={SX(it.x + it.advance / 2)} y={y + 13} textAnchor="middle" className={i === activeIdx ? undefined : 'fill-gray-500 dark:fill-gray-400'}>{it.advance}</text>
               </g>
             );
           })}
@@ -2374,9 +2378,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
                 const live = anchorDraft && anchorDraft.id === a.id && anchorDraft.role === a.role ? anchorDraft : a;
                 const X = SX(act.ox + live.x); const Y = SY(act.by + live.y); const over = glyphAnchors.slice(0, n).filter(q => Math.abs(q.x - live.x) * s < 70 && Math.abs(q.y - live.y) * s < 11).length; // names of anchors in one place go above each other
                 return (
-                  <g key={`an${a.id}${a.role}`}>
+                  <g key={`an${a.id}${a.role}`} className="group" data-anchor={a.name}>
+                    <circle cx={X} cy={Y} r={9} fill="transparent" />
                     <path d={`M${X - 6},${Y} L${X},${Y - 6} L${X + 6},${Y} L${X},${Y + 6} Z`} className={a.role === 'marks' ? 'fill-violet-500/80 stroke-violet-800' : 'fill-red-500/80 stroke-red-800'} strokeWidth={1} />
-                    {named(a) && <text x={X + 8} y={Y - 6 - over * 11} className="fill-red-700 dark:fill-red-400 text-[10px] font-medium">{a.role === 'marks' ? '_' : ''}{shortAnchor(a.name)}</text>}
+                    <text x={X + 8} y={Y - 6 - over * 11} className={cn('fill-red-700 dark:fill-red-400 text-[10px] font-medium pointer-events-none', !named(a) && 'opacity-0 group-hover:opacity-100')}>{a.role === 'marks' ? '_' : ''}{shortAnchor(a.name)}</text>
                     <title>{a.name}</title>
                   </g>
                 );

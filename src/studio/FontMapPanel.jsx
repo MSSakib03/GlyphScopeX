@@ -90,7 +90,7 @@ const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen,
                 style={{ position: 'absolute', left: `${(at % COLS) * 25}%`, top: Math.floor(at / COLS) * ROW, width: '25%', height: ROW, ...(g.meta?.flag && !on ? { boxShadow: `inset 0 3px 0 ${g.meta.flag}` } : {}) }}
                 className={cn('flex flex-col border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 hover:bg-brand-50 dark:hover:bg-gray-800', over === gid && 'ring-2 ring-inset ring-brand-500')}>
                 <span className="flex-1 min-h-0 w-full flex items-center justify-center p-1">
-                  {over === gid ? <ImagePlus size={18} /> : isEmpty(g) ? <span className={cn('text-xl leading-none', on ? 'text-white/60' : 'text-gray-400 dark:text-gray-500')}>{ch || (g.meta?.conjunct?.text ?? '')}</span> : <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" />}
+                  {over === gid ? <ImagePlus size={18} /> : isEmpty(g) ? <span className={cn('text-xl leading-none', on ? 'text-white/70' : 'text-gray-400 dark:text-gray-400')}>{ch || (g.meta?.conjunct?.text ?? '')}</span> : <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" />}
                 </span>
                 <span className={cn('w-full px-0.5 text-[9px] leading-[14px] truncate text-center', on ? 'text-white' : 'text-gray-500 dark:text-gray-400')}>{g.meta?.conjunct?.text || ch || g.name}</span>
               </button>

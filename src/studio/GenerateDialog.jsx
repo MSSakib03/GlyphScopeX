@@ -68,7 +68,7 @@ const GenerateDialog = ({ project, apply, onClose }) => {
       <DialogPanel role="dialog" aria-modal="true" aria-label={t('Generate glyphs')} className={cn(dialogFit, 'w-full max-w-lg rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl')}>
         <div className="shrink-0 flex items-center gap-2 px-4 h-11 border-b border-gray-100 dark:border-gray-800">
           <Sparkles size={16} className="text-brand-600 dark:text-brand-400" />
-          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Generate glyphs')}</h2>
+          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Generate small caps and figures')}</h2>
           <button type="button" onClick={onClose} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={16} /></button>
         </div>
         <div className={cn(dialogBody, 'p-4 space-y-4')}>

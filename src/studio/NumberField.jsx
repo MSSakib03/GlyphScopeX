@@ -88,7 +88,7 @@ const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = 
               setTyped(false); setText(relative ? shown : String(v)); onChange(v);
             }
           }}
-          className={cn(fieldCls, 'mt-0.5 py-1 tabular-nums', allowLink && link && 'text-brand-700 dark:text-brand-300', suffix && 'pr-7', inputClassName)}
+          className={cn(fieldCls, 'mt-0.5 py-1 [@media(pointer:coarse)]:min-h-9 tabular-nums', allowLink && link && 'text-brand-700 dark:text-brand-300', suffix && 'pr-7', inputClassName)}
         />
         {suffix && <span className="absolute right-2 top-1/2 -translate-y-1/2 mt-px text-[10px] text-gray-500 dark:text-gray-400 pointer-events-none">{suffix}</span>}
       </span>

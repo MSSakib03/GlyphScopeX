@@ -689,9 +689,6 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'clear-background', label: 'Clear the background', when: () => (g && layersOf(g).some(l => l.kind === 'sketch' && l.contours.length) ? true : 'The background is empty'), run: () => apply((p) => onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? removeLayer(x, sk.id) : x; }), 'Cleared the background') },
     ]);
     add('contour', [
-      { heading: 'Tools' },
-      ...TOOLS.map(t => ({ id: `tool-${t.id}`, label: t.label, names: [t.name], keys: t.keys, checked: ui.tool === t.id, run: () => pickTool(t.id), noRepeat: true })),
-      '-',
       { id: 'corner', label: 'Make corner points', when: needPoints(), run: () => editContours(cs => setKindOf(cs, pointSel, false), 'Made corners', { moved: true }) },
       { id: 'smooth', label: 'Make smooth points', keys: 'Shift+S', when: needPoints(), run: () => editContours(cs => setKindOf(cs, pointSel, true), 'Made smooth points', { moved: true }) },
       { id: 'extremes', label: 'Add points at extremes', when: needContour, run: () => editContours(cs => addExtrema(cs, keysOrAll()), 'Added extremes', { moved: true, none: 'Nothing to add: the extremes have points already.' }) },
@@ -717,10 +714,12 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'align-bottom', label: 'Align points: bottom', when: needPoints(2), run: () => editContours(cs => alignPoints(cs, pointSel, 'bottom'), 'Aligned') },
       { id: 'distribute', label: 'Space points evenly', when: needPoints(3), run: () => editContours(cs => distributePoints(cs, pointSel), 'Spaced points') },
       '-',
-      ...[['union', 'Join selected contours'], ['difference', 'Cut with the last selected contour'], ['intersect', 'Keep where contours overlap'], ['xor', 'Keep where they don’t overlap']].map(([op, label]) => ({
+      ...[['union', 'Join shapes', 'Joined shapes'], ['difference', 'Cut the front shape out', 'Cut a shape out'], ['intersect', 'Keep where they overlap', 'Kept the overlap'], ['xor', 'Keep where they don’t overlap', 'Kept what doesn’t overlap']].map(([op, label, did]) => ({ // (the words of the option bar, and its order: the shape in front is the one that cuts)
         id: `bool-${op}`, label, when: () => { const d = needPoints()(); if (d !== true) return d; return pickedContours().length >= (op === 'union' ? 1 : 2) ? true : 'Select points on two or more contours'; },
-        run: () => { const pick = pickedContours(); withPathOps(() => editContours(cs => combineContours(cs, pick, op) || cs, label, { moved: true })); },
+        run: () => { const pick = pickedContours().sort((a, b) => a - b); withPathOps(() => editContours(cs => combineContours(cs, pick, op) || cs, tr(did), { moved: true })); },
       })),
+      { heading: 'Tools' },
+      ...TOOLS.map(t => ({ id: `tool-${t.id}`, label: t.label, names: [t.name], keys: t.keys, checked: ui.tool === t.id, run: () => pickTool(t.id), noRepeat: true })),
     ]);
     add('metrics', [
       { id: 'mode-draw', label: 'Draw mode', keys: '1', checked: tab.mode === 'draw', run: () => pickMode('draw'), noRepeat: true },
@@ -744,7 +743,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       } },
     ]);
     add('features', [
-      { id: 'tab-features', label: hasClusters ? 'Features and conjuncts' : 'Features', names: ['Features and conjuncts'], run: () => openTab('features') },
+      { id: 'tab-features', label: hasClusters ? 'Features: ligatures, marks, conjunct rules' : 'Features: ligatures and marks', names: ['Features and conjuncts'], run: () => openTab('features') },
       { id: 'tab-kerning', label: 'Kerning: pairs, sides, collisions', run: () => openTab('kerning') },
       '-',
       { id: 'place-marks', label: 'Place the marks on every letter', hint: 'Accents, vowel signs, tone marks, harakat: above, below and on top of each other. They follow the letters as you draw; move one by hand and it stays.', run: () => {
@@ -763,11 +762,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     ]);
     add('font', [
       { id: 'tab-progress', label: 'Progress', run: () => patchUi({ active: 'progress' }) },
-      { id: 'tab-font', label: 'All glyphs', keys: 'Alt+1', run: () => patchUi({ active: 'font' }) },
+      { id: 'tab-font', label: 'Font: every glyph', names: ['All glyphs'], keys: 'Alt+1', run: () => patchUi({ active: 'font' }) },
       { id: 'tab-forms', label: 'Forms: shapes, joins, ligatures', hint: 'Shared shapes, joining forms, conjunct forms, dots and marks on one shape, initial medial final, half and below forms, Hangul, Chinese characters from parts', run: () => openTab('forms') },
       { id: 'tab-design', label: 'Design: forms, joins, ornaments, poster, proof', hint: 'Headline (once letters with one are drawn), natural writing, word starts and ends, sign widths, kashida, an optical check, expressive axes', run: () => openTab('design') },
       { id: 'tab-styles', label: 'Styles: Bold, Italic and other weights', hint: 'Make a family from this font: light, medium, semibold, bold, black, oblique', run: () => openTab('styles') },
-      { id: 'tab-info', label: 'Font info: names, line spacing, licence', keys: 'Alt+I', run: () => openTab('info') },
+      { id: 'tab-info', label: 'Info: names, line spacing, licence', names: ['Font info'], keys: 'Alt+I', run: () => openTab('info') },
       { id: 'tab-masters', label: 'Masters: weights and widths in one font', run: () => openTab('info', { page: 'masters' }) },
       ...FOUND_PAGES.map(([type, page, label]) => ({ id: `page-${type}-${page}`, label: `${type === 'info' ? 'Info' : 'Features'}: ${label}`, names: [label], unlisted: true, run: () => openTab(type, { page }) })),
       { id: 'problems', label: 'Problems', keys: 'Alt+P', run: () => setProblemsOpen(o => !o) },
@@ -1086,7 +1085,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       {/* status bar */}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} />}
       {toolSheet && <ToolSheet part={toolSheet} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet}
-        pages={[...FIXED_TABS.map(f => ({ id: f.id, label: f.id === 'font' ? 'All glyphs' : 'Progress', icon: f.icon || FileText })), ...Object.entries(PAGE_TABS).filter(([type]) => type !== 'conjunct' || hasClusters).map(([type, p]) => ({ id: type, label: p.label, icon: p.icon }))].map(p => ({ ...p, on: tab.type === p.id }))}
+        pages={[...FIXED_TABS.map(f => ({ id: f.id, label: f.label, icon: f.icon || FileText })), ...Object.entries(PAGE_TABS).filter(([type]) => type !== 'conjunct' || hasClusters).map(([type, p]) => ({ id: type, label: p.label, icon: p.icon }))].map(p => ({ ...p, on: tab.type === p.id }))}
         onPage={(id) => (FIXED_TABS.some(f => f.id === id) ? showTab(id) : openTab(id))} />}
       {statusLine && <div data-status-line className={cn('flex items-center gap-3 px-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums', deskBar ? 'h-7' : 'h-6')}>
         {deskBar && g ? <span ref={setStatusSlot} className="flex items-center min-w-0" /> : tab.type === 'conjunct' ? <span className="truncate">{conjunctShown}</span> : !['font', 'text'].includes(tab.type) ? null : g ? <span className="truncate"><span className="text-gray-800 dark:text-gray-200">{charOf(g) ? `${charOf(g)}  ` : ''}{g.name}</span>{g.unicodes[0] !== undefined && ` · U+${g.unicodes[0].toString(16).toUpperCase().padStart(4, '0')}`} · width {shownAdvance(seen, seen.glyphs[current])}</span> : <span>No glyph open</span>}
