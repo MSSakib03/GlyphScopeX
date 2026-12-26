@@ -5,7 +5,7 @@
 // Masters sit on the left, the flag, zoom and search on the right.
 
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Type, Combine, Ellipsis, PanelLeft, PanelRight, PanelBottom, Search, Flag, CircleHelp, Maximize2, Minimize2, Eye, LayoutGrid, X, Files } from 'lucide-react';
+import { Type, Combine, Ellipsis, PanelLeft, PanelRight, PanelBottom, Search, Flag, CircleHelp, Maximize2, Minimize2, Eye, LayoutGrid, X, Files, Shapes } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { FLAGS } from '../editor/editorUtils';
@@ -14,17 +14,21 @@ import { showKeys } from './commands';
 import { GlyphThumb } from './FontTab';
 import { TOOLS, LINE_TOOLS, keysForCanvas } from './tools';
 import { useNarrow } from './useDismiss';
-import { LAYOUT, PHONE_STRIP, fitToolbar, levels, namedAt } from './toolbarFit';
+import { LAYOUT, PHONE_STRIP, SHAPES, fitToolbar, levels, namedAt } from './toolbarFit';
 import { changedAids } from './viewAids';
 import ViewList from './ViewList';
 
 const TEXT = { id: 'text', name: 'Text', label: 'Text: type a line to draw in', icon: Type, keys: 'T' };
 const CONJUNCTS = { id: 'conjuncts', name: 'Conjuncts', label: 'Conjuncts: build one from its letters', icon: Combine };
 const SHOW = { id: 'show', name: 'View', label: 'View: what the canvas shows', icon: Eye };
-const ITEMS = Object.fromEntries([...TOOLS, ...LINE_TOOLS, TEXT, CONJUNCTS, SHOW].map(x => [x.id, x]));
+const SHAPE = { id: 'shape', name: 'Shapes', label: 'Shapes: rectangle, ellipse, polygon and star', icon: Shapes };
+const ITEMS = Object.fromEntries([...TOOLS, ...LINE_TOOLS, TEXT, CONJUNCTS, SHOW, SHAPE].map(x => [x.id, x]));
 const LINE = new Set(LINE_TOOLS.map(x => x.id));
 /** The groups of the toolbar with what each button is; `conjuncts`: whether this font has any. */
 const groupsOf = (conjuncts) => LAYOUT.map(g => ({ id: g.id, items: g.items.filter(id => id !== 'conjuncts' || conjuncts).map(id => ITEMS[id]) })).filter(g => g.items.length);
+
+/** Where there is room for a list with names (More, the sheet of a phone) the three shapes stand there themselves. */
+const spread = (items) => items.flatMap(x => (x.id === 'shape' ? SHAPES.map(id => ITEMS[id]) : [x]));
 
 const pill = (on) => (on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800');
 /** One tool in the open: its icon, and its name under it where there is room. */
@@ -94,7 +98,7 @@ PhoneStrip.displayName = 'PhoneStrip';
 export const ToolSheet = ({ part = 'tools', tool, mode, inText, onTool, onMode, onText, onConjuncts, pages = [], onPage, display, onDisplay, onClose }) => {
   const t = useT(); const active = inText ? (mode === 'draw' ? tool : mode) : null; const ref = useRef(null);
   useEffect(() => { const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }; window.addEventListener('keydown', esc, true); ref.current?.querySelector('[aria-checked=true]')?.focus({ preventScroll: true }); return () => window.removeEventListener('keydown', esc, true); }, [onClose]);
-  const items = groupsOf(!!onConjuncts).flatMap(g => g.items).filter(x => x.id !== 'show');
+  const items = spread(groupsOf(!!onConjuncts).flatMap(g => g.items)).filter(x => x.id !== 'show');
   const pick = (x) => { onClose(); if (x.id === 'text') onText(); else if (x.id === 'conjuncts') onConjuncts(); else if (LINE.has(x.id)) onMode(x.id); else onTool(x.id); };
   const head = 'px-1 pt-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400';
   const pagesPart = pages.length > 0 && <><p className={head}>{t('Pages')}</p>
@@ -134,12 +138,27 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
   useLayoutEffect(() => { const el = centre.current; if (el && room > 0 && el.scrollWidth > el.clientWidth + 1 && fit.at < levels().length - 1) setTight({ room, at: fit.at + 1 }); }, [room, fit.at, groups.length]); // eslint-disable-line react-hooks/set-state-in-effect -- (what was drawn is measured: a row found too wide takes the next level)
   const pick = (x) => { if (x.id === 'text') onText(); else if (x.id === 'conjuncts') onConjuncts(); else if (LINE.has(x.id)) onMode(x.id); else onTool(x.id); };
   // (a folded group may still have its most used tools in the open, where the row had room left: fit.extra)
-  const open = groups.map(g => (fit.more.includes(g.id) ? { ...g, items: g.items.filter(x => fit.extra.includes(x.id)) } : g)).filter(g => g.items.length); const folded = groups.filter(g => fit.more.includes(g.id)).flatMap(g => g.items).filter(x => !fit.extra.includes(x.id));
+  const open = groups.map(g => (fit.more.includes(g.id) ? { ...g, items: g.items.filter(x => fit.extra.includes(x.id)) } : g)).filter(g => g.items.length); const folded = spread(groups.filter(g => fit.more.includes(g.id)).flatMap(g => g.items).filter(x => !fit.extra.includes(x.id)));
   const inMore = folded.find(x => x.id === active); const changed = changedAids(display, tool);
-  const divider = <span aria-hidden className="shrink-0 w-px h-6 mx-[3px] bg-gray-200 dark:bg-gray-700" />;
+  const divider = <span aria-hidden className="shrink-0 w-px h-6 mx-0.5 bg-gray-200 dark:bg-gray-700" />;
+  // one button for the shapes: a press takes the one used last and shows the list, which goes away as the drawing begins
+  const [lastShape, setLastShape] = useState(SHAPES[0]); const shapeOn = SHAPES.includes(active); if (shapeOn && active !== lastShape) setLastShape(active);
+  const shapeNow = ITEMS[shapeOn ? active : lastShape];
+  const shapes = (
+    <Popover key="shape" free className="w-52 p-1" menu={t('Shapes')} button={({ open: isOpen, toggle, aria }) => (
+      <ToolBtn item={{ ...SHAPE, icon: shapeNow.icon, label: `${t('Shapes')}: ${t(shapeNow.name)}`, about: 'Rectangle, ellipse, polygon and star.' }} names={namedAt(fit, 'shape')} on={shapeOn} onClick={() => { if (!isOpen && !shapeOn) pick(shapeNow); toggle(); }} {...aria}
+        extra={<svg aria-hidden viewBox="0 0 6 6" className="absolute bottom-1.5 right-1.5 w-1.5 h-1.5 fill-current"><path d="M6 0V6H0Z" /></svg>} />
+    )}>
+      {({ close }) => SHAPES.map((id) => { const x = ITEMS[id]; const on = id === active; return (
+        <button key={id} type="button" role="menuitemradio" aria-checked={on} data-tool={id} aria-label={t(x.label)} onClick={() => { close(); pick(x); }} className={cn('w-full flex items-center gap-2.5 px-2.5 min-h-10 rounded-md text-left text-[13px]', on ? 'bg-brand-600 text-white dark:bg-brand-500' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}>
+          <x.icon size={17} /><span className="flex-1">{t(x.name)}</span><span className={cn('text-[11px]', on ? 'text-white' : 'text-gray-500 dark:text-gray-400')}>{showKeys(x.keys)}</span>
+        </button>
+      ); })}
+    </Popover>
+  );
   const view = (
-    <Popover key="show" align="right" className="w-[22rem] py-1" menu={t('What the canvas shows')} button={({ toggle, aria }) => (
-      <ToolBtn item={SHOW} names={fit.names === true} on={false} onClick={toggle} {...aria} disabled={!inText || !onDisplay} extra={changed > 0 ? <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand-600 dark:bg-brand-500 text-white text-[9px] leading-[14px] font-semibold text-center">{changed}</span> : null} />
+    <Popover key="show" free align="right" className="w-[22rem] py-1" menu={t('What the canvas shows')} button={({ toggle, aria }) => (
+      <ToolBtn item={changed > 0 ? { ...SHOW, about: `${changed} changed from the usual` } : SHOW} names={fit.names === true} on={false} onClick={toggle} {...aria} disabled={!inText || !onDisplay} extra={changed > 0 ? <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand-600 dark:bg-brand-500 text-white text-[9px] leading-[14px] font-semibold text-center">{changed}</span> : null} />
     )}>
       {() => <ViewList display={display} tool={tool} onDisplay={onDisplay} />}
     </Popover>
@@ -150,13 +169,13 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
           <React.Fragment key={g.id}>
             {i > 0 && divider}
             <div role="group" data-group={g.id} className="shrink-0 flex items-center gap-0.5">
-              {g.items.map(x => (x.id === 'show' ? view : <ToolBtn key={x.id} item={x} names={namedAt(fit, g.id)} on={x.id === active} onClick={() => pick(x)} />))}
+              {g.items.map(x => (x.id === 'show' ? view : x.id === 'shape' ? shapes : <ToolBtn key={x.id} item={x} names={namedAt(fit, g.id)} on={x.id === active} onClick={() => pick(x)} />))}
             </div>
           </React.Fragment>
         ))}
         {folded.length > 0 && <>
           {divider}
-          <Popover align="right" className="w-80 p-2" menu={t('More tools')} button={({ toggle, aria }) => (
+          <Popover free align="right" className="w-80 p-2" menu={t('More tools')} button={({ toggle, aria }) => (
             <button type="button" data-more-tools onClick={toggle} {...aria} aria-label={inMore ? `${t('More tools')}: ${t(inMore.name)}` : t('More tools')} title={t('More tools')} className={cn('shrink-0 flex items-center justify-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold', pill(!!inMore))}>{inMore ? <inMore.icon size={17} /> : <Ellipsis size={17} />}{!bareMore && t(inMore ? inMore.name : 'More')}</button>
           )}>
             {({ close }) => <ToolGrid items={folded} active={active} onItem={(x) => { close(); pick(x); }} />}
