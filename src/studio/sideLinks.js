@@ -69,6 +69,21 @@ export const setSideValue = (p, gid, field, value) => {
   return ['l', 'r', 'w'].some(f => isLink(set.glyphs[gid].meta?.metrics?.[f])) ? resolveMetrics(set, { only: [gid] }).project : set;
 };
 
+/**
+ * The letter a linked side really takes its value from (through links of links), and how many sides follow it there, for
+ * the question "all of them, or only this one?".
+ * @returns {{ gid: number, also: number }|null}  null when the side follows no letter as it is; also: the other glyphs that follow the same side
+ */
+export const linkedTo = (p, gid, field) => {
+  const ids = new Map(); p.glyphs.forEach((g, i) => { if (g.removed) return; if (!ids.has(g.name)) ids.set(g.name, i); const ch = charOf(g); if (ch && !ids.has(ch)) ids.set(ch, i); });
+  const next = (i) => { const t = p.glyphs[i]?.meta?.metrics?.[field]; return linkKind(t) === 'like' ? ids.get(t.trim()) : undefined; };
+  const root = (i) => { let at = i; for (let k = 0; k < 16; k++) { const to = next(at); if (to === undefined || to === gid) return at; at = to; } return at; };
+  const to = root(gid); if (to === gid) return null;
+  return { gid: to, also: p.glyphs.filter((g, i) => i !== gid && i !== to && !g.removed && isLink(g.meta?.metrics?.[field]) && root(i) === to).length };
+};
+/** Set a linked side by changing the letter it follows: that letter and everything like it change together. */
+export const setSideOfAll = (p, gid, field, value) => { const to = linkedTo(p, gid, field); return setSideValue(p, to ? to.gid : gid, field, value); };
+
 /** Links that do not work now (the glyph they name is gone, they go round in a circle …): gid → { l?: message, r?: message, w?: message }. */
 export const brokenLinks = (p) => {
   const out = new Map();

@@ -22,6 +22,7 @@ import { inkBounds } from './project';
 import { setSpacing } from './edits';
 import { metaOf, setMeta, sourceOf } from './source';
 import { autoSides, spacingRef } from './autoSides';
+import { sideEdges, spacingZone } from './spacing';
 import { letterSides } from './pictureFit';
 import { headlineBand, LINED } from './headline';
 import { inkSpans } from './stems';
@@ -87,7 +88,14 @@ export const proposeSides = (p, gid) => {
     const res = autoSides(p, [gid]);
     if (!res.changed.includes(gid)) return null;
     const nb = inkBounds(res.project, gid); shape = { lsb: r(nb.xMin), rsb: r(res.project.glyphs[gid].advance - nb.xMax) };
-  } else if (g.advance <= 0 || (cp !== undefined && /\p{M}/u.test(String.fromCodePoint(cp)))) return null;
+  } else if (g.advance <= 0 || (cp !== undefined && /\p{M}/u.test(String.fromCodePoint(cp)))) {
+    // a vowel sign with a width of its own (া ি ী), drawn before the letters it stands beside: the usual white where letters
+    // meet, so that it comes to stand by its consonant and not where the pale sign stood. An arch keeps its reach. It is
+    // measured once a letter is there.
+    if (cp === undefined || g.advance <= 0 || !/\p{Mc}/u.test(String.fromCodePoint(cp))) return null;
+    const e = sideEdges(p, gid, spacingZone(p)); const white = r(p.upm * 0.06); const lsb = r(white - (e.left - b.xMin)); const rsb = r(white - (b.xMax - e.right));
+    return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why: { left: 'usual', right: 'usual' }, ref, settled: false };
+  }
   const least = r(p.upm * LEAST_SIDE);
   const usual = letterSides(p, cp) || (LINED.has(scriptOf(cp ?? 0)) ? r(p.upm * 0.06) : 0);
   const head = headlineSides(p, gid); const why = {}; const side = (key, at) => {
@@ -116,8 +124,27 @@ export const withProposedSides = (p, gids) => {
     // the letter's sides are set now, by a proposal: the status of the glyph says so (sidesState)
     if (metaOf(q.glyphs[gid]).sidesBy !== 'proposal') q = setMeta(q, [gid], { sidesBy: 'proposal' });
   });
+  // The letter the others are measured against has just been drawn: those that got their sides before it are measured now
+  gids.filter(gid => proposals[gid] && spacingRef(q, gid).ref === gid).forEach((ref) => {
+    const again = staleSides(q).filter(x => x.ref === ref && !gids.includes(x.gid));
+    if (!again.length) return;
+    again.forEach((x) => { q = setSpacing(q, x.gid, { lsb: x.lsb, rsb: x.rsb }); }); changed.push(...again.map(x => x.gid));
+    proposals[ref] = { ...proposals[ref], again: again.length };
+  });
   return { project: q, changed, proposals };
 };
+
+/**
+ * The letters whose sides were proposed earlier and would be proposed differently now that more letters are drawn. Never one
+ * whose sides were set by hand.
+ * @returns {{ gid: number, ref: number, lsb: number, rsb: number, was: { lsb: number, rsb: number } }[]}
+ */
+export const staleSides = (p, gids = p.glyphs.map((_, i) => i)) => gids.flatMap((gid) => {
+  const g = p.glyphs[gid]; if (!g || g.removed || metaOf(g).sidesBy !== 'proposal') return [];
+  const now = proposeSides(p, gid); const b = now && inkBounds(p, gid); if (!b) return [];
+  const was = { lsb: r(b.xMin), rsb: r(g.advance - b.xMax) }; const off = Math.max(2, p.upm * 0.002);
+  return Math.abs(was.lsb - now.lsb) > off || Math.abs(was.rsb - now.rsb) > off ? [{ gid, ref: now.ref, lsb: now.lsb, rsb: now.rsb, was }] : [];
+});
 
 const charOfGlyph = (p, g) => (g?.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : g?.name || '');
 /**
@@ -131,7 +158,8 @@ export const sidesSaid = (p, gid, proposal) => {
     : why.left === 'headline' || why.right === 'headline' ? `0 where the headline joins, the open side ${why.left === 'shape' || why.right === 'shape' ? `measured against ${refChar}` : 'with the usual white'}`
       : why.left === 'shape' ? `measured against ${refChar}`
         : 'the usual white, until there is a letter to measure against';
-  return `Sides set: ${proposal.lsb} · ${proposal.rsb}, ${how}`;
+  const again = proposal.again ? `. ${proposal.again} earlier ${proposal.again === 1 ? 'letter is' : 'letters are'} spaced against it now` : '';
+  return `Sides set: ${proposal.lsb} · ${proposal.rsb}, ${how}${again}`;
 };
 
 /**

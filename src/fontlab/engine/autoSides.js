@@ -15,7 +15,7 @@ const drawn = (g) => !g.removed && (g.contours?.length || g.components?.length);
  * reph, a letter below), which would be pushed off its letter by sides; `over` (gid) a vowel sign with a width,
  * whose arch may reach over its letter. Another form of a sign (uni09BF.alt) counts as the sign.
  */
-const hangersOf = (p) => {
+export const hangersOf = (p) => {
   const classes = readGlyphClasses(p.raw?.GDEF); const placed = new Set((p.anchors || []).flatMap(c => Object.keys(c.marks || {})));
   const chars = new Map(p.glyphs.flatMap(g => (!g.removed && g.unicodes.length ? [[g.name, String.fromCodePoint(g.unicodes[0])]] : [])));
   const charOf = (g) => (g.unicodes.length ? String.fromCodePoint(g.unicodes[0]) : chars.get(g.name.split('.')[0]) || '');
@@ -26,7 +26,7 @@ const hangersOf = (p) => {
   };
   return { mark, over };
 };
-const scriptOfGlyph = (p, g) => {
+export const scriptOfGlyph = (p, g) => {
   const id = g.unicodes.length ? scriptOf(g.unicodes[0]) : scriptOfName(g.name);
   return SCRIPT_BY_ID[id] || SCRIPT_BY_ID[mainScriptOf(p)] || SCRIPT_BY_ID.Latn;
 };
