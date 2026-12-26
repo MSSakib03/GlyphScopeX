@@ -61,6 +61,7 @@ export const strokeGrower = (size, brush, { steadyBy = 0, unit = 1 } = {}) => {
   };
 };
 
+const HELD = '#0d9488'; // the ring near a ruler that will take the line (the rulers' own colour)
 const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under way is shown (the whole of it at once, so that where it crosses itself it is no darker)
 
 /**
@@ -70,7 +71,7 @@ const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under
  *   place    { x, y, s }: where the letter's origin is on screen and how many pixels a unit is
  *   stroke   { id, kind: 'brush'|'pencil'|'eraser', pts, ahead?, lines?, grow, size, brush?, steadyBy?, shapeOf? }
  *            `lines` ([{ pts, raw }]): the lines to paint when they are not the hand's own (`grow` false: straight, on a ruler, tidy, mirrored)
- *   ring     { kind: 'brush'|'eraser', sx, sy, size, brush?, turn? }
+ *   ring     { kind: 'brush'|'eraser', sx, sy, size, brush?, turn?, held? }
  *   marquee  { x0, y0, x1, y1 } on screen;  lasso  [{ x, y }] on screen
  *   guide    { x, y } in units, either may be null
  *   line     { a, b, knife: boolean, hits?: [{ x, y }] } in units
@@ -158,7 +159,8 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
         // (the tip's shape is the same from one move to the next as long as the brush, its width, the zoom and the pen's turn are)
         if (!ringTip || ringTip.brush !== r.brush || ringTip.size !== r.size || ringTip.turn !== r.turn || ringTip.s !== S.place.s) ringTip = { brush: r.brush, size: r.size, turn: r.turn, s: S.place.s, tips: tipRing(r.brush, Math.max(4 / S.place.s, r.size), r.turn) };
         ringTip.tips.forEach((tip) => { tip.forEach((p, i) => { const x = r.sx + p.x * S.place.s; const y = r.sy - p.y * S.place.s; if (i) g.lineTo(x, y); else g.moveTo(x, y); overBox = grow(overBox, x, y, 1); }); g.closePath(); }); g.strokeStyle = c.ring;
-      } else { const rad = Math.max(2, (Math.max(4, r.size) * S.place.s) / 2); g.arc(r.sx, r.sy, rad, 0, Math.PI * 2); g.strokeStyle = c.eraser; overBox = grow(grow(overBox, r.sx - rad, r.sy - rad, 1), r.sx + rad, r.sy + rad, 1); }
+        if (r.held) { g.strokeStyle = HELD; g.lineWidth = 2; } // (near a ruler that will take the line)
+      } else { const rad = Math.max(2, (Math.max(4, r.size) * S.place.s) / 2); g.arc(r.sx, r.sy, rad, 0, Math.PI * 2); g.strokeStyle = c.eraser; if (r.held) { g.strokeStyle = HELD; g.lineWidth = 2; } overBox = grow(grow(overBox, r.sx - rad, r.sy - rad, 1), r.sx + rad, r.sy + rad, 1); }
       g.stroke();
     }
     if (S.marquee) {

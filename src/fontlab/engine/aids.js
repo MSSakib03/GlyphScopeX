@@ -8,12 +8,12 @@ import { stepAngle, tidyLine } from './assist';
 import { pullOnto } from './rulers';
 
 /** What is switched on when nobody has chosen yet: nothing that changes a line by itself. */
-export const AIDS = { tidy: 'off', hold: true, steps: false, side: 'middle', rulers: true };
+export const AIDS = { tidy: 'off', hold: true, steps: false, side: 'middle', rulers: true, grip: 'firm' }; // grip: how firmly a ruler holds the pen (studio/rulerGrip.js)
 export const TIDY = ['off', 'gentle', 'exact'];
 /** The choices kept on this device, read back; what is not known is as it begins. */
 export const readAids = (v) => {
   const o = v && typeof v === 'object' ? v : {}; const flag = (k) => (typeof o[k] === 'boolean' ? o[k] : AIDS[k]);
-  return { tidy: TIDY.includes(o.tidy) ? o.tidy : AIDS.tidy, hold: flag('hold'), steps: flag('steps'), side: o.side === 'outside' ? 'outside' : 'middle', rulers: flag('rulers') };
+  return { tidy: TIDY.includes(o.tidy) ? o.tidy : AIDS.tidy, hold: flag('hold'), steps: flag('steps'), side: o.side === 'outside' ? 'outside' : 'middle', rulers: flag('rulers'), grip: ['light', 'firm', 'locked'].includes(o.grip) ? o.grip : AIDS.grip };
 };
 export const nextTidy = (now) => TIDY[(TIDY.indexOf(now) + 1) % TIDY.length];
 
