@@ -6,11 +6,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Upload, X } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { Button } from '../components/UIComponents';
-import { Card, Range } from './pageBits';
+import { Card } from './pageBits';
 import { fieldCls, labelCls } from './styles';
 import { PROOF_VIEWS, WATERFALL, sampleFor, unitsToEm, wordsWith, writerOf } from './proofTexts';
 
 const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
+// a slider that gives way on a narrow screen, its value always in view
+const Range = ({ label, value, onChange, min, max, suffix = '' }) => <label className="min-w-0 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="w-24 shrink-0">{label}</span><input type="range" min={min} max={max} value={value} onChange={e => onChange(Number(e.target.value))} className="flex-1 min-w-0 max-md:h-10 [@media(pointer:coarse)]:h-10 accent-brand-600" /><span className="w-14 shrink-0 tabular-nums text-right">{value}{suffix}</span></label>;
 const paper = 'rounded-md border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 text-gray-950 dark:text-gray-50';
 
 /**
