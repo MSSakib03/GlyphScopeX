@@ -1,6 +1,6 @@
 // The Kerning tab: every pair in a table (filter, change, delete) and the kerning groups.
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useLater, useSlices, useWindow } from './windowed';
 import toast from 'react-hot-toast';
 import { Trash2, Eye, Search, Plus, Wand2 } from 'lucide-react';
@@ -27,6 +27,9 @@ const show = (name) => (name.startsWith('@kern1.') || name.startsWith('@kern2.')
 const ROW = 44; // height of a row of the list: only the rows in view are drawn
 const LIST_MOST = 1e6; // of the font's own pairs: more would fill the memory
 const order = new Intl.Collator();
+const SidesPage = lazy(() => import('./SidesPage'));
+const VIEWS = [['pairs', 'Pairs', 'Kerning: the room between two glyphs'], ['sides', 'Sides', 'Side bearings, and sides that follow another glyph']];
+const kept = new Map(); // the view one was in, for coming back to the tab
 const NO_OWN = { own: [], ownCount: 0 };
 const ownPairs = new WeakMap(); // a font's tables → the pairs it came with, read once
 const ownIsSmall = (raw) => (raw?.GPOS?.byteLength || 0) + (raw?.kern?.byteLength || 0) < 40000;
@@ -279,8 +282,18 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null })
 
 /** The page. Its frame is drawn at once; the list and the pair come in right after, in pieces that leave the page free. */
 const KerningTab = (props) => {
-  const later = useLater();
-  return later ? <PairsView {...props} /> : <div className="h-full p-6 text-sm text-gray-500 dark:text-gray-400" aria-busy="true">Kerning…</div>;
+  const later = useLater(); const [view, setView] = useState(() => kept.get('view') || 'pairs'); const pick = (id) => { kept.set('view', id); setView(id); };
+  const wait = <div className="p-6 text-sm text-gray-500 dark:text-gray-400" aria-busy="true">{VIEWS.find(v => v[0] === view)?.[1]}…</div>;
+  return (
+    <div className="h-full min-h-0 flex flex-col">
+      <div role="tablist" aria-label="Spacing views" className="shrink-0 flex items-center gap-1 px-3 pt-2 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar">
+        {VIEWS.map(([id, name, hint]) => <button key={id} type="button" role="tab" aria-selected={view === id} title={hint} onClick={() => pick(id)} className={cn('h-9 max-md:h-10 px-3 -mb-px border-b-2 text-xs font-medium whitespace-nowrap', view === id ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{name}</button>)}
+      </div>
+      <div className="flex-1 min-h-0">
+        {!later ? wait : view === 'sides' ? <Suspense fallback={wait}><SidesPage project={props.project} apply={props.apply} onOpenGlyph={props.onOpenGlyph} /></Suspense> : <PairsView {...props} />}
+      </div>
+    </div>
+  );
 };
 
 export default KerningTab;
