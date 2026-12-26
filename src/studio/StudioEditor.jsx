@@ -343,8 +343,15 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // is too narrow (a tablet, many tabs) they are icons, each with its name for a hover and for a screen reader
   const [pagesBare, setPagesBare] = useState(null); // null: names; else { need: the width the row needs with names, n: for how many tabs and links }
   const fitPages = useCallback(() => { const el = strip.current; if (!el) return; setPagesBare((was) => { const n = el.childElementCount; if (was && was.n !== n) return null; if (!was) return el.scrollWidth > el.clientWidth + 1 ? { need: el.scrollWidth, n } : null; return el.clientWidth >= was.need ? null : was; }); }, []);
-  useLayoutEffect(() => { fitPages(); }); // (what was drawn is measured)
-  useEffect(() => { const el = strip.current; if (!el || typeof ResizeObserver !== 'function') return undefined; const ro = new ResizeObserver(fitPages); ro.observe(el); return () => ro.disconnect(); }, [fitPages, full]);
+  // measured when the row itself changes (a tab, a name, its width), not at every drawing of the Studio: while a letter is
+  // moved about that is every frame, and a measure makes the browser lay out the whole page
+  useLayoutEffect(() => {
+    const el = strip.current; if (!el) return undefined; fitPages();
+    if (typeof ResizeObserver !== 'function' || typeof MutationObserver !== 'function') return undefined;
+    const ro = new ResizeObserver(fitPages); ro.observe(el); const mo = new MutationObserver(fitPages); mo.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+    let on = true; document.fonts?.ready.then(() => { if (on) fitPages(); });
+    return () => { on = false; ro.disconnect(); mo.disconnect(); };
+  }, [fitPages, full]);
   useEffect(() => { if (ui.full && !full) patchUi({ full: false }); }, [ui.full, full, patchUi]); // it is for this drawing, not for the next one opened from another page
   // on a phone on its side the main menu makes room for the letter: it is back on the other tabs, at the start page, and upright
   // on a phone the app's own navigation makes room while a letter is drawn: the tools stand there instead, with the way out (PhoneStrip)
@@ -745,7 +752,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       } },
     ]);
     add('features', [
-      { id: 'tab-features', label: hasClusters ? 'Features: ligatures, marks, conjunct rules' : 'Features: ligatures and marks', names: ['Features and conjuncts'], run: () => openTab('features') },
+      { id: 'tab-features', label: hasClusters ? 'Features: ligatures, marks, conjuncts' : 'Features', names: ['Features and conjuncts'], run: () => openTab('features') },
       { id: 'tab-kerning', label: 'Kerning: pairs, sides, collisions', run: () => openTab('kerning') },
       '-',
       { id: 'place-marks', label: 'Place the marks on every letter', hint: 'Accents, vowel signs, tone marks, harakat: above, below and on top of each other. They follow the letters as you draw; move one by hand and it stays.', run: () => {

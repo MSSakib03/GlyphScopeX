@@ -3,7 +3,7 @@
 // type, joining and cutting shapes, aligning them, the settings of the tool in hand, and the
 // picture to trace. View switches stand in a column at the right edge.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlipHorizontal2, FlipVertical2, SquaresUnite, SquaresSubtract, SquaresIntersect, SquaresExclude,
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
@@ -90,13 +90,34 @@ const OriginPicker = ({ value, onChange }) => {
   );
 };
 
+const AIDS_BESIDE = stripAids();
+/**
+ * Every aid beside the canvas as an icon, always at its place; the pointer over one says its name (viewAids.js), and
+ * what it reads (`thick`, `weak`). Drawn again only when one of these changes, not at every step of a pan or a zoom.
+ */
+const AidStrip = memo(({ display, tool, two, high, thick, weak, onDisplay }) => {
+  const t = useT(); const [everyday, checks] = AIDS_BESIDE; const readings = { thick, weak };
+  const aidBtn = (a) => { const on = aidOn(a, display, tool); const name = `${t(a.name)}${on && readings[a.key] ? `: ${readings[a.key]}` : ''}`; const AidIcon = a.icon; return (
+    <button key={a.key} type="button" data-aid={a.key} aria-pressed={on} aria-label={name} onClick={() => onDisplay(a.key, !on)} style={{ height: high }}
+      className={cn('group/aid relative w-7 shrink-0 flex items-center justify-center rounded-md', on ? 'bg-brand-100 text-brand-800 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
+      <AidIcon size={14} />
+      <span aria-hidden className="hidden [@media(hover:hover)]:group-hover/aid:block group-focus-visible/aid:block absolute right-full mr-2 px-2 py-1 rounded-md bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-[11px] font-medium whitespace-nowrap pointer-events-none">{name}</span>
+    </button>
+  ); };
+  return two
+    ? <div className="grid grid-cols-2">{[...everyday, ...checks].map(aidBtn)}</div>
+    : <>{everyday.map(aidBtn)}<span aria-hidden className="w-5 h-px my-0.5 bg-gray-200 dark:bg-gray-700" />{checks.map(aidBtn)}</>;
+});
+AidStrip.displayName = 'AidStrip';
+
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
 const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null, room = 800, readings = {} }) => {
   const t = useT();
   // the bar has as many rows as it needs: what floats under it is told where it ends
-  const barRef = useRef(null);
+  const barRef = useRef(null); const toDisplay = useRef(onDisplay); useEffect(() => { toDisplay.current = onDisplay; });
+  const setAid = useCallback((key, on) => toDisplay.current(key, on), []); // (the same one always, so that the strip rests while the view moves)
   // On a phone it is one row to push aside, with an arrow at the side where there is more. What does not
   // fit as a whole waits unseen for its turn, so nothing ends in half a word
   const [viewOpen, setViewOpen] = useState(false);
@@ -338,7 +359,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Sides')} value={it.sides} min={3} max={64} onChange={v => shape.onChange({ sides: v })} />}
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Inset')} value={it.kind === 'star' ? Math.round(it.inner * 100) : 0} min={0} max={95} suffix="%" title={t('How far in the inner corners of a star lie (0 for a polygon)')} onChange={v => shape.onChange(v > 0 ? { kind: 'star', inner: v / 100 } : { kind: 'polygon' })} />}
         <Num label={t('Turn')} value={Math.round(it.turn > 180 ? it.turn - 360 : it.turn)} min={-180} max={180} suffix="°" onChange={v => shape.onChange({ turn: v })} />
-        <Sep />
+        {it.kind !== 'ring' && <Sep />}
         {it.kind !== 'ring' && SHAPE_BOOLS.map(([op, label, about]) => <TextBtn key={op} icon={boolIcons[op]} data-shape-bool={op} title={`${t(label)}: ${t(about)}`} onClick={() => shape.onBool(op, label)} onPointerEnter={(e) => { if (e.pointerType === 'mouse') shape.onBool(op, label, true); }} onPointerLeave={() => shape.onBool(null, '', true)} onFocus={() => shape.onBool(op, label, true)} onBlur={() => shape.onBool(null, '', true)} aria-label={t(label)}><span className={oneRow ? undefined : 'max-xl:sr-only'}>{t(label)}</span></TextBtn>)}
         <Sep />
         <TextBtn icon={Spline} data-shape-plain onClick={shape.onPlain} title={t('The shape becomes ordinary points; its numbers here go')}>{t('Make it plain points')}</TextBtn>
@@ -394,17 +415,9 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     left = <Hint>{t('Click a contour or drag around points to select them. Drop a picture here to trace it.')}</Hint>;
   }
 
-  // every aid stands beside the canvas as an icon, always at its place; the pointer over one says its name (viewAids.js).
-  // A phone has one button there, which opens the list by name: the same one as under View in the toolbar
-  const [everyday, checks] = stripAids(); const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse) and (min-height: 481px)').matches;
-  const strip = stripFit(room, everyday.length + checks.length, coarse); const two = !phone && !low && strip.columns === 2;
-  const aidBtn = (a) => { const on = aidOn(a, display, tool); const name = `${t(a.name)}${on && readings[a.key] ? `: ${readings[a.key]}` : ''}`; const AidIcon = a.icon; return (
-    <button key={a.key} type="button" data-aid={a.key} aria-pressed={on} aria-label={name} onClick={() => onDisplay(a.key, !on)} style={{ height: strip.size }}
-      className={cn('group/aid relative w-7 shrink-0 flex items-center justify-center rounded-md', on ? 'bg-brand-100 text-brand-800 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
-      <AidIcon size={14} />
-      <span aria-hidden className="hidden [@media(hover:hover)]:group-hover/aid:block group-focus-visible/aid:block absolute right-full mr-2 px-2 py-1 rounded-md bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-[11px] font-medium whitespace-nowrap pointer-events-none">{name}</span>
-    </button>
-  ); };
+  // the aids stand beside the canvas (AidStrip). A phone has one button there, which opens the list by name: the same one as under View in the toolbar
+  const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse) and (min-height: 481px)').matches;
+  const strip = stripFit(room, AIDS_BESIDE.flat().length, coarse); const two = !phone && !low && strip.columns === 2;
   const card = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 shadow-md backdrop-blur-sm';
   return (
     <>
@@ -422,9 +435,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         </div>
       )}
       <div className={cn('touch-40 absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center p-0.5', low && 'hidden' /* no room; the switches stay as they are */, card)} data-aid-strip role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>
-        {!phone && (two
-          ? <div className="grid grid-cols-2">{[...everyday, ...checks].map(aidBtn)}</div>
-          : <>{everyday.map(aidBtn)}<span aria-hidden className="w-5 h-px my-0.5 bg-gray-200 dark:bg-gray-700" />{checks.map(aidBtn)}</>)}
+        {!phone && <AidStrip display={display} tool={tool} two={two} high={strip.size} thick={readings.thick} weak={readings.weak} onDisplay={setAid} />}
         {phone && <IconBtn icon={Eye} label="Show and hide: every aid by name" active={viewOpen} aria-haspopup="dialog" aria-expanded={viewOpen} data-view-all onPointerDown={(e) => e.stopPropagation()} onClick={() => setViewOpen(v => !v)} className="w-7 h-7" size={14} />}
       </div>
       {viewOpen && phone && !low && <div role="dialog" aria-label={t('What the canvas shows')} data-view-pop onPointerDown={(e) => e.stopPropagation()} className={cn('absolute right-12 top-1 bottom-1 z-30 my-auto h-fit max-h-[calc(100%-0.5rem)] w-[min(22rem,calc(100%-3.5rem))] overflow-y-auto overscroll-contain py-1', card, '!bg-white dark:!bg-gray-900')}><ViewList display={display} tool={tool} onDisplay={onDisplay} /></div>}
