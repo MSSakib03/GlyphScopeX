@@ -135,10 +135,10 @@ export const scaleByHandle = (contours, keys, box, handle, x, y, { fromCentre = 
     if (fromX === null) sx = sy; else if (fromY === null) sy = sx;
     else { const k = Math.abs(sx) > Math.abs(sy) ? sx : sy; sx = Math.sign(sx || 1) * Math.abs(k); sy = Math.sign(sy || 1) * Math.abs(k); }
   }
-  if (!Number.isFinite(sx) || !Number.isFinite(sy)) return { contours, sx: 1, sy: 1 };
-  const next = transformPoints(contours, keys, makeMatrix({ sx, sy, ox: fixX, oy: fixY }));
+  if (!Number.isFinite(sx) || !Number.isFinite(sy)) return { contours, sx: 1, sy: 1, m: null };
+  const m = makeMatrix({ sx, sy, ox: fixX, oy: fixY }); const next = transformPoints(contours, keys, m);
   // a whole shape drawn through itself is mirrored: turned back, so ink stays ink
-  return { contours: sx * sy < 0 ? next.map((c, ci) => (c.every((_, pi) => keys.has(keyOf(ci, pi))) ? reverseContour(c) : c)) : next, sx, sy };
+  return { contours: sx * sy < 0 ? next.map((c, ci) => (c.every((_, pi) => keys.has(keyOf(ci, pi))) ? reverseContour(c) : c)) : next, sx, sy, m };
 };
 
 /**
@@ -156,14 +156,14 @@ export const scaleFromMiddle = (contours, keys, box, from, to, { keepRatio = tru
     const way = (a, b, c, half) => (Math.abs(a - c) < 6 * px ? 1 : 1 + (Math.sign(a - c) * (b - a)) / Math.max(Math.abs(a - c), half * 0.5, least));
     sx = way(from.x, to.x, cx, hw); sy = way(from.y, to.y, cy, hh);
   }
-  return { contours: transformPoints(contours, keys, makeMatrix({ sx, sy, ox: cx, oy: cy })), sx, sy };
+  const m = makeMatrix({ sx, sy, ox: cx, oy: cy }); return { contours: transformPoints(contours, keys, m), sx, sy, m };
 };
 
 /** Turn the selected points about (ox, oy) by the angle between where the drag began and now. */
 export const rotateByDrag = (contours, keys, ox, oy, from, to, { step = 0 } = {}) => {
   let deg = ((Math.atan2(to.y - oy, to.x - ox) - Math.atan2(from.y - oy, from.x - ox)) * 180) / Math.PI;
   if (step) deg = Math.round(deg / step) * step;
-  return { contours: transformPoints(contours, keys, makeMatrix({ rotate: deg, ox, oy })), deg };
+  const m = makeMatrix({ rotate: deg, ox, oy }); return { contours: transformPoints(contours, keys, m), deg, m };
 };
 
 /** Where a picture goes when it is placed: as tall as the font from descender to ascender, at x 0. */

@@ -74,11 +74,12 @@ const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under
  *   ring     { kind: 'brush'|'eraser', sx, sy, size, brush?, turn?, held? }
  *   marquee  { x0, y0, x1, y1 } on screen;  lasso  [{ x, y }] on screen
  *   guide    { x, y } in units, either may be null
+ *   mark     { x, y, on } in units: the end of a stroke that can be gone on with (`on`: the pointer is near enough)
  *   line     { a, b, knife: boolean, hits?: [{ x, y }] } in units
  */
 export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unframe = (id) => cancelAnimationFrame(id), Path = globalThis.Path2D } = {}) => {
   let els = null; let w = 0; let h = 0; let k = 1; let tint = null;
-  const S = { place: null, stroke: null, ring: null, marquee: null, lasso: null, guide: null, line: null };
+  const S = { place: null, stroke: null, ring: null, marquee: null, lasso: null, guide: null, line: null, mark: null };
   let cur = null; // the stroke under way: { id, kind, whole (what is kept of it, a path), grower, n, at }
   let kept = []; // strokes let go, shown until their outline is: [{ kind, path, tint, width }]
   let tailBox = null; let overBox = null; let asked = null; let keepTimer = null; let stale = true; let ringTip = null;
@@ -152,6 +153,9 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
       g.strokeStyle = S.line.knife ? c.eraser : c.guide; g.lineWidth = 1.5; g.setLineDash(S.line.knife ? [6, 3] : []); g.beginPath(); g.moveTo(...a); g.lineTo(...e); g.stroke(); g.setLineDash([]);
       overBox = grow(grow(overBox, ...a, 2), ...e, 2);
       (S.line.hits || []).forEach((q) => { const x = X(q.x); const y = Y(q.y); g.fillStyle = c.guide; g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill(); overBox = grow(overBox, x, y, 5); });
+    }
+    if (S.mark && S.place && !S.stroke) {
+      const x = X(S.mark.x); const y = Y(S.mark.y); const rad = S.mark.on ? 10 : 6; g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fillStyle = HELD; g.globalAlpha = S.mark.on ? 0.35 : 0.12; g.fill(); g.globalAlpha = 1; g.strokeStyle = HELD; g.lineWidth = 2; g.stroke(); overBox = grow(overBox, x, y, rad + 3);
     }
     if (S.ring && S.place && !S.stroke) {
       const r = S.ring; g.lineWidth = 1; g.beginPath();

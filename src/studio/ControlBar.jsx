@@ -140,6 +140,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     return () => ro.disconnect();
   }, [onBottom, tool]);
   const [brushOpen, openBrush] = useState(null); const [aidsOpen, setAidsOpen] = useState(false);
+  const keepPen = strokes?.keepPen && <label data-keep-pen className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('Sized strokes are painted again with the pen they had: the letter grows, its weight stays. Without it the strokes grow with the letter.')}><input type="checkbox" checked={tab.keepPen !== false} onChange={(e) => setTab({ keepPen: e.target.checked })} className="accent-brand-600" />{t(phone ? 'Keep the pen’s width' : 'Keep pen')}</label>;
   const setBrushOpen = (v) => { openBrush(v); setAidsOpen(false); setSheetFor(null); };
   const aidsHere = ['brush', 'pencil', 'eraser'].includes(tool);
   const aidsButton = aidsHere && aids && <AidsButton aids={aids} onAids={onAids} axis={axis} rulers={rulers.list.length} open={aidsOpen} phone={oneRow} onOpen={() => { openBrush(null); setSheetFor(null); setAidsOpen(o => !o); }} />;
@@ -171,9 +172,9 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     const lock = tab.lockRatio !== false;
     const sx = axis === 'x' || lock ? k : 1; const sy = axis === 'y' || lock ? k : 1;
     const o = originOf(box, origin);
-    onEdit(cs => transformPoints(cs, movingSet(cs, keys), makeMatrix({ sx, sy, ox: o.x, oy: o.y })), t('Resized the selection'));
+    const m = makeMatrix({ sx, sy, ox: o.x, oy: o.y }); onEdit(cs => transformPoints(cs, movingSet(cs, keys), m), t('Resized the selection'), { m });
   };
-  const turn = (deg) => { if (!box || !deg) return; const o = originOf(box, origin); onEdit(cs => transformPoints(cs, movingSet(cs, keys), makeMatrix({ rotate: deg, ox: o.x, oy: o.y })), t('Turned the selection')); };
+  const turn = (deg) => { if (!box || !deg) return; const o = originOf(box, origin); const m = makeMatrix({ rotate: deg, ox: o.x, oy: o.y }); onEdit(cs => transformPoints(cs, movingSet(cs, keys), m), t('Turned the selection'), { m, turn: deg }); };
   const slant = (deg) => { if (!box || !deg) return; const o = originOf(box, origin); onEdit(cs => transformPoints(cs, movingSet(cs, keys), makeMatrix({ skewX: deg, ox: o.x, oy: o.y })), t('Slanted the selection')); };
   const flip = (axis) => {
     if (!box) return;
@@ -226,7 +227,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <Num label="W" value={w} min={1} refuse={v => v < 1} onChange={v => sizeTo('x', v)} />
         <IconBtn icon={tab.lockRatio === false ? Link2Off : Link2} label={tab.lockRatio === false ? 'Keep proportions: off' : 'Keep proportions: on'} active={tab.lockRatio !== false} onClick={() => set({ lockRatio: tab.lockRatio === false })} className="w-6 h-6" size={13} />
         <Num label="H" value={h} min={1} refuse={v => v < 1} onChange={v => sizeTo('y', v)} />
-        <Sep />
+        {keepPen || <Sep />}
         <Num label="↻" ariaLabel={t('Turn by degrees (anticlockwise)')} value={0} relative onChange={turn} title={t('Turn by degrees (anticlockwise)')} suffix="°" />
         <Num label="⫽" ariaLabel={t('Slant by degrees')} value={0} relative onChange={slant} title={t('Slant by degrees')} suffix="°" />
         <IconBtn icon={FlipHorizontal2} label="Flip across" onClick={() => flip('x')} className="w-7 h-7" size={15} />
@@ -294,10 +295,11 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {aidsButton}
         <BarSlider fat={oneRow} label={t('Steady')} min={0} max={10} value={tab.brushSteady ?? 3} says={t(steadyWord(tab.brushSteady ?? 3))} spoken={`${tab.brushSteady ?? 3}: ${t(steadyWord(tab.brushSteady ?? 3))}`} wide="w-16" data-steady onChange={v => set({ brushSteady: v })} title={t('How much of the hand’s shake is taken out')} />
         {(!aids || aids.tidy === 'off') && <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke that is almost straight becomes straight, and a level one meets the font’s lines')}><input type="checkbox" checked={tab.brushStraight !== false} onChange={(e) => set({ brushStraight: e.target.checked })} className="accent-brand-600" />{t('Straighten shaky lines')}</label>}
-        <label data-brush-snap className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke that ends near another one is carried onto it')}><input type="checkbox" checked={!!tab.brushSnap} onChange={(e) => set({ brushSnap: e.target.checked })} className="accent-brand-600" />{t('Snap ends to strokes')}</label>
+        <label data-brush-snap className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke that ends near another one is carried onto it. One that begins on the end of a stroke of the same brush and width goes on with it.')}><input type="checkbox" checked={!!tab.brushSnap} onChange={(e) => set({ brushSnap: e.target.checked })} className="accent-brand-600" />{t('Snap ends to strokes')}</label>
         <label data-brush-add className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A stroke joins the shape it touches, so painting builds one shape instead of separate strokes')}><input type="checkbox" checked={!!tab.brushAdd} onChange={(e) => set({ brushAdd: e.target.checked })} className="accent-brand-600" />{t('Paint to add')}</label>
-        {strokes?.last && <TextBtn icon={MoveHorizontal} onClick={strokes.onAdjust} title={t('Change the last stroke: its widths along the line, its bends, its brush')}>{t('Adjust the stroke')}</TextBtn>}
-        {contours.length > 1 && <button type="button" onClick={() => onEdit(cs => removeOverlaps(cs), t('Joined the strokes'), { pathOps: true, moved: true })} title={t('Overlapping strokes become one shape')} className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 shrink-0"><SquaresUnite size={13} /> {t('Join strokes')}</button>}
+        {strokes?.last && <TextBtn icon={MoveHorizontal} onClick={strokes.onAdjust} title={t('Change the last stroke: its widths along the line, its bends, its brush')}><span className={oneRow ? undefined : 'sr-only'}>{t('Adjust the stroke')}</span><span aria-hidden className={oneRow ? 'hidden' : undefined}>{t('Adjust')}</span></TextBtn>}
+        {strokes?.joined && <TextBtn icon={Undo2} data-part-strokes onClick={strokes.onPart} title={t('The joined strokes stand by themselves again')}>{t('Take apart')}</TextBtn>}
+        {contours.length > 1 && <button type="button" data-join-strokes onClick={() => (strokes?.joinable ? strokes.onJoin() : onEdit(cs => removeOverlaps(cs), t('Joined the strokes'), { pathOps: true, moved: true }))} title={t('Overlapping strokes become one shape. The Stroke tool still changes each of them, and Take apart undoes it.')} className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 shrink-0"><SquaresUnite size={13} /> {t('Join strokes')}</button>}
       </>
     );
   } else if (tool === 'stroke') {
@@ -323,6 +325,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
           <TextBtn onClick={() => strokes.onSpread('glyph')} disabled={strokes.here < 2} title={t('Give every stroke of this letter the same brush and width')}>{t('Letter')}</TextBtn>
           <TextBtn onClick={() => strokes.onSpread('font')} title={t('Give every live stroke of the font the same brush and width')}>{t('Font')}</TextBtn>
         </span>
+        <TextBtn icon={Pencil} data-redo onClick={strokes.onRedo} title={t('Your next line with the brush takes this stroke’s place, with its brush and width')}>{t('Draw it again')}</TextBtn>
         <IconBtn icon={Trash2} label="Remove the stroke" keys="Delete" onClick={strokes.onRemove} className="w-7 h-7" size={14} />
         {strokes.handles && <Hint>{t('Drag a dot on the line to bend it, a bar’s end to make it thicker or thinner there.')}</Hint>}
       </>
@@ -375,7 +378,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   else if (tool === 'measure') left = <Hint>{t('Drag across stems to measure them.')}</Hint>;
   else if (tool === 'warp') left = <Hint>{t('Drag the mesh nodes; select points first to bend only them')}</Hint>;
   else if (tool === 'rotate') left = <Hint>{t('Select points, then drag around their centre to turn them; Shift for 15° steps.')}</Hint>;
-  else if (tool === 'scale') left = <><IconBtn icon={tab.lockRatio === false ? Link2Off : Link2} label={tab.lockRatio === false ? 'Keep proportions: off' : 'Keep proportions: on'} active={tab.lockRatio !== false} onClick={() => set({ lockRatio: tab.lockRatio === false })} className="w-7 h-7" size={14} /><Hint>{t(tab.lockRatio === false ? 'Nothing is selected: a drag away from the centre sizes the whole letter. Shift keeps its proportions.' : 'Nothing is selected: a drag away from the centre sizes the whole letter. Shift lets width and height go their own ways.')}</Hint></>;
+  else if (tool === 'scale') left = <>{keepPen}<IconBtn icon={tab.lockRatio === false ? Link2Off : Link2} label={tab.lockRatio === false ? 'Keep proportions: off' : 'Keep proportions: on'} active={tab.lockRatio !== false} onClick={() => set({ lockRatio: tab.lockRatio === false })} className="w-7 h-7" size={14} /><Hint>{t(tab.lockRatio === false ? 'Nothing is selected: a drag away from the centre sizes the whole letter. Shift keeps its proportions.' : 'Nothing is selected: a drag away from the centre sizes the whole letter. Shift lets width and height go their own ways.')}</Hint></>;
   else if (tool === 'anchor') left = <Hint>{t('Click to add an anchor (a place for marks); drag one to move it.')}</Hint>;
   else if (tool === 'image' || (img && !sel)) {
     left = img ? (

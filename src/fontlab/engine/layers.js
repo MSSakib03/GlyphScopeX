@@ -224,7 +224,7 @@ export const onGlyph = (p, gid, fn) => { const g = p.glyphs[gid]; if (!g) return
 
 // live recipes go with the contours they made
 const piecesIn = (g, start, end) => livePieces(g).filter(x => x.idx.every(i => i >= start && i < end)).map(x => x.item);
-const again = (items) => items.map(it => ({ ...it, id: newId() }));
+const again = (items) => items.map(it => ({ ...it, id: newId(), ...(it.items ? { items: again(it.items) } : {}) }));
 const liveWithout = (g, items) => { if (!items.length) return null; const gone = new Set(items.map(it => it.id)); return { live: (metaOf(g).live || []).filter(it => !gone.has(it.id)) }; };
 const liveWith = (g, items) => (items.length ? { live: [...(metaOf(g).live || []), ...items] } : null);
 const nameFor = (work, kind, name) => {

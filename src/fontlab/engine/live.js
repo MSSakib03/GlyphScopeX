@@ -5,6 +5,7 @@
 //
 //   { id, kind: 'stroke', line, raw, bends: places in the line added by hand, size, brush, steady, tol, at }
 //   { id, kind: 'ends', base: contour, ends: [{ i, end, size, flip }], at }
+//   { id, kind: 'join', items: strokes, base?: contours, at }   strokes shown as one shape, each still a stroke (joinStrokes)
 //   { id, kind: 'part', part: glyph name, x, y, w, h, flipX, flipY, at }
 //
 // `at` knows its contours by their form ([hash, x, y] of each), wherever they are in the glyph and
@@ -14,12 +15,13 @@
 import { setOutline } from './edits';
 import { setMeta, metaOf } from './source';
 import { paintStroke } from './brushes';
-import { pathOpsReady } from './pathops';
+import { pathOpsReady, removeOverlaps } from './pathops';
 import { simplifyLine, simplifyLoop } from './drawTools';
 import { correctDirections, exactBounds } from './outline';
 import { inkSpans } from './stems';
 import { ENDS, putEnds } from './stemEnds';
 import { joinNibs } from './strokeWidths';
+import { openTurns } from './openTurns';
 
 const r = Math.round;
 let seq = 0;
@@ -58,6 +60,7 @@ export const pieceNow = ({ item, dx, dy }) => {
   if (!dx && !dy) return item;
   if (item.kind === 'stroke') return { ...item, line: shiftLine(item.line, dx, dy), ...(item.raw ? { raw: shiftLine(item.raw, dx, dy) } : {}) };
   if (item.kind === 'ends') return { ...item, base: shift(item.base, dx, dy) };
+  if (item.kind === 'join') return { ...item, items: item.items.map(x => pieceNow({ item: x, dx, dy })), ...(item.base ? { base: item.base.map(c => shift(c, dx, dy)) } : {}) };
   return { ...item, x: item.x + dx, y: item.y + dy };
 };
 
@@ -146,7 +149,7 @@ const glyphNamed = (p, name) => p.glyphs.find(g => g.name === name && !g.removed
 /** Contours of a glyph by name, for patterns and ends of one's own. */
 export const shapesOf = (p) => (name) => glyphNamed(p, name)?.contours || [];
 /** Which glyphs a piece is made from. */
-const madeFrom = (it) => (it.kind === 'part' ? [it.part] : it.kind === 'ends' ? it.ends.map(e => e.end).filter(e => e.startsWith('glyph:')).map(e => e.slice(6)) : it.brush?.motif?.startsWith('glyph:') ? [it.brush.motif.slice(6)] : []);
+const madeFrom = (it) => (it.kind === 'join' ? it.items.flatMap(x => madeFrom(x)) : it.kind === 'part' ? [it.part] : it.kind === 'ends' ? it.ends.map(e => e.end).filter(e => e.startsWith('glyph:')).map(e => e.slice(6)) : it.brush?.motif?.startsWith('glyph:') ? [it.brush.motif.slice(6)] : []);
 
 /**
  * The nib along a stroke as it is painted: what the hand set (`item.nibs`) and, for a brush that thins
@@ -155,15 +158,18 @@ const madeFrom = (it) => (it.kind === 'part' ? [it.part] : it.kind === 'ends' ? 
  */
 export const joinedNibs = (item, around = null) => {
   const amount = Number(item.brush?.thinJoins) || 0; const others = amount > 0 ? (around || []).filter(o => o && o.kind === 'stroke' && o.id !== item.id && o.line?.length > 1) : [];
-  if (!others.length) return item.nibs || null;
-  return joinNibs([item, ...others].map(o => ({ line: o.line, size: o.size, nibs: o.nibs })), 0, amount);
+  const own = !others.length ? item.nibs || null : joinNibs([item, ...others].map(o => ({ line: o.line, size: o.size, nibs: o.nibs })), 0, amount);
+  return Number(item.brush?.openTurns) > 0 ? openTurns(item, own) : own; // (a brush that keeps its tight turns open: thinner in them)
 };
 /** The live strokes of a glyph as they stand now, for `drawPiece`'s `around`. */
-export const strokesAround = (g) => livePieces(g).map(pieceNow).filter(it => it.kind === 'stroke');
+export const strokesAround = (g) => strokesOf(g).map(x => x.item);
+/** Every live stroke of a glyph as it stands now, those of joined ones as well: [{ item, idx: the contours that show it, join: the id of what it is joined in, or null }]. */
+export const strokesOf = (g) => livePieces(g).flatMap((x) => { const now = pieceNow(x); return now.kind === 'stroke' ? [{ item: now, idx: x.idx, join: null }] : now.kind === 'join' ? now.items.map(item => ({ item, idx: x.idx, join: now.id })) : []; });
 
 /** The contours of a piece. Strokes need PathKit. `around`: the glyph's other pieces, for a brush that thins its joins. */
 export const drawPiece = (p, item, around = null) => {
   if (item.kind === 'stroke') return paintStroke(openLine(item.line), item.size, item.brush, { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, shapeOf: shapesOf(p), nibs: joinedNibs(item, around) /* brush engine 2: the nib set by hand along the line */ });
+  if (item.kind === 'join') { const all = [...(item.base || []), ...item.items.flatMap(x => drawPiece(p, x, around ? [...around, ...item.items] : x.brush?.thinJoins ? item.items : null))]; return all.length ? removeOverlaps(all) : []; }
   if (item.kind === 'ends') return [putEnds(item.base, item.ends, shapesOf(p))];
   const src = shapesOf(p)(item.part); if (!src.length) return [];
   const made = stretchKeep(src, item.w, item.h); const b = exactBounds(made);
@@ -184,8 +190,8 @@ export const addPiece = (p, gid, item, contours = null) => {
 };
 
 /**
- * Change live pieces: `fn(item, gid)` gives the new item, the same one (no change), or null to let
- * it go. The outlines are made again; the glyph's width stays.
+ * Change live pieces: `fn(item, gid)` gives the new item, the same one (no change), several (it was parted:
+ * none of them, and its outline goes), or null to let it go. The outlines are made again; the glyph's width stays.
  */
 export const changePieces = (p, gids, fn) => {
   let q = p;
@@ -194,11 +200,21 @@ export const changePieces = (p, gids, fn) => {
     if (!pieces.length) return;
     const items = []; let contours = g.contours; let any = false; const gone = new Set(); const put = new Map();
     // (for a brush that thins its joins: the letter's strokes as they stand, the changed ones as they will be)
-    const nows = pieces.map(pieceNow); const around = nows.some(it => it.kind === 'stroke' && it.brush?.thinJoins) ? nows.slice() : null;
+    const nows = pieces.map(pieceNow); const around = nows.some(it => (it.items || [it]).some(q => q.kind === 'stroke' && q.brush?.thinJoins)) ? nows.slice() : null;
+    /** Strokes joined into one shape: each is changed by itself, and the shape made again of them. */
+    const joined = (now) => {
+      let new0 = false; const next = now.items.flatMap((q) => { const x = fn(q, gid); if (x === q || x === undefined) return [q]; new0 = true; return x === null ? [] : Array.isArray(x) ? x : [x]; });
+      if (!new0) return now; if (!next.length && !now.base?.length) return null; return next.length === 1 && !now.base?.length ? next[0] : { ...now, items: next };
+    };
     pieces.forEach((x, k) => {
-      const now = nows[k]; const next = fn(now, gid);
-      if (next === null) { any = true; if (around) around[k] = null; return; }
+      const now = nows[k]; let next = fn(now, gid); if (now.kind === 'join' && (next === now || next === undefined)) next = joined(now);
+      // (a stroke let go stays drawn as it is; one taken out of a joined shape goes with its ink)
+      if (next === null) { any = true; if (around) around[k] = null; if (now.kind === 'join') { put.set(x.idx[0], []); x.idx.slice(1).forEach(i => gone.add(i)); } return; }
       if (next === now || next === undefined) { items.push(x.item); return; }
+      if (Array.isArray(next)) {
+        const others = around ? [...around.filter((_, j) => j !== k), ...next] : null; const parts = next.map(it => ({ it, made: drawPiece(q, it, others) })).filter(x => x.made.length);
+        any = true; if (around) around[k] = parts[0]?.it || null; parts.forEach(x => items.push(placed(x.it, x.made))); put.set(x.idx[0], parts.flatMap(y => y.made)); x.idx.slice(1).forEach(i => gone.add(i)); return;
+      }
       if (around) around[k] = next;
       const made = drawPiece(q, next, around); if (!made.length) { items.push(x.item); return; }
       any = true; items.push(placed(next, made)); put.set(x.idx[0], made); x.idx.slice(1).forEach(i => gone.add(i));
@@ -219,10 +235,41 @@ export const rejoin = (p, gids) => changePieces(p, gids, it => (it.kind === 'str
 
 /** Take a piece and its outline out of a glyph. */
 export const removePiece = (p, gid, id) => {
-  const x = livePieces(p.glyphs[gid]).find(q => q.item.id === id); if (!x) return p;
+  const x = livePieces(p.glyphs[gid]).find(q => q.item.id === id);
+  if (!x) return livePieces(p.glyphs[gid]).some(q => q.item.items?.some(it => it.id === id)) ? changePieces(p, [gid], it => (it.id === id ? null : it)) : p;
   const q = setOutline(p, gid, { contours: p.glyphs[gid].contours.filter((_, i) => !x.idx.includes(i)) });
   return setMeta(q, [gid], { live: metaOf(p.glyphs[gid]).live.filter(i => i.id !== id) });
 };
+
+// --- strokes as one shape ------------------------------------------------------------------------------
+
+/**
+ * The strokes of a glyph shown as one shape, without the lines where they lie on one another, and each of them still a
+ * stroke: it can be bent, thickened, rubbed out, and the shape is made again. Plain contours go into the shape as they are.
+ * PathKit must have loaded. The same project when there is nothing to join.
+ * @param has  (contour number) → whether it is to be joined (the layer in hand)
+ */
+export const joinStrokes = (p, gid, has = () => true) => {
+  const g = p.glyphs[gid]; const pieces = livePieces(g); const those = pieces.filter(x => ['stroke', 'join'].includes(x.item.kind) && x.idx.every(has)); if (!those.length) return p;
+  const used = new Set(those.flatMap(x => x.idx)); const locked = new Set(pieces.filter(x => !those.includes(x)).flatMap(x => x.idx));
+  const plain = g.contours.map((_, i) => i).filter(i => has(i) && !used.has(i) && !locked.has(i)); const nows = those.map(pieceNow);
+  if (those.length + plain.length < 2) return p;
+  const base = [...nows.flatMap(it => it.base || []), ...plain.map(i => g.contours[i])];
+  const item = { id: newId(), kind: 'join', items: nows.flatMap(it => (it.kind === 'join' ? it.items : [it])).map(it => ({ ...it, at: undefined })), ...(base.length ? { base } : {}) };
+  const made = drawPiece(p, item, null); if (!made.length) return p;
+  const all = new Set([...used, ...plain]); const first = Math.min(...all); const ids = new Set(those.map(x => x.item.id));
+  const q = setOutline(p, gid, { contours: g.contours.flatMap((c, i) => (i === first ? made : all.has(i) ? [] : [c])) });
+  return setMeta(q, [gid], { live: [...pieces.map(x => x.item).filter(it => !ids.has(it.id)), placed(item, made)] });
+};
+/** The joined strokes of a glyph as strokes of their own again (`has`: as above). */
+export const partStrokes = (p, gid, has = () => true) => {
+  const g = p.glyphs[gid]; const pieces = livePieces(g); const those = pieces.filter(x => x.item.kind === 'join' && x.idx.every(has)); if (!those.length) return p;
+  let contours = g.contours; const live = pieces.filter(x => !those.includes(x)).map(x => x.item); const put = new Map(); const gone = new Set();
+  those.forEach((x) => { const now = pieceNow(x); const parts = now.items.map(it => ({ it, made: drawPiece(p, it, it.brush?.thinJoins ? now.items : null) })).filter(y => y.made.length); live.push(...parts.map(y => placed(y.it, y.made))); put.set(x.idx[0], [...(now.base || []), ...parts.flatMap(y => y.made)]); x.idx.slice(1).forEach(i => gone.add(i)); });
+  contours = contours.flatMap((c, i) => put.get(i) || (gone.has(i) ? [] : [c]));
+  return setMeta(setOutline(p, gid, { contours }), [gid], { live });
+};
+export const hasJoined = (g) => !!g?.meta?.live?.some(it => it.kind === 'join');
 
 // --- ends of stems ------------------------------------------------------------------------------------
 

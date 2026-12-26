@@ -11,6 +11,9 @@ import { HANDLE_OFF, handlesOf, widthMarks } from './strokeWidth';
 
 const ghost = (it, x, y, s, shapeOf) => { try { return brushPreview(openLine(it.line), it.size, it.brush, { raw: openLine(it.raw || it.line), steadyBy: it.steady || 0, x, y, scale: s, shapeOf, nibs: it.nibs || null }); } catch { return ''; } };
 
+/** The stroke that is being drawn again: tinted, with a broken edge, so that the hand sees what its new line takes the place of. */
+export const StrokeShape = memo(({ item, x, y, s, shapeOf }) => <path data-redo-stroke d={ghost(item, x, y, s, shapeOf)} className="fill-amber-300/50 dark:fill-amber-400/40 stroke-amber-600 dark:stroke-amber-400 pointer-events-none" strokeWidth={1.25} strokeDasharray="5 4" />);
+StrokeShape.displayName = 'StrokeShape';
 /** A stroke as it will be, while it is being laid down again (the Brush tool). */
 export const StrokeGhost = ({ live, x, y, s, shapeOf, className = 'fill-brand-600/50' }) => {
   const it = useLive(live);
