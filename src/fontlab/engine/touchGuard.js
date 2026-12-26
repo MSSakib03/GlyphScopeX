@@ -43,3 +43,16 @@ export const guardUp = (s, e, rules = GUARD) => {
 };
 /** The system took a touch away: as if it had never been. */
 export const guardCancel = (s, id) => { const { [id]: d, ...down } = s.down; return d ? { ...s, down } : s; };
+
+// --- a tap with several fingers at once -------------------------------------------------------------------
+
+/** ms: from the first finger down to the last one up; together: how soon after the first the others land; still: px a finger may move. */
+export const TAPS = { ms: 420, together: 200, still: 12 };
+/** Several fingers put down and lifted together: `tapDown` and `tapMove` give the new state, `tapUp` { state, fingers }: how many tapped (0: it was no such tap). null: no finger is down. */
+export const tapDown = (s, e, rules = TAPS) => { const now = s || { t: e.t, down: {}, most: 0, ok: true }; const down = { ...now.down, [e.id]: { x: e.x, y: e.y } }; return { ...now, down, most: Math.max(now.most, Object.keys(down).length), ok: now.ok && e.t - now.t <= rules.together }; };
+export const tapMove = (s, e, rules = TAPS) => { const d = s?.down[e.id]; return d && s.ok && Math.hypot(e.x - d.x, e.y - d.y) > rules.still ? { ...s, ok: false } : s; };
+export const tapUp = (s, e, rules = TAPS) => {
+  if (!s?.down[e.id]) return { state: s, fingers: 0 }; const { [e.id]: _gone, ...down } = s.down; const now = tapMove(s, e, rules);
+  if (Object.keys(down).length) return { state: { ...now, down }, fingers: 0 };
+  return { state: null, fingers: now.ok && now.most > 1 && e.t - now.t <= rules.ms ? now.most : 0 };
+};

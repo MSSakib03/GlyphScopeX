@@ -16,7 +16,6 @@ import { ERASER_MODES, TOOLS, radioKeys } from './tools';
 import { PEN_MODES } from './easyPenTool';
 import { SHAPE_BOOLS } from './shapeLive';
 import { widthSpan } from './strokeWidth';
-import { PHONE_STRIP } from './toolbarFit';
 import { penScript } from './brushList';
 import { TAPERS, taperedBrush, taperOf } from '../fontlab/engine/strokeEnds';
 import { keyText, showKeys } from './commands';
@@ -41,7 +40,7 @@ const originOf = (b, o) => ({ x: o[1] === 'l' ? b.xMin : o[1] === 'r' ? b.xMax :
 
 const Sep = () => <span className="w-px h-5 bg-gray-200 dark:bg-gray-700 mx-1 shrink-0" />;
 const Num = (props) => <NumberField {...props} className="flex items-center gap-1 shrink-0" inputClassName="!mt-0 !py-0.5 w-[4.2rem]" />;
-const Hint = ({ children }) => <span className="text-[11px] leading-tight text-gray-500 dark:text-gray-400 max-md:hidden">{typeof children === 'string' ? keyText(children) : children}</span>;
+const Hint = ({ children }) => <span data-hint className="text-[11px] leading-tight text-gray-500 dark:text-gray-400 max-md:hidden">{typeof children === 'string' ? keyText(children) : children}</span>;
 
 const TextBtn = ({ icon: Icon, children, className, ...rest }) => <button type="button" {...rest} className={cn('flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 shrink-0', className)}>{Icon && <Icon size={13} />}{children}</button>;
 /** What can be done with a shape while the pen is drawing it. */
@@ -94,17 +93,19 @@ const OriginPicker = ({ value, onChange }) => {
 };
 
 const AIDS_BESIDE = stripAids();
+/** A screen a finger works on: the options are one row of 40 px there as on a phone, with the rest under More. */
+const TOUCH = typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches;
 /**
  * Every aid beside the canvas as an icon, always at its place; the pointer over one says its name (viewAids.js), and
  * what it reads (`thick`, `weak`). Drawn again only when one of these changes, not at every step of a pan or a zoom.
  */
-const AidStrip = memo(({ display, tool, two, high, thick, weak, onDisplay }) => {
+const AidStrip = memo(({ leftHand = false, display, tool, two, high, thick, weak, onDisplay }) => {
   const t = useT(); const [everyday, checks] = AIDS_BESIDE; const readings = { thick, weak };
   const aidBtn = (a) => { const on = aidOn(a, display, tool); const name = `${t(a.name)}${on && readings[a.key] ? `: ${readings[a.key]}` : ''}`; const AidIcon = a.icon; return (
     <button key={a.key} type="button" data-aid={a.key} aria-pressed={on} aria-label={name} onClick={() => onDisplay(a.key, !on)} style={{ height: high }}
       className={cn('group/aid relative w-7 shrink-0 flex items-center justify-center rounded-md', on ? 'bg-brand-100 text-brand-800 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
       <AidIcon size={14} />
-      <span aria-hidden className="hidden [@media(hover:hover)]:group-hover/aid:block group-focus-visible/aid:block absolute right-full mr-2 px-2 py-1 rounded-md bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-[11px] font-medium whitespace-nowrap pointer-events-none">{name}</span>
+      <span aria-hidden className={cn('hidden [@media(hover:hover)]:group-hover/aid:block group-focus-visible/aid:block absolute', leftHand ? 'left-full ml-2' : 'right-full mr-2', 'px-2 py-1 rounded-md bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-[11px] font-medium whitespace-nowrap pointer-events-none')}>{name}</span>
     </button>
   ); };
   return two
@@ -116,7 +117,7 @@ AidStrip.displayName = 'AidStrip';
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
-const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, eraser = null, lastLine = null, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null, room = 800, readings = {} }) => {
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, eraser = null, lastLine = null, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null, leftHand = false, room = 800, readings = {} }) => {
   const t = useT();
   // the bar has as many rows as it needs: what floats under it is told where it ends
   const barRef = useRef(null); const toDisplay = useRef(onDisplay); useEffect(() => { toDisplay.current = onDisplay; });
@@ -125,7 +126,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   // half a word): "More" opens every option of the tool as a sheet at the foot of the canvas
   const [viewOpen, setViewOpen] = useState(false);
   useEffect(() => { if (!viewOpen) return undefined; const away = () => setViewOpen(false); const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setViewOpen(false); } }; window.addEventListener('pointerdown', away); window.addEventListener('keydown', esc, true); return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', esc, true); }; }, [viewOpen]);
-  const rowRef = useRef(null); const oneRow = phone || low; const [more, setMore] = useState(false); const [sheetFor, setSheetFor] = useState(null); const all = oneRow && sheetFor === tool; const setAll = (on) => setSheetFor(on ? tool : null);
+  const rowRef = useRef(null); const oneRow = phone || low || TOUCH; const [more, setMore] = useState(false); const [sheetFor, setSheetFor] = useState(null); const all = oneRow && sheetFor === tool; const setAll = (on) => setSheetFor(on ? tool : null);
   const seeMore = () => {
     const el = rowRef.current; if (!el) return;
     let n = 0; const row = oneRow && !all;
@@ -222,7 +223,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     const w = box.xMax - box.xMin; const h = box.yMax - box.yMin; const o = originOf(box, origin);
     left = (
       <>
-        <OriginPicker value={origin} onChange={(v) => set({ origin: v })} />
+        {!oneRow && <OriginPicker value={origin} onChange={(v) => set({ origin: v })} />}
         <Num label="X" value={o.x} onChange={v => moveTo('x', v)} />
         <Num label="Y" value={o.y} onChange={v => moveTo('y', v)} />
         <Num label="W" value={w} min={1} refuse={v => v < 1} onChange={v => sizeTo('x', v)} />
@@ -249,6 +250,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={SquaresSubtract} label="Cut the front shape out (subtract)" disabled={picked.length < 2} onClick={() => pathfinder('difference', t('Cut a shape out'))} className="w-7 h-7" size={15} />
         <IconBtn icon={SquaresIntersect} label="Keep where they overlap (intersect)" disabled={picked.length < 2} onClick={() => pathfinder('intersect', t('Kept the overlap'))} className="w-7 h-7" size={15} />
         <IconBtn icon={SquaresExclude} label="Keep where they don’t overlap (exclude)" disabled={picked.length < 2} onClick={() => pathfinder('xor', t('Kept what doesn’t overlap'))} className="w-7 h-7" size={15} />
+        {all && <OriginPicker value={origin} onChange={(v) => set({ origin: v })} />}
       </>
     );
   } else if (tool === 'stem') {
@@ -332,7 +334,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={Trash2} label="Remove the stroke" keys="Delete" onClick={strokes.onRemove} className="w-7 h-7" size={14} />
         {strokes.handles && <Hint>{t('Drag a dot on the line to bend it, a bar’s end to make it thicker or thinner there.')}</Hint>}
       </>
-    ) : <>{strokes?.here ? what : null}<Hint>{strokes?.here ? t(doing === 'bend' ? 'Click a stroke to bend it, or to change its width or brush.' : doing === 'thick' ? 'Rub along a stroke to make it thicker there. Hold Alt to make it thinner.' : 'Rub along a stroke to make it thinner there. Hold Alt to make it thicker.') : t('No live strokes in this letter. Paint with the Brush: strokes stay live until their outline is changed by hand.')}</Hint></>;
+    ) : !strokes?.here && oneRow ? <span className="flex-1 min-w-0 text-[11px] leading-tight text-gray-600 dark:text-gray-300">{t('Nothing here to bend yet. What the Brush paints can be bent and widened with this tool.')}</span> : <>{strokes?.here ? what : null}<Hint>{strokes?.here ? t(doing === 'bend' ? 'Click a stroke to bend it, or to change its width or brush.' : doing === 'thick' ? 'Rub along a stroke to make it thicker there. Hold Alt to make it thinner.' : 'Rub along a stroke to make it thinner there. Hold Alt to make it thicker.') : t('No live strokes in this letter. Paint with the Brush: strokes stay live until their outline is changed by hand.')}</Hint></>;
   } else if (tool === 'eraser') {
     const mode = ERASER_MODES.some(m => m[0] === tab.eraserMode) ? tab.eraserMode : 'area';
     left = (
@@ -424,23 +426,23 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   return (
     <>
       {left && (
-        <div className={cn('absolute bottom-2 z-20 flex flex-col items-start gap-1 pointer-events-none', low ? 'top-1 left-1 right-1' : phone ? 'top-6 left-6 right-1' : two ? 'top-6 left-7 right-24' : 'top-6 left-7 right-12')}>
-          <div ref={barRef} data-all={all || undefined} className={cn(all && 'mt-auto self-stretch flex-col !items-stretch max-h-[62%] !rounded-t-2xl shadow-[0_-6px_24px_rgba(0,0,0,0.18)]', oneRow ? 'touch-40' : 'touch-32' /* (in one row a finger gets 40 px; where the options wrap they are lower, or four rows cover the letter) */, 'pointer-events-auto shrink-0 flex items-center min-h-9 min-w-0 max-w-full', card, oneRow && '!bg-white dark:!bg-gray-900')}>
+        <div className={cn('absolute bottom-2 z-20 flex flex-col items-start gap-1 pointer-events-none', low ? 'top-1 left-1 right-1' : phone ? 'top-6 left-6 right-1' : leftHand ? (two ? 'top-6 left-[6.5rem] right-2' : 'top-6 left-[4.25rem] right-2') : two ? 'top-6 left-7 right-24' : 'top-6 left-7 right-12')}>
+          <div ref={barRef} data-all={all || undefined} className={cn(all && 'mt-auto self-stretch flex-col !items-stretch max-h-[62%] !rounded-t-2xl shadow-[0_-6px_24px_rgba(0,0,0,0.18)] md:max-w-[34rem]', oneRow ? 'touch-40' : 'touch-32' /* (in one row a finger gets 40 px; where the options wrap they are lower, or four rows cover the letter) */, 'pointer-events-auto shrink-0 flex items-center min-h-9 min-w-0 max-w-full', card, oneRow && '!bg-white dark:!bg-gray-900')}>
             {all && <div className="shrink-0 px-3 h-11 flex items-center gap-2.5 border-b border-gray-100 dark:border-gray-800"><span aria-hidden className="w-9 h-1 rounded-full bg-gray-300 dark:bg-gray-600" /><span className="flex-1 text-xs font-semibold text-gray-800 dark:text-gray-100">{t(TOOLS.find(x => x.id === tool)?.name || 'Options')}</span><button type="button" onClick={() => setAll(false)} aria-label={t('Close the options')} className="w-10 h-10 -mr-2 flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={18} /></button></div>}
             {/* one row on a phone, where five would cover the letter */}
-            <div ref={rowRef} className={cn('flex-1 min-w-0 flex items-center gap-x-1.5 gap-y-1 px-2 py-1', all ? 'flex-wrap overflow-y-auto overscroll-contain !gap-y-2 !px-3 !py-3' : oneRow ? 'overflow-hidden' : 'flex-wrap', oneRow && '[&_label]:min-h-10')} role="toolbar" aria-label={t('Tool options')}>{!phone && <Siblings tool={tool} onTool={onTool} />}{left}{phone && !pen?.drawing && !rapid?.points && !PHONE_STRIP.includes(tool) && <Siblings tool={tool} onTool={onTool} />}{onWays && !rapid?.points && <TextBtn icon={Shapes} onClick={onWays} title={t('Choose another way to draw this glyph')}>{t('Ways to draw')}</TextBtn>}</div>
+            <div ref={rowRef} className={cn('flex-1 min-w-0 flex items-center gap-x-1.5 gap-y-1 px-2 py-1', all ? 'flex-wrap overflow-y-auto overscroll-contain !gap-y-2 !px-3 !py-3' : oneRow ? 'overflow-hidden h-12 [&_[data-hint]]:whitespace-nowrap [&_[data-hint]]:shrink-0' : 'flex-wrap', oneRow && '[&_label]:min-h-10')} role="toolbar" aria-label={t('Tool options')}>{!oneRow && <Siblings tool={tool} onTool={onTool} />}{left}{oneRow && !pen?.drawing && !rapid?.points && !['brush', 'stroke', 'pencil', 'eraser'].includes(tool) && <Siblings tool={tool} onTool={onTool} />}{onWays && !rapid?.points && <TextBtn icon={Shapes} onClick={onWays} title={t('Choose another way to draw this glyph')}>{t('Ways to draw')}</TextBtn>}</div>
             {more && <button type="button" data-more-options aria-haspopup="true" aria-expanded={false} onClick={() => { openBrush(null); setAidsOpen(false); setAll(true); }} aria-label={t('More options')} className="shrink-0 h-10 px-2 flex flex-col items-center justify-center border-l border-gray-200 dark:border-gray-700 text-brand-700 dark:text-brand-300"><SlidersHorizontal size={15} /><span className="text-[9.5px] leading-tight font-medium">{t('More')}</span></button>}
           </div>
           {aidsHere && aids && aidsOpen && <AidsPanel narrowBar={oneRow} tool={tool} aids={aids} onAids={onAids} axis={axis} middle={middle} onAxis={onAxis} rulers={rulers.list.length} lays={rulers.lay} onLay={rulers.onLay ? (id) => { setAidsOpen(false); rulers.onLay(id); } : null} onRulerTool={() => { setAidsOpen(false); onTool('ruler'); }} onUsual={onUsual} onAgain={() => { setAidsOpen(false); onAgain(); }} canAgain={canAgain} onClose={() => setAidsOpen(false)} />}
-          {tool === 'stroke' && brushOpen && strokes?.picked && <BrushPanel open={brushOpen} sheet={oneRow} brush={strokes.picked.brush} glyphNames={glyphNames} shapeOf={shapeOf} size={strokes.picked.size} upm={project.upm} onSize={(v) => strokes.onChange({ size: v })} onChange={(b) => strokes.onChange({ brush: b })} onClose={() => setBrushOpen(null)} />}
-          {tool === 'brush' && brushOpen && <BrushPanel script={penScript(project.design?.settings?.scripts)} glyphNames={glyphNames} shapeOf={shapeOf} open={brushOpen} sheet={oneRow} brush={brush} size={size} upm={project.upm} onSize={(v) => set({ brush: v })} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onClose={() => setBrushOpen(null)} />}
+          {tool === 'stroke' && brushOpen && strokes?.picked && <BrushPanel open={brushOpen} sheet={phone || low} brush={strokes.picked.brush} glyphNames={glyphNames} shapeOf={shapeOf} size={strokes.picked.size} upm={project.upm} onSize={(v) => strokes.onChange({ size: v })} onChange={(b) => strokes.onChange({ brush: b })} onClose={() => setBrushOpen(null)} />}
+          {tool === 'brush' && brushOpen && <BrushPanel script={penScript(project.design?.settings?.scripts)} glyphNames={glyphNames} shapeOf={shapeOf} open={brushOpen} sheet={phone || low} brush={brush} size={size} upm={project.upm} onSize={(v) => set({ brush: v })} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onClose={() => setBrushOpen(null)} />}
         </div>
       )}
-      <div className={cn('touch-40 absolute right-1.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center p-0.5', low && 'hidden' /* no room; the switches stay as they are */, card)} data-aid-strip role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>
-        {!phone && <AidStrip display={display} tool={tool} two={two} high={strip.size} thick={readings.thick} weak={readings.weak} onDisplay={setAid} />}
+      <div className={cn('touch-40 absolute top-1/2', leftHand ? (phone ? 'left-6' : 'left-7') : 'right-1.5', '-translate-y-1/2 z-10 flex flex-col items-center p-0.5', low && 'hidden' /* no room; the switches stay as they are */, card)} data-aid-strip role="toolbar" aria-orientation="vertical" aria-label={t('What the canvas shows')}>
+        {!phone && <AidStrip leftHand={leftHand} display={display} tool={tool} two={two} high={strip.size} thick={readings.thick} weak={readings.weak} onDisplay={setAid} />}
         {phone && <IconBtn icon={Eye} label="Show and hide: every aid by name" active={viewOpen} aria-haspopup="dialog" aria-expanded={viewOpen} data-view-all onPointerDown={(e) => e.stopPropagation()} onClick={() => setViewOpen(v => !v)} className="w-7 h-7" size={14} />}
       </div>
-      {viewOpen && phone && !low && <div role="dialog" aria-label={t('What the canvas shows')} data-view-pop onPointerDown={(e) => e.stopPropagation()} className={cn('absolute right-12 top-1 bottom-1 z-30 my-auto h-fit max-h-[calc(100%-0.5rem)] w-[min(22rem,calc(100%-3.5rem))] overflow-y-auto overscroll-contain py-1', card, '!bg-white dark:!bg-gray-900')}><ViewList display={display} tool={tool} onDisplay={onDisplay} /></div>}
+      {viewOpen && phone && !low && <div role="dialog" aria-label={t('What the canvas shows')} data-view-pop onPointerDown={(e) => e.stopPropagation()} className={cn(leftHand ? 'left-[4.5rem]' : 'right-12', 'absolute top-1 bottom-1 z-30 my-auto h-fit max-h-[calc(100%-0.5rem)] w-[min(22rem,calc(100%-3.5rem))] overflow-y-auto overscroll-contain py-1', card, '!bg-white dark:!bg-gray-900')}><ViewList display={display} tool={tool} onDisplay={onDisplay} /></div>}
     </>
   );
 };

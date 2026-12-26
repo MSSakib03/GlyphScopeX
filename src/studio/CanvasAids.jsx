@@ -10,7 +10,7 @@ import { stretchOf } from './rulerGrip';
 
 const LONG = [5, 8, 12]; // px, the small, middle and large marks
 
-const OneRuler = ({ ruler, scale, X, Y, picked, size }) => {
+const OneRuler = ({ ruler, scale, X, Y, picked, size, touch = false }) => {
   const t = useT();
   const path = rulerPath(ruler, X, Y);
   const marks = useMemo(() => marksOf(ruler, { scale }), [ruler, scale]);
@@ -22,7 +22,7 @@ const OneRuler = ({ ruler, scale, X, Y, picked, size }) => {
       <path d={seen.map(m => `M${m.sx.toFixed(1)} ${m.sy.toFixed(1)}l${(m.nx * LONG[m.size]).toFixed(1)} ${(-m.ny * LONG[m.size]).toFixed(1)}`).join('')} fill="none" className="stroke-teal-700/60 dark:stroke-teal-300/60" strokeWidth={1} />
       <path d={path} fill="none" className="stroke-teal-600 dark:stroke-teal-400" strokeWidth={1.6} strokeLinejoin="round" strokeDasharray={ruler.lock ? '7 4' : undefined} />
       {seen.filter(m => m.label && m.at).map(m => <text key={`${m.path}:${m.at}`} x={m.sx + m.nx * 20} y={m.sy - m.ny * 20 + 3} textAnchor="middle" className="fill-teal-700 dark:fill-teal-300 text-[9px] tabular-nums">{m.label}</text>)}
-      {picked && rulerHandles(ruler).map(h => <circle key={h.id} cx={X(h.x)} cy={Y(h.y)} r={6} className="fill-white dark:fill-gray-950 stroke-teal-600 dark:stroke-teal-400" strokeWidth={2} />)}
+      {picked && rulerHandles(ruler).map(h => <circle key={h.id} cx={X(h.x)} cy={Y(h.y)} r={touch ? 12 : 6} className="fill-white dark:fill-gray-950 stroke-teal-600 dark:stroke-teal-400" strokeWidth={2} />)}
       {picked && !ruler.lock && <circle cx={X(ruler.x)} cy={Y(ruler.y)} r={3} className="fill-teal-600 dark:fill-teal-400" />}
     </g>
   );

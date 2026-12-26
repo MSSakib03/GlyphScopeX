@@ -33,7 +33,7 @@ const StrokeLayerPlain = ({ strokes, pickedId, live, x, y, s, shapeOf, finger = 
   const shown = now && now.id === pickedId ? now : picked;
   const marks = useMemo(() => (shown ? widthMarks(shown) : []), [shown]);
   const knots = useMemo(() => (shown ? strokeKnots(shown) : []), [shown]);
-  const X = (gx) => x + gx * s; const Y = (gy) => y - gy * s; const big = finger ? 1.5 : 1;
+  const X = (gx) => x + gx * s; const Y = (gy) => y - gy * s; const big = finger ? 2.4 : 1;
   return (
     <g className="pointer-events-none" data-stroke-layer>
       {now && <path d={ghost(now, x, y, s, shapeOf)} className="fill-brand-600/50" />}

@@ -52,11 +52,11 @@ import { anglesOf, catchFigure, dragFigure, figureContours, figureLine, restsAt,
 import { hasMirror, middleOfInk, mirrorLine, withMirror } from '../fontlab/engine/mirror';
 import { addCurvePoint, dragHandle, dropCurvePoint, moveRuler, nearestEdge, onRuler as heldOnRuler, packRuler, pinchRuler, readRulers, rulerFromContour, rulerFromLine, rulerHandles, turnRuler } from '../fontlab/engine/rulers';
 import { gripHold, gripOf, laidRuler, layChoices, signOf } from './rulerGrip';
-import { GUARD, guardCancel, guardDown, guardMove, guardPinch, guardUp, newGuard, secondTouch } from '../fontlab/engine/touchGuard';
+import { GUARD, guardCancel, guardDown, guardMove, guardPinch, guardUp, newGuard, secondTouch, tapDown, tapMove, tapUp } from '../fontlab/engine/touchGuard';
 // with a finger a dot is made by holding a moment: two quick taps fit the view, as they do in every map, and leave no dot
 const NO_TWICE = { ...GUARD, again: -1 };
 import ControlBar from './ControlBar';
-import { GlyphWidget, StatusGlyph, VariationsWidget, SourcesStrip, StartCard, WaysButton, CanvasMenu } from './CanvasWidgets';
+import { CornerButtons, GlyphWidget, StatusGlyph, VariationsWidget, SourcesStrip, StartCard, WaysButton, CanvasMenu } from './CanvasWidgets';
 import { hasMasters } from '../fontlab/engine/masters';
 import Rulers from './Rulers';
 import { CanvasRulers, Loupe, MirrorAxis, Note, RulerChip, RulerSign } from './CanvasAids';
@@ -73,6 +73,8 @@ import { closedAmong, editLayer, editLayerLines, editLayers, heldKeys, inSight, 
 import { fieldCls } from './styles';
 import { inWidths } from './sliderScale';
 import { changedBy, readyStroke, strokeSteady } from './brushLine';
+import { HANDS, fingerMoves, penSeen, sawPen } from './hands';
+import { getPref, setPref } from '../fontlab/labPrefs';
 import { colorDrawing } from '../fontlab/engine/color';
 import ColorPaths from './ColorPaths';
 import { guidesOf, nibLadder, nuqtas, penAngleLines, strokeOrder } from '../fontlab/engine/writingGuides';
@@ -209,7 +211,7 @@ const MeasureNotes = ({ at, X, Y }) => {
 };
 const LoupeAt = ({ at, shown, ...rest }) => { const c = useLive(at); return c?.touch && shown() ? <Loupe at={c} {...rest} /> : null; };
 
-const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active, onDisplay, onPlaceImage, onImageFile, onTrace, tracing, onTool, onMode, onSheet, onConjunct, onOpenGlyph, onStep, onZoom, zoomTo, focusText, onTextFocused, base, upNext, stemsOf, canvasDo, onCommand, endDrawing, onSay, onMarks = null, aids = AIDS, onAids = () => {}, fits = null, layerPick = null, picPick = null, applyMain = null, master = null, statusSlot = null }) => {
+const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active, onDisplay, onPlaceImage, onImageFile, onTrace, tracing, onTool, onMode, onSheet, onConjunct, onOpenGlyph, onStep, onZoom, zoomTo, focusText, onTextFocused, base, upNext, stemsOf, canvasDo, onCommand, endDrawing, onSay, onMarks = null, aids = AIDS, onAids = () => {}, hands = HANDS, onHands = null, history = null, fits = null, layerPick = null, picPick = null, applyMain = null, master = null, statusSlot = null }) => {
   const tr = useT();
   const g = current !== null ? project.glyphs[current] : null;
   // Layers (layers.js): the one in hand takes what the tools draw; what is hidden is not drawn, what is hidden or locked is not taken hold of.
@@ -235,7 +237,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // sides that were never set, or one below 0: said beside the three numbers (sidesAfterStroke.js)
   const sidesNote = useMemo(() => { const st = current !== null && current !== undefined && project.glyphs[current] ? sidesState(project, current) : null; return st?.note ? { text: st.state === 'model' ? 'Sides not set' : 'Side below 0', about: st.note } : null; }, [project, current]);
   // on a narrow screen the glyph's bar stands at the foot of the canvas: the toasts go over it (App.jsx reads --toast-lift)
-  useLayoutEffect(() => { if (!active || !narrowNow) return undefined; document.documentElement.style.setProperty('--toast-lift', '52px'); return () => document.documentElement.style.removeProperty('--toast-lift'); }, [active, narrowNow]);
+  const [onScreen] = useState(noKeys); const blank = !g || (!g.contours.length && !g.components?.length);
+  useLayoutEffect(() => { if (!active || !narrowNow) return undefined; document.documentElement.style.setProperty('--toast-lift', onScreen && !blank ? '112px' : '52px'); return () => document.documentElement.style.removeProperty('--toast-lift'); }, [active, narrowNow, onScreen, blank]); // (over the buttons at its corners as well)
 
   // ---------------------------------------------------------------------------
   // Text and layout (HarfBuzz on the compiled project)
@@ -984,6 +987,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const widenStem = (w) => { if (pickedStem) commitStem(setStemWidth(stemLines, pickedStem, w), `Stem ${r(w)}`, middleOf(pickedStem)); };
 
   const onDown = (e) => {
+    // the button on the side of a pen, with the job it was given (the menu comes by itself, from the browser)
+    if (e.pointerType === 'pen' && (e.button === 2 || (e.buttons & 2)) && hands.barrel !== 'menu') {
+      if (hands.barrel === 'undo') { history?.onUndo(); return; }
+      if (hands.barrel === 'move') { startPan(e); return; }
+      if (mode === 'draw' && g && act && !g.components?.length && !refuse()) { svgRef.current.setPointerCapture?.(e.pointerId); beginStroke('eraser', local(e), e); }
+      return;
+    }
     if (e.button === 1 || (e.button === 0 && (tool === 'hand' || e.spaceHand))) { startPan(e); return; }
     // the other end of a stylus rubs out, whatever tool is in hand, for this one stroke
     if (e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32)) && mode === 'draw' && g && act && !g.components?.length) { if (refuse()) return; svgRef.current.setPointerCapture?.(e.pointerId); beginStroke('eraser', local(e), e); return; }
@@ -1244,15 +1254,32 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     return { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top, far: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)) };
   };
   // which touches are meant (touchGuard.js)
-  const guard = useRef(newGuard()); const told1 = useRef(false);
+  const guard = useRef(newGuard()); const told1 = useRef(false); const told2 = useRef(false);
   const touchOf = (e) => ({ id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, type: e.pointerType || 'mouse', size: Math.max(e.width || 0, e.height || 0) });
   const twoPlaces = () => [...touches.current.values()].slice(0, 2).map((q) => { const at = local({ clientX: q.x, clientY: q.y }); return { x: at.gx, y: at.gy }; });
   // A finger held still asks for the menu of what lies under it. Not every browser says so by itself (a phone's long press
   // is its own affair), so the canvas counts the time: 600 ms without a move of more than 8 px, one finger, nothing being drawn
   const still = useRef({}); const stillGoes = () => { clearTimeout(still.current.timer); still.current = {}; };
   useEffect(() => stillGoes, []);
+  // Several fingers tapped at once: two take a step back, three make it again (touchGuard.js). A second finger held while the first
+  // drags is what Shift is to a mouse: straight, level, a square (`d.two`)
+  const taps = useRef(null); const penLeft1 = useRef(-1e4); const lastMove = useRef(null);
+  const straight2 = (d) => !!d && (!!d.two || performance.now() - (d.twoOff ?? -1e4) < 250); // (fingers lifted together come up one after the other: what was straight stays so)
+  const held2 = (e) => (straight2(drag.current) && !e.shiftKey ? Object.create(e, { shiftKey: { value: true } }) : e);
+  const heldAgain = () => { const d = drag.current; if (!d) return; if (d.kind === 'brush') { d.shift = straight2(d); showStroke(d); ink.paint(); } else if (!STROKES.includes(d.kind) && lastMove.current) moves.ask(held2(lastMove.current)); };
+  const tapped2 = (n) => {
+    if (!hands.taps || !history) return; const can = n === 2 ? history.undo : n === 3 ? history.redo : null; if (can === null) return;
+    if (!can) { toast(tr(n === 2 ? 'Nothing to undo' : 'Nothing to redo'), { id: 'finger-tap', duration: 1500 }); return; }
+    navigator.vibrate?.(8); toast.dismiss('finger-taps'); toast(`${tr(n === 2 ? 'Undone' : 'Redone')}: ${can}`, { id: 'finger-tap', duration: 1500 }); if (n === 2) history.onUndo(); else history.onRedo();
+  };
+  // while a pen writes, the hand that rests on a bar or a panel presses nothing there
+  useEffect(() => {
+    if (!active) return undefined;
+    const rest = (e) => { if (e.pointerType !== 'touch' || (stylus.current === null && performance.now() - penLeft1.current > 400) || svgRef.current?.contains(e.target)) return; e.preventDefault(); e.stopImmediatePropagation(); };
+    const kinds = ['pointerdown', 'pointerup', 'click']; kinds.forEach(k => window.addEventListener(k, rest, true)); return () => kinds.forEach(k => window.removeEventListener(k, rest, true));
+  }, [active]);
   const pointerDown = (e) => {
-    stillGoes();
+    stillGoes(); if (e.pointerType === 'touch' && stylus.current === null) { const was = taps.current; taps.current = tapDown(was && Object.keys(was.down).length ? was : null, touchOf(e)); }
     if (e.pointerType === 'touch' && e.isPrimary !== false && mode === 'draw' && MENU_BY_HOLD.includes(tool) && !pen) {
       const at = { x: e.clientX, y: e.clientY, id: e.pointerId };
       still.current = { ...at, timer: setTimeout(() => {
@@ -1263,6 +1290,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     if (drag.current && drag.current.pointer === e.pointerId) cancelDrag(); // its end was never heard of
     if (e.pointerType === 'pen') {
+      sawPen(); taps.current = null;
       if (pinch.current || drag.current?.touch) cancelDrag();
       svgRef.current.setPointerCapture?.(e.pointerId); // (its end is heard of wherever it lifts)
       pinch.current = null; stylus.current = e.pointerId; touches.current.forEach((_, id) => palms.current.add(id)); touches.current.clear();
@@ -1271,6 +1299,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       if (stylus.current !== null) { palms.current.add(e.pointerId); return; }
       palms.current.delete(e.pointerId);
       const at = touchOf(e);
+      // a second finger put down while the first one is well under way: straight, level, a square, as long as it stays
+      if (hands.second && drag.current?.touch && !drag.current.two && at.size <= GUARD.palm && !['pan', 'marquee', 'lasso', 'image', 'eraser', 'guide', 'anchor', 'space', 'kern'].includes(drag.current.kind) && secondTouch(guard.current, at) === 'palm') { drag.current.two = e.pointerId; taps.current = null; palms.current.add(e.pointerId); navigator.vibrate?.(8); onSay?.(tr('Held straight')); heldAgain(); return; }
       // the side of a hand that comes down while a finger draws leaves the stroke alone
       if (STROKES.includes(drag.current?.kind) && drag.current.touch && secondTouch(guard.current, at) === 'palm') { palms.current.add(e.pointerId); return; }
       touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1286,6 +1316,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     if (drag.current) return;
     before.current = { gid: current, pen: penNow.current, rapid, sel: pointSel };
+    // a pen is there: the fingers are for the page
+    if (e.pointerType === 'touch' && mode === 'draw' && fingerMoves(hands)) {
+      startPan(e); Object.assign(drag.current, { pointer: e.pointerId, touch: true, from: { x: e.clientX, y: e.clientY } });
+      if (hands.finger === 'auto' && penSeen() && !told2.current) { told2.current = true; toast((tt) => <span className="flex items-center gap-3">{tr('You use a pen: fingers now move the page.')}<button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline whitespace-nowrap" onClick={() => { toast.dismiss(tt.id); onHands?.(); }}>{tr('Change this')}</button></span>, { id: 'pen-fingers', duration: 6000 }); }
+      return;
+    }
     if (spaceHeld) e.spaceHand = true;
     onDown(e);
     if (drag.current) { drag.current.pointer = e.pointerId; drag.current.touch = e.pointerType === 'touch'; drag.current.from = { x: e.clientX, y: e.clientY }; }
@@ -1320,8 +1356,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     d.ahead = (e.nativeEvent?.getPredictedEvents?.() || []).map(place);
     if (brush) d.shift = e.shiftKey;
   };
-  const pointerMove = (e) => {
-    if (palms.current.has(e.pointerId)) return;
+  const pointerMove = (e0) => {
+    if (e0.pointerType === 'touch' && taps.current) taps.current = tapMove(taps.current, touchOf(e0));
+    if (palms.current.has(e0.pointerId)) return; const e = held2(e0); if (drag.current?.pointer === e.pointerId) lastMove.current = e0;
     if (stylus.current === e.pointerId && !e.buttons) stylus.current = null;
     if (touches.current.has(e.pointerId)) { touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); guard.current = guardMove(guard.current, touchOf(e)); }
     if (pinch.current) { if (touches.current.size >= 2) moves.ask(e); return; }
@@ -1345,17 +1382,19 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   /** Whether this pointer's end is nobody else's business (a finger of the two, or one that was ignored). */
   const letGo = (e) => {
-    touches.current.delete(e.pointerId); if (stylus.current === e.pointerId) stylus.current = null;
-    if (palms.current.delete(e.pointerId)) return true;
+    touches.current.delete(e.pointerId); if (stylus.current === e.pointerId) { stylus.current = null; penLeft1.current = performance.now(); }
+    if (palms.current.delete(e.pointerId)) { if (drag.current?.two === e.pointerId) { const d = drag.current; d.two = null; d.twoOff = performance.now(); setTimeout(() => { if (drag.current === d && !d.two) heldAgain(); }, 260); } return true; }
     if (pinch.current) { if (touches.current.size < 2) { if (pinch.current.ruler) rulerDone(); pinch.current = null; } return true; }
     return !!drag.current && drag.current.pointer !== e.pointerId;
   };
   const pointerUp = (e) => {
     stillGoes();
+    if (e.pointerType === 'touch') { const got = tapUp(taps.current, touchOf(e)); taps.current = got.state; if (got.fingers) { const v = pinch.current?.v; guardUp(guard.current, touchOf(e)); letGo(e); pinch.current = null; touches.current.clear(); guard.current = newGuard(); if (drag.current?.touch) cancelDrag(); if (v) setView(v); tapped2(got.fingers); return; } }
     const known = guard.current.down[e.pointerId]; const tapWas = guard.current.tap; const up = touchOf(e); const { state, mark, why } = guardUp(guard.current, up, NO_TWICE); guard.current = state;
     const tappedTwice = why === 'short' && !!tapWas && !!state.tap && up.t - tapWas.t <= GUARD.again && Math.hypot(state.tap.x - tapWas.x, state.tap.y - tapWas.y) <= GUARD.near;
     if (letGo(e)) return;
-    const kind = drag.current?.kind;
+    const kind = drag.current?.kind; if (kind === 'pan' && tappedTwice) { cancelDrag(); guard.current = { ...guard.current, tap: null }; fitNow(); return; }
+    if (e.pointerType === 'touch' && known && mark && kind === 'brush' && hands.taps && history && !getPref('gsx-finger-taps-told', false)) { setPref('gsx-finger-taps-told', true); toast(tr('Tap with two fingers to undo, with three to redo.'), { id: 'finger-taps', duration: 6000 }); }
     if (known && !mark && STROKES.includes(kind)) {
       cancelDrag();
       if (tappedTwice) { guard.current = { ...guard.current, tap: null }; fitNow(); return; }
@@ -1365,7 +1404,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     onUp(e); before.current = null;
   };
   // the system took the pointer away: what was half done is not kept
-  const pointerCancel = (e) => { stillGoes(); guard.current = guardCancel(guard.current, e.pointerId); if (!letGo(e) && drag.current) cancelDrag(); };
+  const pointerCancel = (e) => { stillGoes(); taps.current = null; guard.current = guardCancel(guard.current, e.pointerId); if (!letGo(e) && drag.current) cancelDrag(); };
 
   const onMove = (e) => {
     const L = local(e);
@@ -1753,7 +1792,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const closeWays = useCallback(() => setWays({ gid: current, open: false }), [current]);
   const begin = (go) => { closeWays(); go?.(); };
   const openMenu = (e) => {
-    e.preventDefault();
+    e.preventDefault(); if (e.nativeEvent.pointerType === 'pen' && hands.barrel !== 'menu') return;
     if (mode !== 'draw' || !g || !act) return;
     // a finger held still asks for it too, but not in the middle of drawing or moving something
     if (touches.current.size || e.nativeEvent.pointerType === 'touch') {
@@ -2559,11 +2598,11 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
                 );
               })}
               {selBox && (() => {
-                const X0 = SX(act.ox + selBox.xMin); const X1 = SX(act.ox + selBox.xMax); const Y0 = SY(act.by + selBox.yMax); const Y1 = SY(act.by + selBox.yMin);
+                const X0 = SX(act.ox + selBox.xMin); const X1 = SX(act.ox + selBox.xMax); const Y0 = SY(act.by + selBox.yMax); const Y1 = SY(act.by + selBox.yMin); const grip1 = !(phone || coarse) ? 3.5 : Math.min(X1 - X0, Y0 - Y1 < 0 ? Y1 - Y0 : 99) < 70 ? 5 : 10; // (a small box keeps its middle in sight)
                 return (
                   <g>
                     <rect x={X0} y={Y0} width={X1 - X0} height={Y1 - Y0} fill="none" className="stroke-brand-500/70" strokeWidth={1} />
-                    {boxHandles(selBox).map(([id, x, y]) => <rect key={id} x={SX(act.ox + x) - 3.5} y={SY(act.by + y) - 3.5} width={7} height={7} className="fill-white stroke-brand-600" strokeWidth={1.2} />)}
+                    {boxHandles(selBox).map(([id, x, y]) => <rect key={id} x={SX(act.ox + x) - grip1} y={SY(act.by + y) - grip1} width={2 * grip1} height={2 * grip1} rx={grip1 > 5 ? 3 : 0} className="fill-white stroke-brand-600" strokeWidth={1.2} />)}
                     <text x={X1} y={Y1 + 13} textAnchor="end" className="fill-brand-700 dark:fill-brand-300 text-[10px] tabular-nums">{r(selBox.xMax - selBox.xMin)} × {r(selBox.yMax - selBox.yMin)}</text>
                   </g>
                 );
@@ -2588,7 +2627,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {(() => { const tag = placeTag(); return tag && <PlaceTag {...tag} size={size} touch={!!drag.current?.start?.touch} />; })()}
           {act && <ShapeDraft at={shapeNow} contoursOf={shapesDrawn} transform={tf(act)} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} />}
           {act && mode === 'draw' && !solid && axis && <MirrorAxis axis={axis} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} size={size} />}
-          {act && mode === 'draw' && !solid && rulers.length > 0 && (aids.rulers || tool === 'ruler') && <CanvasRulers rulers={rulers} pick={tool === 'ruler' ? rulerPick : null} scale={s} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} size={size} />}
+          {act && mode === 'draw' && !solid && rulers.length > 0 && (aids.rulers || tool === 'ruler') && <CanvasRulers touch={phone || coarse} rulers={rulers} pick={tool === 'ruler' ? rulerPick : null} scale={s} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} size={size} />}
           {act && <Going at={going} transform={tf(act)} />}
           {lastLine && lastLine.gid === current && act && !solid && STROKES.includes(tool) && <path key={lastLine.at} data-raw-line d={lastLine.d} transform={tf(act)} fill="none" className="stroke-orange-500 pointer-events-none flash-away" strokeWidth={1.75} vectorEffect="non-scaling-stroke" />}
           {redoItem && act && !solid && <StrokeShape item={redoItem} x={SX(act.ox)} y={SY(act.by)} s={s} shapeOf={shapeOfNow} />}
@@ -2598,7 +2637,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             return <g key={q.id} className="pointer-events-none"><path d={`M${x} ${y}l${q.dx * 26} ${-q.dy * 26}`} className="stroke-rose-600" strokeWidth={2} markerEnd="url(#stroke-way)" /><circle cx={x} cy={y} r={8} className="fill-rose-600" /><text x={x} y={y + 3.5} textAnchor="middle" fontSize={10} fontWeight={700} className="fill-white">{q.n}</text></g>;
           })}
           <defs><marker id="stroke-way" viewBox="0 0 8 8" refX="5" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L8 4L0 8Z" className="fill-rose-600" /></marker></defs>
-          {tool === 'stroke' && act && !solid && <StrokeLayer strokes={strokes} pickedId={picked?.id ?? null} live={bentNow} x={SX(act.ox)} y={SY(act.by)} s={s} shapeOf={shapeOfNow} finger={phone} />}
+          {tool === 'stroke' && act && !solid && <StrokeLayer strokes={strokes} pickedId={picked?.id ?? null} live={bentNow} x={SX(act.ox)} y={SY(act.by)} s={s} shapeOf={shapeOfNow} finger={phone || coarse} />}
           {rapid && act && (
             <g className="pointer-events-none">
               <polyline points={[...rapid, ...(cursorAt ? [{ x: (cursorAt.sx - SX(act.ox)) / s, y: (SY(act.by) - cursorAt.sy) / s }] : [])].map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-brand-600" strokeWidth={1.5} strokeDasharray="5 3" />
@@ -2633,7 +2672,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             return (
               <g>
                 {lines.map((l, k) => <polyline key={k} points={l.map(n => P(n).join(',')).join(' ')} fill="none" className="stroke-violet-500" strokeWidth={1} />)}
-                {nodes.map((n, k) => { const [x, y] = P(n); return <rect key={`n${k}`} x={x - 5} y={y - 5} width={10} height={10} className="fill-white stroke-violet-600" strokeWidth={1.5} />; })}
+                {nodes.map((n, k) => { const [x, y] = P(n); const z = phone || coarse ? 12 : 5; return <rect key={`n${k}`} x={x - z} y={y - z} width={2 * z} height={2 * z} rx={z > 5 ? 4 : 0} className="fill-white stroke-violet-600" strokeWidth={1.5} />; })}
               </g>
             );
           })()}
@@ -2652,7 +2691,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         {mode === 'draw' && rulers.length > 0 && <RulerChip at={edge} top={under} />}
         {mode === 'draw' && display.rulers !== false && <Rulers view={view} size={size} at={act ? { x: act.ox, y: act.by } : null} cursor={pointer} onGuide={act && g ? addGuide : null} />}
         {mode === 'draw' && g && (
-          <ControlBar room={size.h} readings={{ thick: thick && thick.rays.length ? (r(thick.min) === r(thick.max) ? String(r(thick.min)) : `${r(thick.min)}–${r(thick.max)}`) : '', weak: weak ? (weak.all ? weak.all.toLocaleString() : tr('none')) : '' }} low={low} phone={phone} onBottom={setBarEnd} tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
+          <ControlBar leftHand={!!hands.left} room={size.h} readings={{ thick: thick && thick.rays.length ? (r(thick.min) === r(thick.max) ? String(r(thick.min)) : `${r(thick.min)}–${r(thick.max)}`) : '', weak: weak ? (weak.all ? weak.all.toLocaleString() : tr('none')) : '' }} low={low} phone={phone} onBottom={setBarEnd} tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
             onEdit={editFromBar} picture={pic} onPicture={patchPicture} display={display} onDisplay={onDisplay || (() => {})} onPlaceImage={onPlaceImage} onTrace={onTrace} tracing={tracing} stem={{ pick: pickedStem, usual: pickedStem ? usualStems[pickedStem.axis] : [], onWidth: widenStem }}
             strokes={{ picked, here: strokes.length, onChange: (patch) => picked && restroke(it => (it.id === picked.id ? restyled(it, patch) : it), 'Changed a stroke', [current], { merge: true }), onSpread: spreadStroke, handles: !!picked && takesWidths(picked) && !(tab.strokeDo === 'thick' || tab.strokeDo === 'thin'), widths: picked ? widthsSet(picked) : 0, onEven: () => picked && restroke(it => (it.id === picked.id ? evenWidth(it) : it), 'Gave a stroke its even width'), last: lastLive, onAdjust: () => { if (lastLive) { setStrokePick(lastLive.id); onTool?.('stroke'); } }, onRemove: () => dropStroke(picked.id), onRedo: () => drawAgain(picked), joinable: !!g && !g.components?.length && !master && hand?.kind !== 'sketch' ? strokesOf(g).filter(x => x.idx.every(inHandNow)).length : 0, joined: !!g && !master && hasJoined(g), onJoin: joinLive, onPart: partLive, keepPen: sizesStrokes }}
             onTool={onTool} pen={{ drawing: !!pen, points: pen ? (contours[pen.ci] || []).filter(p => p.on).length : 0, canGoOn, onBack: penUndoPoint, onClose: () => penFinish(), onStop: endPen, onGoOn: penGoOn, mode: penMode, onMode: setPenMode, easy: !!pen?.easy }} pencil={{ last: pencilLast, onTrue: pencilRefit, onTrueEnd: pencilRefitEnd }} eraser={{ fixed: rubFixed, px: rubPx }} lastLine={lastLine && lastLine.gid === current && (lastLine.pencil ? pencilLast : lastLive?.id === lastLine.id || lastLine.tidied) ? { onKeep: keepDrawn } : null}
@@ -2677,6 +2716,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             points={c.filter(q => q.on).length} canClose={pen.easy ? knots.length > 2 : c.filter(q => q.on).length > 2 || (c.length > 2 && c.some(q => !q.on)) || (c.length > 1 && !!pen.handle)} onBack={penUndoPoint} onClose={() => penFinish()} onDone={endPen}
             corner={knots ? !!knots[Math.min(pen.pick ?? Infinity, knots.length - 1)]?.corner : null} onCorner={easyCorner} />;
         })()}
+        {coarse && history && g && act && mode === 'draw' && !empty && !solid && !pen && !simplify && !menu && !low && <CornerButtons busy={strokeOn} left={hands.left} raise={statusSlot || size.w >= 620 * rem ? 8 : 62} {...history} onFit={fitNow} onDelete={onStroke ? () => dropStroke(picked.id) : pointSel.size && ['points', 'select'].includes(tool) ? () => onCommand?.('delete') : null} />}
         {weak && act && !solid && !draft && ['points', 'select'].includes(tool) && <WeakSpots spots={weak.spots} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} size={size} top={under + 4} onMend={mend} />}
         {simplify && mode === 'draw' && <SimplifyStrip {...simplify} size={size} touch={phone || coarse} onAmount={(v) => simplifyTo(v)} onApply={() => simplifyEnd(true)} onCancel={() => simplifyEnd(false)} />}
         {menu && <CanvasMenu {...menu} onClose={() => setMenu(null)} />}
