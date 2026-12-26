@@ -743,7 +743,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       } },
     ]);
     add('features', [
-      { id: 'tab-features', label: hasClusters ? 'Features: ligatures, marks, conjunct rules' : 'Features: ligatures and marks', names: ['Features and conjuncts'], run: () => openTab('features') },
+      { id: 'tab-features', label: hasClusters ? 'Features: ligatures, marks, conjuncts' : 'Features', names: ['Features and conjuncts'], run: () => openTab('features') },
       { id: 'tab-kerning', label: 'Kerning: pairs, sides, collisions', run: () => openTab('kerning') },
       '-',
       { id: 'place-marks', label: 'Place the marks on every letter', hint: 'Accents, vowel signs, tone marks, harakat: above, below and on top of each other. They follow the letters as you draw; move one by hand and it stays.', run: () => {
