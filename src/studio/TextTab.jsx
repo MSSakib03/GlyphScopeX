@@ -38,6 +38,8 @@ import { cleanOf, findMade, flatLine, pencilShape, readyLine, redrawOn, unitFor 
 import { addKnot, addPiece, bendStroke, changePieces, livePieces, openLine, pieceNow, rejoin, removePiece, shapesOf, strokeKnots, strokePiece, strokesAround } from '../fontlab/engine/live';
 import { StrokeGhost, StrokeLayer } from './StrokeHandles';
 import { sidesState } from '../fontlab/engine/sidesAfterStroke';
+import { askLinked } from './linkAsk';
+import { tip } from './hints';
 import { mainScriptOf } from '../fontlab/engine/scripts';
 import { answersPressure } from './brushList';
 import { HANDLE_OFF, evenWidth, handlesOf, restyled, takesWidths, widenAt, widthMarks, widthsSet } from './strokeWidth';
@@ -1261,7 +1263,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (known && !mark && STROKES.includes(kind)) {
       cancelDrag();
       if (tappedTwice) { guard.current = { ...guard.current, tap: null }; fitNow(); return; }
-      if (why === 'short' && kind === 'brush' && !told1.current) { told1.current = true; toast(tr('For a dot, hold a moment. Two taps fit the letter in the window.'), { id: 'dot' }); }
+      if (why === 'short' && kind === 'brush' && !told1.current) { told1.current = true; tip('dot', tr('For a dot, hold a moment. Two taps fit the letter in the window.')); }
       return;
     }
     onUp(e); before.current = null;
@@ -1436,6 +1438,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       if (sd && sd.d) {
         const gl = project.glyphs[sd.gid]; const b = inkBounds(project, sd.gid);
         const lsb = b ? r(b.xMin) : 0; const rsb = b ? r(gl.advance - b.xMax) : gl.advance;
+        if (b && (sd.side === 'l' || sd.side === 'r') && askLinked(project, sd.gid, sd.side, (sd.side === 'l' ? lsb : rsb) + sd.d, apply)) return;
         if (!b) apply((p) => setOwnWidth(p, sd.gid, Math.max(0, gl.advance + sd.d)), `Width of ${gl.name}`);
         else if (sd.side === 'l') apply((p) => setSpacing(p, sd.gid, { lsb: lsb + sd.d, rsb }), `Left side of ${gl.name}`);
         else if (sd.side === 'r') apply((p) => setSpacing(p, sd.gid, { lsb, rsb: rsb + sd.d }), `Right side of ${gl.name}`);
@@ -2423,7 +2426,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
                   <g key={`an${a.id}${a.role}`} className="group" data-anchor={a.name}>
                     <circle cx={X} cy={Y} r={9} fill="transparent" />
                     <path d={`M${X - 6},${Y} L${X},${Y - 6} L${X + 6},${Y} L${X},${Y + 6} Z`} className={a.role === 'marks' ? 'fill-violet-500/80 stroke-violet-800' : 'fill-red-500/80 stroke-red-800'} strokeWidth={1} />
-                    <text x={X + 8} y={Y - 6 - over * 11} className={cn('fill-red-700 dark:fill-red-400 text-[10px] font-medium pointer-events-none', !named(a) && 'opacity-0 group-hover:opacity-100')}>{a.role === 'marks' ? '_' : ''}{shortAnchor(a.name)}</text>
+                    <text x={X + 8 + shortAnchor(a.name).length * 6 > size.w - 4 ? X - 8 : X + 8} textAnchor={X + 8 + shortAnchor(a.name).length * 6 > size.w - 4 ? 'end' : 'start'} y={Math.max(12, Math.min(size.h - 4, Y - 6 - over * 11))} className={cn('fill-red-700 dark:fill-red-400 text-[10px] font-medium pointer-events-none', !named(a) && 'opacity-0 group-hover:opacity-100')}>{a.role === 'marks' ? '_' : ''}{shortAnchor(a.name)}</text>
                     <title>{a.name}</title>
                   </g>
                 );

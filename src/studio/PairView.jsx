@@ -31,7 +31,7 @@ export const PairDrawing = ({ project, left, right, value, rtl = false, frame, c
  * `gids`: the glyphs drawn large (the pair, or the word typed with the pair in it); `from`: the class pair
  * the value comes from, when it does; `only`: the next change is kept for these two glyphs alone.
  */
-const PairView = ({ project, pair, gids = null, onValue, onAuto, onStep, at, total, word = '', onWord = null, onKernPair = null, onPickPair = null, from = null, only = false, onOnly = null, boxRef = null }) => {
+const PairView = ({ project, pair, gids = null, onValue, onAuto, onStep, at, total, word = '', onWord = null, onKernPair = null, onPickPair = null, from = null, only = false, onOnly = null, boxRef = null, words = [] }) => {
   const frame = useMemo(() => verticalFrame(project), [project]);
   const btn = 'h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 min-w-[2.6rem] px-2 rounded-md border border-gray-200 dark:border-gray-700 text-xs font-medium tabular-nums text-gray-700 dark:text-gray-200 hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-gray-800';
   const drawn = gids && gids.length > 1 ? gids : [pair.left, pair.right];
@@ -50,6 +50,10 @@ const PairView = ({ project, pair, gids = null, onValue, onAuto, onStep, at, tot
         <Button size="sm" onClick={onAuto} className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><Wand2 size={14} /> Automatic <Kbd>;</Kbd></Button>
         {onWord && <input value={word} onChange={e => onWord(e.target.value)} placeholder="In a word: Tomato" aria-label="A word to kern in" dir="auto" spellCheck={false} className={cn(fieldCls, '!w-40 max-md:h-10 [@media(pointer:coarse)]:h-10')} />}
       </div>
+      {onWord && words.length > 0 && <div className="w-full flex items-center sm:justify-center gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Words with this pair">
+        <span className="shrink-0 text-[11px] text-gray-500 dark:text-gray-400">In words</span>
+        {words.map(w => <button key={w} type="button" aria-pressed={word === w} onClick={() => onWord(word === w ? '' : w)} className={cn('shrink-0 h-7 max-md:h-10 [@media(pointer:coarse)]:h-10 px-2.5 rounded-full border text-xs', word === w ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{w}</button>)}
+      </div>}
       {from && onOnly && <label className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-300"><input type="checkbox" checked={only} onChange={e => onOnly(e.target.checked)} className="rounded text-brand-600 accent-brand-600" /> Only these two glyphs: an exception to {from}</label>}
       {onKernPair && <p className="text-[11px] text-gray-500 dark:text-gray-400 text-center max-sm:hidden">Drag the gap, or use <Kbd>←</Kbd> <Kbd>→</Kbd> for 1 unit (<Kbd>Shift</Kbd>: 10). <Kbd>↑</Kbd> <Kbd>↓</Kbd> go to the next pair.</p>}
     </div>

@@ -2,6 +2,8 @@
 // drawn: its character, names and code, the three fields of its sides, the size of its ink; and
 // which letter "previous" and "next" mean.
 
+import { SCRIPT_BY_ID, scriptOf } from '../fontlab/engine/scripts';
+
 /** A desk: a mouse or a pen that points exactly, and a window of at least 1024 px. There the glyph's fields are in the status line. */
 export const DESK = '(pointer: fine) and (min-width: 1024px)';
 export const isDesk = ({ fine, width }) => !!fine && width >= 1024;
@@ -42,3 +44,6 @@ export const stepIn = (drawing, font, current, by) => {
   if (at >= 0 && drawing[at + by] !== undefined) return drawing[at + by];
   const i = font.indexOf(current); return i < 0 ? undefined : font[i + by];
 };
+
+/** Whether a letter is written from right to left: the letter after it stands at its left, so the arrow to the left goes on. */
+export const goesLeft = (g) => { const cp = g?.unicodes?.[0]; return cp !== undefined && SCRIPT_BY_ID[scriptOf(cp)]?.dir === 'rtl'; };

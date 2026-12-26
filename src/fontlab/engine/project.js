@@ -21,8 +21,9 @@ import { maxContext, layoutReads, kernAsGpos, placedAlike, readGdef, rightToLeft
 import { withRules, hasUserLayout, ruleScriptsOf, RULES_TAG, decodeRules, decodeAnchors, decodeSourceData } from './rules';
 import { kernsByTable } from './kerning';
 import { readSaved } from './savedData';
-import { applySourceData, hasSourceData, encodeSaved, encodeGlyphState, applyGlyphState } from './source';
+import { applySourceData, hasSourceData, encodeSaved, encodeGlyphState, applyGlyphState, sourceOf } from './source';
 import { forFont, shippedContours } from './layerOps';
+import { withSetNames } from './setNames';
 
 // Tables that are rebuilt from the project
 const REBUILT = new Set(['head', 'hhea', 'maxp', 'OS/2', 'hmtx', 'cmap', 'glyf', 'loca', 'post', 'name', 'gvar', 'CFF ', 'CFF2', 'VORG', 'DSIG', RULES_TAG]);
@@ -502,6 +503,8 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     const joined = withRules(p, { GSUB: own('GSUB'), GPOS: own('GPOS'), GDEF: tables.get('GDEF') || null });
     ['GSUB', 'GPOS', 'GDEF'].forEach(t => { if (joined[t]) tables.set(t, joined[t]); });
   }
+  // the names of stylistic sets, for the programs that show them
+  if (!forStorage && sourceOf(p).settings?.setNames) { const named = withSetNames(tables.get('GSUB'), p.names, sourceOf(p).settings.setNames); if (named) { tables.set('GSUB', named.GSUB); tables.set('name', writeName(named.names)); } }
   // how far the rules look: the font's own number, unless rules were added or it has none
   if (!forStorage && (hasUserLayout(p) || !os2.usMaxContext)) os2.usMaxContext = Math.max(os2.usMaxContext || 0, maxContext(tables.get('GSUB'), 'GSUB'), maxContext(tables.get('GPOS'), 'GPOS'));
   tables.set('OS/2', writeOS2(os2));

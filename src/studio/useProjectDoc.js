@@ -50,6 +50,8 @@ const projectName = (project) => `${familyName(project)} ${styleName(project)}`.
 // The steps of a document (plain functions, so they can be tested)
 // ---------------------------------------------------------------------------
 const selOf = (step) => (step.sel ? { ...step.sel } : null);
+/** Steps that change only what one draws by, never the letter: one is laid, and then set right. */
+const AID_LAID = /^(Laid a ruler|Made a ruler from the letter|Added a guide|Made a font guide)/; const AID_SET = /^(Moved a ruler|Turned a ruler|Changed a ruler|Added a point to a ruler|Took a point off a ruler|Locked a ruler|Unlocked a ruler|Hid a ruler|Showed a ruler|Moved a guide|Set the mirror)/;
 /** The document after a change made by `fn` that gave `next`. */
 export const withStep = (d, next, fn, label, { record = true, merge = false, sel = null, now = Date.now() } = {}) => {
   if (!record) {
@@ -59,6 +61,8 @@ export const withStep = (d, next, fn, label, { record = true, merge = false, sel
   // a slider being moved on one glyph is one step, not fifty
   const last = d.past[d.past.length - 1];
   if (merge && last?.label === label && last.sel?.current === sel?.current && !d.future.length && now - last.at < 1500) return { ...d, project: next, past: [...d.past.slice(0, -1), { ...last, at: now }] };
+  // rulers, guides and the mirror are help for the eye: setting one right after it was laid, however often, stays one entry, so that it does not push the drawing out of the list. Laying another, or taking one away, is a step of its own
+  if (last && !d.future.length && AID_SET.test(label) && (AID_SET.test(last.label) || AID_LAID.test(last.label)) && last.sel?.current === sel?.current) return { ...d, project: next, past: [...d.past.slice(0, -1), { ...last, at: now }] };
   const step = { project: d.project, label, at: now, sel };
   return { ...d, project: next, past: [...d.past.slice(-(HISTORY_LIMIT - 1)), step], future: [] };
 };

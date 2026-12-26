@@ -27,7 +27,7 @@ export const sideProfile = (p, gid, bottom, top, steps = 24) => {
  * How much white space a side adds beyond its bearing: the average depth of the outline from the
  * glyph's edge, with each depth capped at `cap` (open counters like in c or ক don't count fully).
  */
-const sideDepth = (profile, side, cap, { left, right } = { left: profile.xMin, right: profile.xMax }) => {
+export const sideDepth = (profile, side, cap, { left, right } = { left: profile.xMin, right: profile.xMax }) => {
   const ds = profile.rows.map(r => (r.left === null ? cap : side === 'l' ? Math.min(cap, r.left - left) : Math.min(cap, right - r.right)));
   return ds.reduce((s, d) => s + d, 0) / ds.length;
 };

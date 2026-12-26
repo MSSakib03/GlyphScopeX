@@ -9,7 +9,11 @@ import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName,
 import { hasDrawing, isBlank, needsDrawing } from '../fontlab/engine/drawn';
 import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { featureGaps } from '../fontlab/engine/gaps';
+import toast from 'react-hot-toast';
 import { rulesStepFor } from './scriptTools';
+import BeginLetters from './BeginLetters';
+import { beginForms, formsText, lettersWithoutForms } from './formsOffer';
+import { loadPathOps } from '../fontlab/engine/pathops';
 import { scriptName } from '../fontlab/engine/scripts';
 import { useT } from '../fontlab/i18n';
 import { verticalFrame } from '../fontlab/labUtils';
@@ -31,7 +35,7 @@ const Bar = ({ done, total }) => (
 );
 
 /** Letters in small groups: draw one group, space it, read it, then the next. */
-const Groups = ({ project, groups, onGo }) => {
+const Groups = ({ project, groups, onGo, apply }) => {
   const frame = useMemo(() => verticalFrame(project), [project]);
   const now = Math.max(0, groups.findIndex(q => q.done < q.glyphs.length));
   const [open, setOpen] = useState(null);
@@ -49,7 +53,7 @@ const Groups = ({ project, groups, onGo }) => {
             <li key={i}>
               <button type="button" onClick={() => setOpen(shown === i ? -1 : i)} aria-expanded={shown === i} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60">
                 <span className={cn('w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0', full ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300' : i === now ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300')}>{full ? <Check size={13} /> : i + 1}</span>
-                <span className="flex-1 min-w-0 truncate text-sm text-gray-800 dark:text-gray-100">{several && <span className="text-gray-500 dark:text-gray-400">{scriptName(q.script)} · </span>}{groupTitle(q)}{'\u200C'}{shown !== i && <bdi className="ml-3 text-gray-500 dark:text-gray-400">{q.glyphs.map(x => (/\p{M}/u.test(x.ch) ? `◌${x.ch}` : x.ch)).join(' \u200C')}</bdi> /* (letters that join must not join the title's, nor each other) */}</span>
+                <span className="flex-1 min-w-0 truncate text-sm text-gray-800 dark:text-gray-100">{several && <span className="text-gray-500 dark:text-gray-400">{q.shared ? 'Shared by scripts' : scriptName(q.script)} · </span>}{groupTitle(q)}{'\u200C'}{shown !== i && <bdi className="ml-3 text-gray-500 dark:text-gray-400">{q.glyphs.map(x => (/\p{M}/u.test(x.ch) ? `◌${x.ch}` : x.ch)).join(' \u200C')}</bdi> /* (letters that join must not join the title's, nor each other) */}</span>
                 <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{q.done}/{q.glyphs.length}</span>
               </button>
               {shown === i && (
@@ -61,9 +65,11 @@ const Groups = ({ project, groups, onGo }) => {
                       </button>
                     ))}
                   </div>
+                  <BeginLetters project={project} apply={apply} chars={q.glyphs.filter(x => !x.drawn).map(x => x.ch)} onOpen={gid => onGo('text', gid)} className="mt-2.5" />
                   <div className="mt-2.5 flex flex-wrap gap-2">
-                    {left && <button type="button" onClick={() => onGo('text', left.gid)} className="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium"><PenTool size={13} /> Draw {/\p{M}/u.test(left.ch) ? `◌${left.ch}` : left.ch}</button>}
-                    {line && <button type="button" onClick={() => onGo('line', { text: line, mode: 'space', gid: q.glyphs.find(x => x.drawn).gid })} className="flex items-center gap-1.5 px-3 h-8 rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400 text-xs font-medium"><MoveHorizontal size={13} /> Space them</button>}
+                    {left && <button type="button" onClick={() => onGo('text', left.gid)} className="flex items-center gap-1.5 px-3 h-8 [@media(pointer:coarse)]:h-10 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium"><PenTool size={13} /> Draw {/\p{M}/u.test(left.ch) ? `◌${left.ch}` : left.ch}</button>}
+                    {(() => { const bare = lettersWithoutForms(project, q.glyphs.filter(x => x.drawn).map(x => x.gid)); return bare.length > 0 && <button type="button" onClick={async () => { try { await loadPathOps(); } catch { toast.error('The shape tools could not load.'); return; } let made = 0; apply((p) => { const r = beginForms(p, bare); made = r.made; return r.project; }, 'Began joining forms'); setTimeout(() => toast[made ? 'success' : 'error'](made ? `${plural(made, 'form')} begun. Words join now; open each form and bend it into shape.` : 'Nothing could be begun.', { id: 'forms' }), 0); }} title={`${bare.map(x => x.ch).join(' ')}: ${formsText([...new Set(bare.flatMap(x => x.forms))])}`} className="flex items-center gap-1.5 px-3 h-8 [@media(pointer:coarse)]:h-10 rounded-lg border border-brand-300 dark:border-brand-800 text-brand-800 dark:text-brand-200 hover:bg-brand-50 dark:hover:bg-gray-800 text-xs font-medium"><Shapes size={13} /> Begin the joining forms of <bdi>{bare.slice(0, 6).map(x => x.ch).join(' \u200C')}</bdi></button>; })()}
+                    {line && <button type="button" onClick={() => onGo('line', { text: line, mode: 'space', gid: q.glyphs.find(x => x.drawn).gid })} className="flex items-center gap-1.5 px-3 h-8 [@media(pointer:coarse)]:h-10 rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400 text-xs font-medium"><MoveHorizontal size={13} /> Space them</button>}
                   </div>
                 </div>
               )}
@@ -208,7 +214,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
           <button type="button" onClick={next.go} className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">{tr(next.action)}</button>
         </section>
 
-        {groups.length > 0 && <Groups project={project} groups={groups} onGo={onGo} />}
+        {groups.length > 0 && <Groups project={project} groups={groups} onGo={onGo} apply={apply} />}
         {copies.length > 0 && <Copies project={project} forms={copies} onGo={onGo} />}
         {drafts.length > 0 && <Drafts project={project} list={drafts} onGo={onGo} />}
 

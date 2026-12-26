@@ -215,18 +215,52 @@ export const countLine = (review) => {
   text += '.';
   if (extra) text += ` ${extra} ${extra === 1 ? 'shape has' : 'shapes have'} no letter.`;
   const twice = review.items.filter(it => it.twice).length;
-  if (twice) text += ` ${twice} ${twice === 1 ? 'letter is' : 'letters are'} on the sheet twice: the first is used.`;
+  if (twice) text += ` ${twice} ${twice === 1 ? 'letter is' : 'letters are'} on the sheet again: the first is used.`;
   return { text, ok: !miss.length && !extra && !twice };
+};
+
+/**
+ * Whether the page is the sheet it is said to be, before anybody goes through its boxes (T17).
+ * @returns {string|null}  why it does not look like it, in plain words; null when it does
+ */
+export const sheetVerdict = (review, sheet) => {
+  const { letters, found } = review.counts; const shapes = sheet.boxes.length; if (!letters) return null;
+  if (!shapes) return 'No letters were found on this picture: it is empty, too pale, or the ink and paper are told apart wrongly.';
+  if (shapes < letters * 0.4 && letters - shapes > 3) return `Only ${shapes} ${shapes === 1 ? 'shape was' : 'shapes were'} found for the ${letters} letters typed: the letters may run together, or part of the page is missing.`;
+  if (shapes > letters * 3 && shapes - letters > 12) return `${shapes} shapes were found for the ${letters} letters typed: this may be another page, or the paper has marks that are read as ink.`;
+  if (letters >= 8 && found < letters * 0.5) return `Only ${found} of the ${letters} letters typed fit the shapes on the page: check that the letters are typed in the order they stand, row by row.`;
+  return null;
 };
 
 /**
  * The answer of the older way of cutting a sheet (imageTrace.js: columns read downwards, square characters in
  * parts) in the shape the review takes: the shapes get the letters in reading order, the ones left out get none.
- * No baselines, and nothing to join or cut: `columns` says so.
+ * `columns` says so: joins and cuts are laid over `seg` before (withColumnOps), not over the answer.
  * @param seg      what segmentSheet gives: { lines: [{ boxes, baseline, vertical }] }
  * @param letters  the letters typed, in order
  * @param out      the names (boxKey) of the shapes left out
  */
+/**
+ * The writer's own joins and cuts laid over what the older way found, before the letters are given out: in columns and
+ * squares every later letter moves up or down by them.
+ * @param {{ join?: string[], cut?: string, at?: number, axis?: 'x'|'y' }[]} ops  names are boxKey of the boxes as they stand when the op is made
+ */
+export const withColumnOps = (seg, ops = []) => ops.reduce((s, op) => ({ ...s, lines: s.lines.map((line) => {
+  if (op.join) {
+    const mine = line.boxes.filter(b => op.join.includes(boxKey(b))); if (mine.length < 2) return line;
+    const one = { x0: Math.min(...mine.map(b => b.x0)), y0: Math.min(...mine.map(b => b.y0)), x1: Math.max(...mine.map(b => b.x1)), y1: Math.max(...mine.map(b => b.y1)), ids: mine.every(b => b.ids) ? [...new Set(mine.flatMap(b => b.ids))] : undefined };
+    return { ...line, boxes: line.boxes.flatMap(b => (b === mine[0] ? [one] : mine.includes(b) ? [] : [b])) };
+  }
+  const at = line.boxes.findIndex(b => boxKey(b) === op.cut); if (at < 0) return line; const b = line.boxes[at]; const parts = op.axis === 'y' ? [{ ...b, y1: op.at }, { ...b, y0: op.at }] : [{ ...b, x1: op.at }, { ...b, x0: op.at }];
+  return { ...line, boxes: [...line.boxes.slice(0, at), ...parts, ...line.boxes.slice(at + 1)] };
+}) }), seg);
+/** Where a box of a column (axis 'y') or a square row (axis 'x') is best cut in two: the thinnest line across it, not far from the middle. null: too small to cut. */
+export const columnCut = (seg, box, axis, mask, w) => {
+  const [lo, hi, a, b] = axis === 'y' ? [box.y0, box.y1, box.x0, box.x1] : [box.x0, box.x1, box.y0, box.y1]; const long = hi - lo; if (long < 8) return null; const own = box.ids && seg.labels ? new Set(box.ids) : null;
+  let best = null; let least = Infinity;
+  for (let k = lo + Math.round(long * 0.2); k <= hi - Math.round(long * 0.2); k++) { let ink = 0; for (let j = a; j < b; j++) { const i = axis === 'y' ? k * w + j : j * w + k; if (mask[i] && (!own || own.has(seg.labels[i]))) ink++; } const cost = ink / (b - a) + (0.35 * Math.abs(k - (lo + hi) / 2)) / long; if (cost < least) { least = cost; best = k; } }
+  return best;
+};
 export const columnSheet = (seg, letters, out = []) => {
   const gone = new Set(out); const boxes = []; let at = 0;
   seg.lines.forEach((line, row) => line.boxes.forEach((b) => {
@@ -235,7 +269,9 @@ export const columnSheet = (seg, letters, out = []) => {
     if (letter) at++;
   }));
   const missing = letters.slice(at).map((letter, i) => ({ letter, at: at + i, row: -1, before: -1 }));
-  return { boxes, rows: [], missing, extra: boxes.filter(b => b.note === 'extra').map(b => b.index), fits: !missing.length && boxes.every(b => b.note !== 'extra'), say: null, byLine: false, rtl: false, columns: true, counts: { shapes: boxes.length, letters: letters.length, rows: seg.lines.length, lines: 1 } };
+  // (a row of squares has a baseline to move; a column has none)
+  const rows = seg.lines.flatMap((line, index) => (line.vertical || line.baseline === null || line.baseline === undefined || !line.boxes.length ? [] : [{ index, x0: Math.min(...line.boxes.map(b => b.x0)), x1: Math.max(...line.boxes.map(b => b.x1)), y0: line.top, y1: line.bottom, base: { a: line.baseline, b: 0 } }]));
+  return { boxes, rows, missing, extra: boxes.filter(b => b.note === 'extra').map(b => b.index), fits: !missing.length && boxes.every(b => b.note !== 'extra'), say: null, byLine: false, rtl: false, columns: true, counts: { shapes: boxes.length, letters: letters.length, rows: seg.lines.length, lines: 1 } };
 };
 
 /** The one letter typed over a box: the last one typed, a letter with its mark as the font's one character for them. */
@@ -358,10 +394,10 @@ export const sheetScale = (project, review) => {
  * each, from the shape's own cut-out mask. `prep`: the prepared picture (its grey gives an edge finer than a pixel).
  * @returns {{ key: string, args: object }[]}
  */
-export const partJobs = (review, traced, prep = null, { smooth = 1 } = {}) => {
+export const partJobs = (review, traced, prep = null, { smooth = 1, takes = false } = {}) => {
   const jobs = [];
   review.items.forEach((it) => {
-    if (it.out || !it.letter || it.twice) return;
+    if (it.out || !it.letter || (it.twice && !takes)) return;
     it.atoms.forEach((a) => {
       if (a.part < 0) return;
       const box = traced.boxes[a.box]; const c = box?.cut; if (!c?.mask || !box.scale) return;
@@ -383,14 +419,14 @@ export const partJobs = (review, traced, prep = null, { smooth = 1 } = {}) => {
  * `contours`, `scale`): each stands on its baseline with its left bearing from the origin.
  * @param {Map<string, object[][]>} parts  the outlines of the parts cut by hand (see partJobs), by key
  * @returns {{ letters: { letter, cp, key, contours, lsb, rsb, touch }[], skipped: { letter: string|null, why: string }[] }}
- *   why: 'twice' (the letter is on the sheet already), 'empty' (nothing could be traced in the box), 'no letter', 'left out'
+ *   takes: letters that are on the sheet again are traced too, marked `take`;  why: 'twice' (the letter is on the sheet already), 'empty' (nothing could be traced in the box), 'no letter', 'left out'
  */
-export const lettersToPlace = (review, traced, parts = new Map()) => {
+export const lettersToPlace = (review, traced, parts = new Map(), { takes = false } = {}) => {
   const letters = []; const skipped = [];
   review.items.forEach((it) => {
     if (it.out) { skipped.push({ letter: null, why: 'left out' }); return; }
     if (!it.letter) { skipped.push({ letter: null, why: 'no letter' }); return; }
-    if (it.twice) { skipped.push({ letter: it.letter, why: 'twice' }); return; }
+    if (it.twice && !takes) { skipped.push({ letter: it.letter, why: 'twice' }); return; }
     const contours = []; let scale = 0;
     it.atoms.forEach((a) => {
       const box = traced.boxes[a.box]; const s = box?.scale; if (!s) return; scale = s;
@@ -401,14 +437,14 @@ export const lettersToPlace = (review, traced, parts = new Map()) => {
     });
     if (!contours.length) { skipped.push({ letter: it.letter, why: 'empty' }); return; }
     // a side with no room at all was cut out of a joined word: it must touch its neighbour
-    letters.push({ letter: it.letter, cp: it.letter.codePointAt(0), key: it.key, contours, lsb: Math.round(it.left * scale), rsb: Math.round(it.right * scale), touch: [it.left === 0, it.right === 0] });
+    letters.push({ letter: it.letter, cp: it.letter.codePointAt(0), key: it.key, contours, lsb: Math.round(it.left * scale), rsb: Math.round(it.right * scale), touch: [it.left === 0, it.right === 0], ...(it.twice && { take: true }) });
   });
   return { letters, skipped };
 };
 
 /** What was placed and what was not, for the toast: "38 letters placed. Left out: q z (not found on the sheet)." */
-export const placedSay = (placed, review, skipped = []) => {
-  let text = `${placed} ${placed === 1 ? 'letter' : 'letters'} placed.`;
+export const placedSay = (placed, review, skipped = [], takes = 0) => {
+  let text = `${placed} ${placed === 1 ? 'letter' : 'letters'} placed.${takes ? ` ${takes} other ${takes === 1 ? 'drawing is' : 'drawings are'} kept as versions of ${takes === 1 ? 'its letter' : 'their letters'} (Glyph menu, Versions).` : ''}`;
   const miss = review.missing.map(m => m.letter);
   if (miss.length) text += ` Not found on the sheet: ${miss.slice(0, 10).join(' ')}${miss.length > 10 ? ' …' : ''}.`;
   const count = (why) => skipped.filter(s => s.why === why);

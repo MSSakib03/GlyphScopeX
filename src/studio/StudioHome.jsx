@@ -3,7 +3,7 @@
 
 import { useT } from '../fontlab/i18n';
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus, LoaderCircle, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Download, Pencil, PenTool, BookOpen } from 'lucide-react';
+import { Plus, LoaderCircle, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Download, Pencil, PenTool, BookOpen, Brush, GraduationCap } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { menuKeys, useDismiss, useMenuFocus } from './useDismiss';
@@ -43,7 +43,7 @@ const ProjectCard = ({ pr, busy, onOpen, onRename, onDuplicate, onDownload, onDe
   );
 };
 
-const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, onSample, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDownload, onDelete, onJoin, onVariable, onBatch }) => {
+const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, onJustDraw, onBasics, onSample, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDownload, onDelete, onJoin, onVariable, onBatch }) => {
   const t = useT();
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList.find(f => f.id === activeFontId) || fontList[fontList.length - 1] || null;
@@ -73,10 +73,21 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, 
         </header>
 
         <div className="grid sm:grid-cols-3 gap-3">
-          <button type="button" onClick={onNew} className="text-left p-5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white transition-colors shadow-sm">
+          <button type="button" onClick={onNew} className="flex flex-col items-start text-left p-5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white transition-colors shadow-sm">
             <Plus size={22} />
             <span className="block mt-3 text-base font-semibold">{t('New font')}</span>
             <span className="block text-sm text-white/80">{t('Any language or script: pick the languages, and the Studio sets up the letters, proportions and rules.')}</span>
+          </button>
+          <div className="p-5 rounded-xl border border-brand-300 dark:border-brand-800 bg-brand-50/60 dark:bg-brand-950/40">
+            <Brush size={22} className="text-brand-600 dark:text-brand-400" />
+            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Just draw')}</span>
+            <span className="block text-sm text-gray-600 dark:text-gray-300">{busy === 'draw' ? t('Laying out the letters…') : t('One press: the first letter opens with the brush in your hand.')}</span>
+            <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t('Just draw, in which language')}>{[['lang:bn', 'অ', 'Bangla'], ['lang:en', 'A', 'English'], ['lang:hi', 'अ', 'Hindi'], ['lang:ar', 'ب', 'Arabic']].map(([id, ch, name]) => <button key={id} type="button" disabled={!!busy} onClick={() => onJustDraw([id])} aria-label={t('Just draw: {n}', { n: name })} className="inline-flex items-center gap-1.5 h-10 px-3 rounded-full border border-brand-300 dark:border-brand-700 bg-white dark:bg-gray-900 text-sm text-gray-900 dark:text-gray-100 hover:border-brand-500 disabled:opacity-50"><span className="text-lg leading-none">{ch}</span> {t(name)}</button>)}</div>
+          </div>
+          <button type="button" onClick={onBasics} disabled={!!busy} className="flex flex-col items-start text-left p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors">
+            <GraduationCap size={22} className="text-brand-600 dark:text-brand-400" />
+            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Learn by doing')}</span>
+            <span className="block text-sm text-gray-500 dark:text-gray-400">{t('Seven tasks of a minute each in a small font, from the first stroke to its own name. The Studio sees when one is done.')}</span>
           </button>
           {fontList.length > 0 && (
             <div className="p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
@@ -90,12 +101,12 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, 
               </div>
             </div>
           )}
-          <button type="button" onClick={onSample} disabled={!!busy} className={cn('text-left p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors', fontList.length > 0 && 'sm:col-span-3 sm:order-last sm:py-3')}>
+          <button type="button" onClick={onSample} disabled={!!busy} className={cn('flex flex-col items-start text-left p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors')}>
             <BookOpen size={22} className="text-brand-600 dark:text-brand-400" />
             <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Look inside a finished font')}</span>
             <span className="block text-sm text-gray-500 dark:text-gray-400">{t('Kolmi, a Bangla font made here, opens as your own copy. Try the tools on it; nothing can break.')}</span>
           </button>
-          <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy} className="text-left p-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 bg-white/50 dark:bg-gray-900/50 transition-colors">
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy} className={cn('flex flex-col items-start text-left p-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 bg-white/50 dark:bg-gray-900/50 transition-colors', !fontList.length && 'sm:col-span-2')}>
             <FolderOpen size={22} className="text-brand-600 dark:text-brand-400" />
             <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{busy === 'file' && share > 0 ? t('Reading glyphs… {n}%', { n: Math.round(share * 100) }) : t(busy === 'file' ? 'Opening…' : 'Open a file')}</span>
             <span className="block text-sm text-gray-500 dark:text-gray-400">{t('A font (TTF, OTF, WOFF, WOFF2), a Glyphs file, a UFO or designspace zip, or a Studio project (.gsx). Or drop it here.')}</span>

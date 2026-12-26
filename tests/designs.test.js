@@ -133,7 +133,7 @@ describe('the table of designs', () => {
   });
   const idsFor = (script) => { const p = FONTS[script] ? FONTS[script]() : fontOf(['l'], script); const groups = designGroups({ ...p, design: { settings: { scripts: [script] } } }, [script]); return { all: groups[0].designs.map(d => d.id), own: groups[1]?.designs.map(d => d.id) || [] }; };
   it('offers the same designs to every script, and to each script its own', () => {
-    expect(idsFor('Latn').all).toEqual(['ends', 'corners', 'contrast', 'pen', 'slant', 'width', 'round', 'dots', 'wear', 'inline', 'hollow', 'shadow', 'stencil']);
+    expect(idsFor('Latn').all).toEqual(['ends', 'corners', 'contrast', 'pen', 'slant', 'width', 'weight', 'round', 'dots', 'wear', 'inline', 'hollow', 'shadow', 'stencil']);
     expect(idsFor('Beng').all).not.toContain('stencil'); expect(idsFor('Thai').all).not.toContain('stencil'); expect(idsFor('Arab').all).toContain('stencil'); // left out where it was seen not to look right
     expect(idsFor('Latn').own).toEqual(['serifs', 'x-height', 'extenders', 'slant']);
     expect(idsFor('Beng').own).toEqual(['head-reach', 'head-cut', 'head-brush', 'knots', 'head-styles']); expect(idsFor('Deva').own).toEqual(idsFor('Beng').own); expect(idsFor('Guru').own).toEqual(idsFor('Beng').own);

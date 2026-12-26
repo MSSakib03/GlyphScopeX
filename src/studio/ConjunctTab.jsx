@@ -15,6 +15,7 @@ import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { clusterScriptsOf, clusterList, everydayClusters, testConjuncts } from '../fontlab/engine/conjuncts';
 import { PRESETS, buildConjunct, composeConjunct, conjunctGlyph, draftConjuncts, ensureConjunct, lettersOf, makeConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
+import { CONJUNCT_STYLES, setConjunctStyle, showsSign } from '../fontlab/engine/conjunctStyle';
 import { conjunctsToMake, runTool } from './scriptTools';
 import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
@@ -352,6 +353,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
                   );
                 })}
               </div>
+              <label className="mt-2 flex items-center gap-2 min-h-8 [@media(pointer:coarse)]:min-h-10 text-xs text-gray-700 dark:text-gray-200"><input type="checkbox" checked={showsSign(project.glyphs[gid])} onChange={(e) => { const on = e.target.checked; apply(p => setConjunctStyle(p, on ? 'visible' : conj.preset && CONJUNCT_STYLES.some(s => s.id === conj.preset) ? conj.preset : 'usual', [gid]).project, on ? `${active} is written with its sign` : `${active} is one shape again`); }} className="rounded text-brand-600 accent-brand-600" /> Write it as separate letters with the sign to be seen</label>
             </Panel>
             <Panel id="cj-part" title="Part" actions={<IconBtn icon={lock ? Link2 : Link2Off} label={lock ? 'Keep proportions: on' : 'Keep proportions: off'} active={lock} onClick={() => setLock(l => !l)} className="w-6 h-6" size={13} />}>
               <div className="flex gap-1 mb-2">
