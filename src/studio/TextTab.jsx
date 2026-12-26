@@ -3,7 +3,7 @@
 // the same canvas: Draw, Space (side bearings) and Kern (pairs).
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useNow } from './useNow';
 import { liveStore, perFrame, useLive } from './liveStore';
 import { draftPainter } from './draft';
@@ -42,7 +42,7 @@ import { guardCancel, guardDown, guardMove, guardPinch, guardUp, newGuard, secon
 import { transformPoints } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
 import ControlBar from './ControlBar';
-import { GlyphWidget, MiniPreview, VariationsWidget, SourcesStrip, StartCard, WaysButton, CanvasMenu } from './CanvasWidgets';
+import { GlyphWidget, StatusGlyph, VariationsWidget, SourcesStrip, StartCard, WaysButton, CanvasMenu } from './CanvasWidgets';
 import { hasMasters } from '../fontlab/engine/masters';
 import Rulers from './Rulers';
 import { CanvasRulers, Loupe, MirrorAxis, Note, RulerChip, RulerSign } from './CanvasAids';
@@ -193,7 +193,7 @@ const MeasureNotes = ({ at, X, Y }) => {
 };
 const LoupeAt = ({ at, shown, ...rest }) => { const c = useLive(at); return c?.touch && shown() ? <Loupe at={c} {...rest} /> : null; };
 
-const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active, onDisplay, onPlaceImage, onImageFile, onTrace, tracing, onTool, onMode, onSheet, onConjunct, onOpenGlyph, onStep, onZoom, zoomTo, focusText, onTextFocused, base, upNext, stemsOf, endDrawing, onSay, onMarks = null, aids = AIDS, onAids = () => {}, fits = null, layerPick = null, picPick = null, applyMain = null, master = null }) => {
+const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active, onDisplay, onPlaceImage, onImageFile, onTrace, tracing, onTool, onMode, onSheet, onConjunct, onOpenGlyph, onStep, onZoom, zoomTo, focusText, onTextFocused, base, upNext, stemsOf, endDrawing, onSay, onMarks = null, aids = AIDS, onAids = () => {}, fits = null, layerPick = null, picPick = null, applyMain = null, master = null, statusSlot = null }) => {
   const tr = useT();
   const g = current !== null ? project.glyphs[current] : null;
   // Layers (layers.js): the one in hand takes what the tools draw; what is hidden is not drawn, what is hidden or locked is not taken hold of.
@@ -261,6 +261,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const setLine = useCallback((next) => { lineNow.current = next; heard.current.showLine?.(); }, []);
   const [measured] = useState(() => liveStore(null, Object.is)); // what the Measure tool says along its line
   const [says] = useState(() => liveStore(null)); // the note beside the pointer while a line is painted (its length, the tidy shape)
+  const [strokeOn] = useState(() => liveStore(false, Object.is)); // whether a stroke is being drawn: the slim glyph bar of a phone is out of the way meanwhile
   const [edge] = useState(() => liveStore(null)); // the stretch of a ruler the pointer or the line under way lies on: only the sign hears of it (rulerGrip.js)
   const [rulerDraft, setRulerDraft, rulerDraftNow] = useNow(null); // a ruler while it is moved
   const [rulerPick, setRulerPick] = useState(null); const [again, setAgain] = useState(false); // the ruler in hand; whether the next tap lays the last stroke once more
@@ -680,7 +681,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   /** A stroke begins: its first place is shown at once. */
   const beginStroke = (kind, L, e) => {
     const first = kind === 'brush' ? { x: L.gx, y: L.gy, ...handOf(e) } : { x: L.gx, y: L.gy, t: e.timeStamp };
-    drag.current = { kind, pts: [first], touch: L.touch, pointerType: L.touch ? 'touch' : e.pointerType }; says.set(null);
+    drag.current = { kind, pts: [first], touch: L.touch, pointerType: L.touch ? 'touch' : e.pointerType }; says.set(null); strokeOn.set(true);
     ink.set({ stroke: { id: drag.current, kind, pts: drag.current.pts, grow: !axis, lines: axis ? mirrorLine(drag.current.pts, axis, { reach: 10 / s }).map(l => ({ pts: l.pts, raw: l.pts })) : null, size: kind === 'brush' ? brushWidth : Math.max(4, tab.eraser || 40), brush: brushTip, steadyBy: 0, shapeOf: shapesOf(project) } });
     if (kind !== 'eraser') watchHold(drag.current);
   };
@@ -971,6 +972,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const it = lastStroke(); return it ? rulerFromLine(openLine(it.line)) : rulerFromContour(contours[contours.length - 1]);
   };
 
+  const setSides = (v) => apply((p) => (v.advance !== undefined ? setOwnWidth(p, current, v.advance) : setSpacing(p, current, v)), `Spacing of ${g.name}`);
   /** Lay a ruler in one action, with the tool in hand kept: on a line of the font, upright through the letter, or along the stroke painted last. */
   const layList = layChoices({ headline: lines.find(l => l.headline)?.y, xHeight: project.os2.sxHeight, capHeight: project.os2.sCapHeight, stroke: !!g?.meta?.live?.length });
   const layRuler = (id) => {
@@ -995,6 +997,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const touches = useRef(new Map()); const pinch = useRef(null); const before = useRef(null); const stylus = useRef(null); const palms = useRef(new Set());
   /** Drop a drag half-way, leaving everything as it was. */
   const cancelDrag = () => {
+    strokeOn.set(false);
     const d = drag.current; drag.current = null; stopHold();
     [setRulerDraft, setSnapGuide, setDraft, setSpaceDraft, setKernDraft, setMarquee, setShape, setWarpNodes, setImgDraft, setGuideDraft, setAnchorDraft, setLasso].forEach(clear => clear(null));
     ink.set({ stroke: null }); says.set(null);
@@ -1244,6 +1247,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
 
   const onUp = (e) => {
+    strokeOn.set(false);
     const d = drag.current;
     drag.current = null; stopHold();
     setSnapGuide(null);
@@ -2207,8 +2211,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             rulers={{ list: laid, pick: rulerPick, onPick: setRulerPick, onChange: saveRulers, place: act ? { x: r((size.w / 2 - SX(act.ox)) / s), y: r((SY(act.by) - (size.h + barEnd) / 2) / s) } : { x: 0, y: 0 }, taken: contours.length ? takenRuler : null, lay: layList, onLay: layRuler }}
             onUsual={usualStem} onAgain={() => { setAgain(true); toast(tr('Tap where the stroke goes.'), { id: 'again' }); }} canAgain={!!lastLive} onWays={phone && !empty && !pen ? () => setWays({ gid: current, open: true }) : null} rapid={{ points: rapid?.length || 0, onBack: () => setRapid(l => (l && l.length > 1 ? l.slice(0, -1) : null)), onClose: () => closeRapid(rapid), onStop: () => setRapid(null) }} />
         )}
-        {g && act && <GlyphWidget low={low} room={size.w / rem} g={g} advance={shownWidth ?? g.advance} lsb={inkBox ? r(inkBox.xMin) : null} rsb={inkBox ? r(g.advance - inkBox.xMax) : null} onSpacing={(v) => apply((p) => (v.advance !== undefined ? setOwnWidth(p, current, v.advance) : setSpacing(p, current, v)), `Spacing of ${g.name}`)} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} />}
-        {mode === 'draw' && act && !empty && size.w >= 720 * rem && <MiniPreview path={curPath} bounds={inkBox} frame={frame} advance={g.advance} />}
+        {/* the glyph's name, sides and steps: in the status line on a desk (nothing floats on the letter), a slim bar at the foot of the canvas elsewhere */}
+        {g && act && (statusSlot
+          ? createPortal(<StatusGlyph g={g} advance={shownWidth ?? g.advance} inkBox={inkBox} onSpacing={setSides} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} path={mode === 'draw' && !empty ? curPath : ''} frame={frame} />, statusSlot)
+          : <GlyphWidget low={low} room={size.w / rem} g={g} advance={shownWidth ?? g.advance} inkBox={inkBox} onSpacing={setSides} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} busy={strokeOn} />)}
         {mode === 'draw' && act && conjunct && !empty && <SourcesStrip top={under} project={project} conjunct={conjunct} frame={frame} onOpenGlyph={onOpenGlyph} onBuild={() => onConjunct(conjunct.text)} />}
         {mode === 'draw' && act && !empty && hasMasters(base) && <VariationsWidget top={under} project={base} gid={current} frame={frame} />}
         {mode === 'draw' && act && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0) && (waysOpen

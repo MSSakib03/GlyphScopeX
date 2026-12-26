@@ -8,6 +8,8 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { ArrowLeft, ArrowRight, ChevronDown, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { focusStage, useLow, useNarrow } from './useDismiss';
+import { useDesk } from './useDesk';
+import { stepIn } from './glyphStatus';
 import { cn, plural, tabKeys } from '../utils/utils';
 import { familyName, hasInk, inkBounds, partsFirst, resolveContours } from '../fontlab/engine/project';
 import { setOutline, duplicateGlyphs, decompose, putGlyph, setSpacing } from '../fontlab/engine/edits';
@@ -167,6 +169,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const [gridPicked, setGridSelState] = useState(() => new Set(ui.current !== null ? [ui.current] : []));
   const [pointSel, setPointSel] = useState(() => new Set());
   const narrow = useNarrow(1100); const low = useLow(480); // low: no room for a preview or a status line, whatever was chosen for higher windows
+  const desk = useDesk(); const [statusSlot, setStatusSlot] = useState(null); // on a desk the glyph's name, sides and steps are in the status line: the drawing tab puts them into this place (glyphStatus.js)
   const phone = useNarrow(768); const tiny = useNarrow(640); // tiny: the status line has nothing to say on pages without a glyph
   const viewNow = useMemo(() => JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, aids: ui.aids, preview: ui.preview, display: ui.display, ...(narrow ? {} : { map: ui.map, inspector: ui.inspector }) }), [ui.toolNames, ui.snap, ui.aids, ui.preview, ui.display, ui.map, ui.inspector, narrow]); // (a narrow window shows one side panel at a time: that is no choice)
   const viewWas = useRef(null);
@@ -306,6 +309,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const groups = useMemo(() => drawGroups(project), [project]);
   const order = useMemo(() => letterOrder(project), [project]);
   const firstUp = useMemo(() => nextToDraw(groups), [groups]);
+  const drawOrder = useMemo(() => groups.flatMap(q => q.glyphs.map(x => x.gid)), [groups]); // the order of Progress: the arrows of the glyph bar and the keys , and . go through it, as "Next" does
   const startGid = () => current ?? firstUp?.gid ?? order[0] ?? 0;
   /** Open a glyph for drawing: in the text tab, with its neighbours. */
   // the neighbours a letter was lent for spacing go when it is drawn on
@@ -366,7 +370,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     return [...cur, ...all.filter(x => x !== g).slice(0, 14).map(x => String.fromCodePoint(x.unicodes[0]))].join(' ');
   }, [project, g]);
   // what to draw next: the rest of the letter's group, then the next group
-  const upNext = useMemo(() => (g && (g.contours?.length || g.components?.length) ? nextToDraw(groups, current) : null), [groups, g, current]);
+  const upNext = useMemo(() => { const up = g && (g.contours?.length || g.components?.length) ? nextToDraw(groups, current) : null; return up && { ...up, step: stepIn(drawOrder, order, current, 1) === up.gid }; }, [groups, g, current, drawOrder, order]); // (`step`: the arrow would go to the same letter, so one button is enough)
   // a narrow window (or a page zoomed in) keeps room for the drawing: one side panel at a time
   const mapShown = ui.map !== false && !(narrow && ui.inspector);
   // in Full canvas asking for a panel brings the window back, with that panel
@@ -442,7 +446,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const inOrder = (when) => () => { const d = when(); return d === true && varies(current) ? 'This glyph varies: its points must keep their order' : d; };
   /** Go to the next or previous glyph. A line of the person's own stays as it is: the glyph opens beside it. */
   const stepTo = (by) => {
-    const n = order[order.indexOf(current) + by]; if (n === undefined) return;
+    const n = stepIn(drawOrder, order, current, by); if (n === undefined) return;
     if (tab.type === 'text' && !(tab.text || '').includes('/?')) { openGlyph(n); return; }
     setCurrent(n); setGridSelState(new Set([n]));
     if (tab.type === 'text') setTab(tab.id, { activeIdx: undefined });
@@ -568,8 +572,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       } },
       { id: 'decompose', label: 'Decompose parts', hint: 'Turn components into contours', when: () => (targets().some(i => project.glyphs[i].components?.length) ? true : 'No glyph built from parts is selected'), run: () => { const ids = targets().filter(i => project.glyphs[i].components?.length); apply((p) => ids.reduce((acc, i) => decompose(acc, i), p), 'Decomposed'); } },
       { id: 'open-glyph', label: 'Draw the glyph', keys: 'Enter', when: () => (onFontTab && current !== null ? true : 'Pick a glyph in the Font tab'), run: () => openGlyph(current) },
-      { id: 'next-glyph', label: 'Next glyph in the font', keys: ['.', 'Ctrl+]'], when: () => (current !== null ? true : noGlyph), run: () => stepTo(1) },
-      { id: 'prev-glyph', label: 'Previous glyph in the font', keys: [',', 'Ctrl+['], when: () => (current !== null ? true : noGlyph), run: () => stepTo(-1) },
+      { id: 'next-glyph', label: 'Next glyph', hint: 'In the order of Progress; a glyph that is not in it, in the order of the font', keys: ['.', 'Ctrl+]'], when: () => (current !== null ? true : noGlyph), run: () => stepTo(1) },
+      { id: 'prev-glyph', label: 'Previous glyph', keys: [',', 'Ctrl+['], when: () => (current !== null ? true : noGlyph), run: () => stepTo(-1) },
       { id: 'remove-overlap', label: 'Remove overlap', keys: 'Ctrl+Shift+O', when: () => (targets().length ? true : noGlyph), run: () => {
         const ids = targets();
         withPathOps(() => {
@@ -812,6 +816,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
 
   const showGlyphs = (ids) => { patchUi({ active: 'font' }); setTab('font', { group: 'all', query: '' }); setGridSelState(new Set(ids)); };
   const gridSelNames = [...gridSel].map(i => project.glyphs[i]?.name).filter(Boolean);
+  const statusLine = !low && (!full || (desk && tab.type === 'text')) && (!tiny || ['font', 'text', 'conjunct'].includes(tab.type) || masterInfo.masters.length > 0); // (in Full canvas a desk keeps the thin line: the glyph's fields are in it)
+  const deskBar = desk && statusLine && tab.type === 'text';
   let body = null;
   if (tab.type === 'font') {
     body = <FontTab project={project} tab={tab} setTab={(patch) => setTab(tab.id, patch)} sel={gridSel} setSel={setGridSel} current={current} onOpen={openGlyph} onAddGlyphs={() => setDialog('add')} onAddChars={addChars} order={order} madeHere={madeHere} onListed={onListed} onSay={setSaid} onScriptTools={(script, page) => openTab('forms', { script, page })} />;
@@ -822,7 +828,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} aids={ui.aids || AIDS} onAids={setAids} onStatus={coords.set} fits={fits} active={!dialog && !pictures && !palette && !docApi.leaving}
         onDisplay={(k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } }))} onPlaceImage={() => openPictures([], current)} onImageFile={(f) => openPictures([f], current)} onTrace={tracePictureNow} tracing={tracing}
         onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} endDrawing={docApi.endDrawing} onSay={setSaid} onMarks={(mark) => openTab('features', { page: 'marks', mark })}
-        layerPick={layerPick} picPick={picPick} applyMain={apply} master={master} />
+        layerPick={layerPick} picPick={picPick} applyMain={apply} master={master} statusSlot={deskBar ? statusSlot || false : null} />
     );
   } else if (tab.type === 'conjunct') {
     body = <ConjunctTab project={project} apply={apply} buffer={compiled.buffer} text={tab.text} setText={(text) => setTab(tab.id, { text })} onOpenGlyph={openGlyph} onFiles={(files, gid) => openPictures(files, gid)} />;
@@ -971,8 +977,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}
 
       {/* status bar */}
-      {!full && !low && (!tiny || ['font', 'text', 'conjunct'].includes(tab.type) || masterInfo.masters.length > 0) && <div className="flex items-center gap-3 px-3 h-6 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
-        {tab.type === 'conjunct' ? <span className="truncate">{conjunctShown}</span> : !['font', 'text'].includes(tab.type) ? null : g ? <span className="truncate"><span className="text-gray-800 dark:text-gray-200">{charOf(g) ? `${charOf(g)}  ` : ''}{g.name}</span>{g.unicodes[0] !== undefined && ` · U+${g.unicodes[0].toString(16).toUpperCase().padStart(4, '0')}`} · width {shownAdvance(seen, seen.glyphs[current])}</span> : <span>No glyph open</span>}
+      {statusLine && <div data-status-line className={cn('flex items-center gap-3 px-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums', deskBar ? 'h-7' : 'h-6')}>
+        {deskBar && g ? <span ref={setStatusSlot} className="flex items-center min-w-0" /> : tab.type === 'conjunct' ? <span className="truncate">{conjunctShown}</span> : !['font', 'text'].includes(tab.type) ? null : g ? <span className="truncate"><span className="text-gray-800 dark:text-gray-200">{charOf(g) ? `${charOf(g)}  ` : ''}{g.name}</span>{g.unicodes[0] !== undefined && ` · U+${g.unicodes[0].toString(16).toUpperCase().padStart(4, '0')}`} · width {shownAdvance(seen, seen.glyphs[current])}</span> : <span>No glyph open</span>}
         {pointSel.size > 0 && tab.type === 'text' && <span>{plural(pointSel.size, 'point')} selected</span>}
         {onFontTab && gridSel.size > 1 && <span>{plural(gridSel.size, 'glyph')} selected</span>}
         <span className="flex-1" />

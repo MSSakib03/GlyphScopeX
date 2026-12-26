@@ -1,5 +1,5 @@
 // The small panels that float over the drawing window, as in FontLab: the glyph's name and metrics
-// at the bottom, a solid preview, the variations sliders, the letters a conjunct is built from,
+// at the bottom (in the status line on a desk), the variations sliders, the letters a conjunct is built from,
 // the right-click menu, and what an empty glyph offers to begin with.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -7,45 +7,70 @@ import { createPortal } from 'react-dom';
 import { PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight, Eraser, Shapes, X } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { charOf, hex } from '../fontlab/labUtils';
 import { contoursToPath } from '../fontlab/engine/outline';
 import { mastersOf, interpolateGlyph } from '../fontlab/engine/masters';
 import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
 import { useCharName } from './useCharName';
 import { dialogOpen, useTakesFocus } from './tools';
+import { useLive } from './liveStore';
+import { glyphStatus, spacingPatch } from './glyphStatus';
 
 const box = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 shadow-md backdrop-blur-sm';
 const num = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!mt-0 !py-0.5 w-[3.6rem] text-center' };
 const slim = { className: 'flex items-center gap-0.5 shrink-0', inputClassName: '!mt-0 !py-0.5 !px-0.5 w-[2.6rem] text-center' }; // on a phone, so that the next letter stays inside the bar
 
-/** Name, code point, side bearings and width of the glyph being drawn. */
-export const GlyphWidget = ({ g, advance, lsb, rsb, onSpacing, onStep, upNext, onOpenGlyph, room = 999, low = false }) => {
-  const t = useT();
+/** The step buttons' words: the arrows go through the order of Progress, as "Next" does (glyphStatus.js `stepIn`). */
+const PREV = 'Previous letter'; const NEXT = 'Next letter';
+const big = '[@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10'; // a finger needs 40 px
+
+/**
+ * Name, code point, side bearings and width of the glyph being drawn, as a slim bar at the foot of the canvas: on a phone, a
+ * tablet and in a narrow window. On a desk they are in the status line (`StatusGlyph`).
+ * `busy`: a store that is true while a stroke is drawn: the bar is out of the way then, and back when the hand is lifted.
+ */
+export const GlyphWidget = ({ g, advance, inkBox = null, onSpacing, onStep, upNext, onOpenGlyph, room = 999, low = false, busy = null }) => {
+  const t = useT(); const away = useLive(busy || NEVER);
   const tight = room < 480; const field = tight ? slim : num; const sides = room >= 350;
-  const title = useCharName(g.unicodes[0]) || (g.meta?.conjunct?.text ? `${t('Conjunct')} ${g.meta.conjunct.text}` : g.name);
+  const st = glyphStatus(g, { advance, inkBox, charName: useCharName(g.unicodes[0]) }); const lsb = st.fields.find(f => f.key === 'lsb')?.value ?? null; const rsb = st.fields.find(f => f.key === 'rsb')?.value ?? null;
+  const step = 'shrink-0 w-7 h-7 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white';
   return (
-    <div className={cn(box, low ? 'absolute bottom-1 right-1 z-10 flex items-center gap-1 px-1 h-8' : 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center px-1.5 h-10 max-w-[calc(100%-1rem)]', !low && (tight ? 'gap-1.5' : 'gap-3'))} role="group" aria-label={t('Glyph')}>
-      <button type="button" onClick={() => onStep(-1)} title={`${t('Previous glyph')} (,)`} aria-label={t('Previous glyph')} className="shrink-0 w-7 h-7 -mr-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white">‹</button>
-      <span className={cn('text-xl leading-none text-gray-900 dark:text-white', tight && 'min-w-0 max-w-[3.5rem] whitespace-nowrap overflow-hidden leading-[2rem]')}>{charOf(g) || g.meta?.conjunct?.text || ''}</span>
-      <span className={cn('min-w-0 leading-tight max-sm:hidden', (low || room < 620) && 'hidden')}><span className="block truncate max-w-[11rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{title}</span><span className="block truncate max-w-[11rem] text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{[title !== g.name && g.name, g.unicodes[0] !== undefined && hex(g.unicodes[0])].filter(Boolean).join(' · ') || t('No character')}</span></span>
-      {!low && lsb !== null && sides && <NumberField label="⇤" ariaLabel={t('Left side')} title={t('Left side')} value={lsb} onChange={(v) => onSpacing({ lsb: v, rsb })} {...field} />}
-      {!low && <NumberField label="↔" ariaLabel={t('Width')} title={t('Width')} value={advance ?? g.advance} min={0} onChange={(v) => onSpacing({ advance: v })} {...field} />}
-      {!low && rsb !== null && sides && <NumberField label="⇥" ariaLabel={t('Right side')} title={t('Right side')} value={rsb} onChange={(v) => onSpacing({ lsb, rsb: v })} {...field} />}
-      <button type="button" onClick={() => onStep(1)} title={`${t('Next glyph')} (.)`} aria-label={t('Next glyph')} className="shrink-0 w-7 h-7 -ml-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white">›</button>
-      {!low && upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-7 px-2.5 max-sm:px-2 sm:-mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none">{upNext.ch}</span><ArrowRight size={12} /></button>}
+    <div className={cn(box, 'transition-opacity duration-150', away && 'opacity-0 pointer-events-none', low ? 'absolute bottom-1 right-1 z-10 flex items-center gap-1 px-1 h-8' : 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center px-1.5 h-10 [@media(pointer:coarse)]:h-11 max-w-[calc(100%-1rem)]', !low && (tight ? 'gap-1.5' : 'gap-3'))} role="group" aria-label={t('Glyph')} data-glyph-bar="float">
+      <button type="button" onClick={() => onStep(-1)} title={`${t(PREV)} (,)`} aria-label={t('Previous glyph')} className={cn(step, '-mr-1.5', !low && big)}>‹</button>
+      <span className={cn('text-xl leading-none text-gray-900 dark:text-white', tight && 'min-w-0 max-w-[3.5rem] whitespace-nowrap overflow-hidden leading-[2rem]')}>{st.char}</span>
+      <span className={cn('min-w-0 leading-tight max-sm:hidden', (low || room < 620) && 'hidden')}><span className="block truncate max-w-[11rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{st.title}</span><span className="block truncate max-w-[11rem] text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{t(st.sub)}</span></span>
+      {!low && st.fields.filter(f => f.key === 'advance' || sides).map(f => <NumberField key={f.key} label={f.sign} ariaLabel={t(f.label)} title={t(f.label)} value={f.value} min={f.min} onChange={(v) => onSpacing(spacingPatch(f.key, v, { lsb, rsb }))} {...field} />)}
+      {!(upNext?.step && !low) && <button type="button" onClick={() => onStep(1)} title={`${t(NEXT)} (.)`} aria-label={t('Next glyph')} className={cn(step, '-ml-1.5', !low && big)}>›</button>}
+      {!low && upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-7 [@media(pointer:coarse)]:h-9 px-2.5 max-sm:px-2 sm:-mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none">{upNext.ch}</span><ArrowRight size={12} /></button>}
     </div>
   );
 };
+const NEVER = { get: () => false, subscribe: () => () => {} };
 
-/** The glyph as it will print, small and solid, with the size of its ink. */
-export const MiniPreview = ({ path, bounds, frame, advance }) => {
-  const h = frame.top - frame.bottom; const w = Math.max(advance, h * 0.7);
+const inLine = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!mt-0 !py-0 !px-1 h-5 w-[3.4rem] text-center !text-[11px] !rounded' };
+/**
+ * The same on a desk, as part of the status line at the foot of the window, so that nothing floats on the letter: the glyph small and
+ * solid (larger when pointed at), its names and code, the three fields of its sides to type in, the size of its ink, the steps.
+ */
+export const StatusGlyph = ({ g, advance, inkBox = null, onSpacing, onStep, upNext, onOpenGlyph, path = '', frame = null }) => {
+  const t = useT();
+  const st = glyphStatus(g, { advance, inkBox, charName: useCharName(g.unicodes[0]) }); const lsb = st.fields.find(f => f.key === 'lsb')?.value ?? null; const rsb = st.fields.find(f => f.key === 'rsb')?.value ?? null;
+  const h = frame ? frame.top - frame.bottom : 1000; const w = Math.max(g.advance, h * 0.7); const view = frame ? `${g.advance / 2 - w / 2} ${-frame.top} ${w} ${h}` : '0 0 1 1';
+  const step = 'shrink-0 w-5 h-5 rounded text-[13px] leading-none text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white';
   return (
-    <div className={cn(box, 'absolute bottom-2 left-7 z-10 w-24 p-1 pointer-events-none max-lg:hidden')} aria-hidden="true">
-      <svg viewBox={`${advance / 2 - w / 2} ${-frame.top} ${w} ${h}`} className="w-full h-16 text-gray-950 dark:text-white"><path d={path} transform="scale(1,-1)" fill="currentColor" /></svg>
-      {bounds && <span className="block text-center text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{Math.round(bounds.xMax - bounds.xMin)} × {Math.round(bounds.yMax - bounds.yMin)}</span>}
-    </div>
+    <span className="flex items-center gap-2 min-w-0" role="group" aria-label={t('Glyph')} data-glyph-bar="status">
+      <button type="button" onClick={() => onStep(-1)} title={`${t(PREV)} (,)`} aria-label={t('Previous glyph')} className={step}>‹</button>
+      {inkBox && frame && <span className="group/thumb relative shrink-0 flex items-center" aria-hidden="true">
+        <svg viewBox={view} className="w-5 h-5 rounded-sm bg-gray-100 dark:bg-gray-800 text-gray-950 dark:text-white"><path d={path} transform="scale(1,-1)" fill="currentColor" /></svg>
+        <span className={cn(box, 'hidden group-hover/thumb:block absolute bottom-7 left-0 z-40 w-28 p-1 pointer-events-none')}><svg viewBox={view} className="w-full h-20 text-gray-950 dark:text-white"><path d={path} transform="scale(1,-1)" fill="currentColor" /></svg><span className="block text-center text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{st.ink}</span></span>
+      </span>}
+      <span className="shrink-0 text-[14px] leading-none text-gray-900 dark:text-white">{st.char}</span>
+      <span className="min-w-0 truncate"><span className="font-medium text-gray-800 dark:text-gray-200">{st.title}</span><span className="max-[1180px]:hidden"> · {t(st.sub)}</span></span>
+      {st.fields.map(f => <NumberField key={f.key} label={f.sign} ariaLabel={t(f.label)} title={t(f.label)} value={f.value} min={f.min} onChange={(v) => onSpacing(spacingPatch(f.key, v, { lsb, rsb }))} {...inLine} />)}
+      {st.ink && <span className="shrink-0 max-2xl:hidden" title={t('The size of the ink: width × height')}>{t('ink')} {st.ink}</span>}
+      {!upNext?.step && <button type="button" onClick={() => onStep(1)} title={`${t(NEXT)} (.)`} aria-label={t('Next glyph')} className={step}>›</button>}
+      {upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-5 px-2 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-medium whitespace-nowrap">{t('Next')} <span className="text-[13px] leading-none">{upNext.ch}</span><ArrowRight size={11} /></button>}
+    </span>
   );
 };
 
