@@ -48,7 +48,7 @@ import { hasMasters } from '../fontlab/engine/masters';
 import Rulers from './Rulers';
 import { CanvasRulers, Loupe, MirrorAxis, Note, RulerChip, RulerSign } from './CanvasAids';
 import { pushTextHistory, sourceOf, setSource } from '../fontlab/engine/source';
-import { pairInOrder, parseEditText, layoutEditText, plainText, TEXT_PRESETS } from '../editor/textLine';
+import { pairInOrder, parseEditText, layoutEditText, plainText, presetsFor } from '../editor/textLine';
 import { glyphPath, verticalFrame, charOf } from '../fontlab/labUtils';
 import { inkSpans, stemAt, explicitContours, moveEdges, setStemWidth, commonStems, nextStem, thicknessMap, thicknessHue } from '../fontlab/engine/stems';
 import { autoPair } from '../fontlab/engine/autoSides';
@@ -394,7 +394,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     return { x0: Math.min(...all.map(b => b.xMin)) - pad, x1: Math.max(...all.map(b => b.xMax)) + pad, y0: Math.min(...all.map(b => b.yMin)) - pad, y1: Math.max(...all.map(b => b.yMax)) + pad, side: !ink && !pic && ['points', 'select'].includes(tool) ? 290 : ink && hasMasters(base) ? 240 : 0 };
   }, [alone, current, tab.fitAt, project.upm]); // eslint-disable-line react-hooks/exhaustive-deps
   // the middle of the letter at hand when the line is fitted
-  const midAt = useMemo(() => (act ? act.x + act.advance / 2 : 0), [mode, tab.fitAt, tab.text, size.w]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a line written from the right begins at the right: with no letter at hand that end is kept in the window
+  const fromRight = /^[^\p{L}]*[\u0590-\u08FF\uFB1D-\uFEFC]/u.test(tab.text || '');
+  const midAt = useMemo(() => (act ? act.x + act.advance / 2 : fromRight ? 1e9 : 0), [mode, tab.fitAt, tab.text, size.w]); // eslint-disable-line react-hooks/exhaustive-deps
   const fitView = useCallback(() => {
     if (fitBox) {
       // beside the panel at the right (how to begin, or the variations), when there is room
@@ -407,10 +409,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const [above, below] = mode === 'draw' ? [roomAbove, roomBelow] : low ? [10, 30] : [30, 40];
     const high = (size.h - above - below) / height;
     // a long line is not shrunk until nobody can read it: it runs on past the window, with the letter at hand in the middle
-    const s = Math.max(0.01, Math.min(Math.max((size.w - 130) / width, Math.min(high, (size.w - 130) / (project.upm * 4.5))), high, 1.2));
+    const s = Math.max(0.01, Math.min(Math.max((size.w - 130) / width, Math.min(high, (size.w - 130) / (project.upm * (tab.fitWhole ? 14 : 4.5)))), high, 1.2)); // (a line the user wrote or chose is fitted whole up to fourteen ems; the line a font begins with stays large)
     const over = width * s > size.w - 80;
     return { s, ox: over ? Math.min(40, Math.max(size.w - 40 - width * s, size.w / 2 - midAt * s)) : Math.max(40, (size.w - width * s) / 2), oy: above + frame.top * s + Math.max(0, (size.h - above - below - height * s) / 2) };
-  }, [project.upm, layout, lineGap, baseLayout.lines, size, frame.top, mode, fitBox, midAt, roomAbove, roomBelow, low]);
+  }, [project.upm, layout, lineGap, baseLayout.lines, size, frame.top, mode, fitBox, midAt, roomAbove, roomBelow, low, tab.fitWhole]);
   const fitNow = () => setTab({ view: null, fitAt: Date.now() });
   // The fit is worked out when a letter is opened, when Fit is asked for, and when the window or the line of text
   // changes. Then it holds: what is drawn (ink past the width, a letter grown wider, the first stroke in an empty one)
@@ -1671,7 +1673,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   }); // (it looks each time, for the pair is known once the line is set)
   // a line just typed without the open glyph in it: its first letter is the one at hand
   const pickFirst = useRef(false); const [inLine, setInLine] = useState(false);
-  useEffect(() => { if (!pickFirst.current) return; pickFirst.current = false; const at = activeIdx < 0 ? layout.findIndex(it => it.gid > 0) : -1; if (at >= 0) selectItem(at); }, [tab.text]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!pickFirst.current) return; pickFirst.current = false; const at = activeIdx < 0 ? (fromRight ? layout.findLastIndex(it => it.gid > 0) : layout.findIndex(it => it.gid > 0)) : -1; /* the first letter of a line from the right stands last */ if (at >= 0) selectItem(at); }, [tab.text]); // eslint-disable-line react-hooks/exhaustive-deps
   // The pair as the font stores it: in reading order, so in right-to-left text (clusters going
   // down from left to right) the glyph on the right comes first
   const pairAt = (idx) => {
@@ -1938,7 +1940,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         <Type size={14} className="text-gray-500 dark:text-gray-400 ml-1 hidden sm:block" />
         <input
           ref={textRef} dir="auto" value={textDraft} onChange={(e) => setTextDraft(e.target.value)} aria-label="Text to edit in" title={tr(LINE_HELP)} aria-describedby="line-help" onFocus={() => setInLine(true)}
-          onBlur={() => { setInLine(false); if (unsaid.current) { unsaid.current = false; if (tab.showText) setTab({ showText: false }); return; } if (tab.showText) setTab({ showText: false }); if (textDraft !== tab.text) { setTab({ text: textDraft, activeIdx: undefined }); apply(p => pushTextHistory(p, textDraft), 'Remembered the text', { record: false }); } }}
+          onBlur={() => { setInLine(false); if (unsaid.current) { unsaid.current = false; if (tab.showText) setTab({ showText: false }); return; } if (tab.showText) setTab({ showText: false }); if (textDraft !== tab.text) { setTab({ text: textDraft, activeIdx: undefined, view: null, fitWhole: true }); apply(p => pushTextHistory(p, textDraft), 'Remembered the text', { record: false }); } }}
           onKeyDown={(e) => { // the drawing takes the keyboard back: Tab goes on through the line
             if (e.nativeEvent.isComposing) return;
             if (e.key === 'Enter') { e.preventDefault(); pickFirst.current = textDraft !== tab.text; svgRef.current?.focus({ preventScroll: true }); }
@@ -1947,9 +1949,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           placeholder={tr(LINE_HELP)}
           className={cn(fieldCls, 'flex-1 min-w-[6rem] font-normal text-sm py-1')}
         />
-        <select aria-label="Text presets" value="" onChange={(e) => { if (e.target.value) { const t = e.target.value; setTab({ text: t, activeIdx: undefined }); } }} className={cn(fieldCls, 'w-28 py-1 max-sm:hidden')}>
+        <select aria-label="Text presets" value="" onChange={(e) => { if (e.target.value) { const t = e.target.value; setTab({ text: t, activeIdx: undefined, view: null, fitWhole: true }); } }} className={cn(fieldCls, 'w-28 py-1 max-sm:hidden')}>
           <option value="">{tr('Presets…')}</option>
-          {TEXT_PRESETS.map(pr => <option key={pr.label} value={pr.text}>{pr.label}</option>)}
+          {presetsFor(project).map(pr => <option key={pr.label} value={pr.text}>{pr.label}</option>)}
           {(sourceOf(project).textHistory || []).slice(0, 8).map(t => <option key={`h:${t}`} value={t}>Recent: {t.slice(0, 30)}</option>)}
         </select>
         <input value={tab.features || ''} onChange={(e) => setTab({ features: e.target.value })} placeholder="Features: ss01 -liga" aria-label="OpenType features" className={cn(fieldCls, 'w-36 py-1 hidden 2xl:block')} />

@@ -86,7 +86,7 @@ export const setCurrentIn = (ui, gid) => {
 
 // --- kept on this device, for each project ----------------------------------------------------------------
 
-const KEPT = ['id', 'type', 'text', 'mode', 'glyphWindow', 'gid', 'pinned', 'used', 'lent', 'features', 'vertical', 'page', 'group', 'script', 'showText'];
+const KEPT = ['id', 'type', 'text', 'mode', 'glyphWindow', 'gid', 'pinned', 'used', 'lent', 'features', 'vertical', 'page', 'group', 'script', 'showText', 'fitWhole'];
 const round = (v) => Math.round(v * 1000) / 1000;
 /**
  * What is written down of the open tabs, so that they are there again after a reload: which tabs, their lines of text,

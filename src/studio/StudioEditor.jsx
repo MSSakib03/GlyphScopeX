@@ -27,12 +27,13 @@ import { hasMasters, mastersOf, masterAsProject, masterProjects } from '../fontl
 import { buildableCharacters, buildFromRecipe, detectComposites, toComponents, waitingAccents } from '../fontlab/engine/recipes';
 import { useT } from '../fontlab/i18n';
 import { SCRIPT_BY_ID, mainScriptOf, spacingText } from '../fontlab/engine/scripts';
-import { scriptOfGroup } from './scriptTools';
+import { scriptOfGroup, commandOffered, pictureNameFor } from './scriptTools';
+import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { blockByName } from '../fontlab/engine/unicodeBlocks';
 import { useCompiledFont, verticalFrame, charOf } from '../fontlab/labUtils';
 import { getPref, setPref } from '../fontlab/labPrefs';
 import { guideUrl } from '../utils/nav';
-import { clusterScriptsOf, copiedForms } from '../fontlab/engine/conjuncts';
+import { clusterScriptsOf } from '../fontlab/engine/conjuncts';
 import { conjunctGlyph } from '../fontlab/engine/conjunctBuilder';
 import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
 import { AIDS, nextTidy, readAids } from '../fontlab/engine/aids';
@@ -623,7 +624,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       } },
       { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (g ? true : noGlyph), run: () => apply((p) => { const cs = resolveContours(master && tab.type === 'text' ? masterAsProject(p, master) : p, current); return onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? setContoursOfLayer(x, sk.id, cs, { open: [] }) : addLayer(x, { kind: 'sketch', contours: cs }); }); }, 'Copied to the background') }, // (the first sketch layer is the background)
       { id: 'place-image', label: 'Place a picture to trace…', hint: 'A scan, photo or sketch behind the glyph (or drop or paste it)', when: () => (g ? true : noGlyph), run: () => openPictures([], current) },
-      { id: 'pictures', label: 'Letters from pictures…', keys: 'Alt+U', hint: 'Photos of letters drawn on paper, one in each; named ক.jpg they find their glyphs', run: () => openPictures([]) },
+      { id: 'pictures', label: 'Letters from pictures…', keys: 'Alt+U', hint: `Photos of letters drawn on paper, one in each; named ${pictureNameFor(project)} they find their glyphs`, run: () => openPictures([]) },
       { id: 'conjuncts', label: 'Build conjuncts from letters…', keys: 'Alt+J', hint: 'Both letters on screen: place, resize and cut them', when: () => (hasClusters ? true : 'No letters that join through a virama'), run: () => openConjunct(g?.meta?.conjunct?.text) },
       { id: 'trace-image', label: 'Trace the picture', hint: 'Its dark parts become contours', when: () => (pictureInHand(g, picPick)?.src ? true : 'Place a picture first'), run: () => tracePictureNow() },
       { id: 'actions', label: 'Actions and effects…', keys: 'Ctrl+Shift+A', hint: 'Bolder, lighter, slant, round corners, stroke… on many glyphs at once', run: () => setDialog('actions') },
@@ -754,7 +755,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'shortcuts', label: 'Keyboard shortcuts', keys: '?', run: () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true })), noRepeat: true },
       { id: 'guides', label: 'Guides: how to do things, step by step', hint: 'Opens in a new tab', run: () => window.open(guideUrl(), '_blank', 'noopener'), noRepeat: true },
     ]);
-    return C;
+    return C.filter(c => !c.id || commandOffered(project, c.id)); // a command made for one script is listed in fonts that have it
   }, [project, doc, current, pointSel, gridSel, calmTab, calmUi, lastId, onFontTab, g, mapShown, shown, master, full, problemsOpen, darkMode, low, narrow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runnable = commands.filter(c => !c.sep && !c.heading);
@@ -815,6 +816,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const tabLabel = (t) => {
     if (t.type === 'text' && t.glyphWindow) { const own = project.glyphs[t.gid ?? current]; return own && !own.removed ? shownName(own) : tr('Glyph'); }
     if (t.type === 'text') {
+      if (t.text === defaultText(project)) return tr('Spacing line'); // the line every font begins with has a name; a text of the user's own is its own title
       const s = (t.text || '').replace(/\/\?/g, () => (g ? (g.unicodes[0] !== undefined ? String.fromCodePoint(g.unicodes[0]) : shownName(g)) : '·'));
       return cut(s, 14) || 'Text';
     }
@@ -904,7 +906,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const tally = useMemo(() => {
     const live = project.glyphs.filter((x, i) => !x.removed && (!madeHere || !(i === 0 || isBlank(x, project)))); // the Studio makes .notdef, spaces and the dotted circle itself
     // (a reph that is still a small র is not drawn yet: Progress lists it)
-    return madeHere ? `${(live.filter(x => hasDrawing(project, x)).length - copiedForms(project).length).toLocaleString()} of ${plural(live.length, 'glyph')} drawn` : (() => { const n = live.filter(x => x.edited).length; return `${plural(live.length, 'glyph')}${n ? ` · ${n} changed` : ''}`; })();
+    return madeHere ? drawnText(countDrawn(project)) : (() => { const n = live.filter(x => x.edited).length; return `${plural(live.length, 'glyph')}${n ? ` · ${n} changed` : ''}`; })();
   }, [project, madeHere]);
   // What the menus, the toolbar, the map, the preview and the inspector are given stays the same from one drawing of the window
   // to the next (`steady`: functions that call the newest of their name), so each is drawn again only for what it shows
@@ -1053,7 +1055,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} trace={pictures.trace || null} main={project} master={tab.type === 'text' ? master : null} hand={layerPick} tab={tab} onClose={() => setPictures(null)}
           onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi({ tool: traced ? 'points' : 'image' }); openGlyph(gid); }} />
       )}
-      {dialog === 'export' && <ExportDialog doc={doc} issues={issues} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
+      {dialog === 'export' && <ExportDialog doc={doc} issues={issues} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
     </div>
   );
 };
