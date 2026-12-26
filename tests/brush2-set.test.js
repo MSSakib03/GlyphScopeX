@@ -73,7 +73,9 @@ describe('every brush of the set on every line', () => {
   it('needs few points for plain strokes', () => {
     const n = (id, name) => pointsIn(contours(paint(brushById(id), name)));
     // a flat edge on a straight line: its four corners, or six where the line's ends show both ends of the edge
-    ['kufic', 'technical', 'ribbon', 'stencil'].forEach((id) => { expect(n(id, 'stem')).toBe(4); expect(n(id, 'bar')).toBe(4); });
+    ['kufic', 'technical', 'ribbon'].forEach((id) => { expect(n(id, 'stem')).toBe(4); expect(n(id, 'bar')).toBe(4); });
+    // (a stencil's stem is two such pieces with a bridge between them: tests/extras-stencil.test.js)
+    expect(n('stencil', 'stem')).toBe(8); expect(n('stencil', 'bar')).toBe(8);
     ['bangla-reed', 'deva-reed', 'broad', 'italic', 'uncial', 'blackletter'].forEach((id) => { expect(n(id, 'stem')).toBe(6); expect(n(id, 'bar')).toBe(6); });
     expect(n('round', 'stem')).toBeLessThanOrEqual(14); expect(n('round', 'circle')).toBeLessThanOrEqual(24);
     expect(n('marker', 'stem')).toBeLessThanOrEqual(16); expect(n('ruling', 'stem')).toBeLessThanOrEqual(22); expect(n('brush', 'stem')).toBeLessThanOrEqual(28);
@@ -214,7 +216,7 @@ describe('a line that ends where it began', () => {
 
   it('leaves no slit where two straight ends meet', () => {
     // the flare pen, the technical pen, the ribbon: their ends are cut straight, and on a closed line they lie on each other
-    ['flare', 'technical', 'ribbon', 'stencil', 'kufic'].forEach((id) => {
+    ['flare', 'technical', 'ribbon', 'kufic'].forEach((id) => {
       [60, 80, 140].forEach((size) => {
         const cs = contours(paint(brushById(id), 'circle', size));
         expect(cs.length, `${id} ${size}`).toBe(2);

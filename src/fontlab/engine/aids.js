@@ -28,11 +28,12 @@ export const withHandOf = (pts, raw) => {
 /**
  * The line to paint for the points of a hand. The first that answers wins: a ruler that lies there, a
  * straight line asked for (Shift, or steps of 15°), a tidy shape once the hand is lifted, `plain` (the brush's own ways).
- * @param {{ aids: object, rulers?: object[], reach?: number, width?: number, caught?: object, angles?: number[], shift?: boolean, lifted?: boolean, plain: Function }} o
+ * @param {{ aids: object, rulers?: object[], reach?: number, width?: number, caught?: object, angles?: number[], shift?: boolean, lifted?: boolean, plain: Function, hold?: object }} o
  * @returns {{ pts: object[], straight: boolean, on?: object, tidy?: object }}
  */
-export const lineFor = (pts, { aids, rulers = [], reach = 14, width = 0, caught = {}, angles = [], shift = false, lifted = false, plain }) => {
-  if (aids.rulers && rulers.length) { const got = pullOnto(rulers, pts, { reach, side: aids.side, width }); if (got.touched) return { straight: true, pts: got.pts, on: got.on }; }
+export const lineFor = (pts, { aids, rulers = [], reach = 14, width = 0, caught = {}, angles = [], shift = false, lifted = false, plain, hold = null }) => {
+  // (`hold`: a firmer hold of the ruler, as rulers.js `rulerHold` gives it; it brings a reach of its own)
+  if (aids.rulers && rulers.length) { const got = pullOnto(rulers, pts, { reach, ...(hold || {}), side: aids.side, width }); if (got.touched) return { straight: true, pts: got.pts, on: got.on }; }
   if (aids.steps && !shift && pts.length > 1) return { straight: true, pts: [pts[0], { ...pts[pts.length - 1], ...stepAngle(pts[0], pts[pts.length - 1], { angles }) }] };
   if (!shift && lifted && aids.tidy !== 'off') { const tidy = tidyLine(pts, { mode: aids.tidy, width, ...caught }); if (tidy) return { straight: true, pts: withHandOf(tidy.pts, pts), tidy }; }
   return plain(pts, shift, aids.tidy === 'off');

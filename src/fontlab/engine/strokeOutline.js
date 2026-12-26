@@ -20,7 +20,7 @@
 // Angles: anticlockwise from the baseline, y up (see nib.js). Contours come back clockwise, as
 // TrueType wants outer contours.
 
-import { fitRun, fitOne, sharpTurns, densify, steady } from './curveFit';
+import { fitRun, fitOne, cornersIn, densify, steady } from './curveFit';
 import { nibShape, tineShapes, supportOf, edgeBetween, nibOutline, hullOf, nibThickness } from './nib';
 import { movesAlong, endMoves, endLengths } from './nibMoves';
 import { nibAt, cleanNibs } from './strokeWidths';
@@ -60,7 +60,7 @@ const extremesIn = (run, least) => {
 export const fitSkeleton = (line, tolerance = 1.5) => {
   const given = line.filter((p, i) => i === 0 || dist(p, line[i - 1]) > 1e-6); if (given.length < 2) return [];
   const pts = densify(given, Math.max(4, tolerance * 4), false);
-  const cuts = [0, ...sharpTurns(pts, Math.max(6, tolerance * 5)), pts.length - 1]; const out = [];
+  const cuts = [0, ...cornersIn(pts, Math.max(6, tolerance * 5)), pts.length - 1]; const out = []; // (sharp turns, and places the hand marked as corners)
   for (let k = 0; k + 1 < cuts.length; k++) {
     const run = pts.slice(cuts[k], cuts[k + 1] + 1); const m = run.length - 1; if (m < 1) continue;
     if (straight(run, tolerance)) { out.push([run[0], run[m]]); continue; }
@@ -928,6 +928,20 @@ export const stampSpans = (total, size, stamp, gap, round = false) => {
   if (n === 1) return [[0, total]];
   const room = (total - n * D) / (n - 1); return Array.from({ length: n }, (_, i) => [i * (D + room), i * (D + room) + D]);
 };
+/**
+ * A stencil's line: whole pieces with a bridge between each two (a narrow gap cut straight across the stroke, where the
+ * sheet holds together). The bridges keep their width and the pieces share what is left, so a line always begins and
+ * ends in ink; one too short for two fair pieces has no bridge.
+ * @param every   how long a piece is meant to be, in brush sizes
+ * @param bridge  how wide a bridge is, in brush sizes
+ * @param round   the line ends where it began: at least two bridges, one of them where the ends meet (no seam is left there)
+ */
+export const bridgeSpans = (total, size, every, bridge, round = false) => {
+  const G = bridge * size; const E = Math.max(0.5, every) * size; if (!(G > 0) || !(total > 0)) return [[0, total]];
+  if (round) { const n = Math.max(2, Math.round(total / (E + G))); const piece = total / n - G; if (piece < size) return [[0, total]]; return Array.from({ length: n }, (_, i) => [(total * i) / n + G / 2, (total * (i + 1)) / n - G / 2]); }
+  let n = Math.max(1, Math.round((total + G) / (E + G))); while (n > 1 && (total - (n - 1) * G) / n < size) n--;
+  const piece = (total - (n - 1) * G) / n; return Array.from({ length: n }, (_, i) => [i * (piece + G), i * (piece + G) + piece]);
+};
 /** The part of a line between two distances along it. */
 const cutLine = (line, from, to) => {
   const out = []; let s = 0;
@@ -952,6 +966,13 @@ const strokeParts = (line, size, rec, opts) => {
   });
   return parts;
 };
+
+// A stencil's bridges. `bridges` of a brush is 0–1; at 1 a bridge is 0.6 of the stroke's width, so the Stencil brush
+// (0.5) has bridges of 0.3: stencil faces cut them between a quarter and a third of the stem, narrower ones tear in a
+// real sheet and wider ones read as a dashed line. A piece between two bridges is about 3.5 widths long (`bridgeEvery`
+// of a brush changes it): a stem of a letter drawn at the usual sizes gets one bridge or two, a bowl two to four.
+export const BRIDGE_WIDTH = 0.6;
+export const BRIDGE_EVERY = 3.5;
 
 /** Whether a line is a headline: straight and level. */
 const isLevel = (line) => { const a = line[0]; const b = line[line.length - 1]; const dx = Math.abs(b.x - a.x); return dx > 1 && Math.abs(b.y - a.y) < dx * 0.05 && straight(line, Math.max(1.5, dx * 0.02)); };
@@ -990,6 +1011,22 @@ export const paintNib = (points, size, rec, { raw = points, steadyBy = 0, tolera
       parts.push(...strokeParts(piece, wide, one, { ...opts, raw: piece, nibs: null }));
     });
     return { parts, overlap: tines.length > 1 };
+  }
+  if (rec.bridges > 0) {
+    const ring = got.line.length > 3 && got.total > wide * 3 && dist(got.line[0], got.line[got.line.length - 1]) < 1;
+    const spans = bridgeSpans(got.total, wide, rec.bridgeEvery ?? BRIDGE_EVERY, rec.bridges * BRIDGE_WIDTH, ring);
+    if (spans.length > 1) {
+      const parts = []; const FLAT = { kind: 'flat' };
+      spans.forEach(([from, to], i) => {
+        // the cut at a bridge is straight across; the two ends of the stroke keep the brush's own ends
+        const one = { ...rec, bridges: 0, ends: { entry: i === 0 && !ring ? rec.ends.entry : FLAT, exit: i === spans.length - 1 && !ring ? rec.ends.exit : FLAT } }; Object.defineProperty(one, 'nibKey', { value: rec.nibKey, enumerable: false });
+        const piece = cutLine(got.line, from, to); if (piece.length < 2) return;
+        // what was set by hand along the stroke, said again for this piece of it
+        const own = opts.nibs?.length ? [0, ...opts.nibs.map(o => (o.at * got.total - from) / (to - from)).filter(t => t > 0 && t < 1), 1].map(t => ({ ...nibAt(opts.nibs, (from + t * (to - from)) / got.total, {}), at: t })).filter(o => Object.keys(o).length > 1) : null;
+        parts.push(...strokeParts(piece, wide, one, { ...opts, raw: piece, nibs: own?.length ? own : null }));
+      });
+      return { parts, overlap: tines.length > 1 };
+    }
   }
   const parts = strokeParts(line, wide, rec, opts);
   if (rec.hollow > 0 && parts.length === 1 && parts[0].contours?.length) {
@@ -1040,7 +1077,7 @@ export const nibRing = (rec, size, turn = null) => {
  * than its ends reach must not change any more. Not so where the pace or the share of the whole
  * stroke is read, for a rough edge, parted hairs, a broken or hollow line and a headline's own weight.
  */
-export const growsByPieces = (rec) => !rec.rough && !rec.hairs && rec.stamp == null && !rec.hollow && !rec.matra && !rec.motif
+export const growsByPieces = (rec) => !rec.rough && !rec.hairs && rec.stamp == null && !rec.bridges && !rec.hollow && !rec.matra && !rec.motif
   && !rec.moves.some(m => ['speed', 'part', 'done', 'left'].includes(m.from) || (m.from === 'pressure' && m.synth))
   && (rec.follow >= 1 || rec.nib.shape === 'ellipse' || (rec.nib.shape === 'rect' && !rec.nib.pinch && !rec.nib.slant));
 /** How far along the line a change of the hand is felt in the nib, in brush sizes. */

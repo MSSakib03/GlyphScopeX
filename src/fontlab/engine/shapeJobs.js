@@ -8,6 +8,7 @@ import { combine, loadPathOps, removeOverlaps } from './pathops';
 import { fitLine, fitLoop, refit } from './curveFit';
 import { fitFreehand } from './drawTools';
 import { erasePatch } from './eraser';
+import { paintAddPatch } from './paintAdd';
 
 // glyphs a pattern brush is made of come as data: { name: contours }
 const named = (shapes) => (shapes ? (name) => shapes[name] || [] : null);
@@ -17,8 +18,13 @@ const named = (shapes) => (shapes ? (name) => shapes[name] || [] : null);
  *         packs: the arguments that are contours, gives: what the result is ('contours' | 'patch') }
  */
 export const JOBS = {
-  /** A brush stroke as an outline. args: { points, size, brush, raw?, steadyBy?, tolerance?, shapes? } → contours */
-  paintStroke: { tools: true, gives: 'contours', run: ({ points, size, brush, raw, steadyBy = 0, tolerance = 1.5, nibs = null, shapes = null }) => paintStroke(points, size, brush, { raw, steadyBy, tolerance, nibs /* the nib set by hand along the line (strokeWidths.js) */, shapeOf: named(shapes) }) },
+  /** A brush stroke as an outline. args: { points, size, brush, raw?, steadyBy?, tolerance?, shapes?, nibs? } → contours */
+  paintStroke: { tools: true, gives: 'contours', run: ({ points, size, brush, raw, steadyBy = 0, tolerance = 1.5, shapes = null, nibs = null }) => paintStroke(points, size, brush, { raw, steadyBy, tolerance, shapeOf: named(shapes), ...(nibs ? { nibs } : {}) }) },
+  /**
+   * "Paint to add": a brush stroke joined with what it touches (paintAdd.js). args: { contours, stroke? } and, without `stroke`, what
+   * `paintStroke` takes → patch { changed, order, made, joined, inside, stroke }, put in with eraser.js `applyErasePatch`. `stroke` in the answer: the stroke's own outline.
+   */
+  paintAdd: { tools: true, packs: ['contours', 'stroke'], gives: 'patch', run: ({ contours, stroke = null, ...args }) => { const own = stroke || JOBS.paintStroke.run(args); return { ...paintAddPatch(contours, own), stroke: own }; } },
   /** args: { contours } → contours */
   removeOverlaps: { tools: true, packs: ['contours'], gives: 'contours', run: ({ contours }) => removeOverlaps(contours) },
   /** args: { a, b, op: 'union' | 'difference' | 'intersect' | 'xor' } → contours */
@@ -93,7 +99,7 @@ export const wireArgs = (job, args, from = PACK_FROM) => {
 export const wireResult = (job, result, from = PACK_FROM) => {
   const gives = JOBS[job]?.gives; const transfer = [];
   if (gives === 'contours') return { data: pack(result, from, transfer), transfer };
-  if (gives === 'patch' && result?.made) return { data: { ...result, made: pack(result.made, from, transfer) }, transfer };
+  if (gives === 'patch' && result?.made) return { data: { ...result, made: pack(result.made, from, transfer), ...(isContours(result.stroke) ? { stroke: pack(result.stroke, from, transfer) } : {}) }, transfer };
   return { data: result, transfer };
 };
 /** What was sent, as it was before. */

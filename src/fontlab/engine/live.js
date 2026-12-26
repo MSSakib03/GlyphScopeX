@@ -19,6 +19,7 @@ import { simplifyLine, simplifyLoop } from './drawTools';
 import { correctDirections, exactBounds } from './outline';
 import { inkSpans } from './stems';
 import { ENDS, putEnds } from './stemEnds';
+import { joinNibs } from './strokeWidths';
 
 const r = Math.round;
 let seq = 0;
@@ -63,17 +64,18 @@ export const pieceNow = ({ item, dx, dy }) => {
 // --- strokes -----------------------------------------------------------------------------------------
 
 const one = (v) => Math.round(v * 10) / 10;
-/** A hand's line with only the places that matter, small enough to keep: [x, y, pressure, ms, turn]. */
+/** A hand's line with only the places that matter, small enough to keep: [x, y, pressure, ms, turn, corner]. `corner` (1) only where the hand planted one (pauseCorners.js). */
 export const packLine = (pts, tol = 0.6) => {
   // pressure counts as a third direction, so a place where it changes is kept
   const keep = new Set(simplifyLine(pts.map((p, i) => ({ ...p, i })), tol).map(p => p.i));
   if (pts.some(p => p.p != null)) { let last = pts[0].p; pts.forEach((p, i) => { if (Math.abs((p.p ?? 0) - (last ?? 0)) > 0.04) { keep.add(i); last = p.p; } }); }
   if (pts.some(p => p.t)) pts.forEach((_, i) => { if (i % 6 === 0) keep.add(i); });
+  pts.forEach((p, i) => { if (p.corner === true) keep.add(i); });
   const t0 = pts[0].t || 0; const timed = pts.some(p => p.t);
   // only what is unknown is left off the end: a pressure or turn of 0 is said
-  return pts.filter((_, i) => keep.has(i)).map(p => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, timed ? r((p.t || t0) - t0) : null, p.turn == null ? null : r(p.turn)]; while (a.length > 2 && a[a.length - 1] === null) a.pop(); return a; });
+  return pts.filter((_, i) => keep.has(i)).map(p => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, timed ? r((p.t || t0) - t0) : null, p.turn == null ? null : r(p.turn), p.corner === true ? 1 : null]; while (a.length > 2 && a[a.length - 1] === null) a.pop(); return a; });
 };
-export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null]) => ({ x, y, t: t || 0, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}) }));
+export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null, corner = null]) => ({ x, y, t: t || 0, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}), ...(corner ? { corner: true } : {}) }));
 
 /** A stroke to be painted and kept. PathKit must have loaded for `drawPiece`. `exact`: a line made by a ruler or a true shape, kept to a tenth of a unit. */
 export const strokePiece = ({ line, raw, size, brush, steadyBy = 0, tolerance = 1.5, exact = false }) => {
@@ -146,9 +148,22 @@ export const shapesOf = (p) => (name) => glyphNamed(p, name)?.contours || [];
 /** Which glyphs a piece is made from. */
 const madeFrom = (it) => (it.kind === 'part' ? [it.part] : it.kind === 'ends' ? it.ends.map(e => e.end).filter(e => e.startsWith('glyph:')).map(e => e.slice(6)) : it.brush?.motif?.startsWith('glyph:') ? [it.brush.motif.slice(6)] : []);
 
-/** The contours of a piece. Strokes need PathKit. */
-export const drawPiece = (p, item) => {
-  if (item.kind === 'stroke') return paintStroke(openLine(item.line), item.size, item.brush, { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, shapeOf: shapesOf(p), nibs: item.nibs || null /* brush engine 2: the nib set by hand along the line */ });
+/**
+ * The nib along a stroke as it is painted: what the hand set (`item.nibs`) and, for a brush that thins
+ * its joins (`brush.thinJoins`), the thinning where it joins the other strokes of the letter.
+ * @param around  the other pieces of the glyph (live items; only strokes count). None: the stroke by itself.
+ */
+export const joinedNibs = (item, around = null) => {
+  const amount = Number(item.brush?.thinJoins) || 0; const others = amount > 0 ? (around || []).filter(o => o && o.kind === 'stroke' && o.id !== item.id && o.line?.length > 1) : [];
+  if (!others.length) return item.nibs || null;
+  return joinNibs([item, ...others].map(o => ({ line: o.line, size: o.size, nibs: o.nibs })), 0, amount);
+};
+/** The live strokes of a glyph as they stand now, for `drawPiece`'s `around`. */
+export const strokesAround = (g) => livePieces(g).map(pieceNow).filter(it => it.kind === 'stroke');
+
+/** The contours of a piece. Strokes need PathKit. `around`: the glyph's other pieces, for a brush that thins its joins. */
+export const drawPiece = (p, item, around = null) => {
+  if (item.kind === 'stroke') return paintStroke(openLine(item.line), item.size, item.brush, { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, shapeOf: shapesOf(p), nibs: joinedNibs(item, around) /* brush engine 2: the nib set by hand along the line */ });
   if (item.kind === 'ends') return [putEnds(item.base, item.ends, shapesOf(p))];
   const src = shapesOf(p)(item.part); if (!src.length) return [];
   const made = stretchKeep(src, item.w, item.h); const b = exactBounds(made);
@@ -161,7 +176,7 @@ const placed = placedPiece;
 
 /** Add a piece to a glyph (`contours`: its outline when it is drawn already). */
 export const addPiece = (p, gid, item, contours = null) => {
-  const made = contours || drawPiece(p, item); const g = p.glyphs[gid];
+  const g = p.glyphs[gid]; const made = contours || drawPiece(p, item, item.brush?.thinJoins ? strokesAround(g) : null);
   if (!made.length) return p;
   const kept = livePieces(g).map(x => x.item);
   const q = contours ? p : setOutline(p, gid, { contours: [...g.contours, ...made] });
@@ -178,11 +193,14 @@ export const changePieces = (p, gids, fn) => {
     const g = q.glyphs[gid]; const pieces = livePieces(g);
     if (!pieces.length) return;
     const items = []; let contours = g.contours; let any = false; const gone = new Set(); const put = new Map();
-    pieces.forEach((x) => {
-      const now = pieceNow(x); const next = fn(now, gid);
-      if (next === null) { any = true; return; }
+    // (for a brush that thins its joins: the letter's strokes as they stand, the changed ones as they will be)
+    const nows = pieces.map(pieceNow); const around = nows.some(it => it.kind === 'stroke' && it.brush?.thinJoins) ? nows.slice() : null;
+    pieces.forEach((x, k) => {
+      const now = nows[k]; const next = fn(now, gid);
+      if (next === null) { any = true; if (around) around[k] = null; return; }
       if (next === now || next === undefined) { items.push(x.item); return; }
-      const made = drawPiece(q, next); if (!made.length) { items.push(x.item); return; }
+      if (around) around[k] = next;
+      const made = drawPiece(q, next, around); if (!made.length) { items.push(x.item); return; }
       any = true; items.push(placed(next, made)); put.set(x.idx[0], made); x.idx.slice(1).forEach(i => gone.add(i));
     });
     if (!any) return;
@@ -192,6 +210,13 @@ export const changePieces = (p, gids, fn) => {
   });
   return q;
 };
+/**
+ * Thin the joins again: every stroke of these glyphs whose brush thins its joins is painted once more
+ * with the letter's other strokes in view. For after a stroke was added, moved or taken away, since
+ * the strokes it touches were painted before it was there. Strokes need PathKit.
+ */
+export const rejoin = (p, gids) => changePieces(p, gids, it => (it.kind === 'stroke' && it.brush?.thinJoins ? { ...it } : it));
+
 /** Take a piece and its outline out of a glyph. */
 export const removePiece = (p, gid, id) => {
   const x = livePieces(p.glyphs[gid]).find(q => q.item.id === id); if (!x) return p;
