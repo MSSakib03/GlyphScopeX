@@ -22,3 +22,13 @@ describe('text on the colour of what is chosen', () => {
     const red700 = [185, 28, 28]; const red50 = [254, 242, 242]; expect(contrast(red700, red50)).toBeGreaterThanOrEqual(4.5); expect(src('components/UIComponents.jsx')).toMatch(/danger: "bg-red-50 text-red-700/);
   });
 });
+
+describe('a finger gets 40 px in the windows and on the Forms page', () => {
+  it('the rule is there for a touch screen, and the export window, the box of commands, the versions window and Forms ask for it', () => {
+    expect(css).toMatch(/@media \(pointer: coarse\)[^{]*\{\s*\.touch-40 button[^}]*min-height: 40px/);
+    for (const f of ['studio/ExportDialog.jsx', 'studio/CommandPalette.jsx', 'studio/VersionsPanel.jsx', 'studio/FormsTab.jsx']) expect(src(f), f).toMatch(/touch-40 /);
+  });
+  it('the versions window is drawn in the page, not inside the side panel (on a phone that panel lies under the bars)', () => {
+    const v = src('studio/VersionsPanel.jsx'); expect(v).toMatch(/return createPortal\(\(/); expect(v).toMatch(/\), document\.body\);/);
+  });
+});

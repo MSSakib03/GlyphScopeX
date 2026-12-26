@@ -4,6 +4,7 @@
 // drawings also opens when the page gets the event `gsx:versions` (see OPEN_VERSIONS).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, History, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button, DialogPanel, Segmented } from '../components/UIComponents';
@@ -63,13 +64,14 @@ const Compare = ({ g, name, now, list, master, startId, shownId, onRestore, onDr
   useEffect(() => { if (!v) onClose(); }, [v, onClose]);
   if (!v) return null;
   const then = drawingOf(v, master); const same = shownId === v.id; const box = previewBox([...now.contours, ...then.contours], Math.max(now.advance, then.advance));
-  return (
+  // (in the page itself, not in the side panel: on a phone the panel is a sheet under the bars, and the window would be under them too)
+  return createPortal((
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start sm:items-center justify-center p-2 sm:p-6" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Versions of {name}', { name })} className="w-full max-w-3xl max-h-[92dvh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
+      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Versions of {name}', { name })} className="touch-40 w-full max-w-3xl max-h-[92dvh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden">
         <div className="flex items-center gap-2 pl-4 pr-2 py-2 border-b border-gray-100 dark:border-gray-800">
           <History size={16} className="shrink-0 text-brand-600 dark:text-brand-400" />
           <h2 className="flex-1 min-w-0 truncate text-sm font-semibold text-gray-900 dark:text-white">{t('Versions of {name}', { name })}</h2>
-          <Segmented ariaLabel={t('How the two are shown')} size="xs" value={view} onChange={setView} options={[{ value: 'side', label: t('Side by side') }, { value: 'over', label: t('On top') }]} />
+          <span className="shrink-0 w-36 sm:w-44 whitespace-nowrap"><Segmented ariaLabel={t('How the two are shown')} size="xs" value={view} onChange={setView} options={[{ value: 'side', label: t('Side by side') }, { value: 'over', label: t('On top') }]} /></span>
           <button type="button" onClick={onClose} aria-label={t('Close')} className="w-9 h-9 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 shrink-0 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={16} /></button>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3 sm:p-4 space-y-3">
@@ -106,7 +108,7 @@ const Compare = ({ g, name, now, list, master, startId, shownId, onRestore, onDr
         </div>
       </DialogPanel>
     </div>
-  );
+  ), document.body);
 };
 
 /**

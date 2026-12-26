@@ -56,7 +56,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
 
   return (
     <div className="fixed inset-0 z-[80] bg-gray-950/30 backdrop-blur-[1px] flex items-start justify-center pt-[12vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <DialogPanel role="dialog" aria-modal="true" aria-label="Commands and glyphs" onKeyDown={(e) => { if (e.key === 'Tab' && !e.defaultPrevented) { e.preventDefault(); (document.activeElement === inputRef.current ? explainRef.current : inputRef.current)?.focus(); } } /* the arrows go through the list: the box and the switch beside it are the two stops of Tab */} className="w-full max-w-xl rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl overflow-hidden">
+      <DialogPanel role="dialog" aria-modal="true" aria-label="Commands and glyphs" onKeyDown={(e) => { if (e.key === 'Tab' && !e.defaultPrevented) { e.preventDefault(); (document.activeElement === inputRef.current ? explainRef.current : inputRef.current)?.focus(); } } /* the arrows go through the list: the box and the switch beside it are the two stops of Tab */} className="touch-40 w-full max-w-xl rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl overflow-hidden">
         <div className="flex items-center gap-2 px-3 border-b border-gray-200 dark:border-gray-800">
           <Search size={16} className="text-gray-500 dark:text-gray-400" />
           <input
