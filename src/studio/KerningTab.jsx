@@ -28,7 +28,8 @@ const ROW = 44; // height of a row of the list: only the rows in view are drawn
 const LIST_MOST = 1e6; // of the font's own pairs: more would fill the memory
 const order = new Intl.Collator();
 const SidesPage = lazy(() => import('./SidesPage'));
-const VIEWS = [['pairs', 'Pairs', 'Kerning: the room between two glyphs'], ['sides', 'Sides', 'Side bearings, and sides that follow another glyph']];
+const CollisionsPage = lazy(() => import('./CollisionsPage'));
+const VIEWS = [['pairs', 'Pairs', 'Kerning: the room between two glyphs'], ['sides', 'Sides', 'Side bearings, and sides that follow another glyph'], ['hits', 'Collisions', 'Glyphs that touch or come too close in words']];
 const kept = new Map(); // the view one was in, for coming back to the tab
 const NO_OWN = { own: [], ownCount: 0 };
 const ownPairs = new WeakMap(); // a font's tables → the pairs it came with, read once
@@ -59,11 +60,11 @@ const PairRow = ({ project, row, i, on, ids, value, frame, chars, onPick, onValu
   </tr>
 );
 
-const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null }) => {
+const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, start = '' }) => {
   const src = sourceOf(project);
   const kerning = useMemo(() => src.kerning || {}, [src.kerning]);
   const groups = useMemo(() => src.groups || {}, [src.groups]);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(start);
   const [sort, setSort] = useState('pair');
   const [gName, setGName] = useState('');
   const [gText, setGText] = useState('');
@@ -283,6 +284,8 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null })
 /** The page. Its frame is drawn at once; the list and the pair come in right after, in pieces that leave the page free. */
 const KerningTab = (props) => {
   const later = useLater(); const [view, setView] = useState(() => kept.get('view') || 'pairs'); const pick = (id) => { kept.set('view', id); setView(id); };
+  const [start, setStart] = useState({ q: '', n: 0 }); // a pair asked for from another view
+  const kernPair = (names) => { setStart(s => ({ q: names.join(' '), n: s.n + 1 })); pick('pairs'); };
   const wait = <div className="p-6 text-sm text-gray-500 dark:text-gray-400" aria-busy="true">{VIEWS.find(v => v[0] === view)?.[1]}…</div>;
   return (
     <div className="h-full min-h-0 flex flex-col">
@@ -290,7 +293,7 @@ const KerningTab = (props) => {
         {VIEWS.map(([id, name, hint]) => <button key={id} type="button" role="tab" aria-selected={view === id} title={hint} onClick={() => pick(id)} className={cn('h-9 max-md:h-10 px-3 -mb-px border-b-2 text-xs font-medium whitespace-nowrap', view === id ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{name}</button>)}
       </div>
       <div className="flex-1 min-h-0">
-        {!later ? wait : view === 'sides' ? <Suspense fallback={wait}><SidesPage project={props.project} apply={props.apply} onOpenGlyph={props.onOpenGlyph} /></Suspense> : <PairsView {...props} />}
+        {!later ? wait : view === 'sides' ? <Suspense fallback={wait}><SidesPage project={props.project} apply={props.apply} onOpenGlyph={props.onOpenGlyph} /></Suspense> : view === 'hits' ? <Suspense fallback={wait}><CollisionsPage project={props.project} buffer={props.compiled?.buffer || null} texts={props.texts} onKernPair={kernPair} onShowText={props.onShowPair} /></Suspense> : <PairsView key={start.n} start={start.q} {...props} />}
       </div>
     </div>
   );
