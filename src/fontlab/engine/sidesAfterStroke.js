@@ -48,8 +48,9 @@ export const headlineSides = (p, gid) => {
   const from = Math.max(b.yMin, lo - slack); const to = Math.min(b.yMax, hi + slack); if (!(to > from)) return null;
   const tol = Math.max(2, p.upm * 0.012); const least = Math.max(thick * 1.5, (b.xMax - b.xMin) * 0.18);
   const step = Math.max(1, p.upm / 250); let left = false; let right = false; let seen = false;
-  // a run of ink is a bar lying down when it is longer than the ink is tall there (a thick stem at the edge is not)
-  const lying = (run, y) => [0.25, 0.5, 0.75].some((k) => { const up = inkSpans(g.contours, 'y', run[0] + (run[1] - run[0]) * k).find(s => s[0] <= y && s[1] >= y); return up && up[1] - up[0] < (run[1] - run[0]) * 0.8; });
+  // a run of ink is a bar lying down when it is longer than the ink is tall there (a thick stem at the edge is not),
+  // or when it runs across the whole letter
+  const lying = (run, y) => run[1] - run[0] >= (b.xMax - b.xMin) * 0.8 || [0.25, 0.5, 0.75].some((k) => { const up = inkSpans(g.contours, 'y', run[0] + (run[1] - run[0]) * k).find(s => s[0] <= y && s[1] >= y); return up && up[1] - up[0] < (run[1] - run[0]) * 0.8; });
   for (let y = from + step / 2; y < to && !(left && right); y += step) {
     const spans = inkSpans(g.contours, 'x', y); if (!spans.length) continue; seen = true;
     const first = spans[0]; const last = spans[spans.length - 1];
