@@ -20,8 +20,12 @@ const parseCff = (b) => opentype.parse(b);
 
 /** The scripts of a list of character sets ('lang:bn', 'script:Taml', 'block:…'), in the order chosen. */
 export const scriptsOf = (list) => [...new Set(list.map(id => targetSet(id)?.script).filter(Boolean))];
-/** The conjuncts and clusters a font of these scripts starts with. */
-export const seedsFor = (ids) => ids.map(id => (id === 'Beng' ? COMMON_BANGLA_CONJUNCTS : CLUSTER_SEEDS[id] || '')).filter(Boolean).join(' ');
+// Malayalam is written in two ways: the reformed one keeps the doubled letters and those with their nasal, the traditional one joins
+// many more, and the signs of u and uu grow into the letter
+const REFORMED = 'ക്ക ങ്ക ങ്ങ ച്ച ഞ്ച ഞ്ഞ ട്ട ണ്ട ണ്ണ ത്ത ന്ത ന്ന ന്റ പ്പ മ്പ മ്മ യ്യ ല്ല വ്വ ള്ള റ്റ';
+const MALAYALAM = { reformed: REFORMED, traditional: `${CLUSTER_SEEDS.Mlym} ഗ്ഗ ക്ത ശ്ശ സ്ത ത്മ ന്മ ഹ്മ ഗ്ന ഡ്ഡ ണ്ഡ ബ്ധ കു കൂ ഗു ജു ണു തു നു ഭു രു രൂ ശു ഹു` };
+/** The conjuncts and clusters a font of these scripts starts with; `types`: the type of each script (Malayalam's two orthographies differ in them). */
+export const seedsFor = (ids, types = {}) => ids.map(id => (id === 'Beng' ? COMMON_BANGLA_CONJUNCTS : id === 'Mlym' && MALAYALAM[types.Mlym] ? MALAYALAM[types.Mlym] : CLUSTER_SEEDS[id] || '')).filter(Boolean).join(' ');
 
 /** The characters of a new font: its sets, what was typed besides, ASCII for code, places for icons. */
 export const charsFor = ({ picks = [], extra = '', kind = 'text', iconCount = 24 }) => {

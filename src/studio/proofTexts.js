@@ -3,6 +3,8 @@
 // the scripts' own profiles instead once those hold proof texts.
 
 import { SCRIPT_BY_ID, extremeWords, mainScriptOf } from '../fontlab/engine/scripts';
+import { profileOf } from '../fontlab/engine/scriptProfiles';
+import { langIn, textLine, textWords } from '../fontlab/engine/scriptTexts';
 
 const PROOF = {
   Latn: {
@@ -49,10 +51,12 @@ const wordsOf = (text) => (text || '').split(/\s+/).filter(Boolean);
  * @returns {{ script: string, rtl: boolean, line: string, paragraph: string, words: string[] }}
  */
 export const sampleFor = (project) => {
-  const script = mainScriptOf(project); const sc = SCRIPT_BY_ID[script]; const own = PROOF[script];
-  const fallback = sc?.sample || 'Hamburgefonstiv';
-  const words = [...new Set([...wordsOf(own?.words), ...extremeWords(script), ...wordsOf(sc?.sample)])];
-  return { script, rtl: sc?.dir === 'rtl', line: own?.line || fallback, paragraph: own?.paragraph || Array.from({ length: 12 }, () => fallback).join(' '), words };
+  const script = mainScriptOf(project); const sc = SCRIPT_BY_ID[script]; const lang = langIn(project, script);
+  // a language with a line of its own (Urdu, Persian, Assamese) is read in that; a script without a paragraph gets its line and its everyday words, which hold most of its letters
+  const mine = textLine(script, lang); const own = PROOF[script] && !(mine && lang && mine !== textLine(script)) ? PROOF[script] : null; const list = textWords(script === 'Kana' ? 'Hira' : script, lang);
+  const fallback = mine || (sc && profileOf(script).line) || sc?.sample || 'Hamburgefonstiv'; const gap = ['Thai', 'Laoo', 'Khmr', 'Hani', 'Hira', 'Kana', 'Tibt'].includes(script) ? '' : ' ';
+  const words = [...new Set([...wordsOf(own?.words), ...list.words, ...extremeWords(script), ...wordsOf(sc?.sample)])];
+  return { script, rtl: sc?.dir === 'rtl', line: own?.line || fallback, paragraph: own?.paragraph || (list.words.length ? [fallback, ...Array.from({ length: Math.ceil(list.words.length / 7) }, (_, i) => list.words.slice(i * 7, i * 7 + 7).join(gap))].join(gap ? '. ' : ' ') : Array.from({ length: 12 }, () => fallback).join(' ')), words, unsure: !own && list.unsure };
 };
 
 /** For each word, whether the font can write it: every character has a glyph. */

@@ -121,7 +121,7 @@ export const scriptOf = (cp) => {
   let id = 'Zzzz';
   for (const sid of CHECK_ORDER) { if (tester(sid)?.test(ch)) { id = sid; break; } }
   if (id === 'Zzzz') {
-    // Marks and signs shared by one or two scripts (Arabic harakat, the Bangla and Assamese
+    // Marks and signs shared by one or two scripts (Arabic harakat, the Bengali script’s
     // digits) go with the first of them; those many scripts share (dandas, Latin accents) stay common
     const ext = EVERYDAY.filter(sid => extTester(sid)?.test(ch));
     if (ext.length && ext.length <= 2) id = ext[0];

@@ -38,12 +38,14 @@ export const setType = (p, script, id) => {
   return withSettings(p, { types, ...(s.hands && { hands }), ...(designs && { designs }), ...(s.model && { model }) });
 };
 
+/** The language of a character set: 'lang:bn', 'lang+:bn' and the steps of a large one ('step:zh:first') → 'bn', 'zh'. */
+export const langOfSet = (id) => /^(?:lang\+?|step):([^:]+)/.exec(id || '')?.[1];
 /** Where Chinese characters are read: 'zh-Hans', 'zh-Hant', 'ja' or 'ko', by the languages a project aims at. */
-export const regionOf = (sets = []) => { const l = sets.map(x => /^lang\+?:(.+)$/.exec(x)?.[1]).filter(Boolean); if (l.some(x => /^zh-Han[t]|^yue$/.test(x))) return 'zh-Hant'; if (l.some(x => /^(zh|za|yue-Hans)/.test(x))) return 'zh-Hans'; if (l.includes('ja')) return 'ja'; if (l.includes('ko')) return 'ko'; return 'zh-Hans'; };
+export const regionOf = (sets = []) => { const l = sets.map(x => langOfSet(x)).filter(Boolean); if (l.some(x => /^zh-Han[t]|^yue$/.test(x))) return 'zh-Hant'; if (l.some(x => /^(zh|za|yue-Hans)/.test(x))) return 'zh-Hans'; if (l.includes('ja')) return 'ja'; if (l.includes('ko')) return 'ko'; return 'zh-Hans'; };
 /** The model of a type, for a region: a key of src/data/modelFiles.json, or null. */
 export const modelOfType = (type, region = 'zh-Hans') => (!type?.model ? null : typeof type.model === 'string' ? type.model : type.model[region] || null);
 /** The language the pale letters are set in, so that they take that language's shapes. */
-export const langOf = (script, sets = []) => { const l = sets.map(x => /^lang\+?:(.+)$/.exec(x)?.[1]).filter(Boolean); const own = { Arab: ['ur', 'fa', 'ps', 'sd', 'ug', 'ckb', 'ks', 'ar'], Deva: ['mr', 'ne', 'sa', 'hi'], Beng: ['as', 'bn'], Cyrl: ['bg', 'sr', 'mk', 'uk', 'ru'], Hani: ['zh-Hant-HK', 'zh-Hant', 'zh', 'ja', 'ko'], Kana: ['ja'], Hang: ['ko'], Latn: ['tr', 'nl', 'pl', 'ro', 'vi'] }[typeScript(script)] || []; return own.find(x => l.includes(x)) || { Arab: 'ar', Deva: 'hi', Beng: 'bn', Kana: 'ja', Hang: 'ko', Hani: 'zh', Cyrl: 'ru' }[typeScript(script)] || ''; };
+export const langOf = (script, sets = []) => { const l = sets.map(x => langOfSet(x)).filter(Boolean); const own = { Arab: ['ur', 'fa', 'ps', 'sd', 'ug', 'ckb', 'ks', 'ar'], Deva: ['mr', 'ne', 'sa', 'hi'], Beng: ['as', 'bn'], Cyrl: ['bg', 'sr', 'mk', 'uk', 'ru'], Hani: ['zh-Hant-HK', 'zh-Hant', 'zh', 'ja', 'ko'], Kana: ['ja'], Hang: ['ko'], Latn: ['tr', 'nl', 'pl', 'ro', 'vi'] }[typeScript(script)] || []; return own.find(x => l.includes(x)) || { Arab: 'ar', Deva: 'hi', Beng: 'bn', Kana: 'ja', Hang: 'ko', Hani: 'zh', Cyrl: 'ru' }[typeScript(script)] || ''; };
 
 /** The type that goes beside one of another script: [Bangla text, Latin] → serif. */
 export const typeBeside = (script, id, other) => {

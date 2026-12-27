@@ -9,6 +9,7 @@ import { keptWhile } from '../fontlab/engine/keep';
 import { buildOwn } from '../fontlab/engine/families';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript, sharedByScript, mainScriptOf } from '../fontlab/engine/scripts';
 import LANGUAGES_DATA from '../data/languages.json';
+import { nextStep, stepSet } from './stepSets';
 import { blockByName, assignedIn, scriptOfBlock } from '../fontlab/engine/unicodeBlocks';
 
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -219,6 +220,8 @@ const FIXED_SETS = [
   { id: 'latin-kernel', label: 'Latin: basic (English)', script: 'Latn', cps: LATIN_KERNEL },
   { id: 'latin-core', label: 'Latin: Western Europe', script: 'Latn', cps: LATIN_CORE },
   { id: 'latin-plus', label: 'Latin: most of Europe', script: 'Latn', cps: LATIN_PLUS },
+  // traditional Mongolian itself: the block also holds Todo, Sibe and Manchu, which few fonts need
+  { id: 'mong-trad', label: 'Mongolian, traditional', script: 'Mong', cps: [0x20, 0x202F, 0x200C, 0x200D, 0x25CC, ...range(0x1800, 0x180E), ...range(0x1810, 0x1819), ...range(0x1820, 0x1842)] },
 ];
 /** The sets offered as quick picks (the dialogs search every language and script besides). */
 export const TARGET_SETS = FIXED_SETS;
@@ -235,6 +238,7 @@ export const targetSet = (id) => {
     if (cps) set = { id, label: `${languageName(m[2])}${m[1] === 'lang+' ? ' (all letters)' : ''}`, script: scriptsOfText(LANGUAGES_DATA[m[2]][0])[0], lang: m[2], cps };
   }
   if (!set && m && m[1] === 'script' && SCRIPT_BY_ID[m[2]]) set = { id, label: `${scriptName(m[2])}: every character`, script: m[2], cps: scriptSet(m[2]) };
+  if (!set) set = stepSet(id);
   if (!set && String(id || '').startsWith('block:')) {
     const b = blockByName(id.slice(6));
     const sc = b ? scriptOfBlock(b) : null;
@@ -246,6 +250,7 @@ export const targetSet = (id) => {
 
 /** The larger set of a language, with its less common letters (Hebrew points, Persian harakat): { id, more: how many are added }, or null when it has none. */
 export const largerSet = (id) => {
+  const step = nextStep(id); if (step) return { id: step, more: targetSet(step).cps.length - targetSet(id).cps.length, step: true };
   const m = /^lang:(.+)$/.exec(id || ''); const all = m && targetSet(`lang+:${m[1]}`); if (!all) return null;
   const more = all.cps.length - targetSet(id).cps.length; return more > 0 ? { id: all.id, more } : null;
 };

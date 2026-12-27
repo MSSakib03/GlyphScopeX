@@ -2,7 +2,8 @@
 // then letters that share their parts. Each group goes through the whole round (draw, space, read)
 // before the next, so mistakes show early.
 
-import { handsOf } from '../fontlab/engine/fontTypes';
+import { BY_TYPE, MORE_ORDER } from './typeOrder';
+import { handsOf, typeScript } from '../fontlab/engine/fontTypes';
 import { SCRIPT_BY_ID, scriptOf, mainScriptOf } from '../fontlab/engine/scripts';
 import { hasDrawing, needsDrawing } from '../fontlab/engine/drawn';
 import { keptWhile } from '../fontlab/engine/keep';
@@ -12,8 +13,6 @@ import { charName } from '../editor/charNames';
 const cps = (...list) => String.fromCodePoint(...list);
 // what follows a script's key letters (those are in its profile: scriptProfiles.js)
 const KEY_TITLE = { Hira: 'Key kana', Kana: 'Key kana', Hang: 'Key jamo', Hani: 'Key characters' };
-// Nastaliq is learnt by other movements than naskh: the full stroke first, then the hook, the falling letters, the teeth
-const NASTALIQ = [['The line and the full stroke', 'اب'], ['Hook and eye', 'جع'], ['Falling letters', 'درو'], ['Teeth and long strokes', 'سصف'], ['Round endings', 'نقیلم'], ['Urdu’s own letters', 'ٹڈڑںھہےگچپ']];
 const ORDER = {
   Latn: [
     ['Arches and stems', 'hmuil'], ['Round with a stem', 'bdpqa'], ['Round and open', 'ceg'], ['Short strokes', 'rtfj'], ['Diagonals and s', 'vwyxzks'],
@@ -59,6 +58,8 @@ const ORDER = {
   Mong: [['Vowels', 'ᠡᠢᠣᠤᠥᠦ'], ['Round', 'ᠪᠬᠭᠫ'], ['The rest', 'ᠰᠱᠲᠳᠴᠵᠶᠷᠸ']],
   Cher: [['Like Latin capitals', 'ᎡᎢᎪᎫᎬᎻᎷᏚᏢᏦ'], ['Round', 'ᎾᏫᎧᎣᏬᏇ']],
 };
+/** The groups of a script in the order for the type that was chosen: the type's own first, then the usual ones and the rare letters. */
+const orderOf = (script, type) => [...(BY_TYPE[`${script}:${type}`] || []), ...(ORDER[script] || []), ...(MORE_ORDER[script] || [])];
 /** The letter whose shape a letter shares: the one its group is named after ("Shapes like ব"), or null. */
 export const parentOf = (ch) => { const row = (ORDER[scriptOf(ch.codePointAt(0))] || []).find(([title, chars]) => /^Shapes? like \S+$/.test(title) && [...chars].includes(ch)); const parent = row ? row[0].split(' ').pop() : null; return parent && parent !== ch ? parent : null; };
 // the kanji of the first school year in Japan, in the order they are taught by shape: few strokes first
@@ -91,10 +92,11 @@ const letter = (g) => !g.removed && g.unicodes.length && /[\p{L}\p{M}\p{N}]/u.te
  * The list carries `later`: how much comes after it ({ groups, glyphs, toDraw, scripts }), for the page to say so.
  * @returns {{ script, title, part?: [number, number], glyphs: { gid, ch, drawn }[], done: number }[]}
  */
-export const drawGroups = (p, most = 40) => groupsOf(p, most, p.design?.settings?.scripts, handsOf(p).Arab === 'nastaliq');
+export const drawGroups = (p, most = 40) => groupsOf(p, most, p.design?.settings?.scripts, JSON.stringify(handsOf(p)));
 // a letter that came empty in an opened font is not one to draw
 const hasDrawnIt = (g, p) => hasDrawing(p, g) || (!!p.opened && !needsDrawing(g, p));
-const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needsDrawing], (p, most, _scripts, nastaliq) => {
+const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needsDrawing], (p, most, _scripts, types) => {
+  const typed = types ? JSON.parse(types) : {};
   const byChar = new Map();
   p.glyphs.forEach((g, gid) => { if (!g.removed) g.unicodes.forEach(cp => { if (!byChar.has(cp)) byChar.set(cp, gid); }); });
   const count = new Map();
@@ -111,7 +113,7 @@ const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needs
   const figures = (script, gids) => { const ten = gids.filter(gid => isDigit(p.glyphs[gid])); for (let i = 0; i < ten.length; i += 10) add(script, 'Figures', ten.slice(i, i + 10)); };
   scripts.forEach((script) => {
     // (the sign conjuncts are typed with is among the first: without it none of them forms)
-    const table = [[KEY_TITLE[script] || 'Key letters', `${controlLetters(script).join('')}${signOf(script)?.char || ''}`], ...((script === 'Arab' && nastaliq && NASTALIQ) || ORDER[script] || []), ...(script === 'Hani' && japanese ? Array.from({ length: Math.ceil([...FIRST_KANJI].length / SIZE) }, (_, i) => ['Kanji of the first school year', [...FIRST_KANJI].slice(i * SIZE, i * SIZE + SIZE).join('')]) : [])];
+    const table = [[KEY_TITLE[script] || 'Key letters', `${controlLetters(script, typed[typeScript(script)]).join('')}${signOf(script)?.char || ''}`], ...orderOf(script, typed[typeScript(script)]), ...(script === 'Hani' && japanese ? Array.from({ length: Math.ceil([...FIRST_KANJI].length / SIZE) }, (_, i) => ['Kanji of the first school year', [...FIRST_KANJI].slice(i * SIZE, i * SIZE + SIZE).join('')]) : [])];
     table.forEach(([title, chars]) => add(script, title, [...chars].map(ch => byChar.get(ch.codePointAt(0)))));
     const left = p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && scriptOf(p.glyphs[gid].unicodes[0]) === script);
     const rest = left.filter(gid => !isDigit(p.glyphs[gid]));
