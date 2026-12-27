@@ -59,11 +59,12 @@ describe('sides proposed for a new letter', () => {
       const p = setOutline(lined, ka, { contours: [...pen(lined, line(10, y, 560, y)), ...pen(lined, line(420, y, 420, 0))] });
       expect(Math.min(...sides(p, ka)), `as drawn at ${y}`).toBeLessThan(0);
       expect(headlineSides(p, ka), `headline at ${y}`).toEqual({ left: true, right: true });
-      expect(sides(withProposedSides(p, [ka]).project, ka), `headline at ${y}`).toEqual([0, 0]);
+      // (the pen cuts both ends aslant: at 0 a slit as wide as the slant would stand between two letters)
+      const got = sides(withProposedSides(p, [ka]).project, ka); got.forEach((v) => { expect(v, `headline at ${y}`).toBeLessThan(-30); expect(v, `headline at ${y}`).toBeGreaterThan(-70); });
     });
     // a letter whose bowl reaches further left than its headline is open there, and joins at the right
     const ga = at(lined, 'গ'); const open = setOutline(lined, ga, { contours: [...pen(lined, line(300, 520, 560, 520)), ...pen(lined, line(470, 520, 470, 0)), ...pen(lined, line(60, 300, 60, 120))] });
-    expect(headlineSides(open, ga)).toEqual({ left: false, right: true }); const got = proposeSides(open, ga); expect(got.rsb).toBe(0); expect(got.lsb).toBeGreaterThanOrEqual(10);
+    expect(headlineSides(open, ga)).toEqual({ left: false, right: true }); const got = proposeSides(open, ga); expect(got.rsb).toBeLessThan(0); expect(got.why.right).toBe('headline'); expect(got.lsb).toBeGreaterThanOrEqual(10);
     // a stem alone at the edge is no headline: it is not as long as a headline is
     const stem = setOutline(lined, ga, { contours: [...pen(lined, line(60, 540, 60, 0)), ...pen(lined, line(60, 300, 300, 60))] });
     expect(headlineSides(stem, ga)).toEqual({ left: false, right: false });

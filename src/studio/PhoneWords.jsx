@@ -12,7 +12,8 @@ import { lacksIn, lineFor, lettersOf, showsGlyph, wordsHolding } from './wordBan
 import { holdSolid } from './holdSolid';
 
 const KEY = 'gsx.studio.phonewords';
-const was = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
+/** Open until it is closed: words in the font are always in sight while one draws. */
+const was = () => { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } };
 /** The place in the top row where the button stands (StudioToolbar.jsx). */
 export const WORDS_SLOT = 'phone-words-slot';
 const PhoneWords = ({ project, gid, family }) => {

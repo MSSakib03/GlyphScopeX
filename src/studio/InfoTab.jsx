@@ -135,7 +135,7 @@ const ScriptsPage = ({ project, apply }) => {
           {chosen.map((id, i) => (
             <span key={id} className={cn('inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full border text-xs', id === mainScriptOf(project) ? 'border-brand-400 bg-brand-50 dark:bg-brand-950/50 text-brand-800 dark:text-brand-200' : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200')}>
               {SCRIPT_BY_ID[id].name}
-              {i > 0 && <button type="button" onClick={() => setScripts([id, ...chosen.filter(x => x !== id)])} className="px-1 text-[10px] text-gray-500 dark:text-gray-400 hover:text-brand-700" aria-label={`Make ${SCRIPT_BY_ID[id].name} the first script`} title="Make it the first">↑</button>}
+              {i > 0 && <button type="button" onClick={() => setScripts([id, ...chosen.filter(x => x !== id)])} className="px-1 text-[11px] text-gray-500 dark:text-gray-400 hover:text-brand-700" aria-label={`Make ${SCRIPT_BY_ID[id].name} the first script`} title="Make it the first">↑</button>}
               <button type="button" onClick={() => setScripts(chosen.filter(x => x !== id))} aria-label={`Remove ${SCRIPT_BY_ID[id].name}`} className="px-1 text-gray-500 dark:text-gray-400 hover:text-red-600">×</button>
             </span>
           ))}
@@ -218,7 +218,7 @@ const ColorsPage = ({ project, apply, family }) => {
             <div className="flex flex-wrap gap-2">
               {pl.map((c, ci) => (
                 <div key={ci} className="flex items-center gap-1 rounded-lg border border-gray-200 dark:border-gray-700 p-1">
-                  <span className="text-[10px] text-gray-500 dark:text-gray-400 w-3 text-right tabular-nums">{ci + 1}</span>
+                  <span className="text-[11px] text-gray-500 dark:text-gray-400 w-3 text-right tabular-nums">{ci + 1}</span>
                   <input type="color" value={c.slice(0, 7).toLowerCase()} onChange={(e) => setColor(pi, ci, e.target.value)} aria-label={`Palette ${pi + 1}, colour ${ci + 1}`} className="w-7 h-7 p-0 border-0 bg-transparent cursor-pointer" />
                   <NumberField min={0} max={100} value={Math.round(parseInt(c.slice(7, 9), 16) / 2.55)} onChange={(v) => setColor(pi, ci, null, v / 100)} ariaLabel={`Opacity of colour ${ci + 1}`} title="Opacity %" className="w-14" />
                   <span className="w-4 h-4 rounded" style={{ background: cssColor(c) }} />
@@ -259,14 +259,14 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
     for (const f of files) await onAddFont({ buffer: f.buffer, fileName: f.fileName });
   };
   return (
-    <div className="h-full flex min-h-0">
+    <div className="touch-40 h-full flex min-h-0">
       <nav aria-label="Font info pages" className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block">
         <PageWhat page="info" className="mb-1" />
         {pages.map(p => (
           <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
             className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
             <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span>
-            <span className="block text-[10px] text-gray-500 dark:text-gray-400">{t(p.hint)}</span>
+            <span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(p.hint)}</span>
           </button>
         ))}
       </nav>
@@ -275,7 +275,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
         <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Font info page" className={cn(fieldCls, 'sm:hidden mb-3 h-10')}>
           {pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
         </select>
-        <div className="max-w-4xl">
+        <div className="max-w-4xl 2xl:max-w-6xl">
           <Suspense fallback={<p className="p-6 text-sm text-gray-500 dark:text-gray-400">Loading…</p>}>
             {page === 'names' && <InfoMode project={project} apply={apply} />}
             {page === 'metrics' && <div className="space-y-4"><LineRoom project={project} apply={apply} buffer={compiled.buffer} /><MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} /></div>}

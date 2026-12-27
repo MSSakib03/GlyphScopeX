@@ -3,6 +3,7 @@
 //
 // Contours are the editor's: points { x, y, on, cubic? }; TrueType handles have no `cubic`.
 
+import { livePieces } from './live';
 import { explicitImplied, segmentsOf } from '../editorOps';
 import { addExtrema, cleanUp } from './contourOps';
 
@@ -243,12 +244,14 @@ const fixKind = (contours, kind) => {
 // Results per glyph object (glyphs never change in place), so a check after an edit only redoes the changed glyph
 const cache = new WeakMap();
 
+/** What the brush itself leaves in a stroke that stays a stroke: it is drawn again at every change, so tidying it would not last. */
+const BY_PEN = new Set(['flat', 'close', 'kink']);
 /** Problems of glyph `g` (its own contours; composites are checked through their parts). */
 export const glyphOutlineProblems = (g, off = null) => {
   if (!g || g.components?.length || !g.contours?.length) return [];
   const key = off ? [...off].sort().join(',') : '';
   let byKey = cache.get(g);
   if (!byKey) { byKey = new Map(); cache.set(g, byKey); }
-  if (!byKey.has(key)) byKey.set(key, outlineProblems(g.contours, off));
+  if (!byKey.has(key)) { const list = outlineProblems(g.contours, off); const own = list.length && g.meta?.live?.length ? new Set(livePieces(g).flatMap(x => x.idx)) : null; byKey.set(key, own?.size ? list.filter(x => !own.has(x.ci) || !BY_PEN.has(x.kind)) : list); }
   return byKey.get(key);
 };

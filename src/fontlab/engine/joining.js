@@ -188,6 +188,9 @@ export const joiningSamples = (cp) => {
 
 export const isJoiningScript = (cp) => ['arabic', 'mongolian'].includes(SCRIPT_BY_ID[scriptOf(cp)]?.model);
 
+/** How many shapes stand apart in an outline: contours that lie in no other's box. */
+const looseIn = (cs) => { const l = cs.map(c => exactBounds([c])).filter(Boolean); return l.filter((a, i) => !l.some((z, k) => k !== i && z.xMin <= a.xMin && z.xMax >= a.xMax && z.yMin <= a.yMin && z.yMax >= a.yMax)).length; };
+
 /**
  * Beginnings for the joining forms of letters, worked out from what is drawn, so that they are
  * bent into shape rather than drawn from nothing: the last form is the letter with a stroke to
@@ -208,7 +211,10 @@ export const startForms = (p, cps, { height, thick, keep = 0.5 }) => {
   const begun = (whole, advance, thick) => {
     const reach = thick * 0.9; const [y0, y1] = [r(height - thick / 2), r(height + thick / 2)]; const stroke = (x0, x1) => box(x0, x1, y0, y1); const b = exactBounds(whole);
     const toRight = ({ contours, pieces }) => { const x = edge(contours, true, thick); const end = Math.max(exactBounds(contours).xMax, x + reach); const s = stroke(x - Math.min(thick * 0.5, 30), end); return { contours: combine(contours, s, 'union'), pieces: [...pieces, s], advance: end }; };
-    const cut = b.xMax - (b.xMax - b.xMin) * keep; const half = box(cut, b.xMax + 9, -1e4, 1e4); const part = move(combine(whole, half, 'intersect'), reach - cut);
+    let cut = b.xMax - (b.xMax - b.xMin) * keep; let half = box(cut, b.xMax + 9, -1e4, 1e4);
+    // a letter with arms one over the other (ع ح) falls into loose slices when it is cut upright: its first form is its head, what stands above the line
+    if (looseIn(combine(whole, half, 'intersect')) > looseIn(whole) && b.yMin < y0) { cut = b.xMin; half = box(cut, b.xMax + 9, y0, 1e4); }
+    const part = move(combine(whole, half, 'intersect'), reach - cut);
     const s = part.length ? stroke(0, Math.max(reach + thick * 0.4, edge(part, false, thick) + thick * 0.4)) : null; const first = s && { contours: combine(part, s, 'union'), pieces: [move(whole, reach - cut), move(half, reach - cut), s] };
     return { fina: toRight({ contours: whole, pieces: [whole] }), init: first && { ...first, advance: exactBounds(first.contours).xMax + advance - b.xMax }, medi: first && toRight(first) };
   };

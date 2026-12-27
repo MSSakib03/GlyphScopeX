@@ -75,7 +75,7 @@ const GenerateDialog = ({ project, apply, onClose }) => {
           <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Scaled copies whose strokes are made heavier again, so they keep the weight of the font. Each comes with the rule that uses it.')}</p>
 
           <section className={cn('rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2', !doSc && 'opacity-60')}>
-            <label className="flex items-center gap-2 text-[13px] font-medium text-gray-800 dark:text-gray-100">
+            <label className="flex items-center gap-2 text-sm font-medium text-gray-800 dark:text-gray-100">
               <input type="checkbox" checked={doSc} onChange={(e) => setDoSc(e.target.checked)} />
               {t('Small capitals')} <span className="font-normal text-[11px] text-gray-500 dark:text-gray-400">{made(sc, 'smcp, c2sc')}</span>
             </label>
@@ -87,7 +87,7 @@ const GenerateDialog = ({ project, apply, onClose }) => {
           </section>
 
           <section className={cn('rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2', !doFig && 'opacity-60')}>
-            <label className="flex items-center gap-2 text-[13px] font-medium text-gray-800 dark:text-gray-100">
+            <label className="flex items-center gap-2 text-sm font-medium text-gray-800 dark:text-gray-100">
               <input type="checkbox" checked={doFig} onChange={(e) => setDoFig(e.target.checked)} />
               {t('Superscript and subscript figures')} <span className="font-normal text-[11px] text-gray-500 dark:text-gray-400">{made(figAll, 'sups, subs')}</span>
             </label>

@@ -21,6 +21,7 @@ import { PDF_ACCEPT, isPdf, pdfPicture } from './pdfFile';
 import { useEscape } from './toolHelpers';
 import { fieldCls } from './styles';
 import { keyText } from './commands';
+import SheetWall from './SheetWall';
 import { cornersFit, cornersOf, fingerOnly, newestWins, sheetLabel } from './traceFlow';
 import { dragOn } from './traceCanvas';
 import { TraceShell, BigButton, Slide, Tick, Step, Note, Working, PictureStage, CornerHandles } from './traceUi';
@@ -42,7 +43,7 @@ const notPicture = (file) => {
 };
 
 /** `onLineUp`: opens the page where the letters placed are lined up beside each other. */
-const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null }) => {
+const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyph = null }) => {
   const t = useT();
   const [image, setImage] = useState(null); // the picture as it came
   const [reading, setReading] = useState(false);
@@ -208,9 +209,10 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null }) => {
     try { performance.mark('trace-sheet-placed'); } catch { /* an old browser */ }
     apply(p => (p === project ? made : letters.reduce(one, p)), sheetLabel(n));
     setWork(null);
-    toast.success((tt) => <span className="flex flex-wrap items-center gap-x-3 gap-y-1">{t(placedSay(n, review, skipped, more))}{onLineUp && n > 2 && <button type="button" className="font-semibold text-brand-600 dark:text-brand-300 hover:underline min-h-10" onClick={() => { toast.dismiss(tt.id); onLineUp(); }}>{t('Line them up')}</button>}</span>, { duration: 9000 });
-    onClose();
+    toast.success(t(placedSay(n, review, skipped, more)), { duration: 9000 });
+    setWall([...new Set(letters.map(l => l.cp))]); // (what was made of the sheet is looked through before the window closes)
   };
+  const [wall, setWall] = useState(null); const wallGids = useMemo(() => (wall || []).map(cp => project.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(cp))).filter(i => i > 0), [wall, project]);
   const cancelWork = () => { stopped.current = true; stopTrace(); setWork(null); };
 
   const dirOptions = [
@@ -285,7 +287,7 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null }) => {
   };
   const labels = (s) => (review ? review.items.map((it) => {
     const k = tone(it); if (!reviewing && k === 'none' && !typed.letters.length) return null;
-    return <span key={it.key} aria-hidden="true" className={cn('absolute pointer-events-none px-1 min-w-[1.1rem] h-[1.15rem] rounded-t text-[12px] leading-[1.15rem] text-center font-medium whitespace-nowrap', LABEL[k], reviewing && sel === it.key && 'ring-2 ring-white')} style={{ left: Math.max(0, Math.round(it.x0 * s - 2)), top: Math.round(it.y0 * s - 2) - 18 }}>{it.out ? '×' : it.letter || '?'}</span>;
+    return <span key={it.key} aria-hidden="true" className={cn('absolute pointer-events-none px-1 min-w-[1.1rem] h-[1.15rem] rounded-t text-xs leading-[1.15rem] text-center font-medium whitespace-nowrap', LABEL[k], reviewing && sel === it.key && 'ring-2 ring-white')} style={{ left: Math.max(0, Math.round(it.x0 * s - 2)), top: Math.round(it.y0 * s - 2) - 18 }}>{it.out ? '×' : it.letter || '?'}</span>;
   }) : null);
 
   const quality = prep?.quality || null;
@@ -304,6 +306,7 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null }) => {
     </>
   );
 
+  if (wall && wallGids.length) return <SheetWall project={project} apply={apply} gids={wallGids} onOpen={onOpenGlyph} onLineUp={onLineUp} onClose={onClose} />;
   return (
     <TraceShell name="sheet" title={reviewing ? t('Check the letters') : t('Trace a sheet of letters')} closeLabel={t('Close')} onClose={() => { if (!work) onClose(); }} onEnter={reviewing ? place : toReview} footer={footer}>
       <div className="flex-1 min-h-0 flex flex-col md:flex-row">

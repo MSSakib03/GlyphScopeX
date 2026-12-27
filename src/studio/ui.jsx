@@ -11,7 +11,8 @@ import { placeCard } from './toolbarFit';
 
 
 /** A square icon button with a tooltip; `active` shows it pressed. `why`: it can't be used now, for this reason; a press says so. */
-export const IconBtn = ({ icon, label: rawLabel, keys, active = false, disabled = false, why = null, onClick, className, size = 16, ...rest }) => {
+/** `name`: a short name under the icon on a phone, where no pointer can ask what it is. */
+export const IconBtn = ({ icon, label: rawLabel, keys, active = false, disabled = false, why = null, onClick, className, size = 16, name = null, ...rest }) => {
   const Icon = icon;
   const t = useT();
   const label = t(rawLabel);
@@ -21,15 +22,15 @@ export const IconBtn = ({ icon, label: rawLabel, keys, active = false, disabled 
     title={`${keys ? `${label} (${showKeys(keys)})` : label}${why ? `: ${t(why)}` : ''}`}
     className={cn('shrink-0 inline-flex items-center justify-center rounded-md transition-colors disabled:opacity-35 disabled:pointer-events-none',
       'w-8 h-8 text-gray-600 dark:text-gray-300 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-gray-800 dark:hover:text-white',
-      active && 'bg-brand-100 text-brand-800 hover:bg-brand-100 dark:bg-brand-800 dark:text-white dark:hover:bg-brand-700', why && 'opacity-35', className)}
+      name && 'max-sm:flex-col max-sm:gap-0.5', active && 'bg-brand-100 text-brand-800 hover:bg-brand-100 dark:bg-brand-800 dark:text-white dark:hover:bg-brand-700', why && 'opacity-35', className)}
     {...rest}
-  ><Icon size={size} /></button>
+  ><Icon size={size} className="shrink-0" />{name && <span className="sm:hidden text-[9px] leading-none font-medium" aria-hidden="true">{t(name)}</span>}</button>
   );
 };
 
 /** A keyboard key as text. */
 export const Kbd = ({ children }) => (
-  <kbd className="px-1 py-px rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[10px] font-sans text-gray-500 dark:text-gray-400">{children}</kbd>
+  <kbd className="for-keys px-1 py-px rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] font-sans text-gray-500 dark:text-gray-400">{children}</kbd>
 );
 
 /** A folding section of the inspector. Its open state is remembered by `id`. */
@@ -66,17 +67,17 @@ export const CommandList = ({ items, ctx, onDone, onRun = (c) => c.run(ctx), key
   <div ref={ref} role="menu" onKeyDown={menuKeys} className="py-1">
     {items.map((c, i) => {
       if (c === '-' || c.sep) return <div key={`s${i}`} role="separator" className="my-1 border-t border-gray-100 dark:border-gray-800" />;
-      if (c.heading) return <div key={`h${i}`} className="px-3 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{c.heading}</div>;
+      if (c.heading) return <div key={`h${i}`} className="px-3 pt-2 pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{c.heading}</div>;
       const ok = canRun(c, ctx);
       return (
         <button
           key={`${c.id ?? ''}${i}`} type="button" role={c.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={c.checked === undefined ? undefined : !!c.checked} disabled={ok !== true}
           title={ok === true ? c.hint : typeof ok === 'string' ? ok : c.hint}
           onClick={() => { onDone?.(); onRun(c); }}
-          className={cn('w-full flex items-center gap-3 px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:hover:bg-transparent', tall && 'min-h-10')}
+          className={cn('w-full flex items-center gap-3 px-3 py-1.5 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:hover:bg-transparent', tall && 'min-h-10')}
         >
           <span className="flex-1 truncate">{t(c.label)}{c.checked && <span aria-hidden="true" className="ml-1 text-brand-600 dark:text-brand-300">✓</span>}</span>
-          {keys && c.keys && <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{showKeys([].concat(c.keys)[0])}</span>}
+          {keys && c.keys && <span className="for-keys text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{showKeys([].concat(c.keys)[0])}</span>}
         </button>
       );
     })}
@@ -95,7 +96,7 @@ export const FoldedMenus = ({ menus = MENUS, menuItems, ctx, onRun, onDone }) =>
     <div className="py-1" data-folded-menus>
       {menus.filter(m => menuItems[m.id]?.length).map((m) => { const on = open === m.id; const n = menuItems[m.id].filter(c => c.id).length; return (
         <div key={m.id} data-menu-group={m.id}>
-          <button type="button" aria-expanded={on} onClick={(e) => { const el = e.currentTarget; setOpen(on ? null : m.id); if (!on) requestAnimationFrame(() => el.scrollIntoView?.({ block: 'nearest' })); }} className={cn('w-full flex items-center gap-2 px-3 min-h-10 text-left text-[13px] font-semibold hover:bg-brand-50 dark:hover:bg-gray-800', on ? 'text-brand-700 dark:text-brand-200' : 'text-gray-800 dark:text-gray-100')}>
+          <button type="button" aria-expanded={on} onClick={(e) => { const el = e.currentTarget; setOpen(on ? null : m.id); if (!on) requestAnimationFrame(() => el.scrollIntoView?.({ block: 'nearest' })); }} className={cn('w-full flex items-center gap-2 px-3 min-h-10 text-left text-sm font-semibold hover:bg-brand-50 dark:hover:bg-gray-800', on ? 'text-brand-700 dark:text-brand-200' : 'text-gray-800 dark:text-gray-100')}>
             <ChevronRight size={14} className={cn('shrink-0 transition-transform', on && 'rotate-90')} /><span className="flex-1">{t(m.label)}</span><span className="text-[11px] font-normal text-gray-500 dark:text-gray-400 tabular-nums">{n}</span>
           </button>
           {on && <div className="border-y border-gray-100 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-950/40"><CommandList items={menuItems[m.id]} ctx={ctx} onRun={onRun} onDone={onDone} keys={!touchOnly} tall={touchOnly} /></div>}
@@ -129,7 +130,7 @@ const MenuBarPlain = ({ menuItems, ctx, onRun }) => {
             type="button" data-menu={m.id} aria-haspopup="menu" aria-expanded={open === m.id}
             onClick={() => setOpen(o => (o === m.id ? null : m.id))}
             onPointerEnter={() => { if (open && open !== m.id) setOpen(m.id); }}
-            className={cn('px-2 h-7 rounded-md text-[13px] text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', open === m.id && 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white')}
+            className={cn('px-2 h-7 rounded-md text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', open === m.id && 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white')}
           >{t(m.label)}</button>
           {open === m.id && (
             <div className="absolute left-0 top-full mt-1 z-50 w-72 max-h-[calc(100vh-3.5rem)] overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">

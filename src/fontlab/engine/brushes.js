@@ -107,6 +107,10 @@ export const measureFeel = (list) => {
 };
 export const feltPress = (p, f = penFeel()) => (!f || !(f.hi > f.lo) ? p : Math.max(0.01, Math.min(1, Math.max(0, (p - f.lo) / (f.hi - f.lo)) ** (f.bend || 1))));
 
+/** Whether a pen says the same pressure all the time: it has none to give, and the brush does better with the pace and the way of the hand. */
+export const deadPress = (pts) => { const p = pts.map(q => q.p).filter(v => v != null); return p.length >= 12 && p.length === pts.length && Math.max(...p) - Math.min(...p) < 0.004; };
+/** The places of a hand without what its pen said of pressure. */
+export const pressless = (pts) => pts.map((q) => { const o = { ...q }; delete o.p; return o; });
 /** What a pointer event says about the hand: pressure and lean of a stylus, and the time. A mouse and most fingers say nothing of pressure. */
 export const handOf = (e) => {
   const out = { t: e.timeStamp || 0 };

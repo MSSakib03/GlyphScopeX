@@ -1,6 +1,7 @@
 // Which tools a script needs beyond drawing its letters. Shared shapes, ligatures and marks are
 // for every script; the rest come with the script (or a Unicode block of it) that is chosen.
 
+import { ask } from './ask';
 import { SCRIPTS, SCRIPT_BY_ID, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
 import { hasJoiningLetters } from '../fontlab/engine/joining';
 import { CLUSTER_FORM, conjunctGlyph, testConjuncts } from '../fontlab/engine/conjuncts';
@@ -61,9 +62,9 @@ export const conjunctsToMake = async (p, texts) => {
  * Whether what a tool would make (`made`: the project it gives) may take the place of what is there. A glyph that knows
  * how it was made is left alone by the tool once it is redrawn; one from an older project can't tell, so the person is asked.
  */
-export const mayReplace = (t, p, made) => {
+export const mayReplace = async (t, p, made) => {
   const gone = p.glyphs.flatMap((g, i) => (!g.removed && g.contours?.length && g.meta?.madeAs === undefined && made.glyphs[i] && !sameOutline(g.contours, made.glyphs[i].contours) ? [g.name] : []));
-  return !gone.length || window.confirm(t(gone.length === 1 ? '{list} is there already. Make it again? If you redrew it, your drawing is lost; Undo brings it back.' : '{list} are there already. Make them again? If you redrew any, your drawings are lost; Undo brings them back.', { list: `${gone.slice(0, 6).join(', ')}${gone.length > 6 ? '…' : ''}` }));
+  return !gone.length || ask({ title: t(gone.length === 1 ? 'Make it again?' : 'Make them again?'), text: t(gone.length === 1 ? '{list} is there already. If you redrew it, your drawing is lost; Undo brings it back.' : '{list} are there already. If you redrew any, your drawings are lost; Undo brings them back.', { list: `${gone.slice(0, 6).join(', ')}${gone.length > 6 ? '…' : ''}` }), yes: t('Make again'), danger: true });
 };
 /** What a script calls the way it joins consonants. */
 export const clusterKind = (id) => CLUSTER_FORM[id] || 'below';

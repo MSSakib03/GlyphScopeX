@@ -1,6 +1,7 @@
 // The Font tab: every glyph of the font in a grid (or a list), with a sidebar of groups and
 // counts, a search box with filter words, and the glyphs the font still lacks shown as grey ghosts.
 
+import { ask } from './ask';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, PanelLeft, LayoutGrid, List, Plus, X, Puzzle, SlidersHorizontal, ListChecks } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
@@ -12,6 +13,7 @@ import { isNameQuery } from '../editor/charNames';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { inkBounds } from '../fontlab/engine/project';
 import { FLAGS } from '../editor/editorUtils';
+import { examplesOf } from './glyphWords';
 import { drawnState } from '../fontlab/engine/counts';
 import { needsDrawing, sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
 import { mainScriptOf, scriptName } from '../fontlab/engine/scripts';
@@ -55,7 +57,7 @@ const captionOf = (project, item, kind) => {
 
 const SidebarRow = ({ label, count, total, title, active, onClick, swatch, indent = false }) => (
   <button type="button" onClick={onClick} aria-pressed={active} title={title}
-    className={cn('w-full flex items-center gap-2 pr-2 py-1 rounded-md text-left text-[13px]', indent ? 'pl-5' : 'pl-2', active ? 'bg-brand-100 text-brand-900 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
+    className={cn('w-full flex items-center gap-2 pr-2 py-1 rounded-md text-left text-sm', indent ? 'pl-5' : 'pl-2', active ? 'bg-brand-100 text-brand-900 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
     {swatch && <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: swatch }} />}
     <span className="flex-1 truncate">{label}</span>
     {count !== undefined && <span className={cn('text-[11px] tabular-nums whitespace-nowrap', active ? 'text-brand-900 dark:text-white' : total !== undefined && count >= total ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')}>{count.toLocaleString()}{total !== undefined ? `/${total.toLocaleString()}` : ''}</span>}
@@ -89,7 +91,7 @@ const useToTidy = (glyphs) => {
 const scrolled = new Map();
 
 const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false, onScriptTools, onListed, onSay }) => {
-  const tr = useT();
+  const tr = useT(); const searchEg = useMemo(() => examplesOf(project).pair[0], [project]);
   const frame = useMemo(() => verticalFrame(project), [project]);
   const q = tab.query || '';
   const group = tab.group || 'all';
@@ -146,9 +148,9 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   const toolScript = useMemo(() => scriptOfGroup(group, blockByName), [group]);
   const scriptPages = useMemo(() => (toolScript && onScriptTools ? pagesFor(project, toolScript) : []), [toolScript, project, onScriptTools]);
   const blockMissing = useMemo(() => (activeBlock ? blocks.find(r => r.block === activeBlock)?.missing || [] : []), [activeBlock, blocks]);
-  const addBlockMissing = () => {
+  const addBlockMissing = async () => {
     if (!blockMissing.length) return;
-    if (blockMissing.length > 3000 && !window.confirm(tr('Add {n} glyphs? That is a lot: the font gets bigger and slower to work with.', { n: blockMissing.length.toLocaleString() }))) return;
+    if (blockMissing.length > 3000 && !await ask({ title: tr('Add {n} glyphs?', { n: blockMissing.length.toLocaleString() }), text: tr('That is a lot: the font gets bigger and slower to work with.'), yes: tr('Add them') })) return;
     onAddChars(blockMissing);
   };
 
@@ -282,7 +284,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
 
   const sideGroup = (title, rows, indent = false) => (rows.length ? (
     <div className="mb-3" key={title || 'main'}>
-      {title && <div className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{tr(title)}</div>}
+      {title && <div className="px-2 mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{tr(title)}</div>}
       {rows.map(r => <SidebarRow key={r.id} {...r} label={tr(r.label)} indent={indent} active={group === r.id} onClick={() => set({ group: r.id })} />)}
     </div>
   ) : null);
@@ -332,7 +334,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           </select>
           <div className="relative flex-1 min-w-0 max-w-md">
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-            <input value={q} onChange={(e) => set({ query: e.target.value })} placeholder="Search: a, ক, acute, alef, U+0995, *.ss01, is:empty…" aria-label="Search glyphs" list="studio-search-words"
+            <input value={q} onChange={(e) => set({ query: e.target.value })} placeholder={`Search: ${searchEg}, ${hex(searchEg.codePointAt(0))}, a name, *.ss01, is:empty…`} aria-label="Search glyphs" list="studio-search-words"
               className={cn(fieldCls, 'pl-7 pr-7')} />
             <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
             {q && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={13} /></button>}
@@ -340,7 +342,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           <span className={cn('text-[11px] text-gray-500 dark:text-gray-400 tabular-nums whitespace-nowrap', tight && 'hidden')}>{count}{selCount > 1 ? ` · ${selCount} selected` : ''}</span>
           {activeBlock && blockMissing.length > 0 && (
             <button type="button" onClick={addBlockMissing} title={`${activeBlock.name} · ${blockRangeLabel(activeBlock)}`}
-              className="shrink-0 inline-flex items-center gap-1 px-2 h-7 rounded-md border border-dashed border-brand-400 text-[11px] text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 whitespace-nowrap">
+              className="shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-md border border-dashed border-brand-400 text-[11px] text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 whitespace-nowrap">
               <Plus size={12} /> {tr('Add the {n} missing', { n: blockMissing.length.toLocaleString() })}
             </button>
           )}
@@ -359,8 +361,8 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           </div>
         </div>
 
-        {(many || (tight && q.trim())) && <div className="flex items-center gap-2 px-3 min-h-7 border-b border-gray-200 dark:border-gray-800 text-[11px] text-gray-600 dark:text-gray-300 tabular-nums"><span className="flex-1">{[q.trim() && count, many && `${selCount} selected`].filter(Boolean).join(' · ')}</span>{many && <button type="button" onClick={() => setMany(false)} className="h-7 px-2 font-semibold text-brand-700 dark:text-brand-300">{tr('Done')}</button>}</div>}
-        {scriptPages.length > 0 && <div className="flex items-center gap-1.5 px-2 py-1 border-b border-gray-200 dark:border-gray-800 overflow-x-auto" role="toolbar" aria-label={tr('Tools for {script}', { script: scriptName(toolScript) })}><span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">{tr('Tools for {script}', { script: scriptName(toolScript) })}</span>{scriptPages.map(p => <button key={p.id} type="button" title={tr(p.hint)} onClick={() => onScriptTools(toolScript, p.id)} className="shrink-0 px-2 h-6 rounded-md border border-gray-200 dark:border-gray-700 text-[11px] text-brand-700 dark:text-brand-300 hover:border-brand-400 whitespace-nowrap">{tr(p.label)}</button>)}</div>}
+        {(many || (tight && q.trim())) && <div className="flex items-center gap-2 px-3 min-h-7 border-b border-gray-200 dark:border-gray-800 text-[11px] text-gray-600 dark:text-gray-300 tabular-nums"><span className="flex-1">{[q.trim() && count, many && `${selCount} selected`].filter(Boolean).join(' · ')}</span>{many && <button type="button" onClick={() => setMany(false)} className="h-8 px-2 font-semibold text-brand-700 dark:text-brand-300">{tr('Done')}</button>}</div>}
+        {scriptPages.length > 0 && <div className="flex items-center gap-1.5 px-2 py-1 border-b border-gray-200 dark:border-gray-800 overflow-x-auto" role="toolbar" aria-label={tr('Tools for {script}', { script: scriptName(toolScript) })}><span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">{tr('Tools for {script}', { script: scriptName(toolScript) })}</span>{scriptPages.map(p => <button key={p.id} type="button" title={tr(p.hint)} onClick={() => onScriptTools(toolScript, p.id)} className="shrink-0 px-2 h-8 rounded-md border border-gray-200 dark:border-gray-700 text-[11px] text-brand-700 dark:text-brand-300 hover:border-brand-400 whitespace-nowrap">{tr(p.label)}</button>)}</div>}
 
         <div ref={scrollRef} data-stage tabIndex={0} role="listbox" aria-multiselectable="true" aria-activedescendant={current !== null ? `font-glyph-${current}` : undefined} aria-label="Glyphs" className="flex-1 min-h-0 overflow-y-auto custom-scrollbar focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400" onScroll={(e) => { const t = e.currentTarget.scrollTop; scrolled.set(scrollKey, t); setBox(b => ({ ...b, top: t })); }}>
           {!items.length && <p className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">{lacks === null ? tr('No glyph matches.') : <>{tr('{n} is not in the font.', { n: `${String.fromCodePoint(lacks)} U+${lacks.toString(16).toUpperCase().padStart(4, '0')}` })} {onAddChars && <button type="button" onClick={() => onAddChars([lacks])} className="font-semibold text-brand-600 dark:text-brand-400 hover:underline">{tr('Add it')}</button>}</>}</p>}
@@ -382,11 +384,11 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
                   {meta.flag && <span className="h-1 w-full shrink-0" style={{ background: meta.flag }} />}
                   <span className="relative flex-1 min-h-0 flex items-center justify-center p-1">
                     {it.ghost ? <span className="text-2xl leading-none">{String.fromCodePoint(it.cp)}</span>
-                      : info[it.gid]?.empty ? <span className="leading-none text-gray-300 dark:text-gray-700" style={{ fontSize: Math.round(cell * 0.42) }}>{charOf(g) || g.meta?.conjunct?.text || ''}</span>
+                      : info[it.gid]?.empty ? <span className="leading-none text-gray-400 dark:text-gray-500" style={{ fontSize: Math.round(cell * 0.42) }}>{charOf(g) || g.meta?.conjunct?.text || ''}</span>
                         : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-full h-full" />}
                     {!it.ghost && infoMark(info[it.gid], g, problems.has(it.gid), madeHere)}
                   </span>
-                  <span className={cn('h-5 shrink-0 px-1 text-[10px] leading-5 truncate text-center border-t', selected ? 'border-brand-200 dark:border-brand-800' : 'border-gray-100 dark:border-gray-800', it.ghost ? '' : 'text-gray-500 dark:text-gray-400')}>{captionOf(project, it, caption)}</span>
+                  <span className={cn('h-5 shrink-0 px-1 text-[11px] leading-5 truncate text-center border-t', selected ? 'border-brand-200 dark:border-brand-800' : 'border-gray-100 dark:border-gray-800', it.ghost ? '' : 'text-gray-500 dark:text-gray-400')}>{captionOf(project, it, caption)}</span>
                 </button>
               );
             })) : items.slice(first, last).map((it, k) => {
@@ -398,7 +400,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
                 <button key={it.key} type="button" {...optionOf(it, selected)} onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && !many && onOpen(it.gid)} onContextMenu={(e) => hold(e, idx)}
                   style={{ position: 'absolute', left: 8, right: 8, top: 8 + idx * rowH, height: rowH - 2 }}
                   className={cn('flex items-center gap-3 px-2 rounded-md text-left text-xs', selected ? 'bg-brand-100 dark:bg-brand-900 text-gray-900 dark:text-white' : 'hover:bg-gray-50 dark:hover:bg-gray-900 text-gray-700 dark:text-gray-300', it.ghost && 'text-gray-500 dark:text-gray-400 italic')}>
-                  <span className="w-6 h-6 shrink-0">{it.ghost ? String.fromCodePoint(it.cp) : info[it.gid]?.empty ? <span className="text-lg leading-6 text-gray-300 dark:text-gray-700">{charOf(g) || g.meta?.conjunct?.text || ''}</span> : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-6 h-6" />}</span>
+                  <span className="w-6 h-6 shrink-0">{it.ghost ? String.fromCodePoint(it.cp) : info[it.gid]?.empty ? <span className="text-lg leading-6 text-gray-400 dark:text-gray-500">{charOf(g) || g.meta?.conjunct?.text || ''}</span> : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-6 h-6" />}</span>
                   <span className="w-40 truncate">{it.ghost ? `${nameForChar(it.cp)} (missing)` : g.name}</span>
                   <span className="w-20 tabular-nums text-gray-500 dark:text-gray-400">{it.ghost ? hex(it.cp) : g.unicodes[0] !== undefined ? hex(g.unicodes[0]) : '—'}</span>
                   {g && <><span className="w-14 tabular-nums">{g.advance}</span><span className="w-14 tabular-nums text-gray-500 dark:text-gray-400">{b ? Math.round(b.xMin) : '—'}</span><span className="w-14 tabular-nums text-gray-500 dark:text-gray-400">{b ? Math.round(g.advance - b.xMax) : '—'}</span></>}
@@ -422,7 +424,7 @@ const infoMark = (i, g, problem, madeHere) => (
     {i?.composite && <Puzzle size={10} className="text-sky-500" aria-label="Built from parts" />}
     {problem && <span className="w-1.5 h-1.5 rounded-full bg-gray-300 dark:bg-gray-600" title="The outline could be tidier: see “Outlines to tidy”" />}
     {g.edited && !madeHere && <span className="w-1.5 h-1.5 rounded-full bg-brand-500" title="Changed" />}
-    {g.meta?.noExport && <span className="text-[9px] leading-none text-gray-500 dark:text-gray-400" title="Left out of downloads">⊘</span>}
+    {g.meta?.noExport && <span className="text-[11px] leading-none text-gray-500 dark:text-gray-400" title="Left out of downloads">⊘</span>}
   </span>
 );
 

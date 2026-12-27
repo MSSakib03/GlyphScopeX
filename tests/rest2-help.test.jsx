@@ -16,5 +16,5 @@ describe('help for a script', () => {
   });
 });
 describe('a phone', () => {
-  it('has the letter in words and the eye to hold', async () => { const p = await make('nop'); const html = text(<PhoneWords project={p} gid={p.glyphs.findIndex(g => g.unicodes[0] === 0x6E)} family="x" />); expect(html).toContain('data-hold-eye'); expect(html).toContain('The letter in words'); });
+  it('puts nothing of the letter in words on the page itself', async () => { const p = await make('nop'); const html = text(<PhoneWords project={p} gid={p.glyphs.findIndex(g => g.unicodes[0] === 0x6E)} family="x" />); expect(html).toBe(''); /* (its button stands in the top row and its line over the tabs, once the window is there: nothing on the drawing) */ });
 });

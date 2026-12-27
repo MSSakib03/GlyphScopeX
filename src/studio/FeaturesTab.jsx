@@ -83,7 +83,7 @@ const CodePage = ({ project, apply, fileBase, draft, base, setDraft }) => {
           </div>
           <textarea value={text} onChange={(e) => setDraft(e.target.value, draft === null ? code : base)} spellCheck={false} aria-label="Feature code"
             placeholder={'@vowels = [a e i o u];\n\nfeature liga {\n  sub f i by f_i;\n} liga;\n\nfeature kern {\n  pos A V -60;\n} kern;'}
-            className="flex-1 resize-y bg-transparent p-2 text-[12px] leading-5 text-gray-900 dark:text-gray-100 focus:outline-none whitespace-pre" style={{ ...CODE_FONT, height: Math.min(640, Math.max(260, lines * 20 + 20)) }} />
+            className="flex-1 resize-y bg-transparent p-2 text-xs leading-5 text-gray-900 dark:text-gray-100 focus:outline-none whitespace-pre" style={{ ...CODE_FONT, height: Math.min(640, Math.max(260, lines * 20 + 20)) }} />
         </div>
         {parsed && (
           <div className="space-y-1 text-xs">
@@ -144,9 +144,9 @@ const ClassesPage = ({ project, apply, gridNames, drafts, setDrafts }) => {
           {names.map(n => (
             <li key={n}><button type="button" onClick={() => setOpen(n)} className={cn('w-full flex items-center gap-2 px-2 py-1 rounded-md text-left text-xs', open === n ? 'bg-brand-50 text-brand-800 dark:bg-brand-950/50 dark:text-brand-200' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>
               <span className="flex-1 truncate font-mono">{n}</span>
-              {isKernGroup(n) && <span className="text-[10px] text-gray-500 dark:text-gray-400">{n.startsWith('@kern1') ? 'right side' : 'left side'}</span>}
-              {drafts[n] !== undefined && <span className="text-[10px] text-amber-700 dark:text-amber-300">not saved</span>}
-              <span className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{groups[n]?.length || 0}</span>
+              {isKernGroup(n) && <span className="text-[11px] text-gray-500 dark:text-gray-400">{n.startsWith('@kern1') ? 'right side' : 'left side'}</span>}
+              {drafts[n] !== undefined && <span className="text-[11px] text-amber-700 dark:text-amber-300">not saved</span>}
+              <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{groups[n]?.length || 0}</span>
             </button></li>
           ))}
           {!names.length && <li className="px-2 py-3 text-xs text-gray-500 dark:text-gray-400">No classes yet.</li>}
@@ -369,14 +369,14 @@ const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], on
   const t = useT();
   const page = tab.page || 'rules';
   return (
-    <div className="h-full flex min-h-0">
+    <div className="touch-40 h-full flex min-h-0">
       <nav aria-label="Features pages" className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block">
         <PageWhat page="features" className="mb-1" />
         {PAGES.map(p => (
           <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
             className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
             <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span>
-            <span className="block text-[10px] text-gray-500 dark:text-gray-400">{t(p.hint)}</span>
+            <span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(p.hint)}</span>
           </button>
         ))}
       </nav>

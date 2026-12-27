@@ -18,7 +18,7 @@ const GroupPile = ({ project, gids, edge, frame, nameOf, onTakeOut }) => {
         <line x1={line} x2={line} y1={-frame.top} y2={-frame.bottom} strokeWidth={h / 70} className="stroke-brand-600" />
       </svg>
       {odd.length > 0 && <div className="min-w-0 text-[11px] text-amber-800 dark:text-amber-300">{odd.length === 1 ? 'One letter has' : `${odd.length} letters have`} another side than the rest:
-        <div className="mt-1 flex flex-wrap gap-1">{odd.slice(0, 8).map(({ gid, by }) => <button key={gid} type="button" title={`Its edge runs ${by} units off the others on average. Click to take it out of the group`} aria-label={`Take ${nameOf(gid)} out of the group`} onClick={() => onTakeOut(gid)} className="inline-flex items-center gap-1 h-6 max-md:h-10 [@media(pointer:coarse)]:h-10 px-2 rounded-full border border-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/60">{nameOf(gid)} <X size={11} /></button>)}</div></div>}
+        <div className="mt-1 flex flex-wrap gap-1">{odd.slice(0, 8).map(({ gid, by }) => <button key={gid} type="button" title={`Its edge runs ${by} units off the others on average. Click to take it out of the group`} aria-label={`Take ${nameOf(gid)} out of the group`} onClick={() => onTakeOut(gid)} className="inline-flex items-center gap-1 h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-2 rounded-full border border-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/60">{nameOf(gid)} <X size={11} /></button>)}</div></div>}
     </div>
   );
 };

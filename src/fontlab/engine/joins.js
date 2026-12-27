@@ -4,8 +4,10 @@
 import { setOutline } from './edits';
 import { setMeta, metaOf } from './source';
 import { resolveContours } from './project';
-import { inkSpans } from './stems';
-import { correctDirections } from './outline';
+import { inkSpans, strokeWeight } from './stems';
+import { correctDirections, exactBounds } from './outline';
+import { livePieces } from './live';
+import { paintStroke } from './brushes';
 import { Writer } from './binary';
 import { addNamed, joiningType, runsLeft } from './joining';
 import { SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
@@ -25,6 +27,11 @@ const rtlForms = (p, byName) => {
   };
 };
 const inked = (g) => !g.removed && (g.contours?.length || g.components?.length);
+/** Whether a joining form still waits for a drawing: it is the letter that stands alone, copied, or is built on such a copy. */
+export const formWaits = (p, gid, depth = 0) => {
+  const g = p.glyphs[gid]; if (!g || g.contours?.length || !g.components?.length || depth > 6) return false; const root = /^(.*)\.(init|medi|fina)$/.exec(g.name)?.[1];
+  return g.components.some(c => (root !== undefined && !/\.(init|medi|fina)$/.test(p.glyphs[c.glyph]?.name || '') && !p.glyphs[c.glyph]?.components?.length && c === g.components[0]) || formWaits(p, c.glyph, depth + 1));
+};
 
 /**
  * The sides that join, by group: 'joined' (Arabic and other joining scripts, from the .init .medi
@@ -56,12 +63,14 @@ export const strokeAtSide = (contours, advance, side, near = null) => {
 
 /**
  * Whether the letters of a group meet as they should.
- * @returns {{ usual: { lo, hi, mid, thick, slope }|null, rows: { gid, side, kind: 'gap'|'height'|'weight'|'angle', by: number }[], checked: number }}
+ * Only drawn letters are judged; `waiting`: forms that are a copy of their letter so far.
+ * @returns {{ usual: { lo, hi, mid, thick, slope }|null, rows: { gid, side, kind: 'gap'|'height'|'weight'|'angle', by: number }[], checked: number, waiting: number }}
  */
 export const checkJoins = (p, group) => {
-  const seen = (joinGroups(p)[group] || []).map(x => { const cs = resolveContours(p, x.gid); return { ...x, s: strokeAtSide(cs, p.glyphs[x.gid].advance, x.side) }; });
+  const all = joinGroups(p)[group] || []; const waits = new Set(group === 'joined' ? all.filter(x => formWaits(p, x.gid)).map(x => x.gid) : []); const waiting = waits.size;
+  const seen = all.filter(x => !waits.has(x.gid)).map(x => { const cs = resolveContours(p, x.gid); return { ...x, s: strokeAtSide(cs, p.glyphs[x.gid].advance, x.side) }; });
   // letters say what is usual; conjuncts are made from them
-  const letters = seen.filter(x => !metaOf(p.glyphs[x.gid]).conjunct); const some = (letters.length > 1 ? letters : seen).filter(x => x.s); if (some.length < 2) return { usual: null, rows: [], checked: seen.length };
+  const letters = seen.filter(x => !metaOf(p.glyphs[x.gid]).conjunct); const some = (letters.length > 1 ? letters : seen).filter(x => x.s); if (some.length < 2) return { usual: null, rows: [], checked: seen.length, waiting };
   const mid = median(some.map(x => x.s.mid));
   const again = seen.map(x => ({ ...x, s: strokeAtSide(resolveContours(p, x.gid), p.glyphs[x.gid].advance, x.side, mid) }));
   const ok = again.filter(x => x.s && some.some(o => o.gid === x.gid)); const usual = { mid: median(ok.map(x => x.s.mid)), thick: median(ok.map(x => x.s.thick)), slope: { left: median(ok.filter(x => x.side === 'left').map(x => x.s.slope)), right: median(ok.filter(x => x.side === 'right').map(x => x.s.slope)) } };
@@ -76,7 +85,27 @@ export const checkJoins = (p, group) => {
     else if (Math.abs(s.thick - usual.thick) > Math.max(tol, usual.thick * 0.12)) row('weight', s.thick - usual.thick);
     else { const d = (Math.atan(s.slope) - Math.atan(usual.slope[side])) * (180 / Math.PI); if (Math.abs(d) > 12) row('angle', d); }
   });
-  return { usual, rows, checked: seen.length };
+  return { usual, rows, checked: seen.length, waiting };
+};
+
+/** How thick a level stroke of the pen is that wrote these letters, or null when none was written with a brush. */
+const levelStroke = (p, gids) => {
+  const got = new Map(); const l = gids.flatMap(i => livePieces(p.glyphs[i]).flatMap(x => (x.item.kind === 'join' ? x.item.items : [x.item]))).filter(it => it.kind === 'stroke' && it.line.length > 1 && Math.max(...[0, 1].map(k => Math.max(...it.line.map(q => q[k])) - Math.min(...it.line.map(q => q[k])))) > it.size * 1.5).map((it) => {
+    const key = `${it.size}|${JSON.stringify(it.brush)}`; if (!got.has(key)) { const s = inkSpans(paintStroke(Array.from({ length: 41 }, (_, i) => ({ x: i * it.size * 0.2, y: 0, t: i * 8, p: 0.5 })), it.size, it.brush), 'y', it.size * 4)[0]; got.set(key, s ? s[1] - s[0] : it.size); } return got.get(key);
+  }); return l.length ? median(l) : null;
+};
+/**
+ * The join to begin joining forms with: as thick as a level stroke of the pen, on the line the drawn letters stand on. Forms
+ * that are drawn already say it better, as long as what they say can be right for this pen.
+ * @returns {{ thick: number, height: number }}  height: the middle of the stroke
+ */
+export const joinFor = (p, gids = null) => {
+  const letters = (gids || p.glyphs.map((_, i) => i)).filter((i) => { const g = p.glyphs[i]; return !g.removed && g.contours?.length && g.unicodes.some(cp => joiningType(cp) !== 'U' && /\p{L}/u.test(String.fromCodePoint(cp))); }).slice(0, 40);
+  const pen = Math.max(10, r(levelStroke(p, letters.slice(0, 12)) ?? (median(letters.map(i => strokeWeight(p.glyphs[i].contours)).filter(Boolean)) || p.upm * 0.08)));
+  const { usual } = checkJoins(p, 'joined'); if (usual && usual.thick > pen * 0.5 && usual.thick < pen * 1.7 && usual.mid > -p.upm * 0.2 && usual.mid < p.upm * 0.25) return { thick: r(usual.thick), height: r(usual.mid) };
+  // the body of a letter, without its dots; one that goes down below the line (ع ن) does not say where the line is
+  const feet = letters.map((i) => { const b = p.glyphs[i].contours.map(c => exactBounds([c])).sort((a, z) => (z.xMax - z.xMin) * (z.yMax - z.yMin) - (a.xMax - a.xMin) * (a.yMax - a.yMin))[0]; return b.yMin; }).filter(y => Math.abs(y) < p.upm * 0.08);
+  return { thick: pen, height: r(median(feet) + pen / 2) };
 };
 
 /** Bend the end of a stroke at a side so that it runs from `lo` to `hi` there; the letter stays. */
@@ -153,7 +182,7 @@ const plainBar = (g) => { const c = g.contours; if (g.components?.length || c.le
  * as thick as the joins of the letters. A tatweel that is drawn already stays.
  */
 export const makeKashida = (p, { width = null, sag = 12 } = {}) => {
-  const { usual } = checkJoins(p, 'joined'); if (!usual) return { project: p, made: 0 };
+  if (!joinGroups(p).joined.length) return { project: p, made: 0 }; const j = joinFor(p); const usual = checkJoins(p, 'joined').usual || { thick: j.thick, lo: j.height - j.thick / 2, hi: j.height + j.thick / 2 }; // (no form drawn yet: as the pen writes)
   const w = r(width || p.upm * 0.18); const lo = r(usual.lo); const hi = r(usual.hi); const deep = (usual.thick * sag) / 100;
   let q = p; let made = 3; let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(TATWEEL));
   const put = (id, adv, cs) => { q = setOutline(q, id, { contours: cs, components: [] }); q = { ...q, glyphs: q.glyphs.map((g, i) => (i === id ? { ...g, advance: adv, edited: true } : g)) }; };

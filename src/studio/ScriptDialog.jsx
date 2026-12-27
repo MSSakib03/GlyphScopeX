@@ -147,7 +147,7 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
           <textarea
             ref={boxRef} autoFocus value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={onKeyDown}
             spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label={t('Script code')} style={CODE_FONT}
-            className="w-full min-h-[260px] resize-y rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 p-2 text-[12px] leading-5 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500/30 whitespace-pre"
+            className="w-full min-h-[260px] resize-y rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 p-2 text-xs leading-5 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500/30 whitespace-pre"
           />
           <div>
             <div className="text-[11px] font-medium text-gray-500 dark:text-gray-400 mb-1">{t('Output')}</div>
@@ -168,7 +168,7 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
-          <span className="mr-auto text-[11px] text-gray-500 dark:text-gray-400">{keyText(t('Ctrl+Enter runs it. Tab indents; Esc leaves the box. Changes come back as one undo step.'))}</span>
+          <span className="for-keys mr-auto text-[11px] text-gray-500 dark:text-gray-400">{keyText(t('Ctrl+Enter runs it. Tab indents; Esc leaves the box. Changes come back as one undo step.'))}</span>
           <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Name to save it under')} aria-label={t('Name to save it under')} className={cn(fieldCls, 'w-40')} />
           <Button size="sm" variant="ghost" onClick={save} disabled={!name.trim()}><Save size={14} /> {t('Save')}</Button>
           <Button size="sm" onClick={run} disabled={running}><Play size={14} /> {running ? t('Running…') : t('Run')}</Button>

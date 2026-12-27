@@ -10,6 +10,7 @@ import { cn, plural } from '../utils/utils';
 import { getHarfBuzz, layoutLine, shapeToPath } from '../utils/hb';
 import { compileProject, familyName, isVariable, styleName, openProject } from '../fontlab/engine/project';
 import { loadPathOps } from '../fontlab/engine/pathops';
+import { penShare } from '../fontlab/engine/penWeight';
 import { WEIGHTS, makeStyle, styleNameOf, styleOf } from '../fontlab/engine/family';
 import { styleFrom } from '../fontlab/engine/headStyle';
 import { styleWithDesigns } from '../fontlab/engine/designs';
@@ -77,6 +78,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
   const nowKey = keyOf(now.weight, now.italic);
   // weights and slants drawn as masters of this project are styles already: only the others are made here
   const drawnHere = useMemo(() => styleMasters(project, now), [project, now]);
+  const share = useMemo(() => penShare(project), [project]); const byPen = share > 0 && (tab.tune?.pen ?? share > 0.6); // (weights from the strokes of the brush)
   const styles = useMemo(() => {
     const list = shownFor(now.weight).flatMap(w => (now.italic ? [true] : [false, true]).map((italic) => {
       const s = { key: keyOf(w.value, italic), weight: w.value, italic, name: styleNameOf(w.value, italic), asIs: keyOf(w.value, italic) === nowKey };
@@ -86,8 +88,8 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
     }));
     // a master between the usual weights has a row of its own
     return [...list, ...drawnHere.filter(m => !list.some(s => s.master === m.name)).map(m => ({ key: `master ${m.name}`, weight: m.weight, italic: m.italic, name: m.name, asIs: false, master: m.name }))]
-      .map(s => ({ ...s, strength: tab.tune?.[s.weight] ?? 1, angle: tab.tune?.angle ?? 10 }));
-  }, [now, nowKey, drawnHere, tab.tune]);
+      .map(s => ({ ...s, strength: tab.tune?.[s.weight] ?? 1, angle: tab.tune?.angle ?? 10, ...(byPen && { pen: true }) }));
+  }, [now, nowKey, drawnHere, tab.tune, byPen]);
   const common = [...new Set([...[[400, false], [400, true], [700, false], [700, true]].filter(([, i]) => i || !now.italic).map(([w, i]) => keyOf(w, i)).filter(k => k !== nowKey), ...styles.filter(s => s.master).map(s => s.key)])];
   const picks = tab.picks || common;
   const tune = tab.tune || {}; // { [weight]: strength, angle }
@@ -150,7 +152,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
   }
   const columns = now.italic ? [true] : [false, true];
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar">
+    <div className="touch-40 h-full overflow-y-auto custom-scrollbar">
       <div className="max-w-5xl mx-auto p-4 sm:p-6">
         <header className="mb-4">
           <h1 className="text-lg font-semibold text-gray-900 dark:text-white">Bold, Italic and other weights</h1>
@@ -198,6 +200,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
                   <label className="block"><span className={cn(labelCls, 'flex justify-between')}><span>{current.weight > now.weight ? 'How bold' : 'How light'}</span><span className="tabular-nums">{Math.round((tune[current.weight] ?? 1) * 100)}%</span></span>
                     <input type="range" min={0.5} max={1.5} step={0.05} value={tune[current.weight] ?? 1} onChange={(e) => setTune({ [current.weight]: Number(e.target.value) })} className="w-full accent-brand-600" /></label>
                 )}
+                {share > 0 && !ownOf(current.name) && !current.master && current.weight !== now.weight && <label className="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-200"><input type="checkbox" checked={byPen} onChange={e => setTune({ pen: e.target.checked })} className="mt-0.5 accent-brand-600" /><span>Write the weights with another pen<span className="block text-[11px] text-gray-500 dark:text-gray-400">The strokes of your brush again, thicker or thinner ({Math.round(share * 100)}% of the letters have them). They stay strokes.</span></span></label>}
                 {current.italic && !now.italic && !ownOf(current.name) && !current.master && (
                   <label className="block"><span className={cn(labelCls, 'flex justify-between')}><span>Slant of every italic</span><span className="tabular-nums">{angle}°</span></span>
                     <input type="range" min={4} max={20} step={1} value={angle} onChange={(e) => setTune({ angle: Number(e.target.value) })} className="w-full accent-brand-600" /></label>

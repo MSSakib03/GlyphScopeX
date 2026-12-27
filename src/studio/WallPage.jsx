@@ -41,7 +41,7 @@ const WallPage = ({ project, apply, onOpenGlyph }) => {
   if (!now) return <Card title="Line up" text="Draw or trace a few letters first: they stand here in one row." />;
   const h = frame.top - frame.bottom; const px = 104; const k = px / h; const off = list.filter(x => x.off);
   const beside = between ? (now.kind === 'capital' ? 'H' : now.kind === 'small' ? 'n' : now.kind === 'figure' ? '0' : list[0]?.ch || 'n') : null; const guest = beside && inkIn(other, beside); const gw = guest ? (guest.wide * upm) / 1000 : 0;
-  const btn = `inline-flex items-center justify-center h-9 w-10 max-md:h-10 [@media(pointer:coarse)]:h-10 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 hover:border-brand-400 disabled:opacity-40`;
+  const btn = `inline-flex items-center justify-center h-8 w-10 max-md:h-10 [@media(pointer:coarse)]:h-10 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 hover:border-brand-400 disabled:opacity-40`;
   return (
     <Card title="Line up" text="Your letters in one row on the lines they should keep. An amber letter stands off its line or has another size than its kind. Press one, or several with Shift, and move it by eye; or put them all on the line at once.">
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Kind of letter">{groups.map(g => <button key={g.id} type="button" aria-pressed={g === now} onClick={() => { setGroup(g.id); setPicked(new Set()); }} className={chip(g === now)}>{g.name}{g.off > 0 && <span className={cn('ml-1.5 tabular-nums', g === now ? 'opacity-90' : 'text-amber-700 dark:text-amber-300')}>{g.off} off</span>}</button>)}</div>
@@ -58,6 +58,7 @@ const WallPage = ({ project, apply, onOpenGlyph }) => {
             <svg viewBox={`0 ${-frame.top} ${Math.max(all, 40 / k)} ${h}`} width="100%" height={px} preserveAspectRatio="none" aria-hidden="true">
               {lines.map((y, i) => <line key={y} x1="0" x2={all + 200} y1={-y} y2={-y} strokeWidth={h / (i ? 200 : 130)} className={i ? 'stroke-sky-300 dark:stroke-sky-800' : 'stroke-sky-600'} />)}
               {guest && [0, gw + w].map(at => <text key={at} x={at} y="0" fontSize={upm} fontFamily={`"${other.replace(/["\\]/g, '')}", sans-serif`} className="fill-gray-400 dark:fill-gray-600">{beside}</text>)}
+              {x.off && <text x={gw + g.advance / 2} y={-frame.top + h * 0.11} textAnchor="middle" fontSize={h * 0.12} className="fill-amber-700 dark:fill-amber-400 font-bold">{x.offTop > 0 || x.offFoot > 0 ? '▲' : '▼'}</text>}
               <path d={glyphPath(project, x.gid)} transform={`translate(${gw} 0) scale(1 -1)`} className={x.off ? 'fill-amber-700 dark:fill-amber-400' : 'fill-gray-900 dark:fill-gray-100'} />
             </svg>
           </button>

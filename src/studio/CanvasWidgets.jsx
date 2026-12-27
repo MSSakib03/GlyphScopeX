@@ -4,7 +4,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight, Eraser, Shapes, X, Undo2, Redo2, Trash2, Maximize } from 'lucide-react';
+import { Copy, PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight, Eraser, Shapes, X, Undo2, Redo2, Trash2, Maximize } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { contoursToPath } from '../fontlab/engine/outline';
@@ -37,12 +37,12 @@ export const GlyphWidget = ({ note = null, g, advance, inkBox = null, onSpacing,
   const step = 'shrink-0 w-7 h-7 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white';
   return (
     <div className={cn(box, 'touch-40 transition-opacity duration-150', away && 'opacity-0 pointer-events-none', low ? 'absolute bottom-1 right-1 z-10 flex items-center gap-1 px-1 h-8' : 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center px-1.5 h-10 [@media(pointer:coarse)]:h-11 max-w-[calc(100%-1rem)]', !low && (tight ? 'gap-1.5' : 'gap-3'))} role="group" aria-label={t('Glyph')} data-glyph-bar="float">
-      {!(left && upNext?.step && !low) && <button type="button" onClick={() => onStep(left ? 1 : -1)} title={left ? `${t(NEXT)} (.)` : `${t(PREV)} (,)`} aria-label={t(left ? 'Next glyph' : 'Previous glyph')} className={cn(step, '-mr-1.5', !low && big)}>‹</button>}
+      {!(left && upNext && !low) && <button type="button" onClick={() => onStep(left ? 1 : -1)} title={left ? `${t(NEXT)} (.)` : `${t(PREV)} (,)`} aria-label={t(left ? 'Next glyph' : 'Previous glyph')} className={cn(step, '-mr-1.5', !low && big)}>‹</button>}
       <span className={cn('text-xl leading-none text-gray-900 dark:text-white', tight && 'min-w-0 max-w-[3.5rem] whitespace-nowrap overflow-hidden leading-[2rem]')}>{st.char}</span>
       <span className={cn('min-w-0 leading-tight max-sm:hidden', (low || room < 620) && 'hidden')}><span className="block truncate max-w-[11rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{st.title}</span><span className="block truncate max-w-[11rem] text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{t(st.sub)}</span></span>
       {!low && st.fields.filter(f => f.key === 'advance' || sides).map(f => <NumberField key={f.key} label={f.sign} ariaLabel={t(f.label)} title={t(f.label)} value={f.value} min={f.min} onChange={(v) => onSpacing(spacingPatch(f.key, v, { lsb, rsb }))} {...field} />)}
       {!low && !tight && <SidesNote note={note} />}
-      {!(!left && upNext?.step && !low) && <button type="button" onClick={() => onStep(left ? -1 : 1)} title={left ? `${t(PREV)} (,)` : `${t(NEXT)} (.)`} aria-label={t(left ? 'Previous glyph' : 'Next glyph')} className={cn(step, '-ml-1.5', !low && big)}>›</button>}
+      {!(!left && upNext && !low) && <button type="button" onClick={() => onStep(left ? -1 : 1)} title={left ? `${t(PREV)} (,)` : `${t(NEXT)} (.)`} aria-label={t(left ? 'Previous glyph' : 'Next glyph')} className={cn(step, '-ml-1.5', !low && big)}>›</button>}
       {!low && upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-7 [@media(pointer:coarse)]:h-9 px-2.5 max-sm:px-2 sm:-mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none">{upNext.ch}</span><ArrowRight size={12} /></button>}
     </div>
   );
@@ -99,7 +99,7 @@ export const StatusGlyph = ({ note = null, g, advance, inkBox = null, onSpacing,
   const step = 'shrink-0 w-5 h-5 rounded text-[13px] leading-none text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white';
   return (
     <span className="flex items-center gap-2 min-w-0" role="group" aria-label={t('Glyph')} data-glyph-bar="status">
-      {!(left && upNext?.step) && <button type="button" onClick={() => onStep(left ? 1 : -1)} title={left ? `${t(NEXT)} (.)` : `${t(PREV)} (,)`} aria-label={t(left ? 'Next glyph' : 'Previous glyph')} className={step}>‹</button>}
+      {!(left && upNext) && <button type="button" onClick={() => onStep(left ? 1 : -1)} title={left ? `${t(NEXT)} (.)` : `${t(PREV)} (,)`} aria-label={t(left ? 'Next glyph' : 'Previous glyph')} className={step}>‹</button>}
       {inkBox && frame && <span className="group/thumb relative shrink-0 flex items-center" aria-hidden="true">
         <svg viewBox={view} className="w-5 h-5 rounded-sm bg-gray-100 dark:bg-gray-800 text-gray-950 dark:text-white"><path d={path} transform="scale(1,-1)" fill="currentColor" /></svg>
         <span className={cn(box, 'hidden group-hover/thumb:block absolute bottom-7 left-0 z-40 w-28 p-1 pointer-events-none')}><svg viewBox={view} className="w-full h-20 text-gray-950 dark:text-white"><path d={path} transform="scale(1,-1)" fill="currentColor" /></svg><span className="block text-center text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{st.ink}</span></span>
@@ -109,22 +109,22 @@ export const StatusGlyph = ({ note = null, g, advance, inkBox = null, onSpacing,
       {st.fields.map(f => <NumberField key={f.key} label={f.sign} ariaLabel={t(f.label)} title={t(f.label)} value={f.value} min={f.min} onChange={(v) => onSpacing(spacingPatch(f.key, v, { lsb, rsb }))} {...inLine} />)}
       <SidesNote note={note} />
       {st.ink && <span className="shrink-0 max-2xl:hidden" title={t('The size of the ink: width × height')}>{t('ink')} {st.ink}</span>}
-      {!(!left && upNext?.step) && <button type="button" onClick={() => onStep(left ? -1 : 1)} title={left ? `${t(PREV)} (,)` : `${t(NEXT)} (.)`} aria-label={t(left ? 'Previous glyph' : 'Next glyph')} className={step}>›</button>}
+      {!(!left && upNext) && <button type="button" onClick={() => onStep(left ? -1 : 1)} title={left ? `${t(PREV)} (,)` : `${t(NEXT)} (.)`} aria-label={t(left ? 'Previous glyph' : 'Next glyph')} className={step}>›</button>}
       {upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-5 px-2 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-medium whitespace-nowrap">{t('Next')} <span className="text-[13px] leading-none">{upNext.ch}</span><ArrowRight size={11} /></button>}
     </span>
   );
 };
 
-/** The glyph between its masters: a slider for each axis and the result (FontLab's Variations). */
-export const VariationsWidget = ({ project, gid, frame, top }) => {
+/** The glyph between its masters: a slider for each axis and the result (FontLab's Variations). In the right panel, under Masters. */
+export const Variations = ({ project, gid }) => {
   const t = useT();
   const info = useMemo(() => mastersOf(project), [project]);
   const [loc, setLoc] = useState({});
   const made = useMemo(() => interpolateGlyph(project, gid, loc), [project, gid, loc]);
-  const h = frame.top - frame.bottom; const w = Math.max(made?.advance || 0, h * 0.8);
+  const frame = { top: project.hhea?.ascender || project.upm * 0.8, bottom: project.hhea?.descender || -project.upm * 0.2 }; const h = frame.top - frame.bottom; const w = Math.max(made?.advance || 0, h * 0.8);
   return (
-    <div style={{ top }} className={cn(box, 'absolute right-12 z-10 w-44 p-2 space-y-1.5 max-sm:hidden')} role="group" aria-label={t('Variations')}>
-      <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"><SlidersHorizontal size={11} /> {t('Variations')}</span>
+    <div data-variations className="mt-2 space-y-1.5" role="group" aria-label={t('Between the masters')}>
+      <span className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400"><SlidersHorizontal size={11} /> {t('Between the masters')}</span>
       {made ? <svg viewBox={`${made.advance / 2 - w / 2} ${-frame.top} ${w} ${h}`} className="w-full h-20 text-gray-950 dark:text-white"><path d={contoursToPath(made.contours, 1)} transform="scale(1,-1)" fill="currentColor" /></svg>
         : <p className="text-[11px] text-amber-700 dark:text-amber-400">{t('Its points don’t match the main master')}</p>}
       {info.axes.map(a => (
@@ -149,23 +149,18 @@ export const SourcesStrip = ({ project, conjunct, frame, onOpenGlyph, onBuild, t
   );
 };
 
-/** Brings the ways to draw back at any time, whatever was chosen before. `top`: the place under the tool's options; `foot`: at the foot of the canvas instead (a phone, where the top is where the headline is drawn). */
-export const WaysButton = ({ onOpen, aside, top, foot = false }) => {
-  const t = useT();
-  return <button type="button" onClick={onOpen} title={t('Choose another way to draw this glyph')} style={foot ? undefined : { top }} data-ways className={cn(box, 'absolute z-10 flex items-center gap-1.5 px-2.5 text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800', foot ? 'h-10 left-2 bottom-[4.25rem]' /* on a phone: under the letter, off the headline */ : 'h-8', !foot && (aside ? 'right-60' : 'right-14'))}><Shapes size={14} /> {t('Ways to draw')}</button>;
-};
-
 /** The ways to draw a glyph: shown by itself while the glyph is empty, and from its button later. */
-export const StartCard = ({ sheet = false, tool, drawn, hasPicture, onBrush, onDraw, onPicture, onSheet, onConjuncts, onClear, onClose, top }) => {
+export const StartCard = ({ sheet = false, from = null, tool, drawn, hasPicture, onBrush, onDraw, onPicture, onSheet, onConjuncts, onClear, onClose, top }) => {
   const t = useT(); const card = useRef(null);
   useEffect(() => {
     // the card is open by itself, so it leaves Esc to a dialog, a field or a panel that is in use
-    const esc = (e) => { if (e.key !== 'Escape' || dialogOpen() || !(e.target === document.body || e.target.matches?.('svg[role="application"]') || card.current?.contains(e.target))) return; e.stopPropagation(); onClose(); };
+    const esc = (e) => { if (e.key !== 'Escape' || dialogOpen() || !(e.target === document.body || e.target.matches?.('svg[role="application"]') || e.target.closest?.('[data-ways]') || card.current?.contains(e.target))) return; e.stopPropagation(); onClose(); };
     window.addEventListener('keydown', esc, true);
     return () => window.removeEventListener('keydown', esc, true);
   }, [onClose]);
   const now = tool === 'brush' ? onBrush : tool === 'pen' ? onDraw : hasPicture && tool === 'image' ? onPicture : null;
   const rows = [
+    ...(from && !drawn ? [[Copy, t('Begin from {n}', { n: from.from }), from.how, from.run]] : []),
     [Brush, 'Write it', 'With the brush, over the pale letter', onBrush],
     [PenTool, 'Draw its outline', 'With the pen, point by point', onDraw],
     [ImagePlus, 'Upload a picture', 'A photo or scan of the letter on paper', onPicture],

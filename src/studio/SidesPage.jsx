@@ -51,7 +51,7 @@ const SideChoices = ({ project, gid, field, value, disabled, problem, held, onHo
       <div className="mt-1.5 flex flex-wrap gap-1.5">
         {choices.map(c => (
           <button key={c.id} type="button" aria-pressed={c.on} disabled={disabled || (!c.on && !!c.error)} title={c.error ? `${c.hint}. ${c.error}` : c.hint} onClick={() => !c.on && onLink(c.text)} className={cn(chipCls(c.on, c.on && !!(c.error || problem)), 'disabled:opacity-40')}>
-            <span>{c.label}</span>{c.value !== null && c.id !== 'free' && <span className={cn('text-[10px] tabular-nums', c.on ? 'opacity-80' : 'text-gray-500 dark:text-gray-400')}>{c.value}</span>}
+            <span>{c.label}</span>{c.value !== null && c.id !== 'free' && <span className={cn('text-[11px] tabular-nums', c.on ? 'opacity-80' : 'text-gray-500 dark:text-gray-400')}>{c.value}</span>}
           </button>
         ))}
       </div>
@@ -82,7 +82,7 @@ const SidesPage = ({ project, apply, onOpenGlyph = null }) => {
   const [asked, setAsked] = useState(null); const ask = asked && asked.gid === gid && asked.of === project.glyphs[gid] ? { ...asked, to: linkedTo(project, gid, asked.field) } : null;
   const value = (field, v) => { if (v === (field === 'l' ? now.lsb : now.rsb)) return; if (linkedTo(project, gid, field)) setAsked({ gid, field, v, of: project.glyphs[gid] }); else apply(p => setSideValue(p, gid, field, v), sideWords(field, gid)); };
   const answer = (all) => { const { field, v, to } = ask; setAsked(null); apply(p => (all ? setSideOfAll(p, gid, field, v) : setSideValue(p, gid, field, v)), sideWords(field, all ? to.gid : gid)); };
-  const side = (id, f) => { const s = sidesOf(project, id); const bad = broken.get(id)?.[f]; const l = s.links[f]; return <span className={cn('inline-flex items-baseline gap-1.5', bad && 'text-amber-700 dark:text-amber-300')}><span className="tabular-nums w-9 text-right">{f === 'l' ? s.lsb : s.rsb}</span>{l && <span className={cn('px-1.5 rounded-full text-[10px] font-medium', bad ? 'bg-amber-100 dark:bg-amber-950/60' : 'bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300')}>{bad ? 'broken' : l === '|' ? 'mirror' : `= ${l}`}</span>}</span>; };
+  const side = (id, f) => { const s = sidesOf(project, id); const bad = broken.get(id)?.[f]; const l = s.links[f]; return <span className={cn('inline-flex items-baseline gap-1.5', bad && 'text-amber-700 dark:text-amber-300')}><span className="tabular-nums w-9 text-right">{f === 'l' ? s.lsb : s.rsb}</span>{l && <span className={cn('px-1.5 rounded-full text-[11px] font-medium', bad ? 'bg-amber-100 dark:bg-amber-950/60' : 'bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300')}>{bad ? 'broken' : l === '|' ? 'mirror' : `= ${l}`}</span>}</span>; };
   return (
     <div className="h-full min-h-0 flex flex-col max-lg:overflow-y-auto">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-gray-200 dark:border-gray-800">
@@ -90,7 +90,7 @@ const SidesPage = ({ project, apply, onOpenGlyph = null }) => {
           <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a glyph: n, or a name" aria-label="Find a glyph" className={cn(fieldCls, 'pl-7 max-md:h-10 [@media(pointer:coarse)]:h-10')} />
         </div>
-        <div role="group" aria-label="Which glyphs" className="flex gap-1">{FILTERS.map(([id, name]) => <button key={id} type="button" aria-pressed={only === id} onClick={() => setOnly(id)} className={chipCls(only === id, false)}>{name}{id === 'linked' && linkedCount > 0 && <span className="text-[10px] tabular-nums opacity-80">{linkedCount}</span>}{id === 'broken' && broken.size > 0 && <span className="text-[10px] tabular-nums opacity-80">{broken.size}</span>}</button>)}</div>
+        <div role="group" aria-label="Which glyphs" className="flex gap-1">{FILTERS.map(([id, name]) => <button key={id} type="button" aria-pressed={only === id} onClick={() => setOnly(id)} className={chipCls(only === id, false)}>{name}{id === 'linked' && linkedCount > 0 && <span className="text-[11px] tabular-nums opacity-80">{linkedCount}</span>}{id === 'broken' && broken.size > 0 && <span className="text-[11px] tabular-nums opacity-80">{broken.size}</span>}</button>)}</div>
         <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{plural(rows.length, 'glyph')}</span>
       </div>
       {g && (

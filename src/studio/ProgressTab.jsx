@@ -26,6 +26,7 @@ import { isVariable, hasInk } from '../fontlab/engine/project';
 import { formsToDraw, undrawnChars } from './exportTools';
 import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { Grid3x3 } from 'lucide-react';
+import StarterCard from './StarterCard';
 import PageWhat from './PageWhat';
 
 const Bar = ({ done, total }) => (
@@ -196,7 +197,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   }, 'Changed the character sets');
 
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar">
+    <div className="touch-40 h-full overflow-y-auto custom-scrollbar">
       <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
         <header>
           <h1 className="text-lg font-semibold text-gray-900 dark:text-white">{doc.name}</h1>
@@ -214,6 +215,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
           <button type="button" onClick={next.go} className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">{tr(next.action)}</button>
         </section>
 
+        <StarterCard project={project} apply={apply} onOpen={(gid) => onGo('text', gid)} />
         {groups.length > 0 && <Groups project={project} groups={groups} onGo={onGo} apply={apply} />}
         {copies.length > 0 && <Copies project={project} forms={copies} onGo={onGo} />}
         {drafts.length > 0 && <Drafts project={project} list={drafts} onGo={onGo} />}

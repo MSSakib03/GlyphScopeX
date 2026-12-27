@@ -5,7 +5,7 @@ import { keepTab } from '../utils/focus';
 
 export const Button = ({ children, onClick, variant = 'primary', className, disabled, size = 'md', title, autoFocus, ...rest }) => {
   const base = "font-medium transition-all flex items-center justify-center gap-1.5 rounded-lg active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap";
-  const sizes = { xs: "px-2 py-1 text-[11px]", sm: "px-2.5 py-1.5 text-xs", md: "px-4 py-2 text-sm", icon: "p-2" };
+  const sizes = { xs: "px-2 py-1 text-[11px]", sm: "min-h-8 px-2.5 py-1.5 text-xs", md: "px-4 py-2 text-sm", icon: "p-2" };
   const variants = {
     primary: "bg-brand-600 text-white hover:bg-brand-700",
     secondary: "bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300 shadow-sm dark:bg-gray-800 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-700",
@@ -353,17 +353,8 @@ const SHORTCUT_GROUPS = [
     [['B'], 'Show / hide the side panel'],
     [['?'], 'This list'],
   ]],
-  ['Studio (all its commands: ' + MOD_KEY + '+K)', [
-    [['V', 'A', 'P', 'N'], 'Select, points, pen, pencil'],
-    [['Shift+P', 'Shift+E', 'W'], 'Rapid pen, eraser, mesh warp'],
-    [['1', '2', '3'], 'Draw, Metrics and Kerning modes'],
-    [['Q'], 'Tidy shapes while drawing: off, gentle, exact'],
-    [['E', 'Shift+R'], 'Rulers; draw along them or not'],
-    [['X'], 'Mirror what you draw'],
-    [['←→↑↓'], 'Nudge points (Shift 10, ' + MOD_KEY + ' 100); in Metrics and Kerning modes, change the spacing'],
-    [[MOD_KEY, 'Z'], 'Undo (the History panel goes back further)'],
-    [['Alt', 'T'], 'A new text tab'],
-    [['Enter', 'Esc'], 'Close a contour, stop drawing'],
+  ['Studio', [
+    [['L', '?'], 'Open the Studio, then ? there: every key it has, to search'],
   ]],
 ];
 

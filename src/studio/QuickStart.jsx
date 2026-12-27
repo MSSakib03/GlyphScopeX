@@ -32,7 +32,7 @@ const QuickStart = ({ family, setFamily, picks, onPicks, begin, setBegin, start,
   };
   const custom = !QUICK_SETS.some(s => same(s.picks, picks));
   return (
-    <div className="max-w-2xl mx-auto animate-fade-in space-y-7 py-2">
+    <div data-wizard className="max-w-2xl mx-auto animate-fade-in space-y-7 py-2">
       <div className="flex items-center gap-2">
         <button type="button" onClick={onBack} aria-label={t('Back to the Studio')} className="p-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
         <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{t('New font')}</h1>

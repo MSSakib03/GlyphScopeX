@@ -214,7 +214,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   }
 
   return (
-    <div className="animate-fade-in">
+    <div className="animate-fade-in" data-wizard>
       <div className="flex items-center gap-2 mb-5">
         <button type="button" onClick={() => setQuick(true)} aria-label="Back to the short form" className="p-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
         <h1 className="text-lg font-semibold text-gray-900 dark:text-white">{t('New font')}</h1>
@@ -222,7 +222,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
           {STEPS.map((s, i) => (
             <li key={s} className="flex items-center gap-1">
               <button type="button" onClick={() => setStep(i)} aria-current={i === step ? 'step' : undefined} className={cn('flex items-center gap-1.5 px-2 py-1 rounded-full', i === step ? 'bg-brand-600 text-white' : i < step ? 'text-brand-700 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400')}>
-                <span className={cn('w-4 h-4 rounded-full flex items-center justify-center text-[10px]', i === step ? 'bg-white/25' : 'bg-gray-100 dark:bg-gray-800')}>{i < step ? <Check size={10} /> : i + 1}</span>{t(s)}
+                <span className={cn('w-4 h-4 rounded-full flex items-center justify-center text-[11px]', i === step ? 'bg-white/25' : 'bg-gray-100 dark:bg-gray-800')}>{i < step ? <Check size={10} /> : i + 1}</span>{t(s)}
               </button>
               {i < STEPS.length - 1 && <ChevronRight size={12} className="text-gray-300" />}
             </li>

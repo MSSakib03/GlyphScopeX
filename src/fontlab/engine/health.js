@@ -20,6 +20,7 @@ import { sourceOf, setSource } from './source';
 import { withMinus } from '../../utils/utils';
 import { keptWhile } from './keep';
 import { keepLinks } from './conjunctBuilder';
+import { closeHeadlines, headlineEnds, openHeadlines } from './sidesAfterStroke';
 
 
 // kept for each outline, so that after an edit only what changed is measured again
@@ -136,6 +137,17 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
+  // 2b. A headline that is broken between two letters
+  const slits = openHeadlines(p);
+  if (slits.length) {
+    const can = slits.filter(x => x.open.some(k => headlineEnds(p, x.gid)[k].joins)).map(x => x.gid);
+    issues.push({
+      id: 'headline-open', severity: 'warning', title: `The headline is broken beside ${n(slits.length)} letter${slits.length === 1 ? '' : 's'}`,
+      detail: `A slit of white stands in the headline between ${slits.length === 1 ? 'this letter and its neighbours' : 'these letters and their neighbours'}: the bars have to touch, or lie over each other a little.${can.length < slits.length ? ' Where the headline itself stops short, draw it out to the side.' : ''}`,
+      glyphs: listOf(slits.map(x => x.gid)), fixes: can.length ? [{ label: 'Let the headlines meet', apply: (q) => closeHeadlines(q, can) }] : [],
+    });
+  }
+
   // 3. line-height: 1
   const one = lineHeightOneBox(p);
   const cutAlready = new Set(lineCut);
@@ -214,7 +226,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   // 7. Mapped but empty
   const empty = p.glyphs.map((g, i) => (g.unicodes.length && !bounds[i] && needsDrawing(g, p) ? i : -1)).filter(i => i >= 0);
   if (empty.length) {
-    if (madeHere) issues.push({ id: 'empty', severity: 'info', title: `${n(empty.length)} character${empty.length === 1 ? ' is' : 's are'} not drawn yet`, detail: 'They stay blank in text until you draw them. The Progress page shows what to draw next.', glyphs: empty });
+    if (madeHere) issues.push({ id: 'empty', severity: 'info', title: `${n(empty.length)} character${empty.length === 1 ? ' is' : 's are'} not drawn yet`, detail: 'Here they stay blank in text until you draw them. A download can leave them out, and then apps show them in another font (Export asks). The Progress page shows what to draw next.', glyphs: empty });
     else issues.push({ id: 'empty', severity: 'warning', title: `${n(empty.length)} character${empty.length === 1 ? ' has' : 's have'} no shape`, detail: 'These have a code point but draw nothing, so the character disappears from text.', glyphs: empty });
   }
 

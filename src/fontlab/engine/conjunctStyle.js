@@ -2,13 +2,14 @@
 // halved, or as separate letters with the joining sign (hasanta, virama) to be seen. A conjunct shown with its sign keeps its
 // glyph and its drawing; only the rule that puts it in the place of the letters is laid aside, and comes back with any other style.
 
-import { buildConjunct, lettersOf, presetFor } from './conjunctBuilder';
+import { buildConjunct, lettersOf, oneStem, presetFor } from './conjunctBuilder';
 import { toolOnDrawings } from './headStyle';
 import { setMeta } from './source';
 
 export const CONJUNCT_STYLES = [
   { id: 'usual', name: 'As each is usually written', about: 'Stacked, one stem for both, or side by side, by the letters' },
   { id: 'stack', name: 'One above the other', about: 'The second letter small under the first' },
+  { id: 'shared', name: 'One stem for both', about: 'Two letters that end in an upright stand on the same one; the others as usual' },
   { id: 'side', name: 'Side by side', about: 'Both letters whole, close together' },
   { id: 'half', name: 'Half first letter', about: 'The first letter loses its last stroke' },
   { id: 'visible', name: 'With the sign to be seen', about: 'Separate letters with the joining sign, as in schoolbooks' },
@@ -25,6 +26,8 @@ export const styledConjuncts = (p, style = 'usual') => {
     if ((c.live === false || c.auto === false) && !c.aside) hand.push(i); else can.push(i);
   }); return { can, hand };
 };
+/** The arrangement a style gives a conjunct. */
+export const presetIn = (text, style) => (style === 'usual' ? presetFor(text) : style === 'shared' ? oneStem(text) || presetFor(text) : style);
 /** Whether a conjunct is shown with its sign now. */
 export const showsSign = (g) => !!g?.meta?.conjunct?.aside;
 
@@ -43,7 +46,7 @@ export const setConjunctStyle = (p, style, gids = null) => toolOnDrawings(p, (d)
     }
     const { aside, ...rest } = c; let to = rest;
     if (aside) q = { ...q, rules: [...(q.rules || []), ...aside.filter(x => !(q.rules || []).some(y => y.kind === 'sub' && y.output === x.output && String(y.input) === String(x.input)))] };
-    const free = c.live !== false && c.auto !== false && !FIXED.has(presetFor(c.text)); const preset = style === 'usual' ? presetFor(c.text) : style;
+    const free = c.live !== false && c.auto !== false && !FIXED.has(presetFor(c.text)); const preset = presetIn(c.text, style);
     if (free && c.preset !== preset) to = { ...rest, auto: true, preset }; else if (!aside) return;
     q = free ? buildConjunct(q, gid, to) : setMeta(q, [gid], { conjunct: to }); changed++;
   });
@@ -52,5 +55,5 @@ export const setConjunctStyle = (p, style, gids = null) => toolOnDrawings(p, (d)
 /** The style most of the conjuncts have now, or null when they are mixed. */
 export const conjunctStyleNow = (p) => {
   const { can } = styledConjuncts(p, 'usual'); if (!can.length) return null; const all = can.map(i => p.glyphs[i].meta.conjunct); if (all.every(c => c.aside)) return 'visible'; if (all.some(c => c.aside)) return null;
-  if (all.every(c => c.preset === presetFor(c.text))) return 'usual'; const one = all[0].preset; return all.every(c => c.preset === one) && CONJUNCT_STYLES.some(s => s.id === one) ? one : null;
+  if (all.every(c => c.preset === presetFor(c.text))) return 'usual'; if (all.every(c => c.preset === presetIn(c.text, 'shared'))) return 'shared'; const one = all[0].preset; return all.every(c => c.preset === one) && CONJUNCT_STYLES.some(s => s.id === one) ? one : null;
 };

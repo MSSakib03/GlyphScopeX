@@ -7,6 +7,7 @@
 // downloaded font. What the saved font file itself cannot hold (cubic curves, smooth points, glyph
 // names in any script, which glyphs were deleted or changed) goes there too, by glyph number.
 
+import { storePictures } from './pictureStore';
 import { structureKey } from './outline';
 import { renameInLink, renameInRecipe } from './glyphRefs';
 
@@ -24,7 +25,7 @@ export const emptySource = () => ({
 });
 
 /** Per-glyph fields, all optional. */
-export const META_KEYS = ['built', 'matra', 'hold', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints', 'widthSet', 'hangul', 'vadvance', 'like', 'mirror', 'layers', 'sidesBy', 'designed', 'shapes', 'begun', 'versions'];
+export const META_KEYS = ['built', 'matra', 'hold', 'penMade', 'sliders', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints', 'widthSet', 'hangul', 'vadvance', 'like', 'mirror', 'layers', 'sidesBy', 'designed', 'shapes', 'begun', 'versions'];
 
 /** Keep only known, non-empty fields. */
 export const cleanMeta = (m) => {
@@ -152,7 +153,8 @@ export const applyGlyphState = (p, state) => {
 };
 
 /** The bytes of the private table: rules, anchors, source data and glyph state together. */
-export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? encodeSourceData(p) : {}), ...(state ? { state } : {}) }));
+// (each picture once: pictureStore.js)
+export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? storePictures(encodeSourceData(p)) : {}), ...(state ? { state } : {}) }));
 export const decodeGlyphState = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes))?.state || null; } catch { return null; } };
 
 // ---------------------------------------------------------------------------
@@ -211,12 +213,12 @@ export const renameInSource = (p, oldName, newName) => {
     const colorLayers = m.colorLayers?.some(l => l.glyph === oldName) ? m.colorLayers.map(l => (l.glyph === oldName ? { ...l, glyph: newName } : l)) : m.colorLayers;
     const paints = m.paints?.[oldName] ? Object.fromEntries(Object.entries(m.paints).map(([k, v]) => [swap(k), v])) : m.paints;
     const own = (v) => (v === `glyph:${oldName}` ? `glyph:${newName}` : v);
-    const live = m.live && JSON.stringify(m.live).includes(oldName) ? m.live.map(function again(it) { return { ...it, ...(it.items ? { items: it.items.map(again) } : {}), ...(it.part ? { part: swap(it.part) } : {}), ...(it.brush?.motif ? { brush: { ...it.brush, motif: own(it.brush.motif) } } : {}), ...(it.ends ? { ends: it.ends.map(e => ({ ...e, end: own(e.end) })) } : {}) }; }) : m.live;
+    const live = m.live && JSON.stringify(m.live).includes(oldName) ? m.live.map(function again(it) { return { ...it, ...(it.items ? { items: it.items.map(again) } : {}), ...(it.part ? { part: swap(it.part) } : {}), ...(it.slides ? { slides: it.slides.map(([n, v]) => [swap(n), v]) } : {}), ...(it.brush?.motif ? { brush: { ...it.brush, motif: own(it.brush.motif) } } : {}), ...(it.ends ? { ends: it.ends.map(e => ({ ...e, end: own(e.end) })) } : {}) }; }) : m.live;
     const conjunct = m.conjunct?.parts?.some(x => x.glyph === oldName) ? { ...m.conjunct, parts: m.conjunct.parts.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)) } : m.conjunct;
     const built = m.built && [m.built.base, m.built.mark, m.built.ref, m.built.also?.mark].includes(oldName) ? { ...m.built, base: swap(m.built.base), ...(m.built.mark ? { mark: swap(m.built.mark) } : {}), ...(m.built.ref ? { ref: swap(m.built.ref) } : {}), ...(m.built.also ? { also: { ...m.built.also, mark: swap(m.built.also.mark) } } : {}) } : m.built;
-    const like = m.like?.glyph === oldName ? { ...m.like, glyph: newName } : m.like;
-    if (like === m.like && built === m.built && metrics === m.metrics && recipe === m.recipe && colorLayers === m.colorLayers && conjunct === m.conjunct && live === m.live && paints === m.paints) return g;
-    return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(live ? { live } : {}), ...(built ? { built } : {}), ...(like ? { like } : {}), ...(paints ? { paints } : {}) } };
+    const like = m.like?.glyph === oldName ? { ...m.like, glyph: newName } : m.like; const sliders = m.sliders?.some(x => x.glyph === oldName) ? m.sliders.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)) : m.sliders;
+    if (like === m.like && sliders === m.sliders && built === m.built && metrics === m.metrics && recipe === m.recipe && colorLayers === m.colorLayers && conjunct === m.conjunct && live === m.live && paints === m.paints) return g;
+    return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(live ? { live } : {}), ...(built ? { built } : {}), ...(like ? { like } : {}), ...(sliders ? { sliders } : {}), ...(paints ? { paints } : {}) } };
   });
   // the kerning and mark places another master brought go by name too
   const keys = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [swap(k), v]));

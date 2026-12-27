@@ -8,6 +8,7 @@ import { useT } from '../fontlab/i18n';
 import { boundsOfContours, contoursToPath } from '../fontlab/engine/outline';
 import { glyphMasterStatus } from '../fontlab/engine/masters';
 import { Panel, IconBtn } from './ui';
+import { Variations } from './CanvasWidgets';
 
 /** Contours as a small picture. `within`: the whole they are a part of, pale around them and in the same frame, so that one sees which part it is. */
 export const Shape = ({ contours, within = null, className, style }) => {
@@ -27,7 +28,7 @@ export const MastersPanel = ({ project, current, info, master, onMaster, onManag
           const on = (m.main && !master) || m.name === master;
           return (
             <li key={m.name}>
-              <button type="button" onClick={() => onMaster(m.main ? null : m.name)} aria-pressed={on} className={cn('w-full flex items-center gap-2 px-2 h-7 [@media(pointer:coarse)]:h-10 rounded-md text-left text-xs', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')}>
+              <button type="button" onClick={() => onMaster(m.main ? null : m.name)} aria-pressed={on} className={cn('w-full flex items-center gap-2 px-2 h-8 [@media(pointer:coarse)]:h-10 rounded-md text-left text-xs', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')}>
                 <span className="flex-1 truncate">{m.name}</span>
                 {!m.main && status[m.name] === 'differs' && <span className={on ? 'text-white/80' : 'text-amber-700 dark:text-amber-400'} title={t('Its points don’t match the main master')}>≠</span>}
               </button>
@@ -35,6 +36,7 @@ export const MastersPanel = ({ project, current, info, master, onMaster, onManag
           );
         })}
       </ul>
+      {info.masters?.length > 0 && current !== null && (project.glyphs[current]?.contours?.length > 0 || project.glyphs[current]?.components?.length > 0) && <Variations project={project} gid={current} />}
     </Panel>
   );
 };

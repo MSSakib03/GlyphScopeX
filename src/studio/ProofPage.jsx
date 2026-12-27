@@ -55,7 +55,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
       {view === 'waterfall' && <>
         <label className="block"><span className={labelCls}>The line</span><input value={text} onChange={e => setLine(e.target.value)} dir={dir} spellCheck={false} aria-label="The line to set" className={cn(fieldCls, 'mt-1 max-md:h-10 [@media(pointer:coarse)]:h-10')} /></label>
         <div className={cn(paper, 'divide-y divide-gray-200 dark:divide-gray-800 overflow-hidden')} aria-label="Waterfall">
-          {WATERFALL.map(px => <div key={px} className="flex items-baseline gap-3 px-3 py-1.5"><span className="w-7 shrink-0 text-[10px] tabular-nums text-gray-500 dark:text-gray-400 font-sans">{px}</span><span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden" dir={dir} style={{ ...mine, fontSize: px, lineHeight: 1.35 }}>{text}</span></div>)}
+          {WATERFALL.map(px => <div key={px} className="flex items-baseline gap-3 px-3 py-1.5"><span className="w-7 shrink-0 text-[11px] tabular-nums text-gray-500 dark:text-gray-400 font-sans">{px}</span><span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden" dir={dir} style={{ ...mine, fontSize: px, lineHeight: 1.35 }}>{text}</span></div>)}
         </div>
       </>}
       {view === 'paragraph' && <textarea value={body} onChange={e => setPara(e.target.value)} dir={dir} spellCheck={false} rows={8} aria-label="The paragraph to set" className={cn(paper, 'block w-full min-h-[16rem] px-4 py-3 resize-y focus:outline-none focus:ring-2 focus:ring-brand-500/30')} style={{ ...mine, fontSize: size, lineHeight: leading / 100 }} />}

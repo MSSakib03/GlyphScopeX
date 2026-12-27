@@ -5,6 +5,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
+import { helpRows } from './traceFlow';
 import { keyText } from './commands';
 import { PAGE_HELP } from './tools';
 
@@ -24,13 +25,13 @@ const PageWhat = ({ page, side = 'left', className }) => {
     <span ref={box} data-page-what={page} className={cn('relative inline-flex', className)}>
       <button type="button" aria-expanded={!!open} aria-controls={open ? id : undefined} onClick={toggle}
         className="inline-flex items-center gap-1.5 h-8 [@media(pointer:coarse)]:h-10 px-2 rounded-md text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 whitespace-nowrap">
-        <CircleHelp size={14} aria-hidden="true" />{t('What is this page for?')}
+        <CircleHelp size={14} aria-hidden="true" /><span className={side === 'right' ? 'max-sm:sr-only' : undefined}>{t('What is this page for?')}</span>
       </button>
       {open && (
         <span id={id} role="note" style={open} className="fixed z-[75] block overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl p-3 text-left whitespace-normal">
           <span className="block text-sm font-semibold text-gray-900 dark:text-white">{t(it.name)}</span>
-          <span className="block mt-1 text-[13px] leading-snug text-gray-700 dark:text-gray-200">{keyText(t(it.about))}</span>
-          {it.how.length > 0 && <span className="block mt-2 space-y-1.5">{it.how.map(([act, does]) => <span key={act} className="block text-[12px] leading-snug"><span className="font-medium text-gray-900 dark:text-white">{keyText(t(act))}</span><span className="text-gray-600 dark:text-gray-300">: {keyText(t(does))}</span></span>)}</span>}
+          <span className="block mt-1 text-sm leading-snug text-gray-700 dark:text-gray-200">{keyText(t(it.about))}</span>
+          {it.how.length > 0 && <span className="block mt-2 space-y-1.5">{helpRows(it.how).map(([act, does]) => <span key={act} className="block text-xs leading-snug"><span className="font-medium text-gray-900 dark:text-white">{keyText(t(act))}</span><span className="text-gray-600 dark:text-gray-300">: {keyText(t(does))}</span></span>)}</span>}
           <span className="block mt-2 text-[11px] text-gray-500 dark:text-gray-400">{t('F1 keeps this open beside the page.')}</span>
         </span>
       )}

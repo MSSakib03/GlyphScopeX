@@ -14,12 +14,16 @@ import { followColours } from './color';
 import { followLayers } from './layers';
 import { followBars } from './matraBar';
 import { followHeld } from './holdSides';
+import { followPen } from './penWeight';
+import { settleDrafts } from './drafts';
 
 /** `next` with everything that depends on what changed since `prev` brought up to date. */
 export const followAll = (prev, next) => {
   if (!prev || !next || next === prev || onlyRenamed(prev, next)) return next;
   // each step looks at what changed since it last ran, and one can give another more to do: a letter
   // that takes a linked width changes its conjuncts, and those the glyphs linked to them
+  next = settleDrafts(prev, next); // (a draft that was changed is a drawing of one's own)
+  next = followPen(prev, next); // (a master written with a thicker pen has the strokes of the main one)
   next = followHeld(prev, next); // (a side with a padlock keeps its white when the letter gets another shape)
   next = followBars(prev, next); // (a headline laid by the Studio reaches from edge to edge of its letter, whatever its width is now)
   const steps = [followMetrics, followConjuncts, followBuilt, followJoined]; const seen = steps.map(() => prev);

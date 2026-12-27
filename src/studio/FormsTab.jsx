@@ -2,6 +2,7 @@
 // the script: a shape shared by several letters with its dots, joining forms, conjunct forms,
 // Hangul syllables, Chinese characters from parts, vertical forms, ligatures, places for marks.
 
+import { ask } from './ask';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { ArrowRight, PenTool, Plus, RotateCcw } from 'lucide-react';
@@ -15,8 +16,8 @@ import { hasInk, resolveContours } from '../fontlab/engine/project';
 import { SCRIPT_BY_ID, scriptOf, scriptName, isConsonant } from '../fontlab/engine/scripts';
 import { MARKS, ONE_MARK, buildLetters, buildOwn, dotKind, ensureMark, familiesOf, markStyle, moreLetters, nudgeMarks, setDot, setMarkStyle, shapeFromLetter, splitLetter } from '../fontlab/engine/families';
 import { formsOf, joinedLigature, joiningSamples, joiningType, makeJoiningForms, makeLamAlef, startForms } from '../fontlab/engine/joining';
-import { checkJoins } from '../fontlab/engine/joins';
-import { strokeWeight, makeConjuncts } from '../fontlab/engine/conjunctBuilder';
+import { joinFor } from '../fontlab/engine/joins';
+import { makeConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { everydayClusters, formState, formsInFont, leavesHalves, makeClusterForms, missingJoiners } from '../fontlab/engine/conjuncts';
 import { makeLigatures, planLigatures } from '../fontlab/engine/ligature';
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
@@ -50,12 +51,14 @@ const useIndex = (project) => useMemo(() => { const cp = new Map(); const name =
 
 const STATE = { drawn: ['Drawn', 'border-gray-200 dark:border-gray-700'], parts: ['From parts', 'border-emerald-300 dark:border-emerald-800'], copy: ['A copy: draw it', 'border-amber-300 dark:border-amber-700 border-dashed'], empty: ['Not drawn', 'border-gray-300 dark:border-gray-700 border-dashed'] };
 /** One glyph as a button. */
+/** Whether drawings made by hand may be replaced: asked in the app's own window. */
+const replaceDrawn = (t, chars) => ask({ title: t('Replace the drawing?'), text: t(chars.length === 1 ? '{n} is drawn by hand. Undo brings the drawing back.' : 'Drawn by hand: {n}. Undo brings the drawings back.', { n: chars.join(' ') }), yes: t('Replace'), danger: true });
 const Cell = ({ project, gid, char, label, active, onClick, size = 'w-16' }) => {
   const t = useT(); const state = gid === undefined ? 'empty' : formState(project, gid); const g = project.glyphs[gid]; const [word, cls] = STATE[state];
   return (
     <button type="button" onClick={onClick} aria-pressed={active} title={`${g?.name || char}: ${t(word)}`} className={cn('shrink-0 rounded-md border bg-white dark:bg-gray-900 hover:border-brand-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40', size, cls, active && 'ring-2 ring-brand-500')}>
       <span className="block h-14 px-1 pt-1">{state === 'empty' ? <span className={cn('h-full flex items-center justify-center text-gray-300 dark:text-gray-600 overflow-hidden whitespace-nowrap', [...char].length > 4 ? 'text-xs' : 'text-2xl')}>{char}</span> : <GlyphThumb contours={resolveContours(project, gid)} advance={g.advance} guides={false} label={g.name} className={cn('w-full h-full', state === 'copy' && 'opacity-40')} />}</span>
-      <span className="block px-1 pb-0.5 text-[10px] text-gray-500 dark:text-gray-400 truncate">{label ?? char}</span>
+      <span className="block px-1 pb-0.5 text-[11px] text-gray-500 dark:text-gray-400 truncate">{label ?? char}</span>
     </button>
   );
 };
@@ -92,7 +95,7 @@ const Stage = ({ project, apply, gid, onOpen, onPick, at, onRemake }) => {
         <p className="text-sm font-semibold text-gray-900 dark:text-white">{g.name}</p>
         {forms.length > 1 && <div className="flex flex-wrap gap-1">{forms.map(([s, l]) => <button key={s} type="button" aria-pressed={g.name === letter + s} onClick={() => onPick(at.name.get(letter + s))} className={cn('px-2 py-1 rounded-md', g.name === letter + s ? 'bg-brand-600 text-white' : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200')}>{t(l)}</button>)}</div>}
         {marks.length > 0 ? <>
-          <p>{t('Drag the blue marks to where they should sit. Arrow keys move them by 1, Shift by 10.')}</p>
+          <p>{t('Drag the blue marks to where they should sit.')} <span className="for-keys">{t('Arrow keys move them by 1, Shift by 10.')}</span></p>
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} className="accent-brand-600" />{t('Move them on every letter of this shape')}</label>
           {(built.dx || built.dy) && <button type="button" onClick={() => move(0, 0)} className="flex items-center gap-1 text-brand-700 dark:text-brand-300 hover:underline"><RotateCcw size={12} /> {t('Put them back')}</button>}
         </> : <p>{built ? t('This form is the shape itself, without marks.') : t('This glyph is drawn by hand. It does not follow the shape.')}</p>}
@@ -120,7 +123,7 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
   const openMark = (k) => runTool(apply, p => ensureMark(p, k), `Added the ${MARKS[k].label.toLowerCase()}`, r => onOpen(r.gid));
   const used = arab ? Object.keys(MARKS).filter(k => rows.some(f => f.letters.some(l => l.how.mark === k || l.how.narrow?.mark === k || l.how.also?.mark === k))) : [];
   const goOwn = (redo = false) => runTool(apply, p => buildOwn(p, { ...own, redo }), `Built ${own.to}`, (r) => {
-    if (r.drawn) { if (window.confirm(t('{n} is drawn by hand. Replace the drawing? You can undo this.', { n: own.to }))) goOwn(true); } else if (r.error) toast.error(r.error, { id: 'forms' }); else { say(`${own.to} made`); setPick(r.gid); }
+    if (r.drawn) { replaceDrawn(t, [own.to]).then((yes) => { if (yes) goOwn(true); }); } else if (r.error) toast.error(r.error, { id: 'forms' }); else { say(`${own.to} made`); setPick(r.gid); }
   });
   const allLetters = rows.flatMap(f => f.letters.map(l => l.cp)); const stage = () => <Stage key={picked} project={project} apply={apply} gid={picked} onOpen={onOpen} onPick={setPick} at={at} onRemake={(cp, name) => make([cp], new Set([name]))} />;
   return (
@@ -177,8 +180,8 @@ const FORMS = [['isol', 'Alone'], ['init', 'First'], ['medi', 'Middle'], ['fina'
 const Joining = ({ project, apply, script, family, buffer, onOpen, ready, gridNames }) => {
   const t = useT(); const at = useIndex(project); const inScript = useMemo(() => [...at.cp.keys()].filter(cp => joiningType(cp) !== 'U' && SCRIPT_BY_ID[script] && new RegExp(`\\p{Script=${script}}`, 'u').test(ch(cp))).sort((a, b) => a - b), [at, script]);
   const made = useMemo(() => { const s = new Set(); familiesOf(project, script).forEach(f => f.letters.forEach(l => s.add(l.cp))); return s; }, [project, script]); const [only, setOnly] = useState(true); const list = only && made.size ? inScript.filter(cp => !made.has(cp)) : inScript;
-  const usual = useMemo(() => checkJoins(project, 'joined').usual, [project]); const pen = useMemo(() => { const w = inScript.map(cp => project.glyphs[at.cp.get(cp)]).filter(g => g.contours?.length).slice(0, 8).map(g => strokeWeight(g.contours)).sort((a, b) => a - b); return Math.round(w[w.length >> 1] || project.upm * 0.08); }, [inScript, at, project]);
-  const [set, setSet] = useState({}); const thick = set.thick ?? Math.round(usual?.thick || pen); const height = set.height ?? Math.round(usual?.mid ?? thick / 2); const [keep, setKeep] = useState(50);
+  const usual = useMemo(() => joinFor(project, inScript.map(cp => at.cp.get(cp))), [inScript, at, project]);
+  const [set, setSet] = useState({}); const thick = set.thick ?? usual.thick; const height = set.height ?? usual.height; const [keep, setKeep] = useState(50);
   const missing = inScript.reduce((n, cp) => n + formsOf(cp).filter(f => !at.name.has(`${project.glyphs[at.cp.get(cp)].name}.${f}`)).length, 0); const chosen = new Set(gridNames); const some = list.filter(cp => chosen.has(project.glyphs[at.cp.get(cp)].name));
   const begin = (cps) => runTool(apply, p => startForms(p, cps, { height, thick, keep: keep / 100 }), 'Began joining forms', r => (r.made ? toast.success(`${plural(r.made, 'form')} begun. Open each and bend it into shape.`, { id: 'forms' }) : toast('Nothing to begin: draw the letters first; forms already drawn stay.', { id: 'forms' })));
   const addMissing = () => runTool(apply, (p) => { const a = makeJoiningForms(p, inScript); const b = script === 'Arab' ? makeLamAlef(a.project) : { project: a.project, added: 0 }; return { project: b.project, added: a.added + b.added }; }, 'Made joining forms', r => say(`${plural(r.added, 'form')} added with their rules`));
@@ -354,8 +357,8 @@ const Syllables = ({ project, apply, family, onOpen }) => {
 const Compose = ({ project, apply, onOpen, family }) => {
   const t = useT(); const at = useIndex(project); const [char, setChar] = useState(''); const [layout, setLayout] = useState('⿰'); const [parts, setParts] = useState(''); const lay = LAYOUTS.find(l => l.id === layout); const [share, setShare] = useState(null); const [ids, setIds] = useState('');
   const n = lay.boxes(lay.share).length; const list = [...parts.replace(/\s/g, '')]; const k = share ?? Math.round(lay.share * 100); const gid = char ? at.cp.get(char.codePointAt(0)) : undefined;
-  const replace = (chars) => window.confirm(t('Drawn by hand: {n}. Replace the drawing? You can undo this.', { n: chars.join(' ') }));
-  const go = (redo = false) => runTool(apply, p => composeCharacter(p, char, layout, list, { share: k / 100, redo }), `Built ${char}`, (r) => { if (r.drawn) { if (replace([char])) go(true); } else if (r.error) toast.error(r.error, { id: 'forms' }); else say(`${char} made`); });
+  const replace = (chars) => replaceDrawn(t, chars);
+  const go = (redo = false) => runTool(apply, p => composeCharacter(p, char, layout, list, { share: k / 100, redo }), `Built ${char}`, async (r) => { if (r.drawn) { if (await replace([char])) go(true); } else if (r.error) toast.error(r.error, { id: 'forms' }); else say(`${char} made`); });
   const many = (lines, redo = false) => runTool(apply, (p) => {
     let made = 0; const errs = []; const drawn = [];
     const project = lines.reduce((q, line) => {
@@ -363,9 +366,9 @@ const Compose = ({ project, apply, onOpen, family }) => {
       const r = composeCharacter(q, d.char, d.layout, d.parts, { redo }); if (r.drawn) drawn.push([d.char, line]); else if (r.error) errs.push(`${d.char}: ${r.error}`); else made++; return r.project;
     }, p);
     return { project, made, errs, drawn };
-  }, 'Built characters from parts', ({ made, errs, drawn }) => {
+  }, 'Built characters from parts', async ({ made, errs, drawn }) => {
     if (made) say(`${plural(made, 'character')} made`); if (errs.length) toast.error(errs.slice(0, 4).join('\n'), { id: 'forms-err', duration: 7000 });
-    if (drawn.length && replace(drawn.map(x => x[0]))) many(drawn.map(x => x[1]), true);
+    if (drawn.length && await replace(drawn.map(x => x[0]))) many(drawn.map(x => x[1]), true);
   });
   return (
     <>
@@ -402,7 +405,7 @@ const FormsTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOpe
       <nav aria-label={t('Forms of the script')} className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block"><PageWhat page="forms" className="mb-1" /><div className="pb-2">{picker}</div>
         {pages.map(p => <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined} className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm border border-gray-200 dark:border-gray-800' : 'border border-transparent hover:bg-white/70 dark:hover:bg-gray-900/60')}><span className="block text-xs font-medium text-gray-800 dark:text-gray-100">{t(p.label)}</span><span className="block text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(p.hint)}</span></button>)}</nav>
       <KeptScroll key={page} id={`forms ${script} ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4"><PageWhat page="forms" className="sm:hidden mb-1 -ml-2" /><div className="sm:hidden mb-3 space-y-2">{picker}<select value={page} onChange={e => setTab({ page: e.target.value })} aria-label={t('Forms of the script')} className={fieldCls}>{pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</select></div>
-        <div className="max-w-4xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} onOpen={onOpenGlyph} />}</div></KeptScroll>
+        <div className="max-w-4xl 2xl:max-w-6xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} onOpen={onOpenGlyph} />}</div></KeptScroll>
     </div>
   );
 };

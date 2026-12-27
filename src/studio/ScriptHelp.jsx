@@ -11,7 +11,7 @@ import { strokesDrawn } from '../fontlab/engine/scriptHelp';
 const ScriptHelp = ({ project, current = null }) => {
   const id = mainScriptOf(project); const p = useMemo(() => profileOf(id, kindOf(project, id)), [id, project]); const lines = useMemo(() => linesOf(p, metricsIn(project, headlineBand(project)?.hi ?? null), project.upm).filter((l, i, a) => a.findIndex(q => q.y === l.y) === i).sort((a, b) => b.y - a.y), [p, project]);
   const drawn = (c) => project.glyphs.some(g => !g.removed && g.unicodes.includes(c.codePointAt(0)) && hasInk(project, g)); const first = [...new Set([...(p.first || '')])].slice(0, 8);
-  const g = current === null ? null : project.glyphs[current]; const n = g ? strokesDrawn(g) : 0; const dt = 'text-[12px] font-medium text-gray-900 dark:text-white'; const dd = 'text-[12px] leading-snug text-gray-600 dark:text-gray-300';
+  const g = current === null ? null : project.glyphs[current]; const n = g ? strokesDrawn(g) : 0; const dt = 'text-xs font-medium text-gray-900 dark:text-white'; const dd = 'text-xs leading-snug text-gray-600 dark:text-gray-300';
   return (
     <section className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2" aria-label={`Writing ${p.name}`} data-script-help>
       <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Writing {p.name}</h3>

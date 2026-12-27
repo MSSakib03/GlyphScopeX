@@ -225,7 +225,7 @@ const Rules = ({ project, apply, family, buffer, onEditGlyph }) => {
             </label>
           )}
         </div>
-        {parsed.missing.length > 0 && <p className="text-[11px] text-amber-700 dark:text-amber-400">Not in the font yet: {parsed.missing.join(' ')}. Add them with Add glyphs (Alt+N) first.</p>}
+        {parsed.missing.length > 0 && <p className="text-[11px] text-amber-700 dark:text-amber-400">Not in the font yet: {parsed.missing.join(' ')}. Add them with Add glyphs<span className="for-keys"> (Alt+N)</span> first.</p>}
         {feature === 'locl' && (
           <label className="block sm:w-64"><span className={labelCls}>Only in text marked as</span>
             <select value={lang} onChange={(e) => setLang(e.target.value)} className={cn(fieldCls, 'mt-0.5')}>

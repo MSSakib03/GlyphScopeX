@@ -4,6 +4,9 @@ import {
 } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast, { Toaster } from 'react-hot-toast';
+import ToastRoom from './ToastRoom';
+import { messagePlace } from './studio/messagePlace';
+import { useLive } from './studio/liveStore';
 import { onInstallChange, installApp } from './pwa';
 
 import Sidebar from './components/Sidebar';
@@ -111,7 +114,7 @@ const GEOMETRY_KEYS = ['scale', 'padding', 'translateX', 'translateY', 'rotate',
 
 export default function GlyphScopeX() {
   // Saved preferences (read once)
-  const [prefs] = useState(loadPrefs);
+  const messagesAt = useLive(messagePlace); const [prefs] = useState(loadPrefs);
   // A saved value counts only if it has the right type (and, where given, is one of the allowed values)
   const pref = (key, fallback, allowed) => {
     const v = prefs[key];
@@ -2301,7 +2304,7 @@ ${samples}
       // Enter / Space on a focused button or link must activate it, not act on the glyph grid
       if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button, a[href], summary, [role="button"], [role="link"]')) return;
 
-      if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); setShowShortcuts(true); return; }
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) { if (viewMode === 'lab' && document.getElementById('studio-view')) return; /* (an open project has a list of its own: KeysDialog.jsx) */ e.preventDefault(); setShowShortcuts(true); return; }
       // in the Studio single letters are its tools: C or L must not throw one out of a drawing
       if (!mod && viewMode === 'lab' && key.length === 1) return;
       // Card size and guides belong to the glyph grid, which tool views hide
@@ -2690,7 +2693,7 @@ ${samples}
           return `${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex}, ${g.unicodeName}${pos >= 0 ? `, ${(pos + 1).toLocaleString()} of ${navGlyphs.length.toLocaleString()}` : ''}${selectedIndices.has(g.index) ? ', selected' : ''}`;
         })()}
       </div>
-      <Toaster position="bottom-right" containerStyle={{ bottom: `calc(var(--toast-lift, 0px) + ${hasSelection && !isToolView ? (isPhone && totalPages > 1 ? 184 : 136) : 64}px)` /* (a screen with bars of its own at the bottom lifts the toasts over them by setting --toast-lift) */ }} toastOptions={{ className: 'text-sm', style: { borderRadius: '8px', ...(darkMode ? { background: '#292524', color: '#f5f5f4', border: '1px solid #44403c' } : {}) } }} />
+      <ToastRoom /><Toaster position={messagesAt === 'top' ? 'top-center' : 'bottom-right'} containerClassName="app-toasts" containerStyle={{ ...(messagesAt === 'top' && { top: 98 }), bottom: `max(var(--toast-over, 0px), calc(var(--toast-lift, 0px) + ${hasSelection && !isToolView ? (isPhone && totalPages > 1 ? 184 : 136) : 64}px))` /* (a screen with bars of its own at the bottom lifts the toasts over them by setting --toast-lift) */ }} toastOptions={{ className: 'text-sm', style: { borderRadius: '8px', ...(darkMode ? { background: '#292524', color: '#f5f5f4', border: '1px solid #44403c' } : {}) } }} />
 
       <ShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
 

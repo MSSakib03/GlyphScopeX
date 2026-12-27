@@ -1,0 +1,73 @@
+// Weights from the pen (W4, W15, D62): a letter written with the brush keeps the line of the hand, so its Bold is the same line
+// written with a thicker pen, and not an outline blown up. The joins stay as the pen makes them, thick and thin keep their
+// share, and the strokes of the new weight are strokes still: they can be bent, and written with another brush.
+//
+// The heights stay: the line is drawn in as far as the thicker pen reaches out, by one rule for the whole font, so that a
+// headline is as high and as thick over every letter.
+//
+// A master can be made this way as well (`pen` on the master). Its outlines have the points of the main one, so between the two
+// it is the width of the strokes that is mixed; and when a stroke is changed in the main master the other one is written again.
+
+import { drawPiece, livePieces, pieceNow, placedPiece } from './live';
+import { growPoints } from './strokeTune';
+import { sameShape, setMasterGlyph } from './masters';
+import { setMeta, setSource, sourceOf } from './source';
+import { shapeKey } from './variants';
+
+const r = Math.round; const one = (v) => Math.round(v * 10) / 10;
+const strokesIn = (it) => (it.kind === 'stroke' ? [it] : it.kind === 'join' ? it.items.flatMap(strokesIn) : []);
+/** Whether a glyph has strokes of the brush at all. */
+export const penDrawn = (g) => !g?.removed && !g?.components?.length && livePieces(g).some(x => strokesIn(x.item).length);
+/** How much of a font was written with the brush: letters with strokes among all drawn ones, 0 to 1. */
+export const penShare = (p) => { const l = p.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(c => /\p{L}/u.test(String.fromCodePoint(c)))); return l.length ? l.filter(penDrawn).length / l.length : 0; };
+
+/**
+ * The plan of a weight for the pen: `ratio` how much thicker, `at(g, x, y)` where a point of the hand's line goes.
+ * @param {{ stems: { x, y }, top: number, dx: number, ratio: number, slant?: (x, y) => number, shift?: (g) => number }} o
+ */
+export const penPlan = ({ stems, top, dx, ratio, slant = (x) => x, shift = (g) => (g.advance > 0 ? dx : -dx) }) => {
+  const s = Math.min(stems.y, top * 0.4); const t = s * ratio; const k = (top - t) / (top - s); return { ratio, at: (g, x, y) => { const v = t / 2 + (y - s / 2) * k; return [slant(x + shift(g), v), v]; }, edge: (g, x, y) => { const v = y * (top / (top + t - s)) + ((t - s) / 2) * (top / (top + t - s)); return [slant(x + shift(g), v), v]; } };
+};
+const lineTo = (l, to) => l.map(([x, y, ...more]) => { const [a, b] = to(x, y); return [one(a), one(b), ...more]; });
+/** A piece written again with the plan's pen: strokes by their lines, what is no stroke point by point. */
+export const thickerPiece = (it, plan, g) => {
+  const to = (x, y) => plan.at(g, x, y); if (it.kind === 'join') return { ...it, at: undefined, items: it.items.map(x => thickerPiece(x, plan, g)), ...(it.base && { base: thickerOutline(it.base, plan, g) }) };
+  return it.kind !== 'stroke' ? null : { ...it, at: undefined, size: Math.max(2, r(it.size * plan.ratio)), line: lineTo(it.line, to), ...(it.raw && { raw: lineTo(it.raw, to) }) };
+};
+/** An outline that is no stroke, as much thicker, point for point. */
+export const thickerOutline = (cs, plan, g) => growPoints(cs, plan.grow).map(c => c.map((q) => { const [x, y] = plan.edge(g, q.x, q.y); return { ...q, x: r(x), y: r(y) }; }));
+
+/**
+ * A glyph in another weight, written with the pen: { contours, live, whole } or null when it has no strokes. `points`: every
+ * contour must keep the points it has (for a master); a stroke that would get others is grown point by point instead.
+ */
+export const penGlyph = (p, g, plan, { points = false } = {}) => {
+  if (!penDrawn(g)) return null; const pieces = livePieces(g); const of = new Map(); const live = [];
+  pieces.forEach((x) => { const it = thickerPiece(pieceNow(x), plan, g); const band = it && drawPiece(p, it, null); const was = x.idx.map(i => g.contours[i]); if (!band?.length || (points && !sameShape(band, was))) return; of.set(x.idx[0], band); x.idx.slice(1).forEach(i => of.set(i, [])); live.push(placedPiece(it, band)); });
+  const rest = g.contours.map((_, i) => i).filter(i => !of.has(i)); const grown = rest.length ? thickerOutline(rest.map(i => g.contours[i]), plan, g) : []; const contours = g.contours.flatMap((_, i) => of.get(i) || [grown[rest.indexOf(i)]]);
+  return { contours, live, whole: !rest.length };
+};
+
+// --- a master written with a thicker pen --------------------------------------------------------------
+
+/** The plan kept with a master: { ratio, dx, x, y, top }. */
+const planOf = (m) => ({ ...penPlan({ stems: { x: m.pen.x, y: m.pen.y }, top: m.pen.top, dx: m.pen.dx, ratio: m.pen.ratio }), grow: m.pen.dx });
+const written = (p, g, m) => { const plan = planOf(m); const made = penGlyph(p, g, plan, { points: true }); return { contours: made ? made.contours : thickerOutline(g.contours, plan, g), advance: g.advance > 0 ? Math.max(1, r(g.advance + 2 * m.pen.dx)) : g.advance }; };
+const inkless = (g) => !g || g.removed || g.components?.length || !g.contours?.length;
+/** Write the drawings of a master `name` with its pen (`pen`: { ratio, dx, x, y, top }). */
+export const penMaster = (p, name, pen) => {
+  let q = setSource(p, { masters: sourceOf(p).masters.map(m => (m.name === name ? { ...m, pen } : m)) }); const m = sourceOf(q).masters.find(x => x.name === name);
+  q.glyphs.forEach((g, i) => {
+    if (g.removed) return; if (g.components?.length) { q = setMasterGlyph(q, i, name, { contours: [], advance: g.advance > 0 ? r(g.advance + 2 * pen.dx) : g.advance, parts: g.components.map(c => ({ dx: c.dx + (g.advance > 0 ? pen.dx : -pen.dx) - (q.glyphs[c.glyph].advance > 0 ? pen.dx : -pen.dx), dy: c.dy })) }); return; }
+    if (inkless(g)) return; const made = written(q, g, m); q = setMasterGlyph(q, i, name, made); q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [name]: shapeKey(made.contours) } });
+  }); return q;
+};
+/** After a change: letters whose main drawing changed are written again in every master of the pen, unless that drawing was corrected by hand there. */
+export const followPen = (prev, next) => {
+  const masters = (sourceOf(next).masters || []).filter(m => m.pen); if (!masters.length || prev.glyphs === next.glyphs) return next; let q = next;
+  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (g === was || inkless(g) || (was && was.contours === g.contours)) return; masters.forEach((m) => { const own = q.glyphs[i].meta?.masters?.[m.name]; const key = q.glyphs[i].meta?.penMade?.[m.name]; if (own?.contours?.length && (key === undefined || key !== shapeKey(own.contours))) return; const made = written(q, g, m); q = setMasterGlyph(q, i, m.name, made); q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [m.name]: shapeKey(made.contours) } }); }); });
+  return q;
+};
+
+/** A made weight whose letters all keep the points of the main ones, so that it can be a master: where the shapes grew into one (strokes that lie on each other) the letter is grown point by point instead. `pen`: see penFor. */
+export const fitMade = (p, made, pen) => { const plan = { ...penPlan({ stems: { x: pen.x, y: pen.y }, top: pen.top, dx: pen.dx, ratio: pen.ratio }), grow: pen.dx }; return { ...made, glyphs: made.glyphs.map((g, i) => { const was = p.glyphs[i]; return !was || inkless(was) || !g.contours?.length || sameShape(g.contours, was.contours) ? g : { ...g, contours: thickerOutline(was.contours, plan, was) }; }) }; };

@@ -72,7 +72,7 @@ const Compare = ({ g, name, now, list, master, startId, shownId, onRestore, onDr
           <History size={16} className="shrink-0 text-brand-600 dark:text-brand-400" />
           <h2 className="flex-1 min-w-0 truncate text-sm font-semibold text-gray-900 dark:text-white">{t('Versions of {name}', { name })}</h2>
           <span className="shrink-0 w-36 sm:w-44 whitespace-nowrap"><Segmented ariaLabel={t('How the two are shown')} size="xs" value={view} onChange={setView} options={[{ value: 'side', label: t('Side by side') }, { value: 'over', label: t('On top') }]} /></span>
-          <button type="button" onClick={onClose} aria-label={t('Close')} className="w-9 h-9 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 shrink-0 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={16} /></button>
+          <button type="button" onClick={onClose} aria-label={t('Close')} className="w-9 h-8 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 shrink-0 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={16} /></button>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3 sm:p-4 space-y-3">
           {view === 'side' ? (
@@ -157,7 +157,7 @@ const VersionsPanel = ({ project, apply, current, master = null }) => {
                     {naming === v.id
                       ? <input autoFocus defaultValue={v.name} maxLength={60} aria-label={t('Name of the version')} onBlur={e => rename(v, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.stopPropagation(); setNaming(null); } }} className={cn(fieldCls, 'h-7')} />
                       : <div className="text-xs text-gray-900 dark:text-gray-100 truncate" title={v.name}>{v.name}</div>}
-                    <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{shownId === v.id ? t('as the letter is now') : when(v.at)}{v.auto && <span data-auto-version> · {t('kept by itself')}</span>}</div>
+                    <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{shownId === v.id ? t('as the letter is now') : when(v.at)}{v.auto && <span data-auto-version> · {t('kept by itself')}</span>}</div>
                   </div>
                   <button type="button" onClick={() => setNaming(v.id)} aria-label={t('Rename {name}', { name: v.name })} title={t('Rename')} className={cn(BTN, 'w-8 [@media(pointer:coarse)]:w-10 shrink-0 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800')}><Pencil size={13} /></button>
                   <button type="button" onClick={() => restore(v)} disabled={shownId === v.id} aria-label={t('Go back to {name}', { name: v.name })} title={shownId === v.id ? t('The letter is as this version has it') : t('Go back to this version')} className={cn(BTN, 'w-8 [@media(pointer:coarse)]:w-10 shrink-0 inline-flex items-center justify-center rounded-md text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40')}><RotateCcw size={14} /></button>

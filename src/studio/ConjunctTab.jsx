@@ -224,7 +224,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   };
 
   return (
-    <div className="h-full flex min-h-0 max-md:flex-wrap max-md:content-start max-md:overflow-y-auto">
+    <div className="touch-40 h-full flex min-h-0 max-md:flex-wrap max-md:content-start max-md:overflow-y-auto">
       {/* the conjuncts */}
       <aside className="w-[200px] shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 max-md:w-full max-md:border-r-0 max-md:border-b" aria-label={t('Conjuncts')}>
         <div className="p-2 space-y-1.5">
@@ -348,7 +348,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
                     <button key={pr.id} type="button" onClick={() => patchAll({ auto: true, preset: pr.id }, `Shape: ${pr.label}`)} aria-pressed={on} title={t(pr.label)}
                       className={cn('rounded-lg border p-1 text-gray-800 dark:text-gray-100', on ? 'border-brand-500 ring-2 ring-brand-500/25' : 'border-gray-200 dark:border-gray-700 hover:border-brand-300')}>
                       {b && <svg viewBox={`${b.xMin} ${-b.yMax} ${Math.max(1, b.xMax - b.xMin)} ${Math.max(1, b.yMax - b.yMin)}`} className="w-full h-11"><path d={contoursToPath(res.contours, 0)} transform="scale(1,-1)" fill="currentColor" /></svg>}
-                      <span className="block mt-0.5 text-[10px] leading-tight text-gray-500 dark:text-gray-400">{t(pr.label)}</span>
+                      <span className="block mt-0.5 text-[11px] leading-tight text-gray-500 dark:text-gray-400">{t(pr.label)}</span>
                     </button>
                   );
                 })}

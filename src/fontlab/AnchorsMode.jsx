@@ -50,7 +50,7 @@ const Chips = memo(({ list, current, labels, family, onPick, onDrop }) => {
       ))}
       {n < list.length && (all
         ? <span className="self-center text-[11px] text-gray-500 dark:text-gray-400" role="status">{`${(list.length - n).toLocaleString()} more…`}</span>
-        : <button type="button" onClick={() => setAll(true)} className="self-center px-2 h-7 [@media(pointer:coarse)]:h-10 rounded-full text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800">{`Show all ${list.length.toLocaleString()}`}</button>)}
+        : <button type="button" onClick={() => setAll(true)} className="self-center px-2 h-8 [@media(pointer:coarse)]:h-10 rounded-full text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800">{`Show all ${list.length.toLocaleString()}`}</button>)}
     </div>
   );
 });
@@ -333,7 +333,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
                   </div>
                 </div>
               ))}
-              <p className="text-[11px] text-gray-500 dark:text-gray-400">Drag the coloured mark, or focus the drawing and use the arrow keys. The blue cross is the letter’s point; the mark’s own point is kept on it.</p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">Drag the coloured mark<span className="for-keys">, or focus the drawing and use the arrow keys</span>. The blue cross is the letter’s point; the mark’s own point is kept on it.</p>
             </div>
           </div>
           {baseNames.length > 1 && (

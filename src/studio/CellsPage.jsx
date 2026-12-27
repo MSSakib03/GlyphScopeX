@@ -62,7 +62,7 @@ const CellsPage = ({ project, apply, ready, onOpen }) => {
   if (!list.length) return <Card title="A page of cells" text="Every letter of this font is drawn. Add characters on the Font page, and they come here." />;
   return (
     <Card title="A page of cells" text={`Like a printed template, on the screen: draw each letter over its pale shape${brush.name ? ` with the brush in hand (${brush.name})` : ''}. It is in the font as soon as you lift the pen, and gets its sides when you go on to the next.`}>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5" data-cells>{list.map(x => <Cell key={x.gid} project={project} gid={x.gid} ch={x.ch} frame={frame} lines={lines} size={size} ready={ready} inHand={hand === x.gid} onStroke={stroke} onClean={clean} onOpen={(gid) => { sides(); onOpen(gid); }} />)}</div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-2.5" data-cells>{list.map(x => <Cell key={x.gid} project={project} gid={x.gid} ch={x.ch} frame={frame} lines={lines} size={size} ready={ready} inHand={hand === x.gid} onStroke={stroke} onClean={clean} onOpen={(gid) => { sides(); onOpen(gid); }} />)}</div>
       <div className="flex flex-wrap items-center gap-2"><Button size="sm" onClick={next} disabled={!done} className={finger}>Next page</Button><span role="status" className="text-xs text-gray-700 dark:text-gray-200">{done} of {list.length} on this page. {left ? `${plural(left, 'letter')} still to draw.` : 'Every letter is drawn.'}</span></div>
     </Card>
   );
