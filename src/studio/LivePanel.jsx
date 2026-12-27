@@ -7,6 +7,7 @@ import { FlipHorizontal2, FlipVertical2, Trash2 } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { ENDS, findEnds, putEnds } from '../fontlab/engine/stemEnds';
+import { slidersOf } from '../fontlab/engine/partSliders';
 import { CORNERS, findCorners } from '../fontlab/engine/corners';
 import { addPiece, changePieces, livePieces, partPiece, pieceNow, removePiece, setEnds } from '../fontlab/engine/live';
 import { commonStems } from '../fontlab/engine/stems';
@@ -110,6 +111,7 @@ export const StretchPanel = ({ project, apply, current }) => {
             <IconBtn icon={FlipHorizontal2} label="Mirror left to right" active={!!it.flipX} onClick={() => change(it.id, { flipX: !it.flipX })} className="w-6 h-6" size={13} /><IconBtn icon={FlipVertical2} label="Mirror top to bottom" active={!!it.flipY} onClick={() => change(it.id, { flipY: !it.flipY })} className="w-6 h-6" size={13} />
             <IconBtn icon={Trash2} label="Remove the part" onClick={() => apply(p => removePiece(p, current, it.id), 'Removed a part')} className="w-6 h-6" size={13} /></div>
           <div className="grid grid-cols-4 gap-1.5">{[['Left', 'x'], ['Bottom', 'y'], ['Width', 'w'], ['Height', 'h']].map(([label, k]) => <NumberField key={k} label={t(label)} value={it[k]} min={k === 'w' || k === 'h' ? 5 : undefined} onChange={v => change(it.id, { [k]: v })} />)}</div>
+          {slidersOf(project, it.part).map((s) => { const v = (it.slides || []).find(x => x[0] === s.glyph)?.[1] || 0; const set = (to) => change(it.id, { slides: [...(it.slides || []).filter(x => x[0] !== s.glyph), ...(to ? [[s.glyph, to]] : [])] }); return <div key={s.glyph} className="mt-1.5 flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300" data-part-slider><span className="shrink-0 max-w-[5rem] truncate">{s.name}</span>{s.fits ? <><input type="range" min={-50} max={150} value={v} onChange={e => set(Number(e.target.value))} aria-label={`${s.name}: ${it.part}`} className="flex-1 min-w-0 accent-brand-600" /><span className="w-10 text-right tabular-nums">{v}%</span></> : <span className="text-amber-700 dark:text-amber-300">{t('its other end has other points')}</span>}</div>; })}
           <div className="mt-1.5 flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300" data-curl><span className="shrink-0">{t('Curl')}</span><input type="range" min={-180} max={180} step={3} value={it.curl || 0} onChange={(e) => { const v = Number(e.target.value); change(it.id, { curl: Math.abs(v) < 6 ? undefined : v }); }} aria-label={t('Curl of {n}', { n: it.part })} aria-valuetext={`${it.curl || 0}°`} className="flex-1 min-w-0 accent-brand-600" /><span className="w-10 text-right tabular-nums">{it.curl || 0}°</span></div>
           {!!it.curl && <label className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-300 [@media(pointer:coarse)]:min-h-10"><input type="checkbox" checked={!!it.curlFar} onChange={e => change(it.id, { curlFar: e.target.checked || undefined })} className="accent-brand-600" />{t('Hold the other end still')}</label>}
         </div>

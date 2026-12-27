@@ -12,6 +12,7 @@
 // wherever they were moved. A contour changed by hand is no longer found: it stays as drawn, and
 // the piece it came from is let go.
 
+import { slidPart } from './partSliders';
 import { curl } from './curl';
 import { setOutline } from './edits';
 import { setMeta, metaOf } from './source';
@@ -150,7 +151,7 @@ const glyphNamed = (p, name) => p.glyphs.find(g => g.name === name && !g.removed
 /** Contours of a glyph by name, for patterns and ends of one's own. */
 export const shapesOf = (p) => (name) => glyphNamed(p, name)?.contours || [];
 /** Which glyphs a piece is made from. */
-const madeFrom = (it) => (it.kind === 'join' ? it.items.flatMap(x => madeFrom(x)) : it.kind === 'part' ? [it.part] : it.kind === 'ends' ? it.ends.map(e => e.end).filter(e => e.startsWith('glyph:')).map(e => e.slice(6)) : it.brush?.motif?.startsWith('glyph:') ? [it.brush.motif.slice(6)] : []);
+const madeFrom = (it) => (it.kind === 'join' ? it.items.flatMap(x => madeFrom(x)) : it.kind === 'part' ? [it.part, ...(it.slides || []).map(s => s[0])] : it.kind === 'ends' ? it.ends.map(e => e.end).filter(e => e.startsWith('glyph:')).map(e => e.slice(6)) : it.brush?.motif?.startsWith('glyph:') ? [it.brush.motif.slice(6)] : []);
 
 /**
  * The nib along a stroke as it is painted: what the hand set (`item.nibs`) and, for a brush that thins
@@ -172,8 +173,9 @@ export const drawPiece = (p, item, around = null) => {
   if (item.kind === 'stroke') return paintStroke(openLine(item.line), item.size, item.brush, { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, shapeOf: shapesOf(p), nibs: joinedNibs(item, around) /* brush engine 2: the nib set by hand along the line */ });
   if (item.kind === 'join') { const all = [...(item.base || []), ...item.items.flatMap(x => drawPiece(p, x, around ? [...around, ...item.items] : x.brush?.thinJoins ? item.items : null))]; return all.length ? removeOverlaps(all) : []; }
   if (item.kind === 'ends') return [putEnds(item.base, item.ends, shapesOf(p))];
-  const src = shapesOf(p)(item.part); if (!src.length) return [];
-  const plain = stretchKeep(src, item.w, item.h); const b = exactBounds(plain); const made = item.curl ? curl(plain, item.curl, { far: !!item.curlFar }) : plain; // (placed by the shape before it is curled, so that the end that is held stays)
+  const src = slidPart(shapesOf(p), item.part, item.slides); if (!src.length) return []; const own = item.slides?.length ? exactBounds(shapesOf(p)(item.part)) : null; const now = own && exactBounds(src);
+  // (a slider that makes the part longer makes it longer here too: the stretch is beside that)
+  const plain = stretchKeep(src, own ? item.w + (now.xMax - now.xMin) - (own.xMax - own.xMin) : item.w, own ? item.h + (now.yMax - now.yMin) - (own.yMax - own.yMin) : item.h); const b = exactBounds(plain); const made = item.curl ? curl(plain, item.curl, { far: !!item.curlFar }) : plain; // (placed by the shape before it is curled, so that the end that is held stays)
   const out = made.map(c => c.map(q => ({ ...q, x: r(item.x + (item.flipX ? b.xMax - q.x : q.x - b.xMin)), y: r(item.y + (item.flipY ? b.yMax - q.y : q.y - b.yMin)) })));
   return !!item.flipX !== !!item.flipY ? correctDirections(out) : out;
 };
