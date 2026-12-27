@@ -41,7 +41,7 @@ import { cutStroke, drawnAgain, endFollows, endNear, eraseStroke, goOn, nibLine,
 import { StrokeGhost, StrokeLayer, StrokeShape } from './StrokeHandles';
 import { sidesState } from '../fontlab/engine/sidesAfterStroke';
 import { askLinked } from './linkAsk';
-import { tip } from './hints';
+import { PASSING, tip } from './hints';
 import { mainScriptOf } from '../fontlab/engine/scripts';
 import { answersPressure } from './brushList';
 import { HANDLE_OFF, evenWidth, handlesOf, restyled, takesWidths, widenAt, widthMarks, widthsSet } from './strokeWidth';
@@ -1326,8 +1326,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const heldAgain = () => { const d = drag.current; if (!d) return; if (d.kind === 'brush') { d.shift = straight2(d); showStroke(d); ink.paint(); } else if (!STROKES.includes(d.kind) && lastMove.current) moves.ask(held2(lastMove.current)); };
   const tapped2 = (n) => {
     if (!hands.taps || !history) return; const can = n === 2 ? history.undo : n === 3 ? history.redo : null; if (can === null) return;
-    if (!can) { toast(tr(n === 2 ? 'Nothing to undo' : 'Nothing to redo'), { id: 'finger-tap', duration: 1500 }); return; }
-    navigator.vibrate?.(8); toast.dismiss('finger-taps'); toast(`${tr(n === 2 ? 'Undone' : 'Redone')}: ${can}`, { id: 'finger-tap', duration: 1500 }); if (n === 2) history.onUndo(); else history.onRedo();
+    if (!can) { toast(tr(n === 2 ? 'Nothing to undo' : 'Nothing to redo'), { id: 'finger-tap', duration: 1500, style: PASSING }); return; }
+    navigator.vibrate?.(8); toast.dismiss('finger-taps'); toast(`${tr(n === 2 ? 'Undone' : 'Redone')}: ${can}`, { id: 'finger-tap', duration: 1500, style: PASSING }); if (n === 2) history.onUndo(); else history.onRedo();
   };
   // while a pen writes, the hand that rests on a bar or a panel presses nothing there
   useEffect(() => {
