@@ -3,6 +3,7 @@
 
 import { metaOf } from './source';
 import { recipeOf } from './families';
+import { familiesOfLetters } from './scriptTexts';
 
 const TABLE = {
   // Latin
@@ -18,7 +19,13 @@ const TABLE = {
   // Devanagari
   ब: 'वक', व: 'बक', क: 'वफ', फ: 'पक', प: 'षयफ', ष: 'प', य: 'पथ', थ: 'यघ', घ: 'धथ', ध: 'घथ', म: 'भझ', भ: 'म', न: 'तम', त: 'नल', ट: 'ठढद', ठ: 'टढ', ढ: 'ढ़टद', द: 'टढ', ड: 'ड़ङइ', ङ: 'ड', इ: 'ईड', ई: 'इ', उ: 'ऊ', ऊ: 'उ', ए: 'ऐ', ऐ: 'ए', अ: 'आओऔ', आ: 'अओ', ओ: 'औआ', औ: 'ओआ', ज: 'ज़ञ', ग: 'मन', र: 'स', स: 'रम', च: 'ज', ल: 'त', ह: 'इ',
 };
+// letters with a vowel or a mark built on another one, where the family rows do not name them
+const MORE = { ஜ: 'ஐ', ஔ: 'ஒ', ஃ: '', ำ: 'า', ๆ: 'ฯ', ฯ: 'ๆ', ฦ: 'ฎ', ฅ: 'ด', ঌ: 'ৡ', ৠ: 'ঋ', ऌ: 'ॡ', ऑ: 'आ', ऍ: 'ए', ळ: 'क' };
+/** The scripts whose letters come from the rows of scriptTexts.js: each letter is related to the others of its row, the nearest first. */
+const FROM_ROWS = ['Hebr', 'Armn', 'Geor', 'Guru', 'Gujr', 'Orya', 'Taml', 'Telu', 'Knda', 'Mlym', 'Sinh', 'Thai', 'Laoo', 'Khmr', 'Mymr', 'Tibt', 'Ethi', 'Hira', 'Kana', 'Hang', 'Tfng', 'Mong'];
+const rows = FROM_ROWS.flatMap(id => familiesOfLetters(id)).flatMap(row => row.map((c, i) => [c, row.map((x, k) => [x, Math.abs(k - i)]).filter(([x]) => x !== c).sort((a, b) => a[1] - b[1]).map(([x]) => x)]));
 const chars = new Map(Object.entries(TABLE).map(([k, v]) => [k.normalize('NFC'), v.match(/\p{L}\p{M}*/gu) || []]));
+[...rows, ...Object.entries(MORE).map(([k, v]) => [k, [...v]])].forEach(([k, l]) => { const at = k.normalize('NFC'); chars.set(at, [...new Set([...(chars.get(at) || []), ...l])]); });
 const LINKS = (() => { const m = new Map(); const add = (a, b) => { const x = a.normalize('NFD'); const y = b.normalize('NFD'); if (!m.has(x)) m.set(x, []); if (!m.get(x).includes(y) && x !== y) m.get(x).push(y); }; chars.forEach((l, k) => l.forEach(c => add(k, c))); return m; })();
 
 /** The characters related to one, the nearest first: from the table; a letter with a mark also has its bare letter, and that letter's others. */

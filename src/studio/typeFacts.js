@@ -13,7 +13,7 @@ export const typeFacts = (script, id, { region = 'zh-Hans', info = null, metrics
   const model = modelOfType(type, region); const size = info ? (info.dir ? 'comes in small parts, letter by letter' : `${Math.max(1, Math.round(info.bytes / 1024))} KB`) : '';
   return [
     ['Pen', type.contrast < 1.3 && (type.pen.angle === null || type.pen.angle === undefined) ? `One thickness everywhere (the brush “${brushById(type.pen.brush)?.id === 'round' ? 'Round pen' : brushById(type.pen.brush)?.name}”)` : usualPenText(profile.pen)], ['Strokes', contrastText(type)], ['Heights', `${Math.round(m.ascender)} above and ${Math.round(-m.descender)} below the line${m.headline ? `, headline at ${m.headline}` : ''}`],
-    ['Guides', linesOf(profile, { ...m }).filter(l => l.id !== 'base').map(l => l.name).slice(0, 5).join(', ')], ['Draw first', controlLetters(typeScript(script)).slice(0, 6).join(' ')],
+    ['Guides', linesOf(profile, { ...m }).filter(l => l.id !== 'base').map(l => l.name).slice(0, 5).join(', ')], ['Draw first', controlLetters(typeScript(script), id).slice(0, 6).join(' ')],
     ['Behind the canvas', model ? `${info?.family || 'A pale letter of this type'}${size ? ` (${size})` : ''}` : type.note || 'There is no open font of this type: your device’s font stands behind, or a font of your own'],
   ];
 };

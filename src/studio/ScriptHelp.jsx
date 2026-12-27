@@ -7,15 +7,19 @@ import { FAMILIES, kindOf, linesOf, metricsIn, penText, profileOf } from '../fon
 import { headlineBand } from '../fontlab/engine/headline';
 import { hasInk } from '../fontlab/engine/project';
 import { strokesDrawn } from '../fontlab/engine/scriptHelp';
+import { langIn, languageNote, spacingRule, textLine } from '../fontlab/engine/scriptTexts';
+import { typeOf } from '../fontlab/engine/fontTypes';
+import { controlLetters } from '../fontlab/engine/scriptProfiles';
+import { languageName } from './glyphSets';
 
 const ScriptHelp = ({ project, current = null }) => {
   const id = mainScriptOf(project); const p = useMemo(() => profileOf(id, kindOf(project, id)), [id, project]); const lines = useMemo(() => linesOf(p, metricsIn(project, headlineBand(project)?.hi ?? null), project.upm).filter((l, i, a) => a.findIndex(q => q.y === l.y) === i).sort((a, b) => b.y - a.y), [p, project]);
-  const drawn = (c) => project.glyphs.some(g => !g.removed && g.unicodes.includes(c.codePointAt(0)) && hasInk(project, g)); const first = [...new Set([...(p.first || '')])].slice(0, 8);
+  const drawn = (c) => project.glyphs.some(g => !g.removed && g.unicodes.includes(c.codePointAt(0)) && hasInk(project, g)); const type = typeOf(project, id); const first = [...new Set(controlLetters(id, type?.id))].slice(0, 8); const lang = langIn(project, id); const note = languageNote(lang); const line = textLine(id, lang) || p.line;
   const g = current === null ? null : project.glyphs[current]; const n = g ? strokesDrawn(g) : 0; const dt = 'text-xs font-medium text-gray-900 dark:text-white'; const dd = 'text-xs leading-snug text-gray-600 dark:text-gray-300';
   return (
     <section className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2" aria-label={`Writing ${p.name}`} data-script-help>
       <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Writing {p.name}</h3>
-      <p className={dd}>{FAMILIES[p.family]?.about}{p.hand ? ` ${p.hand.name}: ${p.hand.about}` : ''}</p>
+      <p className={dd}>{FAMILIES[p.family]?.about}{p.hand ? ` ${p.hand.name}: ${p.hand.about}` : type ? ` ${type.en}: ${type.about}` : ''}</p>
       <dl className="space-y-2">
         <div><dt className={dt}>The pen</dt><dd className={dd}>{penText(p.pen)}.</dd></div>
         <div><dt className={dt}>Its lines</dt><dd className={dd}>{lines.map(l => `${l.name} ${l.y}`).join(' · ')}</dd></div>
@@ -23,6 +27,10 @@ const ScriptHelp = ({ project, current = null }) => {
         {p.strokes.length > 0 && <div><dt className={dt}>The strokes it is made of</dt><dd className={dd}>{p.strokes.join(', ')}. Draw each well once, and use it again.</dd></div>}
         {n > 0 && <div><dt className={dt}>This letter</dt><dd className={dd}>You wrote it with {n} {n === 1 ? 'stroke' : 'strokes'}.</dd></div>}
         {p.care.length > 0 && <div><dt className={dt}>What needs care</dt>{p.care.map(c => <dd key={c.id} className={dd}>{c.text}</dd>)}</div>}
+        {note && <div data-language-note><dt className={dt}>For {languageName(lang)}</dt><dd className={dd}>{note.text}{note.unsure ? ' (To be checked by a reader of the language.)' : ''}</dd></div>}
+        <div data-spacing-rule><dt className={dt}>Spacing</dt><dd className={dd}>{spacingRule(id).text}</dd></div>
+        {line && <div><dt className={dt}>A line to try</dt><dd className="text-base leading-relaxed text-gray-900 dark:text-white" dir="auto" lang={lang || undefined}>{line}</dd></div>}
+        {p.vertical && <div><dt className={dt}>Vertical lines</dt><dd className={dd}>{p.id === 'Mong' ? 'Written downwards, the columns from left to right. In the font the letters lie on their side: the program that sets the text turns the line.' : 'The same signs also run downwards, the columns from right to left. Font, Make vertical forms gives brackets, dashes and small kana the shapes and places they need there.'}</dd></div>}
         {p.dir === 'rtl' && <div><dt className={dt}>Direction</dt><dd className={dd}>Written from right to left: the first letter of a word stands at its right.</dd></div>}
       </dl>
     </section>

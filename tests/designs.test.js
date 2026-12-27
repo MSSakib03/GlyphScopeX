@@ -136,10 +136,10 @@ describe('the table of designs', () => {
     expect(idsFor('Latn').all).toEqual(['ends', 'corners', 'contrast', 'pen', 'slant', 'width', 'weight', 'round', 'traps', 'finish', 'dots', 'wear', 'inline', 'hollow', 'shadow', 'stencil']);
     expect(idsFor('Beng').all).not.toContain('stencil'); expect(idsFor('Thai').all).not.toContain('stencil'); expect(idsFor('Arab').all).toContain('stencil'); // left out where it was seen not to look right
     expect(idsFor('Latn').own).toEqual(['serifs', 'x-height', 'extenders', 'slant']);
-    expect(idsFor('Beng').own).toEqual(['head-reach', 'head-cut', 'head-brush', 'knots', 'head-styles']); expect(idsFor('Deva').own).toEqual(idsFor('Beng').own); expect(idsFor('Guru').own).toEqual(idsFor('Beng').own);
+    expect(idsFor('Beng').own).toEqual(['head-reach', 'head-cut', 'head-brush', 'knots', 'head-styles']); expect(idsFor('Deva').own).toEqual([...idsFor('Beng').own, 'deva-forms']); expect(idsFor('Guru').own).toEqual(idsFor('Beng').own);
     expect(idsFor('Gujr').own).toEqual(['knots', 'loop-size', 'round']); // no headline: none of the headline designs
     expect(idsFor('Taml').own).toEqual(['knots', 'loop-size', 'round']); expect(idsFor('Telu').own).toEqual(['knots', 'top-height', 'loop-size', 'tick', 'round']); expect(idsFor('Orya').own).toEqual(['knots', 'top-height', 'loop-size', 'round']);
-    expect(idsFor('Arab').own).toEqual(['hand', 'bowl-depth', 'tooth-height', 'sin-teeth', 'kashida-link', 'cascade-link', 'tail-link', 'pen', 'round', 'dots']);
+    expect(idsFor('Arab').own).toEqual(['hand', 'bowl-depth', 'tooth-height', 'sin-teeth', 'kashida-link', 'cascade-link', 'tail-link', 'arab-forms', 'pen', 'round', 'dots']);
     expect(idsFor('Cyrl').own).toEqual(['serifs', 'x-height', 'extenders', 'cyrl-forms', 'slant']); expect(idsFor('Grek').own).toEqual(['serifs', 'x-height', 'extenders', 'tonos', 'slant']);
     expect(idsFor('Hebr').own).toEqual(['contrast', 'pen', 'dots']); expect(idsFor('Thai').own).toEqual(['loop-size', 'loops']); expect(idsFor('Laoo').own).toEqual(['loop-size', 'loops']);
     expect(idsFor('Khmr').own).toEqual(['stack-gap', 'round']); expect(idsFor('Mymr').own).toEqual(['loop-size', 'stack-gap', 'round']); expect(idsFor('Tibt').own).toEqual(['stack-gap']);
@@ -224,7 +224,7 @@ describe('guided settings and made glyphs', () => {
   it('Bulgarian forms are made as copies with a stylistic set, and the untouched ones go again', () => {
     const p = FONTS.Cyrl(); const on = useDesign(p, 'cyrl-forms', { which: 'bulgarian' }); expect(on.made).toBe(0); // н has no Bulgarian form
     const q = { ...p, glyphs: [...p.glyphs, { ...letter('en'), name: 'uni043A', unicodes: [0x43A] }, { ...letter('en'), name: 'uni0432', unicodes: [0x432] }] }; const made = useDesign(q, 'cyrl-forms', { which: 'bulgarian' }); expect(made.made).toBe(2);
-    expect(made.project.glyphs.slice(-2).map(g => g.name).sort()).toEqual(['uni0432.bgr', 'uni043A.bgr']); expect(made.project.rules).toEqual([{ kind: 'sub', feature: 'ss01', input: ['uni0432'], output: 'uni0432.bgr' }, { kind: 'sub', feature: 'ss01', input: ['uni043A'], output: 'uni043A.bgr' }]);
+    expect(made.project.glyphs.slice(-2).map(g => g.name).sort()).toEqual(['uni0432.bgr', 'uni043A.bgr']); expect(made.project.rules).toEqual(['uni0432', 'uni043A'].flatMap(n => [{ kind: 'sub', feature: 'ss01', input: [n], output: `${n}.bgr` }, { kind: 'sub', feature: 'locl', lang: 'BGR', input: [n], output: `${n}.bgr` }]));
     expect(useDesign(made.project, 'cyrl-forms', { which: 'bulgarian' }).project.glyphs.filter(g => !g.removed).length).toBe(made.project.glyphs.length);
     const glyphs = made.project.glyphs.slice(); const k = glyphs.findIndex(g => g.name === 'uni043A.bgr'); glyphs[k] = { ...glyphs[k], contours: square(0, 0, 300, 500) }; const off = dropDesign({ ...made.project, glyphs }, 'cyrl-forms').project;
     expect(off.rules).toEqual([]); expect(off.glyphs.filter(g => !g.removed).map(g => g.name)).toContain('uni043A.bgr'); expect(off.glyphs.filter(g => !g.removed).map(g => g.name)).not.toContain('uni0432.bgr');

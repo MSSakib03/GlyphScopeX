@@ -12,6 +12,7 @@ import { autoKernValues, applyAutoKern } from '../fontlab/engine/autoKern';
 import { useT } from '../fontlab/i18n';
 import { resolveContours } from '../fontlab/engine/project';
 import { scriptOf, scriptOfName, SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
+import { spacingRule } from '../fontlab/engine/scriptTexts';
 import { verticalFrame } from '../fontlab/labUtils';
 
 import NumberField from './NumberField';
@@ -236,7 +237,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
   // (the field is filled with the letters, as somebody would type them: "A V", not "uni0041 uni0056")
   const pickPair = (l, r) => { if (!pair || pair.left !== l || pair.right !== r) setQ(`${searchWord(project, l)} ${searchWord(project, r)}`); };
   const kernPair = (l, r, value) => { apply(p => setKern(p, ...names(l, r), value, { exception: only && !!fromClass }), `Kerned ${names(l, r).map(n => charOfName.get(n) || n).join('')}`); onSay?.(`${names(l, r).join(' ')}: ${Math.round(value) || 0}`); };
-  const check = useMemo(() => pairsToCheck(project), [project]);
+  const check = useMemo(() => pairsToCheck(project), [project]); const spacing = spacingRule(mainScriptOf(project)); // (some scripts are spaced and hardly ever kerned)
   const [pl, pr] = pair ? [pair.left, pair.right] : [null, null]; const pairWords = useMemo(() => (pl === null ? [] : wordsWithPair(project, ...[pl, pr].map(i => { const cp = project.glyphs[i]?.unicodes[0]; return cp === undefined ? '' : String.fromCodePoint(cp); }))), [project, pl, pr]);
   const remove = (key) => apply((p) => { const k = { ...sourceOf(p).kerning }; delete k[key]; return setKerning(p, k); }, 'Removed a kerning pair');
   const groupRows = Object.entries(groups).filter(([k]) => k.startsWith('@kern')).sort(([a], [b]) => a.slice(7).localeCompare(b.slice(7)) || a.localeCompare(b));
@@ -254,6 +255,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
           {own.length > 0 && <select value={ownShown ? 'own' : 'made'} onChange={(e) => setListOwn(e.target.value === 'own')} aria-label="Which pairs" title="A pair you change replaces the font’s own" className={cn(fieldCls, 'w-40 max-md:h-10 [@media(pointer:coarse)]:h-10')}><option value="made">Made here</option><option value="own">The font’s own</option></select>}
           <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{plural(rows.length, 'pair')}{ownShown && ownCount > own.length && ` in the first ${own.length.toLocaleString()} of ${ownCount.toLocaleString()}`}{reading && ' · reading the font’s own pairs…'}</span>
         </div>
+        {spacing.how !== 'kern' && stage > 1 && <p className="px-3 py-1.5 border-b border-gray-200 dark:border-gray-800 text-xs text-gray-700 dark:text-gray-200" data-spacing-rule>{t(spacing.text)}</p>}
         {check.length > 0 && stage > 1 && (
           <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar" role="group" aria-label="Pairs to check first">
             <span className="shrink-0 text-[11px] font-medium text-gray-500 dark:text-gray-400" title="The pairs that most often need kerning in this script">Check first</span>

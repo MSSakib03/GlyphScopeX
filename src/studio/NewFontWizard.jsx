@@ -80,7 +80,7 @@ const Chip = ({ label, hint, more = null, onRemove }) => (
 
 /** The type of each script: what was chosen, else the usual first one for its language, and beside a script that has one the type that goes with it. */
 const typesNow = (ids, own, sets) => {
-  const keys = [...new Set([...sets.map(id => typeScriptOf(targetSet(id))), ...ids.map(typeScript)])].filter(s => s && !(s === 'Hani' && sets.some(id => /^lang\+?:(ja|ko)$/.test(id)) && !sets.some(id => /^lang\+?:zh/.test(id)))).filter(s => typesOf(s).length); const lang = (s) => sets.map(id => targetSet(id)).find(x => x?.lang && typeScriptOf(x) === s)?.lang;
+  const keys = [...new Set([...sets.map(id => typeScriptOf(targetSet(id))), ...ids.map(typeScript)])].filter(s => s && !(s === 'Hani' && sets.some(id => /^(lang\+?|step):(ja|ko)\b/.test(id)) && !sets.some(id => /^(lang\+?|step):zh/.test(id)))).filter(s => typesOf(s).length); const lang = (s) => sets.map(id => targetSet(id)).find(x => x?.lang && typeScriptOf(x) === s)?.lang;
   const main = keys.find(s => own[s]) || keys.find(s => s !== 'Latn') || keys[0]; const first = own[main] || (main && typesFor(main, lang(main))[0].id); return Object.fromEntries(keys.map(s => [s, own[s] || (s === main ? first : typeBeside(main, first, s))]));
 };
 const heightsOf = (all) => Object.fromEntries(Object.entries(all).flatMap(([s, id]) => { const m = typeById(s, id)?.metrics; return m ? [[s, m]] : []; }));
@@ -111,7 +111,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   const [metrics, setMetrics] = useState(() => metricsForScripts(scriptsOf(picks), heightsOf(typesNow(scriptsOf(picks), {}, picks))));
   const [touched, setTouched] = useState(false);
   const [extra, setExtra] = useState('');
-  const [clusters, setClusters] = useState(() => seedsFor(scriptsOf(picks)));
+  const [clusters, setClusters] = useState(() => seedsFor(scriptsOf(picks), typesNow(scriptsOf(picks), {}, picks)));
   const [typedClusters, setTypedClusters] = useState(false);
   const [joining, setJoining] = useState(true);
   const [begin, setBegin] = useState('empty'); // empty | copy | svg
@@ -127,7 +127,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   // the type of design of each script (fontTypes.js): what was chosen, else the usual first one; beside a script that has one, the type that goes with it
   const [chosenTypes, setChosenTypes] = useState({});
   const types = typesNow(scripts, chosenTypes, picks);
-  const chooseType = (s, id) => { const own = { ...chosenTypes, [s]: id }; setChosenTypes(own); const all = typesNow(scripts, own, picks); if (!touched) setMetrics(m => ({ ...metricsForScripts(scripts, heightsOf(all)), lineGap: m.lineGap })); setKind(typeById(s === 'Latn' && scripts.length > 1 ? Object.keys(all)[0] : s, all[s === 'Latn' && scripts.length > 1 ? Object.keys(all)[0] : s])?.kind || 'text'); };
+  const chooseType = (s, id) => { const own = { ...chosenTypes, [s]: id }; setChosenTypes(own); const all = typesNow(scripts, own, picks); if (!touched) setMetrics(m => ({ ...metricsForScripts(scripts, heightsOf(all)), lineGap: m.lineGap })); if (!typedClusters) setClusters(seedsFor(scripts, all)); setKind(typeById(s === 'Latn' && scripts.length > 1 ? Object.keys(all)[0] : s, all[s === 'Latn' && scripts.length > 1 ? Object.keys(all)[0] : s])?.kind || 'text'); };
 
   const setPickList = (next) => {
     setPicks(next);
@@ -136,7 +136,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
     // a list changed by hand stays, with the conjuncts of a script that is new and without those of one that went
     const gone = scripts.filter(id => !ids.includes(id));
     const kept = gone.length ? clusters.split(/\s+/).filter(c => !scriptsOfText(c).some(id => gone.includes(id))).join(' ') : clusters;
-    setClusters(typedClusters ? [kept, seedsFor(ids.filter(id => !scripts.includes(id)))].filter(s => s.trim()).join(' ') : seedsFor(ids));
+    setClusters(typedClusters ? [kept, seedsFor(ids.filter(id => !scripts.includes(id)))].filter(s => s.trim()).join(' ') : seedsFor(ids, typesNow(ids, chosenTypes, next)));
   };
   const addPick = (id) => { if (!picks.includes(id) && targetSet(id)) setPickList([...picks, id]); setQuery(''); };
   const removePick = (id) => setPickList(picks.filter(x => x !== id));
