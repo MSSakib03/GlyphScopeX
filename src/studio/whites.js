@@ -3,7 +3,7 @@
 
 import { sideProfile, spacingZone } from '../fontlab/engine/spacing';
 import { joiningType } from '../fontlab/engine/joining';
-import { headlineSides } from '../fontlab/engine/sidesAfterStroke';
+import { headlineEnds } from '../fontlab/engine/sidesAfterStroke';
 import { kernFor } from '../fontlab/engine/kerning';
 import { pairRtl } from './kernPairs';
 import { sidesOf, setSideValue } from './sideLinks';
@@ -12,7 +12,7 @@ import { glyphOf, lettersOf } from './wordBank';
 const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
 const joins = (g) => /\.(init|medi|fina)$/.test(g.name) || (g.unicodes || []).some(c => 'DRC'.includes(joiningType(c)));
 /** Which of the two sides of a white can be changed: not one that joins its neighbour (0 beside the ink) and not one that follows another letter. */
-const freeSide = (p, gid, f) => { const s = sidesOf(p, gid); return !s.links[f] && !s.links.w && (f === 'l' ? s.lsb : s.rsb) !== 0 && !headlineSides(p, gid)?.[f === 'l' ? 'left' : 'right']; };
+const freeSide = (p, gid, f) => { const s = sidesOf(p, gid); return !s.links[f] && !s.links.w && (f === 'l' ? s.lsb : s.rsb) !== 0 && !headlineEnds(p, gid)?.[f === 'l' ? 'left' : 'right'].joins; };
 /** Where the ink of a letter ends in the band where letters meet (a headline above it reaches further). */
 const edge = (prof, f) => { const l = prof.rows.map(q => q[f]).filter(v => v !== null); return l.length ? (f === 'right' ? Math.max(...l) : Math.min(...l)) : f === 'right' ? prof.xMax : prof.xMin; };
 /**

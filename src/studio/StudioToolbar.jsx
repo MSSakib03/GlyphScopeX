@@ -223,11 +223,11 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
           {({ close }) => [['fit', t('Fit')], [0.25, '25%'], [0.5, '50%'], [1, '100%'], [2, '200%'], [4, '400%']].map(([z, label]) => <button key={label} type="button" role="menuitem" onClick={() => { onZoom(z); close(); }} className="w-full px-3 py-1 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{label}</button>)}
         </Popover></div>
       )}
-      <IconBtn icon={Search} label="Commands and glyphs" keys="Ctrl+K" onClick={onSearch} />
+      <IconBtn icon={Search} name="Find" label="Commands and glyphs" keys="Ctrl+K" onClick={onSearch} />
       <IconBtn icon={CircleHelp} label="Help for this tool" keys="F1" active={panels.help} onClick={() => onPanel('help')} className={cn('max-sm:hidden', aside)} />
-      {full !== null && <IconBtn icon={full ? Minimize2 : Maximize2} label={full ? 'Show the panels again' : 'Full canvas: only the tools and the letter'} keys="F" active={full} onClick={onFull} />}
+      {full !== null && <IconBtn icon={full ? Minimize2 : Maximize2} name={full ? 'Less' : 'Full'} label={full ? 'Show the panels again' : 'Full canvas: only the tools and the letter'} keys="F" active={full} onClick={onFull} />}
       <IconBtn icon={PanelBottom} label="Preview" keys="Alt+V" active={panels.preview && !why.preview} why={why.preview} onClick={() => onPanel('preview')} className="hidden md:inline-flex" />
-      <IconBtn icon={PanelRight} label={panels.inspector ? 'Hide the panels' : 'Show the panels'} keys="Alt+]" active={panels.inspector && !why.inspector} why={why.inspector} onClick={() => onPanel('inspector')} />
+      <IconBtn icon={PanelRight} name="Panels" label={panels.inspector ? 'Hide the panels' : 'Show the panels'} keys="Alt+]" active={panels.inspector && !why.inspector} why={why.inspector} onClick={() => onPanel('inspector')} />
     </div>
   );
 };

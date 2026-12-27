@@ -8,7 +8,7 @@ import { editLayer, layerInHand, oneLayer, viewOf } from './layerEdit';
 import { inkBounds } from '../fontlab/engine/project';
 import { boundsOfContours } from '../fontlab/engine/outline';
 import { letterSides } from '../fontlab/engine/pictureFit';
-import { headlineSides } from '../fontlab/engine/sidesAfterStroke';
+import { headlineEnds } from '../fontlab/engine/sidesAfterStroke';
 import { keepVersion } from '../fontlab/engine/versions';
 import { SCRIPT_BY_ID, isConsonant, scriptOf } from '../fontlab/engine/scripts';
 
@@ -40,16 +40,17 @@ export const sidesFor = (p, cp, sides = null) => {
 };
 
 /**
- * The sides of a traced letter once its outline is in the glyph `gid` of `q`. In a script with a headline a side is 0
- * only where the letter's own headline reaches the edge of its ink (there it joins its neighbour); a side the
+ * The sides of a traced letter once its outline is in the glyph `gid` of `q`. In a script with a headline a side is 0 or a little
+ * under it only where the letter's own headline reaches the edge of its ink (there it joins its neighbour); a side the
  * headline leaves open gets white, as a letter drawn by hand does (sidesAfterStroke.js). A letter with no headline to
  * be seen, and every other script: see sidesFor.
  */
 export const sidesOfTraced = (q, gid, cp, sides = null) => {
   const got = sidesFor(q, cp, sides); if (letterSides(q, cp)) return got;
-  const head = headlineSides(q, gid); if (!head) return got;
+  const head = headlineEnds(q, gid); if (!head) return got;
   const open = (v, touch) => (touch ? 0 : Number.isFinite(v) && v >= 1 ? Math.round(v) : Math.round(q.upm * 0.06));
-  return { lsb: head.left ? 0 : open(sides?.lsb, sides?.touch?.[0]), rsb: head.right ? 0 : open(sides?.rsb, sides?.touch?.[1]) };
+  const met = (e) => (e.in > 0 ? -e.in : 0); // (a bar's end cut aslant, or a letter that reaches past it below)
+  return { lsb: head.left.joins ? met(head.left) : open(sides?.lsb, sides?.touch?.[0]), rsb: head.right.joins ? met(head.right) : open(sides?.rsb, sides?.touch?.[1]) };
 };
 
 /**

@@ -71,13 +71,14 @@ export const rulerAlong = (line) => rulerFromLine((line || []).map(p => (Array.i
 
 /**
  * The rulers the brush's Aids offer to lay at once: [id, label, hint].
- * @param o  { headline, xHeight, capHeight, stroke: whether a last stroke is there }
+ * @param o  { headline, xHeight, capHeight, stroke: whether a last stroke is there, own: the lines of a script without x-height and capitals, [{ y, name }] }
  */
-export const layChoices = ({ headline = null, xHeight = null, capHeight = null, stroke = false } = {}) => [
+export const layChoices = ({ headline = null, xHeight = null, capHeight = null, stroke = false, own = null } = {}) => [
   ...(headline ? [['headline', 'On the headline', 'A level ruler on the headline: draw the headline of every letter along it']] : []),
-  ...(!headline && xHeight ? [['xheight', 'On the x-height', 'A level ruler at the height of small letters']] : []),
+  ...(!headline && own ? own.slice(0, 3).map(l => [`y:${l.y}`, l.name, 'A level ruler on this line of the script']) : []),
+  ...(!headline && !own && xHeight ? [['xheight', 'On the x-height', 'A level ruler at the height of small letters']] : []),
   ['baseline', 'On the baseline', 'A level ruler on the line the letters stand on'],
-  ...(!headline && capHeight ? [['cap', 'On the cap height', 'A level ruler at the height of capital letters']] : []),
+  ...(!headline && !own && capHeight ? [['cap', 'On the cap height', 'A level ruler at the height of capital letters']] : []),
   ['upright', 'Upright, for a stem', 'An upright ruler in the middle of the letter: drag it where the stem goes'],
   ...(stroke ? [['stroke', 'Along the last stroke', 'A ruler with the form of the stroke painted last']] : []),
 ];

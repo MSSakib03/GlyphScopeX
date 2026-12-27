@@ -365,6 +365,9 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 
 /* the hand's own line, shown for a moment under the one that was made of it */
 @keyframes flash-away { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+/* while a stroke is drawn what lies over the canvas is pale: the eye stays with the ink. A short stroke is over before it begins */
+[data-dims] { transition: opacity .18s; }
+[data-drawing] [data-dims] { opacity: .3; transition: opacity .3s .25s; }
 .flash-away { animation: flash-away 1.8s linear forwards; }
 
 /* keys are named only where there are keys */

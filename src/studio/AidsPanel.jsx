@@ -33,9 +33,9 @@ const inUse = (aids, axis, rulers) => (aids.tidy !== 'off') + !!aids.steps + !!a
 export const AidsButton = ({ aids, onAids, axis, rulers, open, onOpen, phone }) => {
   const t = useT(); const n = inUse(aids, axis, rulers);
   return (
-    <span className="flex items-center gap-1.5 shrink-0" data-aids>
-      {!phone && <span className="flex items-center gap-1 shrink-0"><span className="text-[11px] text-gray-500 dark:text-gray-400" title={t('A stroke that is nearly a line, an arc or a circle becomes one')}>{t('Tidy')}</span><Choice label="Tidy shapes" value={aids.tidy} options={TIDY_CHOICES} onChange={(tidy) => onAids({ tidy })} /></span>}
+    <span className="contents" data-aids>{/* (two things of the bar, so that the button stays in the first row where Tidy does not fit) */}
       <button type="button" aria-expanded={open} onClick={onOpen} title={t('Only straight strokes, mirror and rulers')} className={cn(btn, open || n ? 'bg-brand-100 text-brand-800 dark:bg-brand-800 dark:text-white' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')}><Sparkles size={13} />{t('Aids')}{n > 0 && <span className="tabular-nums">{n}</span>}</button>
+      {!phone && <span className="flex items-center gap-1 shrink-0"><span className="text-[11px] text-gray-500 dark:text-gray-400" title={t('A stroke that is nearly a line, an arc or a circle becomes one')}>{t('Tidy')}</span><Choice label="Tidy shapes" value={aids.tidy} options={TIDY_CHOICES} onChange={(tidy) => onAids({ tidy })} /></span>}
     </span>
   );
 };
@@ -45,7 +45,7 @@ const Part = ({ title, children }) => <fieldset className="min-w-0 space-y-1.5 p
 const About = ({ children }) => <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{children}</p>;
 
 /** Every aid with what it does. `axis`: the letter's mirror { x, y } or null; `middle`: where a new one goes. */
-export const AidsPanel = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [], onLay = null, onRulerTool, tool, onUsual, onAgain, canAgain, onClose, narrowBar = false }) => {
+export const AidsPanel = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [], onLay = null, onRulerTool, tool, onUsual, onAgain, canAgain, onClose, narrowBar = false, beside = false }) => {
   const t = useT(); const ref = useTakesFocus();
   const way = !axis ? 'off' : axis.x !== null && axis.y !== null ? 'both' : axis.x !== null ? 'x' : 'y';
   const lay = (id) => onAxis(id === 'off' ? null : { x: id === 'y' ? null : axis?.x ?? middle.x, y: id === 'x' ? null : axis?.y ?? middle.y });
@@ -54,26 +54,15 @@ export const AidsPanel = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [
     <div ref={ref} tabIndex={-1} role="region" aria-label={t('Drawing aids')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
       data-aids-panel={narrowBar ? 'sheet' : 'card'} className={cn('pointer-events-auto max-w-full space-y-2 divide-y divide-gray-100 dark:divide-gray-800 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 min-h-0 overflow-y-auto overscroll-contain focus:outline-none',
         // where the bar is one row (a phone) the aids are a sheet at the foot of the canvas: the letter stays in sight above it
-        narrowBar ? 'mt-auto self-stretch max-h-[46%] px-3 pb-3 rounded-t-2xl rounded-b-lg shadow-[0_-6px_24px_rgba(0,0,0,0.18)]' : 'w-72 p-3 rounded-lg shadow-xl max-h-[34rem]')}>
+        narrowBar ? 'mt-auto self-stretch max-h-[46%] px-3 pb-3 rounded-t-2xl rounded-b-lg shadow-[0_-6px_24px_rgba(0,0,0,0.18)]' : beside ? 'flex-1 !border-0 p-3 !space-y-1 [&_label]:!text-[11px] [&_label]:!py-0 [&_label]:leading-tight [&_fieldset]:!space-y-1 [&_fieldset]:!pt-1.5' : 'w-72 p-3 rounded-lg shadow-xl max-h-[34rem]')}>
       {narrowBar && <div className="sticky top-0 z-10 -mx-3 px-3 h-11 flex items-center gap-2.5 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800"><span aria-hidden className="w-9 h-1 rounded-full bg-gray-300 dark:bg-gray-600" /><span className="flex-1 text-xs font-semibold text-gray-800 dark:text-gray-100">{t('Drawing aids')}</span><button type="button" onClick={onClose} aria-label={t('Close the aids')} className="w-10 h-10 -mr-2 flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={18} /></button></div>}
+      {!narrowBar && <div className="flex items-center -mt-1 -mr-1"><span className="flex-1 text-xs font-semibold text-gray-800 dark:text-gray-100">{t('Drawing aids')}</span><button type="button" data-aids-close onClick={onClose} aria-label={t('Close the drawing aids')} title={t('Close')} className="w-7 h-7 flex items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={14} /></button></div>}
       {/* (on a wide window Tidy stands in the bar: here only where the bar has no room for it) */}
       {tool !== 'eraser' && narrowBar && <Part title={t('Tidy shapes')}>
         <Choice wide label="Tidy shapes" value={aids.tidy} options={TIDY_CHOICES} onChange={(tidy) => onAids({ tidy })} />
         <About>{t(aids.tidy === 'exact' ? 'What you draw becomes a line, an arc, a circle, a box or an S. Undo gives your own line back.' : aids.tidy === 'gentle' ? 'Only what is clearly a line, an arc or a circle is made true. Undo gives your own line back.' : 'What you draw stays as your hand made it.')}</About>
         <Check on={aids.hold} onChange={(hold) => onAids({ hold })}>{t('Hold still at the end of a stroke for a tidy shape; then move to size and turn it')}</Check>
       </Part>}
-      {tool === 'brush' && <Part title={t('Your hand')}>
-        <Check on={aids.pause !== false} onChange={(pause) => onAids({ pause })} title={t('A blue dot says when a corner was set')}>{t('Rest a moment while drawing: a sharp corner')}</Check>
-        <Check on={aids.follow !== false} onChange={(follow) => onAids({ follow })}>{t('Steady a finger, a mouse and a slow hand more')}</Check>
-      </Part>}
-      {tool === 'brush' && <Part title={t('Only straight strokes')}><Check on={aids.steps} onChange={(steps) => onAids({ steps })}>{t('Every stroke is a straight line, in steps of 15° or an angle the letter has')}</Check></Part>}
-      <Part title={t('Mirror')}>
-        <Choice wide label="Mirror" value={way} options={[['off', 'Off'], ['x', 'Upright'], ['y', 'Level'], ['both', 'Both']]} onChange={lay} />
-        {axis && <div className="flex flex-wrap items-center gap-2">
-          {axis.x !== null && <NumberField label="X" ariaLabel={t('Axis at X')} value={axis.x} onChange={(x) => onAxis({ ...axis, x })} {...num} />}
-          {axis.y !== null && <NumberField label="Y" ariaLabel={t('Axis at Y')} value={axis.y} onChange={(y) => onAxis({ ...axis, y })} {...num} />}
-          <button type="button" onClick={() => onAxis({ x: axis.x === null ? null : middle.x, y: axis.y === null ? null : middle.y })} title={t('Put the axis in the middle of the drawing')} className={cn(btn, plain)}>{t('Middle')}</button></div>}
-      </Part>
       <Part title={t('Rulers')}>
         {rulers > 0 && <><Check on={aids.rulers} onChange={(on) => onAids({ rulers: on })}>{t(rulers === 1 ? 'Draw along the ruler that lies here' : 'Draw along the {n} rulers that lie here', { n: rulers })}</Check>
           <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">{t('On its edge')}<Choice label="What of the stroke lies on the edge" value={aids.side} options={[['middle', 'Middle'], ['outside', 'Side']]} onChange={(side) => onAids({ side })} /></div></>}
@@ -82,6 +71,21 @@ export const AidsPanel = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [
         {onLay && <div role="group" aria-label={t('Lay a ruler')}><p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Lay a ruler')}</p>
           <div className="flex flex-wrap gap-1 -ml-2">{lays.map(([id, name, about]) => <button key={id} type="button" onClick={() => onLay(id)} title={t(about)} className={cn(btn, plain)}><DraftingCompass size={13} />{t(name)}</button>)}</div></div>}
         <button type="button" onClick={onRulerTool} className={cn(btn, plain, '-ml-2')}><DraftingCompass size={13} />{t(rulers ? 'Move or change the rulers' : 'Other rulers: arc, circle, curve…')}</button>
+      </Part>
+      {tool === 'brush' && <Part title={t('Your hand')}>
+        <Check on={aids.pause !== false} onChange={(pause) => onAids({ pause })} title={t('A blue dot says when a corner was set')}>{t('Rest a moment while drawing: a sharp corner')}</Check>
+        <Check on={aids.follow !== false} onChange={(follow) => onAids({ follow })}>{t('Steady a finger, a mouse and a slow hand more')}</Check>
+      </Part>}
+      {tool === 'brush' && <Part title={t('Stems and headline')}>
+        <Choice wide label="Which strokes are set straight" value={aids.square || 'off'} options={[['off', 'Off'], ['stems', 'Upright', 'A stroke that is nearly upright becomes a true stem; everything else stays as drawn'], ['level', 'Level', 'A stroke that is nearly level becomes level and meets the headline or another line of the font near it'], ['both', 'Both']]} onChange={(square) => onAids({ square })} />
+      </Part>}
+      {tool === 'brush' && <Part title={t('Only straight strokes')}><Check on={aids.steps} onChange={(steps) => onAids({ steps })}>{t('Every stroke is a straight line, in steps of 15° or an angle the letter has')}</Check></Part>}
+      <Part title={t('Mirror')}>
+        <Choice wide label="Mirror" value={way} options={[['off', 'Off'], ['x', 'Upright'], ['y', 'Level'], ['both', 'Both']]} onChange={lay} />
+        {axis && <div className="flex flex-wrap items-center gap-2">
+          {axis.x !== null && <NumberField label="X" ariaLabel={t('Axis at X')} value={axis.x} onChange={(x) => onAxis({ ...axis, x })} {...num} />}
+          {axis.y !== null && <NumberField label="Y" ariaLabel={t('Axis at Y')} value={axis.y} onChange={(y) => onAxis({ ...axis, y })} {...num} />}
+          <button type="button" onClick={() => onAxis({ x: axis.x === null ? null : middle.x, y: axis.y === null ? null : middle.y })} title={t('Put the axis in the middle of the drawing')} className={cn(btn, plain)}>{t('Middle')}</button></div>}
       </Part>
       {tool === 'brush' && <Part title={t('From the font')}>
         <div className="flex flex-wrap gap-1 -ml-2"><button type="button" onClick={onUsual} title={t('The width most stems of the font have; again for the next one')} className={cn(btn, plain)}><Rows3 size={13} className="rotate-90" />{t('Usual stem')}</button>

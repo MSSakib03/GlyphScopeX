@@ -37,7 +37,7 @@ const tx = async (mode, fn) => {
 };
 
 /** A record without its font data, as the project list shows it. */
-export const projectMeta = ({ bytes, original, ...meta }) => ({ ...meta, size: bytes?.byteLength || 0, hasOriginal: !!original });
+export const projectMeta = ({ bytes, original, ...rest }) => { const meta = { ...rest }; delete meta.steps; return { ...meta, size: bytes?.byteLength || 0, hasOriginal: !!original }; };
 
 /** Every project without its font data, newest first. This reads every font: call it seldom. */
 export const listProjects = async () => ((await tx('readonly', s => s.getAll())) || []).map(projectMeta).sort((a, b) => b.updatedAt - a.updatedAt);
