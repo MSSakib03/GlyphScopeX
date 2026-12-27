@@ -10,7 +10,8 @@ import { useT } from '../fontlab/i18n';
 import { freePartName, listParts, partsFull, saveCurrentPart, removePart, restorePart, placePart } from '../fontlab/engine/partsLibrary';
 import { svgToContours } from '../fontlab/engine/svgImport';
 import { resolveContours } from '../fontlab/engine/project';
-import { pickedContours, appendContours, partOrigin, fitSvgToFont } from './toolHelpers';
+import { pickedContours, appendContours, partOrigin, fitSvgToFont, fitSvgToSpan, spansFor } from './toolHelpers';
+import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import GlyphThumb from './GlyphThumb';
 import { fieldCls, labelCls } from './styles';
 import { IconBtn } from './ui';
@@ -77,12 +78,14 @@ const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) =
     if (!g) { toast(t('Open a glyph to place a part in it.')); return false; }
     let found; let strokes = 0; let background = false;
     try { ({ contours: found, strokes = 0, background = false } = svgToContours(text)); } catch { found = []; }
-    const cs = fitSvgToFont(project, found);
-    if (!cs.length) { toast.error(strokes > 0 ? t('This drawing has only strokes. Turn them into outlines in your drawing program first.') : t('No filled shapes were found in that SVG.')); return false; }
-    apply((p) => appendContours(p, current, cs), 'Imported SVG');
-    toast.success(`${plural(cs.length, 'contour')} added.${background ? ' The background was left out.' : ''}`);
-    return true;
+    if (!fitSvgToFont(project, found).length) { toast.error(strokes > 0 ? t('This drawing has only strokes. Turn them into outlines in your drawing program first.') : t('No filled shapes were found in that SVG.')); return false; }
+    setAsk({ found, background, gid: current }); return true;
   };
+  // which lines the drawing spans is asked: a drawing program knows nothing of a baseline. The likely one for this letter comes first
+  const [ask, setAsk] = useState(null); const [span, setSpan] = useState(0); const asking = ask && ask.gid === current && g ? ask : null;
+  const spans = useMemo(() => (asking ? [...spansFor(project, g.unicodes[0]), { id: 'as', name: 'As it came' }] : []), [asking, project, g]); const chosen = spans[span] || spans[0];
+  const fitted = useMemo(() => (!asking ? [] : chosen.id === 'as' ? fitSvgToFont(project, asking.found) : fitSvgToSpan(project, asking.found, chosen)), [asking, chosen, project]);
+  const bring = () => { apply((p) => appendContours(p, current, fitted), 'Imported SVG'); toast.success(`${plural(fitted.length, 'contour')} added.${asking.background ? ' The background was left out.' : ''}`); setAsk(null); setSpan(0); };
   const readFile = async (file) => { if (file) addSvg(await file.text()); };
 
   return (
@@ -144,7 +147,15 @@ const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) =
             </div>
           </div>
         )}
-        <p className="text-[10px] text-gray-500 dark:text-gray-400">{t('The drawing sits on the baseline. One much bigger or smaller than the capitals is scaled to their height.')}</p>
+        {asking && (
+          <div role="group" aria-label={t('Which lines the drawing spans')} data-svg-span className="rounded-lg border border-brand-300 dark:border-brand-800 bg-brand-50/60 dark:bg-brand-950/40 p-2 space-y-2">
+            <p className="text-xs font-medium text-gray-800 dark:text-gray-100">{t('From which line to which does it reach?')}</p>
+            <svg viewBox={`0 ${-project.hhea.ascender * 1.05} ${Math.max(project.upm * 0.9, (exactBounds(fitted)?.xMax || 0) + project.upm * 0.06)} ${(project.hhea.ascender - project.hhea.descender) * 1.1}`} className="w-full h-28 bg-white dark:bg-gray-950 rounded" role="img" aria-label={t('How it will stand')}>{[0, ...(chosen.top ? [chosen.top, chosen.bottom] : [])].map((y, i) => <line key={i} x1={-9999} x2={9999} y1={-y} y2={-y} strokeWidth={project.upm / 160} className={y ? 'stroke-brand-400' : 'stroke-gray-400'} />)}<path d={contoursToPath(fitted, 1)} transform="scale(1 -1)" className="fill-gray-900 dark:fill-gray-100" /></svg>
+            <div className="flex flex-col gap-1" role="radiogroup" aria-label={t('Lines')}>{spans.map((s, i) => <label key={s.id} className="flex items-center gap-2 text-xs text-gray-800 dark:text-gray-100 [@media(pointer:coarse)]:min-h-10"><input type="radio" name="svg-span" checked={s === chosen} onChange={() => setSpan(i)} className="accent-brand-600" />{t(s.name)}{i === 0 && <span className="text-[10px] text-gray-500 dark:text-gray-400">{t('likely')}</span>}</label>)}</div>
+            <div className="flex justify-end gap-1.5"><Button size="xs" variant="ghost" onClick={() => { setAsk(null); setSpan(0); }} className="[@media(pointer:coarse)]:min-h-10">{t('Cancel')}</Button><Button size="xs" onClick={bring} className="[@media(pointer:coarse)]:min-h-10">{t('Add it like this')}</Button></div>
+          </div>
+        )}
+        <p className="text-[10px] text-gray-500 dark:text-gray-400">{t('You are asked which lines it reaches, with the likely ones for this letter first.')}</p>
       </div>
     </div>
   );

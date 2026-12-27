@@ -110,6 +110,10 @@ export const mendLayers = (list, count) => {
 // A contour as plain numbers: x, y, kind of each point (1 on the curve, 2 cubic, 4 smooth)
 export const packContour = (c) => c.flatMap(pt => [pt.x, pt.y, (pt.on ? 1 : 0) | (pt.cubic ? 2 : 0) | (pt.smooth ? 4 : 0)]);
 export const openContour = (a) => Array.from({ length: a.length / 3 }, (_, i) => { const k = a[i * 3 + 2]; return { x: a[i * 3], y: a[i * 3 + 1], on: !!(k & 1), ...(k & 2 && { cubic: true }), ...(k & 4 && { smooth: true }) }; });
+// (saving comes after every change: what a drawing is written as is kept as long as the drawing is there)
+const packed = new WeakMap(); const keys = new WeakMap();
+const packedOf = (contours) => { if (!packed.has(contours)) packed.set(contours, needsSource(contours) ? contours.map(packContour) : null); return packed.get(contours); };
+const keyOf = (g) => { if (g.components?.length || !g.contours) return structureKey(g); if (!keys.has(g.contours)) keys.set(g.contours, structureKey(g)); return keys.get(g.contours); };
 const needsSource = (contours) => contours.some(c => !c.length || c.some(pt => pt.cubic || pt.smooth || !Number.isInteger(pt.x) || !Number.isInteger(pt.y)));
 
 /**
@@ -123,9 +127,9 @@ export const encodeGlyphState = (p, names, written) => {
     if (g.name !== names[i]) state.names[i] = g.name;
     if (g.removed) { state.removed.push(i); if (g.had) state.had[i] = g.had; }
     if (g.edited) state.edited.push(i);
-    const k = structureKey(written[i]);
+    const k = keyOf(written[i]);
     if (g.components?.length) { if (!written[i].components?.length && !p.gvarInfo) state.outlines[i] = { k, parts: g.components }; }
-    else if (needsSource(g.contours)) state.outlines[i] = { k, c: g.contours.map(packContour) };
+    else { const c = packedOf(g.contours); if (c) state.outlines[i] = { k, c }; }
   });
   return Object.values(state).some(v => typeof v === 'object' && filled(v)) ? state : null;
 };
