@@ -13,6 +13,11 @@ import { needsDrawing } from '../fontlab/engine/drawn';
 import { countDrawn, drawnState, drawnText } from '../fontlab/engine/counts';
 import { GlyphThumb } from './FontTab';
 import { fieldCls } from './styles';
+import { controlLetters } from '../fontlab/engine/scriptProfiles';
+import { mainScriptOf } from '../fontlab/engine/scripts';
+
+/** What can be typed in the search, as a letter of this font: { a, u }. */
+const askFor = (p) => { const a = controlLetters(mainScriptOf(p)).find(c => p.glyphs.some(g => g.unicodes?.includes(c.codePointAt(0)))) || 'a'; return { a, u: `U+${a.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` }; };
 import { IconBtn } from './ui';
 
 const COLS = 4; const ROW = 66;
@@ -67,7 +72,7 @@ const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen,
       <div className="px-2 pb-2 space-y-1.5">
         <div className="relative">
           <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search: a, ক, U+0995')} aria-label={t('Search glyphs')} className={cn(fieldCls, 'pl-7 pr-6 py-1')} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search: {a}, {u}', askFor(project))} aria-label={t('Search glyphs')} className={cn(fieldCls, 'pl-7 pr-6 py-1')} />
           {q && <button type="button" onClick={() => setQ('')} aria-label={t('Clear the search')} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400"><X size={12} /></button>}
         </div>
         <select value={show} onChange={(e) => setShow(e.target.value)} aria-label={t('Show')} className={cn(fieldCls, 'py-1')}>
@@ -90,7 +95,7 @@ const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen,
                 style={{ position: 'absolute', left: `${(at % COLS) * 25}%`, top: Math.floor(at / COLS) * ROW, width: '25%', height: ROW, ...(g.meta?.flag && !on ? { boxShadow: `inset 0 3px 0 ${g.meta.flag}` } : {}) }}
                 className={cn('flex flex-col border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 hover:bg-brand-50 dark:hover:bg-gray-800', over === gid && 'ring-2 ring-inset ring-brand-500')}>
                 <span className="flex-1 min-h-0 w-full flex items-center justify-center p-1">
-                  {over === gid ? <ImagePlus size={18} /> : isEmpty(g) ? <span className={cn('text-xl leading-none', on ? 'text-white/70' : 'text-gray-400 dark:text-gray-400')}>{ch || (g.meta?.conjunct?.text ?? '')}</span> : <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" />}
+                  {over === gid ? <ImagePlus size={18} /> : isEmpty(g) ? <span className={cn('text-xl leading-none', on ? 'text-white/70' : 'text-gray-400 dark:text-gray-600')}>{ch || (g.meta?.conjunct?.text ?? '')}</span> : <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" />}
                 </span>
                 <span className={cn('w-full px-0.5 text-[9px] leading-[14px] truncate text-center', on ? 'text-white' : 'text-gray-500 dark:text-gray-400')}>{g.meta?.conjunct?.text || ch || g.name}</span>
               </button>

@@ -6,10 +6,11 @@ import React from 'react';
 import { Wrench } from 'lucide-react';
 import { useT } from '../fontlab/i18n';
 import { cn } from '../utils/utils';
+import { textWide } from './textWide';
 
 /** A small dark tag at a place on the screen, kept inside the canvas. */
 export const PlaceTag = ({ x, y, text, size, touch = false }) => {
-  const w = text.length * 6.4 + 12; const up = touch ? 56 : 14; // (over the finger, not under it)
+  const w = textWide(text) + 12; const up = touch ? 56 : 14; // (over the finger, not under it)
   const left = Math.max(4, Math.min(size.w - w - 4, touch ? x - w / 2 : x + 14)); const top = y - up - 18 < 4 ? y + 18 : y - up - 18;
   return (
     <g data-place-tag={text} className="pointer-events-none" transform={`translate(${left},${top})`}>

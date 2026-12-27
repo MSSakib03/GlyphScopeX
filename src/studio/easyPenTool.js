@@ -6,6 +6,7 @@
 // elsewhere never leaves the pen with knots that are not on the canvas; the ones kept in the pen are used as
 // long as they stand where the contour's points stand, so their tensions are not lost.
 
+import { getPref, setPref } from '../fontlab/labPrefs';
 import { easyCurve, insertKnot, isEasy, moveKnot, removeKnot, setKnot, toKnots } from '../fontlab/engine/easyPen';
 
 const r = (v) => Math.round(v) + 0;
@@ -19,7 +20,9 @@ export const PEN_MODES = [
   ['lines', 'Straight lines', 'Click from corner to corner. Alt-click for a smooth point.'],
 ];
 /** The way of a tab: the one chosen last, or the Easy curve. */
-export const penModeOf = (tab) => (PEN_MODES.some(m => m[0] === tab?.penMode) ? tab.penMode : 'easy');
+export const penModeOf = (tab) => { const way = getPref('gsx-pen-way', null) ?? tab?.penMode; return PEN_MODES.some(m => m[0] === way) ? way : 'easy'; };
+/** The way chosen last holds for every letter, until another is chosen. */
+export const keepPenMode = (way) => { setPref('gsx-pen-way', way); };
 
 /** The knots of the shape the pen is drawing: [{ x, y, corner?, tension? }]. */
 export const knotsOf = (c, pen = null) => toKnots(c || [], pen?.knots || null);

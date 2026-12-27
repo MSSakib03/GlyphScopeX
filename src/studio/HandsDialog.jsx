@@ -33,11 +33,11 @@ const Pad = () => {
   const at = (e) => { const r = box.current.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, p: e.pressure }; };
   const told = (e) => setFacts(f => padFacts(f, e));
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 relative">
+      {!lines.length && <p aria-hidden className="absolute inset-x-0 top-2 h-32 px-4 flex items-center justify-center text-center text-[13px] leading-snug text-gray-500 dark:text-gray-400 pointer-events-none">{t('Write here: lightly, hard, leaning, with the other end, with the button held')}</p>}
       <svg ref={box} data-pen-pad role="img" aria-label={t('Write here')} className="w-full h-32 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-950 touch-none text-gray-900 dark:text-gray-100"
         onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); told(e); const p = at(e); setLines(l => [...l.slice(-20), [p]]); }}
         onPointerMove={(e) => { told(e); if (e.buttons) { const p = at(e); setLines(l => (l.length ? [...l.slice(0, -1), [...l[l.length - 1], p]] : l)); } }}>
-        {!lines.length && <text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" className="fill-gray-500 dark:fill-gray-400 text-[13px]">{t('Write here: lightly, hard, leaning, with the other end, with the button held')}</text>}
         {lines.map((l, i) => l.slice(1).map((q, k) => <line key={`${i}:${k}`} x1={l[k].x} y1={l[k].y} x2={q.x} y2={q.y} stroke="currentColor" strokeWidth={0.8 + (q.p || 0.5) * 7} strokeLinecap="round" />))}
       </svg>
       <div className="flex items-start gap-2"><ul className="flex-1 grid gap-x-4 gap-y-1 sm:grid-cols-2 text-xs" aria-live="polite" data-pen-says>

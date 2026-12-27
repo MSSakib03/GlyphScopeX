@@ -27,9 +27,9 @@ import { addOverride, cleanNibs, nibAt, rubWidth } from '../fontlab/engine/strok
 import { applyErasePatch } from '../fontlab/engine/eraser';
 import { shapes } from '../fontlab/engine/shapeWorker';
 import { lifts } from './lifts';
-import { brushById, brushOf, deadPress, handOf, pressless, isNewBrush, rememberBrush } from '../fontlab/engine/brushes';
+import { brushById, brushOf, deadPress, handOf, pressless, isNewBrush, rememberBrush, tipRing } from '../fontlab/engine/brushes';
 import { penOn, penStart, penAdd, penPull, penShift, penSharp, penBack, penClose, penNext, levelHandle } from '../fontlab/engine/penTool';
-import { couldBeEasy, easyAdd, easyBack, easyClose, easyDone, easyInsert, easyMove, easyOn, easyRemove, easyStart, easyTurn, knotsOf, penModeOf, stillEasy } from './easyPenTool';
+import { couldBeEasy, easyAdd, easyBack, easyClose, easyDone, easyInsert, easyMove, easyOn, easyRemove, easyStart, easyTurn, keepPenMode, knotsOf, penModeOf, stillEasy } from './easyPenTool';
 import { addPointAt, bendStretch, cubicOnly, giveTension, mendSpot, nearestOnOutline, pointsMeant, pullTension, removePoints, settled, simplifyOutline, slidePoint, squareHandle, tensionAt, tensionLines, togglePointAt, weakSpots } from './pointEdits';
 import { PlaceTag, TensionLines, WeakSpots } from './PointAids';
 import { CloseSign, EasyPreview, PenChip, ShapeHandles, SimplifyStrip } from './PenBits';
@@ -44,7 +44,9 @@ import { sidesState } from '../fontlab/engine/sidesAfterStroke';
 import { askLinked } from './linkAsk';
 import { PASSING, tip } from './hints';
 import { mainScriptOf } from '../fontlab/engine/scripts';
-import { answersPressure } from './brushList';
+import { answersPressure, scriptFirst } from './brushList';
+import { BRUSH_SET } from '../fontlab/engine/brushSet';
+import { lockedShapes } from '../fontlab/engine/layers';
 import { HANDLE_OFF, evenWidth, handlesOf, restyled, takesWidths, widenAt, widthMarks, widthsSet } from './strokeWidth';
 import { straightStroke, meantStraight } from '../fontlab/engine/curveFit';
 import { shapeAt, selectionBox, boxHandles, scaleByHandle, scaleFromMiddle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
@@ -57,6 +59,8 @@ import { AIDS, lineFor, lineNote, strokeAgain, swapDrawn, withHandOf } from '../
 import { anglesOf, catchFigure, dragFigure, figureContours, figureLine, restsAt, tidyLine } from '../fontlab/engine/assist';
 import { hasMirror, middleOfInk, mirrorLine, withMirror } from '../fontlab/engine/mirror';
 import { addCurvePoint, dragHandle, dropCurvePoint, moveRuler, nearestEdge, onRuler as heldOnRuler, packRuler, parallelTo, pinchRuler, readRulers, rulerFromContour, rulerFromLine, rulerHandles, setField, turnRuler } from '../fontlab/engine/rulers';
+import { kindOf, linesOf, metricsIn, profileOf } from '../fontlab/engine/scriptProfiles';
+import { textWide } from './textWide';
 import { gripHold, gripOf, laidRuler, layChoices, signOf } from './rulerGrip';
 import { GUARD, guardCancel, guardDown, guardMove, guardPinch, guardUp, newGuard, secondTouch, tapDown, tapMove, tapUp } from '../fontlab/engine/touchGuard';
 // with a finger a dot is made by holding a moment: two quick taps fit the view, as they do in every map, and leave no dot
@@ -153,6 +157,8 @@ const NO_RULERS = [];
 const crossesBand = (it, a, b) => { const pad = it.size; const xs = it.line.map(p => p[0]); const ys = it.line.map(p => p[1]); return Math.min(a.x, b.x) <= Math.max(...xs) + pad && Math.max(a.x, b.x) >= Math.min(...xs) - pad && Math.min(a.y, b.y) <= Math.max(...ys) + pad && Math.max(a.y, b.y) >= Math.min(...ys) - pad; };
 const zoomAt = (v, to, px, py) => { const ns = Math.max(0.005, Math.min(20, to)); return { s: ns, ox: px - (px - v.ox) * (ns / v.s), oy: py - (py - v.oy) * (ns / v.s) }; };
 
+/** The lines of the font's own script (top of the teeth, top of the letters…). */
+const scriptLines = (p) => { const id = mainScriptOf(p); return linesOf(profileOf(id, kindOf(p, id)), metricsIn(p)); };
 const hasCaps = (p) => ['Latn', 'Grek', 'Cyrl', 'Armn'].includes(mainScriptOf(p));
 /** The font's own lines (baseline, x-height…), for drawing and snapping. */
 const metricLines = (p) => {
@@ -473,6 +479,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const held = fits?.get(tab.id); const fitted = held?.key === fitKey ? held.view : fitView();
   useEffect(() => { fits?.set(tab.id, { key: fitKey, view: fitted }); });
   const view = tab.view || fitted;
+  const formSeen = useRef(false); useEffect(() => { if (formSeen.current || size.w < 50) return; formSeen.current = true; const v = tab.view; if (v?.vw && Math.abs(v.vw / v.vh - size.w / size.h) > 0.35 * (v.vw / v.vh)) setTab({ view: null }); }, [size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
   const paleX = !pale ? 0 : g.meta?.guide && !empty ? g.meta.guide.x : takesWidth ? 0 : (g.advance - pale.advance) / 2;
   const bare = !!tab.glyphWindow && mode === 'draw' && (tab.text || '').trim() === '/?' && !tab.showText;
   const setView = (v) => setTab({ view: typeof v === 'function' ? v(view) : v });
@@ -490,7 +497,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const k = v.s / s; const dy = v.oy - oy * k; const to = `translate(${v.ox - ox * k}px,${dy}px)${k === 1 ? '' : ` scale(${k})`}`;
     el.style.willChange = 'transform'; el.style.transform = to; if (names) { names.style.willChange = 'transform'; names.style.transform = k === 1 ? `translate(0,${dy}px)` : to; }
   };
-  const flushView = () => { clearTimeout(viewTimer.current); const v = moving.get(); if (!v) return; flushSync(() => setTab({ view: v })); moving.set(null); heard.current.carried?.(null); };
+  const flushView = () => { clearTimeout(viewTimer.current); const v = moving.get(); if (!v) return; flushSync(() => setTab({ view: { ...v, vw: size.w, vh: size.h } })); moving.set(null); heard.current.carried?.(null); };
   const showView = (v) => {
     moving.set(v); clearTimeout(viewTimer.current); const k = v.s / s; const far = Math.max(Math.abs(v.ox - ox * k) / size.w, Math.abs(v.oy - oy * k) / size.h);
     if (k < 0.6 || k > 1.7 || far > 0.9) { heard.current.flushView(); return; } // (further than what was drawn reaches)
@@ -666,7 +673,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const recipeOf = (sh) => recipeFromDrag({ ...sh, thickness: ringWide }, tab, { lines: roundLines, reach: 2 / s, round: !!sh.round });
   const shapesDrawn = (sh) => shapeContours(recipeOf(sh));
   const SHAPE_TOOLS = ['rect', 'ellipse', 'polygon'];
-  const MENU_BY_HOLD = ['points', 'select', 'stroke', 'rect', 'ellipse', 'polygon']; // the tools a still finger means nothing else to (a brush makes a dot, a pen a point, a pencil waits for its line)
+  const MENU_BY_HOLD = ['points', 'select', 'stroke', 'rect', 'ellipse', 'polygon', 'brush']; // the tools a still finger means nothing else to (a pen makes a point, a pencil waits for its line; a brush makes a dot when it is held for a moment and lifted, the menu when it stays)
   const RUB_BY = 0.15; // how much thicker or thinner one pass of the hand makes a stroke
   const liveShapes = useMemo(() => (g && SHAPE_TOOLS.includes(tool) ? liveShapesOf(g).filter(x => !pick || pick.has(x.ci)) : []), [g, tool, pick]); // eslint-disable-line react-hooks/exhaustive-deps
   const [shapePick, setShapePick] = useState(null); const [shapeEdit] = useState(() => liveStore(null, Object.is)); // the shape in hand (its place in the letter's list); its recipe while a handle is dragged
@@ -856,8 +863,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const beginStroke = (kind, L, e) => {
     // a pen that tells how hard it is pressed, in a brush of one thickness: the brush that answers to it is offered, once
     if (kind === 'brush' && e.pointerType === 'pen' && e.pressure > 0 && e.pressure !== 0.5 && !answersPressure(brushTip) && !pressureOffered.current) {
-      pressureOffered.current = true; const to = brushById('brush-pen');
-      if (to) toast((tt) => <span className="flex items-center gap-3">{tr('Your pen has pressure. This brush has one thickness.')}<button type="button" className="font-semibold text-brand-600 hover:underline whitespace-nowrap" onClick={() => { toast.dismiss(tt.id); setTab({ brushTip: to }); rememberBrush(to, brushWidth, project.upm); }}>{tr('Use the Brush pen')}</button></span>, { id: 'pen-pressure', duration: 8000 });
+      pressureOffered.current = true; const to = scriptFirst(BRUSH_SET.filter(answersPressure))[0] || brushById('brush-pen');
+      if (to) toast((tt) => <span className="flex items-center gap-3">{tr('Your pen has pressure. This brush has one thickness.')}<button type="button" className="font-semibold text-brand-600 hover:underline whitespace-nowrap" onClick={() => { toast.dismiss(tt.id); setTab({ brushTip: to }); rememberBrush(to, brushWidth, project.upm); }}>{tr('Use the {n}', { n: to.name })}</button></span>, { id: 'pen-pressure', duration: 8000 });
     }
     const first = kind === 'brush' ? { x: L.gx, y: L.gy, ...pressOf(e) } : { x: L.gx, y: L.gy, t: e.timeStamp };
     // a stroke of the same pen that ends here is gone on with (where ends snap to strokes); or a stroke is being drawn again
@@ -1283,11 +1290,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
 
   const setSides = (v) => apply((p) => (v.advance !== undefined ? setOwnWidth(p, current, v.advance) : setSpacing(p, current, v)), `Spacing of ${g.name}`);
   /** Lay a ruler in one action, with the tool in hand kept: on a line of the font, upright through the letter, or along the stroke painted last. */
-  const layList = layChoices({ headline: lines.find(l => l.headline)?.y, xHeight: project.os2.sxHeight, capHeight: project.os2.sCapHeight, stroke: !!g?.meta?.live?.length });
+  const layList = layChoices({ headline: lines.find(l => l.headline)?.y, xHeight: project.os2.sxHeight, capHeight: project.os2.sCapHeight, stroke: !!g?.meta?.live?.length, own: hasCaps(project) ? null : scriptLines(project).filter(l => l.id !== 'base' && l.y !== 0).slice(0, 3) });
+  // a line drawn along a ruler has the pen's middle on it: for its outer side to meet the line of the font the ruler lies half the bar's thickness inside
+  const inward = (id) => { if (aids.side === 'outside' || tool === 'pencil') return 0; const tip = tipRing(brushTip, brushWidth, null).flat(); if (!tip.length) return 0; const half = (Math.max(...tip.map(q => q.y)) - Math.min(...tip.map(q => q.y))) / 2; return id === 'baseline' ? r(half) : -r(half); };
   const layRuler = (id) => {
     const wide = shownWidth ?? g?.advance ?? project.upm / 2; const box = { x0: 0, x1: wide, y0: project.hhea.descender, y1: project.hhea.ascender }; const last = id === 'stroke' ? lastStroke() : null;
-    const y = { headline: lines.find(l => l.headline)?.y, xheight: project.os2.sxHeight, baseline: 0, cap: project.os2.sCapHeight }[id];
-    const made = id === 'stroke' ? (last ? rulerFromLine(openLine(last.line)) : null) : id === 'upright' ? laidRuler({ x: r(wide / 2) }, box, project.upm) : Number.isFinite(y) ? laidRuler({ y }, box, project.upm) : null;
+    const y = { headline: lines.find(l => l.headline)?.y, xheight: project.os2.sxHeight, baseline: 0, cap: project.os2.sCapHeight }[id] ?? (String(id).startsWith('y:') ? Number(id.slice(2)) : undefined);
+    const made = id === 'stroke' ? (last ? rulerFromLine(openLine(last.line)) : null) : id === 'upright' ? laidRuler({ x: r(wide / 2) }, box, project.upm) : Number.isFinite(y) ? laidRuler({ y: y + inward(id) }, box, project.upm) : null;
     if (!made) return;
     const same = id === 'stroke' ? null : laid.find(q => q.shape === 'straight' && q.x === made.x && q.y === made.y && q.turn === made.turn);
     if (same) { setRulerPick(same.id); if (!aids.rulers) onAids({ rulers: true }); toast(tr('A ruler lies there already.'), { id: 'ruler-laid' }); return; }
@@ -1810,6 +1819,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         const lines = way === 'area' ? partLines(it => eraseStroke(it, rubbed, width)) : { cuts: new Map(), held: new Set() }; const rest = lines.held.size ? now.contours.filter(c => !lines.held.has(c)) : now.contours;
         return Promise.all([shapes.erase(rest, rubbed, width, { mode: way, open: now.open }, { key: current }), lines.cuts.size ? loadPathOps() : null]).then(([res]) => ({ res, lines }));
       };
+      // a rub over a shape that is locked by itself: nothing goes, and it is said why
+      const shut = g ? lockedShapes(g).filter(i => g.contours[i] && rubbed.some(l => l.some(q => regionAt([g.contours[i]], q.x, q.y) || nearestSegment([g.contours[i]], q.x, q.y)?.dist < width / 2))) : [];
+      if (shut.length) toast(tr(shut.length === 1 ? 'Shape {n} is locked: it stays. Unlock it in Layers.' : 'Shapes {n} are locked: they stay. Unlock them in Layers.', { n: shut.map(i => i + 1).join(', ') }), { id: 'layer-closed' });
       const put = ({ res, lines }, tries) => {
         let stale = false;
         commitOutline((cs, open) => {
@@ -2006,7 +2018,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   /** Another way of the Pen: the shape in hand goes on that way where it can (one with handles of its own stays as it is). */
   const setPenMode = (to) => {
-    setTab({ penMode: to }); const on = pen && (pen.easy ? easyOn(g.contours, pen) : penOn(g.contours, pen)); if (!on) return;
+    keepPenMode(to); setTab({ penMode: to }); const on = pen && (pen.easy ? easyOn(g.contours, pen) : penOn(g.contours, pen)); if (!on) return;
     if (to === 'handles') { if (on.easy) setPen(penOn(g.contours, { ...on, easy: false, knots: null, handle: null, handles: {} })); return; }
     if (!on.easy && couldBeEasy(g.contours[on.ci])) setPen(easyOn(g.contours, { ...on, easy: true, knots: null, pick: null }));
   };
@@ -2114,6 +2126,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   /** Take a stroke away (out of a joined shape as well, which is made again without it). */
   const dropStroke = (id) => loadPathOps().then(() => { apply(p => removePiece(p, current, id), 'Removed a stroke'); setStrokePick(null); }).catch(tellFault);
   const drawAgain = (it) => { setRedoing({ gid: current, id: it.id }); onTool?.('brush'); toast(tr(noKeys() ? 'Draw the stroke again: the new line takes the place of the coloured one.' : 'Draw the stroke again: the new line takes the place of the coloured one. Esc leaves it as it was.'), { id: 'redo-stroke' }); };
+  useEffect(() => { if (!redoing) toast.dismiss('redo-stroke'); }, [redoing]);
   useEffect(() => { if (redoing && tool !== 'brush') setRedoing(null); }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps -- (another tool: the stroke stays as it was)
   /** Whether a contour is of the layer in hand and in sight. */
   const inHandNow = (i) => (!drawSet || drawSet.has(i)) && !hidden?.has(g.contours[i]);
@@ -2749,7 +2762,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           )}
           {/* side bearings and width under the glyph */}
           {act && g && mode === 'draw' && !solid && (() => {
-            const y = SY(act.by + frame.bottom) + 14;
+            const y = SY(act.by + frame.bottom) + 14; if (!statusSlot && y > size.h - 66) return null; // (the glyph's bar stands there, with the same numbers in its fields)
             return (
               <g className="fill-gray-500 dark:fill-gray-400 text-[10px] tabular-nums">
                 {inkBox && act.advance * s > 90 && <text x={SX(act.x) + 4} y={y}>{r(inkBox.xMin)}</text>}
@@ -2794,13 +2807,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             );
           })()}
           {pen?.easy && act && !solid && <EasyPreview at={pointer} knots={knotsOf(contours[pen.ci], pen)} lines={penMode === 'lines'} busy={() => !!drag.current} transform={tf(act)} toScreen={(k) => [SX(act.ox + k.x), SY(act.by + k.y)]} toUnits={(c, last) => { const p = { x: (c.sx - SX(act.ox)) / s, y: (SY(act.by) - c.sy) / s }; return c.shift && last ? at45(last, p) : p; }} />}
-          {anchorSays && act && !solid && <g data-anchor-says className="pointer-events-none" transform={`translate(${Math.max(8, Math.min(cursorAt.sx + 16, size.w - anchorSays.length * 6.2 - 8))},${Math.min(cursorAt.sy + 24, size.h - 8)})`}><rect x={-5} y={-12} width={anchorSays.length * 6.2 + 10} height={17} rx={4} className="fill-gray-900/85" /><text className="fill-white text-[11px] font-medium">{anchorSays}</text></g>}
+          {anchorSays && act && !solid && <g data-anchor-says className="pointer-events-none" transform={`translate(${Math.max(8, Math.min(cursorAt.sx + 16, size.w - textWide(anchorSays) - 12))},${Math.min(cursorAt.sy + 24, size.h - 8)})`}><rect x={-5} y={-12} width={textWide(anchorSays) + 10} height={17} rx={4} className="fill-gray-900/85" /><text className="fill-white text-[11px] font-medium">{anchorSays}</text></g>}
           {penSees && act && !solid && (
             <g className="pointer-events-none">
               {penSees.next && <path d={penSees.next} transform={tf(act)} fill="none" className="stroke-brand-600 dark:stroke-brand-400" strokeWidth={1.5} strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />}
               {penSees.handle && (() => { const [a, b, c2] = [penSees.last, penSees.handle, penSees.before].map(p => p && [SX(act.ox + p.x), SY(act.by + p.y)]); return <g><line x1={(c2 || a)[0]} y1={(c2 || a)[1]} x2={b[0]} y2={b[1]} className="stroke-brand-500" strokeWidth={1} /><circle cx={b[0]} cy={b[1]} r={4} className="fill-white stroke-brand-600" strokeWidth={1.5} /></g>; })()}
               {penSees.first && <circle cx={SX(act.ox + penSees.first.x)} cy={SY(act.by + penSees.first.y)} r={penSees.closing ? 11 : 8} className={penSees.closing ? 'fill-green-500/30 stroke-green-600' : 'fill-none stroke-green-600/60'} strokeWidth={2} />}
-              {penSees.says && <g transform={`translate(${cursorAt.sx + 16},${cursorAt.sy + 22})`}><rect x={-5} y={-12} width={penSees.says.length * 6 + 10} height={17} rx={4} className="fill-gray-900/85" /><text className="fill-white text-[11px] font-medium">{penSees.says}</text></g>}
+              {penSees.says && <g transform={`translate(${cursorAt.sx + 16},${cursorAt.sy + 22})`}><rect x={-5} y={-12} width={textWide(penSees.says) + 10} height={17} rx={4} className="fill-gray-900/85" /><text className="fill-white text-[11px] font-medium">{penSees.says}</text></g>}
             </g>
           )}
           {tool === 'warp' && warpBox && act && (() => {
