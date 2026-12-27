@@ -8,6 +8,7 @@ import { useT } from '../fontlab/i18n';
 import { boundsOfContours, contoursToPath } from '../fontlab/engine/outline';
 import { glyphMasterStatus } from '../fontlab/engine/masters';
 import { Panel, IconBtn } from './ui';
+import { Variations } from './CanvasWidgets';
 
 /** Contours as a small picture. `within`: the whole they are a part of, pale around them and in the same frame, so that one sees which part it is. */
 export const Shape = ({ contours, within = null, className, style }) => {
@@ -35,6 +36,7 @@ export const MastersPanel = ({ project, current, info, master, onMaster, onManag
           );
         })}
       </ul>
+      {info.masters?.length > 0 && current !== null && (project.glyphs[current]?.contours?.length > 0 || project.glyphs[current]?.components?.length > 0) && <Variations project={project} gid={current} />}
     </Panel>
   );
 };

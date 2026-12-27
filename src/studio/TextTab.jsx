@@ -62,7 +62,7 @@ import { GUARD, guardCancel, guardDown, guardMove, guardPinch, guardUp, newGuard
 // with a finger a dot is made by holding a moment: two quick taps fit the view, as they do in every map, and leave no dot
 const NO_TWICE = { ...GUARD, again: -1 };
 import ControlBar from './ControlBar';
-import { CornerButtons, GuidePlace, SelectionPill, GlyphWidget, StatusGlyph, VariationsWidget, SourcesStrip, StartCard, WaysButton, CanvasMenu } from './CanvasWidgets';
+import { CornerButtons, GuidePlace, SelectionPill, GlyphWidget, StatusGlyph, SourcesStrip, StartCard, CanvasMenu } from './CanvasWidgets';
 import { hasMasters } from '../fontlab/engine/masters';
 import Rulers from './Rulers';
 import { CanvasRulers, Loupe, MirrorAxis, Note, RulerChip, RulerSign } from './CanvasAids';
@@ -78,6 +78,7 @@ import { inkOf, layersOf, onGlyph, removeLayer, setLayer } from '../fontlab/engi
 import { closedAmong, editLayer, editLayerLines, editLayers, heldKeys, inSight, keysIn, layerInHand, oneLayer, only, outOfReach, outlineEdit, ownOf, pastHidden, pickSet, pictureInHand, runInHand, shownSet, spreadOutline, viewOf, whyNot } from './layerEdit';
 import { fieldCls } from './styles';
 import { inWidths } from './sliderScale';
+import { drawingNow, firstStrokes, strokeMade } from './messagePlace';
 import { cutHole, fillHole, regionAt, trimEnd } from '../fontlab/engine/regions';
 import { Shape } from './ElementsPanel';
 import { bowlHeights } from '../fontlab/engine/bowls';
@@ -430,7 +431,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // What floats at the top stands under the tool's options, which take one row or more
   const phone = useNarrow(640); const [coarse] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches); const [barEnd, setBarEnd] = useState(0); const low = size.h < 260; const under = Math.max(low ? 0 : 64, barEnd + 6); // low: a phone on its side
   const [rem] = useState(() => (typeof document === 'undefined' ? 1 : (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16)); // larger browser text takes more of the room
-  const roomAbove = low ? Math.min(44 * rem, size.h / 3) : Math.min((size.w < 1000 * rem && !phone ? 98 : 66) * rem, size.h / 4); // for as many rows as the longest options take at this width: a fixed measure, so the letter holds still when they change
+  const roomAbove = low ? Math.min(44 * rem, size.h / 3) : Math.min(66 * rem, size.h / 4); // for the one row of options: a fixed measure, so the letter holds still when they change
   const roomBelow = low ? 10 : Math.min(62, size.h / 4); // (on a low canvas the bar at the foot stands in the corner)
   // A glyph on its own fills the window. What it is fitted to is read when it opens (or on Fit),
   // so the view holds still while it is drawn
@@ -511,8 +512,6 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   useEffect(() => { if (focusText) { textRef.current?.focus(); textRef.current?.select(); onTextFocused?.(); } }, [focusText]); // eslint-disable-line react-hooks/exhaustive-deps
   const SX = (x) => ox + x * s;
   const SY = (y) => oy - y * s;
-  // the chip "Ways to draw" stands under the options: where that is the headline, it goes to the foot of the canvas
-  const headAt = sourceOf(project).settings?.headline; const waysOnHeadline = alone && !!headAt && SY((act?.by || 0) + headAt) > under - 10 && SY((act?.by || 0) + headAt) < under + 42;
   const local = (e) => {
     const rect = svgRef.current.getBoundingClientRect();
     const wx = (e.clientX - rect.left - ox) / s; const wy = (oy - (e.clientY - rect.top)) / s;
@@ -865,6 +864,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const on = kind === 'brush' && !redoItem ? endAt(L) : null; if (on) { first.x = on.x; first.y = on.y; if (L.touch) navigator.vibrate?.(8); ink.set({ mark: null }); }
     drag.current = { kind, pts: [first], ...(on ? { goOn: on } : {}), ...(kind === 'brush' && redoItem ? { redo: redoItem } : {}), touch: L.touch, pointerType: L.touch ? 'touch' : e.pointerType }; says.set(null); strokeOn.set(true);
     const nib = kind === 'eraser' && rubNib; ink.set({ dots: null, stroke: { id: drag.current, kind: nib ? 'brush' : kind, rub: nib, pts: drag.current.pts, grow: !axis, lines: axis ? mirrorLine(drag.current.pts, axis, { reach: 10 / s }).map(l => ({ pts: l.pts, raw: l.pts })) : null, size: kind === 'brush' ? brushWidth : rubWide, brush: brushTip, steadyBy: 0, shapeOf: shapesOf(project) } });
+    if (ways?.open) setWays({ gid: current, open: false }); // (the card was asked for and the hand has chosen)
     if (kind !== 'eraser') watchHold(drag.current);
     if (kind === 'brush' && L.touch) { const d = drag.current; ink.set({ print: { kind: 'brush', sx: L.sx, sy: L.sy, turn: first.turn, held: true, size: brushWidth, brush: brushTip } }); setTimeout(() => { ink.set({ print: null }); if (drag.current === d) ink.paint(); }, 350); }
   };
@@ -1465,15 +1465,17 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const tappedTwice = why === 'short' && !!tapWas && !!state.tap && up.t - tapWas.t <= GUARD.again && Math.hypot(state.tap.x - tapWas.x, state.tap.y - tapWas.y) <= GUARD.near;
     if (letGo(e)) return;
     const kind = drag.current?.kind; if (kind === 'pan' && tappedTwice) { cancelDrag(); guard.current = { ...guard.current, tap: null }; fitNow(); return; }
-    if (e.pointerType === 'touch' && known && mark && kind === 'brush' && hands.taps && history && !getPref('gsx-finger-taps-told', false)) { setPref('gsx-finger-taps-told', true); tip('finger-taps', tr('Tap with two fingers to undo, with three to redo.')); }
+    if (e.pointerType === 'touch' && known && mark && kind === 'brush' && hands.taps && history && !(phone && firstStrokes()) && !getPref('gsx-finger-taps-told', false)) { setPref('gsx-finger-taps-told', true); tip('finger-taps', tr('Tap with two fingers to undo, with three to redo.')); }
     if (known && !mark && STROKES.includes(kind)) {
       cancelDrag();
       if (tappedTwice) { guard.current = { ...guard.current, tap: null }; fitNow(); return; }
       if (why === 'short' && kind === 'brush' && !told1.current) { told1.current = true; tip('dot', tr('For a dot, hold a moment. Two taps fit the letter in the window.')); }
       return;
     }
+    if (STROKES.includes(kind)) strokeMade();
     onUp(e); before.current = null;
   };
+  useEffect(() => { drawingNow(active && mode === 'draw' && STROKES.includes(tool)); return () => drawingNow(false); }, [active, mode, tool]);
   // the system took the pointer away: what was half done is not kept
   const pointerCancel = (e) => { stillGoes(); taps.current = null; guard.current = guardCancel(guard.current, e.pointerId); if (!letGo(e) && drag.current) cancelDrag(); };
 
@@ -2837,18 +2839,17 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             shape={{ ringWide, picked: pickedShape?.recipe || null, live: liveShapes.length, onChange: (patch) => pickedShape && putShape(pickedShape.id, { ...pickedShape.recipe, ...patch }), onPlain: () => shapePlain(), onBool: (op, label, preview) => shapeBool(op, label, preview) }}
             aids={aids} onAids={onAids} axis={axis} middle={middleOfInk(contours) || { x: r((shownWidth ?? g.advance) / 2), y: r(project.os2.sCapHeight / 2) || r(project.upm * 0.35) }} onAxis={(to) => patchGlyph({ mirror: to || undefined }, to ? 'Set the mirror' : 'Took the mirror away', !!to && !!axis)}
             rulers={{ letter: letterName, list: laid, pick: rulerPick, onPick: setRulerPick, onChange: saveRulers, place: act ? { x: r((size.w / 2 - SX(act.ox)) / s), y: r((SY(act.by) - (size.h + barEnd) / 2) / s) } : { x: 0, y: 0 }, taken: contours.length ? takenRuler : null, lay: layList, onLay: layRuler }}
-            onUsual={usualStem} onAgain={() => { setAgain(true); toast(tr('Tap where the stroke goes.'), { id: 'again' }); }} canAgain={!!lastLive} onWays={phone && !empty && !pen ? () => setWays({ gid: current, open: true }) : null} rapid={{ points: rapid?.length || 0, onBack: () => setRapid(l => (l && l.length > 1 ? l.slice(0, -1) : null)), onClose: () => closeRapid(rapid), onStop: () => setRapid(null) }} />
+            onUsual={usualStem} onAgain={() => { setAgain(true); toast(tr('Tap where the stroke goes.'), { id: 'again' }); }} canAgain={!!lastLive} onWays={!pen && g && act ? () => setWays({ gid: current, open: true }) : null} rapid={{ points: rapid?.length || 0, onBack: () => setRapid(l => (l && l.length > 1 ? l.slice(0, -1) : null)), onClose: () => closeRapid(rapid), onStop: () => setRapid(null) }} />
         )}
         {/* the glyph's name, sides and steps: in the status line on a desk (nothing floats on the letter), a slim bar at the foot of the canvas elsewhere */}
         {g && act && (statusSlot
           ? createPortal(<StatusGlyph note={sidesNote} g={g} advance={shownWidth ?? g.advance} inkBox={inkBox} onSpacing={setSides} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} path={mode === 'draw' && !empty ? curPath : ''} frame={frame} />, statusSlot)
           : <GlyphWidget note={sidesNote} low={low} room={size.w / rem} g={g} advance={shownWidth ?? g.advance} inkBox={inkBox} onSpacing={setSides} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} busy={strokeOn} />)}
         {mode === 'draw' && act && conjunct && !empty && <SourcesStrip top={under} project={project} conjunct={conjunct} frame={frame} onOpenGlyph={onOpenGlyph} onBuild={() => onConjunct(conjunct.text)} />}
-        {mode === 'draw' && act && !empty && hasMasters(base) && <VariationsWidget top={under} project={base} gid={current} frame={frame} />}
         {mode === 'draw' && act && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0) && (waysOpen
           ? <StartCard top={under} sheet={phone} tool={tool} drawn={!empty} hasPicture={!!img} onClose={closeWays} onBrush={() => begin(() => onTool('brush'))} onDraw={() => begin(() => onTool('pen'))} onPicture={() => begin(onPlaceImage)} onSheet={() => begin(onSheet)} onConjuncts={conjunct ? () => begin(() => onConjunct(conjunct.text)) : null}
             onClear={() => { setPointSel(new Set()); apply(p => setMeta(setOutline(p, current, { contours: [], components: [] }), [current], { live: undefined, built: undefined }), `Cleared the drawing of ${g.name}`); setWays({ gid: current, open: true }); }} />
-          : !pen && !(phone && (STROKES.includes(heldKind) || !empty)) && <WaysButton top={under} foot={phone || waysOnHeadline} aside={!empty && size.w >= 720 && hasMasters(base)} onOpen={() => setWays({ gid: current, open: true })} />)}
+          : null)}
         {mode === 'draw' && tool === 'pen' && pen && act && g.contours[pen.ci] && !solid && (() => {
           const c = g.contours[pen.ci]; const last = c[c.length - 1]; const knots = pen.easy ? knotsOf(c, pen) : null;
           return <PenChip last={{ x: SX(act.ox + last.x), y: SY(act.by + last.y) }} size={size} top={under} busy={heldKind === 'knot' || heldKind === 'pen' || heldKind === 'penclose'} touch={phone || coarse}

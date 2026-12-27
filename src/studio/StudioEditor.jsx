@@ -66,6 +66,7 @@ import { VIEW_AIDS, aidOn } from './viewAids';
 import { keepAuto } from '../fontlab/engine/versions';
 import { HANDS, pillOn, readHands } from './hands';
 import TouchTips from './TouchTips';
+import OneMessage from './OneMessage';
 import HeldHint from './HeldHint';
 import VersionsPanel from './VersionsPanel';
 import { showSide } from './sidePanel';
@@ -1057,6 +1058,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sr-only" role="status">{said}</div>
       <TouchTips />
+      <OneMessage on={tiny && tab.type === 'text' && (tab.mode || 'draw') === 'draw'} />
       {/* title bar */}
       <div className="touch-40 flex flex-wrap items-center gap-x-1 max-sm:gap-x-0 px-1.5 py-1 min-h-10 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <IconBtn icon={House} label="All projects" onClick={onHome} />

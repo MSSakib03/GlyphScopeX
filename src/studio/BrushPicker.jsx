@@ -49,7 +49,7 @@ const nextTile = (root, from, key) => {
  * @param sheet      on a phone: a sheet from the bottom with rows a finger can hit
  * @param glyphNames the font's drawn glyphs, any of which a pattern may repeat
  */
-const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = [], shapeOf = null, sheet = false }) => {
+const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = [], shapeOf = null, sheet = false, beside = false }) => {
   const t = useT(); const box = useRef(null); const field = useRef(null);
   const [query, setQuery] = useState(''); const [own, setOwn] = useState(() => listOwnBrushes()); const [stars, setStars] = useState(() => starredKeys());
   const [recent] = useState(() => recentKeys()); const [own1, setOwn1] = useState(''); const known = glyphNames.includes(own1.trim());
@@ -104,7 +104,7 @@ const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = 
   const head = 'text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400';
   const body = (
     <div ref={box} onKeyDown={keys} role="dialog" aria-label={t('Brushes')}
-      className={cn('pointer-events-auto flex flex-col min-h-0 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900', sheet ? 'fixed inset-x-0 bottom-0 z-[60] h-[72dvh] rounded-t-xl shadow-2xl' : 'w-[33rem] max-w-full max-h-[34rem] rounded-lg shadow-xl')}>
+      className={cn('pointer-events-auto flex flex-col min-h-0 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900', sheet ? 'fixed inset-x-0 bottom-0 z-[60] h-[72dvh] rounded-t-xl shadow-2xl' : beside ? 'flex-1 !border-0' : 'w-[33rem] max-w-full max-h-[34rem] rounded-lg shadow-xl')}>
       <div className={cn('shrink-0 flex items-center gap-2 border-b border-gray-100 dark:border-gray-800', sheet ? 'p-2.5' : 'p-2')}>
         <span className="text-[12px] font-semibold text-gray-800 dark:text-gray-100 shrink-0">{t('Brushes')}</span>
         <label className="flex-1 min-w-0 flex items-center gap-1.5 px-2 rounded-md border border-gray-200 dark:border-gray-700 focus-within:border-brand-500 text-gray-500 dark:text-gray-400">
@@ -123,7 +123,7 @@ const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = 
         {groups.map(g => (
           <section key={g.id} data-group={g.id} aria-label={t(g.title)}>
             <h3 className={cn(head, 'mb-1')}>{t(g.title)}</h3>
-            <div className={cn('grid gap-1.5', sheet ? 'grid-cols-2' : 'grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]')}>{g.brushes.map(b => tile(b))}</div>
+            <div className={cn('grid gap-1.5', sheet ? 'grid-cols-2' : beside ? 'grid-cols-2' : 'grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]')}>{g.brushes.map(b => tile(b))}</div>
             {g.id === 'Patterns' && glyphNames.length > 0 && (
               <form onSubmit={(e) => { e.preventDefault(); const n = own1.trim(); if (known) pick({ ...PATTERNS[0], id: `pat-glyph-${n}`, name: n, motif: `glyph:${n}` }); }} className="mt-2 space-y-1">
                 <label className="block text-[11px] text-gray-500 dark:text-gray-400" htmlFor="own-motif">{t('Or repeat a shape you drew: the name of its glyph')}</label>

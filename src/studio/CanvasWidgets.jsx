@@ -115,16 +115,16 @@ export const StatusGlyph = ({ note = null, g, advance, inkBox = null, onSpacing,
   );
 };
 
-/** The glyph between its masters: a slider for each axis and the result (FontLab's Variations). */
-export const VariationsWidget = ({ project, gid, frame, top }) => {
+/** The glyph between its masters: a slider for each axis and the result (FontLab's Variations). In the right panel, under Masters. */
+export const Variations = ({ project, gid }) => {
   const t = useT();
   const info = useMemo(() => mastersOf(project), [project]);
   const [loc, setLoc] = useState({});
   const made = useMemo(() => interpolateGlyph(project, gid, loc), [project, gid, loc]);
-  const h = frame.top - frame.bottom; const w = Math.max(made?.advance || 0, h * 0.8);
+  const frame = { top: project.hhea?.ascender || project.upm * 0.8, bottom: project.hhea?.descender || -project.upm * 0.2 }; const h = frame.top - frame.bottom; const w = Math.max(made?.advance || 0, h * 0.8);
   return (
-    <div style={{ top }} className={cn(box, 'absolute right-12 z-10 w-44 p-2 space-y-1.5 max-sm:hidden')} role="group" aria-label={t('Variations')}>
-      <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"><SlidersHorizontal size={11} /> {t('Variations')}</span>
+    <div data-variations className="mt-2 space-y-1.5" role="group" aria-label={t('Between the masters')}>
+      <span className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400"><SlidersHorizontal size={11} /> {t('Between the masters')}</span>
       {made ? <svg viewBox={`${made.advance / 2 - w / 2} ${-frame.top} ${w} ${h}`} className="w-full h-20 text-gray-950 dark:text-white"><path d={contoursToPath(made.contours, 1)} transform="scale(1,-1)" fill="currentColor" /></svg>
         : <p className="text-[11px] text-amber-700 dark:text-amber-400">{t('Its points don’t match the main master')}</p>}
       {info.axes.map(a => (
@@ -149,18 +149,12 @@ export const SourcesStrip = ({ project, conjunct, frame, onOpenGlyph, onBuild, t
   );
 };
 
-/** Brings the ways to draw back at any time, whatever was chosen before. `top`: the place under the tool's options; `foot`: at the foot of the canvas instead (a phone, where the top is where the headline is drawn). */
-export const WaysButton = ({ onOpen, aside, top, foot = false }) => {
-  const t = useT();
-  return <button type="button" onClick={onOpen} title={t('Choose another way to draw this glyph')} style={foot ? undefined : { top }} data-ways className={cn(box, 'absolute z-10 flex items-center gap-1.5 px-2.5 text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800', foot ? 'h-10 left-2 bottom-[4.25rem]' /* on a phone: under the letter, off the headline */ : 'h-8', !foot && (aside ? 'right-60' : 'right-14'))}><Shapes size={14} /> {t('Ways to draw')}</button>;
-};
-
 /** The ways to draw a glyph: shown by itself while the glyph is empty, and from its button later. */
 export const StartCard = ({ sheet = false, tool, drawn, hasPicture, onBrush, onDraw, onPicture, onSheet, onConjuncts, onClear, onClose, top }) => {
   const t = useT(); const card = useRef(null);
   useEffect(() => {
     // the card is open by itself, so it leaves Esc to a dialog, a field or a panel that is in use
-    const esc = (e) => { if (e.key !== 'Escape' || dialogOpen() || !(e.target === document.body || e.target.matches?.('svg[role="application"]') || card.current?.contains(e.target))) return; e.stopPropagation(); onClose(); };
+    const esc = (e) => { if (e.key !== 'Escape' || dialogOpen() || !(e.target === document.body || e.target.matches?.('svg[role="application"]') || e.target.closest?.('[data-ways]') || card.current?.contains(e.target))) return; e.stopPropagation(); onClose(); };
     window.addEventListener('keydown', esc, true);
     return () => window.removeEventListener('keydown', esc, true);
   }, [onClose]);

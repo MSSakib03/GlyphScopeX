@@ -38,8 +38,9 @@ const Choice = ({ label, title, value, options, onChange }) => (
   </div>
 );
 /** A few ways to choose from, one under the other, each with what it does. */
-const Ways = ({ label, value, options, onChange }) => {
+const Ways = ({ label, value, options, onChange, short = false }) => {
   const t = useT();
+  if (short) return <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300" title={t(options.find(o => o[0] === value)?.[2] || '')}><span className="w-24 shrink-0">{label}</span><select data-pen-way value={value} onChange={(e) => onChange(e.target.value)} className="flex-1 min-w-0 h-7 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] py-0 pl-2 pr-6">{options.map(([id, text]) => <option key={id} value={id}>{t(text)}</option>)}</select></label>;
   return (
     <div role="radiogroup" aria-label={label} onKeyDown={choiceKeys} className="pt-1">
       <span className="block mb-0.5 text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
@@ -110,12 +111,12 @@ const Columns = ({ left, right, end, sheet }) => (
 );
 
 /** The settings of a brush of the second engine: the nib. `end`: what stands under them. */
-const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = null, onNibs = null, onAllJoins = null }) => {
+const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, beside = false, end, stroke = null, onNibs = null, onAllJoins = null }) => {
   const t = useT(); const flat = hasFlatNib(brush); const way = penWay(brush); const says = stylusSays(brush);
   const { least, most } = widthRange(upm);
   return (
-    <Columns sheet={sheet} end={end} left={<>
-      {flat && <NibDial angle={nibAngle(brush)} thinness={brush.nib.thinness} off={way === 'line'} onChange={v => onChange(withNib(brush, { angle: v }))} onThinness={brush.nib.shape === 'poly' ? null : v => onChange(withNib(brush, { thinness: v }))} />}
+    <Columns sheet={sheet || beside} end={end} left={<>
+      {flat && <NibDial size={beside ? 104 : undefined} angle={nibAngle(brush)} thinness={brush.nib.thinness} off={way === 'line'} onChange={v => onChange(withNib(brush, { angle: v }))} onThinness={brush.nib.shape === 'poly' ? null : v => onChange(withNib(brush, { thinness: v }))} />}
       <Group title={t('Nib')}>
         {onSize && <Slider label={t('Width')} title={t('How wide the nib is: the thickest a stroke gets. Also [ and ] while drawing')} value={Math.round(size)} min={least} max={Math.max(most, Math.round(size))} unit="" onChange={onSize} />}
         <Slider label={t('Nib thickness')} title={t('The nib’s short side as a share of its width: the thinnest a stroke gets. 100% is a tip as thick as it is wide')} value={Math.round(brush.nib.thinness * 100)} min={2} onChange={v => onChange(withNib(brush, { thinness: v / 100 }))} />
@@ -126,18 +127,18 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
       <EndsAndSide brush={brush} onChange={onChange} /></>}
     right={<>
       {stroke && onNibs && <WidthGraph key={stroke.id} item={stroke} onChange={onNibs} />}
-      {flat && <Ways label={t('How the pen is held')} value={way} options={PEN_WAYS} onChange={v => onChange(withPenWay(brush, v))} />}
+      {flat && <Ways short={beside} label={t(beside ? 'Held' : 'How the pen is held')} value={way} options={PEN_WAYS} onChange={v => onChange(withPenWay(brush, v))} />}
       {says && <><p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(says)}</p><PenTrial /></>}
       <BrushAdvanced brush={brush} onChange={onChange} /></>} />
   );
 };
 
 /** The settings of a brush of the first engine. */
-const OldSettings = ({ brush, set, sheet, end }) => {
+const OldSettings = ({ brush, set, sheet, beside = false, end }) => {
   const t = useT();
   if (brush.motif) return <><Slider label={t('Room between')} title={t('Room between the repeats of the pattern; below 0 they overlap')} value={brush.gap || 0} min={-50} max={200} onChange={v => set({ gap: v })} />{end}</>;
   return (
-    <Columns sheet={sheet} end={end} left={<><Group title={t('Tip')}>
+    <Columns sheet={sheet || beside} end={end} left={<><Group title={t('Tip')}>
       <Slider label={t('Thinnest side')} title={t('How thin the tip is, as a share of its width: 100% is as wide as long')} value={brush.thin} min={4} onChange={v => set({ thin: v })} />
       <Slider label={t('Angle')} title={t('Which way the tip’s long side points')} value={brush.angle} min={-90} max={90} unit="°" onChange={v => set({ angle: v })} />
       <Choice label={t('Turning')} title={t('Held at one angle, turning with the line, or following how a stylus leans')} value={brush.turn} options={[['stay', t('Held')], ['line', t('With line')], ['pen', t('Stylus')]]} onChange={v => set({ turn: v })} />
@@ -160,7 +161,7 @@ const OldSettings = ({ brush, set, sheet, end }) => {
   );
 };
 
-const Settings = ({ brush, onChange, onClose, shapeOf, size, onSize, upm, sheet, ...more }) => {
+const Settings = ({ brush, onChange, onClose, shapeOf, size, onSize, upm, sheet, beside = false, ...more }) => {
   const t = useT(); const box = useTakesFocus();
   const [name, setName] = useState(''); const [saved, setSaved] = useState(''); const [failed, setFailed] = useState(false);
   const [asked, setAsked] = useState(null); // the brush whose name is taken, until Replace is pressed
@@ -187,7 +188,7 @@ const Settings = ({ brush, onChange, onClose, shapeOf, size, onSize, upm, sheet,
   );
   const body = (
     <div ref={box} tabIndex={-1} onKeyDown={escCloses(onClose)} role="dialog" aria-label={t('Brush settings')}
-      className={cn('focus:outline-none', sheet ? 'fixed inset-x-0 bottom-0 z-[60] max-h-[78dvh] flex flex-col rounded-t-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl' : cn(card, 'w-[22rem] max-w-full', !brush.motif && LOW_WIDE))}>
+      className={cn('focus:outline-none', sheet ? 'fixed inset-x-0 bottom-0 z-[60] max-h-[78dvh] flex flex-col rounded-t-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl' : beside ? 'flex-1 min-h-0 overflow-y-auto bg-white dark:bg-gray-900' : cn(card, 'w-[22rem] max-w-full', !brush.motif && LOW_WIDE))}>
       {/* the stroke stays in sight while the rest is pushed up and down */}
       <div className={cn('z-10 bg-white dark:bg-gray-900 p-3 pb-2 space-y-2', sheet ? 'shrink-0 rounded-t-xl' : 'sticky top-0')}>
         <div className="flex items-center gap-2">
@@ -195,10 +196,10 @@ const Settings = ({ brush, onChange, onClose, shapeOf, size, onSize, upm, sheet,
           {changed && <button type="button" onClick={() => change(base)} className="text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10 max-md:px-2">{t('Put back')}</button>}
           <button type="button" onClick={onClose} aria-label={t('Close')} title={`${t('Close')} (Esc)`} className={cn('flex items-center justify-center rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200', sheet ? 'w-10 h-10 -m-1.5' : 'p-1')}><X size={sheet ? 18 : 14} /></button>
         </div>
-        <BrushSample now brush={brush} shapeOf={shapeOf} size={14} className="!h-14 rounded-md bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100" />
+        <BrushSample now brush={brush} shapeOf={shapeOf} size={14} className={cn(beside ? '!h-9' : '!h-14', 'rounded-md bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100')} />
       </div>
-      <div className={cn('px-3 pb-3 space-y-3', sheet && 'flex-1 min-h-0 overflow-y-auto overscroll-contain pb-5')}>
-        {isNewBrush(brush) ? <NibSettings brush={brush} onChange={change} size={size} onSize={onSize} upm={upm} sheet={sheet} end={keep} {...more} /> : <OldSettings brush={brush} set={(patch) => change({ ...brush, ...patch })} sheet={sheet} end={keep} />}
+      <div className={cn('px-3 pb-3 space-y-3', beside && '!pb-2 [&_.space-y-3]:!space-y-2 [&_fieldset]:!space-y-1', sheet && 'flex-1 min-h-0 overflow-y-auto overscroll-contain pb-5')}>
+        {isNewBrush(brush) ? <NibSettings brush={brush} onChange={change} size={size} onSize={onSize} upm={upm} sheet={sheet} beside={beside} end={keep} {...more} /> : <OldSettings brush={brush} set={(patch) => change({ ...brush, ...patch })} sheet={sheet} beside={beside} end={keep} />}
       </div>
     </div>
   );
@@ -209,6 +210,6 @@ const Settings = ({ brush, onChange, onClose, shapeOf, size, onSize, upm, sheet,
  * What opens under the brush's buttons. `size`, `onSize`: the width painted with, set beside the nib;
  * `sheet`: on a phone, from the bottom.
  */
-export const BrushPanel = ({ script = undefined, open, brush, onChange, onClose, glyphNames, shapeOf, size, onSize, upm, sheet = false, ...more }) => (open === 'kinds'
-  ? <BrushPicker script={script} brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} sheet={sheet} onClose={onClose} onPick={(b) => { onChange(b); onClose(); }} />
-  : open === 'settings' ? <Settings brush={brush} shapeOf={shapeOf} onChange={onChange} onClose={onClose} size={size} onSize={onSize} upm={upm} sheet={sheet} {...more} /> : null);
+export const BrushPanel = ({ script = undefined, open, brush, onChange, onClose, glyphNames, shapeOf, size, onSize, upm, sheet = false, beside = false, ...more }) => (open === 'kinds'
+  ? <BrushPicker script={script} brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} sheet={sheet} beside={beside} onClose={onClose} onPick={(b) => { onChange(b); onClose(); }} />
+  : open === 'settings' ? <Settings brush={brush} shapeOf={shapeOf} onChange={onChange} onClose={onClose} size={size} onSize={onSize} upm={upm} sheet={sheet} beside={beside} {...more} /> : null);
