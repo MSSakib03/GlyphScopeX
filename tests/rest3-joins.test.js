@@ -2,11 +2,12 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import * as opentype from 'opentype.js';
 import { createFont, METRIC_PRESETS } from '../src/fontlab/engine/newFont.js';
+import { exactBounds } from '../src/fontlab/engine/outline.js';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
 import { addPiece, strokePiece } from '../src/fontlab/engine/live.js';
 import { brushById } from '../src/fontlab/engine/brushSet.js';
 import { makeJoiningForms, startForms } from '../src/fontlab/engine/joining.js';
-import { checkJoins, joinFor } from '../src/fontlab/engine/joins.js';
+import { checkJoins, joinFor, makeKashida } from '../src/fontlab/engine/joins.js';
 
 beforeAll(() => loadPathOps());
 const curve = (pts) => { const out = []; for (let i = 0; i < pts.length - 1; i++) { const p = [pts[Math.max(0, i - 1)], pts[i], pts[i + 1], pts[Math.min(pts.length - 1, i + 2)]]; for (let k = 0; k < 12; k++) { const t = k / 12; const f = (j) => 0.5 * (2 * p[1][j] + (p[2][j] - p[0][j]) * t + (2 * p[0][j] - 5 * p[1][j] + 4 * p[2][j] - p[3][j]) * t * t + (3 * p[1][j] - p[0][j] - 3 * p[2][j] + p[3][j]) * t * t * t); out.push([f(0), f(1)]); } } return [...out, pts.at(-1)]; };
@@ -25,6 +26,7 @@ describe('joins of Arabic written with the Qalam', () => {
     const p = await font(); const copies = makeJoiningForms(p, [...Object.keys(HAND).map(Number), 0x62D]).project;
     for (const q of [p, copies]) { const j = joinFor(q); expect(j.thick).toBeGreaterThan(40); expect(j.thick).toBeLessThanOrEqual(82); expect(j.height).toBeGreaterThan(0); expect(j.height).toBeLessThan(75); }
   });
+  it('a kashida made before any form is drawn is as thick as the pen too', async () => { const p = await font(); const q = makeKashida(makeJoiningForms(p, Object.keys(HAND).map(Number)).project).project; const g = q.glyphs.find(x => x.unicodes.includes(0x640)); const b = exactBounds(g.contours); expect(b.yMax - b.yMin).toBeGreaterThan(40); expect(b.yMax - b.yMin).toBeLessThan(90); });
   it('one letter that goes below the line does not pull the join down', async () => { const p = await font(); const only = p.glyphs.findIndex(g => g.unicodes.includes(0x646)); const j = joinFor(p, [only]); expect(j.height).toBeGreaterThan(0); expect(j.height).toBeLessThan(60); });
   it('forms begun from the letters meet; copies are counted as waiting and not judged', async () => {
     const p = await font(); const cps = Object.keys(HAND).map(Number); const copies = makeJoiningForms(p, [...cps, 0x62D]).project; const before = checkJoins(copies, 'joined'); expect(before.rows).toEqual([]); expect(before.checked).toBe(0); expect(before.waiting).toBe(18);

@@ -15,7 +15,7 @@ describe('the Export dialog says what will not work (H2-005)', () => {
     const p = draw(await fontOf(['lang:bn'], ['Beng']), 'কত'); const page = dialog(p);
     expect(page).toMatch(/Conjuncts will not form: the hasant ্ is not drawn \(\d+ conjuncts and forms wait for it\)\. Draw ্/);
     expect(page).not.toContain('No serious problems found');
-    expect(page).toMatch(/1\d\d empty glyphs \(conjuncts, forms and ligatures not drawn yet\) are left out of the file: \d+ of 30\d glyphs go in\./);
+    expect(page).toMatch(/1\d\d conjuncts, forms and ligatures \(glyphs without a character of their own\) not drawn yet are left out of the file: \d+ of 30\d glyphs go in\./);
   });
   it('says that all is well once the sign is drawn', async () => {
     const page = dialog(draw(await fontOf(['lang:bn'], ['Beng']), 'কত্'));

@@ -182,7 +182,7 @@ const plainBar = (g) => { const c = g.contours; if (g.components?.length || c.le
  * as thick as the joins of the letters. A tatweel that is drawn already stays.
  */
 export const makeKashida = (p, { width = null, sag = 12 } = {}) => {
-  const { usual } = checkJoins(p, 'joined'); if (!usual) return { project: p, made: 0 };
+  if (!joinGroups(p).joined.length) return { project: p, made: 0 }; const j = joinFor(p); const usual = checkJoins(p, 'joined').usual || { thick: j.thick, lo: j.height - j.thick / 2, hi: j.height + j.thick / 2 }; // (no form drawn yet: as the pen writes)
   const w = r(width || p.upm * 0.18); const lo = r(usual.lo); const hi = r(usual.hi); const deep = (usual.thick * sag) / 100;
   let q = p; let made = 3; let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(TATWEEL));
   const put = (id, adv, cs) => { q = setOutline(q, id, { contours: cs, components: [] }); q = { ...q, glyphs: q.glyphs.map((g, i) => (i === id ? { ...g, advance: adv, edited: true } : g)) }; };
