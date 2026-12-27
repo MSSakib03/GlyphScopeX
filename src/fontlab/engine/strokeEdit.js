@@ -171,6 +171,23 @@ export const goOn = (item, end, pts, { steadyBy = 0 } = {}) => {
   return { ...same, line: packLine(line, 0.4), ...(kept.length ? { nibs: kept } : {}) };
 };
 
+/**
+ * A stroke whose end lies on the middle line of another (where "Snap ends" puts it) goes along when that one is moved or bent
+ * (`was` → `now`): the join stays a join. The same stroke when neither end lies there.
+ */
+export const endFollows = (item, was, now, { near = 2.5 } = {}) => {
+  if (item.kind !== 'stroke' || item.id === was.id || item.line.length < 2 || was.line.length !== now.line.length) return item;
+  const place = ([x, y]) => {
+    let best = null;
+    for (let i = 0; i + 1 < was.line.length; i++) { const [ax, ay] = was.line[i]; const [bx, by] = was.line[i + 1]; const dx = bx - ax; const dy = by - ay; const L = dx * dx + dy * dy; if (!L) continue; const t = clamp(((x - ax) * dx + (y - ay) * dy) / L, 0, 1); const d = Math.hypot(ax + dx * t - x, ay + dy * t - y); if (!best || d < best.d) best = { d, i, t }; }
+    if (!best || best.d > near) return null; const at = (l) => [0, 1].map(k => l[best.i][k] + (l[best.i + 1][k] - l[best.i][k]) * best.t); const a = at(was.line); const b = at(now.line); return [b[0] - a[0], b[1] - a[1]];
+  };
+  const go = [place(item.line[0]), place(item.line[item.line.length - 1])]; if (!go.some(g => g && Math.hypot(...g) > 0.05)) return item;
+  // each end goes its way, and the line between them follows, less and less
+  const l = item.line; const s = [0]; for (let i = 1; i < l.length; i++) s.push(s[i - 1] + Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1])); const all = s[s.length - 1] || 1; const [a, b] = go.map(g => g || [0, 0]); const one = (v) => Math.round(v * 10) / 10;
+  return { ...item, raw: undefined, line: l.map(([x, y, ...more], i) => { const t = s[i] / all; return [one(x + a[0] * (1 - t) + b[0] * t), one(y + a[1] * (1 - t) + b[1] * t), ...more]; }) };
+};
+
 // --- drawn again ------------------------------------------------------------------------------------------------
 
 /** A stroke drawn again: the new line in the old one's place, with its brush, width and name; an end let go within `reach` of the old one's end takes that very place, so a join stays a join. */

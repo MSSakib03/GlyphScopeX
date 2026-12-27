@@ -5,7 +5,7 @@
 // made in a layer through `setContoursOfLayer` (layers.js), so the runs always add up; the functions here turn
 // what a tool made into that. Plain values in, plain values out.
 
-import { layersOf, canDrawOn, hiddenShapes, inkOf, setContoursOfLayer, onGlyph, pickable, shownContours } from '../fontlab/engine/layers';
+import { layersOf, canDrawOn, hiddenShapes, inkOf, lockedShapes, setContoursOfLayer, onGlyph, pickable, shownContours } from '../fontlab/engine/layers';
 import { keyOf } from '../fontlab/editorOps';
 import { setOutline } from '../fontlab/engine/edits';
 import { masterAsProject } from '../fontlab/engine/masters';
@@ -37,6 +37,8 @@ export const ownOf = (g, l) => {
 
 /** The shapes of the letter in view that are hidden one by one, as the contours themselves; null when there are none. */
 export const outOfSight = (g) => { const l = g ? hiddenShapes(g) : []; return l.length ? new Set(l.map(i => g.contours[i])) : null; };
+/** The shapes no tool may touch: those hidden and those locked one by one, as the contours themselves; null when there are none. */
+export const outOfReach = (g) => { const l = g ? [...hiddenShapes(g), ...lockedShapes(g)] : []; return l.length ? new Set(l.map(i => g.contours[i])) : null; };
 /** A list without the shapes that are out of sight. */
 export const inSight = (contours, hidden) => (hidden && contours.some(c => hidden.has(c)) ? contours.filter(c => !hidden.has(c)) : contours);
 /**

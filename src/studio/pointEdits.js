@@ -250,3 +250,25 @@ export const simplifyOutline = (contours, sel = null, amount = 30, { upm = 1000,
 };
 /** Points on the curve in the contours a selection means. */
 export const pointsMeant = (contours, sel = null, set = null) => onCount(meant(contours, sel, set).map(ci => contours[ci]));
+
+/** The tension of one curve (`near`: a place on it, as `nearestOnOutline` gives it), as a share, or null for a line or an S. */
+export const tensionAt = (contours, near) => { const T = near && cubicOnly(contours[near.ci]) ? tensionsOf(contours[near.ci]).find(q => q.i === near.i) : null; return T ? (T.t1 + T.t2) / 2 : null; };
+/** That tension given to the curve at `near`, or to every curve that is chosen when that one is among them. @returns {contours | null} null when nothing changes */
+export const giveTension = (contours, near, tension, sel = null) => {
+  const n = contours[near.ci]?.length; if (!n || !cubicOnly(contours[near.ci])) return null; const ends = [`${near.ci}:${near.i}`, `${near.ci}:${(near.i + 3) % n}`];
+  const all = sel?.size > 2 && ends.every(k => sel.has(k)); let out = contours; const plan = new Map();
+  if (all) sel.forEach((k) => { const [ci, pi] = k.split(':').map(Number); if (!plan.has(ci)) plan.set(ci, new Set()); plan.get(ci).add(pi); }); else plan.set(near.ci, new Set([near.i, (near.i + 1) % n, (near.i + 2) % n, (near.i + 3) % n]));
+  plan.forEach((places, ci) => { const c = out[ci]; if (!c || !cubicOnly(c)) return; const next = c.slice(); let any = false; tensionsOf(c).forEach((T) => { if (!places.has(T.i) || !places.has((T.i + 3) % c.length)) return; const at = (k, end) => { const p = c[k]; const q = { ...p, x: Math.round(end.x + (T.x - end.x) * tension), y: Math.round(end.y + (T.y - end.y) * tension) }; if (q.x !== p.x || q.y !== p.y) any = true; next[k] = q; }; at((T.i + 1) % c.length, c[T.i]); at((T.i + 2) % c.length, c[(T.i + 3) % c.length]); }); if (any) out = out.map((x, i) => (i === ci ? next : x)); });
+  return out === contours ? null : out;
+};
+/**
+ * What follows a change of the outline by hand, in the same step: of the contours that changed, needless points and tiny
+ * stretches go and extremes get points (`neat`), and curves bend alike on both sides of a smooth point (`even`).
+ */
+export const settled = (was, next, { even = false, neat = false, upm = 1000 } = {}) => {
+  if ((!even && !neat) || was.length !== next.length) return next;
+  const set = new Set(next.flatMap((c, i) => (c !== was[i] && c.length > 2 ? [i] : []))); if (!set.size) return next; let out = next;
+  if (neat) out = tidyOutline(out, null, { tolerance: Math.max(0.5, upm / 1400), set }).contours;
+  if (even) out = smoothCurves(out, null, { most: Math.max(8, upm / 25), set }).contours;
+  return out.every(c => c.length > 2 || was.some(o => o === c)) ? out : next;
+};

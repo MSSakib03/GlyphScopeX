@@ -191,7 +191,7 @@ export const hasScriptGuides = (p, id = null) => guidesIn(p).some(g => isScriptG
 /** A project with its script's lines as font guides (those of an earlier call are replaced, guides made by hand stay). */
 export const withScriptGuides = (p, id = mainScriptOf(p)) => withGuides(p, [...guidesIn(p).filter(g => !isScriptGuide(g)), ...guidesFor(profileIn(p, id), metricsIn(p), p.upm)]);
 // scripts whose new fonts keep only the font's own lines, as before: their flows are measured against those
-const OWN_LINES_ONLY = new Set(['Latn', 'Beng']);
+const OWN_LINES_ONLY = new Set(['Latn']);
 /**
  * A new font with the lines of its script that its own lines do not show already (the top of the teeth and the
  * bottom of the bowls in Arabic, the top of the vowels above in Thai, the bottom of the letters below in Tamil).

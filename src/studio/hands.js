@@ -26,6 +26,9 @@ export const readHands = (v) => {
 /** A tool put into the strip of a phone, or taken out of it; six at most, one at least. The same list when nothing changes. */
 export const toggleStrip = (strip, id) => (strip.includes(id) ? (strip.length > 1 ? strip.filter(x => x !== id) : strip) : strip.length < 6 ? [...strip, id] : strip);
 
+/** Whether the small buttons stand beside a selection: by themselves only where a finger works; on a desk they are asked for (View). */
+export const pillOn = (display = {}) => display.pill ?? (typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches);
+
 // whether a pen was used on the canvas since the Studio was opened
 let pen = false;
 export const penSeen = () => pen;

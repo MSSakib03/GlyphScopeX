@@ -91,3 +91,11 @@ export const placeForLetter = async (file, project, cp, { invert = false } = {})
   const at = fitPicture(project, cp, im, box);
   return { ...im, at };
 };
+
+/**
+ * How strongly a picture is shown. Nobody chose (it is at the middle a picture begins with): all of it over an empty letter,
+ * where there is nothing else to see, and pale once something is drawn on it. A strength that was chosen is kept.
+ */
+export const pictureShown = (im, empty) => (im.opacity === undefined || im.opacity === 0.5 ? (empty ? 1 : 0.35) : im.opacity);
+/** A strength chosen with the slider: the middle one is a choice too. */
+export const chosenOpacity = (v) => (v === 0.5 ? 0.51 : v);

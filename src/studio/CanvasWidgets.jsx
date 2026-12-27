@@ -48,6 +48,28 @@ export const GlyphWidget = ({ note = null, g, advance, inkBox = null, onSpacing,
   );
 };
 /**
+ * A row of small buttons beside what is chosen: over the box, under it, or in a column at its side, wherever they stand clear of
+ * it; nowhere when there is no such place. `box`: { x0, y0, x1, y1 } on screen; `top`: where the bar over the canvas ends;
+ * `foot`: how much of the foot is taken; `actions`: [id, icon, name, do].
+ */
+export const SelectionPill = ({ box: b, size, top, foot = 8, touch = false, actions }) => {
+  const t = useT(); const d = touch ? 40 : 28; const long = actions.length * (d + 2) + 6; const gap = 24;
+  const cx = Math.max(28, Math.min(size.w - long - 52, (b.x0 + b.x1) / 2 - long / 2)); const midY = Math.max(top + 4, Math.min(size.h - foot - long, (b.y0 + b.y1) / 2 - long / 2));
+  const at = b.y0 - gap - d - 6 >= top + 2 ? { left: cx, top: b.y0 - gap - d - 6 } : b.y1 + gap + d + 6 <= size.h - foot ? { left: cx, top: b.y1 + gap } : b.x1 + gap + d + 6 <= size.w - 50 ? { left: b.x1 + gap, top: midY, col: true } : b.x0 - gap - d - 6 >= 28 ? { left: b.x0 - gap - d - 6, top: midY, col: true } : null;
+  if (!at) return null;
+  return (
+    <div data-pill role="toolbar" aria-label={t('What can be done with the selection')} style={{ left: at.left, top: at.top }} className={cn(box, 'absolute z-10 flex gap-0.5 p-0.5', at.col && 'flex-col')}>
+      {actions.map(([id, icon, name, go]) => { const PillIcon = icon; return <button key={id} type="button" data-pill-do={id} onClick={go} title={t(name)} aria-label={t(name)} style={{ width: d, height: d }} className={cn('flex items-center justify-center rounded-md hover:bg-gray-100 dark:hover:bg-gray-800', id === 'delete' ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-gray-200')}><PillIcon size={touch ? 17 : 15} /></button>; })}
+    </div>
+  );
+};
+/** A guide's place typed at the guide itself. */
+export const GuidePlace = ({ x, y, size, label, value, onChange, onClose }) => {
+  const card = useRef(null); useEffect(() => { const f = card.current?.querySelector('input'); f?.focus(); f?.select(); const away = (e) => { if (!card.current?.contains(e.target)) onClose(); }; window.addEventListener('pointerdown', away, true); return () => window.removeEventListener('pointerdown', away, true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div ref={card} data-guide-place style={{ left: Math.max(28, Math.min(size.w - 190, x)), top: Math.max(4, Math.min(size.h - 60, y)) }} className={cn(box, 'touch-40 absolute z-30 px-2.5 py-1.5')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } else if (e.key === 'Enter') setTimeout(onClose); }}><NumberField label={label} value={value} onChange={onChange} {...num} /></div>;
+};
+
+/**
  * On a touch screen: what the thumb needs most, at the corners of the canvas. Undo and Redo on the side of the hand that holds the
  * screen, Fit and (when something is chosen) Delete on the other. Out of the way while a stroke is drawn, as the bar beside them.
  * `raise`: how far above the foot they stand (over the glyph's bar where that takes the width).
