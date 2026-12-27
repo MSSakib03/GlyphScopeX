@@ -80,6 +80,7 @@
     },
     "files": [
       "dist/**/*",
+      "!dist/models/*/*.woff2",
       "main.js",
       "favicon.ico",
       "package.json",

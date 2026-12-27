@@ -12,6 +12,7 @@
 // across it is thick. Brushes are named by id only (the brush set is another module's).
 
 import { SCRIPT_BY_ID, mainScriptOf } from './scripts';
+import { handsOf, typeById, typeScript } from './fontTypes';
 
 /** The families of scripts, by how their letters are built. */
 export const FAMILIES = {
@@ -147,12 +148,14 @@ export const profileOf = (id, kind = null) => {
   const s = SCRIPT_BY_ID[id] || SCRIPT_BY_ID.Latn; const own = BY_ID[id];
   const base = own || { id: s.id, family: fallbackFamily(s), pen: { ...ROUND_PEN, approx: true }, lines: s.metrics.headline ? HEADLINE_LINES : ALPHA_LINES, first: (s.space || []).join(''), strokes: [], care: [], traits: [], plain: true };
   const words = base.words || s.sample.split(/\s+/).filter(Boolean); const out = { ...base, name: s.name, dir: s.dir, vertical: !!s.vertical || s.dir === 'ttb', model: s.model, words, line: base.line || s.sample, traits: base.traits || [], sign: signOf(s.id), conjuncts: formsConjuncts(s.id) };
-  const hand = out.kinds && (out.kinds.find(k => k.id === kind) || out.kinds.find(k => k.id === out.kind));
-  return hand ? { ...out, kind: hand.id, pen: hand.pen, hand, words: [hand.sample, ...words], approx: !!hand.approx } : out;
+  // the type of design chosen (fontTypes.js) sets the pen; a hand of Arabic says more: its slope, its dot, the height of its alif
+  const type = kind ? typeById(id, kind) : null; const hand = out.kinds && (out.kinds.find(k => k.id === kind) || (type ? null : out.kinds.find(k => k.id === out.kind)));
+  const typed = type ? { type, kind: type.id, pen: { ...P(type.pen.brush, type.pen.angle), approx: true } } : null;
+  return hand ? { ...out, ...typed, kind: hand.id, pen: hand.pen, hand, words: [hand.sample, ...words], approx: !!hand.approx } : { ...out, ...typed };
 };
 
 /** The hand a project's script is written in, as chosen in Design (Arabic: 'naskh' until another is chosen). */
-export const kindOf = (p, id) => { const k = p?.design?.settings?.hands?.[id]; const kinds = BY_ID[id]?.kinds; return kinds ? (kinds.some(x => x.id === k) ? k : BY_ID[id].kind) : null; };
+export const kindOf = (p, id) => { const k = handsOf(p)[typeScript(id)]; const kinds = BY_ID[id]?.kinds; return kinds?.some(x => x.id === k) || typeById(id, k) ? k : kinds ? BY_ID[id].kind : null; };
 /** The profile of a project's script, in the hand chosen for it. */
 export const profileIn = (p, id = mainScriptOf(p)) => profileOf(id, kindOf(p, id));
 
@@ -211,4 +214,4 @@ export const withoutScriptGuides = (p) => (hasScriptGuides(p) ? withGuides(p, gu
 /** The letters to draw first in a script, as characters. */
 export const controlLetters = (id) => [...(BY_ID[id]?.first || (SCRIPT_BY_ID[id]?.space || []).join(''))];
 /** What a new font of these scripts starts from: its lines, pen, first letters and a line to read, main script first. */
-export const startFor = (ids) => ids.filter(id => SCRIPT_BY_ID[id]).map((id) => { const p = profileOf(id); return { id, name: p.name, family: p.family, pen: p.pen, first: controlLetters(id), line: p.line, lines: linesOf(p) }; });
+export const startFor = (ids, types = {}) => ids.filter(id => SCRIPT_BY_ID[id]).map((id) => { const p = profileOf(id, types[typeScript(id)] || null); return { id, name: p.name, family: p.family, pen: p.pen, first: controlLetters(id), line: p.line, lines: linesOf(p) }; });
