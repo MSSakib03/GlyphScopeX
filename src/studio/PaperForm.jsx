@@ -17,7 +17,9 @@ import { mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
 import { putGlyph } from '../fontlab/engine/edits';
 import { Card } from './pageBits';
 import { drawGroups } from './drawingOrder';
-import { GHOST_FONT, ghostSize } from './ghost';
+import { ghostSource, paleText } from './ghost';
+import { bringModel, faceCss, modelInfo } from '../fontlab/models';
+import { typeScript } from '../fontlab/engine/fontTypes';
 import { pixelsOf } from './imageLayer';
 import { PDF_ACCEPT, isPdf, pdfPicture } from './pdfFile';
 import { ruleLines } from './practice';
@@ -27,18 +29,20 @@ import SheetWall from './SheetWall';
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 /** The characters a form can hold: letters in the order they are drawn in, those that are still empty first. Marks that stand on a letter have no width to write in. */
 const forPaper = (p) => { const all = drawGroups(p, 400).flatMap(q => q.glyphs).filter(x => !/\p{Mn}/u.test(x.ch) && !p.glyphs[x.gid].components?.length); return { empty: all.filter(x => !x.drawn).map(x => x.ch), all: all.map(x => x.ch) }; };
-const htmlOf = (pages, title) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title.replace(/[&<>]/g, '')}</title><style>@page{size:A4;margin:0}body{margin:0}svg{display:block;width:210mm;height:296.9mm;page-break-after:always}</style></head><body>${pages.join('')}</body></html>`;
+const htmlOf = (pages, title, css = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title.replace(/[&<>]/g, '')}</title><style>${css}@page{size:A4;margin:0}body{margin:0}svg{display:block;width:210mm;height:296.9mm;page-break-after:always}</style></head><body>${pages.join('')}</body></html>`;
 
 const PaperForm = ({ project, apply, onOpen }) => {
   const t = useT(); const have = useMemo(() => forPaper(project), [project]); const [all, setAll] = useState(false); const main = mainScriptOf(project); const chars = useMemo(() => { const l = all || !have.empty.length ? have.all : have.empty; return [...new Set(l)].sort((a, b) => (scriptOf(b.codePointAt(0)) === main) - (scriptOf(a.codePointAt(0)) === main)).slice(0, PER_PAGE * 12); }, [have, all, main]);
   const file = useRef(null); const cam = useRef(null); const [busy, setBusy] = useState(null); const [wall, setWall] = useState(null); const pages = Math.ceil(chars.length / PER_PAGE); const known = sourceOf(project).settings?.forms || {};
-  const make = () => {
+  const make = async () => {
+    // the pale letters are set in the models: their fonts go along in the page, which is printed or kept by itself
+    const by = new Map(); chars.forEach((c) => { const src = ghostSource(project, typeScript(scriptOf(c.codePointAt(0)))); if (src.kind === 'model') by.set(src.key, (by.get(src.key) || '') + c); }); await Promise.all([...by].map(([k, s]) => bringModel(k, s))); const css = (await Promise.all([...by].map(([k, s]) => faceCss(k, s)))).join(''); const credit = [...by.keys()].map(k => modelInfo(k)?.family).filter(Boolean).join(', ');
     const f = verticalFrame(project); const form = newForm(chars, f); const L = ruleLines(project); const lines = [{ y: 0, strong: true }, { y: L.body }, { y: L.top }, { y: L.bottom }];
     if (!known[form.id]) apply(p => setSource(p, { settings: { ...(sourceOf(p).settings || {}), forms: { ...(sourceOf(p).settings?.forms || {}), [form.id]: form } } }), 'Made a form', { record: false }); // (the photo is read by what is kept here)
-    return htmlOf(formPages(form, { lines, pale: ch => ({ font: GHOST_FONT, size: ghostSize(project, ch) }), title: `${familyName(project)}: write your letters` }), `${familyName(project)} form`);
+    return htmlOf(formPages(form, { lines, pale: (ch) => { const q = paleText(project, ch); return q?.state !== 'ready' ? null : { font: q.family, size: q.size, rtl: q.rtl }; }, title: `${familyName(project)}: write your letters`, foot: credit && `Pale letters: ${credit} (open fonts, OFL)` }), `${familyName(project)} form`, css);
   };
-  const save = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([make()], { type: 'text/html' })); a.download = `${familyName(project).replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').toLowerCase()}-form.html`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
-  const print = () => { const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; f.title = 'Form to print'; const url = URL.createObjectURL(new Blob([make()], { type: 'text/html' })); f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { toast.error(t('This browser does not print from here. Save the form and print the file.')); } setTimeout(() => { f.remove(); URL.revokeObjectURL(url); }, 60000); }; f.src = url; document.body.appendChild(f); };
+  const save = async () => { const html = await make(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' })); a.download = `${familyName(project).replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').toLowerCase()}-form.html`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
+  const print = async () => { const html = await make(); const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; f.title = 'Form to print'; const url = URL.createObjectURL(new Blob([html], { type: 'text/html' })); f.onload = async () => { try { await f.contentDocument?.fonts?.ready; } catch { /* printed as it is */ } try { f.contentWindow.focus(); f.contentWindow.print(); } catch { toast.error(t('This browser does not print from here. Save the form and print the file.')); } setTimeout(() => { f.remove(); URL.revokeObjectURL(url); }, 60000); }; f.src = url; document.body.appendChild(f); };
   const read = async (files) => {
     const got = new Map(); const missed = []; setBusy(t('Looking for the corner marks…')); await new Promise((ok) => { setTimeout(ok, 30); });
     try {

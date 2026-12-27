@@ -377,3 +377,7 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 @media (pointer: fine) { .size-upright { writing-mode: vertical-lr; direction: rtl; } }
 /* a message without a button lets the finger through to what lies under it */
 .app-toasts > div > div:not(:has(button, a)) { pointer-events: none !important; }
+/* the pale letter behind a drawing (PaleLetter.jsx) comes in softly and moves nothing */
+@keyframes pale-in { from { opacity: 0; } to { opacity: 1; } }
+.pale-in { animation: pale-in .25s ease-out; }
+@media (prefers-reduced-motion: reduce) { .pale-in { animation: none; } }

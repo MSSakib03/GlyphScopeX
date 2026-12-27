@@ -29,12 +29,13 @@ const harfbuzzEmbeddedWasm = () => ({
 // Content Security Policy for the built app (web and Electron). Nothing is loaded from other
 // sites; 'unsafe-eval' is needed by the WOFF2 module and WebAssembly. Not used by the dev
 // server, whose hot reload relies on inline scripts.
+const MODELS = 'https://glyphscopex.vercel.app/models/';
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
-  "font-src 'self' data: blob:",
+  `font-src 'self' data: blob: ${MODELS}`, // the desktop app has the small model fonts; the slices of the East Asian ones come from the app's own site
   "connect-src 'self' data: blob:",
   "object-src 'none'",
   "base-uri 'self'",
