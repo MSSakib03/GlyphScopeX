@@ -93,6 +93,9 @@ export const modelState = (key, text) => {
 /** The letters of a text that a model has not. */
 export const lackedBy = (key, text) => { const f = FILES?.[key]; if (!f) return ''; const has = f.file ? [f.has, ...(f.more || []).map(m => m.has)].map(unpack) : (slices.get(key) || []).map(x => x[2]); return lettersOf(text).filter(cp => !has.some(r => inRanges(r, cp))).map(cp => String.fromCodePoint(cp)).join(' '); };
 
+/** Whether a model has the dotted circle a mark stands on. */
+export const hasCircle = (key) => { const f = FILES?.[key]; return !!f && (f.file ? inRanges(unpack(f.has), 0x25CC) : (slices.get(key) || []).some(x => inRanges(x[2], 0x25CC))); };
+
 // --- ahead of need -------------------------------------------------------------------------------------
 /** A line that is paid by the byte, or a slow one: only what is asked for is fetched. */
 export const sparing = () => { const c = globalThis.navigator?.connection; return !!c && (c.saveData || /(^|-)[23]g$/.test(c.effectiveType || '')); };

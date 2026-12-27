@@ -8,7 +8,6 @@ import { cn } from '../utils/utils';
 import { Button } from '../components/UIComponents';
 import { Card } from './pageBits';
 import { fieldCls, labelCls } from './styles';
-import { profileOf } from '../fontlab/engine/scriptProfiles';
 import { PROOF_VIEWS, WATERFALL, sampleFor, unitsToEm, wordsWith, writerOf } from './proofTexts';
 
 const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
@@ -31,7 +30,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
   const [other, setOther] = useState({ name: '', family: '' }); const [pick, setPick] = useState('');
   const file = useRef(null); const face = useRef(null);
   useEffect(() => () => { if (face.current) document.fonts.delete(face.current); }, []);
-  const down = profileOf(sample.script)?.vertical ? (sample.script === 'Mong' ? 'vertical-lr' : 'vertical-rl') : null;
+  const down = sample.script === 'Mong' ? 'vertical-lr' : ['Hani', 'Hira', 'Kana', 'Hang', 'Bopo'].includes(sample.script) ? 'vertical-rl' : null;
   const text = line ?? sample.line; const body = para ?? sample.paragraph;
   const dir = sample.rtl ? 'rtl' : 'auto';
   const mine = { fontFamily: family ? `"${family}"` : undefined, letterSpacing: letter ? unitsToEm(letter, project.upm) : undefined, wordSpacing: word ? unitsToEm(word, project.upm) : undefined };
@@ -63,7 +62,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
       </>}
       {view === 'paragraph' && <textarea value={body} onChange={e => setPara(e.target.value)} dir={dir} spellCheck={false} rows={8} aria-label="The paragraph to set" className={cn(paper, 'block w-full min-h-[16rem] px-4 py-3 resize-y focus:outline-none focus:ring-2 focus:ring-brand-500/30')} style={{ ...mine, fontSize: size, lineHeight: leading / 100 }} />}
       {view === 'down' && down && <>
-        <p className="text-xs text-gray-600 dark:text-gray-400">{down === 'vertical-lr' ? 'Lines run downwards, the columns from left to right.' : 'Lines run downwards, the columns from right to left. Font, Make vertical forms gives brackets, dashes and small kana their shapes for this.'}</p>
+        <p className="text-xs text-gray-600 dark:text-gray-400">{down === 'vertical-lr' ? 'Lines run downwards, the columns from left to right.' : 'Lines run downwards, the columns from right to left. Forms, Make the vertical forms gives brackets, dashes and small kana their shapes for this.'}</p>
         <textarea value={body} onChange={e => setPara(e.target.value)} spellCheck={false} aria-label="The text to set downwards" className={cn(paper, 'block w-full h-[26rem] px-4 py-3 resize-none overflow-auto focus:outline-none focus:ring-2 focus:ring-brand-500')} style={{ ...mine, writingMode: down, fontSize: size, lineHeight: leading / 100 }} />
       </>}
       {view === 'beside' && <>

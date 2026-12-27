@@ -8,7 +8,7 @@ const PaleLetter = ({ pale, x, y, s, outline = false }) => {
   if (pale?.state !== 'ready') return null; const strong = Math.max(0, Math.min(100, pale.strength ?? 15)) / 100;
   const own = { className: `pale-in pointer-events-none ${outline ? 'stroke-brand-500 dark:stroke-brand-400' : 'fill-brand-500 dark:fill-brand-400'}`, 'aria-hidden': true, 'data-pale': pale.model || 'device', ...(outline ? { fill: 'none', strokeOpacity: Math.min(1, strong * 4), strokeWidth: 1, vectorEffect: 'non-scaling-stroke' } : { fillOpacity: strong }) };
   const cut = (pale.cut || 0) * s; // (what stands before the glyph and is no part of it is cut off)
-  return <text x={x - cut} y={y} data-cut={cut || undefined} fontSize={pale.size * s} style={{ fontFamily: pale.family, ...(cut && { clipPath: `inset(-999px -999px -999px ${cut}px)` }) }} direction={pale.rtl ? 'rtl' : undefined} textAnchor={pale.rtl ? 'end' : undefined} lang={pale.lang || undefined} xmlLang={pale.lang || undefined} {...own}>{pale.text}</text>;
+  return <text x={x - cut - (pale.shift || 0) * s} y={y} data-cut={cut || undefined} fontSize={pale.size * s} style={{ fontFamily: pale.family, ...(cut && { clipPath: `inset(-999px -999px -999px ${cut}px)` }) }} direction={pale.rtl ? 'rtl' : undefined} textAnchor={pale.rtl ? 'end' : undefined} lang={pale.lang || undefined} xmlLang={pale.lang || undefined} {...own}>{pale.text}</text>;
 };
 
 export default PaleLetter;
