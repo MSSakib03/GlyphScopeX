@@ -81,7 +81,7 @@ const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under
  */
 export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unframe = (id) => cancelAnimationFrame(id), Path = globalThis.Path2D } = {}) => {
   let els = null; let w = 0; let h = 0; let k = 1; let tint = null;
-  const S = { place: null, stroke: null, ring: null, marquee: null, lasso: null, guide: null, line: null, mark: null, dots: null };
+  const S = { place: null, stroke: null, ring: null, marquee: null, lasso: null, guide: null, line: null, mark: null, dots: null, print: null }; // print: the tip where a finger came down, for a moment (as `ring`)
   let cur = null; // the stroke under way: { id, kind, whole (what is kept of it, a path), grower, n, at }
   let kept = []; // strokes let go, shown until their outline is: [{ kind, path, tint, width }]
   let tailBox = null; let overBox = null; let asked = null; let keepTimer = null; let stale = true; let ringTip = null;
@@ -161,8 +161,8 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
     if (S.mark && S.place && !S.stroke) {
       const x = X(S.mark.x); const y = Y(S.mark.y); const rad = S.mark.on ? 10 : 6; g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fillStyle = HELD; g.globalAlpha = S.mark.on ? 0.35 : 0.12; g.fill(); g.globalAlpha = 1; g.strokeStyle = HELD; g.lineWidth = 2; g.stroke(); overBox = grow(overBox, x, y, rad + 3);
     }
-    if (S.ring && S.place && (!S.stroke || S.ring.kind === 'eraser')) {
-      const r = S.ring; g.lineWidth = 1; g.beginPath();
+    if (S.place && (S.print || (S.ring && (!S.stroke || S.ring.kind === 'eraser')))) {
+      const r = S.print || S.ring; g.lineWidth = 1; g.beginPath();
       if (r.kind === 'brush' || r.brush) {
         // (the tip's shape is the same from one move to the next as long as the brush, its width, the zoom and the pen's turn are)
         if (!ringTip || ringTip.brush !== r.brush || ringTip.size !== r.size || ringTip.turn !== r.turn || ringTip.s !== S.place.s) ringTip = { brush: r.brush, size: r.size, turn: r.turn, s: S.place.s, tips: tipRing(r.brush, Math.max(4 / S.place.s, r.size), r.turn) };

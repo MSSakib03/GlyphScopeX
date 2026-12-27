@@ -23,6 +23,7 @@ import { addExtrema, addInflections, setStartPoint, roundPoints, cleanUp, balanc
 import { loadPathOps, pathOpsReady, removeOverlapsIn, combineContours } from '../fontlab/engine/pathops';
 import { isLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
 import { autoSides } from '../fontlab/engine/autoSides';
+import { strokesOf } from '../fontlab/engine/live';
 import { contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
 import { joinShapes, removePoints, roundness, setKindOf, smoothCurves, splitBetween, tidyOutline } from './pointEdits';
 import { hasMasters, mastersOf, masterAsProject, masterProjects } from '../fontlab/engine/masters';
@@ -65,6 +66,9 @@ import { VIEW_AIDS, aidOn } from './viewAids';
 import { keepAuto } from '../fontlab/engine/versions';
 import { HANDS, pillOn, readHands } from './hands';
 import TouchTips from './TouchTips';
+import OneMessage from './OneMessage';
+import SideDock from './SideDock';
+import HeldHint from './HeldHint';
 import VersionsPanel from './VersionsPanel';
 import { showSide } from './sidePanel';
 import FontMapPanel from './FontMapPanel';
@@ -131,7 +135,7 @@ const keptView = () => { const v = getPref(VIEW_PREF, null); return v && typeof 
 const startView = () => {
   const v = keptView(); const [w, h] = typeof window === 'undefined' ? [1400, 900] : [window.innerWidth, window.innerHeight];
   return {
-    toolNames: v.toolNames, snap: v.snap ?? true, aids: readAids(v.aids), hands: readHands(v.hands), preview: v.preview ?? h >= 700, inspector: w >= 768 && (v.inspector ?? !(window.matchMedia?.('(hover: none) and (pointer: coarse)').matches && w < 1200)), map: v.map ?? !(w < 1200 && window.matchMedia?.('(hover: none) and (pointer: coarse)').matches), // on phones it slides over the page, so it starts closed
+    toolNames: v.toolNames, snap: v.snap ?? true, aids: readAids(v.aids), hands: readHands(v.hands), preview: v.preview ?? h >= 700, inspector: w >= 768 && (v.inspector ?? !(globalThis.matchMedia?.('(hover: none) and (pointer: coarse)').matches && w < 1200)), map: v.map ?? !(w < 1200 && window.matchMedia?.('(hover: none) and (pointer: coarse)').matches), // on phones it slides over the page, so it starts closed
     display: { fill: true, points: true, metrics: true, kerning: true, ...(v.display && typeof v.display === 'object' ? v.display : null) },
   };
 };
@@ -253,8 +257,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const inFront = currentOf(ui); const current = inFront !== null && inFront !== undefined && project.glyphs[inFront] && !project.glyphs[inFront].removed ? inFront : null;
   const tab = ui.tabs.find(t => t.id === ui.active) || ui.tabs[1];
   // the problems belong to the view they were opened over: they close when another tab is shown, where they would cover half of it
-  if (problemsAt === true) setProblemsOpen(tab.id); else if (problemsAt && problemsAt !== tab.id) setProblemsOpen(false);
-  const problemsOpen = !!problemsAt && (problemsAt === true || problemsAt === tab.id);
+  const problemsFor = tab.type === 'text' ? `${tab.id}:${current}` : tab.id; // (another letter in the same tab is another view)
+  if (problemsAt === true) setProblemsOpen(problemsFor); else if (problemsAt && problemsAt !== problemsFor) setProblemsOpen(false);
+  const problemsOpen = !!problemsAt && (problemsAt === true || problemsAt === problemsFor);
   const onFontTab = tab.type === 'font';
   // A pan or a zoom changes nothing but a tab's `view`: the commands, the menus and the panels beside the canvas are not made again for it
   const calm = useRef({ ui, tab });
@@ -282,7 +287,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   useEffect(() => {
     began.current = current !== null && docRef.current ? { gid: current, g: docRef.current.project.glyphs[current] } : null;
     const look = () => { const b = began.current; const now = b && docRef.current && docRef.current.seat === seat ? docRef.current.project.glyphs[b.gid] : null; if (!now || now.removed || now.name !== b.g?.name || (now.contours === b.g.contours && now.components === b.g.components)) return; began.current = { gid: b.gid, g: now }; apply((p) => keepAuto(p, b.gid, b.g), 'Kept a version', { record: false }); };
-    const t = setInterval(look, 600000); return () => { clearInterval(t); look(); };
+    // …and when the page is left: before the project is written, which happens at the same moment (useProjectDoc.js)
+    const away = () => { if (document.visibilityState === 'hidden') look(); };
+    const t = setInterval(look, 600000); document.addEventListener('visibilitychange', away); window.addEventListener('pagehide', look); return () => { clearInterval(t); document.removeEventListener('visibilitychange', away); window.removeEventListener('pagehide', look); look(); };
   }, [current, seat]); // eslint-disable-line react-hooks/exhaustive-deps
   const leftFrom = useRef(current);
   useEffect(() => {
@@ -428,7 +435,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   /** Take a drawing tool: it works on the canvas, so the glyph opens when another view is up. */
   const pickTool = (id) => {
     const group = TOOLS.find(t => t.id === id)?.group;
-    patchUi(u => ({ tool: id, lastTools: { ...(u.lastTools || {}), [group]: id } }));
+    patchUi(u => ({ tool: id, ...(u.tool !== id ? { toolBefore: u.tool } : {}), lastTools: { ...(u.lastTools || {}), [group]: id } }));
     if (tab.type !== 'text') openGlyph(startGid()); else pickMode('draw');
   };
   /** The text tab to go to from another page: the one used last. */
@@ -493,6 +500,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   };
   const drawing = tab.type === 'text' && (tab.mode || 'draw') === 'draw'; // points are on screen only here
   const keysOrAll = () => (drawing && pointSel.size ? pointSel : null);
+  const keyNow = useRef(null); const overlapAsked = useRef(null); const heardRun = useRef(null); // (heardRun: a command run by its id from a message, as the page is by then)
   const canvasDo = useRef(null); // what the canvas does for a command: { simplify, slide } (TextTab.jsx)
   const pickedContours = () => [...new Set([...pointSel].map(k => parseKey(k)[0]))];
   const withPathOps = async (fn) => {
@@ -696,7 +704,14 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'next-glyph', label: 'Next glyph', hint: 'In the order of Progress; a glyph that is not in it, in the order of the font', keys: ['.', 'Ctrl+]'], when: () => (current !== null ? true : noGlyph), run: () => stepTo(1) },
       { id: 'prev-glyph', label: 'Previous glyph', keys: [',', 'Ctrl+['], when: () => (current !== null ? true : noGlyph), run: () => stepTo(-1) },
       { id: 'remove-overlap', label: 'Remove overlap', keys: 'Ctrl+Shift+O', when: () => (targets().length ? true : noGlyph), run: () => {
-        const ids = targets();
+        const ids = targets(); const lives = ids.reduce((n, i) => n + strokesOf(project.glyphs[i]).length, 0);
+        // what would be lost, or many letters at once: said before, with the number. A second press within a few seconds goes on
+        const now = Date.now(); if ((lives > 1 || ids.length > 1) && !(overlapAsked.current?.key === ids.join() && now - overlapAsked.current.at < 8000)) {
+          overlapAsked.current = { key: ids.join(), at: now }; const again = () => { toast.dismiss('overlap-ask'); overlapAsked.current = { key: ids.join(), at: Date.now() }; heardRun.current?.('remove-overlap'); };
+          toast(<span className="flex items-center gap-3"><span>{ids.length > 1 ? `${plural(ids.length, 'letter')} will change` : 'The strokes become one outline'}{lives ? `; ${plural(lives, 'stroke')} can then no longer be bent or given another brush.` : '.'}</span><button type="button" data-overlap-go onClick={again} className="shrink-0 min-h-7 max-md:min-h-10 font-semibold text-brand-600 dark:text-brand-300 hover:underline">Remove overlap</button></span>, { id: 'overlap-ask', duration: 8000 });
+          return;
+        }
+        overlapAsked.current = null; toast.dismiss('overlap-ask');
         withPathOps(() => {
           // on the project as it is by then: one can have drawn on while the tools were loading
           let res = null; let was = null;
@@ -717,6 +732,12 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       } },
       { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (g ? true : noGlyph), run: () => apply((p) => { const cs = resolveContours(master && tab.type === 'text' ? masterAsProject(p, master) : p, current); return onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? setContoursOfLayer(x, sk.id, cs, { open: [] }) : addLayer(x, { kind: 'sketch', contours: cs }); }); }, 'Copied to the background') }, // (the first sketch layer is the background)
       { id: 'show-layers', label: 'Layers of this glyph', when: () => (g && tab.type === 'text' ? true : noGlyph), run: () => { showSide('layers'); patchUi({ inspector: true, full: false }); }, noRepeat: true },
+      { id: 'sketch-hand', label: hand?.kind === 'sketch' ? 'Draw in the font again' : 'Draw into a sketch', names: ['Sketch pencil'], hint: 'What you draw then stays a sketch, never in the font', checked: hand?.kind === 'sketch', when: () => (g && drawing ? true : noGlyph), run: () => {
+        if (hand?.kind === 'sketch') { const ink = layersOf(inView).filter(l => l.kind === 'ink' && !l.hide && !l.lock).pop(); if (ink) pickLayer(current, { ink: ink.id }); setPointSel(new Set()); return; }
+        const free = (x) => layersOf(x).filter(l => l.kind === 'sketch' && !l.hide && !l.lock).pop(); let id = free(inView)?.id;
+        if (!id) apply((p) => onGlyph(p, current, (x) => { const n = addLayer(x, { kind: 'sketch' }); id = free(n)?.id; return n; }), 'Added a sketch layer');
+        if (id) { pickLayer(current, { ink: id }); setPointSel(new Set()); }
+      }, noRepeat: true },
       { id: 'versions', label: 'Versions of this glyph…', hint: 'Keep the letter as it is under a name, compare, go back', when: () => (g && tab.type === 'text' ? true : noGlyph), run: () => { showSide('history'); patchUi({ inspector: true }); setTimeout(() => window.dispatchEvent(new CustomEvent('gsx:versions')), 60); }, noRepeat: true },
       { id: 'place-image', label: 'Place a picture to trace…', hint: 'A scan, photo or sketch behind the glyph (or drop or paste it)', when: () => (g ? true : noGlyph), run: () => openPictures([], current) },
       { id: 'import-drawing', label: 'Import SVG or PDF…', names: ['Drawing from Illustrator, Inkscape or Affinity', 'Paste SVG'], hint: 'Shapes drawn in another program, put into this letter', when: () => (g && !g.components?.length ? true : g ? 'This glyph is built of other letters' : noGlyph), run: () => setDialog('import-drawing') },
@@ -724,7 +745,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'pictures', label: 'Letters from pictures…', keys: 'Alt+U', hint: `Photos of letters drawn on paper, one in each; named ${pictureNameFor(project)} they find their glyphs`, run: () => openPictures([]) },
       { id: 'conjuncts', label: 'Build conjuncts from letters…', keys: 'Alt+J', hint: 'Both letters on screen: place, resize and cut them', when: () => (hasClusters ? true : 'No letters that join through a virama'), run: () => openConjunct(g?.meta?.conjunct?.text) },
       { id: 'trace-image', label: 'Trace the picture', hint: 'Its dark parts become contours', when: () => (pictureInHand(g, picPick)?.src ? true : 'Place a picture first'), run: () => tracePictureNow() },
-      { id: 'actions', label: 'Actions and effects…', keys: 'Ctrl+Shift+A', hint: 'Bolder, lighter, slant, round corners, stroke… on many glyphs at once', run: () => setDialog('actions') },
+      { id: 'actions', label: 'Actions and effects…', keys: 'Ctrl+Alt+A', hint: 'Bolder, lighter, slant, round corners, stroke… on many glyphs at once', run: () => setDialog('actions') },
       { id: 'script', label: 'Run a script…', keys: 'Ctrl+Alt+J', hint: 'JavaScript over the whole font, one undo step', run: () => { sayMain(); setDialog('script'); } },
       { id: 'generate', label: 'Generate small caps and figures…', hint: 'Scaled copies that keep the stem weight', when: () => (capsScript ? true : 'For Latin, Greek and Cyrillic fonts'), run: () => { sayMain(); setDialog('generate'); } },
       { id: 'trace-sheet', label: 'Trace a sheet of letters…', hint: 'A scan of many letters: each becomes its glyph', run: () => { sayMain(); setDialog('trace-sheet'); } },
@@ -743,7 +764,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'crossings', label: 'Add points where contours cross', when: needContour, run: () => editContours(cs => addIntersections(cs), 'Added points at crossings', { moved: true, none: 'No contours cross.' }) },
       { id: 'cleanup', label: 'Remove needless points', hint: 'Simplify', when: needContour, run: () => editContours(cs => cleanUp(cs), 'Removed needless points', { moved: true, none: 'Every point is needed.' }) },
       { id: 'simplify', label: 'Simplify…', hint: 'Fewer points, with the count as you go', when: needContour, run: () => { if (canvasDo.current?.simplify() === false) toast('Nothing to simplify here.', { id: 'cmd-why' }); }, noRepeat: true },
-      { id: 'tidy', label: 'Tidy the curves', hint: 'Needless points go, nearly level handles are made level, extremes get points', when: needContour, run: () => { let res = null; editContours(cs => { res = tidyOutline(cs, keysOrAll(), { tolerance: Math.max(1, project.upm / 700), set: pickSet(shown.glyphs[current]) }); return res.contours; }, 'Tidied the curves', { moved: true, none: 'The curves are tidy already.' }); if (res && res.before !== res.after) toast.success(`${res.before} → ${res.after} points`, { id: 'tidied' }); } },
+      { id: 'tidy', label: 'Tidy the curves', hint: 'Needless points go, nearly level handles are made level, extremes get points', when: needContour, run: () => { let res = null; editContours(cs => { res = tidyOutline(cs, keysOrAll(), { tolerance: Math.max(1, project.upm / 700), set: pickSet(shown.glyphs[current]) }); if (res.contours !== cs) canvasDo.current?.flash?.(cs); return res.contours; }, 'Tidied the curves', { moved: true, none: 'The curves are tidy already.' }); if (res && (res.before !== res.after || res.moved)) toast.success([`${res.before} → ${res.after} points`, res.removed ? `${res.removed} taken away` : '', res.added ? `${res.added} added at extremes` : '', res.moved ? `${res.moved} set level or upright` : ''].filter(Boolean).join(', '), { id: 'tidied' }); } },
       { id: 'harmonize', label: 'Harmonise curves', names: ['Harmonize', 'Smooth the curves'], hint: 'Handles set so that the curve bends evenly through its smooth points', when: needContour, run: () => editContours(cs => smoothCurves(cs, keysOrAll(), { most: Math.max(4, project.upm / 100), set: pickSet(shown.glyphs[current]) }).contours, 'Harmonised the curves', { none: 'The curves are even already.' }) },
       { id: 'rounder', label: 'Rounder curves', hint: 'A step towards a circle’s arc', when: needContour, run: () => editContours(cs => roundness(cs, keysOrAll(), -1, { set: pickSet(shown.glyphs[current]) }).contours, 'Made the curves rounder', { none: 'No curve here can be made rounder.' }) },
       { id: 'squarer', label: 'Squarer curves', hint: 'A step towards the corner the handles point at', when: needContour, run: () => editContours(cs => roundness(cs, keysOrAll(), 1, { set: pickSet(shown.glyphs[current]) }).contours, 'Made the curves squarer', { none: 'No curve here can be made squarer.' }) },
@@ -766,6 +787,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         run: () => { const pick = pickedContours().sort((a, b) => a - b); withPathOps(() => editContours(cs => combineContours(cs, pick, op) || cs, tr(did), { moved: true })); },
       })),
       { heading: 'Tools' },
+      { id: 'tool-before', label: 'Previous tool', names: ['Last tool', 'Back to the tool before'], keys: '`', hint: 'The tool you had in hand before this one; again to change back', when: () => (ui.toolBefore ? true : 'No other tool was in hand yet'), run: () => pickTool(ui.toolBefore), noRepeat: true },
       ...TOOLS.map(t => ({ id: `tool-${t.id}`, label: t.label, names: [t.name], keys: t.keys, checked: ui.tool === t.id, run: () => pickTool(t.id), noRepeat: true })),
     ]);
     add('metrics', [
@@ -862,6 +884,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const runnable = commands.filter(c => !c.sep && !c.heading);
   const menuItems = useMemo(() => Object.fromEntries(MENUS.map(m => [m.id, commands.filter(c => c.menu === m.id && !c.unlisted)])), [commands]);
   const run = useCallback((c) => { c.run(ctx); if (!c.noRepeat) setLastId(c.id); }, [ctx]);
+  useEffect(() => { heardRun.current = (id) => { const c = commands.find(x => x.id === id); if (c) run(c); }; });
 
   // a tool's key held down lends the tool: letting go brings the last one back (a tap keeps it)
   const lent = useRef(null);
@@ -908,9 +931,14 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       if (ok === true) run(c);
       else if (typeof ok === 'string') toast(ok, { id: 'cmd-why' });
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    keyNow.current = onKey;
   });
+  // One listener for as long as the Studio is open: put on again at every drawing, it was missing for the key during which the page
+  // was drawn (Ctrl+A then chose the text of the page). Each key puts it behind the canvas's own, which has the first word
+  useEffect(() => {
+    const own = (e) => keyNow.current?.(e); const last = () => { window.removeEventListener('keydown', own); window.addEventListener('keydown', own); };
+    window.addEventListener('keydown', last, true); return () => { window.removeEventListener('keydown', last, true); window.removeEventListener('keydown', own); };
+  }, []);
 
   // ---------------------------------------------------------------------------
   // Layout
@@ -1040,6 +1068,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sr-only" role="status">{said}</div>
       <TouchTips />
+      <OneMessage on={tiny && tab.type === 'text' && (tab.mode || 'draw') === 'draw'} />
       {/* title bar */}
       <div className="touch-40 flex flex-wrap items-center gap-x-1 max-sm:gap-x-0 px-1.5 py-1 min-h-10 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <IconBtn icon={House} name="Home" label="All projects" onClick={onHome} />
@@ -1103,7 +1132,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           {tab.type === 'text' && <FollowNote project={project} current={current} />}
           {tab.type === 'text' && <LikeHint project={shown} apply={applyShown} current={current} />}
           {tab.type === 'text' && <RefCard project={project} apply={apply} current={current} />}
-          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && !problemsOpen && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? shown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
+          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && (!problemsOpen || (!phone && ui.inspector && ['font', 'text'].includes(tab.type))) && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? shown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
             fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} />}
         </div>
         {ui.help && <HelpPanel project={project} current={current} page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
@@ -1125,9 +1154,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         )}
       </div>
 
-      {/* problems drawer */}
-      {problemsOpen && (
-        <div role="region" aria-label="Problems" className="h-[30vh] min-h-[200px] shrink-0 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex flex-col">
+      {/* the problems: over the panel at the right, so the letter or the glyphs stay in sight; without one, a drawer at the foot */}
+      {problemsOpen && <SideDock>{(beside) => (
+        <div role="region" aria-label="Problems" data-problems={beside ? 'side' : 'foot'} className={cn('bg-white dark:bg-gray-900 flex flex-col', beside ? 'flex-1 min-h-0' : 'h-[30vh] min-h-[200px] shrink-0 border-t border-gray-200 dark:border-gray-800')}>
           <div className="flex items-center gap-2 px-3 h-9 border-b border-gray-100 dark:border-gray-800">
             <AlertTriangle size={14} className="text-amber-700 dark:text-amber-400" /><span className="text-xs font-semibold text-gray-800 dark:text-gray-100">Problems</span>
             <div className="flex-1" /><IconBtn icon={X} label="Close" onClick={() => setProblemsOpen(false)} className="w-7 h-7" size={14} />
@@ -1138,7 +1167,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
             </Suspense>
           </div>
         </div>
-      )}
+      )}</SideDock>}
 
       {/* status bar */}
       {strip1 && <PhoneWords project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
@@ -1151,6 +1180,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         {pointSel.size > 0 && tab.type === 'text' && <span>{plural(pointSel.size, 'point')} selected</span>}
         {onFontTab && gridSel.size > 1 && <span>{plural(gridSel.size, 'glyph')} selected</span>}
         <span className="flex-1" />
+        {drawing && deskBar && <HeldHint tool={ui.tool} />}
         {tab.type === 'text' && <Coords at={coords} />}
         {masterInfo.masters.length > 0 && (
           <select value={master || ''} onChange={(e) => patchUi({ master: e.target.value || null })} aria-label="Master shown in text tabs" title="The master you draw in text tabs"

@@ -3,8 +3,9 @@
 // should be, from its ink and its script, so the letter can be set at once and set better as more
 // letters exist:
 //
-//   a letter of a script with a headline (Bangla, Devanagari, Gurmukhi) keeps 0 on each side where its
-//     headline reaches the edge of its ink: there it must join the letters beside it. That is the rule
+//   a letter of a script with a headline (Bangla, Devanagari, Gurmukhi) joins the letters beside it on each side its
+//     headline runs out to: 0 where a ruled bar ends at the edge of the ink, a little under 0 where a pen cut the bar's end
+//     aslant or the letter reaches past it below (`headlineEnds`), so that the bars meet without a slit. That is the rule
 //     of pictureFit.js `letterSides`; here it is asked of each side by itself, since খ, গ, প and others
 //     leave one side of the headline open;
 //   every other side is measured as the ";" key measures it (autoSides.js `autoSides`): against the
@@ -29,7 +30,7 @@ import { inkSpans } from './stems';
 import { scriptOf } from './scripts';
 import { profileOf } from './scriptProfiles';
 
-const r = Math.round;
+const r = Math.round; const under = (v) => (v > 0 ? -v : 0);
 const letterish = (cp) => cp !== undefined && /[\p{L}\p{N}]/u.test(String.fromCodePoint(cp));
 /** The least white a measured side gets, as a share of the em: no proposal makes a side negative. */
 export const LEAST_SIDE = 0.01;
@@ -72,6 +73,40 @@ export const headlineSides = (p, gid) => {
   return seen ? { left, right } : null;
 };
 
+const endsOf = new WeakMap(); // an outline → what was measured of it, with the headline it was measured against
+/**
+ * How far the bar of a lined letter lies in from the edges of its ink, and whether it joins there.
+ * @returns {null | { left: { in: number, joins: boolean, unsure: boolean }, right: … }}  in: units from the edge of the ink to
+ *   where the bar is whole at (nearly) every height of it, so 0 for a ruled bar at the edge; unsure: it stops short of the side by
+ *   more than a pen's end and less than an open letter's
+ */
+export const headlineEnds = (p, gid) => {
+  const cs = p.glyphs[gid]?.contours; if (!cs?.length || (!LINED.has(scriptOf(p.glyphs[gid].unicodes?.[0] ?? 0)) && !metaOf(p.glyphs[gid]).conjunct)) return null;
+  const band = headlineBand(p); const key = `${band?.lo}|${band?.hi}|${sourceOf(p).settings?.headline}|${p.upm}`; const had = endsOf.get(cs); if (had && had.key === key && had.at === inkBounds(p, gid)?.xMin) return had.out;
+  const out = measureEnds(p, gid); endsOf.set(cs, { key, at: inkBounds(p, gid)?.xMin, out }); return out;
+};
+const measureEnds = (p, gid) => {
+  const touch = headlineSides(p, gid); if (!touch) return null; const g = p.glyphs[gid]; const b = inkBounds(p, gid); const wide = b.xMax - b.xMin;
+  const band = headlineBand(p); const set = sourceOf(p).settings?.headline; const thick = band?.thick || Math.max(8, p.upm * 0.05); const slack = band ? thick / 2 : p.upm * 0.07;
+  const hi = band ? band.hi : set || b.yMax; const lo = band ? band.lo : set ? set - thick : b.yMax - thick * 2; const from = Math.max(b.yMin, lo - slack); const to = Math.min(b.yMax, hi + slack);
+  const least = Math.max(thick * 1.5, wide * 0.18); const step = Math.max(1, p.upm / 400); const bar = [];
+  for (let y = from + step / 2; y < to; y += step) {
+    // (the longest run that is wider than the ink is tall there: a bowl's top is short, a stem is tall)
+    const run = inkSpans(g.contours, 'x', y).filter(s => s[1] - s[0] >= least).sort((s, t) => (t[1] - t[0]) - (s[1] - s[0]))[0]; if (!run) continue;
+    const flat = run[1] - run[0] >= wide * 0.8 || [0.25, 0.5, 0.75].filter((k) => { const up = inkSpans(g.contours, 'y', run[0] + (run[1] - run[0]) * k).find(s => s[0] <= y && s[1] >= y); return up && up[1] - up[0] < (run[1] - run[0]) * 0.6; }).length >= 2; if (flat) bar.push(run);
+  }
+  if (!bar.length) return { left: { in: 0, joins: touch.left, unsure: false }, right: { in: 0, joins: touch.right, unsure: false } };
+  // the outermost shreds of the bar, at its very top and foot, are left out: a corner of the pen, not the bar
+  const cut = Math.floor(bar.length * 0.08); const body = bar.slice(cut, bar.length - cut); const whole = Math.max(...body.map(s => s[1] - s[0])); const real = body.filter(s => s[1] - s[0] >= whole * 0.6);
+  const sign = /\p{Mc}/u.test(String.fromCodePoint(g.unicodes?.[0] ?? 0x20)); // (a vowel sign's arch or hook reaches over the letter beside it on purpose)
+  const say = (edge, at) => {
+    const past = edge === 'left' ? Math.min(...real.map(s => s[0])) - b.xMin : b.xMax - Math.max(...real.map(s => s[1])); const inner = edge === 'left' ? Math.max(...real.map(s => s[0])) - b.xMin : b.xMax - Math.min(...real.map(s => s[1]));
+    const pen = Math.max(thick * 1.3, p.upm * 0.045); const joins = at || (!sign && past <= Math.min(wide * 0.2, p.upm * 0.13)); // (a hook or a foot reaches past the bar's end: the bar still goes on to the next letter)
+    return { in: joins ? Math.ceil(past + Math.min(inner - past, pen)) : 0, joins, unsure: !joins && !sign && past < wide * 0.33 };
+  };
+  return { left: say('left', touch.left), right: say('right', touch.right) };
+};
+
 /** A curve wants about two thirds of the white a stem wants: near its edge it is thin, and the corners above and below give white of their own. */
 export const ROUND_SHARE = 2 / 3;
 /**
@@ -104,20 +139,21 @@ export const proposeSides = (p, gid) => {
     // meet, so that it comes to stand by its consonant and not where the pale sign stood. An arch keeps its reach. It is
     // measured once a letter is there.
     if (cp === undefined || g.advance <= 0 || !/\p{Mc}/u.test(String.fromCodePoint(cp))) return null;
-    const e = sideEdges(p, gid, spacingZone(p)); const white = r(p.upm * 0.06); const head = headlineSides(p, gid); const lsb = head?.left ? 0 : r(white - (e.left - b.xMin)); const rsb = head?.right ? 0 : r(white - (b.xMax - e.right));
+    const e = sideEdges(p, gid, spacingZone(p)); const white = r(p.upm * 0.06); const ends = headlineEnds(p, gid); const head = ends && { left: ends.left.joins, right: ends.right.joins }; const lsb = head?.left ? under(ends.left.in) : r(white - (e.left - b.xMin)); const rsb = head?.right ? under(ends.right.in) : r(white - (b.xMax - e.right));
     return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why: { left: head?.left ? 'headline' : 'usual', right: head?.right ? 'headline' : 'usual' }, ref, settled: !!(head?.left && head?.right) };
   }
   const least = r(p.upm * LEAST_SIDE);
   const usual = letterSides(p, cp) || (LINED.has(scriptOf(cp ?? 0)) ? r(p.upm * 0.06) : 0);
-  const head = headlineSides(p, gid); const why = {}; let curved = false; const side = (key, at) => {
-    if (head?.[at]) { why[at] = 'headline'; return 0; }
+  const head = headlineEnds(p, gid); const why = {}; const unsure = []; let curved = false; const side = (key, at) => {
+    if (head?.[at].joins) { why[at] = 'headline'; return under(head[at].in); }
+    if (head?.[at].unsure) unsure.push(at);
     // (what was measured never gives a negative side: an open shape such as L, T or V keeps a little white of its own)
     if (shape) { why[at] = 'shape'; return Math.max(least, shape[key]); }
     // (a script with a headline has no white of its own in `letterSides`: an open side gets the white other scripts use)
     why[at] = 'usual'; if (head) return usual; const white = letterSides(p, cp); if (!white || !letterish(cp) || isStraightSide(p, gid, key === 'lsb' ? 'l' : 'r')) return white; curved = true; return r(white * ROUND_SHARE);
   };
   const lsb = side('lsb', 'left'); const rsb = side('rsb', 'right');
-  return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why, ref, settled: why.left !== 'usual' && why.right !== 'usual', ...(curved && { curved }) };
+  return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why, ref, settled: why.left !== 'usual' && why.right !== 'usual', ...(curved && { curved }), ...(unsure.length && { unsure }) };
 };
 
 /**
@@ -165,12 +201,14 @@ const charOfGlyph = (p, g) => (g?.unicodes?.length ? String.fromCodePoint(g.unic
 export const sidesSaid = (p, gid, proposal) => {
   if (!proposal) return '';
   const { why, ref } = proposal; const refChar = ref >= 0 && ref !== gid ? charOfGlyph(p, p.glyphs[ref]) : '';
-  const how = why.left === 'headline' && why.right === 'headline' ? '0 where the headline joins the next letter'
-    : why.left === 'headline' || why.right === 'headline' ? `0 where the headline joins, the open side ${why.left === 'shape' || why.right === 'shape' ? `measured against ${refChar}` : 'with the usual white'}`
+  const met = proposal.lsb < 0 || proposal.rsb < 0; // (the ends of the bar overlap)
+  const how = why.left === 'headline' && why.right === 'headline' ? (met ? 'the headline meets the next letter’s' : '0 where the headline joins the next letter')
+    : why.left === 'headline' || why.right === 'headline' ? `${met ? 'the headline meets the next letter’s' : '0 where the headline joins'}, the open side ${why.left === 'shape' || why.right === 'shape' ? `measured against ${refChar}` : 'with the usual white'}`
       : why.left === 'shape' ? `measured against ${refChar}`
         : `the usual white${proposal.curved ? ', two thirds of it beside a curve' : ''}, until there is a letter to measure against`;
   const again = proposal.again ? `. ${proposal.again} earlier ${proposal.again === 1 ? 'letter is' : 'letters are'} spaced against it now` : '';
-  return `Sides set: ${proposal.lsb} · ${proposal.rsb}, ${how}${again}`;
+  const short = proposal.unsure ? `. The headline stops short of the ${proposal.unsure.join(' and the ')} side: draw it out, or it stays open there` : '';
+  return `Sides set: ${proposal.lsb} · ${proposal.rsb}, ${how}${short}${again}`;
 };
 
 /**
@@ -192,10 +230,19 @@ export const sidesState = (p, gid) => {
   // (the two glyphs every new font comes with are nobody's letters)
   if (g.name === '.notdef' || cp === 0x25CC) return { state: 'made', lsb, rsb, negative: false, note: '' };
   const by = metaOf(g).sidesBy; const state = linked(g) ? 'linked' : by === 'hand' ? 'hand' : by === 'proposal' ? 'proposed' : keepsSquare(g) ? 'square' : 'model';
-  const negative = lsb < 0 || rsb < 0;
+  // under a headline a side goes below 0 by as much as the bar's end is cut or the letter reaches past it: that is how it joins
+  const ends = headlineEnds(p, gid); const low = (v, e) => v < 0 && !(e?.joins && -v <= e.in + (e.in ? Math.max(3, p.upm * 0.006) : 1));
+  const negative = low(lsb, ends?.left) || low(rsb, ends?.right);
+  // the bars of two letters do not meet: a slit, or a side that is open though the headline nearly reaches it
+  const slit = (v, e) => !!e && (e.joins ? v > -e.in + Math.max(3, p.upm * 0.006) : e.unsure); const open = ends && state !== 'linked' ? ['left', 'right'].filter((k, i) => slit(i ? rsb : lsb, ends[k])) : [];
   const note = state === 'model' ? `Sides not set yet (${lsb} · ${rsb}): they are what the pale letter left${negative ? ', and the ink reaches out of its width' : ''}`
-    : negative && state !== 'linked' ? `A side is below 0 (${lsb} · ${rsb}): the ink reaches out of its width` : '';
-  return { state, lsb, rsb, negative, note };
+    : negative && state !== 'linked' ? `A side is below 0 (${lsb} · ${rsb}): the ink reaches out of its width`
+      : open.length ? `The headline is open at the ${open.join(' and the ')}: a slit of white stands between this letter and the next` : '';
+  return { state, lsb, rsb, negative, note, ...(open.length && !negative && state !== 'model' && { open }) };
 };
+/** The letters whose headline does not meet the next one's: [{ gid, open }]. */
+export const openHeadlines = (p) => p.glyphs.flatMap((g, gid) => { if (g.removed || !g.contours?.length || !headlineEnds(p, gid)) return []; const s = sidesState(p, gid); return s.open ? [{ gid, open: s.open }] : []; });
+/** The project with those sides set so that the bars meet; a side the headline does not reach stays as it is. */
+export const closeHeadlines = (p, gids) => gids.reduce((q, gid) => { const e = headlineEnds(q, gid); const b = inkBounds(q, gid); if (!e || !b) return q; const g = q.glyphs[gid]; return setSpacing(q, gid, { lsb: e.left.joins ? -e.left.in : r(b.xMin), rsb: e.right.joins ? -e.right.in : r(g.advance - b.xMax) }); }, p);
 /** The drawn glyphs whose sides nobody set, or that have a negative side: [{ gid, ...sidesState }], for a list of things to look at. */
 export const sidesToCheck = (p, gids = p.glyphs.map((_, i) => i)) => gids.map(gid => ({ gid, ...sidesState(p, gid) })).filter(x => x.note);

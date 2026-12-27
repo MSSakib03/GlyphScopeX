@@ -11,6 +11,7 @@ import * as opentype from 'opentype.js';
 import { fileOf, keepFile, writeMs } from '../fontlab/labUtils';
 import { afterGesture } from '../fontlab/gesture';
 import { openProject, compileProject, familyName, styleName, newProjectId } from '../fontlab/engine/project';
+import { packSteps, unpackSteps } from './keptSteps';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
@@ -134,7 +135,7 @@ export default function useProjectDoc() {
       const began = performance.now(); const file = fileOf(d.project);
       const bytes = file || compileProject(d.project, { forStorage: true });
       S.tookMs = file ? writeMs(d.project) : performance.now() - began;
-      let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, ...(d.rescuedFrom && { rescuedFrom: d.rescuedFrom }), bytes, original: d.original, glyphCount: d.project.glyphs.filter(g => !g.removed).length };
+      let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, ...(d.rescuedFrom && { rescuedFrom: d.rescuedFrom }), bytes, original: d.original, steps: packSteps(d), glyphCount: d.project.glyphs.filter(g => !g.removed).length };
       let meta;
       try { meta = await saveProject(rec, { base: d.base || 0 }); } catch (err) {
         if (err?.code !== 'clash') throw err;
@@ -289,7 +290,7 @@ export default function useProjectDoc() {
         return d;
       }
       const project = { ...read, id: rec.id };
-      const d = { id: rec.id, ...(rec.rescuedFrom && { key: rec.rescuedFrom, rescuedFrom: rec.rescuedFrom }), name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, base: rec.updatedAt, original: rec.original || null, project, past: [], future: [] };
+      const d = { id: rec.id, ...(rec.rescuedFrom && { key: rec.rescuedFrom, rescuedFrom: rec.rescuedFrom }), name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, base: rec.updatedAt, original: rec.original || null, project, past: unpackSteps(project, rec.steps), future: [] };
       begin(d, true); if (rec.bytes === rec.original) keepFile(docRef.current.project, rec.original); // kept as the file it came from (one object in the record)
       tellLosses(project);
       return d;

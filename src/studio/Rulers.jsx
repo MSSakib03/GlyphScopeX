@@ -49,7 +49,7 @@ const Mark = ({ cursor, across }) => {
 };
 
 const still = { get: () => null, subscribe: () => () => {} };
-const Rulers = ({ view: drawn, moving = still, size, at, cursor, onGuide }) => {
+const Rulers = ({ view: drawn, moving = still, size, at, cursor, chosen = null, onGuide }) => {
   const t = useT(); const view = useLive(moving) || drawn; // (while the page is carried along only the rulers are drawn again)
   const [drag, setDrag] = useState(null); // { axis: 'x'|'y', px }
   const { s, ox, oy } = view;
@@ -79,12 +79,14 @@ const Rulers = ({ view: drawn, moving = still, size, at, cursor, onGuide }) => {
       <svg width={size.w} height={RULER} className={`${bar} top-0 left-0 border-b cursor-s-resize`} style={{ touchAction: 'none' }}
         onPointerDown={start('y')} onPointerMove={move} onPointerUp={end} onPointerCancel={() => setDrag(null)} aria-label={t('Ruler: drag down for a guide')}>
         <title>{t('Ruler: drag down for a guide')}</title>
+        {chosen && <rect data-ruler-shade x={ox + (zx + chosen.xMin) * s} width={Math.max(1, (chosen.xMax - chosen.xMin) * s)} y={0} height={RULER} className="fill-brand-500/20 dark:fill-brand-400/30" />}
         <Ticks horizontal length={size.w} s={s} origin={ox} zero={zx} />
         <Mark cursor={cursor} across />
       </svg>
       <svg width={RULER} height={size.h} className={`${bar} top-0 left-0 border-r cursor-e-resize`} style={{ touchAction: 'none' }}
         onPointerDown={start('x')} onPointerMove={move} onPointerUp={end} onPointerCancel={() => setDrag(null)} aria-label={t('Ruler: drag right for a guide')}>
         <title>{t('Ruler: drag right for a guide')}</title>
+        {chosen && <rect data-ruler-shade y={oy - (zy + chosen.yMax) * s} height={Math.max(1, (chosen.yMax - chosen.yMin) * s)} x={0} width={RULER} className="fill-brand-500/20 dark:fill-brand-400/30" />}
         <Ticks length={size.h} s={s} origin={oy} zero={zy} />
         <Mark cursor={cursor} />
       </svg>

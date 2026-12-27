@@ -272,3 +272,13 @@ export const settled = (was, next, { even = false, neat = false, upm = 1000 } = 
   if (even) out = smoothCurves(out, null, { most: Math.max(8, upm / 25), set }).contours;
   return out.every(c => c.length > 2 || was.some(o => o === c)) ? out : next;
 };
+
+/** A handle set exactly level or upright, whichever it is nearer to, its length kept; across a smooth point the other handle turns with it. @returns {contours | null} null when it is so already */
+export const squareHandle = (contours, key) => {
+  const [ci, pi] = key.split(':').map(Number); const c = contours[ci]; if (!c || !cubicOnly(c) || c[pi]?.on !== false) return null; const n = c.length;
+  const out = c[(pi + 1) % n].on ? -1 : 1; const k = (pi - out + n) % n; const base = c[c[k]?.on ? k : (pi + 1) % n]; const at = c[k]?.on ? k : (pi + 1) % n; const dx = c[pi].x - base.x; const dy = c[pi].y - base.y; const L = Math.hypot(dx, dy); if (L < 1) return null;
+  const flat = Math.abs(dx) >= Math.abs(dy); const dir = flat ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) }; const put = (p, d, l) => ({ ...p, x: Math.round(base.x + d.x * l), y: Math.round(base.y + d.y * l) });
+  const next = c.slice(); next[pi] = put(c[pi], dir, L); const other = (2 * at - pi + 2 * n) % n; const o = c[other];
+  if (base.smooth && o && !o.on) next[other] = put(o, { x: -dir.x, y: -dir.y }, Math.hypot(o.x - base.x, o.y - base.y));
+  return next.every((p, i) => p.x === c[i].x && p.y === c[i].y) ? null : contours.map((x, i) => (i === ci ? next : x));
+};

@@ -10,10 +10,14 @@ import { matches } from '../editor/glyphSearch';
 import { useT } from '../fontlab/i18n';
 import { scriptOf } from './glyphSets';
 import { needsDrawing } from '../fontlab/engine/drawn';
-import { examplesOf } from './glyphWords';
 import { countDrawn, drawnState, drawnText } from '../fontlab/engine/counts';
 import { GlyphThumb } from './FontTab';
 import { fieldCls } from './styles';
+import { controlLetters } from '../fontlab/engine/scriptProfiles';
+import { mainScriptOf } from '../fontlab/engine/scripts';
+
+/** What can be typed in the search, as a letter of this font: { a, u }. */
+const askFor = (p) => { const a = controlLetters(mainScriptOf(p)).find(c => p.glyphs.some(g => g.unicodes?.includes(c.codePointAt(0)))) || 'a'; return { a, u: `U+${a.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` }; };
 import { IconBtn } from './ui';
 
 const COLS = 4; const ROW = 66;
@@ -24,7 +28,7 @@ const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen,
   const t = useT();
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all'); // all | empty | drawn | made | conjunct | script name
-  const eg = useMemo(() => examplesOf(project), [project]); const [over, setOver] = useState(null); const [menu, setMenu] = useState(null); // the menu of a cell: { gid, x, y }
+  const [over, setOver] = useState(null); const [menu, setMenu] = useState(null); // the menu of a cell: { gid, x, y }
   useEffect(() => { if (!menu) return undefined; const away = () => setMenu(null); const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setMenu(null); } }; window.addEventListener('pointerdown', away); window.addEventListener('keydown', esc, true); return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', esc, true); }; }, [menu]);
   const frame = useMemo(() => verticalFrame(project), [project]);
   const scripts = useMemo(() => [...new Set(project.glyphs.filter(g => !g.removed && g.unicodes.length).map(scriptOf))].filter(s => !['Common', 'No character', 'Shared marks'].includes(s)), [project]);
@@ -68,7 +72,7 @@ const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen,
       <div className="px-2 pb-2 space-y-1.5">
         <div className="relative">
           <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search: {a}, {b}', { a: eg.pair[0], b: hex(eg.pair[0].codePointAt(0)) })} aria-label={t('Search glyphs')} className={cn(fieldCls, 'pl-7 pr-6 py-1')} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search: {a}, {u}', askFor(project))} aria-label={t('Search glyphs')} className={cn(fieldCls, 'pl-7 pr-6 py-1')} />
           {q && <button type="button" onClick={() => setQ('')} aria-label={t('Clear the search')} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400"><X size={12} /></button>}
         </div>
         <select value={show} onChange={(e) => setShow(e.target.value)} aria-label={t('Show')} className={cn(fieldCls, 'py-1')}>
