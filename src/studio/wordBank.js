@@ -49,6 +49,9 @@ const hasBank = (script) => !!BANK[script] || textWords(script).words.length > 0
 export const bankOf = (script, lang = null) => { const key = `${script} ${lang || ''}`; if (!lists.has(key)) { const own = textWords(script, lang).words; const all = [...new Set([...own, ...(BANK[script] || '').split(/\s+/)].filter(Boolean))]; lists.set(key, all.length ? all : [...new Set((SCRIPT_BY_ID[script]?.sample || '').split(/\s+/).filter(Boolean))]); } return lists.get(key); };
 const INVISIBLE = /[\u200B-\u200F\u2060]|\u094D|\u09CD/; // the sign that joins a conjunct is seldom drawn, and is not seen in it
 
+const LEAD = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'; const VOWEL = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'; const TAIL = ['', ...'ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ'];
+/** The jamo a syllable is built from. */
+const jamoOf = (c) => { const n = c.codePointAt(0) - 0xAC00; return n < 0 || n > 11171 ? c : LEAD[Math.floor(n / 588)] + VOWEL[Math.floor((n % 588) / 28)] + TAIL[n % 28]; };
 const drawnChars = new WeakMap();
 /** The characters that are drawn, as a set. */
 const drawnIn = (p) => { if (!drawnChars.has(p.glyphs)) drawnChars.set(p.glyphs, new Set(p.glyphs.flatMap(g => (g.unicodes.length && hasInk(p, g) ? g.unicodes.map(c => String.fromCodePoint(c)) : [])))); return drawnChars.get(p.glyphs); };
@@ -62,7 +65,9 @@ export const lacksIn = (p, word, besides = '') => { const has = drawnIn(p); retu
 export const wordsHolding = (p, ch, { most = 6 } = {}) => {
   const out = { start: [], middle: [], end: [] }; const cp = ch?.codePointAt(0); if (cp === undefined) return out;
   const own = scriptOf(cp); const words = [...bankOf(hasBank(own) ? own : sampleFor(p).script, langIn(p, own)), ...(hasBank(own) ? [] : sampleFor(p).words)];
-  words.forEach((w) => { const cs = [...w]; const at = cs.flatMap((c, i) => (c === ch ? [i] : [])); if (!at.length || cs.length < 2) return; if (at[0] === 0) out.start.push(w); else if (at[at.length - 1] === cs.length - 1) out.end.push(w); else out.middle.push(w); });
+  // (Korean words are written in syllables: a jamo is looked for inside them)
+  const inside = own === 'Hang' && cp < 0xAC00 ? (c) => jamoOf(c).includes(ch) : (c) => c === ch;
+  words.forEach((w) => { const cs = [...w]; const at = cs.flatMap((c, i) => (inside(c) ? [i] : [])); if (!at.length || cs.length < 2) return; if (at[0] === 0) out.start.push(w); else if (at[at.length - 1] === cs.length - 1) out.end.push(w); else out.middle.push(w); });
   const rank = new Map(words.map((w, i) => [w, lacksIn(p, w, ch) * 1000 + [...w].length * 10 + i / words.length]));
   Object.keys(out).forEach((k) => { out[k] = [...new Set(out[k])].sort((a, b) => rank.get(a) - rank.get(b)).slice(0, most); });
   return out;

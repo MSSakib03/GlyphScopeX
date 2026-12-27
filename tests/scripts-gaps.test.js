@@ -12,6 +12,7 @@ import { LANGUAGE_NOTES, familiesOfLetters, spacingRule, textLine, textWords } f
 import { profileOf } from '../src/fontlab/engine/scriptProfiles.js';
 import { scriptOf } from '../src/fontlab/engine/scripts.js';
 import { langOf, regionOf } from '../src/fontlab/engine/fontTypes.js';
+import { isVerticalFont } from '../src/fontlab/engine/vertical.js';
 import { exactBounds } from '../src/fontlab/engine/outline.js';
 import { drawGroups } from '../src/studio/drawingOrder.js';
 import { LANGUAGES, largerSet, targetSet } from '../src/studio/glyphSets.js';
@@ -35,6 +36,11 @@ describe('every script of the list', () => {
 });
 describe('words follow the language', () => {
   it('Urdu, Persian, Assamese and traditional Chinese read their own words', async () => { const p = async (ch, set) => font([ch.codePointAt(0)], { settings: { scripts: [scriptOf(ch.codePointAt(0))] }, targets: { sets: [set] } }); const ur = await p('ٹ', 'lang:ur'); expect(sampleFor(ur).line).toContain('اچھا'); expect(wordsHolding(ur, 'ٹ').start.concat(wordsHolding(ur, 'ٹ').middle)).toContain('ٹوپی'); const as = await p('ৰ', 'lang:as'); expect(sampleFor(as).line).toContain('ৰ'); expect(sampleFor(as).unsure).toBe(true); expect(sampleFor(await p('ক', 'lang:bn')).line).toContain('বাংলা'); expect(textWords('Hani', 'zh-Hant').words).toContain('中國'); expect(textWords('Hani', 'zh').words).toContain('中国'); expect(textWords('Mong').unsure).toBe(true); });
+});
+describe('figures and vertical lines', () => {
+  it('a language that writes its own figures begins with them', () => { const has = (id, from) => { const c = new Set(targetSet(id).cps); return Array.from({ length: 10 }, (_, i) => c.has(from + i)).every(Boolean); }; expect(has('lang:bn', 0x9E6)).toBe(true); expect(has('lang:as', 0x9E6)).toBe(true); expect(has('lang:hi', 0x966)).toBe(true); expect(has('lang:mr', 0x966)).toBe(true); expect(has('lang:ar', 0x660)).toBe(true); expect(has('lang:fa', 0x6F0)).toBe(true); expect(has('lang:ur', 0x6F0)).toBe(true); expect(has('lang:th', 0xE50)).toBe(true); expect(has('lang:ta', 0xBE6)).toBe(true); });
+  it('a font of East Asia is one for vertical lines, and gets their forms', async () => { for (const id of ['step:zh:first', 'step:ja:kana', 'step:ko:jamo']) { const { project: p } = await startFont({ family: 'V', metrics: METRIC_PRESETS.latin, picks: [id] }); expect(isVerticalFont(p), id).toBe(true); expect(p.glyphs.length).toBeGreaterThan(100); } });
+  it('a jamo finds the words whose syllables hold it', async () => { const p = await font([0x3131, 0x314F], { settings: { scripts: ['Hang'] }, targets: { sets: ['step:ko:jamo'] } }); const w = wordsHolding(p, 'ㄱ'); expect([...w.start, ...w.middle, ...w.end].length).toBeGreaterThan(3); });
 });
 describe('Chinese, Japanese and Korean in steps', () => {
   it('hold what the encodings hold, begin small and lead on', () => { const han = (id) => stepSet(id).cps.filter(c => c >= 0x4E00 && c <= 0x9FFF).length; expect([han('step:zh:first'), han('step:zh:gb1'), han('step:zh:gb2'), han('step:zh-Hant:big5'), han('step:ja:school1'), han('step:ja:jis1')]).toEqual([100, 3755, 6763, 5401, 80, 2965]); expect(stepSet('step:ko:ks').cps.filter(c => c >= 0xAC00).length).toBe(2350); expect(nextStep('step:zh:first')).toBe('step:zh:gb1'); expect(nextStep('step:zh:gb2')).toBe(null); expect(largerSet('step:ko:jamo')).toMatchObject({ id: 'step:ko:ks', more: 2350 }); expect(firstStep('ja')).toBe('step:ja:school1'); expect(firstStep('bn')).toBe(null); expect(stepSet('step:zh:none')).toBe(null); expect(regionOf(['step:zh-Hant:first'])).toBe('zh-Hant'); expect(langOf('Kana', ['step:ja:kana'])).toBe('ja'); });
