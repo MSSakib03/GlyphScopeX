@@ -285,7 +285,7 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null }) => {
   };
   const labels = (s) => (review ? review.items.map((it) => {
     const k = tone(it); if (!reviewing && k === 'none' && !typed.letters.length) return null;
-    return <span key={it.key} aria-hidden="true" className={cn('absolute pointer-events-none px-1 min-w-[1.1rem] h-[1.15rem] rounded-t text-[12px] leading-[1.15rem] text-center font-medium whitespace-nowrap', LABEL[k], reviewing && sel === it.key && 'ring-2 ring-white')} style={{ left: Math.max(0, Math.round(it.x0 * s - 2)), top: Math.round(it.y0 * s - 2) - 18 }}>{it.out ? '×' : it.letter || '?'}</span>;
+    return <span key={it.key} aria-hidden="true" className={cn('absolute pointer-events-none px-1 min-w-[1.1rem] h-[1.15rem] rounded-t text-xs leading-[1.15rem] text-center font-medium whitespace-nowrap', LABEL[k], reviewing && sel === it.key && 'ring-2 ring-white')} style={{ left: Math.max(0, Math.round(it.x0 * s - 2)), top: Math.round(it.y0 * s - 2) - 18 }}>{it.out ? '×' : it.letter || '?'}</span>;
   }) : null);
 
   const quality = prep?.quality || null;

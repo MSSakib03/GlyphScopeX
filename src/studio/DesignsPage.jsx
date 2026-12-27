@@ -61,7 +61,7 @@ const Picture = ({ project, bare, design, script, settings, ready, on }) => {
           {guides.length > 0 && <svg viewBox={`${-project.upm * 0.08} ${-project.upm * 0.95} ${width + project.upm * 0.16} ${project.upm * 1.3}`} className="absolute inset-0 h-full w-full" aria-hidden="true"><Lines lines={guides} upm={project.upm} width={width + project.upm * 0.08} /></svg>}
         </div>
       ) : <p className="px-3 text-center text-[11px] leading-snug text-gray-500 dark:text-gray-400">{design.how === 'pen' ? t('Draw a letter with the brush to see this.') : <>{t('Draw one of these to see it:')} <span className="text-base text-gray-800 dark:text-gray-200" lang={script || undefined}>{controlLetters(script || mainScriptOf(project)).slice(0, 5).join(' ')}</span></>}</p>}
-      {draws && shown.length > 0 && made?.none && <span className="absolute bottom-1 right-2 text-[10px] text-gray-500 dark:text-gray-400">{t('These letters have nothing for it to change')}</span>}
+      {draws && shown.length > 0 && made?.none && <span className="absolute bottom-1 right-2 text-[11px] text-gray-500 dark:text-gray-400">{t('These letters have nothing for it to change')}</span>}
     </div>
   );
 };
@@ -86,9 +86,9 @@ const DesignCard = ({ design, script, project, bare, ready, settings, setSetting
   return (
     <section data-design={design.id} data-on={on ? 'yes' : 'no'} className={cn('rounded-lg border bg-white dark:bg-gray-900 p-3 space-y-2.5 flex flex-col', on ? 'border-brand-400 dark:border-brand-600 ring-1 ring-brand-500/20' : 'border-gray-200 dark:border-gray-800')}>
       <div>
-        <div className="flex items-start gap-2"><h3 className="flex-1 min-w-0 text-sm font-semibold text-gray-900 dark:text-white">{t(design.name)}</h3>{on && <span className="shrink-0 inline-flex items-center gap-0.5 rounded-full bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 px-1.5 py-0.5 text-[10px] font-medium"><Check size={10} /> {t('On')}</span>}</div>
+        <div className="flex items-start gap-2"><h3 className="flex-1 min-w-0 text-sm font-semibold text-gray-900 dark:text-white">{t(design.name)}</h3>{on && <span className="shrink-0 inline-flex items-center gap-0.5 rounded-full bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 px-1.5 py-0.5 text-[11px] font-medium"><Check size={10} /> {t('On')}</span>}</div>
         <p className="mt-0.5 text-xs leading-relaxed text-gray-600 dark:text-gray-400">{t(design.about)}</p>
-        {HOW[design.how] && <p className="mt-1 text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{t(HOW[design.how])}</p>}
+        {HOW[design.how] && <p className="mt-1 text-[11px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{t(HOW[design.how])}</p>}
       </div>
       <Picture project={project} bare={bare} design={design} script={script} settings={settings} ready={ready} on={on} />
       {controls.length > 0 && <div className="space-y-1.5">{controls.map(c => <Control key={c.key} c={c} value={settings[c.key]} onChange={v => set({ [c.key]: v })} />)}{controls.some(c => c.safe && (settings[c.key] < c.safe[0] || settings[c.key] > c.safe[1])) && <p role="status" className="text-[11px] text-red-700 dark:text-red-400">{t('Past the usual range: strokes can break or fill up. Look at the words above, and at the whole font, before you keep it.')}</p>}</div>}

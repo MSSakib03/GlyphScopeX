@@ -149,7 +149,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
         <ul className="divide-y divide-gray-100 dark:divide-gray-800">
           {info.all.map(m => (
             <li key={m.name} className="flex flex-wrap items-center gap-3 py-2 text-xs">
-              <span className="w-36 flex items-center gap-1.5"><NameField name={m.name} onName={(to) => change(p => renameMaster(p, m.name, to), `Renamed the master ${m.name}`)} />{m.main && <span className="text-[10px] text-gray-500 dark:text-gray-400">main</span>}</span>
+              <span className="w-36 flex items-center gap-1.5"><NameField name={m.name} onName={(to) => change(p => renameMaster(p, m.name, to), `Renamed the master ${m.name}`)} />{m.main && <span className="text-[11px] text-gray-500 dark:text-gray-400">main</span>}</span>
               {info.axes.length ? info.axes.map(a => (
                 <span key={a.tag} className="flex items-center gap-1.5 text-gray-500 dark:text-gray-400">{a.name}
                   <NumberField value={m.location[a.tag] ?? a.default} round={false} min={PLACES[a.tag]?.min} max={PLACES[a.tag]?.max} ariaLabel={`${a.name} of ${m.name}`} className="w-16" onChange={(v) => change(p => moveMaster(p, m.name, a.tag, v), `Moved the master ${m.name}`)} />

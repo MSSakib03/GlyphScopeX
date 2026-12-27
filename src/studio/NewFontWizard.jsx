@@ -222,7 +222,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
           {STEPS.map((s, i) => (
             <li key={s} className="flex items-center gap-1">
               <button type="button" onClick={() => setStep(i)} aria-current={i === step ? 'step' : undefined} className={cn('flex items-center gap-1.5 px-2 py-1 rounded-full', i === step ? 'bg-brand-600 text-white' : i < step ? 'text-brand-700 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400')}>
-                <span className={cn('w-4 h-4 rounded-full flex items-center justify-center text-[10px]', i === step ? 'bg-white/25' : 'bg-gray-100 dark:bg-gray-800')}>{i < step ? <Check size={10} /> : i + 1}</span>{t(s)}
+                <span className={cn('w-4 h-4 rounded-full flex items-center justify-center text-[11px]', i === step ? 'bg-white/25' : 'bg-gray-100 dark:bg-gray-800')}>{i < step ? <Check size={10} /> : i + 1}</span>{t(s)}
               </button>
               {i < STEPS.length - 1 && <ChevronRight size={12} className="text-gray-300" />}
             </li>

@@ -150,7 +150,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
   }
   const columns = now.italic ? [true] : [false, true];
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar">
+    <div className="touch-40 h-full overflow-y-auto custom-scrollbar">
       <div className="max-w-5xl mx-auto p-4 sm:p-6">
         <header className="mb-4">
           <h1 className="text-lg font-semibold text-gray-900 dark:text-white">Bold, Italic and other weights</h1>

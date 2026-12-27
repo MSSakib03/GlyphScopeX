@@ -128,3 +128,9 @@ export const fingerOnly = (win = typeof window === 'undefined' ? null : window) 
  * file"; a sentence that is only about a key goes altogether.
  */
 export const withoutKeys = (text) => text.split(/(?<=\.)\s+/).filter(s => !/can be pasted \((?:Ctrl|⌘)/.test(s)).join(' ').replace(/\s*\((?:Ctrl|⌘|Alt|⌥|Shift|⇧)[^)]*\)/g, '');
+/** Whether a line of help is about a key or a button of the mouse, which a screen worked by finger has not. */
+export const namesKeys = (text) => /\b(Ctrl|Alt|Shift|Tab|Esc|Space|Enter|Backspace|Delete|Right-click|Middle|wheel|scroll wheel|F1)\b|⌘|⌥|⇧|[↑↓←→]|\bkeys?\b/i.test(text || '');
+/** Rows of help ([what one does, what comes of it]) for a finger: those about keys left out, a click called a tap. */
+export const touchRows = (rows) => rows.filter(([act]) => !namesKeys(act)).map(([act, does]) => { const say = (s) => s.replace(/\bDouble-click\b/g, 'Two taps').replace(/\bdouble-click\b/g, 'two taps').replace(/\bClick\b/g, 'Tap').replace(/\bclick(s?)\b/g, 'tap$1'); return [say(act), say(does).split(/;\s+/).filter(p => !namesKeys(p)).join('; ')]; }).filter(([, does]) => does);
+/** Rows of help as this screen can use them. */
+export const helpRows = (rows) => (fingerOnly() ? touchRows(rows) : rows);

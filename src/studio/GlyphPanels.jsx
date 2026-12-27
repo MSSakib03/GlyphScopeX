@@ -43,7 +43,7 @@ export const AnchorsPanel = ({ project, apply, current, onMarks = null }) => {
   const where = onMarks ? <button type="button" onClick={onMarks} className={link}>{t('Features › Marks')}</button> : t('Features › Marks');
   return (
     <Panel id="anchors" title="Anchors" summary={list.length + own.length ? String(list.length + own.length) : ''} defaultOpen={list.length > 0}>
-      {!list.length ? own.length === 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('No anchors. Use the Anchor tool (Shift+A) to place one where marks should attach.')}</p> : (
+      {!list.length ? own.length === 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('No anchors. Use the Anchor tool to place one where marks should attach.')}</p> : (
         <ul className="space-y-1.5">
           {list.map(({ c, role, at }) => (
             <li key={`${c.id}${role}`} className="flex items-end gap-1.5">

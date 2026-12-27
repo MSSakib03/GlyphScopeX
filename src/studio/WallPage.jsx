@@ -41,7 +41,7 @@ const WallPage = ({ project, apply, onOpenGlyph }) => {
   if (!now) return <Card title="Line up" text="Draw or trace a few letters first: they stand here in one row." />;
   const h = frame.top - frame.bottom; const px = 104; const k = px / h; const off = list.filter(x => x.off);
   const beside = between ? (now.kind === 'capital' ? 'H' : now.kind === 'small' ? 'n' : now.kind === 'figure' ? '0' : list[0]?.ch || 'n') : null; const guest = beside && inkIn(other, beside); const gw = guest ? (guest.wide * upm) / 1000 : 0;
-  const btn = `inline-flex items-center justify-center h-9 w-10 max-md:h-10 [@media(pointer:coarse)]:h-10 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 hover:border-brand-400 disabled:opacity-40`;
+  const btn = `inline-flex items-center justify-center h-8 w-10 max-md:h-10 [@media(pointer:coarse)]:h-10 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 hover:border-brand-400 disabled:opacity-40`;
   return (
     <Card title="Line up" text="Your letters in one row on the lines they should keep. An amber letter stands off its line or has another size than its kind. Press one, or several with Shift, and move it by eye; or put them all on the line at once.">
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Kind of letter">{groups.map(g => <button key={g.id} type="button" aria-pressed={g === now} onClick={() => { setGroup(g.id); setPicked(new Set()); }} className={chip(g === now)}>{g.name}{g.off > 0 && <span className={cn('ml-1.5 tabular-nums', g === now ? 'opacity-90' : 'text-amber-700 dark:text-amber-300')}>{g.off} off</span>}</button>)}</div>

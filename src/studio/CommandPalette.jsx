@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, CornerDownLeft, CircleHelp } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { DialogPanel } from '../components/UIComponents';
+import { fingerOnly, helpRows } from './traceFlow';
 import { canRun, keyText, searchCommands, showKeys } from './commands';
 import { helpEntries, searchHelp, takeExplain } from './helpList';
 import { matches, oneCode } from '../editor/glyphSearch';
@@ -82,11 +83,11 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
                   <span className="w-[5.5rem] shrink-0 pt-0.5 text-[11px] text-gray-600 dark:text-gray-400">{t(e.where)}</span>
                   <span className="flex-1 min-w-0">
                     <span className="block text-gray-900 dark:text-white">{e.title}</span>
-                    {e.text && <span className={cn('block text-[12px] leading-snug text-gray-600 dark:text-gray-300', !open && 'truncate')}>{keyText(e.text)}</span>}
-                    {open && e.how.length > 0 && <span className="block mt-1 space-y-0.5">{e.how.map(([act, does]) => <span key={act} className="block text-[12px] leading-snug text-gray-600 dark:text-gray-300"><span className="font-medium text-gray-900 dark:text-white">{keyText(t(act))}</span>: {keyText(t(does))}</span>)}</span>}
-                    {open && e.c && <span className="block mt-1 text-[11px] text-gray-600 dark:text-gray-400">{ok === true ? t('Enter does it now.') : typeof ok === 'string' ? ok : t('Not to be used just now.')}</span>}
+                    {e.text && <span className={cn('block text-xs leading-snug text-gray-600 dark:text-gray-300', !open && 'truncate')}>{keyText(e.text)}</span>}
+                    {open && e.how.length > 0 && <span className="block mt-1 space-y-0.5">{helpRows(e.how).map(([act, does]) => <span key={act} className="block text-xs leading-snug text-gray-600 dark:text-gray-300"><span className="font-medium text-gray-900 dark:text-white">{keyText(t(act))}</span>: {keyText(t(does))}</span>)}</span>}
+                    {open && e.c && <span className="block mt-1 text-[11px] text-gray-600 dark:text-gray-400">{ok === true ? fingerOnly() ? t('Tap it again to do it.') : t('Enter does it now.') : typeof ok === 'string' ? ok : t('Not to be used just now.')}</span>}
                   </span>
-                  {e.keys && <span className="shrink-0 pt-0.5 text-[11px] text-gray-600 dark:text-gray-400">{showKeys(e.keys)}</span>}
+                  {e.keys && <span className="for-keys shrink-0 pt-0.5 text-[11px] text-gray-600 dark:text-gray-400">{showKeys(e.keys)}</span>}
                 </button>
               );
             }
@@ -111,7 +112,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
                   <span className="block truncate text-gray-800 dark:text-gray-100">{t(c.label)}</span>
                   {typeof ok === 'string' && i === at && <span className="block text-[11px] text-amber-700 dark:text-amber-400 truncate">{ok}</span>}
                 </span>
-                {c.keys && <span className="text-[11px] text-gray-600 dark:text-gray-400">{showKeys([].concat(c.keys)[0])}</span>}
+                {c.keys && <span className="for-keys text-[11px] text-gray-600 dark:text-gray-400">{showKeys([].concat(c.keys)[0])}</span>}
                 {i === at && ok === true && <CornerDownLeft size={13} className="text-gray-600 dark:text-gray-400" />}
               </button>
             );

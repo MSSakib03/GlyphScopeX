@@ -155,11 +155,11 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
           <div className="md:overflow-y-auto custom-scrollbar border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800 p-3 space-y-3">
             {GROUPS.map(gr => (
               <div key={gr}>
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{t(gr)}</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{t(gr)}</div>
                 <div className="space-y-0.5">
                   {ACTIONS.filter(a => a.group === gr).map(a => (
                     <button key={a.id} type="button" onClick={() => add(a.id)} title={a.help ? t(a.help) : undefined}
-                      className="w-full flex items-center gap-1.5 px-2 py-1 rounded-md text-left text-[12px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">
+                      className="w-full flex items-center gap-1.5 px-2 py-1 rounded-md text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">
                       <Plus size={12} className="shrink-0 text-gray-500 dark:text-gray-400" /><span className="truncate">{t(a.label)}</span>
                     </button>
                   ))}
@@ -190,8 +190,8 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
                 <div key={st.key} className="rounded-lg border border-gray-200 dark:border-gray-700 p-2">
                   <div className="flex items-center gap-1">
                     <span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400 w-4">{i + 1}</span>
-                    <span className="flex-1 min-w-0 truncate text-[13px] font-medium text-gray-800 dark:text-gray-100">{t(a.label)}</span>
-                    {a.needsPathOps && waiting && <span className="text-[10px] text-amber-700 dark:text-amber-400">{t('Loading…')}</span>}
+                    <span className="flex-1 min-w-0 truncate text-sm font-medium text-gray-800 dark:text-gray-100">{t(a.label)}</span>
+                    {a.needsPathOps && waiting && <span className="text-[11px] text-amber-700 dark:text-amber-400">{t('Loading…')}</span>}
                     <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t('Move up')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30"><ArrowUp size={13} /></button>
                     <button type="button" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label={t('Move down')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30"><ArrowDown size={13} /></button>
                     <button type="button" onClick={() => drop(st.key)} aria-label={t('Remove')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
@@ -200,7 +200,7 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
                   {a.settings?.length > 0 && (
                     <div className="mt-1.5 pl-5 grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {a.settings.map((s) => { const ok = settingOk(s, st.settings[s.key]); return s.type === 'bool' ? (
-                        <label key={s.key} className="flex items-center gap-2 text-[12px] text-gray-700 dark:text-gray-200">
+                        <label key={s.key} className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-200">
                           <input type="checkbox" checked={!!st.settings[s.key]} onChange={(e) => change(st.key, s.key, e.target.checked)} />{t(s.label)}
                         </label>
                       ) : (
@@ -228,13 +228,13 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
               <div className="grid grid-cols-2 md:grid-cols-1 gap-2">
                 <figure className="rounded-lg border border-gray-200 dark:border-gray-700 p-1">
                   <GlyphThumb contours={preview.before.contours} advance={preview.before.advance} className="w-full h-32" label={t('Before')} />
-                  <figcaption className="text-center text-[10px] text-gray-500 dark:text-gray-400">{t('Before')}</figcaption>
+                  <figcaption className="text-center text-[11px] text-gray-500 dark:text-gray-400">{t('Before')}</figcaption>
                 </figure>
                 <figure className="rounded-lg border border-brand-200 dark:border-brand-800 p-1">
                   {preview.after
                     ? <GlyphThumb contours={preview.after.contours} advance={preview.after.advance} className="w-full h-32" label={t('After')} />
                     : <div className="h-32 flex items-center justify-center text-[11px] text-gray-500 dark:text-gray-400 text-center px-2">{failedToLoad ? <span>{t('The shape tools could not load: {e}', { e: loadError })} <button type="button" className="underline" onClick={() => { setLoadError(''); setAttempt(n => n + 1); }}>{t('Try again')}</button></span> : preview.error || (waiting ? t('Loading…') : t('Add a step to see it here.'))}</div>}
-                  <figcaption className="text-center text-[10px] text-gray-500 dark:text-gray-400">{t('After')}</figcaption>
+                  <figcaption className="text-center text-[11px] text-gray-500 dark:text-gray-400">{t('After')}</figcaption>
                 </figure>
               </div>
             )}
@@ -242,7 +242,7 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
-          <div role="radiogroup" aria-label={t('Glyphs to change')} className="mr-auto flex items-center gap-3 text-[12px] text-gray-700 dark:text-gray-200">
+          <div role="radiogroup" aria-label={t('Glyphs to change')} className="mr-auto flex items-center gap-3 text-xs text-gray-700 dark:text-gray-200">
             <label className={cn('flex items-center gap-1.5', !picked.length && 'opacity-40')}>
               <input type="radio" name="actions-scope" checked={scope === 'selected'} disabled={!picked.length} onChange={() => setScope('selected')} />
               {t('Selected glyphs ({n})', { n: picked.length })}

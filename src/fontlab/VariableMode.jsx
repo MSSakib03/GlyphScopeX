@@ -51,7 +51,7 @@ const VariableMode = ({ project, family, buffer, onOpenBuilt, onAddFonts }) => {
             <label key={a.tag} className="block">
               <span className="flex justify-between text-[11px] text-gray-500 dark:text-gray-400"><span className="font-medium">{a.name} <span className="font-mono">{a.tag}</span></span><span className="tabular-nums">{loc[a.tag]}</span></span>
               <input type="range" min={a.min} max={a.max} step={axisStep(a)} value={loc[a.tag] ?? a.default} onChange={(e) => setLoc(l => ({ ...l, [a.tag]: axisValue(a, Number(e.target.value)) }))} className="w-full accent-brand-600" aria-label={a.name} />
-              <span className="flex justify-between text-[10px] text-gray-500 dark:text-gray-400 tabular-nums"><span>{a.min}</span><span>default {a.default}</span><span>{a.max}</span></span>
+              <span className="flex justify-between text-[11px] text-gray-500 dark:text-gray-400 tabular-nums"><span>{a.min}</span><span>default {a.default}</span><span>{a.max}</span></span>
             </label>
           ))}
         </div>
@@ -113,7 +113,7 @@ const StaticFonts = ({ info, fam, loc, buffer, onAddFonts }) => {
         {extra.map((x, i) => (
           <span key={`x${i}`} className="inline-flex items-center gap-1 text-xs">
             <input value={x.name} onChange={(e) => setExtra(list2 => list2.map((y, k) => (k === i ? { ...y, name: e.target.value } : y)))} aria-label="Style name" className={cn(fieldCls, 'w-32 py-0.5')} />
-            <span className="text-[10px] text-gray-500 dark:text-gray-400">{Object.values(x.location).join(', ')}</span>
+            <span className="text-[11px] text-gray-500 dark:text-gray-400">{Object.values(x.location).join(', ')}</span>
             <button type="button" onClick={() => setExtra(list2 => list2.filter((_, k) => k !== i))} aria-label={`Remove ${x.name}`} className="text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400"><X size={13} /></button>
           </span>
         ))}

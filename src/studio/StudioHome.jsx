@@ -32,7 +32,7 @@ const ProjectCard = ({ pr, busy, onOpen, onRename, onDuplicate, onDownload, onDe
       <div ref={ref} className="absolute top-2 right-2">
         <button type="button" aria-haspopup="menu" aria-expanded={menu} aria-label={`More for ${pr.name}`} onClick={() => setMenu(m => !m)} className="p-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:text-gray-200"><MoreHorizontal size={16} /></button>
         {menu && (
-          <div ref={list} role="menu" onKeyDown={menuKeys} className="absolute right-0 top-full mt-1 z-20 w-40 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl text-[13px]">
+          <div ref={list} role="menu" onKeyDown={menuKeys} className="absolute right-0 top-full mt-1 z-20 w-40 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl text-sm">
             {[[Pencil, 'Rename', onRename], [Copy, 'Duplicate', onDuplicate], [Download, 'Download (.gsx)', onDownload], [Trash2, 'Delete', onDelete]].map(([menuIcon, label, fn]) => { const MenuIcon = menuIcon; return (
               <button key={label} type="button" role="menuitem" onClick={() => { setMenu(false); fn(); }} className={cn('w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800', label === 'Delete' ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-gray-200')}><MenuIcon size={14} /> {label}</button>
             )})}

@@ -12,6 +12,7 @@
 // wherever they were moved. A contour changed by hand is no longer found: it stays as drawn, and
 // the piece it came from is let go.
 
+import { curl } from './curl';
 import { setOutline } from './edits';
 import { setMeta, metaOf } from './source';
 import { paintStroke } from './brushes';
@@ -172,7 +173,7 @@ export const drawPiece = (p, item, around = null) => {
   if (item.kind === 'join') { const all = [...(item.base || []), ...item.items.flatMap(x => drawPiece(p, x, around ? [...around, ...item.items] : x.brush?.thinJoins ? item.items : null))]; return all.length ? removeOverlaps(all) : []; }
   if (item.kind === 'ends') return [putEnds(item.base, item.ends, shapesOf(p))];
   const src = shapesOf(p)(item.part); if (!src.length) return [];
-  const made = stretchKeep(src, item.w, item.h); const b = exactBounds(made);
+  const plain = stretchKeep(src, item.w, item.h); const b = exactBounds(plain); const made = item.curl ? curl(plain, item.curl, { far: !!item.curlFar }) : plain; // (placed by the shape before it is curled, so that the end that is held stays)
   const out = made.map(c => c.map(q => ({ ...q, x: r(item.x + (item.flipX ? b.xMax - q.x : q.x - b.xMin)), y: r(item.y + (item.flipY ? b.yMax - q.y : q.y - b.yMin)) })));
   return !!item.flipX !== !!item.flipY ? correctDirections(out) : out;
 };

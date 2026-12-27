@@ -2301,7 +2301,7 @@ ${samples}
       // Enter / Space on a focused button or link must activate it, not act on the glyph grid
       if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button, a[href], summary, [role="button"], [role="link"]')) return;
 
-      if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); setShowShortcuts(true); return; }
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) { if (viewMode === 'lab' && document.getElementById('studio-view')) return; /* (an open project has a list of its own: KeysDialog.jsx) */ e.preventDefault(); setShowShortcuts(true); return; }
       // in the Studio single letters are its tools: C or L must not throw one out of a drawing
       if (!mod && viewMode === 'lab' && key.length === 1) return;
       // Card size and guides belong to the glyph grid, which tool views hide

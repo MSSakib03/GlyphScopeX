@@ -88,8 +88,8 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
                 {r.status === 'ok' && <CheckCircle2 size={12} className="text-green-600 shrink-0" aria-label="Joins" />}
               </div>
               <div className="text-center text-gray-900 dark:text-gray-100 leading-tight py-1" style={{ fontFamily: family ? `"${family}"` : undefined, fontSize: 40 }}>{r.text}</div>
-              {r.status !== 'ok' && <p className="text-[10px] text-gray-600 dark:text-gray-400 leading-snug">{r.reason}</p>}
-              <p className="text-[10px] font-mono text-gray-500 dark:text-gray-400 truncate" title={r.glyphs.join(' ')}>{r.glyphs.join(' ')}</p>
+              {r.status !== 'ok' && <p className="text-[11px] text-gray-600 dark:text-gray-400 leading-snug">{r.reason}</p>}
+              <p className="text-[11px] font-mono text-gray-500 dark:text-gray-400 truncate" title={r.glyphs.join(' ')}>{r.glyphs.join(' ')}</p>
               {r.status === 'broken' && <Button size="sm" variant="outline" className="w-full" onClick={() => make([r], { draw: true })} title="Add a glyph for it, started from its letters, with the rule that puts it in place, then draw it"><PenTool size={13} className="shrink-0" /> Make and draw</Button>}
             </li>
           ))}

@@ -78,7 +78,7 @@ export const EndsPanel = ({ project, apply, current, pointSel, gridSel = null, o
         {tiles.map(e => <button key={e.id} type="button" title={e.name} aria-label={e.name} aria-pressed={!own && end === e.id} onClick={() => { setEnd(e.id); setOwn(''); }} className={cn('h-12 rounded-md border', !own && end === e.id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/40' : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800')}><svg viewBox="-15 -85 130 130" className="w-full h-full" aria-hidden="true"><path d={e.d} transform="scale(1,-1)" className="fill-gray-800 dark:fill-gray-200" /></svg></button>)}
       </div>
       <input value={own} onChange={e => setOwn(e.target.value)} placeholder={t('Or a glyph you drew as an end')} aria-label={t('Glyph used as an end')} aria-invalid={unknown || undefined} className={cn(fieldCls, 'mt-2', unknown && 'border-amber-400')} />
-      {unknown && <p role="status" className="mt-1 text-[10px] text-amber-700 dark:text-amber-400">{t('No drawn glyph has this name.')}</p>}
+      {unknown && <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">{t('No drawn glyph has this name.')}</p>}
       <div className="flex items-center gap-2 mt-2 text-[11px] text-gray-500 dark:text-gray-400"><span>{t('Size')}</span><input type="range" min={30} max={220} value={size} onChange={e => { const v = Number(e.target.value); setSize(v); resize({ size: v }); }} aria-label={t('Size of the ends')} className="flex-1 accent-brand-600" /><span className="w-9 tabular-nums">{size}%</span><IconBtn icon={FlipHorizontal2} label="Mirror the end" active={flip} onClick={() => { setFlip(f => !f); resize({ flip: !flip }); }} className="w-7 h-7" size={14} /></div>
       <div className="flex flex-wrap gap-1.5 mt-2">
         {!onFontTab && <button type="button" className={btn} disabled={!picked.length || unknown} title={t('Select a point of a stroke’s end first')} onClick={() => put(picked)}>{t('Selected end')}</button>}
@@ -87,7 +87,7 @@ export const EndsPanel = ({ project, apply, current, pointSel, gridSel = null, o
         {has.length > 0 && !onFontTab && <button type="button" className={btn} onClick={() => apply(p => has.reduce((q, x) => { const it = livePieces(q.glyphs[current]).find(y => y.item.id === x.item.id); return it ? setEnds(q, current, it.item.ends.filter(e => !e.corner).map(e => [it.idx[0], e.i, true]), { end: null }) : q; }, p), 'Removed ends of strokes')}>{t('Take them off')}</button>}
       </div>
       <Corners project={project} apply={apply} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} widest={widest} names={names} />
-      <p className="mt-2 text-[10px] leading-snug text-gray-500 dark:text-gray-400">{t('Works on strokes cut off straight. Ends stay live until the stroke is changed by hand; an end made from a glyph follows that glyph.')}</p>
+      <p className="mt-2 text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t('Works on strokes cut off straight. Ends stay live until the stroke is changed by hand; an end made from a glyph follows that glyph.')}</p>
     </Panel>
   );
 };
@@ -110,9 +110,11 @@ export const StretchPanel = ({ project, apply, current }) => {
             <IconBtn icon={FlipHorizontal2} label="Mirror left to right" active={!!it.flipX} onClick={() => change(it.id, { flipX: !it.flipX })} className="w-6 h-6" size={13} /><IconBtn icon={FlipVertical2} label="Mirror top to bottom" active={!!it.flipY} onClick={() => change(it.id, { flipY: !it.flipY })} className="w-6 h-6" size={13} />
             <IconBtn icon={Trash2} label="Remove the part" onClick={() => apply(p => removePiece(p, current, it.id), 'Removed a part')} className="w-6 h-6" size={13} /></div>
           <div className="grid grid-cols-4 gap-1.5">{[['Left', 'x'], ['Bottom', 'y'], ['Width', 'w'], ['Height', 'h']].map(([label, k]) => <NumberField key={k} label={t(label)} value={it[k]} min={k === 'w' || k === 'h' ? 5 : undefined} onChange={v => change(it.id, { [k]: v })} />)}</div>
+          <div className="mt-1.5 flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300" data-curl><span className="shrink-0">{t('Curl')}</span><input type="range" min={-180} max={180} step={3} value={it.curl || 0} onChange={(e) => { const v = Number(e.target.value); change(it.id, { curl: Math.abs(v) < 6 ? undefined : v }); }} aria-label={t('Curl of {n}', { n: it.part })} aria-valuetext={`${it.curl || 0}°`} className="flex-1 min-w-0 accent-brand-600" /><span className="w-10 text-right tabular-nums">{it.curl || 0}°</span></div>
+          {!!it.curl && <label className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-300 [@media(pointer:coarse)]:min-h-10"><input type="checkbox" checked={!!it.curlFar} onChange={e => change(it.id, { curlFar: e.target.checked || undefined })} className="accent-brand-600" />{t('Hold the other end still')}</label>}
         </div>
       ))}
-      <p className="mt-2 text-[10px] leading-snug text-gray-500 dark:text-gray-400">{t('Its stems keep their thickness while it gets wider or taller. When the glyph it comes from changes, it changes too.')}</p>
+      <p className="mt-2 text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t('Its strokes keep their thickness while it gets wider, taller or more curled. When the glyph it comes from changes, it changes too.')}</p>
     </Panel>
   );
 };

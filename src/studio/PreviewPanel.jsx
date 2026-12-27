@@ -77,7 +77,7 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
     <section className={cn(many ? 'h-[min(44vh,22rem)]' : ROOM, 'shrink-0 flex border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900')} aria-label={t('Preview')}>
       <div className="w-7 shrink-0 flex flex-col items-center border-r border-gray-200 dark:border-gray-800 py-1">
         <IconBtn icon={ChevronDown} label="Hide the preview" onClick={onClose} className="w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={14} />
-        <span className="flex-1 flex items-center text-[10px] font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400 [writing-mode:vertical-rl] rotate-180">{t('Preview')}</span>
+        <span className="flex-1 flex items-center text-[11px] font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400 [writing-mode:vertical-rl] rotate-180">{t('Preview')}</span>
       </div>
       <div className="flex-1 min-w-0 flex flex-col">
       {found && <WordChips project={project} ch={ch} words={words} line={line} own={text !== undefined && text !== null} onText={onText} />}
@@ -86,7 +86,7 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
         <input ref={field} onBlur={() => setTyping(false)} onKeyDown={(e) => { if (typing && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur(); } }} dir="auto" value={text ?? fallback} onChange={(e) => onText(e.target.value)} placeholder={t('Type to preview')} aria-label={t('Preview text')} spellCheck={false}
           className={cn('w-full bg-transparent', many ? 'h-14 shrink-0' : 'h-full', ' border-0 focus:outline-none focus:ring-0 p-0 placeholder:text-gray-300 dark:placeholder:text-gray-700')} style={{ ...type, ...look, fontSize: many ? 28 : size, lineHeight: 1.5, textIndent: many ? undefined : Math.max(12, Math.round(size * 0.35)) /* a field cuts its text at the edge: room for ink that stands outside the first letter's width */ }} />}
         {many && <div dir="auto" className="flex-1 min-h-0 overflow-auto custom-scrollbar pb-3"><div style={{ ...type, ...look }}>
-          {has('sizes') ? TINY.map(px => <p key={px} style={{ fontSize: px, lineHeight: 1.6 }} className="whitespace-nowrap"><span className="inline-block w-9 text-[10px] text-gray-500 dark:text-gray-400 font-sans" dir="ltr">{px}</span>{line}</p>) : <div className="columns-2 lg:columns-3 gap-6 text-justify" style={{ fontSize: Math.max(10, Math.min(24, size / 4)), lineHeight: 1.6 }}>{Array.from({ length: Math.max(6, Math.ceil(1500 / (line.length + 1))) }, () => line).join(' ')}</div>}
+          {has('sizes') ? TINY.map(px => <p key={px} style={{ fontSize: px, lineHeight: 1.6 }} className="whitespace-nowrap"><span className="inline-block w-9 text-[11px] text-gray-500 dark:text-gray-400 font-sans" dir="ltr">{px}</span>{line}</p>) : <div className="columns-2 lg:columns-3 gap-6 text-justify" style={{ fontSize: Math.max(10, Math.min(24, size / 4)), lineHeight: 1.6 }}>{Array.from({ length: Math.max(6, Math.ceil(1500 / (line.length + 1))) }, () => line).join(' ')}</div>}
         </div></div>}
       </div>
       </div>

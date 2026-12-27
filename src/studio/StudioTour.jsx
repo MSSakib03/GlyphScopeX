@@ -41,7 +41,7 @@ const Stops = ({ onEnd }) => {
       <div aria-hidden="true" data-tour-light className="absolute rounded-lg ring-2 ring-brand-500 motion-safe:transition-all motion-safe:duration-200" style={{ left: b.left - pad, top: b.top - pad, width: b.width + pad * 2, height: b.height + pad * 2, boxShadow: '0 0 0 200vmax rgba(3, 7, 18, 0.5)' }} />
       <div ref={card} className="absolute w-[min(20rem,calc(100vw-1rem))] rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl p-4 space-y-2" style={place || cardPlace(stop.box, { w: Math.min(320, window.innerWidth - 16), h: 190 }, view()) /* (its measured place a moment later) */}>
         <div className="flex items-start gap-2"><h2 id="tour-title" className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t(stop.title)}</h2><span className="shrink-0 text-[11px] tabular-nums text-gray-500 dark:text-gray-400" aria-label={t('Step {a} of {n}', { a: at + 1, n: stops.length })}>{at + 1} / {stops.length}</span></div>
-        <p id="tour-text" className="text-[13px] leading-snug text-gray-700 dark:text-gray-200">{t(stop.text)}</p>
+        <p id="tour-text" className="text-sm leading-snug text-gray-700 dark:text-gray-200">{t(stop.text)}</p>
         <div className="flex items-center gap-2 pt-1">
           <Button size="sm" variant="ghost" onClick={() => onEnd('left')} className="[@media(pointer:coarse)]:h-10">{t('Leave the tour')}</Button>
           <span className="flex-1" />
@@ -74,7 +74,7 @@ const StudioTour = () => {
   return (
     <div ref={offer} data-tour="offer" role="region" aria-label={t('Tour of the Studio')} className="fixed z-[70] left-1/2 -translate-x-1/2 bottom-20 w-[min(24rem,calc(100vw-1rem))] rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl p-3 flex items-center gap-3 pointer-events-none [&_button]:pointer-events-auto">{/* (only its two buttons take a click: what lies under the card stays within reach) */}
       <span className="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-white flex items-center justify-center"><Compass size={18} /></span>
-      <p className="flex-1 min-w-0 text-[13px] leading-snug text-gray-700 dark:text-gray-200"><span className="block font-semibold text-gray-900 dark:text-white">{t('New here?')}</span>{t('A short tour shows where things are.')}</p>
+      <p className="flex-1 min-w-0 text-sm leading-snug text-gray-700 dark:text-gray-200"><span className="block font-semibold text-gray-900 dark:text-white">{t('New here?')}</span>{t('A short tour shows where things are.')}</p>
       <Button size="sm" onClick={() => setState('on')} className="[@media(pointer:coarse)]:h-10">{t('Show me')}</Button>
       <button type="button" aria-label={t('No tour: Help has it whenever you want')} title={t('No tour: Help has it whenever you want')} onClick={() => end('declined')} className="w-8 h-8 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 shrink-0 rounded-md flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"><X size={16} /></button>
     </div>

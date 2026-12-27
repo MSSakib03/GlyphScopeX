@@ -92,14 +92,14 @@ const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen,
                 <span className="flex-1 min-h-0 w-full flex items-center justify-center p-1">
                   {over === gid ? <ImagePlus size={18} /> : isEmpty(g) ? <span className={cn('text-xl leading-none', on ? 'text-white/70' : 'text-gray-400 dark:text-gray-400')}>{ch || (g.meta?.conjunct?.text ?? '')}</span> : <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" />}
                 </span>
-                <span className={cn('w-full px-0.5 text-[9px] leading-[14px] truncate text-center', on ? 'text-white' : 'text-gray-500 dark:text-gray-400')}>{g.meta?.conjunct?.text || ch || g.name}</span>
+                <span className={cn('w-full px-0.5 text-[11px] leading-[14px] truncate text-center', on ? 'text-white' : 'text-gray-500 dark:text-gray-400')}>{g.meta?.conjunct?.text || ch || g.name}</span>
               </button>
             );
           })}
         </div>
       </div>
       {menu && <div role="menu" aria-label={t('This glyph')} onPointerDown={(e) => e.stopPropagation()} style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 130) }} className="fixed z-[70] w-52 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
-        {[['Open', () => onPick(menu.gid)], ['Open in a new tab', () => onOpen?.(menu.gid)], ...(onEmpty && (project.glyphs[menu.gid]?.contours?.length || project.glyphs[menu.gid]?.components?.length) ? [['Empty this glyph', () => onEmpty(menu.gid)]] : [])].map(([name, go]) => <button key={name} type="button" role="menuitem" onClick={() => { setMenu(null); go(); }} className="block w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{t(name)}</button>)}
+        {[['Open', () => onPick(menu.gid)], ['Open in a new tab', () => onOpen?.(menu.gid)], ...(onEmpty && (project.glyphs[menu.gid]?.contours?.length || project.glyphs[menu.gid]?.components?.length) ? [['Empty this glyph', () => onEmpty(menu.gid)]] : [])].map(([name, go]) => <button key={name} type="button" role="menuitem" onClick={() => { setMenu(null); go(); }} className="block w-full px-3 py-1.5 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{t(name)}</button>)}
       </div>}
     </aside>
   );

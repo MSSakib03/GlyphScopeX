@@ -224,7 +224,7 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
                       {!only && (
                         <div className="flex items-center gap-1.5 p-1.5 border-t border-gray-100 dark:border-gray-800">
                           <input value={it.target} onChange={(e) => { const v = e.target.value; setItems(old => old.map(x => (x.id === it.id ? { ...x, target: v } : x))); }} placeholder={t('Letter')} aria-label={t('The letter in {n}', { n: it.file.name })} className={cn(fieldCls, 'w-20 text-base text-center py-0.5')} />
-                          <span className="flex-1 min-w-0 truncate text-[10px] text-gray-500 dark:text-gray-400" title={it.file.name}>{it.file.name}</span>
+                          <span className="flex-1 min-w-0 truncate text-[11px] text-gray-500 dark:text-gray-400" title={it.file.name}>{it.file.name}</span>
                         </div>
                       )}
                     </div>

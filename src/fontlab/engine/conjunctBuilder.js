@@ -87,6 +87,8 @@ export const presetFor = (text) => {
   return shapeOf(lettersOf(text));
 };
 // (ড় is not written over another letter: its dot would be in the way)
+/** One stem for two letters wherever they allow it: both end in one (they stand on the same), or the first ends where the second begins (স্চ). null: these two have no stem to share. */
+export const oneStem = (text) => { const l = lettersOf(text); return l.length !== 2 || WITH_DOT.has(l[0]) || !STEM_RIGHT.has(l[0]) ? null : STEM_LEFT.has(l[1]) ? 'shared' : STEM_RIGHT.has(l[1]) ? 'stack' : null; };
 const shapeOf = ([a, b, ...more]) => (!b ? 'stack' : WITH_DOT.has(a) ? 'side' : more.length ? 'stack' : STEM_RIGHT.has(a) && STEM_LEFT.has(b) ? 'shared' : BESIDE.has(a + b) ? 'side' : 'stack');
 
 // Bangla pairs that are written with a shape of their own, not as one small letter on another: ক্ষ is no ক over ষ. Compared

@@ -16,13 +16,13 @@ const Slide = ({ label, title, value, min = 0, max = 100, unit = '%', onChange, 
   <label className={cn('flex items-center gap-2 max-md:min-h-10', text)} title={title}><span className="w-24 shrink-0">{label}</span><input type="range" data-more={id} min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="flex-1 min-w-0 max-md:h-10 accent-brand-600" /><span className="w-10 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{value}{unit}</span></label>
 );
 const pickCls = 'flex-1 min-w-0 h-7 max-md:h-10 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] py-0 pl-2 pr-6';
-const btn = 'flex items-center gap-1.5 h-7 max-md:h-10 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800';
+const btn = 'flex items-center gap-1.5 h-8 max-md:h-10 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800';
 
 /** The two ends and the side, always in sight: they are what one changes first. */
 export const EndsAndSide = ({ brush, onChange }) => {
   const t = useT();
   return (
-    <fieldset className="min-w-0 space-y-1.5"><legend className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{t('Ends')}</legend>
+    <fieldset className="min-w-0 space-y-1.5"><legend className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{t('Ends')}</legend>
       {[['entry', 'Start'], ['exit', 'Finish']].map(([which, name]) => <label key={which} className={cn('flex items-center gap-2', text)}><span className="w-24 shrink-0">{t(name)}</span><select data-end={which} value={endOf(brush, which)} onChange={(e) => onChange(withEnd(brush, which, e.target.value))} className={pickCls}>{END_NAMES.map(([kind, label]) => <option key={kind} value={kind}>{t(label)}</option>)}</select></label>)}
       <label className={cn('flex items-center gap-2', text)} title={t('Which side of the drawn line the ink lies on: both, or all of it to one side, as along the edge of a shape')}><span className="w-24 shrink-0">{t('Ink lies')}</span><select data-side-of-line value={brush.side || 'both'} onChange={(e) => onChange({ ...brush, side: e.target.value })} className={pickCls}><option value="both">{t('On both sides of the line')}</option><option value="left">{t('Left of the line')}</option><option value="right">{t('Right of the line')}</option></select></label>
     </fieldset>

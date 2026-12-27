@@ -14,7 +14,7 @@ import { padFacts, padSays } from './penPad';
 const keys = radioKeys();
 const Part = ({ title, children }) => <fieldset className="min-w-0"><legend className="text-xs font-semibold text-gray-800 dark:text-gray-100 mb-1.5">{title}</legend>{children}</fieldset>;
 const Row = ({ on, onChange, title, about }) => (
-  <label className="flex items-start gap-3 min-h-11 py-1.5 cursor-pointer"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 w-4 h-4 accent-brand-600" /><span><span className="block text-[13px] text-gray-800 dark:text-gray-100">{title}</span><span className="block text-xs text-gray-500 dark:text-gray-400">{about}</span></span></label>
+  <label className="flex items-start gap-3 min-h-11 py-1.5 cursor-pointer"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 w-4 h-4 accent-brand-600" /><span><span className="block text-sm text-gray-800 dark:text-gray-100">{title}</span><span className="block text-xs text-gray-500 dark:text-gray-400">{about}</span></span></label>
 );
 const Ways = ({ name, value, options, onChange }) => {
   const t = useT();
@@ -22,7 +22,7 @@ const Ways = ({ name, value, options, onChange }) => {
     <div role="radiogroup" aria-label={name} onKeyDown={keys} className="grid gap-1 sm:grid-cols-2">
       {options.map(([id, label, about]) => <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} data-way={id}
         className={cn('min-h-11 px-3 py-2 rounded-lg border text-left', value === id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/30' : 'border-gray-200 dark:border-gray-700 hover:border-gray-400')}>
-        <span className="block text-[13px] font-medium text-gray-800 dark:text-gray-100">{t(label)}</span><span className="block text-xs text-gray-500 dark:text-gray-400">{t(about)}</span></button>)}
+        <span className="block text-sm font-medium text-gray-800 dark:text-gray-100">{t(label)}</span><span className="block text-xs text-gray-500 dark:text-gray-400">{t(about)}</span></button>)}
     </div>
   );
 };
@@ -37,7 +37,7 @@ const Pad = () => {
       <svg ref={box} data-pen-pad role="img" aria-label={t('Write here')} className="w-full h-32 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-950 touch-none text-gray-900 dark:text-gray-100"
         onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); told(e); const p = at(e); setLines(l => [...l.slice(-20), [p]]); }}
         onPointerMove={(e) => { told(e); if (e.buttons) { const p = at(e); setLines(l => (l.length ? [...l.slice(0, -1), [...l[l.length - 1], p]] : l)); } }}>
-        {!lines.length && <text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" className="fill-gray-500 dark:fill-gray-400 text-[13px]">{t('Write here: lightly, hard, leaning, with the other end, with the button held')}</text>}
+        {!lines.length && <text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" className="fill-gray-500 dark:fill-gray-400 text-sm">{t('Write here: lightly, hard, leaning, with the other end, with the button held')}</text>}
         {lines.map((l, i) => l.slice(1).map((q, k) => <line key={`${i}:${k}`} x1={l[k].x} y1={l[k].y} x2={q.x} y2={q.y} stroke="currentColor" strokeWidth={0.8 + (q.p || 0.5) * 7} strokeLinecap="round" />))}
       </svg>
       <div className="flex items-start gap-2"><ul className="flex-1 grid gap-x-4 gap-y-1 sm:grid-cols-2 text-xs" aria-live="polite" data-pen-says>
