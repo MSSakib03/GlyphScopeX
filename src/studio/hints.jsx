@@ -21,6 +21,7 @@ export const tipWaits = (id) => { const v = read(); return v.off !== true && !(v
  */
 export const tip = (id, text, act = null) => {
   if (!tipWaits(id)) return false; const v = read(); write({ ...v, seen: [...(v.seen || []), id].slice(-60) });
+  toast.dismiss('like'); // (never two at once: an offer about a stroke makes room)
   const btn = 'min-h-10 font-semibold text-brand-600 dark:text-brand-300 hover:underline';
   toast(t => <span className="block text-sm"><span className="block">{text}</span><span className="flex flex-wrap gap-x-4">{act && <button type="button" className={btn} onClick={() => { toast.dismiss(t.id); act.run(); }}>{act.label}</button>}<button type="button" className={btn} onClick={() => toast.dismiss(t.id)}>Got it</button><button type="button" className="min-h-10 text-gray-500 dark:text-gray-400 hover:underline" onClick={() => { setTips(false); toast('No more tips. Help has the switch.', { id: 'tip-off' }); }}>No more tips</button></span></span>, { id: 'tip', duration: 12000 });
   return true;

@@ -138,16 +138,18 @@ export const proposalNote = (p, gids) => {
   return `A letter beside itself${eg.length ? ` (${eg.join(', ')})` : ''} is never kerned: that white is what the sides are for. If such a pair looks uneven, set the sides first.`;
 };
 
+/** The first to look at first: by its rank where one was given, else by how much it changes. */
+const byWorth = (a, b) => (a.rank && b.rank ? a.rank - b.rank : b.change - a.change);
 /** Proposals by their first glyph, the group with the largest change first; in a group the largest change first. */
 export const groupProposals = (p, list) => {
   const by = new Map();
   list.forEach((x) => { const g = by.get(x.left) || by.set(x.left, { key: `l${x.left}`, gid: x.left, name: p.glyphs[x.left].name, items: [] }).get(x.left); g.items.push(x); });
-  const groups = [...by.values()]; groups.forEach((g) => { g.items.sort((a, b) => b.change - a.change); g.worst = g.items[0]; });
-  return groups.sort((a, b) => b.worst.change - a.worst.change || a.gid - b.gid);
+  const groups = [...by.values()]; groups.forEach((g) => { g.items.sort(byWorth); g.worst = g.items[0]; });
+  return groups.sort((a, b) => byWorth(a.worst, b.worst) || a.gid - b.gid);
 };
 
 /** The `n` proposals that change most, each a group of its own. */
-export const worstProposals = (p, list, n = 20) => list.slice().sort((a, b) => b.change - a.change || a.left - b.left || a.right - b.right).slice(0, n).map(x => ({ key: `p${x.left}-${x.right}`, gid: x.left, name: p.glyphs[x.left].name, items: [x], worst: x }));
+export const worstProposals = (p, list, n = 20) => list.slice().sort((a, b) => byWorth(a, b) || a.left - b.left || a.right - b.right).slice(0, n).map(x => ({ key: `p${x.left}-${x.right}`, gid: x.left, name: p.glyphs[x.left].name, items: [x], worst: x }));
 
 /** Proposals without those of some groups (after they were accepted or left). */
 export const withoutGroups = (list, groups) => { const gone = new Set(groups.flatMap(g => g.items.map(x => `${x.left}|${x.right}`))); return list.filter(x => !gone.has(`${x.left}|${x.right}`)); };
@@ -167,7 +169,7 @@ export const keepProposal = (p, state) => {
   // (a list with nothing left is done with: it is not kept, so it does not come back as an empty panel when the project is opened again)
   if (!state || !state.list.length) { if (!('kernProposal' in settings)) return p; delete settings.kernProposal; } else {
     const gids = state.list.flatMap(x => [x.left, x.right]);
-    settings.kernProposal = { pairs: state.list.map(x => [p.glyphs[x.left].name, p.glyphs[x.right].name, x.value]), total: state.total, mode: state.mode === 'worst' ? 'worst' : 'groups', replace: !!state.replace, sig: state.sig ?? proposalSig(p, gids), names: state.names || [...new Set(gids)].map(i => p.glyphs[i].name) };
+    settings.kernProposal = { pairs: state.list.map(x => [p.glyphs[x.left].name, p.glyphs[x.right].name, x.value]), total: state.total, mode: state.mode === 'worst' ? 'worst' : 'groups', replace: !!state.replace, ...((state.ranked || state.list.some(x => x.rank)) && { ranked: true }), sig: state.sig ?? proposalSig(p, gids), names: state.names || [...new Set(gids)].map(i => p.glyphs[i].name) };
   }
   return { ...p, design: { ...(p.design || {}), settings } };
 };
@@ -178,11 +180,11 @@ export const keepProposal = (p, state) => {
 export const keptProposal = (p) => {
   const k = p.design?.settings?.kernProposal; if (!k || !Array.isArray(k.pairs)) return null;
   const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); });
-  const list = k.pairs.flatMap((row) => {
+  const list = k.pairs.flatMap((row, i) => {
     if (!Array.isArray(row) || typeof row[2] !== 'number') return [];
     const left = at.get(row[0]); const right = at.get(row[1]); if (left === undefined || right === undefined) return [];
     const now = kernFor(p, row[0], row[1]).value;
-    return [{ left, right, value: row[2], now, change: Math.abs(row[2] - now) }];
+    return [{ left, right, value: row[2], now, change: Math.abs(row[2] - now), ...(k.ranked && { rank: i + 1 }) }]; // (the pairs learned from one's own come in the order of their worth: kernWorth.js)
   });
   if (!list.length) return null; // (nothing left of it: every pair was looked at, or its glyphs are gone)
   const names = Array.isArray(k.names) ? k.names.filter(n => typeof n === 'string') : []; const gids = names.map(n => at.get(n)).filter(i => i !== undefined);
