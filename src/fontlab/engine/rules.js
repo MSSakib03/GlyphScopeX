@@ -3,6 +3,7 @@
 // layout each time the font is built, so they can be changed or removed later.
 
 import { cursLookup, hasCurs } from './joins';
+import { heightKernLookups, heightKernOf } from './heightKern';
 import { formSubtables } from './variants';
 import { fitSubtables } from './headline';
 import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout, kernAsGpos, rightToLeftPairs } from './layoutMerge';
@@ -351,6 +352,8 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
   anchors.features.forEach(f => posFeatures.push(f));
   const curs = cursLookup(p); // letters that join at places of their own
   if (curs) { posFeatures.push({ tag: 'curs', lookups: [posLookups.length] }); posLookups.push(curs); }
+  const byHeight = heightKernLookups(p, posLookups.length); // kerning by how high the next group stands
+  if (byHeight) { const kern = posFeatures.find(f => f.tag === 'kern'); if (kern) kern.lookups.push(posLookups.length); else posFeatures.push({ tag: 'kern', lookups: [posLookups.length] }); posLookups.push(...byHeight); }
   const GPOS = posLookups.length ? writeLayout('GPOS', ruleScriptsOf(p), posFeatures, posLookups) : null;
   return { GSUB, GPOS, kerns: posFeatures.some(f => f.tag === 'kern'), problems, anchorProblems: anchors.problems, marks: anchors.marks, bases: anchors.bases };
 };
@@ -382,7 +385,7 @@ const kernLookups = (p, pairs, own) => {
 /** The font's own GSUB and GPOS with the rules joined in (glyph ids already match). */
 export const withRules = (p, tables) => {
   if (!hasUserLayout(p)) return tables;
-  if (!(p.rules?.length || hasKerning(p) || p.anchors?.length || hasCurs(p))) { const own = gdefWithDesign(p, tables.GDEF || null); return own ? { ...tables, GDEF: own } : tables; }
+  if (!(p.rules?.length || heightKernOf(p)?.rows?.length || hasKerning(p) || p.anchors?.length || hasCurs(p))) { const own = gdefWithDesign(p, tables.GDEF || null); return own ? { ...tables, GDEF: own } : tables; }
   const { GSUB, GPOS, kerns, marks, bases } = buildRuleTables(p);
   const out = { ...tables };
   if (GSUB) out.GSUB = mergeLayout('GSUB', tables.GSUB || null, GSUB, { glyphOffset: 0 });
@@ -399,7 +402,7 @@ export const withRules = (p, tables) => {
 };
 
 /** Whether the project has rules or anchors of its own to join to the font's. */
-export const hasUserLayout = (p) => !!(hasGdefEdits(p) || p.rules?.length || hasKerning(p) || hasCurs(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
+export const hasUserLayout = (p) => !!(hasGdefEdits(p) || heightKernOf(p)?.rows?.length || p.rules?.length || hasKerning(p) || hasCurs(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
 
 // Rules travel inside the saved project as a private table, never in a downloaded font.
 export const RULES_TAG = 'GSXr';

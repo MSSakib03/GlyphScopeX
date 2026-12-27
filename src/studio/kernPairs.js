@@ -6,7 +6,7 @@ import { kernFor } from '../fontlab/engine/kerning';
 import { sourceOf } from '../fontlab/engine/source';
 import { hasInk, resolveContours } from '../fontlab/engine/project';
 import { sideProfile } from '../fontlab/engine/kernGroups';
-import { SCRIPT_BY_ID, scriptOf } from '../fontlab/engine/scripts';
+import { SCRIPT_BY_ID, scriptOf, scriptOfName } from '../fontlab/engine/scripts';
 
 export const show = (name) => (name.startsWith('@kern1.') || name.startsWith('@kern2.') ? `@${name.slice(7)}` : name);
 const isGroup = (n) => n.startsWith('@');
@@ -202,4 +202,10 @@ export const misfitsOf = (p, gids, edge, { bottom, top }) => {
   const far = p.upm * 0.25; const lines = gids.map((gid) => sideProfile(resolveContours(p, gid), p.glyphs[gid].advance, { bottom, top })[edge].map(v => Math.min(far, v ?? far)));
   const mid = lines[0].map((_, i) => { const s = lines.map(l => l[i]).sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; });
   return gids.flatMap((gid, k) => { const by = Math.round(lines[k].reduce((s, v, i) => s + Math.abs(v - mid[i]), 0) / mid.length); return by > p.upm * 0.03 ? [{ gid, by }] : []; }).sort((a, b) => b.by - a.by);
+};
+
+/** Whether a pair is written from right to left: by a character of either glyph, else by a name (joining forms have no character; a name read as Latin says nothing). */
+export const pairRtl = (p, l, r) => {
+  const both = [p.glyphs[l], p.glyphs[r]]; const bare = both.filter(g => !g.unicodes.length).map(g => scriptOfName(g.name || '')).filter(id => id !== 'Latn');
+  return [...both.filter(g => g.unicodes.length).map(g => scriptOf(g.unicodes[0])), ...bare].map(id => SCRIPT_BY_ID[id]).find(Boolean)?.dir === 'rtl';
 };

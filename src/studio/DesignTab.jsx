@@ -8,6 +8,7 @@ import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { Button } from '../components/UIComponents';
 import { loadPathOps } from '../fontlab/engine/pathops';
+import { verticalFrame } from '../fontlab/labUtils';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { hasInk, styleName } from '../fontlab/engine/project';
 import { HEADLINE_STYLES, LINED, headlineBand, headlineNow, makeSignWidths, restyleHeadline, setHeadline, signScripts } from '../fontlab/engine/headline';
@@ -19,6 +20,7 @@ import AlternatesPage from './AlternatesPage';
 import { placesAhead } from '../fontlab/engine/anchors';
 import { cycleRule, dropForms, edgeRule, letterGids, makeForms, makeWordForms } from '../fontlab/engine/variants';
 import { cascade, checkJoins, cursFromDrawings, fixJoins, hasCurs, joinGroups, justifyLine, makeKashida, setCurs } from '../fontlab/engine/joins';
+import { GROUPS as HEIGHT_GROUPS, heightKernOf, measureHeightKern, setHeightKern } from '../fontlab/engine/heightKern';
 import { OPTICAL_KINDS, fixOvershoot, opticalCheck } from '../fontlab/engine/optical';
 import { ORNAMENTS, addOrnaments, drawOrnament, ornamentGid } from '../fontlab/engine/ornaments';
 import { AXES, addInkAxis, atAxisEnd } from '../fontlab/engine/inkAxis';
@@ -133,7 +135,7 @@ const Words = ({ project, apply, gridNames, onOpen, family, sample }) => {
 
 const JOIN_NAMES = { joined: 'Joined letters (Arabic and others)', latin: 'Small letters of a script hand', headline: 'Letters under one headline' };
 const Joins = ({ project, apply, onOpen, family }) => {
-  const t = useT(); const groups = useMemo(() => joinGroups(project), [project]); const has = Object.keys(JOIN_NAMES).filter(k => groups[k].length > 2); const [pick, setPick] = useState(null); const group = has.includes(pick) ? pick : has[0]; const res = useMemo(() => (group ? checkJoins(project, group) : null), [project, group]); const [drop, setDrop] = useState(40); const curs = hasCurs(project);
+  const t = useT(); const groups = useMemo(() => joinGroups(project), [project]); const has = Object.keys(JOIN_NAMES).filter(k => groups[k].length > 2); const [pick, setPick] = useState(null); const group = has.includes(pick) ? pick : has[0]; const res = useMemo(() => (group ? checkJoins(project, group) : null), [project, group]); const [drop, setDrop] = useState(40); const curs = hasCurs(project); const high = heightKernOf(project);
   const say = { gap: () => t('does not reach the side'), height: v => `${Math.abs(v)} ${v > 0 ? t('too high') : t('too low')}`, weight: v => `${Math.abs(v)} ${v > 0 ? t('too thick') : t('too thin')}`, angle: v => `${Math.abs(v)}° ${t('off the usual angle')}` };
   if (!group) return <Card title={t('Joins')} text={t('Draw a few letters that join first.')} />;
   const fix = () => runTool(apply, p => fixJoins(p, group), 'Made the joins meet', r => toast.success(`${plural(r.fixed, 'join')} corrected`, { id: 'design' }));
@@ -151,6 +153,10 @@ const Joins = ({ project, apply, onOpen, family }) => {
           <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => runTool(apply, cursFromDrawings, 'Set joining points', r => toast.success(`${plural(r.count, 'glyph')} joined at their own points`, { id: 'design' }))}>{t('Join them where I drew the ends')}</Button>{curs && <Button size="sm" variant="ghost" onClick={() => apply(p => setCurs(p, p.glyphs.flatMap((g, i) => (g.meta?.curs ? [i] : [])), null), 'Removed joining points')}>{t('Back to one line')}</Button>}</div>
           <Range label={t('Step for each letter')} value={drop} min={5} max={200} onChange={setDrop} /><Button size="sm" variant="ghost" onClick={() => apply(p => cascade(p, drop).project, 'Letters step down')}>{t('Bend the ends so the letters step down')}</Button>
           <Sample project={project} family={family} start="بستهنسمبسم" rtl />
+          <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2" data-height-kern><p className="text-xs text-gray-600 dark:text-gray-400">{t('A long group begins high above the line, so the letter before it can come nearer than beside a short one. This measures how near, for groups of two, three, and four or more letters.')}</p>
+            <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => runTool(apply, p => measureHeightKern(p, verticalFrame(p)), 'Kerned by height', r => (r.rows.length ? toast.success(`${plural(r.rows.length, 'letter')} kerned by height`, { id: 'design' }) : toast(r.step ? t('No pair wants it: the letters stand evenly at every height.') : t('The letters do not step down yet. Join them where you drew the ends first.'), { id: 'design' })))}>{high ? t('Measure the heights again') : t('Kern by height')}</Button>{high && <Button size="sm" variant="ghost" onClick={() => apply(p => setHeightKern(p, null), 'Removed kerning by height')}>{t('Take it out')}</Button>}</div>
+            {high && <table className="w-full max-w-md text-xs"><thead><tr className="text-left text-gray-500 dark:text-gray-400"><th className="py-1 font-medium">{t('After')}</th>{HEIGHT_GROUPS.map(n => <th key={n} className="py-1 font-medium">{t(n)}</th>)}</tr></thead><tbody>{high.rows.slice(0, 24).map(x => <tr key={x.left} className="border-t border-gray-100 dark:border-gray-800 text-gray-800 dark:text-gray-100"><td className="py-1">{x.left}</td>{x.by.map((v, i) => <td key={i} className="py-1 tabular-nums">{v}</td>)}</tr>)}</tbody></table>}
+          </div>
         </Card>
       )}
     </>

@@ -23,6 +23,8 @@ import { readKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
 import { fieldCls } from './styles';
 import KernProposals from './KernProposals';
 import { examplesOf, searchWord } from './glyphWords';
+import { pairRtl } from './kernPairs';
+import { worthLooking } from './kernWorth';
 import { classesBySide, exceptionTo, keepProposal, keepRow, keptProposal, pairsToCheck, proposalNote, proposalSig, proposalsFor, show, withoutGroups, wordGlyphs } from './kernPairs';
 import { sheetLetters } from './toolHelpers';
 import { LEARN_LEAST, learnKern, ownPairs as ownKerns } from '../fontlab/engine/kernLearn';
@@ -48,11 +50,6 @@ const readOwn = (glyphs, raw) => {
   if (raw) ownPairs.set(raw, got);
   return got;
 };
-/** Whether a pair is written from right to left: by a character of either glyph, else by a name (joining forms have no character; a name read as Latin says nothing). */
-const pairRtl = (p, l, r) => {
-  const both = [p.glyphs[l], p.glyphs[r]]; const bare = both.filter(g => !g.unicodes.length).map(g => scriptOfName(g.name || '')).filter(id => id !== 'Latn');
-  return [...both.filter(g => g.unicodes.length).map(g => scriptOf(g.unicodes[0])), ...bare].map(id => SCRIPT_BY_ID[id]).find(Boolean)?.dir === 'rtl';
-};
 
 /** A row of the list: a pair small, its two sides by name, its value. */
 const PairRow = ({ project, row, i, on, ids, value, frame, chars, members, except, onPick, onValue, onShow, onRemove }) => (
@@ -61,8 +58,8 @@ const PairRow = ({ project, row, i, on, ids, value, frame, chars, members, excep
     {[row.left, row.right].map((n, k) => <td key={k} className={cn('px-3 py-1 truncate whitespace-nowrap max-w-[10rem]', n.startsWith('@') ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{chars[k] && <span className="mr-2 text-sm">{chars[k]}</span>}<span className={cn(chars[k] && 'text-[11px] text-gray-600 dark:text-gray-400')}>{show(n)}</span>{members[k] && <span className="ml-2 text-[11px] text-gray-500 dark:text-gray-400" title={members[k]}>{members[k]}</span>}{k === 1 && except && <span className="ml-2 px-1.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-[10px] font-medium text-amber-800 dark:text-amber-300" title={`An exception to ${except}`}>exception</span>}</td>)}
     <td className="px-3 py-1"><NumberField value={value} min={-32768} max={32767} onChange={(v) => onValue(row, v)} ariaLabel={`Kerning ${show(row.left)} ${show(row.right)}`} inputClassName="min-w-[4.5rem]" /></td>
     <td className="px-2 py-1 text-right whitespace-nowrap">
-      <button type="button" title="Show in a text tab" aria-label="Show in a text tab" onClick={() => onShow(row)} className="p-1.5 max-md:p-3 [@media(pointer:coarse)]:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"><Eye size={14} /></button>
-      {!row.own && <button type="button" title="Remove the pair" aria-label="Remove the pair" onClick={() => onRemove(row.key)} className="p-1.5 max-md:p-3 [@media(pointer:coarse)]:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"><Trash2 size={14} /></button>}
+      <button type="button" title="Show in a text tab" aria-label="Show in a text tab" onClick={() => onShow(row)} className="p-1.5 max-md:p-[13px] [@media(pointer:coarse)]:p-[13px] rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"><Eye size={14} /></button>
+      {!row.own && <button type="button" title="Remove the pair" aria-label="Remove the pair" onClick={() => onRemove(row.key)} className="p-1.5 max-md:p-[13px] [@media(pointer:coarse)]:p-[13px] rounded text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"><Trash2 size={14} /></button>}
     </td>
   </tr>
 );
@@ -139,7 +136,8 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
       const learned = learn === true ? learnKern(project, pairs, { ...how, script: kinOf }) : null;
       setTaught(learned ? `Learned from ${plural(learned.from, 'pair')} of yours: you kern at ${Math.round(learned.strength * 100)}% of what the shapes ask for${learned.within === null ? '' : `, and your own pairs are met to within ${learned.within} units on average`}.` : '');
       const vals = learned ? learned.values : autoKernValues(project, pairs, { ...how, strength: akStrength / 100, zeros: akReplace });
-      const list = proposalsFor(project, vals, { replace: akReplace });
+      const all = proposalsFor(project, vals, { replace: akReplace }); const worth = learned ? worthLooking(project, all) : null; const list = worth ? worth.list : all;
+      if (worth?.left) setTaught(s => `${s} ${plural(list.length, 'pair')} worth a look, those that words have most first; ${worth.left.toLocaleString()} more would change too little, or stand together in hardly any word.`);
       if (list.length) keepProposed({ list, total: list.length, mode: 'groups', replace: akReplace, names: gids.map(i => project.glyphs[i].name), sig: proposalSig(project, gids) }); else toast(t('Every pair already looks even.'));
     } finally { setAtWork(false); }
   };
@@ -251,15 +249,15 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
             <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pair) { e.preventDefault(); pairBox.current?.focus(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); } }} placeholder={`Find or start a pair: ${eg.pair.join('')}, ${eg.pair[0]} * or * ${eg.pair[1]}`} aria-label="Find a pair" title="Enter: on to the pair, where the arrow keys kern it" className={cn(fieldCls, 'pl-7 max-md:h-10 [@media(pointer:coarse)]:h-10')} />
           </div>
-          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order" className={cn(fieldCls, 'w-32')}><option value="pair">By pair</option><option value="value">By value</option></select>
-          {!ownShown && <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind of pair" className={cn(fieldCls, 'w-36')}><option value="all">All pairs</option><option value="classes">With a class</option><option value="glyphs">Two glyphs</option><option value="exceptions">Exceptions</option></select>}
-          {own.length > 0 && <select value={ownShown ? 'own' : 'made'} onChange={(e) => setListOwn(e.target.value === 'own')} aria-label="Which pairs" title="A pair you change replaces the font’s own" className={cn(fieldCls, 'w-40')}><option value="made">Made here</option><option value="own">The font’s own</option></select>}
+          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order" className={cn(fieldCls, 'w-32 max-md:h-10 [@media(pointer:coarse)]:h-10')}><option value="pair">By pair</option><option value="value">By value</option></select>
+          {!ownShown && <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind of pair" className={cn(fieldCls, 'w-36 max-md:h-10 [@media(pointer:coarse)]:h-10')}><option value="all">All pairs</option><option value="classes">With a class</option><option value="glyphs">Two glyphs</option><option value="exceptions">Exceptions</option></select>}
+          {own.length > 0 && <select value={ownShown ? 'own' : 'made'} onChange={(e) => setListOwn(e.target.value === 'own')} aria-label="Which pairs" title="A pair you change replaces the font’s own" className={cn(fieldCls, 'w-40 max-md:h-10 [@media(pointer:coarse)]:h-10')}><option value="made">Made here</option><option value="own">The font’s own</option></select>}
           <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{plural(rows.length, 'pair')}{ownShown && ownCount > own.length && ` in the first ${own.length.toLocaleString()} of ${ownCount.toLocaleString()}`}{reading && ' · reading the font’s own pairs…'}</span>
         </div>
         {check.length > 0 && stage > 1 && (
           <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar" role="group" aria-label="Pairs to check first">
             <span className="shrink-0 text-[11px] font-medium text-gray-500 dark:text-gray-400" title="The pairs that most often need kerning in this script">Check first</span>
-            {check.map(c => <button key={c.text} type="button" onClick={() => setQ(`${searchWord(project, c.left)} ${searchWord(project, c.right)}`)} aria-pressed={!!pair && pair.left === c.left && pair.right === c.right} title={c.kerned ? `${c.text}: ${c.value}` : `${c.text}: no kerning yet`} className={cn('shrink-0 inline-flex items-center gap-1 h-7 max-md:h-10 [@media(pointer:coarse)]:h-10 px-2 rounded-full border text-xs', pair && pair.left === c.left && pair.right === c.right ? 'border-brand-600 bg-brand-600 text-white' : c.kerned ? 'border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950/50 text-brand-800 dark:text-brand-200' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}><span>{c.text}</span>{c.kerned && <span className="text-[10px] tabular-nums opacity-80">{c.value}</span>}</button>)}
+            {check.map(c => <button key={c.text} type="button" onClick={() => setQ(`${searchWord(project, c.left)} ${searchWord(project, c.right)}`)} aria-pressed={!!pair && pair.left === c.left && pair.right === c.right} title={c.kerned ? `${c.text}: ${c.value}` : `${c.text}: no kerning yet`} className={cn('shrink-0 inline-flex items-center gap-1 h-7 max-md:h-10 max-md:min-w-10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 justify-center px-2 rounded-full border text-xs', pair && pair.left === c.left && pair.right === c.right ? 'border-brand-600 bg-brand-600 text-white' : c.kerned ? 'border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950/50 text-brand-800 dark:text-brand-200' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}><span>{c.text}</span>{c.kerned && <span className="text-[10px] tabular-nums opacity-80">{c.value}</span>}</button>)}
           </div>
         )}
         {pair && !proposed && <PairView words={pairWords} boxRef={pairBox} project={project} pair={pair} gids={wordGids} word={word} onWord={setWord} onKernPair={kernPair} onPickPair={pickPair} from={fromClass} only={only} onOnly={setOnly} onValue={setPair} onAuto={autoOne} onStep={step} at={shownAt} total={rows.length} />}
