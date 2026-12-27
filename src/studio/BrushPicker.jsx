@@ -49,7 +49,7 @@ const nextTile = (root, from, key) => {
  * @param sheet      on a phone: a sheet from the bottom with rows a finger can hit
  * @param glyphNames the font's drawn glyphs, any of which a pattern may repeat
  */
-const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = [], shapeOf = null, sheet = false, beside = false }) => {
+const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = [], shapeOf = null, sheet = false, panel = false }) => {
   const t = useT(); const box = useRef(null); const field = useRef(null);
   const [query, setQuery] = useState(''); const [own, setOwn] = useState(() => listOwnBrushes()); const [stars, setStars] = useState(() => starredKeys());
   const [recent] = useState(() => recentKeys()); const [own1, setOwn1] = useState(''); const known = glyphNames.includes(own1.trim());
@@ -58,7 +58,7 @@ const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = 
   const rows = useMemo(() => (query.trim() ? [] : [['recent', 'Recent', brushesOf(recent, all)], ['stars', 'Favourites', brushesOf([...stars].reverse(), all)]].filter(r => r[2].length)), [query, recent, stars, all]);
   const found = groups.reduce((n, g) => n + g.brushes.length, 0);
   // the keyboard goes to the search when it opens, and back to where it was when it closes
-  useEffect(() => { const was = document.activeElement; field.current?.focus({ preventScroll: true }); return () => { if (was?.isConnected && was !== document.body) was.focus?.({ preventScroll: true }); }; }, []);
+  useEffect(() => { if (panel) return undefined; const was = document.activeElement; field.current?.focus({ preventScroll: true }); return () => { if (was?.isConnected && was !== document.body) was.focus?.({ preventScroll: true }); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // (on a desk it opens with the brush in hand in sight; with one of the old brushes in hand it opens at the top, where the pens are)
   useEffect(() => { if (!sheet) box.current?.querySelector('[data-group]:not([data-group="Classic"]) [data-brush][aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest' }); }, [sheet]);
   const pick = (b) => { noteRecent(b); onPick(b); };
@@ -91,8 +91,8 @@ const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = 
         <button type="button" data-brush={brushKey(b)} onClick={() => pick(b)} aria-pressed={on} title={b.about || b.name}
           className={cn('w-full h-full p-1.5 rounded-md border text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500', sheet && 'min-h-[4.5rem]', on ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/30' : 'border-gray-200 dark:border-gray-700 hover:border-brand-400')}>
           <BrushSample brush={b} shapeOf={shapeOf} className={cn('text-gray-800 dark:text-gray-100', slim ? '!h-8' : '!h-9')} />
-          <span className={cn('block text-[11px] font-medium text-gray-800 dark:text-gray-100 truncate', !slim && (sheet ? 'pr-8' : 'pr-5'))}>{b.name}</span>
-          {!slim && b.about && <span className="mt-px text-[10px] leading-tight text-gray-500 dark:text-gray-400 line-clamp-2">{b.about}</span>}
+          <span className={cn('block text-[11px] leading-tight font-medium text-gray-800 dark:text-gray-100', panel && !slim ? 'line-clamp-2' : 'truncate', !slim && (sheet ? 'pr-8' : 'pr-5'))}>{b.name}</span>
+          {!slim && !panel && b.about && <span className="mt-px text-[10px] leading-tight text-gray-500 dark:text-gray-400 line-clamp-2">{b.about}</span>}
           {!slim && answersPressure(b) && <span data-pressure className="mt-0.5 inline-block px-1 rounded bg-brand-50 dark:bg-brand-900/40 text-[10px] font-medium text-brand-700 dark:text-brand-300" title={t('Thicker where a pen is pressed harder. A mouse or a finger cannot press: some of these brushes then swell on the way down instead.')}>{t('Answers to pressure')}</span>}
         </button>
         {!slim && <button type="button" onClick={() => setStars(toggleStar(b))} aria-pressed={starred} aria-label={t(starred ? 'Take {name} out of your favourites' : 'Add {name} to your favourites', { name: b.name })} title={t(starred ? 'A favourite: tap to take it out' : 'Make it a favourite')}
@@ -103,15 +103,15 @@ const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = 
   };
   const head = 'text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400';
   const body = (
-    <div ref={box} onKeyDown={keys} role="dialog" aria-label={t('Brushes')}
-      className={cn('pointer-events-auto flex flex-col min-h-0 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900', sheet ? 'fixed inset-x-0 bottom-0 z-[60] h-[72dvh] rounded-t-xl shadow-2xl' : beside ? 'flex-1 !border-0' : 'w-[33rem] max-w-full max-h-[34rem] rounded-lg shadow-xl')}>
+    <div ref={box} onKeyDown={keys} role={panel ? 'group' : 'dialog'} aria-label={t('Brushes')} data-brush-picker
+      className={cn('pointer-events-auto flex flex-col min-h-0 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900', sheet ? 'fixed inset-x-0 bottom-0 z-[60] h-[72dvh] rounded-t-xl shadow-2xl' : '!border-0 h-[22rem] -mx-1')}>
       <div className={cn('shrink-0 flex items-center gap-2 border-b border-gray-100 dark:border-gray-800', sheet ? 'p-2.5' : 'p-2')}>
-        <span className="text-[12px] font-semibold text-gray-800 dark:text-gray-100 shrink-0">{t('Brushes')}</span>
+        {!panel && <span className="text-[12px] font-semibold text-gray-800 dark:text-gray-100 shrink-0">{t('Brushes')}</span>}
         <label className="flex-1 min-w-0 flex items-center gap-1.5 px-2 rounded-md border border-gray-200 dark:border-gray-700 focus-within:border-brand-500 text-gray-500 dark:text-gray-400">
           <Search size={13} className="shrink-0" />
           <input ref={field} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Search: reed, marker, dotted…')} aria-label={t('Search the brushes')} className={cn('flex-1 min-w-0 bg-transparent border-0 outline-none focus:ring-0 p-0 text-[12px] text-gray-800 dark:text-gray-100 placeholder:text-gray-400', sheet ? 'h-10' : 'h-7')} />
         </label>
-        <button type="button" onClick={onClose} aria-label={t('Close')} title={`${t('Close')} (Esc)`} className={cn('shrink-0 flex items-center justify-center rounded text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-100', sheet ? 'w-10 h-10' : 'w-7 h-7')}><X size={sheet ? 18 : 14} /></button>
+        {!panel && <button type="button" onClick={onClose} aria-label={t('Close')} title={`${t('Close')} (Esc)`} className={cn('shrink-0 flex items-center justify-center rounded text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-100', sheet ? 'w-10 h-10' : 'w-7 h-7')}><X size={sheet ? 18 : 14} /></button>}
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-2 space-y-2.5">
         {rows.map(([id, title, list]) => (
@@ -123,7 +123,7 @@ const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = 
         {groups.map(g => (
           <section key={g.id} data-group={g.id} aria-label={t(g.title)}>
             <h3 className={cn(head, 'mb-1')}>{t(g.title)}</h3>
-            <div className={cn('grid gap-1.5', sheet ? 'grid-cols-2' : beside ? 'grid-cols-2' : 'grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]')}>{g.brushes.map(b => tile(b))}</div>
+            <div className={cn('grid gap-1.5', 'grid-cols-2')}>{g.brushes.map(b => tile(b))}</div>
             {g.id === 'Patterns' && glyphNames.length > 0 && (
               <form onSubmit={(e) => { e.preventDefault(); const n = own1.trim(); if (known) pick({ ...PATTERNS[0], id: `pat-glyph-${n}`, name: n, motif: `glyph:${n}` }); }} className="mt-2 space-y-1">
                 <label className="block text-[11px] text-gray-500 dark:text-gray-400" htmlFor="own-motif">{t('Or repeat a shape you drew: the name of its glyph')}</label>

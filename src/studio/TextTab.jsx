@@ -78,7 +78,7 @@ import { glyphPath, verticalFrame, charOf } from '../fontlab/labUtils';
 import { inkSpans, stemAt, explicitContours, moveEdges, setStemWidth, commonStems, nextStem, thicknessMap, thicknessHue } from '../fontlab/engine/stems';
 import { autoPair } from '../fontlab/engine/autoSides';
 import { ghostSize, ghostBox, hasStartWidth, setOwnWidth, GHOST_FONT } from './ghost';
-import { dialogOpen, eraserMode, onlyClicked } from './tools';
+import { LINE_TOOLS, dialogOpen, eraserMode, onlyClicked } from './tools';
 import { drawnShape, drawnIn, drawnInto, editMaster, fieldTakes, keyText, penLeft, pickAgain, sameOutline } from './commands';
 import { inkOf, layersOf, onGlyph, removeLayer, setLayer } from '../fontlab/engine/layers';
 import { closedAmong, editLayer, editLayerLines, editLayers, heldKeys, inSight, keysIn, layerInHand, oneLayer, only, outOfReach, outlineEdit, ownOf, pastHidden, pickSet, pictureInHand, runInHand, shownSet, spreadOutline, viewOf, whyNot } from './layerEdit';
@@ -232,7 +232,9 @@ const MeasureNotes = ({ at, X, Y }) => {
 };
 const LoupeAt = ({ at, shown, ...rest }) => { const c = useLive(at); return c?.touch && shown() ? <Loupe at={c} {...rest} /> : null; };
 
-const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active, onDisplay, onPlaceImage, onImageFile, onTrace, tracing, onTool, onMode, onSheet, onConjunct, onOpenGlyph, onStep, onZoom, zoomTo, focusText, onTextFocused, base, upNext, stemsOf, canvasDo, onCommand, endDrawing, onSay, onMarks = null, aids = AIDS, onAids = () => {}, hands = HANDS, onHands = null, history = null, fits = null, layerPick = null, picPick = null, applyMain = null, master = null, statusSlot = null }) => {
+/** The strip over the canvas while the line is spaced or kerned: what is in hand and how it is used. */
+const LineRow = ({ mode }) => { const t = useT(); const it = LINE_TOOLS.find(x => x.id === mode); return it && <div data-options-row={mode} className="h-full flex items-center gap-2 px-3"><span className="shrink-0 min-w-[3.75rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{t(it.name)}</span><span className="min-w-0 truncate text-[11px] text-gray-500 dark:text-gray-400">{keyText(it.how.slice(0, 4).map(([a, b]) => `${t(a)}: ${t(b)}`).join(' · '))}</span></div>; };
+const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, tool, pointSel, setPointSel, display, snap, onStatus, active, onDisplay, onPlaceImage, onImageFile, onTrace, tracing, onTool, onMode, onSheet, onConjunct, onOpenGlyph, onStep, onZoom, zoomTo, focusText, onTextFocused, base, upNext, stemsOf, canvasDo, onCommand, endDrawing, onSay, onMarks = null, aids = AIDS, onAids = () => {}, hands = HANDS, onHands = null, history = null, fits = null, layerPick = null, picPick = null, applyMain = null, master = null, docked = false, toolSlot = null, onToolPanel = null, statusSlot = null }) => {
   const tr = useT();
   const g = current !== null ? project.glyphs[current] : null;
   // Layers (layers.js): the one in hand takes what the tools draw; what is hidden is not drawn, what is hidden or locked is not taken hold of.
@@ -426,7 +428,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // ---------------------------------------------------------------------------
   // View: font units → screen pixels
   // ---------------------------------------------------------------------------
-  const wrapRef = useRef(null);
+  const wrapRef = useRef(null); const [rowSlot, setRowSlot] = useState(null);
   const svgRef = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 500 }); const sized = useRef(false); useEffect(() => { sized.current = size.w !== 800 || size.h !== 500; }); // whether that is the size of the window yet
   useEffect(() => {
@@ -437,9 +439,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     return () => ro.disconnect();
   }, []);
   // What floats at the top stands under the tool's options, which take one row or more
-  const phone = useNarrow(640); const [coarse] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches); const [barEnd, setBarEnd] = useState(0); const low = size.h < 260; const under = Math.max(low ? 0 : 64, barEnd + 6); // low: a phone on its side
+  const phone = useNarrow(640); const [coarse] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches); const [barEnd, setBarEnd] = useState(0); const low = size.h < 260; const under = docked ? 26 : Math.max(low ? 0 : 64, barEnd + 6); // low: a phone on its side
   const [rem] = useState(() => (typeof document === 'undefined' ? 1 : (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16)); // larger browser text takes more of the room
-  const roomAbove = low ? Math.min(44 * rem, size.h / 3) : Math.min(66 * rem, size.h / 4); // for the one row of options: a fixed measure, so the letter holds still when they change
+  const roomAbove = docked ? Math.min(34, size.h / 6) : low ? Math.min(44 * rem, size.h / 3) : Math.min(66 * rem, size.h / 4); // for the one row of options: a fixed measure, so the letter holds still when they change
   const roomBelow = low ? 10 : Math.min(62, size.h / 4); // (on a low canvas the bar at the foot stands in the corner)
   // A glyph on its own fills the window. What it is fitted to is read when it opens (or on Fit),
   // so the view holds still while it is drawn
@@ -2582,6 +2584,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         <button type="button" title={tr('Vertical text beside the line (Chinese, Japanese, Korean, Mongolian)')} aria-label={tr('Vertical text')} aria-pressed={!!tab.vertical} onClick={() => setTab({ vertical: !tab.vertical })} className={cn('p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800', tab.vertical ? 'text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-900/30' : 'text-gray-500 dark:text-gray-400')}><ArrowDownToLine size={15} /></button>
       </div>}
 
+      {/* the options of the tool: a strip of one height for every tool, so the canvas never moves (ControlBar.jsx fills it) */}
+      {docked && <div ref={setRowSlot} data-options-slot className="shrink-0 h-10 [@media(pointer:coarse)]:h-12 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">{mode !== 'draw' && <LineRow mode={mode} />}</div>}
       <div className="flex-1 min-h-0 flex">
       <div ref={wrapRef} className="relative flex-1 min-w-0 bg-white dark:bg-gray-950 overflow-hidden select-none touch-none has-[svg[data-stage]:focus-visible]:outline has-[svg[data-stage]:focus-visible]:outline-2 has-[svg[data-stage]:focus-visible]:-outline-offset-2 has-[svg[data-stage]:focus-visible]:outline-brand-500"
         onDragOver={(e) => { if (mode === 'draw' && g && [...(e.dataTransfer?.items || [])].some(it => it.kind === 'file')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; } }}
@@ -2848,7 +2852,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         {mode === 'draw' && rulers.length > 0 && <RulerChip at={edge} top={under} />}
         {mode === 'draw' && display.rulers !== false && <Rulers chosen={pointSel.size ? boundsOfKeys(contours, pointSel) : null} moving={moving} view={view} size={size} at={act ? { x: act.ox, y: act.by } : null} cursor={pointer} onGuide={act && g ? addGuide : null} />}
         {mode === 'draw' && g && (
-          <ControlBar onSketch={g && !g.components?.length ? () => onCommand?.('sketch-hand') : null} layer={layerSay} leftHand={!!hands.left} room={size.h} readings={{ thick: thick && thick.rays.length ? (r(thick.min) === r(thick.max) ? String(r(thick.min)) : `${r(thick.min)}–${r(thick.max)}`) : '', weak: weak ? (weak.all ? weak.all.toLocaleString() : tr('none')) : '' }} low={low} phone={phone} onBottom={setBarEnd} tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
+          <ControlBar docked={docked} rowWide={size.w} rowSlot={rowSlot} toolSlot={toolSlot} onToolPanel={onToolPanel} onSketch={g && !g.components?.length ? () => onCommand?.('sketch-hand') : null} layer={layerSay} leftHand={!!hands.left} room={size.h} readings={{ thick: thick && thick.rays.length ? (r(thick.min) === r(thick.max) ? String(r(thick.min)) : `${r(thick.min)}–${r(thick.max)}`) : '', weak: weak ? (weak.all ? weak.all.toLocaleString() : tr('none')) : '' }} low={low} phone={phone} onBottom={setBarEnd} tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
             onEdit={editFromBar} picture={pic} onPicture={patchPicture} display={display} onDisplay={onDisplay || (() => {})} onPlaceImage={onPlaceImage} onTrace={onTrace} tracing={tracing} stem={{ pick: pickedStem, usual: pickedStem ? usualStems[pickedStem.axis] : [], onWidth: widenStem }}
             strokes={{ picked, here: strokes.length, inFont: strokesInFont, onChange: (patch) => picked && restroke(it => (it.id === picked.id ? restyled(it, patch) : it), 'Changed a stroke', [current], { merge: true }), onSpread: spreadStroke, handles: !!picked && takesWidths(picked) && !(tab.strokeDo === 'thick' || tab.strokeDo === 'thin'), widths: picked ? widthsSet(picked) : 0, onEven: () => picked && restroke(it => (it.id === picked.id ? evenWidth(it) : it), 'Gave a stroke its even width'), last: lastLive, onAdjust: () => { if (lastLive) { setStrokePick(lastLive.id); onTool?.('stroke'); } }, onRemove: () => dropStroke(picked.id), onRedo: () => drawAgain(picked), node: nodeNib, onNode: setNode, onAllJoins: master ? null : joinsOfFont, joinable, joined: !!g && !master && hasJoined(g), onJoin: joinLive, onPart: partLive, keepPen: sizesStrokes }}
             onTool={onTool} pen={{ drawing: !!pen, points: pen ? (contours[pen.ci] || []).filter(p => p.on).length : 0, canGoOn, onBack: penUndoPoint, onClose: () => penFinish(), onStop: endPen, onGoOn: penGoOn, mode: penMode, onMode: setPenMode, easy: !!pen?.easy }} pencil={{ last: pencilLast, onTrue: pencilRefit, onTrueEnd: pencilRefitEnd }} eraser={{ fixed: rubFixed, px: rubPx }} lastLine={lastLine && lastLine.gid === current && (lastLine.pencil ? pencilLast : lastLive?.id === lastLine.id || lastLine.tidied) ? { onKeep: keepDrawn } : null}

@@ -400,6 +400,7 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
         ); })}
       </div>
       <div ref={body} id="side-body" role="tabpanel" aria-labelledby={`side-tab-${tab}`} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+      {tab === 'tool' && panels.tool}
       {tab === 'layers' && panels.layers}
       {tab === 'glyph' && <Panel id="selection" title={many ? `${gridSel.size} glyphs` : g ? 'Glyph' : 'Start here'} summary={g?.name}>
         {many ? (
