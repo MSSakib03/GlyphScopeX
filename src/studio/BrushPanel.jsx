@@ -49,13 +49,13 @@ const Ways = ({ label, value, options, onChange, short = false }) => {
       {options.map(([id, text, about]) => (
         <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} className={cn('w-full flex items-start gap-2 px-2 py-1 max-md:py-2 rounded-md text-left', value === id ? 'bg-brand-50 dark:bg-brand-900/30' : 'hover:bg-gray-50 dark:hover:bg-gray-800')}>
           <span aria-hidden="true" className={cn('mt-0.5 w-3 h-3 shrink-0 rounded-full border', value === id ? 'border-[3.5px] border-brand-600' : 'border-gray-400 dark:border-gray-500')} />
-          <span className="min-w-0"><span className={cn('block text-[11px] leading-tight', value === id ? 'font-semibold text-brand-800 dark:text-brand-200' : 'text-gray-700 dark:text-gray-200')}>{t(text)}</span><span className="block text-[10px] leading-snug text-gray-500 dark:text-gray-400">{t(about)}</span></span>
+          <span className="min-w-0"><span className={cn('block text-[11px] leading-tight', value === id ? 'font-semibold text-brand-800 dark:text-brand-200' : 'text-gray-700 dark:text-gray-200')}>{t(text)}</span><span className="block text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(about)}</span></span>
         </button>
       ))}
     </div>
   );
 };
-const Group = ({ title, children }) => <fieldset className="min-w-0 space-y-1.5"><legend className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{title}</legend>{children}</fieldset>;
+const Group = ({ title, children }) => <fieldset className="min-w-0 space-y-1.5"><legend className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{title}</legend>{children}</fieldset>;
 
 const card = 'pointer-events-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl min-h-0 max-h-[34rem] overflow-y-auto'; // (as high as the canvas has room under the bar)
 
@@ -117,13 +117,13 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
   const t = useT(); const flat = hasFlatNib(brush); const way = penWay(brush); const says = stylusSays(brush);
   const { least, most } = widthRange(upm);
   if (panels) return <>
-    <Panel id="tool-nib" title="Nib" summary={flat ? `${nibAngle(brush)}° · ${Math.round(size)}` : String(Math.round(size))}><div className="space-y-2.5">
+    <Panel id="tool-nib" title="Nib" summary={flat ? `${nibAngle(brush)}°` : ''}><div className="space-y-2.5">
       {flat && <NibDial size={104} angle={nibAngle(brush)} thinness={brush.nib.thinness} off={way === 'line'} onChange={v => onChange(withNib(brush, { angle: v }))} onThinness={brush.nib.shape === 'poly' ? null : v => onChange(withNib(brush, { thinness: v }))} />}
       <div className="space-y-1.5">
         {onSize && <Slider label={t('Width')} title={t('How wide the nib is: the thickest a stroke gets. Also [ and ] while drawing')} value={Math.round(size)} min={least} max={Math.max(most, Math.round(size))} unit="" onChange={onSize} />}
         <Slider label={t('Nib thickness')} title={t('The nib’s short side as a share of its width: the thinnest a stroke gets. 100% is a tip as thick as it is wide')} value={Math.round(brush.nib.thinness * 100)} min={2} onChange={v => onChange(withNib(brush, { thinness: v / 100 }))} />
         {brush.stamp == null && <Slider label={t('Thin the joins')} title={t('Where two strokes meet, each gets thinner, so the join does not clot. 0 leaves them as drawn.')} value={Math.round((Number(brush.thinJoins) || 0) * 100)} onChange={v => onChange({ ...brush, thinJoins: v > 0 ? v / 100 : undefined })} />}
-        {brush.stamp == null && onAllJoins && <button type="button" data-all-joins onClick={() => onAllJoins(Number(brush.thinJoins) || 0)} title={t('Every stroke of the font that can still be changed gets this much thinning at its joins, and so does what is painted from now on')} className="block text-left text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10">{t('Thin the joins of the whole font so')}</button>}
+        {brush.stamp == null && onAllJoins && <button type="button" data-all-joins onClick={() => onAllJoins(Number(brush.thinJoins) || 0)} title={t('Every stroke of the font that can still be changed gets this much thinning at its joins, and so does what is painted from now on')} className="block text-left text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10">{t('Use this in the whole font')}</button>}
         {brush.stamp == null && <Slider label={t('Keep turns open')} title={t('In turns so tight that their inside would fill with ink the stroke gets thinner. 0 leaves them as drawn; a corner is never changed.')} value={Math.round((Number(brush.openTurns) || 0) * 100)} onChange={v => onChange({ ...brush, openTurns: v > 0 ? v / 100 : undefined })} />}
       </div>
       {flat && <Ways short label={t('Held')} value={way} options={PEN_WAYS} onChange={v => onChange(withPenWay(brush, v))} />}
@@ -140,7 +140,7 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
         {onSize && <Slider label={t('Width')} title={t('How wide the nib is: the thickest a stroke gets. Also [ and ] while drawing')} value={Math.round(size)} min={least} max={Math.max(most, Math.round(size))} unit="" onChange={onSize} />}
         <Slider label={t('Nib thickness')} title={t('The nib’s short side as a share of its width: the thinnest a stroke gets. 100% is a tip as thick as it is wide')} value={Math.round(brush.nib.thinness * 100)} min={2} onChange={v => onChange(withNib(brush, { thinness: v / 100 }))} />
         {brush.stamp == null && <Slider label={t('Thin the joins')} title={t('Where two strokes meet, each gets thinner, so the join does not clot. 0 leaves them as drawn.')} value={Math.round((Number(brush.thinJoins) || 0) * 100)} onChange={v => onChange({ ...brush, thinJoins: v > 0 ? v / 100 : undefined })} />}
-        {brush.stamp == null && onAllJoins && <button type="button" data-all-joins onClick={() => onAllJoins(Number(brush.thinJoins) || 0)} title={t('Every stroke of the font that can still be changed gets this much thinning at its joins, and so does what is painted from now on')} className="block text-left text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10">{t('Thin the joins of the whole font so')}</button>}
+        {brush.stamp == null && onAllJoins && <button type="button" data-all-joins onClick={() => onAllJoins(Number(brush.thinJoins) || 0)} title={t('Every stroke of the font that can still be changed gets this much thinning at its joins, and so does what is painted from now on')} className="block text-left text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10">{t('Use this in the whole font')}</button>}
         {brush.stamp == null && <Slider label={t('Keep turns open')} title={t('In turns so tight that their inside would fill with ink the stroke gets thinner. 0 leaves them as drawn; a corner is never changed.')} value={Math.round((Number(brush.openTurns) || 0) * 100)} onChange={v => onChange({ ...brush, openTurns: v > 0 ? v / 100 : undefined })} />}
       </Group>
       <EndsAndSide brush={brush} onChange={onChange} /></>}
@@ -195,7 +195,7 @@ const KeepBrush = ({ brush, onChange }) => {
   return (
     <div className="space-y-3">
         <form onSubmit={save} className="flex gap-1.5">
-          <input value={name} onChange={(e) => { setName(e.target.value); setAsked(null); setFailed(false); }} maxLength={40} placeholder={t('Save as a brush of your own')} aria-label={t('Name for this brush')} className="flex-1 min-w-0 px-2 py-1 max-md:h-10 rounded-md border border-gray-200 dark:border-gray-700 bg-transparent text-[12px]" />
+          <input value={name} onChange={(e) => { setName(e.target.value); setAsked(null); setFailed(false); }} maxLength={40} placeholder={t('Save as a brush of your own')} aria-label={t('Name for this brush')} className="flex-1 min-w-0 px-2 py-1 max-md:h-10 rounded-md border border-gray-200 dark:border-gray-700 bg-transparent text-xs" />
           <button type="submit" disabled={!name.trim()} className="px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40">{asked ? t('Replace') : t('Save')}</button>
         </form>
         {asked && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">{t('You already have a brush called “{name}”. Replace it, or choose another name.', { name: asked.name })}</p>}
@@ -209,7 +209,7 @@ const KeepBrush = ({ brush, onChange }) => {
 export const BrushGroups = ({ brush, onChange, shapeOf, glyphNames, script, size, onSize, upm, ...more }) => {
   const t = useT(); const base = brushAsMade(brush); const changed = base && JSON.stringify(cleanBrush(base)) !== JSON.stringify(cleanBrush(brush));
   return <>
-    <Panel id="tool-brush" title="Brush" summary={brush.name} defaultOpen={false}><BrushPicker panel script={script} brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} onClose={() => {}} onPick={onChange} /></Panel>
+    <Panel id="tool-brush" title="Brush" summary={brush.name}><BrushPicker panel script={script} brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} onClose={() => {}} onPick={onChange} /></Panel>
     {isNewBrush(brush) ? <NibSettings panels brush={brush} onChange={onChange} size={size} onSize={onSize} upm={upm} {...more} /> : <Panel id="tool-nib" title="Tip" summary={brush.name}><OldSettings sheet brush={brush} set={(patch) => onChange({ ...brush, ...patch })} /></Panel>}
     <Panel id="tool-keep" title="Your own brush" defaultOpen={false}><div className="space-y-2">{changed && <button type="button" onClick={() => onChange(base)} className="text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:underline">{t('Put “{n}” back as it was made', { n: brush.name })}</button>}<KeepBrush brush={brush} onChange={onChange} /></div></Panel>
   </>;
@@ -225,7 +225,7 @@ const Settings = ({ brush, onChange, onClose, shapeOf, size, onSize, upm, sheet,
       {/* the stroke stays in sight while the rest is pushed up and down */}
       <div className={cn('z-10 bg-white dark:bg-gray-900 p-3 pb-2 space-y-2', sheet ? 'shrink-0 rounded-t-xl' : 'sticky top-0')}>
         <div className="flex items-center gap-2">
-          <span className="flex-1 text-[12px] font-semibold text-gray-800 dark:text-gray-100 truncate">{brush.name}</span>
+          <span className="flex-1 text-xs font-semibold text-gray-800 dark:text-gray-100 truncate">{brush.name}</span>
           {changed && <button type="button" onClick={() => change(base)} className="text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10 max-md:px-2">{t('Put back')}</button>}
           <button type="button" onClick={onClose} aria-label={t('Close')} title={`${t('Close')} (Esc)`} className={cn('flex items-center justify-center rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200', sheet ? 'w-10 h-10 -m-1.5' : 'p-1')}><X size={sheet ? 18 : 14} /></button>
         </div>

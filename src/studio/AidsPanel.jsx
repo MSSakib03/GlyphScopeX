@@ -40,9 +40,9 @@ export const AidsButton = ({ aids, onAids, axis, rulers, open, onOpen, phone }) 
   );
 };
 
-const Check = ({ on, onChange, children, title }) => <label className="flex items-start gap-2 py-0.5 text-[12px] text-gray-700 dark:text-gray-200" title={title}><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 accent-brand-600" /><span>{children}</span></label>;
+const Check = ({ on, onChange, children, title }) => <label className="flex items-start gap-2 py-0.5 text-xs text-gray-700 dark:text-gray-200" title={title}><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 accent-brand-600" /><span>{children}</span></label>;
 const Folding = createContext(false);
-const PartOf = ({ title, children }) => <fieldset className="min-w-0 space-y-1.5 pt-2 first:pt-0"><legend className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{title}</legend>{children}</fieldset>;
+const PartOf = ({ title, children }) => <fieldset className="min-w-0 space-y-1.5 pt-2 first:pt-0"><legend className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{title}</legend>{children}</fieldset>;
 /** A part of the aids: under a heading in the sheet of a phone, a folding panel in the Tool tab. `now`: what is set, said while it is folded. */
 const Part = ({ title, id, now, open = false, children }) => (useContext(Folding) ? <Panel id={`tool-${id}`} title={title} summary={now} defaultOpen={open}><div className="space-y-1.5">{children}</div></Panel> : <PartOf title={title}>{children}</PartOf>);
 const About = ({ children }) => <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{children}</p>;
@@ -62,9 +62,9 @@ export const AidsParts = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [
       {tool !== 'eraser' && (narrowBar || panels) && <Part id="tidy" title={t('Tidy shapes')} now={t(NAMES[aids.tidy])} open>
         <Choice wide label="Tidy shapes" value={aids.tidy} options={TIDY_CHOICES} onChange={(tidy) => onAids({ tidy })} />
         <About>{t(aids.tidy === 'exact' ? 'What you draw becomes a line, an arc, a circle, a box or an S. Undo gives your own line back.' : aids.tidy === 'gentle' ? 'Only what is clearly a line, an arc or a circle is made true. Undo gives your own line back.' : 'What you draw stays as your hand made it.')}</About>
-        <Check on={aids.hold} onChange={(hold) => onAids({ hold })}>{t('Hold still at the end of a stroke for a tidy shape; then move to size and turn it')}</Check>
+        <Check on={aids.hold} onChange={(hold) => onAids({ hold })} title={t('Hold still at the end of a stroke for a tidy shape; then move to size and turn it')}>{t('Hold at the end to tidy a shape')}</Check>
         {panels && tool === 'brush' && <div className="pt-1 space-y-1"><span className="block text-[11px] text-gray-500 dark:text-gray-400">{t('Stems and headline')}</span>{squareChoice}
-          <Check on={aids.steps} onChange={(steps) => onAids({ steps })}>{t('Every stroke is a straight line, in steps of 15° or an angle the letter has')}</Check></div>}
+          <Check on={aids.steps} onChange={(steps) => onAids({ steps })} title={t('Every stroke is a straight line, in steps of 15° or an angle the letter has')}>{t('Only straight strokes')}</Check></div>}
       </Part>}
       <Part id="rulers" title={t('Rulers')} now={rulers > 0 ? String(rulers) : ''}>
         {rulers > 0 && <><Check on={aids.rulers} onChange={(on) => onAids({ rulers: on })}>{t(rulers === 1 ? 'Draw along the ruler that lies here' : 'Draw along the {n} rulers that lie here', { n: rulers })}</Check>
@@ -77,7 +77,7 @@ export const AidsParts = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [
       </Part>
       {tool === 'brush' && !panels && <Part title={t('Your hand')}>{handChecks}</Part>}
       {tool === 'brush' && !panels && <Part title={t('Stems and headline')}>{squareChoice}</Part>}
-      {tool === 'brush' && !panels && <Part title={t('Only straight strokes')}><Check on={aids.steps} onChange={(steps) => onAids({ steps })}>{t('Every stroke is a straight line, in steps of 15° or an angle the letter has')}</Check></Part>}
+      {tool === 'brush' && !panels && <Part title={t('Only straight strokes')}><Check on={aids.steps} onChange={(steps) => onAids({ steps })} title={t('Every stroke is a straight line, in steps of 15° or an angle the letter has')}>{t('Only straight strokes')}</Check></Part>}
       <Part id="mirror" title={t('Mirror')} now={t({ off: 'Off', x: 'Upright', y: 'Level', both: 'Both' }[way])}>
         <Choice wide label="Mirror" value={way} options={[['off', 'Off'], ['x', 'Upright'], ['y', 'Level'], ['both', 'Both']]} onChange={lay} />
         {axis && <div className="flex flex-wrap items-center gap-2">
@@ -113,7 +113,7 @@ const num = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!m
  * The options of the Rulers tool. `onChange(list, label, merge)` puts the font's rulers in place of those there are.
  * @param {{ list: object[], pick: string|null, onPick: Function, onChange: Function, place: {x:number,y:number}, upm: number, taken: Function|null }} o
  */
-export const RulerBar = ({ letter = '', list, pick, onPick, onChange, place, upm, taken, aids, onAids, lay = [], onLay = null, phone = false, brief = false }) => {
+export const RulerBar = ({ letter = '', list, pick, onPick, onChange, place, upm, taken, aids, onAids, lay = [], onLay = null, phone = false, brief = false, rest = false }) => {
   const t = useT(); const [own, setOwn] = useState(listOwnRulers); const [name, setName] = useState(null); const [full, setFull] = useState(false);
   const it = list.find(r => r.id === pick) || null;
   const put = (r, label) => { if (!r) return; onChange([...list, r], label); onPick(r.id); if (!aids.rulers) onAids({ rulers: true }); };
@@ -127,7 +127,7 @@ export const RulerBar = ({ letter = '', list, pick, onPick, onChange, place, upm
   return (
     <>
       {phone && it && placeOf(it) /* (first in a row that is pushed aside: what a finger cannot set exactly) */}
-      <select value="" aria-label={t('Lay a ruler')} onChange={(e) => {
+      {!rest && <select value="" aria-label={t('Lay a ruler')} onChange={(e) => {
         const v = e.target.value; if (!v) return;
         if (v.startsWith('lay:')) { onLay(v.slice(4)); return; }
         if (v === 'taken') put(taken(), t('Made a ruler from the letter')); else if (v.startsWith('own:')) put(layOwnRuler(own.find(o => o.id === v.slice(4)), { ...place, upm }), t('Laid a ruler')); else put(newRuler(v, { ...place, upm }), t('Laid a ruler'));
@@ -137,27 +137,27 @@ export const RulerBar = ({ letter = '', list, pick, onPick, onChange, place, upm
         {taken && <option value="taken">{t('From the letter')}</option>}
         {onLay && lay.length > 0 && <optgroup label={t('On a line of the font')}>{lay.filter(([id]) => id !== 'stroke').map(([id, name]) => <option key={id} value={`lay:${id}`}>{t(name)}</option>)}</optgroup>}
         {own.length > 0 && <optgroup label={t('My rulers')}>{own.map(o => <option key={o.id} value={`own:${o.id}`}>{o.name}</option>)}</optgroup>}
-      </select>
-      {list.length > 1 && <select value={it?.id || ''} aria-label={t('Ruler in hand')} onChange={(e) => onPick(e.target.value || null)} className={pickCls}><option value="">{t('Pick one')}</option>{list.map((r, i) => <option key={r.id} value={r.id}>{i + 1}. {r.name || t(SHAPES[r.shape].name)}</option>)}</select>}
+      </select>}
+      {!rest && list.length > 1 && <select value={it?.id || ''} aria-label={t('Ruler in hand')} onChange={(e) => onPick(e.target.value || null)} className={pickCls}><option value="">{t('Pick one')}</option>{list.map((r, i) => <option key={r.id} value={r.id}>{i + 1}. {r.name || t(SHAPES[r.shape].name)}</option>)}</select>}
       {!it && <span className="text-[11px] text-gray-500 dark:text-gray-400 shrink-0">{t(list.length ? 'Tap a ruler to change it.' : 'Lay one, then draw along it with the Brush.')}</span>}
       {it && (
         <>
           {!brief && SHAPES[it.shape].fields.map(f => <NumberField key={f.key} label={t(f.label)} value={it[f.key]} min={f.least} max={f.most} suffix={f.unit} disabled={!!it.lock} onChange={(v) => edit(setField(it, f.key, v), t('Changed a ruler'))} {...num} />)}
           {!phone && !brief && placeOf(it)}
-          <NumberField label="↻" ariaLabel={t('Turned by degrees (anticlockwise)')} title={t('Turned by degrees (anticlockwise)')} value={it.turn} round={false} suffix="°" disabled={!!it.lock} onChange={(turn) => edit(setField(it, 'turn', turn), t('Turned a ruler'))} {...num} />
+          {!rest && <NumberField label="↻" ariaLabel={t('Turned by degrees (anticlockwise)')} title={t('Turned by degrees (anticlockwise)')} value={it.turn} round={false} suffix="°" disabled={!!it.lock} onChange={(turn) => edit(setField(it, 'turn', turn), t('Turned a ruler'))} {...num} />}
           {!brief && it.shape === 'curve' && <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0"><input type="checkbox" checked={!!it.closed} onChange={(e) => edit({ ...it, closed: e.target.checked }, t('Changed a ruler'))} className="accent-brand-600" />{t('Closed')}</label>}
           {!brief && it.shape === 'straight' && <button type="button" onClick={() => { const r = parallelTo(it, { gap: Math.round(upm * 0.08), count: 2 }); if (r) { onChange(list.map(x => (x.id === it.id ? r : x)), t('Made parallel lines')); onPick(r.id); } }} title={t('Two lines at a distance, for even stems')} className={cn(btn, plain)}><Rows3 size={13} />{t('Parallels')}</button>}
-          <IconBtn icon={Lock} label={it.lock ? 'Unlock the ruler' : 'Lock the ruler'} active={!!it.lock} onClick={() => edit({ ...it, lock: !it.lock }, t(it.lock ? 'Unlocked a ruler' : 'Locked a ruler'), false)} className="w-7 h-7" size={14} />
-          <IconBtn icon={it.hide ? EyeOff : Eye} label={it.hide ? 'Show the ruler' : 'Hide the ruler'} active={!!it.hide} onClick={() => edit({ ...it, hide: !it.hide }, t(it.hide ? 'Showed a ruler' : 'Hid a ruler'), false)} className="w-7 h-7" size={14} />
+          {!rest && <><IconBtn icon={Lock} label={it.lock ? 'Unlock the ruler' : 'Lock the ruler'} active={!!it.lock} onClick={() => edit({ ...it, lock: !it.lock }, t(it.lock ? 'Unlocked a ruler' : 'Locked a ruler'), false)} className="w-7 h-7" size={14} />
+          <IconBtn icon={it.hide ? EyeOff : Eye} label={it.hide ? 'Show the ruler' : 'Hide the ruler'} active={!!it.hide} onClick={() => edit({ ...it, hide: !it.hide }, t(it.hide ? 'Showed a ruler' : 'Hid a ruler'), false)} className="w-7 h-7" size={14} /></>}
           {!brief && letter && <label data-ruler-every className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A ruler lies in the letter it was laid in. Ticked, it lies in every letter of the font, at the same place.')}><input type="checkbox" checked={!it.of} onChange={(e) => edit({ ...it, of: e.target.checked ? undefined : letter }, t(e.target.checked ? 'Laid a ruler in every letter' : 'Kept a ruler to one letter'), false)} className="accent-brand-600" />{t('In every letter')}</label>}
           {brief ? null : name === null ? <button type="button" onClick={() => setName(it.name || '')} title={t('Keep it on this device, for every font')} className={cn(btn, plain)}><Save size={13} />{t('Keep')}</button>
             : <form onSubmit={keep} className="flex items-center gap-1 shrink-0"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setName(null); } }} placeholder={t('Name')} aria-label={t('Name of the ruler')} maxLength={40} className="w-24 h-7 px-2 rounded-md border border-gray-200 dark:border-gray-700 bg-transparent text-[11px]" /><button type="submit" disabled={!name.trim()} className={cn(btn, plain)}>{t('Keep')}</button>{full && <span role="alert" className="text-[11px] text-red-600 dark:text-red-400">{t('No room to keep it')}</span>}</form>}
           {!brief && mine && <button type="button" onClick={() => setOwn(removeOwnRuler(mine.id))} title={t('It stays in this font')} className={cn(btn, plain)}>{t('Forget “{n}”', { n: mine.name })}</button>}
-          <IconBtn icon={Trash2} label="Remove the ruler" keys="Delete" onClick={() => { onChange(list.filter(r => r.id !== it.id), t('Removed a ruler')); onPick(null); }} className="w-7 h-7" size={14} />
+          {!rest && <IconBtn icon={Trash2} label="Remove the ruler" keys="Delete" onClick={() => { onChange(list.filter(r => r.id !== it.id), t('Removed a ruler')); onPick(null); }} className="w-7 h-7" size={14} />}
         </>
       )}
-      {list.length > 0 && <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0"><input type="checkbox" checked={aids.rulers} onChange={(e) => onAids({ rulers: e.target.checked })} className="accent-brand-600" />{t('Draw along them')}</label>}
-      {list.length > 0 && aids.rulers && <span className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('How firmly a ruler holds the line you draw along it')}>{t('Ruler grip')}<Choice label="Ruler grip" value={gripOf(aids)} options={GRIPS} onChange={(grip) => onAids({ grip })} /></span>}
+      {!rest && list.length > 0 && <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0"><input type="checkbox" checked={aids.rulers} onChange={(e) => onAids({ rulers: e.target.checked })} className="accent-brand-600" />{t('Draw along them')}</label>}
+      {!rest && list.length > 0 && aids.rulers && <span className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('How firmly a ruler holds the line you draw along it')}>{t('Ruler grip')}<Choice label="Ruler grip" value={gripOf(aids)} options={GRIPS} onChange={(grip) => onAids({ grip })} /></span>}
     </>
   );
 };

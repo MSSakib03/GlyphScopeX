@@ -106,7 +106,7 @@ const AidStrip = memo(({ leftHand = false, display, tool, two, high, thick, weak
   const t = useT(); const [everyday, checks] = AIDS_BESIDE; const readings = { thick, weak };
   const aidBtn = (a) => { const on = aidOn(a, display, tool); const name = `${t(a.name)}${on && readings[a.key] ? `: ${readings[a.key]}` : ''}`; const AidIcon = a.icon; return (
     <button key={a.key} type="button" data-aid={a.key} aria-pressed={on} aria-label={name} onClick={() => onDisplay(a.key, !on)} style={{ height: high }}
-      className={cn('group/aid relative w-7 shrink-0 flex items-center justify-center rounded-md', on ? 'bg-brand-100 text-brand-800 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
+      className={cn('group/aid relative w-7 shrink-0 flex items-center justify-center rounded-md', on ? 'text-brand-700 dark:text-brand-300 bg-brand-50/60 dark:bg-gray-800 hover:bg-brand-50 dark:hover:bg-gray-700' : 'text-gray-400 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')}>
       <AidIcon size={14} />
       <span aria-hidden className={cn('hidden [@media(hover:hover)]:group-hover/aid:block group-focus-visible/aid:block absolute', leftHand ? 'left-full ml-2' : 'right-full mr-2', 'px-2 py-1 rounded-md bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-[11px] font-medium whitespace-nowrap pointer-events-none')}>{name}</span>
     </button>
@@ -217,7 +217,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
 
   // `left`: every option of the tool in one line (a phone's row and sheet). For the docked strip a tool may say what stands in it
   // (`main`, three to six things) and how the whole is parted into the folding groups of the Tool tab (`groups`)
-  const tight = docked && rowWide < 760;
+  const tight = docked && rowWide < (toolSlot ? 760 : 840); const small = docked && fat && rowWide < 620; // (small: a tablet held upright, with the panel open)
   let left = null; let main = null; let groups = null; const show = docked && !!toolSlot; // (the groups are made only while the Tool tab is open)
   const wrap = (x) => <div className="flex flex-wrap items-center gap-x-2 gap-y-2">{x}</div>; const list = (x) => <div className="space-y-2">{x}</div>;
   const aidGroups = show && aids && rulers ? <AidsParts panels tool={tool} aids={aids} onAids={onAids} axis={axis} middle={middle} onAxis={onAxis} rulers={rulers.list.length} lays={rulers.lay} onLay={rulers.onLay} onRulerTool={() => onTool('ruler')} onUsual={onUsual} onAgain={onAgain} canAgain={canAgain} /> : null;
@@ -238,7 +238,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         </div>
       </>
     );
-    if (show) groups = <><Panel id="tool-point" title="Point">{wrap(left)}</Panel>{evenNeat && <Panel id="tool-keep-so" title="After each change">{list(evenNeat)}</Panel>}</>;
+    if (show) groups = <>{evenNeat && <Panel id="tool-keep-so" title="After each change">{list(evenNeat)}</Panel>}</>;
   } else if (['select', 'points', 'rotate', 'scale'].includes(tool) && box) {
     const w = box.xMax - box.xMin; const h = box.yMax - box.yMin; const o = originOf(box, origin);
     left = (
@@ -286,19 +286,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-7 h-7" size={15} /></>}
       </>;
     if (show) groups = <>
-      <Panel id="tool-size" title="Place and size"><div className="flex items-start gap-3"><OriginPicker value={origin} onChange={(v) => set({ origin: v })} />{wrap(<>
-        <Num label="X" value={o.x} onChange={v => moveTo('x', v)} />
-        <Num label="Y" value={o.y} onChange={v => moveTo('y', v)} />
-        <Num label="W" value={w} min={1} refuse={v => v < 1} onChange={v => sizeTo('x', v)} />
-        <IconBtn icon={tab.lockRatio === false ? Link2Off : Link2} label={tab.lockRatio === false ? 'Keep proportions: off' : 'Keep proportions: on'} active={tab.lockRatio !== false} onClick={() => set({ lockRatio: tab.lockRatio === false })} className="w-6 h-6" size={13} />
-        <Num label="H" value={h} min={1} refuse={v => v < 1} onChange={v => sizeTo('y', v)} />
-      </>)}</div>{keepPen && <div className="mt-2">{keepPen}</div>}</Panel>
-      <Panel id="tool-turn" title="Turn, slant, flip">{wrap(<>
-        <Num label="↻" ariaLabel={t('Turn by degrees (anticlockwise)')} value={0} relative onChange={turn} title={t('Turn by degrees (anticlockwise)')} suffix="°" />
-        <Num label="⫽" ariaLabel={t('Slant by degrees')} value={0} relative onChange={slant} title={t('Slant by degrees')} suffix="°" />
-        <IconBtn icon={FlipHorizontal2} label="Flip across" onClick={() => flip('x')} className="w-7 h-7" size={15} />
-        <IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-7 h-7" size={15} />
-      </>)}</Panel>
+      <Panel id="tool-size" title="Moved and sized from"><div className="flex items-center gap-3"><OriginPicker value={origin} onChange={(v) => set({ origin: v })} /><span className="text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t('The point X and Y are read at, and that stays in place when you size or turn.')}</span></div>{keepPen && <div className="mt-2">{keepPen}</div>}
+        {tight && <div className="mt-2">{wrap(<><IconBtn icon={FlipHorizontal2} label="Flip across" onClick={() => flip('x')} className="w-8 h-8" size={15} /><IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-8 h-8" size={15} /></>)}</div>}</Panel>
       <Panel id="tool-align" title="Align">{wrap(<>
         <IconBtn icon={AlignHorizontalJustifyStart} label="Align left" onClick={() => align('left')} className="w-7 h-7" size={15} />
         <IconBtn icon={AlignHorizontalJustifyCenter} label="Align centres across" onClick={() => align('hcentre')} className="w-7 h-7" size={15} />
@@ -337,13 +326,10 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
           : pen.canGoOn && <TextBtn icon={Pencil} onClick={pen.onGoOn} title={t('Take up the last shape where the pen left it')}>{t('Go on with the last shape')}</TextBtn>}
       </>
     );
-    if (show) groups = <Panel id="tool-pen" title="How the pen draws">
-    <div role="radiogroup" aria-label={t('How the pen draws')} data-pen-ways onKeyDown={toolKeys} className="space-y-1">{PEN_MODES.map(([id, label, says]) => <button key={id} type="button" role="radio" aria-checked={pen.mode === id} tabIndex={pen.mode === id ? 0 : -1} onClick={() => pen.onMode(id)} className={cn('w-full text-left px-2 py-1.5 rounded-lg border', pen.mode === id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/30' : 'border-gray-200 dark:border-gray-700 hover:border-brand-400')}><span className="block text-xs font-medium text-gray-900 dark:text-white">{t(label)}</span><span className="block mt-0.5 text-[11px] leading-snug text-gray-600 dark:text-gray-300">{keyText(t(says))}</span></button>)}</div>
-    {!pen.drawing && pen.canGoOn && <TextBtn icon={Pencil} onClick={pen.onGoOn} className="mt-1 -ml-2" title={t('Take up the last shape where the pen left it')}>{t('Go on with the last shape')}</TextBtn>}
-  </Panel>;
+    if (show && !pen.drawing && pen.canGoOn) groups = <Panel id="tool-pen" title="The last shape"><TextBtn icon={Pencil} onClick={pen.onGoOn} className="-ml-2" title={t('Take up the last shape where the pen left it')}>{t('Go on with the last shape')}</TextBtn></Panel>;
   }
   else if (tool === 'rapid') left = rapid?.points ? <Drawing more={smoothRapid} phone={phone} n={rapid.points} {...rapid} hint={phone ? 'Tap: corner · Tap the same point again: smooth' : 'Click: corner · Alt-click: smooth point'} /> : <>{smoothRapid}<Hint>{t(phone ? 'Tap corners; a second tap on a point makes it smooth.' : 'Click corners, Alt-click smooth points; the curves are worked out for you.')}</Hint></>;
-  else if (tool === 'ruler') { left = rulers && <RulerBar key={rulers.pick || 'none'} {...rulers} upm={project.upm} aids={aids} onAids={onAids} phone={oneRow} />; if (docked && rulers) main = <RulerBar key={`b${rulers.pick || 'none'}`} brief {...rulers} upm={project.upm} aids={aids} onAids={onAids} />; }
+  else if (tool === 'ruler') { left = rulers && <RulerBar key={rulers.pick || 'none'} {...rulers} upm={project.upm} aids={aids} onAids={onAids} phone={oneRow} />; if (docked && rulers) main = <RulerBar key={`b${rulers.pick || 'none'}`} brief {...rulers} upm={project.upm} aids={aids} onAids={onAids} />; if (show && rulers?.pick) groups = <Panel id="tool-ruler" title="The ruler in hand">{wrap(<RulerBar key={`r${rulers.pick}`} rest {...rulers} upm={project.upm} aids={aids} onAids={onAids} />)}</Panel>; }
   else if (tool === 'pencil') {
     const line = tab.pencilWay === 'line';
     left = (
@@ -364,7 +350,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       const ways = <Choice label="What the pencil makes" value={line ? 'line' : 'shape'} onChange={v => set({ pencilWay: v })} options={[['shape', 'Shape', 'A closed shape, filled: the ends are joined'], ['line', 'Line', 'A line with the brush’s width; it closes when its ends meet']]} />;
       const fit = <BarSlider fat={fat} long label={t('Smooth')} says={t('True to hand')} spoken={String(tab.pencilTrue ?? 45)} name={t('Smooth or true to the hand')} title={t('How the hand’s line is fitted. Move it after a stroke: the last line is fitted again as you go.')} step={5} value={tab.pencilTrue ?? 45} data-pencil-true onChange={pencil.onTrue} onEnd={pencil.onTrueEnd} />;
       main = <>{layerChip}{ways}<Sep />{fit}{pencil.last && <span data-pencil-count className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400 shrink-0" aria-live="polite">{t(pencil.last.nodes === 1 ? '1 point' : '{n} points', { n: pencil.last.nodes })}</span>}{keepDrawn}</>;
-      if (show) groups = <><Panel id="tool-pencil" title="Pencil">{list(<>{ways}{fit}{check(tab.pencilPause !== false, v => set({ pencilPause: v }), t('A pause makes a corner'), t('Rest the hand a moment while drawing: a corner is set there'))}{check(tab.pencilFollow !== false, v => set({ pencilFollow: v }), t('Follow my hand'), t('A finger, a mouse and a slow hand shake more: their lines are smoothed more'))}{onSketch && check(layer?.kind === 'sketch', onSketch, t('Draw into a sketch, not into the font'), undefined, { 'data-into-sketch': '' })}</>)}</Panel>{aidGroups}</>;
+      if (show) groups = <><Panel id="tool-pencil" title="Your hand">{list(<>{check(tab.pencilPause !== false, v => set({ pencilPause: v }), t('A pause makes a corner'), t('Rest the hand a moment while drawing: a corner is set there'))}{check(tab.pencilFollow !== false, v => set({ pencilFollow: v }), t('Follow my hand'), t('A finger, a mouse and a slow hand shake more: their lines are smoothed more'))}{onSketch && check(layer?.kind === 'sketch', onSketch, t('Draw into a sketch'), t('What you draw goes into a sketch layer: to look at and draw over, never in the font'), { 'data-into-sketch': '' })}</>)}</Panel>{aidGroups}</>;
     }
   }
   else if (tool === 'brush') {
@@ -389,11 +375,11 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       const steady = <BarSlider fat={fat} label={t('Steady')} min={0} max={10} value={tab.brushSteady ?? 3} says={t(steadyWord(tab.brushSteady ?? 3))} spoken={`${tab.brushSteady ?? 3}: ${t(steadyWord(tab.brushSteady ?? 3))}`} wide="w-14" data-steady onChange={v => set({ brushSteady: v })} title={t('How much of the hand’s shake is taken out')} />;
       const steadyShort = <BarSlider fat={fat} label={t('Steady')} min={0} max={10} value={tab.brushSteady ?? 3} says={fat ? t(steadyWord(tab.brushSteady ?? 3)) : ''} spoken={`${tab.brushSteady ?? 3}: ${t(steadyWord(tab.brushSteady ?? 3))}`} wide="w-16" data-steady-row onChange={v => set({ brushSteady: v })} title={`${t('How much of the hand’s shake is taken out')}: ${t(steadyWord(tab.brushSteady ?? 3))}`} />;
       const adjust = strokes?.last && <TextBtn icon={MoveHorizontal} data-adjust onClick={strokes.onAdjust} title={t('Change the last stroke: its widths along the line, its bends, its brush')}>{t('Adjust the stroke')}</TextBtn>;
-      main = <>{layerChip}<BrushButtons roomy={false} brush={brush} shapeOf={shapeOf} open={null} onOpen={setBrushOpen} /><Num label={t('Width')} value={size} min={2} max={most} onChange={v => set({ brush: v })} />{!tight && <WidthSlider fat={fat} wide="w-20" value={size} upm={project.upm} name={t('Brush width')} title={t('Thinner or thicker: [ and ]')} onChange={v => set({ brush: v })} />}{steadyShort}{keepDrawn}{adjust}</>;
+      main = <>{layerChip}<BrushButtons roomy={false} slim={small} brush={brush} shapeOf={shapeOf} open={null} onOpen={setBrushOpen} />{!small && <Num label={t('Width')} value={size} min={2} max={most} onChange={v => set({ brush: v })} />}{(!tight || small) && <WidthSlider fat={fat} wide="w-20" value={size} upm={project.upm} name={t('Brush width')} title={t('Thinner or thicker: [ and ]')} onChange={v => set({ brush: v })} />}{!small && steadyShort}{keepDrawn}{adjust}</>;
       if (show) groups = <>
-        <BrushGroups brush={brush} shapeOf={shapeOf} glyphNames={drawnNames} script={penScript(project.design?.settings?.scripts)} size={size} upm={project.upm} onSize={(v) => set({ brush: v })} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onAllJoins={strokes?.onAllJoins} />
-        <Panel id="tool-hand" title="Your hand">{list(<>{steady}{aids?.tidy === 'off' && check(tab.brushStraight !== false, v => set({ brushStraight: v }), t('Straighten shaky lines'), t('A stroke that is almost straight becomes straight, and a level one meets the font’s lines'))}{aids && check(aids.pause !== false, pause => onAids({ pause }), t('Rest a moment while drawing: a sharp corner'), t('A blue dot says when a corner was set'))}{aids && check(aids.follow !== false, follow => onAids({ follow }), t('Steady a finger, a mouse and a slow hand more'))}</>)}</Panel>
-        <Panel id="tool-goes" title="Where a stroke goes">{list(<>{check(!!tab.brushSnap, v => set({ brushSnap: v }), t('Snap ends to strokes'), t('A stroke that ends near another one is carried onto it. One that begins on the end of a stroke of the same brush and width goes on with it.'), { 'data-brush-snap': '' })}{check(!!tab.brushAdd, v => set({ brushAdd: v }), t('Paint to add'), t('A stroke joins the shape it touches, so painting builds one shape instead of separate strokes'), { 'data-brush-add': '' })}{onSketch && check(layer?.kind === 'sketch', onSketch, t('Draw into a sketch, not into the font'), undefined, { 'data-into-sketch': '' })}<div className="flex flex-wrap gap-1 -ml-2">{adjust}{strokes?.joined && <TextBtn icon={Undo2} data-part-strokes onClick={strokes.onPart} title={t('The joined strokes stand by themselves again')}>{t('Take apart')}</TextBtn>}{contours.length > 1 && <TextBtn icon={SquaresUnite} data-join-strokes onClick={() => (strokes?.joinable ? strokes.onJoin() : onEdit(cs => removeOverlaps(cs), t('Joined the strokes'), { pathOps: true, moved: true }))} title={t('Overlapping strokes become one shape. The Stroke tool still changes each of them, and Take apart undoes it.')}>{t('Join strokes')}</TextBtn>}</div></>)}</Panel>
+        <BrushGroups brush={brush} shapeOf={shapeOf} glyphNames={drawnNames} script={penScript(project.design?.settings?.scripts)} size={size} upm={project.upm} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onAllJoins={strokes?.onAllJoins} />
+        <Panel id="tool-hand" title="Your hand">{list(<>{small && steady}{aids?.tidy === 'off' && check(tab.brushStraight !== false, v => set({ brushStraight: v }), t('Straighten shaky lines'), t('A stroke that is almost straight becomes straight, and a level one meets the font’s lines'))}{aids && check(aids.pause !== false, pause => onAids({ pause }), t('A pause makes a corner'), t('Rest a moment while drawing: a blue dot says when a corner was set'))}{aids && check(aids.follow !== false, follow => onAids({ follow }), t('Steady a slow hand more'), t('A finger, a mouse and a slow hand shake more: their lines are smoothed more'))}</>)}</Panel>
+        <Panel id="tool-goes" title="Where a stroke goes">{list(<>{check(!!tab.brushSnap, v => set({ brushSnap: v }), t('Snap ends to strokes'), t('A stroke that ends near another one is carried onto it. One that begins on the end of a stroke of the same brush and width goes on with it.'), { 'data-brush-snap': '' })}{check(!!tab.brushAdd, v => set({ brushAdd: v }), t('Paint to add'), t('A stroke joins the shape it touches, so painting builds one shape instead of separate strokes'), { 'data-brush-add': '' })}{onSketch && check(layer?.kind === 'sketch', onSketch, t('Draw into a sketch'), t('What you draw goes into a sketch layer: to look at and draw over, never in the font'), { 'data-into-sketch': '' })}<div className="flex flex-wrap gap-1 -ml-2">{adjust}{strokes?.joined && <TextBtn icon={Undo2} data-part-strokes onClick={strokes.onPart} title={t('The joined strokes stand by themselves again')}>{t('Take apart')}</TextBtn>}{contours.length > 1 && <TextBtn icon={SquaresUnite} data-join-strokes onClick={() => (strokes?.joinable ? strokes.onJoin() : onEdit(cs => removeOverlaps(cs), t('Joined the strokes'), { pathOps: true, moved: true }))} title={t('Overlapping strokes become one shape. The Stroke tool still changes each of them, and Take apart undoes it.')}>{t('Join strokes')}</TextBtn>}</div></>)}</Panel>
         {aidGroups}
       </>;
     }
@@ -452,7 +438,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
           <TextBtn onClick={() => strokes.onSpread('glyph')} disabled={strokes.here < 2} title={t('Give all {n} strokes of this letter the same brush and width', { n: strokes.here })}>{t('Letter')}{strokes.here > 1 && <span data-count="letter" className="tabular-nums font-normal">{strokes.here}</span>}</TextBtn>
           <TextBtn onClick={() => strokes.onSpread('font')} title={t('Give all {n} strokes in {m} letters the same brush and width', { n: strokes.inFont?.strokes || 0, m: strokes.inFont?.letters || 0 })}>{t('Font')}<span data-count="font" className="tabular-nums font-normal">{strokes.inFont?.strokes || 0}</span></TextBtn>
         </>)}<p className="mt-1 text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t('Gives them the brush and the width of this stroke.')}</p></Panel>
-        <BrushGroups brush={it.brush} shapeOf={shapeOf} glyphNames={drawnNames} size={it.size} upm={project.upm} onSize={(v) => strokes.onChange({ size: v })} onChange={(b) => strokes.onChange({ brush: b })} stroke={strokes.handles ? it : null} onNibs={(nibs) => strokes.onChange({ nibs })} onAllJoins={strokes.onAllJoins} />
+        <BrushGroups brush={it.brush} shapeOf={shapeOf} glyphNames={drawnNames} size={it.size} upm={project.upm} onChange={(b) => strokes.onChange({ brush: b })} stroke={strokes.handles ? it : null} onNibs={(nibs) => strokes.onChange({ nibs })} onAllJoins={strokes.onAllJoins} />
       </>;
     }
   } else if (tool === 'eraser') {
@@ -474,10 +460,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {eraser?.fixed ? <BarSlider fat={fat} label={t('Width')} name={t('Eraser width on the screen')} min={8} max={96} value={eraser.px} says={`${eraser.px} px`} onChange={v => set({ eraserPx: v })} title={t('As wide on the screen at every zoom')} /> : <WidthSlider fat={fat} least={4} value={tab.eraser || 40} upm={project.upm} name={t('Eraser width')} title={t('Thinner or thicker: [ and ]')} onChange={v => set({ eraser: v })} />}
         <Hint>{t(ERASER_MODES.find(m => m[0] === mode)[2])}</Hint>
     </>;
-    if (show) groups = <><Panel id="tool-eraser" title="Eraser">{wrap(<>
-        <Choice label="What the eraser takes away" value={mode} options={ERASER_MODES} onChange={(v) => set({ eraserMode: v })} />
-        {!eraser?.fixed && <Num label={t('Width')} value={tab.eraser || 40} min={4} max={most} onChange={v => set({ eraser: v })} />}
-        {eraser?.fixed ? <BarSlider fat={fat} label={t('Width')} name={t('Eraser width on the screen')} min={8} max={96} value={eraser.px} says={`${eraser.px} px`} onChange={v => set({ eraserPx: v })} title={t('As wide on the screen at every zoom')} /> : <WidthSlider fat={fat} least={4} value={tab.eraser || 40} upm={project.upm} name={t('Eraser width')} title={t('Thinner or thicker: [ and ]')} onChange={v => set({ eraser: v })} />}
+    if (show) groups = <><Panel id="tool-eraser" title="Tip">{wrap(<>
         <Choice label="The eraser’s tip" value={tab.eraserTip === 'nib' ? 'nib' : 'round'} options={[['round', 'Round', 'A round tip'], ['nib', 'Nib', 'The nib of the brush in hand, at its angle and as wide as the eraser']]} onChange={(v) => set({ eraserTip: v })} />
         <label data-eraser-fixed className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('The eraser stays as wide on the screen when you zoom: close up it rubs out less')}><input type="checkbox" checked={!!eraser?.fixed} onChange={(e) => set({ eraserFixed: e.target.checked })} className="accent-brand-600" />{t('Same size at any zoom')}</label>
       </>)}</Panel>{aidGroups}</>;
@@ -511,17 +494,13 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {it.kind !== 'ring' && SHAPE_BOOLS.map(([op, label, about]) => <TextBtn key={op} icon={boolIcons[op]} data-shape-bool={op} title={`${t(label)}: ${t(about)}`} onClick={() => shape.onBool(op, label)} onPointerEnter={(e) => { if (e.pointerType === 'mouse') shape.onBool(op, label, true); }} onPointerLeave={() => shape.onBool(null, '', true)} onFocus={() => shape.onBool(op, label, true)} onBlur={() => shape.onBool(null, '', true)} aria-label={t(label)}><span className="sr-only">{t(label)}</span></TextBtn>)}
       </>;
     if (show) groups = <>
-      <Panel id="tool-shape" title={names[it.kind] || 'Shape'}>{wrap(<>
-        <Num label={t('W')} value={Math.round(it.w)} min={1} refuse={v => v < 1} max={20000} onChange={v => shape.onChange({ w: v })} title={t('Width')} />
-        <Num label={t('H')} value={Math.round(it.h)} min={1} refuse={v => v < 1} max={20000} onChange={v => shape.onChange({ h: v })} title={t('Height')} />
+      {it.kind !== 'ellipse' && <Panel id="tool-shape" title={names[it.kind] || 'Shape'}>{wrap(<>
         {it.kind === 'ring' && <Num label={t('Thickness')} value={Math.round(it.thickness)} min={1} max={Math.max(1, Math.floor(Math.min(it.w, it.h) / 2) - 1)} onChange={v => shape.onChange({ thickness: v })} />}
         {it.kind !== 'ellipse' && it.kind !== 'ring' && <Num label={t('Corner radius')} value={Math.round(it.r || 0)} min={0} max={Math.floor(Math.min(it.w, it.h) / 2)} onChange={v => shape.onChange({ r: v })} />}
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Sides')} value={it.sides} min={3} max={64} onChange={v => shape.onChange({ sides: v })} />}
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Inset')} value={it.kind === 'star' ? Math.round(it.inner * 100) : 0} min={0} max={95} suffix="%" title={t('How far in the inner corners of a star lie (0 for a polygon)')} onChange={v => shape.onChange(v > 0 ? { kind: 'star', inner: v / 100 } : { kind: 'polygon' })} />}
-        <Num label={t('Turn')} value={Math.round(it.turn > 180 ? it.turn - 360 : it.turn)} min={-180} max={180} suffix="°" onChange={v => shape.onChange({ turn: v })} />
-      </>)}</Panel>
-      <Panel id="tool-with" title="With the drawing"><div className="flex flex-col items-start gap-0.5 -ml-2">
-        {it.kind !== 'ring' && SHAPE_BOOLS.map(([op, label, about]) => <TextBtn key={op} icon={boolIcons[op]} data-shape-bool={op} title={`${t(label)}: ${t(about)}`} onClick={() => shape.onBool(op, label)} onPointerEnter={(e) => { if (e.pointerType === 'mouse') shape.onBool(op, label, true); }} onPointerLeave={() => shape.onBool(null, '', true)} onFocus={() => shape.onBool(op, label, true)} onBlur={() => shape.onBool(null, '', true)} aria-label={t(label)}><span>{t(label)}</span></TextBtn>)}
+      </>)}</Panel>}
+      <Panel id="tool-with" title="As ordinary points"><div className="flex flex-col items-start gap-0.5 -ml-2">
         <TextBtn icon={Spline} data-shape-plain onClick={shape.onPlain} title={t('The shape becomes ordinary points; its numbers here go')}>{t('Make it plain points')}</TextBtn>
       </div></Panel>
     </>;
@@ -569,6 +548,26 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <Hint>{t('Or drop or paste a picture (a scan, a photo, a sketch) on the glyph, then trace it.')}</Hint>
       </>
     );
+    if (docked && img) main = <>
+        <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-200 shrink-0">{t('Picture')}</span>
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0">{t('Opacity')}
+          <input type="range" min={10} max={100} value={Math.round(pictureShown(img, !contours.length) * 100)} onChange={(e) => onPicture({ opacity: chosenOpacity(Number(e.target.value) / 100) }, t('Picture opacity'), true)} className="w-20 accent-brand-600" />
+        </label>
+        <IconBtn icon={img.lock ? Lock : Unlock} label={img.lock ? 'Unlock the picture' : 'Lock the picture'} active={!!img.lock} onClick={() => onPicture({ lock: !img.lock }, img.lock ? t('Unlocked the picture') : t('Locked the picture'))} className="w-7 h-7" size={14} />
+        <IconBtn icon={img.hide ? EyeOff : Eye} label={img.hide ? 'Show the picture' : 'Hide the picture'} onClick={() => onPicture({ hide: !img.hide }, img.hide ? t('Showed the picture') : t('Hid the picture'))} className="w-7 h-7" size={14} />
+        <Sep />
+        <button type="button" disabled={tracing} onClick={onTrace} className="flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50 shrink-0"><ScanLine size={13} /> {tracing ? t('Tracing…') : t('Trace')}</button>
+        <IconBtn icon={Trash2} label="Remove the picture" onClick={() => onPicture(null, t('Removed the picture'))} className="w-7 h-7" size={14} />
+      </>;
+    if (show && img) groups = <Panel id="tool-trace" title="How it is traced"><div className="flex flex-col items-start gap-2">
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('Darker than this counts as ink')}>
+          <input type="checkbox" checked={tab.traceAuto !== false} onChange={(e) => set({ traceAuto: e.target.checked })} className="accent-brand-600" />{t('Auto threshold')}
+        </label>
+        {tab.traceAuto === false && <input type="range" min={10} max={245} value={tab.traceThreshold ?? 128} onChange={(e) => set({ traceThreshold: Number(e.target.value) })} aria-label={t('Threshold')} className="w-20 accent-brand-600" />}
+        <Num label={t('Smooth')} value={tab.traceSmooth ?? 2} min={0} max={10} onChange={v => set({ traceSmooth: v })} title={t('How much the traced outline is smoothed')} />
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('Keep the rough edge of ink on paper instead of smoothing it')}><input type="checkbox" checked={!!tab.traceEdge} onChange={(e) => set({ traceEdge: e.target.checked })} className="accent-brand-600" />{t('Keep the ink’s edge')}</label>
+        <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0"><input type="checkbox" checked={!!tab.traceInvert} onChange={(e) => set({ traceInvert: e.target.checked })} className="accent-brand-600" />{t('Light ink')}</label>
+      </div></Panel>;
   } else if (tool === 'hand') left = <Hint>{t('Drag to move the view.')}</Hint>;
   else if (tool === 'zoom') left = <Hint>{t('Click to zoom in, Alt-click to zoom out.')}</Hint>;
   else if (!sel) {
@@ -588,13 +587,13 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   const strip40 = docked && rowSlot && createPortal(
     <div data-options-row={tool} className="touch-40 h-full flex items-center gap-2 pl-3 pr-1.5">
       {own?.group === 'shape' && tool !== 'ruler' ? <Siblings tool={tool} onTool={onTool} but="ruler" /> : <span className="shrink-0 min-w-[3.75rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{t(own?.name || '')}</span>}
-      <div ref={rowRef} role="toolbar" aria-label={t('Tool options')} className="flex-1 min-w-0 h-full flex items-center gap-x-2 overflow-hidden [&_[data-hint]]:min-w-0 [&_[data-hint]]:truncate [&_[data-pen-help]]:min-w-0 [&_[data-pen-help]]:truncate">{main || left}</div>
+      <div ref={rowRef} role="toolbar" aria-label={t('Tool options')} className={cn('flex-1 min-w-0 h-full flex items-center gap-x-2 overflow-hidden [&_[data-hint]]:min-w-0 [&_[data-hint]]:truncate', small && '[&_[data-hint]]:hidden', '[&_[data-pen-help]]:min-w-0 [&_[data-pen-help]]:truncate')}>{main || left}</div>
       {onWays && empty && !rapid?.points && <button type="button" data-ways onClick={onWays} title={t('The brush, the pen, a picture or a whole page')} className="shrink-0 flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-medium text-brand-700 dark:text-brand-200 bg-brand-50 dark:bg-gray-800 hover:bg-brand-100 dark:hover:bg-gray-700"><Shapes size={14} />{t(rowSlot.clientWidth < 860 ? 'Ways' : 'Ways to draw')}</button>}
       {!toolSlot && <button type="button" data-more-options aria-haspopup="true" onClick={() => onToolPanel?.()} title={t('Every option of this tool, in the panel at the right')} className="shrink-0 flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-medium text-brand-700 dark:text-brand-200 hover:bg-brand-50 dark:hover:bg-gray-800"><SlidersHorizontal size={14} />{t('More')}</button>}
     </div>, rowSlot);
   const toolTab = show && createPortal(<>
     <div className="px-3 h-9 flex items-center gap-2 border-b border-gray-200 dark:border-gray-800 text-xs font-semibold text-gray-900 dark:text-white">{own && <own.icon size={15} aria-hidden="true" />}<span className="flex-1">{t(own?.name || '')}</span>{own?.keys && <kbd className="text-[11px] font-normal text-gray-500 dark:text-gray-400">{showKeys(own.keys)}</kbd>}</div>
-    {groups || (left && !(left.type === Hint) && <Panel id="tool-options" title="Options">{wrap(left)}</Panel>)}
+    {more && <Panel id="tool-options" title="Options">{wrap(main || left)}</Panel>}{groups}
     {onWays && !empty && <div className="px-3 py-2 border-b border-gray-200 dark:border-gray-800"><TextBtn icon={Shapes} data-ways onClick={onWays} className="-ml-2" title={t('Choose another way to draw this glyph')}>{t('Another way to draw this letter…')}</TextBtn></div>}
     {own && own.how.length > 0 && <Panel id="tool-how" title="How it works" defaultOpen={!groups}><p className="text-[11px] leading-snug text-gray-700 dark:text-gray-200">{keyText(t(own.about))}</p><dl className="mt-2 space-y-1.5">{own.how.map(([act, does]) => <div key={act} className="text-[11px] leading-snug"><dt className="inline font-semibold text-gray-800 dark:text-gray-100">{keyText(t(act))}</dt><dd className="inline text-gray-600 dark:text-gray-300">: {keyText(t(does))}</dd></div>)}</dl></Panel>}
   </>, toolSlot);

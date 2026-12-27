@@ -2585,7 +2585,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       </div>}
 
       {/* the options of the tool: a strip of one height for every tool, so the canvas never moves (ControlBar.jsx fills it) */}
-      {docked && <div ref={setRowSlot} data-options-slot className="shrink-0 h-10 [@media(pointer:coarse)]:h-12 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">{mode !== 'draw' && <LineRow mode={mode} />}</div>}
+      {docked && <div ref={setRowSlot} data-options-slot className="shrink-0 h-8 [@media(pointer:coarse)]:h-12 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">{mode !== 'draw' && <LineRow mode={mode} />}</div>}
       <div className="flex-1 min-h-0 flex">
       <div ref={wrapRef} className="relative flex-1 min-w-0 bg-white dark:bg-gray-950 overflow-hidden select-none touch-none has-[svg[data-stage]:focus-visible]:outline has-[svg[data-stage]:focus-visible]:outline-2 has-[svg[data-stage]:focus-visible]:-outline-offset-2 has-[svg[data-stage]:focus-visible]:outline-brand-500"
         onDragOver={(e) => { if (mode === 'draw' && g && [...(e.dataTransfer?.items || [])].some(it => it.kind === 'file')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; } }}
