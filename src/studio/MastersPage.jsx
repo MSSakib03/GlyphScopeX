@@ -121,7 +121,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="touch-40 space-y-4">
       <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
         <div className="flex flex-wrap items-start gap-2">
           <div className="min-w-0 flex-1">

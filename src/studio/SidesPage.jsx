@@ -41,9 +41,9 @@ const SideChoices = ({ project, gid, field, value, disabled, problem, held, onHo
   return (
     <div role="group" aria-label={field === 'l' ? 'Left side' : 'Right side'} className="min-w-0">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="w-10 text-xs font-semibold text-gray-800 dark:text-gray-100">{field === 'l' ? 'Left' : 'Right'}</span>
+        <span className="w-10 max-sm:w-8 text-xs font-semibold text-gray-800 dark:text-gray-100">{field === 'l' ? 'Left' : 'Right'}</span>
         {[-10, -1].map(step)}
-        <NumberField value={value} min={-32768} max={32767} disabled={disabled} onChange={onValue} ariaLabel={field === 'l' ? 'Left side bearing' : 'Right side bearing'} className="w-20 shrink-0" inputClassName="!mt-0 text-center font-semibold max-md:h-10 [@media(pointer:coarse)]:h-10" />
+        <NumberField value={value} min={-32768} max={32767} disabled={disabled} onChange={onValue} ariaLabel={field === 'l' ? 'Left side bearing' : 'Right side bearing'} className="w-20 max-sm:w-14 shrink-0" inputClassName="!mt-0 text-center font-semibold max-md:h-10 [@media(pointer:coarse)]:h-10" />
         {[1, 10].map(step)}
         <button type="button" disabled={disabled} aria-pressed={held} onClick={() => onHold(!held)} aria-label={`Hold the ${SIDE_NAME[field]}`} title={held ? 'Held: this white stays when the letter gets another shape, and the width follows. Press to let it go' : 'Hold this white: when the letter gets another shape it stays, and the width follows'} className={cn('h-8 w-9 max-md:h-10 max-md:w-10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 inline-flex items-center justify-center rounded-md border disabled:opacity-40', held ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>{held ? <Lock size={14} /> : <LockOpen size={14} />}</button>
         {problem && <span role="alert" className="flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300"><AlertTriangle size={12} className="shrink-0" /> Broken link: {problem}</span>}

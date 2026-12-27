@@ -14,7 +14,7 @@ const WhiteBubbles = ({ project, apply, line, onSay }) => {
   const frame = useMemo(() => verticalFrame(project), [project]); const upm = project.upm;
   if (start.why) return <p className="text-xs text-gray-600 dark:text-gray-300">{start.why}</p>;
   if (!start.whites.length) return <p className="text-xs text-gray-600 dark:text-gray-300">Draw two letters of this line first.</p>;
-  const name = (g) => glyphWord(project, project.glyphs[g]); const pad = upm * 0.05; const low = frame.bottom - upm * 0.16; const width = start.width + pad * 2 + upm * 0.3; const h = frame.top - low;
+  const name = (g) => glyphWord(project, project.glyphs[g]); const pad = upm * 0.05; const low = frame.bottom - upm * 0.2; const width = start.width + pad * 2 + upm * 0.3; const h = frame.top - low;
   const take = (i, d) => { const w = start.whites[i]; if (!d || !w || (!w.free.l && !w.free.r)) return; const who = [w.free.r && `${name(w.left)} on its right`, w.free.l && `${name(w.right)} on its left`].filter(Boolean).join(' and '); apply(p => widenWhite(p, w, d), `White between ${name(w.left)} and ${name(w.right)}`); onSay?.(`${d > 0 ? '+' : '−'}${Math.abs(d)} units: ${who}, everywhere these letters stand.`); };
   const down = (e, i) => { if (e.button) return; e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); hold.current = { i, x: e.clientX, k: width / svg.current.getBoundingClientRect().width }; setDrag({ i, d: 0 }); };
   const move = (e) => { const s = hold.current; if (s) setDrag({ i: s.i, d: Math.round((e.clientX - s.x) * s.k) }); };
@@ -28,7 +28,7 @@ const WhiteBubbles = ({ project, apply, line, onSay }) => {
           onPointerDown={can ? e => down(e, i) : undefined} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { hold.current = null; setDrag(null); }} onKeyDown={can ? e => key(e, i) : undefined} className={cn('outline-none touch-none', can ? 'cursor-ew-resize' : 'opacity-50')}>
           <rect x={mid - wide / 2 - upm * 0.02} y={-frame.top} width={wide + upm * 0.04} height={h} fill="transparent" />
           <path d={`M${w.rows.map(q => `${q.a} ${-q.y}`).join('L')}L${w.rows.slice().reverse().map(q => `${q.b} ${-q.y}`).join('L')}Z`} strokeWidth={upm / 150} strokeLinejoin="round" className={far ? 'fill-amber-400/50 stroke-amber-600' : 'fill-brand-500/25 stroke-brand-500'} />
-          <text x={mid} y={-frame.bottom + upm * 0.12} textAnchor="middle" fontSize={upm * 0.075} className={far ? 'fill-amber-700 dark:fill-amber-300 font-semibold' : 'fill-gray-500 dark:fill-gray-400'}>{w.by > 0 ? '+' : ''}{w.by}</text>
+          <text x={mid} y={-frame.bottom + upm * 0.13} textAnchor="middle" fontSize={upm * 0.11} className={far ? 'fill-amber-700 dark:fill-amber-300 font-semibold' : 'fill-gray-500 dark:fill-gray-400'}>{w.by > 0 ? '+' : ''}{w.by}</text>
         </g>
       ); })}
     </svg></div>
