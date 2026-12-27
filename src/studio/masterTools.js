@@ -38,7 +38,7 @@ export const renameMaster = (p, from, to) => {
   return { ...q, glyphs: q.glyphs.map((g) => {
     const own = g.meta?.masters; const { conjunct, headed, designed } = g.meta || {}; if (!own?.[from] && !conjunct?.masters?.[from] && !headed?.masters?.[from] && !designed?.masters?.[from]) return g;
     const named = (o) => Object.fromEntries(Object.entries(o).map(([n, m]) => [n === from ? name : n, m]));
-    return { ...g, meta: { ...g.meta, ...(own && { masters: named(own) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: named(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: named(headed.masters) } }), ...(designed?.masters && { designed: { ...designed, masters: named(designed.masters) } }) } };
+    return { ...g, meta: { ...g.meta, ...(own && { masters: named(own) }), ...(g.meta.penMade && { penMade: named(g.meta.penMade) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: named(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: named(headed.masters) } }), ...(designed?.masters && { designed: { ...designed, masters: named(designed.masters) } }) } };
   }) };
 };
 

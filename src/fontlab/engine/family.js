@@ -4,6 +4,7 @@
 // lines up in the new one. It is a starting point a designer can correct, like FontForge's
 // "Change Weight" and "Italic", but for the whole font at once.
 
+import { penGlyph, penPlan } from './penWeight';
 import { boundsOfContours, exactBounds, transformContours } from './outline';
 import { combine, joinedOutline, offsetOutline } from './pathops';
 import { decompose, setOS2, setPost } from './edits';
@@ -150,7 +151,7 @@ export const moveFontAnchors = (gpos, move) => {
  * What a style needs, worked out once: how much each stroke grows, and where points go.
  * `strength` (1 = the usual) makes the change of weight smaller or larger.
  */
-export const planStyle = (p, { weight = 400, italic = false, strength = 1, angle = 10 } = {}) => {
+export const planStyle = (p, { weight = 400, italic = false, strength = 1, angle = 10, pen = false } = {}) => {
   if (isVariable(p)) throw new Error('A variable font already holds its styles. Make static fonts from it instead.');
   const now = styleOf(p);
   const ratioOf = (w) => WEIGHTS.find(x => x.value === w)?.ratio || 1;
@@ -159,7 +160,7 @@ export const planStyle = (p, { weight = 400, italic = false, strength = 1, angle
   const hold = (d, stem) => Math.max(d, -0.36 * stem);
   const dx = weight === now.weight ? 0 : hold((stems.x * (ratio - 1)) / 2, stems.x);
   // level strokes thicken less, or letters fill up from inside
-  const dy = weight === now.weight ? 0 : hold(((stems.y * (ratio - 1)) / 2) * (ratio > 1 ? 0.75 : 1), stems.y);
+  const dy = weight === now.weight ? 0 : hold(((stems.y * (ratio - 1)) / 2) * (ratio > 1 && !pen ? 0.75 : 1), stems.y); // (a pen is as much thicker both ways, and what is no stroke goes with it)
   const top = topOf(p);
   const ky = top / (top + 2 * dy);
   // an upright font leans; one that leans already is left as it is
@@ -169,7 +170,8 @@ export const planStyle = (p, { weight = 400, italic = false, strength = 1, angle
   // wide glyphs grow by dx on both sides; a mark without a width stays in the middle of what it sits on
   const shift = (g) => (g.advance > 0 ? dx : -dx);
   const slant = (x, y) => x + tan * (y - pivot);
-  return { weight, italic: italic || now.italic, dx, dy, ky, lean, tan, pivot, shift, stems,
+  const write = pen && dx ? { ...penPlan({ stems, top, dx, ratio: (stems.x + 2 * dx) / stems.x, slant, shift }), grow: dx } : null; // `write`: strokes of the brush are written again with a thicker or thinner pen (penWeight.js)
+  return { weight, italic: italic || now.italic, dx, dy, ky, lean, tan, pivot, shift, stems, write,
     point: (g, x, y, up = dy) => { const v = (y + up) * (up === dy ? ky : top / (top + 2 * up)); return [slant(x + shift(g), v), v]; } }; // `up`: how much this letter grew at its level strokes
 };
 
@@ -205,7 +207,9 @@ const styleGlyph = (p, gid, plan) => {
     });
     return { glyph: next, eased: false };
   }
-  const own = dx ? balanceOf(g.contours, p.upm, headlineBand(p)) : { x: 1, y: 1 };
+  const again = plan.write && !g.meta?.layers && !headedBase(g) ? penGlyph(p, g, plan.write) : null;
+  if (again) { const { madeAs, ...meta } = g.meta || {}; return { glyph: { ...next, contours: again.contours, meta: { ...meta, live: again.live, ...(madeAs !== undefined && madeAs === shapeKey(g.contours) && { madeAs: shapeKey(again.contours) }) } }, eased: false }; }
+  const own = dx && !plan.write ? balanceOf(g.contours, p.upm, headlineBand(p)) : { x: 1, y: 1 };
   const drawn = (from) => { const { contours, eased } = changeWeight(from, dx * own.x, dy * own.y); return { eased, contours: contours.map(c => c.map((q) => { const [x, y] = point(g, q.x, q.y, dy * own.y); return { ...q, x: r(x), y: r(y) }; })) }; };
   // what the font has of the glyph: its layers together, one cut out of another or left out (the same as for export)
   const ink = g.meta?.layers ? shippedContours(g) : g.contours;
@@ -317,4 +321,10 @@ export const makeStyle = async (p, style, { gids = null, onProgress = null, stop
     }
   }
   const made = finish(src, glyphs, plan); return { project: want ? made : settleBuilt(made), eased };
+};
+
+/** The pen of a master at a weight, for penWeight.js penMaster: how much thicker than the main one, by the usual weights of a family. */
+export const penFor = (p, weight) => {
+  const at = (w) => { const l = WEIGHTS.slice().sort((a, b) => a.value - b.value); const i = l.findIndex(x => x.value >= w); if (i <= 0) return (i < 0 ? l[l.length - 1] : l[0]).ratio; const [a, b] = [l[i - 1], l[i]]; return a.ratio + ((b.ratio - a.ratio) * (w - a.value)) / (b.value - a.value); };
+  const stems = fontStems(p); const ratio = Math.max(0.3, at(weight) / at(styleOf(p).weight)); return { ratio: Math.round(ratio * 1000) / 1000, dx: r((stems.x * (ratio - 1)) / 2), x: stems.x, y: stems.y, top: topOf(p) };
 };

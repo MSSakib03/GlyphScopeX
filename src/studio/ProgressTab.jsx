@@ -26,6 +26,7 @@ import { isVariable, hasInk } from '../fontlab/engine/project';
 import { formsToDraw, undrawnChars } from './exportTools';
 import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { Grid3x3 } from 'lucide-react';
+import StarterCard from './StarterCard';
 import PageWhat from './PageWhat';
 
 const Bar = ({ done, total }) => (
@@ -214,6 +215,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
           <button type="button" onClick={next.go} className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">{tr(next.action)}</button>
         </section>
 
+        <StarterCard project={project} apply={apply} onOpen={(gid) => onGo('text', gid)} />
         {groups.length > 0 && <Groups project={project} groups={groups} onGo={onGo} apply={apply} />}
         {copies.length > 0 && <Copies project={project} forms={copies} onGo={onGo} />}
         {drafts.length > 0 && <Drafts project={project} list={drafts} onGo={onGo} />}
